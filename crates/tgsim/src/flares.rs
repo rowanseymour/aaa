@@ -2,9 +2,9 @@
 //! attack, defend, build or explore somewhere, or at something.
 
 use serde::{Deserialize, Serialize};
-use tgmap::{Id, Outcome, Relation};
+use tgmap::{Id, Relation};
 
-use crate::{Notice, Piece, Refused, TICK, World};
+use crate::{Command, Notice, Order, Piece, Refused, TICK, World};
 
 /// The orders flares ask for, by the team command that places them.
 pub const TEAM_FLARES: [(&str, &str); 4] = [
@@ -160,6 +160,61 @@ impl World {
         Ok(())
     }
 
+    /// The order `command`, a Move or Guard on the flare `id`, comes to
+    /// for `organization`: on the thing the flare's on, or at its spot.
+    pub(crate) fn on_flare(
+        &self,
+        player: u32,
+        organization: usize,
+        id: u32,
+        command: &Command,
+    ) -> Result<Command, Refused> {
+        let flare = (self.flare(id))
+            .filter(|f| self.sees_flare(player, f))
+            .ok_or(Refused::InvalidTarget)?;
+        let to = self.flare_position(flare);
+        let guard = matches!(command, Command::GuardFlare { .. });
+        Ok(match (self.flare_anchor(flare), guard) {
+            (Some(piece), false) => Command::MoveOnto {
+                organization,
+                piece,
+            },
+            (Some(piece), true) => Command::GuardPiece {
+                organization,
+                piece,
+            },
+            (None, false) => Command::Move { organization, to },
+            (None, true) => Command::Guard { organization, to },
+        })
+    }
+
+    /// Ends where they are the moves and guards still under way on flares
+    /// that have gone.
+    fn end_orders_on_gone_flares(&mut self) {
+        for r in 0..self.organizations.len() {
+            let Some(id) = self.organizations[r].on_flare else {
+                continue;
+            };
+            if self.flare(id).is_some() {
+                continue;
+            }
+            let organization = &self.organizations[r];
+            let under_way =
+                organization.follow.is_some() || organization.guard.is_some() || self.underway(r);
+            self.organizations[r].on_flare = None;
+            if !under_way || self.destroyed(r) {
+                continue;
+            }
+            let here = self.standing_point(r);
+            let organization = &mut self.organizations[r];
+            organization.take_order(Order::Move);
+            if organization.engaged.is_empty() {
+                let facing = organization.facing;
+                self.send(r, here, facing);
+            }
+        }
+    }
+
     /// Whether `player` may take away the flare `id`: only its owner may.
     pub(crate) fn may_cancel_flare(&self, player: u32, id: u32) -> Result<(), Refused> {
         match self.flares.iter().find(|f| f.id == id) {
@@ -172,6 +227,7 @@ impl World {
     pub(crate) fn cancel_flare(&mut self, player: u32, id: u32) -> Result<(), Refused> {
         self.may_cancel_flare(player, id)?;
         self.flares.retain(|f| f.id != id);
+        self.end_orders_on_gone_flares();
         Ok(())
     }
 
@@ -239,8 +295,8 @@ impl World {
         }
     }
 
-    /// Takes away the flares whose time is up, whose thing has gone or
-    /// no longer suits them, and those for a side that's gone.
+    /// Takes away the flares whose time is up, or whose thing has gone or
+    /// no longer suits them; nothing that happens to a side ends one.
     pub(crate) fn keep_flares(&mut self) {
         let ticks = self.ticks;
         let keep: Vec<bool> = (self.flares.iter())
@@ -254,12 +310,12 @@ impl World {
                     !self.left(piece) && order.is_none_or(|o| self.still_suits(f.owner, o, piece))
                 });
                 let under = f.over.is_none_or(|id| self.flare(id).is_some());
-                let ally = f.to.is_none_or(|ally| !self.side_gone(ally));
-                ticks < f.ends && thing && under && ally && !self.side_gone(f.owner)
+                ticks < f.ends && thing && under
             })
             .collect();
         let mut keep = keep.into_iter();
         self.flares.retain(|_| keep.next().unwrap_or(false));
+        self.end_orders_on_gone_flares();
     }
 
     /// Whether what a flare is on still suits it: an attack flare's thing
@@ -269,12 +325,6 @@ impl World {
             "kill" | "guard" => self.flare_suits(player, order, self.piece_owner(piece)),
             _ => true,
         }
-    }
-
-    fn side_gone(&self, player: u32) -> bool {
-        self.fates
-            .get(&player)
-            .is_some_and(|f| f.resigned || f.outcome == Outcome::Lost)
     }
 }
 
@@ -392,6 +442,71 @@ mod tests {
         w.apply(1, Command::CancelFlare { flare: under }).unwrap();
         run(&mut w, 0.1);
         assert!(w.flares.is_empty());
+    }
+
+    #[test]
+    fn a_move_onto_a_flare_follows_its_thing_until_the_flare_goes() {
+        let mut w = sides();
+        w.apply(1, flare("team_defend", on(2))).unwrap();
+        let id = w.flares[0].id;
+        let onto = Command::MoveOntoFlare {
+            organization: 0,
+            flare: id,
+        };
+        w.apply(1, onto).unwrap();
+        let r = &w.organizations[0];
+        assert_eq!(
+            (r.follow, r.on_flare),
+            (Some(Piece::Organization(2)), Some(id))
+        );
+        w.apply(1, Command::CancelFlare { flare: id }).unwrap();
+        let r = &w.organizations[0];
+        assert_eq!((r.follow, r.on_flare), (None, None));
+    }
+
+    #[test]
+    fn a_guard_on_a_flare_on_a_place_ends_when_its_time_is_up() {
+        let mut w = sides();
+        w.rules
+            .flares
+            .get_mut(&Id::from("defend_location_flare"))
+            .unwrap()
+            .duration = 1.0;
+        w.apply(1, flare("team_defend", FlareAim::Place([30.0, 30.0])))
+            .unwrap();
+        let id = w.flares[0].id;
+        let guard = Command::GuardFlare {
+            organization: 0,
+            flare: id,
+        };
+        w.apply(1, guard).unwrap();
+        assert!(w.organizations[0].guard.is_some());
+        run(&mut w, 1.5);
+        assert!(w.flares.is_empty());
+        assert_eq!(w.organizations[0].guard, None);
+    }
+
+    #[test]
+    fn an_enemy_can_t_move_onto_a_flare_it_doesn_t_see() {
+        let mut w = sides();
+        w.apply(1, flare("team_attack", FlareAim::Place([5.0, 5.0])))
+            .unwrap();
+        let onto = Command::MoveOntoFlare {
+            organization: 1,
+            flare: w.flares[0].id,
+        };
+        assert_eq!(w.apply(2, onto).unwrap_err(), Refused::InvalidTarget);
+    }
+
+    #[test]
+    fn a_flare_outlives_its_side() {
+        let mut w = sides();
+        w.apply(1, flare("team_attack", FlareAim::Place([5.0, 5.0])))
+            .unwrap();
+        w.fates.get_mut(&1).unwrap().resigned = true;
+        w.fates.get_mut(&3).unwrap().outcome = tgmap::Outcome::Lost;
+        run(&mut w, 0.1);
+        assert_eq!(w.flares.len(), 1);
     }
 
     #[test]

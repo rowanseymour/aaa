@@ -139,6 +139,17 @@ impl World {
                 aimed,
             } => self.may_flare(player, command, to, aimed).map(drop),
             Command::CancelFlare { flare } => self.may_cancel_flare(player, flare),
+            Command::MoveOntoFlare {
+                organization,
+                flare,
+            }
+            | Command::GuardFlare {
+                organization,
+                flare,
+            } => {
+                let on = self.on_flare(player, organization, flare, command)?;
+                self.check(player, &on)
+            }
             Command::Queued { ref command } => self.may_queue(player, command),
         }
     }
@@ -298,6 +309,18 @@ impl World {
                 self.place_flare(player, &command, to, aimed)?
             }
             Command::CancelFlare { flare } => self.cancel_flare(player, flare)?,
+            Command::MoveOntoFlare {
+                organization,
+                flare,
+            }
+            | Command::GuardFlare {
+                organization,
+                flare,
+            } => {
+                let on = self.on_flare(player, organization, flare, &command)?;
+                self.give_order(player, on, grouped)?;
+                self.organizations[organization].on_flare = Some(flare);
+            }
             Command::Ability {
                 thing,
                 ability,
@@ -700,6 +723,8 @@ pub(crate) fn steered(command: &Command) -> Option<usize> {
         | Command::Explore { organization, .. }
         | Command::GuardPiece { organization, .. }
         | Command::MoveOnto { organization, .. }
+        | Command::MoveOntoFlare { organization, .. }
+        | Command::GuardFlare { organization, .. }
         | Command::Stop { organization }
         | Command::Unpack { organization, .. }
         | Command::Build { organization, .. }

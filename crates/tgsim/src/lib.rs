@@ -383,6 +383,9 @@ pub struct Organization {
     /// What it was moved onto, which it keeps near until it's given
     /// another order.
     pub follow: Option<Piece>,
+    /// The flare, by its id, it was moved onto or posted beside, whose
+    /// going ends that order.
+    pub on_flare: Option<u32>,
     /// The building it's on its way to put up, until it's started it.
     pub build: Option<Build>,
     /// What it's raising or repairing, until that's done or it's given
@@ -535,6 +538,7 @@ impl Organization {
         self.order = order;
         self.ordered_speed = None;
         self.follow = None;
+        self.on_flare = None;
         self.guard = None;
         self.explore = None;
         self.build = None;
@@ -1337,6 +1341,13 @@ pub enum Command {
     /// Takes away the flare with this [`Flare::id`]. Refused for one
     /// that isn't its own.
     CancelFlare { flare: u32 },
+    /// As [`Command::MoveOnto`] on the flare with this id: onto the thing
+    /// it's on, or to its spot, until the flare goes. Refused for one the
+    /// player doesn't see.
+    MoveOntoFlare { organization: usize, flare: u32 },
+    /// As [`Command::GuardPiece`] on the flare with this id: beside the
+    /// thing it's on, or at its spot, until the flare goes.
+    GuardFlare { organization: usize, flare: u32 },
 }
 
 impl Building {
@@ -1664,7 +1675,7 @@ digest!(Organization {
     unpacked_into, rally, leader, hq, in_supply, replacing, bombarding, bombard, bombarded, properties,
     guard, arriving, terrain_properties, settled, travelling, route_end, route, heading, tries, sent, hand_out, pending, targeted, given_speed, pacer, checked_as, stage, resend_places, turn_to, entrenched, morale, morale_max,
     mind, engaged_before, experience, level, engaging_before, efficiency, struck, broken_places,
-    chased, follow, build, mending, explore, queue,
+    chased, follow, on_flare, build, mending, explore, queue,
 } skip {
     // Its template's.
     formations, unpacks, primary,

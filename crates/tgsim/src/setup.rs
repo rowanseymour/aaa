@@ -317,6 +317,7 @@ impl World {
             broken_places: Vec::new(),
             chased: None,
             follow: None,
+            on_flare: None,
             build: None,
             mending: None,
         });

@@ -285,15 +285,18 @@ pub(crate) fn command(
         orders.gather(player, groups.selection(&selected.0));
     }
     let mut moving = selected.0.clone();
-    // A flare is moved to, following what it's on.
+    // A flare is moved onto, following what it's on, until it goes.
     if let Focus::Flare(id) = *focus
         && let Some(flare) = sim.0.flare(id)
     {
         let point = sim.0.flare_position(flare);
-        if let Some(piece) = sim.0.flare_anchor(flare) {
-            let (_, rest) = approach(&sim.0, &mut orders, player, &moving, piece);
-            moving = rest;
-        }
+        let (_, rest) = give_each(&sim.0, &mut orders, player, &moving, point, |r| {
+            tgsim::Command::MoveOntoFlare {
+                organization: r,
+                flare: id,
+            }
+        });
+        moving = rest;
         let together = (actions::Aim::Move, looks.together(actions::Aim::Move));
         send(
             &sim.0,

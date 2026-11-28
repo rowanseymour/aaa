@@ -470,6 +470,25 @@ pub fn aim(
             }
         }
     }
+    // A flare is guarded beside, until it goes.
+    if aim == Aim::Guard
+        && let crate::Focus::Flare(id) = focus
+        && let Some(flare) = sim.0.flare(id)
+    {
+        let at = sim.0.flare_position(flare);
+        let (organizations, _) =
+            crate::commanding::give_each(&sim.0, &mut orders, player, &given, at, |r| {
+                tgsim::Command::GuardFlare {
+                    organization: r,
+                    flare: id,
+                }
+            });
+        if !organizations.is_empty() {
+            crate::commanding::acknowledge(&sim.0, &mut sounds, &time, player, &given);
+        }
+        *page = Page::Orders;
+        return;
+    }
     // Enemy marks are all a minimap click picks out, to attack; guarding
     // there guards the place.
     if aim == Aim::Guard
