@@ -58,16 +58,11 @@ impl Ground {
                 "{tiles} tiles a side don't fit height maps of {side} vertices"
             ));
         }
-        let kinds: Vec<TerrainKind> = terrain
-            .tiles
-            .iter()
-            .map(|t| {
-                let name = terrain.names.get(usize::from(t.terrain));
-                match name.and_then(|n| variations.get(&Id::from(n.as_str()))) {
-                    Some(v) => v.kind,
-                    None if crate::pathing::undefined_is_water(t) => TerrainKind::Water,
-                    None => TerrainKind::Land,
-                }
+        let kinds: Vec<TerrainKind> = crate::tile_terrains::tile_variations(terrain, variations)
+            .map(|(t, v)| match v {
+                Some(v) => v.kind,
+                None if crate::pathing::undefined_is_water(t) => TerrainKind::Water,
+                None => TerrainKind::Land,
             })
             .collect();
         let relief = (0..tiles * tiles)
@@ -362,14 +357,7 @@ mod tests {
     /// `tiles` a side of grass, but for a mountain at 1,1 and sea at 3,0,
     /// and the terrains they name.
     fn terrain(tiles: usize) -> (Terrain, HashMap<Id, Variation>) {
-        let tile = |terrain| tgck::map::Tile {
-            terrain,
-            water_body: 0,
-            flags: 0,
-            seen_by: 0,
-            padding: 0,
-            unused: 0,
-        };
+        let tile = |terrain| crate::fixtures::tile(terrain, 0);
         let mut grid = vec![tile(0); tiles * tiles];
         if tiles >= 4 {
             grid[tiles + 1] = tile(1);
@@ -385,19 +373,7 @@ mod tests {
             ai_map: None,
             shore_mesh: None,
         };
-        let variation = |kind| Variation {
-            texture: String::new(),
-            repeat: [8.0; 2],
-            color: [0.5; 3],
-            water: None,
-            animation: None,
-            priority: 0,
-            land: true,
-            naval: false,
-            kind,
-            group: None,
-            properties: Vec::new(),
-        };
+        use crate::fixtures::variation;
         let variations = HashMap::from([
             (Id::from("grass"), variation(TerrainKind::Land)),
             (

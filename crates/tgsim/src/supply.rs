@@ -1799,7 +1799,7 @@ mod tests {
             w.tick();
         }
         // Nowhere to come down by the time it's let go.
-        let side = w.pathing.side();
+        let side = w.pathing.side;
         w.pathing = Pathing::uniform(side, Domain::Naval);
         while w.buildings[built].descent.is_some() {
             w.tick();

@@ -15,6 +15,7 @@ pub use tgck::map::CELL_SIZE;
 use crate::obstacle::Obstacle;
 use crate::path_areas::{Chain, PathAreas};
 use crate::tile::Tile;
+use crate::tile_terrains::tile_variations;
 
 /// What a mover travels on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,46 +119,31 @@ impl Pathing {
     /// Tiles whose terrain isn't among `variations` count as water or land
     /// by [`undefined_is_water`].
     pub fn new(terrain: &Terrain, variations: &HashMap<Id, Variation>) -> Self {
-        let by_index: Vec<Option<u8>> = terrain
-            .names
-            .iter()
-            .map(|n| {
-                let v = variations.get(&Id::from(n.as_str()))?;
-                Some((u8::from(v.land) * LAND) | (u8::from(v.naval) * NAVAL))
+        let tiles: Vec<u8> = tile_variations(terrain, variations)
+            .map(|(t, v)| match v {
+                Some(v) => (u8::from(v.land) * LAND) | (u8::from(v.naval) * NAVAL),
+                None if undefined_is_water(t) => NAVAL,
+                None => LAND,
             })
             .collect();
-        let tiles: Vec<u8> = terrain
-            .tiles
-            .iter()
-            .map(|t| {
-                let defined = by_index.get(usize::from(t.terrain)).copied().flatten();
-                defined.unwrap_or(if undefined_is_water(t) { NAVAL } else { LAND })
-            })
-            .collect();
-        let areas = Arc::new(areas(terrain.side, &tiles));
-        let area_rules = AreaRules::default();
-        Pathing {
-            side: terrain.side,
-            blockers: vec![0; tiles.len()],
-            path_areas: Arc::new(PathAreas::draw(terrain.side, &tiles, &area_rules)),
-            area_rules,
-            tiles,
-            areas,
-            heights: None,
-        }
+        Pathing::of_tiles(terrain.side, tiles)
     }
 
     /// A map of one kind of tile, for tests and tools.
     pub fn uniform(side: usize, domain: Domain) -> Self {
-        let tiles = vec![bits(domain); side * side];
+        Pathing::of_tiles(side, vec![bits(domain); side * side])
+    }
+
+    /// A map of the row-major tile bits `tiles`, with nothing on it.
+    fn of_tiles(side: usize, tiles: Vec<u8>) -> Self {
         let area_rules = AreaRules::default();
         Pathing {
             side,
             areas: Arc::new(areas(side, &tiles)),
             path_areas: Arc::new(PathAreas::draw(side, &tiles, &area_rules)),
             area_rules,
+            blockers: vec![0; tiles.len()],
             tiles,
-            blockers: vec![0; side * side],
             heights: None,
         }
     }
@@ -195,14 +181,19 @@ impl Pathing {
         if let Some(i) = tile.index(self.side) {
             self.tiles[i] = bits;
             self.areas = Arc::new(areas(self.side, &self.tiles));
-            self.path_areas = Arc::new(PathAreas::draw(self.side, &self.tiles, &self.area_rules));
+            self.redraw();
         }
     }
 
     /// Draws the areas moves are planned over by `rules`.
     pub fn set_area_rules(&mut self, rules: AreaRules) {
         self.area_rules = rules;
-        self.path_areas = Arc::new(PathAreas::draw(self.side, &self.tiles, &rules));
+        self.redraw();
+    }
+
+    /// Draws the areas moves are planned over afresh.
+    fn redraw(&mut self) {
+        self.path_areas = Arc::new(PathAreas::draw(self.side, &self.tiles, &self.area_rules));
     }
 
     /// The areas moves are planned over.
@@ -230,11 +221,6 @@ impl Pathing {
     pub fn passable(&self, tile: Tile, domain: Domain) -> bool {
         tile.index(self.side)
             .is_some_and(|i| self.blockers[i] == 0 && self.tiles[i] & bits(domain) != 0)
-    }
-
-    /// Tiles per side.
-    pub fn side(&self) -> usize {
-        self.side
     }
 
     /// Whether the tile's terrain is `domain`'s, whatever stands on it.
@@ -283,7 +269,7 @@ impl Pathing {
 
     /// Whether `o`'s shape lies wholly on the map.
     pub fn on_map(&self, o: &Obstacle) -> bool {
-        let size = self.side as f32 * CELL_SIZE;
+        let size = self.size();
         let (lo, hi) = o.bounds(o.shape);
         lo.iter().chain(&hi).all(|&c| (0.0..size).contains(&c))
     }
@@ -422,12 +408,7 @@ fn tile_square(tile: Tile) -> Obstacle {
         width: CELL_SIZE,
         height: CELL_SIZE,
     };
-    Obstacle {
-        position: tile.centre(),
-        facing: [0.0, 1.0],
-        shape: side,
-        soft: side,
-    }
+    Obstacle::new(tile.centre(), [0.0, 1.0], side)
 }
 
 /// Whether a tile whose terrain the data doesn't define is water: where the
@@ -556,15 +537,19 @@ mod tests {
             width: 6.0,
             height: 6.0,
         };
-        let house = |x: f32| Obstacle {
-            position: [x, 41.0],
-            facing: [0.0, 1.0],
-            shape: rect,
-            soft: rect,
-        };
+        let house = |x: f32| Obstacle::new([x, 41.0], [0.0, 1.0], rect);
         // Tiles 29 to 31 across, and the zone ends at 28.
         assert!(!zone.meets(&house(61.0)));
         assert!(zone.meets(&house(59.0)));
+    }
+
+    /// Land 10 tiles a side but for water on `tiles`.
+    fn water(tiles: &[Tile]) -> Pathing {
+        let mut p = Pathing::uniform(10, Domain::Land);
+        for t in tiles {
+            p.tiles[t.index(10).unwrap()] = NAVAL;
+        }
+        p
     }
 
     fn blocked(shape: Shape, facing: [f32; 2]) -> Vec<Tile> {
@@ -592,14 +577,7 @@ mod tests {
 
     #[test]
     fn undefined_terrain_is_water_where_the_map_has_water() {
-        let tile = |terrain, water_body| tgck::map::Tile {
-            terrain,
-            water_body,
-            flags: 0,
-            seen_by: 0,
-            padding: 0,
-            unused: 0,
-        };
+        use crate::fixtures::tile;
         let terrain = Terrain {
             version: 7,
             resolution_bits: 0,
@@ -611,19 +589,7 @@ mod tests {
             ai_map: None,
             shore_mesh: None,
         };
-        let grass = Variation {
-            texture: String::new(),
-            repeat: [8.0; 2],
-            color: [0.5; 3],
-            water: None,
-            animation: None,
-            priority: 0,
-            land: true,
-            naval: false,
-            kind: tgdata::TerrainKind::Land,
-            group: None,
-            properties: Vec::new(),
-        };
+        let grass = crate::fixtures::variation(tgdata::TerrainKind::Land);
         let variations = HashMap::from([(Id::from("grass"), grass)]);
         let p = Pathing::new(&terrain, &variations);
         let at = |x, y| {
@@ -718,12 +684,7 @@ mod tests {
     fn room_takes_the_terrain_under_the_shape_and_clear_of_other_blockers() {
         let mut p = Pathing::uniform(4, Domain::Land);
         p.tiles[3] = NAVAL;
-        let at = |position, shape| Obstacle {
-            position,
-            facing: [0.0, -1.0],
-            shape,
-            soft: shape,
-        };
+        let at = |position, shape| Obstacle::new(position, [0.0, -1.0], shape);
         let small = Shape::Circle { radius: 0.2 };
         assert!(p.room_for(&at([1.0, 1.0], small), Domain::Land, []));
         // Too small to block a tile, it still needs its own to be land.
@@ -742,19 +703,7 @@ mod tests {
 
     #[test]
     fn room_takes_only_the_tiles_the_shape_overlaps() {
-        let at = |facing, shape| Obstacle {
-            position: [10.0, 10.0],
-            facing,
-            shape,
-            soft: shape,
-        };
-        let water = |tiles: &[Tile]| {
-            let mut p = Pathing::uniform(10, Domain::Land);
-            for t in tiles {
-                p.tiles[t.index(10).unwrap()] = NAVAL;
-            }
-            p
-        };
+        let at = |facing, shape| Obstacle::new([10.0, 10.0], facing, shape);
         // A 4 by 2 rectangle turned 45° spans tiles 3 to 6 each way but
         // reaches none of the four in its box's corners.
         let turned = at(
@@ -777,19 +726,7 @@ mod tests {
 
     #[test]
     fn room_on_tile_lines() {
-        let at = |position, facing, shape| Obstacle {
-            position,
-            facing,
-            shape,
-            soft: shape,
-        };
-        let water = |tiles: &[Tile]| {
-            let mut p = Pathing::uniform(10, Domain::Land);
-            for t in tiles {
-                p.tiles[t.index(10).unwrap()] = NAVAL;
-            }
-            p
-        };
+        let at = Obstacle::new;
         // A circle just reaching a tile's corner (10, 8) leaves it out.
         let circle = at([13.0, 12.0], [0.0, -1.0], Shape::Circle { radius: 5.0 });
         assert!(water(&[Tile::new(4, 3)]).room_for(&circle, Domain::Land, []));
@@ -817,12 +754,7 @@ mod tests {
 
     #[test]
     fn tiles_stay_blocked_until_everything_on_them_is_gone() {
-        let o = |x| Obstacle {
-            position: [x, 11.0],
-            facing: [0.0, -1.0],
-            shape: Shape::Circle { radius: 1.0 },
-            soft: Shape::Circle { radius: 1.0 },
-        };
+        let o = |x| Obstacle::new([x, 11.0], [0.0, -1.0], Shape::Circle { radius: 1.0 });
         let mut p = Pathing::uniform(10, Domain::Land);
         let (a, b) = (o(11.0), o(11.5));
         p.block(&a);

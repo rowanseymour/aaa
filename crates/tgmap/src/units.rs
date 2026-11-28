@@ -152,54 +152,57 @@ pub(crate) fn players_and_teams(
         .kingdoms
         .iter()
         .flatten()
-        .map(|k| Player {
-            id: k.thing.id,
-            name: k.name.clone(),
-            color: k.color.clone(),
-            rgb: colors
-                .get(&Id::from(k.color.as_str()))
-                .copied()
-                .unwrap_or([1.0; 3]),
-            team: teams
-                .iter()
-                .position(|t| t.head.id == k.team && k.team != 0),
-            independent: k.independent != 0,
-            playable: k.playable,
-            required: k.required,
-            ai_profile: (!k.ai_profile.is_empty()).then(|| Id::from(k.ai_profile.as_str())),
-            default_defeat: k.default_victory_condition.unwrap_or(true),
-            outcome: match k.outcome {
-                1 => Outcome::Won,
-                2 => Outcome::Lost,
-                _ => Outcome::Playing,
-            },
-            won_by_cities: k.city_ratio_victory.unwrap_or(false),
-            resigned: k.resigned.unwrap_or(false),
-            nation: (!k.nation.is_empty()).then(|| k.nation.clone()),
-            // Maps whose nation the lobby chooses can still name a faction,
-            // which the lobby's choice replaces.
-            faction: (k.faction.as_ref())
-                .map(|f| f.name.clone())
-                .filter(|n| !n.is_empty() && !k.nation.is_empty()),
-            relations: by_player(&k.relations),
-            team_relations: by_team(&k.team_relations),
-            stockpile: match k.use_default_stockpile {
-                true => default_stockpile,
-                false => money(&k.resources),
-            } + k.bonus_stockpile.as_deref().map_or(0.0, money),
-            default_stockpile: k.use_default_stockpile,
-            stockpile_bonus: k.bonus_stockpile.as_deref().map_or(0.0, money),
-            technologies: (k.start_technologies.iter().flatten())
-                .map(|t| Id::from(t.as_str()))
-                .collect(),
-            handicap: handicaps.get(&k.name).cloned(),
-            barred: {
-                let team = teams.iter().find(|t| t.head.id == k.team && k.team != 0);
-                let team = team.and_then(|t| t.restriction_group.as_deref());
-                let mut barred = barring(team.unwrap_or(""));
-                barred.extend(barring(&k.restriction_group));
-                barred
-            },
+        .map(|k| {
+            let team = (k.team != 0)
+                .then(|| teams.iter().position(|t| t.head.id == k.team))
+                .flatten();
+            let bonus = k.bonus_stockpile.as_deref().map_or(0.0, money);
+            let team_group = team.and_then(|t| teams[t].restriction_group.as_deref());
+            Player {
+                id: k.thing.id,
+                name: k.name.clone(),
+                color: k.color.clone(),
+                rgb: colors
+                    .get(&Id::from(k.color.as_str()))
+                    .copied()
+                    .unwrap_or([1.0; 3]),
+                team,
+                independent: k.independent != 0,
+                playable: k.playable,
+                required: k.required,
+                ai_profile: (!k.ai_profile.is_empty()).then(|| Id::from(k.ai_profile.as_str())),
+                default_defeat: k.default_victory_condition.unwrap_or(true),
+                outcome: match k.outcome {
+                    1 => Outcome::Won,
+                    2 => Outcome::Lost,
+                    _ => Outcome::Playing,
+                },
+                won_by_cities: k.city_ratio_victory.unwrap_or(false),
+                resigned: k.resigned.unwrap_or(false),
+                nation: (!k.nation.is_empty()).then(|| k.nation.clone()),
+                // Maps whose nation the lobby chooses can still name a faction,
+                // which the lobby's choice replaces.
+                faction: (k.faction.as_ref())
+                    .map(|f| f.name.clone())
+                    .filter(|n| !n.is_empty() && !k.nation.is_empty()),
+                relations: by_player(&k.relations),
+                team_relations: by_team(&k.team_relations),
+                stockpile: match k.use_default_stockpile {
+                    true => default_stockpile,
+                    false => money(&k.resources),
+                } + bonus,
+                default_stockpile: k.use_default_stockpile,
+                stockpile_bonus: bonus,
+                technologies: (k.start_technologies.iter().flatten())
+                    .map(|t| Id::from(t.as_str()))
+                    .collect(),
+                handicap: handicaps.get(&k.name).cloned(),
+                barred: {
+                    let mut barred = barring(team_group.unwrap_or(""));
+                    barred.extend(barring(&k.restriction_group));
+                    barred
+                },
+            }
         })
         .collect();
     let teams = teams
@@ -234,9 +237,25 @@ fn by_index(slots: &[bool], stored: &[u32]) -> Vec<Relation> {
 pub(crate) fn facing(thing: &Thing) -> [f32; 2] {
     match thing.facing {
         // Objects never turned face their model's -y.
-        [0.0, 0.0, _] => [0.0, -1.0],
+        [0.0, 0.0, _] => UNTURNED,
         [fx, fy, _] => [fx, fy],
     }
+}
+
+/// The way a placed object faces, made unit length; one never turned faces
+/// its model's -y.
+pub(crate) fn unit_facing(thing: &Thing) -> [f32; 2] {
+    let [fx, fy, _] = thing.facing;
+    let length = libm::hypotf(fx, fy);
+    match length > 0.0 {
+        true => [fx / length, fy / length],
+        false => UNTURNED,
+    }
+}
+
+/// What `ranges` gives organizations of `template`, or none.
+pub(crate) fn ranges_of(ranges: &HashMap<Id, Ranges>, template: &str) -> Ranges {
+    ranges.get(&Id::from(template)).copied().unwrap_or_default()
 }
 
 /// The player that owns a placed object, where the map records one.
@@ -344,6 +363,9 @@ pub struct Packs {
 /// them on the game's maps do.
 pub const UNPACKED_FACING: [f32; 2] = [0.0, -1.0];
 
+/// The way an object never turned faces: its model's -y.
+const UNTURNED: [f32; 2] = [0.0, -1.0];
+
 #[derive(Debug, Clone)]
 pub struct Member {
     /// Its object's id, as in [`Map::things`](crate::Map::things) for one
@@ -434,9 +456,7 @@ pub(crate) fn organizations(
 ) -> Vec<Organization> {
     let by_id: HashMap<u32, &Thing> = things.iter().map(|t| (t.id, t)).collect();
     // Trailers move but go with what tows them.
-    let towed: HashSet<u32> = things
-        .iter()
-        .flat_map(|t| t.organization().map_or(&[][..], |o| &o.members[..]))
+    let towed: HashSet<u32> = (things.iter().flat_map(Thing::members))
         .chain(things)
         .filter_map(Thing::towed)
         .collect();
@@ -453,18 +473,9 @@ pub(crate) fn organizations(
         }
         Some(member)
     };
-    let ranges = |template: &str| ranges.get(&Id::from(template)).copied().unwrap_or_default();
+    let ranges = |template: &str| ranges_of(ranges, template);
     // Ids no thing on the map has, for the members organizations have lost.
-    let members = things
-        .iter()
-        .flat_map(|t| t.organization().map_or(&[][..], |o| &o.members[..]));
-    let highest = things
-        .iter()
-        .chain(members)
-        .map(|t| t.id)
-        .max()
-        .unwrap_or(0);
-    let mut spare = highest + 1..;
+    let mut spare = crate::next_id(things)..;
     // A map's attachments are the ones its HQs list in their places.
     let attached: HashMap<u32, u32> = things
         .iter()
@@ -490,14 +501,7 @@ pub(crate) fn organizations(
                 .collect::<Option<Vec<_>>>()?;
             let facing = facing(t);
             let layout = layouts.get(&Id::from(stored.layout.as_str()));
-            let count = standing.len().max(1) as f32;
-            let sum = standing.iter().fold([0.0, 0.0], |[x, y], m| {
-                [x + m.position[0], y + m.position[1]]
-            });
-            let among = match standing.is_empty() {
-                true => [t.position[0], t.position[1]],
-                false => [sum[0] / count, sum[1] / count],
-            };
+            let among = centre(&standing).unwrap_or([t.position[0], t.position[1]]);
             // With the members it's lost, where the record says what they
             // were, so that they can be replaced.
             let mut lost = |p: &tgck::map::Position| {
@@ -759,10 +763,7 @@ impl Recruits {
     }
 
     fn ranges(&self, template: &str) -> Ranges {
-        self.ranges
-            .get(&Id::from(template))
-            .copied()
-            .unwrap_or_default()
+        ranges_of(&self.ranges, template)
     }
 
     /// The templates whose things are props.
@@ -773,15 +774,18 @@ impl Recruits {
 
     /// The blocking shape of each organization template.
     pub fn organization_shapes(&self) -> HashMap<Id, Shape> {
-        (self.components.keys())
-            .filter_map(|t| Some((t.clone(), self.bodies.get(t)?.shape)))
-            .collect()
+        self.organization_bodies(|b| b.shape)
     }
 
     /// The soft shape of each organization template.
     pub fn organization_soft(&self) -> HashMap<Id, Shape> {
+        self.organization_bodies(|b| b.soft)
+    }
+
+    /// What `of` takes from each organization template's body.
+    fn organization_bodies<T>(&self, of: impl Fn(&Body) -> T) -> HashMap<Id, T> {
         (self.components.keys())
-            .filter_map(|t| Some((t.clone(), self.bodies.get(t)?.soft)))
+            .filter_map(|t| Some((t.clone(), of(self.bodies.get(t)?))))
             .collect()
     }
 
@@ -811,7 +815,7 @@ impl Recruits {
     pub fn packings(&self) -> HashMap<Id, Packs> {
         let mut out = HashMap::new();
         for (building, truck) in &self.packs_into {
-            let Ok(raised) = self.raise(truck.as_str(), 0, 0, [0.0, 0.0], [0.0, -1.0]) else {
+            let Ok(raised) = self.raise_anywhere(truck.as_str()) else {
                 continue;
             };
             let (Some(_), Some(deployment)) = (&raised.unpacks, self.deployments.get(truck)) else {
@@ -911,11 +915,14 @@ impl Recruits {
     pub fn raisable(&self) -> HashMap<Id, Organization> {
         let templates = self.components.keys().chain(self.bodies.keys());
         templates
-            .filter_map(|t| {
-                let raised = self.raise(t.as_str(), 0, 0, [0.0, 0.0], [0.0, -1.0]);
-                Some((t.clone(), raised.ok()?))
-            })
+            .filter_map(|t| Some((t.clone(), self.raise_anywhere(t.as_str()).ok()?)))
             .collect()
+    }
+
+    /// [`Recruits::raise`]s an organization of `template` standing anywhere
+    /// and owned by nobody.
+    fn raise_anywhere(&self, template: &str) -> Result<Organization, String> {
+        self.raise(template, 0, 0, [0.0, 0.0], UNTURNED)
     }
 
     /// An organization of `template` owned by `owner`, standing in its starting
@@ -1013,7 +1020,7 @@ fn one_place(ranges: Ranges) -> Organization {
         template: Id::from(""),
         owner: 0,
         hq: None,
-        facing: [0.0, -1.0],
+        facing: UNTURNED,
         members: Vec::new(),
         formations: vec![Formation {
             id: String::new(),
@@ -1082,18 +1089,24 @@ fn arrange(places: &Places, members: usize) -> Option<(Vec<Formation>, usize, Op
     Some((formations, *formation, primary))
 }
 
+/// The members' average position; none for no members.
+fn centre(members: &[Member]) -> Option<[f32; 2]> {
+    let n = members.len() as f32;
+    let sum = (members.iter()).fold([0.0, 0.0], |[x, y], m| {
+        [x + m.position[0], y + m.position[1]]
+    });
+    (!members.is_empty()).then(|| [sum[0] / n, sum[1] / n])
+}
+
 /// Where the members stand from their average position.
 fn as_placed(members: &[Member], facing: [f32; 2]) -> Formation {
-    let n = members.len() as f32;
-    let (cx, cy) = members.iter().fold((0.0, 0.0), |(x, y), m| {
-        (x + m.position[0] / n, y + m.position[1] / n)
-    });
+    let centre = centre(members).unwrap_or_default();
     Formation {
         id: String::new(),
         aggressive: false,
         offsets: members
             .iter()
-            .map(|m| crate::to_local([cx, cy], facing, m.position))
+            .map(|m| crate::to_local(centre, facing, m.position))
             .collect(),
     }
 }
@@ -1102,6 +1115,25 @@ fn as_placed(members: &[Member], facing: [f32; 2]) -> Formation {
 mod tests {
     use super::*;
     use tgdata::Formation as LayoutFormation;
+
+    impl Default for Recruits {
+        fn default() -> Self {
+            Recruits {
+                components: HashMap::new(),
+                bodies: HashMap::new(),
+                fighters: Arc::default(),
+                layouts: Arc::default(),
+                ranges: HashMap::new(),
+                lists: HashMap::new(),
+                deployments: HashMap::new(),
+                deploy_points: HashMap::new(),
+                recruit_times: HashMap::new(),
+                packs_into: HashMap::new(),
+                settlements: HashMap::new(),
+                padding: BUILDING_PADDING,
+            }
+        }
+    }
 
     fn layout() -> Layout {
         // A front slot of two, an optional flank and the captain.
@@ -1320,16 +1352,8 @@ mod tests {
                 (Id::from("rifle"), body.clone()),
                 (Id::from("captain"), body),
             ]),
-            fighters: Arc::default(),
             layouts: Arc::new(HashMap::from([(Id::from("line"), layout())])),
-            ranges: HashMap::new(),
-            lists: HashMap::new(),
-            deployments: HashMap::new(),
-            deploy_points: HashMap::new(),
-            recruit_times: HashMap::new(),
-            packs_into: HashMap::new(),
-            settlements: HashMap::new(),
-            padding: BUILDING_PADDING,
+            ..Recruits::default()
         };
         assert_eq!(recruits.templates(), ["squad"]);
         // Facing +x, so the front's left-hand man stands on the +y side.
@@ -1367,7 +1391,6 @@ mod tests {
     #[test]
     fn trucks_raise_with_what_they_unpack_into() {
         let recruits = Recruits {
-            components: HashMap::new(),
             bodies: HashMap::from([
                 (
                     Id::from("truck"),
@@ -1401,9 +1424,6 @@ mod tests {
                     ..Fighter::default()
                 },
             )])),
-            layouts: Arc::default(),
-            ranges: HashMap::new(),
-            lists: HashMap::new(),
             deployments: HashMap::from([
                 (
                     Id::from("truck"),
@@ -1435,10 +1455,7 @@ mod tests {
                     deployment: [2.0, 6.0],
                 },
             )]),
-            recruit_times: HashMap::new(),
-            packs_into: HashMap::new(),
-            settlements: HashMap::new(),
-            padding: BUILDING_PADDING,
+            ..Recruits::default()
         };
         let mut truck = recruits
             .raise("truck", 1, 2, [0.0, 0.0], [0.0, 1.0])

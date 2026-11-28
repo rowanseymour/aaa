@@ -49,16 +49,11 @@ impl Area {
             _ => return None,
         };
         let [x, y, _] = thing.position;
-        let [fx, fy, _] = thing.facing;
-        let length = libm::hypotf(fx, fy);
         Some(Area {
             id: thing.id,
             name: area.name.clone(),
             position: [x, y],
-            facing: match length > 0.0 {
-                true => [fx / length, fy / length],
-                false => [0.0, -1.0],
-            },
+            facing: crate::units::unit_facing(thing),
             outline,
             radius: area.radius,
         })
@@ -108,23 +103,12 @@ impl Area {
     /// area's outline, turned to its facing; touching counts.
     pub fn touches(&self, thing: &Obstacle) -> bool {
         let outline = self.obstacle();
+        let soft = Obstacle::new(thing.position, thing.facing, thing.soft);
         match (thing.soft, outline.shape) {
             (Shape::Point, _) => outline.distance(thing.position) == 0.0,
             (Shape::Circle { radius }, _) => outline.distance(thing.position) <= radius,
-            (Shape::Rect { .. }, Shape::Rect { .. }) => {
-                let thing = Obstacle {
-                    shape: thing.soft,
-                    ..thing.clone()
-                };
-                thing.meets(&outline)
-            }
-            (Shape::Rect { .. }, _) => {
-                let thing = Obstacle {
-                    shape: thing.soft,
-                    ..thing.clone()
-                };
-                thing.distance(self.position) <= self.radius
-            }
+            (Shape::Rect { .. }, Shape::Rect { .. }) => soft.meets(&outline),
+            (Shape::Rect { .. }, _) => soft.distance(self.position) <= self.radius,
         }
     }
 
@@ -146,12 +130,7 @@ impl Area {
                 (crate::from_local(self.position, self.facing, middle), shape)
             }
         };
-        Obstacle {
-            position,
-            facing: self.facing,
-            shape,
-            soft: shape,
-        }
+        Obstacle::new(position, self.facing, shape)
     }
 }
 
@@ -160,12 +139,7 @@ mod tests {
     use super::*;
 
     fn at(position: [f32; 2], soft: Shape) -> Obstacle {
-        Obstacle {
-            position,
-            facing: [0.0, -1.0],
-            shape: soft,
-            soft,
-        }
+        Obstacle::new(position, [0.0, -1.0], soft)
     }
 
     /// A box 20 long and 2 deep, turned to lie along y.

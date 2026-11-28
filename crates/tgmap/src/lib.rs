@@ -7,6 +7,7 @@ mod cameras;
 #[cfg(test)]
 mod fixtures;
 mod ground;
+mod nearest;
 mod obstacle;
 mod outline;
 mod path_areas;
@@ -56,7 +57,7 @@ pub use units::{
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use tgck::map::{RuleValue, Sun, Terrain, Thing, Value};
+use tgck::map::{Rule, RuleValue, Sun, Terrain, Thing, Value};
 use tgdata::{GameData, Nation, RuleKind, RuleValues};
 
 pub struct Map {
@@ -129,12 +130,8 @@ pub struct StoredRules {
 }
 
 impl StoredRules {
-    /// The rules `map` stores, as `game`'s world rules read them.
-    fn read<R: std::io::Read + std::io::Seek>(
-        game: &GameData,
-        map: &mut tgck::Map<R>,
-    ) -> tgck::Result<StoredRules> {
-        let stored = map.rules()?.rules;
+    /// The rules a map stores, as `game`'s world rules read them.
+    fn new(game: &GameData, stored: &[Rule]) -> StoredRules {
         let mut out = StoredRules::default();
         for rule in game.lobby_rules() {
             let Some(found) = stored.iter().find(|r| Id::from(r.name.as_str()) == rule.id) else {
@@ -155,7 +152,7 @@ impl StoredRules {
                 out.fixed.push(rule.id.clone());
             }
         }
-        Ok(out)
+        out
     }
 }
 
@@ -189,7 +186,10 @@ impl Map {
         // Past every id the map has, kept or not, since triggers name things
         // by id.
         let next = next_id(&things);
-        let (mut players, teams) = read_sides(game, &mut map).map_err(err)?;
+        let stored_rules = map.rules().map_err(err)?.rules;
+        let header = map.header().map_err(err)?;
+        let (mut players, teams) =
+            read_sides(game, &mut map, &stored_rules, &header).map_err(err)?;
         let independent: HashSet<u32> = (players.iter())
             .filter(|p| p.independent)
             .map(|p| p.id)
@@ -199,8 +199,7 @@ impl Map {
         for thing in &mut things {
             let owner = owner(thing).filter(|o| !independent.contains(o));
             let nation = owner.and_then(|o| nations.get(&o));
-            let template = Id::from(thing.template.as_str());
-            if let Some(t) = nation.and_then(|n| n.placeholders.get(&template)) {
+            if let Some(t) = nation.and_then(|n| n.placeholders.get(&template_id(thing))) {
                 thing.template = t.to_string();
                 if let Some(settlement) = recruits.settlements.get(t) {
                     centres.push((thing.id, settlement.clone()));
@@ -211,18 +210,11 @@ impl Map {
         let mut warnings = Vec::new();
         // Without the triggers there's no telling what they need kept, so
         // nothing is cleared.
-        let triggers = match map.triggers() {
-            Ok(triggers) => Some(triggers),
-            Err(e) => {
-                warnings.push(format!("triggers: {e}"));
-                None
-            }
-        };
+        let triggers = or_warn(map.triggers().map(Some), "triggers", &mut warnings);
         let named = triggers.as_ref().map(Named::new);
         let bodies = &recruits.bodies;
-        let defined = |t: &Thing| bodies.contains_key(&Id::from(t.template.as_str()));
         retain(&mut things, |t| {
-            let keep = defined(t);
+            let keep = body_of(bodies, t).is_some();
             if !keep {
                 warnings.push(format!("{} {}: no such template", t.id, t.template));
             }
@@ -230,7 +222,7 @@ impl Map {
         });
         for thing in &mut things {
             snap(thing, bodies);
-            for member in members_mut(thing) {
+            for member in thing.members_mut().into_iter().flatten() {
                 snap(member, bodies);
             }
         }
@@ -292,20 +284,16 @@ impl Map {
             recruits.give_unpacks(r);
         }
         // A map with no string table names nothing of its own.
-        let strings = match map.string_table() {
-            Ok(table) => game.map_strings(&table),
-            Err(e) => {
-                warnings.push(format!("strings: {e}"));
-                Default::default()
-            }
-        };
-        let objectives = match map.objectives() {
-            Ok(o) => o.objectives,
-            Err(e) => {
-                warnings.push(format!("objectives: {e}"));
-                Vec::new()
-            }
-        };
+        let strings = or_warn(
+            map.string_table().map(|t| game.map_strings(&t)),
+            "strings",
+            &mut warnings,
+        );
+        let objectives = or_warn(
+            map.objectives().map(|o| o.objectives),
+            "objectives",
+            &mut warnings,
+        );
         let objectives = (objectives.into_iter())
             .map(|o| Objective {
                 text: strings.get(&o.text).cloned().unwrap_or(o.text),
@@ -338,9 +326,30 @@ impl Map {
             cameras,
             props,
             organization_soft: recruits.organization_soft(),
-            rules: StoredRules::read(game, &mut map).map_err(err)?,
+            rules: StoredRules::new(game, &stored_rules),
         })
     }
+}
+
+/// `result`'s value, or the default with why it's missing among `warnings`.
+fn or_warn<T: Default>(result: tgck::Result<T>, what: &str, warnings: &mut Vec<String>) -> T {
+    result.unwrap_or_else(|e| {
+        warnings.push(format!("{what}: {e}"));
+        T::default()
+    })
+}
+
+/// The template a thing is of.
+pub(crate) fn template_id(thing: &Thing) -> Id {
+    Id::from(thing.template.as_str())
+}
+
+/// The body of a thing's template, where the data has one.
+pub(crate) fn body_of<'a>(
+    bodies: &'a HashMap<Id, tgdata::Body>,
+    thing: &Thing,
+) -> Option<&'a tgdata::Body> {
+    bodies.get(&template_id(thing))
 }
 
 impl Map {
@@ -390,9 +399,8 @@ impl Map {
         let sun = &mut self.sun;
         (sun.diffuse, sun.ambient, sun.specular) =
             (preset.diffuse, preset.ambient, preset.specular);
-        sun.target_diffuse = preset.diffuse;
-        sun.target_ambient = preset.ambient;
-        sun.target_specular = preset.specular;
+        (sun.target_diffuse, sun.target_ambient, sun.target_specular) =
+            (preset.diffuse, preset.ambient, preset.specular);
         sun.color_fade_time = 0.0;
     }
 
@@ -466,10 +474,7 @@ fn founded(centres: &[(u32, Id)], buildings: &[Building], next: u32) -> Vec<Sett
 
 /// The id after the highest of `things` and their organizations' members.
 fn next_id(things: &[Thing]) -> u32 {
-    let members = things
-        .iter()
-        .flat_map(|t| t.organization())
-        .flat_map(|o| &o.members);
+    let members = things.iter().flat_map(Thing::members);
     let ids = things.iter().chain(members).map(|t| t.id);
     ids.max().map_or(1, |id| id + 1)
 }
@@ -488,7 +493,7 @@ fn roles<'a>(
         .filter_map(|t| Some(t.placed?.0))
         .collect();
     things.iter().map(move |t| {
-        let held = t.organization().map_or(&[][..], |o| &o.members[..]);
+        let held = t.members();
         let role = match t.id {
             id if crowded.contains(&id) => Role::Crowded,
             id if organization_ids.contains(&id) => Role::Organization,
@@ -539,10 +544,7 @@ fn take_buildings(
 
 /// Moves a thing whose template keeps it to the half-tile grid onto it.
 fn snap(thing: &mut Thing, bodies: &HashMap<Id, tgdata::Body>) {
-    if bodies
-        .get(&Id::from(thing.template.as_str()))
-        .is_some_and(|b| b.tile_locked)
-    {
+    if body_of(bodies, thing).is_some_and(|b| b.tile_locked) {
         let step = pathing::CELL_SIZE / 2.0;
         for c in &mut thing.position[..2] {
             *c = (*c / step).round() * step;
@@ -550,28 +552,11 @@ fn snap(thing: &mut Thing, bodies: &HashMap<Id, tgdata::Body>) {
     }
 }
 
-/// The members of a thing that's an organization.
-fn members_mut(thing: &mut Thing) -> &mut [Thing] {
-    organization_members(thing).map_or(&mut [], |m| &mut m[..])
-}
-
-fn organization_members(thing: &mut Thing) -> Option<&mut Vec<Thing>> {
-    use tgck::map::{Component, State};
-    let actor = thing.actor_mut()?;
-    let State::Decoded { components, .. } = &mut actor.state else {
-        return None;
-    };
-    components.iter_mut().find_map(|c| match c {
-        Component::Organization(o) => Some(&mut o.members),
-        _ => None,
-    })
-}
-
 /// Keeps the things, organizations' members among them, that `keep` picks.
 fn retain(things: &mut Vec<Thing>, mut keep: impl FnMut(&Thing) -> bool) {
     things.retain(|t| keep(t));
     for t in things {
-        if let Some(members) = organization_members(t) {
+        if let Some(members) = t.members_mut() {
             members.retain(|m| keep(m));
         }
     }
@@ -617,16 +602,10 @@ fn placed(things: &[Thing], bodies: &HashMap<Id, tgdata::Body>, pathing: &Pathin
     // if the group goes.
     let mut added: Vec<Tile> = Vec::new();
     let place = |t: &Thing, fixed: &mut Vec<Obstacle>, near: &mut Near, added: &mut Vec<_>| {
-        let Some(body) = bodies.get(&Id::from(t.template.as_str())) else {
+        let Some(body) = body_of(bodies, t) else {
             return Fit::Room;
         };
-        let [x, y, _] = t.position;
-        let o = Obstacle {
-            position: [x, y],
-            facing: units::facing(t),
-            shape: body.shape,
-            soft: body.soft,
-        };
+        let o = obstacle_of(t, body.shape, body.soft);
         if !pathing.on_map(&o) {
             return Fit::OffMap;
         }
@@ -656,7 +635,7 @@ fn placed(things: &[Thing], bodies: &HashMap<Id, tgdata::Body>, pathing: &Pathin
         Fit::Room
     };
     for t in things {
-        let members = t.organization().map_or(&[][..], |o| &o.members[..]);
+        let members = t.members();
         let group = std::iter::once(t).chain(members);
         let before = fixed.len();
         added.clear();
@@ -705,7 +684,7 @@ fn placed(things: &[Thing], bodies: &HashMap<Id, tgdata::Body>, pathing: &Pathin
 fn obstacles(things: &[Thing], bodies: &HashMap<Id, tgdata::Body>) -> Vec<(u32, Obstacle)> {
     buildings::standing(things)
         .filter_map(|(t, _)| {
-            let body = bodies.get(&Id::from(t.template.as_str()))?;
+            let body = body_of(bodies, t)?;
             let shape = body.blocking.filter(|_| body.fixed)?;
             Some((t.id, obstacle_of(t, shape, body.soft)))
         })
@@ -760,7 +739,7 @@ fn clearable(
     buildings::standing(things)
         .filter(|(t, _)| scenery.contains(&t.class) && !named.has(t))
         .filter_map(|(t, _)| {
-            let body = bodies.get(&Id::from(t.template.as_str()))?;
+            let body = body_of(bodies, t)?;
             if body.blocking.is_some() {
                 return None;
             }
@@ -900,7 +879,8 @@ impl Brief {
         let mut map = game.open_map(name)?;
         let err = |e: tgck::Error| format!("{name}: {e}");
         let header = map.header().map_err(err)?;
-        let (players, teams) = read_sides(game, &mut map).map_err(err)?;
+        let stored_rules = map.rules().map_err(err)?.rules;
+        let (players, teams) = read_sides(game, &mut map, &stored_rules, &header).map_err(err)?;
         let local = (header.players.iter())
             .find(|p| p.local == Some(true))
             .and_then(|l| players.iter().find(|p| p.name == l.kingdom))
@@ -918,7 +898,7 @@ impl Brief {
             size: header.size,
             players,
             teams,
-            rules: StoredRules::read(game, &mut map).map_err(err)?,
+            rules: StoredRules::new(game, &stored_rules),
         })
     }
 
@@ -934,19 +914,20 @@ pub fn sides(players: &[Player]) -> impl Iterator<Item = &Player> {
     players.iter().filter(|p| !p.independent)
 }
 
+/// The players and teams of `map`, whose world rules and header are
+/// `stored_rules` and `header`.
 fn read_sides<R: std::io::Read + std::io::Seek>(
     game: &GameData,
     map: &mut tgck::Map<R>,
+    stored_rules: &[Rule],
+    header: &tgck::map::MapHeader,
 ) -> tgck::Result<(Vec<Player>, Vec<Team>)> {
     let rules = game.economy_rules();
-    let default = map
-        .rules()?
-        .rules
-        .iter()
+    let default = (stored_rules.iter())
         .find(|r| r.name == "ResourceStockpileDefault")
         .and_then(|r| match r.value {
-            tgck::map::RuleValue::Float(v) => Some(v),
-            tgck::map::RuleValue::Int(v) => Some(v as f32),
+            RuleValue::Float(v) => Some(v),
+            RuleValue::Int(v) => Some(v as f32),
             _ => None,
         })
         .unwrap_or(rules.stockpile_default)
@@ -958,7 +939,7 @@ fn read_sides<R: std::io::Read + std::io::Seek>(
         &game.kingdom_colors(),
         default,
         rules.stockpiled().next().map_or("", Id::as_str),
-        &handicaps(&map.header()?.parameters.kingdoms),
+        &handicaps(&header.parameters.kingdoms),
     ))
 }
 
@@ -1486,21 +1467,8 @@ mod tests {
 
     #[test]
     fn placed_centres_bring_their_settlements_numbered_after_the_map() {
-        let centre = |id, owner| Building {
-            id,
-            template: "human_center_village".into(),
-            owner,
-            position: [0.0, 0.0],
-            facing: [0.0, -1.0],
-            fighter: Fighter::default(),
-            health: 1.0,
-            zone: None,
-            members: Vec::new(),
-            obstacle: None,
-            deploy: None,
-            organization: None,
-            awake: false,
-            stockpile: 0.0,
+        let centre = |id, owner| {
+            crate::fixtures::building(id, "human_center_village", owner, [0.0; 2], None)
         };
         let settlement = Id::from("human_settlement");
         // The centre at 9 had no room, so wasn't placed.
@@ -1516,26 +1484,9 @@ mod tests {
 
     #[test]
     fn buildings_taken_off_the_map_stop_blocking() {
-        let wall = |id, owner, x| Building {
-            id,
-            template: "wall".into(),
-            owner,
-            position: [x, 8.0],
-            facing: [0.0, -1.0],
-            fighter: Fighter::default(),
-            health: 1.0,
-            zone: None,
-            members: Vec::new(),
-            obstacle: Some(Obstacle {
-                position: [x, 8.0],
-                facing: [0.0, -1.0],
-                shape: Shape::Circle { radius: 1.0 },
-                soft: Shape::Circle { radius: 1.0 },
-            }),
-            deploy: None,
-            organization: None,
-            awake: false,
-            stockpile: 0.0,
+        let wall = |id, owner, x| {
+            let o = Obstacle::new([x, 8.0], [0.0, -1.0], Shape::Circle { radius: 1.0 });
+            crate::fixtures::building(id, "wall", owner, [x, 8.0], Some(o))
         };
         let mut buildings = vec![wall(1, 2, 4.0), wall(2, 3, 12.0)];
         let mut pathing = Pathing::uniform(8, Domain::Land);

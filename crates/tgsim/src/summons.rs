@@ -79,7 +79,7 @@ impl World {
     /// Whether a summon can be aimed at `at`: anywhere, or for one held
     /// to the main land, on a tile of it.
     pub(crate) fn summons_to(&self, summon: &Summon, at: [f32; 2]) -> bool {
-        let side = self.pathing.side();
+        let side = self.pathing.side;
         let tile = Tile::at(at).index(side);
         let main_land = self.main_land.get_or_init(|| self.find_main_land());
         !summon.main_land || tile.is_some_and(|t| main_land[t])
@@ -89,7 +89,7 @@ impl World {
     /// land tiles, joined along their sides, with the most tiles, the first
     /// found of the largest.
     fn find_main_land(&self) -> Vec<bool> {
-        let side = self.pathing.side();
+        let side = self.pathing.side;
         let tile = |i: usize| Tile {
             x: (i % side) as i32,
             y: (i / side) as i32,

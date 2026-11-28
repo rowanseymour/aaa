@@ -35,6 +35,26 @@ pub struct TileTerrains {
     terrains: Vec<TileTerrain>,
 }
 
+/// The variation each of `terrain`'s names is, where the data defines it.
+pub(crate) fn named<'a>(
+    terrain: &Terrain,
+    variations: &'a HashMap<Id, Variation>,
+) -> Vec<Option<&'a Variation>> {
+    (terrain.names.iter())
+        .map(|n| variations.get(&Id::from(n.as_str())))
+        .collect()
+}
+
+/// Each of `terrain`'s tiles with the variation its terrain is, where the
+/// data defines it.
+pub(crate) fn tile_variations<'a>(
+    terrain: &'a Terrain,
+    variations: &'a HashMap<Id, Variation>,
+) -> impl Iterator<Item = (&'a tgck::map::Tile, Option<&'a Variation>)> {
+    let named = named(terrain, variations);
+    (terrain.tiles.iter()).map(move |t| (t, named.get(usize::from(t.terrain)).copied().flatten()))
+}
+
 impl Default for TileTerrains {
     fn default() -> Self {
         TileTerrains::uniform(0, TileTerrain::default())
@@ -43,8 +63,7 @@ impl Default for TileTerrains {
 
 impl TileTerrains {
     pub fn new(terrain: &Terrain, variations: &HashMap<Id, Variation>) -> Self {
-        let named = terrain.names.iter().map(|n| {
-            let v = variations.get(&Id::from(n.as_str()));
+        let named = named(terrain, variations).into_iter().map(|v| {
             v.map_or_else(TileTerrain::default, |v| TileTerrain {
                 properties: v.properties.clone(),
                 mountain: matches!(v.kind, TerrainKind::Mountain { .. }),
