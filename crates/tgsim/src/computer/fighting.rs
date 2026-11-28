@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use tgmap::sai::Ego;
 
 use super::liking;
-use super::picture::Picture;
+use super::picture::{Picture, health_share, morale_share};
 use super::planner::{Goal, Key, Member, Planner, Wanted, Work};
 use crate::{Command, Order, Piece, Seen, Target, World};
 
@@ -340,38 +340,54 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
 /// The reactions between plans: pulling back from losing fights and
 /// setting units on enemies near the fights they were sent to.
 pub(super) fn react(planner: &mut Planner, world: &World, player: u32) -> Vec<Command> {
-    let ego = planner.ego().clone();
-    let reacting = &ego.reactive_ai;
-    let mut orders = Vec::new();
-    let owned = |r: usize| {
-        let o = &world.organizations[r];
-        o.owner == player && !o.arriving && !world.destroyed(r) && world.computer_may_order(r)
-    };
-    let enemy = |r: usize| {
-        let o = &world.organizations[r];
-        !o.arriving
-            && !world.destroyed(r)
-            && world.sides.relation(player, o.owner) == tgmap::Relation::Enemy
-    };
-    // Retreat from fights it's losing.
     let mut fighting: Vec<usize> = (planner.serving.keys())
         .filter_map(|m| match *m {
             Member::Organization(r) => Some(r),
             Member::AttackGroup(_) => None,
         })
-        .filter(|&r| owned(r))
+        .filter(|&r| owned(world, player, r))
         .collect();
     fighting.sort_unstable();
-    for &r in &fighting {
+    let mut orders = retreats(planner, world, player, &fighting);
+    // Back to the fight once healed.
+    let ego = planner.ego().clone();
+    let critical = ego.goal_engine.recover.critical_morale;
+    let most_health = ego.reactive_ai.unit_retreat_max_health;
+    planner.retreating.retain(|&r| {
+        if !owned(world, player, r) {
+            return false;
+        }
+        morale_share(world, r) <= critical || health_share(world, r) < most_health
+    });
+    orders.extend(pursuits(planner, world, player, &fighting));
+    orders
+}
+
+/// Whether `player` has the organization at `r` on the map to order.
+fn owned(world: &World, player: u32, r: usize) -> bool {
+    let o = &world.organizations[r];
+    o.owner == player && !o.arriving && !world.destroyed(r) && world.computer_may_order(r)
+}
+
+/// Whether the organization at `r` is an enemy of `player`'s on the map.
+fn enemy(world: &World, player: u32, r: usize) -> bool {
+    let o = &world.organizations[r];
+    !o.arriving
+        && !world.destroyed(r)
+        && world.sides.relation(player, o.owner) == tgmap::Relation::Enemy
+}
+
+/// Orders pulling those of `fighting` back from fights they're losing,
+/// to the nearest of their side's buildings that supplies.
+fn retreats(planner: &mut Planner, world: &World, player: u32, fighting: &[usize]) -> Vec<Command> {
+    let reacting = planner.ego().reactive_ai.clone();
+    let mut orders = Vec::new();
+    for &r in fighting {
         let o = &world.organizations[r];
         if o.engaged.is_empty() || planner.retreating.contains(&r) {
             continue;
         }
-        let (have, most) = world.survivors(r).fold((0.0, 0.0), |(h, m), u| {
-            (h + world.units[u].health, m + world.max_health(u))
-        });
-        let health = if most > 0.0 { have / most } else { 1.0 };
-        if health >= reacting.unit_retreat_max_health {
+        if health_share(world, r) >= reacting.unit_retreat_max_health {
             continue;
         }
         let theirs: f32 = (o.engaged.iter())
@@ -405,30 +421,18 @@ pub(super) fn react(planner: &mut Planner, world: &World, player: u32) -> Vec<Co
             orders.extend(run.filter(|c| world.check(player, c).is_ok()));
         }
     }
-    // Back to the fight once healed.
-    let critical = ego.goal_engine.recover.critical_morale;
-    planner.retreating.retain(|&r| {
-        if !owned(r) {
-            return false;
-        }
-        let o = &world.organizations[r];
-        let morale = if o.morale_max > 0.0 {
-            o.morale / o.morale_max
-        } else {
-            1.0
-        };
-        let (have, most) = world.survivors(r).fold((0.0, 0.0), |(h, m), u| {
-            (h + world.units[u].health, m + world.max_health(u))
-        });
-        let health = if most > 0.0 { have / most } else { 1.0 };
-        morale <= critical || health < reacting.unit_retreat_max_health
-    });
-    // Targets near the fights units were sent to.
+    orders
+}
+
+/// Orders setting those of `fighting` sent to attack or defend, and idle,
+/// on the nearest enemy they can see near the fight they were sent to.
+fn pursuits(planner: &Planner, world: &World, player: u32, fighting: &[usize]) -> Vec<Command> {
+    let attack_distance = planner.ego().reactive_ai.attack_distance;
     let seen = world.sees_units(player);
-    for &r in &fighting {
-        let fights = matches!(planner.serving_of(r), Some(Key::Attack(_) | Key::Defend(_)));
+    let mut orders = Vec::new();
+    for &r in fighting {
         let o = &world.organizations[r];
-        if !fights || planner.retreating.contains(&r) || !o.engaged.is_empty() {
+        if planner.retreating.contains(&r) || !o.engaged.is_empty() {
             continue;
         }
         if matches!(o.order, Order::Pursue(_)) {
@@ -443,11 +447,11 @@ pub(super) fn react(planner: &mut Planner, world: &World, player: u32) -> Vec<Co
             let at = world.centre(e);
             (world.regions.at(at))
                 .and_then(|g| steps[g])
-                .is_some_and(|s| s <= reacting.attack_distance)
+                .is_some_and(|s| s <= attack_distance)
         };
         let from = world.centre(r);
         let target = (0..world.organizations.len())
-            .filter(|&e| enemy(e) && world.survivors(e).any(|u| seen[u]) && near(e))
+            .filter(|&e| enemy(world, player, e) && world.survivors(e).any(|u| seen[u]) && near(e))
             .filter(|&e| world.organizations[e].unpacks.is_none() || world.full_value(e) > 0.0)
             .min_by(|&a, &b| {
                 crate::distance(world.centre(a), from)

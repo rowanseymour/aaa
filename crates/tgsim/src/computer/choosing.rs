@@ -104,75 +104,16 @@ impl<'p, 'w> Board<'p, 'w> {
                 _ => None,
             })
             .collect();
-        let linked = (0..n)
-            .map(|g| {
-                let (Work::Force { attack, .. }, Some(steps)) = (&goals[g].work, &steps[g]) else {
-                    return Vec::new();
-                };
-                let near = |h: usize| match goals[h].work {
-                    Work::Force {
-                        region, attack: a, ..
-                    } => {
-                        a == *attack
-                            && steps[region].is_some_and(|s| s <= combat.linked_region_distance)
-                    }
-                    _ => false,
-                };
-                (0..n).filter(|&h| h != g && near(h)).collect()
-            })
-            .collect();
+        let linked = linked_goals(&goals, &steps, combat);
         let airfields = air::airfields(picture);
         let reaches = bombard_reaches(picture);
         let all: Vec<Member> = (picture.organizations.iter())
             .map(|&r| Member::Organization(r))
             .chain(airfields.iter().map(|&(b, _)| Member::AttackGroup(b)))
             .collect();
-        let units: Vec<Facts> = (all.iter())
-            .map(|&m| match m {
-                Member::Organization(r) => {
-                    let builder = !world.buildable(r).is_empty();
-                    // Builders count for little in a fight.
-                    let share = match builder {
-                        true => combat.penalty_to_builder_cv,
-                        false => 1.0,
-                    };
-                    Facts {
-                        strength: world.full_value(r) * share,
-                        builder,
-                        region: picture.region(world.centre(r)),
-                    }
-                }
-                Member::AttackGroup(b) => Facts {
-                    strength: 0.0,
-                    builder: false,
-                    region: picture.region(world.buildings[b].position),
-                },
-            })
-            .collect();
+        let units = member_facts(picture, combat, &all);
         let slot = (all.iter().enumerate()).map(|(i, &m)| (m, i)).collect();
-        let fits = (goals.iter())
-            .map(|goal| match &goal.work {
-                Work::Force { region, .. } => (all.iter())
-                    .map(|&m| fight_fit(planner, picture, goal, *region, m))
-                    .collect(),
-                Work::Explore { to } => match picture.region(*to) {
-                    Some(region) => (all.iter())
-                        .map(|&m| explore_fit(planner, picture, goal, region, m))
-                        .collect(),
-                    None => vec![Fit::default(); all.len()],
-                },
-                Work::AirAttack { at, .. } => (all.iter())
-                    .map(|&m| air_fit(planner, picture, goal, *at, &airfields, m))
-                    .collect(),
-                Work::Bombard { target, at, seen } => {
-                    let shelled = shelled(*target, *at, *seen);
-                    (all.iter())
-                        .map(|&m| bombard_fit(planner, picture, goal, shelled, *at, &reaches, m))
-                        .collect()
-                }
-                _ => Vec::new(),
-            })
-            .collect();
+        let fits = goal_fits(planner, picture, &goals, &all, &airfields, &reaches);
         let mut board = Board {
             planner,
             picture,
@@ -543,10 +484,101 @@ impl<'p, 'w> Board<'p, 'w> {
         }
     }
 
+    /// The orders that carry out goal `g`, those the match would take,
+    /// and what it sends an air attack on, if it does.
+    fn orders_for(&self, g: usize) -> (Vec<Command>, Option<Piece>) {
+        let (picture, goal) = (self.picture, &self.goals[g]);
+        let world = picture.world;
+        let mut given: Vec<Command> = Vec::new();
+        let mut sent_at = None;
+        match &goal.work {
+            Work::Order(command) => given.push(command.clone()),
+            Work::Orders(commands) => given.extend(commands.iter().cloned()),
+            Work::Unit { order, .. } => given.extend(order.iter().cloned()),
+            Work::Force { to, attack, .. } => {
+                for (m, r) in organizations(&self.members[g]) {
+                    let again = self.planner.serving.get(&m) == Some(&goal.key)
+                        && crate::distance(world.destination(r), *to) <= STILL_HEADED;
+                    if again {
+                        continue;
+                    }
+                    given.push(match attack {
+                        true => Command::Attack {
+                            organization: r,
+                            to: *to,
+                        },
+                        false => Command::Move {
+                            organization: r,
+                            to: *to,
+                        },
+                    });
+                }
+            }
+            Work::Explore { to } => {
+                for (m, r) in organizations(&self.members[g]) {
+                    let again = self.planner.serving.get(&m) == Some(&goal.key)
+                        && crate::distance(world.destination(r), *to) <= STILL_HEADED * 4.0;
+                    if !again {
+                        given.push(Command::Explore {
+                            organization: r,
+                            to: *to,
+                        });
+                    }
+                }
+            }
+            Work::Bombard { target, at, seen } => {
+                let target = shelled(*target, *at, *seen);
+                for (_, r) in organizations(&self.members[g]) {
+                    let already = world.organizations[r].bombard;
+                    if already.is_some_and(|b| b.target == target) {
+                        continue;
+                    }
+                    given.push(Command::Bombard {
+                        organization: r,
+                        target,
+                    });
+                }
+            }
+            Work::AirAttack { target, at, seen } => {
+                // It waits to strike again whether or not the airfield
+                // sends anything.
+                sent_at = Some(*target);
+                for &m in &self.members[g] {
+                    let Member::AttackGroup(b) = m else { continue };
+                    if !world.buildings[b].escort {
+                        given.push(Command::Escort {
+                            building: b,
+                            on: true,
+                        });
+                    }
+                    given.push(Command::AirAttack {
+                        building: b,
+                        at: *at,
+                        on: seen.then_some(*target),
+                    });
+                }
+            }
+        }
+        // Orders the match would refuse, such as to a unit routing, are
+        // left out.
+        given.retain(|c| world.check(picture.player, c).is_ok());
+        // Several of its regiments are ordered as a group, as a person
+        // would with Group Behavior on.
+        let mut ordered: Vec<usize> = given.iter().filter_map(crate::commands::ordered).collect();
+        ordered.sort_unstable();
+        ordered.dedup();
+        if ordered.len() >= 2 {
+            given = vec![Command::Group {
+                orders: given,
+                selection: None,
+            }];
+        }
+        (given, sent_at)
+    }
+
     /// The orders of the goals carried out, highest-ranked first.
     fn carry_out(self) -> Chosen {
         let picture = self.picture;
-        let world = picture.world;
         let mut order: Vec<usize> = (0..self.goals.len())
             .filter(|&g| self.rank[g] > 0.0)
             .collect();
@@ -557,94 +589,10 @@ impl<'p, 'w> Board<'p, 'w> {
         let mut struck = Vec::new();
         for g in order {
             let goal = &self.goals[g];
-            let mut given: Vec<Command> = Vec::new();
-            let mut sent_at = None;
             for &r in &self.members[g] {
                 serving.insert(r, goal.key.clone());
             }
-            match &goal.work {
-                Work::Order(command) => given.push(command.clone()),
-                Work::Orders(commands) => given.extend(commands.iter().cloned()),
-                Work::Unit { order, .. } => given.extend(order.iter().cloned()),
-                Work::Force { to, attack, .. } => {
-                    for (m, r) in organizations(&self.members[g]) {
-                        let again = self.planner.serving.get(&m) == Some(&goal.key)
-                            && crate::distance(world.destination(r), *to) <= STILL_HEADED;
-                        if again {
-                            continue;
-                        }
-                        given.push(match attack {
-                            true => Command::Attack {
-                                organization: r,
-                                to: *to,
-                            },
-                            false => Command::Move {
-                                organization: r,
-                                to: *to,
-                            },
-                        });
-                    }
-                }
-                Work::Explore { to } => {
-                    for (m, r) in organizations(&self.members[g]) {
-                        let again = self.planner.serving.get(&m) == Some(&goal.key)
-                            && crate::distance(world.destination(r), *to) <= STILL_HEADED * 4.0;
-                        if !again {
-                            given.push(Command::Explore {
-                                organization: r,
-                                to: *to,
-                            });
-                        }
-                    }
-                }
-                Work::Bombard { target, at, seen } => {
-                    let target = shelled(*target, *at, *seen);
-                    for (_, r) in organizations(&self.members[g]) {
-                        let already = world.organizations[r].bombard;
-                        if already.is_some_and(|b| b.target == target) {
-                            continue;
-                        }
-                        given.push(Command::Bombard {
-                            organization: r,
-                            target,
-                        });
-                    }
-                }
-                Work::AirAttack { target, at, seen } => {
-                    // It waits to strike again whether or not the airfield
-                    // sends anything.
-                    sent_at = Some(*target);
-                    for &m in &self.members[g] {
-                        let Member::AttackGroup(b) = m else { continue };
-                        if !world.buildings[b].escort {
-                            given.push(Command::Escort {
-                                building: b,
-                                on: true,
-                            });
-                        }
-                        given.push(Command::AirAttack {
-                            building: b,
-                            at: *at,
-                            on: seen.then_some(*target),
-                        });
-                    }
-                }
-            }
-            // Orders the match would refuse, such as to a unit routing, are
-            // left out.
-            given.retain(|c| world.check(picture.player, c).is_ok());
-            // Several of its regiments are ordered as a group, as a person
-            // would with Group Behavior on.
-            let mut ordered: Vec<usize> =
-                given.iter().filter_map(crate::commands::ordered).collect();
-            ordered.sort_unstable();
-            ordered.dedup();
-            if ordered.len() >= 2 {
-                given = vec![Command::Group {
-                    orders: given,
-                    selection: None,
-                }];
-            }
+            let (given, sent_at) = self.orders_for(g);
             log::debug!(
                 "{}: {} {:?} at {:.0}, costing {:.0}, units {:?}, {} orders",
                 picture.player,
@@ -752,6 +700,93 @@ fn shelled(target: Piece, at: [f32; 2], seen: bool) -> Shelled {
         (_, true) | (Piece::Building(_), false) => Shelled::Thing(target),
         (Piece::Organization(_), false) => Shelled::Place(at),
     }
+}
+/// For each goal, the others its fight is linked to: those on the same
+/// side of an attack whose regions are near enough its own, by `steps`.
+fn linked_goals(
+    goals: &[Goal],
+    steps: &[Option<Vec<Option<u32>>>],
+    combat: &tgmap::sai::Combat,
+) -> Vec<Vec<usize>> {
+    let n = goals.len();
+    (0..n)
+        .map(|g| {
+            let (Work::Force { attack, .. }, Some(steps)) = (&goals[g].work, &steps[g]) else {
+                return Vec::new();
+            };
+            let near = |h: usize| match goals[h].work {
+                Work::Force {
+                    region, attack: a, ..
+                } => {
+                    a == *attack
+                        && steps[region].is_some_and(|s| s <= combat.linked_region_distance)
+                }
+                _ => false,
+            };
+            (0..n).filter(|&h| h != g && near(h)).collect()
+        })
+        .collect()
+}
+
+/// What each of `all` brings to a goal.
+fn member_facts(picture: &Picture, combat: &tgmap::sai::Combat, all: &[Member]) -> Vec<Facts> {
+    let world = picture.world;
+    (all.iter())
+        .map(|&m| match m {
+            Member::Organization(r) => {
+                let builder = !world.buildable(r).is_empty();
+                // Builders count for little in a fight.
+                let share = match builder {
+                    true => combat.penalty_to_builder_cv,
+                    false => 1.0,
+                };
+                Facts {
+                    strength: world.full_value(r) * share,
+                    builder,
+                    region: picture.region(world.centre(r)),
+                }
+            }
+            Member::AttackGroup(b) => Facts {
+                strength: 0.0,
+                builder: false,
+                region: picture.region(world.buildings[b].position),
+            },
+        })
+        .collect()
+}
+
+/// How well each of `all` fits each goal.
+fn goal_fits(
+    planner: &Planner,
+    picture: &Picture,
+    goals: &[Goal],
+    all: &[Member],
+    airfields: &[(usize, f32)],
+    reaches: &HashMap<usize, f32>,
+) -> Vec<Vec<Fit>> {
+    (goals.iter())
+        .map(|goal| match &goal.work {
+            Work::Force { region, .. } => (all.iter())
+                .map(|&m| fight_fit(planner, picture, goal, *region, m))
+                .collect(),
+            Work::Explore { to } => match picture.region(*to) {
+                Some(region) => (all.iter())
+                    .map(|&m| explore_fit(planner, picture, goal, region, m))
+                    .collect(),
+                None => vec![Fit::default(); all.len()],
+            },
+            Work::AirAttack { at, .. } => (all.iter())
+                .map(|&m| air_fit(planner, picture, goal, *at, airfields, m))
+                .collect(),
+            Work::Bombard { target, at, seen } => {
+                let shelled = shelled(*target, *at, *seen);
+                (all.iter())
+                    .map(|&m| bombard_fit(planner, picture, goal, shelled, *at, reaches, m))
+                    .collect()
+            }
+            _ => Vec::new(),
+        })
+        .collect()
 }
 
 /// How far a thing can be from each of its side's organizations that

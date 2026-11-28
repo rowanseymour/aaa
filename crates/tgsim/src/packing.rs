@@ -60,109 +60,7 @@ impl World {
     /// unpacks or gives up at once.
     pub(crate) fn unpack(&mut self) {
         for r in 0..self.organizations.len() {
-            let Some((_, facing)) = self.organizations[r].unpack_at else {
-                continue;
-            };
-            if self.destroyed(r) {
-                self.organizations[r].unpack_at = None;
-                continue;
-            }
-            let lone = self.lone(r);
-            let look = (self.ticks + r as u64).is_multiple_of(u64::from(LOOK));
-            // Still on its way, its leader stopped short or not.
-            let on_way = self.organizations[r].route_end.is_some();
-            if self.underway(r) || on_way || !(lone || look) {
-                continue;
-            }
-            let organization = &self.organizations[r];
-            let truck = match lone {
-                true => organization.units.first(),
-                false => organization.primary.and_then(|p| organization.units.get(p)),
-            };
-            let truck = truck.copied().filter(|&u| self.units[u].alive());
-            let Some(unpacks) = organization.unpacks.clone() else {
-                self.organizations[r].unpack_at = None;
-                continue;
-            };
-            // With no truck in its slot, lost on the way, nothing unpacks,
-            // and it says so at once.
-            let Some(truck) = truck else {
-                self.cannot_unpack(r);
-                continue;
-            };
-            let Some((at, _)) = organization.unpack_at else {
-                continue;
-            };
-            // It unpacks where its truck has stopped, once it's where it
-            // was sent.
-            let stop = [at[0] + unpacks.offset[0], at[1] + unpacks.offset[1]];
-            let here = self.units[truck].position;
-            let at = [here[0] - unpacks.offset[0], here[1] - unpacks.offset[1]];
-            // A lone truck has to get right there; a regiment within reach.
-            let there = match lone {
-                true => within(here, stop, EXACT_REACH),
-                false => within(organization.position, stop, ARRIVAL_REACH),
-            };
-            let room = there && self.room_to_unpack(&unpacks, at, facing);
-            let asked = organization.unpack_again.unwrap_or(0);
-            if there && !room && !lone && asked < UNPACK_ASKS {
-                self.organizations[r].unpack_again = Some(asked + 1);
-                continue;
-            }
-            let organization = &mut self.organizations[r];
-            organization.unpack_at = None;
-            organization.unpack_again = None;
-            if !room {
-                self.cannot_unpack(r);
-                continue;
-            }
-            let truck_id = self.units[truck].id;
-            // It keeps the share of its health it had as a truck.
-            let health = self
-                .survivors(r)
-                .filter(|&u| self.units[u].fighter.is_some())
-                .map(|u| self.units[u].health / self.max_health(u))
-                .fold(1.0_f32, f32::min);
-            for u in self.organizations[r].units.clone() {
-                let unit = &mut self.units[u];
-                if unit.alive() {
-                    unit.left = Some(Left::Unpacked(self.ticks));
-                    unit.halt();
-                    unit.target = None;
-                }
-            }
-            let mut building = unpacks.building;
-            // The truck and its building are one thing to the player, so
-            // it keeps its id and its place in the truck's organization.
-            building.id = truck_id;
-            building.owner = self.organizations[r].owner;
-            building.position = at;
-            building.facing = facing;
-            building.health = health;
-            if let Some(o) = &mut building.obstacle {
-                o.position = at;
-                o.facing = facing;
-                self.pathing.block(o);
-                self.clear_under(o);
-            }
-            let b = self.buildings.len();
-            self.organizations[r].unpacked_into = Some(b);
-            // A building has no use for orders queued behind its unpack.
-            self.organizations[r].queue.clear();
-            self.refigure_morale(r, true);
-            // It keeps the truck's number rather than taking one.
-            self.push_buildings(std::slice::from_ref(&building), false);
-            self.buildings[b].number = self.organizations[r].number;
-            log::debug!(
-                "{} {} unpacking into {}",
-                self.organizations[r].template,
-                truck_id,
-                building.template
-            );
-            self.buildings[b].unpacked_from = Some(r);
-            self.empty_hangar(b);
-            let ticks = ticks_in(unpacks.seconds);
-            self.buildings[b].unpacking = Some((self.ticks, self.ticks + ticks));
+            self.unpack_regiment(r);
         }
         for b in 0..self.buildings.len() {
             let building = &mut self.buildings[b];
@@ -181,6 +79,124 @@ impl World {
                 self.pack_up(b);
             }
         }
+    }
+
+    /// Unpacks the organization at `r` if it's been sent to unpack and has
+    /// got there, or calls it off, as [`World::unpack`] has it.
+    fn unpack_regiment(&mut self, r: usize) {
+        let Some((sent, facing)) = self.organizations[r].unpack_at else {
+            return;
+        };
+        if self.destroyed(r) {
+            self.organizations[r].unpack_at = None;
+            return;
+        }
+        let lone = self.lone(r);
+        let look = (self.ticks + r as u64).is_multiple_of(u64::from(LOOK));
+        // Still on its way, its leader stopped short or not.
+        let on_way = self.organizations[r].route_end.is_some();
+        if self.underway(r) || on_way || !(lone || look) {
+            return;
+        }
+        let organization = &self.organizations[r];
+        let truck = match lone {
+            true => organization.units.first(),
+            false => organization.primary.and_then(|p| organization.units.get(p)),
+        };
+        let truck = truck.copied().filter(|&u| self.units[u].alive());
+        let Some(unpacks) = organization.unpacks.clone() else {
+            self.organizations[r].unpack_at = None;
+            return;
+        };
+        // With no truck in its slot, lost on the way, nothing unpacks, and
+        // it says so at once.
+        let Some(truck) = truck else {
+            self.cannot_unpack(r);
+            return;
+        };
+        // It unpacks where its truck has stopped, once it's where it was
+        // sent.
+        let stop = [sent[0] + unpacks.offset[0], sent[1] + unpacks.offset[1]];
+        let here = self.units[truck].position;
+        let at = [here[0] - unpacks.offset[0], here[1] - unpacks.offset[1]];
+        // A lone truck has to get right there; a regiment within reach.
+        let there = match lone {
+            true => within(here, stop, EXACT_REACH),
+            false => within(organization.position, stop, ARRIVAL_REACH),
+        };
+        let room = there && self.room_to_unpack(&unpacks, at, facing);
+        let asked = organization.unpack_again.unwrap_or(0);
+        if there && !room && !lone && asked < UNPACK_ASKS {
+            self.organizations[r].unpack_again = Some(asked + 1);
+            return;
+        }
+        let organization = &mut self.organizations[r];
+        organization.unpack_at = None;
+        organization.unpack_again = None;
+        if !room {
+            self.cannot_unpack(r);
+            return;
+        }
+        self.unpack_into(r, truck, unpacks, at, facing);
+    }
+
+    /// Takes the organization at `r`, its truck the unit at `truck`, off
+    /// the map for the building it `unpacks` into, at `at` facing `facing`.
+    fn unpack_into(
+        &mut self,
+        r: usize,
+        truck: usize,
+        unpacks: Unpacks,
+        at: [f32; 2],
+        facing: [f32; 2],
+    ) {
+        let truck_id = self.units[truck].id;
+        // It keeps the share of its health it had as a truck.
+        let health = self
+            .survivors(r)
+            .filter(|&u| self.units[u].fighter.is_some())
+            .map(|u| self.units[u].health / self.max_health(u))
+            .fold(1.0_f32, f32::min);
+        for u in self.organizations[r].units.clone() {
+            let unit = &mut self.units[u];
+            if unit.alive() {
+                unit.left = Some(Left::Unpacked(self.ticks));
+                unit.halt();
+                unit.target = None;
+            }
+        }
+        let mut building = unpacks.building;
+        // The truck and its building are one thing to the player, so
+        // it keeps its id and its place in the truck's organization.
+        building.id = truck_id;
+        building.owner = self.organizations[r].owner;
+        building.position = at;
+        building.facing = facing;
+        building.health = health;
+        if let Some(o) = &mut building.obstacle {
+            o.position = at;
+            o.facing = facing;
+            self.pathing.block(o);
+            self.clear_under(o);
+        }
+        let b = self.buildings.len();
+        self.organizations[r].unpacked_into = Some(b);
+        // A building has no use for orders queued behind its unpack.
+        self.organizations[r].queue.clear();
+        self.refigure_morale(r, true);
+        // It keeps the truck's number rather than taking one.
+        self.push_buildings(std::slice::from_ref(&building), false);
+        self.buildings[b].number = self.organizations[r].number;
+        log::debug!(
+            "{} {} unpacking into {}",
+            self.organizations[r].template,
+            truck_id,
+            building.template
+        );
+        self.buildings[b].unpacked_from = Some(r);
+        self.empty_hangar(b);
+        let ticks = ticks_in(unpacks.seconds);
+        self.buildings[b].unpacking = Some((self.ticks, self.ticks + ticks));
     }
 
     /// Calls off the organization at `r`'s unpacking, telling its player it
