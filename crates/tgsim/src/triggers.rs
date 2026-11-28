@@ -12,7 +12,7 @@ use tgmap::{Id, Shape};
 use crate::scripted::Aim;
 use crate::targets::Thing;
 use crate::views::{self, Pace, View};
-use crate::{Notice, Piece, Refused, SECOND, Standing, State, TICK, World};
+use crate::{Notice, Piece, Refused, SECOND, Standing, State, TICK, World, ticks_in};
 
 /// Where a trigger stands in the match.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -174,7 +174,7 @@ impl Triggers {
         };
         let switch = |t: &Trigger| Switch {
             active: t.active,
-            activated: (t.activation_time.max(0.0) / TICK).round() as u64,
+            activated: ticks_in(t.activation_time.max(0.0)),
         };
         for trigger in &t.triggers {
             let elements = (trigger.events.iter())
@@ -1230,13 +1230,10 @@ impl World {
         if self.dying(t) {
             return false;
         }
-        let ticks = self.ticks;
         match t {
             Thing::Unit(u) => {
                 self.units[u].struck = None;
-                self.units[u].die(ticks);
-                self.mourn(u);
-                self.lost_member(u);
+                self.kill(u);
             }
             Thing::Organization(r) => {
                 self.organizations[r].struck = None;
@@ -1504,8 +1501,8 @@ mod tests {
     use crate::experience::regiment_tests::veterans;
     use crate::heroes::tests::pool;
     use crate::targets::Thing;
-    use crate::testing::run;
     use crate::testing::{at_war, battle, soldier};
+    use crate::testing::{move_to, run};
     use crate::{Notice, Outcome, Pace, View, World};
     use tgmap::Id;
 
@@ -3157,14 +3154,7 @@ mod tests {
     #[test]
     fn locking_stops_everything_until_unlocked_or_ordered() {
         let mut w = foes();
-        w.apply(
-            2,
-            crate::Command::Move {
-                organization: 1,
-                to: [30.0, 0.0],
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 2, 1, [30.0, 0.0]);
         assert!(w.carry_out(&element("actors_lock", vec![])));
         assert!(w.locked(1) && w.locked(2) && w.locked(3) && w.locked(4));
         run(&mut w, 5.0);
@@ -3215,14 +3205,7 @@ mod tests {
     #[test]
     fn switching_off_a_sides_computer_control_stops_its_things() {
         let mut w = foes();
-        w.apply(
-            2,
-            crate::Command::Move {
-                organization: 1,
-                to: [30.0, 0.0],
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 2, 1, [30.0, 0.0]);
         let off = element("sai_disabled_for_kingdom", vec![kingdom(2)]);
         assert!(w.carry_out(&off));
         assert!(!w.computer_may_play(2) && !w.computer_may_order(1));

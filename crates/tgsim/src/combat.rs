@@ -10,7 +10,7 @@ use crate::abilities::Rating;
 use crate::value::MULTIPLY_FLOOR;
 use crate::{
     Footing, LANDINGS_KEPT, Landing, Order, Piece, Projectile, Relation, State, TICK, Target,
-    TurretAim, World, bounding_radius, distance, supply, targets::User, wrap,
+    TurretAim, World, bounding_radius, distance, supply, targets::User, ticks_in, wrap,
 };
 
 /// The most seconds a unit waiting to use an ability goes before deciding
@@ -659,7 +659,7 @@ impl World {
             unit.halt();
         }
         if pick.rating == Rating::Wait {
-            let most = (WAIT_SECONDS / TICK).round() as u64;
+            let most = ticks_in(WAIT_SECONDS);
             self.units[u].busy = self.ticks + self.recharged_in(u, pick.weapon, most);
             return;
         }
@@ -696,7 +696,7 @@ impl World {
         let weapon = fighter.weapons[w].clone();
         unit.shot = Some((self.ticks, w));
         unit.fired_ago[w] = 0.0;
-        unit.busy = self.ticks + (weapon.choice.lasts / TICK).round() as u64;
+        unit.busy = self.ticks + ticks_in(weapon.choice.lasts);
         self.play_once(u, weapon.animation.as_deref());
         self.units[u].fired_in_fight = true;
         self.shoot(Target::Unit(u), w, &weapon, aimed, bombard, hits, launched);
@@ -907,7 +907,7 @@ impl World {
     /// that killed its unit still counts as that unit's last hit.
     fn strike_down(&mut self, hit: Hit, follows: bool) -> bool {
         let ticks = self.ticks;
-        let window = (self.rules.siege_seconds / TICK).round() as u64;
+        let window = ticks_in(self.rules.siege_seconds);
         let filters = &self.rules.damage_filters;
         let struck = Struck {
             from: hit.from,
@@ -963,7 +963,7 @@ impl World {
                     && hit.amount > 0.0
                 {
                     building.struck = Some(struck);
-                    let held = (held / TICK).round() as u64;
+                    let held = ticks_in(held);
                     besiege(&mut building.besieged, ticks + window.max(held));
                 }
                 building.health -= hit.amount;

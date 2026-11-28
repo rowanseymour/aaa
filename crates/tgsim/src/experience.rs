@@ -4,9 +4,11 @@
 
 use tgmap::{CombatEffect, Id, Operation};
 
-use crate::supply::BEAT;
+use crate::supply::on_beat;
 use crate::value::MULTIPLY_FLOOR;
-use crate::{LANDINGS_KEPT, Notice, Piece, Refused, Relation, SECOND, Struck, TICK, Target, World};
+use crate::{
+    LANDINGS_KEPT, Notice, Piece, Refused, Relation, SECOND, Struck, TICK, Target, World, ticks_in,
+};
 
 /// Gains smaller than this are dropped.
 const LEAST_GAIN: f32 = 0.0001;
@@ -399,7 +401,7 @@ impl World {
     /// one.
     pub(crate) fn killer(&self, struck: Option<Struck>, owner: u32) -> Option<Target> {
         let struck = struck?;
-        let window = (self.rules.kill_credit_seconds / TICK).round() as u64;
+        let window = ticks_in(self.rules.kill_credit_seconds);
         let recent = self.ticks - struck.at <= window;
         let enemy = self.sides.relation(struck.by, owner) == Relation::Enemy;
         struck.from.filter(|_| recent && enemy)
@@ -470,7 +472,7 @@ impl World {
     /// a second of staying engaged earns it.
     pub(crate) fn keep_experience(&mut self) {
         for r in 0..self.organizations.len() {
-            if !(self.ticks + r as u64).is_multiple_of(BEAT) {
+            if !on_beat(self.ticks, r) {
                 continue;
             }
             let organization = &self.organizations[r];
@@ -1077,26 +1079,8 @@ pub(crate) mod regiment_tests {
         let mut m = member(10, [30.0, 30.0], 2.0);
         m.fighter = Some(soldier(Vec::new()));
         let organization = tgmap::Organization {
-            hq: None,
-            id: 9,
-            template: "squad".into(),
-            owner: 1,
-            facing: [0.0, 1.0],
-            members: vec![m],
-            formations: vec![tgmap::Formation {
-                id: "line".into(),
-                offsets: vec![[0.0, 0.0]],
-                aggressive: false,
-            }],
-            formation: 0,
-            combat: None,
-            operational_range: None,
-            control_range: None,
-            primary: None,
-            morale: 1.0,
             experience: 25.0,
-            efficiency: None,
-            unpacks: None,
+            ..organization(9, "squad", 1, m)
         };
         let r = w.push_organization(&organization, false);
         assert_eq!(w.organizations[r].level, 2);

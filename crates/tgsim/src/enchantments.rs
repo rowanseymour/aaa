@@ -5,9 +5,9 @@ use tgmap::{CombatEffect, Enchantment, Id};
 
 use crate::combat::{Hit, caught, damage, resistance};
 use crate::strikes::Incoming;
-use crate::supply::BEAT;
+use crate::supply::on_beat;
 use crate::targets::{Thing, User};
-use crate::{Held, Piece, Refused, Relation, TICK, Target, World, bounding_radius};
+use crate::{Held, Piece, Refused, Relation, Target, World, bounding_radius, ticks_in};
 
 impl World {
     /// Carries out `player`'s enchantment `operation`, aimed at `at` or
@@ -28,7 +28,7 @@ impl World {
             self.incoming.push(Incoming {
                 by: player,
                 operation: operation.clone(),
-                lands: self.ticks + (e.delay / TICK).round() as u64,
+                lands: self.ticks + ticks_in(e.delay),
                 at,
                 on,
             });
@@ -157,7 +157,7 @@ impl World {
         {
             return;
         }
-        let until = self.ticks + (seconds / TICK).round() as u64;
+        let until = self.ticks + ticks_in(seconds);
         let Some(timed) = self.timed_mut(t) else {
             return;
         };
@@ -231,7 +231,7 @@ impl World {
     /// technologies do it.
     pub(crate) fn keep_enchantments(&mut self) {
         let ticks = self.ticks;
-        let due = |i: usize| (ticks + i as u64).is_multiple_of(BEAT);
+        let due = |i: usize| on_beat(ticks, i);
         for r in (0..self.organizations.len()).filter(|&r| due(r)) {
             self.organizations[r].properties.retain(|h| h.until > ticks);
         }
@@ -239,13 +239,13 @@ impl World {
             self.buildings[b].properties.retain(|h| h.until > ticks);
         }
         for u in 0..self.units.len() {
-            if (ticks + u as u64).is_multiple_of(BEAT) {
+            if on_beat(ticks, u) {
                 self.units[u].properties.retain(|h| h.until > ticks);
                 self.suffer(Target::Unit(u));
             }
         }
         for b in 0..self.buildings.len() {
-            if (ticks + b as u64).is_multiple_of(BEAT) {
+            if on_beat(ticks, b) {
                 self.suffer(Target::Building(b));
             }
         }
@@ -271,15 +271,12 @@ impl World {
         if amount <= 0.0 {
             return;
         }
-        let ticks = self.ticks;
         match t {
             Target::Unit(u) => {
                 let unit = &mut self.units[u];
                 unit.health -= amount;
                 if unit.health <= 0.0 {
-                    unit.die(ticks);
-                    self.mourn(u);
-                    self.lost_member(u);
+                    self.kill(u);
                 }
             }
             Target::Building(b) => {

@@ -6,7 +6,7 @@ use std::f32::consts::FRAC_PI_4;
 
 use tgmap::{Airlift, Domain, Id, Obstacle, Shape};
 
-use crate::{Notice, Refused, Seen, TICK, World, distance, normalised, within};
+use crate::{Notice, Refused, Seen, TICK, World, distance, heading, normalised, within};
 
 /// The game's own ticks a second, which what falls comes down by: each
 /// one it drops by gravity times the tick's length squared.
@@ -194,8 +194,7 @@ impl Delivery {
 
     /// Where it is `t` of the way from the last tick to this one.
     pub fn drawn_at(&self, t: f32) -> [f32; 2] {
-        let ([px, py], [x, y]) = (self.previous, self.position);
-        [px + (x - px) * t, py + (y - py) * t]
+        crate::lerp(self.previous, self.position, t)
     }
 
     /// How far short of where the tick has it its next drop was due, at
@@ -323,10 +322,15 @@ impl World {
     /// Whether `spot` is on the map, on land, and clear of everything
     /// that blocks.
     pub(crate) fn clear(&self, spot: &Obstacle) -> bool {
+        self.pathing.room_for(spot, Domain::Land, self.obstacles())
+    }
+
+    /// Everything on the map that blocks: standing buildings and scenery.
+    pub(crate) fn obstacles(&self) -> impl Iterator<Item = &Obstacle> {
         let standing = self.buildings.iter().filter(|b| !b.gone());
-        let others = standing.filter_map(|b| b.obstacle.as_ref());
-        self.pathing
-            .room_for(spot, Domain::Land, others.chain(&self.scenery))
+        standing
+            .filter_map(|b| b.obstacle.as_ref())
+            .chain(&self.scenery)
     }
 
     pub(crate) fn may_deliver(
@@ -439,7 +443,7 @@ impl World {
     ) -> Option<usize> {
         let airlift = self.rules.airlifts.get(cargo.template()).cloned()?;
         let top = self.plane_speed(owner, &airlift);
-        let line = normalised([to[0] - entry[0], to[1] - entry[1]]).unwrap_or(facing);
+        let line = heading(entry, to).unwrap_or(facing);
         // The drop is centred on the target as if it were flown at half
         // speed throughout, one let go every `delay`.
         let pace = top / 2.0;
@@ -798,9 +802,9 @@ impl World {
         // Its organization is where its leader is: from when he's let go,
         // formed around where he comes down, unless it's been sent on.
         let organization = &self.organizations[r];
-        let leads = organization.leader.map(|p| organization.units[p]) == Some(u);
+        let leads = organization.leader_unit() == Some(u);
         if leads && organization.position == target {
-            let offsets = &organization.formations[organization.current_formation()].offsets;
+            let offsets = organization.offsets();
             let p = organization.leader.unwrap_or(0);
             let [right, ahead] = offsets.get(p).copied().unwrap_or([0.0, 0.0]);
             let around = tgmap::from_local(lands, organization.facing, [-right, -ahead]);
@@ -967,7 +971,7 @@ impl World {
             // Down, it makes for its place in its organization's formation.
             let organization = &self.organizations[unit.organization];
             let p = organization.units.iter().position(|&m| m == u).unwrap_or(0);
-            let offsets = &organization.formations[organization.current_formation()].offsets;
+            let offsets = organization.offsets();
             let offset = offsets.get(p).copied().unwrap_or([0.0, 0.0]);
             let facing = organization.facing;
             let place = tgmap::from_local(organization.position, facing, offset);
@@ -1017,7 +1021,7 @@ mod tests {
     use tgmap::{Airlift, Fall, Id};
 
     use crate::testing::*;
-    use crate::{Command, Notice, Refused, World, distance};
+    use crate::{Command, Notice, Refused, World, distance, ticks_in};
 
     /// [`headquarters`], which can also have a [`raised_company`] flown
     /// in by a plane like the game's, taking a second to send for it.
@@ -1223,7 +1227,7 @@ mod tests {
         }
         let landed = w.units[man].landed.expect("landed");
         assert!(landed > died);
-        let rot = (5.0 / crate::TICK).round() as u64;
+        let rot = ticks_in(5.0);
         assert_eq!(w.unit_remains(man).expect("down").sinking, landed + rot);
         assert!(!w.units[man].moving());
     }
@@ -1415,14 +1419,7 @@ mod tests {
             w.tick();
         }
         let to = [40.0, 50.0];
-        w.apply(
-            1,
-            Command::Move {
-                organization: 0,
-                to,
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 1, 0, to);
         run(&mut w, 45.0);
         let at: Vec<_> = w.units.iter().map(|u| (u.alive(), u.position)).collect();
         assert!(

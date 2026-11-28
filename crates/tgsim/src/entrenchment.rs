@@ -5,7 +5,7 @@
 use tgmap::Id;
 
 use crate::morale::Mind;
-use crate::supply::BEAT;
+use crate::supply::on_beat;
 use crate::{TICK, World};
 
 impl World {
@@ -28,7 +28,7 @@ impl World {
                 continue;
             }
             let since = *organization.settled.get_or_insert(ticks);
-            if organization.entrenched.is_some() || !(ticks + r as u64).is_multiple_of(BEAT) {
+            if organization.entrenched.is_some() || !on_beat(ticks, r) {
                 continue;
             }
             let Some(time) = self.entrenchment_time(r) else {
@@ -333,14 +333,7 @@ mod tests {
         }
         run(&mut w, 31.0);
         assert!(w.entrenched(0));
-        w.apply(
-            2,
-            Command::Move {
-                organization: 1,
-                to: [10.0, 12.0],
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 2, 1, [10.0, 12.0]);
         run(&mut w, 20.0);
         assert!(w.destroyed(1), "the fight is over");
         assert!(w.entrenched(0));

@@ -113,8 +113,7 @@ impl World {
             .into_owned();
         let centre = self.centre_of(settlement).ok_or(NotYours)?;
         let paid = self.cost(centre, &organization);
-        let left = self.stockpile(player) - paid;
-        self.set_stockpile(player, left);
+        self.spend(player, paid);
         organization.owner = player;
         let Some(r) = self.come_out(centre, organization) else {
             self.refund(player, paid);
@@ -128,7 +127,7 @@ impl World {
         self.organizations[r].rally = self.buildings[centre].rally;
         if let Some(hero) = hero {
             let organization = &self.organizations[r];
-            let captain = organization.leader.map(|p| organization.units[p]);
+            let captain = organization.leader_unit();
             if let Some(pooled) = self.pooled_mut(player, hero) {
                 pooled.unit = captain;
             }
@@ -157,7 +156,7 @@ impl World {
 pub(crate) mod tests {
     use crate::testing::*;
 
-    use tgmap::{Domain, Id, Obstacle, Pathing, Requires, Shape};
+    use tgmap::{Id, Obstacle, Requires, Shape};
 
     use crate::{Command, Notice, Refused, World, distance};
 
@@ -165,12 +164,8 @@ pub(crate) mod tests {
     /// a company of two pikemen and a captain for 8 a pikeman, with room
     /// under the village's limit for two companies, and 500 to spend.
     pub(crate) fn village() -> World {
-        let mut centre = building(50, 1, [20.0, 20.0]);
-        centre.template = "village".into();
-        let mut w = with_buildings(
-            World::from_organizations(at_war(), Pathing::uniform(40, Domain::Land), &[]),
-            &[centre],
-        );
+        let centre = building_of("village", 50, 1, [20.0, 20.0]);
+        let mut w = with_buildings(open_ground(), &[centre]);
         w.settlements.push(tgmap::Settlement {
             id: 60,
             template: Id::from("settlement"),
@@ -362,8 +357,7 @@ pub(crate) mod tests {
         );
         let recruited = |w: &mut World| w.apply(1, recruit("company_pikeman"));
         assert_eq!(recruited(&mut w), Err(Refused::Lacking));
-        let mut mill = building(70, 1, [5.0, 35.0]);
-        mill.template = "woodmill".into();
+        let mill = building_of("woodmill", 70, 1, [5.0, 35.0]);
         w = with_buildings(w, &[mill]);
         assert_eq!(recruited(&mut w), Ok(()));
         // Another settlement's doesn't count.

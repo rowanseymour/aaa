@@ -258,7 +258,7 @@ impl World {
     /// own. Without a zone there's nothing to stray from.
     pub(crate) fn strays(&self, r: usize, u: usize, from: [f32; 2]) -> bool {
         let organization = &self.organizations[r];
-        let leader = organization.leader.map(|p| organization.units[p]);
+        let leader = organization.leader_unit();
         if organization.units.len() < 2
             || leader == Some(u)
             || organization.control(&self.rules.guard_rules) <= 0.0

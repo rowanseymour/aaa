@@ -1,7 +1,7 @@
 //! Organizations moved onto something, keeping near it.
 
-use crate::supply::BEAT;
-use crate::{PURSUIT_DRIFT, PURSUIT_REACH, Piece, World, normalised, squared_distance, within};
+use crate::supply::on_beat;
+use crate::{PURSUIT_DRIFT, PURSUIT_REACH, Piece, World, heading, squared_distance, within};
 
 /// The share of its reach short of what it's moved onto that an
 /// organization makes for: a little inside, so that it's within reach once
@@ -16,7 +16,7 @@ impl World {
     pub(crate) fn near(&self, r: usize, piece: Piece) -> ([f32; 2], [f32; 2]) {
         let reach = SHORT * self.reach_of(r);
         let (here, there) = (self.centre(r), self.middle(piece));
-        let way = normalised([there[0] - here[0], there[1] - here[1]]);
+        let way = heading(here, there);
         let way = way.unwrap_or(self.organizations[r].facing);
         match (within(here, there, reach), self.group_aim(r)) {
             (true, _) => (here, way),
@@ -64,7 +64,7 @@ impl World {
                 }
                 continue;
             }
-            if !(self.ticks + r as u64).is_multiple_of(BEAT) {
+            if !on_beat(self.ticks, r) {
                 continue;
             }
             let (to, facing) = self.near(r, piece);

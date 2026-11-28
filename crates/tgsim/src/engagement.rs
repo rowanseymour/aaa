@@ -4,10 +4,10 @@
 use tgmap::pathing::CELL_SIZE;
 use tgmap::{Tile, Zone};
 
-use crate::supply::BEAT;
+use crate::supply::on_beat;
 use crate::{
     CONTACT, Order, PURSUIT_DRIFT, PURSUIT_REACH, Piece, Relation, SECOND, Step, TICK, Target,
-    Unreached, World, next_chance, normalised, squared_distance, within, within_strictly,
+    Unreached, World, heading, next_chance, squared_distance, within, within_strictly,
 };
 
 /// How far a unit that found no way to its target has to move for it to
@@ -34,7 +34,7 @@ impl World {
             if let Order::Pursue(e) = self.organizations[r].order {
                 if self.lost(r, e) {
                     self.give_up(r);
-                } else if (self.ticks + r as u64).is_multiple_of(BEAT) {
+                } else if on_beat(self.ticks, r) {
                     self.keep_chasing(r, e);
                 }
             }
@@ -422,7 +422,7 @@ impl World {
                 });
             organization.resume = Some(sent);
         }
-        let facing = normalised([there[0] - here[0], there[1] - here[1]]);
+        let facing = heading(here, there);
         let facing = facing.unwrap_or(organization.facing);
         // It stops at once, not at its next look as for a new order.
         self.drop_route(r);
@@ -480,14 +480,7 @@ mod tests {
     #[test]
     fn moving_organizations_stop_to_fight_what_fires_on_them_then_carry_on() {
         let mut w = skirmish();
-        w.apply(
-            1,
-            Command::Move {
-                organization: 0,
-                to: [10.0, 50.0],
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 1, 0, [10.0, 50.0]);
         // Engaged by the enemy within its control range, which comes on to
         // fire.
         run(&mut w, 4.5);
@@ -497,14 +490,7 @@ mod tests {
         let stopped = w.units[0].position;
         assert!(stopped[1] < 20.0, "{stopped:?}");
         // Orders to move only take effect once it's done.
-        w.apply(
-            1,
-            Command::Move {
-                organization: 0,
-                to: [30.0, 20.0],
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 1, 0, [30.0, 20.0]);
         run(&mut w, 0.5);
         assert!(near(w.units[0].position, stopped));
         assert!(near(w.units[0].facing, [0.0, 1.0]));
@@ -525,14 +511,7 @@ mod tests {
         // Unarmed, so it doesn't fire on them first.
         w.units[1].fighter = Some(soldier(Vec::new()));
         w.units[0].fighter = Some(soldier(vec![rifle(2.0, 50.0)]));
-        w.apply(
-            1,
-            Command::Move {
-                organization: 0,
-                to: [10.0, 50.0],
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 1, 0, [10.0, 50.0]);
         w.plan_pending();
         run(&mut w, 9.5);
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
@@ -550,14 +529,7 @@ mod tests {
         pillbox.fighter.weapons = vec![rifle(12.0, 10.0)];
         let mut w = siege(&[pillbox]);
         w.units[0].fighter = Some(soldier(vec![rifle(12.0, 50.0)]));
-        w.apply(
-            1,
-            Command::Move {
-                organization: 0,
-                to: [10.0, 50.0],
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 1, 0, [10.0, 50.0]);
         w.plan_pending();
         // Each in the other's range, edge to edge, from y 12.1, after 1s.
         run(&mut w, 2.0);
@@ -714,14 +686,7 @@ mod tests {
         assert_eq!(w.organizations[0].current_formation(), 1);
         // Away to 38 by 4s; in the tiles its control range of 18 takes in
         // after 6s.
-        w.apply(
-            2,
-            Command::Move {
-                organization: 1,
-                to: [10.0, 38.0],
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 2, 1, [10.0, 38.0]);
         w.plan_pending();
         run(&mut w, 5.5);
         assert!(w.organizations[0].engaged.is_empty());
@@ -1026,14 +991,7 @@ mod tests {
         for u in w.organizations[1].units.clone() {
             w.units[u].speed_max = 0.5;
         }
-        w.apply(
-            1,
-            Command::Move {
-                organization: 0,
-                to: [10.0, 50.0],
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 1, 0, [10.0, 50.0]);
         run(&mut w, 4.5);
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
         w.apply(
@@ -1072,14 +1030,7 @@ mod tests {
     #[test]
     fn stopped_organizations_form_up_where_they_are() {
         let mut w = world(Pathing::uniform(20, Domain::Land));
-        w.apply(
-            7,
-            Command::Move {
-                organization: 0,
-                to: [10.0, 20.0],
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 7, 0, [10.0, 20.0]);
         w.plan_pending();
         run(&mut w, 1.0);
         w.apply(7, Command::Stop { organization: 0 }).unwrap();
@@ -1096,26 +1047,12 @@ mod tests {
     fn organizations_are_underway_until_they_arrive() {
         let mut w = world(Pathing::uniform(20, Domain::Land));
         assert!(!w.underway(0));
-        w.apply(
-            7,
-            Command::Move {
-                organization: 0,
-                to: [10.0, 20.0],
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 7, 0, [10.0, 20.0]);
         assert!(w.underway(0));
         assert!(near(w.destination(0), [10.0, 20.0]));
         run(&mut w, 30.0);
         assert!(!w.underway(0));
-        w.apply(
-            7,
-            Command::Move {
-                organization: 0,
-                to: [10.0, 5.0],
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 7, 0, [10.0, 5.0]);
         run(&mut w, 0.5);
         w.apply(7, Command::Stop { organization: 0 }).unwrap();
         assert!(!near(w.destination(0), [10.0, 5.0]));
@@ -1124,14 +1061,7 @@ mod tests {
     #[test]
     fn fighting_on_the_way_keeps_the_destination() {
         let mut w = skirmish();
-        w.apply(
-            1,
-            Command::Move {
-                organization: 0,
-                to: [10.0, 50.0],
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 1, 0, [10.0, 50.0]);
         run(&mut w, 4.5);
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
         assert!(w.underway(0));
@@ -1141,14 +1071,7 @@ mod tests {
     #[test]
     fn stopped_organizations_stay_put_after_fighting() {
         let mut w = skirmish();
-        w.apply(
-            1,
-            Command::Move {
-                organization: 0,
-                to: [10.0, 50.0],
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 1, 0, [10.0, 50.0]);
         run(&mut w, 4.5);
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
         let held = w.organizations[0].position;

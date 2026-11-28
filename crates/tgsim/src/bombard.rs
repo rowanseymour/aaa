@@ -10,8 +10,8 @@ use tgmap::Weapon;
 use crate::combat::{Aimed, Hit};
 use crate::hash::{Digest, Hasher, digest};
 use crate::{
-    ARRIVAL_REACH, Notice, Order, Piece, Projectile, Refused, Seen, State, TICK, Target, World,
-    distance, within,
+    ARRIVAL_REACH, Notice, Order, Piece, Projectile, Refused, Seen, State, Target, World, distance,
+    ticks_in, within,
 };
 
 /// Seconds between an organization's orders to its bombarding members.
@@ -227,7 +227,7 @@ impl World {
     /// Has each organization carrying out a bombard order, and not caught
     /// up in a fight, order its members about once a second.
     pub(crate) fn keep_bombarding(&mut self) {
-        let every = (REORDER / TICK).round() as u64;
+        let every = ticks_in(REORDER);
         for r in 0..self.organizations.len() {
             let organization = &self.organizations[r];
             if organization.bombard.is_none()
@@ -404,7 +404,7 @@ impl World {
         }
         self.units[u].target = aimed.thing();
         if !ready {
-            let most = (WAIT / TICK).round() as u64;
+            let most = ticks_in(WAIT);
             self.units[u].busy = self.ticks + self.recharged_in(u, w, most);
             return;
         }

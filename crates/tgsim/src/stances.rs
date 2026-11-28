@@ -4,7 +4,7 @@
 
 use tgmap::{AnimationSet, Id};
 
-use crate::{Piece, TICK, Target, World};
+use crate::{Piece, Target, World, ticks_in};
 
 /// The states a unit can be in, as stances and effects name them.
 const ENGAGED: &str = "mind_engaged";
@@ -205,7 +205,7 @@ impl World {
         let set = self.animations_in(u, unit.stance.as_ref());
         let length = ids.and_then(|ids| set?.lengths.get(&Id::from(ids)));
         if let Some(&length) = length {
-            self.units[u].playing = self.ticks + (length.max(0.0) / TICK).round() as u64;
+            self.units[u].playing = self.ticks + ticks_in(length.max(0.0));
         }
     }
 
@@ -241,7 +241,7 @@ impl World {
                     let more = most.saturating_sub(least);
                     let loops =
                         least + ((self.chance() * more as f32) as u32).min(more.saturating_sub(1));
-                    let ticks = (loops as f32 * idle / TICK).round() as u64;
+                    let ticks = ticks_in(loops as f32 * idle);
                     self.units[u].idle_until = Some(self.ticks + ticks);
                 }
                 Some(until) if self.ticks >= until => {

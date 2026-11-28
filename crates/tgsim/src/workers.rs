@@ -55,7 +55,6 @@ impl World {
 mod tests {
     use tgmap::Id;
 
-    use crate::Command;
     use crate::morale::Mind;
     use crate::testing::*;
 
@@ -99,14 +98,7 @@ mod tests {
     fn an_order_or_a_fight_keeps_them_busy_until_its_over() {
         let mut w = workers();
         let to = [10.0, 30.0];
-        w.apply(
-            1,
-            Command::Move {
-                organization: 0,
-                to,
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 1, 0, to);
         assert_eq!(w.idle_builders(1), [3]);
         run(&mut w, 20.0);
         assert_eq!(w.idle_builders(1), [0, 3]);

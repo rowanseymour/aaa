@@ -184,7 +184,7 @@ mod tests {
 
     use tgmap::{Domain, Tile};
 
-    use crate::{Command, Notice, Piece, State, World};
+    use crate::{Notice, Piece, State, World};
 
     /// What `w`'s sides have been told of buildings changing hands.
     fn captures(w: &World) -> Vec<Notice> {
@@ -261,28 +261,14 @@ mod tests {
         w.organizations[0].formations[0].aggressive = false;
         run(&mut w, 1.0);
         assert_eq!(w.buildings[0].owner, 2);
-        w.apply(
-            1,
-            Command::Move {
-                organization: 0,
-                to: [30.0, 10.0],
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 1, 0, [30.0, 10.0]);
         run(&mut w, 15.0);
         assert!(w.buildings.iter().all(|b| b.owner == 1));
         assert!(w.buildings[0].captured.is_some());
         // Told once, of the centre, not of the house that went with it.
         assert_eq!(captures(&w), [lost(0, 2, 1), captured(0, 1)]);
         // Leaving doesn't give it back.
-        w.apply(
-            1,
-            Command::Move {
-                organization: 0,
-                to: [10.0, 10.0],
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 1, 0, [10.0, 10.0]);
         run(&mut w, 15.0);
         assert!(w.buildings.iter().all(|b| b.owner == 1));
     }
@@ -294,14 +280,7 @@ mod tests {
         w.buildings[0].members.push(99);
         w.add_buildings(&city()[1..]);
         w.organizations[0].formations[0].aggressive = false;
-        w.apply(
-            1,
-            Command::Move {
-                organization: 0,
-                to: [30.0, 10.0],
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 1, 0, [30.0, 10.0]);
         run(&mut w, 15.0);
         assert!(w.buildings.iter().all(|b| b.owner == 1));
     }
@@ -326,14 +305,7 @@ mod tests {
         w.add_buildings(&city());
         // Player 2's soldier inside the zone, out of the other's reach.
         w.units[1].position = [40.0, 15.0];
-        w.apply(
-            1,
-            Command::Move {
-                organization: 0,
-                to: [30.0, 10.0],
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 1, 0, [30.0, 10.0]);
         run(&mut w, 15.0);
         assert_eq!(w.buildings[0].owner, 2);
         w.units[1].died = Some(w.ticks);

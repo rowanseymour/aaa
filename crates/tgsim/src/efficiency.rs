@@ -3,7 +3,7 @@
 
 use tgmap::{CombatEffect, Efficiency, Id};
 
-use crate::supply::BEAT;
+use crate::supply::{BEAT, on_beat};
 use crate::value::MULTIPLY_FLOOR;
 use crate::{TICK, Target, World};
 
@@ -107,7 +107,7 @@ impl World {
         let [climbing, falling] = self.rules.efficiency_rates;
         let seconds = BEAT as f32 * TICK;
         for r in 0..self.organizations.len() {
-            let beat = (self.ticks + r as u64).is_multiple_of(BEAT);
+            let beat = on_beat(self.ticks, r);
             if !beat || self.lone(r) || self.destroyed(r) {
                 continue;
             }
@@ -207,14 +207,7 @@ mod tests {
         assert_eq!(w.efficiency_target(0), 1.0);
         // Not while it's on its way somewhere.
         let to = [10.0, 30.0];
-        w.apply(
-            1,
-            crate::Command::Move {
-                organization: 0,
-                to,
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 1, 0, to);
         w.tick();
         assert!(!w.resting(0));
         assert_eq!(w.efficiency_target(0), 0.5);

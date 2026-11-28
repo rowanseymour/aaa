@@ -169,7 +169,7 @@ mod tests {
 
     use tgmap::{Domain, Id, Pathing, TerrainEffect, Tile};
 
-    use crate::{Command, Held, Target, World};
+    use crate::{Held, Target, World};
 
     /// Forest, whose first property is for infantry and whose second for
     /// vehicles, and the rules those properties work by.
@@ -212,14 +212,7 @@ mod tests {
             .kinds
             .insert(Id::from("soldier"), kind(&["infantry"]));
         let to = [10.0, 30.0];
-        w.apply(
-            7,
-            Command::Move {
-                organization: 0,
-                to,
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 7, 0, to);
         run(&mut w, 1.0);
         // The vehicles' limit, though they're infantry.
         assert!(w.units.iter().all(|u| u.speed == 1.0));

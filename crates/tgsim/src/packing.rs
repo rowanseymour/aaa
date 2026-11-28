@@ -1,10 +1,11 @@
 //! Packed buildings unpacking where they're sent, and buildings packing
 //! back up.
 
-use tgmap::{Domain, Obstacle, Unpacks};
+use tgmap::{Obstacle, Unpacks};
 
 use crate::{
-    ARRIVAL_REACH, EXACT_REACH, LOOK, Left, Notice, Order, State, TICK, World, normalised, within,
+    ARRIVAL_REACH, EXACT_REACH, LOOK, Left, Notice, Order, State, World, normalised, ticks_in,
+    within,
 };
 
 /// Where a packed building ordered to unpack at `at` is sent: the nearest
@@ -39,10 +40,7 @@ impl World {
         if obstacle.is_none() {
             return self.pathing.on_map(&placed);
         }
-        let standing = self.buildings.iter().filter(|b| !b.gone());
-        let others = standing.filter_map(|b| b.obstacle.as_ref());
-        self.pathing
-            .room_for(&placed, Domain::Land, others.chain(&self.scenery))
+        self.clear(&placed)
     }
 
     /// Whether the organization at `r` is unpacking, when it takes no
@@ -163,7 +161,7 @@ impl World {
             );
             self.buildings[b].unpacked_from = Some(r);
             self.empty_hangar(b);
-            let ticks = (unpacks.seconds / TICK).round() as u64;
+            let ticks = ticks_in(unpacks.seconds);
             self.buildings[b].unpacking = Some((self.ticks, self.ticks + ticks));
         }
         for b in 0..self.buildings.len() {
@@ -290,7 +288,7 @@ impl World {
         r.engaged.clear();
         r.position = position;
         r.facing = facing;
-        let offsets = &r.formations[r.current_formation()].offsets;
+        let offsets = r.offsets();
         for (&u, &offset) in r.units.iter().zip(offsets) {
             let unit = &mut self.units[u];
             if !matches!(unit.left, Some(Left::Unpacked(_))) {
@@ -310,7 +308,7 @@ mod tests {
     use crate::testing::*;
     use std::collections::HashSet;
 
-    use tgmap::{Domain, Id, Obstacle, Pathing, Shape, Tile};
+    use tgmap::{Domain, Id, Obstacle, Shape, Tile};
 
     use crate::{Command, LOOK, Notice, Refused, State, World};
 
@@ -405,8 +403,7 @@ mod tests {
     #[test]
     fn trucks_that_turn_over_time_unpack_behind_and_beside_themselves() {
         for at in [[30.0, 24.0], [34.0, 30.0], [27.0, 31.0]] {
-            let mut w =
-                World::from_organizations(at_war(), Pathing::uniform(40, Domain::Land), &[]);
+            let mut w = open_ground();
             let mut t = truck();
             t.owner = 1;
             // Round a radius of 3, as the game's trucks turn.

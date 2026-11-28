@@ -164,14 +164,7 @@ fn a_unit_can_be_told_and_is_stopped_first() {
     let rifle = &mut w.units[0].fighter.as_mut().unwrap().weapons[0];
     (rifle.definition, rifle.performed, rifle.range) = (Some(Id::from("Rifle")), true, 25.0);
     let to = [30.0, 10.0];
-    w.apply(
-        1,
-        Command::Move {
-            organization: 0,
-            to,
-        },
-    )
-    .unwrap();
+    move_to(&mut w, 1, 0, to);
     run(&mut w, 1.0);
     // Its enemy can tell it, too.
     let command = Command::Ability {

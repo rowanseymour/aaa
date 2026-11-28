@@ -5,7 +5,7 @@ use tgmap::{Id, Operation, Strike};
 
 use crate::combat::{Hit, added, attenuated, caught, damage};
 use crate::targets::{Thing, User};
-use crate::{Piece, TICK, Target, World};
+use crate::{Piece, Target, World, ticks_in};
 
 /// A strike on its way.
 #[derive(Debug, Clone, PartialEq)]
@@ -42,7 +42,7 @@ impl World {
         on: Option<Piece>,
     ) {
         let ticks = self.ticks;
-        let after = |seconds: f32| ticks + (seconds / TICK).round() as u64;
+        let after = |seconds: f32| ticks + ticks_in(seconds);
         self.incoming.push(Incoming {
             by: player,
             operation: operation.clone(),

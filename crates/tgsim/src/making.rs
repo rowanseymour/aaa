@@ -5,7 +5,7 @@ use tgmap::triggers::{Parameter, Value};
 use tgmap::{Id, Shape};
 
 use crate::summons::{FACING, rings};
-use crate::{Prop, World, normalised};
+use crate::{Prop, World, heading};
 
 /// How many rings round the place a clear spot is looked for in, a half
 /// tile apart.
@@ -78,7 +78,7 @@ impl World {
     fn made_spot(&self, at: [f32; 2], shape: Option<Shape>) -> Option<([f32; 2], [f32; 2])> {
         let spots = rings(at, FACING, CELL_SIZE / 2.0, RINGS);
         let to = self.first_clear(spots, FACING, shape, &self.blocking())?;
-        let away = normalised([to[0] - at[0], to[1] - at[1]]);
+        let away = heading(at, to);
         Some((to, away.unwrap_or(FACING)))
     }
 
