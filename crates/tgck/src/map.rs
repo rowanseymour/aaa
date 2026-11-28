@@ -886,6 +886,16 @@ impl Thing {
         self.actor()?.organization()
     }
 
+    /// The members of the organization this thing is; none if it isn't one.
+    pub fn members(&self) -> &[Thing] {
+        self.organization().map_or(&[], |o| &o.members)
+    }
+
+    /// The members of the organization this thing is, if it's one.
+    pub fn members_mut(&mut self) -> Option<&mut Vec<Thing>> {
+        Some(&mut self.actor_mut()?.organization_mut()?.members)
+    }
+
     /// The id of the trailer this thing tows, if it tows one.
     pub fn towed(&self) -> Option<u32> {
         self.actor()?.towed()

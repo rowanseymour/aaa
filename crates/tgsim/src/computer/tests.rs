@@ -10,7 +10,7 @@ use crate::{Command, ComputerPlayer, Planner, SECOND, World};
 /// Two regions, the left half of the map and the right, next to each
 /// other.
 fn halves(w: &mut World) {
-    let side = w.pathing.side as f32 * tgmap::pathing::CELL_SIZE;
+    let side = w.pathing.size();
     let at = |x: f32, next: usize| Region {
         centre: [x, side / 2.0],
         neighbours: vec![(next, side / 2.0)],

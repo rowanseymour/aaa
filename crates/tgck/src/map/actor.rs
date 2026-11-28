@@ -1304,6 +1304,17 @@ impl Actor {
         })
     }
 
+    /// [`Actor::organization`], mutably.
+    pub fn organization_mut(&mut self) -> Option<&mut Organization> {
+        let State::Decoded { components, .. } = &mut self.state else {
+            return None;
+        };
+        components.iter_mut().find_map(|c| match c {
+            Component::Organization(o) => Some(o),
+            _ => None,
+        })
+    }
+
     /// Which of its nation's division badges this HQ's regiments wear, if
     /// it's an HQ; -1 for none.
     pub fn hq_badge(&self) -> Option<i32> {

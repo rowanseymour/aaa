@@ -1,6 +1,66 @@
-//! Map records for tests.
+//! Map records and game data for tests.
 
 use tgck::map::Thing;
+use tgdata::{Fighter, TerrainKind, Variation};
+
+use crate::{Building, Obstacle};
+
+/// A tile of the map's terrain `terrain`, in the body of water
+/// `water_body`, 0 for none.
+pub(crate) fn tile(terrain: u16, water_body: u8) -> tgck::map::Tile {
+    tgck::map::Tile {
+        terrain,
+        water_body,
+        flags: 0,
+        seen_by: 0,
+        padding: 0,
+        unused: 0,
+    }
+}
+
+/// A land terrain of `kind`.
+pub(crate) fn variation(kind: TerrainKind) -> Variation {
+    Variation {
+        texture: String::new(),
+        repeat: [8.0; 2],
+        color: [0.5; 3],
+        water: None,
+        animation: None,
+        priority: 0,
+        land: true,
+        naval: false,
+        kind,
+        group: None,
+        properties: Vec::new(),
+    }
+}
+
+/// A building of `template` owned by `owner` at `position`, facing -y in
+/// full health, blocking as `obstacle` does.
+pub(crate) fn building(
+    id: u32,
+    template: &str,
+    owner: u32,
+    position: [f32; 2],
+    obstacle: Option<Obstacle>,
+) -> Building {
+    Building {
+        id,
+        template: template.into(),
+        owner,
+        position,
+        facing: [0.0, -1.0],
+        fighter: Fighter::default(),
+        health: 1.0,
+        zone: None,
+        members: Vec::new(),
+        obstacle,
+        deploy: None,
+        organization: None,
+        awake: false,
+        stockpile: 0.0,
+    }
+}
 
 /// An object at `id` metres along x owned by `kingdom`, 0 for nobody,
 /// towing the object `towing` or standing as `organization`.

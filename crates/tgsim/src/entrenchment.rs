@@ -216,7 +216,7 @@ mod tests {
     #[test]
     fn a_move_stays_entrenched_until_it_plans_and_for_good_if_that_fails() {
         let mut w = trench();
-        for y in 0..w.pathing.side() as i32 {
+        for y in 0..w.pathing.side as i32 {
             w.pathing.set(tgmap::Tile::new(10, y), tgmap::Domain::Naval);
         }
         run(&mut w, 31.0);
@@ -269,7 +269,7 @@ mod tests {
     fn a_move_that_finds_no_route_leaves_it_be() {
         let mut w = trench();
         // Water from 20 to 22 the length of the map.
-        for y in 0..w.pathing.side() as i32 {
+        for y in 0..w.pathing.side as i32 {
             w.pathing.set(tgmap::Tile::new(10, y), tgmap::Domain::Naval);
         }
         run(&mut w, 31.0);
@@ -308,7 +308,7 @@ mod tests {
         // From the shore itself the nearest spot short of the water is
         // where it stands, so there's no route.
         let mut w = trench();
-        for y in 0..w.pathing.side() as i32 {
+        for y in 0..w.pathing.side as i32 {
             w.pathing.set(tgmap::Tile::new(10, y), tgmap::Domain::Naval);
         }
         w.units[0].position = [19.5, 10.0];

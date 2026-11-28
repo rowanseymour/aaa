@@ -151,7 +151,7 @@ fn note_explored(planner: &mut Planner, picture: &Picture) {
         planner.explored = vec![0; regions];
     }
     let sharing = world.sharing_sight(picture.player);
-    let side = world.pathing.side();
+    let side = world.pathing.side;
     let (mut seen, mut all) = (vec![0u32; regions], vec![0u32; regions]);
     for y in 0..side as i32 {
         for x in 0..side as i32 {

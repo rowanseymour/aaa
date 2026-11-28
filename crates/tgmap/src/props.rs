@@ -61,21 +61,16 @@ pub(crate) fn props<'a>(
     standing
         .filter(|(t, _)| !taken.contains(&t.id))
         .filter_map(|(t, owner)| {
-            let template = Id::from(t.template.as_str());
+            let template = crate::template_id(t);
             let kind = templates.get(&template)?;
             sights.get(&template)?;
             let [x, y, _] = t.position;
-            let [fx, fy, _] = t.facing;
-            let length = libm::hypotf(fx, fy);
             Some(Prop {
                 id: t.id,
                 template,
                 owner: owner.filter(|_| kind.ownable),
                 position: [x, y],
-                facing: match length > 0.0 {
-                    true => [fx / length, fy / length],
-                    false => [0.0, -1.0],
-                },
+                facing: crate::units::unit_facing(t),
             })
         })
         .collect()

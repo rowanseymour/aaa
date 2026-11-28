@@ -8,6 +8,7 @@ use std::collections::{BinaryHeap, VecDeque};
 
 use tgck::map::Terrain;
 
+use crate::nearest::{Nearest, distance};
 use crate::{Domain, Pathing, Tile};
 
 /// Tiles a side of the squares a map stored without regions is cut into.
@@ -76,14 +77,7 @@ impl Regions {
             }
             _ => squares(pathing),
         };
-        let mut out = Regions {
-            regions,
-            islands: Vec::new(),
-            side: pathing.side,
-            tiles,
-        };
-        out.find_islands(pathing);
-        out
+        Regions::with_islands(pathing, regions, tiles)
     }
 
     /// Regions laid out by hand, each tile in the region whose centre is
@@ -101,10 +95,16 @@ impl Regions {
                 near.unwrap_or(NONE)
             })
             .collect();
+        Regions::with_islands(pathing, regions, tiles)
+    }
+
+    /// `regions`, with each of the row-major `tiles` in one or none, grouped
+    /// into land masses.
+    fn with_islands(pathing: &Pathing, regions: Vec<Region>, tiles: Vec<u32>) -> Regions {
         let mut out = Regions {
             regions,
             islands: Vec::new(),
-            side,
+            side: pathing.side,
             tiles,
         };
         out.find_islands(pathing);
@@ -151,7 +151,7 @@ impl Regions {
         let side = self.side;
         (self.tiles.iter().enumerate())
             .filter(move |&(_, &r)| r != NONE && regions.contains(&(r as usize)))
-            .map(move |(i, _)| Tile::new((i % side) as i32, (i / side) as i32))
+            .map(move |(i, _)| Tile::of_index(i, side))
     }
 
     /// The regions of the largest land mass.
@@ -194,8 +194,8 @@ impl Regions {
             return out;
         }
         out[from] = 0.0;
-        let mut heap = BinaryHeap::from([Near(0.0, from)]);
-        while let Some(Near(d, r)) = heap.pop() {
+        let mut heap = BinaryHeap::from([Nearest(0.0, from)]);
+        while let Some(Nearest(d, r)) = heap.pop() {
             if d > out[r] {
                 continue;
             }
@@ -206,34 +206,11 @@ impl Regions {
                 let further = d + step;
                 if further < out[n] {
                     out[n] = further;
-                    heap.push(Near(further, n));
+                    heap.push(Nearest(further, n));
                 }
             }
         }
         out
-    }
-}
-
-/// A region by how far it is, nearest first out of a [`BinaryHeap`].
-struct Near(f32, usize);
-
-impl PartialEq for Near {
-    fn eq(&self, other: &Self) -> bool {
-        self.0 == other.0
-    }
-}
-
-impl Eq for Near {}
-
-impl PartialOrd for Near {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for Near {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        other.0.total_cmp(&self.0)
     }
 }
 
@@ -302,11 +279,6 @@ fn squares(pathing: &Pathing) -> (Vec<Region>, Vec<u32>) {
         }
     }
     (regions, tiles)
-}
-
-fn distance(a: [f32; 2], b: [f32; 2]) -> f32 {
-    let (x, y) = (a[0] - b[0], a[1] - b[1]);
-    libm::sqrtf(x * x + y * y)
 }
 
 #[cfg(test)]

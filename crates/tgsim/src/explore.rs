@@ -438,7 +438,7 @@ mod tests {
 
     /// Water over every tile from `x` on.
     fn sea_from(w: &mut World, x: f32) {
-        let side = w.pathing.side() as i32;
+        let side = w.pathing.side as i32;
         for ty in 0..side {
             for tx in Tile::at([x, 0.0]).x..side {
                 w.pathing.set(Tile::new(tx, ty), Domain::Naval);
@@ -610,7 +610,7 @@ mod tests {
     #[test]
     fn the_finishing_bonus_goes_where_every_neighbouring_region_is_explored() {
         let mut w = explorer(FogSetting::Full);
-        let side = w.pathing.side() as f32 * tgmap::pathing::CELL_SIZE;
+        let side = w.pathing.size();
         let at = |x: f32, next: usize| tgmap::Region {
             centre: [x, side / 2.0],
             neighbours: vec![(next, side / 2.0)],

@@ -7,7 +7,7 @@ use tgck::map::Thing;
 use tgdata::{Body, DeployPoints, Fighter, Id, Ranges};
 
 use crate::obstacle::Obstacle;
-use crate::units::{Organization, emptied, facing, owner};
+use crate::units::{Organization, emptied, facing, owner, ranges_of};
 
 /// An owned object that can be hurt but not move and isn't an organization.
 #[derive(Debug, Clone)]
@@ -57,7 +57,7 @@ pub(crate) fn buildings(
     in_organizations(things)
         .filter_map(|(t, owner, within)| {
             let owner = owner?;
-            let template = Id::from(t.template.as_str());
+            let template = crate::template_id(t);
             let fighter = fighters.get(&template)?;
             let moves = bodies.get(&template).is_some_and(|b| b.speed.is_some());
             let actor = t.actor()?;
@@ -67,7 +67,7 @@ pub(crate) fn buildings(
             let [x, y, _] = t.position;
             Some(Building {
                 id: t.id,
-                template: Id::from(t.template.as_str()),
+                template: template.clone(),
                 owner,
                 position: [x, y],
                 facing: facing(t),
@@ -82,10 +82,8 @@ pub(crate) fn buildings(
                     .unwrap_or_default(),
                 obstacle: obstacles.get(&t.id).cloned(),
                 deploy: deploy_points.get(&template).copied(),
-                organization: within.map(|o| {
-                    let ranges = ranges.get(&Id::from(o.template.as_str()));
-                    Box::new(emptied(o, owner, ranges.copied().unwrap_or_default()))
-                }),
+                organization: within
+                    .map(|o| Box::new(emptied(o, owner, ranges_of(ranges, &o.template)))),
             })
         })
         .collect()
@@ -104,7 +102,7 @@ fn in_organizations(
 ) -> impl Iterator<Item = (&Thing, Option<u32>, Option<&Thing>)> {
     things.iter().flat_map(|t| {
         let within = owner(t);
-        let members = t.organization().map_or(&[][..], |o| &o.members[..]);
+        let members = t.members();
         let members = members
             .iter()
             .map(move |m| (m, owner(m).or(within), Some(t)));

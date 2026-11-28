@@ -3,11 +3,11 @@
 //! a neighbour. Moves too far to plan over tiles at once go from area to
 //! area along a chain of joined ones.
 
-use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
 use tgdata::AreaRules;
 
+use crate::nearest::{Nearest, distance};
 use crate::tile::Tile;
 
 /// The most areas a chain takes in, the one it starts in included.
@@ -52,6 +52,14 @@ struct Rect {
     h: usize,
 }
 
+impl Rect {
+    /// The row-major indices of its tiles on a map `side` tiles across.
+    fn tiles(self, side: usize) -> impl Iterator<Item = usize> {
+        (self.y..self.y + self.h)
+            .flat_map(move |y| (self.x..self.x + self.w).map(move |x| y * side + x))
+    }
+}
+
 impl PathAreas {
     /// The areas of a map `side` tiles across whose row-major tiles have
     /// the kinds `bits`.
@@ -64,10 +72,8 @@ impl PathAreas {
         let mut sizes: Vec<u32> = Vec::new();
         let mut kinds: Vec<u8> = Vec::new();
         let fill = |tiles: &mut Vec<u32>, r: Rect, area: u32| {
-            for y in r.y..r.y + r.h {
-                for x in r.x..r.x + r.w {
-                    tiles[y * side + x] = area;
-                }
+            for i in r.tiles(side) {
+                tiles[i] = area;
             }
         };
         let big = |r: &Rect| {
@@ -171,10 +177,10 @@ impl PathAreas {
         let mut open = BinaryHeap::new();
         cost[start as usize] = 0.0;
         depth[start as usize] = 1;
-        open.push(Open(left(start), start));
+        open.push(Nearest(left(start), start));
         let (mut nearest, mut cut) = (start, false);
         let mut found = false;
-        while let Some(Open(_, a)) = open.pop() {
+        while let Some(Nearest(_, a)) = open.pop() {
             if a == goal {
                 found = true;
                 break;
@@ -197,7 +203,7 @@ impl PathAreas {
                     continue;
                 }
                 (cost[b as usize], came[b as usize], depth[b as usize]) = (c, a, d + 1);
-                open.push(Open(c + left(b), b));
+                open.push(Nearest(c + left(b), b));
             }
         }
         let end = match (found, cut) {
@@ -214,27 +220,6 @@ impl PathAreas {
         areas.reverse();
         Some(Chain { areas, cut: !found })
     }
-}
-
-#[derive(PartialEq)]
-struct Open(f32, u32);
-
-impl Eq for Open {}
-
-impl Ord for Open {
-    fn cmp(&self, other: &Self) -> Ordering {
-        other.0.total_cmp(&self.0)
-    }
-}
-
-impl PartialOrd for Open {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-fn distance(a: [f32; 2], b: [f32; 2]) -> f32 {
-    libm::hypotf(a[0] - b[0], a[1] - b[1])
 }
 
 /// The longest side an area is cut to on a map `side` tiles across.
@@ -258,12 +243,7 @@ fn rectangles(side: usize, bits: &[u8], rules: &AreaRules) -> Vec<Rect> {
                 let fits = |r: Rect, covered: &[bool]| {
                     r.x + r.w <= side
                         && r.y + r.h <= side
-                        && (r.y..r.y + r.h).all(|ty| {
-                            (r.x..r.x + r.w).all(|tx| {
-                                let i = ty * side + tx;
-                                !covered[i] && bits[i] == kind
-                            })
-                        })
+                        && r.tiles(side).all(|i| !covered[i] && bits[i] == kind)
                 };
                 let mut r = Rect {
                     x,
@@ -298,10 +278,8 @@ fn rectangles(side: usize, bits: &[u8], rules: &AreaRules) -> Vec<Rect> {
                         break;
                     }
                 }
-                for ty in r.y..r.y + r.h {
-                    for tx in r.x..r.x + r.w {
-                        covered[ty * side + tx] = true;
-                    }
+                for i in r.tiles(side) {
+                    covered[i] = true;
                 }
                 out.push(r);
             }

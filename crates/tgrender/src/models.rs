@@ -881,7 +881,7 @@ impl Models {
         if self.by_members(thing, holding) {
             // One member drawn shows the organization, as an HQ's crates
             // can lack a model its building has.
-            let members = thing.organization().map_or(&[][..], |o| &o.members);
+            let members = thing.members();
             return members
                 .iter()
                 .map(|m| self.place(commands, assets, m, owner, holding, roots))

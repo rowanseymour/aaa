@@ -27,6 +27,17 @@ enum Contact {
 }
 
 impl Obstacle {
+    /// One of `shape` standing at `position` facing `facing`, its soft shape
+    /// the same.
+    pub fn new(position: [f32; 2], facing: [f32; 2], shape: Shape) -> Obstacle {
+        Obstacle {
+            position,
+            facing,
+            shape,
+            soft: shape,
+        }
+    }
+
     /// How far a point is from the shape's edge; 0 within it.
     pub fn distance(&self, [x, y]: [f32; 2]) -> f32 {
         // The shape's y axis runs along the facing.
@@ -126,12 +137,7 @@ mod tests {
 
     #[test]
     fn overlaps() {
-        let at = |position, facing, shape| Obstacle {
-            position,
-            facing,
-            shape,
-            soft: shape,
-        };
+        let at = Obstacle::new;
         let square = Shape::Rect {
             width: 2.0,
             height: 2.0,
