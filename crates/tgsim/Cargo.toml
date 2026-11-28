@@ -13,3 +13,6 @@ tgmap = { path = "../tgmap" }
 libm = "0.2.16"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+toml = "1"
