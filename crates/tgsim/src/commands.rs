@@ -148,6 +148,17 @@ impl World {
         self.give_order(player, command, false)
     }
 
+    /// Tells `player` the organization at `organization` has left the HQ
+    /// `left`, if it had one.
+    fn tell_detached(&mut self, player: u32, left: Option<u32>, organization: usize) {
+        let left = left.map(|hq| Notice::Detached {
+            player,
+            hq,
+            organization,
+        });
+        self.notices.extend(left);
+    }
+
     /// Carries out `command` for `player`; one to a regiment that isn't
     /// its group's own takes it out of its group.
     pub(crate) fn give_order(
@@ -239,12 +250,7 @@ impl World {
                 let hq = self.may_attach(player, organization)?;
                 self.spend(player, self.attach_cost(organization));
                 let left = self.organizations[organization].hq.replace(hq);
-                let left = left.map(|hq| Notice::Detached {
-                    player,
-                    hq,
-                    organization,
-                });
-                self.notices.extend(left);
+                self.tell_detached(player, left, organization);
                 let joined = Notice::Attached {
                     player,
                     hq,
@@ -255,12 +261,7 @@ impl World {
             Command::Detach { organization } => {
                 self.may_detach(player, organization)?;
                 let left = self.organizations[organization].hq.take();
-                let left = left.map(|hq| Notice::Detached {
-                    player,
-                    hq,
-                    organization,
-                });
-                self.notices.extend(left);
+                self.tell_detached(player, left, organization);
             }
             Command::Disband { organization } => {
                 self.may_disband(player, organization)?;

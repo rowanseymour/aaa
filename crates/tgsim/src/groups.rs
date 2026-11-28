@@ -56,6 +56,13 @@ pub struct Group {
     pub times_all: bool,
 }
 
+impl Group {
+    /// Where among its regiments the organization at `r` is.
+    fn slot(&self, r: usize) -> Option<usize> {
+        self.organizations.iter().position(|&o| o == r)
+    }
+}
+
 crate::digest!(Group {
     id,
     owner,
@@ -147,7 +154,7 @@ impl World {
             return self.each_alone(player, orders);
         }
         let facing = (self.last_groups.get(&(player, selection)))
-            .and_then(|&id| self.groups.iter().find(|g| g.id == id))
+            .and_then(|&id| self.find_group(id))
             .map_or(FACING, |g| g.facing);
         for &r in &ordered {
             self.leave_group(r);
@@ -253,14 +260,20 @@ impl World {
     }
 
     pub(crate) fn group(&self, id: u32) -> &Group {
-        self.groups.iter().find(|g| g.id == id).expect("a group")
+        self.find_group(id).expect("a group")
     }
 
     fn group_mut(&mut self, id: u32) -> &mut Group {
-        self.groups
-            .iter_mut()
-            .find(|g| g.id == id)
-            .expect("a group")
+        self.find_group_mut(id).expect("a group")
+    }
+
+    /// The group `id`, if it's still about.
+    pub(crate) fn find_group(&self, id: u32) -> Option<&Group> {
+        self.groups.iter().find(|g| g.id == id)
+    }
+
+    fn find_group_mut(&mut self, id: u32) -> Option<&mut Group> {
+        self.groups.iter_mut().find(|g| g.id == id)
     }
 
     /// Where the regiment `order` is to heads in place of the order's own
@@ -309,7 +322,7 @@ impl World {
     /// Notes `aim` as where the regiment at `r` of the group `id` heads.
     fn set_aim(&mut self, id: u32, r: usize, aim: Option<[f32; 2]>) {
         let g = self.group_mut(id);
-        if let Some(i) = g.organizations.iter().position(|&o| o == r) {
+        if let Some(i) = g.slot(r) {
             g.aims[i] = aim;
         }
     }
@@ -318,8 +331,8 @@ impl World {
     /// order's own point or thing, if anywhere.
     pub(crate) fn group_aim(&self, r: usize) -> Option<[f32; 2]> {
         let id = self.organizations[r].group?;
-        let g = self.groups.iter().find(|g| g.id == id)?;
-        let i = g.organizations.iter().position(|&o| o == r)?;
+        let g = self.find_group(id)?;
+        let i = g.slot(r)?;
         *g.aims.get(i)?
     }
 
@@ -350,7 +363,7 @@ impl World {
     /// first tile centre inside the circle of the group's zone radius.
     fn place_round(&self, id: u32, r: usize, point: [f32; 2]) -> Option<[f32; 2]> {
         let g = self.group(id);
-        let i = g.organizations.iter().position(|&o| o == r)?;
+        let i = g.slot(r)?;
         let [dx, dy] = on_map(*g.places.get(i)?, g.facing);
         let at = [point[0] + dx, point[1] + dy];
         let reach = self.zone_radius(&g.organizations);
@@ -580,9 +593,8 @@ impl World {
                     .standing()
                     .then(|| zones.get(&building.template).copied())?
             }
-            Piece::Organization(r) => (self.organizations[r].units.iter())
-                .filter(|&&u| self.units[u].alive())
-                .filter_map(|&u| zones.get(&self.units[u].template).copied())
+            Piece::Organization(r) => (self.survivors(r))
+                .filter_map(|u| zones.get(&self.units[u].template).copied())
                 .reduce(f32::max),
         }
     }
@@ -595,8 +607,8 @@ impl World {
         let Some(id) = organization.group.take() else {
             return;
         };
-        if let Some(g) = self.groups.iter_mut().find(|g| g.id == id)
-            && let Some(i) = g.organizations.iter().position(|&o| o == r)
+        if let Some(g) = self.find_group_mut(id)
+            && let Some(i) = g.slot(r)
         {
             g.organizations.remove(i);
             if i < g.places.len() {
@@ -621,7 +633,7 @@ impl World {
     /// the average of their positions, as taking part in its timing, and
     /// the rest as not.
     fn mark_taking_part(&mut self, id: u32) {
-        let Some(g) = self.groups.iter().find(|g| g.id == id) else {
+        let Some(g) = self.find_group(id) else {
             return;
         };
         let centre = self.group_centre(&g.organizations);
@@ -749,7 +761,7 @@ impl World {
     /// regiments taking part that is engaged or under siege has it: under
     /// siege, or engaged other than with what it was sent to attack.
     fn group_in_fight(&self, id: u32) -> bool {
-        let g = self.groups.iter().find(|g| g.id == id).expect("listed");
+        let g = self.group(id);
         let first = (g.organizations.iter().copied()).find(|&r| {
             let o = &self.organizations[r];
             o.taking_part && (!o.engaged.is_empty() || self.under_siege(r))

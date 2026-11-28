@@ -50,11 +50,10 @@ impl World {
             let nation = moved
                 .then(|| self.sides.player(hq.owner)?.nation.clone())
                 .flatten()
-                .filter(|n| self.badge_count(Some(n)) > 0);
-            let count = match &nation {
-                Some(n) => self.badge_count(Some(n)),
-                None => own,
-            };
+                .map(|n| (self.badge_count(Some(&n)), n))
+                .filter(|&(count, _)| count > 0);
+            let count = nation.as_ref().map_or(own, |&(count, _)| count);
+            let nation = nation.map(|(_, n)| n);
             let badge = self.draw_badge(hq.owner, count, &hqs);
             let side = Some(hq.owner);
             self.badges.insert(

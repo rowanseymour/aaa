@@ -80,7 +80,18 @@ pub(crate) struct Hit {
     gives: Option<(Id, f32)>,
 }
 
+/// Whether a weapon fired `ago` seconds since, at `rate`, has recharged
+/// over its `recharge`, allowing for rounding in the seconds.
+pub(crate) fn recharged(ago: f32, rate: f32, recharge: f32) -> bool {
+    ago * rate >= recharge - 1e-4
+}
+
 impl Hit {
+    /// Whether it leaves `building` be: a side's own fire spares its own.
+    fn spares(&self, building: &crate::Building) -> bool {
+        building.owner == self.by && self.from.is_some()
+    }
+
     #[cfg(test)]
     pub(crate) fn target(&self) -> Target {
         self.target
@@ -530,8 +541,7 @@ impl World {
         hits: &mut Vec<Hit>,
         launched: &mut Vec<Projectile>,
     ) {
-        let fighter = self.units[u].fighter.as_ref();
-        let weapon = &fighter.expect("units that fire can fight").weapons[w];
+        let weapon = &self.weapons(Target::Unit(u))[w];
         let bombard = self.bombards(Target::Unit(u), weapon);
         self.fire_as(u, w, aimed, bombard, hits, launched);
     }
@@ -610,7 +620,7 @@ impl World {
             }
             let ready = fired_ago[w].is_infinite() || {
                 let rate = *rate.get_or_insert_with(|| self.fire_rate(s));
-                fired_ago[w] * rate >= weapon.recharge - 1e-4
+                recharged(fired_ago[w], rate, weapon.recharge)
             };
             if !ready {
                 continue;
@@ -759,6 +769,14 @@ impl World {
         }
     }
 
+    /// Counts the unit at `u`, just killed by hits, as lost, noting it
+    /// among those `killed`.
+    fn bury(&mut self, u: usize, killed: &mut Vec<usize>) {
+        self.mourn(u);
+        self.lost_member(u);
+        killed.push(u);
+    }
+
     /// Takes a hit's damage off what it lands on. A building whose health
     /// runs out is captured by the hit's owner if it can be, else destroyed
     /// if it can be, else disabled.
@@ -772,9 +790,7 @@ impl World {
             let of_use = move |u| (u, from, by);
             let follows = matches!(hit.target, Target::Unit(u) if dying == Some(of_use(u)));
             if !follows && let Some((u, ..)) = dying.take() {
-                self.mourn(u);
-                self.lost_member(u);
-                killed.push(u);
+                self.bury(u, &mut killed);
             }
             if let Target::Unit(u) = hit.target {
                 let r = self.units[u].organization;
@@ -802,16 +818,12 @@ impl World {
                 Target::Unit(u) => self.units[u].alive(),
                 Target::Building(b) => {
                     let building = &self.buildings[b];
-                    building.standing() && !(building.owner == hit.by && hit.from.is_some())
+                    building.standing() && !hit.spares(building)
                 }
             };
             if let Some((property, seconds)) = hit.gives.as_ref().filter(|_| takes) {
                 let kind = self.rules.enchantment_types.get(property).cloned();
-                let t = match target {
-                    Target::Unit(u) => crate::targets::Thing::Unit(u),
-                    Target::Building(b) => crate::targets::Thing::Building(b),
-                };
-                self.bestow(t, hit.by, property, *seconds, kind.as_ref());
+                self.bestow(target.into(), hit.by, property, *seconds, kind.as_ref());
             }
             if self.strike_down(hit, follows)
                 && let Target::Unit(u) = target
@@ -820,9 +832,7 @@ impl World {
             }
         }
         if let Some((u, ..)) = dying {
-            self.mourn(u);
-            self.lost_member(u);
-            killed.push(u);
+            self.bury(u, &mut killed);
         }
         // An aircraft's goes off where it comes down.
         for u in killed {
@@ -905,7 +915,7 @@ impl World {
                 let building = &mut self.buildings[b];
                 // Nothing a side fires hurts its own, such as what it took
                 // over earlier in the tick; its special operations do.
-                let own = building.owner == hit.by && hit.from.is_some();
+                let own = hit.spares(building);
                 if !building.standing() || own {
                     return false;
                 }

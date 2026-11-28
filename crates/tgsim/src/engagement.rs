@@ -7,7 +7,7 @@ use tgmap::{Tile, Zone};
 use crate::supply::on_beat;
 use crate::{
     CONTACT, Order, PURSUIT_DRIFT, PURSUIT_REACH, Piece, Relation, SECOND, Step, TICK, Target,
-    Unreached, World, heading, next_chance, squared_distance, within, within_strictly,
+    Unreached, World, heading, squared_distance, within, within_strictly,
 };
 
 /// How far a unit that found no way to its target has to move for it to
@@ -345,10 +345,8 @@ impl World {
 
     /// Whether any of the organization at `r`'s members has a weapon for `t`.
     fn fires_on(&self, r: usize, t: Target) -> bool {
-        self.survivors(r).any(|u| {
-            let f = self.units[u].fighter.iter().flat_map(|f| &f.weapons);
-            f.into_iter().any(|w| self.bears_on(u, w, t))
-        })
+        (self.survivors(r))
+            .any(|u| (self.weapons(Target::Unit(u)).iter()).any(|w| self.bears_on(u, w, t)))
     }
 
     /// Whether the organization at `r` can engage `enemy`: something of it
@@ -460,7 +458,7 @@ impl World {
             return;
         }
         for u in self.survivors(r).collect::<Vec<_>>() {
-            let pause = (next_chance(&mut self.rng) * longest).round() as u64;
+            let pause = (self.chance() * longest).round() as u64;
             let unit = &mut self.units[u];
             unit.busy = unit.busy.max(self.ticks + pause);
         }

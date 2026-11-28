@@ -1340,6 +1340,12 @@ pub enum Command {
 }
 
 impl Building {
+    /// Drops what it's firing on and what each weapon is aimed at.
+    pub(crate) fn drop_aim(&mut self) {
+        self.target = None;
+        self.aimed.clear();
+    }
+
     /// Whether it still takes part: it can be hit and fire.
     pub fn standing(&self) -> bool {
         self.state == State::Standing

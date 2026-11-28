@@ -11,8 +11,7 @@ impl World {
         let ticks = self.ticks;
         let building = &mut self.buildings[b];
         building.health = 0.0;
-        building.target = None;
-        building.aimed.clear();
+        building.drop_aim();
         if building.fighter.destructible {
             building.besieged = None;
         }
@@ -49,8 +48,7 @@ impl World {
         let building = &mut self.buildings[b];
         if building.fighter.capturable && building.zone.is_none() {
             building.health = 1.0;
-            building.target = None;
-            building.aimed.clear();
+            building.drop_aim();
             building.state = State::Disabled;
         } else {
             self.fall(b, None);
@@ -93,8 +91,7 @@ impl World {
             let building = &mut self.buildings[i];
             building.owner = owner;
             building.captured = Some(self.ticks);
-            building.target = None;
-            building.aimed.clear();
+            building.drop_aim();
             building.rally = None;
             // A relay has to connect on its new side.
             building.supply.judged = false;
@@ -150,13 +147,7 @@ impl World {
     fn holder(&self, c: usize, zone: f32) -> Option<u32> {
         let owner = self.buildings[c].owner;
         let occupants = self.occupants(c, zone);
-        let weight = |of: &dyn Fn(u32) -> bool| -> f32 {
-            occupants
-                .iter()
-                .filter(|(o, _)| of(*o))
-                .map(|(_, w)| w)
-                .sum()
-        };
+        let weight = |of: &dyn Fn(u32) -> bool| occupants_weight(&occupants, of);
         let enemy = |of: u32| move |o: u32| self.sides.relation(o, of) == Relation::Enemy;
         let own = weight(&|o| o == owner);
         if owner != 0 && (own > 0.0 || weight(&enemy(owner)) <= 0.0) {
@@ -176,6 +167,14 @@ impl World {
         });
         winner.or((owner != 0).then_some(owner))
     }
+}
+
+/// How much of `occupants` is of the sides `of` picks.
+pub(crate) fn occupants_weight(occupants: &[(u32, f32)], of: impl Fn(u32) -> bool) -> f32 {
+    (occupants.iter())
+        .filter(|(o, _)| of(*o))
+        .map(|(_, w)| w)
+        .sum()
 }
 
 #[cfg(test)]

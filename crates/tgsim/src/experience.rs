@@ -273,13 +273,8 @@ impl World {
     fn rescale_health(&mut self, u: usize) {
         let factor = (1.0 + self.boost(u).health).max(MULTIPLY_FLOOR);
         let unit = &mut self.units[u];
-        if factor == unit.health_factor {
-            return;
-        }
-        if unit.died.is_none() && unit.fighter.is_some() {
-            unit.health = (unit.health * factor / unit.health_factor).max(1.0);
-        }
-        unit.health_factor = factor;
+        let alive = unit.died.is_none() && unit.fighter.is_some();
+        rescale(&mut unit.health, &mut unit.health_factor, factor, alive);
     }
 
     /// The most health the building at `b` can have.
@@ -293,13 +288,13 @@ impl World {
     fn rescale_building_health(&mut self, b: usize) {
         let factor = (1.0 + self.building_boost(b).health).max(MULTIPLY_FLOOR);
         let building = &mut self.buildings[b];
-        if factor == building.health_factor {
-            return;
-        }
-        if building.health > 0.0 {
-            building.health = (building.health * factor / building.health_factor).max(1.0);
-        }
-        building.health_factor = factor;
+        let standing = building.health > 0.0;
+        rescale(
+            &mut building.health,
+            &mut building.health_factor,
+            factor,
+            standing,
+        );
     }
 
     /// Rescales every unit's and building's maximum health to what its
@@ -506,6 +501,18 @@ crate::hash::digest!(Commander {
     operations
 });
 crate::hash::digest!(SpecialOp { left } skip { id, cost, recharge });
+
+/// Rescales `health`, last scaled by `was`, to `factor`, keeping its share
+/// of the most it can be, where it still has some to keep.
+fn rescale(health: &mut f32, was: &mut f32, factor: f32, keeps: bool) {
+    if factor == *was {
+        return;
+    }
+    if keeps {
+        *health = (*health * factor / *was).max(1.0);
+    }
+    *was = factor;
+}
 
 #[cfg(test)]
 mod tests {

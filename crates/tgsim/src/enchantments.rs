@@ -57,9 +57,8 @@ impl World {
             Piece::Organization(r) if fits(Thing::Organization(r)) => {
                 vec![Thing::Organization(r)]
             }
-            Piece::Organization(r) => (self.organizations[r].units.iter())
-                .filter(|&&u| self.units[u].alive())
-                .map(|&u| Thing::Unit(u))
+            Piece::Organization(r) => (self.survivors(r))
+                .map(Thing::Unit)
                 .filter(|&t| fits(t))
                 .collect(),
         }

@@ -12,15 +12,28 @@ const UNDER_SIEGE: &str = "under_siege";
 const FALLING: &str = "falling";
 const DEAD: &str = "dead";
 
+/// The states a unit's stance can turn on, in the order its stance is
+/// decided by them.
+const STATES: [&str; 4] = [DEAD, FALLING, ENGAGED, UNDER_SIEGE];
+
+impl crate::Unit {
+    /// Takes up the stance it's waiting to, once what it's playing ends at
+    /// `ticks`.
+    fn take_due_stance(&mut self, ticks: u64) {
+        if ticks >= self.playing
+            && let Some(due) = self.stance_due.take()
+        {
+            self.stance = due;
+        }
+    }
+}
+
 impl World {
     /// The states the unit at `u` is in: dead, falling under its
     /// parachute, attacking a target of its own other than by bombardment,
     /// and under siege.
     pub fn unit_states(&self, u: usize) -> Vec<&'static str> {
-        [DEAD, FALLING, ENGAGED, UNDER_SIEGE]
-            .into_iter()
-            .filter(|s| self.in_state(u, s))
-            .collect()
+        STATES.into_iter().filter(|s| self.in_state(u, s)).collect()
     }
 
     /// Whether the unit at `u` is attacking a target of its own, as
@@ -95,9 +108,7 @@ impl World {
             true => self.units[u].health / full,
             false => f32::NAN,
         };
-        let states = [DEAD, FALLING, ENGAGED, UNDER_SIEGE]
-            .into_iter()
-            .enumerate();
+        let states = STATES.into_iter().enumerate();
         let mask = states.fold(0, |m, (i, s)| m | (u8::from(self.in_state(u, s)) << i));
         (share.to_bits(), mask)
     }
@@ -132,11 +143,7 @@ impl World {
             let ticks = self.ticks;
             let heard = self.stance_heard(u);
             let unit = &mut self.units[u];
-            if ticks >= unit.playing
-                && let Some(due) = unit.stance_due.take()
-            {
-                unit.stance = due;
-            }
+            unit.take_due_stance(ticks);
             if unit.stance_heard.replace(heard) == Some(heard) || unit.stance_due.is_some() {
                 continue;
             }
@@ -195,12 +202,7 @@ impl World {
     /// uses an ability, in the set of the stance it holds.
     pub(crate) fn play_once(&mut self, u: usize, ids: Option<&str>) {
         // A change waiting for the last one to end comes as this starts.
-        let unit = &mut self.units[u];
-        if self.ticks >= unit.playing
-            && let Some(due) = unit.stance_due.take()
-        {
-            unit.stance = due;
-        }
+        self.units[u].take_due_stance(self.ticks);
         let unit = &self.units[u];
         let set = self.animations_in(u, unit.stance.as_ref());
         let length = ids.and_then(|ids| set?.lengths.get(&Id::from(ids)));
@@ -294,9 +296,7 @@ impl World {
         let stances = self.rules.stances.get(&unit.template)?;
         let property = stances.iter().find(|s| &s.ids == ids)?.property.as_ref()?;
         let needs = self.rules.combat_effects.get(property).map(|e| &e.requires);
-        let kind = self.rules.kinds.get(&unit.template);
-        let has = |p: &Id| kind.is_some_and(|k| k.properties.contains(p));
-        needs.is_none_or(|n| n.iter().all(has)).then_some(property)
+        (needs.is_none_or(|n| self.qualifies(&unit.template, n))).then_some(property)
     }
 }
 

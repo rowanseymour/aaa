@@ -3,6 +3,7 @@
 
 use tgmap::Id;
 
+use crate::combat::recharged;
 use crate::combat::{Aimed, Hit};
 use crate::targets::Thing;
 use crate::{Projectile, State, Target, World};
@@ -55,7 +56,6 @@ impl World {
         match self.may_use_told(s, w, t) {
             Err(why) => refused(why),
             Ok(()) => {
-                self.told.retain(|x| x.by != s);
                 let at = self.position(t);
                 self.told.push(Told {
                     by: s,
@@ -141,7 +141,7 @@ impl World {
                 (b.fired_ago[w], &b.fighter.weapons[w])
             }
         };
-        fired_ago.is_infinite() || fired_ago * self.fire_rate(s) >= weapon.recharge - 1e-4
+        fired_ago.is_infinite() || recharged(fired_ago, self.fire_rate(s), weapon.recharge)
     }
 
     /// The turret of building `b` a use it's been told to make holds.

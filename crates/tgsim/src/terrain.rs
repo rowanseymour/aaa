@@ -29,9 +29,7 @@ impl World {
             let gained = self.gained(r, under);
             let organization = &mut self.organizations[r];
             organization.terrain = under;
-            if organization.terrain_properties != gained {
-                organization.terrain_properties = gained;
-            }
+            organization.terrain_properties = gained;
             let mut zone: Option<Zone> = None;
             for p in 0..self.organizations[r].units.len() {
                 let organization = &self.organizations[r];
@@ -148,7 +146,7 @@ impl World {
             .chain(&unit.properties)
             .map(|h| &h.property);
         let technologies = self.technologies_of(organization.owner);
-        let things = self.weighed(crate::Target::Unit(u));
+        let things = self.weighed(Target::Unit(u));
         let on = |p: &&Id| {
             (self.gains(&organization.template, p) || self.gains(&unit.template, p))
                 && self.keeps_side_copy(organization.owner, &things, p)

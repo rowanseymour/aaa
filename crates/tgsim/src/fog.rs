@@ -57,10 +57,11 @@ impl SideFog {
     }
 }
 
+const TILE: f32 = tgmap::pathing::CELL_SIZE;
+
 /// A radius pushed out to a quarter tile past the whole tiles it spans,
 /// unless it's already that far past them.
 fn padded(radius: f32) -> f32 {
-    const TILE: f32 = tgmap::pathing::CELL_SIZE;
     let tiles = radius / TILE;
     match tiles.fract() < 0.25 {
         true => (tiles.floor() + 0.25) * TILE,
@@ -88,7 +89,6 @@ impl Fog {
     /// Marks the tiles whose centres lie within `radius` of the centre of
     /// the tile under `at`, in `layer` of `player`'s view.
     fn stamp(&mut self, player: u32, at: [f32; 2], radius: f32, remote: bool) {
-        const TILE: f32 = tgmap::pathing::CELL_SIZE;
         let reach = padded(radius) / TILE;
         let centre = Tile::at(at);
         let n = reach.floor() as i32;
@@ -258,14 +258,11 @@ impl World {
     /// own. Without a zone there's nothing to stray from.
     pub(crate) fn strays(&self, r: usize, u: usize, from: [f32; 2]) -> bool {
         let organization = &self.organizations[r];
-        let leader = organization.leader_unit();
-        if organization.units.len() < 2
-            || leader == Some(u)
-            || organization.control(&self.rules.guard_rules) <= 0.0
-        {
+        let control = organization.control(&self.rules.guard_rules);
+        if organization.units.len() < 2 || organization.leader_unit() == Some(u) || control <= 0.0 {
             return false;
         }
-        distance(self.units[u].position, from) > organization.control(&self.rules.guard_rules)
+        distance(self.units[u].position, from) > control
     }
 
     /// Lays each side's sight afresh from what its things see now.
@@ -289,8 +286,7 @@ impl World {
             let organization = &self.organizations[r];
             let owner = organization.owner;
             let at = self.leader_position(r);
-            let present = |u: &&usize| self.units[**u].alive();
-            if !organization.units.iter().any(|u| present(&u)) {
+            if self.survivors(r).next().is_none() {
                 continue;
             }
             let sight = self.sight_of(&organization.template);
@@ -298,7 +294,7 @@ impl World {
                 discs.push((owner, at, s.range));
             }
             // Those that have strayed from it see for themselves.
-            for &u in organization.units.iter().filter(present) {
+            for u in self.survivors(r) {
                 if self.strays(r, u, at)
                     && let Some(s) = self.sight_of(&self.units[u].template)
                 {

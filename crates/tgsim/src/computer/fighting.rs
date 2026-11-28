@@ -7,12 +7,8 @@ use tgmap::sai::Ego;
 
 use super::liking;
 use super::picture::{Picture, health_share, morale_share};
-use super::planner::{Goal, Key, Member, Planner, Wanted, Work};
+use super::planner::{Goal, Key, Member, Planner, STILL_HEADED, Wanted, Work};
 use crate::{Command, Order, Piece, Seen, Target, World};
-
-/// How near a unit already sent somewhere has to be headed to the place a
-/// goal wants it for the order not to be given again.
-const STILL_HEADED: f32 = 10.0;
 
 /// How many regions at random each explore goal weighs.
 const EXPLORE_CANDIDATES: usize = 12;
@@ -301,7 +297,7 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         let priority = (kind.base_priority - kind.repeat_penalty * n as f32).max(kind.min_priority);
         let before = planner.exploring.get(&n).copied();
         let mut candidates: Vec<usize> = (0..EXPLORE_CANDIDATES)
-            .map(|_| island[(planner.chance() * island.len() as f32) as usize % island.len()])
+            .map(|_| island[planner.index(island.len())])
             .collect();
         candidates.extend(before);
         let mut best: Option<(f32, usize)> = None;

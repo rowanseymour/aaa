@@ -11,6 +11,15 @@ use super::picture::{Known, Picture};
 use super::{ComputerPlayer, air, bombarding, choosing, economy, fighting, operations};
 use crate::{Command, Piece, SECOND, World};
 
+/// How near a unit already sent somewhere has to be headed to the place a
+/// goal wants it for the order not to be given again.
+pub(super) const STILL_HEADED: f32 = 10.0;
+
+/// The ticks between thinks `seconds` apart, at least one.
+fn period(seconds: f32) -> u64 {
+    ((seconds.max(0.1) * SECOND as f32) as u64).max(1)
+}
+
 /// What a goal is about, which it keeps from think to think.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(super) enum Key {
@@ -228,6 +237,11 @@ impl Planner {
         (x.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 40) as f32 / (1u64 << 24) as f32
     }
 
+    /// A random index below `n`, which is more than 0.
+    pub(super) fn index(&mut self, n: usize) -> usize {
+        (self.chance() * n as f32) as usize % n
+    }
+
     /// A random amount from 0 up to `most`.
     pub(super) fn fuzz(&mut self, most: f32) -> f32 {
         self.chance() * most.max(0.0)
@@ -355,13 +369,11 @@ impl Planner {
 
     /// The period between plans, in ticks.
     fn plan_period(&self) -> u64 {
-        let seconds = self.ego().goal_engine.general_settings.think_frequency;
-        ((seconds.max(0.1) * SECOND as f32) as u64).max(1)
+        period(self.ego().goal_engine.general_settings.think_frequency)
     }
 
     fn react_period(&self) -> u64 {
-        let seconds = self.ego().reactive_ai.think_frequency;
-        ((seconds.max(0.1) * SECOND as f32) as u64).max(1)
+        period(self.ego().reactive_ai.think_frequency)
     }
 }
 

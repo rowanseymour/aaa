@@ -104,11 +104,12 @@ impl World {
             .partition(|s| s.lands <= ticks);
         self.incoming = waiting;
         for s in due {
+            // What it's on counts only while it's still there.
+            let on = s.on.filter(|&on| self.whereabouts(on).is_some());
             let strike = match self.rules.operations.get(&s.operation) {
                 Some(Operation::Strike(strike)) => strike.clone(),
                 Some(Operation::Enchant(e)) => {
                     let e = e.clone();
-                    let on = s.on.filter(|&on| self.whereabouts(on).is_some());
                     if on.is_none_or(|on| self.enchantable(s.by, &e, on)) {
                         hits.extend(self.take_effect(s.by, &e, s.at));
                     }
@@ -116,7 +117,6 @@ impl World {
                 }
                 _ => continue,
             };
-            let on = s.on.filter(|&on| self.whereabouts(on).is_some());
             if on.is_some_and(|on| !self.strikes_piece(s.by, &strike.targets, on)) {
                 continue;
             }

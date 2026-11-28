@@ -233,9 +233,7 @@ impl World {
 
     /// Unlocks `t`, and a regiment's units with it.
     fn unlock(&mut self, t: Thing) {
-        let Some(id) = self.thing_id(t) else {
-            return;
-        };
+        let id = self.thing_id(t);
         self.triggers.locks.things.remove(&id);
         if let Thing::Organization(r) = t {
             for &u in &self.organizations[r].units {
@@ -272,9 +270,7 @@ impl World {
 
     /// Switches computer control of `t` off, telling it to stop, or back on.
     pub(crate) fn set_thing_computer_control(&mut self, t: Thing, on: bool) {
-        let Some(id) = self.thing_id(t) else {
-            return;
-        };
+        let id = self.thing_id(t);
         let off = &mut self.triggers.computer.off_for_things;
         match on {
             true => {
@@ -316,12 +312,12 @@ impl World {
     }
 
     /// The id `t` has in the map, or was given as it was made.
-    fn thing_id(&self, t: Thing) -> Option<u32> {
-        Some(match t {
+    fn thing_id(&self, t: Thing) -> u32 {
+        match t {
             Thing::Organization(r) => self.organizations[r].id,
             Thing::Unit(u) => self.units[u].id,
             Thing::Building(b) => self.buildings[b].id,
             Thing::Prop(p) => self.props[p].id,
-        })
+        }
     }
 }

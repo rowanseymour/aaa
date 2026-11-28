@@ -67,9 +67,7 @@ impl World {
                 (building.position, building.facing, building.fighter.soft)
             }
             Thing::Organization(r) => {
-                if self.destroyed(r) || self.survivors(r).next().is_none() {
-                    return None;
-                }
+                self.survivors(r).next()?;
                 let organization = &self.organizations[r];
                 let leader = (organization.leader)
                     .map(|l| organization.units[l])
@@ -108,8 +106,7 @@ impl World {
             let Tile { x, y } = area.first_tile(o)?;
             Some(((y, x), t))
         };
-        let found: Vec<(Thing, Obstacle)> = self.placed().collect();
-        (found.iter().filter_map(first))
+        (self.placed().filter_map(|p| first(&p)))
             .min_by_key(|&(at, _)| at)
             .map(|(_, t)| t)
     }

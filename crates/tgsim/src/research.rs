@@ -122,9 +122,7 @@ impl World {
             .technologies
             .get(&player)
             .map_or(&[][..], Vec::as_slice);
-        (grants.iter().enumerate())
-            .filter(|&(i, g)| !grants[..i].iter().any(|e| e.technology == g.technology))
-            .map(|(_, g)| &g.technology)
+        first_grants(grants).map(|(_, g)| &g.technology)
     }
 
     /// The technologies `on`'s side holds that can be on it, each once, in
@@ -158,7 +156,7 @@ impl World {
     /// The technologies `owner`'s side holds that the kind of any of
     /// `templates` meets the needs of, the first's kind being known.
     fn technologies_fitting(&self, owner: u32, templates: &[&Id]) -> Vec<(&Id, Source)> {
-        let playing = (self.sides.player(owner)).is_some_and(|p| !p.independent);
+        let playing = self.contends(owner);
         let grants = match playing {
             true => self.technologies.get(&owner).map_or(&[][..], Vec::as_slice),
             false => &[][..],
@@ -171,8 +169,7 @@ impl World {
                 && (templates.iter().filter_map(|t| kinds.get(*t)))
                     .any(|k| needs.iter().all(|n| k.properties.contains(n)))
         };
-        (grants.iter().enumerate())
-            .filter(|&(i, g)| !grants[..i].iter().any(|e| e.technology == g.technology))
+        first_grants(grants)
             .filter(|(_, g)| fits(&g.technology))
             .map(|(_, g)| (&g.technology, g.source))
             .collect()
@@ -188,7 +185,7 @@ impl World {
             State::Packed(..) | State::Sold(_) => false,
             State::Standing | State::Disabled => true,
         };
-        let sided = (self.sides.player(building.owner)).is_some_and(|p| !p.independent);
+        let sided = self.contends(building.owner);
         (there && sided).then_some(building.owner)
     }
 
@@ -456,6 +453,13 @@ impl World {
             Grant::Settlement => {}
         }
     }
+}
+
+/// Each of `grants` but those of a technology granted earlier in them,
+/// with its place.
+fn first_grants(grants: &[Granted]) -> impl Iterator<Item = (usize, &Granted)> + Clone {
+    (grants.iter().enumerate())
+        .filter(|&(i, g)| !grants[..i].iter().any(|e| e.technology == g.technology))
 }
 
 #[cfg(test)]

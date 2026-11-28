@@ -196,10 +196,9 @@ impl World {
         let kept: Vec<usize> = (r.units.iter().copied())
             .filter(|&u| !matches!(self.units[u].left, Some(crate::Left::Unpacked(_))))
             .collect();
-        // A lone unit is its own organization, and counts once.
-        let lone = matches!(&r.units[..], &[u] if self.units[u].template == r.template);
         let mut ledger = Ledger::default();
-        if !lone {
+        // A lone unit is its own organization, and counts once.
+        if !self.lone(organization) {
             let places: Vec<&Id> = (r.units.iter()).map(|&u| &self.units[u].template).collect();
             let on = [Thing::Organization(organization)];
             let effects = self.economy_effects(r.owner, &r.template, &places, &r.properties, &on);
@@ -221,22 +220,16 @@ impl World {
 
     /// What an organization would add to its owner's economy once raised.
     pub(crate) fn commission_ledger(&self, organization: &tgmap::Organization) -> Ledger {
-        let members = organization.members.iter().map(|m| &m.template);
-        self.members_ledger(&organization.template, members.collect())
-    }
-
-    fn members_ledger(&self, template: &Id, members: Vec<&Id>) -> Ledger {
-        if members.is_empty() {
-            return Ledger::default();
+        let mut ledger = Ledger::default();
+        if organization.members.is_empty() {
+            return ledger;
         }
         // A lone unit is its own organization, and counts once.
-        let lone = matches!(&members[..], [m] if *m == template);
-        let mut ledger = Ledger::default();
-        if !lone {
-            ledger.upkeep = self.economy_of(template).upkeep.clone();
+        if !organization.lone() {
+            ledger.upkeep = self.economy_of(&organization.template).upkeep.clone();
         }
-        for m in members {
-            let e = self.economy_of(m);
+        for m in &organization.members {
+            let e = self.economy_of(&m.template);
             ledger.production += &e.production;
             ledger.upkeep += &e.upkeep;
         }
@@ -474,7 +467,7 @@ impl World {
         let effects =
             self.economy_effects(organization.owner, &organization.template, &[], held, &on);
         let added: f32 = effects.iter().map(|e| e.recruit_cost).sum();
-        let multiplier = (1.0 + added).max(self.rules.supply_rules.multiply_floor);
+        let multiplier = self.multiplier(added);
         listed * multiplier * share
     }
 
@@ -486,6 +479,11 @@ impl World {
         let on = [Thing::Building(recruiter)];
         let effects = self.economy_effects(b.owner, &b.template, &[], held, &on);
         let added: f32 = effects.iter().map(|e| e.recruit_cost).sum();
+        self.multiplier(added)
+    }
+
+    /// A multiplier raised by `added`, kept above the rules' floor.
+    pub(crate) fn multiplier(&self, added: f32) -> f32 {
         (1.0 + added).max(self.rules.supply_rules.multiply_floor)
     }
 

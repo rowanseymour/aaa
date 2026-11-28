@@ -1,7 +1,6 @@
 //! Getting rid of what a side owns: disbanding organizations and trucks, and
 //! selling buildings.
 
-use crate::economy::money;
 use crate::{Left, Notice, Piece, Refused, State, World};
 
 impl World {
@@ -44,8 +43,8 @@ impl World {
     /// The money a building sells for: a share of its own template's cost,
     /// whatever was paid for it, to the nearest whole amount.
     pub fn sale_value(&self, building: usize) -> f32 {
-        let cost = &self.economy_of(&self.buildings[building].template).cost;
-        (cost.get(money(&self.rules.economy)) * self.rules.economy.sell_factor).round()
+        let cost = self.site_cost(&self.buildings[building].template);
+        (cost * self.rules.economy.sell_factor).round()
     }
 
     /// Takes an organization's members off the map at once, without their
@@ -94,8 +93,7 @@ impl World {
         let b = &mut self.buildings[building];
         b.state = state;
         b.besieged = None;
-        b.target = None;
-        b.aimed.clear();
+        b.drop_aim();
         b.supply.zone = None;
         b.supply.laid = None;
         if let Some(o) = b.obstacle.take() {

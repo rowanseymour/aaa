@@ -4,13 +4,9 @@
 use std::collections::HashMap;
 
 use super::picture::Picture;
-use super::planner::{Goal, Key, Member, Planner, Work};
+use super::planner::{Goal, Key, Member, Planner, STILL_HEADED, Work};
 use super::{air, liking};
 use crate::{Command, Piece, Shelled};
-
-/// How near a unit already sent somewhere has to be headed to the place a
-/// goal wants it for the order not to be given again.
-const STILL_HEADED: f32 = 10.0;
 
 /// How many times one think settles a goal: once, and once more if units
 /// taken from it drop it below goals not yet settled.

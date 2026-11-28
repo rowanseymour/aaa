@@ -65,9 +65,7 @@ impl World {
             // Without points to come out by, a lone unit is made only
             // where there's no room round the building, the game using its
             // search the wrong way round, and refunded otherwise.
-            let lone =
-                matches!(&organization.members[..], [m] if m.template == organization.template);
-            if building.deploy.is_none() && lone {
+            if building.deploy.is_none() && organization.lone() {
                 let shape = organization.members[0].shape;
                 // Only things stand in the way, not the ground.
                 let blocking = self.blocking();
