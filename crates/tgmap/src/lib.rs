@@ -40,11 +40,11 @@ pub use tgdata::{
     BLEEDING, CHASING, Choice, CombatAbility, CombatEffect, CombatProfile, CombatValueRules,
     Damage, Death, DeployPoints, Does, ENGAGED, ENTRENCHED, EXHAUSTED, Economy, EconomyEffect,
     EconomyRules, Efficiency, Enchantment, Entrenchment, EntrenchmentRate, ExperienceGains,
-    ExploreRules, Fall, Fighter, Flight, FlightKind, FogSetting, Grant, GuardRules, Hero, Id, Kind,
-    Level, Levels, Logistics, Lookout, MoraleEffect, MoraleRules, Operation, PropertyTypes,
-    REFORMING, RESTING, ROUTING, Ratings, Repair, Requires, Research, ResourceKind, RoutRules,
-    Runway, Shape, Sight, Stance, Strike, Summon, Supply, SupplyEffect, SupplyRules, TARGETED,
-    Targets, TerrainEffect, TerrainRules, Turret, Weapon, WeaponHit,
+    ExploreRules, Fall, Fighter, Flare, Flight, FlightKind, FogSetting, Grant, GuardRules, Hero,
+    Id, Kind, Level, Levels, Logistics, Lookout, MoraleEffect, MoraleRules, Operation,
+    PropertyTypes, REFORMING, RESTING, ROUTING, Ratings, Repair, Requires, Research, ResourceKind,
+    RoutRules, Runway, Shape, Sight, Stance, Strike, Summon, Supply, SupplyEffect, SupplyRules,
+    TARGETED, Targets, TerrainEffect, TerrainRules, Turret, Weapon, WeaponHit,
 };
 pub use tile::Tile;
 pub use tile_terrains::{TerrainIndex, TileTerrain, TileTerrains};

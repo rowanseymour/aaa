@@ -133,6 +133,12 @@ impl World {
             Command::Heard { ref command } => self.may_hear(command),
             Command::Ability { .. } => Ok(()),
             Command::Select { ref pieces } => self.may_select(pieces),
+            Command::Flare {
+                ref command,
+                to,
+                aimed,
+            } => self.may_flare(player, command, to, aimed).map(drop),
+            Command::CancelFlare { flare } => self.may_cancel_flare(player, flare),
             Command::Queued { ref command } => self.may_queue(player, command),
         }
     }
@@ -289,6 +295,10 @@ impl World {
             Command::Group { orders, selection } => self.order_group(player, orders, selection)?,
             Command::Queued { command } => self.order_queued(player, *command)?,
             Command::Heard { command } => self.hear(&command)?,
+            Command::Flare { command, to, aimed } => {
+                self.place_flare(player, &command, to, aimed)?
+            }
+            Command::CancelFlare { flare } => self.cancel_flare(player, flare)?,
             Command::Ability {
                 thing,
                 ability,

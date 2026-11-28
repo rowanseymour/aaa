@@ -548,6 +548,30 @@ fn take_marks(
             false => marks.squares.push((to_px(building.position), ink)),
         }
     }
+    // A flare's marked as what it stands on: a footprint on a place or a
+    // building, a unit's dot on what moves.
+    for flare in &sim.flares {
+        if local.is_some_and(|p| !sim.sees_flare(p, flare)) {
+            continue;
+        }
+        let at = to_px(sim.flare_position(flare));
+        match flare.on {
+            Some(tgsim::Piece::Organization(_)) => {
+                let ink = Ink {
+                    rgb: colour(&colours.units, flare.owner),
+                    warning: None,
+                };
+                marks.dots.push((at, false, ink));
+            }
+            _ => {
+                let ink = Ink {
+                    rgb: colour(&colours.buildings, flare.owner),
+                    warning: None,
+                };
+                marks.squares.push((at, ink));
+            }
+        }
+    }
     marks.icons.sort_by_key(|&(picked, ..)| picked);
     let shown =
         |(u, unit): &(usize, &tgsim::Unit)| unit.alive() && (revealed || fog.shows_unit(*u));

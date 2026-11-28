@@ -26,6 +26,7 @@ mod engagement;
 mod entrenchment;
 mod experience;
 mod explore;
+mod flares;
 mod fog;
 mod follow;
 mod groups;
@@ -82,6 +83,7 @@ pub use delivery::{Delivery, Descent};
 pub use economy::{Balance, Change, EconomyEffect, Ledger, Limit, Treasury};
 pub use experience::{Commander, Operated, SpecialOp};
 pub use explore::Explore;
+pub use flares::{Flare, FlareAim, TEAM_FLARES};
 pub use fog::{Fog, Seen};
 pub use groups::Group;
 use hash::{Digest, Hasher, digest};
@@ -242,6 +244,9 @@ pub struct World {
     pub watches: Vec<Watch>,
     /// What special operations have put on the map.
     pub summoned: Vec<Summoned>,
+    /// The flares sides have placed and that are still there, oldest
+    /// first.
+    pub flares: Vec<Flare>,
     /// Which tiles are of the map's main land, once first asked.
     pub(crate) main_land: std::sync::OnceLock<Vec<bool>>,
     /// What sides have been told: see [`World::take_notices`].
@@ -1086,6 +1091,8 @@ pub enum Refused {
     /// It's an organization out of morale, which takes no orders until
     /// it's regained some.
     Exhausted,
+    /// It's a thing that order can't be aimed at, such as a flare's.
+    InvalidTarget,
 }
 
 impl From<NotYours> for Refused {
@@ -1304,6 +1311,17 @@ pub enum Command {
     /// Tells the map's triggers what the player has selected: organizations,
     /// or a building.
     Select { pieces: Vec<Piece> },
+    /// Places the flare the team command `command` places, such as
+    /// `team_attack`, on what `aimed` is, for the ally `to` or for all
+    /// of them. Refused for a thing that flare can't be on.
+    Flare {
+        command: String,
+        to: Option<u32>,
+        aimed: FlareAim,
+    },
+    /// Takes away the flare with this [`Flare::id`]. Refused for one
+    /// that isn't its own.
+    CancelFlare { flare: u32 },
 }
 
 impl Building {
@@ -1494,6 +1512,7 @@ impl World {
         self.keep_experience();
         self.keep_health();
         self.keep_guard();
+        self.keep_flares();
         self.keep_bombarding();
         self.keep_exploring();
         self.take_queued();
@@ -1601,7 +1620,7 @@ impl Sides {
 
 digest!(World {
     organizations, units, buildings, props, deliveries, sorties, next_wave, cleared, technologies, lost, objectives, fates, over,
-    groups, next_group, last_groups, holdings, settlements, treasuries, commanders, pools, triggers, operated, reveals, incoming, watches, summoned, fog, ticks, loaded, flying, told, landings, numbers, next_id,
+    groups, next_group, last_groups, holdings, settlements, treasuries, commanders, pools, triggers, operated, reveals, incoming, watches, summoned, flares, fog, ticks, loaded, flying, told, landings, numbers, next_id,
     next_commission, rng, sides, badges,
 } skip {
     // Fixed by the map and the game's data.

@@ -167,6 +167,7 @@ impl World {
             incoming: Vec::new(),
             watches: Vec::new(),
             summoned: Vec::new(),
+            flares: Vec::new(),
             main_land: std::sync::OnceLock::new(),
             notices: Vec::new(),
             fog,

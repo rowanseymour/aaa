@@ -209,6 +209,8 @@ pub(crate) enum Actor {
     /// One unit of the selected organization, on its own: the
     /// organization's index, then the unit's.
     Unit(usize, usize),
+    /// A flare, by its id.
+    Flare(u32),
 }
 
 /// What of the selected organization the display shows on its own, if
@@ -378,6 +380,7 @@ fn centred(sim: &World, of: Says) -> Option<[f32; 2]> {
         Says::Organization(r) => r,
         Says::Building(b) => return Some(sim.position(Target::Building(b))),
         Says::Delivery(d) => return sim.deliveries.get(d).map(|d| d.position),
+        Says::Flare(id) => return sim.flare(id).map(|f| sim.flare_position(f)),
         Says::Queued { .. } => return None,
     };
     Some(match sim.organizations[r].unpacked_into {
@@ -440,6 +443,8 @@ pub enum Says {
     /// An aircraft bringing something in, by index into the sim's
     /// deliveries.
     Delivery(usize),
+    /// A flare, by its id.
+    Flare(u32),
     /// What a building is commissioning, by place in its queue, and
     /// whether it shows in an HQ's place, where one that waits still says
     /// how far along it is.
@@ -782,6 +787,7 @@ fn wanted(
     selected: &[usize],
     chosen: Option<usize>,
     alone: Option<(usize, Target)>,
+    flare: Option<u32>,
 ) -> Option<Mode> {
     let building = |b: usize| {
         // Only its side and their allies see what it's commissioning.
@@ -795,7 +801,7 @@ fn wanted(
             return Some(Mode::SimpleActor(building(b)));
         }
         ([], Some(b)) => building(b),
-        ([], None) => return None,
+        ([], None) => return flare.map(|id| Mode::SimpleActor(Actor::Flare(id))),
         ([r], _) => match alone {
             Some((of, Target::Unit(u))) if of == *r => {
                 return Some(Mode::SimpleActor(Actor::Unit(of, u)));
@@ -809,7 +815,7 @@ fn wanted(
     let company = match actor {
         Actor::Organization(r) => !lone(sim, r) || hq(sim, hqs, &actor).is_some(),
         Actor::Building(..) => hq(sim, hqs, &actor).is_some(),
-        Actor::Unit(..) => false,
+        Actor::Unit(..) | Actor::Flare(_) => false,
     };
     Some(match company {
         true => Mode::Company(actor),
@@ -822,7 +828,7 @@ fn hq<'a>(sim: &World, hqs: &'a [tgsim::Hq], actor: &Actor) -> Option<&'a tgsim:
     let id = match *actor {
         Actor::Building(b, _) => sim.hq_of(b)?,
         Actor::Organization(r) => sim.organizations[r].id,
-        Actor::Unit(..) => return None,
+        Actor::Unit(..) | Actor::Flare(_) => return None,
     };
     hqs.iter().find(|h| h.id == id)
 }
@@ -860,6 +866,7 @@ fn holder(sim: &World, mode: &Mode) -> Option<Holder> {
             Holder::Piece(unpacked.map_or(Piece::Building(b), Piece::Organization))
         }
         Actor::Unit(_, u) => Holder::Unit(u),
+        Actor::Flare(_) => return None,
     })
 }
 
@@ -1066,7 +1073,7 @@ fn detail(
         Some(&Actor::Organization(r)) => Some(Target::Unit(captain(sim, looks, r))),
         Some(&Actor::Building(b, _)) => Some(Target::Building(b)),
         Some(&Actor::Unit(_, u)) => Some(Target::Unit(u)),
-        None => None,
+        Some(&Actor::Flare(_)) | None => None,
     };
     Detail {
         slots,
@@ -1083,6 +1090,7 @@ fn detail(
 pub fn choose(
     selected: Res<Selected>,
     chosen: Res<SelectedBuilding>,
+    flare: Res<crate::SelectedFlare>,
     sim: Res<Sim>,
     local: Res<Local>,
     looks: Res<Looks>,
@@ -1099,7 +1107,15 @@ pub fn choose(
             alone.0 = None;
         }
     }
-    let mode = wanted(&sim.0, &hqs, local.0, &selected.0, chosen.0, alone.0);
+    let mode = wanted(
+        &sim.0,
+        &hqs,
+        local.0,
+        &selected.0,
+        chosen.0,
+        alone.0,
+        flare.0,
+    );
     let mode = mode.map(|m| {
         let shown = match &showing.now {
             Some((was, detail)) if holder(&sim.0, was) == holder(&sim.0, &m) => {
@@ -1422,7 +1438,7 @@ pub(crate) trait Parts<'a> {
     /// The portrait of `template`, over a bar filled as `fill` says, both
     /// giving `of`'s tooltip, a click on the portrait showing `alone` on
     /// its own.
-    fn portrait(&mut self, template: &str, fill: Fill, of: Says, alone: Option<Target>);
+    fn portrait(&mut self, template: &str, fill: Option<Fill>, of: Says, alone: Option<Target>);
     /// `target`'s weapons, each its icon with its main damage by it.
     fn attacks(&mut self, target: Target);
     /// The shield, with `target`'s defence by it, whose `template` gives
@@ -1450,7 +1466,8 @@ pub(crate) trait Parts<'a> {
     /// Draws what's shown in `mode`.
     fn draw(&mut self, mode: &Mode) {
         match mode {
-            Mode::SimpleActor(actor) | Mode::Company(actor @ Actor::Unit(..)) => {
+            Mode::SimpleActor(actor)
+            | Mode::Company(actor @ (Actor::Unit(..) | Actor::Flare(_))) => {
                 self.simple_actor(actor)
             }
             Mode::Company(Actor::Organization(r)) => self.organization(*r),
@@ -1486,6 +1503,17 @@ pub(crate) trait Parts<'a> {
     /// or a unit on its own.
     fn simple_actor(&mut self, actor: &Actor) {
         let sim = self.shows().sim;
+        // A flare has no body, weapons or description: its name, owner
+        // and model are all it shows.
+        if let Actor::Flare(id) = *actor {
+            if let Some(flare) = sim.flare(id) {
+                let template = flare.template.clone();
+                let name = (self.shows().looks.names.get(&template).cloned()).unwrap_or_default();
+                self.title(name, flare.owner, true);
+                self.portrait(template.as_str(), None, Says::Flare(id), None);
+            }
+            return;
+        }
         let (target, template, own, status) = match *actor {
             Actor::Organization(r) => {
                 let captain = self.heading(r);
@@ -1504,6 +1532,7 @@ pub(crate) trait Parts<'a> {
                 };
                 (Target::Building(b), template, None, status)
             }
+            Actor::Flare(_) => unreachable!("drawn above"),
             Actor::Unit(r, u) => {
                 let shows = self.shows();
                 let template = sim.units[u].template.clone();
@@ -1514,7 +1543,7 @@ pub(crate) trait Parts<'a> {
                     .cloned()
                     .unwrap_or_default();
                 self.title(name, sim.organizations[r].owner, true);
-                self.portrait(template.as_str(), Fill::Unit(u), Says::Unit(u), None);
+                self.portrait(template.as_str(), Some(Fill::Unit(u)), Says::Unit(u), None);
                 (Target::Unit(u), template, None, Status::Unit(u))
             }
         };
@@ -1553,7 +1582,7 @@ pub(crate) trait Parts<'a> {
         let alone = (!lone(shows.sim, r)).then_some(Target::Unit(captain));
         self.title(name, owner, true);
         let of = Says::Unit(captain);
-        self.portrait(template.as_str(), Fill::Unit(captain), of, alone);
+        self.portrait(template.as_str(), Some(Fill::Unit(captain)), of, alone);
         captain
     }
 
@@ -1585,7 +1614,7 @@ pub(crate) trait Parts<'a> {
         self.title(name, owner, true);
         self.portrait(
             template.as_str(),
-            Fill::Building(b),
+            Some(Fill::Building(b)),
             Says::Building(b),
             alone,
         );
@@ -1606,6 +1635,7 @@ fn portrayed<'a>(sim: &'a World, looks: &'a Looks, mode: &Mode) -> Option<(&'a s
             Some((building.template.as_str(), building.owner))
         }
         Actor::Unit(r, u) => Some((sim.units[*u].template.as_str(), sim.organizations[*r].owner)),
+        Actor::Flare(id) => sim.flare(*id).map(|f| (f.template.as_str(), f.owner)),
         Actor::Organization(r) => {
             let organization = &sim.organizations[*r];
             let template = match organization.unpacked_into {
@@ -2161,6 +2191,12 @@ impl Teller<'_> {
                     lines.extend(self.properties(Holder::Piece(Piece::Organization(r))));
                 }
                 (organization.template.clone(), lines)
+            }
+            Says::Flare(id) => {
+                let Some(flare) = sim.flare(id) else {
+                    return Vec::new();
+                };
+                (flare.template.clone(), vec![name(&flare.template)])
             }
             Says::Delivery(d) => {
                 let Some(delivery) = sim.deliveries.get(d) else {
@@ -2992,7 +3028,8 @@ mod tests {
     fn a_unit_shows_on_its_own_only_while_its_organization_alone_is_selected() {
         let sim = crate::orders::testing::fresh();
         let u = sim.organizations[0].units[0];
-        let shown = |selected: &[usize], alone| wanted(&sim, &[], Some(1), selected, None, alone);
+        let shown =
+            |selected: &[usize], alone| wanted(&sim, &[], Some(1), selected, None, alone, None);
         let alone = Some((0, Target::Unit(u)));
         assert_eq!(
             shown(&[0], alone),
@@ -3014,7 +3051,7 @@ mod tests {
         assert_eq!(owning(&sim, Target::Building(0)), Some(0));
         let alone = Some((0, Target::Building(0)));
         assert!(matches!(
-            wanted(&sim, &[], Some(1), &[], Some(0), alone),
+            wanted(&sim, &[], Some(1), &[], Some(0), alone, None),
             Some(Mode::SimpleActor(Actor::Building(0, _)))
         ));
         // Packed back into its truck, it's the organization's no more.

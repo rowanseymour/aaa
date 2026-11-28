@@ -33,6 +33,10 @@ pub struct Rules {
     /// How far around them things that send out units of their own keep
     /// their guard zone, by template.
     pub guard_zones: HashMap<Id, f32>,
+    /// Each flare template, by template.
+    pub flares: HashMap<Id, tgmap::Flare>,
+    /// How many flares a side keeps at once.
+    pub most_flares: usize,
     /// Seconds the remains of each template's things lie rotting once
     /// dead, then sink, by template; none for one without a body.
     pub remains: HashMap<Id, [f32; 2]>,
@@ -259,6 +263,8 @@ impl Default for Rules {
             guard_rules: Default::default(),
             explore_rules: Default::default(),
             guard_zones: HashMap::new(),
+            flares: HashMap::new(),
+            most_flares: 5,
             remains: HashMap::new(),
             stances: HashMap::new(),
             animation_sets: HashMap::new(),

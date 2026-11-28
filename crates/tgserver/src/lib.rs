@@ -198,6 +198,8 @@ pub fn start(game: &GameData, setup: &Setup, mapped: impl FnOnce()) -> Result<St
         guard_rules: game.guard_rules(),
         explore_rules: game.explore_rules(),
         guard_zones: game.guard_zones(),
+        flares: game.flares(),
+        most_flares: game.most_flares(),
         remains: game.remains(),
         stances: game.stances(),
         animation_sets: game.animation_sets(),

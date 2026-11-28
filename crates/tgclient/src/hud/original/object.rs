@@ -686,7 +686,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
     /// The portrait's box and frame, showing `template`'s picture until
     /// there's a portrait drawn, over a health bar filled as `fill` says,
     /// both giving `of`'s tooltip.
-    fn portrait(&mut self, template: &str, fill: Fill, of: Says, alone: Option<Target>) {
+    fn portrait(&mut self, template: &str, fill: Option<Fill>, of: Says, alone: Option<Target>) {
         let skip = ["ModelPortrait", "Icon"];
         let parts = self.part("PortraitButton", &skip);
         let picture = self.shows.picture(template);
@@ -708,9 +708,12 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
             shown::centres(&mut button, of);
             shown::shows_alone(&mut button, alone, "object.portrait");
         }
-        let parts = self.part("Health", &["TargetPercentage"]);
-        self.fill(&parts, "StatusBar", fill);
-        self.says(&parts, "", of);
+        // What has no body has no bar.
+        if let Some(fill) = fill {
+            let parts = self.part("Health", &["TargetPercentage"]);
+            self.fill(&parts, "StatusBar", fill);
+            self.says(&parts, "", of);
+        }
     }
 
     /// The line saying what `status`'s thing counts for in its side's
