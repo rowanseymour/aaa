@@ -589,6 +589,10 @@ pub struct Looks {
     pub(crate) marker: Option<String>,
 }
 
+/// A property that shows on a row: its id, its icon's path, its tooltip and
+/// the colour its icon's in.
+pub(crate) type PropertyTip = (Id, String, String, Color);
+
 impl Looks {
     /// The icon, tooltip and tint of each of `properties` that has a
     /// look, as many as the display has places for, and a tooltip listing
@@ -596,7 +600,7 @@ impl Looks {
     pub(crate) fn property_tips(
         &self,
         properties: &[(Id, Tint)],
-    ) -> (Vec<(Id, String, String, Color)>, Option<String>) {
+    ) -> (Vec<PropertyTip>, Option<String>) {
         let mut tips: Vec<_> = (properties.iter())
             .filter_map(|(id, tint)| Some((id, self.properties.get(id)?, tint)))
             .map(|(id, look, tint)| {
