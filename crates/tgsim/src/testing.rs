@@ -111,6 +111,12 @@ pub(crate) fn open_ground() -> World {
     World::from_organizations(at_war(), Pathing::uniform(40, Domain::Land), &[])
 }
 
+/// Has `player` give `command` and the match plan it at once.
+pub(crate) fn order(w: &mut World, player: u32, command: crate::Command) {
+    w.apply(player, command).unwrap();
+    w.plan_pending();
+}
+
 pub(crate) fn run(world: &mut World, seconds: f32) {
     for _ in 0..(seconds / TICK).round() as usize {
         world.tick();

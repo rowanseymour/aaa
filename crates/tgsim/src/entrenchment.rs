@@ -165,10 +165,6 @@ mod tests {
 
     /// Gives `command`, planned at once rather than at the regiment's
     /// next look.
-    fn order(w: &mut crate::World, command: Command) {
-        w.apply(1, command).unwrap();
-        w.plan_pending();
-    }
 
     #[test]
     fn a_regiment_sitting_from_the_start_entrenches_its_time_in() {
@@ -243,6 +239,7 @@ mod tests {
         let nudge = [here[0] + 0.4, here[1]];
         order(
             &mut w,
+            1,
             Command::Move {
                 organization: 0,
                 to: nudge,
@@ -253,6 +250,7 @@ mod tests {
         let to = [here[0], here[1] + 5.0];
         order(
             &mut w,
+            1,
             Command::Move {
                 organization: 0,
                 to,
@@ -280,7 +278,7 @@ mod tests {
             organization: 0,
             to: [30.0, 10.0],
         };
-        order(&mut w, across);
+        order(&mut w, 1, across);
         run(&mut w, 2.0);
         assert!(w.entrenched(0));
         assert!(!w.underway(0));
@@ -295,6 +293,7 @@ mod tests {
         // Into the water it heads for the near shore, which ends it.
         order(
             &mut w,
+            1,
             Command::Move {
                 organization: 0,
                 to: [21.0, 10.0],
@@ -318,7 +317,7 @@ mod tests {
             organization: 0,
             to: [21.0, 10.0],
         };
-        order(&mut w, wade);
+        order(&mut w, 1, wade);
         w.tick();
         assert!(w.entrenched(0));
     }
@@ -338,7 +337,7 @@ mod tests {
         assert!(w.destroyed(1), "the fight is over");
         assert!(w.entrenched(0));
         // Nor does stopping it where it stands.
-        order(&mut w, Command::Stop { organization: 0 });
+        order(&mut w, 1, Command::Stop { organization: 0 });
         run(&mut w, 2.0);
         assert!(w.entrenched(0));
     }

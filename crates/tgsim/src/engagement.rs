@@ -692,15 +692,14 @@ mod tests {
     fn pursuing_organizations_engage_their_enemy_once_within_control_range() {
         let mut w = skirmish();
         w.units[1].fighter = Some(soldier(Vec::new()));
-        w.apply(
+        order(
+            &mut w,
             1,
             Command::Pursue {
                 organization: 0,
                 enemy: 1,
             },
-        )
-        .unwrap();
-        w.plan_pending();
+        );
         assert_eq!(w.organizations[0].order, Order::Pursue(1));
         assert_eq!(w.organizations[0].current_formation(), 1);
         // Away to 38 by 4s; in the tiles its control range of 18 takes in
@@ -911,15 +910,14 @@ mod tests {
         );
         w.units[1].position = [20.0, 10.0];
         w.units[2].position = [10.0, 38.0];
-        w.apply(
+        order(
+            &mut w,
             1,
             Command::Pursue {
                 organization: 0,
                 enemy: 2,
             },
-        )
-        .unwrap();
-        w.plan_pending();
+        );
         // Engaged by what fired on it, it goes after its own enemy first,
         // not yet among what it's engaged with, so picked afresh...
         run(&mut w, 1.0);
@@ -1052,8 +1050,7 @@ mod tests {
         move_to(&mut w, 7, 0, [10.0, 20.0]);
         w.plan_pending();
         run(&mut w, 1.0);
-        w.apply(7, Command::Stop { organization: 0 }).unwrap();
-        w.plan_pending();
+        order(&mut w, 7, Command::Stop { organization: 0 });
         run(&mut w, 5.0);
         assert!(near(w.organizations[0].position, [10.0, 12.0]));
         assert!(near(w.units[0].position, [9.0, 12.0]));

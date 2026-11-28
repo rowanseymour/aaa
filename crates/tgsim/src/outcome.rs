@@ -370,19 +370,21 @@ mod tests {
     use Outcome::*;
     use tgmap::{Domain, Id, Pathing};
 
-    /// Sides 1 and 2 on one team and 3 and 4 on another, each with a
-    /// company, and an independent 9 with nothing, which takes no part.
-    fn teams() -> World {
-        let team = |id| crate::Team {
+    /// A team with nothing set about it but its id.
+    fn team(id: u32) -> crate::Team {
+        crate::Team {
             id,
             name: format!("team_{id}"),
             relations: Vec::new(),
             team_relations: Vec::new(),
-        };
+        }
+    }
+
+    /// Sides 1 and 2 on one team and 3 and 4 on another, each with a
+    /// company, and an independent 9 with nothing, which takes no part.
+    fn teams() -> World {
         let side = |id, team| player(id, team, &[], &[]);
         let sides = Sides {
-            names: Default::default(),
-            computers: Default::default(),
             players: vec![
                 side(1, Some(0)),
                 side(2, Some(0)),
@@ -391,6 +393,7 @@ mod tests {
                 side(9, None),
             ],
             teams: vec![team(10), team(11)],
+            ..Default::default()
         };
         let mut w = World::from_organizations(sides, land(), &[]);
         for owner in 1..=4 {
@@ -407,10 +410,9 @@ mod tests {
             p
         });
         let sides = Sides {
-            names: Default::default(),
-            computers: Default::default(),
             players: players.collect(),
             teams: Vec::new(),
+            ..Default::default()
         };
         let mut w = World::from_organizations(sides, land(), &[]);
         for owner in 1..=3 {
@@ -676,10 +678,9 @@ mod tests {
             ..player(id, Some(0), &[], &[])
         };
         let sides = |outcomes: [Outcome; 2]| Sides {
-            names: Default::default(),
-            computers: Default::default(),
             players: vec![side(1, outcomes[0]), side(2, outcomes[1])],
             teams: Vec::new(),
+            ..Default::default()
         };
         let world = |outcomes| World::from_organizations(sides(outcomes), land(), &[]);
         let mut w = world([Lost, Won]);
@@ -758,13 +759,7 @@ mod tests {
     #[test]
     fn a_team_defeated_is_told_of_only_while_the_match_goes_on() {
         let mut w = teams();
-        let third = crate::Team {
-            id: 12,
-            name: "team_12".into(),
-            relations: Vec::new(),
-            team_relations: Vec::new(),
-        };
-        w.sides.teams.push(third);
+        w.sides.teams.push(team(12));
         for id in [5, 6] {
             w.sides.players.push(player(id, Some(2), &[], &[]));
             let fate = w.fates[&1];

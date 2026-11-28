@@ -946,9 +946,7 @@ mod tests {
     #[test]
     fn a_group_slows_its_nearer_regiments_to_arrive_with_the_furthest() {
         let mut w = grouped();
-        let order = moves([[9.0, 50.0], [11.0, 30.0]]);
-        w.apply(7, order).unwrap();
-        w.plan_pending();
+        order(&mut w, 7, moves([[9.0, 50.0], [11.0, 30.0]]));
         assert_eq!(w.organizations[0].group, w.organizations[1].group);
         run(&mut w, 2.0);
         // Half as far to go, it goes at half the speed.
@@ -1322,15 +1320,14 @@ mod tests {
                 w.rules.guard_zones.insert(template, range);
             }
         }
-        w.apply(
+        order(
+            &mut w,
             1,
             both(|organization| Command::MoveOnto {
                 organization,
                 piece,
             }),
-        )
-        .unwrap();
-        w.plan_pending();
+        );
         run(&mut w, 2.0);
         [0, 1].map(|r| w.organizations[r].group_speed.expect("timed"))
     }
@@ -1427,8 +1424,7 @@ mod tests {
     fn a_computer_players_group_times_every_moving_regiment() {
         let mut w = grouped();
         w.sides.computers.insert(7, "computer".into());
-        w.apply(7, moves([[9.0, 50.0], [11.0, 30.0]])).unwrap();
-        w.plan_pending();
+        order(&mut w, 7, moves([[9.0, 50.0], [11.0, 30.0]]));
         let id = w.organizations[0].group.unwrap();
         assert!(w.group(id).times_all);
         w.organizations[1].taking_part = false;

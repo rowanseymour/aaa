@@ -518,6 +518,7 @@ fn rescale(health: &mut f32, was: &mut f32, factor: f32, keeps: bool) {
 mod tests {
     use super::*;
     use crate::Command;
+    use crate::testing::run;
 
     fn world() -> World {
         let pathing = tgmap::Pathing::uniform(8, tgmap::Domain::Land);
@@ -605,19 +606,13 @@ mod tests {
         w.apply(1, operate(0)).unwrap();
         // Recharging comes first, though the side is now short too.
         assert_eq!(w.check(1, &operate(0)), Err(Refused::Recharging));
-        for _ in 0..(5.0 / TICK).round() as usize {
-            w.tick();
-        }
+        run(&mut w, 5.0);
         assert!((w.special_op(1, 0).unwrap().charged() - 0.5).abs() < 1e-3);
-        for _ in 0..(5.0 / TICK).round() as usize {
-            w.tick();
-        }
+        run(&mut w, 5.0);
         assert_eq!(w.special_op(1, 0).unwrap().charged(), 1.0);
         w.apply(1, operate(0)).unwrap();
         assert_eq!(w.experience(1), Some(50.0));
-        for _ in 0..(10.0 / TICK).round() as usize {
-            w.tick();
-        }
+        run(&mut w, 10.0);
         assert_eq!(w.check(1, &operate(0)), Err(Refused::Unaffordable));
         assert_eq!(w.experience(1), Some(50.0));
     }

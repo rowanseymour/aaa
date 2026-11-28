@@ -34,7 +34,13 @@ fn mood() -> Ego {
 }
 
 fn planner(moods: Vec<Ego>) -> Planner {
-    let profile = Profile {
+    Planner::new(Arc::new(profile(moods)), 1, 0.0)
+}
+
+/// A profile of `moods` with no fuzziness, room for 100 plan and 40
+/// reaction orders a think, that sends air attacks.
+fn profile(moods: Vec<Ego>) -> Profile {
+    Profile {
         id: Id::from("test_sai"),
         ego_fuzziness: 0.0,
         max_ge_commands: 100,
@@ -42,8 +48,7 @@ fn planner(moods: Vec<Ego>) -> Planner {
         moods,
         sends_air_attacks: true,
         explored_share: 0.1,
-    };
-    Planner::new(Arc::new(profile), 1, 0.0)
+    }
 }
 
 /// Asks for one of whatever has `property`, liking it by `value`.
@@ -522,13 +527,8 @@ fn it_waits_before_air_attacking_the_same_target_again() {
 fn a_side_whose_game_has_no_air_attacks_sends_none() {
     let w = airfield(60.0);
     let profile = Profile {
-        id: Id::from("test_sai"),
-        ego_fuzziness: 0.0,
-        max_ge_commands: 100,
-        max_rai_commands: 40,
-        moods: vec![likes_houses()],
         sends_air_attacks: false,
-        explored_share: 0.1,
+        ..profile(vec![likes_houses()])
     };
     let mut p = Planner::new(Arc::new(profile), 1, 0.0);
     assert_eq!(air_attacks(&p.think(&w, 1)), [] as [&Command; 0]);
@@ -557,13 +557,8 @@ fn an_airfield_sends_nothing_else_while_its_attack_is_out() {
 fn an_air_attack_cut_from_its_orders_doesnt_count_as_sent() {
     let mut w = airfield(60.0);
     let profile = |most: usize| Profile {
-        id: Id::from("test_sai"),
-        ego_fuzziness: 0.0,
         max_ge_commands: most,
-        max_rai_commands: 40,
-        moods: vec![likes_houses()],
-        sends_air_attacks: true,
-        explored_share: 0.1,
+        ..profile(vec![likes_houses()])
     };
     // Room for the escort, not the attack after it.
     let mut p = Planner::new(Arc::new(profile(1)), 1, 0.0);

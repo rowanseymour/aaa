@@ -375,6 +375,13 @@ mod tests {
     use super::*;
     use crate::testing::*;
 
+    /// Has `s` step `w` on `n` times.
+    fn steps(s: &mut Schedule, w: &mut World, n: usize) {
+        for _ in 0..n {
+            s.step(w);
+        }
+    }
+
     /// Four organizations of riflemen at war.
     fn fresh() -> World {
         let rifles = (0..5).map(|_| soldier(vec![rifle(12.0, 25.0)])).collect();
@@ -390,17 +397,13 @@ mod tests {
         let (mut w, mut s) = (fresh(), Schedule::default());
         let go = |organization, to| Command::Move { organization, to };
         s.give(&w, 1, go(0, [30.0, 30.0])).unwrap();
-        for _ in 0..30 {
-            s.step(&mut w);
-        }
+        steps(&mut s, &mut w, 30);
         s.give(&w, 3, go(2, [10.0, 50.0])).unwrap();
         s.give(&w, 2, go(3, [20.0, 20.0])).unwrap();
         // Carried out with the match held between two ticks.
         s.carry_out(&mut w);
         s.give(&w, 2, go(3, [25.0, 25.0])).unwrap();
-        for _ in 0..570 {
-            s.step(&mut w);
-        }
+        steps(&mut s, &mut w, 570);
         (w, s)
     }
 
@@ -533,9 +536,7 @@ mod tests {
         assert_eq!(refused.len(), 1);
         assert_eq!(refused[0].0, 1);
         assert_eq!(s.record().given.len(), 2);
-        for _ in 0..50 {
-            s.step(&mut w);
-        }
+        steps(&mut s, &mut w, 50);
         let mut again = fresh();
         assert_eq!(s.record().replay(&mut again), Ok(()));
         assert_eq!(again.hash(), w.hash());
@@ -550,9 +551,7 @@ mod tests {
         };
         let (mut w, mut s) = (fresh(), Schedule::default());
         s.act(Action::Win(3));
-        for _ in 0..20 {
-            s.step(&mut w);
-        }
+        steps(&mut s, &mut w, 20);
         assert_eq!(w.outcome(3), crate::Outcome::Won);
         let organizations = w.organizations.len();
         let raise = |template: &str| Action::Raise {
@@ -587,13 +586,9 @@ mod tests {
         assert_eq!(w.organizations.len(), organizations + 1);
         assert_eq!(w.organizations[organizations].owner, 1);
         assert!(w.destroyed(0));
-        for _ in 0..20 {
-            s.step(&mut w);
-        }
+        steps(&mut s, &mut w, 20);
         s.act(Action::Lose(2));
-        for _ in 0..20 {
-            s.step(&mut w);
-        }
+        steps(&mut s, &mut w, 20);
         assert_eq!(s.record().given.len(), 12);
         let mut again = fresh();
         assert_eq!(s.record().replay(&mut again), Ok(()));
