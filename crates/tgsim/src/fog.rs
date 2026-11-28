@@ -200,7 +200,7 @@ impl World {
 
     /// Whether the sides `allies` see each member of the organization at `r`,
     /// in its order.
-    fn members_seen(&self, allies: &[u32], r: usize) -> Vec<bool> {
+    pub(crate) fn members_seen(&self, allies: &[u32], r: usize) -> Vec<bool> {
         let organization = &self.organizations[r];
         if self.fog.setting == FogSetting::None || allies.contains(&organization.owner) {
             return vec![true; organization.units.len()];

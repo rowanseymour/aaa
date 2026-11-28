@@ -118,31 +118,27 @@ impl World {
     pub(crate) fn order_queued(&mut self, player: u32, command: Command) -> Result<(), Refused> {
         match command {
             Command::Queued { .. } => Err(Refused::Unable),
-            Command::Group { orders, .. } if self.group_ordered(player, &orders).is_some() => {
-                let id = self.group_ordered(player, &orders).expect("just found");
-                let g = self.groups.iter().position(|g| g.id == id).expect("found");
-                let idle = self.groups[g]
-                    .organizations
-                    .iter()
-                    .all(|&r| self.takes_queued(r));
-                let done = self.groups[g].orders.is_empty();
-                match idle && done && self.groups[g].queue.is_empty() {
-                    true => self.take_up_queued(id, orders),
-                    false => {
-                        self.groups[g].queue.push(orders);
-                        Ok(())
+            Command::Group { orders, .. } => match self.group_ordered(player, &orders) {
+                Some(id) => {
+                    let g = self.groups.iter().position(|g| g.id == id).expect("found");
+                    match self.group_free(g) && self.groups[g].queue.is_empty() {
+                        true => self.take_up_queued(id, orders),
+                        false => {
+                            self.groups[g].queue.push(orders);
+                            Ok(())
+                        }
                     }
                 }
-            }
-            Command::Group { orders, .. } => {
-                let done: Vec<_> = (orders.into_iter())
-                    .map(|o| self.order_queued(player, o))
-                    .collect();
-                match done.iter().any(Result::is_ok) {
-                    true => Ok(()),
-                    false => done.into_iter().next().unwrap_or(Err(Refused::Unable)),
+                None => {
+                    let done: Vec<_> = (orders.into_iter())
+                        .map(|o| self.order_queued(player, o))
+                        .collect();
+                    match done.iter().any(Result::is_ok) {
+                        true => Ok(()),
+                        false => done.into_iter().next().unwrap_or(Err(Refused::Unable)),
+                    }
                 }
-            }
+            },
             command => match queued_for(&command) {
                 Some(r) if !self.takes_queued(r) || !self.organizations[r].queue.is_empty() => {
                     self.may_command(player, r)?;
@@ -178,6 +174,13 @@ impl World {
         organization.mind == Mind::Steady && organization.explore.is_none() && self.doing_nothing(r)
     }
 
+    /// Whether the group at `g` is done with its order and its regiments
+    /// have all run out of theirs.
+    fn group_free(&self, g: usize) -> bool {
+        let group = &self.groups[g];
+        group.orders.is_empty() && group.organizations.iter().all(|&r| self.takes_queued(r))
+    }
+
     /// Has each regiment that's run out of orders take those it has
     /// queued, in the order given, carrying out the first it can and
     /// dropping any before it that it can't.
@@ -198,21 +201,16 @@ impl World {
             self.organizations[r].queue = queue;
         }
     }
-}
 
-impl World {
     /// Has each group done with its order whose regiments have all run
     /// out of orders take up the next it has queued, carried out together
     /// and timed as one; what's left queued stays the group's.
     fn take_group_queued(&mut self) {
         for g in 0..self.groups.len() {
-            let group = &self.groups[g];
-            let ready = !group.queue.is_empty()
-                && group.orders.is_empty()
-                && group.organizations.iter().all(|&r| self.takes_queued(r));
-            if !ready {
+            if self.groups[g].queue.is_empty() || !self.group_free(g) {
                 continue;
             }
+            let group = &self.groups[g];
             let (id, members) = (group.id, group.organizations.clone());
             let mut queue = std::mem::take(&mut self.groups[g].queue);
             while !queue.is_empty() {

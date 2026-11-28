@@ -437,6 +437,22 @@ impl World {
         true
     }
 
+    /// A wave number of its own, never handed out before.
+    fn new_wave(&mut self) -> u32 {
+        let wave = self.next_wave;
+        self.next_wave += 1;
+        wave
+    }
+
+    /// Sends the building at `b`'s planes in `berths` out on `job`, as one
+    /// wave.
+    fn send_wave(&mut self, b: usize, berths: &[usize], job: Job) {
+        let wave = self.new_wave();
+        for &berth in berths {
+            self.send_out(b, berth, wave, job, [0.0; 2]);
+        }
+    }
+
     /// Sends an air attack from the building at `b` on `on`, or at `at`
     /// for none, paying for it; or tells its side it can't afford one.
     pub(crate) fn order_air_attack(
@@ -454,11 +470,8 @@ impl World {
             Some(piece) => AirAim::Thing(piece),
             None => AirAim::Place(self.pathing.inside(at)),
         };
-        let wave = self.next_wave;
-        self.next_wave += 1;
-        for berth in self.ready_for(b, AirJob::Offensive) {
-            self.send_out(b, berth, wave, Job::Attack(aim), [0.0; 2]);
-        }
+        let ready = self.ready_for(b, AirJob::Offensive);
+        self.send_wave(b, &ready, Job::Attack(aim));
         // Its escort, if that's on and ready, takes off after it.
         self.send_escorts(b);
         Ok(())
@@ -477,11 +490,8 @@ impl World {
             return Ok(());
         }
         let at = self.pathing.inside(at);
-        let wave = self.next_wave;
-        self.next_wave += 1;
-        for berth in self.ready_for(b, AirJob::Recon) {
-            self.send_out(b, berth, wave, Job::Recon(at), [0.0; 2]);
-        }
+        let ready = self.ready_for(b, AirJob::Recon);
+        self.send_wave(b, &ready, Job::Recon(at));
         Ok(())
     }
 
@@ -498,8 +508,7 @@ impl World {
                 if sortie.airfield != b || !matches!(sortie.job, Job::Escort { .. }) {
                     continue;
                 }
-                self.sorties[s].wave = self.next_wave;
-                self.next_wave += 1;
+                self.sorties[s].wave = self.new_wave();
                 match self.sorties[s].stage {
                     Stage::Waiting => self.stay_home(s),
                     _ => self.head_home(s),
@@ -1270,11 +1279,7 @@ impl World {
             if defenders.is_empty() {
                 return;
             }
-            let wave = self.next_wave;
-            self.next_wave += 1;
-            for &berth in &defenders {
-                self.send_out(b, berth, wave, Job::Defend { on: None }, [0.0; 2]);
-            }
+            self.send_wave(b, &defenders, Job::Defend { on: None });
             // What couldn't be put on the map stays ready; don't try again.
             if defenders
                 .iter()
@@ -1462,16 +1467,8 @@ impl World {
         let (Some(u), Some(mut plunge)) = (self.sorties[s].plane, self.sorties[s].plunge) else {
             return;
         };
-        let pull = self.rules.plane_fall_tweak * self.rules.gravity * TICK;
-        let (across, sinking) = plunge.step(pull);
+        let (at, sunk) = self.plunge_on(&mut plunge, self.units[u].position, self.units[u].facing);
         self.sorties[s].plunge = Some(plunge);
-        let unit = &self.units[u];
-        let [fx, fy] = unit.facing;
-        let on = [
-            unit.position[0] + fx * across * TICK,
-            unit.position[1] + fy * across * TICK,
-        ];
-        let at = self.pathing.inside(on);
         let unit = &mut self.units[u];
         (unit.previous, unit.position) = (unit.position, at);
         let taxi = self
@@ -1480,7 +1477,7 @@ impl World {
             .get(&self.sorties[s].template)
             .map_or(0.0, |a| a.taxi_height);
         let sortie = &mut self.sorties[s];
-        sortie.height -= sinking * TICK;
+        sortie.height -= sunk;
         if sortie.height > taxi {
             return;
         }
