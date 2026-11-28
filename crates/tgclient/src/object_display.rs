@@ -589,6 +589,10 @@ pub struct Looks {
     pub(crate) marker: Option<String>,
 }
 
+/// A property that shows on a row: its id, its icon's path, its tooltip and
+/// the colour its icon's in.
+pub(crate) type PropertyTip = (Id, String, String, Color);
+
 impl Looks {
     /// The icon, tooltip and tint of each of `properties` that has a
     /// look, as many as the display has places for, and a tooltip listing
@@ -596,12 +600,13 @@ impl Looks {
     pub(crate) fn property_tips(
         &self,
         properties: &[(Id, Tint)],
-    ) -> (Vec<(String, String, Color)>, Option<String>) {
+    ) -> (Vec<PropertyTip>, Option<String>) {
         let mut tips: Vec<_> = (properties.iter())
-            .filter_map(|(id, tint)| Some((self.properties.get(id)?, tint)))
-            .map(|(look, tint)| {
+            .filter_map(|(id, tint)| Some((id, self.properties.get(id)?, tint)))
+            .map(|(id, look, tint)| {
                 let said = std::iter::once(look.name.clone()).chain(look.lines.iter().cloned());
                 (
+                    id.clone(),
                     look.icon.clone(),
                     said.collect::<Vec<_>>().join("\n"),
                     self.tint(*tint),
@@ -611,7 +616,7 @@ impl Looks {
         let more = tips.split_off(tips.len().min(MAX_PROPERTIES));
         let more = (!more.is_empty()).then(|| {
             let tip = std::iter::once(self.said("additional_properties"));
-            tip.chain(more.into_iter().map(|(_, tip, _)| tip))
+            tip.chain(more.into_iter().map(|(_, _, tip, _)| tip))
                 .collect::<Vec<_>>()
                 .join("\n")
         });

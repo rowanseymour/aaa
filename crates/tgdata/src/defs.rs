@@ -1298,11 +1298,14 @@ pub struct MessageTypeIcon {
 }
 
 /// An image this project's own interface draws in place of one the game's
-/// data names, such as a weapon's icon.
+/// data names, such as a weapon's icon, or in place of one property's icon
+/// where its image can't say which, such as one several properties share.
 #[derive(Debug, Clone, Deserialize)]
 pub struct IconStandIn {
     /// The game's image, from the archive root.
     pub image: Option<String>,
+    /// The property whose icon it stands in for, whatever its image.
+    pub property: Option<String>,
     /// Its image, beside the file unless it starts with `/`.
     pub texture: Option<String>,
 }

@@ -269,6 +269,26 @@ impl GameData {
         (self.icon_stand_ins().get(&key).cloned()).unwrap_or_else(|| path.to_string())
     }
 
+    /// The images this project's own interface draws for properties' icons,
+    /// by the property's lower-case id: from the `[IconStandIn]` blocks
+    /// that name a property, the first for a property winning.
+    pub fn property_icon_stand_ins(&self) -> Arc<HashMap<String, String>> {
+        self.kept("property_icon_stand_ins", || {
+            self.modern_textures("IconStandIn", |b: defs::IconStandIn| {
+                Some((b.property?.trim().to_ascii_lowercase(), b.texture?))
+            })
+        })
+    }
+
+    /// The image this project's own interface draws for the icon at `path`
+    /// of the property `property`: the property's stand-in, else as
+    /// [`GameData::modern_icon`].
+    pub fn modern_property_icon(&self, property: &str, path: &str) -> String {
+        let key = property.to_ascii_lowercase();
+        let own = self.property_icon_stand_ins().get(&key).cloned();
+        own.unwrap_or_else(|| self.modern_icon(path))
+    }
+
     /// How this project's own interface looks for the game: each field
     /// from the first `[ModernInterface]` block, in a `.tgi` file under
     /// `Modern/`, that has it, `null` saying there's none; the rest of the
