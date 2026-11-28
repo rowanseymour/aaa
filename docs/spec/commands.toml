@@ -134,9 +134,21 @@ text = '''Set Rally Point otherwise shows exactly when Deploy (or Kohan II's Rec
 id = "pack-command"
 tags = ["code", "data"]
 text = '''
-Pack (`pack`, slot 9) on a building that packs into a truck:
+Pack (slot 9) on a building that packs into a truck. Every packable AA building can belong to a regiment (`AABuildingPackable` gives it an `[ElementComponent]`), and such a building's Pack is `pack_organization`; `pack` is the same button for a packable thing that can't, which AA doesn't have. The two read alike ("Pack", "Packs building.", `IconPack.png`, key P, `Game/ActorCommands/pack.tgi`) and follow the same rule:
 - It's never offered when the template's `pack_health_min` is 1 or more (every nation's airfield) or the building holds `NOT_DISPOSABLE`.
 - Otherwise, with that building the one selected, Pack always has a button. It's enabled only while the building is in the normal structure state, isn't under construction and has at least `pack_health_min` of its full health (0.5 by default); otherwise it's greyed. So it's greyed while packing, unpacking, researching, recruiting, upgrading or razing, and below half health. Being under siege doesn't grey it.
+- A regiment offers `pack_organization` too, the same way, while its leader is a building that offers it.
+'''
+
+[[topic.rule]]
+id = "commands-aa-never-offers"
+tags = ["code", "data"]
+text = '''
+Some commands in AA's data never get a button in AA, because no AA thing has what they need:
+- Upgrade (`upgrade`): a building whose `[ConstructionComponent]` lists something under `Upgrade`; no AA template lists any.
+- Sally Forth and Recall (`sally_forth`, `recall`, the militia toggle): a building whose `[DenizenComponent]` has an `Organization` entry with behaviour `MILITIA_DEFENSIVE`; AA's buildings list none (their denizens are the airfields' and carriers' aircraft).
+- Recruit (`commission`) and Build Structure (`build_structure`): Kohan II's settlements ([Build menu](#build-structure-menu)).
+- Raze (`raze`): [buildings](buildings.toml#can-raze).
 '''
 
 [[topic.rule]]

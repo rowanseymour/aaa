@@ -138,7 +138,12 @@ The flare is a thing of its own, owned by the side that placed it:
 [[topic.rule]]
 id = "flare-duration"
 tags = ["code", "data", "guess"]
-text = '''It lasts its `[FlareComponent]` `default_duration` (180 seconds in every shipped flare), then goes. A flare on a thing sits over it at `actor_offset` (0, 0, 7) and follows it as it moves; it goes when the thing does, and when the thing no longer suits the flare's order (an attack flare's target no longer an enemy of the placer's, a defend flare's no longer an ally). A flare for one side goes when that side is gone.'''
+text = '''It lasts its `[FlareComponent]` `default_duration` (180 seconds in every shipped flare), then goes. A flare on a thing sits over it at `actor_offset` (0, 0, 7) and follows it as it moves; it goes when the thing does, and when the thing no longer suits the flare's order (an attack flare's target no longer an enemy of the placer's, a defend flare's no longer an ally).'''
+
+[[topic.rule]]
+id = "flare-outlives-sides"
+tags = ["code"]
+text = '''Nothing that happens to a side ends a flare. One placed by a side, or meant for one, lasts as long as it would otherwise (its time, or until it's cancelled or its thing ends it) when that side resigns, is defeated (whether or not its team plays on), is handed to the computer after its player drops, or loses all its things.'''
 
 [[topic.rule]]
 id = "max-flares-per-kingdom"
@@ -230,7 +235,22 @@ text = '''A flare is picked by its model like any thing: of the things under the
 [[topic.rule]]
 id = "flare-right-click"
 tags = ["code"]
-text = '''A right click with regiments selected treats a flare under the pointer as the thing clicked, as it would any own or allied thing: a Move to it ([commands](commands.toml#right-click-command)), which follows the flare, and so the thing it's on. Attack and the other targeted commands judge it the same way, and Attack refuses it, since it's never an enemy's.'''
+text = '''A right click with regiments selected treats a flare under the pointer as the thing clicked, as it would any own or allied thing: a Move to it ([commands](commands.toml#right-click-command)). Attack and the other targeted commands judge it the same way, and Attack refuses it, since it's never an enemy's.'''
+
+[[topic.rule]]
+id = "move-onto-flare"
+tags = ["code"]
+text = '''
+A Move onto a flare is a move onto a thing ([combat](combat.toml#efficiency-target), Resting), and the flare counts as moving exactly when the thing it's on does:
+- On a place, or on a building, it stands still: the Move ends as soon as the regiment comes within its stopping distance of the flare, short of the flare's spot, and the regiment stands idle. It follows nothing.
+- On a regiment or unit, the Move follows the flare, and so that thing, for as long as the flare lasts.
+- When the flare goes (its time runs out, it's cancelled, or its thing goes) while the Move is still under way, the Move ends where the regiment is: it takes its next queued order, or rests there. A Move that has already ended isn't affected. A group with Group Behavior on drops it as it does any order on a thing that's gone ([movement](movement.toml#group-order-done)).
+'''
+
+[[topic.rule]]
+id = "guard-on-flare"
+tags = ["code"]
+text = '''Guard, from its button, takes a flare that's yours or an ally's, as it takes any of your own or your allies' things, and posts the regiment beside it as beside any thing ([combat](combat.toml#guarding-a-thing)), following it while it's on a thing that moves. Nothing ever engages a flare and a flare engages nothing, so the guard never goes after anyone on the flare's account: it fights only by its own engagement rules, as at a place. When the flare goes the guard ends, as when a guarded thing ceases to exist ([combat](combat.toml#guarded-thing-dies)): the regiment takes its next queued order or rests where it is.'''
 
 [[topic.rule]]
 id = "flare-messages"
