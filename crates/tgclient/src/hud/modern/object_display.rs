@@ -134,7 +134,7 @@ const DESCRIPTION_IN: f32 = 5.0;
 /// How much of the display's height the player's nation's emblem fills,
 /// and how faintly it shows.
 const EMBLEM_ACROSS: f32 = 0.6;
-const EMBLEM_ALPHA: f32 = 0.07;
+const EMBLEM_ALPHA: f32 = 0.25;
 
 /// Texels down the image the emblem is drawn in.
 const EMBLEM_TEXELS: u32 = 128;
