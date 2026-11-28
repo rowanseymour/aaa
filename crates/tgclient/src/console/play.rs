@@ -206,7 +206,18 @@ pub(crate) fn objects(sim: &tgsim::World, args: &[&str]) -> String {
                 sim.centre(r),
             )
         });
-    let lines: Vec<String> = buildings.chain(organizations).collect();
+    let flares = (sim.flares.iter())
+        .filter(|f| wanted(f.owner, f.template.as_str()))
+        .map(|f| {
+            line(
+                "flare",
+                f.template.as_str(),
+                f.id,
+                f.owner,
+                sim.flare_position(f),
+            )
+        });
+    let lines: Vec<String> = buildings.chain(organizations).chain(flares).collect();
     match lines.is_empty() {
         true => "nothing on the map".into(),
         false => lines.join("\n"),
@@ -402,6 +413,12 @@ pub(crate) fn select(world: &mut World, args: &[&str]) -> Reply {
         if let Some(b) = world.resource::<SelectedBuilding>().0 {
             ids.push(sim.buildings[b].id.to_string());
         }
+        ids.extend(
+            world
+                .resource::<crate::SelectedFlare>()
+                .0
+                .map(|id| id.to_string()),
+        );
         return Ok(match ids.is_empty() {
             true => "nothing selected".into(),
             false => ids.join(" "),
@@ -427,6 +444,19 @@ pub(crate) fn select(world: &mut World, args: &[&str]) -> Reply {
         }
         world.resource_mut::<Selected>().0.clear();
         world.resource_mut::<SelectedBuilding>().0 = Some(b);
+        world.resource_mut::<crate::SelectedFlare>().0 = None;
+        return Ok(String::new());
+    }
+    if let [id] = args
+        && let Some(flare) = sim.flares.iter().find(|f| f.id.to_string() == *id)
+    {
+        if local.is_some_and(|p| !sim.sees_flare(p, flare)) {
+            return Err(format!("flare {id} isn't in sight"));
+        }
+        let id = flare.id;
+        world.resource_mut::<Selected>().0.clear();
+        world.resource_mut::<SelectedBuilding>().0 = None;
+        world.resource_mut::<crate::SelectedFlare>().0 = Some(id);
         return Ok(String::new());
     }
     let mut ids: Vec<&str> = Vec::new();
@@ -452,10 +482,11 @@ pub(crate) fn select(world: &mut World, args: &[&str]) -> Reply {
         })
         .collect::<Result<Vec<_>, _>>()?;
     // Taken as a click and Shift-clicks would take them.
-    let (mut organizations, mut building) = (Vec::new(), None);
+    let (mut organizations, mut building, mut flare) = (Vec::new(), None, None);
     let mut selection = crate::selection::Selection {
         organizations: &mut organizations,
         building: &mut building,
+        flare: &mut flare,
     };
     for &r in &picked {
         let rank = |t| crate::selection::rank(sim, local, t);
@@ -468,6 +499,7 @@ pub(crate) fn select(world: &mut World, args: &[&str]) -> Reply {
     }
     world.resource_mut::<Selected>().0 = picked;
     world.resource_mut::<SelectedBuilding>().0 = None;
+    world.resource_mut::<crate::SelectedFlare>().0 = None;
     Ok(String::new())
 }
 

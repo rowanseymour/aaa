@@ -87,6 +87,8 @@ pub const AIR_RECON: &str = "air_recon";
 /// The commands that switch an airfield's escort on and off.
 const ESCORT_ON: &str = "escort_on";
 const ESCORT_OFF: &str = "escort_off";
+/// The command that takes away the selected flare.
+const CANCEL_FLARE: &str = "cancel_flare";
 /// The command that sets where what a building commissions moves on to.
 pub const RALLY: &str = "set_rally_point";
 
@@ -224,6 +226,21 @@ pub enum Page {
     Allies,
     /// The team commands for them.
     Team(Target),
+    /// Waiting for a click on the map, or a thing on it, to place the
+    /// flare of the team command at this index into the team commands,
+    /// for them.
+    Flaring(usize, Target),
+}
+
+impl Page {
+    /// Whom the team commands showing are for, on their page or aiming
+    /// one.
+    pub fn team(self) -> Option<Target> {
+        match self {
+            Page::Team(target) | Page::Flaring(_, target) => Some(target),
+            _ => None,
+        }
+    }
 }
 
 /// Whom the team commands are for.
@@ -297,6 +314,8 @@ pub enum Entry {
     Build(usize),
     /// Calls off the selected building site.
     CancelSite,
+    /// Takes away the player's selected flare.
+    CancelFlare,
     /// Opens the ally page.
     TeamCommands,
     /// Opens the team commands for all allies.
@@ -353,24 +372,27 @@ pub fn aiming(page: Res<Page>) -> bool {
             | Page::AirRecon
             | Page::Delivering(_)
             | Page::Placing(_)
+            | Page::Flaring(..)
     )
 }
 
 /// Goes back to the orders on Escape, and when what the page is for is
 /// no longer selected.
+#[allow(clippy::too_many_arguments)]
 pub fn back_out(
     keys: Res<ButtonInput<KeyCode>>,
     selected: Res<Selected>,
     chosen: Res<SelectedBuilding>,
+    flare: Res<crate::SelectedFlare>,
     (sim, local): (Res<Sim>, Res<crate::Local>),
     mut page: ResMut<Page>,
     mut seen: bevy::ecs::system::Local<Seen>,
     displays: Res<crate::displays::Displays>,
 ) {
-    let picked = (selected.0.clone(), chosen.0);
+    let picked = (selected.0.clone(), chosen.0, flare.0);
     let repicked = seen.picked != picked;
     seen.picked = picked;
-    let cleared = selected.0.is_empty() && chosen.0.is_none();
+    let cleared = selected.0.is_empty() && chosen.0.is_none() && flare.0.is_none();
     // A menu is the building's, or the builder's, it was opened on.
     let switched = std::mem::replace(&mut seen.chosen, chosen.0) != chosen.0;
     let builder = builder(&sim.0, &selected.0);
@@ -380,9 +402,13 @@ pub fn back_out(
         Page::Orders => false,
         // Requests of allies are open whoever's things are selected, while
         // there are allies to ask, until something else is selected.
-        Page::Allies | Page::Team(_) if !allied(&sim.0, local.0) => true,
-        Page::Team(Target::Side(side)) if !allies(&sim.0, local.0).contains(&side) => true,
-        Page::Allies | Page::Team(_) => repicked && !cleared,
+        Page::Allies | Page::Team(_) | Page::Flaring(..) if !allied(&sim.0, local.0) => true,
+        Page::Team(Target::Side(side)) | Page::Flaring(_, Target::Side(side))
+            if !allies(&sim.0, local.0).contains(&side) =>
+        {
+            true
+        }
+        Page::Allies | Page::Team(_) | Page::Flaring(..) => repicked && !cleared,
         _ if theirs => true,
         Page::Placing(_) | Page::Menu(Menu::Build) => builder.is_none() || rebuilt,
         Page::Aiming(_) => selected.0.is_empty(),
@@ -396,6 +422,7 @@ pub fn back_out(
     // cleared.
     match *page {
         Page::Allies | Page::Team(_) if gone && !escaped => seen.left = Some(*page),
+        Page::Flaring(_, target) if gone && !escaped => seen.left = Some(Page::Team(target)),
         Page::Orders if repicked && cleared => {
             if let Some(left) = seen.left.take().filter(|_| allied(&sim.0, local.0)) {
                 page.set_if_neq(left);
@@ -420,7 +447,7 @@ pub fn back_out(
 pub struct Seen {
     chosen: Option<usize>,
     builder: Option<usize>,
-    picked: (Vec<usize>, Option<usize>),
+    picked: (Vec<usize>, Option<usize>, Option<u32>),
     left: Option<Page>,
 }
 
@@ -443,6 +470,7 @@ pub fn sound_slots(
 
 /// Fills the grid's slots for the page and the selection, for its keys
 /// and whichever interface draws it.
+#[allow(clippy::too_many_arguments)]
 pub fn fill_slots(
     page: Res<Page>,
     (selected, chosen): (Res<Selected>, Res<SelectedBuilding>),
@@ -450,6 +478,7 @@ pub fn fill_slots(
     looks: Res<Looks>,
     local: Res<Local>,
     (groups, orders): (Res<ControlGroups>, Res<crate::Orders>),
+    flare: Res<crate::SelectedFlare>,
     mut shown: ResMut<Shown>,
 ) {
     let people = crate::chat::people(&orders, local.0);
@@ -474,6 +503,21 @@ pub fn fill_slots(
         }
         false => Shown::default(),
     };
+    let mut now = now;
+    // The player's own flare has Cancel, its only command, as well.
+    let own = (flare.0.and_then(|id| sim.0.flare(id))).is_some_and(|f| Some(f.owner) == local.0);
+    if own
+        && *page == Page::Orders
+        && let Some(slot) = looks.cancel_flare.0.map(|p| p.slot).filter(|&s| s < SLOTS)
+    {
+        now.commanded = true;
+        now.entries[slot] = Some(Entry::CancelFlare);
+        now.faces[slot] = Some(Face {
+            icon: looks.cancel_flare.1.icon.clone(),
+            ready: true,
+            tint: None,
+        });
+    }
     shown.set_if_neq(now);
 }
 
@@ -515,6 +559,7 @@ mod tests {
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<Selected>()
             .init_resource::<SelectedBuilding>()
+            .init_resource::<crate::SelectedFlare>()
             .init_resource::<crate::displays::Displays>()
             .insert_resource(Sim(world))
             .insert_resource(Local(Some(1)))
@@ -546,6 +591,24 @@ mod tests {
         // Clearing what's already clear leaves the page as it is.
         pick(&mut app, None);
         assert_eq!(page(&app), team);
+    }
+
+    #[test]
+    fn a_flare_being_aimed_gives_way_to_a_selection_and_its_team_page_comes_back() {
+        let mut app = app(Page::Flaring(0, Target::All));
+        pick(&mut app, Some(0));
+        assert_eq!(page(&app), Page::Orders);
+        pick(&mut app, None);
+        assert_eq!(page(&app), Page::Team(Target::All));
+    }
+
+    #[test]
+    fn a_team_page_gives_way_to_a_selected_flare() {
+        let team = Page::Team(Target::All);
+        let mut app = app(team);
+        app.world_mut().resource_mut::<crate::SelectedFlare>().0 = Some(7);
+        app.update();
+        assert_eq!(page(&app), Page::Orders);
     }
 
     #[test]

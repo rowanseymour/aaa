@@ -39,7 +39,7 @@ How lines are written, and how scripts and a port feed them in, is in [the conso
 | `explore organization x y` | has an organization, by its id, explore around x y | ✓ | ✓ |
 | `heroes [kingdom]` | lists the heroes a kingdom, by name or id, holds, and what each is doing; without one, the kingdom played |  | ✓ |
 | `settlements` | lists the settlements, with each one's side and the id of its centre |  | ✓ |
-| `select [id ...]` | selects organizations, or one building, of any side by their ids; without any, says what's selected |  | ✓ |
+| `select [id ...]` | selects organizations, or one building or flare, of any side by their ids; without any, says what's selected |  | ✓ |
 | `commission template [x y \| hero]` | asks the selected building to commission a template it lists, or with x y, one that's flown in, to deliver it there; a settlement's company can be led by a hero from the pool |  | ✓ |
 | `research technology` | asks the selected building to research a technology it lists |  | ✓ |
 | `usefactionability n x y` | uses the nth of the faction's special operations, from 0 as the panel lists them, on the ground at x y | ✓ | ✓ |
@@ -76,7 +76,7 @@ These run only with --dev, in a match no other machine shares.
 | `playerkingdom [kingdom]` | plays as a kingdom, by name or id; without one, lists them | ✓ | ✓ |
 | `missionwon kingdom` | has a kingdom, by name or id, win the match |  | ✓ |
 | `missionlost kingdom` | has a kingdom, by name or id, lose the match |  | ✓ |
-| `objects [kingdom \| template ...]` | lists the buildings and organizations on the map, each with its template, id, kingdom and place; given kingdoms, by name or id, or templates, only those, a word that names a kingdom taken as one |  | ✓ |
+| `objects [kingdom \| template ...]` | lists the buildings, organizations and flares on the map, each with its template, id, kingdom and place; given kingdoms, by name or id, or templates, only those, a word that names a kingdom taken as one |  | ✓ |
 | `ability thing ability target` | has a building or unit, by its id or its organization's, use an ability of its performer, by its definition's id, once on another thing, by its id, as a map's script can; refused silently where it couldn't fire on it now |  | ✓ |
 | `destroyselected` | destroys the selected organizations | ✓ | ✓ |
 | `advance seconds` | plays that much of the game at once, paused or not |  | ✓ |

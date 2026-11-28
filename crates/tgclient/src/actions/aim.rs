@@ -9,7 +9,7 @@ use crate::{Loaded, Local, Orders, Selected, SelectedBuilding, Sim};
 use super::card_buttons::AimedFor;
 use super::looks::Looks;
 use super::tips::fill;
-use super::{Aim, Page, UNPACK_FACING};
+use super::{Aim, Page, Target, UNPACK_FACING};
 
 /// What an attack aimed at `focus` would strike.
 #[derive(Debug, PartialEq)]
@@ -36,7 +36,7 @@ pub(super) fn attack_at(sim: &tgsim::World, player: u32, focus: crate::Focus) ->
 /// as `toward`.
 fn struck(focus: crate::Focus, toward: Option<tgsim::Relation>) -> Struck {
     match (focus, toward) {
-        (crate::Focus::Nothing, _) => Struck::Ground,
+        (crate::Focus::Nothing | crate::Focus::Flare(_), _) => Struck::Ground,
         (crate::Focus::Organization(e), Some(tgsim::Relation::Enemy)) => Struck::Enemy(e),
         (crate::Focus::Building(_), Some(tgsim::Relation::Enemy)) => Struck::Ground,
         (crate::Focus::Organization(r), Some(tgsim::Relation::Neutral)) => {
@@ -105,6 +105,44 @@ fn air_attack(
     }
 }
 
+/// Places the flare the team command `command` places, for `target`, on
+/// what's at `focus`, or at `point` on the ground; a thing it can't be on
+/// it refuses, telling the player so.
+fn flare(
+    sim: &tgsim::World,
+    orders: &mut Orders,
+    refused: &mut MessageWriter<Refused>,
+    player: u32,
+    (command, target): (&str, Target),
+    focus: crate::Focus,
+    point: [f32; 2],
+) {
+    let aimed = focus
+        .piece()
+        .map_or(tgsim::FlareAim::Place(point), tgsim::FlareAim::Thing);
+    let to = match target {
+        Target::All => None,
+        Target::Side(side) => Some(side),
+    };
+    let order = tgsim::Command::Flare {
+        command: command.into(),
+        to,
+        aimed,
+    };
+    match orders.give(sim, player, order) {
+        Ok(()) => {}
+        Err(tgsim::Refused::InvalidTarget) => {
+            if let Some(piece) = focus.piece() {
+                refused.write(Refused {
+                    about: About::from(piece),
+                    by: Some(By::Flare),
+                });
+            }
+        }
+        Err(e) => debug!("can't place {command}: {e:?}"),
+    }
+}
+
 /// While an order is aimed, a left click on the map or minimap gives it
 /// there and a right click calls it off. Attacking an enemy organization, or
 /// its mark on the minimap, sends the selected after it instead, and
@@ -136,12 +174,21 @@ pub fn aim(
 ) {
     if !matches!(
         *page,
-        Page::Aiming(_) | Page::Rally | Page::AirAttack | Page::AirRecon | Page::Delivering(_)
+        Page::Aiming(_)
+            | Page::Rally
+            | Page::AirAttack
+            | Page::AirRecon
+            | Page::Delivering(_)
+            | Page::Flaring(..)
     ) {
         return;
     }
     if buttons.just_pressed(MouseButton::Right) {
-        *page = Page::Orders;
+        // A flare's called off back to the team commands it came from.
+        *page = match *page {
+            Page::Flaring(_, target) => Page::Team(target),
+            _ => Page::Orders,
+        };
         return;
     }
     if !buttons.just_pressed(MouseButton::Left) {
@@ -211,6 +258,21 @@ pub fn aim(
             .map_or(crate::Focus::Nothing, crate::Focus::Organization)
         }
     };
+    if let Page::Flaring(i, target) = *page {
+        *page = Page::Orders;
+        if let Some(command) = menus.team.get(i) {
+            flare(
+                &sim.0,
+                &mut orders,
+                &mut refused,
+                player,
+                (command.ids.as_str(), target),
+                focus,
+                point,
+            );
+        }
+        return;
+    }
     if *page == Page::AirAttack {
         *page = Page::Orders;
         if let Some(b) = chosen.0 {

@@ -413,7 +413,7 @@ impl World {
         self.air_cost(b, job) <= self.stockpile(player)
     }
 
-    fn piece_exists(&self, piece: Piece) -> bool {
+    pub(crate) fn piece_exists(&self, piece: Piece) -> bool {
         match piece {
             Piece::Organization(r) => r < self.organizations.len(),
             Piece::Building(b) => b < self.buildings.len(),

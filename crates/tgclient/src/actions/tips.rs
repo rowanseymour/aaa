@@ -359,6 +359,7 @@ fn prompted(
         (None, Page::AirAttack) => prompt("Left click on a target to air attack"),
         (None, Page::AirRecon) => prompt("Left click where to scout"),
         (None, Page::Delivering(_)) => prompt("Left click where to deploy"),
+        (None, Page::Flaring(..)) => prompt("Left click what or where to flare"),
         (None, Page::Placing(i)) => {
             let built = builds(sim, selected).into_iter().nth(i);
             prompt(
@@ -408,5 +409,6 @@ fn refused_why(refused: tgsim::Refused) -> &'static str {
         tgsim::Refused::Dead => "Not alive",
         tgsim::Refused::Routing => "Routing",
         tgsim::Refused::Exhausted => "Exhausted",
+        tgsim::Refused::InvalidTarget => "Not a valid target",
     }
 }

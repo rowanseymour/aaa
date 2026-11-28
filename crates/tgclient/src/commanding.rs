@@ -44,16 +44,29 @@ pub(crate) fn selection_sounds(
     before.clone_from(&selected.0);
 }
 
-/// Lets go of what the player can no longer see of others' things, and of
-/// a building that's fallen or packed up. Whose it is doesn't matter: a
+/// Lets go of what the player can no longer see of others' things, of
+/// a building that's fallen or packed up, and of a flare that's gone or
+/// has something else selected with it. Whose it is doesn't matter: a
 /// building captured while selected stays selected.
 pub(crate) fn keep_selection(
     sim: Res<Sim>,
     fog: Res<fog::Fog>,
+    local: Res<Local>,
     mut selected: ResMut<Selected>,
     mut chosen: ResMut<SelectedBuilding>,
+    mut flare: ResMut<crate::SelectedFlare>,
 ) {
     let sim = &sim.0;
+    // A flare is selected alone, while it lasts and is seen.
+    if let Some(id) = flare.0
+        && (!selected.0.is_empty()
+            || chosen.0.is_some()
+            || sim
+                .flare(id)
+                .is_none_or(|f| local.0.is_some_and(|p| !sim.sees_flare(p, f))))
+    {
+        flare.0 = None;
+    }
     // The game keeps a building that drops into the fog as its remembered
     // picture, but the display would show it as it is now, so it goes.
     if let Some(b) = chosen.0
@@ -84,6 +97,7 @@ pub(crate) fn select(
     (sim, scenery, fog): (Res<Sim>, Res<banners::Scenery>, Res<fog::Fog>),
     mut selected: ResMut<Selected>,
     mut chosen: ResMut<SelectedBuilding>,
+    mut flare: ResMut<crate::SelectedFlare>,
     mut start: bevy::prelude::Local<Option<Vec2>>,
     ui: Res<UiScale>,
     mut shown: Single<(&mut Node, &mut Visibility), With<SelectionBox>>,
@@ -130,6 +144,7 @@ pub(crate) fn select(
     let mut selection = selection::Selection {
         organizations: &mut selected.0,
         building: &mut chosen.0,
+        flare: &mut flare.0,
     };
     let Some(rect) = dragged else {
         let thing = match *focus {
@@ -139,6 +154,7 @@ pub(crate) fn select(
             Focus::Building(b) if sim.buildings[b].standing() => {
                 Some(selection::picked(sim, selection::Thing::Building(b)))
             }
+            Focus::Flare(id) if sim.flare(id).is_some() => Some(selection::Thing::Flare(id)),
             _ => None,
         };
         match (thing, adding) {
@@ -183,6 +199,14 @@ pub(crate) fn select(
         let thing = selection::picked(sim, selection::Thing::Building(b));
         if !inside.iter().any(|&(t, _)| t == thing) {
             inside.push((thing, at));
+        }
+    }
+    for f in &sim.flares {
+        let seen = local.0.is_none_or(|p| sim.sees_flare(p, f));
+        let drawn = crate::flares::drawn_at(sim, ground, f);
+        let at = camera.world_to_viewport(transform, drawn).ok();
+        if let Some(at) = at.filter(|&p| seen && rect.contains(p)) {
+            inside.push((selection::Thing::Flare(f.id), at));
         }
     }
     if !adding {

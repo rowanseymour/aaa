@@ -16,9 +16,9 @@ use super::layout::{allies, builds};
 use super::looks::{Looks, Recruit, TeamCommand};
 use super::tips::fill;
 use super::{
-    AIR_ATTACK, AIR_RECON, Aim, CANCEL_LOOK, CONSTRUCT, DEPLOY, DEPLOY_TO_LOCATION, ESCORT_OFF,
-    ESCORT_ON, Entry, Give, Menu, ORDERS, PACK, Page, RALLY, RESEARCH, Refusal, SELECT_ALLY, SELL,
-    SLOTS, Shown, TEAM_CANCEL, TEAM_CHAT, TEAM_COMMANDS, Target, WIDGET,
+    AIR_ATTACK, AIR_RECON, Aim, CANCEL_FLARE, CANCEL_LOOK, CONSTRUCT, DEPLOY, DEPLOY_TO_LOCATION,
+    ESCORT_OFF, ESCORT_ON, Entry, Give, Menu, ORDERS, PACK, Page, RALLY, RESEARCH, Refusal,
+    SELECT_ALLY, SELL, SLOTS, Shown, TEAM_CANCEL, TEAM_CHAT, TEAM_COMMANDS, Target, WIDGET,
 };
 
 /// What the game's hotkeys call what a button does, and the button
@@ -60,6 +60,7 @@ pub(crate) fn bound(
             vec![format!("ActorDataSelectCommand {template}")]
         }
         Entry::CancelSite => vec![command(CANCEL_LOOK)],
+        Entry::CancelFlare => vec![command(CANCEL_FLARE)],
         Entry::TeamCommands => vec![TEAM_COMMANDS.into()],
         Entry::AllAllies => vec![SELECT_ALLY.into()],
         // Keys reach only the first nine.
@@ -80,6 +81,7 @@ pub struct Presser<'w, 's> {
     shown: Res<'w, Shown>,
     selected: ResMut<'w, Selected>,
     chosen: ResMut<'w, SelectedBuilding>,
+    flare: Res<'w, crate::SelectedFlare>,
     looks: Res<'w, Looks>,
     local: Res<'w, Local>,
     sim: Res<'w, Sim>,
@@ -219,6 +221,14 @@ impl Presser<'_, '_> {
                     }
                 }
             }
+            Entry::CancelFlare => {
+                if let Some(flare) = self.flare.0 {
+                    let cancel = tgsim::Command::CancelFlare { flare };
+                    if let Err(e) = self.orders.give(sim, player, cancel) {
+                        debug!("can't cancel flare {flare}: {e:?}");
+                    }
+                }
+            }
             Entry::Cancel | Entry::TeamCancel => *self.page = Page::Orders,
             Entry::TeamCommands => *self.page = Page::Allies,
             Entry::AllAllies => *self.page = Page::Team(Target::All),
@@ -228,9 +238,14 @@ impl Presser<'_, '_> {
                 }
             }
             Entry::Team(i) => {
-                let Page::Team(target) = *self.page else {
+                let Some(target) = self.page.team() else {
                     return;
                 };
+                let ids = self.looks.team.get(i).map(|t| t.ids.as_str());
+                if ids.is_some_and(|ids| tgsim::TEAM_FLARES.iter().any(|(c, _)| *c == ids)) {
+                    *self.page = Page::Flaring(i, target);
+                    return;
+                }
                 // Chat is all the sim lets be asked; the rest stay up.
                 if self
                     .looks

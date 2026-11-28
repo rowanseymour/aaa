@@ -42,6 +42,7 @@ mod drive;
 mod effects;
 mod emblem;
 mod fields;
+mod flares;
 mod fog;
 mod formations;
 mod ghost;
@@ -282,6 +283,10 @@ struct Selected(Vec<usize>);
 #[derive(Resource, Default)]
 struct SelectedBuilding(Option<usize>);
 
+/// The flare that's selected, by its id, which nothing else is with.
+#[derive(Resource, Default)]
+struct SelectedFlare(Option<u32>);
+
 /// What raising organizations and commissioning things takes, read from the
 /// game's data as the match starts.
 #[derive(Resource)]
@@ -294,13 +299,15 @@ enum Focus {
     Nothing,
     Organization(usize),
     Building(usize),
+    /// A flare, by its id.
+    Flare(u32),
 }
 
 impl Focus {
     /// The organization or building focused, if it's either.
     fn piece(self) -> Option<tgsim::Piece> {
         match self {
-            Focus::Nothing => None,
+            Focus::Nothing | Focus::Flare(_) => None,
             Focus::Organization(r) => Some(tgsim::Piece::Organization(r)),
             Focus::Building(b) => Some(tgsim::Piece::Building(b)),
         }
@@ -545,6 +552,7 @@ pub fn run(program: Program) -> ExitCode {
         .add_message::<messages::Failed>()
         .init_resource::<Selected>()
         .init_resource::<SelectedBuilding>()
+        .init_resource::<SelectedFlare>()
         .init_resource::<control_groups::ControlGroups>()
         .init_resource::<control_groups::Strip>()
         .add_systems(OnEnter(Screen::Match), control_groups::open_strip)
@@ -560,6 +568,7 @@ pub fn run(program: Program) -> ExitCode {
         .init_resource::<placing::Anchor>()
         .init_resource::<ghost::Landing>()
         .init_resource::<deliveries::Flights>()
+        .init_resource::<flares::Flares>()
         .init_resource::<supply::Border>()
         .init_resource::<idle::Shown>()
         .init_resource::<clock::PauseState>()
@@ -611,6 +620,7 @@ pub fn run(program: Program) -> ExitCode {
                 setup,
                 title_window,
                 deliveries::reset,
+                flares::reset,
                 fog::setup,
                 setup_overlays,
                 keys::load,
@@ -654,6 +664,7 @@ pub fn run(program: Program) -> ExitCode {
                     (show_units, show_trailers, show_buildings, show_packing)
                         .before(tgrender::Animate),
                     deliveries::show,
+                    flares::show,
                     fog::hide_buildings,
                 )
                     .chain(),

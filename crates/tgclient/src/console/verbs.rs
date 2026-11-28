@@ -327,7 +327,7 @@ pub(crate) const VERBS: &[Verb] = &[
     verb(
         "objects",
         "[kingdom | template ...]",
-        "lists the buildings and organizations on the map, each with its template, id, kingdom and place; given kingdoms, by name or id, or templates, only those, a word that names a kingdom taken as one",
+        "lists the buildings, organizations and flares on the map, each with its template, id, kingdom and place; given kingdoms, by name or id, or templates, only those, a word that names a kingdom taken as one",
         |world, args, _| Ok(objects(&world.resource::<Sim>().0, args)),
     )
     .dev()
@@ -343,7 +343,7 @@ pub(crate) const VERBS: &[Verb] = &[
     verb(
         "select",
         "[id ...]",
-        "selects organizations, or one building, of any side by their ids; without any, says what's selected",
+        "selects organizations, or one building or flare, of any side by their ids; without any, says what's selected",
         |world, args, _| select(world, args),
     )
     .in_match(),

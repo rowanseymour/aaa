@@ -126,6 +126,7 @@ pub struct Thing {
     pub supply_component: Option<SupplyComponent>,
     pub hq_component: Option<HqComponent>,
     pub denizen_component: Option<DenizenComponent>,
+    pub flare_component: Option<FlareComponent>,
     pub settlement_component: Option<SettlementComponent>,
     pub element_component: Option<ElementComponent>,
     pub detection_component: Option<DetectionComponent>,
@@ -499,6 +500,20 @@ pub struct DenizenComponent {
     pub air_attack_cost: Option<Resources>,
     /// What sending out air recon costs.
     pub air_recon_cost: Option<Resources>,
+}
+
+/// What makes a thing a team command's flare.
+#[derive(Debug, Clone, Deserialize)]
+pub struct FlareComponent {
+    /// The order it asks for, e.g. `kill`.
+    pub command: Option<Id>,
+    pub default_duration: Option<f32>,
+    /// Where it's drawn from the thing it's on.
+    pub actor_offset: Option<[f32; 3]>,
+    /// Its colour when it's for all allies.
+    pub all_ally_color: Option<[f32; 3]>,
+    pub target_actor: Option<bool>,
+    pub target_location: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1571,6 +1586,7 @@ pub struct SVars {
     pub supply_stockpile_recharge_rate: Option<f32>,
     /// How much nearer the intruder a guard is already after counts.
     pub guard_old_target_bias: Option<f32>,
+    pub max_flares_per_kingdom: Option<u32>,
     /// What [`crate::ExploreRules`] are read from.
     pub explore_num_actor_locations: Option<u32>,
     pub explore_num_waypoint_locations: Option<u32>,

@@ -267,7 +267,7 @@ pub(crate) fn layout(
 ) -> [Option<Entry>; SLOTS] {
     let mut out = [None; SLOTS];
     match (page, building) {
-        (Page::Allies | Page::Team(_), _) if team.is_none() => {}
+        (Page::Allies | Page::Team(_) | Page::Flaring(..), _) if team.is_none() => {}
         (Page::Allies, _) => {
             out[0] = Some(Entry::AllAllies);
             let allies = team.map_or(0, |t| t.allies).min(MOST_ALLIES);
@@ -276,7 +276,7 @@ pub(crate) fn layout(
             }
             out[MENU_CANCEL] = Some(Entry::TeamCancel);
         }
-        (Page::Team(_), _) => {
+        (Page::Team(_) | Page::Flaring(..), _) => {
             // As in every menu, whatever slot the data gives it.
             out[MENU_CANCEL] = Some(Entry::TeamCancel);
             let menu = team.map_or(&[][..], |t| t.menu);
@@ -467,16 +467,17 @@ pub(crate) fn ready(
         | Entry::Sell
         | Entry::Build(_)
         | Entry::CancelSite
+        | Entry::CancelFlare
         | Entry::TeamCommands
         | Entry::AllAllies
         | Entry::Ally(_)
         | Entry::TeamCancel => true,
-        // Chat only opens the chat bar; the sim has nothing for the rest
-        // to do.
-        Entry::Team(i) => looks
-            .team
-            .get(i)
-            .is_some_and(|t| t.ids.as_str() == TEAM_CHAT),
+        // Chat opens the chat bar and the flares are placed; the sim has
+        // nothing for the rest to do.
+        Entry::Team(i) => looks.team.get(i).is_some_and(|t| {
+            let ids = t.ids.as_str();
+            ids == TEAM_CHAT || tgsim::TEAM_FLARES.iter().any(|(c, _)| *c == ids)
+        }),
     }
 }
 
@@ -489,6 +490,7 @@ pub(crate) fn lit(entry: Entry, page: Page) -> bool {
         Entry::Rally => page == Page::Rally,
         Entry::AirAttack => page == Page::AirAttack,
         Entry::AirRecon => page == Page::AirRecon,
+        Entry::Team(i) => matches!(page, Page::Flaring(j, _) if i == j),
         _ => false,
     }
 }
@@ -530,9 +532,9 @@ pub(crate) fn contents(
     let builds = builds(sim, selected);
     let allies = allies(sim, local);
     let team_places: Vec<Option<Place>> = (looks.team.iter())
-        .map(|t| match page {
-            Page::Team(target) => t.place.filter(|_| asks(t.ids.as_str(), target, people)),
-            _ => None,
+        .map(|t| match page.team() {
+            Some(target) => t.place.filter(|_| asks(t.ids.as_str(), target, people)),
+            None => None,
         })
         .collect();
     let entries = layout(
@@ -995,6 +997,24 @@ mod tests {
             team(),
         );
         assert!(!grid.contains(&Some(Entry::TeamCommands)));
+    }
+
+    #[test]
+    fn a_flare_being_aimed_keeps_the_team_commands_up_with_its_own_lit() {
+        let aiming = Page::Flaring(0, Target::All);
+        let grid = layout(aiming, &GAME, &[true; ORDERS.len()], None, true, 0, team());
+        let page = layout(
+            Page::Team(Target::All),
+            &GAME,
+            &[true; ORDERS.len()],
+            None,
+            true,
+            0,
+            team(),
+        );
+        assert_eq!(grid, page);
+        assert!(lit(Entry::Team(0), aiming));
+        assert!(!lit(Entry::Team(1), aiming));
     }
 
     #[test]

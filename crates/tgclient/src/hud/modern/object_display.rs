@@ -673,7 +673,7 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
     /// The portrait's box, holding `template`'s picture until [`portray`]
     /// has a portrait to show there, over a bar filled as `fill` says, both
     /// giving `of`'s tooltip.
-    fn portrait(&mut self, template: &str, fill: Fill, of: Says, alone: Option<Target>) {
+    fn portrait(&mut self, template: &str, fill: Option<Fill>, of: Says, alone: Option<Target>) {
         let picture = self.shows.picture(template);
         let [left, top, width, height] = PORTRAIT_BOX;
         let [in_left, in_top, _, in_bottom] = PORTRAIT_IN;
@@ -699,13 +699,16 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
                 Portrait,
                 Pickable::IGNORE,
             ));
-            let bar_top = top + height - in_bottom + 1.0;
-            bar(
-                display,
-                at(left + in_left, bar_top, PORTRAIT.x, in_bottom - 3.0),
-                fill,
-                Some(of),
-            );
+            // What has no body has no bar.
+            if let Some(fill) = fill {
+                let bar_top = top + height - in_bottom + 1.0;
+                bar(
+                    display,
+                    at(left + in_left, bar_top, PORTRAIT.x, in_bottom - 3.0),
+                    fill,
+                    Some(of),
+                );
+            }
         });
     }
 

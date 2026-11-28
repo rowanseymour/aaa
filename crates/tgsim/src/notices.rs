@@ -182,6 +182,9 @@ pub enum Notice {
     /// The team at this index into [`Sides::teams`](crate::Sides::teams)
     /// has won the match.
     TeamVictorious { team: usize },
+    /// The flare with this [`Flare::id`](crate::Flare::id) was placed:
+    /// its owner's and those it's for to tell.
+    Flared { flare: u32 },
     /// It holds, with its team, the share of the map's cities that wins
     /// the match: this many.
     CitiesHeld { player: u32, cities: usize },

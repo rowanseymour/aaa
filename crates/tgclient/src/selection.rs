@@ -41,12 +41,15 @@ impl Kind {
 pub enum Thing {
     Organization(usize),
     Building(usize),
+    /// By its id.
+    Flare(u32),
 }
 
-/// What's selected: organizations, or a building on its own.
+/// What's selected: organizations, or a building or a flare on its own.
 pub struct Selection<'a> {
     pub organizations: &'a mut Vec<usize>,
     pub building: &'a mut Option<usize>,
+    pub flare: &'a mut Option<u32>,
 }
 
 pub fn standing(sim: &World, local: Option<u32>, owner: u32) -> Standing {
@@ -74,6 +77,12 @@ pub fn rank(sim: &World, local: Option<u32>, thing: Thing) -> Rank {
             },
         ),
         Thing::Building(b) => (standing(sim, local, sim.buildings[b].owner), Kind::Building),
+        // Ranked with buildings, one at a time.
+        Thing::Flare(id) => (
+            sim.flare(id)
+                .map_or(Standing::Neutral, |f| standing(sim, local, f.owner)),
+            Kind::Building,
+        ),
     }
 }
 
@@ -81,7 +90,7 @@ pub fn rank(sim: &World, local: Option<u32>, thing: Thing) -> Rank {
 pub fn picked(sim: &World, thing: Thing) -> Thing {
     match thing {
         Thing::Building(b) => sim.city_of(b).map_or(thing, Thing::Building),
-        Thing::Organization(_) => thing,
+        Thing::Organization(_) | Thing::Flare(_) => thing,
     }
 }
 
@@ -104,10 +113,11 @@ pub fn commanded(
 
 impl Selection<'_> {
     fn first(&self) -> Option<Thing> {
-        match (self.organizations.first(), *self.building) {
-            (Some(&r), _) => Some(Thing::Organization(r)),
-            (None, Some(b)) => Some(Thing::Building(b)),
-            (None, None) => None,
+        match (self.organizations.first(), *self.building, *self.flare) {
+            (Some(&r), ..) => Some(Thing::Organization(r)),
+            (None, Some(b), _) => Some(Thing::Building(b)),
+            (None, None, Some(id)) => Some(Thing::Flare(id)),
+            (None, None, None) => None,
         }
     }
 
@@ -115,18 +125,21 @@ impl Selection<'_> {
         match thing {
             Thing::Organization(r) => self.organizations.contains(&r),
             Thing::Building(b) => *self.building == Some(b),
+            Thing::Flare(id) => *self.flare == Some(id),
         }
     }
 
     pub fn clear(&mut self) {
         self.organizations.clear();
         *self.building = None;
+        *self.flare = None;
     }
 
     fn take(&mut self, thing: Thing) {
         match thing {
             Thing::Organization(r) => self.organizations.push(r),
             Thing::Building(b) => *self.building = Some(b),
+            Thing::Flare(id) => *self.flare = Some(id),
         }
     }
 
@@ -159,6 +172,7 @@ impl Selection<'_> {
                 self.organizations.retain(|&s| s != r)
             }
             Thing::Building(b) if *self.building == Some(b) => *self.building = None,
+            Thing::Flare(id) if *self.flare == Some(id) => *self.flare = None,
             _ => self.add(rank, thing),
         }
     }
@@ -197,15 +211,17 @@ mod tests {
             Thing::Organization(_) => (Standing::Enemy, Kind::Organization),
             Thing::Building(0) => (Standing::Enemy, Kind::Building),
             Thing::Building(_) => (Standing::Ally, Kind::Building),
+            Thing::Flare(_) => (Standing::Own, Kind::Building),
         }
     }
 
     #[test]
     fn a_selection_holds_one_standing_and_kind() {
-        let (mut organizations, mut building) = (Vec::new(), None);
+        let (mut organizations, mut building, mut flare) = (Vec::new(), None, None);
         let mut s = Selection {
             organizations: &mut organizations,
             building: &mut building,
+            flare: &mut flare,
         };
         s.replace(Thing::Organization(1));
         s.add(ranked, Thing::Organization(2));
@@ -229,11 +245,39 @@ mod tests {
     }
 
     #[test]
-    fn movers_go_together_but_never_with_regiments() {
-        let (mut organizations, mut building) = (Vec::new(), None);
+    fn a_flare_is_selected_alone_and_regiments_outrank_it() {
+        let (mut organizations, mut building, mut flare) = (Vec::new(), None, None);
         let mut s = Selection {
             organizations: &mut organizations,
             building: &mut building,
+            flare: &mut flare,
+        };
+        s.replace(Thing::Flare(7));
+        assert_eq!(*s.flare, Some(7));
+        // Nothing joins it, not even another flare.
+        s.add(ranked, Thing::Flare(8));
+        assert_eq!(*s.flare, Some(7));
+        // The player's own regiment outranks it, and it doesn't join one.
+        s.add(ranked, Thing::Organization(0));
+        assert_eq!((&*s.organizations, *s.flare), (&vec![0], None));
+        s.add(ranked, Thing::Flare(7));
+        assert_eq!((&*s.organizations, *s.flare), (&vec![0], None));
+        let inside = vec![
+            (Thing::Flare(7), Vec2::ZERO),
+            (Thing::Organization(0), Vec2::new(5.0, 0.0)),
+        ];
+        s.clear();
+        s.boxed(ranked, inside, Vec2::ZERO);
+        assert_eq!((&*s.organizations, *s.flare), (&vec![0], None));
+    }
+
+    #[test]
+    fn movers_go_together_but_never_with_regiments() {
+        let (mut organizations, mut building, mut flare) = (Vec::new(), None, None);
+        let mut s = Selection {
+            organizations: &mut organizations,
+            building: &mut building,
+            flare: &mut flare,
         };
         s.replace(Thing::Organization(10));
         s.add(ranked, Thing::Organization(11));
@@ -247,10 +291,11 @@ mod tests {
 
     #[test]
     fn a_selection_takes_no_more_than_it_can_show() {
-        let (mut organizations, mut building) = (Vec::new(), None);
+        let (mut organizations, mut building, mut flare) = (Vec::new(), None, None);
         let mut s = Selection {
             organizations: &mut organizations,
             building: &mut building,
+            flare: &mut flare,
         };
         for r in 1..=MAX_SELECTED + 1 {
             s.add(ranked, Thing::Organization(r));
@@ -260,10 +305,11 @@ mod tests {
 
     #[test]
     fn a_box_takes_only_its_highest_ranked_things_nearest_first() {
-        let (mut organizations, mut building) = (Vec::new(), None);
+        let (mut organizations, mut building, mut flare) = (Vec::new(), None, None);
         let mut s = Selection {
             organizations: &mut organizations,
             building: &mut building,
+            flare: &mut flare,
         };
         let inside = vec![
             (Thing::Building(0), Vec2::ZERO),

@@ -95,12 +95,16 @@ type ShownMark = (
     &'static mut Visibility,
 );
 
-/// Rings the units of the organization under the cursor and squares the
-/// building under it, each mark sized to the model's footprint.
+/// How wide the ring round a flare under the cursor is, about its rings'.
+const FLARE_RING: f32 = 3.0;
+
+/// Rings the units of the organization under the cursor, and the flare
+/// under it or selected, and squares the building under it, each mark sized to the model's footprint.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn show_focus(
     mut commands: Commands,
     focus: Res<Focus>,
+    chosen_flare: Res<crate::SelectedFlare>,
     sim: Res<Sim>,
     loaded: Res<Loaded>,
     local: Res<Local>,
@@ -125,8 +129,24 @@ pub(crate) fn show_focus(
         true => Focus::Nothing,
         false => *focus,
     };
+    // A flare is ringed while it's selected, and while it's pointed at.
+    let flares = [chosen_flare.0.filter(|_| !sim.0.triggers.cutscene)]
+        .into_iter()
+        .chain([match focus {
+            Focus::Flare(id) => Some(id),
+            _ => None,
+        }]);
+    for id in flares.flatten() {
+        if let Some(flare) = sim.0.flare(id) {
+            let material = &marks.rings[tint(&sim.0, local.0, flare.owner)];
+            let at = sim.0.flare_position(flare);
+            let size = Vec2::splat(FLARE_RING) / RING_FILL;
+            let transform = overlay::mark_transform(ground, at, [0.0, 1.0], size);
+            wanted.push((transform, material.clone()));
+        }
+    }
     match focus {
-        Focus::Nothing => {}
+        Focus::Nothing | Focus::Flare(_) => {}
         Focus::Organization(r) => {
             let material = &marks.rings[tint(&sim.0, local.0, sim.0.organizations[r].owner)];
             for (view, footprint) in &units {

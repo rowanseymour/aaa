@@ -53,18 +53,21 @@ struct Saved {
     organizations: Vec<usize>,
     /// A building saved on its own.
     building: Option<usize>,
+    /// A flare saved on its own, by its id.
+    flare: Option<u32>,
     /// Its Group Behavior switch.
     behavior: bool,
 }
 
 impl Saved {
     fn is_empty(&self) -> bool {
-        self.organizations.is_empty() && self.building.is_none()
+        self.organizations.is_empty() && self.building.is_none() && self.flare.is_none()
     }
 
     /// Whether it holds exactly the organizations `selected`.
     fn is(&self, selected: &[usize]) -> bool {
         self.building.is_none()
+            && self.flare.is_none()
             && self.organizations.len() == selected.len()
             && selected.iter().all(|r| self.organizations.contains(r))
     }
@@ -90,7 +93,9 @@ impl ControlGroups {
             .filter(|&r| !sim.destroyed(r))
             .collect();
         let building = group.building.filter(|&b| sim.buildings[b].standing());
-        (!organizations.is_empty() || building.is_some()).then_some((organizations, building))
+        let flare = group.flare.filter(|&id| sim.flare(id).is_some());
+        (!organizations.is_empty() || building.is_some() || flare.is_some())
+            .then_some((organizations, building))
     }
 
     /// The Group Behavior switch of `selected`'s current group: the saved
@@ -144,7 +149,22 @@ impl ControlGroups {
         self.saved[n] = Saved {
             organizations,
             building,
+            flare: None,
             behavior,
+        };
+    }
+
+    /// Saves the player's own flare `id` alone as group `n`, taking it
+    /// out of any other group.
+    fn save_flare(&mut self, n: usize, id: u32) {
+        for g in &mut self.saved {
+            if g.flare == Some(id) {
+                *g = Saved::default();
+            }
+        }
+        self.saved[n] = Saved {
+            flare: Some(id),
+            ..Saved::default()
         };
     }
 }
@@ -155,6 +175,7 @@ pub struct Recall<'w, 's> {
     groups: ResMut<'w, ControlGroups>,
     selected: ResMut<'w, Selected>,
     chosen: ResMut<'w, SelectedBuilding>,
+    flare: ResMut<'w, crate::SelectedFlare>,
     sim: Res<'w, Sim>,
     local: Res<'w, Local>,
     loaded: Res<'w, Loaded>,
@@ -183,7 +204,12 @@ pub fn recall(mut intents: MessageReader<Intent>, mut recall: Recall) {
                 .chosen
                 .0
                 .filter(|&b| sim.buildings[b].owner == player);
-            recall.groups.save(n, organizations, building);
+            let flare =
+                (recall.flare.0).filter(|&id| sim.flare(id).is_some_and(|f| f.owner == player));
+            match flare {
+                Some(id) => recall.groups.save_flare(n, id),
+                None => recall.groups.save(n, organizations, building),
+            }
         } else if let Some(n) = numbered(intent, SELECT) {
             recall.select(n);
         }
@@ -201,6 +227,9 @@ impl Recall<'_, '_> {
         if group.building.is_some_and(|b| !sim.buildings[b].standing()) {
             group.building = None;
         }
+        if group.flare.is_some_and(|id| sim.flare(id).is_none()) {
+            group.flare = None;
+        }
         if group.is_empty() {
             return;
         }
@@ -209,12 +238,17 @@ impl Recall<'_, '_> {
             .selected
             .is_some_and(|(m, at)| m == n && now - at <= CENTRE_AGAIN);
         let group = &self.groups.saved[n];
-        let still =
-            group.is(&self.selected.0) || group.building.is_some_and(|b| self.chosen.0 == Some(b));
+        let still = group.is(&self.selected.0)
+            || group.building.is_some_and(|b| self.chosen.0 == Some(b))
+            || group.flare.is_some_and(|id| self.flare.0 == Some(id));
         if again && still {
-            let n = group.organizations.len() + usize::from(group.building.is_some());
+            let flare = group.flare.and_then(|id| sim.flare(id));
+            let n = group.organizations.len()
+                + usize::from(group.building.is_some())
+                + usize::from(flare.is_some());
             let at = (group.organizations.iter().map(|&r| sim.centre(r)))
                 .chain(group.building.map(|b| sim.buildings[b].position))
+                .chain(flare.map(|f| sim.flare_position(f)))
                 .fold([0.0, 0.0], |[x, y], [a, b]| {
                     [x + a / n as f32, y + b / n as f32]
                 });
@@ -225,6 +259,7 @@ impl Recall<'_, '_> {
         } else {
             self.selected.0 = group.organizations.clone();
             self.chosen.0 = group.building;
+            self.flare.0 = group.flare;
         }
         self.groups.selected = Some((n, now));
     }

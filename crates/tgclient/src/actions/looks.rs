@@ -12,9 +12,10 @@ use crate::{Loaded, Raising, Sim};
 use super::layout::{GameHas, Place};
 use super::tips::{Row, Said};
 use super::{
-    AIR_ATTACK, AIR_RECON, ALL_ALLIES, Aim, CANCEL_LOOK, COMMAND_ALL_HELP, COMMAND_ALL_ICON,
-    COMMAND_ALL_NAME, DEPLOY, DEPLOY_TO_LOCATION, ESCORT_OFF, ESCORT_ON, Entry, Give, Menu, ORDERS,
-    PACK, Page, RALLY, RESEARCH, Refusal, SELECT_ALLY, SELL, Shown, TEAM_CANCEL, TEAM_COMMANDS,
+    AIR_ATTACK, AIR_RECON, ALL_ALLIES, Aim, CANCEL_FLARE, CANCEL_LOOK, COMMAND_ALL_HELP,
+    COMMAND_ALL_ICON, COMMAND_ALL_NAME, DEPLOY, DEPLOY_TO_LOCATION, ESCORT_OFF, ESCORT_ON, Entry,
+    Give, Menu, ORDERS, PACK, Page, RALLY, RESEARCH, Refusal, SELECT_ALLY, SELL, Shown,
+    TEAM_CANCEL, TEAM_COMMANDS,
 };
 
 /// How a button shows.
@@ -125,6 +126,8 @@ pub struct Looks {
     cancel: Look,
     /// Where a site's Cancel goes.
     pub(crate) site: Option<Place>,
+    /// A flare's Cancel.
+    pub(crate) cancel_flare: (Option<Place>, Look),
     command_all: Look,
     /// The button that opens the team commands, the team commands in it,
     /// and its way back.
@@ -364,6 +367,7 @@ pub fn setup(
     let escort_on = look_of(game, ESCORT_ON);
     let escort_off = look_of(game, ESCORT_OFF);
     let (site, cancel) = look_of(game, CANCEL_LOOK);
+    let cancel_flare = look_of(game, CANCEL_FLARE);
     let strings = game.strings();
     let title = |key: &str, or: &str| strings.get(key).map_or(or, String::as_str).to_string();
     let cost = title("ui_tooltip_item_title_cost", "Cost");
@@ -621,6 +625,7 @@ pub fn setup(
         escort_off,
         cancel,
         site,
+        cancel_flare,
         command_all,
         team_commands,
         team,
@@ -668,6 +673,7 @@ pub(crate) fn look_of<'a>(
             .and_then(|t| looks.buildable(t))
             .map_or(&looks.cancel, |b| &b.look),
         Entry::CancelSite => &looks.cancel,
+        Entry::CancelFlare => &looks.cancel_flare.1,
         Entry::Open(Menu::Build) => {
             let i = ORDERS.iter().position(|(_, g)| *g == Some(Give::Build));
             i.map_or(&looks.cancel, |i| &looks.orders[i].1)

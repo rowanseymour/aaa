@@ -27,6 +27,8 @@ pub enum By {
     Aim(Aim),
     /// The selected airfield's air attack.
     AirAttack,
+    /// A team command's flare.
+    Flare,
 }
 
 impl From<Aim> for By {
@@ -61,6 +63,13 @@ pub fn refuse(
             About::Building(b) => log.look.building(&sim.0, b),
         };
         let text = match by {
+            Some(By::Flare) => {
+                let said = log.look.said(
+                    "ui_error_team_command_target_invalid|s",
+                    "%s is not a valid target",
+                );
+                fill(&said, &[&name])
+            }
             Some(by) => {
                 let said = log.look.said(
                     "ui_error_command_target_actor|ss",
@@ -69,6 +78,7 @@ pub fn refuse(
                 let order = match by {
                     By::Aim(aim) => looks.order(*aim),
                     By::AirAttack => &looks.air_attack.1.name,
+                    By::Flare => unreachable!("said above"),
                 };
                 fill(&said, &[&name, order])
             }
@@ -648,6 +658,38 @@ pub(crate) fn told(
             vec![look.organization(sim, organization).into()],
             at(About::Organization(organization)),
         ),
+        // Told whether or not the spot's seen.
+        Notice::Flared { flare } => {
+            let f = sim.flare(flare)?;
+            let mine = ours(f.owner);
+            if !mine && !local.is_some_and(|p| sim.flare_for(f).contains(&p)) {
+                return None;
+            }
+            let mut with = vec![Fill::from(look.name(f.template.as_str()))];
+            if let Some(piece) = f.on {
+                with.push(
+                    match piece {
+                        Piece::Organization(r) => look.organization(sim, r),
+                        Piece::Building(b) => look.building(sim, b),
+                    }
+                    .into(),
+                );
+            }
+            if !mine {
+                with.push(side(f.owner));
+            }
+            let event = match (mine, f.on.is_some()) {
+                (true, false) => "my_flare_created",
+                (true, true) => "my_flare_created_on_actor",
+                (false, false) => "ally_flare_created",
+                (false, true) => "ally_flare_created_on_actor",
+            };
+            let place = Place {
+                about: None,
+                at: sim.flare_position(f),
+            };
+            Told::Event(event, with, Some(place))
+        }
         Notice::Routed {
             player,
             organization,

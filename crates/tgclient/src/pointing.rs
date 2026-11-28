@@ -40,6 +40,24 @@ impl GroundCursor<'_, '_> {
             None => pointed(&self.windows, &self.cameras, ground),
         }
     }
+
+    /// The line of sight through the cursor, while it's over the view;
+    /// none while the console has put it on the map.
+    pub(crate) fn ray(&self) -> Option<Ray3d> {
+        if self.placed.as_ref().is_some_and(|p| p.0.is_some()) {
+            return None;
+        }
+        let (Ok(window), Ok((camera, transform, _))) =
+            (self.windows.single(), self.cameras.single())
+        else {
+            return None;
+        };
+        let cursor = window.cursor_position()?;
+        if !camera.logical_viewport_rect()?.contains(cursor) {
+            return None;
+        }
+        camera.viewport_to_world(transform, cursor).ok()
+    }
 }
 
 /// What the cursor points at on the map, on the ground or through the
@@ -142,6 +160,7 @@ pub(crate) fn focus(
     panels: ui::Panels,
     loaded: Res<Loaded>,
     sim: Res<Sim>,
+    local: Res<crate::Local>,
     scenery: Res<banners::Scenery>,
     fog: Res<fog::Fog>,
     mut focus: ResMut<Focus>,
@@ -162,6 +181,13 @@ pub(crate) fn focus(
         Focus::Building(b) => !sim.0.buildings[b].gone() && sim.0.hq_of(b).is_some(),
         _ => true,
     };
+    // A flare stands over what it's on, so it's met first.
+    let ray = cursor.ray();
+    if let Some(id) = ray.and_then(|r| crate::flares::under(&sim.0, &loaded.map.ground, local.0, r))
+    {
+        focus.set_if_neq(Focus::Flare(id));
+        return;
+    }
     if let Some(found) = banners::under_cursor(&banners, &hq_banners).filter(flying) {
         focus.set_if_neq(found);
         return;
@@ -170,6 +196,22 @@ pub(crate) fn focus(
         focus.set_if_neq(Focus::Nothing);
         return;
     };
+    // Put on the map by the console, the cursor takes a flare within reach
+    // of the point.
+    let flare = match ray {
+        Some(_) => None,
+        None => (sim.0.flares.iter())
+            .filter(|f| local.0.is_none_or(|p| sim.0.sees_flare(p, f)))
+            .map(|f| (f.id, sim.0.flare_position(f)))
+            .map(|(id, [x, y])| (id, (x - point[0]).hypot(y - point[1])))
+            .filter(|&(_, d)| d < crate::flares::REACH)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(id, _)| id),
+    };
+    if let Some(id) = flare {
+        focus.set_if_neq(Focus::Flare(id));
+        return;
+    }
     let unit = nearest(
         (sim.0.units.iter().enumerate())
             .filter(|&(u, unit)| unit.alive() && fog.shows_unit(u))
