@@ -12,6 +12,7 @@ use crate::delivery::Plunge;
 use crate::targets::User;
 use crate::{
     Left, Notice, Piece, Projectile, Refused, Relation, State, TICK, Target, World, distance,
+    ticks_in,
 };
 
 /// How far short of its target a plane starts its run in, as a share of
@@ -210,10 +211,10 @@ impl Path {
     ) -> Path {
         let off = distance(at, plan.to);
         let end = (plan.heading)
-            .or_else(|| crate::normalised([plan.to[0] - at[0], plan.to[1] - at[1]]))
+            .or_else(|| crate::heading(at, plan.to))
             .unwrap_or(facing);
         // A point more than 60° off its heading has it go round first.
-        let towards = crate::normalised([plan.to[0] - at[0], plan.to[1] - at[1]]);
+        let towards = crate::heading(at, plan.to);
         let behind = towards.is_some_and(|w| w[0] * facing[0] + w[1] * facing[1] < RUNNING);
         let reach = match behind {
             true => (off / 3.0).max(radius),
@@ -432,8 +433,7 @@ impl World {
             });
             return false;
         }
-        let left = self.stockpile(player) - cost;
-        self.set_stockpile(player, left);
+        self.spend(player, cost);
         true
     }
 
@@ -682,7 +682,7 @@ impl World {
         if delay <= 0.0 || !self.buildings[b].standing() {
             return;
         }
-        let delay = (delay / TICK).round() as u64;
+        let delay = ticks_in(delay);
         let last = (self.sorties.iter())
             .filter(|o| o.airfield == b && !o.elsewhere)
             .filter_map(|o| o.took_off)
@@ -972,7 +972,7 @@ impl World {
         self.sorties[s].path = None;
         let (at, facing) = (self.units[u].position, self.units[u].facing);
         let there = self.units[v].position;
-        let want = crate::normalised([there[0] - at[0], there[1] - at[1]]).unwrap_or(facing);
+        let want = crate::heading(at, there).unwrap_or(facing);
         let most = self.turning(u, speed);
         self.steer(u, want, most, speed);
     }
@@ -987,9 +987,7 @@ impl World {
         let full = self.operational_height(&self.sorties[s].template);
         let half = full / 2.0;
         let speed = self.sorties[s].speed;
-        let towards_from = |at: [f32; 2], facing| {
-            crate::normalised([aim[0] - at[0], aim[1] - at[1]]).unwrap_or(facing)
-        };
+        let towards_from = |at: [f32; 2], facing| crate::heading(at, aim).unwrap_or(facing);
         let back = |way: [f32; 2]| [aim[0] - way[0] * standoff, aim[1] - way[1] * standoff];
         let plan = |to, heading, height| Plan {
             to,
@@ -1019,7 +1017,7 @@ impl World {
         };
         let sortie = &mut self.sorties[s];
         // The legs that bring it round to the target arrive pointed at it.
-        let at_target = |to: [f32; 2]| crate::normalised([aim[0] - to[0], aim[1] - to[1]]);
+        let at_target = |to: [f32; 2]| crate::heading(to, aim);
         let next = match leg {
             Leg::Start => Some(Leg::Approach(plan(back(towards), Some(towards), full))),
             Leg::Approach(_) if done => Some(Leg::Run(plan(aim, None, -half))),
@@ -1105,7 +1103,7 @@ impl World {
             .map_or(speed, |o| o.speed);
         if distance(at, slot) <= HOLD {
             let step = distance(at, slot).min(speed * TICK);
-            let way = crate::normalised([slot[0] - at[0], slot[1] - at[1]]).unwrap_or(lead_facing);
+            let way = crate::heading(at, slot).unwrap_or(lead_facing);
             let held = [
                 at[0] + way[0] * step + lead_facing[0] * lead_speed * TICK,
                 at[1] + way[1] * step + lead_facing[1] * lead_speed * TICK,
@@ -1116,7 +1114,7 @@ impl World {
             unit.speed = lead_speed;
             return;
         }
-        let want = crate::normalised([slot[0] - at[0], slot[1] - at[1]]).unwrap_or(lead_facing);
+        let want = crate::heading(at, slot).unwrap_or(lead_facing);
         let most = self.turning(u, speed);
         self.steer(u, want, most, speed);
     }
@@ -1390,10 +1388,7 @@ impl World {
             sortie.template,
             self.units[u].id
         );
-        let ticks = self.ticks;
-        self.units[u].die(ticks);
-        self.mourn(u);
-        self.lost_member(u);
+        self.kill(u);
     }
 
     /// A tick of the flight home: out beyond the runway, down onto it and
@@ -1541,7 +1536,7 @@ impl World {
             let unit = &self.units[u];
             let (at, facing) = (unit.position, unit.facing);
             let towards = self.aimed_point(aimed);
-            let Some(way) = crate::normalised([towards[0] - at[0], towards[1] - at[1]]) else {
+            let Some(way) = crate::heading(at, towards) else {
                 continue;
             };
             if facing[0] * way[0] + facing[1] * way[1] < POINTED {
@@ -1818,8 +1813,7 @@ pub(crate) mod tests {
     pub(crate) fn field() -> World {
         let mut w = economy();
         w.pathing = Pathing::uniform(120, Domain::Land);
-        let mut airfield = building(6, 1, [20.0, 50.0]);
-        airfield.template = "airfield".into();
+        let airfield = building_of("airfield", 6, 1, [20.0, 50.0]);
         let house = building(7, 2, [80.0, 50.0]);
         w.add_buildings(&[airfield, house]);
         let ids = |ids: &[&str]| ids.iter().map(|&i| Id::from(i)).collect::<Vec<_>>();
@@ -1889,18 +1883,6 @@ pub(crate) mod tests {
         attack(Some(Piece::Building(2)), [80.0, 50.0])
     }
 
-    /// Plays until `done`, failing after `seconds`.
-    fn until(w: &mut World, seconds: f32, done: impl Fn(&World) -> bool) {
-        let started = w.ticks;
-        while !done(w) {
-            assert!(
-                ((w.ticks - started) as f32) * TICK < seconds,
-                "not done in {seconds}s"
-            );
-            w.tick();
-        }
-    }
-
     #[test]
     fn an_air_attack_takes_off_bombs_its_target_and_comes_home() {
         let mut w = field();
@@ -1917,12 +1899,12 @@ pub(crate) mod tests {
         // Off the ground, up to its height, along the runway, 5 ahead of
         // the airfield, which faces -y.
         assert!(w.flight_height(u).unwrap() < 2.0);
-        until(&mut w, 10.0, |w| w.flight_height(u) == Some(17.0));
+        run_until(&mut w, 10.0, |w| w.flight_height(u) == Some(17.0));
         assert!((w.units[u].position[1] - 45.0).abs() < 0.01);
         assert!(near(w.units[u].facing, [1.0, 0.0]));
-        until(&mut w, 60.0, |w| w.buildings[2].health < 100.0);
+        run_until(&mut w, 60.0, |w| w.buildings[2].health < 100.0);
         assert!(w.sorties[0].mana < 60.0);
-        until(&mut w, 300.0, |w| w.sorties[0].stage.over());
+        run_until(&mut w, 300.0, |w| w.sorties[0].stage.over());
         // The house went, and the bomber came home and back into its place.
         assert!(w.buildings[2].gone());
         assert!(matches!(w.sorties[0].stage, Stage::Landed(_)));
@@ -1988,10 +1970,10 @@ pub(crate) mod tests {
     fn a_place_is_bombed_until_the_bombs_run_out() {
         let mut w = field();
         w.apply(1, attack(None, [70.0, 80.0])).unwrap();
-        until(&mut w, 400.0, |w| w.sorties[0].stage == Stage::Home);
+        run_until(&mut w, 400.0, |w| w.sorties[0].stage == Stage::Home);
         // Twelve bombs of five from sixty.
         assert!(w.sorties[0].mana < 5.0, "{}", w.sorties[0].mana);
-        until(&mut w, 200.0, |w| w.sorties[0].stage.over());
+        run_until(&mut w, 200.0, |w| w.sorties[0].stage.over());
         assert!(w.buildings[FIELD].hangar[0].ready());
     }
 
@@ -2005,7 +1987,7 @@ pub(crate) mod tests {
         let fighter = bomber.members[0].fighter.as_mut().unwrap();
         fighter.weapons.push(napalm);
         w.apply(1, attack(None, [70.0, 80.0])).unwrap();
-        until(&mut w, 400.0, |w| w.sorties[0].stage == Stage::Home);
+        run_until(&mut w, 400.0, |w| w.sorties[0].stage == Stage::Home);
         assert!(w.sorties[0].mana < 5.0);
     }
 
@@ -2041,7 +2023,7 @@ pub(crate) mod tests {
             let u = w.organizations[r].units[0];
             w.apply(1, attack(Some(Piece::Organization(r)), [80.0, 20.0]))
                 .unwrap();
-            until(&mut w, 60.0, |w| w.units[u].health < 100.0);
+            run_until(&mut w, 60.0, |w| w.units[u].health < 100.0);
             let plane = w.sorties[0].plane.unwrap();
             let by = Piece::Organization(w.units[plane].organization);
             (w.organizations[r].bombarded.iter().map(|b| b.by)).collect::<Vec<_>>() == [by]
@@ -2066,7 +2048,7 @@ pub(crate) mod tests {
         let units = w.organizations[r].units.clone();
         w.apply(1, attack(Some(Piece::Organization(r)), [80.0, 20.0]))
             .unwrap();
-        until(&mut w, 30.0, |w| w.sorties[0].target.is_some());
+        run_until(&mut w, 30.0, |w| w.sorties[0].target.is_some());
         let first = w.sorties[0].target;
         let from = w.units[w.sorties[0].plane.unwrap()].position;
         let nearest = (units.iter().copied())
@@ -2088,7 +2070,7 @@ pub(crate) mod tests {
     fn a_plane_shot_down_falls_and_its_place_is_rebuilt() {
         let mut w = field();
         w.apply(1, on_house()).unwrap();
-        until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
+        run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
         let u = w.sorties[0].plane.unwrap();
         w.land(crate::combat::Hit::strike(Target::Unit(u), 1000.0, 2, None));
         let shot = w.ticks;
@@ -2096,13 +2078,13 @@ pub(crate) mod tests {
         assert_eq!(w.sorties[0].stage, Stage::Falling);
         let place = &w.buildings[FIELD].hangar[0];
         assert!(place.out.is_none() && place.health < 0.01);
-        until(&mut w, 10.0, |w| {
+        run_until(&mut w, 10.0, |w| {
             matches!(w.sorties[0].stage, Stage::Down(_))
         });
         assert!(!w.units[u].in_air() && w.units[u].landed.is_some());
         // Rebuilt from the moment it's lost, twenty seconds from nothing
         // to whole.
-        until(&mut w, 30.0, |w| w.buildings[FIELD].hangar[0].ready());
+        run_until(&mut w, 30.0, |w| w.buildings[FIELD].hangar[0].ready());
         let seconds = (w.ticks - shot) as f32 * TICK;
         assert!((seconds - 20.0).abs() < 0.5, "{seconds}s");
     }
@@ -2146,7 +2128,7 @@ pub(crate) mod tests {
     fn a_plane_whose_airfield_is_destroyed_dies_turning_for_home() {
         let mut w = field();
         w.apply(1, attack(None, [70.0, 80.0])).unwrap();
-        until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
+        run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
         let u = w.sorties[0].plane.unwrap();
         w.buildings[FIELD].state = State::Destroyed(w.ticks);
         // Still on its job, until that's done.
@@ -2155,7 +2137,7 @@ pub(crate) mod tests {
         w.sorties[0].mana = 0.0;
         w.tick();
         assert!(!w.units[u].alive());
-        until(&mut w, 10.0, |w| {
+        run_until(&mut w, 10.0, |w| {
             matches!(w.sorties[0].stage, Stage::Down(_))
         });
     }
@@ -2182,7 +2164,7 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(jobs, [false, true, true]);
         assert_eq!(w.stockpile(1), 350.0);
-        until(&mut w, 20.0, |w| {
+        run_until(&mut w, 20.0, |w| {
             w.sorties.iter().all(|s| s.stage == Stage::Out)
         });
         run(&mut w, 8.0);
@@ -2215,7 +2197,7 @@ pub(crate) mod tests {
         w.tick();
         w.tick();
         assert_eq!(w.sorties[1].stage, Stage::Home);
-        until(&mut w, 200.0, |w| w.sorties.iter().all(|s| s.stage.over()));
+        run_until(&mut w, 200.0, |w| w.sorties.iter().all(|s| s.stage.over()));
         // Switched off, none goes with the next.
         w.apply(
             1,
@@ -2254,8 +2236,8 @@ pub(crate) mod tests {
         w.tick();
         assert_eq!(w.sorties[0].stage, Stage::TakingOff);
         assert_eq!(w.sorties[1].stage, Stage::Waiting);
-        until(&mut w, 2.0, |w| w.sorties[1].stage == Stage::TakingOff);
-        let delay = (1.0 / TICK).round() as u64;
+        run_until(&mut w, 2.0, |w| w.sorties[1].stage == Stage::TakingOff);
+        let delay = ticks_in(1.0);
         let [first, second] = [0, 1].map(|s| w.sorties[s].took_off.unwrap());
         assert_eq!(second - first, delay);
     }
@@ -2276,7 +2258,7 @@ pub(crate) mod tests {
             let want = if i < 3 { 1.0 } else { 17.0 };
             assert_eq!(*height, want);
         }
-        until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
+        run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
         assert!(near(w.units[u].position, [39.2, 45.0]));
         assert_eq!(w.flight_height(u), Some(17.0));
         assert_eq!(w.flight_scale(0), 1.0);
@@ -2287,10 +2269,10 @@ pub(crate) mod tests {
         // `airfields#attack-passes`, `airfields#leg-path`
         let mut w = field();
         w.apply(1, attack(None, [70.0, 80.0])).unwrap();
-        until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
+        run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
         w.tick();
         assert!(matches!(w.sorties[0].leg, Leg::Approach(_)));
-        until(&mut w, 60.0, |w| matches!(w.sorties[0].leg, Leg::Run(_)));
+        run_until(&mut w, 60.0, |w| matches!(w.sorties[0].leg, Leg::Run(_)));
         // The run in starts right at the standoff, 1.75 times the bombs'
         // 15, at its height.
         let u = w.sorties[0].plane.unwrap();
@@ -2298,15 +2280,15 @@ pub(crate) mod tests {
         assert!((off - 26.25).abs() < 0.5, "{off}");
         assert!((w.sorties[0].height - 17.0).abs() < 0.5);
         assert!(w.flight_scale(0) < 1.0 || w.sorties[0].height >= 17.0);
-        until(&mut w, 60.0, |w| {
+        run_until(&mut w, 60.0, |w| {
             matches!(w.sorties[0].leg, Leg::ClimbOut(_))
         });
         let (facing, height) = (w.units[u].facing, w.sorties[0].height);
         assert!(height <= 8.6, "{height}");
-        until(&mut w, 3.0, |w| matches!(w.sorties[0].leg, Leg::ClimbOn(_)));
+        run_until(&mut w, 3.0, |w| matches!(w.sorties[0].leg, Leg::ClimbOn(_)));
         assert!(near(w.units[u].facing, facing));
         assert!((w.sorties[0].height - height).abs() < 0.01);
-        until(&mut w, 4.0, |w| matches!(w.sorties[0].leg, Leg::Turn(_)));
+        run_until(&mut w, 4.0, |w| matches!(w.sorties[0].leg, Leg::Turn(_)));
         assert!(near(w.units[u].facing, facing));
         assert_eq!(w.sorties[0].height, 17.0);
     }
@@ -2324,7 +2306,7 @@ pub(crate) mod tests {
         w.units[enemy].aloft = true;
         w.apply(1, attack(Some(Piece::Organization(r)), [60.0, 50.0]))
             .unwrap();
-        until(&mut w, 30.0, |w| w.units[enemy].health < 300.0);
+        run_until(&mut w, 30.0, |w| w.units[enemy].health < 300.0);
         // No passes: still on its first leg, at the bomber's height.
         assert_eq!(w.sorties[0].leg, Leg::Start);
         assert!((w.sorties[0].height - 17.0).abs() < 0.01);
@@ -2341,7 +2323,7 @@ pub(crate) mod tests {
         let bomber = w.rules.raisable.get_mut(&Id::from("bomber")).unwrap();
         bomber.members[0].fighter.as_mut().unwrap().weapons = vec![heavy, light];
         w.apply(1, on_house()).unwrap();
-        until(&mut w, 60.0, |w| {
+        run_until(&mut w, 60.0, |w| {
             w.sorties[0].plane.is_some() && w.sorties[0].mana < 60.0
         });
         let u = w.sorties[0].plane.unwrap();
@@ -2371,7 +2353,7 @@ pub(crate) mod tests {
         }
         w.apply(1, attack(None, [70.0, 80.0])).unwrap();
         assert_eq!(w.sorties.len(), 1);
-        until(&mut w, 5.0, |w| w.sorties.len() > 1);
+        run_until(&mut w, 5.0, |w| w.sorties.len() > 1);
         assert!(w.sorties[1..].iter().all(|s| s.wave == w.sorties[0].wave));
         // One escort an attack: no more go once it has one.
         let n = w.sorties.len();
@@ -2458,10 +2440,10 @@ pub(crate) mod tests {
         assert_eq!(w.stockpile(1), 475.0);
         assert_eq!(w.sorties.len(), 1);
         assert_eq!(w.sorties[0].template, Id::from("fighter"));
-        until(&mut w, 30.0, |w| w.sorties[0].stage == Stage::Home);
+        run_until(&mut w, 30.0, |w| w.sorties[0].stage == Stage::Home);
         let u = w.sorties[0].plane.unwrap();
         assert!(distance(w.units[u].position, [90.0, 90.0]) < 1.0);
-        until(&mut w, 60.0, |w| w.sorties[0].stage.over());
+        run_until(&mut w, 60.0, |w| w.sorties[0].stage.over());
         assert!(matches!(w.sorties[0].stage, Stage::Landed(_)));
     }
 
@@ -2515,7 +2497,7 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(defenders, ["fighter", "fighter"]);
         let u = w.organizations[r].units[0];
-        until(&mut w, 30.0, |w| w.units[u].health < 100.0);
+        run_until(&mut w, 30.0, |w| w.units[u].health < 100.0);
         assert_eq!(
             w.sorties[0].job,
             Job::Defend {
@@ -2532,7 +2514,7 @@ pub(crate) mod tests {
         // `airfields#airfield-destroyed`
         let mut w = field();
         w.apply(1, attack(None, [70.0, 80.0])).unwrap();
-        until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
+        run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
         w.sorties[0].mana = 0.0;
         w.tick();
         assert_eq!(w.sorties[0].stage, Stage::Home);
@@ -2568,8 +2550,8 @@ pub(crate) mod tests {
         w.tick();
         let second = w.sorties[1].plane.unwrap();
         w.units[second].die(w.ticks);
-        until(&mut w, 2.0, |w| w.sorties[2].stage == Stage::TakingOff);
-        let delay = (1.0 / TICK).round() as u64;
+        run_until(&mut w, 2.0, |w| w.sorties[2].stage == Stage::TakingOff);
+        let delay = ticks_in(1.0);
         let took = |s: usize| w.sorties[s].took_off.unwrap();
         assert_eq!(took(2) - took(0), delay);
         let mut w = field();
@@ -2599,7 +2581,7 @@ pub(crate) mod tests {
         let mut w = field();
         w.apply(1, escort(true)).unwrap();
         w.apply(1, attack(None, [70.0, 80.0])).unwrap();
-        until(&mut w, 20.0, |w| {
+        run_until(&mut w, 20.0, |w| {
             w.sorties.iter().all(|s| s.stage == Stage::Out)
         });
         for s in 1..3 {
@@ -2631,12 +2613,12 @@ pub(crate) mod tests {
         let v = w.organizations[r].units[0];
         w.units[v].health = 1e6;
         w.tick();
-        until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
-        until(&mut w, 20.0, |w| matches!(w.sorties[0].leg, Leg::Run(_)));
+        run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
+        run_until(&mut w, 20.0, |w| matches!(w.sorties[0].leg, Leg::Run(_)));
         w.sorties[0].mana = 0.0;
         w.tick();
         assert_eq!(w.sorties[0].stage, Stage::Out);
-        until(&mut w, 30.0, |w| w.sorties[0].stage == Stage::Home);
+        run_until(&mut w, 30.0, |w| w.sorties[0].stage == Stage::Home);
         assert!(matches!(w.sorties[0].leg, Leg::Approach(_)));
         assert!(w.buildings[FIELD].intruders == [Piece::Organization(r)]);
     }
@@ -2647,7 +2629,7 @@ pub(crate) mod tests {
         let mut w = field();
         intruder(&mut w, [30.0, 70.0]);
         w.tick();
-        until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
+        run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
         let u = w.sorties[0].plane.unwrap();
         let truck = w
             .raise(&Id::from("truck"), 1, [20.0, 50.0], [0.0, 1.0])
@@ -2663,7 +2645,7 @@ pub(crate) mod tests {
         // `airfields#landing-approach`, `airfields#landing-touchdown`
         let mut w = field();
         w.apply(1, attack(None, [70.0, 80.0])).unwrap();
-        until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
+        run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
         run(&mut w, 3.0);
         w.sorties[0].mana = 0.0;
         w.tick();
@@ -2680,7 +2662,7 @@ pub(crate) mod tests {
             assert!(near(to, want) && height == h, "{to:?} {height}");
         }
         let u = w.sorties[0].plane.unwrap();
-        until(&mut w, 60.0, |w| w.sorties[0].stage.over());
+        run_until(&mut w, 60.0, |w| w.sorties[0].stage.over());
         assert!(near(w.units[u].position, [17.5, 49.0]));
         assert!(matches!(w.sorties[0].stage, Stage::Landed(_)));
     }
@@ -2698,7 +2680,7 @@ pub(crate) mod tests {
         w.rules.resupply_rates.insert(Id::from("bomber"), 0.0);
         let b = w.buildings.len() - 1;
         w.apply(1, attack(None, [70.0, 80.0])).unwrap();
-        until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
+        run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
         let u = w.sorties[0].plane.unwrap();
         w.units[u].health = 150.0;
         w.buildings[FIELD].state = State::Destroyed(w.ticks);
@@ -2706,7 +2688,7 @@ pub(crate) mod tests {
         w.tick();
         assert!(w.units[u].alive());
         assert_eq!(w.sorties[0].airfield, b);
-        until(&mut w, 120.0, |w| w.sorties[0].stage.over());
+        run_until(&mut w, 120.0, |w| w.sorties[0].stage.over());
         assert!(matches!(w.sorties[0].stage, Stage::Landed(_)));
         assert_eq!(w.buildings[b].hangar[1].health, 0.5);
     }

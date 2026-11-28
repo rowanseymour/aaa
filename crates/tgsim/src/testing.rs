@@ -68,29 +68,23 @@ pub(crate) fn world(pathing: Pathing) -> World {
     World::from_organizations(Sides::default(), pathing, &[organization])
 }
 
-pub(crate) fn run(world: &mut World, seconds: f32) {
-    for _ in 0..(seconds / TICK).round() as usize {
-        world.tick();
-    }
-}
-
-pub(crate) fn near(a: [f32; 2], b: [f32; 2]) -> bool {
-    distance(a, b) < 1e-3
-}
-
-/// A lone vehicle at 10,10 facing +y.
-pub(crate) fn vehicle(acceleration: f32, turn_rate: f32, trailer: Option<tgmap::Trailer>) -> World {
-    let mut m = member(2, [10.0, 10.0], 2.0);
-    (m.acceleration, m.turn_rate, m.trailer) = (acceleration, turn_rate, trailer);
-    let organization = tgmap::Organization {
+/// An organization of `owner`'s of the one member `m`, facing +y in a
+/// one-place formation with id "line".
+pub(crate) fn organization(
+    id: u32,
+    template: &str,
+    owner: u32,
+    m: tgmap::Member,
+) -> tgmap::Organization {
+    tgmap::Organization {
         hq: None,
-        id: 1,
-        template: "tank".into(),
-        owner: 7,
+        id,
+        template: template.into(),
+        owner,
         facing: [0.0, 1.0],
         members: vec![m],
         formations: vec![tgmap::Formation {
-            id: "lone".into(),
+            id: "line".into(),
             offsets: vec![[0.0, 0.0]],
             aggressive: false,
         }],
@@ -103,12 +97,46 @@ pub(crate) fn vehicle(acceleration: f32, turn_rate: f32, trailer: Option<tgmap::
         experience: 0.0,
         efficiency: None,
         unpacks: None,
-    };
-    World::from_organizations(
-        Sides::default(),
-        Pathing::uniform(20, Domain::Land),
-        &[organization],
-    )
+    }
+}
+
+/// Has `player` move the organization at `organization` to `to`.
+pub(crate) fn move_to(w: &mut World, player: u32, organization: usize, to: [f32; 2]) {
+    w.apply(player, crate::Command::Move { organization, to })
+        .unwrap();
+}
+
+/// Players 1 and 2 at war on open ground 40 across, with nothing on it.
+pub(crate) fn open_ground() -> World {
+    World::from_organizations(at_war(), Pathing::uniform(40, Domain::Land), &[])
+}
+
+pub(crate) fn run(world: &mut World, seconds: f32) {
+    for _ in 0..(seconds / TICK).round() as usize {
+        world.tick();
+    }
+}
+
+/// Ticks `w` until `done`, failing after `seconds`.
+pub(crate) fn run_until(w: &mut World, seconds: f32, done: impl Fn(&World) -> bool) {
+    let end = w.ticks + crate::ticks_in(seconds);
+    while !done(w) {
+        assert!(w.ticks < end, "not done in {seconds}s");
+        w.tick();
+    }
+}
+
+pub(crate) fn near(a: [f32; 2], b: [f32; 2]) -> bool {
+    distance(a, b) < 1e-3
+}
+
+/// A lone vehicle at 10,10 facing +y.
+pub(crate) fn vehicle(acceleration: f32, turn_rate: f32, trailer: Option<tgmap::Trailer>) -> World {
+    let mut m = member(2, [10.0, 10.0], 2.0);
+    (m.acceleration, m.turn_rate, m.trailer) = (acceleration, turn_rate, trailer);
+    let mut o = organization(1, "tank", 7, m);
+    o.formations[0].id = "lone".into();
+    World::from_organizations(Sides::default(), Pathing::uniform(20, Domain::Land), &[o])
 }
 
 /// The main damage `weapon` does.
@@ -192,28 +220,10 @@ pub(crate) fn battle(owners: &[u32], fighters: Vec<Fighter>, sides: Sides) -> Wo
         .map(|(i, (&owner, fighter))| {
             let mut m = member(i as u32 * 2 + 2, [10.0, 10.0 + 10.0 * i as f32], 2.0);
             m.fighter = Some(fighter);
-            tgmap::Organization {
-                hq: None,
-                id: i as u32 * 2 + 1,
-                template: "squad".into(),
-                owner,
-                facing: [0.0, 1.0],
-                members: vec![m],
-                formations: vec![tgmap::Formation {
-                    id: "line".into(),
-                    offsets: vec![[0.0, 0.0]],
-                    aggressive: true,
-                }],
-                formation: 0,
-                combat: None,
-                operational_range: Some(34.0),
-                control_range: Some(18.0),
-                primary: None,
-                morale: 1.0,
-                experience: 0.0,
-                efficiency: None,
-                unpacks: None,
-            }
+            let mut o = organization(i as u32 * 2 + 1, "squad", owner, m);
+            (o.operational_range, o.control_range) = (Some(34.0), Some(18.0));
+            o.formations[0].aggressive = true;
+            o
         })
         .collect::<Vec<_>>();
     let mut w =
@@ -311,6 +321,19 @@ pub(crate) fn building(id: u32, owner: u32, position: [f32; 2]) -> tgmap::Buildi
     }
 }
 
+/// A [`building`] of `template`.
+pub(crate) fn building_of(
+    template: &str,
+    id: u32,
+    owner: u32,
+    position: [f32; 2],
+) -> tgmap::Building {
+    tgmap::Building {
+        template: template.into(),
+        ..building(id, owner, position)
+    }
+}
+
 /// Player 1's rifleman at 10,10 and whatever buildings, on open ground.
 pub(crate) fn siege(buildings: &[tgmap::Building]) -> World {
     let w = battle(&[1], vec![soldier(vec![rifle(12.0, 30.0)])], at_war());
@@ -392,7 +415,7 @@ pub(crate) fn headquarters() -> World {
         creation: [0.0, 0.0],
         deployment: [-6.0, 0.0],
     });
-    let mut w = World::from_organizations(at_war(), Pathing::uniform(40, Domain::Land), &[]);
+    let mut w = open_ground();
     w.pathing.block(hq.obstacle.as_ref().unwrap());
     w.add_buildings(&[hq]);
     recruits(&mut w, "house", truck(), 1.0);
@@ -433,8 +456,7 @@ pub(crate) const NORTH: [f32; 2] = tgmap::UNPACKED_FACING;
 
 /// A truck that unpacks into an 8-wide depot, standing at the origin.
 pub(crate) fn truck() -> tgmap::Organization {
-    let mut depot = building(0, 0, [0.0, 0.0]);
-    depot.template = "depot".into();
+    let mut depot = building_of("depot", 0, 0, [0.0, 0.0]);
     depot.obstacle.as_mut().unwrap().shape = Shape::Rect {
         width: 8.0,
         height: 8.0,

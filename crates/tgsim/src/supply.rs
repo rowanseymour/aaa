@@ -8,13 +8,18 @@ use tgmap::{Id, Operation, Supply, SupplyEffect, Tile, Weapon, Zone};
 
 use crate::targets::Thing;
 use crate::{
-    Building, Held, Piece, Refused, Relation, SECOND, State, TICK, Target, World, deploy_point,
-    distance,
+    Building, Held, Piece, Refused, Relation, SECOND, State, Target, World, deploy_point, distance,
+    ticks_in,
 };
 
-/// Ticks between looks at whether a building gives supply, each building
-/// on its own beat.
+/// Ticks between the once-a-second looks at things, each thing on its
+/// own beat so the looks are spread over the second.
 pub(crate) const BEAT: u64 = SECOND;
+
+/// Whether `ticks` falls on the beat of the thing at `i`.
+pub(crate) fn on_beat(ticks: u64, i: usize) -> bool {
+    (ticks + i as u64).is_multiple_of(BEAT)
+}
 
 /// Something that has bombarded an organization lately.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -162,7 +167,7 @@ impl World {
                 }
             }
             Some(Operation::Reveal { seconds }) => {
-                let until = self.ticks + (seconds / TICK).round() as u64;
+                let until = self.ticks + ticks_in(seconds);
                 self.reveals.insert(player, until);
             }
             Some(Operation::Strike(strike)) => {
@@ -259,7 +264,7 @@ impl World {
             self.buildings[b].supply.judged = true;
         }
         for b in all {
-            if !(self.ticks + b as u64).is_multiple_of(BEAT) {
+            if !on_beat(self.ticks, b) {
                 continue;
             }
             let ticks = self.ticks;
@@ -475,7 +480,7 @@ impl World {
     /// [`World::members_zone`].
     fn with_organization_in(&self, zone: &Zone, u: usize) -> bool {
         let organization = &self.organizations[self.units[u].organization];
-        let leads = organization.leader.map(|p| organization.units[p]) == Some(u);
+        let leads = organization.leader_unit() == Some(u);
         leads || (self.units[u].descent.is_none() && self.in_zone(zone, Target::Unit(u)))
     }
 
@@ -491,7 +496,7 @@ impl World {
                 organization.bombarded.push(Bombarder {
                     by,
                     tick: ticks,
-                    length: (seconds / TICK).round() as u64,
+                    length: ticks_in(seconds),
                 });
             }
         }
@@ -543,7 +548,7 @@ impl World {
         // Worked out once for all those looked at this tick.
         let mut shorts: BTreeMap<u32, Option<f32>> = BTreeMap::new();
         for r in 0..self.organizations.len() {
-            if !(self.ticks + r as u64).is_multiple_of(BEAT) {
+            if !on_beat(self.ticks, r) {
                 continue;
             }
             let ticks = self.ticks;
@@ -635,7 +640,7 @@ impl World {
     pub(crate) fn arrive(&mut self, r: usize, p: usize) {
         let organization = &self.organizations[r];
         let (at, facing) = (self.leader_position(r), organization.facing);
-        let offsets = &organization.formations[organization.current_formation()].offsets;
+        let offsets = organization.offsets();
         let offset = |p: usize| offsets.get(p).copied().unwrap_or([0.0, 0.0]);
         let nearest = self.recruiter(r);
         // Out of a building it comes as a recruit does: made at one point
@@ -710,7 +715,6 @@ impl World {
     /// A second of going without for the organization at `r`: each member
     /// loses about `rate` of its full health, some more and some less.
     fn wear(&mut self, r: usize, rate: f32) {
-        let ticks = self.ticks;
         for u in self.organizations[r].units.clone() {
             let (least, most) = ATTRITION;
             let share = least + (most - least) * self.chance();
@@ -721,9 +725,7 @@ impl World {
             }
             unit.health -= rate * health * share;
             if unit.health <= 0.0 {
-                unit.die(ticks);
-                self.mourn(u);
-                self.lost_member(u);
+                self.kill(u);
             }
         }
     }
@@ -752,14 +754,9 @@ mod tests {
     /// in the HQ's zone and the second only in the first's, each reaching
     /// 20 and the depots stocking up to 3 seconds.
     fn chain() -> World {
-        let mut w = World::from_organizations(at_war(), Pathing::uniform(40, Domain::Land), &[]);
-        let mut corps = building(5, 1, [20.0, 20.0]);
-        corps.template = "corps".into();
-        let depot = |id, x| {
-            let mut depot = building(id, 1, [x, 20.0]);
-            depot.template = "depot".into();
-            depot
-        };
+        let mut w = open_ground();
+        let corps = building_of("corps", 5, 1, [20.0, 20.0]);
+        let depot = |id, x| building_of("depot", id, 1, [x, 20.0]);
         w.add_buildings(&[depot(7, 50.0), depot(6, 34.0), corps]);
         w.rules
             .supplies
@@ -851,10 +848,9 @@ mod tests {
 
     #[test]
     fn relays_a_map_places_start_with_the_stockpile_it_stores() {
-        let mut w = World::from_organizations(at_war(), Pathing::uniform(40, Domain::Land), &[]);
+        let mut w = open_ground();
         (w.rules.supplies).insert(Id::from("depot"), supply(20.0, true, 4.0));
-        let mut depot = building(7, 1, [20.0, 20.0]);
-        depot.template = "depot".into();
+        let mut depot = building_of("depot", 7, 1, [20.0, 20.0]);
         depot.stockpile = 0.5;
         w.add_buildings(&[depot]);
         assert_eq!(w.buildings[0].supply.stockpile, 2.0);
@@ -885,11 +881,7 @@ mod tests {
             ..tgmap::Economy::default()
         };
         w.rules.economies.insert(Id::from("works"), economy);
-        let works = |id, at| {
-            let mut works = building(id, 1, at);
-            works.template = "works".into();
-            works
-        };
+        let works = |id, at| building_of("works", id, 1, at);
         w.add_buildings(&[works(8, [20.0, 80.0]), works(9, [20.0, 30.0])]);
         let far = w.buildings.len() - 2;
         run(&mut w, 1.0);
@@ -935,14 +927,7 @@ mod tests {
         assert!(w.supplied(2, [40.0, 20.0]));
         let to = |w: &mut World, x| {
             let to = [x, 10.0];
-            w.apply(
-                1,
-                Command::Move {
-                    organization: 0,
-                    to,
-                },
-            )
-            .unwrap();
+            move_to(w, 1, 0, to);
             run(w, 15.0);
         };
         to(&mut w, 30.0);
@@ -1162,10 +1147,8 @@ mod tests {
     #[test]
     fn replacements_come_from_the_nearest_recruiter_with_a_way_out_whatever_its_doing() {
         let mut w = division();
-        let mut near = building(70, 1, [26.0, 24.0]);
-        near.template = "depot".into();
-        let mut far = building(71, 1, [26.0, 32.0]);
-        far.template = "depot".into();
+        let near = building_of("depot", 70, 1, [26.0, 24.0]);
+        let mut far = building_of("depot", 71, 1, [26.0, 32.0]);
         far.deploy = Some(DeployPoints {
             creation: [0.0, 0.0],
             deployment: [-6.0, 0.0],
@@ -1648,8 +1631,7 @@ mod tests {
     #[test]
     fn supply_drops_supply_their_side_until_they_decay() {
         let mut w = supplied_division();
-        let mut provisions = building(0, 0, [0.0, 0.0]);
-        provisions.template = "provisions".into();
+        let mut provisions = building_of("provisions", 0, 0, [0.0, 0.0]);
         provisions.fighter.destructible = true;
         w.rules.drops.insert(Id::from("provisions"), provisions);
         w.rules
@@ -1708,8 +1690,7 @@ mod tests {
     /// A division whose side can drop a crate of provisions, flown in.
     fn dropping() -> (World, Id) {
         let mut w = supplied_division();
-        let mut provisions = building(0, 0, [0.0, 0.0]);
-        provisions.template = "provisions".into();
+        let mut provisions = building_of("provisions", 0, 0, [0.0, 0.0]);
         provisions.fighter.destructible = true;
         w.rules.drops.insert(Id::from("provisions"), provisions);
         w.rules

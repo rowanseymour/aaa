@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use tgmap::Id;
 
 use crate::targets::Thing;
-use crate::{Piece, TICK, World};
+use crate::{Piece, World, ticks_in};
 
 /// For good, as a researched property never runs out.
 pub(crate) const KEPT: u64 = u64::MAX;
@@ -202,7 +202,7 @@ impl World {
     /// Gives an organization or building a property for `seconds` from now,
     /// unless it still has it.
     pub fn give(&mut self, to: Piece, property: Id, seconds: f32) {
-        let until = self.ticks + (seconds / TICK).round() as u64;
+        let until = self.ticks + ticks_in(seconds);
         let held = match to {
             Piece::Organization(r) => &mut self.organizations[r].properties,
             Piece::Building(b) => &mut self.buildings[b].properties,

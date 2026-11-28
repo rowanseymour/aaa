@@ -6,7 +6,7 @@ use std::f32::consts::TAU;
 use tgmap::pathing::CELL_SIZE;
 use tgmap::{FogSetting, Tile};
 
-use crate::{Refused, Seen, World, distance, normalised, within};
+use crate::{Refused, Seen, World, distance, heading, within};
 
 /// How near the point an organization's sent to explore some member must
 /// be able to stand for it to head there first, and how near any place it
@@ -239,8 +239,8 @@ impl World {
             let seen = self.seen_with(&[owner], at);
             let same_way = match explore.heading {
                 Some(last) => {
-                    let a = normalised([at[0] - here[0], at[1] - here[1]]);
-                    let b = normalised([last[0] - here[0], last[1] - here[1]]);
+                    let a = heading(here, at);
+                    let b = heading(here, last);
                     a.zip(b).map_or(0.0, |(a, b)| a[0] * b[0] + a[1] * b[1])
                 }
                 None => 0.0,
@@ -516,28 +516,7 @@ mod tests {
     /// `explorer`, with a second squad of player 7's at 20,10.
     fn explorers() -> World {
         let mut w = explorer(FogSetting::Full);
-        let second = tgmap::Organization {
-            hq: None,
-            id: 11,
-            template: "squad".into(),
-            owner: 7,
-            facing: [0.0, 1.0],
-            members: vec![member(12, [20.0, 10.0], 3.0)],
-            formations: vec![tgmap::Formation {
-                id: "line".into(),
-                offsets: vec![[0.0, 0.0]],
-                aggressive: false,
-            }],
-            formation: 0,
-            combat: None,
-            operational_range: None,
-            control_range: None,
-            primary: None,
-            morale: 1.0,
-            experience: 0.0,
-            efficiency: None,
-            unpacks: None,
-        };
+        let second = organization(11, "squad", 7, member(12, [20.0, 10.0], 3.0));
         w.add_organization(&second);
         w
     }

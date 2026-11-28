@@ -367,7 +367,7 @@ mod tests {
     use tgmap::{Domain, Operation, Pathing, Shape};
 
     use super::*;
-    use crate::testing::{building, kind, truck, with_buildings};
+    use crate::testing::{building, building_of, kind, truck, with_buildings};
     use crate::{Command, SpecialOp};
 
     const AT: [f32; 2] = [30.0, 30.0];
@@ -438,8 +438,7 @@ mod tests {
 
     #[test]
     fn a_regiments_members_come_out_of_a_building_near_that_recruits_them() {
-        let mut factory = building(9, 1, [AT[0], AT[1] + 20.0]);
-        factory.template = Id::from("factory");
+        let mut factory = building_of("factory", 9, 1, [AT[0], AT[1] + 20.0]);
         factory.deploy = Some(tgmap::DeployPoints {
             creation: [0.0, 4.0],
             deployment: [0.0, 8.0],
@@ -530,8 +529,7 @@ mod tests {
         w.organizations[r].owner = 2;
         assert_eq!(w.check(1, &summon(AT)), Ok(()));
         // As does what the side owns of its own.
-        let mut hq = building(9, 1, [10.0, 10.0]);
-        hq.template = Id::from("corps_hq");
+        let hq = building_of("corps_hq", 9, 1, [10.0, 10.0]);
         w.rules.kinds.insert(Id::from("corps_hq"), corps);
         w.add_buildings(&[hq]);
         assert_eq!(w.check(1, &summon(AT)), Err(Refused::Summoned));

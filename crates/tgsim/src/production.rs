@@ -2,7 +2,7 @@
 
 use crate::delivery::spot;
 use crate::summons::rings_round;
-use crate::{Commission, Notice, Work, World, bounding_radius, deploy_point, distance, normalised};
+use crate::{Commission, Notice, Work, World, bounding_radius, deploy_point, distance, heading};
 
 /// How far apart the rings round where a regiment or company comes out
 /// are, in world units: the game's search goes out roughly a unit at a
@@ -25,13 +25,6 @@ impl World {
         b.paused = None;
         let owner = b.owner;
         self.refund(owner, refund);
-    }
-
-    pub(crate) fn refund(&mut self, player: u32, amount: f32) {
-        if amount > 0.0 {
-            let back = self.stockpile(player) + amount;
-            self.set_stockpile(player, back);
-        }
     }
 
     /// Moves buildings on with what they're commissioning, and puts out
@@ -109,7 +102,7 @@ impl World {
             };
             let from = deploy_point(position, facing, deploy.creation);
             let to = deploy_point(position, facing, deploy.deployment);
-            let heading = normalised([to[0] - from[0], to[1] - from[1]]).unwrap_or(facing);
+            let heading = heading(from, to).unwrap_or(facing);
             organization.place(from, heading);
             let r = self.add_new_organization(organization);
             // Those that resupply come out as their leader alone, the
@@ -153,12 +146,7 @@ impl World {
         let rings = centres
             .into_iter()
             .flat_map(|c| rings_round(c, facing, reach, 1));
-        let away = |p: [f32; 2]| {
-            (
-                p,
-                normalised([p[0] - at[0], p[1] - at[1]]).unwrap_or(facing),
-            )
-        };
+        let away = |p: [f32; 2]| (p, heading(at, p).unwrap_or(facing));
         std::iter::once((at, facing))
             .chain(rings.map(away))
             .collect()
@@ -259,7 +247,7 @@ impl World {
         let r = &mut self.organizations[organization];
         r.position = to;
         r.facing = facing;
-        let offsets = &r.formations[r.current_formation()].offsets;
+        let offsets = r.offsets();
         for (&u, &offset) in r.units.iter().zip(offsets) {
             let unit = &mut self.units[u];
             if unit.awaited {
@@ -448,10 +436,8 @@ mod tests {
         assert_eq!(w.check(1, &commission()), Err(Refused::Lacking));
         assert_eq!(w.apply(1, commission()), Err(Refused::Lacking));
         // An enemy's doesn't count; one under a name it once had does.
-        let mut theirs = building(6, 2, [5.0, 5.0]);
-        theirs.template = "pool".into();
-        let mut ours = building(7, 1, [35.0, 5.0]);
-        ours.template = "Old_Pool".into();
+        let theirs = building_of("pool", 6, 2, [5.0, 5.0]);
+        let ours = building_of("Old_Pool", 7, 1, [35.0, 5.0]);
         w.add_buildings(&[theirs, ours]);
         assert_eq!(lacks(&w), ["depot"]);
         w.rules.requires.get_mut(&Id::from("truck")).unwrap().any = true;
@@ -524,14 +510,7 @@ mod tests {
         w.apply(1, commission(0, "truck")).unwrap();
         run(&mut w, 4.0);
         assert!(near(w.units[0].position, [26.0, 20.0]));
-        w.apply(
-            1,
-            Command::Move {
-                organization: 0,
-                to: [26.0, 4.0],
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 1, 0, [26.0, 4.0]);
         for _ in 0..300 {
             w.tick();
             assert!(w.buildings[2].distance(w.units[0].position) > 0.0);

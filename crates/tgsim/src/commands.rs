@@ -4,8 +4,8 @@ use tgmap::Id;
 
 use crate::packing::unpack_facing;
 use crate::{
-    Building, Command, Commission, NotYours, Notice, Order, Piece, Refused, TICK, Work, World,
-    normalised, unpack_site,
+    Building, Command, Commission, NotYours, Notice, Order, Piece, Refused, Work, World, heading,
+    ticks_in, unpack_site,
 };
 
 impl World {
@@ -231,8 +231,7 @@ impl World {
             Command::Rally { building, at } => self.set_rally(player, building, at)?,
             Command::Attach { organization } => {
                 let hq = self.may_attach(player, organization)?;
-                let paid = self.stockpile(player) - self.attach_cost(organization);
-                self.set_stockpile(player, paid);
+                self.spend(player, self.attach_cost(organization));
                 let left = self.organizations[organization].hq.replace(hq);
                 let left = left.map(|hq| Notice::Detached {
                     player,
@@ -417,7 +416,7 @@ impl World {
         {
             return Err(Refused::Unable);
         }
-        Ok((packs.seconds / TICK).round() as u64)
+        Ok(ticks_in(packs.seconds))
     }
 
     /// The organization of `template` the building would raise.
@@ -517,7 +516,7 @@ impl World {
         r.take_order(order);
         r.unpack_at = unpack_at;
         let from = r.position;
-        let facing = normalised([target[0] - from[0], target[1] - from[1]]).unwrap_or(r.facing);
+        let facing = heading(from, target).unwrap_or(r.facing);
         match r.engaged.is_empty() {
             true => self.send_along(organization, target),
             false => r.resume = Some((target, facing)),
@@ -563,7 +562,7 @@ impl World {
             return Ok(());
         }
         let from = self.organizations[organization].position;
-        let facing = normalised([target[0] - from[0], target[1] - from[1]]);
+        let facing = heading(from, target);
         self.post(organization, None, target, facing);
         Ok(())
     }
@@ -633,8 +632,7 @@ impl World {
         let mut commission = Commission::of(work, seconds.unwrap_or(0.0));
         commission.paid = paid;
         commission.to = to;
-        let left = self.stockpile(player) - commission.paid;
-        self.set_stockpile(player, left);
+        self.spend(player, commission.paid);
         self.enqueue(building, commission);
         Ok(())
     }
@@ -644,8 +642,7 @@ impl World {
         let (paid, seconds) = (self.research_cost(&item), item.seconds);
         let mut commission = Commission::of(Work::Research(item), seconds);
         commission.paid = paid;
-        let left = self.stockpile(player) - commission.paid;
-        self.set_stockpile(player, left);
+        self.spend(player, commission.paid);
         self.enqueue(building, commission);
         Ok(())
     }
@@ -782,38 +779,10 @@ mod tests {
     #[test]
     fn organizations_added_later_take_orders_like_the_first() {
         let mut w = world(Pathing::uniform(20, Domain::Land));
-        let second = tgmap::Organization {
-            hq: None,
-            id: 4,
-            template: "squad".into(),
-            owner: 7,
-            facing: [0.0, 1.0],
-            members: vec![member(5, [20.0, 10.0], 2.0)],
-            formations: vec![tgmap::Formation {
-                id: "line".into(),
-                offsets: vec![[0.0, 0.0]],
-                aggressive: false,
-            }],
-            formation: 0,
-            combat: None,
-            operational_range: None,
-            control_range: None,
-            primary: None,
-            morale: 1.0,
-            experience: 0.0,
-            efficiency: None,
-            unpacks: None,
-        };
+        let second = organization(4, "squad", 7, member(5, [20.0, 10.0], 2.0));
         let r = w.add_organization(&second);
         assert_eq!((r, w.units[2].organization), (1, 1));
-        w.apply(
-            7,
-            Command::Move {
-                organization: r,
-                to: [20.0, 20.0],
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 7, r, [20.0, 20.0]);
         run(&mut w, 10.0);
         assert!(near(w.units[2].position, [20.0, 20.0]));
         assert!(near(w.units[0].position, [9.0, 10.0]));

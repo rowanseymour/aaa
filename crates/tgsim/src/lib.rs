@@ -116,6 +116,11 @@ pub const TICK: f32 = 0.1;
 /// Ticks to a second of play.
 pub(crate) const SECOND: u64 = (1.0 / TICK) as u64;
 
+/// The nearest whole number of ticks to `seconds`.
+pub(crate) fn ticks_in(seconds: f32) -> u64 {
+    (seconds / TICK).round() as u64
+}
+
 /// Ticks [`World::landings`] keeps each landing for.
 pub const LANDINGS_KEPT: u64 = 50;
 
@@ -509,6 +514,16 @@ enum Step {
 }
 
 impl Organization {
+    /// The unit that leads it, while it has a leader.
+    pub fn leader_unit(&self) -> Option<usize> {
+        self.leader.map(|p| self.units[p])
+    }
+
+    /// Each member's place in the formation it's in now.
+    pub fn offsets(&self) -> &[[f32; 2]] {
+        &self.formations[self.current_formation()].offsets
+    }
+
     /// Takes up `order` in place of whatever it was told before, which
     /// it forgets. What it's engaged with it stays engaged with.
     pub(crate) fn take_order(&mut self, order: Order) {
@@ -1005,7 +1020,7 @@ impl Commission {
         Commission {
             held: matches!(work, Work::Research(_)),
             work,
-            ticks: ((seconds / TICK).round() as u64).max(1),
+            ticks: ticks_in(seconds).max(1),
             paid: 0.0,
             to: None,
             id: 0,
@@ -1449,13 +1464,18 @@ impl World {
     /// Kills an organization's surviving members outright.
     pub fn destroy(&mut self, organization: usize) {
         for u in self.organizations[organization].units.clone() {
-            let unit = &mut self.units[u];
-            if unit.alive() {
-                unit.die(self.ticks);
-                self.mourn(u);
-                self.lost_member(u);
+            if self.units[u].alive() {
+                self.kill(u);
             }
         }
+    }
+
+    /// Kills the unit at `u` now, with all that follows from its death.
+    pub(crate) fn kill(&mut self, u: usize) {
+        let ticks = self.ticks;
+        self.units[u].die(ticks);
+        self.mourn(u);
+        self.lost_member(u);
     }
 
     /// Tells of the organization of the unit at `u`, just killed, if it has
@@ -1852,6 +1872,16 @@ fn normalised([x, y]: [f32; 2]) -> Option<[f32; 2]> {
     (length > 1e-6).then(|| [x / length, y / length])
 }
 
+/// The point a fraction `t` of the way from `a` to `b`.
+fn lerp(a: [f32; 2], b: [f32; 2], t: f32) -> [f32; 2] {
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+}
+
+/// Which way `to` lies from `from`, unless they are the same point.
+fn heading(from: [f32; 2], to: [f32; 2]) -> Option<[f32; 2]> {
+    normalised([to[0] - from[0], to[1] - from[1]])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1889,14 +1919,7 @@ mod tests {
         w.pathing.block(house.obstacle.as_ref().unwrap());
         w.add_buildings(&[house]);
         let to = [30.0, 30.0];
-        w.apply(
-            1,
-            Command::Move {
-                organization: 0,
-                to,
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 1, 0, to);
         let to = [10.0, 50.0];
         w.apply(
             3,
@@ -1908,14 +1931,7 @@ mod tests {
         .unwrap();
         run(&mut w, 15.0);
         let to = [20.0, 20.0];
-        w.apply(
-            2,
-            Command::Move {
-                organization: 3,
-                to,
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 2, 3, to);
         run(&mut w, 30.0);
         w
     }
@@ -2095,15 +2111,7 @@ mod tests {
         towing.pathing.block(&rock);
         towing.scenery.push(rock);
         for to in [[16.0, 16.0], [4.0, 14.0], [12.0, 4.0]] {
-            towing
-                .apply(
-                    7,
-                    Command::Move {
-                        organization: 0,
-                        to,
-                    },
-                )
-                .unwrap();
+            move_to(&mut towing, 7, 0, to);
             run(&mut towing, 8.0);
         }
         let battle = played_battle();

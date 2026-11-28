@@ -4,7 +4,7 @@
 use tgmap::Tile;
 use tgmap::pathing::CELL_SIZE;
 
-use crate::supply::BEAT;
+use crate::supply::{BEAT, on_beat};
 use crate::{Command, Refused, World, distance, within};
 use crate::{Piece, Shelled};
 
@@ -214,7 +214,7 @@ impl World {
         g.fight = None;
         if let Some(f) = point
             .filter(|&(_, faces)| faces)
-            .and_then(|(at, _)| crate::normalised([at[0] - centre[0], at[1] - centre[1]]))
+            .and_then(|(at, _)| crate::heading(centre, at))
         {
             g.facing = f;
         }
@@ -374,11 +374,7 @@ impl World {
         let pulled = (0..=(length / step).ceil() as u32)
             .map(|n| {
                 let t = (n as f32 * step / length).min(1.0);
-                Tile::at([
-                    at[0] + (point[0] - at[0]) * t,
-                    at[1] + (point[1] - at[1]) * t,
-                ])
-                .centre()
+                Tile::at(crate::lerp(at, point, t)).centre()
             })
             .find(|&c| within(c, point, reach))
             .unwrap_or(point);
@@ -410,7 +406,7 @@ impl World {
         if let Some(f) = (g.orders.iter())
             .find_map(|o| order_point(self, o))
             .filter(|&(_, faces)| faces)
-            .and_then(|(at, _)| crate::normalised([at[0] - centre[0], at[1] - centre[1]]))
+            .and_then(|(at, _)| crate::heading(centre, at))
         {
             self.group_mut(id).facing = f;
         }
@@ -666,7 +662,7 @@ impl World {
                 }
                 continue;
             }
-            if !(ticks + u64::from(id)).is_multiple_of(BEAT) {
+            if !on_beat(ticks, id as usize) {
                 continue;
             }
             self.reorder_on_sharing(id);
@@ -807,8 +803,8 @@ impl World {
             })
             .filter_map(|(i, &r)| {
                 let speed = self.unhurried_speed(r);
-                let lp = self.pacer(r)?;
-                let mut left = self.units[self.organizations[r].units[lp]].route_left();
+                let l = self.pacer_unit(r)?;
+                let mut left = self.units[l].route_left();
                 if let (Some(range), Some(&[_, ahead])) = (zone, g.places.get(i)) {
                     left = (left - (range + SUPPLY_ZONE_BUFFER + ahead)).max(0.0);
                 }
@@ -947,14 +943,7 @@ mod tests {
         let mut w = grouped();
         let order = moves([[9.0, 50.0], [11.0, 30.0]]);
         w.apply(7, order).unwrap();
-        w.apply(
-            7,
-            Command::Move {
-                organization: 1,
-                to: [11.0, 40.0],
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 7, 1, [11.0, 40.0]);
         assert_eq!(w.organizations[1].group, None);
         // Left alone, the group goes.
         assert_eq!(w.organizations[0].group.is_some(), w.groups.len() == 1);

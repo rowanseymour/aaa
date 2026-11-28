@@ -413,6 +413,20 @@ impl World {
         self.treasuries.entry(player).or_default().stockpile = amount.clamp(0.0, max);
     }
 
+    /// Takes `amount` from what `player` has.
+    pub(crate) fn spend(&mut self, player: u32, amount: f32) {
+        let left = self.stockpile(player) - amount;
+        self.set_stockpile(player, left);
+    }
+
+    /// Gives `player` back `amount` it spent.
+    pub(crate) fn refund(&mut self, player: u32, amount: f32) {
+        if amount > 0.0 {
+            let back = self.stockpile(player) + amount;
+            self.set_stockpile(player, back);
+        }
+    }
+
     /// The limit, such as `unit_limit_consumed`, that `organization` would
     /// take `player` over, if any.
     pub(crate) fn over_limit(&self, player: u32, organization: &tgmap::Organization) -> Option<Id> {

@@ -254,7 +254,7 @@ impl World {
         let organization = &self.organizations[r];
         let old = organization.units[p];
         let facing = organization.facing;
-        let offsets = &organization.formations[organization.current_formation()].offsets;
+        let offsets = organization.offsets();
         let offset = offsets.get(p).copied().unwrap_or([0.0, 0.0]);
         let place = tgmap::from_local(organization.position, facing, offset);
         let stand = match self.units[old].alive() {
@@ -319,7 +319,7 @@ impl World {
                     (pooled.health, pooled.fallen, pooled.unit) = (0.0, true, None);
                 }
                 let organization = &self.organizations[r];
-                if organization.leader.map(|p| organization.units[p]) == Some(u) {
+                if organization.leader_unit() == Some(u) {
                     self.restore_captain(r);
                 }
                 (self.notices).push(Notice::HeroKilled {

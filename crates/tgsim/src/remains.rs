@@ -3,7 +3,7 @@
 
 use tgmap::{ANY_DAMAGE, BLEEDING, Death, Id};
 
-use crate::{Left, Seen, State, TICK, World};
+use crate::{Left, Seen, State, World, ticks_in};
 
 /// When a dead thing's remains start to sink and are taken off the map,
 /// by tick.
@@ -23,7 +23,7 @@ impl World {
             .get(template)
             .copied()
             .unwrap_or([0.0; 2]);
-        seconds.map(|s| (s.max(0.0) / TICK).round() as u64)
+        seconds.map(|s| ticks_in(s.max(0.0)))
     }
 
     /// The remains `template`'s thing leaves from `from`.
@@ -141,7 +141,7 @@ impl World {
         let unit = &mut self.units[u];
         unit.stance = into;
         unit.death = Some(played);
-        unit.dying = (death.length.max(0.0) / TICK).round() as u64;
+        unit.dying = ticks_in(death.length.max(0.0));
     }
 
     /// Whether the organization at `r` is on the map: one with no body of

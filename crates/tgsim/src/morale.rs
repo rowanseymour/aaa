@@ -6,8 +6,8 @@ use std::f32::consts::TAU;
 use tgmap::{Id, MoraleEffect};
 
 use crate::path;
-use crate::supply::BEAT;
-use crate::{Notice, Order, Piece, Refused, TICK, Target, World, distance, normalised};
+use crate::supply::on_beat;
+use crate::{Notice, Order, Piece, Refused, Target, World, distance, normalised, ticks_in};
 
 /// Seconds a routing organization with nowhere to run waits before it
 /// looks again.
@@ -320,7 +320,7 @@ impl World {
         self.credit_rout(r);
         self.hearten_breakers(r);
         let ticks = self.ticks;
-        let until = ticks + (self.rules.morale_rules.routing_time / TICK).round() as u64;
+        let until = ticks + ticks_in(self.rules.morale_rules.routing_time);
         let organization = &mut self.organizations[r];
         organization.take_order(Order::Move);
         organization.queue.clear();
@@ -389,7 +389,7 @@ impl World {
                 self.send_along(r, to);
             }
             None => {
-                let retry = ticks + (ROUT_RETRY / TICK).round() as u64;
+                let retry = ticks + ticks_in(ROUT_RETRY);
                 self.organizations[r].mind = Mind::Routing {
                     to: None,
                     until,
@@ -524,7 +524,7 @@ impl World {
     /// surviving member's.
     fn leader_domain(&self, r: usize) -> tgmap::Domain {
         let organization = &self.organizations[r];
-        let leader = organization.leader.map(|p| organization.units[p]);
+        let leader = organization.leader_unit();
         let u = leader
             .filter(|&u| self.units[u].alive())
             .or_else(|| self.survivors(r).next())
@@ -540,7 +540,7 @@ impl World {
                 continue;
             }
             self.carry_on(r);
-            if (self.ticks + r as u64).is_multiple_of(BEAT) {
+            if on_beat(self.ticks, r) {
                 self.morale_beat(r);
             }
         }
@@ -560,7 +560,7 @@ impl World {
             }
             Mind::Reforming { until } => {
                 let organization = &self.organizations[r];
-                let leader = organization.leader.map(|p| organization.units[p]);
+                let leader = organization.leader_unit();
                 let leaderless = leader.is_some_and(|u| !self.units[u].alive());
                 let engaged = !organization.engaged.is_empty();
                 if ticks >= until || !self.underway(r) || leaderless || engaged {
@@ -579,7 +579,7 @@ impl World {
     /// simply stops routing.
     fn end_rout(&mut self, r: usize, arrived: bool) {
         let ticks = self.ticks;
-        let reform = (self.rules.morale_rules.reform_time / TICK).round() as u64;
+        let reform = ticks_in(self.rules.morale_rules.reform_time);
         self.organizations[r].mind = match () {
             _ if self.organizations[r].morale <= 0.0 => {
                 for u in self.survivors(r).collect::<Vec<_>>() {

@@ -463,7 +463,7 @@ mod tests {
 
     use crate::testing::*;
 
-    use tgmap::{Domain, Id, Pathing};
+    use tgmap::Id;
 
     use super::Source;
     use crate::{Command, Notice, Refused, Researchable, State, World};
@@ -576,12 +576,8 @@ mod tests {
 
     #[test]
     fn buildings_give_their_side_technologies_while_it_holds_them() {
-        let mut w = World::from_organizations(at_war(), Pathing::uniform(40, Domain::Land), &[]);
-        let parts = |id, owner, x| {
-            let mut b = building(id, owner, [x, 10.0]);
-            b.template = "parts".into();
-            b
-        };
+        let mut w = open_ground();
+        let parts = |id, owner, x| building_of("parts", id, owner, [x, 10.0]);
         w.add_buildings(&[parts(30, 1, 10.0), parts(31, 1, 20.0), parts(32, 4, 30.0)]);
         w.sides.players.push(player(4, None, &[0, 0, 0, 0], &[]));
         let line = Id::from("assembly_line");

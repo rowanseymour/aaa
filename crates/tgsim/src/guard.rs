@@ -1,7 +1,7 @@
 //! Organizations keeping a post, at a place or beside what they guard.
 
 use crate::{
-    Guard, Order, Organization, Piece, Step, World, bounding_radius, distance, normalised, within,
+    Guard, Order, Organization, Piece, Step, World, bounding_radius, distance, heading, within,
 };
 
 /// How far what an organization guards moves its post before the organization
@@ -42,7 +42,7 @@ impl World {
         let r = &self.organizations[organization];
         let here = self.centre(organization);
         let there = self.middle(piece);
-        let away = normalised([here[0] - there[0], here[1] - there[1]]).unwrap_or(r.facing);
+        let away = heading(there, here).unwrap_or(r.facing);
         (self.post_beside(organization, piece, away), away)
     }
 
@@ -295,14 +295,7 @@ mod tests {
         assert!(w.organizations[0].guarding());
         // An enemy that's fighting nobody is left alone.
         assert_eq!(w.organizations[0].order, Order::Move);
-        w.apply(
-            3,
-            Command::Move {
-                organization: 1,
-                to: [30.0, 20.0],
-            },
-        )
-        .unwrap();
+        move_to(&mut w, 3, 1, [30.0, 20.0]);
         w.plan_pending();
         run(&mut w, 1.0);
         assert!(!w.organizations[0].guarding());

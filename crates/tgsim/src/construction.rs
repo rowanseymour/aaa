@@ -6,12 +6,12 @@ use tgmap::{Domain, Id, Obstacle, Shape};
 
 use crate::economy::money;
 use crate::packing::unpack_facing;
-use crate::supply::BEAT;
+use crate::supply::on_beat;
 use crate::targets::User;
 use crate::triggers::Happening;
 use crate::{
-    Build, CONTACT, Notice, Order, PURSUIT_DRIFT, PURSUIT_REACH, Piece, Refused, State, TICK,
-    Target, World, squared_distance, within,
+    Build, CONTACT, Notice, Order, PURSUIT_DRIFT, PURSUIT_REACH, Piece, Refused, State, Target,
+    World, squared_distance, ticks_in, within,
 };
 
 /// How near full health counts as full, against rounding.
@@ -270,7 +270,7 @@ impl World {
             }
             let (here, there) = (self.centre(r), self.middle(piece));
             let reach = PURSUIT_REACH * organization.control(&self.rules.guard_rules);
-            if within(here, there, reach) || !(self.ticks + r as u64).is_multiple_of(BEAT) {
+            if within(here, there, reach) || !on_beat(self.ticks, r) {
                 continue;
             }
             // What's still flying in goes where its delivery takes it.
@@ -284,7 +284,7 @@ impl World {
             }
             // With no way there, or sent off and going nowhere, it can't get
             // any nearer.
-            let leader = self.pacer(r).map(|p| self.organizations[r].units[p]);
+            let leader = self.pacer_unit(r);
             if leader.is_some_and(|l| self.no_route(l, to)) {
                 self.organizations[r].mending = None;
                 continue;
@@ -364,8 +364,7 @@ impl World {
             player,
             template: template.clone(),
         });
-        let left = self.stockpile(player) - cost;
-        self.set_stockpile(player, left);
+        self.spend(player, cost);
         log::debug!(
             "{} {} started {template}",
             self.organizations[r].template,
@@ -430,7 +429,7 @@ impl World {
         }
         unit.mended_ago[i] = 0.0;
         unit.mended = Some((self.ticks, i));
-        unit.busy = self.ticks + (repair.lasts / TICK).round() as u64;
+        unit.busy = self.ticks + ticks_in(repair.lasts);
         self.play_once(u, repair.animation.as_deref());
         let amount = (repair.amount + self.boost(u).heal).max(0.0);
         self.heal(t, amount);
@@ -522,8 +521,7 @@ mod tests {
             ..Default::default()
         };
         w.rules.economies.insert(Id::from("bunker"), bunker);
-        let mut site = building(0, 0, [0.0, 0.0]);
-        site.template = Id::from("bunker");
+        let mut site = building_of("bunker", 0, 0, [0.0, 0.0]);
         site.fighter.flags.push(Id::from("constructable"));
         w.rules.buildable.insert(Id::from("bunker"), site);
         w.set_stockpile(1, 500.0);
@@ -856,15 +854,6 @@ mod tests {
         let started = w.ticks;
         run_until(&mut w, 200.0, |w| !w.buildings[0].constructing);
         (w.ticks - started) as f32 * crate::TICK
-    }
-
-    /// Ticks `w` until `done`, failing after `seconds`.
-    fn run_until(w: &mut crate::World, seconds: f32, done: impl Fn(&crate::World) -> bool) {
-        let end = w.ticks + (seconds / crate::TICK) as u64;
-        while !done(w) {
-            assert!(w.ticks < end, "not done in {seconds}s");
-            w.tick();
-        }
     }
 
     #[test]
