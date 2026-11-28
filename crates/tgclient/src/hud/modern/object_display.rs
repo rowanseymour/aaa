@@ -977,8 +977,12 @@ impl Ui<'_, '_, '_> {
             align_items: AlignItems::Center,
             ..default()
         };
-        for (icon, tip, tint) in tips {
-            let icon = self.shows.image(Some(&self.shows.game.modern_icon(&icon)));
+        for (property, icon, tip, tint) in tips {
+            let icon = self
+                .shows
+                .game
+                .modern_property_icon(property.as_str(), &icon);
+            let icon = self.shows.image(Some(&icon));
             let picture = picture_node(icon).with_color(tint);
             let mut icon = self
                 .commands

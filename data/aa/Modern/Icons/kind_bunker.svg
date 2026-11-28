@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Bunker: a squat concrete pillbox with a firing slit, over a light diamond. -->
+  <polygon fill="none" stroke="#1c1a10" stroke-width="4.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <polygon fill="none" stroke="#ecebe2" stroke-width="2" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <g stroke="#1c1a10" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke">
+    <path fill="#a8a69c" d="M13,46 L13,35 Q13,22 32,22 Q51,22 51,35 L51,46 Z"/>
+    <rect fill="#1c1a10" x="20" y="33" width="24" height="4.5" rx="1"/>
+  </g>
+  <path d="M17,30 Q22,26 32,26" stroke="#c8c6bc" stroke-width="2" fill="none" stroke-linecap="round"/>
+</svg>

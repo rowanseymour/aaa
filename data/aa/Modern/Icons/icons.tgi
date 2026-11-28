@@ -127,3 +127,24 @@
 	image = /Properties/PropertyIcons/IconPropertySnow.png
 	texture = terrain_snow.svg
 }
+
+;; These stand in for one property's icon, where its image can't say which:
+;; the kinds of thing share one, and guarding's path varies with resolution.
+
+[IconStandIn]
+{
+	property = building
+	texture = kind_building.svg
+}
+
+[IconStandIn]
+{
+	property = bunker
+	texture = kind_bunker.svg
+}
+
+[IconStandIn]
+{
+	property = actor_state_guarding
+	texture = guarding.svg
+}

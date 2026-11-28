@@ -1143,7 +1143,7 @@ impl Draw<'_, '_> {
             .shows
             .looks
             .property_tips(&self.shows.detail.properties);
-        for (n, (icon, tip, tint)) in tips.into_iter().enumerate() {
+        for (n, (_, icon, tip, tint)) in tips.into_iter().enumerate() {
             let within = moved(at, n as f32 * (width + separation), 0.0);
             let parts = self.painter.paint(self.s, bar, within, &[]);
             // One whose file is missing still takes its place, drawn plain.

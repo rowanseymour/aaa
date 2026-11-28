@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Buildings: one brick house with a door, over a light diamond. -->
+  <polygon fill="none" stroke="#1c1a10" stroke-width="4.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <polygon fill="none" stroke="#ecebe2" stroke-width="2" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <g stroke="#1c1a10" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke">
+    <path fill="#b0603e" d="M17,32 L47,32 L47,52 L17,52 Z"/>
+    <path fill="#5a6470" d="M13,33 L32,17 L51,33 Z"/>
+    <path fill="#5a4630" d="M28.5,41 L35.5,41 L35.5,52 L28.5,52 Z"/>
+  </g>
+  <g fill="#f7d35a"><rect x="20.5" y="37" width="5" height="6"/><rect x="38.5" y="37" width="5" height="6"/><rect x="20.5" y="45" width="5" height="5"/><rect x="38.5" y="45" width="5" height="5"/></g>
+</svg>

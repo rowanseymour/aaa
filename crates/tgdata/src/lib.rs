@@ -1724,6 +1724,22 @@ mod tests {
     }
 
     #[test]
+    fn this_projects_own_property_icon_stand_ins_are_there() {
+        let game = own_data();
+        let stand_ins = game.property_icon_stand_ins();
+        assert!(stand_ins.contains_key("building"));
+        for (property, texture) in stand_ins.iter() {
+            assert!(game.exists(texture), "{property}: no {texture}");
+        }
+        // Two kinds sharing an image each get their own.
+        let shared = "/Properties/PropertyIcons/IconPropertyNational.png";
+        let building = game.modern_property_icon("Building", shared);
+        assert!(building.ends_with("kind_building.svg"), "{building}");
+        assert_ne!(building, game.modern_property_icon("bunker", shared));
+        assert_eq!(game.modern_property_icon("tank", shared), shared);
+    }
+
+    #[test]
     fn a_system_face_is_stood_in_for_by_the_file_named_for_it() {
         let dir = folder(
             "system-face",
