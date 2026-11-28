@@ -184,9 +184,16 @@ pub(crate) fn open(
             ),
         ))
         .id();
-    for name in lobby::scenarios(&data) {
-        let shown = Brief::load(&data.0, &name)
-            .map_or_else(|_| tgdata::map_title(&name).to_string(), |b| b.name);
+    let mut maps: Vec<(String, String)> = (lobby::scenarios(&data).into_iter())
+        .map(|name| {
+            let shown = Brief::load(&data.0, &name)
+                .map_or_else(|_| tgdata::map_title(&name).to_string(), |b| b.name);
+            (shown, name)
+        })
+        .collect();
+    // The game lists them by the name it shows, not the file's.
+    maps.sort_by_cached_key(|(shown, name)| (shown.to_lowercase(), name.to_lowercase()));
+    for (shown, name) in maps {
         let row = Node {
             justify_content: JustifyContent::Start,
             ..ui::padded()
