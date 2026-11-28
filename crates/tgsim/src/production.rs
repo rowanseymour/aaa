@@ -105,18 +105,7 @@ impl World {
             let heading = heading(from, to).unwrap_or(facing);
             organization.place(from, heading);
             let r = self.add_new_organization(organization);
-            // Those that resupply come out as their leader alone, the
-            // rest to follow, unless they're recruited whole.
-            let used = self.logistics_of(&self.organizations[r].template);
-            if used.is_some_and(|l| l.supply_used && !l.recruit_full) {
-                let leader = self.organizations[r].leader.unwrap_or(0);
-                for (p, u) in self.organizations[r].units.clone().into_iter().enumerate() {
-                    // Only those resupply can bring.
-                    let rate = self.rules.resupply_rates.get(&self.units[u].template);
-                    let comes = rate.is_some_and(|&r| r > 0.0);
-                    self.units[u].awaited = p != leader && comes;
-                }
-            }
+            self.await_followers(r);
             self.roll_out(r, to, heading);
             self.put_out(b, r, rally);
         }
@@ -209,20 +198,23 @@ impl World {
         let shift = tgmap::from_local([0.0, 0.0], facing, offset);
         organization.place([stand[0] - shift[0], stand[1] - shift[1]], facing);
         let r = self.add_new_organization(organization);
-        // Those that resupply come out as their leader alone, the rest to
-        // follow, as from a building's queue.
-        let template = &self.organizations[r].template;
-        if self
-            .logistics_of(template)
-            .is_some_and(|l| l.supply_used && !l.recruit_full)
-        {
-            let leader = self.organizations[r].leader.unwrap_or(0);
-            for (p, u) in self.organizations[r].units.clone().into_iter().enumerate() {
-                let rate = self.rules.resupply_rates.get(&self.units[u].template);
-                self.units[u].awaited = p != leader && rate.is_some_and(|&r| r > 0.0);
-            }
-        }
+        self.await_followers(r);
         Some(r)
+    }
+
+    /// Has the new organization at `r`, if it resupplies, come out as its
+    /// leader alone, the rest to follow, unless it's recruited whole.
+    fn await_followers(&mut self, r: usize) {
+        let used = self.logistics_of(&self.organizations[r].template);
+        if !used.is_some_and(|l| l.supply_used && !l.recruit_full) {
+            return;
+        }
+        let leader = self.organizations[r].leader.unwrap_or(0);
+        for (p, u) in self.organizations[r].units.clone().into_iter().enumerate() {
+            // Only those resupply can bring.
+            let rate = self.rules.resupply_rates.get(&self.units[u].template);
+            self.units[u].awaited = p != leader && rate.is_some_and(|&r| r > 0.0);
+        }
     }
 
     /// Moves organizations that have rolled out of what put them out on to its

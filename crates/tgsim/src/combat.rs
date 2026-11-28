@@ -436,159 +436,14 @@ impl World {
             })
             .collect();
         for s in shooters {
-            if let Target::Unit(u) = s {
-                self.act(u, &mut hits, &mut launched);
-                continue;
-            }
-            // Nothing aiming reads turrets' yaw, so it's left out meanwhile.
-            let mut turrets = match s {
-                Target::Building(b) => std::mem::take(&mut self.buildings[b].turrets),
-                Target::Unit(_) => Vec::new(),
-            };
-            let fighter = match s {
-                Target::Unit(u) => self.units[u].fighter.as_ref(),
-                Target::Building(b) => Some(&self.buildings[b].fighter),
-            };
-            let fighter = fighter.expect("shooters can fight");
-            let (mut fired_ago, mut target, mut shot, moving) = match s {
-                Target::Unit(u) => {
-                    let u = &self.units[u];
-                    (u.fired_ago.clone(), u.target, u.shot, u.moving())
-                }
-                Target::Building(b) => {
-                    let b = &self.buildings[b];
-                    (b.fired_ago.clone(), b.target, b.shot, false)
-                }
-            };
-            let mut aimed = match s {
-                Target::Building(b) => self.buildings[b].aimed.clone(),
-                Target::Unit(_) => Vec::new(),
-            };
-            aimed.resize(fighter.weapons.len(), None);
-            // Only a weapon that's fired since its shooter last stood still
-            // needs the rate: one that hasn't is ready at any.
-            let mut rate = None;
-            let by = self.owner(s);
-            // Nothing fires while routing; reloading goes on.
-            let held = match s {
-                Target::Unit(u) => self.organizations[self.units[u].organization].routing(),
-                Target::Building(_) => false,
-            };
-            for aim in &mut turrets {
-                aim.idle += TICK;
-            }
-            for (w, weapon) in fighter.weapons.iter().enumerate() {
-                // The rate is read as the time is checked, so a change to it
-                // shortens or lengthens a recharge under way.
-                fired_ago[w] += TICK;
-                // A weapon drops what's left its reach.
-                if aimed[w]
-                    .is_some_and(|t| self.fighter(t).is_none() || !self.can_hit(s, weapon, t))
-                {
-                    aimed[w] = None;
-                }
-                if held || moving && !weapon.turret {
-                    continue;
-                }
-                // A building only uses its performer's abilities when told.
-                if matches!(s, Target::Building(_)) && weapon.performed {
-                    continue;
-                }
-                let ready = fired_ago[w].is_infinite() || {
-                    let rate = *rate.get_or_insert_with(|| self.fire_rate(s));
-                    fired_ago[w] * rate >= weapon.recharge - 1e-4
-                };
-                if !ready {
-                    continue;
-                }
-                // One it's been told to use has the turret meanwhile, so
-                // the weapon on it neither aims nor takes a target.
-                if let (Target::Building(b), Some(i)) = (s, weapon.aimed_by)
-                    && self.told_turret(b) == Some(i)
-                {
-                    continue;
-                }
-                let last = match s {
-                    Target::Building(_) => aimed[w],
-                    Target::Unit(_) => target,
-                };
-                let picked = self.aim(s, weapon, last);
-                if let Target::Building(_) = s {
-                    aimed[w] = picked;
-                }
-                let Some(t) = picked else {
-                    continue;
-                };
-                target = Some(t);
-                // A building's turret must point at its target first.
-                if let (Target::Building(b), Some(i)) = (s, weapon.aimed_by) {
-                    let building = &self.buildings[b];
-                    let turret = &building.fighter.turrets[i];
-                    turrets[i].idle = 0.0;
-                    let pointing = match building.yaw_to(turret, self.position(t)) {
-                        Some(yaw) => turrets[i].turn(turret, yaw),
-                        None => true,
-                    };
-                    if !pointing {
-                        continue;
-                    }
-                }
-                shot = Some((self.ticks, w));
-                fired_ago[w] = 0.0;
-                self.use_on_user(weapon, (s, by), &mut hits);
-                match weapon.flight {
-                    Some(flight) => {
-                        launched.push(self.launch(s, by, w, weapon, flight, Aimed::Thing(t)))
-                    }
-                    None => {
-                        let bombard = self.bombards(s, weapon);
-                        let at = self.impact(s, weapon, self.position(t));
-                        self.strike(weapon, at, Some(t), (s, by), bombard, &mut hits)
-                    }
-                }
-            }
             match s {
-                Target::Unit(u) => {
-                    let u = &mut self.units[u];
-                    (u.fired_ago, u.target, u.shot) = (fired_ago, target, shot);
-                }
-                Target::Building(b) => {
-                    let b = &mut self.buildings[b];
-                    for (aim, turret) in turrets.iter_mut().zip(&b.fighter.turrets) {
-                        if turret.reset.is_some_and(|r| aim.idle > r) {
-                            aim.turn(turret, turret.start);
-                        }
-                    }
-                    (b.fired_ago, b.target, b.shot, b.turrets) = (fired_ago, target, shot, turrets);
-                    b.aimed = aimed;
-                }
+                Target::Unit(u) => self.act(u, &mut hits, &mut launched),
+                Target::Building(b) => self.building_volley(b, &mut hits, &mut launched),
             }
         }
         self.told_uses(&mut hits, &mut launched);
         self.flying.extend(launched);
-        let ticks = self.ticks;
-        let (landed, flying): (Vec<_>, Vec<_>) = std::mem::take(&mut self.flying)
-            .into_iter()
-            .partition(|p| p.lands <= ticks);
-        self.flying = flying;
-        self.landings.retain(|l| l.tick + LANDINGS_KEPT > ticks);
-        for p in landed {
-            self.strike(
-                &p.shot,
-                p.at,
-                p.target,
-                (p.from, p.by),
-                p.bombard,
-                &mut hits,
-            );
-            self.landings.push(Landing {
-                tick: ticks,
-                from: p.from,
-                weapon: p.weapon,
-                target: p.target,
-                at: p.at,
-            });
-        }
+        self.land_projectiles(&mut hits);
         self.land_strikes(&mut hits);
         let mut fired_on = Vec::new();
         self.land_all(hits, &mut fired_on);
@@ -702,6 +557,101 @@ impl World {
         self.shoot(Target::Unit(u), w, &weapon, aimed, bombard, hits, launched);
     }
 
+    /// Has each projectile due to land strike where it lands, and keeps a
+    /// note of its landing.
+    fn land_projectiles(&mut self, hits: &mut Vec<Hit>) {
+        let ticks = self.ticks;
+        let (landed, flying): (Vec<_>, Vec<_>) = std::mem::take(&mut self.flying)
+            .into_iter()
+            .partition(|p| p.lands <= ticks);
+        self.flying = flying;
+        self.landings.retain(|l| l.tick + LANDINGS_KEPT > ticks);
+        for p in landed {
+            self.strike(&p.shot, p.at, p.target, (p.from, p.by), p.bombard, hits);
+            self.landings.push(Landing {
+                tick: ticks,
+                from: p.from,
+                weapon: p.weapon,
+                target: p.target,
+                at: p.at,
+            });
+        }
+    }
+
+    /// Has building `b` fire every weapon that's ready at what it can hit,
+    /// turning its turrets to their targets first.
+    fn building_volley(&mut self, b: usize, hits: &mut Vec<Hit>, launched: &mut Vec<Projectile>) {
+        let s = Target::Building(b);
+        // Nothing aiming reads turrets' yaw, so it's left out meanwhile.
+        let mut turrets = std::mem::take(&mut self.buildings[b].turrets);
+        let building = &self.buildings[b];
+        let fighter = &building.fighter;
+        let (mut fired_ago, mut target, mut shot) =
+            (building.fired_ago.clone(), building.target, building.shot);
+        let mut aimed = building.aimed.clone();
+        aimed.resize(fighter.weapons.len(), None);
+        // Only a weapon that's fired since its shooter last stood still
+        // needs the rate: one that hasn't is ready at any.
+        let mut rate = None;
+        for aim in &mut turrets {
+            aim.idle += TICK;
+        }
+        for (w, weapon) in fighter.weapons.iter().enumerate() {
+            // The rate is read as the time is checked, so a change to it
+            // shortens or lengthens a recharge under way.
+            fired_ago[w] += TICK;
+            // A weapon drops what's left its reach.
+            if aimed[w].is_some_and(|t| self.fighter(t).is_none() || !self.can_hit(s, weapon, t)) {
+                aimed[w] = None;
+            }
+            // A building only uses its performer's abilities when told.
+            if weapon.performed {
+                continue;
+            }
+            let ready = fired_ago[w].is_infinite() || {
+                let rate = *rate.get_or_insert_with(|| self.fire_rate(s));
+                fired_ago[w] * rate >= weapon.recharge - 1e-4
+            };
+            if !ready {
+                continue;
+            }
+            // One it's been told to use has the turret meanwhile, so
+            // the weapon on it neither aims nor takes a target.
+            if weapon.aimed_by.is_some() && self.told_turret(b) == weapon.aimed_by {
+                continue;
+            }
+            aimed[w] = self.aim(s, weapon, aimed[w]);
+            let Some(t) = aimed[w] else {
+                continue;
+            };
+            target = Some(t);
+            // A turret must point at its target first.
+            if let Some(i) = weapon.aimed_by {
+                let turret = &fighter.turrets[i];
+                turrets[i].idle = 0.0;
+                let pointing = match building.yaw_to(turret, self.position(t)) {
+                    Some(yaw) => turrets[i].turn(turret, yaw),
+                    None => true,
+                };
+                if !pointing {
+                    continue;
+                }
+            }
+            shot = Some((self.ticks, w));
+            fired_ago[w] = 0.0;
+            let bombard = self.bombards(s, weapon);
+            self.shoot(s, w, weapon, Aimed::Thing(t), bombard, hits, launched);
+        }
+        let b = &mut self.buildings[b];
+        for (aim, turret) in turrets.iter_mut().zip(&b.fighter.turrets) {
+            if turret.reset.is_some_and(|r| aim.idle > r) {
+                aim.turn(turret, turret.start);
+            }
+        }
+        (b.fired_ago, b.target, b.shot, b.turrets) = (fired_ago, target, shot, turrets);
+        b.aimed = aimed;
+    }
+
     /// Has building `b` fire its weapon `w` once at what it's aimed at.
     pub(crate) fn building_fire(
         &mut self,
@@ -730,7 +680,7 @@ impl World {
     /// What a shot by `s` with its `weapon`, its `w`th, does as it's fired.
     #[allow(clippy::too_many_arguments)]
     fn shoot(
-        &mut self,
+        &self,
         s: Target,
         w: usize,
         weapon: &Weapon,

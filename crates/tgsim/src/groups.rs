@@ -205,17 +205,14 @@ impl World {
     fn take_up(&mut self, id: u32, orders: Vec<Command>) -> (Result<(), Refused>, Vec<usize>) {
         let player = self.group(id).owner;
         let heading_for = self.heading_for(player, &orders);
-        let point = orders.iter().find_map(|o| order_point(self, o));
         let members = self.group(id).organizations.clone();
         let centre = (self.group(id).at).unwrap_or_else(|| self.group_centre(&members));
+        let facing = self.order_facing(&orders, centre);
         let g = self.group_mut(id);
         g.heading_for = heading_for;
         g.at = None;
         g.fight = None;
-        if let Some(f) = point
-            .filter(|&(_, faces)| faces)
-            .and_then(|(at, _)| crate::heading(centre, at))
-        {
+        if let Some(f) = facing {
             g.facing = f;
         }
         self.mark_taking_part(id);
@@ -340,9 +337,7 @@ impl World {
             if aim == self.group_aim(r) {
                 continue;
             }
-            self.set_aim(id, r, aim);
-            let given = self.aimed_order(order, aim);
-            if !self.hand(g.owner, r, given) {
+            if !self.send_to_aim(id, g.owner, r, order, aim) {
                 self.set_aim(id, r, None);
             }
             sent.push(r);
@@ -403,11 +398,7 @@ impl World {
             return;
         }
         let centre = self.group_centre(&g.organizations);
-        if let Some(f) = (g.orders.iter())
-            .find_map(|o| order_point(self, o))
-            .filter(|&(_, faces)| faces)
-            .and_then(|(at, _)| crate::heading(centre, at))
-        {
+        if let Some(f) = self.order_facing(&g.orders, centre) {
             self.group_mut(id).facing = f;
         }
         for order in g.orders {
@@ -416,11 +407,33 @@ impl World {
                 continue;
             };
             let aim = self.place_aim(id, &order);
-            self.set_aim(id, r, aim);
-            let given = self.aimed_order(&order, aim);
-            self.hand(g.owner, r, given);
+            self.send_to_aim(id, g.owner, r, &order, aim);
         }
         self.mark_taking_part(id);
+    }
+
+    /// Which way a group at `centre` turns to face for `orders`: towards
+    /// their point, if they have one it faces.
+    fn order_facing(&self, orders: &[Command], centre: [f32; 2]) -> Option<[f32; 2]> {
+        (orders.iter())
+            .find_map(|o| order_point(self, o))
+            .filter(|&(_, faces)| faces)
+            .and_then(|(at, _)| crate::heading(centre, at))
+    }
+
+    /// Notes `aim` as where the regiment at `r` of the group `id` heads
+    /// and hands it `order` aimed there; whether it took it.
+    fn send_to_aim(
+        &mut self,
+        id: u32,
+        owner: u32,
+        r: usize,
+        order: &Command,
+        aim: Option<[f32; 2]>,
+    ) -> bool {
+        self.set_aim(id, r, aim);
+        let given = self.aimed_order(order, aim);
+        self.hand(owner, r, given)
     }
 
     /// Gives `order` to the organization at `r` for its group, keeping

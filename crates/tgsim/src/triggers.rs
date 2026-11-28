@@ -512,9 +512,7 @@ impl World {
             }
             "actor_destroys_actor" => self.destroys(p, deaths),
             "actor_enters_area" => {
-                let Some(Value::Int(id)) = p.get(1).map(|p| &p.value) else {
-                    return None;
-                };
+                let id = int(p.get(1))?;
                 let any = p.first().is_some_and(|p| p.source == "mi_actor_any");
                 let named = if any {
                     None
@@ -523,7 +521,7 @@ impl World {
                 };
                 let things: Vec<Thing> = (self.triggers.happened.iter())
                     .filter_map(|h| match *h {
-                        Happening::Entered { area, thing } if area == *id => Some(thing),
+                        Happening::Entered { area, thing } if area == id => Some(thing),
                         _ => None,
                     })
                     .filter(|&t| named.is_none_or(|n| n == t))
@@ -639,18 +637,14 @@ impl World {
             }
             "actor_has_state" | "actor_does_not_have_state" => {
                 let has = c.name == "actor_has_state";
-                let state = match p.get(1).map(|p| &p.value) {
-                    Some(Value::Int(n)) => *n,
-                    _ => return false,
+                let Some(state) = int(p.get(1)) else {
+                    return false;
                 };
                 // Neither holds of a thing that isn't there.
                 thing(self).is_some_and(|t| self.in_trigger_state(t, state) == has)
             }
             "actor_inside_area" => {
-                let Some(area) = (p.get(1)).and_then(|p| match p.value {
-                    Value::Int(id) => self.area(id),
-                    _ => None,
-                }) else {
+                let Some(area) = self.area_in(p.get(1)) else {
                     return false;
                 };
                 let areas = Arc::clone(&self.triggers.areas);
@@ -787,8 +781,7 @@ impl World {
             Thing::Building(b) => self.sees_building(player, b),
             Thing::Prop(p) => self.seen(player, self.props[p].position) == crate::Seen::Visible,
             Thing::Unit(_) | Thing::Organization(_) => self.regiment_of(t).is_some_and(|r| {
-                let units = &self.organizations[r].units;
-                units.iter().any(|&u| self.sees_unit(player, u))
+                (self.members_seen(&self.sharing_sight(player), r)).contains(&true)
             }),
         }
     }
@@ -807,28 +800,32 @@ impl World {
 
     /// Carries out the effect `e`, saying whether it did anything.
     fn carry_out(&mut self, e: &Element) -> bool {
+        self.apply_effect(e).is_some()
+    }
+
+    /// [`World::carry_out`], `None` where the effect did nothing.
+    fn apply_effect(&mut self, e: &Element) -> Option<()> {
         let p = &e.parameters;
-        match e.name.as_str() {
-            "kingdom_gains_hero" => match (self.kingdom(p.first()), hero(p.get(1))) {
-                (Some(k), Some(Some(hero))) => self.gain_hero(k, &hero),
-                (Some(k), Some(None)) => self.gain_random_hero(k),
-                _ => false,
-            },
-            "kingdom_loses_hero" => match (self.kingdom(p.first()), hero(p.get(1))) {
-                (Some(k), Some(Some(hero))) => self.lose_hero(k, &hero),
-                (Some(k), Some(None)) => self.lose_random_hero(k),
-                _ => false,
-            },
+        let done = match e.name.as_str() {
+            "kingdom_gains_hero" => {
+                let k = self.kingdom(p.first())?;
+                match hero(p.get(1))? {
+                    Some(hero) => self.gain_hero(k, &hero),
+                    None => self.gain_random_hero(k),
+                }
+            }
+            "kingdom_loses_hero" => {
+                let k = self.kingdom(p.first())?;
+                match hero(p.get(1))? {
+                    Some(hero) => self.lose_hero(k, &hero),
+                    None => self.lose_random_hero(k),
+                }
+            }
             "kingdom_gains_technology" => {
-                let Some(t) = technology(p.get(1)) else {
-                    return false;
-                };
+                let t = technology(p.get(1))?;
                 let all = p.first().is_some_and(|p| p.source == "mi_kingdom_all");
                 let kingdoms: Vec<u32> = match all {
-                    true => (self.sides.players.iter())
-                        .filter(|k| !k.independent)
-                        .map(|k| k.id)
-                        .collect(),
+                    true => tgmap::sides(&self.sides.players).map(|k| k.id).collect(),
                     false => self.kingdom(p.first()).into_iter().collect(),
                 };
                 for &k in &kingdoms {
@@ -836,69 +833,54 @@ impl World {
                 }
                 !kingdoms.is_empty()
             }
-            "kingdom_loses_technology" => match (self.kingdom(p.first()), technology(p.get(1))) {
-                (Some(k), Some(t)) => {
-                    self.lose_given(k, &t);
-                    true
+            "kingdom_loses_technology" => {
+                let (k, t) = (self.kingdom(p.first())?, technology(p.get(1))?);
+                self.lose_given(k, &t);
+                true
+            }
+            "actor_gains_technology" => {
+                let (t, tech) = (self.thing(p.first())?, technology(p.get(1))?);
+                self.gain_own(t, tech);
+                true
+            }
+            "actor_loses_technology" => {
+                let (t, tech) = (self.thing(p.first())?, technology(p.get(1))?);
+                if !self.lose_own(t, &tech) {
+                    log::debug!("{t:?} has no copy of {tech} a trigger can take");
                 }
-                _ => false,
-            },
-            "actor_gains_technology" => match (self.thing(p.first()), technology(p.get(1))) {
-                (Some(t), Some(tech)) => {
-                    self.gain_own(t, tech);
-                    true
+                true
+            }
+            "kingdom_mission_won" => {
+                self.win(self.kingdom(p.first())?);
+                true
+            }
+            "kingdom_mission_lost" => {
+                self.lose(self.kingdom(p.first())?);
+                true
+            }
+            "set_variable" => {
+                let (n, v) = (name(p.first())?, self.number(p.get(1))?);
+                if n.is_empty() {
+                    return None;
                 }
-                _ => false,
-            },
-            "actor_loses_technology" => match (self.thing(p.first()), technology(p.get(1))) {
-                (Some(t), Some(tech)) => {
-                    if !self.lose_own(t, &tech) {
-                        log::debug!("{t:?} has no copy of {tech} a trigger can take");
-                    }
-                    true
-                }
-                _ => false,
-            },
-            "kingdom_mission_won" => match self.kingdom(p.first()) {
-                Some(k) => {
-                    self.win(k);
-                    true
-                }
-                None => false,
-            },
-            "set_variable" => match (name(p.first()), self.number(p.get(1))) {
-                (Some(n), Some(v)) if !n.is_empty() => {
-                    self.triggers.variables.insert(n.to_string(), v);
-                    true
-                }
-                _ => false,
-            },
+                self.triggers.variables.insert(n.to_string(), v);
+                true
+            }
             "incr_variable" | "decr_variable" => {
                 let by = self.number(p.get(1));
                 let sign = if e.name == "incr_variable" { 1.0 } else { -1.0 };
-                match (name(p.first()), by) {
-                    (Some(n), Some(by)) => match self.triggers.variables.get_mut(n) {
-                        Some(v) => {
-                            *v += sign * by;
-                            true
-                        }
-                        None => false,
-                    },
-                    _ => false,
-                }
+                let (n, by) = (name(p.first())?, by?);
+                *self.triggers.variables.get_mut(n)? += sign * by;
+                true
             }
             "trigger_active" | "trigger_deactive" => {
                 let on = e.name == "trigger_active";
-                let Some(Value::Int(id)) = p.first().map(|p| &p.value) else {
-                    return false;
-                };
-                let Some(t) = self.triggers.list.iter().position(|t| t.id == *id) else {
-                    return false;
-                };
+                let id = int(p.first())?;
+                let t = self.triggers.list.iter().position(|t| t.id == id)?;
                 let ticks = self.ticks;
                 let switch = &mut self.triggers.switches[t];
                 if switch.active == on {
-                    return false;
+                    return None;
                 }
                 switch.active = on;
                 if on {
@@ -906,47 +888,41 @@ impl World {
                 }
                 true
             }
-            "actor_modify_morale" => match (self.thing(p.first()), self.number(p.get(1))) {
-                (Some(t), Some(by)) => self.modify_morale(t, by),
-                _ => false,
-            },
-            "actor_gains_experience" => match (self.thing(p.first()), self.number(p.get(1))) {
-                (Some(t), Some(amount)) => {
-                    // Only a regiment itself takes it, though naming
-                    // anything is success.
-                    if let Thing::Organization(r) = t {
-                        self.gain_experience(r, amount);
-                    }
-                    true
+            "actor_modify_morale" => {
+                let (t, by) = (self.thing(p.first())?, self.number(p.get(1))?);
+                self.modify_morale(t, by)
+            }
+            "actor_gains_experience" => {
+                let (t, amount) = (self.thing(p.first())?, self.number(p.get(1))?);
+                // Only a regiment itself takes it, though naming anything is
+                // success.
+                if let Thing::Organization(r) = t {
+                    self.gain_experience(r, amount);
                 }
-                _ => false,
-            },
-            "global_set_sun_colors" => match name(p.first()) {
-                Some(sun) if !sun.is_empty() => {
-                    self.triggers.suns.push(SunChange {
-                        sun: Id::from(sun),
-                        at: self.ticks,
-                        seconds: self.number(p.get(1)).unwrap_or(0.0).max(0.0),
-                    });
-                    true
-                }
-                _ => false,
-            },
-            "game_counter_show" => match self.number(p.first()) {
-                Some(seconds) if seconds > 0.0 => {
-                    let at = self.ticks;
-                    self.triggers.counter = Some(Counter { at, seconds });
-                    true
-                }
-                _ => false,
-            },
+                true
+            }
+            "global_set_sun_colors" => {
+                let sun = name(p.first()).filter(|sun| !sun.is_empty())?;
+                self.triggers.suns.push(SunChange {
+                    sun: Id::from(sun),
+                    at: self.ticks,
+                    seconds: self.number(p.get(1)).unwrap_or(0.0).max(0.0),
+                });
+                true
+            }
+            "game_counter_show" => {
+                let seconds = self.number(p.first()).filter(|&s| s > 0.0)?;
+                let at = self.ticks;
+                self.triggers.counter = Some(Counter { at, seconds });
+                true
+            }
             "game_counter_hide" => {
                 self.triggers.counter = None;
                 true
             }
             "camera_pans_to_camera_over_time" => {
-                let pace = match p.get(3).map(|p| &p.value) {
-                    Some(Value::Int(eased)) if *eased != 0 => Pace::Eased,
+                let pace = match int(p.get(3)) {
+                    Some(eased) if eased != 0 => Pace::Eased,
                     _ => Pace::Steady,
                 };
                 let seconds = self.number(p.get(2)).unwrap_or(0.0);
@@ -964,77 +940,52 @@ impl World {
                 self.move_view(self.kingdom(p.first()), to, seconds, Pace::Steady)
             }
             "global_toggle_letterbox" | "global_toggle_screenfade" => {
-                let Some(slide) = self.slide(p.first(), self.number(p.get(1))) else {
-                    return false;
-                };
+                let slide = self.slide(p.first(), self.number(p.get(1)))?;
                 match e.name.as_str() {
                     "global_toggle_letterbox" => self.triggers.letterbox = Some(slide),
                     _ => self.triggers.screenfade = Some(slide),
                 }
                 true
             }
-            "display_banner_text_fade" => match name(p.first()) {
-                Some(text) => {
-                    let banner = BannerText {
-                        text: text.to_string(),
-                        seconds: self.number(p.get(1)).unwrap_or(0.0),
-                        at: self.ticks,
-                    };
-                    self.triggers.banners.push(banner);
-                    true
-                }
-                None => false,
-            },
-            "play_speech" => match name(p.first()) {
-                Some(line) if !line.is_empty() => {
-                    let at = self.ticks;
-                    let audio = Id::from(line);
-                    self.triggers.speech.push(Speech { audio, at });
-                    true
-                }
-                _ => false,
-            },
-            "global_toggle_cutscene_mode" => match p.first().map(|p| &p.value) {
-                Some(Value::Int(on)) => {
-                    self.triggers.cutscene = *on != 0;
-                    true
-                }
-                _ => false,
-            },
-            "kingdom_mission_lost" => match self.kingdom(p.first()) {
-                Some(k) => {
-                    self.lose(k);
-                    true
-                }
-                None => false,
-            },
+            "display_banner_text_fade" => {
+                let banner = BannerText {
+                    text: name(p.first())?.to_string(),
+                    seconds: self.number(p.get(1)).unwrap_or(0.0),
+                    at: self.ticks,
+                };
+                self.triggers.banners.push(banner);
+                true
+            }
+            "play_speech" => {
+                let line = name(p.first()).filter(|line| !line.is_empty())?;
+                let at = self.ticks;
+                let audio = Id::from(line);
+                self.triggers.speech.push(Speech { audio, at });
+                true
+            }
+            "global_toggle_cutscene_mode" => {
+                self.triggers.cutscene = int(p.first())? != 0;
+                true
+            }
             "kingdom_enable_default_victory_condition" => {
-                match (self.kingdom(p.first()), p.get(1).map(|p| &p.value)) {
-                    (Some(k), Some(Value::Int(on))) => {
-                        self.set_default_defeat(k, *on != 0);
-                        true
-                    }
-                    _ => false,
-                }
+                let (k, on) = (self.kingdom(p.first())?, int(p.get(1))?);
+                self.set_default_defeat(k, on != 0);
+                true
             }
             "kingdom_gains_value_primary_resource" => {
-                match (self.kingdom(p.first()), self.number(p.get(1))) {
-                    (Some(k), Some(v)) => {
-                        let had = self.stockpile(k);
-                        self.set_stockpile(k, had + v);
-                        true
-                    }
-                    _ => false,
-                }
+                let (k, v) = (self.kingdom(p.first())?, self.number(p.get(1))?);
+                let had = self.stockpile(k);
+                self.set_stockpile(k, had + v);
+                true
             }
-            "kingdom_gains_objective" => match (self.kingdom(p.first()), name(p.get(1))) {
-                (Some(k), Some(n)) => self.give_objective(k, n),
-                _ => false,
-            },
-            "kingdom_loses_objective" => match (self.kingdom(p.first()), name(p.get(1))) {
-                (Some(k), Some(n)) => self.take_objective(k, n),
-                _ => false,
-            },
+            "kingdom_gains_objective" => {
+                let (k, n) = (self.kingdom(p.first())?, name(p.get(1))?);
+                self.give_objective(k, n)
+            }
+            "kingdom_loses_objective" => {
+                let (k, n) = (self.kingdom(p.first())?, name(p.get(1))?);
+                self.take_objective(k, n)
+            }
             "objective_complete_for_kingdom"
             | "objective_failed_for_kingdom"
             | "objective_incomplete_for_kingdom" => {
@@ -1043,36 +994,25 @@ impl World {
                     "objective_failed_for_kingdom" => Standing::Failed,
                     _ => Standing::Active,
                 };
-                match (name(p.first()), self.kingdom(p.get(1))) {
-                    (Some(n), Some(k)) => self.settle_objective(k, n, standing),
-                    _ => false,
-                }
+                let (n, k) = (name(p.first())?, self.kingdom(p.get(1))?);
+                self.settle_objective(k, n, standing)
             }
-            "effect_ui_script_listen" => match (name(p.first()), p.get(1).map(|p| &p.value)) {
-                (Some(command), Some(Value::Int(on))) if !command.is_empty() => {
-                    let command = command.to_lowercase();
-                    match *on != 0 {
-                        true => self.triggers.listening.insert(command),
-                        false => self.triggers.listening.remove(&command),
-                    };
-                    true
-                }
-                _ => false,
-            },
+            "effect_ui_script_listen" => {
+                let command = name(p.first()).filter(|c| !c.is_empty())?;
+                let on = int(p.get(1))?;
+                let command = command.to_lowercase();
+                match on != 0 {
+                    true => self.triggers.listening.insert(command),
+                    false => self.triggers.listening.remove(&command),
+                };
+                true
+            }
             "actor_transfer_control_to_kingdom" => {
-                match (self.thing(p.first()), self.kingdom(p.get(1))) {
-                    (Some(t), Some(k)) => self.transfer(t, k),
-                    _ => false,
-                }
+                let (t, k) = (self.thing(p.first())?, self.kingdom(p.get(1))?);
+                self.transfer(t, k)
             }
-            "object_destroyed" => match self.thing(p.first()) {
-                Some(t) => self.destroy_thing(t),
-                None => false,
-            },
-            "object_removed" => match self.thing(p.first()) {
-                Some(t) => self.remove_thing(t),
-                None => false,
-            },
+            "object_destroyed" => self.destroy_thing(self.thing(p.first())?),
+            "object_removed" => self.remove_thing(self.thing(p.first())?),
             "actor_create_named"
             | "unit_create_named"
             | "organization_create_named"
@@ -1081,52 +1021,36 @@ impl World {
                 let owner = self.kingdom(p.get(1));
                 let at = crate::making::location(p.get(2));
                 let name = name(p.get(3)).unwrap_or_default();
-                match (template, owner, at) {
-                    (Some(t), Some(k), Some(at)) => self.make_named(&t, k, at, name),
-                    _ => false,
-                }
+                self.make_named(&template?, owner?, at?, name)
             }
             "actor_moves_to_location" => {
                 let pace = self.number(p.get(2)).unwrap_or(0.0);
-                match (self.thing(p.first()), crate::making::location(p.get(1))) {
-                    (Some(t), Some(to)) => self.move_by_trigger(t, to, pace),
-                    _ => false,
-                }
+                let (t, to) = (self.thing(p.first())?, crate::making::location(p.get(1))?);
+                self.move_by_trigger(t, to, pace)
             }
             // Carried out or refused, the order's been given.
             "actor_performs_command_on_actor" => {
-                match (self.thing(p.first()), name(p.get(1)), self.thing(p.get(2))) {
-                    (Some(t), Some(c), Some(on)) => {
-                        self.order_by_trigger(t, c, Aim::On(on));
-                        true
-                    }
-                    _ => false,
-                }
+                let (t, c, on) = (
+                    self.thing(p.first())?,
+                    name(p.get(1))?,
+                    self.thing(p.get(2))?,
+                );
+                self.order_by_trigger(t, c, Aim::On(on));
+                true
             }
             "actor_performs_command_at_location" => {
                 let at = crate::making::location(p.get(2));
-                match (self.thing(p.first()), name(p.get(1)), at) {
-                    (Some(t), Some(c), Some(at)) => {
-                        self.order_by_trigger(t, c, Aim::At(at));
-                        true
-                    }
-                    _ => false,
-                }
+                let (t, c) = (self.thing(p.first())?, name(p.get(1))?);
+                self.order_by_trigger(t, c, Aim::At(at?));
+                true
             }
             "kingdom_actors_in_area_move_to_location" => {
-                let area = p.get(1).and_then(|p| match p.value {
-                    Value::Int(id) => self.area(id),
-                    _ => None,
-                });
+                let area = self.area_in(p.get(1));
                 let to = crate::making::location(p.get(2));
-                match (self.kingdom(p.first()), area, to) {
-                    (Some(k), Some(area), Some(to)) => {
-                        let inside = self.triggers.inside.get(area).cloned().unwrap_or_default();
-                        self.move_all_by_trigger(k, &inside, to);
-                        true
-                    }
-                    _ => false,
-                }
+                let (k, area, to) = (self.kingdom(p.first())?, area?, to?);
+                let inside = self.triggers.inside.get(area).cloned().unwrap_or_default();
+                self.move_all_by_trigger(k, &inside, to);
+                true
             }
             "actors_lock" => {
                 self.lock_all();
@@ -1137,23 +1061,18 @@ impl World {
                 true
             }
             "sai_disabled_for_kingdom" | "sai_enabled_for_kingdom" => {
-                match self.kingdom(p.first()) {
-                    Some(k) => {
-                        self.set_side_computer_control(k, e.name == "sai_enabled_for_kingdom");
-                        true
-                    }
-                    None => false,
-                }
+                let k = self.kingdom(p.first())?;
+                self.set_side_computer_control(k, e.name == "sai_enabled_for_kingdom");
+                true
             }
-            "sai_disabled_for_actor" | "sai_enabled_for_actor" => match self.thing(p.first()) {
-                Some(t) => {
-                    self.set_thing_computer_control(t, e.name == "sai_enabled_for_actor");
-                    true
-                }
-                None => false,
-            },
+            "sai_disabled_for_actor" | "sai_enabled_for_actor" => {
+                let t = self.thing(p.first())?;
+                self.set_thing_computer_control(t, e.name == "sai_enabled_for_actor");
+                true
+            }
             _ => false,
-        }
+        };
+        done.then_some(())
     }
 
     /// Gives a side the map's objective `name`, active.
@@ -1367,6 +1286,11 @@ impl World {
             .or_else(|| prop().map(Thing::Prop))
     }
 
+    /// The area a parameter names by id.
+    fn area_in(&self, p: Option<&Parameter>) -> Option<usize> {
+        self.area(int(p)?)
+    }
+
     /// The number a parameter gives: stored, or a variable's.
     fn number(&self, p: Option<&Parameter>) -> Option<f32> {
         let p = p?;
@@ -1389,7 +1313,7 @@ impl World {
                 .iter()
                 .find(|k| k.name.eq_ignore_ascii_case(n))
                 .map(|k| k.id),
-            ("mi_kingdom_id", Value::Int(id)) => players.iter().find(|k| k.id == *id).map(|k| k.id),
+            ("mi_kingdom_id", Value::Int(id)) => self.sides.player(*id).map(|k| k.id),
             ("mi_kingdom_event", _) => self.triggers.event_kingdom,
             ("mi_kingdom_condition", _) => self.triggers.condition_kingdom,
             _ => None,
@@ -1481,6 +1405,14 @@ fn hero(p: Option<&Parameter>) -> Option<Option<Id>> {
 fn technology(p: Option<&Parameter>) -> Option<Id> {
     match p.map(|p| (p.source.as_str(), &p.value))? {
         ("mi_technology", Value::String(n)) if !n.is_empty() => Some(Id::from(n.as_str())),
+        _ => None,
+    }
+}
+
+/// The whole number a parameter gives.
+fn int(p: Option<&Parameter>) -> Option<u32> {
+    match p?.value {
+        Value::Int(n) => Some(n),
         _ => None,
     }
 }

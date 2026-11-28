@@ -180,6 +180,15 @@ impl Plunge {
 }
 
 impl Delivery {
+    /// Where along its line it is, `past` short of where the tick has it.
+    fn drop_point(&self, past: f32) -> [f32; 2] {
+        let along = (self.flown - past).max(0.0);
+        [
+            self.entry[0] + self.line[0] * along,
+            self.entry[1] + self.line[1] * along,
+        ]
+    }
+
     /// The template of what it's yet to begin dropping.
     pub fn cargo(&self) -> Option<&Id> {
         self.cargo.as_ref().map(Cargo::template)
@@ -226,6 +235,26 @@ pub struct Descent {
 }
 
 impl Descent {
+    /// One let go `from` up over `start`, coming down at `lands`.
+    fn new(from: f32, start: [f32; 2], lands: [f32; 2]) -> Self {
+        Descent {
+            height: from,
+            previous: from,
+            from,
+            start,
+            lands,
+        }
+    }
+
+    /// Falls `by` further, saying where it's over the ground while it's
+    /// still in the air.
+    fn fall(&mut self, by: f32) -> Option<[f32; 2]> {
+        self.previous = self.height;
+        self.height = (self.height - by).max(0.0);
+        (self.height > 0.0)
+            .then(|| crate::lerp(self.start, self.lands, 1.0 - self.height / self.from))
+    }
+
     /// Where it lands.
     pub fn lands(&self) -> [f32; 2] {
         self.lands
@@ -239,9 +268,7 @@ impl Descent {
     /// Where it is over the ground, `t` of the way from the last tick to
     /// this one.
     pub fn over(&self, t: f32) -> [f32; 2] {
-        let done = 1.0 - self.left(t);
-        let ([sx, sy], [lx, ly]) = (self.start, self.lands);
-        [sx + (lx - sx) * done, sy + (ly - sy) * done]
+        crate::lerp(self.start, self.lands, 1.0 - self.left(t))
     }
 
     /// How much of its fall is still ahead of it, `t` of the way from
@@ -545,6 +572,26 @@ impl World {
         self.pathing.inside(crossed.unwrap_or([0.0, 0.0]))
     }
 
+    /// How far up what of `template` the delivery at `d` lets go at `at`
+    /// falls from, and where it lands, thrown on at the speed it's flying
+    /// as it lets go.
+    fn drop_fall(&self, d: usize, template: &Id, at: [f32; 2]) -> (f32, [f32; 2]) {
+        let delivery = &self.deliveries[d];
+        let (height, pace, line) = (
+            delivery.airlift.height,
+            delivery.ramp.speed(),
+            delivery.line,
+        );
+        let own = self.rules.falls.get(template).map_or(0.0, |f| f.height);
+        let from = (height - own).max(0.0);
+        let on = self.carry(template, from, pace);
+        (
+            from,
+            self.pathing
+                .inside([at[0] + line[0] * on, at[1] + line[1] * on]),
+        )
+    }
+
     /// How far on from where it's let go something of `template` lands,
     /// dropped from `height` by what's flying at `speed`.
     fn carry(&self, template: &Id, height: f32, speed: f32) -> f32 {
@@ -610,31 +657,42 @@ impl World {
         log::debug!("{} {} shot down", delivery.template, delivery.id);
     }
 
+    /// Takes a plane at `at` heading `facing` a tick further down its
+    /// plunge `p`: where it's over the map now, however near the edge it
+    /// was hit, and how far it's sunk.
+    pub(crate) fn plunge_on(
+        &self,
+        p: &mut Plunge,
+        at: [f32; 2],
+        facing: [f32; 2],
+    ) -> ([f32; 2], f32) {
+        let pull = self.rules.plane_fall_tweak * self.rules.gravity * TICK;
+        let (across, sinking) = p.step(pull);
+        let on = [
+            at[0] + facing[0] * across * TICK,
+            at[1] + facing[1] * across * TICK,
+        ];
+        (self.pathing.inside(on), sinking * TICK)
+    }
+
     /// Brings the delivery at `d`'s aircraft down a tick further: on at
     /// the same speed along the ground, sinking faster each tick by the
     /// whole speed it has, until it comes to rest at its `taxi_height`
     /// over the ground, whatever's there, where its remains start and
     /// its on-death ability goes off.
     fn plunge(&mut self, d: usize) {
-        let pull = self.rules.plane_fall_tweak * self.rules.gravity * TICK;
-        let delivery = &mut self.deliveries[d];
-        let Some(mut p) = delivery.plunge else {
+        let Some(mut p) = self.deliveries[d].plunge else {
             return;
         };
-        p.step(pull);
+        let (position, facing) = (self.deliveries[d].position, self.deliveries[d].facing);
+        let (at, sunk) = self.plunge_on(&mut p, position, facing);
+        let delivery = &mut self.deliveries[d];
         delivery.plunge = Some(p);
         delivery.previous = delivery.position;
-        let [fx, fy] = delivery.facing;
-        let on = [
-            delivery.position[0] + fx * p.across * TICK,
-            delivery.position[1] + fy * p.across * TICK,
-        ];
-        // It comes down on the map, however near the edge it was hit.
-        let at = self.pathing.inside(on);
         let level = self.pathing.height(delivery.target);
         let floor = self.pathing.height(at) + delivery.airlift.taxi_height - level;
         delivery.position = at;
-        delivery.height -= p.sinking * TICK;
+        delivery.height -= sunk;
         if delivery.height > floor {
             return;
         }
@@ -767,21 +825,11 @@ impl World {
             return;
         };
         let u = self.organizations[r].units[delivery.released];
-        let along = (delivery.flown - past).max(0.0);
         let (line, target) = (delivery.line, delivery.target);
-        let at = [
-            delivery.entry[0] + line[0] * along,
-            delivery.entry[1] + line[1] * along,
-        ];
+        let at = delivery.drop_point(past);
         delivery.released += 1;
         delivery.mark += delivery.airlift.delay * delivery.airlift.speed;
-        // Thrown on at the speed it's flying as it lets go.
-        let (height, pace) = (delivery.airlift.height, delivery.ramp.speed());
-        let template = &self.units[u].template;
-        let own = self.rules.falls.get(template).map_or(0.0, |f| f.height);
-        let from = (height - own).max(0.0);
-        let on = self.carry(template, from, pace);
-        let aimed = (self.pathing).inside([at[0] + line[0] * on, at[1] + line[1] * on]);
+        let (from, aimed) = self.drop_fall(d, &self.units[u].template, at);
         let shape = self.units[u].shape;
         // One with nowhere to land within reach never arrives.
         let Some(lands) = self.landing(aimed, line, shape) else {
@@ -792,13 +840,7 @@ impl World {
         let unit = &mut self.units[u];
         (unit.awaited, unit.health) = (false, full);
         unit.stand_at(at, line);
-        unit.descent = Some(Descent {
-            height: from,
-            previous: from,
-            from,
-            start: at,
-            lands,
-        });
+        unit.descent = Some(Descent::new(from, at, lands));
         // Its organization is where its leader is: from when he's let go,
         // formed around where he comes down, unless it's been sent on.
         let organization = &self.organizations[r];
@@ -822,34 +864,15 @@ impl World {
         };
         let delivery = &mut self.deliveries[d];
         delivery.released += 1;
-        let along = (delivery.flown - past).max(0.0);
-        let line = delivery.line;
-        let at = [
-            delivery.entry[0] + line[0] * along,
-            delivery.entry[1] + line[1] * along,
-        ];
-        let (height, pace) = (delivery.airlift.height, delivery.ramp.speed());
-        let own = self
-            .rules
-            .falls
-            .get(&building.template)
-            .map_or(0.0, |f| f.height);
-        let from = (height - own).max(0.0);
-        let on = self.carry(&building.template, from, pace);
-        let lands = (self.pathing).inside([at[0] + line[0] * on, at[1] + line[1] * on]);
+        let (line, at) = (delivery.line, delivery.drop_point(past));
+        let (from, lands) = self.drop_fall(d, &building.template, at);
         (building.owner, building.position, building.facing) = (self.deliveries[d].owner, at, line);
         let footprint = building.obstacle.take();
         let b = self.buildings.len();
         self.add_buildings(&[*building]);
         // Its zone waits for its own beat.
         self.buildings[b].supply.judged = true;
-        self.buildings[b].descent = Some(Descent {
-            height: from,
-            previous: from,
-            from,
-            start: at,
-            lands,
-        });
+        self.buildings[b].descent = Some(Descent::new(from, at, lands));
         let delivery = &mut self.deliveries[d];
         (delivery.building, delivery.footprint) = (Some(b), footprint);
         log::debug!(
@@ -878,13 +901,8 @@ impl World {
                 building.descent = None;
                 continue;
             }
-            descent.previous = descent.height;
-            descent.height = (descent.height - fallen).max(0.0);
-            if descent.height > 0.0 {
-                let done = 1.0 - descent.height / descent.from;
-                let ([sx, sy], [lx, ly]) = (descent.start, descent.lands);
-                building.position = [sx + (lx - sx) * done, sy + (ly - sy) * done];
-                building.descent = Some(descent);
+            if let Some(at) = descent.fall(fallen) {
+                (building.position, building.descent) = (at, Some(descent));
                 continue;
             }
             building.descent = None;
@@ -951,13 +969,8 @@ impl World {
             let Some(mut descent) = unit.descent else {
                 continue;
             };
-            descent.previous = descent.height;
-            descent.height = (descent.height - fallen).max(0.0);
-            if descent.height > 0.0 {
-                let done = 1.0 - descent.height / descent.from;
-                let ([sx, sy], [lx, ly]) = (descent.start, descent.lands);
-                unit.position = [sx + (lx - sx) * done, sy + (ly - sy) * done];
-                unit.descent = Some(descent);
+            if let Some(at) = descent.fall(fallen) {
+                (unit.position, unit.descent) = (at, Some(descent));
                 continue;
             }
             let facing = unit.facing;
