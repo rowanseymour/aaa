@@ -108,18 +108,23 @@ fn air_attack(
 /// Places the flare the team command `command` places, for `target`, on
 /// what's at `focus`, or at `point` on the ground; a thing it can't be on
 /// it refuses, telling the player so.
+#[allow(clippy::too_many_arguments)]
 fn flare(
     sim: &tgsim::World,
     orders: &mut Orders,
-    refused: &mut MessageWriter<Refused>,
+    (refused, failed): (&mut MessageWriter<Refused>, &mut MessageWriter<Failed>),
+    log: Option<&crate::messages::MessageLog>,
     player: u32,
     (command, target): (&str, Target),
     focus: crate::Focus,
     point: [f32; 2],
 ) {
-    let aimed = focus
-        .piece()
-        .map_or(tgsim::FlareAim::Place(point), tgsim::FlareAim::Thing);
+    let aimed = match focus {
+        crate::Focus::Flare(id) => tgsim::FlareAim::Flare(id),
+        _ => focus
+            .piece()
+            .map_or(tgsim::FlareAim::Place(point), tgsim::FlareAim::Thing),
+    };
     let to = match target {
         Target::All => None,
         Target::Side(side) => Some(side),
@@ -131,14 +136,30 @@ fn flare(
     };
     match orders.give(sim, player, order) {
         Ok(()) => {}
-        Err(tgsim::Refused::InvalidTarget) => {
-            if let Some(piece) = focus.piece() {
-                refused.write(Refused {
-                    about: About::from(piece),
-                    by: Some(By::Flare),
-                });
+        Err(tgsim::Refused::InvalidTarget) => match (focus, log) {
+            (crate::Focus::Flare(id), Some(log)) => {
+                if let Some(under) = sim.flare(id) {
+                    let said = log.look.said(
+                        "ui_error_team_command_target_invalid|s",
+                        "%s is not a valid target",
+                    );
+                    let name = log.look.name(under.template.as_str());
+                    failed.write(Failed {
+                        text: fill(&said, &[&name]),
+                        about: None,
+                        at: Some(sim.flare_position(under)),
+                    });
+                }
             }
-        }
+            _ => {
+                if let Some(piece) = focus.piece() {
+                    refused.write(Refused {
+                        about: About::from(piece),
+                        by: Some(By::Flare),
+                    });
+                }
+            }
+        },
         Err(e) => debug!("can't place {command}: {e:?}"),
     }
 }
@@ -264,7 +285,8 @@ pub fn aim(
             flare(
                 &sim.0,
                 &mut orders,
-                &mut refused,
+                (&mut refused, &mut failed),
+                log.as_deref(),
                 player,
                 (command.ids.as_str(), target),
                 focus,
@@ -323,6 +345,27 @@ pub fn aim(
     // With Group Behavior on, what each is told goes as one group.
     if groups.grouping(&given) {
         orders.gather(player, groups.selection(&given));
+    }
+    // A flare is no enemy's and has no body: what's given on a thing
+    // refuses it, and the rest take the place it's at.
+    if let crate::Focus::Flare(id) = focus
+        && let Some(flare) = sim.0.flare(id)
+        && matches!(aim, Aim::Attack | Aim::Bombard | Aim::Repair)
+    {
+        *page = Page::Orders;
+        if let Some(log) = log.as_deref() {
+            let said = log.look.said(
+                "ui_error_command_target_actor|ss",
+                "%s is an invalid target for %s",
+            );
+            let name = log.look.name(flare.template.as_str());
+            failed.write(Failed {
+                text: fill(&said, &[&name, menus.order(aim)]),
+                about: None,
+                at: Some(sim.0.flare_position(flare)),
+            });
+        }
+        return;
     }
     if aim == Aim::Repair {
         *page = Page::Orders;

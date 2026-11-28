@@ -666,6 +666,10 @@ pub(crate) fn told(
                 return None;
             }
             let mut with = vec![Fill::from(look.name(f.template.as_str()))];
+            let under = f.over.and_then(|id| sim.flare(id));
+            if let Some(under) = under {
+                with.push(look.name(under.template.as_str()).into());
+            }
             if let Some(piece) = f.on {
                 with.push(
                     match piece {
@@ -678,7 +682,7 @@ pub(crate) fn told(
             if !mine {
                 with.push(side(f.owner));
             }
-            let event = match (mine, f.on.is_some()) {
+            let event = match (mine, f.on.is_some() || under.is_some()) {
                 (true, false) => "my_flare_created",
                 (true, true) => "my_flare_created_on_actor",
                 (false, false) => "ally_flare_created",

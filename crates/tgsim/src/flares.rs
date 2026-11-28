@@ -26,17 +26,22 @@ pub struct Flare {
     pub to: Option<u32>,
     /// What it's on, or none for one on a place.
     pub on: Option<Piece>,
+    /// The flare it's on, by its id, for one on another flare.
+    #[serde(default)]
+    pub over: Option<u32>,
     /// Where it was placed; one on a thing is drawn where that is.
     pub at: [f32; 2],
     /// The tick it goes on.
     pub ends: u64,
 }
 
-/// What a flare is placed on: a place, or a thing.
+/// What a flare is placed on: a place, a thing, or another flare by its
+/// id.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum FlareAim {
     Place([f32; 2]),
     Thing(Piece),
+    Flare(u32),
 }
 
 impl World {
@@ -69,29 +74,39 @@ impl World {
         if to.is_some_and(|ally| ally == player || !self.is_ally(player, ally)) {
             return Err(Refused::Unable);
         }
-        if let FlareAim::Thing(piece) = aimed
-            && (!self.piece_exists(piece) || self.left(piece))
-        {
+        let there = match aimed {
+            FlareAim::Place(_) => true,
+            FlareAim::Thing(piece) => self.piece_exists(piece) && !self.left(piece),
+            // Only one it sees can be clicked.
+            FlareAim::Flare(id) => self.flare(id).is_some_and(|f| self.sees_flare(player, f)),
+        };
+        if !there {
             return Err(Refused::InvalidTarget);
         }
-        // Explore takes the place under a thing.
+        // Explore takes the place under what it's aimed at.
         let aimed = match (order, aimed) {
-            ("explore", FlareAim::Thing(piece)) => FlareAim::Place(self.middle(piece)),
+            ("explore", FlareAim::Thing(_) | FlareAim::Flare(_)) => {
+                FlareAim::Place(self.flare_aim_at(aimed))
+            }
             _ => aimed,
         };
-        if let FlareAim::Thing(piece) = aimed
-            && !self.flare_suits(player, order, piece)
-        {
+        let suits = match aimed {
+            FlareAim::Place(_) => true,
+            FlareAim::Thing(piece) => self.flare_suits(player, order, self.piece_owner(piece)),
+            FlareAim::Flare(id) => self
+                .flare(id)
+                .is_some_and(|f| self.flare_suits(player, order, f.owner)),
+        };
+        if !suits {
             return Err(Refused::InvalidTarget);
         }
-        let on_thing = matches!(aimed, FlareAim::Thing(_));
+        let on_thing = !matches!(aimed, FlareAim::Place(_));
         self.flare_template(order, on_thing).ok_or(Refused::Unable)
     }
 
-    /// Whether `piece` is something a flare for `order` placed by `player`
-    /// may be on.
-    fn flare_suits(&self, player: u32, order: &str, piece: Piece) -> bool {
-        let owner = self.piece_owner(piece);
+    /// Whether something of `owner`'s is what a flare for `order` placed
+    /// by `player` may be on.
+    fn flare_suits(&self, player: u32, order: &str, owner: u32) -> bool {
         let relation = self.sides.relation(player, owner);
         match order {
             "kill" => relation == Relation::Enemy,
@@ -116,15 +131,12 @@ impl World {
         aimed: FlareAim,
     ) -> Result<(), Refused> {
         let template = self.may_flare(player, command, to, aimed)?;
-        let aimed = match aimed {
-            FlareAim::Thing(piece) if !self.rules.flares[&template].on_thing => {
-                FlareAim::Place(self.middle(piece))
-            }
-            _ => aimed,
-        };
-        let (on, at) = match aimed {
-            FlareAim::Place(at) => (None, at),
-            FlareAim::Thing(piece) => (Some(piece), self.middle(piece)),
+        let at = self.flare_aim_at(aimed);
+        let (on, over) = match aimed {
+            _ if !self.rules.flares[&template].on_thing => (None, None),
+            FlareAim::Place(_) => (None, None),
+            FlareAim::Thing(piece) => (Some(piece), None),
+            FlareAim::Flare(id) => (None, Some(id)),
         };
         let most = self.rules.most_flares.max(1);
         while self.flares.iter().filter(|f| f.owner == player).count() >= most {
@@ -140,6 +152,7 @@ impl World {
             owner: player,
             to,
             on,
+            over,
             at,
             ends: self.ticks + (seconds / TICK).round() as u64,
         });
@@ -169,7 +182,30 @@ impl World {
 
     /// Where a flare is: on what it's on, or where it was placed.
     pub fn flare_position(&self, flare: &Flare) -> [f32; 2] {
-        flare.on.map_or(flare.at, |piece| self.middle(piece))
+        match (flare.on, flare.over.and_then(|id| self.flare(id))) {
+            (Some(piece), _) => self.middle(piece),
+            // One under it is always older, so this ends.
+            (None, Some(under)) => self.flare_position(under),
+            (None, None) => flare.at,
+        }
+    }
+
+    /// The thing a flare is on, through any flares under it.
+    pub fn flare_anchor(&self, flare: &Flare) -> Option<Piece> {
+        match (flare.on, flare.over.and_then(|id| self.flare(id))) {
+            (Some(piece), _) => Some(piece),
+            (None, Some(under)) => self.flare_anchor(under),
+            (None, None) => None,
+        }
+    }
+
+    /// Where `aimed` is now.
+    fn flare_aim_at(&self, aimed: FlareAim) -> [f32; 2] {
+        match aimed {
+            FlareAim::Place(at) => at,
+            FlareAim::Thing(piece) => self.middle(piece),
+            FlareAim::Flare(id) => self.flare(id).map_or([0.0; 2], |f| self.flare_position(f)),
+        }
     }
 
     /// The sides a flare is for.
@@ -188,6 +224,11 @@ impl World {
     pub fn sees_flare(&self, player: u32, flare: &Flare) -> bool {
         if player != flare.owner && !self.flare_for(flare).contains(&player) {
             return false;
+        }
+        if let Some(under) = flare.over {
+            return self
+                .flare(under)
+                .is_some_and(|f| self.sees_flare(player, f));
         }
         match flare.on {
             None => true,
@@ -212,8 +253,9 @@ impl World {
                 let thing = f.on.is_none_or(|piece| {
                     !self.left(piece) && order.is_none_or(|o| self.still_suits(f.owner, o, piece))
                 });
+                let under = f.over.is_none_or(|id| self.flare(id).is_some());
                 let ally = f.to.is_none_or(|ally| !self.side_gone(ally));
-                ticks < f.ends && thing && ally && !self.side_gone(f.owner)
+                ticks < f.ends && thing && under && ally && !self.side_gone(f.owner)
             })
             .collect();
         let mut keep = keep.into_iter();
@@ -224,7 +266,7 @@ impl World {
     /// is still an enemy's, a defend flare's still its side's or an ally's.
     fn still_suits(&self, player: u32, order: &str, piece: Piece) -> bool {
         match order {
-            "kill" | "guard" => self.flare_suits(player, order, piece),
+            "kill" | "guard" => self.flare_suits(player, order, self.piece_owner(piece)),
             _ => true,
         }
     }
@@ -242,6 +284,7 @@ crate::hash::digest!(Flare {
     owner,
     to,
     on,
+    over,
     at,
     ends
 });
@@ -323,6 +366,32 @@ mod tests {
             let refused = w.apply(1, flare(command, on(99))).unwrap_err();
             assert_eq!(refused, Refused::InvalidTarget);
         }
+    }
+
+    #[test]
+    fn defend_goes_on_an_own_flare_and_attack_doesnt_and_it_goes_with_it() {
+        let mut w = sides();
+        w.apply(1, flare("team_attack", FlareAim::Place([5.0, 5.0])))
+            .unwrap();
+        let under = w.flares[0].id;
+        let on_flare = FlareAim::Flare(under);
+        assert_eq!(
+            w.apply(1, flare("team_attack", on_flare)).unwrap_err(),
+            Refused::InvalidTarget
+        );
+        // The enemy never sees it, so can't aim at it.
+        assert_eq!(
+            w.apply(2, flare("team_defend", on_flare)).unwrap_err(),
+            Refused::InvalidTarget
+        );
+        w.apply(1, flare("team_defend", on_flare)).unwrap();
+        let over = w.flares[1].clone();
+        assert_eq!(over.template.as_str(), "defend_actor_flare");
+        assert_eq!((over.on, over.over), (None, Some(under)));
+        assert_eq!(w.flare_position(&over), [5.0, 5.0]);
+        w.apply(1, Command::CancelFlare { flare: under }).unwrap();
+        run(&mut w, 0.1);
+        assert!(w.flares.is_empty());
     }
 
     #[test]

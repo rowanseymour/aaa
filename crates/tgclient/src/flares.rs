@@ -72,10 +72,15 @@ pub fn show(
 /// Where a flare is drawn: on the ground, or for one on a thing, its
 /// template's offset above it.
 pub(crate) fn drawn_at(sim: &tgsim::World, ground: &tgmap::Ground, flare: &tgsim::Flare) -> Vec3 {
+    let up = || (sim.rules().flares.get(&flare.template)).map_or(0.0, |f| f.offset[2]);
+    // One on another flare floats over that one.
+    if let Some(under) = flare.over.and_then(|id| sim.flare(id)) {
+        return drawn_at(sim, ground, under) + Vec3::Y * up();
+    }
     let at = sim.flare_position(flare);
     let (mut over, _) = pose(ground, at, [0.0, 1.0], None, Footing::Ground);
     if flare.on.is_some() {
-        over.y += (sim.rules().flares.get(&flare.template)).map_or(0.0, |f| f.offset[2]);
+        over.y += up();
     }
     over
 }

@@ -285,6 +285,27 @@ pub(crate) fn command(
         orders.gather(player, groups.selection(&selected.0));
     }
     let mut moving = selected.0.clone();
+    // A flare is moved to, following what it's on.
+    if let Focus::Flare(id) = *focus
+        && let Some(flare) = sim.0.flare(id)
+    {
+        let point = sim.0.flare_position(flare);
+        if let Some(piece) = sim.0.flare_anchor(flare) {
+            let (_, rest) = approach(&sim.0, &mut orders, player, &moving, piece);
+            moving = rest;
+        }
+        let together = (actions::Aim::Move, looks.together(actions::Aim::Move));
+        send(
+            &sim.0,
+            &mut orders,
+            player,
+            &moving,
+            point,
+            together,
+            ground.size(),
+        );
+        return;
+    }
     if let Some(e) = enemy_organization(&sim.0, player, *focus) {
         let (_, rest) = pursue(&sim.0, &mut orders, player, &selected.0, e);
         moving = rest;
