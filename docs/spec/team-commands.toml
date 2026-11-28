@@ -71,6 +71,16 @@ tags = ["code"]
 text = '''Cancel (or C) goes back to the selection's commands, not to the ally page.'''
 
 [[topic.rule]]
+id = "right-click-disarms"
+tags = ["code"]
+text = '''While a team command's cursor is armed, a right click calls it off without giving it, as for any targeted command ([commands](commands.toml#click-ends-command)), and nothing is posted. The team commands menu stays up, for the same allies, so another entry can be chosen; only a left click that uses the entry goes back to the selection's commands (below).'''
+
+[[topic.rule]]
+id = "escape-while-armed"
+tags = ["data"]
+text = '''In a match the shipped key files map Escape only to the game menu button (`hotkeys_ui.txt`), so Escape opens the game menu rather than calling off an armed team command.'''
+
+[[topic.rule]]
 id = "pages-follow-selection"
 tags = ["code", "guess"]
 text = '''Both pages stay up while the selection stays the same. Selecting something else puts the new selection's commands back in place of either page; clearing the selection leaves the page as it is. Once the team menu has given way to a selection that way, clearing the selection again brings the team menu back for the same allies.'''
@@ -90,7 +100,7 @@ text = '''These four arm the cursor (`cursor_ids = move` for each) and are given
 
 [[topic.rule]]
 id = "flare-targets"
-tags = ["code", "guess"]
+tags = ["code"]
 text = '''
 What each accepts:
 
@@ -98,11 +108,16 @@ What each accepts:
 |---|---|---|---|
 | Attack | yes | yes | owned by a side that is your enemy |
 | Defend | yes | yes | yours or an ally's |
-| Build | yes | yes | yours or nobody's; or, whoever owns it, of the 33rd category listed in `Game/thing_categories.tgi` (`placeholder`) |
+| Build | yes | yes | yours or nobody's |
 | Explore | yes | no | |
 
-A thing counts only if it's `targetable`. Clicking a thing that fails posts "%s is not a valid target" (`ui_error_team_command_target_invalid`) at the thing, with its name, and ends the targeting; it doesn't fall back to the place beneath. A click on a place has to be on the map; one off it does nothing and the cursor stays armed. Explore ignores things and always takes the place.
+A thing counts only if it's `targetable`. Clicking a thing that fails posts "%s is not a valid target" (`ui_error_team_command_target_invalid`) at the thing, with its name, and ends the targeting; it doesn't fall back to the place beneath. A click on a place has to be on the map; one off it does nothing and the cursor stays armed. Explore ignores things and always takes the place. The thing clicked is whatever a selecting click would pick there ([Clicking near a flare](#clicking-near-a-flare)), so it can be another flare: a Defend or Build on one of your own flares is accepted, an Attack on it refused.
 '''
+
+[[topic.rule]]
+id = "build-on-markers"
+tags = ["code", "data"]
+text = '''Build also takes a thing of category `MARKER` whoever owns it, but a marker can't have an owner (`Templates/template_marker.tgi` sets `ownable = false`, and the game refuses a marker that is ownable), so that is the "nobody's" case again. No AA definition is a marker, and `PLACEHOLDER` things get no exception: an unowned placeholder left on the map is nobody's and accepted, an owned one is judged by its owner like anything else ([match start](match-start.toml#placeholders)).'''
 
 [[topic.rule]]
 id = "flare-templates"
@@ -137,13 +152,85 @@ text = '''Who sees it: the side that placed it and the side or sides it's for. A
 
 [[topic.rule]]
 id = "flare-colour"
-tags = ["data", "guess"]
-text = '''A flare for all allies is drawn in `all_ally_color` (white); which colour one for a single ally takes is unchecked.'''
+tags = ["code", "data"]
+text = '''A flare looks the same whoever placed it and whoever it's for: its model is drawn in its own colours (the Attack flare's rings are red, say), and none of its parts takes a side's colour, as no flare model has a `RepColor` part ([lighting](lighting.toml#repcolor-parts)). `all_ally_color` is read from the data but nothing uses it.'''
+
+[[topic.rule]]
+id = "flare-animation"
+tags = ["data"]
+text = '''Each flare model carries its own looping animation keys, and the data names no animation for it: the emblem on top (the crosshair, shield, spanner or compass) turns once about the vertical every 4 seconds, and the rings below grow and fade in and out on a 2-second loop. A flare on a place has more rings than one on a thing.'''
+
+[[topic.rule]]
+id = "flare-animation-plays"
+tags = ["guess"]
+text = '''Those keys play in the game, as other models' own keys do; not checked for flares.'''
+
+[[topic.rule]]
+id = "flare-on-minimap"
+tags = ["code", "data"]
+text = '''Besides the placing blink, a flare is marked on the minimap for as long as it lasts, like any other thing, for the players who see it ([minimap](minimap.toml#which-things-are-marked)): it has no `minimap_icon`, so it's drawn as a footprint (one on a place, or on a building, counts as standing still) or as a unit's square (one on a thing that moves), in the colour of its owner's standing to the viewer: own for the placer, allied for the side it's for.'''
+
+[[topic]]
+title = "Selecting a flare"
+intro = '''A flare is an ordinary thing owned by the side that placed it, so the [selection](selection.toml) rules apply to it; this is what they come to.'''
+
+[[topic.rule]]
+id = "who-can-select"
+tags = ["code"]
+text = '''It can be selected by anyone who sees it ([Who sees it](#flare-visibility)): the placer, as its own thing, and the side or sides it's for, as an ally's. Nobody else sees it, so nobody else can pick it.'''
+
+[[topic.rule]]
+id = "flare-select-ways"
+tags = ["code"]
+text = '''A left click, a drag box and a control group all work on it as on anything else. It ranks with buildings, the kind that is selected one at a time ([Who goes together](selection.toml#who-goes-together)): it is never selected together with anything, regiments outrank it (a box over a flare and your regiments takes the regiments; Shift-clicking a flare with regiments selected does nothing), and a double-click selects no more than the click did. Saving a control group with your own flare selected keeps it, and calling the group up selects it again while it lasts.'''
+
+[[topic.rule]]
+id = "flare-select-silent"
+tags = ["data"]
+text = '''Selecting it is silent: no flare has a `WhenSelected` reply ([sounds](sounds.toml#unit-replies)).'''
+
+[[topic.rule]]
+id = "flare-marks"
+tags = ["code", "data"]
+text = '''While selected it shows `flare_selection_vfx` (`selection/FlareSelection.NIF`), and while under the pointer `flare_focus_vfx` (`selection/FlareFocus.NIF`), both scaled with the world rather than kept a fixed size on screen (`constant_screen_size = false`), as [selection marks](selection.toml#selection-marks) describes. It has no body, so no health bar.'''
+
+[[topic.rule]]
+id = "flare-panel"
+tags = ["code", "data"]
+text = '''
+The object display shows the lone thing's panel ([object display](object-display.toml#object-display-a-lone-things-panel)), which for a flare holds little:
+- the portrait is the flare's own model, fitted (no flare names a `portrait_ids`);
+- the name line is the template's name ("Attack Target Flare", "Explore Flare" and so on), the owner line the side that placed it, tinted by its standing to the viewer;
+- no health bar, weapon or defense values, property icons, description or economy rows, since a flare has no body, weapons, properties or description. Hovering the portrait gives a thing tooltip of its title alone.
+'''
+
+[[topic.rule]]
+id = "flare-state-line"
+tags = ["guess"]
+text = '''The state line is blank: a flare has no activity or structure state to name.'''
+
+[[topic.rule]]
+id = "flare-grid"
+tags = ["code", "data"]
+text = '''With your own flare selected, the command grid shows Cancel (`cancel_flare`, slot 11, the Cancel icon, "Cancels the current action.") and Team Commands (slot 8), which shows whatever is selected ([commands](commands.toml#a-buildings-state-and-its-commands)). Nothing else: Cancel is a flare's only command. With an ally's flare selected only Team Commands shows, as for any of someone else's things ([selection](selection.toml#with-someone-elses-thing-selected)).'''
 
 [[topic.rule]]
 id = "cancel-flare"
-tags = ["data"]
-text = '''It can be selected (`flare_selection_vfx`, `flare_focus_vfx` on mouse-over) and its owner gets Cancel (`cancel_flare`, slot 11) to take it away ([commands](commands.toml)).'''
+tags = ["code", "data"]
+text = '''Cancel, by the button or its key C (`ActorCommand cancel_flare` in `hotkeys_standard_aa.txt`), is an order like any other ([How they travel](#how-they-travel)) and asks nothing first. When it's carried out the flare is removed at once, as when its time runs out: no message, sound or minimap blink for anyone, and the computer allies it was for simply stop seeing it. It leaves the selection as any removed thing does, so the selection is empty afterwards.'''
+
+[[topic]]
+title = "Clicking near a flare"
+
+[[topic.rule]]
+id = "flare-pick-nearest"
+tags = ["code"]
+text = '''A flare is picked by its model like any thing: of the things under the pointer, the one whose model the pointer's line of sight meets nearest the camera is taken. A flare on a thing sits above it, so pointing at the flare picks the flare and pointing at the thing below it, clear of the flare, picks the thing; where they overlap on screen the flare, being nearer, wins, and clicking again steps on to the thing ([what a click picks](selection.toml#click-through-pile)). Only the sides that see a flare can pick it, so for anyone else it never gets in the way.'''
+
+[[topic.rule]]
+id = "flare-right-click"
+tags = ["code"]
+text = '''A right click with regiments selected treats a flare under the pointer as the thing clicked, as it would any own or allied thing: a Move to it ([commands](commands.toml#right-click-command)), which follows the flare, and so the thing it's on. Attack and the other targeted commands judge it the same way, and Attack refuses it, since it's never an enemy's.'''
 
 [[topic.rule]]
 id = "flare-messages"
@@ -310,16 +397,11 @@ tags = ["code", "data"]
 text = '''The data has four more entries commented out ("Removed Par Bug 2267": `team_attack_this`, `team_defend_this`, `team_give_this`, `team_request_this`, acting on the selection instead of a click). The game knows only the ten above: a data entry with any other `IDS` stops the data loading with an error, and the standard set's keys for two of them (U, I) do nothing.'''
 
 [[open]]
-q = '''Which colour a flare for a single ally is drawn in, and whether flares show on the minimap beyond the placing blink.'''
-by = "analysis"
-asked = 2026-11-22
-
-[[open]]
-q = '''What a right click or Escape does while a team command's cursor is armed, and where the grid goes then.'''
-by = "analysis"
-asked = 2026-11-22
-
-[[open]]
 q = '''With one human ally the menu shows both Request Resources and Chat, which share the key S in the standard set: which one S presses.'''
 by = "analysis"
 asked = 2026-11-22
+
+[[open]]
+q = '''Check in the game that a flare's model animates, that a click on a unit with a flare above it picks the flare where the two overlap, and what Escape does while a team command's cursor is armed.'''
+by = "analysis"
+asked = 2026-11-28

@@ -179,6 +179,26 @@ tags = ["code"]
 text = '''A change of owner doesn't touch the selection: an enemy building the player captures stays selected, and so does the player's own building when someone captures it, now as someone else's.'''
 
 [[topic]]
+title = "Selection marks"
+under = "Selection"
+intro = '''The marks drawn on the map at a selected thing and at the thing under the pointer.'''
+
+[[topic.rule]]
+id = "selected-mark"
+tags = ["code", "data"]
+text = '''A selected thing shows the VFX its `[View]` names in `selected_vfx`, attached to it, for as long as it stays selected, alongside its health bar ([object display](object-display.toml#health-bars)), whose rules for when they show it shares. The default is `selected_circle_vfx` (`Templates/template_object.tgi`); buildings use `selected_square_vfx`, regiments `banner_selection_vfx`, flares `flare_selection_vfx`. A thing without a body gets the mark without a bar.'''
+
+[[topic.rule]]
+id = "focus-mark"
+tags = ["code", "data"]
+text = '''The thing under the pointer, and each thing a drag box would take, shows its `focused_vfx` instead (default `focused_circle_vfx`; buildings `focused_square_vfx`, flares `flare_focus_vfx`). A thing both selected and pointed at shows both.'''
+
+[[topic.rule]]
+id = "mark-standing-colour"
+tags = ["code"]
+text = '''Both marks are tinted by the thing's standing towards the viewing player (self, ally, neutral, enemy), the same standing [Who goes together](#who-goes-together) ranks by.'''
+
+[[topic]]
 title = "With someone else's thing selected"
 under = "Selection"
 
