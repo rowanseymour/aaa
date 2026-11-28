@@ -251,49 +251,56 @@ impl World {
                 continue;
             }
             if let Some(build) = organization.build.clone() {
-                let reach = organization.control(&self.rules.guard_rules);
-                let zone = self.pathing.zone(self.centre(r), reach);
-                if zone.holds(build.at) {
-                    self.start_site(r, build);
-                } else if !self.underway(r) {
-                    // As near as it can get, and short of it.
-                    self.organizations[r].build = None;
-                }
-                continue;
-            }
-            let Some(piece) = organization.mending else {
-                continue;
-            };
-            if !self.still_mending(r, piece) {
-                self.organizations[r].mending = None;
-                continue;
-            }
-            let (here, there) = (self.centre(r), self.middle(piece));
-            let reach = PURSUIT_REACH * organization.control(&self.rules.guard_rules);
-            if within(here, there, reach) || !on_beat(self.ticks, r) {
-                continue;
-            }
-            // What's still flying in goes where its delivery takes it.
-            if self.flown(r) {
-                continue;
-            }
-            let (to, facing) = self.near(r, piece);
-            let off = squared_distance(self.organizations[r].position, to);
-            if self.underway(r) && off <= PURSUIT_DRIFT * squared_distance(here, to) {
-                continue;
-            }
-            // With no way there, or sent off and going nowhere, it can't get
-            // any nearer.
-            let leader = self.pacer_unit(r);
-            if leader.is_some_and(|l| self.no_route(l, to)) {
-                self.organizations[r].mending = None;
-                continue;
-            }
-            self.send(r, to, facing);
-            if !self.underway(r) {
+                self.close_on_site(r, build);
+            } else if let Some(piece) = organization.mending
+                && !self.closes_on_mend(r, piece)
+            {
                 self.organizations[r].mending = None;
             }
         }
+    }
+
+    /// Has the organization at `r` start its site `build` once the place
+    /// is within its control zone, giving up once it's got as near as it
+    /// can short of it.
+    fn close_on_site(&mut self, r: usize, build: Build) {
+        let reach = self.organizations[r].control(&self.rules.guard_rules);
+        let zone = self.pathing.zone(self.centre(r), reach);
+        if zone.holds(build.at) {
+            self.start_site(r, build);
+        } else if !self.underway(r) {
+            self.organizations[r].build = None;
+        }
+    }
+
+    /// Moves the organization at `r` in on `piece`, which it's mending;
+    /// whether it still is.
+    fn closes_on_mend(&mut self, r: usize, piece: Piece) -> bool {
+        if !self.still_mending(r, piece) {
+            return false;
+        }
+        let (here, there) = (self.centre(r), self.middle(piece));
+        let reach = PURSUIT_REACH * self.organizations[r].control(&self.rules.guard_rules);
+        if within(here, there, reach) || !on_beat(self.ticks, r) {
+            return true;
+        }
+        // What's still flying in goes where its delivery takes it.
+        if self.flown(r) {
+            return true;
+        }
+        let (to, facing) = self.near(r, piece);
+        let off = squared_distance(self.organizations[r].position, to);
+        if self.underway(r) && off <= PURSUIT_DRIFT * squared_distance(here, to) {
+            return true;
+        }
+        // With no way there, or sent off and going nowhere, it can't get
+        // any nearer.
+        let leader = self.pacer_unit(r);
+        if leader.is_some_and(|l| self.no_route(l, to)) {
+            return false;
+        }
+        self.send(r, to, facing);
+        self.underway(r)
     }
 
     /// Whether the organization at `r` still has work on `piece`: it's

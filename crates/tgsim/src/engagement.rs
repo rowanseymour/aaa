@@ -31,40 +31,65 @@ impl World {
     /// it's back in it or out of reach.
     pub(crate) fn engage(&mut self, fired_on: &[(usize, Target)]) {
         for r in 0..self.organizations.len() {
-            if let Order::Pursue(e) = self.organizations[r].order {
-                if self.lost(r, e) {
-                    self.give_up(r);
-                } else if on_beat(self.ticks, r) {
-                    self.keep_chasing(r, e);
-                }
-            }
+            self.keep_up_fight(r);
+        }
+        let meetings = self.meetings(fired_on);
+        self.join_fights(meetings);
+        for r in 0..self.organizations.len() {
             let organization = &self.organizations[r];
-            if !matches!(organization.order, Order::Move | Order::Pursue(_))
+            if let Order::Pursue(e) = organization.order
                 && organization.engaged.is_empty()
-                && !organization.hand_out
-                && organization.pending.is_none()
-                && !self.survivors(r).any(|u| self.units[u].moving())
+                && !organization.chasing()
             {
-                let before = organization.current_formation();
-                self.organizations[r].order = Order::Move;
-                if self.organizations[r].current_formation() != before {
-                    self.take_places(r);
-                }
-            }
-            let engaged = std::mem::take(&mut self.organizations[r].engaged);
-            if engaged.is_empty() {
-                continue;
-            }
-            let left: Vec<Piece> = engaged
-                .into_iter()
-                .filter(|&e| self.within_range(r, e))
-                .collect();
-            let done = left.is_empty();
-            self.organizations[r].engaged = left;
-            if done {
-                self.disengage(r);
+                self.pursue(r, e);
             }
         }
+    }
+
+    /// Has the organization at `r` give up or keep chasing what it pursues,
+    /// go back to moving once it's done fighting and standing, and end its
+    /// engagements with what's gone out of its reach.
+    fn keep_up_fight(&mut self, r: usize) {
+        if let Order::Pursue(e) = self.organizations[r].order {
+            if self.lost(r, e) {
+                self.give_up(r);
+            } else if on_beat(self.ticks, r) {
+                self.keep_chasing(r, e);
+            }
+        }
+        let organization = &self.organizations[r];
+        if !matches!(organization.order, Order::Move | Order::Pursue(_))
+            && organization.engaged.is_empty()
+            && !organization.hand_out
+            && organization.pending.is_none()
+            && !self.survivors(r).any(|u| self.units[u].moving())
+        {
+            let before = organization.current_formation();
+            self.organizations[r].order = Order::Move;
+            if self.organizations[r].current_formation() != before {
+                self.take_places(r);
+            }
+        }
+        let engaged = std::mem::take(&mut self.organizations[r].engaged);
+        if engaged.is_empty() {
+            return;
+        }
+        let left: Vec<Piece> = engaged
+            .into_iter()
+            .filter(|&e| self.within_range(r, e))
+            .collect();
+        let done = left.is_empty();
+        self.organizations[r].engaged = left;
+        if done {
+            self.disengage(r);
+        }
+    }
+
+    /// Each organization and what it meets: what fired on it within its
+    /// operational range, what its moving units run into, and what's
+    /// within an aggressive one's control. Its units note what they ran
+    /// into.
+    fn meetings(&mut self, fired_on: &[(usize, Target)]) -> Vec<(usize, Piece)> {
         let mut meetings: Vec<(usize, Piece)> = Vec::new();
         for &(r, from) in fired_on {
             let reach = self.organizations[r].operational_range;
@@ -99,6 +124,11 @@ impl World {
                 meetings.extend(self.in_control(r).into_iter().map(|e| (r, e)));
             }
         }
+        meetings
+    }
+
+    /// Engages each organization with what it meets, unless it can't.
+    fn join_fights(&mut self, meetings: Vec<(usize, Piece)>) {
         for (r, enemy) in meetings {
             let organization = &self.organizations[r];
             // What's already gone or out of reach would only be dropped
@@ -119,15 +149,6 @@ impl World {
             if first {
                 self.hold(r, enemy);
                 self.react(r);
-            }
-        }
-        for r in 0..self.organizations.len() {
-            let organization = &self.organizations[r];
-            if let Order::Pursue(e) = organization.order
-                && organization.engaged.is_empty()
-                && !organization.chasing()
-            {
-                self.pursue(r, e);
             }
         }
     }

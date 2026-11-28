@@ -328,21 +328,12 @@ impl<'w> Picture<'w> {
 
     /// An organization's share of its health left, over its survivors.
     pub fn health(&self, r: usize) -> f32 {
-        let world = self.world;
-        let (have, most) = world.survivors(r).fold((0.0, 0.0), |(h, m), u| {
-            (h + world.units[u].health, m + world.max_health(u))
-        });
-        if most > 0.0 { have / most } else { 1.0 }
+        health_share(self.world, r)
     }
 
     /// An organization's share of its morale left, for one that has any.
     pub fn morale(&self, r: usize) -> f32 {
-        let o = &self.world.organizations[r];
-        if o.morale_max > 0.0 {
-            o.morale / o.morale_max
-        } else {
-            1.0
-        }
+        morale_share(self.world, r)
     }
 
     /// The side's net money a minute.
@@ -365,6 +356,25 @@ fn spread(into: &mut [f32], travel: &[f32], value: f32, reach: f32, weighed: f32
             _ => continue,
         };
         into[region] += value * share;
+    }
+}
+
+/// The share of its full health the organization at `r` has left.
+pub(super) fn health_share(world: &World, r: usize) -> f32 {
+    let (have, most) = world.survivors(r).fold((0.0, 0.0), |(h, m), u| {
+        (h + world.units[u].health, m + world.max_health(u))
+    });
+    if most > 0.0 { have / most } else { 1.0 }
+}
+
+/// The organization at `r`'s share of its morale left, for one that has
+/// any.
+pub(super) fn morale_share(world: &World, r: usize) -> f32 {
+    let o = &world.organizations[r];
+    if o.morale_max > 0.0 {
+        o.morale / o.morale_max
+    } else {
+        1.0
     }
 }
 
