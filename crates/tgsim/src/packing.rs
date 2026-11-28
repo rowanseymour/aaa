@@ -328,6 +328,25 @@ mod tests {
 
     use crate::{Command, LOOK, Notice, Refused, State, World};
 
+    /// Player 1's [`truck`], made as `tweak` has it, numbered from 9 and
+    /// put at 30,30 facing +y.
+    fn placed_truck(w: &mut World, tweak: impl FnOnce(&mut tgmap::Organization)) -> usize {
+        let mut t = truck();
+        t.owner = 1;
+        tweak(&mut t);
+        t.renumber(9);
+        t.place([30.0, 30.0], [0.0, 1.0]);
+        w.add_organization(&t)
+    }
+
+    /// What player 1 is told when its organization at `r` can't unpack.
+    fn cannot(r: usize) -> Notice {
+        Notice::CannotUnpack {
+            player: 1,
+            organization: r,
+        }
+    }
+
     /// An organization of one truck.
     fn convoy() -> tgmap::Organization {
         tgmap::Organization {
@@ -340,11 +359,7 @@ mod tests {
     #[test]
     fn trucks_unpack_where_theres_room_once_there() {
         let mut w = headquarters();
-        let mut t = truck();
-        t.owner = 1;
-        t.renumber(9);
-        t.place([30.0, 30.0], [0.0, 1.0]);
-        let r = w.add_organization(&t);
+        let r = placed_truck(&mut w, |_| {});
         // Over the HQ, too close beside it, and over the map's edge.
         assert_eq!(
             w.order_unpack(1, r, [22.0, 22.0], NORTH),
@@ -400,11 +415,7 @@ mod tests {
             (52, tree([34.3, 40.0])),
             (53, tree([40.0, 40.0])),
         ];
-        let mut t = truck();
-        t.owner = 1;
-        t.renumber(9);
-        t.place([30.0, 30.0], [0.0, 1.0]);
-        let r = w.add_organization(&t);
+        let r = placed_truck(&mut w, |_| {});
         // The trees don't stand in its way.
         w.order_unpack(1, r, [30.0, 40.0], NORTH).unwrap();
         run(&mut w, 2.0);
@@ -420,13 +431,10 @@ mod tests {
     fn trucks_that_turn_over_time_unpack_behind_and_beside_themselves() {
         for at in [[30.0, 24.0], [34.0, 30.0], [27.0, 31.0]] {
             let mut w = open_ground();
-            let mut t = truck();
-            t.owner = 1;
-            // Round a radius of 3, as the game's trucks turn.
-            t.members[0].turn_rate = 1.0;
-            t.renumber(9);
-            t.place([30.0, 30.0], [0.0, 1.0]);
-            let r = w.add_organization(&t);
+            let r = placed_truck(&mut w, |t| {
+                // Round a radius of 3, as the game's trucks turn.
+                t.members[0].turn_rate = 1.0;
+            });
             w.order_unpack(1, r, at, NORTH).unwrap();
             run(&mut w, 20.0);
             assert_eq!(w.buildings.len(), 1, "{at:?}: {:?}", w.units[0].position);
@@ -444,14 +452,11 @@ mod tests {
     /// before it gets there; in a regiment of its own if `regiment`.
     fn left_no_room(regiment: bool) -> (World, usize) {
         let mut w = headquarters();
-        let mut t = truck();
-        t.owner = 1;
-        if regiment {
-            t.template = "regiment_hq".into();
-        }
-        t.renumber(9);
-        t.place([30.0, 30.0], [0.0, 1.0]);
-        let r = w.add_organization(&t);
+        let r = placed_truck(&mut w, |t| {
+            if regiment {
+                t.template = "regiment_hq".into();
+            }
+        });
         w.order_unpack(1, r, [30.0, 40.0], NORTH).unwrap();
         w.add_buildings(&[building(40, 1, [30.0, 40.0])]);
         (w, r)
@@ -483,10 +488,7 @@ mod tests {
         let waited = w.ticks - stopped.unwrap();
         assert_eq!(waited, 2 * u64::from(LOOK));
         assert!(w.units[0].alive() && w.commands(1, r));
-        let told = Notice::CannotUnpack {
-            player: 1,
-            organization: r,
-        };
+        let told = cannot(r);
         assert_eq!(w.notices, [told]);
     }
 
@@ -501,10 +503,7 @@ mod tests {
             assert!(w.ticks < 200);
         }
         assert!(w.units[0].alive());
-        let told = Notice::CannotUnpack {
-            player: 1,
-            organization: r,
-        };
+        let told = cannot(r);
         assert_eq!(w.notices, [told]);
     }
 
@@ -516,49 +515,33 @@ mod tests {
             w.pathing.set(Tile::new(x, 16), Domain::Naval);
         }
         w.rules.terrain_rules.areas = true;
-        let mut t = truck();
-        (t.owner, t.template) = (1, "regiment_hq".into());
-        t.renumber(9);
-        t.place([30.0, 30.0], [0.0, 1.0]);
-        let r = w.add_organization(&t);
+        let r = placed_truck(&mut w, |t| t.template = "regiment_hq".into());
         w.order_unpack(1, r, [30.0, 40.0], NORTH).unwrap();
         run(&mut w, 2.0);
         assert!(w.organizations[r].unpack_at.is_none());
         assert_eq!(w.buildings.len(), 1);
-        let told = Notice::CannotUnpack {
-            player: 1,
-            organization: r,
-        };
+        let told = cannot(r);
         assert_eq!(w.notices, [told]);
     }
 
     #[test]
     fn lone_trucks_stopped_short_of_their_spot_say_they_cant_unpack() {
         let mut w = headquarters();
-        let mut t = truck();
-        t.owner = 1;
-        t.renumber(9);
-        t.place([30.0, 30.0], [0.0, 1.0]);
-        let r = w.add_organization(&t);
+        let r = placed_truck(&mut w, |_| {});
         // 0.3 off where it was to stop: near, but not right there.
         w.organizations[r].unpack_at = Some(([30.0, 30.3], NORTH));
         w.tick();
         assert!(w.organizations[r].unpack_at.is_none() && w.buildings.len() == 1);
-        let told = Notice::CannotUnpack {
-            player: 1,
-            organization: r,
-        };
+        let told = cannot(r);
         assert_eq!(w.notices, [told]);
     }
 
     #[test]
     fn a_regiment_with_its_primary_slot_empty_unpacks_nothing_and_says_so_at_once() {
         let mut w = headquarters();
-        let mut t = truck();
-        (t.owner, t.template, t.primary) = (1, "regiment_hq".into(), None);
-        t.renumber(9);
-        t.place([30.0, 30.0], [0.0, 1.0]);
-        let r = w.add_organization(&t);
+        let r = placed_truck(&mut w, |t| {
+            (t.template, t.primary) = ("regiment_hq".into(), None);
+        });
         w.order_unpack(1, r, [30.0, 34.0], NORTH).unwrap();
         let mut asked = false;
         while w.organizations[r].unpack_at.is_some() {
@@ -567,10 +550,7 @@ mod tests {
             assert!(w.ticks < 100);
         }
         assert!(!asked && w.buildings.len() == 1 && w.units[0].alive());
-        let told = Notice::CannotUnpack {
-            player: 1,
-            organization: r,
-        };
+        let told = cannot(r);
         assert_eq!(w.notices, [told]);
     }
 

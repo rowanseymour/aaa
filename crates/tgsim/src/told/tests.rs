@@ -42,6 +42,18 @@ fn bunker(start: f32, sweep: f32, bombard: bool) -> World {
 
 /// Tells `thing` to use `ability` on `target`, as player 1, whose
 /// `thing` needn't be.
+/// [`skirmish`] with player 1's rifleman performing its rifle as the
+/// Rifle ability, reaching 25, and player 2's unarmed soldier out of its
+/// control range, so it wouldn't fire by itself.
+fn performing_skirmish() -> World {
+    let mut w = skirmish();
+    w.units[1].position = [10.0, 32.0];
+    w.units[1].fighter = Some(soldier(Vec::new()));
+    let rifle = &mut w.units[0].fighter.as_mut().unwrap().weapons[0];
+    (rifle.definition, rifle.performed, rifle.range) = (Some(Id::from("Rifle")), true, 25.0);
+    w
+}
+
 fn tell(w: &mut World, thing: u32, ability: &str, target: u32) {
     let ability = Id::from(ability);
     let command = Command::Ability {
@@ -157,12 +169,7 @@ fn the_shot_is_bombardment_as_its_ability_is_flagged() {
 
 #[test]
 fn a_unit_can_be_told_and_is_stopped_first() {
-    let mut w = skirmish();
-    // Out of its control range, so it wouldn't fire by itself.
-    w.units[1].position = [10.0, 32.0];
-    w.units[1].fighter = Some(soldier(Vec::new()));
-    let rifle = &mut w.units[0].fighter.as_mut().unwrap().weapons[0];
-    (rifle.definition, rifle.performed, rifle.range) = (Some(Id::from("Rifle")), true, 25.0);
+    let mut w = performing_skirmish();
     let to = [30.0, 10.0];
     move_to(&mut w, 1, 0, to);
     run(&mut w, 1.0);
@@ -211,21 +218,12 @@ fn a_building_not_yet_woken_recharges_what_its_told_to_use() {
 #[test]
 fn a_unit_that_cant_fire_now_isnt_told_to() {
     let told = |routing: bool| {
-        let mut w = skirmish();
-        w.units[1].position = [10.0, 32.0];
-        w.units[1].fighter = Some(soldier(Vec::new()));
-        let rifle = &mut w.units[0].fighter.as_mut().unwrap().weapons[0];
-        (rifle.definition, rifle.performed, rifle.range) = (Some(Id::from("Rifle")), true, 25.0);
+        let mut w = performing_skirmish();
         if routing {
             w.organizations[0].morale = 0.0;
             w.rout(0);
         }
-        let command = Command::Ability {
-            thing: 2,
-            ability: Id::from("Rifle"),
-            target: 4,
-        };
-        w.apply(1, command).unwrap();
+        tell(&mut w, 2, "Rifle", 4);
         run(&mut w, 1.0);
         w.units[1].health
     };
