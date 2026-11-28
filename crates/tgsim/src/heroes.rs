@@ -33,8 +33,13 @@ impl World {
         self.pools.get(&player).map_or(&[], Vec::as_slice)
     }
 
+    /// `player`'s hero `hero`, if it holds it.
+    pub(crate) fn pooled(&self, player: u32, hero: &Id) -> Option<&Pooled> {
+        self.heroes(player).iter().find(|h| h.hero == *hero)
+    }
+
     fn holds_hero(&self, player: u32, hero: &Id) -> bool {
-        self.heroes(player).iter().any(|h| h.hero == *hero)
+        self.pooled(player, hero).is_some()
     }
 
     /// Gives `player` the hero `hero`, unharmed, unless it already holds
@@ -95,7 +100,8 @@ impl World {
     /// Whether `player`'s hero `hero` could lead a company now: it's in the
     /// pool, alive and leading none.
     pub fn hero_available(&self, player: u32, hero: &Id) -> bool {
-        (self.heroes(player).iter()).any(|h| h.hero == *hero && !h.fallen && h.unit.is_none())
+        self.pooled(player, hero)
+            .is_some_and(|h| !h.fallen && h.unit.is_none())
     }
 
     /// The hero leading the company at `r`, if one does.
@@ -107,7 +113,7 @@ impl World {
 
     /// The company `player`'s hero `hero` leads, if it leads one.
     fn company_led_by(&self, player: u32, hero: &Id) -> Option<usize> {
-        let pooled = self.heroes(player).iter().find(|h| h.hero == *hero)?;
+        let pooled = self.pooled(player, hero)?;
         Some(self.units[pooled.unit?].organization)
     }
 
@@ -142,7 +148,7 @@ impl World {
             return Err(Refused::Unable);
         }
         let place = self.may_change_captain(r)?;
-        let pooled = (self.heroes(player).iter()).find(|h| h.hero == *hero);
+        let pooled = self.pooled(player, hero);
         let pooled = pooled.ok_or(Refused::Unable)?;
         if pooled.fallen {
             return Err(Refused::Dead);
@@ -183,7 +189,7 @@ impl World {
         let Some(mut member) = self.hero_member(hero) else {
             return Err(Refused::Unable);
         };
-        let health = self.heroes(player).iter().find(|h| h.hero == *hero);
+        let health = self.pooled(player, hero);
         member.health = health.map_or(1.0, |h| h.health);
         let u = self.replace_member(r, place, member);
         if let Some(pooled) = self.pooled_mut(player, hero) {

@@ -86,18 +86,12 @@ impl World {
     /// the organization it unpacked from.
     fn hq_behind(&self, b: usize) -> Option<(u32, u32, &str)> {
         let building = &self.buildings[b];
-        match (&building.organization, building.unpacked_from) {
-            (Some(o), _) => {
-                let places = self.places(&o.template)?;
-                Some((o.id, places, o.template.as_str()))
-            }
-            (None, Some(r)) => {
-                let organization = &self.organizations[r];
-                let places = self.places(&organization.template)?;
-                Some((organization.id, places, organization.template.as_str()))
-            }
-            (None, None) => None,
-        }
+        let (id, template) = match (&building.organization, building.unpacked_from) {
+            (Some(o), _) => (o.id, &o.template),
+            (None, Some(r)) => (self.organizations[r].id, &self.organizations[r].template),
+            (None, None) => return None,
+        };
+        Some((id, self.places(template)?, template.as_str()))
     }
 
     /// The template of the organization the building at `b` is the HQ of,

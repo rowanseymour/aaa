@@ -2,6 +2,7 @@
 
 use tgmap::{Id, Ratings, Weapon};
 
+use crate::combat::recharged;
 use crate::combat::resistance;
 use crate::{CONTACT, Order, TICK, Target, World, distance, next_chance};
 
@@ -97,7 +98,11 @@ impl World {
             return false;
         };
         ago.is_infinite()
-            || ago * self.fire_rate(Target::Unit(u)) >= fighter.weapons[w].recharge - 1e-4
+            || recharged(
+                ago,
+                self.fire_rate(Target::Unit(u)),
+                fighter.weapons[w].recharge,
+            )
     }
 
     /// How many ticks from now the unit at `u`'s weapon `w` will have
@@ -111,7 +116,7 @@ impl World {
         let mut later = ago;
         for n in 1..most {
             later += TICK;
-            if later * rate >= recharge - 1e-4 {
+            if recharged(later, rate, recharge) {
                 return n;
             }
         }
@@ -337,7 +342,7 @@ impl World {
             .targets()
             .filter(|&t| self.hostile(r, self.piece(t)) && near(t));
         let mut best: Option<(Target, Pick, (u8, f32, f32))> = None;
-        for t in candidates.collect::<Vec<_>>() {
+        for t in candidates {
             let tier = self.tier(u, t);
             // What its organization engages it's handed, whatever its tier.
             if tier < 2 && !self.engaged_with(r, t) {

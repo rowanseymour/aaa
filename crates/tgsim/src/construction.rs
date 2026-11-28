@@ -4,6 +4,7 @@
 
 use tgmap::{Domain, Id, Obstacle, Shape};
 
+use crate::combat::recharged;
 use crate::economy::money;
 use crate::packing::unpack_facing;
 use crate::supply::on_beat;
@@ -431,7 +432,7 @@ impl World {
             unit.halt();
         }
         let ago = unit.mended_ago[i];
-        if !ago.is_infinite() && ago * rate < repair.recharge - 1e-4 {
+        if !ago.is_infinite() && !recharged(ago, rate, repair.recharge) {
             return true;
         }
         unit.mended_ago[i] = 0.0;

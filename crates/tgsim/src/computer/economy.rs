@@ -209,7 +209,7 @@ fn recruit(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             let at: Vec<&Offer> = (offers.iter())
                 .filter(|o| o.template == offer.template)
                 .collect();
-            let chosen = at[(planner.chance() * at.len() as f32) as usize % at.len()];
+            let chosen = at[planner.index(at.len())];
             out.push(Goal {
                 key: Key::Recruit(offer.template.clone()),
                 kind: "RECRUIT",
@@ -371,7 +371,7 @@ fn unpack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             if on_island.is_empty() {
                 break;
             }
-            let i = (planner.chance() * on_island.len() as f32) as usize % on_island.len();
+            let i = planner.index(on_island.len());
             if !candidates.contains(&on_island[i]) {
                 candidates.push(on_island[i]);
             }
@@ -379,7 +379,7 @@ fn unpack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         let before = planner.unpacking.get(&r).copied();
         candidates.extend(before.filter(|b| !candidates.contains(b)));
         let template = &unpacks.building.template;
-        let needs_supply = (world.rules.economies.get(template)).is_some_and(|e| e.supply_required);
+        let needs_supply = world.economy_of(template).supply_required;
         let step = placement_step(&unpacks.room);
         let mut best: Option<(f32, usize, [f32; 2])> = None;
         for region in candidates {
@@ -461,7 +461,7 @@ fn find_spot(
     let width = (PATCH_WIDTH * libm::powf(side / BASE_MAP_SIDE, PATCH_WIDTH_EXPONENT)).round();
     let rings = (0.75 * width / step).ceil() as usize;
     for _ in 0..2 {
-        let first = (planner.chance() * (rings + 1) as f32) as usize % (rings + 1);
+        let first = planner.index(rings + 1);
         let angle = planner.chance() * std::f32::consts::TAU;
         for k in (first..=rings).chain(0..first) {
             let points = (6 * k).max(1);
@@ -568,8 +568,8 @@ fn construct(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             continue;
         };
         let facing = tgmap::UNPACKED_FACING;
-        let needs_supply = c.construct_in_supply_only
-            || (world.rules.economies.get(&template)).is_some_and(|e| e.supply_required);
+        let needs_supply =
+            c.construct_in_supply_only || world.economy_of(&template).supply_required;
         let fits = |at: [f32; 2]| {
             (!needs_supply || world.supplied(picture.player, at))
                 && world.room_to_build(picture.player, &template, at, facing)

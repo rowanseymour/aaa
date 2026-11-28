@@ -318,11 +318,7 @@ impl World {
         let (lo, hi) = footprint.bounds(footprint.shape);
         let corners = [lo, hi, [lo[0], hi[1]], [hi[0], lo[1]]];
         let under = corners.into_iter().chain([footprint.position]);
-        let seen = under.map(|c| self.seen(player, c)).min_by_key(|s| match s {
-            Seen::Unexplored => 0,
-            Seen::Explored => 1,
-            Seen::Visible => 2,
-        });
+        let seen = under.map(|c| self.seen(player, c)).min();
         let sighted = match units {
             true => self.sees_units(player),
             false => Vec::new(),

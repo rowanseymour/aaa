@@ -82,8 +82,11 @@ impl World {
         own: bool,
     ) -> Vec<&'a Id> {
         let kind = self.rules.kinds.get(template);
-        let has = |p: &Id| kind.is_some_and(|k| k.properties.contains(p));
-        let on = |p: &Id| table.get(p).is_some_and(|e| requires(e).iter().all(has));
+        let on = |p: &Id| {
+            table
+                .get(p)
+                .is_some_and(|e| self.qualifies(template, requires(e)))
+        };
         let mut ids: Vec<&'a Id> = match (own, kind) {
             (true, Some(k)) => (k.properties.iter().enumerate())
                 .filter(|&(i, p)| !k.properties[..i].contains(p) && self.keeps_own(things, p))
@@ -306,7 +309,7 @@ impl World {
         let kind = self.rules.kinds.get(template);
         let has = |p: &Id| kind.is_some_and(|k| k.properties.contains(p));
         let needs = self.rules.property_requires.get(property);
-        let on_kind = kind.is_some() && needs.is_none_or(|n| n.iter().all(has));
+        let on_kind = kind.is_some() && needs.is_none_or(|n| self.qualifies(template, n));
         let (given, _) = self.side_copies(owner, property);
         let side = match on_kind && given > lost(Some(owner)) {
             true => Some(owner),

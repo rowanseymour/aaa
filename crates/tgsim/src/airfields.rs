@@ -745,7 +745,7 @@ impl World {
 
     /// How far above the ground planes of `template` fly.
     fn operational_height(&self, template: &Id) -> f32 {
-        self.rules.aircraft.get(template).map_or(0.0, |a| a.height)
+        self.taxi(template).height
     }
 
     /// Takes sortie `s` up or down a tick towards `height`, at most `rate`
@@ -801,11 +801,7 @@ impl World {
 
     /// The radius of the circle the plane at `u` turns in.
     fn turn_radius(&self, u: usize) -> f32 {
-        let template = &self.units[u].template;
-        self.rules
-            .aircraft
-            .get(template)
-            .map_or(0.0, |a| a.turn_radius)
+        self.taxi(&self.units[u].template).turn_radius
     }
 
     /// The radians the plane at `u` turns through in a tick.
@@ -1257,7 +1253,7 @@ impl World {
                 && came(t)
                 && seen(t)
         });
-        for t in noticed.collect::<Vec<_>>() {
+        for t in noticed {
             let piece = self.piece(t);
             if !intruders.contains(&piece) && self.still_intruding(b, piece) {
                 intruders.push(piece);
@@ -1471,11 +1467,7 @@ impl World {
         self.sorties[s].plunge = Some(plunge);
         let unit = &mut self.units[u];
         (unit.previous, unit.position) = (unit.position, at);
-        let taxi = self
-            .rules
-            .aircraft
-            .get(&self.sorties[s].template)
-            .map_or(0.0, |a| a.taxi_height);
+        let taxi = self.taxi(&self.sorties[s].template).taxi_height;
         let sortie = &mut self.sorties[s];
         sortie.height -= sunk;
         if sortie.height > taxi {

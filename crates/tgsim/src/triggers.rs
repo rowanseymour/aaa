@@ -1084,13 +1084,30 @@ impl World {
         let sorted = self.rules.sort_objectives;
         let held = self.objectives.entry(player).or_default();
         held.give(&objective.name, &objective.text, objective.primary, sorted);
-        self.notices.push(Notice::Objective {
+        self.tell_objective(
             player,
-            text: objective.text,
-            primary: objective.primary,
-            standing: Some(Standing::Active),
-        });
+            objective.text,
+            objective.primary,
+            Some(Standing::Active),
+        );
         true
+    }
+
+    /// Tells `player` of a change to its objective reading `text`: that
+    /// it stands as `standing` now, or with none, that it's gone.
+    fn tell_objective(
+        &mut self,
+        player: u32,
+        text: String,
+        primary: bool,
+        standing: Option<Standing>,
+    ) {
+        (self.notices).push(Notice::Objective {
+            player,
+            text,
+            primary,
+            standing,
+        });
     }
 
     /// Takes the objective `name` from a side that holds it.
@@ -1099,12 +1116,7 @@ impl World {
         let Some(objective) = taken else {
             return false;
         };
-        self.notices.push(Notice::Objective {
-            player,
-            text: objective.text,
-            primary: objective.primary,
-            standing: None,
-        });
+        self.tell_objective(player, objective.text, objective.primary, None);
         true
     }
 
@@ -1114,12 +1126,7 @@ impl World {
         let Some(objective) = held.and_then(|o| o.settle(name, standing)).cloned() else {
             return false;
         };
-        self.notices.push(Notice::Objective {
-            player,
-            text: objective.text,
-            primary: objective.primary,
-            standing: Some(standing),
-        });
+        self.tell_objective(player, objective.text, objective.primary, Some(standing));
         true
     }
 

@@ -308,7 +308,7 @@ impl World {
             }
             .max(0.0);
         }
-        let sided = (self.sides.player(building.owner)).is_some_and(|p| !p.independent);
+        let sided = self.contends(building.owner);
         let gives = sided
             && !busy
             && building.state == State::Standing
@@ -378,10 +378,7 @@ impl World {
         if occupants.is_empty() {
             return true;
         }
-        let weight = |of: &dyn Fn(u32) -> bool| -> f32 {
-            let theirs = occupants.iter().filter(|(o, _)| of(*o));
-            theirs.map(|(_, w)| w).sum()
-        };
+        let weight = |of: &dyn Fn(u32) -> bool| crate::capture::occupants_weight(&occupants, of);
         let enemies = weight(&|o| self.sides.relation(o, owner) == Relation::Enemy);
         weight(&|o| self.shares_supply(owner, o)) > enemies
     }
@@ -528,7 +525,7 @@ impl World {
             &[Thing::Organization(r)],
         );
         let added: f32 = effects.map(|e| e.resupply).sum();
-        (1.0 + added).max(self.rules.supply_rules.multiply_floor)
+        self.multiplier(added)
     }
 
     /// The morale a second being in supply adds to what the organization at
@@ -563,7 +560,7 @@ impl World {
             };
             let organization = &self.organizations[r];
             let owner = organization.owner;
-            let sided = self.sides.player(owner).is_some_and(|p| !p.independent);
+            let sided = self.contends(owner);
             let short = *shorts.entry(owner).or_insert_with(|| self.short(owner));
             // Some properties stand in for an HQ, and for a zone while the
             // side can pay its upkeep.

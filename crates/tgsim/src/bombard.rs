@@ -66,8 +66,7 @@ impl World {
 
     /// Whether the unit at `u` has a bombarding weapon it can use now.
     pub fn can_bombard(&self, u: usize) -> bool {
-        let fighter = self.units[u].fighter.as_ref();
-        fighter.is_some_and(|f| f.weapons.iter().any(|w| self.shells_with(u, w)))
+        (self.weapons(Target::Unit(u)).iter()).any(|w| self.shells_with(u, w))
     }
 
     /// Whether any of the organization at `r`'s members can bombard, which
@@ -191,8 +190,7 @@ impl World {
     fn spot(&self, target: Shelled) -> [f32; 2] {
         match target {
             Shelled::Place(at) => at,
-            Shelled::Thing(Piece::Organization(e)) => self.centre(e),
-            Shelled::Thing(Piece::Building(b)) => self.buildings[b].position,
+            Shelled::Thing(piece) => self.middle(piece),
         }
     }
 
@@ -259,10 +257,7 @@ impl World {
                 if !self.survivors(e).any(|u| self.sees_unit(owner, u)) {
                     return Err(Ended::LostInFog);
                 }
-                return match self.can_shell(r, b) {
-                    true => Ok(b),
-                    false => Err(Ended::Done),
-                };
+                return self.can_shell(r, b).then_some(b).ok_or(Ended::Done);
             }
             Shelled::Thing(Piece::Building(x)) => x,
         };
@@ -279,10 +274,7 @@ impl World {
         if !self.sees_building(owner, t) {
             return Ok(at_spot);
         }
-        match self.can_shell(r, b) {
-            true => Ok(b),
-            false => Err(Ended::Done),
-        }
+        self.can_shell(r, b).then_some(b).ok_or(Ended::Done)
     }
 
     /// Whether any member of the organization at `r` has a bombarding
@@ -293,11 +285,9 @@ impl World {
                 return true;
             };
             let s = Target::Unit(u);
-            let fighter = self.units[u].fighter.as_ref();
             self.fighter(t).is_some()
-                && fighter.is_some_and(|f| {
-                    (f.weapons.iter()).any(|w| self.shells_with(u, w) && self.can_target(s, w, t))
-                })
+                && (self.weapons(s).iter())
+                    .any(|w| self.shells_with(u, w) && self.can_target(s, w, t))
         })
     }
 
@@ -382,13 +372,7 @@ impl World {
                     };
                     self.score(u, w, rating, t)
                 }
-                Aimed::Ground(_) => {
-                    let fighter = self.units[u]
-                        .fighter
-                        .as_ref()
-                        .expect("units that shell fight");
-                    fighter.weapons[w].choice.priority
-                }
+                Aimed::Ground(_) => self.weapons(Target::Unit(u))[w].choice.priority,
             };
             (ready, score)
         };

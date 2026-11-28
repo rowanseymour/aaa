@@ -135,7 +135,7 @@ impl World {
     /// that's exploring too, which chooses where they all go.
     fn led(&self, r: usize) -> Option<usize> {
         let id = self.organizations[r].group?;
-        let group = self.groups.iter().find(|g| g.id == id)?;
+        let group = self.find_group(id)?;
         let &leader = group.organizations.first()?;
         (leader != r && self.organizations[leader].explore.is_some()).then_some(leader)
     }
@@ -264,6 +264,11 @@ impl World {
         best.map(|b| b.at)
     }
 
+    /// The domains the organization at `r`'s members move in.
+    fn domains(&self, r: usize) -> Vec<tgmap::Domain> {
+        (self.survivors(r)).map(|u| self.units[u].domain).collect()
+    }
+
     /// A place on from `point` along `way`, past the first ground `owner`
     /// has never seen that the organization at `r` could get to, as far
     /// into that ground as it reaches up to its rules' tiles into the fog;
@@ -271,8 +276,7 @@ impl World {
     fn fog_ahead(&self, r: usize, owner: u32, point: [f32; 2], way: f32) -> Option<[f32; 2]> {
         let step = [libm::cosf(way) * CELL_SIZE, libm::sinf(way) * CELL_SIZE];
         let here = self.centre(r);
-        let domains: Vec<tgmap::Domain> =
-            (self.survivors(r)).map(|u| self.units[u].domain).collect();
+        let domains = self.domains(r);
         let along = |n: u32| [point[0] + step[0] * n as f32, point[1] + step[1] * n as f32];
         let unseen = |at| self.seen_with(&[owner], at) == Seen::Unexplored;
         let reachable = |at| domains.iter().any(|&d| self.pathing.joined(d, here, at));
@@ -321,8 +325,7 @@ impl World {
     fn standing_spot(&self, r: usize, at: [f32; 2], reach: f32) -> Option<[f32; 2]> {
         let centre = Tile::at(at);
         let n = (reach / CELL_SIZE).ceil() as i32 + 1;
-        let domains: Vec<tgmap::Domain> =
-            (self.survivors(r)).map(|u| self.units[u].domain).collect();
+        let domains = self.domains(r);
         // Kept a little inside the tile, off the edge it shares with one
         // it may not be.
         let inset = CELL_SIZE * 0.01;

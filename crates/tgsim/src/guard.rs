@@ -1,7 +1,5 @@
 //! Organizations keeping a post, at a place or beside what they guard.
 
-use tgmap::pathing::CELL_SIZE;
-
 use crate::{
     Guard, Order, Organization, Piece, Step, World, bounding_radius, distance, heading, within,
 };
@@ -60,7 +58,7 @@ impl World {
         };
         let off = radius + self.organizations[organization].control_range / 2.0;
         let [x, y] = self.middle(piece);
-        let size = self.pathing.side as f32 * CELL_SIZE;
+        let size = self.pathing.size();
         [
             (x + away[0] * off).clamp(0.0, size),
             (y + away[1] * off).clamp(0.0, size),

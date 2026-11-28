@@ -515,10 +515,6 @@ pub(crate) fn amounts(of: &[(&str, f32)]) -> tgmap::Amounts {
     a
 }
 
-/// [`headquarters`] earning and keeping up like a Corps HQ, its trucks
-/// like a Division HQ's and the depot they unpack into earning twice
-/// theirs, with the game's limits and shortfall prices, and player 1
-/// holding 500.
 /// AA's resources: money bought with, ammo and oil kept up, and the
 /// organization and building limits.
 pub(crate) fn aa_resources() -> Vec<tgmap::ResourceKind> {
@@ -535,6 +531,10 @@ pub(crate) fn aa_resources() -> Vec<tgmap::ResourceKind> {
     ]
 }
 
+/// [`headquarters`] earning and keeping up like a Corps HQ, its trucks
+/// like a Division HQ's and the depot they unpack into earning twice
+/// theirs, with the game's limits and shortfall prices, and player 1
+/// holding 500.
 pub(crate) fn economy() -> World {
     let mut w = headquarters();
     let economy = |cost, production, upkeep| tgmap::Economy {

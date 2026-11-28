@@ -101,7 +101,7 @@ impl World {
     /// playing one of its sides has voted to, as votes stand for the rest
     /// of the match. Whether it did.
     fn settle_resigning(&mut self, team: usize) -> bool {
-        let members = self.sides.players.iter().filter(|p| p.team == Some(team));
+        let members = self.team_members(team);
         let held: Vec<u32> = members.map(|p| p.id).filter(|&p| self.held(p)).collect();
         let voted = |p: &u32| self.fates.get(p).is_some_and(|f| f.resigning);
         if self.over || held.is_empty() || !held.iter().all(voted) {
@@ -247,6 +247,11 @@ impl World {
         (sustained.iter()).any(|&s| s == player || shared && self.team_mates(s, player))
     }
 
+    /// The players on `team`.
+    fn team_members(&self, team: usize) -> impl Iterator<Item = &tgmap::Player> + '_ {
+        (self.sides.players.iter()).filter(move |p| p.team == Some(team))
+    }
+
     /// Whether a side is one of the match's and not an independent one,
     /// which take no part in its outcome but through triggers.
     pub(crate) fn contends(&self, player: u32) -> bool {
@@ -272,7 +277,7 @@ impl World {
     /// together and it has others on it. A side without one stands alone.
     fn shared_team(&self, player: u32) -> Option<usize> {
         let team = self.team(player).filter(|_| self.rules.team_victory)?;
-        let members = self.sides.players.iter().filter(|p| p.team == Some(team));
+        let members = self.team_members(team);
         (members.count() > 1).then_some(team)
     }
 
@@ -329,8 +334,9 @@ impl World {
             let Some(team) = self.shared_team(player) else {
                 return;
             };
-            let mut members = self.sides.players.iter().filter(|p| p.team == Some(team));
-            if !self.resigned(player) && members.all(|p| self.outcome(p.id) == Outcome::Lost) {
+            let defeated = !self.resigned(player)
+                && (self.team_members(team)).all(|p| self.outcome(p.id) == Outcome::Lost);
+            if defeated {
                 self.notices.push(Notice::TeamDefeated { team });
             }
             return;

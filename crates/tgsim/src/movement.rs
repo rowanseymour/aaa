@@ -467,8 +467,7 @@ impl World {
     /// How fast the organization at `r` moves left to itself: as fast as
     /// its slowest member present can, whatever its group would have.
     pub fn unhurried_speed(&self, r: usize) -> f32 {
-        let present = (self.organizations[r].units.iter()).filter(|&&u| self.units[u].alive());
-        let slowest = (present.map(|&u| self.unit_speed(u))).fold(f32::INFINITY, f32::min);
+        let slowest = (self.survivors(r).map(|u| self.unit_speed(u))).fold(f32::INFINITY, f32::min);
         match slowest.is_finite() {
             true => slowest,
             false => self.organizations[r].speed,
@@ -667,22 +666,22 @@ impl World {
             // A regiment's leader stops where its route ends, and the
             // regiment sends it again from there; one on its own makes for
             // the spot itself.
-            match (end, lone) {
-                (Some(end), _) => {
+            match end {
+                Some(end) => {
                     let goal = if lone { place } else { end };
                     let unit = &mut self.units[l];
                     unit.take_route(route.clone(), goal, exact);
                     unit.closing = None;
                     unit.end_facing = facing;
                 }
-                (None, _) if held => {
+                None if held => {
                     let units = self.organizations[organization].units.clone();
                     for u in units {
                         self.units[u].halt();
                     }
                     return;
                 }
-                (None, _) => self.take_place(l, place, facing, exact),
+                None => self.take_place(l, place, facing, exact),
             }
         }
         for (u, place) in places {
@@ -1343,12 +1342,9 @@ impl World {
             .obstacles()
             .filter(|o| o.covers(tile) || body.as_ref().is_some_and(|b| b.overlaps(o)))
             .collect();
-        let mut way = if caught.is_empty() {
-            path::find(&self.pathing, unit.domain, unit.position, to)
-        } else {
-            let pathing = self.pathing.without(caught);
-            path::find(&pathing, unit.domain, unit.position, to)
-        }?;
+        let freed = (!caught.is_empty()).then(|| self.pathing.without(caught));
+        let pathing = freed.as_ref().unwrap_or(&self.pathing);
+        let mut way = path::find(pathing, unit.domain, unit.position, to)?;
         way.points.reverse();
         Some(way)
     }
