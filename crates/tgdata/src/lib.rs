@@ -1738,7 +1738,7 @@ mod tests {
         let building = game.modern_property_icon("Building", shared);
         assert!(building.ends_with("kind_building.svg"), "{building}");
         assert_ne!(building, game.modern_property_icon("bunker", shared));
-        assert_eq!(game.modern_property_icon("tank", shared), shared);
+        assert_eq!(game.modern_property_icon("aircraft", shared), shared);
     }
 
     #[test]
