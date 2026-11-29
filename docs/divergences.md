@@ -16,6 +16,9 @@ original's, laid out much the same, but drawn in its own style rather than with 
 original's bitmaps and window chrome. Differences in look alone aren't listed here;
 differences in what you can see or do are.
 
+- **Card buttons.** The button under a regiment's card shows the icon of the order it
+  gives, Run or Rout, where the original's shows the same picture for both. See
+  [object_display.rs](../crates/tgclient/src/hud/modern/object_display.rs).
 - **Experience.** Ours shows the side's experience without its ceiling, which is the
   same for every shipped general, and blinks it once it's reached, since what's
   earned past it is lost. See

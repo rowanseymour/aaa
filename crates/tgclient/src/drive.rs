@@ -97,6 +97,14 @@ pub fn right_click(world: &mut World, id: &str) -> Result<(), String> {
         .ok_or("there's no mouse to right-click with")?;
     mouse.press(MouseButton::Right);
     mouse.release(MouseButton::Right);
+    // Pressed first, so what tells which button went down hears it.
+    world.trigger(PointerPress {
+        entity,
+        pointer: mouse_at(middle),
+        button: PointerButton::Secondary,
+        hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+        count: 1,
+    });
     world.entity_mut(entity).insert(bevy::ui::Pressed);
     world.trigger(PointerClick {
         entity,
@@ -387,6 +395,13 @@ mod tests {
         let mut world = world();
         world.init_resource::<ButtonInput<MouseButton>>();
         let first = buttons(&mut world).0.remove(0).entity;
+        world
+            .entity_mut(first)
+            .observe(|press: On<PointerPress>, mut clicked: ResMut<Clicked>| {
+                if press.button == PointerButton::Secondary {
+                    clicked.0.push("pressed");
+                }
+            });
         world.entity_mut(first).observe(
             |click: On<PointerClick>,
              mut clicked: ResMut<Clicked>,
@@ -399,7 +414,7 @@ mod tests {
             },
         );
         right_click(&mut world, "first").unwrap();
-        assert_eq!(world.resource::<Clicked>().0, ["right"]);
+        assert_eq!(world.resource::<Clicked>().0, ["pressed", "right"]);
         assert!(
             world.get::<bevy::ui::Pressed>(first).is_none(),
             "let go after"

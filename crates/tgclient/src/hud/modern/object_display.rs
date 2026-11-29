@@ -348,6 +348,78 @@ pub fn emblem(
         .insert(ImageNode::new(images.add(image)));
 }
 
+/// The button under the card of the organization at `r`, at `place` in
+/// the card, which [`show_card_buttons`] gives the icon of what it orders.
+fn card_button(s: &mut ChildSpawnerCommands, sim: &tgsim::World, place: [f32; 4], r: usize) {
+    let [left, top, width, height] = place;
+    let id = format!("object.organization.{}.retreat", sim.organizations[r].id);
+    s.spawn((
+        crate::actions::CardButton(r),
+        OwnCardButton,
+        Button,
+        ui::called(id),
+        ui::Click::PUSH,
+        Pickable::default(),
+        // Hidden until it's known to have an order to give.
+        Visibility::Hidden,
+        Node {
+            border: UiRect::all(px(1)),
+            justify_content: JustifyContent::Center,
+            border_radius: BorderRadius::all(px(ui::WELL_CORNER)),
+            ..at(left, top, width, height)
+        },
+        Surface::Slot,
+        Edge::Clear,
+        children![(
+            CardButtonIcon,
+            Shade::Full,
+            ImageNode::default(),
+            Node {
+                height: percent(100),
+                aspect_ratio: Some(1.0),
+                ..default()
+            },
+            Pickable::IGNORE,
+        )],
+    ));
+}
+
+/// A card button of this interface's, not the original's.
+#[derive(Component)]
+pub struct OwnCardButton;
+
+/// The icon on one of our card buttons.
+#[derive(Component)]
+pub struct CardButtonIcon;
+
+/// Gives each of our card buttons the icon of the order it gives, Run's or
+/// Rout's, and lights its frame under the pointer.
+pub fn show_card_buttons(
+    sim: Res<Sim>,
+    local: Res<Local>,
+    looks: Res<crate::actions::Looks>,
+    mut buttons: Query<
+        (&crate::actions::CardButton, &Hovered, &Children, &mut Edge),
+        With<OwnCardButton>,
+    >,
+    mut icons: Query<&mut ImageNode, With<CardButtonIcon>>,
+) {
+    for (button, hovered, children, mut edge) in &mut buttons {
+        edge.set_if_neq(Edge::lit(false, hovered.get(), Edge::Clear));
+        let order = crate::actions::card_order(&sim.0, local.0, button.0);
+        let Some(icon) = order.and_then(|o| o.look(&looks)?.icon.clone()) else {
+            continue;
+        };
+        for &child in children {
+            if let Ok(mut image) = icons.get_mut(child)
+                && image.image != icon
+            {
+                image.image = icon.clone();
+            }
+        }
+    }
+}
+
 /// Lays the display out afresh when what it should show changes.
 pub fn lay_out(
     mut commands: Commands,
@@ -508,7 +580,12 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
                     .with_children(|holder| {
                         holder
                             .spawn((at(0.0, -top, size.x, size.y), Pickable::IGNORE))
-                            .with_children(|s| cards.draw(s, self.shows.reborrow(), r));
+                            .with_children(|s| {
+                                cards.draw(s, self.shows.reborrow(), r);
+                                if let (false, Some(place)) = (lone, cards.button()) {
+                                    card_button(s, self.shows.sim, place, r);
+                                }
+                            });
                     });
             });
         }
