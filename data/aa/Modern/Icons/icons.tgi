@@ -145,6 +145,24 @@
 
 [IconStandIn]
 {
+	property = infantry
+	texture = kind_infantry.svg
+}
+
+[IconStandIn]
+{
+	property = vehicle
+	texture = kind_vehicle.svg
+}
+
+[IconStandIn]
+{
+	property = tank
+	texture = kind_tank.svg
+}
+
+[IconStandIn]
+{
 	property = actor_state_guarding
 	texture = guarding.svg
 }
