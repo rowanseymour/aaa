@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Tanks: a tank from the side, turret and gun, over a light diamond. -->
+  <polygon fill="none" stroke="#1c1a10" stroke-width="4.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <polygon fill="none" stroke="#ecebe2" stroke-width="2" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <g stroke="#1c1a10" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke">
+    <rect fill="#5f6a3c" x="34" y="26.5" width="22" height="4" rx="1"/>
+    <path fill="#6f7a4a" d="M22,34 L24,25 L38,25 L41,34 Z"/>
+    <path fill="#7d8452" d="M11,34 L53,34 L50,40 L14,40 Z"/>
+    <path fill="#3a382e" d="M13,40 L51,40 Q55,44 51,48 L13,48 Q9,44 13,40 Z"/>
+  </g>
+  <g fill="#8a887e"><circle cx="18" cy="44" r="2.2"/><circle cx="26" cy="44" r="2.2"/><circle cx="34" cy="44" r="2.2"/><circle cx="42" cy="44" r="2.2"/><circle cx="48" cy="44" r="2"/></g>
+</svg>
