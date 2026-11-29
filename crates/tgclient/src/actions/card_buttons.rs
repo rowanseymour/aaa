@@ -9,7 +9,7 @@ use crate::ui::{Hint, Marked};
 use crate::{Local, Sim};
 
 use super::layout::can;
-use super::looks::Looks;
+use super::looks::{Look, Looks};
 use super::{Give, ORDERS};
 
 /// The widget of the button under each regiment's card in the group
@@ -25,12 +25,14 @@ pub enum CardOrder {
 }
 
 impl CardOrder {
-    /// The command whose name and help it borrows.
-    fn command(self) -> &'static str {
-        match self {
+    /// The look of the command whose name, help and icon it borrows.
+    pub(crate) fn look(self, looks: &Looks) -> Option<&Look> {
+        let command = match self {
             CardOrder::Run => "retreat",
             CardOrder::Rout => "rout",
-        }
+        };
+        let i = ORDERS.iter().position(|(id, _)| *id == command)?;
+        Some(&looks.orders[i].1)
     }
 }
 
@@ -81,10 +83,9 @@ pub fn show_card_buttons(
         let Some(order) = order else {
             continue;
         };
-        let Some(i) = ORDERS.iter().position(|(id, _)| *id == order.command()) else {
+        let Some(look) = order.look(&looks) else {
             continue;
         };
-        let look = &looks.orders[i].1;
         // A blank line between its name and what it does.
         let help = format!("\n{}", look.help.as_deref().unwrap_or_default());
         if hint.0 != help {

@@ -85,8 +85,7 @@ impl Plugin for ModernHudPlugin {
                     displays::light_buttons,
                     actions::show,
                     object_display::show_formations,
-                    // For the buttons on the cards it borrows from the original's.
-                    crate::hud::original::show_pressables,
+                    object_display::show_card_buttons,
                     resource_bar::show,
                     times::show,
                     politics::show,

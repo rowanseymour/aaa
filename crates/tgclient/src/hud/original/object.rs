@@ -1062,7 +1062,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
                     area: SCREEN_RECT,
                     shows: self.shows.reborrow(),
                 };
-                draw.card(card, r);
+                draw.card(card, r, true);
             });
         }
     }
@@ -1312,8 +1312,9 @@ impl Draw<'_, '_> {
     /// The group display's card for the organization at `r`, drawn from
     /// `card`'s layout to fill the node it's drawn in: a lone thing's
     /// picture and health, or a regiment's banner over its efficiency,
-    /// morale, captain's health and a small bar for each of the rest.
-    fn card(&mut self, card: &Widget, r: usize) {
+    /// morale, captain's health and a small bar for each of the rest, and
+    /// with `button`, the one under it.
+    fn card(&mut self, card: &Widget, r: usize, button: bool) {
         let lone = shown::lone(self.shows.sim, r);
         let skip = [
             "PortraitButton/Portrait",
@@ -1370,7 +1371,9 @@ impl Draw<'_, '_> {
                 self.marked(&parts, "Morale", Fill::Morale(r), Marker::Breakpoint(r));
                 self.efficiency(&parts, "AttackEfficiency", r);
                 self.health_bars(card, bounds, r);
-                self.card_button(card, bounds, r);
+                if button {
+                    self.card_button(card, bounds, r);
+                }
             }
         }
     }
@@ -1511,8 +1514,21 @@ impl Cards {
         Some(portrait.bounds(at).top - at.top)
     }
 
+    /// Where the button under a regiment's card is, from the card's top
+    /// left corner, in the layouts' units: left, top, width and height.
+    pub(crate) fn button(&self) -> Option<[f32; 4]> {
+        let card = card_widget(self.layout.displays.get(GROUP)?, false)?;
+        let at = card.bounds(SCREEN_RECT);
+        let button = card
+            .children
+            .iter()
+            .find(|c| c.name == crate::actions::CARD_BUTTON)?;
+        let b = button.bounds(at);
+        Some([b.left - at.left, b.top - at.top, b.width(), b.height()])
+    }
+
     /// Draws the card for the organization at `r` to fill the node `s`
-    /// spawns into, as the group display shows it.
+    /// spawns into, as the group display shows it, but for its button.
     pub(crate) fn draw(&self, s: &mut ChildSpawnerCommands, shows: Shows, r: usize) {
         let Some(display) = self.layout.displays.get(GROUP) else {
             return;
@@ -1531,7 +1547,7 @@ impl Cards {
             area: SCREEN_RECT,
             shows,
         };
-        draw.card(card, r);
+        draw.card(card, r, false);
     }
 }
 
