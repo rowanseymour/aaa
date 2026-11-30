@@ -510,6 +510,7 @@ pub fn run(program: Program) -> ExitCode {
         }
     }
     let mut console = console::Console::default();
+    console.strict = once;
     for s in &scripts {
         console.exec_on_start(s);
     }

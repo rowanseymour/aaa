@@ -8,7 +8,7 @@ use crate::{Orders, Screen, Sim};
 use super::camera::{camera, look_at, pitch, with_camera, yaw, zoom};
 use super::interface::{
     ask, click, drag, game_pause, game_speed, hover, mouse, pointer, press, resolution, screenshot,
-    ui, ui_scale, ui_tint, wait,
+    skip_cutscene, ui, ui_scale, ui_tint, wait,
 };
 use super::parse::commands;
 use super::play::{
@@ -167,6 +167,13 @@ pub(crate) const VERBS: &[Verb] = &[
         |world, args, _| wait(world, args),
     )
     .original(),
+    verb(
+        "skipcutscene",
+        "",
+        "hurries on the scripted scene playing, as Escape does, and lets it end before the next command",
+        |world, args, _| skip_cutscene(world, args),
+    )
+    .in_match(),
     verb(
         "lookat",
         "[x y]",
@@ -570,12 +577,10 @@ pub(crate) fn find(name: &str) -> Option<&'static Verb> {
 
 /// Runs a command, saying what it answers.
 pub(crate) fn run_command(world: &mut World, words: &[String], depth: usize) {
-    let text = match execute(world, words, depth) {
-        Ok(t) => t,
-        Err(e) => format!("{}: {e}", words[0].to_ascii_lowercase()),
-    };
-    if !text.is_empty() {
-        world.resource_mut::<Console>().say(&text);
+    match execute(world, words, depth) {
+        Ok(text) if text.is_empty() => {}
+        Ok(text) => world.resource_mut::<Console>().say(&text),
+        Err(e) => super::fail(world, &format!("{}: {e}", words[0].to_ascii_lowercase())),
     }
 }
 

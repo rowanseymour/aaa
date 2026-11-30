@@ -166,6 +166,28 @@ pub(crate) fn wait(world: &mut World, args: &[&str]) -> Reply {
 }
 
 /// The match's schedule, which only a match under way carries out.
+pub(super) fn skip_cutscene(world: &mut World, args: &[&str]) -> Reply {
+    super::verbs::no_args(args)?;
+    if !cutscene(world) {
+        return Err("no scripted scene is playing".into());
+    }
+    let mut orders = playing(world)?;
+    if !orders.skipping() {
+        barred(&orders, &Action::Skip(true))?;
+        orders.act(Action::Skip(true));
+    }
+    let now = world.resource::<Time<Real>>().elapsed_secs_f64();
+    world.resource_mut::<Console>().scene_since = Some(now);
+    Ok(String::new())
+}
+
+/// Whether the match is playing a scripted scene.
+pub(super) fn cutscene(world: &World) -> bool {
+    world
+        .get_resource::<crate::Sim>()
+        .is_some_and(|s| s.0.triggers.cutscene)
+}
+
 pub(crate) fn playing(world: &mut World) -> Result<Mut<'_, Orders>, String> {
     let screen = world.get_resource::<State<Screen>>();
     if screen.is_none_or(|s| *s.get() != Screen::Match) {
