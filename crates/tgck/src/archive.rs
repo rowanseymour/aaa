@@ -38,14 +38,15 @@ impl Entry {
     }
 }
 
-/// The archive's `Header` section, which the game reads but doesn't use;
-/// `unknown2` is `None` when its version lacks it.
+/// The archive's `Header` section; `source_check` is `None` when its version
+/// lacks it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Header {
     pub version: u32,
     pub product: String,
-    pub unknown: [String; 2],
-    pub unknown2: Option<u32>,
+    pub unknown: String,
+    pub mod_name: String,
+    pub source_check: Option<u32>,
 }
 
 impl Header {
@@ -55,8 +56,9 @@ impl Header {
         let header = Header {
             version,
             product: cur.string()?,
-            unknown: [cur.string()?, cur.string()?],
-            unknown2: (version >= 2).then(|| cur.u32()).transpose()?,
+            unknown: cur.string()?,
+            mod_name: cur.string()?,
+            source_check: (version >= 2).then(|| cur.u32()).transpose()?,
         };
         cur.finish("archive header")?;
         Ok(header)
@@ -179,8 +181,11 @@ mod tests {
         assert_eq!(ar.entries.len(), 2);
         let header = ar.header().unwrap();
         assert_eq!((header.version, header.product.as_str()), (2, "AA"));
-        assert_eq!(header.unknown, [String::new(), String::new()]);
-        assert_eq!(header.unknown2, Some(0));
+        assert_eq!(
+            (header.unknown.as_str(), header.mod_name.as_str()),
+            ("", "")
+        );
+        assert_eq!(header.source_check, Some(0));
         let e = ar.find("b/TWO.bin").unwrap().clone();
         assert_eq!(ar.read(&e).unwrap(), b"\x00\x01\x02");
         assert_eq!(ar.read(&ar.entries[0].clone()).unwrap(), b"hello");

@@ -40,7 +40,7 @@ bits of the actor's component mask.
 | Spec | Format | Undecoded |
 |---|---|---|
 | [`tgck.ksy`](tgck.ksy) | The container, with each payload as bytes | — |
-| [`rwd.ksy`](rwd.ksy) | `.rwd` archives | A few `Header` fields, which the game ignores |
+| [`rwd.ksy`](rwd.ksy) | `.rwd` archives | One `Header` string |
 | [`rmp.ksy`](rmp.ksy) | `.rmp` maps, a type per section | See below |
 
 What `rmp.ksy` keeps as bytes, or reads without naming:

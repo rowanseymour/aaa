@@ -89,7 +89,10 @@ types:
         type: find_section(name, i + 1)
         if: _root.sections[i].record.name.value != name
   archive_header:
-    doc: The `Header` section. The game reads it but uses none of it.
+    doc: |
+      The `Header` section. Joining a game compares its mod name and source
+      check (`docs/spec/multiplayer.toml`, rules `mod-list` and
+      `data-source-list`).
     seq:
       - id: version
         type: u4
@@ -100,13 +103,15 @@ types:
       - id: unknown1
         type: string
         doc: Unknown; empty in every shipped archive.
-      - id: unknown2
+      - id: mod_name
         type: string
-        doc: Unknown; empty in every shipped archive.
-      - id: unknown3
+        doc: The archive's name as a mod. Empty in every shipped archive.
+      - id: source_check
         type: u4
         if: version >= 2
-        doc: Unknown; differs between archives, with no pattern.
+        doc: |
+          The number standing for the archive's release in the data source
+          check. Differs between shipped archives, with no pattern.
   directory:
     doc: The `Footer` section. `Files` is always stored raw.
     seq:
