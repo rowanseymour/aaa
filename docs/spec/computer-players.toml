@@ -1210,21 +1210,36 @@ tags = ["code", "data"]
 text = '''
 It flares for itself when (stock durations and priorities, which AA doesn't change):
 
-| when | flare | seconds / priority |
-|---|---|---|
-| one of its buildings is attacked | defend it | 240 / 500 |
-| one of its regiments beats an enemy regiment | attack there (additive) | 45 / 200 |
-| one of its things is captured | attack it, to take it back | 90 / 500 |
-| it captures a building, a settlement | defend it | 180 / 500, 750 |
-| it finishes a building, a settlement | defend it | 120 / 500 |
-| its units are bombarded | attack the bombarders | 90 / 1000 |
-| an attack's way is blocked | attack the blocking region | 45 / ¼ of that attack's priority |
+| when | flare, and where | seconds / priority | feeds |
+|---|---|---|---|
+| one of its buildings is attacked | defend, on the building | 240 / 500 | that region's defend goal |
+| one of its things beats an enemy regiment | attack, additive, on the place where the regiment was when it fell | 45 / 200 | attack goals of regions within `linked_region_distance` (2) of it |
+| one of its buildings is captured | attack, on the building, to take it back | 90 / 500 | an attack goal on the building, and the region attack, air attack and bombard goals that would take an attack flare on it |
+| it captures a building, a settlement | defend, on it | 180 / 500, 750 | its region's defend goal |
+| it finishes a building, a settlement | defend, on it | 120 / 500 | its region's defend goal |
+| its units are bombarded | attack, on each bombarder | 90 / 1000 | as for a captured building, the bombarder in place of the building |
+| an attack's way is blocked | attack, on the blocking region's centre | 45 / ¼ of its attack goal's priority for that region, before flares | attack goals of regions within 2 of it |
+
+Each feeds its goals as a team command's would ([Attacking](#attacking), [Defending](#defending)), at the priority given here: `obey_flare_priority` is only for flares with none. Its defend flares are all on things that can't move, so none makes a goal of its own. Like any flare's, their priority is part of the goal's own priority, which the mood's `[GoalPriority]` then scales with the rest ([Goals](#goals)).
 '''
+
+[[topic.rule]]
+id = "own-flares-private"
+tags = ["code"]
+text = '''Its own flares are its alone: they aren't things on the map, so nobody sees them, drawn or on the minimap, no message is posted, and they don't count towards a side's `MaxFlaresPerKingdom`. Allied computer players don't know of them. It never places a flare for its allies: the only team commands it gives are gifts ([team commands](team-commands.toml#computer-allies-giving)).'''
 
 [[topic.rule]]
 id = "flare-replacement"
 tags = ["code"]
-text = '''A new flare doesn't replace one that already lasts as long with at least its priority, and pushes out weaker, shorter ones.'''
+text = '''
+Its own flares are kept in one list, whatever their kind, target or place, and only placing a new one that isn't additive tidies it. Then, among its flares that aren't additive:
+- one whose time is up goes;
+- one that ends no later than the new one and has no more priority goes;
+- else, one that ends no sooner and has at least the new one's priority stops the new one being added (those already gone stay gone);
+- any other stays.
+
+Until such a tidy, a flare whose time is up still counts. Additive flares are never taken out, so every enemy regiment it has beaten goes on adding 200 to the attack goals around that place, whenever they have something to attack, for the rest of the match.
+'''
 
 [[topic]]
 title = "Learning"
