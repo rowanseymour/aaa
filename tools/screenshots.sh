@@ -83,8 +83,9 @@ taken() {
 
 # options <hud>: an options file of the game's that chooses that HUD and
 # leaves the rest as they start, so shots don't take the player's own.
+# Without subtitles, which a mission's opening scene leaves up once skipped.
 options() {
-    echo "hud = \"$1\"" >"$work/$1.toml"
+    printf 'hud = "%s"\nsubtitles = false\n' "$1" >"$work/$1.toml"
     echo "$work/$1.toml"
 }
 

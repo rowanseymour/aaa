@@ -91,7 +91,8 @@ Options the original doesn't offer, all in the Video tab's Basic section:
 The options chosen are kept in a TOML file of this project's own, in the platform's
 usual folder for a program's settings, rather than in the original's files in the
 game's folder: the original, installed alongside, keeps its own options, which ours
-needn't match. See [saved.rs](../crates/tgclient/src/saved.rs).
+needn't match. The file can also turn subtitles on or off, which the original
+leaves to a data file's variable. See [saved.rs](../crates/tgclient/src/saved.rs).
 
 ## Campaigns
 
