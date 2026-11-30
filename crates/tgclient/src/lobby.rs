@@ -1092,8 +1092,6 @@ fn show_slots(
     look: Res<crate::connection::Look>,
 ) {
     let slots = *slots;
-    let staging = staged.as_ref().map(|s| (s.entry.staging(), s.entry.me()));
-    let hosting = staged.as_ref().is_some_and(|s| s.hosting());
     commands.entity(slots).despawn_children();
     let brief = match &lobby.brief {
         Ok(b) => b,
@@ -1102,235 +1100,303 @@ fn show_slots(
             return;
         }
     };
-    let sides: Vec<&Player> = brief.sides().collect();
-    let number = |id: u32| sides.iter().position(|p| p.id == id);
-    // The sides a person may move to.
-    let movable = |id: u32| match staging {
-        Some((s, _)) => s.sides.contains(&id),
-        None => number(id).is_some_and(|i| sides[i].playable),
+    let view = SlotsView {
+        slots,
+        lobby: &lobby,
+        nations: &all.0,
+        flags: &flags,
+        handicaps: &handicaps,
+        sais: &sais,
+        gem: &gem,
+        look: &look,
+        sides: brief.sides().collect(),
+        staging: staged.as_ref().map(|s| (s.entry.staging(), s.entry.me())),
+        hosting: staged.as_ref().is_some_and(|s| s.hosting()),
     };
     for (heading, members) in lobby.teams() {
-        let header = commands
-            .spawn((
-                ChildOf(slots),
-                Node {
-                    column_gap: px(SLOT_GAP),
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-                children![text(heading.clone(), Font::Heading)],
-            ))
-            .id();
-        // Joining a team takes its first side nobody holds.
-        let joined = lobby.person.is_some_and(|p| members.contains(&p));
-        let free = members.iter().find(|&&p| lobby.empty(p) && movable(p));
-        commands
-            .entity(header)
-            .insert((
-                TeamRow {
-                    members: members.clone(),
-                    free: free.copied(),
-                },
-                called(format!("lobby.team.{}", slug(&heading))),
-            ))
-            .observe(drop_slot);
-        match free.filter(|_| !joined) {
-            Some(&free) => {
-                commands
-                    .spawn_button(
-                        header,
-                        "Join Team",
-                        Font::Body,
-                        format!("lobby.join.{}", slug(&heading)),
-                        choose_side,
-                    )
-                    .insert((Hint("Switch to this team".into()), SideChoice(Some(free))));
-            }
-            None => _ = commands.spawn((ChildOf(header), disabled("Join Team", Font::Body))),
-        }
-        for id in members {
-            let Some(i) = number(id) else {
-                continue;
-            };
-            let player = sides[i];
-            let side = format!("lobby.side{}", i + 1);
-            let holder = staging.and_then(|(s, _)| s.guests.iter().find(|g| g.side == Some(id)));
-            let computer = holder.is_none() && lobby.computer(id);
-            let empty = lobby.empty(id);
-            let profile = lobby.profile(&sais, id);
-            let cell = |width: f32| Node {
-                width: px(width),
-                justify_content: JustifyContent::Start,
-                ..padded()
-            };
-            let row = commands
-                .spawn((
-                    ChildOf(slots),
-                    Node {
-                        column_gap: px(SLOT_GAP),
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
-                    children![side_mark(&gem, player)],
-                    SlotRow {
-                        id,
-                        movable: movable(id),
-                    },
-                    called(side.clone()),
-                ))
-                .observe(drop_slot)
-                .id();
-            // Anyone may put a computer player on an open side, and
-            // changes their own; others' are shown with whose machine
-            // they belong to.
-            let who = match (holder, lobby.theirs.get(&id)) {
-                (Some(guest), _) => Some(guest.name.clone()),
-                (None, _) if !computer && !empty => Some("Player".into()),
-                (None, Some(owner)) => {
-                    let name = profile.map_or("Random", |s| s.name.as_str());
-                    Some(format!("{name} ({owner})"))
-                }
-                (None, None) => None,
-            };
-            match who {
-                Some(who) => {
-                    commands.spawn((
-                        ChildOf(row),
-                        inert(cell(WHO_WIDTH)),
-                        children![text(who, Font::Body)],
-                    ));
-                }
-                None => computer_list(&mut commands, row, &lobby, (player, &side), &sais),
-            }
-            // Nobody plays a side left open, so nothing is chosen for it:
-            // its other buttons line up with the rest.
-            if empty {
-                let gaps = 2.0 * SLOT_GAP;
-                let width = NATION_WIDTH + FACTION_WIDTH + HANDICAP_WIDTH + gaps;
-                let spacer = Node {
-                    width: px(width),
-                    ..default()
-                };
-                commands.spawn((ChildOf(row), spacer));
-            } else {
-                let nation =
-                    (player.nation.as_deref()).or(lobby.slots.nations.get(&id).map(Id::as_str));
-                // The game shows a side's nation by its flag alone, naming it
-                // only in the list to choose from.
-                let flag = Shown {
-                    icon: flags.of(nation),
-                    words: String::new(),
-                    hint: Some(nation.map_or("Random".into(), |n| name_of(&all.0, n))),
-                    ink: None,
-                };
-                // Only the machine a computer player belongs to marks what its
-                // profile doesn't list.
-                let owned = profile.filter(|_| lobby.mine(id));
-                let listing = (id, side.as_str(), owned);
-                // Only what's the viewer's to choose opens a list.
-                let ours = staging.is_none() || lobby.person == Some(id) || lobby.mine(id);
-                match (&player.nation, ours) {
-                    (Some(_), _) | (None, false) => {
-                        let fixed = commands
-                            .spawn((ChildOf(row), inert(cell(NATION_WIDTH))))
-                            .id();
-                        flag.spawn(&mut commands, fixed);
-                    }
-                    (None, true) => {
-                        nation_list(&mut commands, row, &lobby, listing, flag, &all.0);
-                    }
-                }
-                // A random nation's faction is random too.
-                let nation = nation.and_then(|n| all.0.iter().find(|a| a.id.as_str() == n));
-                let fixed = player.faction.as_deref().map(Id::from);
-                let fixed = fixed.or_else(|| {
-                    let chosen = lobby.slots.factions.get(&id).cloned();
-                    (!ours).then_some(chosen).flatten()
-                });
-                let fixed = match fixed {
-                    Some(f) => Some(nation.and_then(|n| n.factions.iter().find(|g| g.id == f))),
-                    None if !ours => Some(None),
-                    None => None,
-                };
-                match (fixed, nation) {
-                    (None, Some(nation)) => {
-                        faction_list(&mut commands, row, &lobby, listing, &nation.factions);
-                    }
-                    (fixed, _) => {
-                        let name = fixed
-                            .flatten()
-                            .map_or("Random".into(), |g| g.short_name.clone());
-                        commands.spawn((
-                            ChildOf(row),
-                            inert(cell(FACTION_WIDTH)),
-                            children![label(name, Font::Body, Ink::Muted)],
-                        ));
-                    }
-                }
-            }
-            if let Some(guest) = holder {
-                crate::staging::marks(&mut commands, row, guest, hosting, &look);
-                if staging.is_some_and(|(_, me)| guest.client == me) {
-                    rename(&mut commands, row, &format!("{side}.name"));
-                }
-                if let Some((staging, me)) = staging
-                    && guest.client != me
-                {
-                    whisper(&mut commands, row, guest, &format!("{side}.whisper"));
-                    offers(&mut commands, row, staging, me, guest, &side);
-                }
-            } else if computer {
-                let mine = (player, side.as_str(), lobby.mine(id));
-                handicap_list(&mut commands, row, &lobby, mine, &handicaps);
-            }
-            // Whoever runs the host puts out other machines' computer
-            // players.
-            if hosting && lobby.theirs.contains_key(&id) {
-                commands.spawn_button(
-                    row,
-                    "Kick",
-                    Font::Body,
-                    format!("{side}.kick"),
-                    move |_: On<Activate>, mut staged: ResMut<Staged>| {
-                        staged.choose(tgserver::Choice::Open(id));
-                    },
-                );
-            }
-            // The person stops playing to watch, where watching is allowed.
-            if lobby.person == Some(id) && staging.is_none_or(|(s, _)| s.observers) {
-                commands
-                    .spawn_button(
-                        row,
-                        "Observer",
-                        Font::Body,
-                        format!("{side}.observer"),
-                        choose_side,
-                    )
-                    .insert((Hint("Switch to observer".into()), SideChoice(None)));
-            }
-            // The person can move to a side no other person takes,
-            // trading places with their own computer player.
-            if (lobby.mine(id) || empty) && movable(id) {
-                let hint = match empty {
-                    true => "Switch to this slot",
-                    false => "Swap slots with AI player",
-                };
-                commands
-                    .spawn_button(row, "Swap", Font::Body, format!("{side}.seat"), choose_side)
-                    .insert((Hint(hint.into()), SideChoice(Some(id))));
+        team_header(&mut commands, &view, &heading, &members);
+        for &id in &members {
+            if let Some(i) = view.number(id) {
+                side_row(&mut commands, &view, i);
             }
         }
     }
-    // Those watching, under a header of their own whose Join Team takes
-    // the viewer off their side.
+    observers(&mut commands, &view);
+}
+
+/// What the rows of the slots list are drawn from.
+struct SlotsView<'a> {
+    slots: Entity,
+    lobby: &'a Lobby,
+    nations: &'a [Nation],
+    flags: &'a Flags,
+    handicaps: &'a Handicaps,
+    sais: &'a Sais,
+    gem: &'a crate::ui::Gem,
+    look: &'a crate::connection::Look,
+    sides: Vec<&'a Player>,
+    /// The game being staged over the network, and the viewer's client in it.
+    staging: Option<(&'a tgserver::Staging, u32)>,
+    hosting: bool,
+}
+
+impl SlotsView<'_> {
+    /// Where side `id` comes among the brief's sides.
+    fn number(&self, id: u32) -> Option<usize> {
+        self.sides.iter().position(|p| p.id == id)
+    }
+
+    /// Whether a person may move to side `id`.
+    fn movable(&self, id: u32) -> bool {
+        match self.staging {
+            Some((s, _)) => s.sides.contains(&id),
+            None => self.number(id).is_some_and(|i| self.sides[i].playable),
+        }
+    }
+}
+
+/// A line of the slots list.
+fn slot_line() -> Node {
+    Node {
+        column_gap: px(SLOT_GAP),
+        align_items: AlignItems::Center,
+        ..default()
+    }
+}
+
+/// A cell `width` wide in a line of the slots list.
+fn slot_cell(width: f32) -> Node {
+    Node {
+        width: px(width),
+        justify_content: JustifyContent::Start,
+        ..padded()
+    }
+}
+
+/// A team's `heading` over its `members`, with the button to join it.
+fn team_header(commands: &mut Commands, view: &SlotsView, heading: &str, members: &[u32]) {
+    let lobby = view.lobby;
     let header = commands
         .spawn((
-            ChildOf(slots),
+            ChildOf(view.slots),
+            slot_line(),
+            children![text(heading.to_string(), Font::Heading)],
+        ))
+        .id();
+    // Joining a team takes its first side nobody holds.
+    let joined = lobby.person.is_some_and(|p| members.contains(&p));
+    let free = members.iter().find(|&&p| lobby.empty(p) && view.movable(p));
+    commands
+        .entity(header)
+        .insert((
+            TeamRow {
+                members: members.to_vec(),
+                free: free.copied(),
+            },
+            called(format!("lobby.team.{}", slug(heading))),
+        ))
+        .observe(drop_slot);
+    match free.filter(|_| !joined) {
+        Some(&free) => {
+            commands
+                .spawn_button(
+                    header,
+                    "Join Team",
+                    Font::Body,
+                    format!("lobby.join.{}", slug(heading)),
+                    choose_side,
+                )
+                .insert((Hint("Switch to this team".into()), SideChoice(Some(free))));
+        }
+        None => _ = commands.spawn((ChildOf(header), disabled("Join Team", Font::Body))),
+    }
+}
+
+/// The row of the `i`th side: who plays it, what they play, and what the
+/// viewer may do with it.
+fn side_row(commands: &mut Commands, view: &SlotsView, i: usize) {
+    let (lobby, staging) = (view.lobby, view.staging);
+    let player = view.sides[i];
+    let id = player.id;
+    let side = format!("lobby.side{}", i + 1);
+    let holder = staging.and_then(|(s, _)| s.guests.iter().find(|g| g.side == Some(id)));
+    let computer = holder.is_none() && lobby.computer(id);
+    let empty = lobby.empty(id);
+    let profile = lobby.profile(view.sais, id);
+    let row = commands
+        .spawn((
+            ChildOf(view.slots),
+            slot_line(),
+            children![side_mark(view.gem, player)],
+            SlotRow {
+                id,
+                movable: view.movable(id),
+            },
+            called(side.clone()),
+        ))
+        .observe(drop_slot)
+        .id();
+    // Anyone may put a computer player on an open side, and
+    // changes their own; others' are shown with whose machine
+    // they belong to.
+    let who = match (holder, lobby.theirs.get(&id)) {
+        (Some(guest), _) => Some(guest.name.clone()),
+        (None, _) if !computer && !empty => Some("Player".into()),
+        (None, Some(owner)) => {
+            let name = profile.map_or("Random", |s| s.name.as_str());
+            Some(format!("{name} ({owner})"))
+        }
+        (None, None) => None,
+    };
+    match who {
+        Some(who) => {
+            commands.spawn((
+                ChildOf(row),
+                inert(slot_cell(WHO_WIDTH)),
+                children![text(who, Font::Body)],
+            ));
+        }
+        None => computer_list(commands, row, lobby, (player, &side), view.sais),
+    }
+    // Nobody plays a side left open, so nothing is chosen for it:
+    // its other buttons line up with the rest.
+    if empty {
+        let gaps = 2.0 * SLOT_GAP;
+        let width = NATION_WIDTH + FACTION_WIDTH + HANDICAP_WIDTH + gaps;
+        let spacer = Node {
+            width: px(width),
+            ..default()
+        };
+        commands.spawn((ChildOf(row), spacer));
+    } else {
+        nation_and_faction(commands, view, row, (player, &side), profile);
+    }
+    if let Some(guest) = holder {
+        crate::staging::marks(commands, row, guest, view.hosting, view.look);
+        if staging.is_some_and(|(_, me)| guest.client == me) {
+            rename(commands, row, &format!("{side}.name"));
+        }
+        if let Some((staging, me)) = staging
+            && guest.client != me
+        {
+            whisper(commands, row, guest, &format!("{side}.whisper"));
+            offers(commands, row, staging, me, guest, &side);
+        }
+    } else if computer {
+        let mine = (player, side.as_str(), lobby.mine(id));
+        handicap_list(commands, row, lobby, mine, view.handicaps);
+    }
+    // Whoever runs the host puts out other machines' computer
+    // players.
+    if view.hosting && lobby.theirs.contains_key(&id) {
+        commands.spawn_button(
+            row,
+            "Kick",
+            Font::Body,
+            format!("{side}.kick"),
+            move |_: On<Activate>, mut staged: ResMut<Staged>| {
+                staged.choose(tgserver::Choice::Open(id));
+            },
+        );
+    }
+    // The person stops playing to watch, where watching is allowed.
+    if lobby.person == Some(id) && staging.is_none_or(|(s, _)| s.observers) {
+        commands
+            .spawn_button(
+                row,
+                "Observer",
+                Font::Body,
+                format!("{side}.observer"),
+                choose_side,
+            )
+            .insert((Hint("Switch to observer".into()), SideChoice(None)));
+    }
+    // The person can move to a side no other person takes,
+    // trading places with their own computer player.
+    if (lobby.mine(id) || empty) && view.movable(id) {
+        let hint = match empty {
+            true => "Switch to this slot",
+            false => "Swap slots with AI player",
+        };
+        commands
+            .spawn_button(row, "Swap", Font::Body, format!("{side}.seat"), choose_side)
+            .insert((Hint(hint.into()), SideChoice(Some(id))));
+    }
+}
+
+/// The nation and faction `player` plays on slot `side`, in `row`.
+fn nation_and_faction(
+    commands: &mut Commands,
+    view: &SlotsView,
+    row: Entity,
+    (player, side): (&Player, &str),
+    profile: Option<&Sai>,
+) {
+    let (lobby, all) = (view.lobby, view.nations);
+    let id = player.id;
+    let nation = (player.nation.as_deref()).or(lobby.slots.nations.get(&id).map(Id::as_str));
+    // The game shows a side's nation by its flag alone, naming it
+    // only in the list to choose from.
+    let flag = Shown {
+        icon: view.flags.of(nation),
+        words: String::new(),
+        hint: Some(nation.map_or("Random".into(), |n| name_of(all, n))),
+        ink: None,
+    };
+    // Only the machine a computer player belongs to marks what its
+    // profile doesn't list.
+    let owned = profile.filter(|_| lobby.mine(id));
+    let listing = (id, side, owned);
+    // Only what's the viewer's to choose opens a list.
+    let ours = view.staging.is_none() || lobby.person == Some(id) || lobby.mine(id);
+    match (&player.nation, ours) {
+        (Some(_), _) | (None, false) => {
+            let fixed = commands
+                .spawn((ChildOf(row), inert(slot_cell(NATION_WIDTH))))
+                .id();
+            flag.spawn(commands, fixed);
+        }
+        (None, true) => nation_list(commands, row, lobby, listing, flag, all),
+    }
+    // A random nation's faction is random too.
+    let nation = nation.and_then(|n| all.iter().find(|a| a.id.as_str() == n));
+    let fixed = player.faction.as_deref().map(Id::from);
+    let fixed = fixed.or_else(|| {
+        let chosen = lobby.slots.factions.get(&id).cloned();
+        (!ours).then_some(chosen).flatten()
+    });
+    let fixed = match fixed {
+        Some(f) => Some(nation.and_then(|n| n.factions.iter().find(|g| g.id == f))),
+        None if !ours => Some(None),
+        None => None,
+    };
+    match (fixed, nation) {
+        (None, Some(nation)) => {
+            faction_list(commands, row, lobby, listing, &nation.factions);
+        }
+        (fixed, _) => {
+            let name = fixed
+                .flatten()
+                .map_or("Random".into(), |g| g.short_name.clone());
+            commands.spawn((
+                ChildOf(row),
+                inert(slot_cell(FACTION_WIDTH)),
+                children![label(name, Font::Body, Ink::Muted)],
+            ));
+        }
+    }
+}
+
+/// Those watching, under a header of their own whose Join Team takes the
+/// viewer off their side.
+fn observers(commands: &mut Commands, view: &SlotsView) {
+    let lobby = view.lobby;
+    let header = commands
+        .spawn((
+            ChildOf(view.slots),
             Node {
-                column_gap: px(SLOT_GAP),
-                align_items: AlignItems::Center,
                 margin: UiRect::top(px(8)),
-                ..default()
+                ..slot_line()
             },
             children![text("Observers", Font::Heading)],
         ))
@@ -1350,39 +1416,32 @@ fn show_slots(
         None => _ = commands.spawn((ChildOf(header), disabled("Join Team", Font::Body))),
     }
     let row = |commands: &mut Commands, name: String| {
-        let who = Node {
-            width: px(WHO_WIDTH),
-            justify_content: JustifyContent::Start,
-            ..padded()
-        };
         commands
             .spawn((
-                ChildOf(slots),
-                Node {
-                    column_gap: px(SLOT_GAP),
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-                children![(inert(who), children![text(name, Font::Body)])],
+                ChildOf(view.slots),
+                slot_line(),
+                children![(
+                    inert(slot_cell(WHO_WIDTH)),
+                    children![text(name, Font::Body)]
+                )],
             ))
             .id()
     };
-    match staging {
-        Some((s, _)) => {
+    match view.staging {
+        Some((s, me)) => {
             for guest in s.guests.iter().filter(|g| g.side.is_none()) {
-                let row = row(&mut commands, guest.name.clone());
-                crate::staging::marks(&mut commands, row, guest, hosting, &look);
-                if staging.is_some_and(|(_, me)| guest.client == me) {
-                    rename(&mut commands, row, "lobby.observers.name");
-                }
-                if staging.is_some_and(|(_, me)| guest.client != me) {
+                let row = row(commands, guest.name.clone());
+                crate::staging::marks(commands, row, guest, view.hosting, view.look);
+                if guest.client == me {
+                    rename(commands, row, "lobby.observers.name");
+                } else {
                     let id = format!("lobby.observers.{}.whisper", slug(&guest.name));
-                    whisper(&mut commands, row, guest, &id);
+                    whisper(commands, row, guest, &id);
                 }
             }
         }
         // Played alone, the one person.
-        None if lobby.person.is_none() => _ = row(&mut commands, "Player".into()),
+        None if lobby.person.is_none() => _ = row(commands, "Player".into()),
         None => {}
     }
 }

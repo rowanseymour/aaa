@@ -48,7 +48,7 @@ impl Plugin for HudPlugin {
                     LayOut
                         .after(crate::object_display::choose)
                         .after(crate::formations::light)
-                        .before(crate::object_display::refresh),
+                        .before(crate::object_display::Refresh),
                     Draw.after(crate::clock::disable_buttons)
                         .after(crate::displays::Keys)
                         .after(crate::actions::tell)

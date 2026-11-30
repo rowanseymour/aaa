@@ -741,11 +741,18 @@ pub fn run(program: Program) -> ExitCode {
                 )
                     .chain(),
                 (actions::let_go_card_buttons, actions::show_card_buttons)
-                    .after(object_display::refresh),
+                    .after(object_display::Refresh),
                 (
                     object_display::choose,
                     (
-                        object_display::refresh,
+                        (
+                            object_display::fill_bars,
+                            object_display::tell,
+                            object_display::defend,
+                            object_display::arm,
+                            object_display::state,
+                        )
+                            .in_set(object_display::Refresh),
                         object_display::portray,
                         object_display::hide_remembered,
                     ),

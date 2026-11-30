@@ -29,6 +29,7 @@
 //! where its template says so, else all of its own model. Its flat picture
 //! stands in only where none of those can be drawn.
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -1809,30 +1810,16 @@ fn weapon_tip(looks: &Looks, weapon: &tgdata::Weapon, figure: String) -> Vec<Str
         .collect()
 }
 
-/// What a weapon's figure isn't, among the display's other words.
-type OtherFigure = (Without<Status>, Without<Defends>);
-/// What a weapon isn't, among the display's other tooltips.
-type OtherTip = (Without<Says>, Without<Shield>);
+/// Where the display's bars, pictures, tooltips and status are brought up
+/// to date.
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub struct Refresh;
 
-/// Keeps the display's bars, pictures, tooltips and status up to date.
-#[allow(clippy::too_many_arguments)]
-pub fn refresh(
+/// Keeps the display's bars filled and their markers placed.
+pub fn fill_bars(
     sim: Res<Sim>,
-    looks: Res<Looks>,
-    drawn: Res<Drawn>,
-    leaders: Res<Leaders>,
-    local: Res<Local>,
     mut bars: Query<(&Fill, &mut Meter)>,
     mut markers: Query<(&Marker, &mut Node)>,
-    fog: Option<Res<crate::fog::Fog>>,
-    mut tips: Query<(&Says, &mut Hint, &Hovered)>,
-    mut pictures: Query<(&UnitPicture, &mut Shade)>,
-    mut statuses: Query<(&Status, &mut Text)>,
-    mut defenses: Query<(&Defends, &mut Text, &mut TextColor), Without<Status>>,
-    mut shields: Query<(&Shield, &mut Hint, &Hovered, &mut Visibility), Without<Says>>,
-    mut strikes: Query<(&Strikes, &mut Text, &mut TextColor), OtherFigure>,
-    mut armed: Query<(&Armed, &mut Hint, &Hovered, &mut Visibility), OtherTip>,
-    theme: Res<ui::Theme>,
 ) {
     let sim = &sim.0;
     for (fill, mut meter) in &mut bars {
@@ -1847,8 +1834,20 @@ pub fn refresh(
             node.left = at;
         }
     }
+}
+
+/// Keeps the tooltip of what the pointer's on up to date.
+pub fn tell(
+    sim: Res<Sim>,
+    looks: Res<Looks>,
+    drawn: Res<Drawn>,
+    leaders: Res<Leaders>,
+    local: Res<Local>,
+    fog: Option<Res<crate::fog::Fog>>,
+    mut tips: Query<(&Says, &mut Hint, &Hovered)>,
+) {
     let teller = Teller {
-        sim,
+        sim: &sim.0,
         looks: &looks,
         drawn: &drawn,
         leaders: &leaders,
@@ -1860,64 +1859,79 @@ pub fn refresh(
         let words = teller.tip(*says).join("\n");
         hint.set_if_neq(Hint(words));
     }
-    let defense = |of: Target| {
-        let (now, plain) = sim.defense(of).unwrap_or_default();
-        (figure(now), now.partial_cmp(&plain))
-    };
-    let tint = |against: Option<std::cmp::Ordering>, plain: Option<Color>| match against {
-        Some(std::cmp::Ordering::Greater) => RAISED,
-        Some(std::cmp::Ordering::Less) => LOWERED,
-        _ => plain.unwrap_or_else(|| theme.ink(Ink::Body)),
-    };
+}
+
+/// Keeps the defence's figure and the shield's tooltip up to date.
+pub fn defend(
+    sim: Res<Sim>,
+    looks: Res<Looks>,
+    fog: Option<Res<crate::fog::Fog>>,
+    theme: Res<ui::Theme>,
+    mut defenses: Query<(&Defends, &mut Text, &mut TextColor)>,
+    mut shields: Query<(&Shield, &mut Hint, &Hovered, &mut Visibility)>,
+) {
+    let sim = &sim.0;
     for (of, mut text, mut colour) in &mut defenses {
-        let (figure, against) = defense(of.0);
-        let tint = tint(against, of.1);
+        let (figure, against) = defense(sim, of.0);
         text.set_if_neq(Text(figure));
-        colour.set_if_neq(TextColor(tint));
+        colour.set_if_neq(TextColor(figure_colour(&theme, against, of.1)));
     }
-    // Neither shows for a thing only remembered.
-    let seen = |of: Target| seen_now(sim, fog.as_deref(), of);
     for (of, mut hint, on, mut shown) in &mut shields {
-        shown.set_if_neq(visible(seen(of.0)));
+        // None shows for a thing only remembered.
+        shown.set_if_neq(visible(seen_now(sim, fog.as_deref(), of.0)));
         if !on.get() {
             continue;
         }
         let title = looks.said("ui_tooltip_defense_value");
         let explains = looks.said("template_game_DefenseValues_ToolTip");
-        let mut words = vec![title, defense(of.0).0, explains];
+        let mut words = vec![title, defense(sim, of.0).0, explains];
         words.retain(|line| !line.is_empty());
         let words = words.join("\n");
         hint.set_if_neq(Hint(words));
     }
-    // A weapon whose plain main damage is nothing shows no figure.
-    let attack = |of: Target, i: usize| {
-        let (now, plain) = sim.attack(of, i)?;
-        let figure = if plain == 0.0 {
-            String::new()
-        } else {
-            figure(now)
-        };
-        Some((figure, now.partial_cmp(&plain)))
-    };
+}
+
+/// Keeps the weapons' figures and tooltips up to date.
+pub fn arm(
+    sim: Res<Sim>,
+    looks: Res<Looks>,
+    fog: Option<Res<crate::fog::Fog>>,
+    theme: Res<ui::Theme>,
+    mut strikes: Query<(&Strikes, &mut Text, &mut TextColor)>,
+    mut armed: Query<(&Armed, &mut Hint, &Hovered, &mut Visibility)>,
+) {
+    let sim = &sim.0;
     for (of, mut text, mut colour) in &mut strikes {
-        let Some((figure, against)) = attack(of.0, of.1) else {
+        let Some((figure, against)) = attack(sim, of.0, of.1) else {
             continue;
         };
         text.set_if_neq(Text(figure));
-        colour.set_if_neq(TextColor(tint(against, of.2)));
+        colour.set_if_neq(TextColor(figure_colour(&theme, against, of.2)));
     }
     for (of, mut hint, on, mut shown) in &mut armed {
-        shown.set_if_neq(visible(seen(of.0)));
+        // None shows for a thing only remembered.
+        shown.set_if_neq(visible(seen_now(sim, fog.as_deref(), of.0)));
         if !on.get() {
             continue;
         }
-        let (Some(weapon), Some((figure, _))) = (sim.weapons(of.0).get(of.1), attack(of.0, of.1))
-        else {
+        let weapon = sim.weapons(of.0).get(of.1);
+        let (Some(weapon), Some((figure, _))) = (weapon, attack(sim, of.0, of.1)) else {
             continue;
         };
         let words = weapon_tip(&looks, weapon, figure).join("\n");
         hint.set_if_neq(Hint(words));
     }
+}
+
+/// Keeps the status lines and the dead's darkened pictures up to date.
+pub fn state(
+    sim: Res<Sim>,
+    looks: Res<Looks>,
+    fog: Option<Res<crate::fog::Fog>>,
+    mut pictures: Query<(&UnitPicture, &mut Shade)>,
+    mut statuses: Query<(&Status, &mut Text)>,
+) {
+    let sim = &sim.0;
     for (picture, mut shade) in &mut pictures {
         shade.set_if_neq(match sim.units[picture.0].alive() {
             true => Shade::Full,
@@ -1939,6 +1953,36 @@ pub fn refresh(
         };
         let words = ids.map(|i| looks.state(i)).unwrap_or_default();
         text.set_if_neq(Text(words));
+    }
+}
+
+/// `of`'s defence as the display writes it, and how it stands to its plain
+/// one.
+fn defense(sim: &World, of: Target) -> (String, Option<Ordering>) {
+    let (now, plain) = sim.defense(of).unwrap_or_default();
+    (figure(now), now.partial_cmp(&plain))
+}
+
+/// The main damage of `of`'s `i`th weapon as the display writes it, and
+/// how it stands to its plain one.
+fn attack(sim: &World, of: Target, i: usize) -> Option<(String, Option<Ordering>)> {
+    let (now, plain) = sim.attack(of, i)?;
+    // A weapon whose plain main damage is nothing shows no figure.
+    let figure = if plain == 0.0 {
+        String::new()
+    } else {
+        figure(now)
+    };
+    Some((figure, now.partial_cmp(&plain)))
+}
+
+/// The colour of a figure that stands `against` its plain value, `plain`
+/// while level, the theme's if none.
+fn figure_colour(theme: &ui::Theme, against: Option<Ordering>, plain: Option<Color>) -> Color {
+    match against {
+        Some(Ordering::Greater) => RAISED,
+        Some(Ordering::Less) => LOWERED,
+        _ => plain.unwrap_or_else(|| theme.ink(Ink::Body)),
     }
 }
 
@@ -2101,149 +2145,176 @@ impl Teller<'_> {
     /// then its faction, and its template's description. An organization
     /// has no health of its own to give.
     fn tip(&self, says: Says) -> Vec<String> {
-        let (sim, looks) = (self.sim, self.looks);
-        let name = |template: &Id| template_name(&looks.names, template.as_str());
-        let row = |key: &str, value: String| self.row(key, value);
-        let of = |(now, full): (f32, f32)| format!("{now:.0}/{full:.0}");
-        let (template, mut lines) = match says {
-            Says::Unit(u) => {
-                let unit = &sim.units[u];
-                let r = unit.organization;
-                let mut lines = vec![name(&unit.template)];
-                if let Some(plain) = unit.fighter.as_ref().map(|f| f.health) {
-                    let (now, full) = measure(sim, Fill::Unit(u));
-                    lines.push(self.health(now, full, plain));
-                }
-                // One that's dead says only what its template would.
-                if !unit.alive() {
-                    lines.extend(self.speed(unit.speed_max, unit.speed_max));
-                    lines.extend(self.given(&unit.template));
-                } else if self.fog.is_none_or(|f| f.lifted || f.shows_unit(u)) {
-                    // Its regiment's, as units keep none of their own.
-                    lines.extend(self.experience(r));
-                    lines.extend(self.speed(sim.unit_speed(u), unit.speed_max));
-                    lines.extend(self.economy(Status::Organization(r)));
-                    lines.extend(self.given(&unit.template));
-                    lines.extend(self.properties(Holder::Unit(u)));
-                }
-                if unit.alive() {
-                    lines.extend(self.faction(&unit.template, sim.organizations[r].owner));
-                }
-                // A regiment's unit has no description; a lone one's is
-                // its own.
-                if !lone(sim, r) {
-                    return lines;
-                }
-                (unit.template.clone(), lines)
-            }
-            Says::Building(b) => {
-                let building = &sim.buildings[b];
-                let remembered = self.fog.and_then(|f| f.remembered_health(b));
-                let (now, full) = remembered.unwrap_or_else(|| measure(sim, Fill::Building(b)));
-                let mut lines = vec![
-                    name(&building.template),
-                    self.health(now, full, building.fighter.health),
-                ];
-                let seen = self
-                    .fog
-                    .is_none_or(|f| f.building(b) == crate::fog::Look::Shown);
-                if seen {
-                    if sim.supply_of(b).is_some_and(|s| s.relay) {
-                        let stockpile = of(measure(sim, Fill::Stockpile(b)));
-                        lines.push(row("ui_tooltip_item_title_supply_stockpile", stockpile));
-                    }
-                    lines.extend(self.economy(Status::Building(b)));
-                    lines.extend(self.recruits(b));
-                    let upgrades = looks.upgrades.get(&building.template);
-                    let upgrades = upgrades.into_iter().flatten().rev();
-                    lines.extend(self.list("ui_tooltip_item_title_upgrades", upgrades));
-                    lines.extend(self.researches(b));
-                    lines.extend(self.given(&building.template));
-                    lines.extend(self.properties(building_holder(sim, b)));
-                }
-                lines.extend(self.faction(&building.template, building.owner));
-                (building.template.clone(), lines)
-            }
-            Says::Organization(r) => {
-                let organization = &sim.organizations[r];
-                let mut lines = vec![name(&organization.template)];
-                // What it's like now is told only of one in sight.
-                if self.sees(r) {
-                    let percent = (100.0 * organization.efficiency).round() as i32;
-                    let efficiency = match looks.said("ui_tooltip_attack_efficiency|d") {
-                        said if said.is_empty() => format!("{percent}%"),
-                        said => crate::messages::filled(&said, &[percent.to_string()]),
-                    };
-                    lines.push(row("ui_tooltip_item_title_attack_efficiency", efficiency));
-                    if organization.morale_max > 0.0 {
-                        let morale =
-                            format!("{:.0}/{:.0}", organization.morale, organization.morale_max);
-                        lines.push(row("ui_tooltip_item_title_morale", morale));
-                    }
-                    lines.extend(self.experience(r));
-                    if organization.unpacked_into.is_none() {
-                        let plain = (organization.units.iter())
-                            .map(|&u| sim.units[u].speed_max)
-                            .fold(f32::INFINITY, f32::min);
-                        lines.extend(self.speed(sim.unhurried_speed(r), plain));
-                    }
-                    lines.extend(self.economy(Status::Organization(r)));
-                    lines.extend(self.given(&organization.template));
-                    lines.extend(self.properties(Holder::Piece(Piece::Organization(r))));
-                }
-                (organization.template.clone(), lines)
-            }
-            Says::Flare(id) => {
-                let Some(flare) = sim.flare(id) else {
-                    return Vec::new();
-                };
-                (flare.template.clone(), vec![name(&flare.template)])
-            }
-            Says::Delivery(d) => {
-                let Some(delivery) = sim.deliveries.get(d) else {
-                    return Vec::new();
-                };
-                let mut lines = vec![name(&delivery.template)];
-                let dropping = || Some(&sim.organizations[delivery.organization?].template);
-                if let Some(cargo) = delivery.cargo().or_else(dropping) {
-                    lines.push(row("ui_tooltip_item_title_transport_cargo", name(cargo)));
-                }
-                (delivery.template.clone(), lines)
-            }
+        match says {
+            Says::Unit(u) => self.unit_tip(u),
+            Says::Building(b) => self.building_tip(b),
+            Says::Organization(r) => self.organization_tip(r),
+            Says::Flare(id) => self.flare_tip(id),
+            Says::Delivery(d) => self.delivery_tip(d),
             Says::Queued {
-                building: b,
+                building,
                 place,
                 held,
-            } => {
-                let building = &sim.buildings[b];
-                let Some(commission) = building.queue.get(place) else {
-                    return Vec::new();
-                };
-                let mut lines = vec![name(commission.template())];
-                // Only the first is under way.
-                let (now, _) = match place {
-                    0 => measure(sim, Fill::Progress(b)),
-                    _ => (0.0, 100.0),
-                };
-                if place == 0 || held {
-                    let done = format!("{}%", now as u32);
-                    lines.push(row("ui_tooltip_item_title_production_percentage", done));
-                }
-                if let (0, Some(pause)) = (place, &building.paused) {
-                    let why = match pause {
-                        Pause::Limit(_) => "ui_tooltip_queue_paused_unit_limit",
-                        Pause::Disabled => "ui_tooltip_queue_paused_disabled",
-                        Pause::Supply => "ui_tooltip_queue_paused_oos",
-                    };
-                    lines.push(String::new());
-                    lines.push(row("ui_tooltip_item_title_queue_paused", looks.said(why)));
-                }
-                lines.push(looks.said("ui_tooltip_production_queue_item_cancel"));
-                return lines;
-            }
-        };
-        lines.extend(self.described(&template));
+            } => self.queued_tip(building, place, held),
+        }
+    }
+
+    /// A unit's tooltip.
+    fn unit_tip(&self, u: usize) -> Vec<String> {
+        let sim = self.sim;
+        let unit = &sim.units[u];
+        let r = unit.organization;
+        let mut lines = vec![self.name(&unit.template)];
+        if let Some(plain) = unit.fighter.as_ref().map(|f| f.health) {
+            let (now, full) = measure(sim, Fill::Unit(u));
+            lines.push(self.health(now, full, plain));
+        }
+        // One that's dead says only what its template would.
+        if !unit.alive() {
+            lines.extend(self.speed(unit.speed_max, unit.speed_max));
+            lines.extend(self.given(&unit.template));
+        } else if self.fog.is_none_or(|f| f.lifted || f.shows_unit(u)) {
+            // Its regiment's, as units keep none of their own.
+            lines.extend(self.experience(r));
+            lines.extend(self.speed(sim.unit_speed(u), unit.speed_max));
+            lines.extend(self.economy(Status::Organization(r)));
+            lines.extend(self.given(&unit.template));
+            lines.extend(self.properties(Holder::Unit(u)));
+        }
+        if unit.alive() {
+            lines.extend(self.faction(&unit.template, sim.organizations[r].owner));
+        }
+        // A regiment's unit has no description; a lone one's is its own.
+        if lone(sim, r) {
+            lines.extend(self.described(&unit.template));
+        }
         lines
+    }
+
+    /// A building's tooltip.
+    fn building_tip(&self, b: usize) -> Vec<String> {
+        let sim = self.sim;
+        let building = &sim.buildings[b];
+        let remembered = self.fog.and_then(|f| f.remembered_health(b));
+        let (now, full) = remembered.unwrap_or_else(|| measure(sim, Fill::Building(b)));
+        let mut lines = vec![
+            self.name(&building.template),
+            self.health(now, full, building.fighter.health),
+        ];
+        let seen = self
+            .fog
+            .is_none_or(|f| f.building(b) == crate::fog::Look::Shown);
+        if seen {
+            if sim.supply_of(b).is_some_and(|s| s.relay) {
+                let (now, full) = measure(sim, Fill::Stockpile(b));
+                let stockpile = format!("{now:.0}/{full:.0}");
+                lines.push(self.row("ui_tooltip_item_title_supply_stockpile", stockpile));
+            }
+            lines.extend(self.economy(Status::Building(b)));
+            lines.extend(self.recruits(b));
+            let upgrades = self.looks.upgrades.get(&building.template);
+            let upgrades = upgrades.into_iter().flatten().rev();
+            lines.extend(self.list("ui_tooltip_item_title_upgrades", upgrades));
+            lines.extend(self.researches(b));
+            lines.extend(self.given(&building.template));
+            lines.extend(self.properties(building_holder(sim, b)));
+        }
+        lines.extend(self.faction(&building.template, building.owner));
+        lines.extend(self.described(&building.template));
+        lines
+    }
+
+    /// An organization's tooltip.
+    fn organization_tip(&self, r: usize) -> Vec<String> {
+        let (sim, looks) = (self.sim, self.looks);
+        let organization = &sim.organizations[r];
+        let mut lines = vec![self.name(&organization.template)];
+        // What it's like now is told only of one in sight.
+        if self.sees(r) {
+            let percent = (100.0 * organization.efficiency).round() as i32;
+            let efficiency = match looks.said("ui_tooltip_attack_efficiency|d") {
+                said if said.is_empty() => format!("{percent}%"),
+                said => crate::messages::filled(&said, &[percent.to_string()]),
+            };
+            lines.push(self.row("ui_tooltip_item_title_attack_efficiency", efficiency));
+            if organization.morale_max > 0.0 {
+                let morale = format!("{:.0}/{:.0}", organization.morale, organization.morale_max);
+                lines.push(self.row("ui_tooltip_item_title_morale", morale));
+            }
+            lines.extend(self.experience(r));
+            if organization.unpacked_into.is_none() {
+                let plain = (organization.units.iter())
+                    .map(|&u| sim.units[u].speed_max)
+                    .fold(f32::INFINITY, f32::min);
+                lines.extend(self.speed(sim.unhurried_speed(r), plain));
+            }
+            lines.extend(self.economy(Status::Organization(r)));
+            lines.extend(self.given(&organization.template));
+            lines.extend(self.properties(Holder::Piece(Piece::Organization(r))));
+        }
+        lines.extend(self.described(&organization.template));
+        lines
+    }
+
+    /// A flare's tooltip, empty once it's gone.
+    fn flare_tip(&self, id: u32) -> Vec<String> {
+        let Some(flare) = self.sim.flare(id) else {
+            return Vec::new();
+        };
+        let mut lines = vec![self.name(&flare.template)];
+        lines.extend(self.described(&flare.template));
+        lines
+    }
+
+    /// A delivery's tooltip, empty once it's gone.
+    fn delivery_tip(&self, d: usize) -> Vec<String> {
+        let sim = self.sim;
+        let Some(delivery) = sim.deliveries.get(d) else {
+            return Vec::new();
+        };
+        let mut lines = vec![self.name(&delivery.template)];
+        let dropping = || Some(&sim.organizations[delivery.organization?].template);
+        if let Some(cargo) = delivery.cargo().or_else(dropping) {
+            lines.push(self.row("ui_tooltip_item_title_transport_cargo", self.name(cargo)));
+        }
+        lines.extend(self.described(&delivery.template));
+        lines
+    }
+
+    /// The tooltip of what's at `place` in building `b`'s queue, which
+    /// gives no description.
+    fn queued_tip(&self, b: usize, place: usize, held: bool) -> Vec<String> {
+        let (sim, looks) = (self.sim, self.looks);
+        let building = &sim.buildings[b];
+        let Some(commission) = building.queue.get(place) else {
+            return Vec::new();
+        };
+        let mut lines = vec![self.name(commission.template())];
+        // Only the first is under way.
+        let (now, _) = match place {
+            0 => measure(sim, Fill::Progress(b)),
+            _ => (0.0, 100.0),
+        };
+        if place == 0 || held {
+            let done = format!("{}%", now as u32);
+            lines.push(self.row("ui_tooltip_item_title_production_percentage", done));
+        }
+        if let (0, Some(pause)) = (place, &building.paused) {
+            let why = match pause {
+                Pause::Limit(_) => "ui_tooltip_queue_paused_unit_limit",
+                Pause::Disabled => "ui_tooltip_queue_paused_disabled",
+                Pause::Supply => "ui_tooltip_queue_paused_oos",
+            };
+            lines.push(String::new());
+            lines.push(self.row("ui_tooltip_item_title_queue_paused", looks.said(why)));
+        }
+        lines.push(looks.said("ui_tooltip_production_queue_item_cancel"));
+        lines
+    }
+
+    /// A template's name in the game's words.
+    fn name(&self, template: &Id) -> String {
+        template_name(&self.looks.names, template.as_str())
     }
 
     /// `figure` in the colour for how `now` stands to its `plain` value:
