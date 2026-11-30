@@ -329,7 +329,7 @@ impl World {
             until,
             retry: ticks,
         };
-        for u in organization.units.clone() {
+        for &u in &organization.units {
             let unit = &mut self.units[u];
             unit.target = None;
             unit.closing = None;

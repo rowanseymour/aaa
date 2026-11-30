@@ -677,8 +677,7 @@ impl World {
                     unit.end_facing = facing;
                 }
                 None if held => {
-                    let units = self.organizations[organization].units.clone();
-                    for u in units {
+                    for &u in &self.organizations[organization].units {
                         self.units[u].halt();
                     }
                     return;

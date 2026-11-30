@@ -137,7 +137,7 @@ enum Asked<'a> {
 
 /// Each think's recruit goals, made afresh from the mood's requests.
 fn recruit(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
-    let ego = planner.ego().clone();
+    let ego = planner.held_ego();
     let world = picture.world;
     let recruiting = &ego.goal_engine.recruiting;
     let offers = offers(&ego, picture);
@@ -289,13 +289,12 @@ fn candidate(
     let mut score = cv * cv_mult + cv / offer.cost.max(1.0) * ratio_mult;
     score += offer.worth(ego, picture) * r.economic_value_multiplier;
     score += liking::priority(ego, picture, &offer.templates(), false);
-    let money = crate::economy::money(&world.rules.economy);
-    let now = world.balance(picture.player).net.get(money);
+    let now = picture.money_rate();
     let (_, after) = world.preview(
         picture.player,
         Change::Commission(offer.building, offer.organization),
     );
-    let after = after.net.get(money);
+    let after = after.net.get(crate::economy::money(&world.rules.economy));
     if after < r.insufficient_income_level {
         score -= r.insufficient_income_penalty;
     } else if after < now {
@@ -516,7 +515,7 @@ fn attach(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
 /// A goal for each region where it builds: the building worth most there
 /// that a builder of its own, not busy, can put up.
 fn construct(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
-    let ego = planner.ego().clone();
+    let ego = planner.held_ego();
     let c = &ego.goal_engine.construction;
     let world = picture.world;
     let builders: Vec<usize> = (picture.organizations.iter().copied())

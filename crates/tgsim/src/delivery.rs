@@ -797,7 +797,7 @@ impl World {
             (organization.hq, organization.arriving) = (hq, true);
             // With its aircraft, so out of supply from the start.
             organization.in_supply = false;
-            for u in organization.units.clone() {
+            for &u in &organization.units {
                 self.units[u].awaited = true;
             }
             self.deliveries[d].organization = Some(r);

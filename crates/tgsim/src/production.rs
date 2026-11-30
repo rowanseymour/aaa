@@ -203,7 +203,7 @@ impl World {
             return;
         }
         let leader = self.organizations[r].leader.unwrap_or(0);
-        for (p, u) in self.organizations[r].units.clone().into_iter().enumerate() {
+        for (p, &u) in self.organizations[r].units.iter().enumerate() {
             // Only those resupply can bring.
             let rate = self.rules.resupply_rates.get(&self.units[u].template);
             self.units[u].awaited = p != leader && rate.is_some_and(|&r| r > 0.0);

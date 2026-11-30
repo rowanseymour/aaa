@@ -495,7 +495,7 @@ pub(super) fn react(planner: &mut Planner, world: &World, player: u32) -> Vec<Co
     fighting.sort_unstable();
     let mut orders = retreats(planner, world, player, &fighting);
     // Back to the fight once healed.
-    let ego = planner.ego().clone();
+    let ego = planner.ego();
     let critical = ego.goal_engine.recover.critical_morale;
     let most_health = ego.reactive_ai.unit_retreat_max_health;
     planner.retreating.retain(|&r| {

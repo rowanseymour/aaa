@@ -341,7 +341,7 @@ impl World {
         // Any other order is a new one for its members, which bombarding
         // gives way to, whether or not it sends them anywhere.
         if let (Some(r), false) = (steering, bombard) {
-            for u in self.organizations[r].units.clone() {
+            for &u in &self.organizations[r].units {
                 self.units[u].shelling = None;
             }
         }

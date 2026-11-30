@@ -1137,7 +1137,7 @@ impl World {
             }
             Thing::Organization(r) => {
                 self.organizations[r].struck = None;
-                for u in self.organizations[r].units.clone() {
+                for &u in &self.organizations[r].units {
                     self.units[u].struck = None;
                 }
                 self.destroy(r);

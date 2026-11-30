@@ -800,24 +800,19 @@ impl World {
         }
     }
 
-    /// The plane at `u`'s weapons, and the range of its longest.
-    fn plane_weapons(&self, u: usize) -> (Vec<(usize, &Weapon)>, f32) {
+    /// The plane at `u`'s weapons.
+    fn plane_weapons(&self, u: usize) -> impl Iterator<Item = &Weapon> + '_ {
         let weapons = self.units[u]
             .fighter
             .as_ref()
             .map_or(&[][..], |f| &f.weapons);
-        let had: Vec<_> = (weapons.iter().enumerate())
-            .filter(|(_, w)| self.has(u, w))
-            .collect();
-        let longest = had.iter().map(|(_, w)| w.range).fold(0.0, f32::max);
-        (had, longest)
+        weapons.iter().filter(move |w| self.has(u, w))
     }
 
     /// Whether the plane of sortie `s` can still use any of its weapons.
     fn has_load(&self, s: usize, u: usize) -> bool {
         let mana = self.sorties[s].mana;
-        let (weapons, _) = self.plane_weapons(u);
-        weapons.iter().any(|(_, w)| w.mana_cost <= mana)
+        self.plane_weapons(u).any(|w| w.mana_cost <= mana)
     }
 
     /// Whether the plane at `u` of sortie `s`'s side can attack `t`.
@@ -829,10 +824,7 @@ impl World {
             player: self.sorties[s].owner,
             thing: Some(Target::Unit(u)),
         };
-        let (weapons, _) = self.plane_weapons(u);
-        weapons
-            .iter()
-            .any(|(_, w)| self.reaches(user, &w.targets, t))
+        (self.plane_weapons(u)).any(|w| self.reaches(user, &w.targets, t))
     }
 
     /// The thing sortie `s`'s plane, at `u`, attacks of `piece`: the one
@@ -967,7 +959,7 @@ impl World {
     /// straight ahead, and a turn away to one side to come round again.
     /// Whether the pass ended with this tick.
     fn make_pass(&mut self, s: usize, u: usize, aim: [f32; 2]) -> bool {
-        let (_, longest) = self.plane_weapons(u);
+        let longest = self.plane_weapons(u).map(|w| w.range).fold(0.0, f32::max);
         let standoff = STANDOFF * longest;
         let full = self.operational_height(&self.sorties[s].template);
         let half = full / 2.0;

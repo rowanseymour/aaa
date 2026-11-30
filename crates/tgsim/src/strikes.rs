@@ -107,7 +107,7 @@ impl World {
             // What it's on counts only while it's still there.
             let on = s.on.filter(|&on| self.whereabouts(on).is_some());
             let strike = match self.rules.operations.get(&s.operation) {
-                Some(Operation::Strike(strike)) => strike.clone(),
+                Some(Operation::Strike(strike)) => strike,
                 Some(Operation::Enchant(e)) => {
                     let e = e.clone();
                     if on.is_none_or(|on| self.enchantable(s.by, &e, on)) {
@@ -120,7 +120,7 @@ impl World {
             if on.is_some_and(|on| !self.strikes_piece(s.by, &strike.targets, on)) {
                 continue;
             }
-            let hit = self.blast(s.by, &strike, s.at, hits);
+            let hit = self.blast(s.by, strike, s.at, hits);
             if let Some(a) = strike.affliction.clone() {
                 for u in hit {
                     let kind = a.kind.as_ref();
