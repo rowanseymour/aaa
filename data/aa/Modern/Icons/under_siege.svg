@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Under siege: a city wall with red arrows striking it, over a light diamond. -->
+  <polygon fill="none" stroke="#1c1a10" stroke-width="4.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/><polygon fill="none" stroke="#ecebe2" stroke-width="2" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <g stroke="#1c1a10" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke"><path fill="#c8c0a8" d="M14,48 L14,30 L19,30 L19,34 L24,34 L24,30 L29,30 L29,34 L35,34 L35,30 L40,30 L40,34 L45,34 L45,30 L50,30 L50,48 Z"/></g><g stroke="#d8402e" stroke-width="3" stroke-linecap="round" fill="none"><path d="M14,12 L24,24 M32,9 L32,24 M50,12 L40,24"/></g><g fill="#d8402e"><path d="M24,24 L18,22 L22,18 Z M32,26 L29,20 L35,20 Z M40,24 L42,18 L46,22 Z"/></g>
+</svg>
