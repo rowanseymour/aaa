@@ -424,11 +424,6 @@ impl World {
     pub(crate) fn researched(&mut self, building: usize, item: &Research) {
         let player = self.buildings[building].owner;
         let technology = item.technology.clone();
-        let held = Held {
-            property: technology.clone(),
-            until: KEPT,
-            by: None,
-        };
         self.notices.push(Notice::Researched {
             player,
             building,
@@ -439,7 +434,11 @@ impl World {
             Grant::Side => {
                 self.add_grant(player, technology, Source::Given);
             }
-            Grant::Building => self.buildings[building].properties.push(held),
+            Grant::Building => self.buildings[building].properties.push(Held {
+                property: technology,
+                until: KEPT,
+                by: None,
+            }),
             // No building belongs to a settlement, so there's none to have
             // it.
             Grant::Settlement => {}

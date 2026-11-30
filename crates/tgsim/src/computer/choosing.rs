@@ -183,6 +183,19 @@ impl<'p, 'w> Board<'p, 'w> {
         self.units[self.slot[&r]].strength
     }
 
+    /// Goal `g`'s worth carried out by the best one of `set`, each starting
+    /// from what `base` makes of how it fits.
+    fn best_single(&self, g: usize, set: &[Member], base: impl Fn(&Fit) -> f32) -> f32 {
+        let ego = self.planner.ego();
+        (set.iter())
+            .map(|&r| {
+                let fit = self.fit(g, r);
+                let travel = liking::travel_factor(ego, fit.seconds);
+                (base(&fit) + fit.value) * fit.multiplier * travel
+            })
+            .fold(0.0, f32::max)
+    }
+
     /// Goal `g`'s worth with the units `set` on it.
     fn worth(&self, g: usize, set: &[Member]) -> f32 {
         let goal = &self.goals[g];
@@ -198,24 +211,15 @@ impl<'p, 'w> Board<'p, 'w> {
             // Its one bombarder's worth grows with its strength.
             Work::Bombard { .. } => {
                 let balancing = ego.goal_engine.combat.bombardement.balancing_constant;
-                (set.iter())
-                    .map(|&r| {
-                        let fit = self.fit(g, r);
-                        let travel = liking::travel_factor(ego, fit.seconds);
-                        let scaled = goal.priority * fit.combat / balancing.max(f32::MIN_POSITIVE);
-                        (scaled + fit.value) * fit.multiplier * travel
-                    })
-                    .fold(0.0, f32::max)
+                self.best_single(g, set, |fit| {
+                    goal.priority * fit.combat / balancing.max(f32::MIN_POSITIVE)
+                })
             }
             // What one unit alone carries out is worth what the best on it
             // makes it.
-            Work::Explore { .. } | Work::AirAttack { .. } => (set.iter())
-                .map(|&r| {
-                    let fit = self.fit(g, r);
-                    let travel = liking::travel_factor(ego, fit.seconds);
-                    (goal.priority + fit.value) * fit.multiplier * travel
-                })
-                .fold(0.0, f32::max),
+            Work::Explore { .. } | Work::AirAttack { .. } => {
+                self.best_single(g, set, |_| goal.priority)
+            }
             Work::Force { strength, .. } => {
                 if set.is_empty() {
                     return 0.0;

@@ -51,17 +51,20 @@ pub(super) fn priority(ego: &Ego, picture: &Picture, templates: &[&Id], existing
     let world = picture.world;
     let entries = &ego.goal_engine.actor_priority;
     (entries.iter())
-        .filter(|e| {
-            matches(
-                world,
-                templates,
-                e.actor_ids.as_ref(),
-                e.property_ids.as_ref(),
-            )
-        })
+        .filter(|e| applies(world, templates, e))
         .map(|e| entry_priority(e, picture, templates, existing))
         .max_by(f32::total_cmp)
         .unwrap_or(0.0)
+}
+
+/// Whether the priority entry `e` is for a thing made of `templates`.
+fn applies(world: &World, templates: &[&Id], e: &ActorPriority) -> bool {
+    matches(
+        world,
+        templates,
+        e.actor_ids.as_ref(),
+        e.property_ids.as_ref(),
+    )
 }
 
 fn entry_priority(e: &ActorPriority, picture: &Picture, templates: &[&Id], existing: bool) -> f32 {
@@ -84,14 +87,7 @@ fn entry_priority(e: &ActorPriority, picture: &Picture, templates: &[&Id], exist
 pub(super) fn most_per_think(ego: &Ego, world: &World, templates: &[&Id]) -> u32 {
     let engine = &ego.goal_engine;
     let set = (engine.actor_priority.iter())
-        .filter(|e| {
-            matches(
-                world,
-                templates,
-                e.actor_ids.as_ref(),
-                e.property_ids.as_ref(),
-            )
-        })
+        .filter(|e| applies(world, templates, e))
         .map(|e| e.max_recruited_per_think)
         .find(|&m| m > 0);
     set.unwrap_or(engine.default_max_recruited_per_think)
@@ -107,7 +103,6 @@ pub(super) fn worth(
     unpacks: Option<&Id>,
     combat_value: f32,
 ) -> f32 {
-    let v = &ego.goal_engine.actor_value;
     let own: Vec<&Id> = (templates.iter().copied())
         .filter(|t| Some(*t) != unpacks)
         .collect();
@@ -117,7 +112,7 @@ pub(super) fn worth(
     if let Some(building) = unpacks {
         economic = economic.max(self::economic(ego, picture.world, balance, &[building]));
     }
-    (economic + combat_value * v.military_cv_mult) * v.scaling_mult
+    scaled(ego, economic, combat_value)
 }
 
 /// A thing of `template`'s worth to a side whose economy stands at
@@ -129,8 +124,16 @@ pub(super) fn worth_to(
     template: &Id,
     combat_value: f32,
 ) -> f32 {
+    scaled(
+        ego,
+        economic(ego, world, balance, &[template]),
+        combat_value,
+    )
+}
+
+/// A thing's `economic` worth and its strength together, scaled.
+fn scaled(ego: &Ego, economic: f32, combat_value: f32) -> f32 {
     let v = &ego.goal_engine.actor_value;
-    let economic = economic(ego, world, balance, &[template]);
     (economic + combat_value * v.military_cv_mult) * v.scaling_mult
 }
 
