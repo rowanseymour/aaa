@@ -871,6 +871,8 @@ fn with_flares(mut w: World) -> World {
         ("attack_location_flare", "kill", false),
         ("defend_actor_flare", "guard", true),
         ("defend_location_flare", "guard", false),
+        ("build_actor_flare", "construct", true),
+        ("build_location_flare", "construct", false),
     ] {
         w.rules.flares.insert(id.into(), flare(command, on_thing));
     }
@@ -1104,4 +1106,97 @@ fn an_attack_flare_on_a_building_has_it_bombarded() {
     w.apply(1, flare("team_attack", None, on)).unwrap();
     let orders = planner(vec![ego]).think(&w, 1);
     assert_eq!(bombards(&orders), [&shell], "{orders:?}");
+}
+
+/// A mood that drops recover goals below 1000 before weighing them.
+fn recovers_only_above_1000() -> Ego {
+    let mut ego = mood();
+    ego.goal_engine.goal_priority.push(GoalPriority {
+        goal_ids: Some(Id::from("RECOVER")),
+        minimum: 1000.0,
+        ..Default::default()
+    });
+    ego
+}
+
+/// [`testing::division`] with player 1's second regiment out of supply
+/// at `health` of its whole, flared by its side for building.
+fn hurt_and_flared(health: f32) -> World {
+    let mut w = with_flares(testing::division());
+    halves(&mut w);
+    rate(&mut w, "soldier", 50.0);
+    let c = 1;
+    for u in w.organizations[c].units.clone() {
+        w.units[u].position = [70.0, 70.0];
+        w.units[u].health = health * w.max_health(u);
+    }
+    w.organizations[c].position = [70.0, 70.0];
+    testing::run(&mut w, 1.0);
+    let on = crate::FlareAim::Thing(crate::Piece::Organization(c));
+    w.apply(1, flare("team_build", None, on)).unwrap();
+    w
+}
+
+fn runs(orders: &[Command], r: usize) -> bool {
+    (orders.iter()).any(|o| matches!(*o, Command::Run { organization, .. } if organization == r))
+}
+
+#[test]
+fn a_build_flare_on_a_hurt_unit_sends_it_to_recover() {
+    let w = hurt_and_flared(0.3);
+    let mut unflared = w.clone();
+    unflared.flares.clear();
+    let orders = planner(vec![recovers_only_above_1000()]).think(&unflared, 1);
+    assert!(!runs(&orders, 1), "{orders:?}");
+    let orders = planner(vec![recovers_only_above_1000()]).think(&w, 1);
+    assert!(runs(&orders, 1), "{orders:?}");
+}
+
+#[test]
+fn a_build_flare_alone_gives_no_recover_goal() {
+    // Hurt, but not enough to want to recover.
+    let w = hurt_and_flared(0.6);
+    assert_eq!(w.flares.len(), 1);
+    let orders = planner(vec![mood()]).think(&w, 1);
+    assert!(!runs(&orders, 1), "{orders:?}");
+}
+
+/// Player 1's engineer of [`crate::construction::tests::engineers`],
+/// with a house of its own beside it, in halves of the map.
+fn builder() -> World {
+    let mut w = with_flares(crate::construction::tests::engineers());
+    w.add_buildings(&[testing::building(9, 1, [15.0, 15.0])]);
+    halves(&mut w);
+    w
+}
+
+fn builds(orders: &[Command]) -> bool {
+    (orders.iter()).any(|o| matches!(o, Command::Build { .. }))
+}
+
+#[test]
+fn a_build_flare_on_a_place_raises_building_in_its_region() {
+    let mut w = builder();
+    let mut ego = mood();
+    ego.goal_engine.actor_priority.push(ActorPriority {
+        actor_ids: Some(Id::from("bunker")),
+        value: 100.0,
+        ..Default::default()
+    });
+    ego.goal_engine.goal_priority.push(GoalPriority {
+        goal_ids: Some(Id::from("CONSTRUCT")),
+        minimum: 1000.0,
+        ..Default::default()
+    });
+    let orders = planner(vec![ego.clone()]).think(&w, 1);
+    assert!(!builds(&orders), "{orders:?}");
+    // In the other half, it adds nothing here.
+    let away = crate::FlareAim::Place([60.0, 20.0]);
+    w.apply(1, flare("team_build", None, away)).unwrap();
+    let orders = planner(vec![ego.clone()]).think(&w, 1);
+    assert!(!builds(&orders), "{orders:?}");
+    let here = crate::FlareAim::Place([20.0, 20.0]);
+    w.apply(1, flare("team_build", None, here)).unwrap();
+    let orders = planner(vec![ego]).think(&w, 1);
+    assert!(builds(&orders), "{orders:?}");
 }
