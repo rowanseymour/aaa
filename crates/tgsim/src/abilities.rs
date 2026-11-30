@@ -80,13 +80,7 @@ impl World {
         (fighter.weapons.iter())
             .map(|w| {
                 let projectile = w.projectile.is_some() || w.flight.is_some();
-                w.range
-                    + if projectile {
-                        boost.projectile_range
-                    } else {
-                        0.0
-                    }
-                    + if w.bombard { boost.bombard_range } else { 0.0 }
+                crate::value::boosted_range(w.range, projectile, w.bombard, &boost)
             })
             .collect()
     }

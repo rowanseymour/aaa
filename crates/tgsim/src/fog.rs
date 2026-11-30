@@ -397,11 +397,7 @@ impl crate::hash::Digest for SideFog {
     }
 }
 
-impl crate::hash::Digest for FogSetting {
-    fn digest(&self, h: &mut crate::hash::Hasher) {
-        (*self as u8).digest(h);
-    }
-}
+crate::hash::digest_fieldless!(FogSetting);
 
 #[cfg(test)]
 mod tests {

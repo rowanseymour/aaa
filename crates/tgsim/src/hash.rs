@@ -56,6 +56,18 @@ macro_rules! digest {
 }
 pub(crate) use digest;
 
+/// Digests fieldless enums by their discriminants.
+macro_rules! digest_fieldless {
+    ($($ty:ty),* $(,)?) => {$(
+        impl $crate::hash::Digest for $ty {
+            fn digest(&self, h: &mut $crate::hash::Hasher) {
+                $crate::hash::Digest::digest(&(*self as u8), h);
+            }
+        }
+    )*};
+}
+pub(crate) use digest_fieldless;
+
 macro_rules! digest_numbers {
     ($($ty:ty),*) => {$(
         impl Digest for $ty {

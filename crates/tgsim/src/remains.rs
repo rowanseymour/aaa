@@ -108,17 +108,7 @@ impl World {
         let death = match kept.as_slice() {
             [] => None,
             [one] => Some(one.clone()),
-            _ => {
-                let total: f32 = kept.iter().map(|d| d.weight.max(0.0)).sum();
-                let mut at = self.chance() * total;
-                (kept.iter())
-                    .find(|d| {
-                        at -= d.weight.max(0.0);
-                        at < 0.0
-                    })
-                    .or(kept.last())
-                    .cloned()
-            }
+            _ => crate::pick_weighted(&kept, |d| d.weight, self.chance()).cloned(),
         };
         let Some(death) = death else {
             if now {

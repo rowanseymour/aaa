@@ -1137,7 +1137,7 @@ impl World {
             }
             Thing::Organization(r) => {
                 self.organizations[r].struck = None;
-                for u in self.organizations[r].units.clone() {
+                for &u in &self.organizations[r].units {
                     self.units[u].struck = None;
                 }
                 self.destroy(r);
@@ -1178,15 +1178,7 @@ impl World {
         };
         let mut removed = false;
         for u in units {
-            let unit = &mut self.units[u];
-            if unit.alive() {
-                unit.left = Some(crate::Left::Disbanded(ticks));
-                unit.besieged = None;
-                unit.target = None;
-                unit.halt();
-                unit.speed = 0.0;
-                removed = true;
-            }
+            removed |= self.units[u].disband(ticks);
         }
         removed
     }

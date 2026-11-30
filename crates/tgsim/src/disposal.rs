@@ -1,7 +1,7 @@
 //! Getting rid of what a side owns: disbanding organizations and trucks, and
 //! selling buildings.
 
-use crate::{Left, Notice, Piece, Refused, State, World};
+use crate::{Notice, Piece, Refused, State, World};
 
 impl World {
     /// Whether an organization is a lone unit, as a depot's truck is,
@@ -55,15 +55,8 @@ impl World {
             self.detach_all(hq);
         }
         let ticks = self.ticks;
-        for u in self.organizations[organization].units.clone() {
-            let unit = &mut self.units[u];
-            if unit.alive() {
-                unit.left = Some(Left::Disbanded(ticks));
-                unit.besieged = None;
-                unit.target = None;
-                unit.halt();
-                unit.speed = 0.0;
-            }
+        for &u in &self.organizations[organization].units {
+            self.units[u].disband(ticks);
         }
         let r = &mut self.organizations[organization];
         r.engaged.clear();

@@ -378,10 +378,7 @@ fn recover_order(planner: &mut Planner, picture: &Picture, r: usize) -> Option<C
                 let building = &world.buildings[b];
                 building.standing()
                     && !picture.enemy_of(building.owner)
-                    && matches!(
-                        world.sides.relation(picture.player, building.owner),
-                        tgmap::Relation::Itself | tgmap::Relation::Ally
-                    )
+                    && world.sides.friendly(picture.player, building.owner)
             })
             .filter_map(|b| Some((b, world.supply_range(b)?)))
             .collect();
@@ -498,7 +495,7 @@ pub(super) fn react(planner: &mut Planner, world: &World, player: u32) -> Vec<Co
     fighting.sort_unstable();
     let mut orders = retreats(planner, world, player, &fighting);
     // Back to the fight once healed.
-    let ego = planner.ego().clone();
+    let ego = planner.ego();
     let critical = ego.goal_engine.recover.critical_morale;
     let most_health = ego.reactive_ai.unit_retreat_max_health;
     planner.retreating.retain(|&r| {

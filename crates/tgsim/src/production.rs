@@ -118,8 +118,7 @@ impl World {
     fn lone_spots(&self, b: usize, shape: Option<tgmap::Shape>) -> Vec<([f32; 2], [f32; 2])> {
         let building = &self.buildings[b];
         let (at, facing) = (building.position, building.facing);
-        let own = (building.obstacle.as_ref()).map_or(0.0, |o| bounding_radius(o.shape));
-        let reach = own + shape.map_or(0.0, bounding_radius);
+        let reach = building.radius() + shape.map_or(0.0, bounding_radius);
         let step = self.rules.recruit_search_step;
         let along = libm::atan2f(facing[1], facing[0]);
         let off = |turn: f32| {
@@ -179,11 +178,7 @@ impl World {
         // leader's way at the start point.
         let start = std::iter::once(at);
         self.first_clear(start, facing, shape, &self.blocking_but(Some(centre)))?;
-        let reach = b
-            .obstacle
-            .as_ref()
-            .map_or(0.0, |o| bounding_radius(o.shape))
-            + spread_of(&organization);
+        let reach = b.radius() + spread_of(&organization);
         let count = (reach / RING_STEP).ceil().max(1.0) as u32;
         let around = rings_round(at, facing, RING_STEP, count);
         // With nowhere clear round it, it's still made at the start point.
@@ -208,7 +203,7 @@ impl World {
             return;
         }
         let leader = self.organizations[r].leader.unwrap_or(0);
-        for (p, u) in self.organizations[r].units.clone().into_iter().enumerate() {
+        for (p, &u) in self.organizations[r].units.iter().enumerate() {
             // Only those resupply can bring.
             let rate = self.rules.resupply_rates.get(&self.units[u].template);
             self.units[u].awaited = p != leader && rate.is_some_and(|&r| r > 0.0);

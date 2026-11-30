@@ -126,6 +126,20 @@ impl Wanted {
     }
 }
 
+/// A planner's mood, from [`Planner::held_ego`].
+pub(super) struct HeldEgo {
+    profile: Arc<Profile>,
+    mood: usize,
+}
+
+impl std::ops::Deref for HeldEgo {
+    type Target = Ego;
+
+    fn deref(&self) -> &Ego {
+        &self.profile.moods[self.mood]
+    }
+}
+
 /// A computer player that plays by a profile from the data.
 pub struct Planner {
     profile: Arc<Profile>,
@@ -249,6 +263,15 @@ impl Planner {
         &self.profile.moods[self.mood]
     }
 
+    /// The mood it's in, held apart from it so it can change while that's
+    /// read.
+    pub(super) fn held_ego(&self) -> HeldEgo {
+        HeldEgo {
+            profile: self.profile.clone(),
+            mood: self.mood,
+        }
+    }
+
     /// The id of the mood it's in.
     pub fn mood(&self) -> Option<&Id> {
         self.profile.moods.get(self.mood)?.ids.as_ref()
@@ -348,8 +371,8 @@ impl Planner {
     /// Changes each goal's priority by its mood's weights and adds its
     /// random amount, dropping the idle, highest first.
     fn weigh(&mut self, goals: &mut Vec<Goal>) {
-        let settings = self.ego().goal_engine.general_settings.clone();
-        let engine = self.ego().goal_engine.clone();
+        let ego = self.held_ego();
+        let (engine, settings) = (&ego.goal_engine, &ego.goal_engine.general_settings);
         goals.retain(|g| g.priority > 0.0);
         for goal in goals.iter_mut() {
             let weights = engine.weights(goal.kind);

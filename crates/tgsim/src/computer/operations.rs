@@ -269,7 +269,7 @@ impl Weighing<'_, '_> {
         let world = self.world();
         let owner = self.owner(t);
         let relation = world.sides.relation(self.picture.player, owner);
-        let friendly = matches!(relation, Relation::Itself | Relation::Ally);
+        let friendly = crate::friendly(relation);
         let sided = req.must_be_friendly || req.must_be_enemy || req.must_be_owned;
         if !sided && world.sides.player(owner).is_none() {
             return false;
@@ -479,8 +479,7 @@ impl Weighing<'_, '_> {
                         let owner = self.owner(t);
                         let relation = world.sides.relation(player, owner);
                         (tally.consider_owned && owner == player)
-                            || (tally.consider_friendly
-                                && matches!(relation, Relation::Itself | Relation::Ally))
+                            || (tally.consider_friendly && crate::friendly(relation))
                             || (tally.consider_enemy && relation == Relation::Enemy)
                     })
                     .collect()

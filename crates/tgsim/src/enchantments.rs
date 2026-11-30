@@ -7,7 +7,7 @@ use crate::combat::{Hit, caught, damage, resistance};
 use crate::strikes::Incoming;
 use crate::supply::on_beat;
 use crate::targets::{Thing, User};
-use crate::{Held, Piece, Refused, Relation, Target, World, bounding_radius, ticks_in};
+use crate::{Held, Piece, Refused, Target, World, bounding_radius, ticks_in};
 
 impl World {
     /// Carries out `player`'s enchantment `operation`, aimed at `at` or
@@ -128,13 +128,11 @@ impl World {
     /// nearest by their middles where it works on only so many.
     fn enchanted(&self, player: u32, e: &Enchantment, at: [f32; 2]) -> Vec<Thing> {
         let user = User::side(player);
-        let regiments = (0..self.organizations.len())
-            .filter(|&r| !self.destroyed(r))
-            .map(|r| {
-                let kind = self.rules.kinds.get(&self.organizations[r].template);
-                let radius = kind.map_or(0.0, |k| bounding_radius(k.soft));
-                (Thing::Organization(r), self.leader_position(r), radius)
-            });
+        let regiments = self.remaining_organizations().map(|r| {
+            let kind = self.rules.kinds.get(&self.organizations[r].template);
+            let radius = kind.map_or(0.0, |k| bounding_radius(k.soft));
+            (Thing::Organization(r), self.leader_position(r), radius)
+        });
         let others = (self.soft_circles(self.targets())).map(|(t, at, r)| (Thing::from(t), at, r));
         let fits = |t| self.reaches(user, &e.targets, t);
         let caught = caught(at, e.area, e.max_targets, regiments.chain(others), fits);
@@ -183,12 +181,7 @@ impl World {
     /// immune to.
     fn keeps_off(&self, player: u32, kind: Option<&Id>, t: Thing) -> bool {
         let owner = self.thing_owner(t);
-        let friendly = owner.is_some_and(|o| {
-            matches!(
-                self.sides.relation(player, o),
-                Relation::Itself | Relation::Ally
-            )
-        });
+        let friendly = owner.is_some_and(|o| self.sides.friendly(player, o));
         !friendly && kind.is_some_and(|k| self.thing_effect(t).immune_to(k))
     }
 

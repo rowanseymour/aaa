@@ -215,8 +215,7 @@ impl World {
     /// [sustaining](crate::Rules::sustaining) template.
     fn sustained(&self) -> BTreeSet<u32> {
         let sustaining = &self.rules.sustaining;
-        let organizations = (0..self.organizations.len())
-            .filter(|&r| !self.destroyed(r))
+        let organizations = (self.remaining_organizations())
             .filter(|&r| !self.lone(r) || sustaining.contains(&self.organizations[r].template))
             .map(|r| self.organizations[r].owner);
         let buildings = (self.buildings.iter())

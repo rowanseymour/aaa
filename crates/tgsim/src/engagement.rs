@@ -6,8 +6,8 @@ use tgmap::{Tile, Zone};
 
 use crate::supply::on_beat;
 use crate::{
-    CONTACT, Order, PURSUIT_DRIFT, PURSUIT_REACH, Piece, Relation, SECOND, Step, TICK, Target,
-    Unreached, World, heading, squared_distance, within, within_strictly,
+    CONTACT, Order, PURSUIT_DRIFT, Piece, Relation, SECOND, Step, TICK, Target, Unreached, World,
+    heading, squared_distance, within, within_strictly,
 };
 
 /// How far a unit that found no way to its target has to move for it to
@@ -305,14 +305,14 @@ impl World {
     }
 
     /// Moves an organization that isn't engaged on after the enemy organization
-    /// `e` it's pursuing: engaging it once it's in [`PURSUIT_REACH`], else
+    /// `e` it's pursuing: engaging it once it's in [`PURSUIT_REACH`](crate::PURSUIT_REACH), else
     /// turning after it as it gets away, and giving up where it stops short of
     /// it.
     fn pursue(&mut self, r: usize, e: usize) {
         if self.destroyed(r) {
             return;
         }
-        let reach = PURSUIT_REACH * self.organizations[r].control(&self.rules.guard_rules);
+        let reach = self.reach_of(r);
         let zone = self.control_zone(r);
         let in_control = (self.survivors(e)).any(|u| self.in_zone(&zone, Target::Unit(u)));
         if in_control && within(self.centre(r), self.centre(e), reach) {
@@ -378,7 +378,7 @@ impl World {
     }
 
     /// The tiles within an organization's control range of where it stands.
-    fn control_zone(&self, r: usize) -> Zone {
+    pub(crate) fn control_zone(&self, r: usize) -> Zone {
         let reach = self.organizations[r].control(&self.rules.guard_rules);
         self.pathing.zone(self.centre(r), reach)
     }

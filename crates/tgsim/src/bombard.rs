@@ -408,7 +408,7 @@ impl World {
                 organization: r,
             });
         }
-        for u in self.organizations[r].units.clone() {
+        for &u in &self.organizations[r].units {
             let unit = &mut self.units[u];
             if unit
                 .shelling

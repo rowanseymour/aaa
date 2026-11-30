@@ -1,8 +1,6 @@
 //! Organizations keeping a post, at a place or beside what they guard.
 
-use crate::{
-    Guard, Order, Organization, Piece, Step, World, bounding_radius, distance, heading, within,
-};
+use crate::{Guard, Order, Organization, Piece, Step, World, distance, heading, within};
 
 /// How far what an organization guards moves its post before the organization
 /// follows.
@@ -51,10 +49,7 @@ impl World {
     fn post_beside(&self, organization: usize, piece: Piece, away: [f32; 2]) -> [f32; 2] {
         let radius = match piece {
             Piece::Organization(_) => 0.0,
-            Piece::Building(b) => {
-                let shape = self.buildings[b].obstacle.as_ref().map(|o| o.shape);
-                shape.map_or(0.0, bounding_radius)
-            }
+            Piece::Building(b) => self.buildings[b].radius(),
         };
         let off = radius + self.organizations[organization].control_range / 2.0;
         let [x, y] = self.middle(piece);

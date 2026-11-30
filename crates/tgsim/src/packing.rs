@@ -157,7 +157,7 @@ impl World {
             .filter(|&u| self.units[u].fighter.is_some())
             .map(|u| self.units[u].health / self.max_health(u))
             .fold(1.0_f32, f32::min);
-        for u in self.organizations[r].units.clone() {
+        for &u in &self.organizations[r].units {
             let unit = &mut self.units[u];
             if unit.alive() {
                 unit.left = Some(Left::Unpacked(self.ticks));

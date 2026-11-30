@@ -127,13 +127,10 @@ impl World {
             let logistics = self.logistics_of(&self.organizations[r].template);
             logistics.is_some_and(|l| l.attachments.is_none())
         };
-        (0..self.organizations.len())
+        self.remaining_organizations()
             .filter(|&r| {
                 let organization = &self.organizations[r];
-                organization.owner == player
-                    && organization.hq.is_none()
-                    && organizational(r)
-                    && !self.destroyed(r)
+                organization.owner == player && organization.hq.is_none() && organizational(r)
             })
             .collect()
     }
@@ -153,8 +150,8 @@ impl World {
 
     /// The organizations attached to the HQ `hq`, by index.
     pub fn attached(&self, hq: u32) -> impl Iterator<Item = usize> + '_ {
-        (0..self.organizations.len())
-            .filter(move |&r| self.organizations[r].hq == Some(hq) && !self.destroyed(r))
+        self.remaining_organizations()
+            .filter(move |&r| self.organizations[r].hq == Some(hq))
     }
 
     /// How many more organizations an HQ can take: its places less those
