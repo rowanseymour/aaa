@@ -1048,3 +1048,57 @@ fn it_goes_to_defend_its_building_when_an_enemy_hits_it() {
     let orders = p.think(&w, 1);
     assert!(defends(&orders), "{orders:?}");
 }
+
+#[test]
+fn an_attack_flare_on_a_target_draws_its_air_attack() {
+    use crate::Piece;
+    let mut w = with_flares(airfield(60.0));
+    let mut other = w.buildings[2].clone();
+    other.position = [80.0, 90.0];
+    w.buildings.push(other);
+    let struck = |w: &World| -> Vec<Option<Piece>> {
+        let orders = planner(vec![likes_houses()]).think(w, 1);
+        (air_attacks(&orders).into_iter())
+            .map(|c| match c {
+                Command::AirAttack { on, .. } => *on,
+                _ => unreachable!(),
+            })
+            .collect()
+    };
+    assert_eq!(struck(&w), [Some(Piece::Building(2))]);
+    let on = crate::FlareAim::Thing(Piece::Building(3));
+    w.apply(1, flare("team_attack", None, on)).unwrap();
+    assert_eq!(struck(&w), [Some(Piece::Building(3))]);
+}
+
+#[test]
+fn an_attack_flare_doesnt_make_an_air_attack_of_a_target_worth_none() {
+    use crate::Piece;
+    // Whole, alone and in no region it attacks.
+    let mut w = with_flares(airfield(100.0));
+    let on = crate::FlareAim::Thing(Piece::Building(2));
+    w.apply(1, flare("team_attack", None, on)).unwrap();
+    let orders = planner(vec![likes_houses()]).think(&w, 1);
+    assert_eq!(air_attacks(&orders), [] as [&Command; 0], "{orders:?}");
+}
+
+#[test]
+fn an_attack_flare_on_a_building_has_it_bombarded() {
+    use crate::{Piece, Shelled};
+    let mut w = with_flares(mortar_and_house(50.0));
+    w.buildings[0].position = [50.0, 10.0];
+    let mut ego = likes_houses();
+    ego.goal_engine.combat.attack_commit_distance = 0;
+    // Out of any fight, the house isn't worth shelling.
+    ego.goal_engine.combat.bombardement.unengaged_target_multiplier = 0.0;
+    let shell = Command::Bombard {
+        organization: 0,
+        target: Shelled::Thing(Piece::Building(0)),
+    };
+    let orders = planner(vec![ego.clone()]).think(&w, 1);
+    assert_eq!(bombards(&orders), [] as [&Command; 0], "{orders:?}");
+    let on = crate::FlareAim::Thing(Piece::Building(0));
+    w.apply(1, flare("team_attack", None, on)).unwrap();
+    let orders = planner(vec![ego]).think(&w, 1);
+    assert_eq!(bombards(&orders), [&shell], "{orders:?}");
+}

@@ -4,6 +4,7 @@
 use tgmap::AirJob;
 
 use super::fighting::target_worth;
+use super::flares::attack_on;
 use super::picture::Picture;
 use super::planner::{Goal, Key, Planner, Work};
 use crate::{Piece, SECOND, Target, World};
@@ -60,6 +61,7 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         if priority <= 0.0 {
             continue;
         }
+        priority += attack_on(&planner.flares, known.piece);
         out.push(Goal {
             key: Key::AirAttack(known.piece),
             kind: "AIR_ATTACK",
