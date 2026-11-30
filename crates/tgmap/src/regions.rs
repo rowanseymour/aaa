@@ -212,6 +212,54 @@ impl Regions {
         }
         out
     }
+
+    /// The regions on the shortest way, centre to centre, from `from` up
+    /// to but not including `to`, going only through those `open` lets
+    /// in; none when `to` can't be reached.
+    pub fn chain(
+        &self,
+        from: usize,
+        to: usize,
+        open: impl Fn(usize) -> bool,
+    ) -> Option<Vec<usize>> {
+        let n = self.regions.len();
+        if from >= n || to >= n {
+            return None;
+        }
+        let mut far = vec![f32::INFINITY; n];
+        let mut came = vec![usize::MAX; n];
+        far[from] = 0.0;
+        let mut heap = BinaryHeap::from([Nearest(0.0, from)]);
+        while let Some(Nearest(d, r)) = heap.pop() {
+            if r == to {
+                break;
+            }
+            if d > far[r] {
+                continue;
+            }
+            for &(next, step) in &self.regions[r].neighbours {
+                if next != to && !open(next) {
+                    continue;
+                }
+                if d + step < far[next] {
+                    far[next] = d + step;
+                    came[next] = r;
+                    heap.push(Nearest(d + step, next));
+                }
+            }
+        }
+        if from != to && came[to] == usize::MAX {
+            return None;
+        }
+        let mut out = Vec::new();
+        let mut at = to;
+        while at != from {
+            at = came[at];
+            out.push(at);
+        }
+        out.reverse();
+        Some(out)
+    }
 }
 
 /// Squares of [`FRESH_SQUARE`] tiles, each the land in it, its centre the
