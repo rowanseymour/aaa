@@ -236,15 +236,10 @@ impl Watch {
 /// among them.
 fn fell(world: &World, e: usize) -> [f32; 2] {
     let members = &world.organizations[e].units;
-    if members.is_empty() {
-        return world.centre(e);
+    match members.is_empty() {
+        true => world.centre(e),
+        false => world.average(members),
     }
-    let sum = (members.iter()).fold([0.0, 0.0], |[x, y], &u| {
-        let at = world.units[u].position;
-        [x + at[0], y + at[1]]
-    });
-    let n = members.len() as f32;
-    [sum[0] / n, sum[1] / n]
 }
 
 /// Adds `new` to its own flares. One that isn't additive first tidies

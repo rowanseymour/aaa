@@ -24,8 +24,8 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     out
 }
 
-/// What a known enemy thing is worth attacking.
-pub(super) fn target_worth(ego: &Ego, picture: &Picture, piece: Piece) -> f32 {
+/// What a thing is worth attacking, or defending.
+pub(super) fn piece_worth(ego: &Ego, picture: &Picture, piece: Piece) -> f32 {
     let world = picture.world;
     let value = match piece {
         Piece::Organization(r) => world.full_value(r),
@@ -71,7 +71,7 @@ fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         let Some(region) = picture.region(known.at) else {
             continue;
         };
-        let worth = target_worth(ego, picture, known.piece);
+        let worth = piece_worth(ego, picture, known.piece);
         // One remembered, not seen, is looked for at the region's centre.
         let at = match known.seen {
             true => known.at,
@@ -128,10 +128,10 @@ fn defend(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             .map(|&r| Piece::Organization(r)),
     );
     for piece in own {
-        let Some(region) = picture.region(picture.position(piece)) else {
+        let Some(region) = picture.region(picture.world.middle(piece)) else {
             continue;
         };
-        let worth = defend_worth(ego, picture, piece);
+        let worth = piece_worth(ego, picture, piece);
         let entry = most.entry(region).or_insert(0.0);
         *entry = entry.max(worth);
     }
@@ -220,18 +220,6 @@ fn defend_priority(
     priority
 }
 
-/// What one of its or an ally's things is worth defending.
-fn defend_worth(ego: &Ego, picture: &Picture, piece: Piece) -> f32 {
-    let world = picture.world;
-    let value = match piece {
-        Piece::Organization(r) => world.full_value(r),
-        Piece::Building(b) => world.target_value(Target::Building(b)),
-    };
-    let templates = picture.templates(piece);
-    liking::worth(ego, picture, &templates, picture.unpacks(piece), value)
-        + liking::priority(ego, picture, &templates, true)
-}
-
 /// A goal for each enemy thing flared for attack, by its allies since it
 /// began or by itself, aimed at the thing where it was last known.
 fn attack_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
@@ -251,7 +239,7 @@ fn attack_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             continue;
         }
         let known = picture.known.iter().find(|k| k.piece == piece);
-        let worth = known.map_or(0.0, |_| target_worth(ego, picture, piece));
+        let worth = known.map_or(0.0, |_| piece_worth(ego, picture, piece));
         let to = known.map_or(flares[0].at, |k| k.at);
         let Some(region) = picture.region(to) else {
             continue;
@@ -296,7 +284,7 @@ fn defend_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         out.push(Goal {
             key: Key::DefendThing(piece),
             kind: "DEFEND_ACTOR",
-            priority: strongest(flares.iter().copied()) + defend_worth(ego, picture, piece),
+            priority: strongest(flares.iter().copied()) + piece_worth(ego, picture, piece),
             cost: 0.0,
             work: Work::Force {
                 region,

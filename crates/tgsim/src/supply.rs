@@ -171,11 +171,7 @@ impl World {
                 self.reveals.insert(player, until);
             }
             Some(Operation::Strike(strike)) => {
-                let exists = |on: Piece| match on {
-                    Piece::Organization(r) => r < self.organizations.len(),
-                    Piece::Building(b) => b < self.buildings.len(),
-                };
-                let on = on.filter(|&on| exists(on));
+                let on = on.filter(|&on| self.piece_exists(on));
                 if on.is_some_and(|on| !self.strikes_piece(player, &strike.targets, on)) {
                     return Err(Refused::Unable);
                 }
@@ -392,10 +388,7 @@ impl World {
     /// Where an organization is for supply: where its leader is, or, with its
     /// leader lost, the middle of those left.
     pub fn leader_position(&self, r: usize) -> [f32; 2] {
-        let organization = &self.organizations[r];
-        let leader = organization
-            .leader
-            .map(|p| &self.units[organization.units[p]]);
+        let leader = self.organizations[r].leader_unit().map(|u| &self.units[u]);
         match leader.filter(|u| u.alive()) {
             Some(u) => u.position,
             None => self.centre(r),
@@ -504,13 +497,7 @@ impl World {
     fn forget_bombarders(&mut self, r: usize) {
         let ticks = self.ticks;
         let mut bombarded = std::mem::take(&mut self.organizations[r].bombarded);
-        bombarded.retain(|b| {
-            let gone = match b.by {
-                Piece::Organization(e) => self.destroyed(e),
-                Piece::Building(e) => self.buildings[e].gone(),
-            };
-            ticks < b.tick + b.length && !gone
-        });
+        bombarded.retain(|b| ticks < b.tick + b.length && !self.left(b.by));
         self.organizations[r].bombarded = bombarded;
     }
 
@@ -637,8 +624,7 @@ impl World {
     pub(crate) fn arrive(&mut self, r: usize, p: usize) {
         let organization = &self.organizations[r];
         let (at, facing) = (self.leader_position(r), organization.facing);
-        let offsets = organization.offsets();
-        let offset = |p: usize| offsets.get(p).copied().unwrap_or([0.0, 0.0]);
+        let offset = |p: usize| organization.offset_of(p);
         let nearest = self.recruiter(r);
         // Out of a building it comes as a recruit does: made at one point
         // and by way of another.
@@ -651,7 +637,7 @@ impl World {
         let [lx, ly] = organization.leader.map_or([0.0, 0.0], offset);
         let [x, y] = offset(p);
         let stand = out.unwrap_or(tgmap::from_local(at, facing, [x - lx, y - ly]));
-        let place = tgmap::from_local(organization.position, facing, offset(p));
+        let place = organization.place_of(p);
         let mut u = organization.units[p];
         let full = self.max_health(u);
         // One dead is a new thing in its place, with an id of its own,

@@ -188,32 +188,10 @@ impl Triggers {
             list: t.triggers.clone().into(),
             switches: t.triggers.iter().map(switch).collect(),
             variables: t.variables.iter().cloned().collect(),
-            names: Vec::new(),
-            suns: Vec::new(),
-            counter: None,
-            views: Vec::new(),
-            cutscene: false,
-            speech: Vec::new(),
-            banners: Vec::new(),
-            letterbox: None,
-            screenfade: None,
-            objectives: Arc::default(),
-            areas: Arc::default(),
-            cameras: Arc::default(),
-            inside: Vec::new(),
-            organization_soft: Arc::default(),
-            event_kingdom: None,
-            condition_kingdom: None,
-            happened: Vec::new(),
-            listening: BTreeSet::new(),
-            selected: BTreeMap::new(),
             watches_selection: (t.triggers.iter())
                 .flat_map(|t| &t.conditions)
                 .any(|c| SELECTION.contains(&c.name.as_str())),
-            event_thing: None,
-            condition_thing: None,
-            computer: Default::default(),
-            locks: Default::default(),
+            ..Triggers::default()
         }
     }
 }
@@ -362,11 +340,7 @@ impl World {
 
     /// Refused for a selection naming what the match doesn't have.
     pub(crate) fn may_select(&self, pieces: &[Piece]) -> Result<(), Refused> {
-        let there = |p: &Piece| match *p {
-            Piece::Organization(r) => r < self.organizations.len(),
-            Piece::Building(b) => b < self.buildings.len(),
-        };
-        match pieces.iter().all(there) {
+        match pieces.iter().all(|&p| self.piece_exists(p)) {
             true => Ok(()),
             false => Err(Refused::Unable),
         }

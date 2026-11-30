@@ -207,15 +207,7 @@ impl World {
             Thing::Prop(_) => Vec::new(),
             Thing::Building(b) => {
                 let building = &self.buildings[b];
-                let (owner, held) = (building.owner, &building.properties);
-                let bearing = self.bearing(
-                    table,
-                    |e| &e.requires,
-                    owner,
-                    &building.template,
-                    held,
-                    &[t],
-                );
+                let bearing = self.borne(table, |e| &e.requires, Target::Building(b));
                 let handed = self
                     .regiment_of(t)
                     .map(|r| regiment(r, &building.template, &[t], true));

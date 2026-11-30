@@ -413,13 +413,6 @@ impl World {
         self.air_cost(b, job) <= self.stockpile(player)
     }
 
-    pub(crate) fn piece_exists(&self, piece: Piece) -> bool {
-        match piece {
-            Piece::Organization(r) => r < self.organizations.len(),
-            Piece::Building(b) => b < self.buildings.len(),
-        }
-    }
-
     /// Pays for the building at `b`'s group on `job`, or tells its side
     /// it can't, returning whether it was paid for.
     fn pay_for(&mut self, player: u32, b: usize, job: AirJob) -> bool {

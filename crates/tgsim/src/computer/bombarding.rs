@@ -2,7 +2,7 @@
 //! shelling, carried out by a bombarder already in reach of it.
 
 use super::air::fighting;
-use super::fighting::target_worth;
+use super::fighting::piece_worth;
 use super::flares::attack_on;
 use super::picture::Picture;
 use super::planner::{Goal, Key, Planner, Work};
@@ -26,7 +26,7 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         if matches!(known.piece, crate::Piece::Organization(_)) && !fights {
             continue;
         }
-        let mut priority = target_worth(ego, picture, known.piece);
+        let mut priority = piece_worth(ego, picture, known.piece);
         if !fights && !planner.carried_out(&Key::Attack(region)) {
             priority *= bombard.unengaged_target_multiplier;
         }

@@ -172,6 +172,12 @@ pub const EXACT_REACH: f32 = 0.1;
 /// its members' at keeping their places.
 const LOOK: u32 = 12;
 
+/// Whether `ticks` falls on the look of the thing at `i`, each on its own
+/// so the looks are spread out.
+fn on_look(ticks: u64, i: usize) -> bool {
+    (ticks + i as u64).is_multiple_of(u64::from(LOOK))
+}
+
 /// The share of an organization's control range its pursued enemy has to come
 /// within for it to engage.
 pub const PURSUIT_REACH: f32 = 0.6;
@@ -530,6 +536,17 @@ impl Organization {
     /// Each member's place in the formation it's in now.
     pub fn offsets(&self) -> &[[f32; 2]] {
         &self.formations[self.current_formation()].offsets
+    }
+
+    /// The member at `p`'s place in the formation it's in now, from its
+    /// middle; the middle for one the formation has no place for.
+    pub fn offset_of(&self, p: usize) -> [f32; 2] {
+        self.offsets().get(p).copied().unwrap_or_default()
+    }
+
+    /// Where the member at `p`'s place in its formation is on the map.
+    pub fn place_of(&self, p: usize) -> [f32; 2] {
+        tgmap::from_local(self.position, self.facing, self.offset_of(p))
     }
 
     /// Takes up `order` in place of whatever it was told before, which
@@ -1351,6 +1368,11 @@ pub enum Command {
 }
 
 impl Building {
+    /// The most health it can have.
+    pub fn max_health(&self) -> f32 {
+        self.fighter.health * self.health_factor
+    }
+
     /// Drops what it's firing on and what each weapon is aimed at.
     pub(crate) fn drop_aim(&mut self) {
         self.target = None;

@@ -43,7 +43,7 @@ impl World {
     ) -> Result<(), Refused> {
         let waiting = summon.one_at_a_time
             && (self.summoned.iter())
-                .any(|s| s.player == player && &s.operation == operation && self.there(s.piece));
+                .any(|s| s.player == player && &s.operation == operation && !self.left(s.piece));
         let unique = summon
             .unique
             .as_ref()
@@ -51,14 +51,6 @@ impl World {
         match waiting || unique {
             true => Err(Refused::Summoned),
             false => Ok(()),
-        }
-    }
-
-    /// Whether what `piece` is is still on the map, in anyone's hands.
-    fn there(&self, piece: Piece) -> bool {
-        match piece {
-            Piece::Organization(r) => !self.destroyed(r),
-            Piece::Building(b) => !self.buildings[b].gone(),
         }
     }
 

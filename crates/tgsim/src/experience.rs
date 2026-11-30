@@ -279,8 +279,7 @@ impl World {
 
     /// The most health the building at `b` can have.
     pub fn building_max_health(&self, b: usize) -> f32 {
-        let building = &self.buildings[b];
-        building.fighter.health * building.health_factor
+        self.buildings[b].max_health()
     }
 
     /// Rescales the building at `b`'s maximum health as
