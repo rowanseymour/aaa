@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use tgmap::{Id, Relation};
 
-use crate::{Command, Notice, Order, Piece, Refused, World};
+use crate::{Command, Notice, Order, Piece, Refused, Target, World};
 
 /// The orders flares ask for, by the team command that places them.
 pub const TEAM_FLARES: [(&str, &str); 4] = [
@@ -317,7 +317,11 @@ impl World {
                 let thing = f.on.is_none_or(|piece| {
                     !self.left(piece) && order.is_none_or(|o| self.still_suits(f.owner, o, piece))
                 });
-                let under = f.over.is_none_or(|id| self.flare(id).is_some());
+                // A flare is never damaged, so a build flare on one asks
+                // for nothing.
+                let under = f
+                    .over
+                    .is_none_or(|id| self.flare(id).is_some() && order != Some("construct"));
                 ticks < f.ends && thing && under
             })
             .collect();
@@ -327,11 +331,31 @@ impl World {
     }
 
     /// Whether what a flare is on still suits it: an attack flare's thing
-    /// is still an enemy's, a defend flare's still its side's or an ally's.
+    /// is still an enemy's, a defend flare's still its side's or an ally's,
+    /// and a build flare's still friendly and not yet mended. A build flare
+    /// on a thing asks only for mending, so one on a whole thing goes at
+    /// once.
     fn still_suits(&self, player: u32, order: &str, piece: Piece) -> bool {
         match order {
             "kill" | "guard" => self.flare_suits(player, order, self.piece_owner(piece)),
+            "construct" => {
+                let owner = self.piece_owner(piece);
+                let friendly = owner == player
+                    || self.is_ally(player, owner)
+                    || self.sides.player(owner).is_none();
+                friendly && self.wants_mending(piece)
+            }
             _ => true,
+        }
+    }
+
+    /// Whether a finished thing is below its full health.
+    fn wants_mending(&self, piece: Piece) -> bool {
+        match piece {
+            Piece::Organization(r) => (self.survivors(r)).any(|u| self.damaged(Target::Unit(u))),
+            Piece::Building(b) => {
+                !self.buildings[b].constructing && self.damaged(Target::Building(b))
+            }
         }
     }
 }
@@ -371,6 +395,8 @@ mod tests {
             ("defend_actor_flare", "guard", true),
             ("defend_location_flare", "guard", false),
             ("explore_flare", "explore", false),
+            ("build_actor_flare", "construct", true),
+            ("build_location_flare", "construct", false),
         ] {
             w.rules.flares.insert(id.into(), flare(command, on_thing));
         }
@@ -541,6 +567,36 @@ mod tests {
         let kept: Vec<_> = w.flares.iter().map(|f| f.at[0]).collect();
         assert_eq!(kept, [2.0, 3.0, 4.0, 5.0, 6.0]);
         assert_eq!(w.notices().len(), 7);
+    }
+
+    #[test]
+    fn a_build_flare_on_a_thing_lasts_only_until_its_mended() {
+        let mut w = sides();
+        // On a whole thing, it goes at once.
+        w.apply(1, flare("team_build", on(0))).unwrap();
+        assert_eq!(w.flares.len(), 1);
+        run(&mut w, 0.1);
+        assert!(w.flares.is_empty());
+        // On a hurt one, it stays until it's whole again.
+        w.units[0].health *= 0.5;
+        w.apply(1, flare("team_build", on(0))).unwrap();
+        run(&mut w, 1.0);
+        assert_eq!(w.flares.len(), 1);
+        w.units[0].health = w.max_health(0);
+        run(&mut w, 0.1);
+        assert!(w.flares.is_empty());
+        // On a place, it lasts its time.
+        w.apply(1, flare("team_build", FlareAim::Place([5.0, 5.0])))
+            .unwrap();
+        run(&mut w, 1.0);
+        assert_eq!(w.flares.len(), 1);
+        // On a flare, it goes at once.
+        let under = w.flares[0].id;
+        w.apply(1, flare("team_build", FlareAim::Flare(under)))
+            .unwrap();
+        assert_eq!(w.flares.len(), 2);
+        run(&mut w, 0.1);
+        assert_eq!(w.flares.len(), 1);
     }
 
     #[test]

@@ -87,7 +87,7 @@ impl World {
     }
 
     /// Whether `t` is below its most health.
-    fn damaged(&self, t: Target) -> bool {
+    pub(crate) fn damaged(&self, t: Target) -> bool {
         match t {
             Target::Unit(u) => {
                 self.units[u].alive() && self.units[u].health < self.max_health(u) - FULL
@@ -480,7 +480,7 @@ impl World {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use crate::testing::*;
 
     use tgmap::{Id, Repair, Targets, Tile};
@@ -505,7 +505,7 @@ mod tests {
 
     /// Player 1's engineer at 10,10, with 500 money, who builds bunkers
     /// costing 100 that go up as [`building`]s of 100 health, and repairs.
-    fn engineers() -> crate::World {
+    pub(crate) fn engineers() -> crate::World {
         let mut engineer = soldier(Vec::new());
         engineer.builds = vec![Id::from("bunker")];
         engineer.target = tgmap::Shape::Circle { radius: 1.0 };

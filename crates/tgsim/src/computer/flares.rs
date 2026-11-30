@@ -13,6 +13,8 @@ pub(super) enum Asks {
     Attack,
     Defend,
     Explore,
+    /// On a thing, mend it; on a place, build in its region.
+    Build,
 }
 
 /// A flare as a computer player heeds it.
@@ -45,6 +47,7 @@ pub(super) fn heeded(picture: &Picture, since: u64, priority: f32) -> Vec<Heeded
             Some(t) if t.command.as_str() == "kill" => Asks::Attack,
             Some(t) if t.command.as_str() == "guard" => Asks::Defend,
             Some(t) if t.command.as_str() == "explore" => Asks::Explore,
+            Some(t) if t.command.as_str() == "construct" => Asks::Build,
             _ => continue,
         };
         let for_it = world.flare_for(flare).contains(&player);
@@ -72,6 +75,12 @@ pub(super) fn heeded(picture: &Picture, since: u64, priority: f32) -> Vec<Heeded
 /// What the attack flares on `piece` add to a goal aimed at it.
 pub(super) fn attack_on(flares: &[Heeded], piece: Piece) -> f32 {
     strongest((flares.iter()).filter(|f| f.asks == Asks::Attack && f.on == Some(piece)))
+}
+
+/// What the build flares on `piece`, each asking for it to be mended, add
+/// to a goal mending it.
+pub(super) fn mend_on(flares: &[Heeded], piece: Piece) -> f32 {
+    strongest((flares.iter()).filter(|f| f.asks == Asks::Build && f.on == Some(piece)))
 }
 
 /// What `flares` add to a goal, 0 with none: the strongest of them that

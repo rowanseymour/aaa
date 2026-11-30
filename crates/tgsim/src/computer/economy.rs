@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use tgmap::Id;
 use tgmap::sai::{Ego, RecruitRequest};
 
+use super::flares::{Asks, strongest};
 use super::liking;
 use super::picture::Picture;
 use super::planner::{Goal, Key, Planner, Work};
@@ -564,9 +565,13 @@ fn construct(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                 }
             }
         }
-        let Some((priority, r, template)) = best else {
+        let Some((mut priority, r, template)) = best else {
             continue;
         };
+        // Build flares on places in the region raise whichever it builds.
+        let flared = (planner.flares.iter())
+            .filter(|f| f.asks == Asks::Build && f.on.is_none() && f.region == Some(region));
+        priority += strongest(flared);
         let facing = tgmap::UNPACKED_FACING;
         let needs_supply =
             c.construct_in_supply_only || world.economy_of(&template).supply_required;

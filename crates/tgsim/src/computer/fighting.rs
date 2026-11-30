@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use tgmap::sai::Ego;
 
-use super::flares::{Asks, Heeded, strongest};
+use super::flares::{Asks, Heeded, mend_on, strongest};
 use super::liking;
 use super::picture::{Picture, health_share, morale_share};
 use super::planner::{Goal, Key, Member, Planner, STILL_HEADED, Wanted, Work};
@@ -334,6 +334,7 @@ fn recover(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         if priority <= 0.0 {
             continue;
         }
+        priority += mend_on(&planner.flares, Piece::Organization(r));
         let order = recover_order(planner, picture, r);
         out.push(Goal {
             key: Key::Recover(r),
