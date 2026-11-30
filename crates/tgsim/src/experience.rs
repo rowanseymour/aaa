@@ -404,8 +404,7 @@ impl World {
     /// What the organization of the unit at `k` earns for killing the unit
     /// at `u`, the two worth `[victim, killer]`.
     pub(crate) fn credit_kill(&mut self, u: usize, k: usize, [victim, killer]: [f32; 2]) {
-        let template = self.units[u].template.clone();
-        let gain = self.worth(Feat::Kill, victim, killer, &template);
+        let gain = self.worth(Feat::Kill, victim, killer, &self.units[u].template);
         self.gain_experience(self.units[k].organization, gain);
     }
 
@@ -418,9 +417,8 @@ impl World {
             return;
         };
         let killers = self.units[k].organization;
-        let template = organization.template.clone();
         let (victim, gainer) = (self.full_value(r), self.full_value(killers));
-        let gain = self.worth(Feat::Kill, victim, gainer, &template);
+        let gain = self.worth(Feat::Kill, victim, gainer, &organization.template);
         self.gain_experience(killers, gain);
     }
 
@@ -431,29 +429,26 @@ impl World {
         let Target::Unit(k) = by else {
             return;
         };
-        let (template, r) = (
-            self.buildings[b].template.clone(),
-            self.units[k].organization,
-        );
+        let r = self.units[k].organization;
         let victim = self.target_value(Target::Building(b));
         let (feat, gainer) = match captured {
             true => (Feat::Capture, self.full_value(r)),
             false => (Feat::Kill, self.unit_value(k)),
         };
-        let gain = self.worth(feat, victim, gainer, &template);
+        let gain = self.worth(feat, victim, gainer, &self.buildings[b].template);
         self.gain_experience(r, gain);
     }
 
     /// What each organization engaging the one at `r`, which is routing,
     /// earns for breaking it.
     pub(crate) fn credit_rout(&mut self, r: usize) {
-        let template = self.organizations[r].template.clone();
+        let template = &self.organizations[r].template;
         let victim = self.full_value(r);
         let gains: Vec<(usize, f32)> = (self.engagers(r))
             .map(|e| {
                 (
                     e,
-                    self.worth(Feat::Rout, victim, self.full_value(e), &template),
+                    self.worth(Feat::Rout, victim, self.full_value(e), template),
                 )
             })
             .collect();
@@ -478,11 +473,11 @@ impl World {
                 continue;
             };
             let template = match target {
-                Piece::Organization(t) => self.organizations[t].template.clone(),
-                Piece::Building(b) => self.buildings[b].template.clone(),
+                Piece::Organization(t) => &self.organizations[t].template,
+                Piece::Building(b) => &self.buildings[b].template,
             };
             let victim = self.piece_value(target);
-            let gain = self.worth(Feat::Engagement, victim, self.full_value(r), &template);
+            let gain = self.worth(Feat::Engagement, victim, self.full_value(r), template);
             self.gain_experience(r, gain);
         }
     }

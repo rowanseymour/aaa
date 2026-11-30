@@ -104,7 +104,7 @@ impl World {
             false => organization.primary.and_then(|p| organization.units.get(p)),
         };
         let truck = truck.copied().filter(|&u| self.units[u].alive());
-        let Some(unpacks) = organization.unpacks.clone() else {
+        let Some(unpacks) = organization.unpacks.as_ref() else {
             self.organizations[r].unpack_at = None;
             return;
         };
@@ -124,19 +124,19 @@ impl World {
             true => within(here, stop, EXACT_REACH),
             false => within(organization.position, stop, ARRIVAL_REACH),
         };
-        let room = there && self.room_to_unpack(&unpacks, at, facing);
+        let room = there && self.room_to_unpack(unpacks, at, facing);
         let asked = organization.unpack_again.unwrap_or(0);
         if there && !room && !lone && asked < UNPACK_ASKS {
             self.organizations[r].unpack_again = Some(asked + 1);
             return;
         }
-        let organization = &mut self.organizations[r];
-        organization.unpack_at = None;
-        organization.unpack_again = None;
         if !room {
             self.cannot_unpack(r);
             return;
         }
+        let organization = &mut self.organizations[r];
+        (organization.unpack_at, organization.unpack_again) = (None, None);
+        let unpacks = organization.unpacks.clone().expect("looked at above");
         self.unpack_into(r, truck, unpacks, at, facing);
     }
 

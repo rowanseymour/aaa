@@ -163,21 +163,27 @@ impl World {
         self.bearing_with_own(table, |e| &e.requires, owner, template, held, on)
     }
 
+    /// What the unit at `u`'s template adds to its organization's morale.
+    fn morale_value(&self, u: usize) -> f32 {
+        let template = &self.units[u].template;
+        self.rules
+            .morale_values
+            .get(template)
+            .copied()
+            .unwrap_or(0.0)
+    }
+
     /// The most morale the organization at `r` can have: what every slot
     /// of it adds, filled or not, and the `MORALE` its present members and
     /// it have. Its level's counts for each present member and once more
     /// for it.
     pub(crate) fn maximum_morale(&self, r: usize) -> f32 {
         let organization = &self.organizations[r];
-        let value = |u: usize| {
-            let template = &self.units[u].template;
-            self.rules
-                .morale_values
-                .get(template)
-                .copied()
-                .unwrap_or(0.0)
-        };
-        let slots: f32 = organization.units.iter().map(|&u| value(u)).sum();
+        let slots: f32 = organization
+            .units
+            .iter()
+            .map(|&u| self.morale_value(u))
+            .sum();
         if slots <= 0.0 {
             return 0.0;
         }
@@ -282,15 +288,8 @@ impl World {
     pub(crate) fn mourn(&mut self, u: usize) {
         self.pick_death(u);
         let rules = self.rules.morale_rules;
-        let template = self.units[u].template.clone();
-        let value = self
-            .rules
-            .morale_values
-            .get(&template)
-            .copied()
-            .unwrap_or(0.0);
         let r = self.units[u].organization;
-        self.lose_morale(r, value * rules.death_factor, false);
+        self.lose_morale(r, self.morale_value(u) * rules.death_factor, false);
         let owner = self.organizations[r].owner;
         if let Some(Target::Unit(k)) = self.killer(self.units[u].struck, owner) {
             let killers = self.units[k].organization;
