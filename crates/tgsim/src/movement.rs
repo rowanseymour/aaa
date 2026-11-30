@@ -1979,12 +1979,7 @@ mod tests {
         let mut engines = speeding(3.0);
         engines.requires = vec!["tank".into()];
         w.rules.combat_effects.insert("engines".into(), engines);
-        let kind = |p: &str| tgmap::Kind {
-            properties: vec![p.into()],
-            flags: Vec::new(),
-            soft: tgmap::Shape::Point,
-        };
-        w.rules.kinds.insert("tank".into(), kind("tank"));
+        w.rules.kinds.insert("tank".into(), kind(&["tank"]));
         w.grant(1, tgmap::Id::from("engines"));
         assert_eq!(w.regiment_speed(0), 2.0);
         // Once the slowest is gone the rest go at their own.

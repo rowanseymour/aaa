@@ -564,10 +564,7 @@ mod tests {
     #[test]
     fn sides_earn_what_they_own_produces_less_its_upkeep() {
         let mut w = economy();
-        let mut t = truck();
-        t.owner = 1;
-        t.place([30.0, 30.0], [0.0, 1.0]);
-        w.add_organization(&t);
+        owned_truck(&mut w, 1, [30.0, 30.0]);
         let r = company(&mut w, 1);
         company(&mut w, 2);
         let balance = w.balance(1);
@@ -646,10 +643,7 @@ mod tests {
         company.production.set("money", 5.0);
         assert_eq!(money(&w), 5.0);
         // A lone truck is its own organization, and earns once.
-        let mut t = truck();
-        t.owner = 1;
-        t.place([30.0, 30.0], [0.0, 1.0]);
-        let t = w.add_organization(&t);
+        let t = owned_truck(&mut w, 1, [30.0, 30.0]);
         assert_eq!(w.organization_ledger(t).production.get("money"), 12.0);
     }
 
@@ -673,10 +667,7 @@ mod tests {
         // Unpacking previews the building's extra in place of the truck's.
         w.rules.kinds.insert(Id::from("truck"), kind(&["oil"]));
         w.rules.kinds.insert(Id::from("depot"), kind(&["oil"]));
-        let mut t = truck();
-        t.owner = 1;
-        t.place([30.0, 30.0], [0.0, 1.0]);
-        let t = w.add_organization(&t);
+        let t = owned_truck(&mut w, 1, [30.0, 30.0]);
         let now = oil_of(&w);
         let (_, after) = w.preview(1, Change::Unpack(t));
         assert_eq!(after.net.get("oil"), now - 2.0 + 5.0);
@@ -827,10 +818,7 @@ mod tests {
         assert_eq!(stockpile, 250.0);
         assert_eq!(balance.net.get("money"), 37.0);
         assert_eq!(balance.limits[0].provided, 6.0);
-        let mut t = truck();
-        t.owner = 1;
-        t.place([30.0, 30.0], [0.0, 1.0]);
-        let r = w.add_organization(&t);
+        let r = owned_truck(&mut w, 1, [30.0, 30.0]);
         // Unpacking swaps the truck's production for the depot's.
         let (stockpile, balance) = w.preview(1, Change::Unpack(r));
         assert_eq!(stockpile, 500.0);
@@ -877,10 +865,7 @@ mod tests {
         };
         assert_eq!(paused(&w), 1, "told once");
         // Room once a truck provides it, taken while it's raised.
-        let mut t = truck();
-        t.owner = 1;
-        t.place([30.0, 30.0], [0.0, 1.0]);
-        w.add_organization(&t);
+        owned_truck(&mut w, 1, [30.0, 30.0]);
         w.tick();
         assert_eq!(w.buildings[0].paused, None);
         assert_eq!(w.balance(1).limits[0].used, 1.0);

@@ -1015,7 +1015,7 @@ crate::hash::digest!(Descent {
 
 #[cfg(test)]
 mod tests {
-    use tgmap::{Airlift, Fall, Id};
+    use tgmap::{Fall, Id};
 
     use crate::testing::*;
     use crate::{Command, Notice, Refused, World, distance, ticks_in};
@@ -1029,17 +1029,7 @@ mod tests {
         company.formations[0].offsets = vec![[-1.0, 0.0], [0.0, 0.0], [1.0, 0.0]];
         company.primary = Some(2);
         recruits(&mut w, "house", company, 1.0);
-        w.rules.airlifts.insert(
-            Id::from("company"),
-            Airlift {
-                transport: "plane".into(),
-                speed: 7.0,
-                turn_radius: 18.0,
-                height: 17.0,
-                taxi_height: 1.0,
-                delay: 0.4,
-            },
-        );
+        w.rules.airlifts.insert(Id::from("company"), airlift());
         let fall = Fall {
             height: 2.0,
             drag: 0.0,
@@ -1387,9 +1377,7 @@ mod tests {
         w.apply(1, deliver([40.0, 20.0])).unwrap();
         run(&mut w, 2.0);
         // A house goes up where the first would land.
-        let house = building(30, 2, [41.0, 20.0]);
-        w.pathing.block(house.obstacle.as_ref().unwrap());
-        w.add_buildings(&[house]);
+        let mut w = with_buildings(w, &[building(30, 2, [41.0, 20.0])]);
         while w.units.first().is_none_or(|u| u.descent.is_none()) {
             w.tick();
         }
@@ -1428,21 +1416,11 @@ mod tests {
     #[test]
     fn deliveries_on_their_way_hold_their_place_at_their_hq() {
         let mut w = division();
-        let hq = Command::Unpack {
-            organization: 0,
-            at: [30.0, 40.0],
-            facing: NORTH,
-        };
-        w.apply(1, hq).unwrap();
-        run(&mut w, 30.0);
-        let b = w.organizations[0].unpacked_into.expect("unpacked");
+        let b = unpacked_hq(&mut w);
         w.buildings[b].deploy = w.buildings[0].deploy;
         let company = raised_company(&mut w, 1);
         recruits(&mut w, "depot", company, 1.0);
-        let airlift = airfield().rules.airlifts.remove(&Id::from("company"));
-        w.rules
-            .airlifts
-            .extend(airlift.map(|a| (Id::from("company"), a)));
+        w.rules.airlifts.insert(Id::from("company"), airlift());
         let order = Command::Deliver {
             building: b,
             template: Id::from("company"),
@@ -1464,21 +1442,11 @@ mod tests {
     #[test]
     fn deliveries_to_an_hq_lost_on_their_way_arrive_unattached() {
         let mut w = division();
-        let hq = Command::Unpack {
-            organization: 0,
-            at: [30.0, 40.0],
-            facing: NORTH,
-        };
-        w.apply(1, hq).unwrap();
-        run(&mut w, 30.0);
-        let b = w.organizations[0].unpacked_into.expect("unpacked");
+        let b = unpacked_hq(&mut w);
         w.buildings[b].deploy = w.buildings[0].deploy;
         let company = raised_company(&mut w, 1);
         recruits(&mut w, "depot", company, 1.0);
-        let airlift = airfield().rules.airlifts.remove(&Id::from("company"));
-        w.rules
-            .airlifts
-            .extend(airlift.map(|a| (Id::from("company"), a)));
+        w.rules.airlifts.insert(Id::from("company"), airlift());
         let order = Command::Deliver {
             building: b,
             template: Id::from("company"),

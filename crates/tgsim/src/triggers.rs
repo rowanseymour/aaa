@@ -1732,10 +1732,9 @@ mod tests {
     fn a_trigger_moves_a_sides_view_to_a_camera_or_the_default() {
         let camera = |id| parameter("ma_camera", "mi_camera", Value::Int(id));
         let pan = |id, seconds, eased| {
-            let eased = parameter("ma_boolean", "mi_boolean", Value::Int(eased));
             element(
                 "camera_pans_to_camera_over_time",
-                vec![kingdom(1), camera(id), int(seconds), eased],
+                vec![kingdom(1), camera(id), int(seconds), boolean(eased)],
             )
         };
         let realtime = element(
@@ -1794,10 +1793,7 @@ mod tests {
 
     #[test]
     fn the_letterbox_and_fade_restart_from_the_far_end_when_switched() {
-        let toggle = |name: &str, on, seconds| {
-            let on = parameter("ma_boolean", "mi_boolean", Value::Int(on));
-            element(name, vec![on, int(seconds)])
-        };
+        let toggle = |name: &str, on, seconds| element(name, vec![boolean(on), int(seconds)]);
         let bars = |on, seconds| toggle("global_toggle_letterbox", on, seconds);
         let fade = |on, seconds| toggle("global_toggle_screenfade", on, seconds);
         let mut w = with(
@@ -1885,10 +1881,7 @@ mod tests {
 
     #[test]
     fn a_trigger_switches_cutscene_mode() {
-        let mode = |on| {
-            let on = parameter("ma_boolean", "mi_boolean", Value::Int(on));
-            element("global_toggle_cutscene_mode", vec![on])
-        };
+        let mode = |on| element("global_toggle_cutscene_mode", vec![boolean(on)]);
         let mut w = with(
             pool(),
             vec![
@@ -2152,7 +2145,7 @@ mod tests {
 
     #[test]
     fn a_named_thing_is_found_only_while_it_lives() {
-        let named = parameter("ma_actor", "mi_actor_named", Value::String("Ivan".into()));
+        let named = named("Ivan");
         let mut w = running(vec![element(
             "actor_gains_experience",
             vec![named, fixed(12.0)],
@@ -2179,6 +2172,14 @@ mod tests {
 
     fn event_thing() -> Parameter {
         parameter("ma_actor", "mi_actor_event", Value::Int(0))
+    }
+
+    fn boolean(n: u32) -> Parameter {
+        parameter("ma_boolean", "mi_boolean", Value::Int(n))
+    }
+
+    fn named(name: &str) -> Parameter {
+        parameter("ma_actor", "mi_actor_named", Value::String(name.into()))
     }
 
     fn template(id: &str) -> Parameter {
@@ -2370,7 +2371,7 @@ mod tests {
 
     #[test]
     fn naming_nothing_is_dead_and_states_are_the_things_own() {
-        let nobody = parameter("ma_actor", "mi_actor_named", Value::String("nobody".into()));
+        let nobody = named("nobody");
         let dead = element("actor_is_dead", vec![nobody.clone()]);
         let state = |name: &str, n| {
             element(
@@ -2541,10 +2542,7 @@ mod tests {
         let lost = element("kingdom_mission_lost", vec![kingdom(2)]);
         let off = element(
             "kingdom_enable_default_victory_condition",
-            vec![
-                kingdom(1),
-                parameter("ma_boolean", "mi_boolean", Value::Int(0)),
-            ],
+            vec![kingdom(1), boolean(0)],
         );
         let nothing = element("kingdom_default_lose", vec![kingdom(1)]);
         let w = with(
@@ -2606,14 +2604,13 @@ mod tests {
 
     #[test]
     fn a_command_is_heard_only_while_the_map_listens_for_it() {
-        let on = |n| parameter("ma_boolean", "mi_boolean", Value::Int(n));
         let listen = element(
             "effect_ui_script_listen",
-            vec![command("ActorCommand move"), on(1)],
+            vec![command("ActorCommand move"), boolean(1)],
         );
         let stop = element(
             "effect_ui_script_listen",
-            vec![command("ActorCommand move"), on(0)],
+            vec![command("ActorCommand move"), boolean(0)],
         );
         let heard_move = element("event_script_heard", vec![command("ActorCommand move")]);
         let mut w = with(
@@ -2766,24 +2763,14 @@ mod tests {
 
     #[test]
     fn regiments_are_made_for_a_side_by_name() {
-        let make = |template: &str, name: &str| {
-            let template = parameter(
-                "ma_actor_data",
-                "mi_actor_data_named",
-                Value::String(template.into()),
-            );
-            let at = parameter(
-                "ma_location",
-                "mi_location",
-                Value::Location([30.0, 30.0, 0.0]),
-            );
+        let make = |id: &str, name: &str| {
             let name = parameter("ma_string", "mi_string", Value::String(name.into()));
             element(
                 "organization_create_named",
-                vec![template, kingdom(1), at, name],
+                vec![template(id), kingdom(1), place([30.0, 30.0]), name],
             )
         };
-        let named = parameter("ma_actor", "mi_actor_named", Value::String("help".into()));
+        let named = named("help");
         let owned = element("actor_owned_by_kingdom", vec![named, kingdom(1)]);
         let mut w = with(
             battle(&[1, 2], vec![soldier(vec![]), soldier(vec![])], at_war()),
@@ -2822,15 +2809,12 @@ mod tests {
                 "mi_unit_data",
                 Value::String(template.into()),
             );
-            let at = parameter(
-                "ma_location",
-                "mi_location",
-                Value::Location([at[0], at[1], 0.0]),
-            );
             let name = parameter("ma_string", "mi_string", Value::String(name.into()));
-            element("unit_create_named", vec![template, kingdom(1), at, name])
+            element(
+                "unit_create_named",
+                vec![template, kingdom(1), place(at), name],
+            )
         };
-        let named = |n: &str| parameter("ma_actor", "mi_actor_named", Value::String(n.into()));
         let mut w = with(
             battle(&[1, 2], vec![soldier(vec![]), soldier(vec![])], at_war()),
             vec![
@@ -2955,7 +2939,7 @@ mod tests {
     fn foes() -> World {
         let rifle = || crate::testing::rifle(5.0, 10.0);
         let fighters = vec![soldier(vec![rifle()]), soldier(vec![rifle()])];
-        let mut w = with(battle(&[1, 2], fighters, at_war()), vec![], &[]);
+        let mut w = battle(&[1, 2], fighters, at_war());
         w.units[1].position = [30.0, 30.0];
         w.organizations[1].position = [30.0, 30.0];
         w
@@ -3149,7 +3133,7 @@ mod tests {
             ..crate::testing::rifle(30.0, 10.0)
         };
         let fighters = vec![soldier(vec![mortar]), soldier(vec![])];
-        let mut w = with(battle(&[1, 2], fighters, at_war()), vec![], &[]);
+        let mut w = battle(&[1, 2], fighters, at_war());
         w.organizations[1].formations[0].aggressive = false;
         w.units[1].position = [10.0, 35.0];
         w.organizations[1].position = [10.0, 35.0];
@@ -3201,7 +3185,7 @@ mod tests {
     fn a_triggers_slower_move_holds_through_a_fight_on_the_way() {
         let rifle = crate::testing::rifle(8.0, 50.0);
         let fighters = vec![soldier(vec![rifle]), soldier(vec![])];
-        let mut w = with(battle(&[1, 2], fighters, at_war()), vec![], &[]);
+        let mut w = battle(&[1, 2], fighters, at_war());
         w.organizations[1].formations[0].aggressive = false;
         let top = w.regiment_speed(0);
         let moves = element(

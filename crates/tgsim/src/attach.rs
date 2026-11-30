@@ -288,14 +288,7 @@ mod tests {
 
         let mut w = division();
         w.apply(1, Command::Attach { organization: 1 }).unwrap();
-        let unpack = Command::Unpack {
-            organization: 0,
-            at: [30.0, 40.0],
-            facing: NORTH,
-        };
-        w.apply(1, unpack).unwrap();
-        run(&mut w, 11.0);
-        let depot = w.organizations[0].unpacked_into.unwrap();
+        let depot = unpacked_hq(&mut w);
         assert_eq!(w.organizations[1].hq, Some(50));
         w.buildings[depot].fighter.destructible = true;
         w.fall(depot, None);
@@ -365,11 +358,7 @@ mod tests {
         );
         // A second one, nearer: a detached organization takes the nearest, an
         // attached one the next round.
-        let mut t = truck();
-        (t.id, t.owner) = (70, 1);
-        t.members[0].id = 70;
-        t.place([26.0, 24.0], [0.0, 1.0]);
-        w.add_organization(&t);
+        numbered_truck(&mut w, 70, 1, [26.0, 24.0]);
         w.apply(1, Command::Attach { organization: 1 }).unwrap();
         assert_eq!(w.organizations[1].hq, Some(70));
         assert!(w.detached(1).is_empty());
@@ -465,14 +454,7 @@ mod tests {
     #[test]
     fn captured_hqs_lose_their_organizations_at_once() {
         let mut w = division();
-        let hq = Command::Unpack {
-            organization: 0,
-            at: [30.0, 40.0],
-            facing: NORTH,
-        };
-        w.apply(1, hq).unwrap();
-        run(&mut w, 30.0);
-        let b = w.organizations[0].unpacked_into.expect("unpacked");
+        let b = unpacked_hq(&mut w);
         w.apply(1, Command::Attach { organization: 1 }).unwrap();
         w.change_hands(b, 2);
         assert_eq!(w.organizations[1].hq, None);

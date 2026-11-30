@@ -662,11 +662,7 @@ pub(crate) mod tests {
         // Out of its control range yet: it's walking there.
         assert_eq!(w.buildings.len(), 0);
         assert!(w.organizations[0].build.is_some());
-        let mut ticks = 0;
-        while w.buildings.is_empty() && ticks < 400 {
-            w.tick();
-            ticks += 1;
-        }
+        run_until(&mut w, 40.0, |w| !w.buildings.is_empty());
         let b = &w.buildings[0];
         assert!(b.constructing && b.owner == 1 && b.health < 6.0);
         assert!(near(b.position, [10.0, 40.0]));
@@ -720,7 +716,7 @@ pub(crate) mod tests {
         w.units[0].position = [10.0, 29.0];
         w.organizations[0].position = [10.0, 29.0];
         w.units[0].halt();
-        for _ in 0..(5.0 / crate::TICK) as usize {
+        for _ in 0..crate::ticks_in(5.0) {
             w.tick();
             let at = Tile::at(w.units[0].position);
             assert!(w.pathing.passable(at, tgmap::Domain::Land), "{at:?}");
@@ -766,7 +762,7 @@ pub(crate) mod tests {
         assert!(!w.with_organization(away));
         w.units[away].mended = None;
         let site = Some(crate::Target::Building(0));
-        for _ in 0..(3.0 / crate::TICK) as usize {
+        for _ in 0..crate::ticks_in(3.0) {
             hold(&mut w);
             w.tick();
             assert_ne!(w.units[away].target, site);
@@ -908,18 +904,30 @@ pub(crate) mod tests {
         assert_eq!(w.check(1, &cancel), Err(Refused::Unable));
     }
 
-    #[test]
-    fn damaged_buildings_are_repaired_to_full_health() {
+    /// [`engineers`] with player 1's repairable house at 10,25, at
+    /// `health`.
+    fn damaged_house(health: f32) -> crate::World {
         let mut w = with_buildings(engineers(), &[building(9, 1, [10.0, 25.0])]);
         w.buildings[0].fighter.flags.push(Id::from("constructable"));
-        let repair = Command::Repair {
+        w.buildings[0].health = health;
+        w
+    }
+
+    /// Has player 1's engineers repair the house.
+    fn repair() -> Command {
+        Command::Repair {
             organization: 0,
             piece: Piece::Building(0),
-        };
+        }
+    }
+
+    #[test]
+    fn damaged_buildings_are_repaired_to_full_health() {
+        let mut w = damaged_house(100.0);
         // Nothing to mend yet.
-        assert_eq!(w.check(1, &repair), Err(Refused::Unable));
+        assert_eq!(w.check(1, &repair()), Err(Refused::Unable));
         w.buildings[0].health = 80.0;
-        w.apply(1, repair.clone()).unwrap();
+        w.apply(1, repair()).unwrap();
         run(&mut w, 20.0);
         assert_eq!(w.buildings[0].health, 100.0);
         assert!(w.notices.contains(&Notice::Mended {
@@ -930,48 +938,31 @@ pub(crate) mod tests {
         // Neither an enemy's nor what can't be repaired.
         w.buildings[0].health = 80.0;
         w.buildings[0].owner = 2;
-        assert_eq!(w.check(1, &repair), Err(Refused::Unable));
+        assert_eq!(w.check(1, &repair()), Err(Refused::Unable));
         w.buildings[0].owner = 1;
         w.buildings[0].fighter.flags.pop();
-        assert_eq!(w.check(1, &repair), Err(Refused::Unable));
+        assert_eq!(w.check(1, &repair()), Err(Refused::Unable));
     }
 
     #[test]
     fn an_engineer_reads_moving_on_its_way_then_repairing_and_not_engaged() {
-        let mut w = with_buildings(engineers(), &[building(9, 1, [10.0, 25.0])]);
-        w.buildings[0].fighter.flags.push(Id::from("constructable"));
-        w.buildings[0].health = 20.0;
+        let mut w = damaged_house(20.0);
         assert_eq!(w.unit_activity(0), "mind_resting");
-        let repair = Command::Repair {
-            organization: 0,
-            piece: Piece::Building(0),
-        };
-        w.apply(1, repair).unwrap();
+        w.apply(1, repair()).unwrap();
         run(&mut w, 0.5);
         assert_eq!(w.unit_activity(0), "mind_moving");
-        let mut ticks = 0;
-        while w.unit_activity(0) != "mind_repairing" && ticks < 400 {
-            w.tick();
-            ticks += 1;
-        }
-        assert_eq!(w.unit_activity(0), "mind_repairing");
+        run_until(&mut w, 40.0, |w| w.unit_activity(0) == "mind_repairing");
         assert!(!w.unit_states(0).contains(&"mind_engaged"));
     }
 
     #[test]
     fn a_repair_out_of_reach_is_given_up() {
-        let mut w = with_buildings(engineers(), &[building(9, 1, [10.0, 25.0])]);
-        w.buildings[0].fighter.flags.push(Id::from("constructable"));
-        w.buildings[0].health = 80.0;
+        let mut w = damaged_house(80.0);
         // A wall right across the map between them.
         for x in 0..w.pathing.side as i32 {
             w.pathing.set_blocked(tgmap::Tile::new(x, 6));
         }
-        let repair = Command::Repair {
-            organization: 0,
-            piece: Piece::Building(0),
-        };
-        w.apply(1, repair).unwrap();
+        w.apply(1, repair()).unwrap();
         run(&mut w, 20.0);
         assert_eq!(w.organizations[0].mending, None);
         assert_eq!(w.buildings[0].health, 80.0);
@@ -979,14 +970,8 @@ pub(crate) mod tests {
 
     #[test]
     fn a_repair_is_kept_by_engineers_pulled_off_their_way() {
-        let mut w = with_buildings(engineers(), &[building(9, 1, [10.0, 25.0])]);
-        w.buildings[0].fighter.flags.push(Id::from("constructable"));
-        w.buildings[0].health = 80.0;
-        let repair = Command::Repair {
-            organization: 0,
-            piece: Piece::Building(0),
-        };
-        w.apply(1, repair).unwrap();
+        let mut w = damaged_house(80.0);
+        w.apply(1, repair()).unwrap();
         run(&mut w, 0.5);
         // Pulled well off, as by a fight, while it's still sent where it was.
         let u = w.organizations[0].units[0];
@@ -998,14 +983,8 @@ pub(crate) mod tests {
 
     #[test]
     fn finished_buildings_arent_repaired_while_their_side_is_short() {
-        let mut w = with_buildings(engineers(), &[building(9, 1, [10.0, 25.0])]);
-        w.buildings[0].fighter.flags.push(Id::from("constructable"));
-        w.buildings[0].health = 80.0;
-        let repair = Command::Repair {
-            organization: 0,
-            piece: Piece::Building(0),
-        };
-        w.apply(1, repair).unwrap();
+        let mut w = damaged_house(80.0);
+        w.apply(1, repair()).unwrap();
         w.treasuries.get_mut(&1).unwrap().shortage = Some(10.0);
         w.construct();
         assert_eq!(w.organizations[0].mending, None);
@@ -1023,10 +1002,6 @@ pub(crate) mod tests {
         w.buildings[0].noticed.push(Piece::Organization(1));
         run(&mut w, 3.0);
         assert_eq!(w.units[1].health, 100.0);
-        let repair = Command::Repair {
-            organization: 0,
-            piece: Piece::Building(0),
-        };
-        assert_eq!(w.check(1, &repair), Err(Refused::Unable));
+        assert_eq!(w.check(1, &repair()), Err(Refused::Unable));
     }
 }

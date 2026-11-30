@@ -557,19 +557,8 @@ mod tests {
     #[test]
     fn other_orders_call_off_unpacking() {
         let mut w = headquarters();
-        let mut t = truck();
-        t.owner = 1;
-        t.place([30.0, 30.0], [0.0, 1.0]);
-        let r = w.add_organization(&t);
-        w.apply(
-            1,
-            Command::Unpack {
-                organization: r,
-                at: [30.0, 40.0],
-                facing: NORTH,
-            },
-        )
-        .unwrap();
+        let r = owned_truck(&mut w, 1, [30.0, 30.0]);
+        w.apply(1, unpack(r, [30.0, 40.0])).unwrap();
         run(&mut w, 1.0);
         // On its way it takes every order, being disbanded among them.
         let disband = Command::Disband { organization: r };
@@ -626,15 +615,7 @@ mod tests {
         c.place([30.0, 30.0], [0.0, 1.0]);
         let r = w.add_organization(&c);
         let u = w.organizations[r].units[0];
-        w.apply(
-            1,
-            Command::Unpack {
-                organization: r,
-                at: [30.0, 40.0],
-                facing: NORTH,
-            },
-        )
-        .unwrap();
+        w.apply(1, unpack(r, [30.0, 40.0])).unwrap();
         run(&mut w, 13.0);
         let depot = w.organizations[r].unpacked_into.unwrap();
         assert_eq!(w.buildings[depot].id, 31);
@@ -659,15 +640,7 @@ mod tests {
         assert!(near(w.units[u].facing, [1.0, 0.0]));
         assert!((w.units[u].health - 80.0).abs() < 1e-3);
         // And it can go and unpack again.
-        w.apply(
-            1,
-            Command::Unpack {
-                organization: r,
-                at: [30.0, 60.0],
-                facing: NORTH,
-            },
-        )
-        .unwrap();
+        w.apply(1, unpack(r, [30.0, 60.0])).unwrap();
         run(&mut w, 15.0);
         assert_eq!(w.organizations[r].unpacked_into, Some(2));
     }
@@ -676,19 +649,8 @@ mod tests {
     fn captured_buildings_pack_into_trucks_for_their_new_owner() {
         let mut w = headquarters();
         w.rules.packing.insert("depot".into(), packs());
-        let mut t = truck();
-        t.owner = 1;
-        t.place([30.0, 30.0], [0.0, 1.0]);
-        let r = w.add_organization(&t);
-        w.apply(
-            1,
-            Command::Unpack {
-                organization: r,
-                at: [30.0, 40.0],
-                facing: NORTH,
-            },
-        )
-        .unwrap();
+        let r = owned_truck(&mut w, 1, [30.0, 30.0]);
+        w.apply(1, unpack(r, [30.0, 40.0])).unwrap();
         run(&mut w, 11.0);
         let depot = w.organizations[r].unpacked_into.unwrap();
         w.change_hands(depot, 2);
@@ -752,22 +714,11 @@ mod tests {
     fn buildings_pack_back_into_their_trucks() {
         let mut w = headquarters();
         w.rules.packing.insert("depot".into(), packs());
-        let mut t = truck();
-        t.owner = 1;
-        t.place([30.0, 30.0], [0.0, 1.0]);
         w.rules.numbered = HashSet::from([Id::from("truck")]);
-        w.add_organization(&t);
-        let r = w.add_organization(&t);
+        owned_truck(&mut w, 1, [30.0, 30.0]);
+        let r = owned_truck(&mut w, 1, [30.0, 30.0]);
         assert_eq!(w.organizations[r].number, Some(2));
-        w.apply(
-            1,
-            Command::Unpack {
-                organization: r,
-                at: [30.0, 40.0],
-                facing: NORTH,
-            },
-        )
-        .unwrap();
+        w.apply(1, unpack(r, [30.0, 40.0])).unwrap();
         run(&mut w, 4.0);
         let depot = w.organizations[r].unpacked_into.unwrap();
         // The building is the truck to the player, number and all.
@@ -821,14 +772,6 @@ mod tests {
         assert!(near(w.units[u].facing, [1.0, 0.0]));
         assert!((w.units[u].health - 80.0).abs() < 1e-3);
         // And the truck can go and unpack again.
-        w.apply(
-            1,
-            Command::Unpack {
-                organization: packed,
-                at: [30.0, 60.0],
-                facing: NORTH,
-            },
-        )
-        .unwrap();
+        w.apply(1, unpack(packed, [30.0, 60.0])).unwrap();
     }
 }

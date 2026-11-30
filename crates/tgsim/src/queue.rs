@@ -321,15 +321,10 @@ mod tests {
         assert!(reaches(&mut w, [30.0, 10.0]));
         // A group's orders to regiments that aren't one group are queued
         // each for its own regiment.
-        let group = |orders| {
-            queued(Command::Group {
-                orders,
-                selection: None,
-            })
-        };
+        let queued_group = |orders| queued(group(orders));
         assert!(w.check(7, &queued(queued(to([1.0, 1.0])))).is_err());
         w.apply(7, to([10.0, 30.0])).unwrap();
-        w.apply(7, group(vec![to([30.0, 30.0])])).unwrap();
+        w.apply(7, queued_group(vec![to([30.0, 30.0])])).unwrap();
         assert_eq!(w.organizations[0].queue, [to([30.0, 30.0])]);
     }
 
@@ -344,21 +339,11 @@ mod tests {
         // The second has further to go.
         w.apply(
             1,
-            Command::Group {
-                orders: vec![move_to(0, [10.0, 15.0]), move_to(1, [30.0, 30.0])],
-                selection: None,
-            },
+            group(vec![move_to(0, [10.0, 15.0]), move_to(1, [30.0, 30.0])]),
         )
         .unwrap();
         let id = w.organizations[0].group.unwrap();
-        w.apply(
-            1,
-            queued(Command::Group {
-                orders: both([20.0, 5.0]),
-                selection: None,
-            }),
-        )
-        .unwrap();
+        w.apply(1, queued(group(both([20.0, 5.0])))).unwrap();
         let g = |w: &World| {
             w.groups
                 .iter()
@@ -395,22 +380,8 @@ mod tests {
         assert!(after.queue.is_empty() && after.organizations.len() == 2);
         // An order to one alone takes it out, leaving the group's queue
         // to the rest.
-        w.apply(
-            1,
-            Command::Group {
-                orders: both([30.0, 10.0]),
-                selection: None,
-            },
-        )
-        .unwrap();
-        w.apply(
-            1,
-            queued(Command::Group {
-                orders: both([10.0, 10.0]),
-                selection: None,
-            }),
-        )
-        .unwrap();
+        w.apply(1, group(both([30.0, 10.0]))).unwrap();
+        w.apply(1, queued(group(both([10.0, 10.0])))).unwrap();
         w.apply(1, move_to(0, [5.0, 5.0])).unwrap();
         assert_eq!(w.organizations[0].group, None);
         assert_eq!(g(&w), None);

@@ -2137,13 +2137,7 @@ pub(crate) mod tests {
             .unwrap();
         let regiment = enemy;
         let enemy = w.organizations[enemy].units[0];
-        w.units[bomber].struck = Some(crate::Struck {
-            from: Some(Target::Unit(enemy)),
-            by: 2,
-            at: w.ticks,
-            filter: 0,
-            damage: 1.0,
-        });
+        w.units[bomber].struck = Some(struck(2, Some(Target::Unit(enemy)), w.ticks));
         w.tick();
         assert_eq!(
             w.sorties[1].job,
@@ -2340,19 +2334,11 @@ pub(crate) mod tests {
             .unwrap();
         let (first, other) = (w.organizations[r].units[0], w.organizations[r].units[1]);
         let bomber = w.sorties[0].plane.unwrap();
-        let struck = |by, from| crate::Struck {
-            from: Some(Target::Unit(from)),
-            by,
-            at: 0,
-            filter: 0,
-            damage: 1.0,
-        };
         // Only an enemy's hit counts.
-        w.units[bomber].struck = Some(struck(1, first));
+        w.units[bomber].struck = Some(struck(1, Some(Target::Unit(first)), 0));
         w.tick();
         assert_eq!(w.sorties[1].job, Job::Escort { after: None });
-        let mut hit = struck(2, first);
-        hit.at = w.ticks;
+        let hit = struck(2, Some(Target::Unit(first)), w.ticks);
         w.units[bomber].struck = Some(hit);
         w.tick();
         let after = Job::Escort {

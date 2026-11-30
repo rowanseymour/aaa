@@ -531,9 +531,7 @@ mod tests {
         w.lead(1, 200.0, Some(5000.0), Vec::new());
         w.lead(2, 4999.5, Some(5000.0), Vec::new());
         w.lead(3, 9000.0, None, Vec::new());
-        for _ in 0..10 {
-            w.tick();
-        }
+        run(&mut w, 1.0);
         assert!((w.experience(1).unwrap() - 201.0).abs() < 1e-3);
         assert_eq!(w.experience(2), Some(5000.0));
         assert!((w.experience(3).unwrap() - 9001.0).abs() < 1e-2);
@@ -650,14 +648,9 @@ mod tests {
         w.apply(1, operate(0)).unwrap();
         assert!(w.revealed(1) && !w.revealed(2));
         assert_eq!(w.operated[0].at, None);
-        let ticks = |seconds: f32| (seconds / TICK).round() as usize;
-        for _ in 0..ticks(10.0) {
-            w.tick();
-        }
+        run(&mut w, 10.0);
         assert!(w.revealed(1));
-        for _ in 0..ticks(1.0) {
-            w.tick();
-        }
+        run(&mut w, 1.0);
         assert!(!w.revealed(1));
     }
 }
@@ -870,15 +863,9 @@ pub(crate) mod regiment_tests {
             w.rules.experience_levels.insert("squad".into(), w_levels());
             rate(&mut w, "soldier", 10.0);
             let by = w.organizations[w.units[0].organization].owner;
-            w.buildings[0].struck = Some(Struck {
-                from: Some(Target::Unit(0)),
-                by,
-                at: w.ticks,
-                filter: tgmap::ANY_DAMAGE,
-                damage: 1.0,
-            });
+            w.buildings[0].struck = Some(struck(by, Some(Target::Unit(0)), w.ticks));
             // Worn away rather than shot down.
-            w.ticks += (seconds / TICK) as u64;
+            w.ticks += ticks_in(seconds);
             w.fall(0, None);
             assert!(matches!(w.buildings[0].state, crate::State::Destroyed(_)));
             let gain = 0.5 - 0.5 / w.unit_value(0);
@@ -1004,14 +991,14 @@ pub(crate) mod regiment_tests {
         // Dying of something else a second after an enemy's hit.
         let mut w = veterans();
         hit_by(&mut w, 1, 0);
-        w.ticks += (1.0 / TICK) as u64;
+        w.ticks += ticks_in(1.0);
         w.units[1].die(w.ticks);
         w.mourn(1);
         assert!((w.organizations[0].experience - 2.0).abs() < 1e-4);
         // Three seconds after, nobody.
         let mut w = veterans();
         hit_by(&mut w, 1, 0);
-        w.ticks += (3.0 / TICK) as u64;
+        w.ticks += ticks_in(3.0);
         w.units[1].die(w.ticks);
         w.mourn(1);
         assert_eq!(w.organizations[0].experience, 0.0);
