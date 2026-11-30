@@ -144,7 +144,7 @@ pub struct Planner {
     pub(super) flares: Vec<Heeded>,
     /// The flares it placed for itself, and what it last saw of the match
     /// to tell when to place more.
-    own: Vec<Own>,
+    pub(super) own: Vec<Own>,
     watch: Watch,
     /// The random amount each goal carried out last think had.
     carried: HashMap<Key, f32>,
@@ -396,7 +396,36 @@ impl Planner {
         let until = air::struck_until(self, picture.world);
         let struck = chosen.struck.into_iter().filter(|&(_, n)| n <= given);
         self.struck.extend(struck.map(|(p, _)| (p, until)));
+        for region in chosen.blocked {
+            let flare = self.way_blocked(picture, region);
+            log::debug!("{}: way blocked at region {region}", picture.player);
+            flares::place(&mut self.own, flare, picture.world.ticks);
+        }
         chosen.orders
+    }
+
+    /// Its own flare to attack `region`, which blocks a way to an attack:
+    /// at a share of what the best target it knows there is worth.
+    fn way_blocked(&self, picture: &Picture, region: usize) -> flares::Own {
+        let engine = &self.ego().goal_engine;
+        let n = &engine.internal_flares;
+        let best = (picture.known.iter())
+            .filter(|k| picture.region(k.at) == Some(region))
+            .map(|k| fighting::target_worth(self.ego(), picture, k.piece))
+            .fold(0.0f32, f32::max);
+        let priority = match best * n.occluded_target_flare_priority_mult {
+            p if p > 0.0 => p,
+            _ => engine.team_commands.obey_flare_priority,
+        };
+        let world = picture.world;
+        flares::Own {
+            asks: flares::Asks::Attack,
+            on: None,
+            at: world.regions.regions[region].centre,
+            priority,
+            additive: false,
+            ends: world.ticks + crate::ticks_in(n.occluded_target_flare_duration),
+        }
     }
 
     /// The period between plans, in ticks.
