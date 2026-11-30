@@ -91,7 +91,9 @@ options() {
 # game <name> <map> [seconds [hud]], with the script on stdin. Regiment ids
 # are the ones `create` gives on that map, which are the same every run.
 # Effects only play as frames are drawn, not through `advance`, so seconds
-# plays on that long before the shot.
+# plays on that long before the shot. Campaign maps open on a scripted scene,
+# which scripts skip first, since it plays on through frames rather than
+# `advance`.
 game() {
     cat >"$work/$1.txt"
     wanted "$1" || return 0
@@ -127,6 +129,7 @@ scenes() {
     menus main-menu </dev/null
 
     game stalingrad allies03_stalingrad <<'EOF'
+skipcutscene
 select 2551
 destroyselected
 advance 1
@@ -138,13 +141,17 @@ zoom 0.55
 EOF
 
     game normandy allies06_normandy <<'EOF'
-select 68870 68880
+skipcutscene
+create regiment_usa_infantry_flame 334 224
+create regiment_usa_infantry 342 226
+select 72191 72201
 lookat 336 230
 zoom 0.6
 advance 3
 EOF
 
     game el-alamein allies01_el_alamein 2.65 <<'EOF'
+skipcutscene
 create regiment_gbr_tank_heavy 340 300
 create regiment_gbr_tank_medium 348 294
 placementkingdom kingdom_1
@@ -172,12 +179,14 @@ zoom 0.5
 EOF
 
     game pearl-harbor axis12_hawaii <<'EOF'
+skipcutscene
 lookat 312 155
 zoom 0.4
 pitch 30
 EOF
 
     game okinawa allies12_okinawa <<'EOF'
+skipcutscene
 lookat 215 205
 zoom 0.7
 EOF

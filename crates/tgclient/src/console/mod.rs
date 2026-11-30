@@ -43,6 +43,9 @@ const SETTLE_FRAMES: u32 = 3;
 /// Seconds a screenshot is waited for, a window that isn't being drawn
 /// never giving one.
 const SHOT_WAIT: f64 = 60.0;
+/// Seconds a hurried scripted scene is waited for, one that never ends
+/// holding up what follows for good otherwise.
+const SCENE_WAIT: f64 = 300.0;
 
 pub struct ConsolePlugin;
 
@@ -107,6 +110,12 @@ pub struct Console {
     held_mouse: Option<MouseButton>,
     /// When, on the clock that never pauses, `wait` is over.
     until: Option<f64>,
+    /// When, on the clock that never pauses, `skipcutscene` began waiting
+    /// for the scripted scene to end.
+    scene_since: Option<f64>,
+    /// A command that fails ends the game with an error, for a run that
+    /// only plays out its scripts, whose results are wrong without them.
+    pub(crate) strict: bool,
     /// Scripts held until a match starts, or the first menu is up.
     scripts: Vec<String>,
     /// Tab was pressed and the input wants completing.
@@ -139,7 +148,7 @@ impl Console {
 impl Console {
     /// Whether the command that last ran is still at work.
     fn waiting(&self) -> bool {
-        self.shots > 0 || self.settling > 0 || self.until.is_some()
+        self.shots > 0 || self.settling > 0 || self.until.is_some() || self.scene_since.is_some()
     }
 }
 
@@ -255,9 +264,18 @@ pub(crate) fn run(world: &mut World) {
         // A match its host has yet to begin is as good as still loading.
         || world.get_resource::<Orders>().is_some_and(Orders::waiting)
         || awaiting_play(world);
+    let cutscene = interface::cutscene(world);
     let mut console = world.resource_mut::<Console>();
     if console.until.is_some_and(|until| now >= until) {
         console.until = None;
+    }
+    let gave_up = console.scene_since.is_some_and(|since| now - since > SCENE_WAIT);
+    if !cutscene || gave_up {
+        console.scene_since = None;
+    }
+    if gave_up {
+        fail(world, "skipcutscene: the scripted scene never ended");
+        return;
     }
     if console.shots > 0 && now - console.shot_asked > SHOT_WAIT {
         console.shots = 0;
@@ -294,6 +312,18 @@ pub(crate) fn run(world: &mut World) {
                 let _ = answer.send(console.capture.take().unwrap_or_default());
             }
         }
+    }
+}
+
+/// Says why a command failed, and ends a strict run with an error, before
+/// anything after it runs.
+pub(super) fn fail(world: &mut World, text: &str) {
+    let mut console = world.resource_mut::<Console>();
+    console.say(text);
+    if console.strict {
+        console.queued.clear();
+        error!("{text}");
+        world.write_message(AppExit::error());
     }
 }
 
@@ -464,6 +494,33 @@ mod tests {
         pass(&mut world, SHOT_WAIT + 1.0);
         run(&mut world);
         assert_eq!(said(&world), ["screenshot: no frame came to save", "after"]);
+    }
+
+    #[test]
+    fn a_strict_run_ends_with_an_error_at_a_failed_command() {
+        let mut world = console();
+        world.init_resource::<Messages<AppExit>>();
+        world.resource_mut::<Console>().strict = true;
+        enter(&mut world, "nosuchverb; echo after");
+        run(&mut world);
+        assert_eq!(said(&world), ["nosuchverb: no such command; help lists them"]);
+        let exits: Vec<AppExit> = world.resource_mut::<Messages<AppExit>>().drain().collect();
+        assert_eq!(exits, [AppExit::error()]);
+    }
+
+    #[test]
+    fn a_skipped_scene_holds_the_next_command_until_it_ends() {
+        let mut world = console();
+        world.resource_mut::<Console>().scene_since = Some(0.0);
+        let mut sim = crate::orders::testing::fresh();
+        sim.triggers.cutscene = true;
+        world.insert_resource(crate::Sim(sim));
+        enter(&mut world, "echo after");
+        run(&mut world);
+        assert!(said(&world).is_empty(), "the scene still plays");
+        world.resource_mut::<crate::Sim>().0.triggers.cutscene = false;
+        run(&mut world);
+        assert_eq!(said(&world), ["after"]);
     }
 
     /// docs/console.md is written from [`VERBS`], so the two can't drift;
