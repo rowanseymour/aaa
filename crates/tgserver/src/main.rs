@@ -160,12 +160,14 @@ fn host(
     ticks: u64,
     hosting: Hosting,
     naming: Naming,
+    install: tgdata::Install,
 ) -> Result<(World, Record), String> {
     let mut listener = quic::listen(hosting.at)?;
     eprintln!("hosting at {}", listener.at()?);
     let mut host = Host::new(setup, world);
     host.computers_from(profiles);
     host.name_by(naming);
+    host.installed(install);
     host.multiplayer();
     if let Some(speed) = hosting.speed {
         host.speed(speed);
@@ -243,6 +245,7 @@ fn run(dir: &str, asked: Asked) -> Result<(World, u64), String> {
                         ticks,
                         hosting,
                         naming,
+                        game.install(),
                     )?
                 }
                 None => {
@@ -263,7 +266,7 @@ fn run(dir: &str, asked: Asked) -> Result<(World, u64), String> {
             let gone = |_| format!("{at}: the host has gone");
             let mut link = quic::connect(at)?;
             let name = name.unwrap_or_else(|| tgserver::default_name(&game.strings()));
-            let welcome = tgserver::enter(&mut link, players, name, ANSWERED)
+            let welcome = tgserver::enter(&mut link, players, name, game.install(), ANSWERED)
                 .map_err(|e| format!("{at}: not let in: {e:?}"))?;
             eprintln!("joined as client {}", welcome.client);
             let mut client = Client::new(link);

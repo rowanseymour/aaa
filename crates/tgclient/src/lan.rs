@@ -91,6 +91,9 @@ struct Refusals {
     full: String,
     version: String,
     in_progress: String,
+    sources: String,
+    mods: String,
+    data: String,
 }
 
 impl Words {
@@ -134,6 +137,18 @@ impl Words {
                     "networking_disconnect_game_in_progress",
                     "Game is already in progress",
                 ),
+                sources: said(
+                    "networking_disconnect_bad_depot_checksums",
+                    "Bad Depot Checksums - Versions Incompatible",
+                ),
+                mods: said(
+                    "networking_disconnect_wrong_mods",
+                    "The game is using a mod you do not have",
+                ),
+                data: said(
+                    "networking_disconnect_bad_data_checksums",
+                    "Bad Data Checksums - Versions Incompatible",
+                ),
             },
         }
     }
@@ -143,7 +158,10 @@ impl Words {
         let r = &self.refusals;
         match refusal {
             Refusal::Full => r.full.clone(),
-            Refusal::Protocol(_) => r.version.clone(),
+            Refusal::Protocol(_) | Refusal::Version => r.version.clone(),
+            Refusal::Sources => r.sources.clone(),
+            Refusal::Mods => r.mods.clone(),
+            Refusal::Data => r.data.clone(),
             Refusal::Begun => r.in_progress.clone(),
             Refusal::Kicked => self.kicked.clone(),
             Refusal::Password => self.password.clone(),
@@ -271,6 +289,8 @@ pub(crate) struct Hosting {
     pub(crate) lobby: Option<Lobby<Line>>,
     advertiser: Option<Advertiser>,
     port: u16,
+    /// This machine's release, which its game is advertised as.
+    version: String,
     /// Whether its lobby has counted down to launch.
     pub(crate) launch: bool,
 }
@@ -533,11 +553,14 @@ fn show_games(
     browser: Res<Browser>,
     list: Single<Entity, With<GameList>>,
     look: Res<crate::connection::Look>,
+    data: Res<Data>,
+    mut version: Local<Option<String>>,
 ) {
     commands.entity(*list).despawn_children();
+    let version = version.get_or_insert_with(|| data.0.install().version);
     for game in &browser.games {
         let advert = &game.advert;
-        let ink = match (advert.compatible(), advert.playing) {
+        let ink = match (advert.compatible(version), advert.playing) {
             (false, _) => Color::srgb(1.0, 0.2, 0.2),
             (true, true) => Color::srgb(0.6, 0.6, 0.6),
             (true, false) => Color::WHITE,
@@ -714,6 +737,7 @@ fn join(
     words: Res<Words>,
     confirm: Res<confirm::Words>,
     nickname: Res<Nickname>,
+    data: Res<Data>,
     mut shown: Query<&mut Text, With<JoiningText>>,
     mut next: ResMut<NextState<Screen>>,
 ) {
@@ -743,7 +767,8 @@ fn join(
         Step::Connecting(thread) => match thread.join() {
             Ok(Ok(mut link)) => {
                 let password = joining.password.clone();
-                match tgserver::enter_lobby(&mut link, nickname.0.clone(), password) {
+                let (name, install) = (nickname.0.clone(), data.0.install());
+                match tgserver::enter_lobby(&mut link, name, password, install) {
                     Ok(()) => joining.step = Step::Asking(Box::new(link)),
                     Err(_) => fail(&mut commands, &joining, words.connect_failed.clone()),
                 }
@@ -1102,6 +1127,9 @@ fn create(
     };
     let mut lobby: Lobby<Line> = Lobby::new(staging, made.password.clone());
     lobby.name_by(tgserver::Naming::of(&data.0.strings(), &Default::default()));
+    let install = data.0.install();
+    let version = install.version.clone();
+    lobby.installed(install);
     let (ours, theirs) = tgserver::pair();
     if lobby
         .admit(Box::new(ours) as Line, &nickname.0, "")
@@ -1113,7 +1141,7 @@ fn create(
         Ok(Ok(entry)) => entry,
         _ => return,
     };
-    let advertiser = Advertiser::new(advert(lobby.staging(), port, false))
+    let advertiser = Advertiser::new(advert(lobby.staging(), port, &version, false))
         .inspect_err(|e| warn!("the game can't be found on the network: {e}"))
         .ok();
     commands.insert_resource(Hosting {
@@ -1121,6 +1149,7 @@ fn create(
         lobby: Some(lobby),
         advertiser,
         port,
+        version,
         launch: false,
     });
     commands.insert_resource(Staged { entry, at: None });
@@ -1136,7 +1165,7 @@ fn listen() -> Option<(tgserver::quic::Listener, u16)> {
 }
 
 /// What a host says of its game when searched for.
-fn advert(staging: &Staging, port: u16, playing: bool) -> Advert {
+fn advert(staging: &Staging, port: u16, version: &str, playing: bool) -> Advert {
     Advert {
         name: staging.name.clone(),
         people: staging.guests.len() as u32,
@@ -1144,6 +1173,7 @@ fn advert(staging: &Staging, port: u16, playing: bool) -> Advert {
         locked: staging.locked,
         map: staging.map.clone(),
         protocol: tgserver::protocol::PROTOCOL,
+        version: version.to_string(),
         playing,
         port,
     }
@@ -1169,7 +1199,10 @@ fn host(mut hosting: ResMut<Hosting>) {
         return;
     };
     match &hosting.lobby {
-        Some(lobby) => advertiser.advertise(advert(lobby.staging(), hosting.port, false)),
+        Some(lobby) => {
+            let advert = advert(lobby.staging(), hosting.port, &hosting.version, false);
+            advertiser.advertise(advert);
+        }
         None => advertiser.playing(),
     }
     advertiser.answer();

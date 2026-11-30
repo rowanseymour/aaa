@@ -8,10 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use tgdata::{Id, RuleValues};
+use tgdata::{Id, Install, RuleValues};
 
 use crate::client::{ask_in, first_answer};
-use crate::host::{LONGEST_HEARD, greet, joining, worth_saying};
+use crate::host::{LONGEST_HEARD, greet, joining, other_data, other_version, worth_saying};
 use crate::presets::Preset;
 use crate::protocol::{Gone, Hearers, Said, ToClient, ToHost, Welcome, decode, encode};
 use crate::slots::Slots;
@@ -412,6 +412,8 @@ pub struct Lobby<L> {
     greeted: Vec<L>,
     next: u32,
     password: String,
+    /// What a joiner's install must match.
+    install: Install,
     naming: Naming,
     /// How many seconds the launch counts down from.
     countdown: u32,
@@ -437,6 +439,7 @@ impl<L: Link> Lobby<L> {
             greeted: Vec::new(),
             next: 1,
             password,
+            install: Install::default(),
             naming: Naming::default(),
             countdown: COUNTDOWN,
             clock: Clock::default(),
@@ -459,6 +462,11 @@ impl<L: Link> Lobby<L> {
         self.naming = naming;
     }
 
+    /// Lets in only those whose install matches `install`, this machine's.
+    pub fn installed(&mut self, install: Install) {
+        self.install = install;
+    }
+
     /// Has the launch count down from `seconds` rather than
     /// [`COUNTDOWN`].
     pub fn count_down_from(&mut self, seconds: u32) {
@@ -469,14 +477,29 @@ impl<L: Link> Lobby<L> {
     /// numbered if anyone in the game does already, who asked with
     /// `password`; one that isn't let in is told why. The first let in is
     /// whoever runs the host. Returns what it's known as.
-    pub fn admit(&mut self, mut link: L, name: &str, password: &str) -> Result<u32, Refusal> {
+    pub fn admit(&mut self, link: L, name: &str, password: &str) -> Result<u32, Refusal> {
+        let install = self.install.clone();
+        self.take_in(link, name, password, &install)
+    }
+
+    /// As [`Lobby::admit`], for one on a machine with `install`.
+    fn take_in(
+        &mut self,
+        mut link: L,
+        name: &str,
+        password: &str,
+        install: &Install,
+    ) -> Result<u32, Refusal> {
+        let own = &self.install;
         let taken = |name: &str| self.staging.guests.iter().any(|g| g.name == name);
         let name = crate::name(name).map(|n| crate::unique(&n, &self.naming.numbered, taken));
         let host = self.links.is_empty();
         let refused = match &name {
             None => Some(Refusal::Lost),
             Some(_) if self.staging.countdown.is_some() => Some(Refusal::Begun),
+            Some(_) if other_version(own, install).is_some() => other_version(own, install),
             Some(_) if !host && password != self.password => Some(Refusal::Password),
+            Some(_) if other_data(own, install).is_some() => other_data(own, install),
             Some(_) if !host && !self.staging.room() => Some(Refusal::Full),
             Some(name) => {
                 let name = name.clone();
@@ -535,7 +558,7 @@ impl<L: Link> Lobby<L> {
                 Err(_) => Err(Refusal::Lost),
             };
             seated.push(match asked {
-                Ok(join) => self.admit(link, &join.name, &join.password),
+                Ok(join) => self.take_in(link, &join.name, &join.password, &join.install),
                 Err(refusal) => {
                     refuse(&mut link, refusal);
                     Err(refusal)
@@ -783,6 +806,7 @@ impl<L: Link> Lobby<L> {
     pub fn launch(self, setup: Setup, sides: tgsim::Sides) -> Host<L> {
         let mut host = Host::awaiting(setup, sides);
         host.name_by(self.naming);
+        host.installed(self.install);
         host.multiplayer();
         let staging = &self.staging;
         for ((_, link), guest) in self.links.into_iter().zip(&staging.guests) {
@@ -811,9 +835,15 @@ impl<L: Link> Lobby<L> {
 }
 
 /// Asks the host of a game being set up, at the other end of `link`, to
-/// let in a person going by `name` with the game's `password`.
-pub fn enter_lobby(link: &mut impl Link, name: String, password: String) -> Result<(), Lost> {
-    ask_in(link, Vec::new(), name, password)
+/// let in a person going by `name` with the game's `password`, from a
+/// machine with `install`.
+pub fn enter_lobby(
+    link: &mut impl Link,
+    name: String,
+    password: String,
+    install: Install,
+) -> Result<(), Lost> {
+    ask_in(link, Vec::new(), name, password, install)
 }
 
 /// A person's end of a game being set up.
@@ -998,9 +1028,19 @@ mod tests {
         name: &str,
         password: &str,
     ) -> Result<Entry<Local>, NotJoined> {
+        ask_from(lobby, name, password, Install::default())
+    }
+
+    /// As [`ask`], from a machine with `install`.
+    fn ask_from(
+        lobby: &mut Lobby<Local>,
+        name: &str,
+        password: &str,
+        install: Install,
+    ) -> Result<Entry<Local>, NotJoined> {
         let (ours, mut theirs) = pair();
         lobby.greet(ours);
-        enter_lobby(&mut theirs, name.into(), password.into()).unwrap();
+        enter_lobby(&mut theirs, name.into(), password.into(), install).unwrap();
         lobby.seat();
         Entry::entered(theirs).map(|e| e.unwrap_or_else(|_| panic!("unanswered")))
     }
@@ -1034,6 +1074,30 @@ mod tests {
         assert!(other.staging().guests[0].host && other.staging().locked);
         let joined = [Told::Joined("Bob".into()), Told::Joined("Bob (1)".into())];
         assert_eq!(host.take_told(), joined);
+    }
+
+    #[test]
+    fn an_install_unlike_the_hosts_is_refused_its_version_before_the_password() {
+        let (mut lobby, _host, _) = hosted();
+        let refused = |r| Some(NotJoined::Refused(r));
+        let other = |change: fn(&mut Install)| {
+            let mut install = Install::default();
+            change(&mut install);
+            install
+        };
+        let version = other(|i| i.version = "1.0.4.0".into());
+        let game = other(|i| i.game = "K2".into());
+        let sources = other(|i| i.sources = vec![("data/".into(), 0)]);
+        let mods = other(|i| i.mods = vec!["mine".into()]);
+        let data = other(|i| i.data = 1);
+        let mut ask = |password, install| ask_from(&mut lobby, "Bob", password, install).err();
+        assert_eq!(ask("", version.clone()), refused(Refusal::Version));
+        assert_eq!(ask("sesame", game), refused(Refusal::Version));
+        assert_eq!(ask("", sources.clone()), refused(Refusal::Password));
+        assert_eq!(ask("sesame", sources), refused(Refusal::Sources));
+        assert_eq!(ask("sesame", mods), refused(Refusal::Mods));
+        assert_eq!(ask("sesame", data), refused(Refusal::Data));
+        assert_eq!(ask("sesame", Install::default()), None);
     }
 
     #[test]

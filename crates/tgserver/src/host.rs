@@ -6,6 +6,7 @@ use std::collections::btree_map::Entry;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+use tgdata::Install;
 use tgsim::{Action, ComputerPlayer, Outcome, Record, Schedule, World};
 
 use crate::pausing::{Pauses, Person};
@@ -70,6 +71,8 @@ pub struct Host<L> {
     /// How many clients it's to have before the match begins, and the
     /// most it lets in, if that's been said.
     wanted: Option<usize>,
+    /// What a joiner's install must match.
+    install: Install,
     /// Whether it has yet to have had them all at once. One that leaves
     /// before then is waited on to be replaced; one that leaves after
     /// isn't.
@@ -201,6 +204,32 @@ pub enum Refusal {
     Password,
     /// It was put out of the game being set up.
     Kicked,
+    /// Its install is another release or game than the host's.
+    Version,
+    /// Its install reads from other data sources than the host's.
+    Sources,
+    /// Its install has other mods than the host's.
+    Mods,
+    /// Its install defines what's played otherwise than the host's.
+    Data,
+}
+
+/// Why a machine with the install `theirs` can't join one with `own`, on
+/// the checks made before the password's.
+pub(crate) fn other_version(own: &Install, theirs: &Install) -> Option<Refusal> {
+    (own.version != theirs.version || own.game != theirs.game).then_some(Refusal::Version)
+}
+
+/// Why a machine with the install `theirs` can't join one with `own`, on
+/// the checks made after the password's.
+pub(crate) fn other_data(own: &Install, theirs: &Install) -> Option<Refusal> {
+    if own.sources != theirs.sources {
+        Some(Refusal::Sources)
+    } else if own.mods != theirs.mods {
+        Some(Refusal::Mods)
+    } else {
+        (own.data != theirs.data).then_some(Refusal::Data)
+    }
 }
 
 /// Tells whoever is at the other end of `link` they're not let in, and
@@ -227,7 +256,12 @@ pub(crate) fn joining(message: &[u8]) -> Result<Join, Refusal> {
     match decode::<Join>(message) {
         Some(join) if join.protocol == PROTOCOL => Ok(join),
         Some(_) => Err(Refusal::Protocol(PROTOCOL)),
-        None => Err(Refusal::Lost),
+        // Another protocol's join may be laid out otherwise, but starts
+        // with which it is.
+        None => match postcard::take_from_bytes::<u32>(message) {
+            Ok((protocol, _)) if protocol != PROTOCOL => Err(Refusal::Protocol(PROTOCOL)),
+            _ => Err(Refusal::Lost),
+        },
     }
 }
 
@@ -336,6 +370,7 @@ impl<L: Link> Host<L> {
             built: true,
             begun: false,
             naming: Naming::default(),
+            install: Install::default(),
             departed: Vec::new(),
             taking_over: Vec::new(),
             pauses: None,
@@ -379,6 +414,11 @@ impl<L: Link> Host<L> {
     /// [`Naming::default`].
     pub fn name_by(&mut self, naming: Naming) {
         self.naming = naming;
+    }
+
+    /// Lets in only those whose install matches `install`, this machine's.
+    pub fn installed(&mut self, install: Install) {
+        self.install = install;
     }
 
     /// Has computer players that `computer` makes play the sides nobody
@@ -596,7 +636,15 @@ impl<L: Link> Host<L> {
                 }
                 // Too late to ask, as it's told on not being let in.
                 Ok(None) => Ok((Vec::new(), String::new())),
-                Ok(Some(message)) => joining(&message).map(|j| (j.players, j.name)),
+                Ok(Some(message)) => joining(&message).and_then(|j| {
+                    let own = &self.install;
+                    let other = || other_version(own, &j.install).or(other_data(own, &j.install));
+                    // Too late is said before what's wrong with its install.
+                    match other().filter(|_| !self.begun) {
+                        Some(refusal) => Err(refusal),
+                        None => Ok((j.players, j.name)),
+                    }
+                }),
                 Err(_) => Err(Refusal::Lost),
             };
             seated.push(match asked {
@@ -2211,13 +2259,14 @@ mod tests {
         // Nothing until they ask.
         assert_eq!(host.seat(), []);
         // A player asked for twice is asked for once.
-        crate::join(&mut ends[0], vec![1, 1], "Bob".into()).unwrap();
-        crate::join(&mut ends[1], vec![1, 2], "Bob".into()).unwrap();
+        crate::join(&mut ends[0], vec![1, 1], "Bob".into(), Install::default()).unwrap();
+        crate::join(&mut ends[1], vec![1, 2], "Bob".into(), Install::default()).unwrap();
         let older = Join {
             protocol: PROTOCOL + 1,
             players: vec![2],
             name: "Bob".into(),
             password: String::new(),
+            install: Install::default(),
         };
         ends[2].send(encode(&older)).unwrap();
         let taken = Refusal::Taken(1);
@@ -2236,9 +2285,53 @@ mod tests {
         // As is one that comes after.
         let (ours, mut late) = pair();
         host.greet(ours);
-        crate::join(&mut late, Vec::new(), "Bob".into()).unwrap();
+        crate::join(&mut late, Vec::new(), "Bob".into(), Install::default()).unwrap();
         assert_eq!(host.seat(), [Err(Refusal::Begun)]);
         assert_eq!(welcome(&mut late), Err(begun));
+    }
+
+    #[test]
+    fn clients_whose_install_differs_from_the_hosts_are_told_how() {
+        let own = Install {
+            version: "1.0.5.0".into(),
+            data: 7,
+            ..Install::default()
+        };
+        let mut host = Host::new(setup(), fresh());
+        host.installed(own.clone());
+        let mut asked = |install: Install| {
+            let (ours, mut theirs) = pair();
+            host.greet(ours);
+            crate::join(&mut theirs, vec![1], "Bob".into(), install).unwrap();
+            host.seat()
+        };
+        let older = Install {
+            version: "1.0.4.0".into(),
+            ..own.clone()
+        };
+        let edited = Install {
+            data: 8,
+            ..own.clone()
+        };
+        assert_eq!(asked(older.clone()), [Err(Refusal::Version)]);
+        assert_eq!(asked(edited), [Err(Refusal::Data)]);
+        assert_eq!(asked(own), [Ok(1)]);
+        // Once begun, that's what anyone is told.
+        host.turn();
+        let (ours, mut theirs) = pair();
+        host.greet(ours);
+        crate::join(&mut theirs, vec![2], "Al".into(), older).unwrap();
+        assert_eq!(host.seat(), [Err(Refusal::Begun)]);
+    }
+
+    #[test]
+    fn a_join_laid_out_as_another_protocol_lays_it_out_is_told_the_protocol() {
+        let mut host = Host::new(setup(), fresh());
+        let (ours, mut theirs) = pair();
+        host.greet(ours);
+        let older = (PROTOCOL - 1, vec![1u32], String::from("Bob"), String::new());
+        theirs.send(encode(&older)).unwrap();
+        assert_eq!(host.seat(), [Err(Refusal::Protocol(PROTOCOL))]);
     }
 
     #[test]

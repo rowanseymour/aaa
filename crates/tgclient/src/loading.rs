@@ -158,15 +158,16 @@ pub(crate) struct Prepared {
 const ANSWERED: Duration = Duration::from_secs(10);
 
 /// Asks the host at `at` to let the game in to its match to give the
-/// orders of `players`, for a person going by `name`: the link to it, and
-/// what it let the game in with.
+/// orders of `players`, for a person going by `name` on a machine with
+/// `install`: the link to it, and what it let the game in with.
 pub(crate) fn join(
     at: SocketAddr,
     players: Vec<u32>,
     name: String,
+    install: tgdata::Install,
 ) -> Result<(orders::Line, Welcome, HostedAt), String> {
     let mut link = tgserver::quic::connect(at)?;
-    let welcome = tgserver::enter(&mut link, players, name, ANSWERED)
+    let welcome = tgserver::enter(&mut link, players, name, install, ANSWERED)
         .map_err(|e| format!("{at}: not let in: {e:?}"))?;
     Ok((Box::new(link), welcome, HostedAt::Elsewhere(at.to_string())))
 }

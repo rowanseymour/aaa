@@ -440,7 +440,7 @@ pub fn run(program: Program) -> ExitCode {
     let name = name
         .or_else(|| saved.nickname())
         .unwrap_or_else(|| tgserver::default_name(&game.strings()));
-    let joining = joining.map(|(at, players)| join(at, players, name.clone()));
+    let joining = joining.map(|(at, players)| join(at, players, name.clone(), game.install()));
     let joined = match joining.transpose() {
         Ok(j) => j,
         Err(e) => {
