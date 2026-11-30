@@ -419,6 +419,22 @@ impl Letters {
         (own.face.as_ref()).map_or((0.0, line), |r| (r.width(words, em), line))
     }
 
+    /// Reads the font `ids` names and gives it, with its size in the
+    /// layouts' pixels; `None` for one with no size in pixels.
+    pub fn layout_font(
+        &mut self,
+        game: &tgdata::GameData,
+        faces: &mut Assets<Face>,
+        ids: &str,
+    ) -> Option<(TextFont, f32)> {
+        self.read(game, faces, ids);
+        let font = self.font(ids);
+        let FontSize::Px(size) = font.font_size else {
+            return None;
+        };
+        Some((font, size))
+    }
+
     /// The font `ids` names, as read, at its size on the layouts' screen.
     pub fn font(&self, ids: &str) -> TextFont {
         let own = self.lettering(ids).own;

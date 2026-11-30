@@ -16,6 +16,12 @@ impl Strings {
         self.0.get(&key.to_ascii_lowercase())
     }
 
+    /// The text a `#` key in `text` names, or `text` itself where it's
+    /// written out; nothing for a key the strings lack.
+    pub fn localized(&self, text: &str) -> String {
+        localized(self, Some(text)).unwrap_or_default()
+    }
+
     /// The text under `key`, or `or` where there's none.
     pub fn or(&self, key: &str, or: &str) -> String {
         self.get(key).map_or(or, String::as_str).to_string()

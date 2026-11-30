@@ -4,12 +4,12 @@
 use bevy::ecs::hierarchy::ChildSpawnerCommands;
 use bevy::prelude::*;
 
-use crate::times::Times;
+use crate::times::{Times, Which};
 use crate::ui::{Font, Ink, Surface, backed, label};
 
-/// A pill, by whether it's the countdown's rather than the elapsed time's.
+/// A pill, by which time it says.
 #[derive(Component)]
-pub struct Pill(bool);
+pub struct Pill(Which);
 
 /// The text in a [`Pill`].
 #[derive(Component)]
@@ -22,9 +22,12 @@ pub const PILL: f32 = 80.0;
 
 /// Spawns the pills in `row`, the countdown first, as it's the larger.
 pub fn spawn(row: &mut ChildSpawnerCommands, height: f32) {
-    for (counter, font) in [(true, Font::HudTitle), (false, Font::Hud)] {
+    for (which, font) in [
+        (Which::Counter, Font::HudTitle),
+        (Which::Elapsed, Font::Hud),
+    ] {
         row.spawn((
-            Pill(counter),
+            Pill(which),
             backed(
                 Surface::Hud,
                 Node {
@@ -50,10 +53,7 @@ pub fn show(
     mut texts: Query<&mut Text, With<Said>>,
 ) {
     for (pill, children, mut node) in &mut pills {
-        let said = match pill.0 {
-            true => &times.counter,
-            false => &times.elapsed,
-        };
+        let said = times.said(pill.0);
         if (node.display == Display::None) == said.is_some() {
             crate::ui::show(&mut node, said.is_some());
         }
@@ -78,15 +78,15 @@ mod tests {
     fn each_pill_says_its_time_only_while_there_is_one() {
         let mut app = App::new();
         app.init_resource::<Times>().add_systems(Update, show);
-        let spawn = |app: &mut App, counter| {
+        let spawn = |app: &mut App, which| {
             let world = app.world_mut();
             let text = world.spawn((Said, Text::default())).id();
-            let mut pill = world.spawn((Pill(counter), Node::default()));
+            let mut pill = world.spawn((Pill(which), Node::default()));
             pill.add_child(text);
             (pill.id(), text)
         };
-        let (elapsed, elapsed_text) = spawn(&mut app, false);
-        let (counter, _) = spawn(&mut app, true);
+        let (elapsed, elapsed_text) = spawn(&mut app, Which::Elapsed);
+        let (counter, _) = spawn(&mut app, Which::Counter);
         *app.world_mut().resource_mut::<Times>() = Times {
             elapsed: Some("0:01:00".into()),
             counter: None,

@@ -66,47 +66,24 @@ fn spawn(
     };
     let at = label.bounds.place(widget.bounds(Rect::SCREEN));
     let key = label.text.as_deref().unwrap_or_default();
-    let strings = game.strings();
-    let words = match key.strip_prefix('#') {
-        Some(key) => strings.get(key).cloned().unwrap_or_default(),
-        None => key.to_string(),
-    };
+    let words = game.strings().localized(key);
     let ids = label
         .font
         .as_deref()
         .unwrap_or(crate::hud::original::lettering::PLAIN);
-    letters.read(game, &mut faces, ids);
-    let font = letters.font(ids);
-    let FontSize::Px(size) = font.font_size else {
+    let Some((font, size)) = letters.layout_font(game, &mut faces, ids) else {
         return;
     };
-    let percent = |v: f32, of: f32| Val::Percent(100.0 * v / of);
-    let stage = commands
-        .spawn((
-            Stage,
-            Node {
-                position_type: PositionType::Absolute,
-                ..default()
-            },
-            GlobalZIndex(crate::ui::layer::SELECTING),
-            Pickable::IGNORE,
-            DespawnOnExit(Screen::Match),
-        ))
-        .id();
+    let stage = spawn_stage(&mut commands, crate::ui::layer::SELECTING);
     // As wide as the label's bounds, its words centred within them, as
     // the layouts justify it.
     let holder = commands
         .spawn((
             Node {
-                position_type: PositionType::Absolute,
-                left: percent(at.left, SCREEN[0]),
-                top: percent(at.top, SCREEN[1]),
-                width: percent(at.width(), SCREEN[0]),
-                height: percent(at.height(), SCREEN[1]),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 overflow: Overflow::visible(),
-                ..default()
+                ..crate::hud::original::on_screen(at)
             },
             Pickable::IGNORE,
             ChildOf(stage),
@@ -123,6 +100,22 @@ fn spawn(
         Pickable::IGNORE,
         ChildOf(holder),
     ));
+}
+
+/// Spawns a [`Stage`] for the match, drawn on `layer`.
+pub(crate) fn spawn_stage(commands: &mut Commands, layer: i32) -> Entity {
+    commands
+        .spawn((
+            Stage,
+            Node {
+                position_type: PositionType::Absolute,
+                ..default()
+            },
+            GlobalZIndex(layer),
+            Pickable::IGNORE,
+            DespawnOnExit(Screen::Match),
+        ))
+        .id()
 }
 
 /// Keeps the layouts' screen fitted to what the map's drawn to, and the

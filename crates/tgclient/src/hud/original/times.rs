@@ -7,20 +7,13 @@ use tgdata::widgets::{Rect, Widget};
 
 use super::lettering::{Letters, PLAIN};
 use super::{Drawer, Step, on_screen, reach};
-use crate::times::Times;
+use crate::times::{Times, Which};
 
 /// The widgets the times are said in, each with which it says.
 pub(super) const WIDGETS: [(&str, Which); 2] =
     [("TimeMessage", Which::Elapsed), ("Counter", Which::Counter)];
 /// Their label.
 const LABEL: &str = "Label";
-
-/// Which of the [`Times`] a label says.
-#[derive(Component, Clone, Copy, PartialEq, Debug)]
-pub enum Which {
-    Elapsed,
-    Counter,
-}
 
 /// A label ready to spawn.
 pub(super) struct Built {
@@ -64,10 +57,7 @@ impl Built {
 /// Has each label say its time, shown only while there's one to say.
 pub fn show(times: Res<Times>, mut labels: Query<(&Which, &mut Text, &mut Visibility)>) {
     for (which, mut text, mut shown) in &mut labels {
-        let said = match which {
-            Which::Elapsed => &times.elapsed,
-            Which::Counter => &times.counter,
-        };
+        let said = times.said(*which);
         shown.set_if_neq(crate::ui::visible(said.is_some()));
         if let Some(said) = said
             && text.0 != *said
