@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use tgmap::{Id, Relation};
 
-use crate::{Command, Notice, Order, Piece, Refused, TICK, World};
+use crate::{Command, Notice, Order, Piece, Refused, World};
 
 /// The orders flares ask for, by the team command that places them.
 pub const TEAM_FLARES: [(&str, &str); 4] = [
@@ -154,7 +154,7 @@ impl World {
             on,
             over,
             at,
-            ends: self.ticks + (seconds / TICK).round() as u64,
+            ends: self.ticks + crate::ticks_in(seconds),
         });
         self.notices.push(Notice::Flared { flare: id });
         Ok(())
@@ -229,6 +229,14 @@ impl World {
         self.flares.retain(|f| f.id != id);
         self.end_orders_on_gone_flares();
         Ok(())
+    }
+
+    /// The tick a flare was placed.
+    pub fn flare_placed(&self, flare: &Flare) -> u64 {
+        let seconds = self.rules.flares.get(&flare.template).map(|t| t.duration);
+        flare
+            .ends
+            .saturating_sub(seconds.map_or(0, crate::ticks_in))
     }
 
     /// The flare `id`, while it's there.

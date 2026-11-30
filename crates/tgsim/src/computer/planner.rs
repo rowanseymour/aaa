@@ -7,8 +7,9 @@ use std::sync::Arc;
 use tgmap::Id;
 use tgmap::sai::{Ego, Profile};
 
+use super::flares::Heeded;
 use super::picture::{Known, Picture};
-use super::{ComputerPlayer, air, bombarding, choosing, economy, fighting, operations};
+use super::{ComputerPlayer, air, bombarding, choosing, economy, fighting, flares, operations};
 use crate::{Command, Piece, SECOND, World};
 
 /// How near a unit already sent somewhere has to be headed to the place a
@@ -30,6 +31,10 @@ pub(super) enum Key {
     Construct(usize),
     Attack(usize),
     Defend(usize),
+    /// Attacking a thing an ally flared.
+    AttackThing(Piece),
+    /// Defending a unit an ally flared.
+    DefendThing(Piece),
     Explore(u32),
     Recover(usize),
     AirAttack(Piece),
@@ -133,6 +138,10 @@ pub struct Planner {
     /// The share of a period early its second plan comes.
     stagger: f32,
     planned: u32,
+    /// The tick it first thought.
+    since: Option<u64>,
+    /// The flares it heeds this think.
+    pub(super) flares: Vec<Heeded>,
     /// The random amount each goal carried out last think had.
     carried: HashMap<Key, f32>,
     /// The random amount each goal weighed this think has.
@@ -176,6 +185,8 @@ impl Planner {
             next_react: 0,
             stagger: stagger.clamp(0.0, 1.0),
             planned: 0,
+            since: None,
+            flares: Vec::new(),
             carried: HashMap::new(),
             pending: HashMap::new(),
             serving: HashMap::new(),
@@ -196,6 +207,17 @@ impl Planner {
     /// The goal the organization at `r` served last think.
     pub(super) fn serving_of(&self, r: usize) -> Option<&Key> {
         self.serving.get(&Member::Organization(r))
+    }
+
+    /// The region the fight a goal of `key` is about is in.
+    pub(super) fn fight_region(world: &World, key: &Key) -> Option<usize> {
+        match *key {
+            Key::Attack(g) | Key::Defend(g) => Some(g),
+            Key::AttackThing(piece) | Key::DefendThing(piece) => {
+                world.regions.at(world.middle(piece))
+            }
+            _ => None,
+        }
     }
 
     /// Whether goal `key` was carried out at its last planning think.
@@ -293,6 +315,9 @@ impl Planner {
         let picture = Picture::new(world, player, &mut memory);
         self.memory = memory;
         self.choose_mood(&picture);
+        let since = self.since.unwrap_or(world.ticks);
+        let obey = self.ego().goal_engine.team_commands.obey_flare_priority;
+        self.flares = flares::heeded(&picture, since, obey);
         self.retreating
             .retain(|&r| picture.organizations.contains(&r));
         log::debug!(
@@ -379,6 +404,8 @@ impl Planner {
 
 impl ComputerPlayer for Planner {
     fn think(&mut self, world: &World, player: u32) -> Vec<Command> {
+        // It begins once it's first asked, switched off or not.
+        self.since.get_or_insert(world.ticks);
         // Switched off, it forgets nothing, and carries on once it's back.
         let off = !world.computer_may_play(player);
         if off || self.profile.moods.is_empty() || world.regions.regions.is_empty() {

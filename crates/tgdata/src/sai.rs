@@ -108,6 +108,17 @@ pub struct GoalEngine {
     pub attach: Attach,
     pub research: Research,
     pub general_powers: GeneralPowers,
+    pub team_commands: TeamCommands,
+}
+
+/// How much it heeds flares.
+#[derive(SmartDefault, Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct TeamCommands {
+    /// What a flare with no priority of its own adds to the goals it
+    /// feeds.
+    #[default(99999.0)]
+    pub obey_flare_priority: f32,
 }
 
 impl GoalEngine {
@@ -412,6 +423,8 @@ pub struct Explore {
     pub base_priority: f32,
     pub repeat_penalty: f32,
     pub min_priority: f32,
+    /// What a region with an explore flare scores as a place to explore.
+    pub flare_region_bonus: f32,
 }
 
 #[derive(SmartDefault, Debug, Clone, Deserialize)]
