@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use tgmap::sai::Ego;
 
+use super::flares::{Asks, Heeded, strongest};
 use super::liking;
 use super::picture::{Picture, health_share, morale_share};
 use super::planner::{Goal, Key, Member, Planner, STILL_HEADED, Wanted, Work};
@@ -15,7 +16,9 @@ const EXPLORE_CANDIDATES: usize = 12;
 
 pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let mut out = attack(planner, picture);
+    out.extend(attack_things(planner, picture));
     out.extend(defend(planner, picture));
+    out.extend(defend_things(planner, picture));
     out.extend(recover(planner, picture));
     out.extend(explore(planner, picture));
     out
@@ -78,7 +81,24 @@ fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             best.insert(region, (worth, at));
         }
     }
+    let linked = ego.goal_engine.combat.linked_region_distance;
+    let flared: Vec<&Heeded> = (planner.flares.iter())
+        .filter(|f| f.asks == Asks::Attack)
+        .collect();
+    let world = picture.world;
     (best.into_iter())
+        .map(|(region, (worth, to))| {
+            let steps = match flared.is_empty() {
+                true => Vec::new(),
+                false => world.regions.steps(region),
+            };
+            let near = (flared.iter().copied()).filter(|f| {
+                f.region
+                    .and_then(|g| steps.get(g).copied().flatten())
+                    .is_some_and(|s| s <= linked)
+            });
+            (region, (worth + strongest(near), to))
+        })
         .map(|(region, (priority, to))| Goal {
             key: Key::Attack(region),
             kind: "ATTACK_REGION",
@@ -111,50 +131,170 @@ fn defend(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         let Some(region) = picture.region(picture.position(piece)) else {
             continue;
         };
-        let value = match piece {
-            Piece::Organization(r) => world.full_value(r),
-            Piece::Building(b) => world.target_value(Target::Building(b)),
-        };
-        let templates = picture.templates(piece);
-        let worth = liking::worth(ego, picture, &templates, picture.unpacks(piece), value)
-            + liking::priority(ego, picture, &templates, true);
+        let worth = defend_worth(ego, picture, piece);
         let entry = most.entry(region).or_insert(0.0);
         *entry = entry.max(worth);
     }
+    // Defend flares on places and buildings feed their own region's goal,
+    // and bring it alive where it has nothing to defend.
+    let mut flared: BTreeMap<usize, Vec<&Heeded>> = BTreeMap::new();
+    for f in &planner.flares {
+        if f.asks != Asks::Defend || matches!(f.on, Some(Piece::Organization(_))) {
+            continue;
+        }
+        if let Some(region) = f.region {
+            flared.entry(region).or_default().push(f);
+        }
+    }
+    let mut regions: Vec<usize> = most.keys().chain(flared.keys()).copied().collect();
+    regions.sort_unstable();
+    regions.dedup();
     let seen_units = world.sees_units(picture.player);
     let mut out = Vec::new();
-    for (region, worth) in most {
-        let enemy = picture.enemy[region] + picture.enemy_static[region];
-        let mut priority = libm::powf(worth.max(0.0), d.economic_value_exponent)
-            * d.economic_value_multiplier
-            + libm::powf(enemy, d.enemy_influence_exponent) * d.enemy_influence_multiplier
-            + libm::powf(
-                picture.enemy_border[region],
-                d.enemy_border_influence_exponent,
-            ) * d.enemy_border_influence_multiplier;
-        let centre = world.regions.regions[region].centre;
-        let threatened = (0..world.units.len()).any(|u| {
-            let unit = &world.units[u];
-            seen_units[u]
-                && unit.alive()
-                && picture.enemy_of(world.organizations[unit.organization].owner)
-                && crate::distance(unit.position, centre) <= d.enemy_forces_threat_distance
-        });
-        if threatened {
-            priority *= d.enemy_forces_bonus;
-        }
-        let friendly = picture.friendly[region] + picture.friendly_static[region];
-        if enemy > 0.0 && (friendly <= 0.0 || enemy >= d.capture_risk_ratio * friendly) {
-            priority *= d.capture_risk_bonus;
-        }
+    for region in regions {
+        let flares = flared.get(&region).map_or(&[][..], Vec::as_slice);
+        let (priority, to) = match most.get(&region) {
+            Some(&worth) => {
+                let threat = defend_priority(picture, d, &seen_units, region, worth);
+                (threat, world.regions.regions[region].centre)
+            }
+            None => {
+                let Some(f) = flares
+                    .iter()
+                    .max_by(|a, b| a.priority.total_cmp(&b.priority))
+                else {
+                    continue;
+                };
+                (0.0, f.at)
+            }
+        };
         out.push(Goal {
             key: Key::Defend(region),
             kind: "DEFEND_REGION",
-            priority,
+            priority: priority + strongest(flares.iter().copied()),
             cost: 0.0,
             work: Work::Force {
                 region,
-                to: centre,
+                to,
+                attack: false,
+                strength: wanted(ego, picture, region, false),
+            },
+        });
+    }
+    out
+}
+
+/// A region's defend priority, before flares, with `worth` the most its
+/// things there are worth.
+fn defend_priority(
+    picture: &Picture,
+    d: &tgmap::sai::DefendPriority,
+    seen_units: &[bool],
+    region: usize,
+    worth: f32,
+) -> f32 {
+    let world = picture.world;
+    let enemy = picture.enemy[region] + picture.enemy_static[region];
+    let mut priority = libm::powf(worth.max(0.0), d.economic_value_exponent)
+        * d.economic_value_multiplier
+        + libm::powf(enemy, d.enemy_influence_exponent) * d.enemy_influence_multiplier
+        + libm::powf(
+            picture.enemy_border[region],
+            d.enemy_border_influence_exponent,
+        ) * d.enemy_border_influence_multiplier;
+    let centre = world.regions.regions[region].centre;
+    let threatened = (0..world.units.len()).any(|u| {
+        let unit = &world.units[u];
+        seen_units[u]
+            && unit.alive()
+            && picture.enemy_of(world.organizations[unit.organization].owner)
+            && crate::distance(unit.position, centre) <= d.enemy_forces_threat_distance
+    });
+    if threatened {
+        priority *= d.enemy_forces_bonus;
+    }
+    let friendly = picture.friendly[region] + picture.friendly_static[region];
+    if enemy > 0.0 && (friendly <= 0.0 || enemy >= d.capture_risk_ratio * friendly) {
+        priority *= d.capture_risk_bonus;
+    }
+    priority
+}
+
+/// What one of its or an ally's things is worth defending.
+fn defend_worth(ego: &Ego, picture: &Picture, piece: Piece) -> f32 {
+    let world = picture.world;
+    let value = match piece {
+        Piece::Organization(r) => world.full_value(r),
+        Piece::Building(b) => world.target_value(Target::Building(b)),
+    };
+    let templates = picture.templates(piece);
+    liking::worth(ego, picture, &templates, picture.unpacks(piece), value)
+        + liking::priority(ego, picture, &templates, true)
+}
+
+/// A goal for each thing its allies flared for attack since it began,
+/// aimed at the thing where it was last known.
+fn attack_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
+    let ego = planner.ego();
+    let mut flared: BTreeMap<Piece, Vec<&Heeded>> = BTreeMap::new();
+    for f in &planner.flares {
+        if let (Asks::Attack, Some(piece), true) = (f.asks, f.on, f.own_goal) {
+            flared.entry(piece).or_default().push(f);
+        }
+    }
+    let mut out = Vec::new();
+    for (piece, flares) in flared {
+        let known = picture.known.iter().find(|k| k.piece == piece);
+        let worth = known.map_or(0.0, |_| target_worth(ego, picture, piece));
+        let to = known.map_or(flares[0].at, |k| k.at);
+        let Some(region) = picture.region(to) else {
+            continue;
+        };
+        out.push(Goal {
+            key: Key::AttackThing(piece),
+            kind: "ATTACK_ACTOR",
+            priority: strongest(flares.iter().copied()) + worth,
+            cost: 0.0,
+            work: Work::Force {
+                region,
+                to,
+                attack: true,
+                strength: wanted(ego, picture, region, true),
+            },
+        });
+    }
+    out
+}
+
+/// A goal for each unit its allies flared for defence since it began,
+/// sending units to it.
+fn defend_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
+    let ego = planner.ego();
+    let world = picture.world;
+    let mut flared: BTreeMap<usize, Vec<&Heeded>> = BTreeMap::new();
+    for f in &planner.flares {
+        if let (Asks::Defend, Some(Piece::Organization(r)), true) = (f.asks, f.on, f.own_goal) {
+            flared.entry(r).or_default().push(f);
+        }
+    }
+    let mut out = Vec::new();
+    for (r, flares) in flared {
+        if world.destroyed(r) {
+            continue;
+        }
+        let piece = Piece::Organization(r);
+        let to = world.centre(r);
+        let Some(region) = picture.region(to) else {
+            continue;
+        };
+        out.push(Goal {
+            key: Key::DefendThing(piece),
+            kind: "DEFEND_ACTOR",
+            priority: strongest(flares.iter().copied()) + defend_worth(ego, picture, piece),
+            cost: 0.0,
+            work: Work::Force {
+                region,
+                to,
                 attack: false,
                 strength: wanted(ego, picture, region, false),
             },
@@ -230,9 +370,12 @@ fn recover_order(planner: &mut Planner, picture: &Picture, r: usize) -> Option<C
     let kept = (planner.recovering_at.get(&r).copied())
         .filter(|&at| !fought && world.supplied(picture.player, at));
     // Leaving a fight, it's measured from where the fight was.
-    let from = match planner.serving_of(r) {
-        Some(Key::Attack(g) | Key::Defend(g)) => world.regions.regions[*g].centre,
-        _ => world.centre(r),
+    let from = match planner
+        .serving_of(r)
+        .and_then(|k| Planner::fight_region(world, k))
+    {
+        Some(g) => world.regions.regions[g].centre,
+        None => world.centre(r),
     };
     let chosen = kept.or_else(|| {
         let providers: Vec<(usize, f32)> = (0..world.buildings.len())
@@ -292,14 +435,25 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     if island.is_empty() {
         return Vec::new();
     }
+    let explore_flares = || (planner.flares.iter()).filter(|f| f.asks == Asks::Explore);
+    let flare = strongest(explore_flares());
+    // Explored or not, a flared region is a candidate.
+    let mut flared: Vec<usize> = match kind.flare_region_bonus > 0.0 {
+        true => explore_flares().filter_map(|f| f.region).collect(),
+        false => Vec::new(),
+    };
+    flared.sort_unstable();
+    flared.dedup();
     let mut out = Vec::new();
     for n in 0..kind.num_goals {
-        let priority = (kind.base_priority - kind.repeat_penalty * n as f32).max(kind.min_priority);
+        let priority =
+            (kind.base_priority - kind.repeat_penalty * n as f32).max(kind.min_priority) + flare;
         let before = planner.exploring.get(&n).copied();
         let mut candidates: Vec<usize> = (0..EXPLORE_CANDIDATES)
             .map(|_| island[planner.index(island.len())])
             .collect();
         candidates.extend(before);
+        candidates.extend(&flared);
         let mut best: Option<(f32, usize)> = None;
         for region in candidates {
             let centre = world.regions.regions[region].centre;
@@ -310,6 +464,9 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             };
             if before == Some(region) && score > 0.0 {
                 score += 1.0;
+            }
+            if flared.contains(&region) {
+                score += kind.flare_region_bonus;
             }
             score += planner.chance();
             if best.is_none_or(|(b, _)| score > b) {
@@ -434,9 +591,22 @@ fn pursuits(planner: &Planner, world: &World, player: u32, fighting: &[usize]) -
         if matches!(o.order, Order::Pursue(_)) {
             continue;
         }
-        let region = match planner.serving_of(r) {
-            Some(Key::Attack(g) | Key::Defend(g)) => *g,
-            _ => continue,
+        let key = planner.serving_of(r);
+        // A thing it was sent to attack is what it takes on.
+        if let Some(&Key::AttackThing(Piece::Organization(e))) = key
+            && enemy(world, player, e)
+        {
+            let pursue = Command::Pursue {
+                organization: r,
+                enemy: e,
+            };
+            if world.check(player, &pursue).is_ok() {
+                orders.push(pursue);
+                continue;
+            }
+        }
+        let Some(region) = key.and_then(|k| Planner::fight_region(world, k)) else {
+            continue;
         };
         let steps = world.regions.steps(region);
         let near = |e: usize| {

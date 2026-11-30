@@ -856,3 +856,170 @@ fn it_drops_a_crate_aimed_by_its_own_man_where_theres_room() {
     assert_ne!(*at, man);
     assert_eq!(w.drop_spot(&crate_, *at), Some(*at));
 }
+
+/// `w` with the game's team-command flare templates.
+fn with_flares(mut w: World) -> World {
+    let flare = |command: &str, on_thing| tgmap::Flare {
+        command: command.into(),
+        on_thing,
+        duration: 180.0,
+        offset: [0.0, 0.0, 7.0],
+        all_allies: [1.0; 3],
+    };
+    for (id, command, on_thing) in [
+        ("attack_actor_flare", "kill", true),
+        ("attack_location_flare", "kill", false),
+        ("defend_actor_flare", "guard", true),
+        ("defend_location_flare", "guard", false),
+    ] {
+        w.rules.flares.insert(id.into(), flare(command, on_thing));
+    }
+    w
+}
+
+fn flare(command: &str, to: Option<u32>, aimed: crate::FlareAim) -> Command {
+    Command::Flare {
+        command: command.into(),
+        to,
+        aimed,
+    }
+}
+
+/// Player 1's rifleman and its ally player 3's, both in the left half.
+fn allies() -> World {
+    let fighters = (0..2)
+        .map(|_| testing::soldier(vec![testing::rifle(12.0, 10.0)]))
+        .collect();
+    let mut w = with_flares(testing::battle(&[1, 3], fighters, testing::at_war()));
+    halves(&mut w);
+    rate(&mut w, "soldier", 50.0);
+    w
+}
+
+#[test]
+fn it_defends_a_place_its_ally_flares_where_it_has_nothing() {
+    let mut w = allies();
+    let at = [60.0, 20.0];
+    let mut p = planner(vec![mood()]);
+    let moves = |orders: Vec<Command>| {
+        orders.contains(&Command::Move {
+            organization: 0,
+            to: at,
+        })
+    };
+    assert!(!moves(p.think(&w, 1)));
+    w.apply(3, flare("team_defend", None, crate::FlareAim::Place(at)))
+        .unwrap();
+    w.ticks += 60 * SECOND;
+    let orders = p.think(&w, 1);
+    assert!(moves(orders.clone()), "{orders:?}");
+}
+
+#[test]
+fn it_goes_to_a_unit_its_ally_flares_for_defence() {
+    let mut w = allies();
+    w.units[1].position = [60.0, 20.0];
+    let piece = crate::Piece::Organization(1);
+    w.apply(3, flare("team_defend", None, crate::FlareAim::Thing(piece)))
+        .unwrap();
+    let orders = planner(vec![mood()]).think(&w, 1);
+    let to = w.centre(1);
+    assert!(
+        orders.contains(&Command::Move {
+            organization: 0,
+            to
+        }),
+        "{orders:?}"
+    );
+}
+
+#[test]
+fn it_attacks_an_enemy_its_ally_flares() {
+    let mut w = with_flares(testing::skirmish());
+    halves(&mut w);
+    rate(&mut w, "soldier", 50.0);
+    let mut ego = mood();
+    ego.goal_engine.actor_priority.push(ActorPriority {
+        actor_ids: Some(Id::from("squad")),
+        value: -1000.0,
+        ..Default::default()
+    });
+    ego.goal_engine.offensive_cv.min_cv_to_assign = 1.0;
+    let attack = Command::Attack {
+        organization: 0,
+        to: w.centre(1),
+    };
+    let mut p = planner(vec![ego]);
+    // Its mood would rather leave the enemy be.
+    assert!(!p.think(&w, 1).contains(&attack));
+    let on = crate::FlareAim::Thing(crate::Piece::Organization(1));
+    w.apply(3, flare("team_attack", Some(1), on)).unwrap();
+    w.ticks += 60 * SECOND;
+    let orders = p.think(&w, 1);
+    assert!(orders.contains(&attack), "{orders:?}");
+}
+
+#[test]
+fn it_heeds_its_own_sides_flares_for_all_allies_but_not_for_one() {
+    let at = [60.0, 20.0];
+    let moves = |to: Option<u32>| {
+        let mut w = allies();
+        w.apply(1, flare("team_defend", to, crate::FlareAim::Place(at)))
+            .unwrap();
+        let orders = planner(vec![mood()]).think(&w, 1);
+        orders.contains(&Command::Move {
+            organization: 0,
+            to: at,
+        })
+    };
+    assert!(moves(None));
+    assert!(!moves(Some(3)));
+}
+
+#[test]
+fn a_computer_player_that_begins_later_makes_no_goal_for_a_unit_flared_before() {
+    let mut w = allies();
+    w.units[1].position = [60.0, 20.0];
+    let piece = crate::Piece::Organization(1);
+    w.apply(3, flare("team_defend", None, crate::FlareAim::Thing(piece)))
+        .unwrap();
+    w.ticks += 10 * SECOND;
+    let orders = planner(vec![mood()]).think(&w, 1);
+    let to = w.centre(1);
+    assert!(
+        !orders.contains(&Command::Move {
+            organization: 0,
+            to
+        }),
+        "{orders:?}"
+    );
+}
+
+#[test]
+fn an_explore_flare_draws_its_explorer() {
+    let mut w = allies();
+    w.fog.setting = tgmap::FogSetting::Full;
+    w.rules.flares.insert(
+        "explore_flare".into(),
+        tgmap::Flare {
+            command: "explore".into(),
+            on_thing: false,
+            duration: 180.0,
+            offset: [0.0, 0.0, 7.0],
+            all_allies: [1.0; 3],
+        },
+    );
+    let mut ego = mood();
+    let deep = &mut ego.goal_engine.exploration.deep_goals;
+    (deep.num_goals, deep.flare_region_bonus) = (1, 1000.0);
+    // Without it, the unexplored half draws it.
+    let mut p = planner(vec![ego.clone()]);
+    p.think(&w, 1);
+    assert_eq!(p.exploring.get(&0), Some(&1));
+    let here = w.centre(0);
+    w.apply(3, flare("team_explore", None, crate::FlareAim::Place(here)))
+        .unwrap();
+    let mut p = planner(vec![ego]);
+    p.think(&w, 1);
+    assert_eq!(p.exploring.get(&0), Some(&0));
+}
