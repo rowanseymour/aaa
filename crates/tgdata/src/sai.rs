@@ -151,6 +151,12 @@ pub struct InternalFlares {
     pub attack_bombarder_flare_duration: f32,
     #[default(1000.0)]
     pub attack_bombarder_flare_default_priority: f32,
+    #[default(2)]
+    pub occluded_target_search_depth: u32,
+    #[default(45.0)]
+    pub occluded_target_flare_duration: f32,
+    #[default(0.25)]
+    pub occluded_target_flare_priority_mult: f32,
 }
 
 /// How much it heeds flares.
