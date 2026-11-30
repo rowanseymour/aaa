@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use tgmap::pathing::CELL_SIZE;
 use tgmap::{Domain, Id, Obstacle, Shape, Summon, Tile};
 
-use crate::delivery::spot;
+use crate::delivery::{Cargo, spot};
 use crate::{Notice, Piece, Refused, World, bounding_radius};
 
 /// The way what's summoned faces.
@@ -220,14 +220,12 @@ impl World {
         let r = match (to, flown) {
             (None, _) => None,
             // What's flown in never holds the operation back.
-            (Some(to), true) => match self.fly_in(
-                player,
-                crate::delivery::Cargo::Organization(Box::new(organization)),
-                to,
-            ) {
-                true => return Ok(()),
-                false => None,
-            },
+            (Some(to), true) => {
+                match self.fly_in(player, Cargo::Organization(Box::new(organization)), to) {
+                    true => return Ok(()),
+                    false => None,
+                }
+            }
             (Some(to), false) if lone => {
                 organization.place(to, FACING);
                 Some(self.add_new_organization(organization))

@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use tgmap::{Id, Operation, Supply, SupplyEffect, Tile, Weapon, Zone};
 
+use crate::delivery::Cargo;
 use crate::targets::Thing;
 use crate::{
     Building, Held, Piece, Refused, Relation, SECOND, State, Target, World, deploy_point, distance,
@@ -152,11 +153,7 @@ impl World {
                 dropped.owner = player;
                 dropped.facing = crate::summons::FACING;
                 if self.rules.airlifts.contains_key(&template) {
-                    self.fly_in(
-                        player,
-                        crate::delivery::Cargo::Building(Box::new(dropped)),
-                        to,
-                    );
+                    self.fly_in(player, Cargo::Building(Box::new(dropped)), to);
                 } else {
                     // Put down at once, for one nothing flies.
                     dropped.position = to;

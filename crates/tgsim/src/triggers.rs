@@ -513,16 +513,16 @@ impl World {
     }
 
     /// Whether the side `p` names made something of the template it names
-    /// since the last pass, as `made` reads each happening.
+    /// since the last pass, as `maker` reads each happening.
     fn made(
         &mut self,
         p: &[Parameter],
-        made: fn(&Happening) -> Option<(u32, &Id)>,
+        maker: fn(&Happening) -> Option<(u32, &Id)>,
     ) -> Option<Vec<Thing>> {
         let k = self.pick_kingdom(p.first(), Role::Event)?;
         let template = template(p.get(1))?;
         let matched = |h: &Happening| {
-            made(h)
+            maker(h)
                 .is_some_and(|(player, t)| player == k && template.as_ref().is_none_or(|n| n == t))
         };
         self.triggers.happened.iter().any(matched).then(Vec::new)
