@@ -109,6 +109,48 @@ pub struct GoalEngine {
     pub research: Research,
     pub general_powers: GeneralPowers,
     pub team_commands: TeamCommands,
+    pub internal_flares: InternalFlares,
+}
+
+/// The flares a computer player places for itself: each kind's seconds
+/// and priority.
+#[derive(SmartDefault, Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct InternalFlares {
+    #[default(240.0)]
+    pub defend_attacked_target_flare_duration: f32,
+    #[default(500.0)]
+    pub defend_attacked_target_flare_priority: f32,
+    #[default(45.0)]
+    pub attack_region_on_organization_defeated_flare_duration: f32,
+    #[default(200.0)]
+    pub attack_region_on_organization_defeated_flare_priority: f32,
+    #[default(true)]
+    pub attack_region_on_organization_defeated_flare_is_additive: bool,
+    #[default(90.0)]
+    pub counter_attack_captured_actor_flare_duration: f32,
+    #[default(500.0)]
+    pub counter_attack_captured_actor_flare_priority: f32,
+    #[default(120.0)]
+    pub defend_new_structure_flare_duration: f32,
+    #[default(500.0)]
+    pub defend_new_structure_flare_priority: f32,
+    #[default(120.0)]
+    pub defend_new_settlement_flare_duration: f32,
+    #[default(500.0)]
+    pub defend_new_settlement_flare_priority: f32,
+    #[default(180.0)]
+    pub defend_captured_structure_flare_duration: f32,
+    #[default(500.0)]
+    pub defend_captured_structure_flare_priority: f32,
+    #[default(180.0)]
+    pub defend_captured_settlement_flare_duration: f32,
+    #[default(750.0)]
+    pub defend_captured_settlement_flare_priority: f32,
+    #[default(90.0)]
+    pub attack_bombarder_flare_duration: f32,
+    #[default(1000.0)]
+    pub attack_bombarder_flare_default_priority: f32,
 }
 
 /// How much it heeds flares.

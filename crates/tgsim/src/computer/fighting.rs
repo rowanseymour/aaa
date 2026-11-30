@@ -232,8 +232,8 @@ fn defend_worth(ego: &Ego, picture: &Picture, piece: Piece) -> f32 {
         + liking::priority(ego, picture, &templates, true)
 }
 
-/// A goal for each thing its allies flared for attack since it began,
-/// aimed at the thing where it was last known.
+/// A goal for each enemy thing flared for attack, by its allies since it
+/// began or by itself, aimed at the thing where it was last known.
 fn attack_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let ego = planner.ego();
     let mut flared: BTreeMap<Piece, Vec<&Heeded>> = BTreeMap::new();
@@ -244,6 +244,12 @@ fn attack_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     }
     let mut out = Vec::new();
     for (piece, flares) in flared {
+        // Its own flare on a building it lost outlasts the building being
+        // an enemy's.
+        let world = picture.world;
+        if world.left(piece) || !picture.enemy_of(world.piece_owner(piece)) {
+            continue;
+        }
         let known = picture.known.iter().find(|k| k.piece == piece);
         let worth = known.map_or(0.0, |_| target_worth(ego, picture, piece));
         let to = known.map_or(flares[0].at, |k| k.at);

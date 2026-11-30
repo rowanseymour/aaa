@@ -1,8 +1,11 @@
-//! The flares a computer player heeds: its allies' team commands, and
-//! those its own side gave all its allies.
+//! The flares a computer player heeds: its allies' team commands, those
+//! its own side gave all its allies, and its own, which it places for
+//! itself as the match goes and nobody else knows of.
 
 use super::picture::Picture;
-use crate::Piece;
+use tgmap::sai::InternalFlares;
+
+use crate::{Piece, State, World, ticks_in};
 
 /// What a flare asks for, by the order its template gives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,8 +26,11 @@ pub(super) struct Heeded {
     pub at: [f32; 2],
     pub region: Option<usize>,
     pub priority: f32,
+    /// Whether it adds to the others on a goal rather than only the
+    /// strongest counting.
+    pub additive: bool,
     /// Whether it makes a goal on its thing: only one placed for this side
-    /// by another, since the computer player began.
+    /// by another, since the computer player began, or its own.
     pub own_goal: bool,
 }
 
@@ -56,14 +62,374 @@ pub(super) fn heeded(picture: &Picture, since: u64, priority: f32) -> Vec<Heeded
             at,
             region: picture.region(at),
             priority,
+            additive: false,
             own_goal: for_it && world.flare_placed(flare) >= since,
         });
     }
     out
 }
 
-/// The strongest of `flares`, or 0 with none: of several on one goal,
-/// only the strongest counts.
+/// What `flares` add to a goal, 0 with none: the strongest of them that
+/// aren't additive, and every additive one.
 pub(super) fn strongest<'a>(flares: impl IntoIterator<Item = &'a Heeded>) -> f32 {
-    (flares.into_iter()).map(|f| f.priority).fold(0.0, f32::max)
+    let (mut most, mut added) = (0.0f32, 0.0);
+    for f in flares {
+        match f.additive {
+            true => added += f.priority,
+            false => most = most.max(f.priority),
+        }
+    }
+    most + added
+}
+
+/// A flare a computer player placed for itself.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Own {
+    pub asks: Asks,
+    pub on: Option<Piece>,
+    /// Where it was placed.
+    pub at: [f32; 2],
+    pub priority: f32,
+    pub additive: bool,
+    /// The tick its time is up.
+    pub ends: u64,
+}
+
+/// What a computer player last saw of the match, to tell what's happened
+/// since.
+#[derive(Debug, Default)]
+pub(super) struct Watch {
+    /// The tick it last looked, once it has.
+    looked: Option<u64>,
+    /// Each building's owner, whether it was a site, and whether it stood.
+    buildings: Vec<(u32, bool, bool)>,
+    /// Whether each organization was still in the match.
+    organizations: Vec<bool>,
+}
+
+impl Watch {
+    /// The flares side `player`, in a mood flaring as `numbers` say,
+    /// places for itself for what's happened in `world` since it last
+    /// looked.
+    pub fn look(&mut self, world: &World, player: u32, numbers: &InternalFlares) -> Vec<Own> {
+        let n = numbers;
+        let now = world.ticks;
+        let ally = |side: u32| world.sides.relation(player, side) == tgmap::Relation::Ally;
+        let enemy = |side: u32| world.sides.relation(player, side) == tgmap::Relation::Enemy;
+        let flare = |asks, on: Piece, (seconds, priority): (f32, f32)| Own {
+            asks,
+            on: Some(on),
+            at: world.middle(on),
+            priority,
+            additive: false,
+            ends: now + ticks_in(seconds),
+        };
+        let mut out = Vec::new();
+        if let Some(looked) = self.looked {
+            for (b, building) in world.buildings.iter().enumerate() {
+                let Some(&(owner, site, stood)) = self.buildings.get(b) else {
+                    continue;
+                };
+                let piece = Piece::Building(b);
+                let stands = building.state == State::Standing;
+                if owner == player && building.owner != player && stands {
+                    let retake = (
+                        n.counter_attack_captured_actor_flare_duration,
+                        n.counter_attack_captured_actor_flare_priority,
+                    );
+                    out.push(flare(Asks::Attack, piece, retake));
+                }
+                if building.owner != player || !stands {
+                    continue;
+                }
+                let settlement = world.settlement_of(b).is_some();
+                // One an ally gave it wasn't taken.
+                if owner != player && !ally(owner) && stood && !building.constructing {
+                    let taken = match settlement {
+                        true => (
+                            n.defend_captured_settlement_flare_duration,
+                            n.defend_captured_settlement_flare_priority,
+                        ),
+                        false => (
+                            n.defend_captured_structure_flare_duration,
+                            n.defend_captured_structure_flare_priority,
+                        ),
+                    };
+                    out.push(flare(Asks::Defend, piece, taken));
+                } else if site && !building.constructing {
+                    let finished = match settlement {
+                        true => (
+                            n.defend_new_settlement_flare_duration,
+                            n.defend_new_settlement_flare_priority,
+                        ),
+                        false => (
+                            n.defend_new_structure_flare_duration,
+                            n.defend_new_structure_flare_priority,
+                        ),
+                    };
+                    out.push(flare(Asks::Defend, piece, finished));
+                }
+                let hit = (building.struck).is_some_and(|s| s.at > looked && enemy(s.by));
+                if hit {
+                    let attacked = (
+                        n.defend_attacked_target_flare_duration,
+                        n.defend_attacked_target_flare_priority,
+                    );
+                    out.push(flare(Asks::Defend, piece, attacked));
+                }
+            }
+            for (e, o) in world.organizations.iter().enumerate() {
+                let was = self.organizations.get(e).copied().unwrap_or(false);
+                let beaten = o.struck.is_some_and(|s| s.by == player);
+                if was && world.destroyed(e) && enemy(o.owner) && beaten {
+                    let beaten = (
+                        n.attack_region_on_organization_defeated_flare_duration,
+                        n.attack_region_on_organization_defeated_flare_priority,
+                    );
+                    out.push(Own {
+                        additive: n.attack_region_on_organization_defeated_flare_is_additive,
+                        at: fell(world, e),
+                        on: None,
+                        ..flare(Asks::Attack, Piece::Organization(e), beaten)
+                    });
+                }
+                if o.owner != player {
+                    continue;
+                }
+                for by in &o.bombarded {
+                    if by.tick > looked && !world.left(by.by) && enemy(world.piece_owner(by.by)) {
+                        let bombarders = (
+                            n.attack_bombarder_flare_duration,
+                            n.attack_bombarder_flare_default_priority,
+                        );
+                        out.push(flare(Asks::Attack, by.by, bombarders));
+                    }
+                }
+            }
+        }
+        self.looked = Some(now);
+        self.buildings = (world.buildings.iter())
+            .map(|b| (b.owner, b.constructing, b.state == State::Standing))
+            .collect();
+        self.organizations = (0..world.organizations.len())
+            .map(|r| !world.destroyed(r))
+            .collect();
+        out
+    }
+}
+
+/// Where the organization at `e`, all of whose members are dead, fell:
+/// among them.
+fn fell(world: &World, e: usize) -> [f32; 2] {
+    let members = &world.organizations[e].units;
+    if members.is_empty() {
+        return world.centre(e);
+    }
+    let sum = (members.iter()).fold([0.0, 0.0], |[x, y], &u| {
+        let at = world.units[u].position;
+        [x + at[0], y + at[1]]
+    });
+    let n = members.len() as f32;
+    [sum[0] / n, sum[1] / n]
+}
+
+/// Adds `new` to its own flares. One that isn't additive first tidies
+/// those that aren't: it takes out those whose time is up and those it
+/// outlasts at no less priority, and isn't added if one outlasts it at
+/// no less priority.
+pub(super) fn place(own: &mut Vec<Own>, new: Own, now: u64) {
+    if new.additive {
+        own.push(new);
+        return;
+    }
+    let mut kept = true;
+    own.retain(|f| {
+        if f.additive || !kept {
+            return true;
+        }
+        if f.ends <= now || (f.ends <= new.ends && f.priority <= new.priority) {
+            return false;
+        }
+        if f.ends >= new.ends && f.priority >= new.priority {
+            kept = false;
+        }
+        true
+    });
+    if kept {
+        own.push(new);
+    }
+}
+
+/// Its own flares as it heeds them, all of them, their time up or not.
+pub(super) fn heeded_own(picture: &Picture, own: &[Own]) -> Vec<Heeded> {
+    let world = picture.world;
+    (own.iter())
+        .map(|f| {
+            // Its own buildings it always sees; others where it saw them.
+            let at = match f.on {
+                Some(Piece::Building(b)) if world.buildings[b].owner == picture.player => {
+                    world.buildings[b].position
+                }
+                _ => f.at,
+            };
+            Heeded {
+                asks: f.asks,
+                on: f.on,
+                at,
+                region: picture.region(at),
+                priority: f.priority,
+                additive: f.additive,
+                own_goal: true,
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{building, skirmish, with_buildings};
+    use crate::{Bombarder, Struck};
+
+    /// Player 1's rifleman and house, and player 2's rifleman.
+    fn world() -> World {
+        with_buildings(skirmish(), &[building(9, 1, [60.0, 60.0])])
+    }
+
+    /// What player 1 flares for itself after `happen` changes `w`.
+    fn flared(w: &mut World, happen: impl FnOnce(&mut World)) -> Vec<Own> {
+        let numbers = InternalFlares::default();
+        let mut watch = Watch::default();
+        watch.look(w, 1, &numbers);
+        w.ticks += 10;
+        happen(w);
+        watch.look(w, 1, &numbers)
+    }
+
+    fn struck(by: u32, at: u64) -> Option<Struck> {
+        Some(Struck {
+            from: None,
+            by,
+            at,
+            filter: 0,
+            damage: 1.0,
+        })
+    }
+
+    fn one(flares: &[Own]) -> (Asks, Option<Piece>, f32, bool) {
+        assert_eq!(flares.len(), 1, "{flares:?}");
+        let f = &flares[0];
+        (f.asks, f.on, f.priority, f.additive)
+    }
+
+    #[test]
+    fn it_flares_its_building_for_defence_when_an_enemy_hits_it() {
+        let mut w = world();
+        let hit = flared(&mut w, |w| w.buildings[0].struck = struck(2, w.ticks));
+        let house = Some(Piece::Building(0));
+        assert_eq!(one(&hit), (Asks::Defend, house, 500.0, false));
+        assert_eq!(hit[0].ends, w.ticks + 2400);
+        // An old hit, or one of its own, isn't news.
+        let old = flared(&mut w, |w| w.buildings[0].struck = struck(2, 0));
+        assert!(old.is_empty());
+        let own = flared(&mut w, |w| w.buildings[0].struck = struck(1, w.ticks));
+        assert!(own.is_empty());
+    }
+
+    #[test]
+    fn it_flares_a_building_it_lost_for_attack_and_one_it_took_for_defence() {
+        let mut w = world();
+        let lost = flared(&mut w, |w| w.buildings[0].owner = 2);
+        let house = Some(Piece::Building(0));
+        assert_eq!(one(&lost), (Asks::Attack, house, 500.0, false));
+        let taken = flared(&mut w, |w| w.buildings[0].owner = 1);
+        assert_eq!(one(&taken), (Asks::Defend, house, 500.0, false));
+        // One its ally gives it it didn't take.
+        w.buildings[0].owner = 3;
+        let given = flared(&mut w, |w| w.buildings[0].owner = 1);
+        assert!(given.is_empty(), "{given:?}");
+    }
+
+    #[test]
+    fn it_flares_a_site_it_finishes_for_defence() {
+        let mut w = world();
+        w.buildings[0].constructing = true;
+        let done = flared(&mut w, |w| w.buildings[0].constructing = false);
+        let house = Some(Piece::Building(0));
+        assert_eq!(one(&done), (Asks::Defend, house, 500.0, false));
+        assert_eq!(done[0].ends, w.ticks + 1200);
+    }
+
+    #[test]
+    fn a_regiment_it_beats_leaves_an_additive_attack_flare_where_it_fell() {
+        let mut w = world();
+        let fell = w.centre(1);
+        let beaten = flared(&mut w, |w| {
+            w.organizations[1].struck = struck(1, w.ticks);
+            w.destroy(1);
+        });
+        assert_eq!(one(&beaten), (Asks::Attack, None, 200.0, true));
+        assert_eq!(beaten[0].at, fell);
+    }
+
+    #[test]
+    fn it_flares_what_bombards_it_for_attack() {
+        let mut w = world();
+        let shelled = flared(&mut w, |w| {
+            w.organizations[0].bombarded.push(Bombarder {
+                by: Piece::Organization(1),
+                tick: w.ticks,
+                length: 10,
+            })
+        });
+        let bombarder = Some(Piece::Organization(1));
+        assert_eq!(one(&shelled), (Asks::Attack, bombarder, 1000.0, false));
+    }
+
+    fn own(priority: f32, ends: u64, additive: bool) -> Own {
+        Own {
+            asks: Asks::Defend,
+            on: None,
+            at: [0.0; 2],
+            priority,
+            additive,
+            ends,
+        }
+    }
+
+    #[test]
+    fn a_new_flare_pushes_out_weaker_shorter_ones_and_is_kept_out_by_stronger_longer_ones() {
+        let mut flares = vec![
+            own(100.0, 5, false),  // time up
+            own(100.0, 50, false), // weaker and shorter
+            own(900.0, 20, false), // stronger but shorter: stays
+            own(10.0, 5, true),    // additive: never taken out
+        ];
+        place(&mut flares, own(500.0, 60, false), 10);
+        let left: Vec<_> = flares.iter().map(|f| (f.priority, f.ends)).collect();
+        assert_eq!(left, [(900.0, 20), (10.0, 5), (500.0, 60)]);
+        // One as strong that lasts as long keeps the next out.
+        place(&mut flares, own(500.0, 60, false), 10);
+        assert_eq!(flares.len(), 3);
+    }
+
+    #[test]
+    fn additive_flares_add_up_on_top_of_the_strongest_other() {
+        let heeded = |priority, additive| Heeded {
+            asks: Asks::Attack,
+            on: None,
+            at: [0.0; 2],
+            region: None,
+            priority,
+            additive,
+            own_goal: true,
+        };
+        let flares = [
+            heeded(500.0, false),
+            heeded(300.0, false),
+            heeded(200.0, true),
+            heeded(200.0, true),
+        ];
+        assert_eq!(strongest(&flares), 900.0);
+    }
 }
