@@ -17,7 +17,7 @@ use crate::menu::{MenuPage, open};
 use crate::presets::Preset;
 use crate::ui::GLYPH_DIR;
 use crate::ui::{
-    Chosen, Dropdown, Font, Hint, Ink, Shown, Surface, button, called, clickable, disabled,
+    Chosen, Dropdown, Font, Hint, Ink, Shown, SpawnButton, Surface, called, clickable, disabled,
     dropdown, inert, label, opener, padded, panel, slug, text,
 };
 use crate::{Data, Screen, Seed, Side, confirm};
@@ -483,36 +483,23 @@ struct TeamRow {
     free: Option<u32>,
 }
 
-/// The button that opens a side's nations, by player id.
+/// A button that opens a list of choices, by the list.
 #[derive(Component)]
-struct NationsOf(u32);
+struct Opener(Open);
 
 /// One of the nations in a side's list, by player id; none for one at
 /// random.
 #[derive(Component)]
 struct NationChoice(u32, Option<Id>);
 
-/// The button that opens a side's factions, by player id.
-#[derive(Component)]
-struct FactionsOf(u32);
-
 /// One of the factions in a side's list, by player id; none for one at
 /// random.
 #[derive(Component)]
 struct FactionChoice(u32, Option<Id>);
 
-/// The button that opens a side's handicaps, by player id.
-#[derive(Component)]
-struct HandicapsOf(u32);
-
 /// One of the handicaps in a side's list, by player id.
 #[derive(Component)]
 struct HandicapChoice(u32, Id);
-
-/// The button that opens the profiles for a side's computer player, by
-/// player id.
-#[derive(Component)]
-struct ComputersOf(u32);
 
 /// One of the choices in the list of who plays a side, by player id.
 #[derive(Component)]
@@ -746,18 +733,15 @@ fn spawn(mut commands: Commands, staged: Option<Res<Staged>>) {
         ),
     ));
     // Only the host of a game between machines chooses its map.
-    let hosting = staged.as_ref().is_none_or(|s| {
-        let me = s.entry.me();
-        s.entry.staging().guest(me).is_some_and(|g| g.host)
-    });
+    let hosting = staged.as_ref().is_none_or(|s| s.hosting());
     if hosting {
-        commands
-            .spawn((
-                ChildOf(right),
-                button("Scenario Map", Font::Large),
-                called("lobby.scenario"),
-            ))
-            .observe(crate::scenario::open);
+        commands.spawn_button(
+            right,
+            "Scenario Map",
+            Font::Large,
+            "lobby.scenario",
+            crate::scenario::open,
+        );
     }
     if staged.is_some() {
         commands.spawn((
@@ -771,20 +755,8 @@ fn spawn(mut commands: Commands, staged: Option<Res<Staged>>) {
         ));
         return;
     }
-    commands
-        .spawn((
-            ChildOf(right),
-            button("Launch", Font::Large),
-            called("lobby.launch"),
-        ))
-        .observe(launch);
-    commands
-        .spawn((
-            ChildOf(right),
-            button("Exit", Font::Large),
-            called("lobby.exit"),
-        ))
-        .observe(ask_exit);
+    commands.spawn_button(right, "Launch", Font::Large, "lobby.launch", launch);
+    commands.spawn_button(right, "Exit", Font::Large, "lobby.exit", ask_exit);
 }
 
 /// Asks whether to leave the lobby, and goes back to the new game menu if so.
@@ -842,8 +814,7 @@ fn share(staged: Option<ResMut<Staged>>, choice: tgserver::Choice) -> bool {
     let Some(mut staged) = staged else {
         return false;
     };
-    // A host that's gone is found so as the lobby next hears from it.
-    let _ = staged.entry.choose(choice);
+    staged.choose(choice);
     true
 }
 
@@ -891,10 +862,7 @@ fn drop_slot(
         },
         _ => return,
     };
-    let hosting = staged.as_ref().is_none_or(|s| {
-        let staging = s.entry.staging();
-        staging.guest(s.entry.me()).is_some_and(|g| g.host)
-    });
+    let hosting = staged.as_ref().is_none_or(|s| s.hosting());
     if !movable {
         return;
     }
@@ -908,19 +876,12 @@ fn drop_slot(
     }
 }
 
-fn open_presets(_: On<Activate>, mut lobby: ResMut<Lobby>) {
-    lobby.open = match lobby.open {
-        Open::Presets => Open::Nothing,
-        _ => Open::Presets,
-    };
-}
-
-/// Opens the list of nations for a side, or closes it.
-fn open_nations(activate: On<Activate>, sides: Query<&NationsOf>, mut lobby: ResMut<Lobby>) {
-    if let Ok(NationsOf(player)) = sides.get(activate.entity) {
-        lobby.open = match lobby.open {
-            Open::Nations(p) if p == *player => Open::Nothing,
-            _ => Open::Nations(*player),
+/// Opens the list pressed, or closes it.
+fn open_list(activate: On<Activate>, openers: Query<&Opener>, mut lobby: ResMut<Lobby>) {
+    if let Ok(Opener(list)) = openers.get(activate.entity) {
+        lobby.open = match lobby.open == *list {
+            true => Open::Nothing,
+            false => *list,
         };
     }
 }
@@ -942,17 +903,6 @@ fn choose_nation(
         };
         // Factions lead only their own nation's sides.
         lobby.slots.factions.remove(player);
-        lobby.open = Open::Nothing;
-    }
-}
-
-/// Opens the list of factions for a side, or closes it.
-fn open_factions(activate: On<Activate>, sides: Query<&FactionsOf>, mut lobby: ResMut<Lobby>) {
-    if let Ok(FactionsOf(player)) = sides.get(activate.entity) {
-        lobby.open = match lobby.open {
-            Open::Factions(p) if p == *player => Open::Nothing,
-            _ => Open::Factions(*player),
-        };
     }
 }
 
@@ -971,16 +921,6 @@ fn choose_faction(
             Some(g) => lobby.slots.factions.insert(*player, g.clone()),
             None => lobby.slots.factions.remove(player),
         };
-        lobby.open = Open::Nothing;
-    }
-}
-
-fn open_handicaps(activate: On<Activate>, sides: Query<&HandicapsOf>, mut lobby: ResMut<Lobby>) {
-    if let Ok(HandicapsOf(player)) = sides.get(activate.entity) {
-        lobby.open = match lobby.open {
-            Open::Handicaps(p) if p == *player => Open::Nothing,
-            _ => Open::Handicaps(*player),
-        };
     }
 }
 
@@ -997,16 +937,6 @@ fn choose_handicap(
             return;
         }
         lobby.slots.handicaps.insert(*player, handicap.clone());
-        lobby.open = Open::Nothing;
-    }
-}
-
-fn open_computers(activate: On<Activate>, sides: Query<&ComputersOf>, mut lobby: ResMut<Lobby>) {
-    if let Ok(ComputersOf(player)) = sides.get(activate.entity) {
-        lobby.open = match lobby.open {
-            Open::Computers(p) if p == *player => Open::Nothing,
-            _ => Open::Computers(*player),
-        };
     }
 }
 
@@ -1041,8 +971,7 @@ fn choose_computer(
             Choice::Faction(player, faction),
         ];
         for choice in choices {
-            // A host that's gone is found so as the lobby next hears from it.
-            let _ = staged.entry.choose(choice);
+            staged.choose(choice);
         }
         return;
     }
@@ -1073,7 +1002,6 @@ fn choose_preset(
             return;
         }
         lobby.preset = *preset;
-        lobby.open = Open::Nothing;
         lobby.keep_person_playing();
     }
 }
@@ -1126,9 +1054,10 @@ fn show_presets(mut commands: Commands, lobby: Res<Lobby>, presets: Single<Entit
             ChildOf(presets),
             opener(row.clone()),
             called("lobby.preset"),
+            Opener(Open::Presets),
             children![text(lobby.preset.label(), Font::Body)],
         ))
-        .observe(open_presets);
+        .observe(open_list);
     let picking = lobby.open == Open::Presets;
     let Some(brief) = lobby.brief.as_ref().ok().filter(|_| picking) else {
         return;
@@ -1164,7 +1093,7 @@ fn show_slots(
 ) {
     let slots = *slots;
     let staging = staged.as_ref().map(|s| (s.entry.staging(), s.entry.me()));
-    let hosting = staging.is_some_and(|(s, me)| s.guest(me).is_some_and(|g| g.host));
+    let hosting = staged.as_ref().is_some_and(|s| s.hosting());
     commands.entity(slots).despawn_children();
     let brief = match &lobby.brief {
         Ok(b) => b,
@@ -1208,14 +1137,14 @@ fn show_slots(
         match free.filter(|_| !joined) {
             Some(&free) => {
                 commands
-                    .spawn((
-                        ChildOf(header),
-                        button("Join Team", Font::Body),
-                        called(format!("lobby.join.{}", slug(&heading))),
-                        Hint("Switch to this team".into()),
-                        SideChoice(Some(free)),
-                    ))
-                    .observe(choose_side);
+                    .spawn_button(
+                        header,
+                        "Join Team",
+                        Font::Body,
+                        format!("lobby.join.{}", slug(&heading)),
+                        choose_side,
+                    )
+                    .insert((Hint("Switch to this team".into()), SideChoice(Some(free))));
             }
             None => _ = commands.spawn((ChildOf(header), disabled("Join Team", Font::Body))),
         }
@@ -1357,27 +1286,27 @@ fn show_slots(
             // Whoever runs the host puts out other machines' computer
             // players.
             if hosting && lobby.theirs.contains_key(&id) {
-                commands
-                    .spawn((
-                        ChildOf(row),
-                        button("Kick", Font::Body),
-                        called(format!("{side}.kick")),
-                    ))
-                    .observe(move |_: On<Activate>, mut staged: ResMut<Staged>| {
-                        let _ = staged.entry.choose(tgserver::Choice::Open(id));
-                    });
+                commands.spawn_button(
+                    row,
+                    "Kick",
+                    Font::Body,
+                    format!("{side}.kick"),
+                    move |_: On<Activate>, mut staged: ResMut<Staged>| {
+                        staged.choose(tgserver::Choice::Open(id));
+                    },
+                );
             }
             // The person stops playing to watch, where watching is allowed.
             if lobby.person == Some(id) && staging.is_none_or(|(s, _)| s.observers) {
                 commands
-                    .spawn((
-                        ChildOf(row),
-                        button("Observer", Font::Body),
-                        called(format!("{side}.observer")),
-                        Hint("Switch to observer".into()),
-                        SideChoice(None),
-                    ))
-                    .observe(choose_side);
+                    .spawn_button(
+                        row,
+                        "Observer",
+                        Font::Body,
+                        format!("{side}.observer"),
+                        choose_side,
+                    )
+                    .insert((Hint("Switch to observer".into()), SideChoice(None)));
             }
             // The person can move to a side no other person takes,
             // trading places with their own computer player.
@@ -1387,14 +1316,8 @@ fn show_slots(
                     false => "Swap slots with AI player",
                 };
                 commands
-                    .spawn((
-                        ChildOf(row),
-                        button("Swap", Font::Body),
-                        called(format!("{side}.seat")),
-                        Hint(hint.into()),
-                        SideChoice(Some(id)),
-                    ))
-                    .observe(choose_side);
+                    .spawn_button(row, "Swap", Font::Body, format!("{side}.seat"), choose_side)
+                    .insert((Hint(hint.into()), SideChoice(Some(id))));
             }
         }
     }
@@ -1415,14 +1338,14 @@ fn show_slots(
     match lobby.person {
         Some(_) => {
             commands
-                .spawn((
-                    ChildOf(header),
-                    button("Join Team", Font::Body),
-                    called("lobby.join.observers"),
-                    Hint("Switch to this team".into()),
-                    SideChoice(None),
-                ))
-                .observe(choose_side);
+                .spawn_button(
+                    header,
+                    "Join Team",
+                    Font::Body,
+                    "lobby.join.observers",
+                    choose_side,
+                )
+                .insert((Hint("Switch to this team".into()), SideChoice(None)));
         }
         None => _ = commands.spawn((ChildOf(header), disabled("Join Team", Font::Body))),
     }
@@ -1467,26 +1390,18 @@ fn show_slots(
 /// The button in the viewer's own `row` that asks what they'll go by.
 fn rename(commands: &mut Commands, row: Entity, id: &str) {
     commands
-        .spawn((
-            ChildOf(row),
-            button("Name", Font::Body),
-            called(id),
-            Hint("Change player name".into()),
-        ))
-        .observe(crate::naming::ask_change);
+        .spawn_button(row, "Name", Font::Body, id, crate::naming::ask_change)
+        .insert(Hint("Change player name".into()));
 }
 
 /// The button in `row` that has the next line typed go to `guest` alone.
 fn whisper(commands: &mut Commands, row: Entity, guest: &tgserver::Guest, id: &str) {
     commands
-        .spawn((
-            ChildOf(row),
-            button("Whisper", Font::Body),
-            called(id),
+        .spawn_button(row, "Whisper", Font::Body, id, crate::staging::whisper_to)
+        .insert((
             Hint("Whisper to player".into()),
             crate::staging::WhisperTo(guest.client),
-        ))
-        .observe(crate::staging::whisper_to);
+        ));
 }
 
 /// The mark and buttons for offers to trade sides between the person at
@@ -1543,15 +1458,16 @@ fn offers(
     });
     for (words, name, hint, choice) in buttons {
         commands
-            .spawn((
-                ChildOf(row),
-                button(words, Font::Body),
-                called(format!("{side}.{name}")),
-                Hint(hint.into()),
-            ))
-            .observe(move |_: On<Activate>, mut staged: ResMut<Staged>| {
-                let _ = staged.entry.choose(choice.clone());
-            });
+            .spawn_button(
+                row,
+                words,
+                Font::Body,
+                format!("{side}.{name}"),
+                move |_: On<Activate>, mut staged: ResMut<Staged>| {
+                    staged.choose(choice.clone());
+                },
+            )
+            .insert(Hint(hint.into()));
     }
 }
 
@@ -1610,8 +1526,8 @@ fn nation_list(
     };
     list.spawn(
         commands,
-        NationsOf(player),
-        open_nations,
+        Opener(Open::Nations(player)),
+        open_list,
         choices,
         choose_nation,
     );
@@ -1674,8 +1590,8 @@ fn computer_list(
     };
     list.spawn(
         commands,
-        ComputersOf(id),
-        open_computers,
+        Opener(Open::Computers(id)),
+        open_list,
         choices,
         choose_computer,
     );
@@ -1719,8 +1635,8 @@ fn handicap_list(
     };
     list.spawn(
         commands,
-        HandicapsOf(id),
-        open_handicaps,
+        Opener(Open::Handicaps(id)),
+        open_list,
         choices,
         choose_handicap,
     );
@@ -1760,8 +1676,8 @@ fn faction_list(
     };
     list.spawn(
         commands,
-        FactionsOf(player),
-        open_factions,
+        Opener(Open::Factions(player)),
+        open_list,
         choices,
         choose_faction,
     );
@@ -1864,7 +1780,7 @@ mod tests {
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<crate::console::Console>();
         app.world_mut()
-            .spawn(button("Exit", Font::Large))
+            .spawn(crate::ui::button("Exit", Font::Large))
             .observe(ask_exit);
         app.update();
         press(&mut app, "Exit");

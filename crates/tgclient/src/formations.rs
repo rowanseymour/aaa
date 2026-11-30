@@ -298,10 +298,25 @@ pub fn press(
         return;
     }
     let sim = &sim.0;
-    for &r in &selected.0 {
+    give_formation(sim, &mut orders, player, &selected.0, |offered| {
+        offered.iter().position(|f| f.id == formation.as_str())
+    });
+    formations.lit = Some(formation);
+    formations.pressed = Some(sim.ticks);
+}
+
+/// Orders each of `organizations` into the formation `pick` finds among
+/// those it has, if it finds one.
+pub(crate) fn give_formation(
+    sim: &tgsim::World,
+    orders: &mut Orders,
+    player: u32,
+    organizations: &[usize],
+    pick: impl Fn(&[tgmap::Formation]) -> Option<usize>,
+) {
+    for &r in organizations {
         let organization = &sim.organizations[r];
-        let Some(f) = (organization.formations.iter()).position(|f| f.id == formation.as_str())
-        else {
+        let Some(f) = pick(&organization.formations) else {
             continue;
         };
         let order = tgsim::Command::Formation {
@@ -309,11 +324,10 @@ pub fn press(
             formation: f,
         };
         if orders.give(sim, player, order).is_ok() {
-            debug!("{} to formation {formation}", organization.template);
+            let id = &organization.formations[f].id;
+            debug!("{} to formation {id}", organization.template);
         }
     }
-    formations.lit = Some(formation);
-    formations.pressed = Some(sim.ticks);
 }
 
 /// What a formation button's tooltip says under its name: whether the

@@ -71,7 +71,7 @@ impl Look {
 
     /// The text under `key`, or `or` where the strings lack it.
     pub(crate) fn said(&self, key: &str, or: &str) -> String {
-        self.strings.get(key).map_or(or, String::as_str).to_string()
+        self.strings.or(key, or)
     }
 
     /// Whether lines of `kind` are posted, as its filter has it.

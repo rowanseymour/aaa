@@ -14,7 +14,7 @@ use tgserver::{Entry, Lobby, NotJoined, Refusal, Staging};
 use crate::fields::{Entered, Field, field};
 use crate::messages::filled;
 use crate::orders::Line;
-use crate::ui::{self, Font, Ink, Surface, button, called, label, panel, text};
+use crate::ui::{self, Font, Ink, SpawnButton, Surface, called, label, panel, text};
 use crate::{Data, Nickname, Screen, confirm, menu};
 
 /// The port a host takes joins on unless it's taken, as the game's
@@ -400,6 +400,20 @@ pub(crate) struct Staged {
     pub(crate) at: Option<String>,
 }
 
+impl Staged {
+    /// Asks the host for `choice`.
+    pub(crate) fn choose(&mut self, choice: tgserver::Choice) {
+        // A host that's gone is found so as the lobby next hears from it.
+        let _ = self.entry.choose(choice);
+    }
+
+    /// Whether the person runs the host.
+    pub(crate) fn hosting(&self) -> bool {
+        let me = self.entry.me();
+        self.entry.staging().guest(me).is_some_and(|g| g.host)
+    }
+}
+
 /// A game's row in the list.
 #[derive(Component)]
 struct GameRow(SocketAddr);
@@ -413,7 +427,7 @@ struct GameList;
 struct JoiningText;
 
 /// The fields of the dialog up.
-#[derive(Component)]
+#[derive(Component, PartialEq)]
 enum FieldOf {
     Name,
     Password,
@@ -498,55 +512,37 @@ fn spawn(mut commands: Commands) {
             },
         ))
         .id();
-    commands
-        .spawn((
-            ChildOf(under),
-            button("Refresh", Font::Body),
-            called("lan.refresh"),
-        ))
-        .observe(refresh);
-    commands
-        .spawn((
-            ChildOf(under),
-            button("Game Info", Font::Body),
-            called("lan.game-info"),
-        ))
-        .observe(
-            |_: On<Activate>, browser: Res<Browser>, mut commands: Commands| {
-                if let Some(at) = browser.selected {
-                    ask_info(&mut commands, at);
-                }
-            },
-        );
+    commands.spawn_button(under, "Refresh", Font::Body, "lan.refresh", refresh);
+    commands.spawn_button(
+        under,
+        "Game Info",
+        Font::Body,
+        "lan.game-info",
+        |_: On<Activate>, browser: Res<Browser>, mut commands: Commands| {
+            if let Some(at) = browser.selected {
+                ask_info(&mut commands, at);
+            }
+        },
+    );
     let column = commands.spawn((ChildOf(root), menu::side())).id();
-    let buttons: [(&str, &str); 3] = [
-        ("Create", "lan.create"),
-        ("Join", "lan.join"),
-        ("Join Direct", "lan.join-direct"),
-    ];
-    for (i, (words, id)) in buttons.into_iter().enumerate() {
-        let mut button = commands.spawn((ChildOf(column), button(words, Font::Large), called(id)));
-        match i {
-            0 => button.observe(open_create),
-            1 => button.observe(join_selected),
-            _ => button.observe(open_join_direct),
-        };
-    }
-    commands
-        .spawn((
-            ChildOf(column),
-            button("Options", Font::Large),
-            called("lan.options"),
-        ))
-        .observe(menu::go(Screen::Options));
+    commands.spawn_button(column, "Create", Font::Large, "lan.create", open_create);
+    commands.spawn_button(column, "Join", Font::Large, "lan.join", join_selected);
+    commands.spawn_button(
+        column,
+        "Join Direct",
+        Font::Large,
+        "lan.join-direct",
+        open_join_direct,
+    );
+    commands.spawn_button(
+        column,
+        "Options",
+        Font::Large,
+        "lan.options",
+        menu::go(Screen::Options),
+    );
     commands.spawn((ChildOf(column), menu::spacer()));
-    commands
-        .spawn((
-            ChildOf(column),
-            button("Exit", Font::Large),
-            called("lan.exit"),
-        ))
-        .observe(ask_exit);
+    commands.spawn_button(column, "Exit", Font::Large, "lan.exit", ask_exit);
 }
 
 /// The list's columns, with their widths.
@@ -1094,19 +1090,19 @@ fn ask_password(
         false => words.password.clone(),
     };
     let asked = confirm::ask(commands, Screen::Lan, question);
-    let mut password = commands.spawn((
-        ChildOf(asked.dialog()),
-        field("", LONGEST, percent(100)),
-        FieldOf::Password,
-        PasswordFor(name, at),
-    ));
-    password.observe(enter_password);
-    let id = password.id();
-    commands.entity(id).insert(Field {
-        longest: LONGEST,
+    let masked = Field {
         masked: true,
-        ..default()
-    });
+        ..Field::new("", LONGEST)
+    };
+    let id = commands
+        .spawn((
+            ChildOf(asked.dialog()),
+            field(masked, percent(100)),
+            FieldOf::Password,
+            PasswordFor(name, at),
+        ))
+        .observe(enter_password)
+        .id();
     commands.insert_resource(crate::fields::Focused(Some(id)));
     confirm::offer(
         commands,
@@ -1134,9 +1130,7 @@ fn enter_password(
     let Ok((field, PasswordFor(name, at))) = fields.get(entered.entity) else {
         return;
     };
-    questions
-        .iter()
-        .for_each(|q| commands.entity(q).try_despawn());
+    confirm::take_down(&mut commands, &questions);
     start_join(&mut commands, &words, name.clone(), *at, field.text.clone());
 }
 
@@ -1170,19 +1164,12 @@ fn open_join_direct(
         ("Port", made.port.clone(), FieldOf::Port, 5),
     ] {
         commands.spawn((ChildOf(dialog), label(words, Font::Body, Ink::Muted)));
-        let digits = matches!(which, FieldOf::Port);
+        let typing = Field {
+            digits: matches!(which, FieldOf::Port),
+            ..Field::new(typed, longest)
+        };
         commands
-            .spawn((
-                ChildOf(dialog),
-                field(typed.clone(), longest, percent(100)),
-                which,
-            ))
-            .insert(Field {
-                text: typed,
-                longest,
-                digits,
-                masked: false,
-            })
+            .spawn((ChildOf(dialog), field(typing, percent(100)), which))
             .observe(|_: On<Entered>, mut commands: Commands| {
                 commands.run_system_cached(join_direct)
             });
@@ -1205,6 +1192,12 @@ fn open_join_direct(
     );
 }
 
+/// What's typed in the dialog's `which` field, if it has one.
+fn typed(fields: &Query<(&Field, &FieldOf)>, which: FieldOf) -> String {
+    let found = fields.iter().find(|(_, f)| **f == which);
+    found.map(|(f, _)| f.text.clone()).unwrap_or_default()
+}
+
 /// Joins the address typed in the Join Direct box, remembering it.
 fn join_direct(
     mut commands: Commands,
@@ -1218,20 +1211,12 @@ fn join_direct(
     if joining.is_some() {
         return;
     }
-    let typed = |which: fn(&FieldOf) -> bool| {
-        let found = fields.iter().find(|(_, f)| which(f));
-        found
-            .map(|(f, _)| f.text.trim().to_string())
-            .unwrap_or_default()
-    };
-    let address = typed(|f| matches!(f, FieldOf::Address));
-    let port = typed(|f| matches!(f, FieldOf::Port));
+    let address = typed(&fields, FieldOf::Address).trim().to_string();
+    let port = typed(&fields, FieldOf::Port).trim().to_string();
     if address.is_empty() {
         return;
     }
-    questions
-        .iter()
-        .for_each(|q| commands.entity(q).try_despawn());
+    confirm::take_down(&mut commands, &questions);
     made.address.clone_from(&address);
     made.port.clone_from(&port);
     let port: u16 = port.parse().unwrap_or(PORT);
@@ -1317,18 +1302,11 @@ fn options(
         ("Password", password, FieldOf::Password),
     ] {
         commands.spawn((ChildOf(dialog), label(words, Font::Body, Ink::Muted)));
-        commands
-            .spawn((
-                ChildOf(dialog),
-                field(typed.clone(), LONGEST, percent(100)),
-                which,
-            ))
-            .insert(Field {
-                text: typed,
-                longest: LONGEST,
-                digits: false,
-                masked: false,
-            });
+        commands.spawn((
+            ChildOf(dialog),
+            field(Field::new(typed, LONGEST), percent(100)),
+            which,
+        ));
     }
     let most = commands
         .spawn((
@@ -1341,25 +1319,25 @@ fn options(
         ))
         .id();
     commands.spawn((ChildOf(most), label("Max Players", Font::Body, Ink::Muted)));
-    commands
-        .spawn((
-            ChildOf(most),
-            button("<", Font::Body),
-            called(format!("{id}.fewer")),
-        ))
-        .observe(|_: On<Activate>, mut c: ResMut<Choosing>| c.most = (c.most - 1).max(FEWEST));
+    commands.spawn_button(
+        most,
+        "<",
+        Font::Body,
+        format!("{id}.fewer"),
+        |_: On<Activate>, mut c: ResMut<Choosing>| c.most = (c.most - 1).max(FEWEST),
+    );
     commands.spawn((
         ChildOf(most),
         MostShown,
         text(choosing.most.to_string(), Font::Body),
     ));
-    commands
-        .spawn((
-            ChildOf(most),
-            button(">", Font::Body),
-            called(format!("{id}.more")),
-        ))
-        .observe(|_: On<Activate>, mut c: ResMut<Choosing>| c.most = (c.most + 1).min(MOST));
+    commands.spawn_button(
+        most,
+        ">",
+        Font::Body,
+        format!("{id}.more"),
+        |_: On<Activate>, mut c: ResMut<Choosing>| c.most = (c.most + 1).min(MOST),
+    );
     commands
         .spawn((
             ChildOf(dialog),
@@ -1407,8 +1385,7 @@ pub(crate) fn open_settings(
     let Some(lobby) = hosting.lobby.as_ref() else {
         return;
     };
-    let me = staged.entry.staging().guest(staged.entry.me());
-    if !me.is_some_and(|g| g.host) {
+    if !staged.hosting() {
         return;
     }
     let staging = lobby.staging();
@@ -1454,19 +1431,14 @@ fn change_settings(
     let Some(mut staged) = staged else {
         return;
     };
-    let typed = |which: fn(&FieldOf) -> bool| {
-        let found = fields.iter().find(|(_, f)| which(f));
-        found.map(|(f, _)| f.text.clone()).unwrap_or_default()
-    };
-    let password = typed(|f| matches!(f, FieldOf::Password));
+    let password = typed(&fields, FieldOf::Password);
     for choice in [
-        tgserver::Choice::GameName(typed(|f| matches!(f, FieldOf::Name))),
+        tgserver::Choice::GameName(typed(&fields, FieldOf::Name)),
         tgserver::Choice::Password(password.clone()),
         tgserver::Choice::Most(choosing.most),
         tgserver::Choice::Observers(choosing.observers),
     ] {
-        // A host that's gone is found so as the lobby next hears from it.
-        let _ = staged.entry.choose(choice);
+        staged.choose(choice);
     }
     made.password = password;
     made.most = choosing.most;
@@ -1489,18 +1461,14 @@ fn create(
 ) {
     made.most = choosing.most;
     made.observers = choosing.observers;
-    let typed = |which: fn(&FieldOf) -> bool| {
-        let found = fields.iter().find(|(_, f)| which(f));
-        found.map(|(f, _)| f.text.clone()).unwrap_or_default()
-    };
     let default_name = filled(&words.default_name, &[&nickname.0]);
-    let name = typed(|f| matches!(f, FieldOf::Name));
+    let name = typed(&fields, FieldOf::Name);
     let name = match name.trim() {
         "" => default_name.clone(),
         name => name.to_string(),
     };
     made.name = (name != default_name).then(|| name.clone());
-    made.password = typed(|f| matches!(f, FieldOf::Password));
+    made.password = typed(&fields, FieldOf::Password);
     let Some((listener, port)) = listen() else {
         let bind = "Unable to bind to port %d";
         notice(&mut commands, &confirm, filled(bind, &[&PORT.to_string()]));

@@ -6,20 +6,16 @@ use bevy::prelude::*;
 use tgsim::{Command, Piece};
 
 use crate::intent::Intent;
-use crate::{Local, Orders, Screen, Selected, SelectedBuilding, Sim};
+use crate::{Local, Orders, PerMatch, Screen, Selected, SelectedBuilding, Sim};
 
 pub struct HeardPlugin;
 
 impl Plugin for HeardPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Said>()
-            .add_systems(OnEnter(Screen::Match), |mut said: ResMut<Said>| {
-                said.0 = None
-            })
-            .add_systems(
-                Update,
-                (tell_heard, tell_selected).run_if(in_state(Screen::Match)),
-            );
+        app.init_per_match::<Said>().add_systems(
+            Update,
+            (tell_heard, tell_selected).run_if(in_state(Screen::Match)),
+        );
     }
 }
 

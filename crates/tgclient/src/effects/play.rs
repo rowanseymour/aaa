@@ -193,23 +193,25 @@ pub(super) fn play(
         let Some(vfx) = effects.vfx.get(&cue.vfx).cloned() else {
             continue;
         };
+        let effect = |ends, discard| {
+            let holding = p.holding.clone();
+            let vfx = cue.vfx.clone();
+            let effect = Effect {
+                vfx,
+                by,
+                holding,
+                ends,
+                discard,
+            };
+            (effect, DespawnOnExit(Screen::Match))
+        };
         if vfx.category == RAISE && fits(sim, &cue.targets, fired_by, p.target) {
             let view = match by {
                 Some(Subject::Thing(t @ Target::Building(_))) => views.get(&t).map(|v| v.1),
                 _ => None,
             };
             if let Some(view) = view {
-                commands.spawn((
-                    Lowers(view),
-                    Effect {
-                        vfx: cue.vfx.clone(),
-                        by,
-                        holding: p.holding.clone(),
-                        ends: None,
-                        discard: false,
-                    },
-                    DespawnOnExit(Screen::Match),
-                ));
+                commands.spawn((Lowers(view), effect(None, false)));
             }
             continue;
         }
@@ -308,17 +310,8 @@ pub(super) fn play(
                 "{}: {} at {}",
                 cue.vfx, decal.texture, transform.translation
             );
-            let mut entity = commands.spawn((
-                laid,
-                Effect {
-                    vfx: cue.vfx.clone(),
-                    by,
-                    holding: p.holding.clone(),
-                    ends: lasts.map(|s| now + f64::from(s + decal.fade[1])),
-                    discard: false,
-                },
-                DespawnOnExit(Screen::Match),
-            ));
+            let ends = lasts.map(|s| now + f64::from(s + decal.fade[1]));
+            let mut entity = commands.spawn((laid, effect(ends, false)));
             gate(&mut entity);
             if decal.fade != [0.0; 2] {
                 entity.insert(Fading {
@@ -346,16 +339,7 @@ pub(super) fn play(
         };
         debug!("{}: {path} at {}", cue.vfx, transform.translation);
         let mut entity = commands.entity(e);
-        entity.insert((
-            Effect {
-                vfx: cue.vfx.clone(),
-                by,
-                holding: p.holding.clone(),
-                ends: lasts.map(|s| now + f64::from(s)),
-                discard,
-            },
-            DespawnOnExit(Screen::Match),
-        ));
+        entity.insert(effect(lasts.map(|s| now + f64::from(s)), discard));
         gate(&mut entity);
         if let Some(rate) = rate(&vfx, cue, length) {
             entity.insert(Rate(rate));

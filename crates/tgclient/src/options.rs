@@ -24,8 +24,8 @@ use crate::sound::{Channel, Sounds, Volumes};
 use crate::supply::Border;
 use crate::times::Elapsed;
 use crate::ui::{
-    Card, Chosen, Dropdown, Font, Hint, Ink, Surface, button, called, card, label, layer, padded,
-    slider, slug, switch, text, toggle,
+    Card, Chosen, Dropdown, Font, Hint, Ink, SpawnButton, Surface, called, card, label, layer,
+    padded, slider, slug, switch, text, toggle,
 };
 use crate::ui_scale::{UI_SCALES, UiScaleSetting};
 use crate::{Nickname, NicknameSet, Screen, menu};
@@ -583,13 +583,7 @@ pub fn page(commands: &mut Commands, options: &Options) -> Entity {
             });
     }
     commands.spawn((menu::spacer(), ChildOf(side)));
-    commands
-        .spawn((
-            button(&options.ok, Font::Large),
-            called("options.ok"),
-            ChildOf(side),
-        ))
-        .observe(leave);
+    commands.spawn_button(side, &options.ok, Font::Large, "options.ok", leave);
     page
 }
 
@@ -669,7 +663,10 @@ fn show_body(
             choice(&mut commands, game, &options.hotkeys_label, Hotkeys);
             let nickname_box = (
                 NicknameBox(nickname.0.clone()),
-                field(&nickname.0, tgserver::NAME_LONGEST, px(LIST_WIDTH)),
+                field(
+                    Field::new(&nickname.0, tgserver::NAME_LONGEST),
+                    px(LIST_WIDTH),
+                ),
                 Card,
                 called("options.nickname"),
             );
@@ -1032,7 +1029,6 @@ fn choose_resolution(
     *open = Open::Nothing;
 }
 
-/// Shows the anti-aliasing in use, and the others while picking.
 /// Shows the `T` chosen in the `H` that holds it, and the others while
 /// picking.
 fn show_listed<T: Listed + Resource<Mutability = Mutable>, H: Component>(

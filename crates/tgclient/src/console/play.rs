@@ -124,7 +124,7 @@ pub(crate) fn outcome(sim: &tgsim::World) -> String {
 pub(crate) fn heroes(world: &World, args: &[&str]) -> Reply {
     let sim = &world.resource::<Sim>().0;
     let player = match args {
-        [] => world.resource::<Local>().0.ok_or("nobody to play")?,
+        [] => playing(world)?,
         [word] => kingdom(sim, word)?,
         _ => return Err(usage("heroes")),
     };
@@ -288,7 +288,7 @@ pub(crate) fn create(world: &mut World, args: &[&str]) -> Reply {
         (map_point(cam.focus), cam.yaw)
     };
     let position = match at {
-        Some((x, y)) => place(&world.resource::<Loaded>().map.ground, x, y)?,
+        Some((x, y)) => map_place(world, x, y)?,
         None => focus,
     };
     let owner = world
@@ -339,10 +339,9 @@ pub(crate) fn order(world: &mut World, args: &[&str], aim: Aim) -> Reply {
             _ => "move",
         }));
     };
-    let point = place(&world.resource::<Loaded>().map.ground, x, y)?;
+    let point = map_place(world, x, y)?;
     let sim = &world.resource::<Sim>().0;
-    let r = organization_by_id(sim, id)?;
-    let owner = sim.organizations[r].owner;
+    let (r, owner) = owned_organization(sim, id)?;
     let (organization, to) = (r, point);
     let command = match aim {
         Aim::Move => tgsim::Command::Move { organization, to },
@@ -508,12 +507,12 @@ pub(crate) fn commission(world: &mut World, args: &[&str]) -> Reply {
         [template] => (template, None, None),
         [template, hero] => (template, None, Some(hero)),
         [template, x, y] => {
-            let to = place(&world.resource::<Loaded>().map.ground, x, y)?;
+            let to = map_place(world, x, y)?;
             (template, Some(to), None)
         }
         _ => return Err(usage("commission")),
     };
-    let player = world.resource::<Local>().0.ok_or("nobody to play")?;
+    let player = playing(world)?;
     let hero = (hero.map(|h| held_hero(&world.resource::<Sim>().0, player, h))).transpose()?;
     let b = selected_building(world)?;
     let raising = &world.resource::<Raising>().0;
@@ -558,8 +557,8 @@ pub(super) fn use_faction_ability(world: &mut World, args: &[&str]) -> Reply {
         return Err(usage("usefactionability"));
     };
     let i: usize = n.parse().map_err(|_| usage("usefactionability"))?;
-    let at = place(&world.resource::<Loaded>().map.ground, x, y)?;
-    let player = world.resource::<Local>().0.ok_or("nobody to play")?;
+    let at = map_place(world, x, y)?;
+    let player = playing(world)?;
     let sim = &world.resource::<Sim>().0;
     if sim.experience(player).is_none() {
         return Err("no faction leads this side".into());
@@ -582,7 +581,7 @@ pub(crate) fn research(world: &mut World, args: &[&str]) -> Reply {
     let [technology] = args else {
         return Err(usage("research"));
     };
-    let player = world.resource::<Local>().0.ok_or("nobody to play")?;
+    let player = playing(world)?;
     let b = selected_building(world)?;
     let sim = &world.resource::<Sim>().0;
     let listed = (sim.research_list(b).iter())
@@ -606,23 +605,22 @@ pub(super) fn building_order(
     order: fn(usize) -> tgsim::Command,
 ) -> Reply {
     no_args(args)?;
-    let player = world.resource::<Local>().0.ok_or("nobody to play")?;
+    let player = playing(world)?;
     let b = selected_building(world)?;
     give(world, player, order(b))?;
     Ok(String::new())
 }
 
 pub(super) fn air_attack(world: &mut World, args: &[&str]) -> Reply {
-    let player = world.resource::<Local>().0.ok_or("nobody to play")?;
+    let player = playing(world)?;
     let b = selected_building(world)?;
     let (at, on) = match args {
-        [x, y] => (place(&world.resource::<Loaded>().map.ground, x, y)?, None),
+        [x, y] => (map_place(world, x, y)?, None),
         [id] => {
             let sim = &world.resource::<Sim>().0;
             let piece = match organization_by_id(sim, id) {
                 Ok(r) => tgsim::Piece::Organization(r),
-                Err(_) => (sim.buildings.iter())
-                    .position(|b| b.id.to_string() == *id && !b.gone())
+                Err(_) => building_by_id(sim, id)
                     .map(tgsim::Piece::Building)
                     .ok_or_else(|| format!("nothing {id}"))?,
             };
@@ -644,10 +642,10 @@ pub(super) fn air_attack(world: &mut World, args: &[&str]) -> Reply {
 }
 
 pub(super) fn air_recon(world: &mut World, args: &[&str]) -> Reply {
-    let player = world.resource::<Local>().0.ok_or("nobody to play")?;
+    let player = playing(world)?;
     let building = selected_building(world)?;
     let at = match args {
-        [x, y] => place(&world.resource::<Loaded>().map.ground, x, y)?,
+        [x, y] => map_place(world, x, y)?,
         _ => return Err(usage("airrecon")),
     };
     give(world, player, tgsim::Command::AirRecon { building, at })?;
@@ -660,7 +658,7 @@ pub(super) fn escort(world: &mut World, args: &[&str]) -> Reply {
         ["off"] => false,
         _ => return Err(usage("escort")),
     };
-    let player = world.resource::<Local>().0.ok_or("nobody to play")?;
+    let player = playing(world)?;
     let building = selected_building(world)?;
     give(world, player, tgsim::Command::Escort { building, on })?;
     Ok(String::new())
@@ -671,8 +669,7 @@ pub(crate) fn disband(world: &mut World, args: &[&str]) -> Reply {
         return Err(usage("disband"));
     };
     let sim = &world.resource::<Sim>().0;
-    let organization = organization_by_id(sim, id)?;
-    let owner = sim.organizations[organization].owner;
+    let (organization, owner) = owned_organization(sim, id)?;
     give(world, owner, tgsim::Command::Disband { organization })?;
     Ok(String::new())
 }
@@ -682,8 +679,7 @@ pub(crate) fn attach(world: &mut World, args: &[&str], attach: bool) -> Reply {
         return Err(usage(if attach { "attach" } else { "detach" }));
     };
     let sim = &world.resource::<Sim>().0;
-    let organization = organization_by_id(sim, id)?;
-    let owner = sim.organizations[organization].owner;
+    let (organization, owner) = owned_organization(sim, id)?;
     let command = match attach {
         true => tgsim::Command::Attach { organization },
         false => tgsim::Command::Detach { organization },
@@ -697,8 +693,7 @@ pub(super) fn attach_hero(world: &mut World, args: &[&str]) -> Reply {
         return Err(usage("attachhero"));
     };
     let sim = &world.resource::<Sim>().0;
-    let organization = organization_by_id(sim, id)?;
-    let owner = sim.organizations[organization].owner;
+    let (organization, owner) = owned_organization(sim, id)?;
     let hero = held_hero(sim, owner, hero)?;
     give(
         world,
@@ -713,8 +708,7 @@ pub(super) fn detach_hero(world: &mut World, args: &[&str]) -> Reply {
         return Err(usage("detachhero"));
     };
     let sim = &world.resource::<Sim>().0;
-    let organization = organization_by_id(sim, id)?;
-    let owner = sim.organizations[organization].owner;
+    let (organization, owner) = owned_organization(sim, id)?;
     give(world, owner, tgsim::Command::DetachHero { organization })?;
     Ok(String::new())
 }
@@ -737,8 +731,8 @@ pub(crate) fn unpack(world: &mut World, args: &[&str]) -> Reply {
         }
         _ => return Err(usage("unpack")),
     };
-    let point = place(&world.resource::<Loaded>().map.ground, x, y)?;
-    let player = world.resource::<Local>().0.ok_or("nobody to play")?;
+    let point = map_place(world, x, y)?;
+    let player = playing(world)?;
     let &[r] = &world.resource::<Selected>().0[..] else {
         return Err("select one packed building".into());
     };
@@ -761,10 +755,9 @@ pub(crate) fn build(world: &mut World, args: &[&str]) -> Reply {
         }
         _ => return Err(usage("build")),
     };
-    let at = place(&world.resource::<Loaded>().map.ground, x, y)?;
+    let at = map_place(world, x, y)?;
     let sim = &world.resource::<Sim>().0;
-    let organization = organization_by_id(sim, id)?;
-    let owner = sim.organizations[organization].owner;
+    let (organization, owner) = owned_organization(sim, id)?;
     let template = tgmap::Id::from(*template);
     // As aiming does: the order itself doesn't test the place.
     if !sim.room_to_build(owner, &template, at, facing) {
@@ -785,11 +778,8 @@ pub(crate) fn repair(world: &mut World, args: &[&str]) -> Reply {
         return Err(usage("repair"));
     };
     let sim = &world.resource::<Sim>().0;
-    let organization = organization_by_id(sim, id)?;
-    let b = (sim.buildings.iter())
-        .position(|b| b.id.to_string() == *building && !b.gone())
-        .ok_or_else(|| format!("no building {building}"))?;
-    let owner = sim.organizations[organization].owner;
+    let (organization, owner) = owned_organization(sim, id)?;
+    let b = building_by_id(sim, building).ok_or_else(|| format!("no building {building}"))?;
     let piece = tgsim::Piece::Building(b);
     give(
         world,
@@ -809,7 +799,7 @@ pub(super) fn tell_ability(world: &mut World, args: &[&str]) -> Reply {
     let [thing, ability, target] = args else {
         return Err(usage("ability"));
     };
-    let player = world.resource::<Local>().0.ok_or("nobody to play")?;
+    let player = playing(world)?;
     let sim = &world.resource::<Sim>().0;
     let ability = Id::from(*ability);
     let has = |f: Option<&tgmap::Fighter>| {
@@ -860,7 +850,7 @@ enum Thing {
 /// The building, unit or organization with the id `id`, an organization
 /// as its members alive.
 fn thing_by_id(sim: &tgsim::World, id: &str) -> Result<Thing, String> {
-    if let Some(b) = (sim.buildings.iter()).position(|b| !b.gone() && b.id.to_string() == id) {
+    if let Some(b) = building_by_id(sim, id) {
         return Ok(Thing::Building(b));
     }
     if let Some(u) = (sim.units.iter()).position(|u| u.alive() && u.id.to_string() == id) {
@@ -872,12 +862,33 @@ fn thing_by_id(sim: &tgsim::World, id: &str) -> Result<Thing, String> {
     }
 }
 
-/// Queues `command` from `player` for the next tick, as a click would.
 /// The organization with object id `id`, by index.
 fn organization_by_id(sim: &tgsim::World, id: &str) -> Result<usize, String> {
     (sim.organizations.iter())
         .position(|r| r.id.to_string() == id)
         .ok_or_else(|| format!("no organization {id}"))
+}
+
+/// The organization with object id `id`, by index, and the side that owns
+/// it.
+fn owned_organization(sim: &tgsim::World, id: &str) -> Result<(usize, u32), String> {
+    let r = organization_by_id(sim, id)?;
+    Ok((r, sim.organizations[r].owner))
+}
+
+/// The standing building with object id `id`, by index.
+fn building_by_id(sim: &tgsim::World, id: &str) -> Option<usize> {
+    (sim.buildings.iter()).position(|b| !b.gone() && b.id.to_string() == id)
+}
+
+/// The side the console plays.
+fn playing(world: &World) -> Result<u32, String> {
+    (world.resource::<Local>().0).ok_or_else(|| "nobody to play".into())
+}
+
+/// The place on the map at `x`, `y` as typed.
+fn map_place(world: &World, x: &str, y: &str) -> Result<[f32; 2], String> {
+    place(&world.resource::<Loaded>().map.ground, x, y)
 }
 
 fn selected_building(world: &World) -> Result<usize, String> {
@@ -918,6 +929,7 @@ pub(crate) fn act(world: &mut World, action: Action) -> Result<(), String> {
     })
 }
 
+/// Queues `command` from `player` for the next tick, as a click would.
 pub(crate) fn give(world: &mut World, player: u32, command: tgsim::Command) -> Result<(), String> {
     world.resource_scope(|world, mut orders: Mut<Orders>| {
         let sim = &world.resource::<Sim>().0;

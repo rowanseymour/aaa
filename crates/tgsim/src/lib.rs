@@ -1643,6 +1643,12 @@ impl Sides {
         self.players.iter().find(|p| p.id == id)
     }
 
+    /// The colour of the player with this id; white for one the match
+    /// doesn't have.
+    pub fn rgb(&self, id: u32) -> [f32; 3] {
+        self.player(id).map_or([1.0; 3], |p| p.rgb)
+    }
+
     /// How the player `from` stands toward the player `to`, by their ids;
     /// neutral toward a player the match doesn't have.
     pub fn relation(&self, from: u32, to: u32) -> Relation {

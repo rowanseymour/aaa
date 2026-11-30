@@ -8,8 +8,9 @@ use tgdata::Footing;
 use tgrender::MapAssets;
 use tgrender::models::pose;
 
+use crate::deliveries::spawn_model;
 use crate::views::thing_at;
-use crate::{Drawn, Loaded, Local, Screen, Sim};
+use crate::{Drawn, Loaded, Local, Sim};
 
 /// What's drawn of each flare, by its id; `None` for one with no model.
 #[derive(Resource, Default)]
@@ -39,20 +40,15 @@ pub fn show(
     for flare in &sim.flares {
         let at = sim.flare_position(flare);
         let e = *flares.0.entry(flare.id).or_insert_with(|| {
-            let thing = thing_at(
-                ground,
-                Footing::Ground,
-                flare.id,
-                flare.template.as_str(),
-                at,
-                [0.0, 1.0],
-            );
-            let mut models = assets.models();
-            let e = drawn
-                .0
-                .spawn_object(&mut commands, &mut models, &thing, None)?;
-            commands.entity(e).insert(DespawnOnExit(Screen::Match));
-            Some(e)
+            let template = flare.template.as_str();
+            let thing = thing_at(ground, Footing::Ground, flare.id, template, at, [0.0, 1.0]);
+            spawn_model(
+                &mut commands,
+                &mut drawn.0,
+                &mut assets,
+                &thing,
+                |m, c, a, t| m.spawn_object(c, a, t, None),
+            )
         });
         let Some(e) = e else {
             continue;
@@ -108,9 +104,4 @@ pub(crate) fn under(
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(id, _)| id)
-}
-
-/// Forgets what was drawn of the last match's flares.
-pub fn reset(mut flares: ResMut<Flares>) {
-    *flares = Flares::default();
 }

@@ -56,7 +56,7 @@ impl Drawer<'_> {
         cells: &[Id],
         (letters, faces): (&mut Letters, &mut Assets<Face>),
     ) -> Bar {
-        let number = |key: &str| widget.value(key).and_then(|v| v.trim().parse::<f32>().ok());
+        let number = |key: &str| widget.number::<f32>(key);
         let flag = |key: &str| {
             widget
                 .value(key)

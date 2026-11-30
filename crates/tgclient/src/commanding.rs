@@ -280,17 +280,14 @@ pub(crate) fn command(
     }
     acknowledge(&sim.0, &mut sounds, &time, player, &selected.0);
     orders.queue(queuing(&keys));
-    // With Group Behavior on, what each is told goes as one group.
-    if groups.grouping(&selected.0) {
-        orders.gather(player, groups.selection(&selected.0));
-    }
+    groups.gather(&mut orders, player, &selected.0);
     let mut moving = selected.0.clone();
     // A flare is moved onto, following what it's on, until it goes.
     if let Focus::Flare(id) = *focus
         && let Some(flare) = sim.0.flare(id)
     {
         let point = sim.0.flare_position(flare);
-        let (_, rest) = give_each(&sim.0, &mut orders, player, &moving, point, |r| {
+        let (_, rest) = give_each(&sim.0, &mut orders, player, &moving, |r| {
             tgsim::Command::MoveOntoFlare {
                 organization: r,
                 flare: id,
@@ -315,8 +312,8 @@ pub(crate) fn command(
     }
     // What can't be attacked there is repaired, by those that can, or
     // else moved onto.
-    if let Some(piece) = onto(*focus) {
-        let (_, rest) = give_each(&sim.0, &mut orders, player, &moving, point, |r| {
+    if let Some(piece) = focus.piece() {
+        let (_, rest) = give_each(&sim.0, &mut orders, player, &moving, |r| {
             tgsim::Command::Repair {
                 organization: r,
                 piece,
@@ -345,26 +342,16 @@ fn enemy_organization(sim: &World, player: u32, focus: Focus) -> Option<usize> {
     (sim.sides.relation(player, owner) == tgsim::Relation::Enemy).then_some(e)
 }
 
-/// What at `focus` organizations are moved onto, rather than to its place:
-/// any thing, each heading for the thing itself.
-fn onto(focus: Focus) -> Option<tgsim::Piece> {
-    focus.piece()
-}
-
-/// Moves organizations onto `piece`. Returns those that went, each with
-/// where `piece` is, and those that can't.
+/// Moves organizations onto `piece`. Returns those that went and those
+/// that can't.
 fn approach(
     sim: &World,
     orders: &mut Orders,
     player: u32,
     organizations: &[usize],
     piece: tgsim::Piece,
-) -> (Vec<(usize, [f32; 2])>, Vec<usize>) {
-    let there = match piece {
-        tgsim::Piece::Organization(e) => sim.centre(e),
-        tgsim::Piece::Building(b) => sim.buildings[b].position,
-    };
-    give_each(sim, orders, player, organizations, there, |r| {
+) -> (Vec<usize>, Vec<usize>) {
+    give_each(sim, orders, player, organizations, |r| {
         tgsim::Command::MoveOnto {
             organization: r,
             piece,
@@ -372,23 +359,18 @@ fn approach(
     })
 }
 
-/// Sends organizations after the enemy organization `e`. Returns those that went,
-/// each with where the enemy is, and those that can't.
+/// Sends organizations after the enemy organization `e`. Returns those that
+/// went and those that can't.
 pub(crate) fn pursue(
     sim: &World,
     orders: &mut Orders,
     player: u32,
     organizations: &[usize],
     e: usize,
-) -> (Vec<(usize, [f32; 2])>, Vec<usize>) {
+) -> (Vec<usize>, Vec<usize>) {
     // What has only bombarding weapons has no Attack, and bombards instead.
-    give_each(
-        sim,
-        orders,
-        player,
-        organizations,
-        sim.centre(e),
-        |r| match sim.only_bombards(r) {
+    give_each(sim, orders, player, organizations, |r| {
+        match sim.only_bombards(r) {
             true => tgsim::Command::Bombard {
                 organization: r,
                 target: tgsim::Shelled::Thing(tgsim::Piece::Organization(e)),
@@ -397,23 +379,20 @@ pub(crate) fn pursue(
                 organization: r,
                 enemy: e,
             },
-        },
-    )
+        }
+    })
 }
 
 /// Gives each organization the command `command` makes for it. Returns
-/// those that took it, each with `there`, and those that didn't.
+/// those that took it and those that didn't.
 pub(crate) fn give_each(
     sim: &World,
     orders: &mut Orders,
     player: u32,
     organizations: &[usize],
-    there: [f32; 2],
     command: impl Fn(usize) -> tgsim::Command,
-) -> (Vec<(usize, [f32; 2])>, Vec<usize>) {
-    let (went, rest): (Vec<usize>, Vec<usize>) =
-        (organizations.iter()).partition(|&&r| orders.give(sim, player, command(r)).is_ok());
-    (went.into_iter().map(|r| (r, there)).collect(), rest)
+) -> (Vec<usize>, Vec<usize>) {
+    (organizations.iter()).partition(|&&r| orders.give(sim, player, command(r)).is_ok())
 }
 
 /// Plays the first of the organizations answering an order.
@@ -470,7 +449,7 @@ pub(crate) fn spread(
 
 /// Gives organizations an order at a point, each keeping its place relative to
 /// the rest within a map `size` across, unless they all go `together` to
-/// the point itself, as a group's do. Returns those that went, each with where to.
+/// the point itself, as a group's do.
 pub(crate) fn send(
     sim: &World,
     orders: &mut Orders,
@@ -479,7 +458,7 @@ pub(crate) fn send(
     [px, py]: [f32; 2],
     (aim, together): (actions::Aim, bool),
     size: f32,
-) -> Vec<(usize, [f32; 2])> {
+) {
     // A group's regiments are sent to the one point, each to take its
     // place in the group round it.
     // An unpack has no place round its point, each truck needing its own spot.
@@ -487,9 +466,7 @@ pub(crate) fn send(
         true => vec![[px, py]; organizations.len()],
         false => spread(sim, organizations, [px, py], size),
     };
-    let mut sent = Vec::new();
-    for (&r, target) in organizations.iter().zip(targets) {
-        let (organization, to) = (r, target);
+    for (&organization, to) in organizations.iter().zip(targets) {
         let command = match aim {
             actions::Aim::Move => tgsim::Command::Move { organization, to },
             actions::Aim::Attack => tgsim::Command::Attack { organization, to },
@@ -508,11 +485,8 @@ pub(crate) fn send(
             // Given on a thing.
             actions::Aim::Repair => continue,
         };
-        if orders.give(sim, player, command).is_ok() {
-            sent.push((r, target));
-        }
+        let _ = orders.give(sim, player, command);
     }
-    sent
 }
 
 pub(crate) fn choose_formation(
@@ -542,19 +516,9 @@ pub(crate) fn choose_formation(
     ) else {
         return;
     };
-    for &r in &selected.0 {
-        let organization = &sim.0.organizations[r];
-        let Some(formation) = organization.formations.get(f) else {
-            continue;
-        };
-        let command = tgsim::Command::Formation {
-            organization: r,
-            formation: f,
-        };
-        if orders.give(&sim.0, player, command).is_ok() {
-            debug!("{} to formation {}", organization.template, formation.id);
-        }
-    }
+    crate::formations::give_formation(&sim.0, &mut orders, player, &selected.0, |offered| {
+        (f < offered.len()).then_some(f)
+    });
 }
 
 #[cfg(test)]
@@ -581,35 +545,5 @@ mod tests {
         // 10 apart, so 5 each from their centre: cut to 3.
         let spots = spread(&sim, &[0, 1], [30.0, 30.0], 100.0);
         assert_eq!(spots, [[30.0, 27.0], [30.0, 33.0]]);
-    }
-
-    #[test]
-    fn a_right_click_moves_onto_any_organization_or_building() {
-        let mut sim = crate::orders::testing::fresh();
-        let house = |owner| tgmap::Building {
-            id: 9,
-            template: "house".into(),
-            owner,
-            position: [20.0, 20.0],
-            facing: [0.0, -1.0],
-            fighter: Default::default(),
-            health: 1.0,
-            zone: None,
-            members: Vec::new(),
-            obstacle: None,
-            deploy: None,
-            organization: None,
-            awake: false,
-            stockpile: 0.0,
-        };
-        sim.add_buildings(&[house(1), house(2)]);
-        let organization = tgsim::Piece::Organization;
-        assert_eq!(onto(Focus::Organization(0)), Some(organization(0)));
-        assert_eq!(onto(Focus::Organization(1)), Some(organization(1)));
-        assert_eq!(onto(Focus::Building(0)), Some(tgsim::Piece::Building(0)));
-        // An enemy's building too: each heads for it rather than keeping
-        // how they stood.
-        assert_eq!(onto(Focus::Building(1)), Some(tgsim::Piece::Building(1)));
-        assert_eq!(onto(Focus::Nothing), None);
     }
 }

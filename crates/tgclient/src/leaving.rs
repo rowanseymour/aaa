@@ -10,7 +10,7 @@ use bevy::ui_widgets::Activate;
 use tgsim::{Objective, Outcome, Standing};
 
 use crate::campaigns::{Campaigns, Playing, Progress};
-use crate::ui::{Font, Ink, Surface, button, called, label, panel};
+use crate::ui::{Font, Ink, SpawnButton, Surface, label, panel};
 use crate::{Loaded, Local, Screen, Sim, confirm};
 
 pub struct LeavingPlugin;
@@ -334,43 +334,37 @@ fn spawn(
         exit = Screen::Campaign;
         let Playing { campaign, mission } = *playing;
         if *next {
-            commands
-                .spawn((
-                    button(
-                        said("debriefing_Client_View_text_4", "Next Mission"),
-                        Font::Large,
-                    ),
-                    called("debriefing.next"),
-                    ChildOf(right),
-                ))
-                .observe(move |_: On<Activate>, mut commands: Commands| {
+            commands.spawn_button(
+                right,
+                said("debriefing_Client_View_text_4", "Next Mission"),
+                Font::Large,
+                "debriefing.next",
+                move |_: On<Activate>, mut commands: Commands| {
                     commands.queue(move |world: &mut World| {
                         crate::campaigns::play(world, campaign, mission + 1, false)
                     });
-                });
+                },
+            );
         }
-        commands
-            .spawn((
-                button(
-                    said("debriefing_Client_View_text_3", "Replay Mission"),
-                    Font::Large,
-                ),
-                called("debriefing.replay"),
-                ChildOf(right),
-            ))
-            .observe(move |_: On<Activate>, mut commands: Commands| {
+        commands.spawn_button(
+            right,
+            said("debriefing_Client_View_text_3", "Replay Mission"),
+            Font::Large,
+            "debriefing.replay",
+            move |_: On<Activate>, mut commands: Commands| {
                 commands.queue(move |world: &mut World| {
                     crate::campaigns::play(world, campaign, mission, true)
                 });
-            });
+            },
+        );
     }
-    commands
-        .spawn((
-            button(said("debriefing_Client_View_text_5", "Exit"), Font::Large),
-            called("debriefing.exit"),
-            ChildOf(right),
-        ))
-        .observe(crate::menu::go(exit));
+    commands.spawn_button(
+        right,
+        said("debriefing_Client_View_text_5", "Exit"),
+        Font::Large,
+        "debriefing.exit",
+        crate::menu::go(exit),
+    );
 }
 
 #[cfg(test)]

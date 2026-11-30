@@ -69,6 +69,16 @@ pub struct CardButton(pub usize);
 #[derive(Resource, Default)]
 pub struct AimedFor(pub Option<usize>);
 
+impl AimedFor {
+    /// Who the order being aimed goes to, of the `selected`.
+    pub fn given(&self, selected: &[usize]) -> Vec<usize> {
+        match self.0 {
+            Some(r) => vec![r],
+            None => selected.to_vec(),
+        }
+    }
+}
+
 /// Shows each [`CardButton`] while it has an order to give, with that
 /// order's name and help as its tooltip.
 pub fn show_card_buttons(

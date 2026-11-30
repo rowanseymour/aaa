@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 use tgrender::textures;
 
-use crate::ui::{Font, Ink, Surface, backed, button, called, disabled, label, panel};
+use crate::ui::{Font, Ink, SpawnButton, Surface, backed, disabled, label, panel};
 use crate::{Look, Screen, confirm};
 
 pub struct MenuPlugin;
@@ -152,81 +152,69 @@ fn main_menu(
             ChildOf(column),
         ));
     }
-    commands
-        .spawn((
-            button("New Game", Font::Large),
-            called("menu.new-game"),
-            ChildOf(column),
-        ))
-        .observe(open(MenuPage::NewGame));
-    commands
-        .spawn((
-            button("Multiplayer", Font::Large),
-            called("menu.multiplayer"),
-            ChildOf(column),
-        ))
-        .observe(open(MenuPage::Multiplayer));
-    commands
-        .spawn((
-            button("Options", Font::Large),
-            called("menu.options"),
-            ChildOf(column),
-        ))
-        .observe(go(Screen::Options));
+    commands.spawn_button(
+        column,
+        "New Game",
+        Font::Large,
+        "menu.new-game",
+        open(MenuPage::NewGame),
+    );
+    commands.spawn_button(
+        column,
+        "Multiplayer",
+        Font::Large,
+        "menu.multiplayer",
+        open(MenuPage::Multiplayer),
+    );
+    commands.spawn_button(
+        column,
+        "Options",
+        Font::Large,
+        "menu.options",
+        go(Screen::Options),
+    );
     commands.spawn((spacer(), ChildOf(column)));
-    commands
-        .spawn((
-            button("Exit", Font::Large),
-            called("menu.exit"),
-            ChildOf(column),
-        ))
-        .observe(ask_quit);
+    commands.spawn_button(column, "Exit", Font::Large, "menu.exit", ask_quit);
 }
 
 fn new_game(mut commands: Commands) {
     let column = column(&mut commands, MenuPage::NewGame);
-    commands
-        .spawn((
-            button("Campaign", Font::Large),
-            called("menu.campaign"),
-            ChildOf(column),
-        ))
-        .observe(go(Screen::Campaign));
-    commands
-        .spawn((
-            button("Custom", Font::Large),
-            called("menu.custom"),
-            ChildOf(column),
-        ))
-        .observe(go(Screen::Lobby));
+    commands.spawn_button(
+        column,
+        "Campaign",
+        Font::Large,
+        "menu.campaign",
+        go(Screen::Campaign),
+    );
+    commands.spawn_button(
+        column,
+        "Custom",
+        Font::Large,
+        "menu.custom",
+        go(Screen::Lobby),
+    );
     commands.spawn((spacer(), ChildOf(column)));
-    commands
-        .spawn((
-            button("Back", Font::Large),
-            called("menu.back"),
-            ChildOf(column),
-        ))
-        .observe(open(MenuPage::Top));
+    commands.spawn_button(
+        column,
+        "Back",
+        Font::Large,
+        "menu.back",
+        open(MenuPage::Top),
+    );
 }
 
 fn multiplayer(mut commands: Commands) {
     let column = column(&mut commands, MenuPage::Multiplayer);
-    commands
-        .spawn((
-            button("LAN", Font::Large),
-            called("menu.lan"),
-            ChildOf(column),
-        ))
-        .observe(go(Screen::Lan));
+    commands.spawn_button(column, "LAN", Font::Large, "menu.lan", go(Screen::Lan));
     commands.spawn((disabled("Internet", Font::Large), ChildOf(column)));
     commands.spawn((spacer(), ChildOf(column)));
-    commands
-        .spawn((
-            button("Back", Font::Large),
-            called("menu.back"),
-            ChildOf(column),
-        ))
-        .observe(open(MenuPage::Top));
+    commands.spawn_button(
+        column,
+        "Back",
+        Font::Large,
+        "menu.back",
+        open(MenuPage::Top),
+    );
 }
 
 #[cfg(test)]

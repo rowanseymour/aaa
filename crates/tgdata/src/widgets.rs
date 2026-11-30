@@ -31,6 +31,7 @@
 //! repeated along its edge, and `center_texture`, repeated over the rest.
 
 use std::collections::HashSet;
+use std::str::FromStr;
 use std::sync::Arc;
 
 use crate::messages::colour;
@@ -64,9 +65,19 @@ impl Widget {
         field(&self.fields, key)
     }
 
+    /// One of its fields read as a number.
+    pub fn number<T: FromStr>(&self, key: &str) -> Option<T> {
+        self.value(key)?.parse().ok()
+    }
+
     /// One of its fields naming an image, as an archive path.
     pub fn image(&self, key: &str) -> Option<String> {
         self.value(key).and_then(ui_path)
+    }
+
+    /// Its first label among its [`parts`](Widget::parts).
+    pub fn label_part(&self) -> Option<&ViewElement> {
+        (self.parts.iter()).find(|p| p.kind.as_deref() == Some("LABEL"))
     }
 
     /// What a tooltip says of it: its name, and what it does.
@@ -99,6 +110,11 @@ impl Widget {
             out.extend(child.resting());
         }
         out
+    }
+
+    /// The widget among its own, not theirs, named exactly `name`.
+    pub fn child(&self, name: &str) -> Option<&Widget> {
+        self.children.iter().find(|c| c.name == name)
     }
 
     /// The widget among its descendants, at any depth, named `name`.
@@ -143,6 +159,11 @@ impl ViewElement {
     /// One of its [`fields`](ViewElement::fields), by key, case-insensitive.
     pub fn value(&self, key: &str) -> Option<&str> {
         field(&self.fields, key)
+    }
+
+    /// One of its fields read as a number.
+    pub fn number<T: FromStr>(&self, key: &str) -> Option<T> {
+        self.value(key)?.parse().ok()
     }
 
     /// One of its fields naming an image, as an archive path.
@@ -192,6 +213,14 @@ pub struct Rect {
 }
 
 impl Rect {
+    /// The whole of the [`SCREEN`].
+    pub const SCREEN: Rect = Rect {
+        left: 0.0,
+        top: 0.0,
+        right: SCREEN[0],
+        bottom: SCREEN[1],
+    };
+
     pub fn width(&self) -> f32 {
         self.right - self.left
     }
@@ -620,6 +649,23 @@ mod tests {
         assert_eq!(top.parts.len(), 1);
         assert_eq!(top.parts[0].bounds.left, Edge::Start(101.0));
         assert_eq!(top.parts[0].bounds.right, Edge::Past(64.0));
+    }
+
+    #[test]
+    fn widgets_give_their_own_children_and_numbers() {
+        let read = widgets(
+            "[Panel Inherit=Widget]\n{\n\tgap = 2.5\n\tmost = 3\n\tword = wide\n\
+             \t[Inner Inherit=Widget]\n\t{\n\t\t[Deep Inherit=Widget]\n\t\t{\n\t\t}\n\t}\n}\n",
+        );
+        let panel = &read[0];
+        assert_eq!(panel.number::<f32>("GAP"), Some(2.5));
+        assert_eq!(panel.number::<usize>("most"), Some(3));
+        assert_eq!(panel.number::<f32>("word"), None);
+        assert_eq!(panel.number::<f32>("missing"), None);
+        assert_eq!(panel.child("Inner").map(|w| w.name.as_str()), Some("Inner"));
+        assert!(panel.child("inner").is_none());
+        assert!(panel.child("Deep").is_none());
+        assert!(panel.find("deep").is_some());
     }
 
     #[test]

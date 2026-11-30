@@ -341,25 +341,13 @@ pub(crate) fn layout(
             }
             out[MENU_CANCEL] = Some(Entry::Cancel);
         }
-        (Page::Rally, Some(b)) => {
-            if let Some(s) = b
-                .rally
-                .map(|p| p.slot)
-                .filter(|&s| s < SLOTS && s != CANCEL)
-            {
-                out[s] = Some(Entry::Rally);
-            }
-            out[CANCEL] = Some(Entry::Cancel);
-        }
+        (Page::Rally, Some(b)) => aiming(&mut out, b.rally.map(|p| (p, Entry::Rally))),
         (Page::AirAttack | Page::AirRecon, Some(b)) => {
             let (place, entry) = match page {
                 Page::AirAttack => (b.air_attack, Entry::AirAttack),
                 _ => (b.air_recon, Entry::AirRecon),
             };
-            if let Some(s) = place.map(|p| p.slot).filter(|&s| s < SLOTS && s != CANCEL) {
-                out[s] = Some(entry);
-            }
-            out[CANCEL] = Some(Entry::Cancel);
+            aiming(&mut out, place.map(|p| (p, entry)));
         }
         (
             Page::Menu(_) | Page::Rally | Page::AirAttack | Page::AirRecon | Page::Delivering(_),
@@ -372,12 +360,10 @@ pub(crate) fn layout(
         }
         (Page::Aiming(aim), _) => {
             let aimed = ORDERS.iter().position(|(_, g)| *g == Some(Give::Aim(aim)));
-            if let Some(i) = aimed
-                && let Some(s) = slots[i].map(|p| p.slot).filter(|&s| s < SLOTS)
-            {
-                out[s] = Some(Entry::Order(i));
-            }
-            out[CANCEL] = Some(Entry::Cancel);
+            aiming(
+                &mut out,
+                aimed.and_then(|i| Some((slots[i]?, Entry::Order(i)))),
+            );
         }
     }
     if hq && page == Page::Orders && out[COMMAND_ALL].is_none() {
@@ -390,6 +376,15 @@ pub(crate) fn layout(
         out[slot] = Some(Entry::TeamCommands);
     }
     out
+}
+
+/// Lights what's being aimed in its slot, if it has one, beside the Cancel
+/// that calls it off, which wins a slot the two share.
+fn aiming(out: &mut [Option<Entry>; SLOTS], lit: Option<(Place, Entry)>) {
+    if let Some((place, entry)) = lit.filter(|(p, _)| p.slot < SLOTS) {
+        out[place.slot] = Some(entry);
+    }
+    out[CANCEL] = Some(Entry::Cancel);
 }
 
 /// The structure state a building's in, by the data's id: researching or
@@ -541,33 +536,36 @@ pub(crate) fn contents(
         page,
         &order_slots,
         &offered(sim, local, selected, looks.has, behavior),
-        building.map(|b| BuildingButtons {
-            deploy: looks.deploy.0.filter(|_| deploys(sim, b)),
-            location: looks.location.0.filter(|_| deploys(sim, b)),
-            recruits: &recruits,
-            research: looks.research.0.filter(|_| deploys(sim, b)),
-            researches: &researches,
-            // Where what it raises goes matters whether or not any of it
-            // can be raised now; a settlement's, while it recruits.
-            rally: looks
-                .rally
-                .0
-                .filter(|_| (!menu.is_empty() && deploys(sim, b)) || sim.recruits_companies(b)),
-            pack: looks
-                .pack
-                .0
-                .filter(|_| sim.rules().packing.contains_key(&sim.buildings[b].template)),
-            sell: looks
-                .sell
-                .0
-                .filter(|_| local.is_some_and(|p| sim.check(p, &sell_command(b)).is_ok())),
-            site: looks.site.filter(|_| sim.buildings[b].constructing),
-            air_attack: (looks.air_attack.0)
-                .filter(|_| deploys(sim, b) && sim.planes_ready(b, tgmap::AirJob::Offensive)),
-            air_recon: (looks.air_recon.0)
-                .filter(|_| deploys(sim, b) && sim.planes_ready(b, tgmap::AirJob::Recon)),
-            escort: (looks.escort(sim.buildings[b].escort).0)
-                .filter(|_| deploys(sim, b) && airfield(sim, b, tgmap::AirJob::Escort)),
+        building.map(|b| {
+            let deploys = deploys(sim, b);
+            BuildingButtons {
+                deploy: looks.deploy.0.filter(|_| deploys),
+                location: looks.location.0.filter(|_| deploys),
+                recruits: &recruits,
+                research: looks.research.0.filter(|_| deploys),
+                researches: &researches,
+                // Where what it raises goes matters whether or not any of it
+                // can be raised now; a settlement's, while it recruits.
+                rally: looks
+                    .rally
+                    .0
+                    .filter(|_| (!menu.is_empty() && deploys) || sim.recruits_companies(b)),
+                pack: looks
+                    .pack
+                    .0
+                    .filter(|_| sim.rules().packing.contains_key(&sim.buildings[b].template)),
+                sell: looks
+                    .sell
+                    .0
+                    .filter(|_| local.is_some_and(|p| sim.check(p, &sell_command(b)).is_ok())),
+                site: looks.site.filter(|_| sim.buildings[b].constructing),
+                air_attack: (looks.air_attack.0)
+                    .filter(|_| deploys && sim.planes_ready(b, tgmap::AirJob::Offensive)),
+                air_recon: (looks.air_recon.0)
+                    .filter(|_| deploys && sim.planes_ready(b, tgmap::AirJob::Recon)),
+                escort: (looks.escort(sim.buildings[b].escort).0)
+                    .filter(|_| deploys && airfield(sim, b, tgmap::AirJob::Escort)),
+            }
         }),
         hq.is_some(),
         builds.len(),

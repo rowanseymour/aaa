@@ -9,7 +9,7 @@ use bevy::audio::Volume;
 use bevy::prelude::*;
 use tgdata::{Audio, AudioCategory, GameData, Id, MusicSettings};
 
-use crate::sound::{Fades, Sounds, Volumes};
+use crate::sound::{Fades, Sounds, Volumes, game_data};
 use crate::{Data, Loaded, Local, Screen, Sim, lobby};
 
 /// How many files music and speech can stream at once; music on its way
@@ -229,10 +229,8 @@ fn read_ahead(
     let Some(current) = &music.current else {
         return;
     };
-    let game = match (&loaded, &data) {
-        (Some(loaded), _) => &loaded.game,
-        (None, Some(data)) => &data.0,
-        (None, None) => return,
+    let Some(game) = game_data(loaded.as_deref(), data.as_deref()) else {
+        return;
     };
     let files: Vec<String> = (current.audio.leadin.iter().chain(&current.audio.files))
         .filter(|f| !music.ahead.contains_key(*f))
@@ -261,11 +259,7 @@ fn play(
     mut sinks: Query<&mut AudioSink>,
 ) {
     let now = time.elapsed_secs_f64();
-    let game = match (&loaded, &data) {
-        (Some(loaded), _) => Some(&*loaded.game),
-        (None, Some(data)) => Some(&*data.0),
-        (None, None) => None,
-    };
+    let game = game_data(loaded.as_deref(), data.as_deref());
     let options = volumes.of(AudioCategory::Music);
     // Turned all the way down, music isn't decoded: what's leaving stops,
     // and the current file waits, paused, to go on from where it was.

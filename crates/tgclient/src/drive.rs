@@ -49,8 +49,7 @@ pub fn buttons(world: &mut World) -> (Vec<Seen>, usize) {
     let mut unnamed = 0;
     let mut seen = Vec::new();
     for (entity, node, at, shown, id, chosen) in query.iter(world) {
-        let reached = cover.is_none_or(|c| on(world, c, entity));
-        if !shown.get() || node.size.min_element() <= 0.0 || !reached {
+        if !within_reach(world, cover, entity, node, shown) {
             continue;
         }
         let Some(id) = id else {
@@ -160,10 +159,7 @@ fn reachable(world: &mut World, id: &str) -> Result<(Entity, Vec2), String> {
     let mut named = world.query::<Parts>();
     let world = &*world;
     let found = named.iter(world).find(|(entity, named, node, _, shown)| {
-        shown.get()
-            && node.size.min_element() > 0.0
-            && cover.is_none_or(|c| on(world, c, *entity))
-            && named.0.eq_ignore_ascii_case(id)
+        within_reach(world, cover, *entity, node, shown) && named.0.eq_ignore_ascii_case(id)
     });
     match found {
         Some((entity, _, _, at, _)) => Ok((entity, at.translation)),
@@ -197,6 +193,18 @@ fn topmost_cover(world: &mut World) -> Option<Entity> {
     shown.max_by_key(|(_, z, _)| z.0).map(|(e, ..)| e)
 }
 
+/// Whether a person could reach `entity`: it's shown, has a size, and is
+/// on `cover`, if something covers the screen.
+fn within_reach(
+    world: &World,
+    cover: Option<Entity>,
+    entity: Entity,
+    node: &ComputedNode,
+    shown: &InheritedVisibility,
+) -> bool {
+    shown.get() && node.size.min_element() > 0.0 && cover.is_none_or(|c| on(world, c, entity))
+}
+
 /// Whether `entity` is on `cover`.
 fn on(world: &World, cover: Entity, entity: Entity) -> bool {
     let parent = |e: Entity| world.get::<ChildOf>(e).map(ChildOf::parent);
@@ -210,7 +218,6 @@ fn hoverable(world: &mut World, id: &str) -> Result<Entity, String> {
     if let Ok((button, _)) = seen(world, id) {
         return Ok(button);
     }
-    // Only where a person could reach, as for a button.
     let cover = topmost_cover(world);
     type Parts<'a> = (
         Entity,
@@ -221,10 +228,7 @@ fn hoverable(world: &mut World, id: &str) -> Result<Entity, String> {
     let mut hints = world.query_filtered::<Parts, (With<Hint>, Without<Button>)>();
     let world = &*world;
     let mut found = hints.iter(world).filter(|(entity, named, node, shown)| {
-        shown.get()
-            && node.size.min_element() > 0.0
-            && cover.is_none_or(|c| on(world, c, *entity))
-            && named.0.eq_ignore_ascii_case(id)
+        within_reach(world, cover, *entity, node, shown) && named.0.eq_ignore_ascii_case(id)
     });
     match found.next() {
         Some((entity, ..)) => Ok(entity),

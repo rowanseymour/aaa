@@ -15,7 +15,7 @@ use tgrender::textures;
 use crate::intent::{Asked, Asks, Intent};
 use crate::ui::Blocks;
 use crate::ui::{self, Font, Ink, Surface, label};
-use crate::{Orders, Screen};
+use crate::{Orders, PerMatch, Screen};
 use tgsim::Action;
 
 /// What the key that closes whichever panel is up is bound to.
@@ -87,6 +87,21 @@ impl Displays {
         self.open == Some(panel)
     }
 
+    /// Whether `panel`'s window is open and due to be brought up to date
+    /// `now`: at once on opening, then once a second. `refreshed` holds
+    /// when it last was, while it stays open.
+    pub fn due(&self, panel: Panel, refreshed: &mut Option<f64>, now: f64) -> bool {
+        if !self.is_open(panel) {
+            *refreshed = None;
+            return false;
+        }
+        if refreshed.is_some_and(|then| now - then < 1.0) {
+            return false;
+        }
+        *refreshed = Some(now);
+        true
+    }
+
     /// The window of the panel that's up, whose keys are heard while it
     /// is.
     pub fn window(&self) -> Option<&'static str> {
@@ -141,9 +156,8 @@ pub struct DisplaysPlugin;
 
 impl Plugin for DisplaysPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Displays>()
+        app.init_per_match::<Displays>()
             .init_resource::<Icons>()
-            .add_systems(OnEnter(Screen::Match), reset)
             .add_systems(PostUpdate, draw_icons.after(bevy::ui::UiSystems::Layout))
             .add_systems(
                 Update,
@@ -163,10 +177,6 @@ pub struct Keys;
 /// Whether the loading screen has gone, so the match is up to look at.
 pub fn loaded(loading: Query<(), With<crate::loading::LoadingScreen>>) -> bool {
     loading.is_empty()
-}
-
-fn reset(mut displays: ResMut<Displays>) {
-    *displays = Displays::default();
 }
 
 /// Spawns a panel's window, hidden: its title, the box it shows its

@@ -462,7 +462,7 @@ fn words(words: impl Into<String>, size: Font) -> impl Bundle {
 /// Looks up the game's text by key, falling back to the given words where
 /// its strings lack that key.
 pub fn said(strings: &tgdata::Strings) -> impl Fn(&str, &str) -> String + Copy + '_ {
-    |key, or| strings.get(key).map_or(or, String::as_str).to_string()
+    |key, or| strings.or(key, or)
 }
 
 /// Text in one of the theme's [`Ink`]s.
@@ -1262,6 +1262,34 @@ pub fn card(node: Node) -> Node {
 
 pub fn button(words: impl Into<String>, size: Font) -> impl Bundle {
     shaped_button(words, size, padded())
+}
+
+/// Spawns a [`button`] [`called`] `id` in `parent`, and has `on` see it
+/// pressed.
+pub trait SpawnButton {
+    fn spawn_button<M>(
+        &mut self,
+        parent: Entity,
+        words: impl Into<String>,
+        size: Font,
+        id: impl Into<String>,
+        on: impl bevy::ecs::observer::IntoEntityObserver<M>,
+    ) -> EntityCommands<'_>;
+}
+
+impl SpawnButton for Commands<'_, '_> {
+    fn spawn_button<M>(
+        &mut self,
+        parent: Entity,
+        words: impl Into<String>,
+        size: Font,
+        id: impl Into<String>,
+        on: impl bevy::ecs::observer::IntoEntityObserver<M>,
+    ) -> EntityCommands<'_> {
+        let mut spawned = self.spawn((button(words, size), called(id), ChildOf(parent)));
+        spawned.observe(on);
+        spawned
+    }
 }
 
 /// A [`button`] laid out as `node`, which should keep [`padded`]'s padding.

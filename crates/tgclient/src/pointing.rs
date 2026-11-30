@@ -83,6 +83,14 @@ impl Pointing {
             Pointing::Ground(p) | Pointing::Minimap(p) => p,
         }
     }
+
+    /// The point, if it's on the map itself rather than the minimap.
+    pub(crate) fn ground(self) -> Option<[f32; 2]> {
+        match self {
+            Pointing::Ground(p) => Some(p),
+            Pointing::Minimap(_) => None,
+        }
+    }
 }
 
 impl Pointer<'_, '_> {

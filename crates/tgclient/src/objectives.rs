@@ -170,15 +170,10 @@ fn refresh(
     sim: Res<Sim>,
     local: Res<Local>,
 ) {
-    if !displays.is_open(Panel::Objectives) {
-        shown.refreshed = None;
-        return;
-    }
     let now = real.elapsed_secs_f64();
-    if shown.refreshed.is_some_and(|then| now - then < 1.0) {
+    if !displays.due(Panel::Objectives, &mut shown.refreshed, now) {
         return;
     }
-    shown.refreshed = Some(now);
     let held = local.0.and_then(|p| sim.0.objectives.get(&p));
     let objectives = listed(held.map_or(&[][..], |h| &h.0[..]), &look.defeat_all);
     if shown.objectives.as_ref() == Some(&objectives) {

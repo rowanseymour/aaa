@@ -152,10 +152,6 @@ struct Colours {
 
 impl Colours {
     fn load(game: &GameData) -> Self {
-        let rgb = |[r, g, b]: [f32; 3]| {
-            let [r, g, b, _] = Color::srgb(r, g, b).to_srgba().to_u8_array();
-            [r, g, b]
-        };
         let border = rgb(game.supply_border().colour);
         match game.minimap() {
             Some(m) => Colours {
@@ -218,6 +214,17 @@ pub struct MinimapView;
 fn to_image(size: f32, [x, y]: [f32; 2]) -> Vec2 {
     let (a, b) = (x / size, y / size);
     Vec2::new(0.5 + (a + b - 1.0) / 2.0, 0.5 + (a - b) / 2.0)
+}
+
+/// Where a world position falls on the image, in pixels.
+fn to_px(size: f32, p: [f32; 2]) -> Vec2 {
+    to_image(size, p) * PIXELS as f32
+}
+
+/// An sRGB colour as the image's bytes.
+fn rgb([r, g, b]: [f32; 3]) -> [u8; 3] {
+    let [r, g, b, _] = Color::srgb(r, g, b).to_srgba().to_u8_array();
+    [r, g, b]
 }
 
 /// The world position at a point across the image, which lies off the map
@@ -319,9 +326,8 @@ fn draw_ground(map: &Map, colours: &[[f32; 3]]) -> Vec<u8> {
             }
             let (tx, ty) = ((x / tile) as usize, (y / tile) as usize);
             let kind = terrain.at(tx, ty).terrain as usize;
-            let [r, g, b] = colours.get(kind).copied().unwrap_or([0.5; 3]);
+            let [r, g, b] = rgb(colours.get(kind).copied().unwrap_or([0.5; 3]));
             let at = (row * PIXELS + col) * 4;
-            let [r, g, b, _] = Color::srgb(r, g, b).to_srgba().to_u8_array();
             pixels[at..at + 4].copy_from_slice(&[r, g, b, 255]);
         }
     }
@@ -457,8 +463,7 @@ pub fn update(
         let transform = GlobalTransform::from(rts.transform());
         let corners = view_corners(camera, &transform, rts.focus.y);
         if let Some(corners) = corners {
-            let to_px = |p: [f32; 2]| to_image(minimap.size, p) * PIXELS as f32;
-            let corners = corners.map(to_px);
+            let corners = corners.map(|p| to_px(minimap.size, p));
             for i in 0..4 {
                 canvas.line(corners[i], corners[(i + 1) % 4], [255; 3]);
             }
@@ -469,7 +474,6 @@ pub fn update(
 /// The supply border's pieces across the image, but for where a zone just
 /// runs off the map.
 fn supply_lines(size: f32, paths: &[Vec<[f32; 2]>]) -> Vec<(Vec2, Vec2)> {
-    let to_px = |p: [f32; 2]| to_image(size, p) * PIXELS as f32;
     let inside = tgck::map::CELL_SIZE / 2.0..=size - tgck::map::CELL_SIZE / 2.0;
     let on_map = |[x, y]: [f32; 2]| inside.contains(&x) && inside.contains(&y);
     let mut lines = Vec::new();
@@ -477,7 +481,7 @@ fn supply_lines(size: f32, paths: &[Vec<[f32; 2]>]) -> Vec<(Vec2, Vec2)> {
         for (i, &from) in path.iter().enumerate() {
             let to = path[(i + 1) % path.len()];
             if on_map(from) && on_map(to) {
-                lines.push((to_px(from), to_px(to)));
+                lines.push((to_px(size, from), to_px(size, to)));
             }
         }
     }
@@ -495,16 +499,12 @@ fn take_marks(
 ) -> Marks {
     let revealed = minimap.revealed;
     let colours = &minimap.colours;
-    let to_px = |p: [f32; 2]| to_image(minimap.size, p) * PIXELS as f32;
+    let to_px = |p| to_px(minimap.size, p);
     // With nobody to play, there's no one to stand toward, so each side
     // keeps its own colour.
     let colour = |palette: &[[u8; 3]; 4], owner: u32| match local {
         Some(p) => palette[Colours::of(sim.sides.relation(p, owner))],
-        None => {
-            let [r, g, b] = sim.sides.player(owner).map_or([1.0; 3], |p| p.rgb);
-            let [r, g, b, _] = Color::srgb(r, g, b).to_srgba().to_u8_array();
-            [r, g, b]
-        }
+        None => rgb(sim.sides.rgb(owner)),
     };
     // Only the player's own things in trouble blink.
     let mine = |owner: u32| local == Some(owner);
