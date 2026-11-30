@@ -10,6 +10,7 @@ mod liking;
 mod operations;
 mod picture;
 mod planner;
+mod route;
 #[cfg(test)]
 mod tests;
 

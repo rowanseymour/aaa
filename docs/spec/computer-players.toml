@@ -848,8 +848,28 @@ text = '''A unit locks onto an attack once it's within `attack_commit_distance` 
 
 [[topic.rule]]
 id = "route-check"
-tags = ["code", "guess"]
-text = '''Before a unit is put on an attack, its way there is checked: the chain of regions from its region to the target's, and every region within `occluded_target_search_depth` (2) regions of each of them. The first of those (nearest the unit first) holding an enemy building with combat value above 0 that the computer player sees or remembers blocks the way: the unit isn't sent, and the computer player flares that region for attack ([Its own flares](#its-own-flares)). Whether anyone is fighting there doesn't matter; enemy units don't block. The check is made once per unit per think.'''
+tags = ["code"]
+text = '''Before a unit is put on a region attack or an attack on a thing, whether it's free or taken from another goal, its way to the target is checked. Defend goals, air attacks and bombardment make no check. A unit already on the attack from an earlier think, locked on or not, isn't checked again: it stays on until the goal lets it go.'''
+
+[[topic.rule]]
+id = "route-check-regions"
+tags = ["code"]
+text = '''The way is the shortest chain of regions from the unit's region to the target's, measured from region centre to centre and found as a move's chain of areas is ([movement](movement.toml#no-area-chain)); with no chain, the way is clear. The regions checked are those along the chain, from the unit's own onwards, and for each in turn the regions within `occluded_target_search_depth` (2) steps of it, nearer first, going only through regions of its own kind (land or water). Each region is checked once. The target's own region is never checked or passed through, so an enemy building in the region being attacked, the target itself included, never blocks the way; one in a region next to it does.'''
+
+[[topic.rule]]
+id = "route-check-ties"
+tags = ["guess"]
+text = '''On an exact tie between two chains, and among regions the same number of steps from a chain region, which comes first isn't known. It matters only for which region gets the flare.'''
+
+[[topic.rule]]
+id = "route-blocked"
+tags = ["code"]
+text = '''The first region checked that holds an enemy building with combat value above 0, which the computer player sees or remembers, blocks the way: the unit isn't put on that attack, and the computer player flares that region for attack ([Its own flares](#its-own-flares)). Whether anyone is fighting there doesn't matter; enemy units don't block.'''
+
+[[topic.rule]]
+id = "route-check-once"
+tags = ["code"]
+text = '''The answer is kept for that attack and unit for the rest of the think: asked again for the same attack, the unit gets the same answer and no new flare. Another attack checks it afresh along its own way, so a unit blocked from one attack can still be put on another in the same think, and one found clear for one attack is still checked for the next.'''
 
 [[topic]]
 title = "Moving and fighting"
@@ -1233,9 +1253,9 @@ It flares for itself when (stock durations and priorities, which AA doesn't chan
 | it captures a building, a settlement | defend, on it | 180 / 500, 750 | its region's defend goal |
 | it finishes a building, a settlement | defend, on it | 120 / 500 | its region's defend goal |
 | its units are bombarded | attack, on each bombarder | 90 / 1000 | as for a captured building, the bombarder in place of the building |
-| an attack's way is blocked | attack, on the blocking region's centre | 45 / ¼ of its attack goal's priority for that region, before flares | attack goals of regions within 2 of it |
+| an attack's way is blocked, once for each unit found blocked ([the check](#route-blocked)) | attack, on the blocking region's centre | 45 / ¼ of what the best target it knows in that region is worth (that region's attack goal's priority before flares and the mood's weighting) | attack goals of regions within 2 of it |
 
-Each feeds its goals as a team command's would ([Attacking](#attacking), [Defending](#defending)), at the priority given here: `obey_flare_priority` is only for flares with none. Its defend flares are all on things that can't move, so none makes a goal of its own. Like any flare's, their priority is part of the goal's own priority, which the mood's `[GoalPriority]` then scales with the rest ([Goals](#goals)).
+Each feeds its goals as a team command's would ([Attacking](#attacking), [Defending](#defending)), at the priority given here: `obey_flare_priority` is only for flares with none, which includes one whose priority works out at 0. Its defend flares are all on things that can't move, so none makes a goal of its own. Like any flare's, their priority is part of the goal's own priority, which the mood's `[GoalPriority]` then scales with the rest ([Goals](#goals)).
 '''
 
 [[topic.rule]]

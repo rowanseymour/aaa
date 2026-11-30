@@ -1200,3 +1200,71 @@ fn a_build_flare_on_a_place_raises_building_in_its_region() {
     let orders = planner(vec![ego]).think(&w, 1);
     assert!(builds(&orders), "{orders:?}");
 }
+
+/// Player 1's rifleman and player 2's at either end of a row of three
+/// regions along x, with player 2's house worth fighting at `house`, as
+/// shares of the map's side.
+fn way_past(house: Option<[f32; 2]>) -> World {
+    let fighters = (0..2)
+        .map(|_| testing::soldier(vec![testing::rifle(12.0, 10.0)]))
+        .collect();
+    let mut w = testing::battle(&[1, 2], fighters, testing::at_war());
+    let side = w.pathing.size();
+    let on = |[x, y]: [f32; 2]| [x * side, y * side];
+    for (r, at) in [(0, [0.15, 0.5]), (1, [0.85, 0.5])] {
+        let u = w.organizations[r].units[0];
+        w.units[u].position = on(at);
+        w.organizations[r].position = on(at);
+    }
+    if let Some(at) = house {
+        w.add_buildings(&[testing::building(9, 2, on(at))]);
+        rate(&mut w, "house", 50.0);
+    }
+    let third = side / 3.0;
+    let at = |i: usize| Region {
+        centre: [third * (i as f32 + 0.5), side / 2.0],
+        neighbours: [i.checked_sub(1), Some(i + 1).filter(|&n| n < 3)]
+            .into_iter()
+            .flatten()
+            .map(|n| (n, third))
+            .collect(),
+        island: None,
+    };
+    w.regions = Arc::new(Regions::laid_out(&w.pathing, (0..3).map(at).collect()));
+    rate(&mut w, "soldier", 50.0);
+    w
+}
+
+#[test]
+fn an_enemy_building_on_the_way_keeps_a_unit_off_an_attack_and_is_flared() {
+    // Only the regiment far off is worth going for.
+    let mut ego = mood();
+    ego.goal_engine.actor_priority.push(ActorPriority {
+        actor_ids: Some(Id::from("house")),
+        value: -1000.0,
+        ..Default::default()
+    });
+    let attack = |w: &World| Command::Attack {
+        organization: 0,
+        to: w.centre(1),
+    };
+    let w = way_past(None);
+    let orders = planner(vec![ego.clone()]).think(&w, 1);
+    assert!(orders.contains(&attack(&w)), "{orders:?}");
+    // A house in the middle region blocks the way.
+    let w = way_past(Some([0.5, 0.5]));
+    let mut p = planner(vec![ego.clone()]);
+    let orders = p.think(&w, 1);
+    assert!(!orders.contains(&attack(&w)), "{orders:?}");
+    let centre = w.regions.regions[1].centre;
+    assert_eq!(
+        (p.own.iter())
+            .map(|f| (f.asks, f.on, f.at, f.additive))
+            .collect::<Vec<_>>(),
+        [(super::flares::Asks::Attack, None, centre, false)]
+    );
+    // One in the attacked region doesn't.
+    let w = way_past(Some([0.85, 0.8]));
+    let orders = planner(vec![ego]).think(&w, 1);
+    assert!(orders.contains(&attack(&w)), "{orders:?}");
+}

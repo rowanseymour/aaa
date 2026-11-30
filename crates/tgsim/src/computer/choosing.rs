@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use super::picture::Picture;
 use super::planner::{Goal, Key, Member, Planner, STILL_HEADED, Work};
-use super::{air, liking};
+use super::{air, liking, route};
 use crate::{Command, Piece, Shelled};
 
 /// How many times one think settles a goal: once, and once more if units
@@ -22,6 +22,9 @@ pub(super) struct Chosen {
     /// What it sent air attacks at, each with how many orders go out up
     /// to its own.
     pub struck: Vec<(Piece, usize)>,
+    /// The region blocking the way to an attack, once for each unit kept
+    /// off one by it.
+    pub blocked: Vec<usize>,
 }
 
 /// Shares the units out among `goals`, highest first, and carries out
@@ -66,6 +69,13 @@ struct Board<'p, 'w> {
     left: f32,
     /// What this think has queued at each building.
     queued: HashMap<usize, usize>,
+    /// Which regions hold an enemy building that blocks a way.
+    blocking: Vec<bool>,
+    /// What blocks each unit's way to each attack it was checked for.
+    ways: HashMap<(usize, Member), Option<usize>>,
+    /// What blocks the way from region to region, as found so far.
+    routes: HashMap<(usize, usize), Option<usize>>,
+    blocked: Vec<usize>,
 }
 
 /// What a think needs to know of one of its units, worked out once.
@@ -128,6 +138,10 @@ impl<'p, 'w> Board<'p, 'w> {
             paid: vec![false; n],
             left: world.stockpile(picture.player),
             queued: HashMap::new(),
+            blocking: route::blocking(picture),
+            ways: HashMap::new(),
+            routes: HashMap::new(),
+            blocked: Vec::new(),
             goals,
         };
         // Each goal starts the think with the units it held at the end of
@@ -288,6 +302,31 @@ impl<'p, 'w> Board<'p, 'w> {
         (unit.region.zip(steps)).is_some_and(|(at, steps)| steps[at].is_some_and(|s| s <= commit))
     }
 
+    /// Whether unit `r`'s way to goal `g` is clear: always, but for an
+    /// attack, whose way it checks once a think.
+    fn way_clear(&mut self, g: usize, r: Member) -> bool {
+        let Work::Force {
+            region,
+            attack: true,
+            ..
+        } = self.goals[g].work
+        else {
+            return true;
+        };
+        if let Some(blocker) = self.ways.get(&(g, r)) {
+            return blocker.is_none();
+        }
+        let depth = (self.planner.ego().goal_engine.internal_flares).occluded_target_search_depth;
+        let regions = &self.picture.world.regions;
+        let blocker = (self.units[self.slot[&r]].region).and_then(|from| {
+            *(self.routes.entry((from, region)))
+                .or_insert_with(|| route::blocker(regions, &self.blocking, from, region, depth))
+        });
+        self.ways.insert((g, r), blocker);
+        self.blocked.extend(blocker);
+        blocker.is_none()
+    }
+
     /// Whether goal `g` wants more units than it has.
     fn wants_more(&self, g: usize) -> bool {
         match &self.goals[g].work {
@@ -402,6 +441,9 @@ impl<'p, 'w> Board<'p, 'w> {
                 if self.gain(g, r) <= loss {
                     break;
                 }
+                if !self.way_clear(g, r) {
+                    continue;
+                }
                 self.take(g, r);
             }
         }
@@ -414,7 +456,7 @@ impl<'p, 'w> Board<'p, 'w> {
             if !self.wants_more(g) {
                 return;
             }
-            if self.gain(g, r) > 0.0 {
+            if self.gain(g, r) > 0.0 && self.way_clear(g, r) {
                 self.take(g, r);
             }
         }
@@ -608,6 +650,7 @@ impl<'p, 'w> Board<'p, 'w> {
             serving,
             carried,
             struck,
+            blocked: self.blocked,
         }
     }
 }
