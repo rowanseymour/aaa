@@ -267,6 +267,12 @@ impl World {
             Thing::Building(b) => vec![&self.buildings[b].template],
             Thing::Prop(_) => return false,
         };
+        self.templates_carry(&templates, property)
+    }
+
+    /// Whether `property` can be on something of `templates`: the first has
+    /// properties, and one of them has all those `property` needs.
+    pub(crate) fn templates_carry(&self, templates: &[&Id], property: &Id) -> bool {
         let kinds = &self.rules.kinds;
         if !kinds.contains_key(templates[0]) {
             return false;

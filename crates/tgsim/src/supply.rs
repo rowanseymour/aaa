@@ -152,7 +152,11 @@ impl World {
                 dropped.owner = player;
                 dropped.facing = crate::summons::FACING;
                 if self.rules.airlifts.contains_key(&template) {
-                    self.fly_in_building(player, dropped, to);
+                    self.fly_in(
+                        player,
+                        crate::delivery::Cargo::Building(Box::new(dropped)),
+                        to,
+                    );
                 } else {
                     // Put down at once, for one nothing flies.
                     dropped.position = to;

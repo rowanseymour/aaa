@@ -161,16 +161,8 @@ impl World {
             true => self.technologies.get(&owner).map_or(&[][..], Vec::as_slice),
             false => &[][..],
         };
-        let kinds = &self.rules.kinds;
-        let fits = |p: &Id| {
-            let needs = self.rules.property_requires.get(p);
-            let needs = needs.map_or(&[][..], Vec::as_slice);
-            kinds.contains_key(templates[0])
-                && (templates.iter().filter_map(|t| kinds.get(*t)))
-                    .any(|k| needs.iter().all(|n| k.properties.contains(n)))
-        };
         first_grants(grants)
-            .filter(|(_, g)| fits(&g.technology))
+            .filter(|(_, g)| self.templates_carry(templates, &g.technology))
             .map(|(_, g)| (&g.technology, g.source))
             .collect()
     }

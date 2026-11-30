@@ -220,7 +220,11 @@ impl World {
         let r = match (to, flown) {
             (None, _) => None,
             // What's flown in never holds the operation back.
-            (Some(to), true) => match self.fly_in(player, organization, to) {
+            (Some(to), true) => match self.fly_in(
+                player,
+                crate::delivery::Cargo::Organization(Box::new(organization)),
+                to,
+            ) {
                 true => return Ok(()),
                 false => None,
             },

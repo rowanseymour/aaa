@@ -458,18 +458,6 @@ impl World {
     /// things it was run for.
     fn heard(&mut self, e: &Element, deaths: &[Death]) -> Option<Vec<Thing>> {
         let p = &e.parameters;
-        let made = |made: fn(&Happening) -> Option<(u32, &Id)>| {
-            move |w: &mut World| {
-                let k = w.pick_kingdom(p.first(), Role::Event)?;
-                let template = template(p.get(1))?;
-                let matched = |h: &Happening| {
-                    made(h).is_some_and(|(player, t)| {
-                        player == k && template.as_ref().is_none_or(|n| n == t)
-                    })
-                };
-                w.triggers.happened.iter().any(matched).then(Vec::new)
-            }
-        };
         match e.name.as_str() {
             "actor_captured_by_kingdom" => {
                 let thing = self.thing(p.first());
@@ -487,7 +475,7 @@ impl World {
             "actor_destroys_actor" => self.destroys(p, deaths),
             "actor_enters_area" => {
                 let id = int(p.get(1))?;
-                let any = p.first().is_some_and(|p| p.source == "mi_actor_any");
+                let any = any_actor(p.first());
                 let named = if any {
                     None
                 } else {
@@ -508,28 +496,43 @@ impl World {
                     |h: &Happening| matches!(h, Happening::Heard { command: c } if *c == command);
                 self.triggers.happened.iter().any(heard).then(Vec::new)
             }
-            "kingdom_begins_construction_on_actor" => made(|h| match h {
+            "kingdom_begins_construction_on_actor" => self.made(p, |h| match h {
                 Happening::Begun { player, template } => Some((*player, template)),
                 _ => None,
-            })(self),
-            "kingdom_finishes_construction_on_actor" => made(|h| match h {
+            }),
+            "kingdom_finishes_construction_on_actor" => self.made(p, |h| match h {
                 Happening::Finished { player, template } => Some((*player, template)),
                 _ => None,
-            })(self),
-            "kingdom_recruits_actor" => made(|h| match h {
+            }),
+            "kingdom_recruits_actor" => self.made(p, |h| match h {
                 Happening::Recruited { player, template } => Some((*player, template)),
                 _ => None,
-            })(self),
+            }),
             _ => None,
         }
+    }
+
+    /// Whether the side `p` names made something of the template it names
+    /// since the last pass, as `made` reads each happening.
+    fn made(
+        &mut self,
+        p: &[Parameter],
+        made: fn(&Happening) -> Option<(u32, &Id)>,
+    ) -> Option<Vec<Thing>> {
+        let k = self.pick_kingdom(p.first(), Role::Event)?;
+        let template = template(p.get(1))?;
+        let matched = |h: &Happening| {
+            made(h)
+                .is_some_and(|(player, t)| player == k && template.as_ref().is_none_or(|n| n == t))
+        };
+        self.triggers.happened.iter().any(matched).then(Vec::new)
     }
 
     /// Whether `actor_destroys_actor`, with the killer and the destroyed
     /// as `p` names them, happened since the last pass, and its things.
     fn destroys(&self, p: &[Parameter], deaths: &[Death]) -> Option<Vec<Thing>> {
-        let any = |p: Option<&Parameter>| p.is_some_and(|p| p.source == "mi_actor_any");
         let (killer, destroyed) = (p.first(), p.get(1));
-        let things: Vec<Thing> = match (any(killer), any(destroyed)) {
+        let things: Vec<Thing> = match (any_actor(killer), any_actor(destroyed)) {
             (true, true) => (deaths.iter())
                 .flat_map(|d| d.killer.into_iter().chain([d.dead]))
                 .collect(),
@@ -623,7 +626,7 @@ impl World {
                 };
                 let areas = Arc::clone(&self.triggers.areas);
                 let area = &areas[area];
-                if p.first().is_some_and(|p| p.source == "mi_actor_any") {
+                if any_actor(p.first()) {
                     let found = self.first_in(area);
                     if found.is_some() {
                         self.triggers.condition_thing = found;
@@ -772,13 +775,8 @@ impl World {
         self.rules.difficulties.iter().position(|d| *d == level)
     }
 
-    /// Carries out the effect `e`, saying whether it did anything.
-    fn carry_out(&mut self, e: &Element) -> bool {
-        self.apply_effect(e).is_some()
-    }
-
-    /// [`World::carry_out`], `None` where the effect did nothing.
-    fn apply_effect(&mut self, e: &Element) -> Option<()> {
+    /// Carries out the effect `e`, `None` where it did nothing.
+    fn carry_out(&mut self, e: &Element) -> Option<()> {
         let p = &e.parameters;
         let done = match e.name.as_str() {
             "kingdom_gains_hero" => {
@@ -1388,6 +1386,11 @@ fn int(p: Option<&Parameter>) -> Option<u32> {
         Value::Int(n) => Some(n),
         _ => None,
     }
+}
+
+/// Whether a parameter stands for any actor rather than naming one.
+fn any_actor(p: Option<&Parameter>) -> bool {
+    p.is_some_and(|p| p.source == "mi_actor_any")
 }
 
 /// The name a parameter gives.
@@ -2952,7 +2955,7 @@ mod tests {
             "actor_moves_to_location",
             vec![actor_id(1), place([10.0, 20.0]), int(0)],
         );
-        assert!(w.carry_out(&moves));
+        assert!(w.carry_out(&moves).is_some());
         run(&mut w, 10.0);
         assert!(crate::testing::near(w.centre(0), [10.0, 20.0]));
         // What isn't there can't be moved.
@@ -2960,7 +2963,7 @@ mod tests {
             "actor_moves_to_location",
             vec![actor_id(99), place([10.0, 20.0]), int(0)],
         );
-        assert!(!w.carry_out(&nobody));
+        assert!(w.carry_out(&nobody).is_none());
     }
 
     #[test]
@@ -2972,23 +2975,23 @@ mod tests {
                 vec![actor_id(by), order("kill"), actor_id(on)],
             )
         };
-        assert!(w.carry_out(&kill(1, 3)));
+        assert!(w.carry_out(&kill(1, 3)).is_some());
         assert_eq!(w.organizations[0].order, crate::Order::Pursue(1));
         // Named by one of its units, the enemy is its regiment.
-        assert!(w.carry_out(&kill(1, 4)));
+        assert!(w.carry_out(&kill(1, 4)).is_some());
         assert_eq!(w.organizations[0].order, crate::Order::Pursue(1));
         // Any side's thing takes a trigger's orders.
-        assert!(w.carry_out(&kill(3, 1)));
+        assert!(w.carry_out(&kill(3, 1)).is_some());
         assert_eq!(w.organizations[1].order, crate::Order::Pursue(0));
         // Nothing to attack, it moves onto the thing instead: a refusal
         // would leave it pursuing.
         w.organizations[1].owner = 1;
-        assert!(w.carry_out(&kill(3, 1)));
+        assert!(w.carry_out(&kill(3, 1)).is_some());
         assert_eq!(w.organizations[1].order, crate::Order::Move);
         assert!(w.organizations[1].follow.is_some());
         // Given to nothing, or on nothing, it fails.
-        assert!(!w.carry_out(&kill(99, 1)));
-        assert!(!w.carry_out(&kill(1, 99)));
+        assert!(w.carry_out(&kill(99, 1)).is_none());
+        assert!(w.carry_out(&kill(1, 99)).is_none());
     }
 
     #[test]
@@ -3000,17 +3003,17 @@ mod tests {
                 vec![actor_id(3), order(c), place([30.0, 10.0])],
             )
         };
-        assert!(w.carry_out(&at("kill")));
+        assert!(w.carry_out(&at("kill")).is_some());
         assert_eq!(w.organizations[1].order, crate::Order::Attack);
-        assert!(w.carry_out(&at("guard")));
+        assert!(w.carry_out(&at("guard")).is_some());
         assert!(w.organizations[1].guard.is_some());
-        assert!(w.carry_out(&at("move")));
+        assert!(w.carry_out(&at("move")).is_some());
         assert_eq!(w.organizations[1].order, crate::Order::Move);
         assert!(w.organizations[1].guard.is_none());
         // One it doesn't offer it refuses, carrying on as it was, though
         // the order's been given.
-        assert!(w.carry_out(&at("unpack")));
-        assert!(w.carry_out(&at("dance")));
+        assert!(w.carry_out(&at("unpack")).is_some());
+        assert!(w.carry_out(&at("dance")).is_some());
         assert_eq!(w.organizations[1].order, crate::Order::Move);
     }
 
@@ -3024,18 +3027,18 @@ mod tests {
                 vec![actor_id(1), place([10.0, 30.0]), pace],
             )
         };
-        assert!(w.carry_out(&moves(fixed(0.5))));
+        assert!(w.carry_out(&moves(fixed(0.5))).is_some());
         assert_eq!(w.regiment_speed(0), top / 2.0);
         let at = |w: &World| w.units[0].position[1];
         run(&mut w, 1.0);
         let slow = at(&w) - 10.0;
         // Another order goes at top speed.
-        assert!(w.carry_out(&moves(int(0))));
+        assert!(w.carry_out(&moves(int(0))).is_some());
         assert_eq!(w.regiment_speed(0), top);
         let from = at(&w);
         run(&mut w, 1.0);
         assert!(at(&w) - from > slow * 1.5);
-        assert!(w.carry_out(&moves(fixed(0.5))));
+        assert!(w.carry_out(&moves(fixed(0.5))).is_some());
         run(&mut w, 30.0);
         assert_eq!(w.regiment_speed(0), top);
     }
@@ -3044,7 +3047,7 @@ mod tests {
     fn locking_stops_everything_until_unlocked_or_ordered() {
         let mut w = foes();
         move_to(&mut w, 2, 1, [30.0, 0.0]);
-        assert!(w.carry_out(&element("actors_lock", vec![])));
+        assert!(w.carry_out(&element("actors_lock", vec![])).is_some());
         assert!(w.locked(1) && w.locked(2) && w.locked(3) && w.locked(4));
         run(&mut w, 5.0);
         assert!(crate::testing::near(w.centre(1), [30.0, 30.0]));
@@ -3053,9 +3056,9 @@ mod tests {
             "actor_moves_to_location",
             vec![actor_id(1), place([10.0, 20.0]), int(0)],
         );
-        assert!(w.carry_out(&moves));
+        assert!(w.carry_out(&moves).is_some());
         assert!(!w.locked(1) && !w.locked(2) && w.locked(3));
-        assert!(w.carry_out(&element("actors_unlock", vec![])));
+        assert!(w.carry_out(&element("actors_unlock", vec![])).is_some());
         assert!(!w.locked(3) && !w.locked(4));
     }
 
@@ -3077,18 +3080,18 @@ mod tests {
                 vec![kingdom(k), area(7), place([30.0, 30.0])],
             )
         };
-        assert!(w.carry_out(&moves(1)));
+        assert!(w.carry_out(&moves(1)).is_some());
         w.plan_pending();
         assert_eq!(w.organizations[0].position, [30.0, 30.0]);
         assert_eq!(w.organizations[1].position, [10.0, 12.0]);
         // Nobody of the side there is still success.
-        assert!(w.carry_out(&moves(3)));
+        assert!(w.carry_out(&moves(3)).is_some());
         w.plan_pending();
         let nowhere = element(
             "kingdom_actors_in_area_move_to_location",
             vec![kingdom(1), area(8), place([30.0, 30.0])],
         );
-        assert!(!w.carry_out(&nowhere));
+        assert!(w.carry_out(&nowhere).is_none());
     }
 
     #[test]
@@ -3096,13 +3099,13 @@ mod tests {
         let mut w = foes();
         move_to(&mut w, 2, 1, [30.0, 0.0]);
         let off = element("sai_disabled_for_kingdom", vec![kingdom(2)]);
-        assert!(w.carry_out(&off));
+        assert!(w.carry_out(&off).is_some());
         assert!(!w.computer_may_play(2) && !w.computer_may_order(1));
         assert!(w.computer_may_play(1));
         run(&mut w, 5.0);
         assert!(crate::testing::near(w.centre(1), [30.0, 30.0]));
         let on = element("sai_enabled_for_kingdom", vec![kingdom(2)]);
-        assert!(w.carry_out(&on));
+        assert!(w.carry_out(&on).is_some());
         assert!(w.computer_may_play(2) && w.computer_may_order(1));
     }
 
@@ -3117,11 +3120,11 @@ mod tests {
             };
             element(name, vec![actor_id(id)])
         };
-        assert!(w.carry_out(&set(false, 3)));
+        assert!(w.carry_out(&set(false, 3)).is_some());
         assert!(w.computer_may_play(2) && !w.computer_may_order(1));
         assert!(w.computer_may_order(0));
-        assert!(!w.carry_out(&set(false, 99)));
-        assert!(w.carry_out(&set(true, 3)));
+        assert!(w.carry_out(&set(false, 99)).is_none());
+        assert!(w.carry_out(&set(true, 3)).is_some());
         assert!(w.computer_may_order(1));
     }
 
@@ -3142,7 +3145,7 @@ mod tests {
             "actor_performs_command_at_location",
             vec![actor_id(1), order("bombard"), place([20.0, 20.0])],
         );
-        assert!(w.carry_out(&at));
+        assert!(w.carry_out(&at).is_some());
         assert_eq!(shelled(&w), Some(crate::Shelled::Place([20.0, 20.0])));
         let enemy = crate::Shelled::Thing(crate::Piece::Organization(1));
         let on = |c: &str| {
@@ -3151,15 +3154,16 @@ mod tests {
                 vec![actor_id(1), order(c), actor_id(3)],
             )
         };
-        assert!(w.carry_out(&on("move")));
+        assert!(w.carry_out(&on("move")).is_some());
         assert_eq!(shelled(&w), None);
-        assert!(w.carry_out(&on("kill")));
+        assert!(w.carry_out(&on("kill")).is_some());
         assert_eq!(shelled(&w), Some(enemy));
         // What can't bombard refuses it.
-        assert!(w.carry_out(&element(
+        let bombard = element(
             "actor_performs_command_on_actor",
             vec![actor_id(3), order("bombard"), actor_id(1)],
-        )));
+        );
+        assert!(w.carry_out(&bombard).is_some());
         assert_eq!(w.organizations[1].bombard, None);
     }
 
@@ -3173,11 +3177,11 @@ mod tests {
                 vec![actor_id(by), order("air_attack"), actor_id(7)],
             )
         };
-        assert!(w.carry_out(&attack(6)));
+        assert!(w.carry_out(&attack(6)).is_some());
         assert_eq!(w.stockpile(1), money - 150.0);
         // Anything but an airfield refuses it, though it's been given.
         let money = w.stockpile(2);
-        assert!(w.carry_out(&attack(7)));
+        assert!(w.carry_out(&attack(7)).is_some());
         assert_eq!(w.stockpile(2), money);
     }
 
@@ -3192,7 +3196,7 @@ mod tests {
             "actor_moves_to_location",
             vec![actor_id(1), place([10.0, 38.0]), fixed(0.5)],
         );
-        assert!(w.carry_out(&moves));
+        assert!(w.carry_out(&moves).is_some());
         let mut fought = false;
         for _ in 0..(60.0 / crate::TICK) as usize {
             w.tick();
@@ -3215,9 +3219,15 @@ mod tests {
             tgmap::Pathing::uniform(40, tgmap::Domain::Land),
             &[truck],
         );
-        assert!(w.carry_out(&element("sai_disabled_for_actor", vec![actor_id(6)])));
+        assert!(
+            w.carry_out(&element("sai_disabled_for_actor", vec![actor_id(6)]))
+                .is_some()
+        );
         assert!(!w.computer_may_order(0));
-        assert!(w.carry_out(&element("sai_enabled_for_actor", vec![actor_id(6)])));
+        assert!(
+            w.carry_out(&element("sai_enabled_for_actor", vec![actor_id(6)]))
+                .is_some()
+        );
         assert!(w.computer_may_order(0));
     }
 }
