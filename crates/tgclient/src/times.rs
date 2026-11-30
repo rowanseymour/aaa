@@ -16,6 +16,23 @@ pub struct Times {
     pub counter: Option<String>,
 }
 
+impl Times {
+    /// What the label for `which` says, if it's on screen.
+    pub fn said(&self, which: Which) -> Option<&String> {
+        match which {
+            Which::Elapsed => self.elapsed.as_ref(),
+            Which::Counter => self.counter.as_ref(),
+        }
+    }
+}
+
+/// Which of the [`Times`] a label says.
+#[derive(Component, Clone, Copy, PartialEq, Debug)]
+pub enum Which {
+    Elapsed,
+    Counter,
+}
+
 pub struct TimesPlugin;
 
 impl Plugin for TimesPlugin {

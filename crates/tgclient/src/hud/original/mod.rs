@@ -768,7 +768,7 @@ fn placed(chain: &[Step]) -> Node {
 }
 
 /// The node covering `at`, a rectangle of the layouts' screen.
-fn on_screen(at: Rect) -> Node {
+pub(crate) fn on_screen(at: Rect) -> Node {
     placed_in(at, Rect::SCREEN)
 }
 

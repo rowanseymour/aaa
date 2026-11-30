@@ -6,11 +6,11 @@
 use bevy::prelude::*;
 use bevy::text::Font as Face;
 use tgdata::Id;
-use tgdata::widgets::{Rect, SCREEN};
+use tgdata::widgets::Rect;
 
 use crate::hud::original::lettering::Letters;
 use crate::messages::MessageLog;
-use crate::paused::{LayoutFont, Stage};
+use crate::paused::LayoutFont;
 use crate::sound::Sounds;
 use crate::{Loaded, Orders, Screen, Sim};
 
@@ -168,35 +168,16 @@ fn spawn(mut commands: Commands, loaded: Res<Loaded>, mut faces: ResMut<Assets<F
     };
     let mut letters = Letters::default();
     let font = label.font.clone().unwrap_or_default();
-    letters.read(game, &mut faces, &font);
-    let text_font = letters.font(&font);
-    let FontSize::Px(size) = text_font.font_size else {
+    let Some((text_font, size)) = letters.layout_font(game, &mut faces, &font) else {
         return;
     };
-    let percent = |v: f32, of: f32| Val::Percent(100.0 * v / of);
-    let stage = commands
-        .spawn((
-            Stage,
-            Node {
-                position_type: PositionType::Absolute,
-                ..default()
-            },
-            GlobalZIndex(crate::ui::layer::SUBTITLES),
-            Pickable::IGNORE,
-            DespawnOnExit(Screen::Match),
-        ))
-        .id();
+    let stage = crate::paused::spawn_stage(&mut commands, crate::ui::layer::SUBTITLES);
     let holder = commands
         .spawn((
             Node {
-                position_type: PositionType::Absolute,
-                left: percent(at.left, SCREEN[0]),
-                top: percent(at.top, SCREEN[1]),
-                width: percent(at.width(), SCREEN[0]),
-                height: percent(at.height(), SCREEN[1]),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
-                ..default()
+                ..crate::hud::original::on_screen(at)
             },
             Pickable::IGNORE,
             ChildOf(stage),
@@ -258,11 +239,7 @@ fn start(
         return;
     };
     let game = &loaded.game;
-    let strings = game.strings();
-    let text = match subtitle.text.strip_prefix('#') {
-        Some(key) => strings.get(key).cloned().unwrap_or_default(),
-        None => subtitle.text.clone(),
-    };
+    let text = game.strings().localized(&subtitle.text);
     let length = match (*played, subtitle.duration > 0.0) {
         // One that can't be played shows for its noted length, at once.
         (false, _) => subtitle.noted,

@@ -7,7 +7,7 @@ use bevy::text::Font as Face;
 use tgdata::widgets::{Rect, SCREEN, ViewElement, Widget};
 
 use crate::hud::original::lettering::Letters;
-use crate::paused::{LayoutFont, Stage};
+use crate::paused::LayoutFont;
 use crate::{Loaded, Local, Orders, Screen, Sim};
 
 /// The layout file the panel's in, and its name and its parts' there.
@@ -148,27 +148,14 @@ fn spawn(
     });
     let mut letters = Letters::default();
     let font = label.font.clone().unwrap_or_default();
-    letters.read(game, &mut faces, &font);
-    let text_font = letters.font(&font);
-    let FontSize::Px(size) = text_font.font_size else {
+    let Some((text_font, size)) = letters.layout_font(game, &mut faces, &font) else {
         return;
     };
     // Lengths across the layouts' screen, as shares of its width, which
     // padding is measured against too.
     let across = |v: f32| Val::Percent(100.0 * v / SCREEN[0]);
     let down = |v: f32| Val::Percent(100.0 * v / SCREEN[1]);
-    let stage = commands
-        .spawn((
-            Stage,
-            Node {
-                position_type: PositionType::Absolute,
-                ..default()
-            },
-            GlobalZIndex(crate::ui::layer::HUD),
-            Pickable::IGNORE,
-            DespawnOnExit(Screen::Match),
-        ))
-        .id();
+    let stage = crate::paused::spawn_stage(&mut commands, crate::ui::layer::HUD);
     let mut panel_node = commands.spawn((
         Backdrop,
         Node {
@@ -197,11 +184,7 @@ fn spawn(
         LayoutFont(size),
         Text::default(),
         text_font,
-        TextColor(Color::srgb(
-            label.colour[0],
-            label.colour[1],
-            label.colour[2],
-        )),
+        TextColor(Color::srgb_from_array(label.colour)),
         TextLayout::new(Justify::Left, LineBreak::WordBoundary),
         Node {
             width: Val::Percent(100.0),
