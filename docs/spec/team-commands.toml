@@ -138,7 +138,12 @@ The flare is a thing of its own, owned by the side that placed it:
 [[topic.rule]]
 id = "flare-duration"
 tags = ["code", "data", "guess"]
-text = '''It lasts its `[FlareComponent]` `default_duration` (180 seconds in every shipped flare), then goes. A flare on a thing sits over it at `actor_offset` (0, 0, 7) and follows it as it moves; it goes when the thing does, and when the thing no longer suits the flare's order (an attack flare's target no longer an enemy of the placer's, a defend flare's no longer an ally).'''
+text = '''It lasts its `[FlareComponent]` `default_duration` (180 seconds in every shipped flare), then goes. A flare on a thing sits over it at `actor_offset` (0, 0, 7) and follows it as it moves; it goes when the thing does, and when the thing no longer suits the flare's order (an attack flare's target no longer an enemy of the placer's, a defend flare's no longer an ally; a Build flare as below).'''
+
+[[topic.rule]]
+id = "build-flare-on-thing"
+tags = ["code"]
+text = '''A Build flare placed on a finished thing that's below full health is a repair flare, asking for that thing to be mended: it lasts until the thing is back to full health (or its time runs out, or it's no longer the placer's or an ally's). Only health counts, not morale, and only at the moment it's placed. Any other Build flare on a thing (one at full health, or a building site) is removed again straight away, unless the thing is a marker: AA has nothing such a flare could ask for (Kohan II's are for settlements and upgrades). The placing messages are still posted. A Build flare on a place lasts its time.'''
 
 [[topic.rule]]
 id = "flare-outlives-sides"
@@ -260,7 +265,7 @@ text = '''On placing, the placer gets `my_flare_created` ("%s placed", the flare
 [[topic.rule]]
 id = "obey-flare-priority"
 tags = ["code", "data", "guess"]
-text = '''Computer allies treat a flare meant for them as a request: its `[TeamCommands]` `obey_flare_priority` (99999 in `Templates/template_sai.tgi`) is added to the priority of whatever serves it. The data's own notes say what that is: exploring the flare's region; the attack or defend goal at the place, and goals linked to it; for a thing, attacking or defending its region if it's a building and the thing itself if it moves; for Build, building at a marker, a defensive building on open ground, repairing a damaged building, upgrading a healthy one, building in a settlement, or recovering a damaged unit. Flares from triggers are the same flares with a priority of their own ([triggers](triggers.toml)).'''
+text = '''Computer allies treat a flare meant for them as a request: its `[TeamCommands]` `obey_flare_priority` (99999 in `Templates/template_sai.tgi`) is added to the priority of whatever serves it. The data's own notes say what that is: exploring the flare's region; the attack or defend goal at the place, and goals linked to it; for a thing, attacking or defending its region if it's a building and the thing itself if it moves; for Build, repairing or recovering the damaged thing it's on, or building in the region of the place it's on ([computer players](computer-players.toml#construct-build-flares)); the notes' other Build cases (building at a marker, upgrading, building in a settlement) are Kohan II's. Flares from triggers are the same flares with a priority of their own ([triggers](triggers.toml)).'''
 
 [[topic]]
 title = "Giving and asking for money"

@@ -269,9 +269,9 @@ The computer player decides by keeping a set of goals, giving each a priority ev
 | recover (`RECOVER`) | each of its units | takes a damaged or shaken unit back to supply |
 | repair (`REPAIR`) | every building | sends a builder to repair one of its own or an ally's |
 | explore (`EXPLORE`) | as many as the mood says | scouts a region |
-| build | each thing a builder can build | |
+| build | each thing a builder can build | builds in one of its settlements (Kohan II) |
 | construct (`CONSTRUCT`) | every region | builds a building there |
-| upgrade | each upgrade a thing offers | |
+| upgrade | each upgrade a thing offers | upgrades a building (Kohan II; AA's buildings offer none) |
 | pack (`PACK`), unpack (`UNPACK`) | its mobile buildings | packs one out of supply, unpacks one somewhere useful |
 | recruit (`RECRUIT`) | made afresh each think | recruits a regiment or a thing |
 | research (`RESEARCH`) | each technology it could start | researches it |
@@ -601,7 +601,22 @@ text = '''Each region has a construct goal. With `construct_in_all_regions` off 
 [[topic.rule]]
 id = "building-choice"
 tags = ["code", "data", "guess"]
-text = '''It weighs each building it could build there: its worth + its `[ActorPriority]`, and for a defence building + `construct_supply_defense_bonus` (400) in a supply zone and + `construct_city_defense_max_bonus` (200) × (1 ÷ n)^`construct_city_defense_exponent` in a city's zone, n being its defence buildings there counting the new one; + build flares. Each building is weighed at the one spot it finds for it in the region ([Finding a spot](#finding-a-spot)); one with no spot there isn't weighed. Once it has settled on a building it keeps that spot on later thinks rather than looking again. The best one a builder of its can build is the goal's priority; when the best of all needs a builder it hasn't got, it asks for one ([Recruiting](#recruiting)). A building under way gets `construct_in_progress_bonus` (2000).'''
+text = '''It weighs each building it could build there: its worth + its `[ActorPriority]`, and for a defence building + `construct_supply_defense_bonus` (400) in a supply zone and + `construct_city_defense_max_bonus` (200) × (1 ÷ n)^`construct_city_defense_exponent` in a city's zone, n being its defence buildings there counting the new one; + build flares ([below](#construct-build-flares)). Each building is weighed at the one spot it finds for it in the region ([Finding a spot](#finding-a-spot)); one with no spot there isn't weighed. Once it has settled on a building it keeps that spot on later thinks rather than looking again. The best one a builder of its can build is the goal's priority; when the best of all needs a builder it hasn't got, it asks for one ([Recruiting](#recruiting)). A building under way gets `construct_in_progress_bonus` (2000).'''
+
+[[topic.rule]]
+id = "construct-build-flares"
+tags = ["code"]
+text = '''A build flare on a place adds to the construct goal of the one region it's in; unlike attack flares it doesn't reach neighbouring regions. It adds the same to every building weighed there whose worth is above 0, so it raises the goal's priority, and that of a builder it asks for, but never changes which building is chosen or where: the spot is the one found in the region as usual, not the flare's. It counts only while the goal is choosing: once a site of the chosen building stands at its spot, the flare no longer adds to it.'''
+
+[[topic.rule]]
+id = "construct-flare-no-new-region"
+tags = ["code", "data"]
+text = '''A flare doesn't open a region to building: where the construct goal wouldn't build (none of its things there researches, recruits or is a city, or no spot for a building is in supply), it adds nothing.'''
+
+[[topic.rule]]
+id = "construct-flare-on-thing"
+tags = ["code", "data"]
+text = '''A build flare on a thing feeds a construct goal only for a building that has to be built on a thing of that kind, and only at that thing. No AA building needs one, and in AA such a flare doesn't last ([team commands](team-commands.toml#build-flare-on-thing)), so a build flare on a thing never feeds construction.'''
 
 [[topic]]
 title = "Repairing"
@@ -901,7 +916,7 @@ under = "Fighting"
 [[topic.rule]]
 id = "recover-priority"
 tags = ["code", "data"]
-text = '''Each unit has a recover goal: priority the larger of `base_priority_hp` (500) × (1 − health)^`exponent_hp` (3), once health is below `max_hp` (0.4), and `base_priority_morale` (500) × (1 − morale share)^`exponent_morale` (3), once below `max_morale` (0.5); either keeps counting once the goal is under way, until the unit has healed. Then + repair flares on the unit, and AA's × 5.'''
+text = '''Each unit has a recover goal: priority the larger of `base_priority_hp` (500) × (1 − health)^`exponent_hp` (3), once health is below `max_hp` (0.4), and `base_priority_morale` (500) × (1 − morale share)^`exponent_morale` (3), once below `max_morale` (0.5); either keeps counting once the goal is under way, until the unit has healed. Then, if that's above 0, + repair flares on the unit ([team commands](team-commands.toml#build-flare-on-thing)), and AA's × 5. A repair flare alone gives no recover goal: on a unit that's above `max_hp` and `max_morale` and not already recovering it adds nothing. Only its own units have recover goals, so a repair flare on an ally's unit feeds nothing.'''
 
 [[topic.rule]]
 id = "recover-place"
@@ -1183,7 +1198,7 @@ title = "Flares and allies"
 [[topic.rule]]
 id = "flares-feed-goals"
 tags = ["code"]
-text = '''Every goal looks at the flares for its side: team commands ([team commands](team-commands.toml)) from allies and from its own side (one given to all allies counts for the side that gave it too, so a computer player taking over a side obeys the flares its player left; one given to a single ally is that ally's alone), flares placed by triggers, and its own. Attack flares feed attack, air attack and bombard goals; defend flares defend goals; build flares on a damaged thing repair and that unit's recover goal, other build flares build and construct goals; explore flares explore goals.'''
+text = '''Every goal looks at the flares for its side: team commands ([team commands](team-commands.toml)) from allies and from its own side (one given to all allies counts for the side that gave it too, so a computer player taking over a side obeys the flares its player left; one given to a single ally is that ally's alone), flares placed by triggers, and its own. Attack flares feed attack, air attack and bombard goals; defend flares defend goals; build flares that are repair flares ([team commands](team-commands.toml#build-flare-on-thing)) the repair goal of the building they're on and the recover goal of the unit they're on, other build flares construct goals ([Building](#building)) and Kohan II's settlement build and upgrade goals; explore flares explore goals.'''
 
 [[topic.rule]]
 id = "flare-priority"
