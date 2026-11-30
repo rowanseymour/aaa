@@ -20,6 +20,7 @@ use crate::options::{
     AntiAliasing, Display, Options, Page, WindowedSize, fitting, on_wayland, room, size_of,
 };
 use crate::sound::{Channel, Sounds, Volumes};
+use crate::subtitles::Subtitles;
 use crate::supply::Border;
 use crate::times::Elapsed;
 use crate::ui_scale::{UI_SCALES, UiScaleSetting};
@@ -52,6 +53,7 @@ pub struct Chosen {
     pub anti_aliasing: Option<AntiAliasing>,
     pub ui_scale: Option<f32>,
     pub hud: Option<Hud>,
+    pub subtitles: Option<bool>,
     #[serde(skip_serializing_if = "unset")]
     pub volume: Levels,
     #[serde(skip_serializing_if = "unset")]
@@ -198,6 +200,9 @@ impl Saved {
         }
         if let Some(hud) = chosen.hud {
             world.insert_resource(hud);
+        }
+        if chosen.subtitles.is_some() {
+            world.insert_resource(Subtitles(chosen.subtitles));
         }
         let mut volumes = world.resource_mut::<Volumes>();
         for channel in Channel::ALL {
@@ -381,6 +386,7 @@ struct Now<'w, 's> {
     anti_aliasing: Res<'w, AntiAliasing>,
     ui_scale: Res<'w, UiScaleSetting>,
     hud: Res<'w, Hud>,
+    subtitles: Res<'w, Subtitles>,
     volumes: Res<'w, Volumes>,
     sounds: Res<'w, Sounds>,
     made: Res<'w, Made>,
@@ -408,6 +414,7 @@ impl Now<'_, '_> {
             || self.anti_aliasing.is_changed()
             || self.ui_scale.is_changed()
             || self.hud.is_changed()
+            || self.subtitles.is_changed()
             || self.volumes.is_changed()
             || self.sounds.is_changed()
             || self.made.is_changed()
@@ -443,6 +450,7 @@ impl Now<'_, '_> {
             anti_aliasing: Some(*self.anti_aliasing),
             ui_scale: Some(self.ui_scale.0),
             hud: Some(*self.hud),
+            subtitles: self.subtitles.0,
             volume: Levels {
                 main: level(Channel::Main),
                 fx: level(Channel::Fx),
@@ -515,6 +523,7 @@ mod tests {
             anti_aliasing: Some(AntiAliasing::Smaa),
             ui_scale: Some(1.25),
             hud: Some(Hud::Original),
+            subtitles: Some(false),
             volume: Levels {
                 music: Some(0.25),
                 ..default()

@@ -29,6 +29,7 @@ pub(crate) struct SubtitlesPlugin;
 impl Plugin for SubtitlesPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Started>()
+            .init_resource::<Subtitles>()
             .add_systems(OnEnter(Screen::Match), spawn)
             .add_systems(
                 Update,
@@ -39,6 +40,11 @@ impl Plugin for SubtitlesPlugin {
             );
     }
 }
+
+/// Whether subtitles are on, where the options say; otherwise the data
+/// files do.
+#[derive(Resource, Default, Clone, Copy, PartialEq, Debug)]
+pub(crate) struct Subtitles(pub Option<bool>);
 
 /// Where the subtitle showing is worked out, and so what it has the
 /// banner show.
@@ -242,6 +248,7 @@ fn start(
     loaded: Res<Loaded>,
     mut sounds: ResMut<Sounds>,
     mut log: ResMut<MessageLog>,
+    chosen: Res<Subtitles>,
     sim: Option<Res<Sim>>,
     fixed: Res<Time<Fixed>>,
     time: Res<Time>,
@@ -254,7 +261,7 @@ fn start(
         return;
     };
     panel.showing = None;
-    if !shown(&log) {
+    if !shown(&log, *chosen) {
         return;
     }
     let Some(subtitle) = audio.subtitle.as_ref() else {
@@ -303,8 +310,10 @@ fn start(
 }
 
 /// Whether subtitles are on.
-fn shown(log: &MessageLog) -> bool {
-    log.look.vars.flag("ViewShowSubtitles", true)
+fn shown(log: &MessageLog, chosen: Subtitles) -> bool {
+    chosen
+        .0
+        .unwrap_or_else(|| log.look.vars.flag("ViewShowSubtitles", true))
 }
 
 /// Steps the subtitle on through its parts in real time, standing still
@@ -315,6 +324,7 @@ fn show(
     mut panel: ResMut<Panel>,
     mut copied: ResMut<crate::banner::Copied>,
     log: Res<MessageLog>,
+    chosen: Res<Subtitles>,
     orders: Option<Res<Orders>>,
     sim: Option<Res<Sim>>,
     fixed: Res<Time<Fixed>>,
@@ -327,7 +337,7 @@ fn show(
     // Hurrying a scene on under the letterbox stops the line playing,
     // and its subtitle goes with it.
     let hushed = skipping && letterboxed && panel.showing.as_ref().is_some_and(|s| s.played);
-    if !shown(&log) || hushed {
+    if !shown(&log, *chosen) || hushed {
         panel.showing = None;
     }
     if let Some(showing) = &mut panel.showing
