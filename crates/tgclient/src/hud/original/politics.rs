@@ -60,7 +60,7 @@ pub(super) fn build(
     let part = label.and_then(|l| l.parts.first());
     let font = part.and_then(|p| p.font.clone()).unwrap_or(PLAIN.into());
     letters.read(drawer.pictures.game, faces, &font);
-    let [r, g, b] = part.map_or([1.0; 3], |p| p.colour);
+    let colour = Color::srgb_from_array(part.map_or([1.0; 3], |p| p.colour));
     let game = drawer.pictures.game;
     let mut glyph = |name: Option<String>| {
         let image = drawer
@@ -82,7 +82,7 @@ pub(super) fn build(
         frame,
         panel: Panel {
             font,
-            colour: Color::srgb(r, g, b),
+            colour,
             out: Color::srgb(look.out[0], look.out[1], look.out[2]),
             inset: row.left - at.left,
             row: Vec2::new(row.width(), row.height()),
@@ -219,9 +219,8 @@ fn write(
         ))
         .with_children(|text| {
             if let Some((gem, size)) = &panel.gem {
-                let [r, g, b] = row.colour;
                 text.spawn((
-                    ImageNode::new(gem.clone()).with_color(Color::srgb(r, g, b)),
+                    ImageNode::new(gem.clone()).with_color(Color::srgb_from_array(row.colour)),
                     sized(*size),
                 ));
             }

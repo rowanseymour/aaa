@@ -37,11 +37,7 @@ impl Words {
     }
 }
 
-impl Default for Words {
-    fn default() -> Self {
-        Words::of(&tgdata::Strings::default())
-    }
-}
+words_default!(Words);
 
 /// What the player has been told, so as to tell it once.
 #[derive(Resource, Default)]

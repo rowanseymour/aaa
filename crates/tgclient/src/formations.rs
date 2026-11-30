@@ -435,9 +435,7 @@ pub fn show(
         let icon = look.and_then(|l| l.icon.clone());
         if hovered.get() {
             let words = told(&looks, &sim.0, formation);
-            if hint.0 != words {
-                hint.0 = words;
-            }
+            hint.set_if_neq(Hint(words));
         }
         let game = &loaded.game;
         let icon = icon.map(|path| match stand_ins {

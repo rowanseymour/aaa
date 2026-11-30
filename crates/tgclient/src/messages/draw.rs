@@ -297,7 +297,7 @@ pub(super) fn spawn_row(commands: &mut Commands, root: Entity, look: &Look, line
             };
             row.spawn((rest, Pickable::IGNORE)).with_children(|parts| {
                 for Part { gem, word, ink } in parts_of(line) {
-                    let colour = ink.map_or(colour, |[r, g, b]| Color::srgb(r, g, b));
+                    let colour = ink.map_or(colour, Color::srgb_from_array);
                     let Some(rgb) = gem else {
                         parts.spawn(words(word, colour));
                         continue;
@@ -308,7 +308,6 @@ pub(super) fn spawn_row(commands: &mut Commands, root: Entity, look: &Look, line
                         margin: UiRect::right(px(GEM_GAP)),
                         ..default()
                     };
-                    let [red, green, blue] = rgb;
                     let together = Node {
                         align_items: AlignItems::Center,
                         ..default()
@@ -317,7 +316,7 @@ pub(super) fn spawn_row(commands: &mut Commands, root: Entity, look: &Look, line
                         .spawn((together, Pickable::IGNORE))
                         .with_children(|together| {
                             together.spawn((
-                                Faded(Color::srgb(red, green, blue)),
+                                Faded(Color::srgb_from_array(rgb)),
                                 crate::ui::side_mark(&look.gem, rgb, mark),
                             ));
                             together.spawn(words(word, colour));

@@ -714,7 +714,7 @@ pub fn setup(
         properties.insert(id.clone(), look);
         broken.insert(template, id);
     }
-    let colour = |c: Option<[f32; 3]>, or: Color| c.map_or(or, |[r, g, b]| Color::srgb(r, g, b));
+    let colour = |c: Option<[f32; 3]>, or: Color| c.map_or(or, Color::srgb_from_array);
     commands.insert_resource(Looks {
         primaries: primaries.collect(),
         standing_for: standing_for.collect(),
@@ -1858,9 +1858,7 @@ pub fn refresh(
     // Only what the pointer's on has anyone to tell.
     for (says, mut hint, _) in tips.iter_mut().filter(|(.., on)| on.get()) {
         let words = teller.tip(*says).join("\n");
-        if hint.0 != words {
-            hint.0 = words;
-        }
+        hint.set_if_neq(Hint(words));
     }
     let defense = |of: Target| {
         let (now, plain) = sim.defense(of).unwrap_or_default();
@@ -1874,9 +1872,7 @@ pub fn refresh(
     for (of, mut text, mut colour) in &mut defenses {
         let (figure, against) = defense(of.0);
         let tint = tint(against, of.1);
-        if text.0 != figure {
-            text.0 = figure;
-        }
+        text.set_if_neq(Text(figure));
         colour.set_if_neq(TextColor(tint));
     }
     // Neither shows for a thing only remembered.
@@ -1891,9 +1887,7 @@ pub fn refresh(
         let mut words = vec![title, defense(of.0).0, explains];
         words.retain(|line| !line.is_empty());
         let words = words.join("\n");
-        if hint.0 != words {
-            hint.0 = words;
-        }
+        hint.set_if_neq(Hint(words));
     }
     // A weapon whose plain main damage is nothing shows no figure.
     let attack = |of: Target, i: usize| {
@@ -1909,9 +1903,7 @@ pub fn refresh(
         let Some((figure, against)) = attack(of.0, of.1) else {
             continue;
         };
-        if text.0 != figure {
-            text.0 = figure;
-        }
+        text.set_if_neq(Text(figure));
         colour.set_if_neq(TextColor(tint(against, of.2)));
     }
     for (of, mut hint, on, mut shown) in &mut armed {
@@ -1924,9 +1916,7 @@ pub fn refresh(
             continue;
         };
         let words = weapon_tip(&looks, weapon, figure).join("\n");
-        if hint.0 != words {
-            hint.0 = words;
-        }
+        hint.set_if_neq(Hint(words));
     }
     for (picture, mut shade) in &mut pictures {
         shade.set_if_neq(match sim.units[picture.0].alive() {
@@ -1948,9 +1938,7 @@ pub fn refresh(
             Status::Unit(u) => unit_state(sim, u),
         };
         let words = ids.map(|i| looks.state(i)).unwrap_or_default();
-        if text.0 != words {
-            text.0 = words;
-        }
+        text.set_if_neq(Text(words));
     }
 }
 

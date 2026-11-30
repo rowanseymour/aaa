@@ -119,11 +119,7 @@ impl Words {
     }
 }
 
-impl Default for Words {
-    fn default() -> Self {
-        Words::of(&tgdata::Strings::default())
-    }
-}
+words_default!(Words);
 
 /// The lines the lobby has shown, oldest first.
 #[derive(Resource, Default)]

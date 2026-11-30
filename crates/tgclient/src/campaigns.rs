@@ -352,8 +352,7 @@ fn spawn(
     let middle = column(&mut commands, None);
     if let Some(c) = campaigns.list.get(picked.campaign) {
         let complete = progress.complete(&c.id);
-        let [done, undone] =
-            [c.complete_colour, c.incomplete_colour].map(|[r, g, b]| Color::srgb(r, g, b));
+        let [done, undone] = [c.complete_colour, c.incomplete_colour].map(Color::srgb_from_array);
         for (i, m) in c
             .missions
             .iter()

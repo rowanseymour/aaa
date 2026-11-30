@@ -80,7 +80,6 @@ fn spawn(
     let FontSize::Px(size) = font.font_size else {
         return;
     };
-    let [r, g, b] = label.colour;
     let percent = |v: f32, of: f32| Val::Percent(100.0 * v / of);
     let stage = commands
         .spawn((
@@ -118,7 +117,7 @@ fn spawn(
         LayoutFont(size),
         Text::new(words),
         font,
-        TextColor(Color::srgb(r, g, b)),
+        TextColor(Color::srgb_from_array(label.colour)),
         TextLayout::new(Justify::Center, LineBreak::NoWrap),
         Visibility::Hidden,
         Pickable::IGNORE,

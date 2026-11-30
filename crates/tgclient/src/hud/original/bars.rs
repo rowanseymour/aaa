@@ -144,8 +144,7 @@ impl Bar {
                     ));
                 }
                 for cell in self.cells {
-                    let [r, g, b] = cell.colour;
-                    let body = Color::srgb(r, g, b);
+                    let body = Color::srgb_from_array(cell.colour);
                     bar.spawn((
                         // From the top, as some cells' bounds run far below
                         // the bar.

@@ -98,9 +98,7 @@ pub fn show_card_buttons(
         };
         // A blank line between its name and what it does.
         let help = format!("\n{}", look.help.as_deref().unwrap_or_default());
-        if hint.0 != help {
-            hint.0 = help;
-        }
+        hint.set_if_neq(Hint(help));
         name.set_if_neq(Marked::plain(look.name.clone()));
     }
 }

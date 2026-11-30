@@ -27,11 +27,7 @@ impl Words {
     }
 }
 
-impl Default for Words {
-    fn default() -> Self {
-        Words::of(&tgdata::Strings::default())
-    }
-}
+words_default!(Words);
 
 /// The box a name is typed in, whether it's for a game's lobby, and what
 /// takes its question down.

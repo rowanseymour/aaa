@@ -337,7 +337,6 @@ impl Painter<'_> {
         let entity = match element.kind.as_deref() {
             Some("LABEL") => {
                 let font = element.font.as_deref().unwrap_or(PLAIN);
-                let [r, g, b] = element.colour;
                 let (justify, side) = match element.justify.as_deref().map(str::to_ascii_lowercase)
                 {
                     Some(j) if j == "right" => (Justify::Right, JustifyContent::FlexEnd),
@@ -351,7 +350,9 @@ impl Painter<'_> {
                     true => LineBreak::WordBoundary,
                     false => LineBreak::NoWrap,
                 };
-                let text = self.letters.text(font, "", Color::srgb(r, g, b));
+                let text = self
+                    .letters
+                    .text(font, "", Color::srgb_from_array(element.colour));
                 // Lined up within its bounds by what holds it, as a line
                 // is only as wide as its words; wrapped across them.
                 let holder = Node {
@@ -395,8 +396,7 @@ impl Painter<'_> {
                 )
             }
             Some("MODEL") => {
-                let [r, g, b] = element.colour;
-                let backdrop = BackgroundColor(Color::srgb(r, g, b));
+                let backdrop = BackgroundColor(Color::srgb_from_array(element.colour));
                 let model = Node {
                     justify_content: JustifyContent::Center,
                     align_items: AlignItems::Center,
@@ -449,8 +449,7 @@ impl Painter<'_> {
         }
         let decal = element.kind.as_deref() == Some("DECAL");
         if decal && element.colour != [1.0; 3] {
-            let [r, g, b] = element.colour;
-            let backdrop = BackgroundColor(Color::srgb(r, g, b));
+            let backdrop = BackgroundColor(Color::srgb_from_array(element.colour));
             return Some(s.spawn((node, backdrop, Pickable::IGNORE)).id());
         }
         decal.then(|| {

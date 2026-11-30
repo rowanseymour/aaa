@@ -91,7 +91,6 @@ impl Built {
         letters.read(pictures.game, faces, &font);
         let title = (pictures.game.tooltip_title_font()).unwrap_or_else(|| font.clone());
         letters.read(pictures.game, faces, &title);
-        let [r, g, b] = label.map_or([1.0; 3], |l| l.colour);
         let tiles = (pane.view.iter())
             .flat_map(|v| std::iter::once(v).chain(&v.children))
             .find_map(|v| v.tiles.as_ref());
@@ -111,7 +110,7 @@ impl Built {
             pane: Pane {
                 font,
                 title,
-                body: Color::srgb(r, g, b),
+                body: Color::srgb_from_array(label.map_or([1.0; 3], |l| l.colour)),
                 key,
                 short,
                 said: None,

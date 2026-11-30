@@ -200,8 +200,7 @@ pub fn setup(
 ) {
     let game = &loaded.game;
     let border = game.supply_border();
-    let [r, g, b] = border.colour;
-    let colour = Color::srgb(r, g, b);
+    let colour = Color::srgb_from_array(border.colour);
     let image = (border.texture.as_deref())
         .and_then(|path| overlay::border_image(game, path, formats.0))
         .map(|i| images.add(i));

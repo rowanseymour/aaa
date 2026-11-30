@@ -517,11 +517,10 @@ impl Look {
                     let image = crate::ui::read_image(game, path, formats)?;
                     Some(images.add(image))
                 });
-                let [r, g, b] = k.colour;
                 let kind = Kind {
                     icon,
                     modern: modern.remove(&k.id),
-                    colour: Color::srgb(r, g, b),
+                    colour: Color::srgb_from_array(k.colour),
                     filter: k.filter,
                     sound: k.sound,
                 };
