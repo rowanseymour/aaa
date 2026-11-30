@@ -518,7 +518,7 @@ mod tests {
         // Once under way, it's not offered again.
         assert_eq!(w.researchable(1, 0, &heavy), Researchable::Taken);
         assert_eq!(w.apply(1, research("tech_heavy")), Err(Refused::Unable));
-        for _ in 0..10 {
+        for _ in 0..crate::ticks_in(1.0) {
             assert!(!w.holds(1, &Id::from("tech_heavy")));
             w.tick();
         }
