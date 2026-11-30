@@ -451,51 +451,50 @@ fn follow(
 ) {
     let before = staged.entry.staged();
     let heard = staged.entry.listen();
-    let me = staged.entry.me();
     if staged.entry.staged() != before {
-        let staging = staged.entry.staging();
-        lobby.follow(&data, staging, me);
-        let map = staging.map.clone();
-        if reported.0.as_ref() != Some(&map) {
-            let holds = crate::lobby::has_map(&data, &map);
-            staged.choose(Choice::Holds(map.clone(), holds));
-            reported.0 = Some(map);
-        }
+        restaged(&mut staged, &mut lobby, &data, &mut reported);
     }
+    log_heard(&mut staged, &lobby, &mut log, &words);
+    match heard {
+        Ok(None) => {}
+        // Launched by a host here that was never made.
+        Ok(Some(_)) if staged.at.is_none() && launched.is_none() => {
+            back_to_lan(&mut commands, &mut next, words.lost.clone());
+        }
+        Ok(Some(welcome)) => enter_match(&mut commands, &lobby, welcome),
+        Err(NotJoined::Refused(Refusal::Kicked)) => {
+            back_to_lan(&mut commands, &mut next, lan.kicked.clone());
+        }
+        Err(_) => back_to_lan(&mut commands, &mut next, words.lost.clone()),
+    }
+}
+
+/// Has the lobby show what the game has come to, and tells the host
+/// whether this machine has its map once the map is new to it.
+fn restaged(staged: &mut Staged, lobby: &mut Lobby, data: &Data, reported: &mut Reported) {
+    let staging = staged.entry.staging();
+    lobby.follow(data, staging, staged.entry.me());
+    let map = staging.map.clone();
+    if reported.0.as_ref() != Some(&map) {
+        let holds = crate::lobby::has_map(data, &map);
+        staged.choose(Choice::Holds(map.clone(), holds));
+        reported.0 = Some(map);
+    }
+}
+
+/// Logs what the host has told, what's been said for this person to hear
+/// and who has gone, keeping the newest [`KEPT`] lines.
+fn log_heard(staged: &mut Staged, lobby: &Lobby, log: &mut Log, words: &Words) {
     let host = staged.hosting();
     for told in staged.entry.take_told() {
-        let line = match told {
-            Told::Joined(name) => filled(&words.joined, &[&name]),
-            Told::Renamed(was, now) => filled(&words.renamed, &[&was, &now]),
-            Told::AskedReady if host => words.asked_host.clone(),
-            Told::AskedReady => words.asked.clone(),
-            Told::Counting => words.counting.clone(),
-            Told::Count(n) => n.to_string(),
-            Told::Aborted => words.aborted.clone(),
-            Told::Refused { counting: true, .. } => words.counting_refused.clone(),
-            Told::Refused { choice, .. } => match choice {
-                Choice::Side(_) | Choice::Shift(..) => words.side_refused.clone(),
-                Choice::Ready(_) => words.ready_refused.clone(),
-                Choice::GameName(_) => words.name_refused.clone(),
-                Choice::Password(_) => words.password_refused.clone(),
-                Choice::Most(_) => words.most_refused.clone(),
-                Choice::Observers(_) => words.observers_refused.clone(),
-                _ => words.refused.clone(),
-            },
-        };
-        log.0.push(line);
+        log.0.push(told_line(told, host, words));
     }
+    let me = staged.entry.me();
     let side = staged.entry.staging().guest(me).and_then(|g| g.side);
     for said in staged.entry.take_said() {
-        if !hears(&lobby, &said, me, side) {
-            continue;
+        if hears(lobby, &said, me, side) {
+            log.0.push(said_line(&said, words));
         }
-        let format = match said.to {
-            tgserver::Hearers::All => &words.said,
-            tgserver::Hearers::Team => &words.team_said,
-            tgserver::Hearers::People(_) => &words.whispered,
-        };
-        log.0.push(filled(format, &[&said.name, &said.words]));
     }
     for gone in staged.entry.take_left() {
         let format = match gone.kicked {
@@ -506,62 +505,87 @@ fn follow(
     }
     let kept = log.0.len().saturating_sub(KEPT);
     log.0.drain(..kept);
-    let gone_to = |commands: &mut Commands, next: &mut NextState<Screen>, words: String| {
-        commands.remove_resource::<Staged>();
-        commands.remove_resource::<Hosting>();
-        commands.remove_resource::<Launched>();
-        commands.insert_resource(Notice(words));
-        next.set(Screen::Lan);
-    };
-    match heard {
-        Ok(None) => {}
-        Ok(Some(welcome)) => {
-            if staged.at.is_none() && launched.is_none() {
-                // Launched by a host here that was never made.
-                gone_to(&mut commands, &mut next, words.lost.clone());
-                return;
-            }
-            let (title, description) = (lobby.setup(welcome.setup.seed)).map_or_else(
-                || {
-                    (
-                        tgdata::map_title(&welcome.setup.map).to_string(),
-                        String::new(),
-                    )
-                },
-                |(_, title, description)| (title, description),
-            );
-            commands.queue(move |world: &mut World| {
-                let Some(Staged { entry, at }) = world.remove_resource::<Staged>() else {
-                    return;
-                };
-                // Its choices were the game's, not the custom game's.
-                world.remove_resource::<Lobby>();
-                let at = match at {
-                    Some(at) => HostedAt::Elsewhere(at),
-                    None => match world.remove_resource::<Launched>() {
-                        Some(Launched(host)) => HostedAt::Here(host),
-                        None => return,
-                    },
-                };
-                world.insert_resource(Pending {
-                    title,
-                    description,
-                    person: welcome.players.first().copied(),
-                    from_menu: false,
-                    back: Some(Screen::Lan),
-                    setup: welcome.setup.clone(),
-                    joined: Some((entry.into_link(), welcome, at)),
-                });
-                world
-                    .resource_mut::<NextState<Screen>>()
-                    .set(Screen::Loading);
-            });
-        }
-        Err(NotJoined::Refused(Refusal::Kicked)) => {
-            gone_to(&mut commands, &mut next, lan.kicked.clone());
-        }
-        Err(_) => gone_to(&mut commands, &mut next, words.lost.clone()),
+}
+
+/// The line shown for what the host told, to whoever runs it or not.
+fn told_line(told: Told, host: bool, words: &Words) -> String {
+    match told {
+        Told::Joined(name) => filled(&words.joined, &[&name]),
+        Told::Renamed(was, now) => filled(&words.renamed, &[&was, &now]),
+        Told::AskedReady if host => words.asked_host.clone(),
+        Told::AskedReady => words.asked.clone(),
+        Told::Counting => words.counting.clone(),
+        Told::Count(n) => n.to_string(),
+        Told::Aborted => words.aborted.clone(),
+        Told::Refused { counting: true, .. } => words.counting_refused.clone(),
+        Told::Refused { choice, .. } => match choice {
+            Choice::Side(_) | Choice::Shift(..) => words.side_refused.clone(),
+            Choice::Ready(_) => words.ready_refused.clone(),
+            Choice::GameName(_) => words.name_refused.clone(),
+            Choice::Password(_) => words.password_refused.clone(),
+            Choice::Most(_) => words.most_refused.clone(),
+            Choice::Observers(_) => words.observers_refused.clone(),
+            _ => words.refused.clone(),
+        },
     }
+}
+
+/// The line shown for what someone said, as who it was for has it shown.
+fn said_line(said: &tgserver::protocol::Said, words: &Words) -> String {
+    let format = match said.to {
+        tgserver::Hearers::All => &words.said,
+        tgserver::Hearers::Team => &words.team_said,
+        tgserver::Hearers::People(_) => &words.whispered,
+    };
+    filled(format, &[&said.name, &said.words])
+}
+
+/// Leaves the game for the LAN screen, saying `words` there.
+fn back_to_lan(commands: &mut Commands, next: &mut NextState<Screen>, words: String) {
+    commands.remove_resource::<Staged>();
+    commands.remove_resource::<Hosting>();
+    commands.remove_resource::<Launched>();
+    commands.insert_resource(Notice(words));
+    next.set(Screen::Lan);
+}
+
+/// Loads the match the host launched, titled as the lobby has it.
+fn enter_match(commands: &mut Commands, lobby: &Lobby, welcome: tgserver::protocol::Welcome) {
+    let (title, description) = (lobby.setup(welcome.setup.seed)).map_or_else(
+        || {
+            (
+                tgdata::map_title(&welcome.setup.map).to_string(),
+                String::new(),
+            )
+        },
+        |(_, title, description)| (title, description),
+    );
+    commands.queue(move |world: &mut World| {
+        let Some(Staged { entry, at }) = world.remove_resource::<Staged>() else {
+            return;
+        };
+        // Its choices were the game's, not the custom game's.
+        world.remove_resource::<Lobby>();
+        let at = match at {
+            Some(at) => HostedAt::Elsewhere(at),
+            None => match world.remove_resource::<Launched>() {
+                Some(Launched(host)) => HostedAt::Here(host),
+                None => return,
+            },
+        };
+        world.insert_resource(Pending {
+            title,
+            description,
+            person: welcome.players.first().copied(),
+            from_menu: false,
+            back: Some(Screen::Lan),
+            setup: welcome.setup.clone(),
+            joined: Some((entry.into_link(), welcome, at)),
+        });
+        world
+            .resource_mut::<NextState<Screen>>()
+            .set(Screen::Loading);
+    });
 }
 
 /// Launches the game hosted here once its countdown has run out: what's
@@ -844,5 +868,46 @@ mod tests {
             addressed(&team, &guests, 1, "hi", &words),
             Ok((tgserver::Hearers::Team, None))
         );
+    }
+
+    #[test]
+    fn what_the_host_tells_reads_as_its_line() {
+        let words = Words::default();
+        let joined = told_line(Told::Joined("Ann".into()), false, &words);
+        assert_eq!(joined, "Ann has joined the game");
+        // Whoever runs the host is told it asked, the rest that it was asked.
+        assert_eq!(
+            told_line(Told::AskedReady, true, &words),
+            "Requesting that all players become ready."
+        );
+        assert_eq!(
+            told_line(Told::AskedReady, false, &words),
+            "Host has requested that all players become ready."
+        );
+        // Counting down outweighs what was refused.
+        let refused = |counting| Told::Refused {
+            choice: Choice::Ready(true),
+            counting,
+        };
+        assert_eq!(
+            told_line(refused(true), false, &words),
+            "Cannot issue command while launch is counting down"
+        );
+        assert_eq!(
+            told_line(refused(false), false, &words),
+            "Set Player Ready Failed"
+        );
+    }
+
+    #[test]
+    fn what_is_said_reads_as_its_line() {
+        let words = Words::default();
+        let said = tgserver::protocol::Said {
+            from: Some(0),
+            name: "Ann".into(),
+            words: "hi".into(),
+            to: tgserver::Hearers::People(vec![2]),
+        };
+        assert_eq!(said_line(&said, &words), "Ann: hi");
     }
 }
