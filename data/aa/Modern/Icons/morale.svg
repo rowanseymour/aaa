@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Morale: a bugle sounding, over a light diamond. -->
+  <polygon fill="none" stroke="#1c1a10" stroke-width="4.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <polygon fill="none" stroke="#ecebe2" stroke-width="2" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <g stroke="#1c1a10" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke"><path fill="#e6b52f" d="M14,30 L18,30 L36,25 Q44,18 50,16 L50,44 Q44,42 36,35 L18,34 L14,34 Z"/><path fill="none" stroke="#e6b52f" stroke-width="3" d="M20,34 Q20,44 30,44 Q38,44 38,36"/></g><path d="M44,22 Q46,30 44,38" stroke="#fff3c4" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+</svg>

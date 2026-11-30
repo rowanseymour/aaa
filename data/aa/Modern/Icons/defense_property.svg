@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Defense: a shield, steel rimmed and olive faced, over a light diamond. -->
+  <polygon fill="none" stroke="#1c1a10" stroke-width="4.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <polygon fill="none" stroke="#ecebe2" stroke-width="2" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <g stroke="#1c1a10" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke"><path fill="#8e959b" d="M18,13 L46,13 L46,30 C46,41 40,48 32,52 C24,48 18,41 18,30 Z"/></g>
+  <path fill="#7d8a44" d="M22,17 L32,17 L32,47 C26,44 22,38 22,30 Z"/><path fill="#5f6a30" d="M32,17 L42,17 L42,30 C42,38 38,44 32,47 Z"/>
+</svg>
