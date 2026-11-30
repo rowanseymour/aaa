@@ -763,12 +763,12 @@ text = '''A region's attack goal targets the most valuable enemy thing it knows 
 [[topic.rule]]
 id = "attack-priority"
 tags = ["code"]
-text = '''Its priority is the target's worth ([Worth](#worth)) + its `[ActorPriority]` ([Liking](#liking)), so it likes to hit what it likes to build; + attack flares within `linked_region_distance` (2) regions, but only when there's something to attack.'''
+text = '''Its priority is the target's worth ([Worth](#worth)) + its `[ActorPriority]` ([Liking](#liking)), so it likes to hit what it likes to build; + attack flares within `linked_region_distance` (2) regions of it, a flare on a place counting from that place's region and one on a thing from the region the thing is in. Flares add only where it knows something to attack in the goal's own region: a flare where it knows no enemy raises the attack goals of nearby regions that have targets and makes none of its own. A flare changes only the priority, never where units go: still at the region's target (its centre for a remembered one).'''
 
 [[topic.rule]]
 id = "thing-attack-goal"
 tags = ["code"]
-text = '''A thing's attack goal (from an attack flare on it) has the flares' priority + the thing's worth while it's seen or remembered; it ends when no flare is left.'''
+text = '''A thing's attack goal (from an attack flare on it, unit or building alike) has the flares' priority + the thing's worth while it's seen or remembered; it ends when no flare is left. Its units go at the thing itself, a building in a city too (not at the city, as a region's attack does). The same flare also adds to the region attack goals around it, as above.'''
 
 [[topic]]
 title = "Defending"
@@ -783,6 +783,11 @@ text = '''A region's defend goal looks at its own and its allies' things there. 
 id = "thing-defend-goal"
 tags = ["code"]
 text = '''A thing's defend goal (from a defend flare on a unit) has the flares' priority + the thing's defend worth, and ends with its last flare.'''
+
+[[topic.rule]]
+id = "region-defend-flares"
+tags = ["code"]
+text = '''A defend flare on a place, or on a building (its own, an ally's, anyone's), adds to the defend goal of the one region it's in; unlike attack flares it doesn't reach neighbouring regions, and a defend flare on a unit adds to no region's goal. It adds even where neither it nor its allies have anything, so the flare alone is then the region's whole priority and units are sent there. Where the region has something to defend, units go to the most valuable thing as usual; where it has nothing, they go to the strongest team-command or trigger defend flare there, following it if it's on a thing.'''
 
 [[topic]]
 title = "How much strength it sends"
@@ -931,7 +936,7 @@ text = '''The mood sets how many explore goals of each kind (`[Exploration]`): c
 [[topic.rule]]
 id = "explore-priority"
 tags = ["code", "data"]
-text = '''Priority: `base_priority` − `repeat_penalty` per earlier goal of the kind, sliding towards `min_priority` as more of the main island's regions count as explored (at least `percent_to_count_region_explored`, 0.8, of a region seen); + the strongest explore flare for its side. In AA base and minimum are equal, so exploring never tails off.'''
+text = '''Priority: `base_priority` − `repeat_penalty` per earlier goal of the kind, sliding towards `min_priority` as more of the main island's regions count as explored (at least `percent_to_count_region_explored`, 0.8, of a region seen); + the strongest explore flare for its side, wherever it is, on every explore goal of every kind. In AA base and minimum are equal, so exploring never tails off.'''
 
 [[topic.rule]]
 id = "explorer-choice"
@@ -941,7 +946,7 @@ text = '''Which units: those the `EXPLORE` preferences favour (AA: recon units +
 [[topic.rule]]
 id = "explore-region-candidates"
 tags = ["code"]
-text = '''Which region, each think: candidates are the explorer's region (`actor_region_bonus`), the one it explored last (`current_region_bonus`), for close goals each region with its buildings (`building_region_bonus`), each explore flare's region (`flare_region_bonus`), `num_random_candidates` random regions (`random_candidate_bonus`), and each region of the main island with chance `intuition_probability` (within `intuition_distance` regions of its buildings when that's 0 or more), scored `intuition_region_bonus` × (the mines, settlement spots, settlements and enemy buildings it has no picture of there, as the `intuition_count_*` flags say)^`intuition_region_exponent`. A region takes the largest of its bonuses, not their sum, and a bonus of 0 or less doesn't make it a candidate. "No picture of" means its side neither sees nor remembers it: intuition counts the markers and enemy buildings in a region that are hidden from it, so it's drawn towards enemy buildings it has never seen.'''
+text = '''Which region, each think: candidates are the explorer's region (`actor_region_bonus`), the one it explored last (`current_region_bonus`), for close goals each region with its buildings (`building_region_bonus`), each explore flare's region (`flare_region_bonus`, explored or not: in AA 1000 for deep goals, far above their other bonuses, and 200 for air recon), `num_random_candidates` random regions (`random_candidate_bonus`), and each region of the main island with chance `intuition_probability` (within `intuition_distance` regions of its buildings when that's 0 or more), scored `intuition_region_bonus` × (the mines, settlement spots, settlements and enemy buildings it has no picture of there, as the `intuition_count_*` flags say)^`intuition_region_exponent`. A region takes the largest of its bonuses, not their sum, and a bonus of 0 or less doesn't make it a candidate. "No picture of" means its side neither sees nor remembers it: intuition counts the markers and enemy buildings in a region that are hidden from it, so it's drawn towards enemy buildings it has never seen.'''
 
 [[topic.rule]]
 id = "explore-region-score"
@@ -1178,7 +1183,7 @@ title = "Flares and allies"
 [[topic.rule]]
 id = "flares-feed-goals"
 tags = ["code"]
-text = '''Every goal looks at the flares for its side: team commands from allies ([team commands](team-commands.toml)), flares placed by triggers, and its own. Attack flares feed attack, air attack and bombard goals; defend flares defend goals; build flares on a damaged thing repair and that unit's recover goal, other build flares build and construct goals; explore flares explore goals.'''
+text = '''Every goal looks at the flares for its side: team commands ([team commands](team-commands.toml)) from allies and from its own side (one given to all allies counts for the side that gave it too, so a computer player taking over a side obeys the flares its player left; one given to a single ally is that ally's alone), flares placed by triggers, and its own. Attack flares feed attack, air attack and bombard goals; defend flares defend goals; build flares on a damaged thing repair and that unit's recover goal, other build flares build and construct goals; explore flares explore goals.'''
 
 [[topic.rule]]
 id = "flare-priority"
@@ -1188,12 +1193,7 @@ text = '''A flare adds its own priority if it has one, else the mood's `obey_fla
 [[topic.rule]]
 id = "team-command-goals"
 tags = ["code"]
-text = '''A team-command attack flare on a thing gives allied computer players an attack goal on it, and a defend flare on a mobile thing a defend goal; a flare for one side reaches only that side's computer player.'''
-
-[[topic.rule]]
-id = "building-defend-flare"
-tags = ["code"]
-text = '''A defend flare on a building, its own or an ally's, makes no goal of its own: it adds to the defend goal of the region the flare is in, like any defend flare there. That's where its own "defend it" flares on its buildings go ([Its own flares](#its-own-flares)).'''
+text = '''A team-command attack flare on a thing gives allied computer players an attack goal on it, and a defend flare on a mobile thing a defend goal; a flare for one side reaches only that side's computer player. These goals are made as the flare is placed, for the sides that have a computer player then and never for the side that placed it, so a computer player that takes a side over later gets none for flares already standing; what such flares add to region, air attack, bombard and explore goals still reaches it. A defend flare on a building makes no goal of its own; it goes to its region's defend goal ([Defending](#defending)), as do its own "defend it" flares ([Its own flares](#its-own-flares)).'''
 
 [[topic.rule]]
 id = "allied-strength"
