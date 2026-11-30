@@ -113,10 +113,7 @@ impl<'w> Picture<'w> {
     }
 
     fn friend_of(&self, other: u32) -> bool {
-        matches!(
-            self.world.sides.relation(self.player, other),
-            Relation::Itself | Relation::Ally
-        )
+        self.world.sides.friendly(self.player, other)
     }
 
     /// Spreads every unit's and building's strength over the regions

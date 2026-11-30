@@ -135,7 +135,7 @@ impl World {
         let relation = || standing().1;
         Some(match () {
             _ if is("own") => matches!(relation(), Some(Relation::Itself)),
-            _ if is("friend") => matches!(relation(), Some(Relation::Itself | Relation::Ally)),
+            _ if is("friend") => relation().is_some_and(crate::friendly),
             _ if is("enemy") => matches!(relation(), Some(Relation::Enemy)),
             _ if is("neutral") => matches!(relation(), None | Some(Relation::Neutral)),
             _ if is("independent") => standing().0.is_none_or(|p| p.independent),
@@ -222,11 +222,7 @@ impl World {
     /// Whether `user` can build things of `t`'s kind: a side on its own
     /// builds nothing.
     fn builds(&self, user: User, t: Thing) -> bool {
-        let fighter = match user.thing {
-            Some(Target::Unit(u)) => self.units[u].fighter.as_ref(),
-            Some(Target::Building(b)) => Some(&self.buildings[b].fighter),
-            None => None,
-        };
+        let fighter = user.thing.and_then(|t| self.any_fighter(t));
         let template = match t {
             Thing::Organization(r) => &self.organizations[r].template,
             Thing::Unit(u) => &self.units[u].template,

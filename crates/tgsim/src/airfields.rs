@@ -880,16 +880,9 @@ impl World {
             (Job::Attack(AirAim::Place(at)), _) => Some(at),
             (_, Some(t)) => {
                 let at = self.position(t);
-                let velocity = match t {
-                    Target::Unit(v) => {
-                        let v = &self.units[v];
-                        [0, 1].map(|i| (v.position[i] - v.previous[i]) / TICK)
-                    }
-                    Target::Building(_) => [0.0; 2],
-                };
                 let speed = self.sorties[s].speed.max(f32::MIN_POSITIVE);
                 let seconds = distance(from, at) / speed;
-                Some([0, 1].map(|i| at[i] + velocity[i] * seconds))
+                Some(ahead(at, self.velocity(t), seconds))
             }
             _ => None,
         }

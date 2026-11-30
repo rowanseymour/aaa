@@ -10,7 +10,7 @@ use crate::abilities::Rating;
 use crate::value::MULTIPLY_FLOOR;
 use crate::{
     Footing, LANDINGS_KEPT, Landing, Order, Piece, Projectile, Relation, State, TICK, Target,
-    TurretAim, World, bounding_radius, distance, supply, targets::User, ticks_in, wrap,
+    TurretAim, World, ahead, bounding_radius, distance, supply, targets::User, ticks_in, wrap,
 };
 
 /// The most seconds a unit waiting to use an ability goes before deciding
@@ -330,11 +330,7 @@ impl World {
 
     /// `t`'s weapons, in the order its template gives them.
     pub fn weapons(&self, t: Target) -> &[Weapon] {
-        let fighter = match t {
-            Target::Unit(u) => self.units[u].fighter.as_ref(),
-            Target::Building(b) => Some(&self.buildings[b].fighter),
-        };
-        fighter.map_or(&[], |f| &f.weapons)
+        self.any_fighter(t).map_or(&[], |f| &f.weapons)
     }
 
     /// The main damage of `t`'s weapon `i` as it stands now, with what
@@ -363,6 +359,14 @@ impl World {
             .filter(|&t| self.fighter(t).is_some())
     }
 
+    /// What a target can take and deal, whether or not it's still there.
+    pub(crate) fn any_fighter(&self, t: Target) -> Option<&Fighter> {
+        match t {
+            Target::Unit(u) => self.units[u].fighter.as_ref(),
+            Target::Building(b) => Some(&self.buildings[b].fighter),
+        }
+    }
+
     /// What a target can take and deal, if it's still there to fire on.
     pub(crate) fn fighter(&self, t: Target) -> Option<&Fighter> {
         match t {
@@ -380,10 +384,7 @@ impl World {
     /// A target's defence as damage finds it now, and its template's own,
     /// for one with a body.
     pub fn defense(&self, t: Target) -> Option<(f32, f32)> {
-        let plain = match t {
-            Target::Unit(u) => self.units[u].fighter.as_ref()?.defense,
-            Target::Building(b) => self.buildings[b].fighter.defense,
-        };
+        let plain = self.any_fighter(t)?.defense;
         let ground = self
             .terrain_effects(t)
             .iter()
@@ -406,6 +407,17 @@ impl World {
         match t {
             Target::Unit(u) => self.units[u].position,
             Target::Building(b) => self.buildings[b].position,
+        }
+    }
+
+    /// How fast and which way a target moved over the last tick.
+    pub(crate) fn velocity(&self, t: Target) -> [f32; 2] {
+        match t {
+            Target::Unit(u) => {
+                let u = &self.units[u];
+                [0, 1].map(|i| (u.position[i] - u.previous[i]) / TICK)
+            }
+            Target::Building(_) => [0.0; 2],
         }
     }
 
@@ -750,20 +762,14 @@ impl World {
             (false, true) => distance(self.position(s), aim) / flight.speed,
             (false, false) => 0.0,
         };
-        let velocity = match aimed {
-            Aimed::Thing(Target::Unit(u)) => {
-                let u = &self.units[u];
-                [0, 1].map(|i| (u.position[i] - u.previous[i]) / TICK)
-            }
-            Aimed::Thing(Target::Building(_)) | Aimed::Ground(_) => [0.0; 2],
-        };
+        let velocity = aimed.thing().map_or([0.0; 2], |t| self.velocity(t));
         Projectile {
             from: s,
             by,
             weapon: w,
             shot: weapon.clone(),
             target: aimed.thing(),
-            at: self.impact(s, weapon, [0, 1].map(|i| aim[i] + velocity[i] * seconds)),
+            at: self.impact(s, weapon, ahead(aim, velocity, seconds)),
             lands: self.ticks + (seconds / TICK - 1e-4).ceil().max(0.0) as u64,
             bombard: self.bombards(s, weapon),
         }
@@ -1171,17 +1177,11 @@ impl World {
     /// The outline weapons' ranges run to and from, where `t` stands; a
     /// point for what can't fight.
     fn outline(&self, t: Target) -> Obstacle {
-        let (shape, facing) = match t {
-            Target::Unit(u) => {
-                let unit = &self.units[u];
-                (unit.fighter.as_ref().map(|f| f.target), unit.facing)
-            }
-            Target::Building(b) => {
-                let b = &self.buildings[b];
-                (Some(b.fighter.target), b.facing)
-            }
+        let facing = match t {
+            Target::Unit(u) => self.units[u].facing,
+            Target::Building(b) => self.buildings[b].facing,
         };
-        let shape = shape.unwrap_or(Shape::Point);
+        let shape = self.any_fighter(t).map_or(Shape::Point, |f| f.target);
         Obstacle {
             position: self.position(t),
             facing,
@@ -1253,15 +1253,9 @@ impl World {
         for h in weapon.hits.iter().filter(|h| h.on_user) {
             let (amount, morale, kind) = effect_does(h, f, &ground, 1.0, blow);
             hits.push(Hit {
-                target: from,
-                amount,
-                from: None,
-                by,
-                bombard: None,
                 morale,
-                kind,
                 on_user: true,
-                gives: None,
+                ..Hit::strike(from, amount, by, kind)
             });
         }
     }
@@ -1318,29 +1312,19 @@ impl World {
                     _ => None,
                 };
                 hits.push(Hit {
-                    target,
-                    amount,
                     from: Some(from),
-                    by,
                     bombard,
                     morale,
-                    kind,
-                    on_user: false,
                     gives,
+                    ..Hit::strike(target, amount, by, kind)
                 });
             }
             // Only on what the attack itself hits.
             for d in extra.iter().filter(|_| struck) {
                 hits.push(Hit {
-                    target,
-                    amount: added(d, f, &ground),
                     from: Some(from),
-                    by,
                     bombard,
-                    morale: 0.0,
-                    kind: Some(d.kind.clone()),
-                    on_user: false,
-                    gives: None,
+                    ..Hit::strike(target, added(d, f, &ground), by, Some(d.kind.clone()))
                 });
             }
         }
@@ -2187,15 +2171,9 @@ mod tests {
         w.rules.morale_values.insert("soldier".into(), 50.0);
         w.refigure_morale(0, true);
         let hit = |by| Hit {
-            target: Target::Unit(0),
-            amount: 1.0,
             from: Some(Target::Unit(1)),
-            by,
-            bombard: None,
             morale: 0.75,
-            kind: None,
-            on_user: false,
-            gives: None,
+            ..Hit::strike(Target::Unit(0), 1.0, by, None)
         };
         // Player 3 is player 1's ally.
         w.land(hit(3));
@@ -2260,15 +2238,9 @@ mod tests {
             w.rules.supply_rules.bombard_timeout = 1.0;
             w.organizations[0].bombarding = ordered;
             w.land(Hit {
-                target: Target::Building(0),
-                amount: 1.0,
                 from: Some(Target::Unit(0)),
-                by: 1,
                 bombard: Some(10.0),
-                morale: 0.0,
-                kind: None,
-                on_user: false,
-                gives: None,
+                ..Hit::strike(Target::Building(0), 1.0, 1, None)
             });
             w.buildings[0].besieged.unwrap() - w.ticks
         };

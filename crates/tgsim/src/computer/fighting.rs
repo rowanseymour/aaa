@@ -378,10 +378,7 @@ fn recover_order(planner: &mut Planner, picture: &Picture, r: usize) -> Option<C
                 let building = &world.buildings[b];
                 building.standing()
                     && !picture.enemy_of(building.owner)
-                    && matches!(
-                        world.sides.relation(picture.player, building.owner),
-                        tgmap::Relation::Itself | tgmap::Relation::Ally
-                    )
+                    && world.sides.friendly(picture.player, building.owner)
             })
             .filter_map(|b| Some((b, world.supply_range(b)?)))
             .collect();

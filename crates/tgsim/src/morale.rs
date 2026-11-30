@@ -229,10 +229,8 @@ impl World {
     /// The enemy organizations engaging the one at `r`.
     pub(crate) fn engagers(&self, r: usize) -> impl Iterator<Item = usize> + '_ {
         let them = Piece::Organization(r);
-        (0..self.organizations.len()).filter(move |&e| {
-            self.organizations[e].engaged.contains(&them)
-                && !self.destroyed(e)
-                && self.hostile(e, them)
+        self.remaining_organizations().filter(move |&e| {
+            self.organizations[e].engaged.contains(&them) && self.hostile(e, them)
         })
     }
 
@@ -464,8 +462,8 @@ impl World {
         }
         let domain = self.leader_domain(r);
         let engagers: Vec<usize> = self.engagers(r).collect();
-        let enemies: Vec<usize> = (0..self.organizations.len())
-            .filter(|&e| !self.destroyed(e) && self.hostile(r, Piece::Organization(e)))
+        let enemies: Vec<usize> = (self.remaining_organizations())
+            .filter(|&e| self.hostile(r, Piece::Organization(e)))
             .collect();
         let guarded = self.guard_zones(r);
         let score = |w: &World, point: [f32; 2], fuzz: f32| {

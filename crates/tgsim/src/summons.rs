@@ -62,10 +62,10 @@ impl World {
         };
         let organization = |r: usize| {
             let o = &self.organizations[r];
-            o.owner == player && !self.destroyed(r) && flagged(&o.template)
+            o.owner == player && flagged(&o.template)
         };
         let building = |b: &crate::Building| b.owner == player && !b.gone() && flagged(&b.template);
-        (0..self.organizations.len()).any(organization) || self.buildings.iter().any(building)
+        self.remaining_organizations().any(organization) || self.buildings.iter().any(building)
     }
 
     /// Whether a summon can be aimed at `at`: anywhere, or for one held

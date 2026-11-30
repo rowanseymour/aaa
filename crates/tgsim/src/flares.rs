@@ -110,7 +110,7 @@ impl World {
         let relation = self.sides.relation(player, owner);
         match order {
             "kill" => relation == Relation::Enemy,
-            "guard" => owner == player || relation == Relation::Ally,
+            "guard" => crate::friendly(relation),
             "construct" => owner == player || self.sides.player(owner).is_none(),
             _ => false,
         }

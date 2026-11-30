@@ -215,8 +215,8 @@ impl World {
     /// Stops every thing in the world and locks it, regiments with their
     /// units.
     pub(crate) fn lock_all(&mut self) {
-        let standing: Vec<usize> = (0..self.organizations.len())
-            .filter(|&r| self.organization_on_map(r) && !self.destroyed(r))
+        let standing: Vec<usize> = (self.remaining_organizations())
+            .filter(|&r| self.organization_on_map(r))
             .collect();
         for r in standing {
             self.stop_by_trigger(r);
@@ -258,8 +258,8 @@ impl World {
             }
             false => {
                 off.insert(player);
-                let theirs: Vec<usize> = (0..self.organizations.len())
-                    .filter(|&r| self.organizations[r].owner == player && !self.destroyed(r))
+                let theirs: Vec<usize> = (self.remaining_organizations())
+                    .filter(|&r| self.organizations[r].owner == player)
                     .collect();
                 for r in theirs {
                     self.stop_by_trigger(r);

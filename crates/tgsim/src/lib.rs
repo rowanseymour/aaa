@@ -1509,6 +1509,11 @@ impl World {
         !self.organizations[organization].arriving && self.survivors(organization).next().is_none()
     }
 
+    /// The organizations not [destroyed](Self::destroyed), by index.
+    pub fn remaining_organizations(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.organizations.len()).filter(|&r| !self.destroyed(r))
+    }
+
     fn average(&self, units: &[usize]) -> [f32; 2] {
         let n = units.len().max(1) as f32;
         let [x, y] = units.iter().fold([0.0, 0.0], |[x, y], &u| {
@@ -1675,6 +1680,11 @@ impl Sides {
     /// neutral toward a player the match doesn't have.
     pub fn relation(&self, from: u32, to: u32) -> Relation {
         tgmap::relation(&self.players, &self.teams, from, to)
+    }
+
+    /// Whether `to` is `from` itself or its ally.
+    pub fn friendly(&self, from: u32, to: u32) -> bool {
+        friendly(self.relation(from, to))
     }
 
     /// The player a person plays by default: the first a person may.
@@ -1939,6 +1949,11 @@ fn normalised([x, y]: [f32; 2]) -> Option<[f32; 2]> {
 /// The point a fraction `t` of the way from `a` to `b`.
 fn lerp(a: [f32; 2], b: [f32; 2], t: f32) -> [f32; 2] {
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+}
+
+/// Whether a side standing so toward another is on its side.
+fn friendly(relation: Relation) -> bool {
+    matches!(relation, Relation::Itself | Relation::Ally)
 }
 
 /// The point `by` along `way` from `from`.

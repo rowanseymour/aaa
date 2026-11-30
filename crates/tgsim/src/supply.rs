@@ -233,7 +233,7 @@ impl World {
 
     /// Whether `a`'s zones supply `b`'s organizations too.
     pub fn shares_supply(&self, a: u32, b: u32) -> bool {
-        a == b || self.sides.relation(a, b) == Relation::Ally
+        self.sides.friendly(a, b)
     }
 
     /// Looks at each building's supply: those just put down, taken, or
