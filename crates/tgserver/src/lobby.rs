@@ -166,6 +166,9 @@ impl Staging {
             Choice::Map { .. } | Choice::Rules(_) | Choice::Preset { .. } | Choice::Launch(_) => {
                 guest.host
             }
+            Choice::GameName(typed) | Choice::Password(typed) => guest.host && settable(typed),
+            Choice::Most(most) => guest.host && *most > 0,
+            Choice::Observers(_) => guest.host,
             Choice::Kick(client) => guest.host && self.guest(*client).is_some_and(|g| !g.host),
             Choice::Nation(player, _) | Choice::Faction(player, _) => {
                 guest.side == Some(*player) || mine(player)
@@ -253,6 +256,11 @@ impl Staging {
                 }
             }
             Choice::Rules(rules) => self.rules = rules,
+            Choice::GameName(name) => self.name = name,
+            // What it is stays with whoever runs the host.
+            Choice::Password(password) => self.locked = !password.is_empty(),
+            Choice::Most(most) => self.most = most,
+            Choice::Observers(observers) => self.observers = observers,
             Choice::Preset { preset, sides } => self.arrange(preset, sides),
             Choice::Holds(map, holds) => {
                 if map == self.map
@@ -380,6 +388,24 @@ pub enum Choice {
     Kick(u32),
     /// Go by the name this makes, numbered if another goes by it.
     Name(String),
+    /// Call the game this, as typed.
+    GameName(String),
+    /// Ask this of those who come in after; none if it's empty.
+    Password(String),
+    /// Let in no more people than this, those already in staying.
+    Most(usize),
+    /// Whether people may come in or switch to watch, those watching
+    /// staying.
+    Observers(bool),
+}
+
+/// The most characters a game's name or password takes.
+pub const SETTING_LONGEST: usize = 512;
+
+/// Whether `typed` will do as a game's name or password: not too long,
+/// and nothing but what can be typed.
+fn settable(typed: &str) -> bool {
+    typed.chars().count() <= SETTING_LONGEST && !typed.chars().any(char::is_control)
 }
 
 /// Something everyone in a game being set up is told, or the one it's
@@ -450,6 +476,11 @@ impl<L: Link> Lobby<L> {
 
     pub fn staging(&self) -> &Staging {
         &self.staging
+    }
+
+    /// What those coming in are asked for; empty for nothing.
+    pub fn password(&self) -> &str {
+        &self.password
     }
 
     /// Has it tell the time by `clock`.
@@ -661,6 +692,12 @@ impl<L: Link> Lobby<L> {
                 false
             }
             Choice::Name(typed) => self.rename(client, &typed),
+            Choice::Password(password) => {
+                self.staging
+                    .make(client, Choice::Password(password.clone()));
+                self.password = password;
+                true
+            }
             choice => {
                 self.staging.make(client, choice);
                 // An offer is for the places the two hold, so it goes
@@ -1098,6 +1135,53 @@ mod tests {
         assert_eq!(ask("sesame", mods), refused(Refusal::Mods));
         assert_eq!(ask("sesame", data), refused(Refusal::Data));
         assert_eq!(ask("sesame", Install::default()), None);
+    }
+
+    #[test]
+    fn the_host_alone_changes_the_games_settings_which_bind_only_those_coming_in() {
+        let (mut lobby, mut host, _) = hosted();
+        let mut bob = ask(&mut lobby, "Bob", "sesame").unwrap();
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        bob.take_told();
+        bob.choose(Choice::GameName("Bob's".into())).unwrap();
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        assert!(matches!(
+            bob.take_told()[..],
+            [Told::Refused {
+                choice: Choice::GameName(_),
+                ..
+            }]
+        ));
+        for choice in [
+            Choice::GameName(String::new()),
+            Choice::Password("open sesame".into()),
+            Choice::Most(1),
+            Choice::Observers(false),
+        ] {
+            host.choose(choice).unwrap();
+        }
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        // Taken as typed, and no one already in goes.
+        let staging = bob.staging();
+        assert_eq!(staging.name, "");
+        assert!(staging.locked && !staging.observers);
+        assert_eq!((staging.most, staging.guests.len()), (1, 2));
+        assert_eq!(bob.take_told(), []);
+        // Joiners need the new password, and find it full.
+        let refused = |r| Some(NotJoined::Refused(r));
+        assert_eq!(
+            ask(&mut lobby, "Al", "sesame").err(),
+            refused(Refusal::Password)
+        );
+        assert_eq!(
+            ask(&mut lobby, "Al", "open sesame").err(),
+            refused(Refusal::Full)
+        );
+        host.choose(Choice::Password(String::new())).unwrap();
+        host.choose(Choice::Most(3)).unwrap();
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        assert!(!bob.staging().locked);
+        assert!(ask(&mut lobby, "Al", "").is_ok());
     }
 
     #[test]

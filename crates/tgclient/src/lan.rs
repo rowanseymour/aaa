@@ -69,7 +69,10 @@ impl Plugin for LanPlugin {
                     .run_if(in_state(Screen::Lan)),
             )
             .add_systems(Update, host.run_if(resource_exists::<Hosting>))
-            .add_systems(Update, show_made.run_if(resource_changed::<Made>))
+            .add_systems(
+                Update,
+                show_choosing.run_if(resource_exists_and_changed::<Choosing>),
+            )
             .add_systems(OnEnter(Screen::MainMenu), stop_hosting);
     }
 }
@@ -91,6 +94,7 @@ pub struct Words {
     refusals: Refusals,
     pub(crate) kicked: String,
     info: InfoWords,
+    settings: SettingsWords,
 }
 
 /// What Game Info says.
@@ -159,6 +163,17 @@ impl Words {
             ),
             cancel: said("button_cancel", "Cancel"),
             failed: said("failed_to_create_map", "Failed to create map"),
+            settings: SettingsWords {
+                title: said(
+                    "multiplayer_options_dialog_TitleLabel_Label_text",
+                    "Multiplayer Options",
+                ),
+                ok: said("multiplayer_options_dialog_OkButton_Client_View_text", "Ok"),
+                cancel: said(
+                    "multiplayer_options_dialog_CancelButton_Client_View_text",
+                    "Cancel",
+                ),
+            },
             info: InfoWords {
                 title: "Game Info".into(),
                 ping: said("server_info_dialog_text_ping", "Ping"),
@@ -1243,68 +1258,23 @@ fn open_create(
     confirm: Res<confirm::Words>,
 ) {
     let asked = confirm::ask(&mut commands, Screen::Lan, "Create Game");
-    let dialog = asked.dialog();
     let name = made
         .name
         .clone()
         .unwrap_or_else(|| filled(&words.default_name, &[&nickname.0]));
-    for (words, typed, which, masked) in [
-        ("Game Name", name, FieldOf::Name, false),
-        ("Password", made.password.clone(), FieldOf::Password, true),
-    ] {
-        commands.spawn((ChildOf(dialog), label(words, Font::Body, Ink::Muted)));
-        commands
-            .spawn((
-                ChildOf(dialog),
-                field(typed.clone(), LONGEST, percent(100)),
-                which,
-            ))
-            .insert(Field {
-                text: typed,
-                longest: LONGEST,
-                digits: false,
-                masked,
-            });
-    }
-    let most = commands
-        .spawn((
-            ChildOf(dialog),
-            Node {
-                column_gap: px(12),
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ))
-        .id();
-    commands.spawn((ChildOf(most), label("Max Players", Font::Body, Ink::Muted)));
-    commands
-        .spawn((
-            ChildOf(most),
-            button("<", Font::Body),
-            called("lan.create.fewer"),
-        ))
-        .observe(|_: On<Activate>, mut made: ResMut<Made>| made.most = (made.most - 1).max(FEWEST));
-    commands.spawn((
-        ChildOf(most),
-        MostShown,
-        text(made.most.to_string(), Font::Body),
-    ));
-    commands
-        .spawn((
-            ChildOf(most),
-            button(">", Font::Body),
-            called("lan.create.more"),
-        ))
-        .observe(|_: On<Activate>, mut made: ResMut<Made>| made.most = (made.most + 1).min(MOST));
-    commands
-        .spawn((
-            ChildOf(dialog),
-            ui::toggle("Observers", Font::Body),
-            ObserversShown,
-            called("lan.create.observers"),
-        ))
-        .insert(ui::Chosen(made.observers))
-        .observe(|_: On<Activate>, mut made: ResMut<Made>| made.observers = !made.observers);
+    let choosing = Choosing {
+        most: made.most,
+        observers: made.observers,
+    };
+    let typed = (name, made.password.clone());
+    options(
+        &mut commands,
+        asked.dialog(),
+        "lan.create",
+        typed,
+        &choosing,
+    );
+    commands.insert_resource(choosing);
     confirm::offer(
         &mut commands,
         asked,
@@ -1323,18 +1293,184 @@ fn open_create(
     );
 }
 
-/// Shows the create dialog's choices as they stand.
-fn show_made(
-    made: Res<Made>,
+/// The most players and observers setting a game's options dialog has
+/// chosen, until it closes.
+#[derive(Resource, Clone, Copy)]
+struct Choosing {
+    most: usize,
+    observers: bool,
+}
+
+/// Fills `dialog` with a game's options, as creating it or its Game
+/// Settings offer them: its name and password `typed`, the password shown
+/// as typed, and the most players and observers `choosing` has, each
+/// button's id after `id`.
+fn options(
+    commands: &mut Commands,
+    dialog: Entity,
+    id: &str,
+    (name, password): (String, String),
+    choosing: &Choosing,
+) {
+    for (words, typed, which) in [
+        ("Game Name", name, FieldOf::Name),
+        ("Password", password, FieldOf::Password),
+    ] {
+        commands.spawn((ChildOf(dialog), label(words, Font::Body, Ink::Muted)));
+        commands
+            .spawn((
+                ChildOf(dialog),
+                field(typed.clone(), LONGEST, percent(100)),
+                which,
+            ))
+            .insert(Field {
+                text: typed,
+                longest: LONGEST,
+                digits: false,
+                masked: false,
+            });
+    }
+    let most = commands
+        .spawn((
+            ChildOf(dialog),
+            Node {
+                column_gap: px(12),
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ))
+        .id();
+    commands.spawn((ChildOf(most), label("Max Players", Font::Body, Ink::Muted)));
+    commands
+        .spawn((
+            ChildOf(most),
+            button("<", Font::Body),
+            called(format!("{id}.fewer")),
+        ))
+        .observe(|_: On<Activate>, mut c: ResMut<Choosing>| c.most = (c.most - 1).max(FEWEST));
+    commands.spawn((
+        ChildOf(most),
+        MostShown,
+        text(choosing.most.to_string(), Font::Body),
+    ));
+    commands
+        .spawn((
+            ChildOf(most),
+            button(">", Font::Body),
+            called(format!("{id}.more")),
+        ))
+        .observe(|_: On<Activate>, mut c: ResMut<Choosing>| c.most = (c.most + 1).min(MOST));
+    commands
+        .spawn((
+            ChildOf(dialog),
+            ui::toggle("Observers", Font::Body),
+            ObserversShown,
+            called(format!("{id}.observers")),
+        ))
+        .insert(ui::Chosen(choosing.observers))
+        .observe(|_: On<Activate>, mut c: ResMut<Choosing>| c.observers = !c.observers);
+}
+
+/// Shows an options dialog's choices as they stand.
+fn show_choosing(
+    choosing: Res<Choosing>,
     mut most: Query<&mut Text, With<MostShown>>,
     mut observers: Query<&mut ui::Chosen, With<ObserversShown>>,
 ) {
     for mut text in &mut most {
-        text.0 = made.most.to_string();
+        text.0 = choosing.most.to_string();
     }
     for mut chosen in &mut observers {
-        chosen.0 = made.observers;
+        chosen.0 = choosing.observers;
     }
+}
+
+/// What Game Settings says.
+struct SettingsWords {
+    title: String,
+    ok: String,
+    cancel: String,
+}
+
+/// Opens the game's settings for whoever runs its host, filled from the
+/// game as it is now.
+pub(crate) fn open_settings(
+    _: On<Activate>,
+    mut commands: Commands,
+    staged: Option<Res<Staged>>,
+    hosting: Option<Res<Hosting>>,
+    words: Res<Words>,
+) {
+    let (Some(staged), Some(hosting)) = (staged, hosting) else {
+        return;
+    };
+    let Some(lobby) = hosting.lobby.as_ref() else {
+        return;
+    };
+    let me = staged.entry.staging().guest(staged.entry.me());
+    if !me.is_some_and(|g| g.host) {
+        return;
+    }
+    let staging = lobby.staging();
+    let asked = confirm::ask(&mut commands, Screen::Lobby, words.settings.title.clone());
+    let dialog = asked.dialog();
+    let choosing = Choosing {
+        most: staging.most,
+        observers: staging.observers,
+    };
+    let typed = (staging.name.clone(), lobby.password().to_string());
+    options(&mut commands, dialog, "lobby.settings", typed, &choosing);
+    commands.spawn((
+        ChildOf(dialog),
+        label(format!("Port {}", hosting.port), Font::Body, Ink::Muted),
+    ));
+    commands.insert_resource(choosing);
+    confirm::offer(
+        &mut commands,
+        asked,
+        words.settings.ok.clone(),
+        "lobby.settings.ok",
+        |_: On<Activate>, mut commands: Commands| {
+            commands.run_system_cached(change_settings);
+        },
+    );
+    confirm::offer(
+        &mut commands,
+        asked,
+        words.settings.cancel.clone(),
+        "lobby.settings.cancel",
+        confirm::nothing,
+    );
+}
+
+/// Asks for the game's settings as its dialog has them, keeping all but
+/// the name for the next game created.
+fn change_settings(
+    fields: Query<(&Field, &FieldOf)>,
+    choosing: Res<Choosing>,
+    staged: Option<ResMut<Staged>>,
+    mut made: ResMut<Made>,
+) {
+    let Some(mut staged) = staged else {
+        return;
+    };
+    let typed = |which: fn(&FieldOf) -> bool| {
+        let found = fields.iter().find(|(_, f)| which(f));
+        found.map(|(f, _)| f.text.clone()).unwrap_or_default()
+    };
+    let password = typed(|f| matches!(f, FieldOf::Password));
+    for choice in [
+        tgserver::Choice::GameName(typed(|f| matches!(f, FieldOf::Name))),
+        tgserver::Choice::Password(password.clone()),
+        tgserver::Choice::Most(choosing.most),
+        tgserver::Choice::Observers(choosing.observers),
+    ] {
+        // A host that's gone is found so as the lobby next hears from it.
+        let _ = staged.entry.choose(choice);
+    }
+    made.password = password;
+    made.most = choosing.most;
+    made.observers = choosing.observers;
 }
 
 /// Hosts a game as the create dialog has it, taking the person to its
@@ -1344,12 +1480,15 @@ fn create(
     mut commands: Commands,
     fields: Query<(&Field, &FieldOf)>,
     mut made: ResMut<Made>,
+    choosing: Res<Choosing>,
     words: Res<Words>,
     confirm: Res<confirm::Words>,
     nickname: Res<Nickname>,
     data: Res<Data>,
     mut next: ResMut<NextState<Screen>>,
 ) {
+    made.most = choosing.most;
+    made.observers = choosing.observers;
     let typed = |which: fn(&FieldOf) -> bool| {
         let found = fields.iter().find(|(_, f)| which(f));
         found.map(|(f, _)| f.text.clone()).unwrap_or_default()
