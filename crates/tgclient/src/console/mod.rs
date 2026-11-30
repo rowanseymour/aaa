@@ -269,7 +269,9 @@ pub(crate) fn run(world: &mut World) {
     if console.until.is_some_and(|until| now >= until) {
         console.until = None;
     }
-    let gave_up = console.scene_since.is_some_and(|since| now - since > SCENE_WAIT);
+    let gave_up = console
+        .scene_since
+        .is_some_and(|since| now - since > SCENE_WAIT);
     if !cutscene || gave_up {
         console.scene_since = None;
     }
@@ -503,7 +505,10 @@ mod tests {
         world.resource_mut::<Console>().strict = true;
         enter(&mut world, "nosuchverb; echo after");
         run(&mut world);
-        assert_eq!(said(&world), ["nosuchverb: no such command; help lists them"]);
+        assert_eq!(
+            said(&world),
+            ["nosuchverb: no such command; help lists them"]
+        );
         let exits: Vec<AppExit> = world.resource_mut::<Messages<AppExit>>().drain().collect();
         assert_eq!(exits, [AppExit::error()]);
     }
