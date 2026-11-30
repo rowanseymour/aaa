@@ -62,11 +62,10 @@ pub(super) fn build(
         let size = drawer.pictures.images.get(&image)?.size_f32();
         Some((image, size))
     });
-    let [r, g, b] = label.colour;
     Some(Built {
         at: reach(&chain),
         font,
-        colour: Color::srgb(r, g, b),
+        colour: Color::srgb_from_array(label.colour),
         glyph,
         title: panel.words.title.clone(),
     })

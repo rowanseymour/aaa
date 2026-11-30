@@ -68,9 +68,8 @@ fn spawn(
     .map(|look| {
         let path = look.icon.as_deref();
         let image = path.and_then(|path| crate::ui::read_image(game, path, formats.0));
-        let [r, g, b] = look.colour;
         (
-            Color::srgb(r, g, b),
+            Color::srgb_from_array(look.colour),
             image.map(|i| images.add(i)).unwrap_or_default(),
         )
     });

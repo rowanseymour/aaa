@@ -35,11 +35,7 @@ impl Words {
     }
 }
 
-impl Default for Words {
-    fn default() -> Self {
-        Words::of(&tgdata::Strings::default())
-    }
-}
+words_default!(Words);
 
 /// The scrim a question is asked on, which goes when it's answered.
 #[derive(Component)]

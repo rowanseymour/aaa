@@ -111,11 +111,7 @@ impl Words {
     }
 }
 
-impl Default for Words {
-    fn default() -> Self {
-        Words::of(&tgdata::Strings::default())
-    }
-}
+words_default!(Words);
 
 /// The images the dialog draws.
 #[derive(Resource, Default)]
@@ -511,9 +507,7 @@ fn fill_in(
                 None => String::new(),
             },
         };
-        if text.0 != said {
-            text.0 = said;
-        }
+        text.set_if_neq(Text(said));
     }
     for (mut image, PingGlyphOf(client)) in &mut glyphs {
         let ms = seat(*client).and_then(|s| s.ping);
@@ -530,18 +524,14 @@ fn fill_in(
             image.image = mark;
         }
         let said = words.standings.get(&standing).cloned().unwrap_or_default();
-        if hint.0 != said {
-            hint.0 = said;
-        }
+        hint.set_if_neq(ui::Hint(said));
     }
     for (mut chosen, of) in &mut kick {
         let voted = match of {
             Some(KickOf(client)) => orders.kicking(*client),
             None => orders.voted(),
         };
-        if chosen.0 != voted {
-            chosen.0 = voted;
-        }
+        chosen.set_if_neq(ui::Chosen(voted));
     }
 }
 

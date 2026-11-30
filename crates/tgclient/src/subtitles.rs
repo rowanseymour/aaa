@@ -173,7 +173,6 @@ fn spawn(mut commands: Commands, loaded: Res<Loaded>, mut faces: ResMut<Assets<F
     let FontSize::Px(size) = text_font.font_size else {
         return;
     };
-    let [r, g, b] = label.colour;
     let percent = |v: f32, of: f32| Val::Percent(100.0 * v / of);
     let stage = commands
         .spawn((
@@ -208,7 +207,7 @@ fn spawn(mut commands: Commands, loaded: Res<Loaded>, mut faces: ResMut<Assets<F
         LayoutFont(size),
         Text::default(),
         text_font,
-        TextColor(Color::srgb(r, g, b)),
+        TextColor(Color::srgb_from_array(label.colour)),
         TextLayout::new(Justify::Center, LineBreak::WordBoundary),
         Visibility::Hidden,
         Pickable::IGNORE,

@@ -154,8 +154,7 @@ fn root() -> impl Bundle {
 
 /// The colour of the side with this id's banners.
 fn owner_colour(sim: &tgsim::World, owner: u32) -> Color {
-    let [r, g, b] = sim.sides.rgb(owner);
-    Color::srgb(r, g, b)
+    Color::srgb_from_array(sim.sides.rgb(owner))
 }
 
 /// Where on the view a banner over `at` is drawn, by its centre and its

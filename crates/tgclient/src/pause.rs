@@ -62,11 +62,7 @@ impl Words {
     }
 }
 
-impl Default for Words {
-    fn default() -> Self {
-        Words::of(&tgdata::Strings::default())
-    }
-}
+words_default!(Words);
 
 /// The control panel's button that opens the menu, which the hotkey files
 /// bind Escape to.

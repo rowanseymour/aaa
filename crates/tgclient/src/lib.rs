@@ -22,6 +22,18 @@
 //! own hotkeys work what they're bound to, by way of [`keys`], so the
 //! arrows, not letters, move the camera.
 
+/// Has `$words` default to what its `of` makes of no strings at all, the
+/// words it falls back on where the game lacks them.
+macro_rules! words_default {
+    ($words:ty) => {
+        impl Default for $words {
+            fn default() -> Self {
+                <$words>::of(&tgdata::Strings::default())
+            }
+        }
+    };
+}
+
 mod actions;
 mod backdrop;
 mod banner;

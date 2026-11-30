@@ -131,7 +131,7 @@ pub(crate) fn stockpile(game: &tgdata::GameData) -> Option<Id> {
 /// Takes the game's colour for what's short, and clears any preview, for
 /// either interface.
 pub fn setup(mut commands: Commands, loaded: Res<Loaded>, mut theme: ResMut<Theme>) {
-    theme.short = (loaded.game.invalid_colour()).map(|[r, g, b]| Color::srgb(r, g, b));
+    theme.short = (loaded.game.invalid_colour()).map(Color::srgb_from_array);
     commands.init_resource::<Preview>();
     commands.init_resource::<Previewing>();
 }
@@ -197,9 +197,7 @@ pub fn show(
             && hovered.get()
         {
             let said = said(&parts, about.0.as_deref());
-            if hint.0 != said {
-                hint.0 = said;
-            }
+            hint.set_if_neq(Hint(said));
         }
         paint(&mut commands, entity, children, style, parts, &mut spans);
     }

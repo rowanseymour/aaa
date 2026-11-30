@@ -238,11 +238,7 @@ impl Words {
     }
 }
 
-impl Default for Words {
-    fn default() -> Self {
-        Words::of(&tgdata::Strings::default())
-    }
-}
+words_default!(Words);
 
 /// The games found on the network, and the search for more.
 #[derive(Resource, Default)]
@@ -1012,9 +1008,7 @@ fn join(
     let left = JOIN_TIMEOUT.saturating_sub(joining.started.elapsed().as_secs());
     for mut text in &mut shown {
         let now = filled(&words.timeout, &[&left.to_string()]);
-        if text.0 != now {
-            text.0 = now;
-        }
+        text.set_if_neq(Text(now));
     }
     let fail = |commands: &mut Commands, joining: &Joining, words: String| {
         commands.entity(joining.shown).try_despawn();

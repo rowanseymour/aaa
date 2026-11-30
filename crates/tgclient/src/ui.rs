@@ -77,8 +77,7 @@ impl Theme {
     /// none.
     pub fn of(look: &tgdata::defs::ModernInterface) -> Theme {
         let default = Theme::default();
-        let colour =
-            |c: Option<[f32; 3]>, or: Color| c.map_or(or, |[r, g, b]| Color::srgb(r, g, b));
+        let colour = |c: Option<[f32; 3]>, or: Color| c.map_or(or, Color::srgb_from_array);
         Theme::from(Palette {
             tint: colour(look.tint, default.tint),
             light: colour(look.light, default.light),
@@ -554,12 +553,12 @@ pub fn load_gem(
 
 /// A side's mark: the [`Gem`] in its colour, laid out as `node`, or a
 /// block of the colour where the game has no gem.
-pub fn side_mark(gem: &Gem, [red, green, blue]: [f32; 3], node: Node) -> impl Bundle {
+pub fn side_mark(gem: &Gem, rgb: [f32; 3], node: Node) -> impl Bundle {
     (
         node,
         ImageNode {
             image: gem.0.clone().unwrap_or_default(),
-            color: Color::srgb(red, green, blue),
+            color: Color::srgb_from_array(rgb),
             ..default()
         },
         Pickable::IGNORE,

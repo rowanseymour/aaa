@@ -418,7 +418,7 @@ pub fn load(
     options: Res<crate::options::Options>,
 ) {
     let game = &loaded.game;
-    theme.key = (game.highlight_colour()).map(|[r, g, b]| Color::srgb(r, g, b));
+    theme.key = (game.highlight_colour()).map(Color::srgb_from_array);
     let hotkeys = game.hotkeys(options.hotkeys());
     let mut widgets = std::collections::HashSet::new();
     fn named(widget: &tgdata::widgets::Widget, out: &mut std::collections::HashSet<String>) {

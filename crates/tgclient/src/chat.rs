@@ -44,11 +44,7 @@ impl Words {
     }
 }
 
-impl Default for Words {
-    fn default() -> Self {
-        Words::of(&tgdata::Strings::default())
-    }
-}
+words_default!(Words);
 
 /// Who the bar sends to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -198,14 +198,13 @@ fn one(
     });
     let bar = entry.find(RECHARGE).and_then(|bar| {
         let view = bar.view.as_ref()?;
-        let [r, g, b] = view.colour;
         let fill = bar
             .parts
             .iter()
             .find(|p| p.name.eq_ignore_ascii_case(BAR))?;
         Some((
             reach(&into(at, bar)),
-            Color::srgb(r, g, b),
+            Color::srgb_from_array(view.colour),
             Shaded::of(fill),
         ))
     });
@@ -311,9 +310,7 @@ pub fn refresh(
         };
         let left = (sim.0.special_op(panel.player, button.index)).map_or(0.0, |o| o.left);
         let said = tip(&panel, op, left);
-        if hint.0 != said {
-            hint.0 = said;
-        }
+        hint.set_if_neq(Hint(said));
     }
 }
 

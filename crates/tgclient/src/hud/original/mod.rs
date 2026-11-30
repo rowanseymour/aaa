@@ -637,7 +637,7 @@ pub fn spawn(
             width: at.right - at.left,
         },
     ));
-    let colour = |c: Option<[f32; 3]>, or: Color| c.map_or(or, |[r, g, b]| Color::srgb(r, g, b));
+    let colour = |c: Option<[f32; 3]>, or: Color| c.map_or(or, Color::srgb_from_array);
     let short = colour(game.invalid_colour(), Color::srgb(1.0, 0.0, 0.0));
     let key = colour(game.highlight_colour(), Color::srgb(1.0, 1.0, 0.0));
     let shortage = named(shortage::WIDGET).map(|w| shortage::build(w, &mut drawer));
@@ -1425,9 +1425,7 @@ pub fn show_grid(
                     image.image = handle.clone();
                 }
                 // An ally's button is drawn in the ally's colour.
-                let colour = face
-                    .tint
-                    .map_or(Color::WHITE, |[r, g, b]| Color::srgb(r, g, b));
+                let colour = face.tint.map_or(Color::WHITE, Color::srgb_from_array);
                 if image.color != colour {
                     image.color = colour;
                 }

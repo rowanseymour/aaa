@@ -42,11 +42,10 @@ pub(super) fn build(
     chain.push(Step::Into(label.bounds));
     let font = label.font.clone().unwrap_or(PLAIN.into());
     letters.read(drawer.pictures.game, faces, &font);
-    let [r, g, b] = label.colour;
     Some(Built {
         at: reach(&chain),
         font,
-        colour: Color::srgb(r, g, b),
+        colour: Color::srgb_from_array(label.colour),
         which,
     })
 }

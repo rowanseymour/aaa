@@ -416,9 +416,7 @@ pub fn tips(
         let assigned = strip.0[n] != Shown::Unassigned;
         let says = tip(said, key, n, assigned);
         marked.set_if_neq(title.clone());
-        if hint.0 != says {
-            hint.0 = says;
-        }
+        hint.set_if_neq(Hint(says));
     }
 }
 
