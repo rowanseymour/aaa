@@ -420,33 +420,12 @@ impl World {
         true
     }
 
-    /// Sends an aircraft in to drop `organization` at `to` for `player`
-    /// with no building behind it, coming in from the edge farthest from
-    /// there; false for an organization nothing flies.
-    pub(crate) fn fly_in(
-        &mut self,
-        player: u32,
-        organization: tgmap::Organization,
-        to: [f32; 2],
-    ) -> bool {
+    /// Sends an aircraft in to drop `cargo` at `to` for `player` with no
+    /// building behind it, coming in from the edge farthest from there;
+    /// false for cargo nothing flies.
+    pub(crate) fn fly_in(&mut self, player: u32, cargo: Cargo, to: [f32; 2]) -> bool {
         let entry = self.farthest_edge(to);
         let facing = crate::summons::FACING;
-        let cargo = Cargo::Organization(Box::new(organization));
-        (self.airlift(player, cargo, entry, to, facing, None)).is_some()
-    }
-
-    /// Sends an aircraft in to drop `building` at `to` for `player`, coming
-    /// in from the edge farthest from there; false for a building nothing
-    /// flies.
-    pub(crate) fn fly_in_building(
-        &mut self,
-        player: u32,
-        building: tgmap::Building,
-        to: [f32; 2],
-    ) -> bool {
-        let entry = self.farthest_edge(to);
-        let facing = crate::summons::FACING;
-        let cargo = Cargo::Building(Box::new(building));
         (self.airlift(player, cargo, entry, to, facing, None)).is_some()
     }
 
@@ -727,11 +706,7 @@ impl World {
             delivery.flown += delivery.ramp.fly();
             delivery.held = delivery.held.map(|h| h + TICK);
             delivery.previous = delivery.position;
-            let (flown, [lx, ly]) = (delivery.flown, delivery.line);
-            delivery.position = [
-                delivery.entry[0] + lx * flown,
-                delivery.entry[1] + ly * flown,
-            ];
+            delivery.position = delivery.drop_point(0.0);
             if let Some(past) = delivery.due(members) {
                 let pace = delivery.ramp.speed();
                 self.release(d, past);
@@ -782,11 +757,11 @@ impl World {
     /// of where the tick has it, putting its organization on the map with the
     /// first.
     fn release(&mut self, d: usize, past: f32) {
-        if let Some(Cargo::Building(_)) = self.deliveries[d].cargo {
-            self.release_building(d, past);
-            return;
+        let cargo = self.deliveries[d].cargo.take();
+        if let Some(Cargo::Building(building)) = cargo {
+            return self.release_building(d, *building, past);
         }
-        if let Some(Cargo::Organization(mut cargo)) = self.deliveries[d].cargo.take() {
+        if let Some(Cargo::Organization(mut cargo)) = cargo {
             let delivery = &self.deliveries[d];
             let (target, line, hq) = (delivery.target, delivery.line, delivery.hq);
             cargo.owner = delivery.owner;
@@ -842,13 +817,10 @@ impl World {
         }
     }
 
-    /// Lets go the building the delivery at `d` brings, `past` short of
-    /// where the tick has it: on the map from here, in nothing's way until
-    /// it's down.
-    fn release_building(&mut self, d: usize, past: f32) {
-        let Some(Cargo::Building(mut building)) = self.deliveries[d].cargo.take() else {
-            return;
-        };
+    /// Lets go `building`, which the delivery at `d` brings, `past` short
+    /// of where the tick has it: on the map from here, in nothing's way
+    /// until it's down.
+    fn release_building(&mut self, d: usize, mut building: tgmap::Building, past: f32) {
         let delivery = &mut self.deliveries[d];
         delivery.released += 1;
         let (line, at) = (delivery.line, delivery.drop_point(past));
@@ -856,7 +828,7 @@ impl World {
         (building.owner, building.position, building.facing) = (self.deliveries[d].owner, at, line);
         let footprint = building.obstacle.take();
         let b = self.buildings.len();
-        self.add_buildings(&[*building]);
+        self.add_buildings(&[building]);
         // Its zone waits for its own beat.
         self.buildings[b].supply.judged = true;
         self.buildings[b].descent = Some(Descent::new(from, at, lands));

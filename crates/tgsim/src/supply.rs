@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use tgmap::{Id, Operation, Supply, SupplyEffect, Tile, Weapon, Zone};
 
+use crate::delivery::Cargo;
 use crate::targets::Thing;
 use crate::{
     Building, Held, Piece, Refused, Relation, SECOND, State, Target, World, deploy_point, distance,
@@ -152,7 +153,7 @@ impl World {
                 dropped.owner = player;
                 dropped.facing = crate::summons::FACING;
                 if self.rules.airlifts.contains_key(&template) {
-                    self.fly_in_building(player, dropped, to);
+                    self.fly_in(player, Cargo::Building(Box::new(dropped)), to);
                 } else {
                     // Put down at once, for one nothing flies.
                     dropped.position = to;
@@ -332,8 +333,14 @@ impl World {
     /// Whether a zone of another building of its side or an ally's covers
     /// the building at `b`, wherever that zone's supply comes from.
     fn covered(&self, b: usize) -> bool {
+        self.covering(b).next().is_some()
+    }
+
+    /// The other buildings of the building at `b`'s side or an ally's whose
+    /// zones cover it.
+    fn covering(&self, b: usize) -> impl Iterator<Item = usize> + '_ {
         let owner = self.buildings[b].owner;
-        (0..self.buildings.len()).any(|p| {
+        (0..self.buildings.len()).filter(move |&p| {
             let other = &self.buildings[p];
             let zone = other.supply.zone.as_ref();
             p != b
@@ -349,12 +356,8 @@ impl World {
     /// on.
     fn reached(&self, b: usize, seen: &mut Vec<usize>) -> bool {
         seen.push(b);
-        let owner = self.buildings[b].owner;
-        (0..self.buildings.len()).any(|p| {
-            let other = &self.buildings[p];
-            let covers =
-                (other.supply.zone.as_ref()).is_some_and(|z| self.in_zone(z, Target::Building(b)));
-            if seen.contains(&p) || !covers || !self.shares_supply(owner, other.owner) {
+        self.covering(b).any(|p| {
+            if seen.contains(&p) {
                 return false;
             }
             match self.supply_of(p) {

@@ -402,21 +402,17 @@ impl World {
     /// sends out units of its own.
     fn guard_zones(&self, r: usize) -> Vec<([f32; 2], f32)> {
         let zones = &self.rules.guard_zones;
-        let units = (0..self.units.len())
-            .filter(|&u| self.units[u].alive())
-            .map(Target::Unit);
-        let buildings = (0..self.buildings.len())
-            .filter(|&b| self.buildings[b].standing())
-            .map(Target::Building);
+        let units = (self.units.iter()).filter(|unit| unit.alive()).map(|unit| {
+            let piece = Piece::Organization(unit.organization);
+            (&unit.template, piece, unit.position)
+        });
+        let buildings = (self.buildings.iter().enumerate())
+            .filter(|(_, building)| building.standing())
+            .map(|(b, building)| (&building.template, Piece::Building(b), building.position));
         (units.chain(buildings))
-            .filter_map(|t| {
-                let template = match t {
-                    Target::Unit(u) => &self.units[u].template,
-                    Target::Building(b) => &self.buildings[b].template,
-                };
+            .filter_map(|(template, piece, at)| {
                 let range = *zones.get(template)?;
-                self.hostile(r, self.piece(t))
-                    .then(|| (self.position(t), range))
+                self.hostile(r, piece).then_some((at, range))
             })
             .collect()
     }
@@ -435,87 +431,96 @@ impl World {
                 building.supply.zone.is_some() && self.shares_supply(owner, building.owner)
             })
             .collect();
-        let mut ways: Vec<f32> = Vec::new();
-        for _ in 0..rules.random_candidates {
-            ways.push(self.chance() * TAU);
-        }
+        let mut ways: Vec<f32> = (0..rules.random_candidates)
+            .map(|_| self.chance() * TAU)
+            .collect();
         let swing = rules.supply_zone_max_angle_delta.to_radians();
         for &b in &providers {
             let [x, y] = self.buildings[b].position;
             let toward = libm::atan2f(y - here[1], x - here[0]);
-            for _ in 0..rules.supply_zone_candidates {
-                ways.push(toward + (self.chance() * 2.0 - 1.0) * swing);
-            }
+            ways.extend(
+                (0..rules.supply_zone_candidates)
+                    .map(|_| toward + (self.chance() * 2.0 - 1.0) * swing),
+            );
         }
         let size = self.pathing.size();
-        let mut points = Vec::new();
-        for way in ways {
-            let length = reach + self.chance() * rules.max_distance_delta;
-            let (sin, cos) = libm::sincosf(way);
-            let length = edge_cut(here, [cos, sin], length, size);
-            // Kept a tile in, so the edge's own tiles count as on the map.
-            let point = self
-                .pathing
-                .inside([here[0] + cos * length, here[1] + sin * length]);
-            let fuzz = self.chance() * rules.fuzziness;
-            points.push((point, fuzz));
-        }
-        let domain = self.leader_domain(r);
-        let engagers: Vec<usize> = self.engagers(r).collect();
-        let enemies: Vec<usize> = (self.remaining_organizations())
-            .filter(|&e| self.hostile(r, Piece::Organization(e)))
+        let points: Vec<([f32; 2], f32)> = (ways.into_iter())
+            .map(|way| {
+                let length = reach + self.chance() * rules.max_distance_delta;
+                let (sin, cos) = libm::sincosf(way);
+                let length = edge_cut(here, [cos, sin], length, size);
+                // Kept a tile in, so the edge's own tiles count as on the map.
+                let point = self
+                    .pathing
+                    .inside([here[0] + cos * length, here[1] + sin * length]);
+                let fuzz = self.chance() * rules.fuzziness;
+                (point, fuzz)
+            })
             .collect();
-        let guarded = self.guard_zones(r);
-        let score = |w: &World, point: [f32; 2], fuzz: f32| {
-            let mut score = rules.base_value;
-            if !engagers.is_empty() {
-                let each = engagers.iter().map(|&e| {
-                    let there = w.centre(e);
-                    let angle = angle_between(
-                        [there[0] - here[0], there[1] - here[1]],
-                        [point[0] - here[0], point[1] - here[1]],
-                    );
-                    let off = distance(there, point).min(rules.factor_enemy_dist_cap);
-                    angle * rules.factor_enemy_angle + off * rules.factor_enemy_dist
-                });
-                score += each.sum::<f32>() / engagers.len() as f32;
-            }
-            let moved = distance(here, point).min(rules.factor_moved_dist_cap);
-            score -= moved * rules.factor_moved_dist;
-            let controlled = enemies.iter().any(|&e| {
-                let reach = w.organizations[e].control(&w.rules.guard_rules);
-                distance(w.centre(e), point) < reach
-            });
-            if controlled {
-                score -= rules.penalty_enemy_zoc;
-            }
-            if guarded
-                .iter()
-                .any(|&(at, range)| distance(at, point) < range)
-            {
-                score -= rules.penalty_enemy_zog;
-            }
-            if w.supplied(owner, point) {
-                score += rules.bonus_friendly_zos;
-            }
-            let reaching = providers.iter().filter(|&&b| {
-                (w.buildings[b].supply.zone.as_ref()).is_some_and(|z| z.holds(point))
-            });
-            score += rules.bonus_supply_in_range * reaching.count() as f32;
-            let nearest = (providers.iter())
-                .map(|&b| distance(w.buildings[b].position, point))
-                .min_by(f32::total_cmp);
-            if let Some(d) = nearest {
-                score -= d.min(rules.factor_supply_dist_cap) * rules.factor_supply_dist;
-            }
-            score + fuzz
+        let domain = self.leader_domain(r);
+        let from = Rout {
+            here,
+            owner,
+            engagers: self.engagers(r).collect(),
+            enemies: (self.remaining_organizations())
+                .filter(|&e| self.hostile(r, Piece::Organization(e)))
+                .collect(),
+            guarded: self.guard_zones(r),
+            providers,
         };
         points
             .into_iter()
             .filter(|&(point, _)| path::reaches(&self.pathing, domain, here, point))
-            .map(|(point, fuzz)| (point, score(self, point, fuzz)))
+            .map(|(point, fuzz)| (point, self.rout_score(&from, point) + fuzz))
             .max_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(point, _)| point)
+    }
+
+    /// How good `point` is for an organization routing as `from` has it to
+    /// run to, before its fuzz.
+    fn rout_score(&self, from: &Rout, point: [f32; 2]) -> f32 {
+        let rules = self.rules.morale_rules.rout;
+        let here = from.here;
+        let mut score = rules.base_value;
+        if !from.engagers.is_empty() {
+            let each = from.engagers.iter().map(|&e| {
+                let there = self.centre(e);
+                let angle = angle_between(
+                    [there[0] - here[0], there[1] - here[1]],
+                    [point[0] - here[0], point[1] - here[1]],
+                );
+                let off = distance(there, point).min(rules.factor_enemy_dist_cap);
+                angle * rules.factor_enemy_angle + off * rules.factor_enemy_dist
+            });
+            score += each.sum::<f32>() / from.engagers.len() as f32;
+        }
+        let moved = distance(here, point).min(rules.factor_moved_dist_cap);
+        score -= moved * rules.factor_moved_dist;
+        let controlled = from.enemies.iter().any(|&e| {
+            let reach = self.organizations[e].control(&self.rules.guard_rules);
+            distance(self.centre(e), point) < reach
+        });
+        if controlled {
+            score -= rules.penalty_enemy_zoc;
+        }
+        if (from.guarded.iter()).any(|&(at, range)| distance(at, point) < range) {
+            score -= rules.penalty_enemy_zog;
+        }
+        if self.supplied(from.owner, point) {
+            score += rules.bonus_friendly_zos;
+        }
+        let reaching = from
+            .providers
+            .iter()
+            .filter(|&&b| (self.buildings[b].supply.zone.as_ref()).is_some_and(|z| z.holds(point)));
+        score += rules.bonus_supply_in_range * reaching.count() as f32;
+        let nearest = (from.providers.iter())
+            .map(|&b| distance(self.buildings[b].position, point))
+            .min_by(f32::total_cmp);
+        if let Some(d) = nearest {
+            score -= d.min(rules.factor_supply_dist_cap) * rules.factor_supply_dist;
+        }
+        score
     }
 
     /// What the organization at `r`'s leader moves over, or its first
@@ -706,6 +711,22 @@ impl World {
             false => Err(Refused::Unable),
         }
     }
+}
+
+/// What an organization weighs its rout points by, gathered once for all
+/// of them.
+struct Rout {
+    /// Its centre, where it runs from.
+    here: [f32; 2],
+    owner: u32,
+    /// The organizations engaging it.
+    engagers: Vec<usize>,
+    /// The organizations hostile to it.
+    enemies: Vec<usize>,
+    /// Its enemies' guard zones, as where each is and how far it reaches.
+    guarded: Vec<([f32; 2], f32)>,
+    /// The buildings of its side or an ally's laying supply zones.
+    providers: Vec<usize>,
 }
 
 /// How far from `from` along the unit vector `way` a point `length` away

@@ -130,11 +130,12 @@ impl World {
             .collect()
     }
 
-    /// Whether some member of the organization at `r` could take a bombard
-    /// order on `b`: one that can't move only from where it stands.
-    fn bombardable(&self, r: usize, b: Bombardment) -> bool {
+    /// Whether some member of the organization at `r` could shell `b`:
+    /// from where it stands, or, when `closing`, from wherever one that
+    /// can move gets to.
+    fn bombardable(&self, r: usize, b: Bombardment, closing: bool) -> bool {
         self.survivors(r).any(|u| {
-            let moves = self.units[u].speed_max > 0.0;
+            let moves = closing && self.units[u].speed_max > 0.0;
             self.shell_aim(u, b).is_some_and(|aimed| {
                 (self.shelling_weapons(u, aimed).iter()).any(|&(_, near)| moves || near)
             })
@@ -142,24 +143,16 @@ impl World {
     }
 
     /// Whether some member of the organization at `r` could take a bombard
-    /// order on `target` where it is now.
+    /// order on `target` where it is now: one that can't move only from
+    /// where it stands.
     pub fn could_bombard(&self, r: usize, target: Shelled) -> bool {
-        let spot = self.spot(target);
-        self.bombardable(r, Bombardment { target, spot })
+        self.bombardable(r, self.bombardment(target), true)
     }
 
     /// Whether some member of the organization at `r` is already in reach
     /// to shell `target` where it stands.
     pub(crate) fn bombards_from_here(&self, r: usize, target: Shelled) -> bool {
-        let b = Bombardment {
-            target,
-            spot: self.spot(target),
-        };
-        self.survivors(r).any(|u| {
-            self.shell_aim(u, b).is_some_and(|aimed| {
-                (self.shelling_weapons(u, aimed).iter()).any(|&(_, near)| near)
-            })
-        })
+        self.bombardable(r, self.bombardment(target), false)
     }
 
     /// Whether `player` may have the organization at `r` bombard `target`.
@@ -179,10 +172,17 @@ impl World {
                 b < self.buildings.len() && self.fighter(Target::Building(b)).is_some()
             }
         };
-        let spot = alive.then(|| self.spot(target));
-        match spot.is_some_and(|spot| self.bombardable(r, Bombardment { target, spot })) {
+        match alive && self.could_bombard(r, target) {
             true => Ok(()),
             false => Err(Refused::Unable),
+        }
+    }
+
+    /// A bombard order on `target` where it is now.
+    fn bombardment(&self, target: Shelled) -> Bombardment {
+        Bombardment {
+            target,
+            spot: self.spot(target),
         }
     }
 
@@ -207,11 +207,11 @@ impl World {
         {
             return Ok(());
         }
-        let spot = self.spot(target);
+        let bombardment = self.bombardment(target);
         let here = self.standing_point(r);
         let organization = &mut self.organizations[r];
         organization.take_order(Order::Move);
-        organization.bombard = Some(Bombardment { target, spot });
+        organization.bombard = Some(bombardment);
         organization.bombarding = true;
         // Those that can't bombard go to their places and stand.
         if organization.engaged.is_empty() {
@@ -243,12 +243,8 @@ impl World {
     /// spot is out of its side's sight.
     fn shelled_now(&self, r: usize, b: Bombardment) -> Result<Bombardment, Ended> {
         let owner = self.organizations[r].owner;
-        let spot_seen = || self.seen(owner, b.spot) == Seen::Visible;
-        let at_spot = Bombardment {
-            target: Shelled::Place(b.spot),
-            spot: b.spot,
-        };
-        let t = match b.target {
+        let at_spot = self.bombardment(Shelled::Place(b.spot));
+        match b.target {
             Shelled::Place(_) => return Ok(b),
             Shelled::Thing(Piece::Organization(e)) => {
                 if self.destroyed(e) {
@@ -257,22 +253,22 @@ impl World {
                 if !self.survivors(e).any(|u| self.sees_unit(owner, u)) {
                     return Err(Ended::LostInFog);
                 }
-                return self.can_shell(r, b).then_some(b).ok_or(Ended::Done);
             }
-            Shelled::Thing(Piece::Building(x)) => x,
-        };
-        let building = &self.buildings[t];
-        if matches!(building.state, State::Destroyed(_)) {
-            return Err(Ended::Done);
-        }
-        if building.gone() {
-            return match spot_seen() {
-                true => Err(Ended::Done),
-                false => Ok(at_spot),
-            };
-        }
-        if !self.sees_building(owner, t) {
-            return Ok(at_spot);
+            Shelled::Thing(Piece::Building(x)) => {
+                let building = &self.buildings[x];
+                if matches!(building.state, State::Destroyed(_)) {
+                    return Err(Ended::Done);
+                }
+                if building.gone() {
+                    return match self.seen(owner, b.spot) == Seen::Visible {
+                        true => Err(Ended::Done),
+                        false => Ok(at_spot),
+                    };
+                }
+                if !self.sees_building(owner, x) {
+                    return Ok(at_spot);
+                }
+            }
         }
         self.can_shell(r, b).then_some(b).ok_or(Ended::Done)
     }
@@ -320,11 +316,12 @@ impl World {
     fn close_on(&mut self, u: usize, b: Bombardment) -> bool {
         let unit = &self.units[u];
         let weapons = (self.shell_aim(u, b)).map_or(Vec::new(), |a| self.shelling_weapons(u, a));
-        if weapons.is_empty() || (unit.speed_max <= 0.0 && !weapons.iter().any(|&(_, n)| n)) {
+        let near = weapons.iter().any(|&(_, n)| n);
+        if weapons.is_empty() || (unit.speed_max <= 0.0 && !near) {
             self.units[u].shelling = None;
             return true;
         }
-        if weapons.iter().any(|&(_, near)| near) {
+        if near {
             return true;
         }
         // One on its way is left to get there; one stopped short is sent
