@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <!-- Veteran: two gold chevrons, in a light diamond. -->
-  <polygon fill="none" stroke="#1c1a10" stroke-width="4.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <polygon fill="none" stroke="#1c1a10" stroke-width="3.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
   <polygon fill="none" stroke="#ecebe2" stroke-width="2" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
-  <g stroke="#1c1a10" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke" fill="#e6b52f">
+  <g stroke="#1c1a10" stroke-width="1.5" stroke-linejoin="round" paint-order="stroke" fill="#e6b52f">
     <path d="M18,24.5 L32,16.5 L46,24.5 L46,31.5 L32,23.5 L18,31.5 Z"/>
     <path d="M18,35 L32,27 L46,35 L46,42 L32,34 L18,42 Z"/>
   </g>

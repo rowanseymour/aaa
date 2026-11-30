@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <!-- Exhausted: a drooping helmet, sweating, over a light diamond. -->
-  <polygon fill="none" stroke="#1c1a10" stroke-width="4.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <polygon fill="none" stroke="#1c1a10" stroke-width="3.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
   <polygon fill="none" stroke="#ecebe2" stroke-width="2" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
-  <g stroke="#1c1a10" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke">
+  <g stroke="#1c1a10" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke">
     <path fill="#5f6a3c" d="M14,40 Q15,24 31,23 Q46,23 49,38 Z" transform="rotate(12 32 34)"/>
     <path fill="#5f6a3c" d="M10,43 L53,41 L52,45 L11,47 Z" transform="rotate(12 32 34)"/>
     <path fill="#7cc0e8" d="M46,14 Q50,20 50,22 A4,4 0 0 1 42,22 Q42,20 46,14 Z"/>

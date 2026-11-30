@@ -1,11 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- Infantry: a soldier's helmet and shoulders, over a light diamond. -->
-  <polygon fill="none" stroke="#1c1a10" stroke-width="4.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <!-- Infantry: a soldier advancing with rifle, from the side, over a light diamond. -->
+  <polygon fill="none" stroke="#1c1a10" stroke-width="3.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
   <polygon fill="none" stroke="#ecebe2" stroke-width="2" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
-  <g stroke="#1c1a10" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke">
-    <path fill="#6f7a4a" d="M15,52 Q15,40 32,40 Q49,40 49,52 Z"/>
-    <path fill="#d9a77c" d="M25,30 L39,30 L38,40 Q32,44 26,40 Z"/>
-    <path fill="#5f6a3c" d="M18,30 Q18,14 32,14 Q46,14 46,30 Z"/>
+  <g stroke="#1c1a10" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke">
+    <path fill="#5f6a3c" d="M25,35 L31,37 L23,52 L17,51 Z"/>
+    <path fill="#6f7a4a" d="M29,37 L35,36 L42,45 L41,53 L36,53 L36,47 Z"/>
+    <path fill="#6f7a4a" d="M30,22 L40,21 L36,38 L25,37 Z"/>
+    <path fill="#b48a66" d="M33,16 L40,16 L39.5,21 L34,21 Z"/>
+    <path fill="#5f6a3c" d="M30,16.5 Q30,9 36,9 Q42,9 42,16.5 Z"/>
+    <path fill="#6b4a2c" d="M22,36 L31,31 L33,34.5 L24,39 Z"/>
+    <path fill="#3a382e" d="M31,31.5 L50,21.5 L51,23.5 L32.5,34 Z"/>
+    <path fill="#6f7a4a" d="M36,22 L41,22 L45,29 L41,31 Z"/>
   </g>
-  <path d="M22,24 Q24,18 31,17" stroke="#8a9560" stroke-width="2" fill="none" stroke-linecap="round"/>
+  <path d="M28,16.5 L44,16.5" stroke="#1c1a10" stroke-width="1.5" stroke-linecap="round"/>
 </svg>

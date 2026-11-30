@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <!-- Regrouping: four arrows drawing in on a gold dot, over a light diamond. -->
-  <polygon fill="none" stroke="#1c1a10" stroke-width="4.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <polygon fill="none" stroke="#1c1a10" stroke-width="3.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
   <polygon fill="none" stroke="#ecebe2" stroke-width="2" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
-  <g stroke="#1c1a10" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke" fill="#f7d35a">
+  <g stroke="#1c1a10" stroke-width="1.5" stroke-linejoin="round" paint-order="stroke" fill="#f7d35a">
     <path d="M32,9 L36,9 L36,17 L40,17 L32,25 L24,17 L28,17 L28,9 Z"/>
     <path d="M32,55 L36,55 L36,47 L40,47 L32,39 L24,47 L28,47 L28,55 Z"/>
     <path d="M9,32 L9,36 L17,36 L17,40 L25,32 L17,24 L17,28 L9,28 Z"/>

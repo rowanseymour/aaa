@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <!-- A gold medal on a striped ribbon. -->
-  <g stroke="#1c1a10" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke">
+  <g stroke="#1c1a10" stroke-width="1.5" stroke-linejoin="round" paint-order="stroke">
     <path fill="#b8322a" d="M17,3 L47,3 L40,30 L24,30 Z"/>
     <circle fill="#e6b52f" cx="32" cy="45" r="16"/>
   </g>
