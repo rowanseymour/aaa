@@ -1090,7 +1090,10 @@ fn an_attack_flare_on_a_building_has_it_bombarded() {
     let mut ego = likes_houses();
     ego.goal_engine.combat.attack_commit_distance = 0;
     // Out of any fight, the house isn't worth shelling.
-    ego.goal_engine.combat.bombardement.unengaged_target_multiplier = 0.0;
+    ego.goal_engine
+        .combat
+        .bombardement
+        .unengaged_target_multiplier = 0.0;
     let shell = Command::Bombard {
         organization: 0,
         target: Shelled::Thing(Piece::Building(0)),
