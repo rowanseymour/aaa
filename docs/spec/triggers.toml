@@ -235,7 +235,7 @@ text = '''`kingdom_finishes_construction_on_actor` (`ma_kingdom`, `ma_actor_data
 [[topic.rule]]
 id = "kingdom-recruits-actor"
 tags = ["code"]
-text = '''`kingdom_recruits_actor` (`ma_kingdom`, `ma_actor_data`): that side recruited something of that template (a regiment such as `regiment_rus_infantry`, or a truck such as `rus_truck_ammo`): heard once per recruit, when the recruit is made. For one that arrives by transport that's when the transport is made and sets off, not when it lands: the delivery isn't heard again, and a recruit whose transport can't be made (and is refunded) isn't heard at all. Things made by triggers don't count. No event thing.'''
+text = '''`kingdom_recruits_actor` (`ma_kingdom`, `ma_actor_data`): that side recruited something of that template (a regiment such as `regiment_rus_infantry`, a truck such as `rus_truck_ammo`, or a Kohan II company recruited at a settlement, by its company template): heard once per recruit, when the recruit is made. For one that arrives by transport that's when the transport is made and sets off, not when it lands: the delivery isn't heard again, and a recruit whose transport can't be made (and is refunded) isn't heard at all. Things made by triggers don't count. No event thing.'''
 
 [[topic.rule]]
 id = "event-script-heard"

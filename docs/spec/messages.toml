@@ -261,7 +261,7 @@ title = "Production lines"
 [[topic.rule]]
 id = "commissioned-lines"
 tags = ["code", "game"]
-text = '''When a building finishes putting something out, its owner is told what came out, by the thing's name (Names in lines): "%s commissioned" (`company_commissioned`) for a regiment, whatever recruits it (a Division HQ from the Corps HQ, infantry from a Division HQ), and "%s recruited" (`company_recruited`) for anything sent by transport, regiments included ([deliveries](deliveries.toml#the-order)), and for a single unit that isn't a regiment, such as a supply or depot truck.'''
+text = '''When a building finishes putting something out, its owner is told what came out, by the thing's name (Names in lines): "%s commissioned" (`company_commissioned`) for a regiment, whatever recruits it (a Division HQ from the Corps HQ, infantry from a Division HQ, a company from a Kohan II settlement), and "%s recruited" (`company_recruited`) for anything sent by transport, regiments included ([deliveries](deliveries.toml#the-order)), and for a single unit that isn't a regiment, such as a supply or depot truck.'''
 
 [[topic.rule]]
 id = "commissioned-location"

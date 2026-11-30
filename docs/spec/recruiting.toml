@@ -209,8 +209,8 @@ Kohan II: there's no queue and no recruit time (`recruit_time` is 0, and nothing
 
 [[topic.rule]]
 id = "company-fills-in"
-tags = ["code", "guess"]
-text = '''Kohan II: the company is made with only its captain and any hero named in the design; its other positions fill in over the next seconds ([companies](companies.toml#a-new-companys-positions)). The side is told `company_commissioned` ("%s commissioned").'''
+tags = ["code"]
+text = '''Kohan II: the company is made with only its captain and any hero named in the design; its other positions fill in afterwards ([companies](companies.toml#a-new-companys-positions)).'''
 
 [[topic]]
 title = "Where a recruit appears"
@@ -282,6 +282,25 @@ text = '''If the recruiter has a rally point (`set_rally_point`, "Set Rally Poin
 id = "settlement-rally-point"
 tags = ["code"]
 text = '''Kohan II: a settlement can have one. Set Rally Point is offered whenever its Recruit command is, so not while it's under siege, and like Recruit it shows when the settlement's centre is selected. Every company recruited there then moves to it. Denizen companies coming out of its buildings don't.'''
+
+[[topic]]
+title = "Arriving"
+under = "Where a recruit appears"
+
+[[topic.rule]]
+id = "arrival-same-everywhere"
+tags = ["code"]
+text = '''
+A Kohan II company recruited at a settlement arrives exactly as a regiment recruited at an AA building does; only how it's placed (above) and the lack of a queue differ. Once it's on the map:
+- it moves to the recruiter's rally point if there is one (Rally point, above), not to any other place;
+- its side is told "%s commissioned" (`company_commissioned`), as for any regiment ([messages](messages.toml#production-lines));
+- it's heard by `kingdom_recruits_actor` under the company's template, on the tick it's made ([triggers](triggers.toml#kingdom-recruits-actor)).
+'''
+
+[[topic.rule]]
+id = "recruit-hq"
+tags = ["code", "data"]
+text = '''A recruit belongs to an HQ only when the thing that recruited it is an HQ (has an `HQComponent`), and then to that HQ ([supply](supply.toml#recruiting-attaches)). Recruited anywhere else, it arrives with no HQ. No Kohan II definition has an `HQComponent`, so nothing in Kohan II is an HQ: a company recruited at a settlement, like every other Kohan II company, belongs to none.'''
 
 [[open]]
 q = '''Where do the members of a regiment that comes complete (AA's) stand when it appears: in formation around the leader's spot?'''
