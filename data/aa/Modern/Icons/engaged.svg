@@ -1,12 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- Engaged: two rifles crossed, over a light diamond. -->
+  <!-- Engaged: two swords crossed, over a light diamond. -->
   <polygon fill="none" stroke="#1c1a10" stroke-width="4.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
   <polygon fill="none" stroke="#ecebe2" stroke-width="2" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
   <g stroke="#1c1a10" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke">
-    <path fill="#7a5a3a" d="M14,47 L19,52 L26,45 L21,40 Z"/>
-    <path fill="#5a6470" d="M21,40 L26,45 L50,21 L45,16 Z"/>
-    <path fill="#7a5a3a" d="M50,47 L45,52 L38,45 L43,40 Z"/>
-    <path fill="#5a6470" d="M43,40 L38,45 L14,21 L19,16 Z"/>
+    <path fill="#d6d9dc" d="M14,11 L21,14 L45,38 L42,41 L18,17 Z"/>
+    <path fill="#e6b52f" d="M38,45 L45,38 L48,41 L41,48 Z"/>
+    <path fill="#5a4630" d="M44,44 L47,47 L50,50 L47,53 L41,47 Z"/>
+    <path fill="#d6d9dc" d="M50,11 L43,14 L19,38 L22,41 L46,17 Z"/>
+    <path fill="#e6b52f" d="M26,45 L19,38 L16,41 L23,48 Z"/>
+    <path fill="#5a4630" d="M20,44 L17,47 L14,50 L17,53 L23,47 Z"/>
   </g>
-  <g stroke="#ecebe2" stroke-width="2" stroke-linecap="round"><path d="M45,16 L50,11"/><path d="M19,16 L14,11"/></g>
 </svg>

@@ -1,10 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- Chasing: an arrow hard after a target, over a light diamond. -->
+  <!-- Chasing: a green soldier running after a red one, over a light diamond. -->
   <polygon fill="none" stroke="#1c1a10" stroke-width="4.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
   <polygon fill="none" stroke="#ecebe2" stroke-width="2" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
   <g stroke="#1c1a10" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke">
-    <path fill="#f7d35a" d="M8,29 L28,29 L28,22 L40,32 L28,42 L28,35 L8,35 Z"/>
-    <circle fill="#ecebe2" cx="49" cy="32" r="9"/>
-    <circle fill="#d8402e" cx="49" cy="32" r="5"/>
+    <g transform="translate(0 16) scale(0.82)">
+      <circle fill="#5fae3c" cx="26" cy="12" r="5"/>
+      <path fill="none" stroke="#5fae3c" stroke-width="5" d="M25,19 L21,32 M23,24 L32,22 M23,24 L14,28 M21,32 L29,41 L27,50 M21,32 L14,40 L7,39"/>
+    </g>
+    <g transform="translate(29 8) scale(0.82)">
+      <circle fill="#d8402e" cx="26" cy="12" r="5"/>
+      <path fill="none" stroke="#d8402e" stroke-width="5" d="M25,19 L21,32 M23,24 L32,22 M23,24 L14,28 M21,32 L29,41 L27,50 M21,32 L14,40 L7,39"/>
+    </g>
   </g>
 </svg>
