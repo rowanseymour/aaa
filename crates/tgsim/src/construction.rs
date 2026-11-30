@@ -11,8 +11,8 @@ use crate::supply::on_beat;
 use crate::targets::User;
 use crate::triggers::Happening;
 use crate::{
-    Build, CONTACT, Notice, Order, PURSUIT_DRIFT, PURSUIT_REACH, Piece, Refused, State, Target,
-    World, squared_distance, ticks_in, within,
+    Build, CONTACT, Notice, Order, PURSUIT_DRIFT, Piece, Refused, State, Target, World,
+    squared_distance, ticks_in, within,
 };
 
 /// How near full health counts as full, against rounding.
@@ -265,9 +265,7 @@ impl World {
     /// is within its control zone, giving up once it's got as near as it
     /// can short of it.
     fn close_on_site(&mut self, r: usize, build: Build) {
-        let reach = self.organizations[r].control(&self.rules.guard_rules);
-        let zone = self.pathing.zone(self.centre(r), reach);
-        if zone.holds(build.at) {
+        if self.control_zone(r).holds(build.at) {
             self.start_site(r, build);
         } else if !self.underway(r) {
             self.organizations[r].build = None;
@@ -281,8 +279,7 @@ impl World {
             return false;
         }
         let (here, there) = (self.centre(r), self.middle(piece));
-        let reach = PURSUIT_REACH * self.organizations[r].control(&self.rules.guard_rules);
-        if within(here, there, reach) || !on_beat(self.ticks, r) {
+        if within(here, there, self.reach_of(r)) || !on_beat(self.ticks, r) {
             return true;
         }
         // What's still flying in goes where its delivery takes it.
@@ -399,8 +396,9 @@ impl World {
         else {
             return false;
         };
-        let reach = PURSUIT_REACH * organization.control(&self.rules.guard_rules);
-        if !within(self.centre(r), self.middle(piece), reach) || !self.with_organization(u) {
+        if !within(self.centre(r), self.middle(piece), self.reach_of(r))
+            || !self.with_organization(u)
+        {
             return false;
         }
         let Some(t) = self.mend_target(r, piece) else {

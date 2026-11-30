@@ -662,6 +662,19 @@ pub(crate) fn next_chance(rng: &mut u64) -> f32 {
     ((z ^ (z >> 31)) >> 40) as f32 / (1u64 << 24) as f32
 }
 
+/// The item of `items` that `chance`, from 0 up to 1, lands on with each
+/// given a share by its weight; the last where rounding leaves it short.
+fn pick_weighted<T>(items: &[T], weight: impl Fn(&T) -> f32, chance: f32) -> Option<&T> {
+    let total: f32 = items.iter().map(|i| weight(i).max(0.0)).sum();
+    let mut at = chance * total;
+    (items.iter())
+        .find(|i| {
+            at -= weight(i).max(0.0);
+            at < 0.0
+        })
+        .or(items.last())
+}
+
 /// A move given to a standing organization, waiting for its next look.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pending {
@@ -849,6 +862,20 @@ pub struct Unit {
 }
 
 impl Unit {
+    /// Has a living one leave the map, disbanded at `ticks`, and says
+    /// whether it did.
+    pub(crate) fn disband(&mut self, ticks: u64) -> bool {
+        if !self.alive() {
+            return false;
+        }
+        self.left = Some(Left::Disbanded(ticks));
+        self.besieged = None;
+        self.target = None;
+        self.halt();
+        self.speed = 0.0;
+        true
+    }
+
     /// Forgets how it died and the stance it died in, for one that's
     /// replaced: the new one is decided afresh.
     pub(crate) fn forget_dying(&mut self) {
@@ -1368,6 +1395,11 @@ pub enum Command {
 }
 
 impl Building {
+    /// The radius of the circle round its footprint; none without one.
+    pub(crate) fn radius(&self) -> f32 {
+        (self.obstacle.as_ref()).map_or(0.0, |o| bounding_radius(o.shape))
+    }
+
     /// The most health it can have.
     pub fn max_health(&self) -> f32 {
         self.fighter.health * self.health_factor
@@ -1834,11 +1866,7 @@ digest!(tgmap::Settlement {
     centre
 });
 
-impl Digest for Step {
-    fn digest(&self, h: &mut Hasher) {
-        (*self as u8).digest(h);
-    }
-}
+crate::hash::digest_fieldless!(Step, Outcome);
 
 digest!(Granted { technology, source });
 
@@ -1932,12 +1960,6 @@ impl Digest for Pause {
             Pause::Disabled => 1u8.digest(h),
             Pause::Supply => 2u8.digest(h),
         }
-    }
-}
-
-impl Digest for Outcome {
-    fn digest(&self, h: &mut Hasher) {
-        (*self as u8).digest(h);
     }
 }
 

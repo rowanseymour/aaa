@@ -26,7 +26,7 @@ impl World {
     }
 
     /// How near an organization moved onto something comes to it.
-    fn reach_of(&self, r: usize) -> f32 {
+    pub(crate) fn reach_of(&self, r: usize) -> f32 {
         PURSUIT_REACH * self.organizations[r].control(&self.rules.guard_rules)
     }
 

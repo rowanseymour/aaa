@@ -91,13 +91,7 @@ pub(crate) fn combat_value(
     };
     let rate = (1.0 + boost.recharge).max(MULTIPLY_FLOOR);
     let value = |a: &CombatAbility| {
-        let range = a.range
-            + if a.projectile {
-                boost.projectile_range
-            } else {
-                0.0
-            }
-            + if a.bombard { boost.bombard_range } else { 0.0 };
+        let range = boosted_range(a.range, a.projectile, a.bombard, boost);
         let cycle = a.played.max(a.recharge / rate);
         let offense = match a.damage > 0.0 {
             true => {
@@ -190,6 +184,23 @@ impl World {
             Piece::Building(b) => self.template_value(&self.buildings[b].template),
         }
     }
+}
+
+/// How far a weapon reaching `range` reaches with `boost`, which adds to
+/// those that fire projectiles or bombard.
+pub(crate) fn boosted_range(
+    range: f32,
+    projectile: bool,
+    bombard: bool,
+    boost: &CombatEffect,
+) -> f32 {
+    range
+        + if projectile {
+            boost.projectile_range
+        } else {
+            0.0
+        }
+        + if bombard { boost.bombard_range } else { 0.0 }
 }
 
 #[cfg(test)]

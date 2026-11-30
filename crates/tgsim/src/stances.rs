@@ -182,8 +182,7 @@ impl World {
     fn animation_set(&self, u: usize, stance: Option<&Id>) -> Option<usize> {
         let template = &self.units[u].template;
         let sets = self.rules.animation_sets.get(template)?;
-        let stances = self.rules.stances.get(template);
-        let look = stance.and_then(|ids| stances?.iter().find(|s| &s.ids == ids)?.look.as_ref());
+        let look = stance.and_then(|ids| self.stance(template, ids)?.look.as_ref());
         Some(match look {
             None => 0,
             Some(look) => {
@@ -247,17 +246,12 @@ impl World {
                     self.units[u].idle_until = Some(self.ticks + ticks);
                 }
                 Some(until) if self.ticks >= until => {
-                    let mut at = self.chance() * total;
+                    let chance = self.chance();
                     let unit = &self.units[u];
                     let set = self
                         .animations_in(u, unit.stance.as_ref())
                         .expect("looked at above");
-                    let picked = (set.fidgets.iter())
-                        .find(|(_, w)| {
-                            at -= w.max(0.0);
-                            at < 0.0
-                        })
-                        .or(set.fidgets.last())
+                    let picked = crate::pick_weighted(&set.fidgets, |&(_, w)| w, chance)
                         .map(|(ids, _)| ids.clone())
                         .expect("it has fidgets");
                     self.play_once(u, Some(picked.as_str()));
@@ -283,18 +277,23 @@ impl World {
     /// its stance's; `None` for its plain look.
     pub fn stance_look(&self, u: usize) -> Option<&Id> {
         let unit = &self.units[u];
-        let ids = unit.stance.as_ref()?;
-        let stances = self.rules.stances.get(&unit.template)?;
-        stances.iter().find(|s| &s.ids == ids)?.look.as_ref()
+        self.stance(&unit.template, unit.stance.as_ref()?)?
+            .look
+            .as_ref()
+    }
+
+    /// The stance of `template` that goes by `ids`.
+    fn stance(&self, template: &Id, ids: &Id) -> Option<&tgmap::Stance> {
+        let stances = self.rules.stances.get(template)?;
+        stances.iter().find(|s| &s.ids == ids)
     }
 
     /// The property the unit at `u`'s stance gives it, if it holds one that
     /// gives one it has what it needs for.
     pub fn stance_property(&self, u: usize) -> Option<&Id> {
         let unit = &self.units[u];
-        let ids = unit.stance.as_ref()?;
-        let stances = self.rules.stances.get(&unit.template)?;
-        let property = stances.iter().find(|s| &s.ids == ids)?.property.as_ref()?;
+        let stance = self.stance(&unit.template, unit.stance.as_ref()?)?;
+        let property = stance.property.as_ref()?;
         let needs = self.rules.combat_effects.get(property).map(|e| &e.requires);
         (needs.is_none_or(|n| self.qualifies(&unit.template, n))).then_some(property)
     }

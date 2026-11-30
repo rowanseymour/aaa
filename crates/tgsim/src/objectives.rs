@@ -78,11 +78,7 @@ impl crate::hash::Digest for Objectives {
     }
 }
 
-impl crate::hash::Digest for Standing {
-    fn digest(&self, h: &mut crate::hash::Hasher) {
-        (*self as u8).digest(h);
-    }
-}
+crate::hash::digest_fieldless!(Standing);
 
 #[cfg(test)]
 mod tests {
