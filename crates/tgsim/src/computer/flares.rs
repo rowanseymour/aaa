@@ -69,6 +69,11 @@ pub(super) fn heeded(picture: &Picture, since: u64, priority: f32) -> Vec<Heeded
     out
 }
 
+/// What the attack flares on `piece` add to a goal aimed at it.
+pub(super) fn attack_on(flares: &[Heeded], piece: Piece) -> f32 {
+    strongest((flares.iter()).filter(|f| f.asks == Asks::Attack && f.on == Some(piece)))
+}
+
 /// What `flares` add to a goal, 0 with none: the strongest of them that
 /// aren't additive, and every additive one.
 pub(super) fn strongest<'a>(flares: impl IntoIterator<Item = &'a Heeded>) -> f32 {
