@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <!-- Guarding: a sentry's field glasses, keeping watch, over a light diamond. -->
-  <polygon fill="none" stroke="#1c1a10" stroke-width="4.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <polygon fill="none" stroke="#1c1a10" stroke-width="3.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
   <polygon fill="none" stroke="#ecebe2" stroke-width="2" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
-  <g stroke="#1c1a10" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke">
+  <g stroke="#1c1a10" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke">
     <path fill="#4a5a3a" d="M19,19 L27,19 L28.5,30 L17.5,30 Z"/>
     <path fill="#4a5a3a" d="M37,19 L45,19 L46.5,30 L35.5,30 Z"/>
     <path fill="#3a4630" d="M27,23 L37,23 L37,30 L27,30 Z"/>

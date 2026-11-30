@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <!-- A round bomb with a lit fuse. -->
-  <g stroke="#1c1a10" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke">
+  <g stroke="#1c1a10" stroke-width="1.5" stroke-linejoin="round" paint-order="stroke">
     <path fill="none" stroke-width="3" d="M43,15 Q46,6 53,8"/>
     <rect fill="#5d6268" x="36" y="14" width="12" height="9" rx="1.5" transform="rotate(45 42 18.5)"/>
     <circle fill="#34383c" cx="28" cy="38" r="21"/>

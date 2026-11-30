@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <!-- Attack: a rifle round, over a light diamond. -->
-  <polygon fill="none" stroke="#1c1a10" stroke-width="4.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <polygon fill="none" stroke="#1c1a10" stroke-width="3.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
   <polygon fill="none" stroke="#ecebe2" stroke-width="2" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
-  <g stroke="#1c1a10" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke"><path fill="#c9921f" d="M26,28 L38,28 L38,50 L26,50 Z"/><path fill="#b0603e" d="M26,28 L26,22 Q26,12 32,8 Q38,12 38,22 L38,28 Z"/><path fill="#8a6a1a" d="M24,50 L40,50 L40,54 L24,54 Z"/></g>
+  <g stroke="#1c1a10" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke"><path fill="#c9921f" d="M26,28 L38,28 L38,50 L26,50 Z"/><path fill="#b0603e" d="M26,28 L26,22 Q26,12 32,8 Q38,12 38,22 L38,28 Z"/><path fill="#8a6a1a" d="M24,50 L40,50 L40,54 L24,54 Z"/></g>
   <path d="M29,32 L29,47 M29.5,15 Q30.5,12 32,11" stroke="#f7d35a" stroke-width="2" fill="none" stroke-linecap="round"/>
 </svg>

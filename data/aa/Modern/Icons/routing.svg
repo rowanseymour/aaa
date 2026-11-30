@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <!-- Routing: a running figure fleeing, over a light diamond. -->
-  <polygon fill="none" stroke="#1c1a10" stroke-width="4.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/><polygon fill="none" stroke="#ecebe2" stroke-width="2" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
-  <g stroke="#1c1a10" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke"><circle fill="#d8402e" cx="38" cy="15" r="5"/><path fill="none" stroke="#d8402e" stroke-width="5" d="M36,22 L30,35 M33,27 L42,31 M33,27 L22,25 M30,35 L39,44 L37,52 M30,35 L22,42 L14,40"/></g>
+  <polygon fill="none" stroke="#1c1a10" stroke-width="3.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/><polygon fill="none" stroke="#ecebe2" stroke-width="2" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <g stroke="#1c1a10" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke"><circle fill="#d8402e" cx="38" cy="15" r="5"/><path fill="none" stroke="#d8402e" stroke-width="5" d="M36,22 L30,35 M33,27 L42,31 M33,27 L22,25 M30,35 L39,44 L37,52 M30,35 L22,42 L14,40"/></g>
 </svg>
