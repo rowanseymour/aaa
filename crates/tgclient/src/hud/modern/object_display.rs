@@ -218,12 +218,7 @@ type FormationChoicesOnly = (
 
 type PickerOnly = (With<FormationPicker>, Without<PickerIcon>);
 
-type PickerParts<'a> = (
-    &'a Hovered,
-    &'a mut Visibility,
-    &'a mut Surface,
-    &'a mut Hint,
-);
+type PickerParts<'a> = (&'a Hovered, &'a mut Node, &'a mut Surface, &'a mut Hint);
 
 /// Shows the formation picker while there are formations to choose
 /// between, with the one chosen on it, and the choices under it while
@@ -263,8 +258,16 @@ pub fn show_formations(
             .collect::<Vec<_>>()
             .join("\n"),
     };
-    for (hovered, mut shown, mut fill, mut hint) in &mut pickers {
-        shown.set_if_neq(ui::visible(offered));
+    for (hovered, mut node, mut fill, mut hint) in &mut pickers {
+        // Gone rather than hidden, so it doesn't hold the strip's corner.
+        let display = if offered {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
         fill.set_if_neq(match (open.0, hovered.get()) {
             (true, _) => Surface::Chosen,
             (false, true) => Surface::Hovered,
@@ -591,12 +594,11 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
         }
     }
 
-    /// Ours open from a picker on the title's right.
+    /// Ours open from a picker in the title's right corner.
     fn formation_buttons(&mut self) {
         let Some(strip) = self.strip else {
             return;
         };
-        let square = px(PROPERTY * SCALE);
         let side = px(FORMATION * SCALE);
         let picture = || {
             (
@@ -608,6 +610,8 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
                 },
             )
         };
+        // Fills the strip's corner, out over its inset, so the picture can
+        // be as big as the choices' and the whole corner takes the pointer.
         let picker = (
             FormationPicker,
             Button,
@@ -615,14 +619,22 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
             Pickable::default(),
             Hint(String::new()),
             ui::called("formation.picker"),
-            ui::well(Node {
-                width: square,
-                height: square,
-                padding: UiRect::all(px(FORMATIONS_IN * SCALE)),
-                margin: UiRect::left(px(PROPERTY_GAP * SCALE)),
+            Node {
+                width: px(HEADER * SCALE),
+                height: percent(100),
+                padding: UiRect::all(px((HEADER - FORMATION) / 2.0 * SCALE)),
+                margin: UiRect {
+                    left: px(HEADER_IN * SCALE),
+                    right: px(-HEADER_IN * SCALE),
+                    ..default()
+                },
+                border: UiRect::left(px(1)),
+                border_radius: BorderRadius::top_right(px(ui::CORNER)),
                 flex_shrink: 0.0,
                 ..default()
-            }),
+            },
+            Surface::Button,
+            Edge::Card,
         );
         // Drops down from the picker, centred under it.
         let across = (FORMATION + 2.0 * FORMATIONS_IN) * SCALE + 2.0;
@@ -634,7 +646,7 @@ impl<'a> Parts<'a> for Ui<'a, '_, '_> {
                 position_type: PositionType::Absolute,
                 flex_direction: FlexDirection::Column,
                 top: percent(100),
-                right: px((PROPERTY * SCALE - across) / 2.0 - 1.0),
+                right: px((HEADER * SCALE - across) / 2.0),
                 margin: UiRect::top(px(FORMATIONS_IN * SCALE)),
                 row_gap: px(FORMATIONS_IN * SCALE),
                 padding: UiRect::all(px(FORMATIONS_IN * SCALE)),
