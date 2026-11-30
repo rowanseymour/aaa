@@ -1818,6 +1818,8 @@ pub struct AVars {
     /// play together.
     pub version: Option<String>,
     pub application_ids: Option<String>,
+    /// The language the install is in, as its data names it.
+    pub language_ids: Option<String>,
 }
 
 /// A screen of the interface.

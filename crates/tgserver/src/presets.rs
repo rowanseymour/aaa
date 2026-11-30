@@ -37,6 +37,20 @@ impl Preset {
         }
     }
 
+    /// How many of a map's `players` are on each team played as this, as
+    /// Game Info gives the setup: as the map has them for
+    /// [`Preset::Custom`], each side without a team alone.
+    pub fn teams(self, players: &[Player]) -> Vec<u32> {
+        let teams = self.arrange(players).unwrap_or_else(|| {
+            let loners = tgmap::sides(players).filter(|p| p.team.is_none());
+            groups(players)
+                .into_iter()
+                .chain(loners.map(|p| vec![p.id]))
+                .collect()
+        });
+        teams.iter().map(|t| t.len() as u32).collect()
+    }
+
     /// The sides it takes; none for [`Preset::Custom`], which takes them all.
     fn sides(self) -> Option<usize> {
         match self {
@@ -241,6 +255,14 @@ mod tests {
         );
         assert_eq!(Preset::Custom.arrange(&berlin()), None);
         assert_eq!(Preset::FreeForAll(5).arrange(&berlin()), None);
+    }
+
+    #[test]
+    fn counts_the_sides_on_each_team() {
+        assert_eq!(Preset::Custom.teams(&berlin()), [2, 2]);
+        assert_eq!(Preset::FreeForAll(3).teams(&berlin()), [1, 1, 1]);
+        let loners: Vec<Player> = [side(1, Some(0)), side(2, None)].into();
+        assert_eq!(Preset::Custom.teams(&loners), [1, 1]);
     }
 
     #[test]

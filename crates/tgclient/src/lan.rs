@@ -59,7 +59,12 @@ impl Plugin for LanPlugin {
             )
             .add_systems(
                 Update,
-                (search, show_games.run_if(resource_changed::<Browser>), join)
+                (
+                    search,
+                    show_games.run_if(resource_changed::<Browser>),
+                    join,
+                    hear_info,
+                )
                     .chain()
                     .run_if(in_state(Screen::Lan)),
             )
@@ -85,6 +90,30 @@ pub struct Words {
     pub(crate) failed: String,
     refusals: Refusals,
     pub(crate) kicked: String,
+    info: InfoWords,
+}
+
+/// What Game Info says.
+struct InfoWords {
+    title: String,
+    ping: String,
+    status: String,
+    open: String,
+    closed: String,
+    incompatible: String,
+    version: String,
+    map: String,
+    map_size: String,
+    players: String,
+    teams: String,
+    time: String,
+    language: String,
+    password: String,
+    required: String,
+    observers: String,
+    yes: String,
+    world_rules: String,
+    close: String,
 }
 
 struct Refusals {
@@ -130,6 +159,30 @@ impl Words {
             ),
             cancel: said("button_cancel", "Cancel"),
             failed: said("failed_to_create_map", "Failed to create map"),
+            info: InfoWords {
+                title: "Game Info".into(),
+                ping: said("server_info_dialog_text_ping", "Ping"),
+                status: said("server_info_dialog_text_status", "Status"),
+                open: said("ui_server_info_status_open", "Open"),
+                closed: said("ui_server_info_status_closed", "Closed"),
+                incompatible: said("ui_server_info_status_incompatible", "Incompatible"),
+                version: said("server_info_dialog_text_version", "Version"),
+                map: said("gs_gametype_map", "Map"),
+                map_size: said("server_info_dialog_text_mapsize", "Map Size"),
+                players: said("server_info_dialog_text_players", "Players"),
+                teams: said("server_info_dialog_text_teammanagement", "Teams"),
+                time: said("server_info_dialog_text_elapsed_time", "Game Time"),
+                language: said("server_info_dialog_text_language", "Language"),
+                password: said("server_info_dialog_text_password", "Password"),
+                required: said("ui_server_info_password_required", "Required"),
+                observers: said(
+                    "server_info_dialog_text_observersallowed",
+                    "Allow Observers",
+                ),
+                yes: said("true", "True"),
+                world_rules: "World Rules".into(),
+                close: said("server_info_dialog_CloseButton_Client_View_text", "Close"),
+            },
             refusals: Refusals {
                 full: said("networking_disconnect_game_full", "Game is full"),
                 version: said("networking_disconnect_wrong_version", "Incorrect Version"),
@@ -289,10 +342,39 @@ pub(crate) struct Hosting {
     pub(crate) lobby: Option<Lobby<Line>>,
     advertiser: Option<Advertiser>,
     port: u16,
-    /// This machine's release, which its game is advertised as.
+    /// This machine's release and language, which its game is advertised
+    /// as.
     version: String,
+    language: String,
+    /// What's advertised of the map chosen, by its name in the game's data.
+    map: Option<(String, MapFacts)>,
     /// Whether its lobby has counted down to launch.
     pub(crate) launch: bool,
+}
+
+/// What a host advertises of its map.
+#[derive(Default)]
+struct MapFacts {
+    size: Option<[u32; 2]>,
+    players: Vec<tgmap::Player>,
+    /// The world rules it fixes, by id.
+    fixed: Vec<tgdata::Id>,
+}
+
+impl MapFacts {
+    fn of(data: &tgdata::GameData, map: &str) -> MapFacts {
+        match tgmap::Brief::load(data, map) {
+            Ok(brief) => MapFacts {
+                size: brief.size.map(|s| s.map(|n| n.round() as u32)),
+                players: brief.players,
+                fixed: brief.rules.fixed,
+            },
+            Err(e) => {
+                warn!("can't tell the network about the map: {e}");
+                MapFacts::default()
+            }
+        }
+    }
 }
 
 /// The person's end of a game being set up, and where its host is if
@@ -332,6 +414,7 @@ struct ObserversShown;
 
 /// Takes away whatever was left of a game here or joined.
 fn forget(mut commands: Commands) {
+    commands.remove_resource::<InfoAsked>();
     commands.remove_resource::<crate::lobby::Lobby>();
     commands.remove_resource::<Joining>();
     commands.remove_resource::<Staged>();
@@ -407,6 +490,19 @@ fn spawn(mut commands: Commands) {
             called("lan.refresh"),
         ))
         .observe(refresh);
+    commands
+        .spawn((
+            ChildOf(under),
+            button("Game Info", Font::Body),
+            called("lan.game-info"),
+        ))
+        .observe(
+            |_: On<Activate>, browser: Res<Browser>, mut commands: Commands| {
+                if let Some(at) = browser.selected {
+                    ask_info(&mut commands, at);
+                }
+            },
+        );
     let column = commands.spawn((ChildOf(root), menu::side())).id();
     let buttons: [(&str, &str); 3] = [
         ("Create", "lan.create"),
@@ -529,7 +625,9 @@ fn search(mut browser: ResMut<Browser>, joining: Option<Res<Joining>>) {
         let same = |g: &Found| {
             g.at == game.at
                 || (g.at.port() == game.at.port()
-                    && g.advert == game.advert
+                    // Answered a moment apart, its game time may differ.
+                    && Advert { seconds: 0, ..g.advert.clone() }
+                        == Advert { seconds: 0, ..game.advert.clone() }
                     && (g.at.ip().is_loopback() || game.at.ip().is_loopback()))
         };
         match browser.games.iter_mut().find(|g| same(g)) {
@@ -576,6 +674,7 @@ fn show_games(
             ))
             .insert(ui::Chosen(chosen))
             .observe(press_game)
+            .observe(right_click_game)
             .id();
         let lock = match advert.locked {
             true => "*",
@@ -626,6 +725,161 @@ fn press_game(
     if again && joining.is_none() {
         let name = game_name(&browser, *at);
         start_join(&mut commands, &words, name, *at, String::new());
+    }
+}
+
+/// Selects the game right-clicked and asks for its Game Info.
+fn right_click_game(
+    click: On<PointerClick>,
+    rows: Query<&GameRow>,
+    mut browser: ResMut<Browser>,
+    mut commands: Commands,
+) {
+    if click.button != PointerButton::Secondary {
+        return;
+    }
+    let Ok(GameRow(at)) = rows.get(click.entity) else {
+        return;
+    };
+    browser.selected = Some(*at);
+    ask_info(&mut commands, *at);
+}
+
+/// The game Game Info last asked for its details, until they come.
+#[derive(Resource)]
+struct InfoAsked {
+    at: SocketAddr,
+    search: Search,
+}
+
+/// Asks the game found at `at` for its details, for Game Info, in place of
+/// any asked before.
+fn ask_info(commands: &mut Commands, at: SocketAddr) {
+    match Search::of(at) {
+        Ok(search) => commands.insert_resource(InfoAsked { at, search }),
+        Err(e) => warn!("can't ask {at} about its game: {e}"),
+    }
+}
+
+/// Opens Game Info once the game asked answers, or gives up on it
+/// quietly if it doesn't.
+fn hear_info(
+    mut commands: Commands,
+    asked: Option<ResMut<InfoAsked>>,
+    words: Res<Words>,
+    data: Res<Data>,
+    open: Query<Entity, With<InfoDialog>>,
+) {
+    let Some(mut asked) = asked else {
+        return;
+    };
+    let at = asked.at;
+    let found = asked.search.found().into_iter().find(|f| f.at == at);
+    if let Some(found) = found {
+        commands.remove_resource::<InfoAsked>();
+        for dialog in &open {
+            commands.entity(dialog).despawn();
+        }
+        show_info(&mut commands, &words.info, &data.0, &found);
+    } else if asked.search.age() >= SEARCHING {
+        commands.remove_resource::<InfoAsked>();
+    }
+}
+
+/// Marks Game Info's dialog.
+#[derive(Component)]
+struct InfoDialog;
+
+/// The width of Game Info's labels, from which its values start, as the
+/// dialog's `column_width`.
+const INFO_COLUMN: f32 = 150.0;
+
+/// Opens Game Info on the game `found`.
+fn show_info(commands: &mut Commands, words: &InfoWords, data: &tgdata::GameData, found: &Found) {
+    let advert = &found.advert;
+    let asked = confirm::ask(commands, Screen::Lan, words.title.clone());
+    commands.entity(asked.root()).insert(InfoDialog);
+    let dialog = asked.dialog();
+    let mut lines: Vec<(String, String)> = vec![
+        (String::new(), advert.name.clone()),
+        (words.ping.clone(), format!("{}ms", found.ping.as_millis())),
+    ];
+    let version = data.install().version;
+    let status = match (advert.compatible(&version), advert.playing) {
+        (false, _) => &words.incompatible,
+        (true, true) => &words.closed,
+        (true, false) => &words.open,
+    };
+    lines.push((words.status.clone(), status.clone()));
+    lines.push((words.version.clone(), advert.version.clone()));
+    let own = (data.find_map(&advert.map)).and_then(|m| tgmap::Brief::load(data, &m).ok());
+    let map = own.map_or_else(|| tgdata::map_title(&advert.map).to_string(), |b| b.name);
+    lines.push((words.map.clone(), map));
+    if let Some([w, h]) = advert.size {
+        lines.push((words.map_size.clone(), format!("{w}x{h}")));
+    }
+    let players = format!("{}/{}", advert.people, advert.most);
+    lines.push((words.players.clone(), players));
+    if !advert.teams.is_empty() {
+        let teams: Vec<String> = advert.teams.iter().map(u32::to_string).collect();
+        lines.push((words.teams.clone(), teams.join("v")));
+    }
+    let time = crate::times::written(advert.seconds as f32);
+    lines.push((words.time.clone(), time));
+    lines.push((words.language.clone(), advert.language.clone()));
+    if advert.locked {
+        lines.push((words.password.clone(), words.required.clone()));
+    }
+    if advert.observers {
+        lines.push((words.observers.clone(), words.yes.clone()));
+    }
+    info_lines(commands, dialog, lines);
+    commands.spawn((
+        ChildOf(dialog),
+        label(words.world_rules.clone(), Font::Body, Ink::Muted),
+    ));
+    info_lines(commands, dialog, data.rules_shown(&advert.rules));
+    commands.spawn((
+        ChildOf(dialog),
+        label(words.players.clone(), Font::Body, Ink::Muted),
+    ));
+    let names = advert
+        .players
+        .iter()
+        .map(|n| (String::new(), format!(" {n}")));
+    info_lines(commands, dialog, names.collect());
+    confirm::offer(
+        commands,
+        asked,
+        words.close.clone(),
+        "lan.game-info.close",
+        confirm::nothing,
+    );
+}
+
+/// Game Info's lines, each a label, then its value from a fixed column; a
+/// line without a label is its value alone.
+fn info_lines(commands: &mut Commands, dialog: Entity, lines: Vec<(String, String)>) {
+    let panel = commands
+        .spawn((
+            ChildOf(dialog),
+            Node {
+                width: percent(100),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ))
+        .id();
+    for (name, value) in lines {
+        let line = commands.spawn((ChildOf(panel), Node::default())).id();
+        if !name.is_empty() {
+            commands.spawn((
+                ChildOf(line),
+                cell(INFO_COLUMN),
+                children![ui::coloured(name, Font::Body, Color::WHITE)],
+            ));
+        }
+        commands.spawn((ChildOf(line), ui::coloured(value, Font::Body, Color::WHITE)));
     }
 }
 
@@ -1141,17 +1395,23 @@ fn create(
         Ok(Ok(entry)) => entry,
         _ => return,
     };
-    let advertiser = Advertiser::new(advert(lobby.staging(), port, &version, false))
-        .inspect_err(|e| warn!("the game can't be found on the network: {e}"))
-        .ok();
-    commands.insert_resource(Hosting {
+    let map = lobby.staging().map.clone();
+    let facts = MapFacts::of(&data.0, &map);
+    let mut hosting = Hosting {
         listener,
-        lobby: Some(lobby),
-        advertiser,
+        lobby: None,
+        advertiser: None,
         port,
         version,
+        language: data.0.language(),
+        map: Some((map, facts)),
         launch: false,
-    });
+    };
+    hosting.advertiser = Advertiser::new(advert(&hosting, lobby.staging()))
+        .inspect_err(|e| warn!("the game can't be found on the network: {e}"))
+        .ok();
+    hosting.lobby = Some(lobby);
+    commands.insert_resource(hosting);
     commands.insert_resource(Staged { entry, at: None });
     next.set(Screen::Lobby);
 }
@@ -1165,7 +1425,12 @@ fn listen() -> Option<(tgserver::quic::Listener, u16)> {
 }
 
 /// What a host says of its game when searched for.
-fn advert(staging: &Staging, port: u16, version: &str, playing: bool) -> Advert {
+fn advert(hosting: &Hosting, staging: &Staging) -> Advert {
+    let facts = hosting.map.as_ref().map(|(_, f)| f);
+    let mut rules = staging.rules.clone();
+    if let Some(facts) = facts {
+        rules.retain(|id, _| !facts.fixed.contains(id));
+    }
     Advert {
         name: staging.name.clone(),
         people: staging.guests.len() as u32,
@@ -1173,16 +1438,23 @@ fn advert(staging: &Staging, port: u16, version: &str, playing: bool) -> Advert 
         locked: staging.locked,
         map: staging.map.clone(),
         protocol: tgserver::protocol::PROTOCOL,
-        version: version.to_string(),
-        playing,
-        port,
+        version: hosting.version.clone(),
+        playing: false,
+        port: hosting.port,
+        size: facts.and_then(|f| f.size),
+        teams: facts.map_or_else(Vec::new, |f| staging.preset.teams(&f.players)),
+        seconds: 0,
+        language: hosting.language.clone(),
+        observers: staging.observers,
+        rules,
+        players: staging.guests.iter().map(|g| g.name.clone()).collect(),
     }
 }
 
 /// Runs the game hosted here: lets people in to its lobby and hears from
 /// them there until it launches, refusing them after, and answers
 /// searches for it.
-fn host(mut hosting: ResMut<Hosting>) {
+fn host(mut hosting: ResMut<Hosting>, data: Res<Data>, sim: Option<Res<crate::Sim>>) {
     let hosting = &mut *hosting;
     while let Some(link) = hosting.listener.accept() {
         let mut link: Line = Box::new(link);
@@ -1195,17 +1467,31 @@ fn host(mut hosting: ResMut<Hosting>) {
         lobby.seat();
         hosting.launch |= lobby.turn();
     }
-    let Some(advertiser) = hosting.advertiser.as_mut() else {
+    if hosting.advertiser.is_none() {
         return;
-    };
+    }
     match &hosting.lobby {
         Some(lobby) => {
-            let advert = advert(lobby.staging(), hosting.port, &hosting.version, false);
-            advertiser.advertise(advert);
+            let map = &lobby.staging().map;
+            if hosting.map.as_ref().is_none_or(|(had, _)| had != map) {
+                hosting.map = Some((map.clone(), MapFacts::of(&data.0, map)));
+            }
+            let advert = advert(hosting, lobby.staging());
+            if let Some(advertiser) = hosting.advertiser.as_mut() {
+                advertiser.advertise(advert);
+            }
         }
-        None => advertiser.playing(),
+        None => {
+            let ticks = sim.map_or(0, |s| s.0.ticks);
+            let seconds = (ticks as f32 * tgsim::TICK) as u64;
+            if let Some(advertiser) = hosting.advertiser.as_mut() {
+                advertiser.playing(seconds);
+            }
+        }
     }
-    advertiser.answer();
+    if let Some(advertiser) = hosting.advertiser.as_mut() {
+        advertiser.answer();
+    }
 }
 
 #[cfg(test)]
