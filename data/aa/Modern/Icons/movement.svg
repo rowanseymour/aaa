@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Movement: a laced combat boot mid-stride, heel up and toe bent, with speed lines, over a light diamond. -->
+  <polygon fill="none" stroke="#1c1a10" stroke-width="4.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <polygon fill="none" stroke="#ecebe2" stroke-width="2" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <g stroke="#ecebe2" stroke-width="2.2" stroke-linecap="round">
+    <path d="M7,29 L15,29 M8,35 L16,35 M10,41 L17,41"/>
+  </g>
+  <g transform="translate(3 6) scale(0.84) rotate(22 40 34)">
+    <g stroke="#1c1a10" stroke-width="2.5" stroke-linejoin="round" paint-order="stroke">
+      <path fill="#6b4f30" d="M25,12 L38,12 L38,27 Q41,31 46,32 Q52,31 55,33.5 Q57.5,36 55.5,38.5 L46,42 L25,42 Z"/>
+      <path fill="#2e2418" d="M24,42 L46,42 L56,37.3 L57.6,41.2 L46.5,46.5 L24,46.5 Z"/>
+      <path fill="#2e2418" d="M24,46.5 L32,46.5 L32,49 L24,49 Z"/>
+      <path fill="#4e3a22" d="M24.5,11 L38.5,11 L38.5,15 L24.5,15 Z"/>
+    </g>
+    <path d="M49.5,32.5 Q52,36 51,40" stroke="#4e3a22" stroke-width="1.5" fill="none"/>
+    <path d="M43,35 L45,39 M45.5,34 L47,37.5" stroke="#4e3a22" stroke-width="1.2" stroke-linecap="round"/>
+    <g stroke="#e8dcc0" stroke-width="1.4" stroke-linecap="round">
+      <path d="M34,18 L39,19 M34,22 L39,23 M35,26 L41,28"/>
+    </g>
+  </g>
+</svg>

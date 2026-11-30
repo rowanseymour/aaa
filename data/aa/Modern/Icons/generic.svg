@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A plain gold star, for a property with no picture of its own, over a light diamond. -->
+  <polygon fill="none" stroke="#1c1a10" stroke-width="4.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <polygon fill="none" stroke="#ecebe2" stroke-width="2" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <g stroke="#1c1a10" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke"><path fill="#f7d35a" d="M32,14 L36.5,26.5 L49.5,27 L39.3,35 L43,48 L32,40.5 L21,48 L24.7,35 L14.5,27 L27.5,26.5 Z"/></g>
+</svg>

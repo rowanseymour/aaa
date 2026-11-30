@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Economy: a stack of gold coins, over a light diamond. -->
+  <polygon fill="none" stroke="#1c1a10" stroke-width="4.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <polygon fill="none" stroke="#ecebe2" stroke-width="2" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <g stroke="#1c1a10" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke"><path fill="#c9921f" d="M19,40 A13,5 0 0 0 45,40 L45,46 A13,5 0 0 1 19,46 Z"/><path fill="#d9a427" d="M19,32 A13,5 0 0 0 45,32 L45,38 A13,5 0 0 1 19,38 Z"/><path fill="#e6b52f" d="M19,24 A13,5 0 0 0 45,24 L45,30 A13,5 0 0 1 19,30 Z"/><path fill="#f7d35a" d="M19,22 A13,5 0 1 0 45,22 A13,5 0 1 0 19,22 Z"/></g>
+</svg>

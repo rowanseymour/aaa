@@ -152,8 +152,75 @@
 	texture = entrenched.svg
 }
 
+[IconStandIn]
+{
+	image = /Properties/PropertyIcons/IconPropertyMovement.png
+	texture = movement.svg
+}
+
+[IconStandIn]
+{
+	image = /Properties/PropertyIcons/IconPropertyHealth.png
+	texture = health.svg
+}
+
+[IconStandIn]
+{
+	image = /Properties/PropertyIcons/IconPropertyAttack.png
+	texture = attack.svg
+}
+
+[IconStandIn]
+{
+	image = /Properties/PropertyIcons/IconPropertyDefense.png
+	texture = defense_property.svg
+}
+
+[IconStandIn]
+{
+	image = /Properties/PropertyIcons/IconPropertyEconomic.png
+	texture = economic.svg
+}
+
+[IconStandIn]
+{
+	image = /Properties/PropertyIcons/IconPropertyCombat.png
+	texture = combat.svg
+}
+
+[IconStandIn]
+{
+	image = /Properties/PropertyIcons/IconPropertyEngineering.png
+	texture = engineering.svg
+}
+
+[IconStandIn]
+{
+	image = /Properties/PropertyIcons/IconPropertyMorale.png
+	texture = morale.svg
+}
+
+[IconStandIn]
+{
+	image = /Properties/PropertyIcons/IconPropertySpecialForces.png
+	texture = special_forces.svg
+}
+
+[IconStandIn]
+{
+	image = /Properties/PropertyIcons/IconPropertySupply.png
+	texture = supply.svg
+}
+
+[IconStandIn]
+{
+	image = /Properties/PropertyIcons/IconPropertyGeneric.png
+	texture = generic.svg
+}
+
 ;; These stand in for one property's icon, where its image can't say which:
-;; the kinds of thing share one, and some activities' paths vary with resolution.
+;; the kinds of thing share one, some paths vary with resolution, and some
+;; name a file that isn't there.
 
 [IconStandIn]
 {
@@ -213,4 +280,28 @@
 {
 	property = actor_state_routing
 	texture = routing.svg
+}
+
+[IconStandIn]
+{
+	property = property_handicap_easy
+	texture = economic.svg
+}
+
+[IconStandIn]
+{
+	property = property_handicap_hard
+	texture = economic.svg
+}
+
+[IconStandIn]
+{
+	property = economic_aid_money_decay
+	texture = health.svg
+}
+
+[IconStandIn]
+{
+	property = code_breaker_damage
+	texture = generic.svg
 }
