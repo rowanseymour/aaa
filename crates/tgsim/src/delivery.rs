@@ -842,9 +842,7 @@ impl World {
         let organization = &self.organizations[r];
         let leads = organization.leader_unit() == Some(u);
         if leads && organization.position == target {
-            let offsets = organization.offsets();
-            let p = organization.leader.unwrap_or(0);
-            let [right, ahead] = offsets.get(p).copied().unwrap_or([0.0, 0.0]);
+            let [right, ahead] = organization.offset_of(organization.leader.unwrap_or(0));
             let around = tgmap::from_local(lands, organization.facing, [-right, -ahead]);
             self.organizations[r].position = around;
             self.take_places(r);
@@ -980,10 +978,7 @@ impl World {
             // Down, it makes for its place in its organization's formation.
             let organization = &self.organizations[unit.organization];
             let p = organization.units.iter().position(|&m| m == u).unwrap_or(0);
-            let offsets = organization.offsets();
-            let offset = offsets.get(p).copied().unwrap_or([0.0, 0.0]);
-            let facing = organization.facing;
-            let place = tgmap::from_local(organization.position, facing, offset);
+            let (place, facing) = (organization.place_of(p), organization.facing);
             self.take_place(u, place, facing, false);
         }
     }

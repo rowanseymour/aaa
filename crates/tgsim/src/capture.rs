@@ -18,7 +18,7 @@ impl World {
         // Cities change hands by who holds them instead.
         let taker = by.filter(|_| building.fighter.capturable && building.zone.is_none());
         if let Some(by) = taker {
-            building.health = CAPTURE_HEALTH * building.fighter.health * building.health_factor;
+            building.health = CAPTURE_HEALTH * building.max_health();
             self.change_hands(b, by);
             self.happen(Happening::Captured {
                 building: b,

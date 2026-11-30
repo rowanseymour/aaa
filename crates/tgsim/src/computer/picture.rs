@@ -282,14 +282,6 @@ impl<'w> Picture<'w> {
         self.world.regions.at(at)
     }
 
-    /// Where a piece stands.
-    pub fn position(&self, piece: Piece) -> [f32; 2] {
-        match piece {
-            Piece::Organization(r) => self.world.centre(r),
-            Piece::Building(b) => self.world.buildings[b].position,
-        }
-    }
-
     /// The templates a piece is made of, whose properties are its own: an
     /// organization's and its members', but not what it unpacks into; a
     /// building's.

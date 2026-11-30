@@ -63,7 +63,7 @@ impl World {
         let organization = &self.organizations[r];
         let mut out: Vec<Marked> = self.current_marked(r).into_iter().collect();
         out.extend(organization.queue.iter().filter_map(marked));
-        let group = (self.groups.iter()).find(|g| Some(g.id) == organization.group);
+        let group = organization.group.and_then(|id| self.find_group(id));
         if let Some(g) = group.filter(|g| g.organizations.first() == Some(&r)) {
             for orders in &g.queue {
                 let own = orders.iter().find(|o| steered(o) == Some(r));

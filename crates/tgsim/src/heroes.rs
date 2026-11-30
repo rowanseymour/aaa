@@ -107,7 +107,7 @@ impl World {
     /// The hero leading the company at `r`, if one does.
     pub fn led_by(&self, r: usize) -> Option<&Pooled> {
         let organization = self.organizations.get(r)?;
-        let captain = organization.units[organization.leader?];
+        let captain = organization.leader_unit()?;
         (self.heroes(organization.owner).iter()).find(|h| h.unit == Some(captain))
     }
 
@@ -260,9 +260,7 @@ impl World {
         let organization = &self.organizations[r];
         let old = organization.units[p];
         let facing = organization.facing;
-        let offsets = organization.offsets();
-        let offset = offsets.get(p).copied().unwrap_or([0.0, 0.0]);
-        let place = tgmap::from_local(organization.position, facing, offset);
+        let place = organization.place_of(p);
         let stand = match self.units[old].alive() {
             true => self.units[old].position,
             false => place,
@@ -492,7 +490,7 @@ pub(crate) mod tests {
 
     fn captain(w: &World, r: usize) -> &crate::Unit {
         let organization = &w.organizations[r];
-        &w.units[organization.units[organization.leader.unwrap()]]
+        &w.units[organization.leader_unit().unwrap()]
     }
 
     fn attach(r: usize) -> crate::Command {

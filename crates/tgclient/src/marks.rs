@@ -291,9 +291,7 @@ pub(crate) fn show_health(
             // front of it.
             let [x, y] = building.position;
             let at = world(x, y, view.placed.y);
-            let image = images.building_health_bar(
-                building.health / (building.fighter.health * building.health_factor),
-            );
+            let image = images.building_health_bar(building.health / building.max_health());
             shown.push((at, BUILDING_HEALTH_BAR, image, 0.0));
             // A relay's supply stockpile, below its health.
             if let Some(supply) = sim

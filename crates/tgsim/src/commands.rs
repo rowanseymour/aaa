@@ -411,6 +411,14 @@ impl World {
         }
     }
 
+    /// Whether `piece` names something the match has, gone or not.
+    pub(crate) fn piece_exists(&self, piece: Piece) -> bool {
+        match piece {
+            Piece::Organization(r) => r < self.organizations.len(),
+            Piece::Building(b) => b < self.buildings.len(),
+        }
+    }
+
     /// Whether something an organization could guard is no longer there to.
     pub(crate) fn left(&self, piece: Piece) -> bool {
         match piece {
@@ -446,8 +454,7 @@ impl World {
         };
         // Nor while it researches or recruits.
         let working = !b.queue.is_empty();
-        if b.busy() || working || b.health <= packs.health_min * b.fighter.health * b.health_factor
-        {
+        if b.busy() || working || b.health <= packs.health_min * b.max_health() {
             return Err(Refused::Unable);
         }
         Ok(ticks_in(packs.seconds))

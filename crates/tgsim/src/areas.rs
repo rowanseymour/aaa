@@ -69,13 +69,7 @@ impl World {
             Thing::Organization(r) => {
                 self.survivors(r).next()?;
                 let organization = &self.organizations[r];
-                let leader = (organization.leader)
-                    .map(|l| organization.units[l])
-                    .filter(|&u| self.units[u].alive());
-                let position = match leader {
-                    Some(u) => self.units[u].position,
-                    None => self.centre(r),
-                };
+                let position = self.leader_position(r);
                 let soft = self.triggers.organization_soft.get(&organization.template);
                 (
                     position,

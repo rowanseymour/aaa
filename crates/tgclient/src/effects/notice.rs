@@ -236,7 +236,7 @@ pub(super) fn notice(
         let b = &sim.buildings[view.building];
         let now = Now {
             states: building_states(b),
-            health: share(b.health, b.fighter.health * b.health_factor),
+            health: share(b.health, b.max_health()),
             shot: b.shot,
             weapon: b.shot.and_then(|(_, w)| b.fighter.weapons.get(w)),
             target: b.target,

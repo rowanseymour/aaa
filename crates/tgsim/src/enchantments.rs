@@ -79,7 +79,7 @@ impl World {
         let things = self.enchanted_in(player, e, on);
         let only_property = e.morale == 0.0 && e.damage.is_empty();
         let wasted = |t: Thing| {
-            let holds = self.timed(t).iter().any(|h| h.property == e.property);
+            let holds = self.held_by(t).iter().any(|h| h.property == e.property);
             holds || only_property && self.keeps_off(player, e.kind.as_ref(), t)
         };
         !things.is_empty() && things.into_iter().all(wasted)
@@ -152,12 +152,13 @@ impl World {
         seconds: f32,
         kind: Option<&Id>,
     ) {
-        if self.timed(t).iter().any(|h| &h.property == property) || self.keeps_off(player, kind, t)
+        if self.held_by(t).iter().any(|h| &h.property == property)
+            || self.keeps_off(player, kind, t)
         {
             return;
         }
         let until = self.ticks + ticks_in(seconds);
-        let Some(timed) = self.timed_mut(t) else {
+        let Some(timed) = self.held_by_mut(t) else {
             return;
         };
         timed.push(Held {
@@ -165,14 +166,14 @@ impl World {
             until,
             by: Some(player),
         });
-        let cleared: Vec<Id> = (self.timed(t).iter())
+        let cleared: Vec<Id> = (self.held_by(t).iter())
             .filter(|h| {
                 let kind = self.rules.enchantment_types.get(&h.property);
                 h.by.is_some_and(|by| self.keeps_off(by, kind, t))
             })
             .map(|h| h.property.clone())
             .collect();
-        if let Some(timed) = self.timed_mut(t) {
+        if let Some(timed) = self.held_by_mut(t) {
             timed.retain(|h| !cleared.contains(&h.property));
         }
     }
@@ -201,26 +202,6 @@ impl World {
             Thing::Unit(u) => self.boost(u),
             Thing::Building(b) => self.building_boost(b),
             Thing::Prop(_) => CombatEffect::default(),
-        }
-    }
-
-    /// The properties `t` holds for a time.
-    fn timed(&self, t: Thing) -> &[Held] {
-        match t {
-            Thing::Organization(r) => &self.organizations[r].properties,
-            Thing::Unit(u) => &self.units[u].properties,
-            Thing::Building(b) => &self.buildings[b].properties,
-            Thing::Prop(_) => &[],
-        }
-    }
-
-    /// Where `t` keeps the properties it holds for a time; props hold none.
-    fn timed_mut(&mut self, t: Thing) -> Option<&mut Vec<Held>> {
-        match t {
-            Thing::Organization(r) => Some(&mut self.organizations[r].properties),
-            Thing::Unit(u) => Some(&mut self.units[u].properties),
-            Thing::Building(b) => Some(&mut self.buildings[b].properties),
-            Thing::Prop(_) => None,
         }
     }
 

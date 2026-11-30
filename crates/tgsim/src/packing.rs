@@ -4,7 +4,7 @@
 use tgmap::{Obstacle, Unpacks};
 
 use crate::{
-    ARRIVAL_REACH, EXACT_REACH, LOOK, Left, Notice, Order, State, World, normalised, ticks_in,
+    ARRIVAL_REACH, EXACT_REACH, Left, Notice, Order, State, World, normalised, on_look, ticks_in,
     within,
 };
 
@@ -92,7 +92,7 @@ impl World {
             return;
         }
         let lone = self.lone(r);
-        let look = (self.ticks + r as u64).is_multiple_of(u64::from(LOOK));
+        let look = on_look(self.ticks, r);
         // Still on its way, its leader stopped short or not.
         let on_way = self.organizations[r].route_end.is_some();
         if self.underway(r) || on_way || !(lone || look) {
@@ -236,7 +236,7 @@ impl World {
             return;
         };
         log::debug!("{} {} packed up", building.template, building.id);
-        let share = building.health / (building.fighter.health * building.health_factor);
+        let share = building.health / building.max_health();
         let at = building.position;
         let owner = building.owner;
         // Its ground is free for its truck, but its outline stays its own.

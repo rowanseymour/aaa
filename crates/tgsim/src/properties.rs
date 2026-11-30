@@ -191,13 +191,7 @@ impl World {
         requires: fn(&E) -> &[Id],
         t: crate::Target,
     ) -> impl Iterator<Item = &'a E> {
-        let (owner, template) = match t {
-            crate::Target::Unit(u) => {
-                let unit = &self.units[u];
-                (self.organizations[unit.organization].owner, &unit.template)
-            }
-            crate::Target::Building(b) => (self.buildings[b].owner, &self.buildings[b].template),
-        };
+        let (owner, template) = self.owner_and_template(t.into()).expect("not a prop");
         let on = self.weighed(t);
         self.bearing(table, requires, owner, template, self.timed_on(t), &on)
     }
@@ -223,7 +217,17 @@ impl World {
 impl World {
     /// The properties `t` holds of its own, for a time or for good; props
     /// hold none.
-    fn held_mut(&mut self, t: Thing) -> Option<&mut Vec<Held>> {
+    pub(crate) fn held_by(&self, t: Thing) -> &[Held] {
+        match t {
+            Thing::Organization(r) => &self.organizations[r].properties,
+            Thing::Unit(u) => &self.units[u].properties,
+            Thing::Building(b) => &self.buildings[b].properties,
+            Thing::Prop(_) => &[],
+        }
+    }
+
+    /// [`World::held_by`], to change.
+    pub(crate) fn held_by_mut(&mut self, t: Thing) -> Option<&mut Vec<Held>> {
         match t {
             Thing::Organization(r) => Some(&mut self.organizations[r].properties),
             Thing::Unit(u) => Some(&mut self.units[u].properties),
@@ -280,7 +284,7 @@ impl World {
         if !self.can_carry(t, &property) {
             return;
         }
-        if let Some(held) = self.held_mut(t) {
+        if let Some(held) = self.held_by_mut(t) {
             held.push(Held {
                 property,
                 until: KEPT,
@@ -294,7 +298,7 @@ impl World {
     /// research or trigger grant put on it, else the one its template
     /// lists. Returns whether there was one.
     pub(crate) fn lose_own(&mut self, t: Thing, property: &Id) -> bool {
-        let Some(held) = self.held_mut(t) else {
+        let Some(held) = self.held_by_mut(t) else {
             return false;
         };
         let copy = (held.iter()).rposition(|h| h.property == *property && h.until == KEPT);

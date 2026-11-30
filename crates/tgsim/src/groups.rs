@@ -661,11 +661,7 @@ impl World {
         let leaving: Vec<usize> = (0..self.organizations.len())
             .filter(|&r| {
                 let o = &self.organizations[r];
-                let owner = self
-                    .groups
-                    .iter()
-                    .find(|g| Some(g.id) == o.group)
-                    .map(|g| g.owner);
+                let owner = o.group.and_then(|id| self.find_group(id)).map(|g| g.owner);
                 o.group.is_some()
                     && (o.routing()
                         || o.mind == crate::morale::Mind::Exhausted
@@ -678,7 +674,7 @@ impl World {
         }
         let ids: Vec<u32> = self.groups.iter().map(|g| g.id).collect();
         for id in ids {
-            if !self.groups.iter().any(|g| g.id == id) {
+            if self.find_group(id).is_none() {
                 continue;
             }
             if let Some(due) = self.group(id).fight {
@@ -790,7 +786,7 @@ impl World {
             _ => o.follow.and_then(enemy),
         };
         let grouped = || {
-            let g = self.groups.iter().find(|g| Some(g.id) == o.group)?;
+            let g = o.group.and_then(|id| self.find_group(id))?;
             (g.orders.iter())
                 .filter(|c| crate::commands::ordered(c) == Some(r))
                 .find_map(|c| queued_target(c).and_then(enemy))
@@ -813,12 +809,7 @@ impl World {
     /// times its arrival at the zone's edge, a little out, less how far
     /// ahead of the group's centre it is.
     fn time_group(&mut self, id: u32, sent: &[usize]) {
-        let g = self
-            .groups
-            .iter()
-            .find(|g| g.id == id)
-            .expect("listed")
-            .clone();
+        let g = self.group(id).clone();
         let zone = g.heading_for.and_then(|p| self.guard_range(p));
         let times: Vec<(usize, f32, f32)> = (g.organizations.iter().enumerate())
             .filter(|&(_, &r)| {

@@ -251,12 +251,9 @@ impl Weighing<'_, '_> {
         if let Some(&w) = self.worths.get(&(t, side)) {
             return w;
         }
+        let value = self.combat_value(t);
         let world = self.picture.world;
         let balance = (self.balances.entry(side)).or_insert_with(|| world.balance(side));
-        let value = match t {
-            Thing::Unit(u) => world.unit_value(u),
-            Thing::Building(b) => world.target_value(Target::Building(b)),
-        };
         let template = match t {
             Thing::Unit(u) => &world.units[u].template,
             Thing::Building(b) => &world.buildings[b].template,

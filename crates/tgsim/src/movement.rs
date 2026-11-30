@@ -9,8 +9,8 @@ use tgmap::{Id, Obstacle, Shape, Tile};
 use crate::value::MULTIPLY_FLOOR;
 
 use crate::{
-    ARRIVAL_REACH, Banner, EXACT_REACH, LOOK, Leg, NotYours, Order, TICK, Trailer, Unit, World,
-    heading, next_chance, normalised, path, within, within_strictly,
+    ARRIVAL_REACH, Banner, EXACT_REACH, Leg, NotYours, Order, TICK, Trailer, Unit, World, heading,
+    next_chance, normalised, on_look, path, within, within_strictly,
 };
 
 /// How near a unit's destination is for a move that has to end right there
@@ -417,7 +417,7 @@ impl World {
         for r in 0..self.organizations.len() {
             let doing = self.activity(r);
             let organization = &self.organizations[r];
-            let beat = (self.ticks + r as u64).is_multiple_of(crate::SECOND);
+            let beat = crate::supply::on_beat(self.ticks, r);
             if !beat && organization.checked_as == Some(doing) {
                 continue;
             }
@@ -802,7 +802,7 @@ impl World {
     pub(crate) fn keep_routes(&mut self) {
         self.follow_leaders();
         for r in 0..self.organizations.len() {
-            if !(self.ticks + r as u64).is_multiple_of(u64::from(LOOK)) {
+            if !on_look(self.ticks, r) {
                 continue;
             }
             if let Some(p) = self.organizations[r].pending {
@@ -1013,12 +1013,9 @@ impl World {
                 points.iter().map(|p| [p[0] + dx, p[1] + dy]).collect()
             }
             false => {
-                let offsets = organization.offsets();
                 let offset = |m: usize| {
                     let p = organization.units.iter().position(|&x| x == m);
-                    p.and_then(|p| offsets.get(p))
-                        .copied()
-                        .unwrap_or([0.0, 0.0])
+                    p.map_or([0.0, 0.0], |p| organization.offset_of(p))
                 };
                 let ([mx, my], [lx, ly]) = (offset(u), offset(l));
                 let local = [mx - lx, my - ly];
@@ -1464,9 +1461,8 @@ impl World {
                 tgmap::to_local([0.0, 0.0], along, [px - lx, py - ly])
             }
             false => {
-                let offsets = organization.offsets();
-                let offset = |p: usize| offsets.get(p).copied().unwrap_or([0.0, 0.0]);
-                let ([px, py], [lx, ly]) = (offset(p), offset(lp));
+                let [px, py] = organization.offset_of(p);
+                let [lx, ly] = organization.offset_of(lp);
                 [px - lx, py - ly]
             }
         };
@@ -1562,7 +1558,7 @@ impl World {
                 self.units[u].take_leg(reach);
             }
             let unit = &self.units[u];
-            let beat = (self.ticks + u as u64).is_multiple_of(u64::from(LOOK));
+            let beat = on_look(self.ticks, u);
             if !(beat || fresh && unit.leg.is_some()) {
                 continue;
             }
@@ -1576,8 +1572,7 @@ impl World {
             if self.waiting_for_group(r) {
                 continue;
             }
-            let organization = &self.organizations[r];
-            let leader = (self.pacer(r)).map(|lp| &self.units[organization.units[lp]]);
+            let leader = self.pacer_unit(r).map(|l| &self.units[l]);
             let driving = leader.is_some_and(|l| l.moving());
             // A leader going after a target of its own is no guide to the
             // place its members are making for.
@@ -1822,7 +1817,7 @@ impl World {
     /// catch-up pace.
     pub(crate) fn keep_banners(&mut self) {
         for r in 0..self.organizations.len() {
-            if (self.ticks + r as u64).is_multiple_of(crate::SECOND) {
+            if crate::supply::on_beat(self.ticks, r) {
                 let leader = self.pacer_unit(r).map(|l| self.units[l].position);
                 self.organizations[r].banner.aim =
                     leader.unwrap_or_else(|| self.leader_position(r));
