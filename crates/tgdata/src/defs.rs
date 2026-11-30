@@ -1814,6 +1814,10 @@ pub struct AVars {
     pub ping_icon_red_glyph_info: Option<Id>,
     pub server_browser_low_ping_cutoff: Option<u32>,
     pub server_browser_medium_ping_cutoff: Option<u32>,
+    /// The release, and which game it is, that machines must share to
+    /// play together.
+    pub version: Option<String>,
+    pub application_ids: Option<String>,
 }
 
 /// A screen of the interface.

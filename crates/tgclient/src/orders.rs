@@ -761,7 +761,7 @@ pub(crate) mod testing {
         let name = players
             .first()
             .map_or("Watcher".into(), |p| format!("Player {p}"));
-        tgserver::join(&mut theirs, players.to_vec(), name).unwrap();
+        tgserver::join(&mut theirs, players.to_vec(), name, Default::default()).unwrap();
         host.greet(ours);
         assert!(matches!(host.seat()[..], [Ok(_)]));
         let welcome = tgserver::welcome(&mut theirs).unwrap().unwrap();
@@ -1006,7 +1006,7 @@ mod tests {
     fn a_match_hosted_here_for_others_to_join_is_multiplayer() {
         let mut host: Host<Line> = Host::new(Setup::default(), super::testing::fresh());
         let (ours, mut theirs) = tgserver::pair();
-        tgserver::join(&mut theirs, vec![1], "Player 1".into()).unwrap();
+        tgserver::join(&mut theirs, vec![1], "Player 1".into(), Default::default()).unwrap();
         host.greet(Box::new(ours));
         assert!(matches!(host.seat()[..], [Ok(_)]));
         let welcome = tgserver::welcome(&mut theirs).unwrap().unwrap();

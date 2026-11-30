@@ -6,6 +6,7 @@
 //! tells every client the same, so they all play the same match.
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use tgdata::Install;
 use tgsim::Action;
 
 use crate::lobby::{Choice, Staging, Told};
@@ -13,7 +14,7 @@ use crate::{Refusal, Setup};
 
 /// The version of all this that this build speaks: a host lets in only
 /// clients that speak its own.
-pub const PROTOCOL: u32 = 21;
+pub const PROTOCOL: u32 = 22;
 
 /// What a client first says to a host: that it wants in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -26,6 +27,8 @@ pub struct Join {
     pub name: String,
     /// The game's password, if it has one.
     pub password: String,
+    /// The machine's install, which must match the host's.
+    pub install: Install,
 }
 
 /// From a client to the host.
@@ -336,6 +339,7 @@ mod tests {
             players: vec![3],
             name: "Bob".into(),
             password: String::new(),
+            install: tgdata::Install::default(),
         };
         assert_eq!(decode(&encode(&join)), Some(join));
         for message in to_client {

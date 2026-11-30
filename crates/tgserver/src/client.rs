@@ -4,6 +4,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+use tgdata::Install;
 use tgsim::{Action, Refused, Schedule, World};
 
 use crate::protocol::{
@@ -24,24 +25,33 @@ pub enum NotJoined {
 
 /// Asks the host at the other end of `link` to be let in to give the
 /// orders of `players`, or only to watch if there are none, for a person
-/// going by `name`. Its answer is its [`welcome`].
-pub fn join(link: &mut impl Link, players: Vec<u32>, name: String) -> Result<(), Lost> {
-    ask_in(link, players, name, String::new())
+/// going by `name` on a machine with `install`. Its answer is its
+/// [`welcome`].
+pub fn join(
+    link: &mut impl Link,
+    players: Vec<u32>,
+    name: String,
+    install: Install,
+) -> Result<(), Lost> {
+    ask_in(link, players, name, String::new(), install)
 }
 
 /// Asks the host at the other end of `link` to let in a person going by
-/// `name`, to give the orders of `players`, with the game's `password`.
+/// `name`, to give the orders of `players`, with the game's `password`,
+/// from a machine with `install`.
 pub(crate) fn ask_in(
     link: &mut impl Link,
     players: Vec<u32>,
     name: String,
     password: String,
+    install: Install,
 ) -> Result<(), Lost> {
     link.send(encode(&Join {
         protocol: PROTOCOL,
         players,
         name,
         password,
+        install,
     }))
 }
 
@@ -98,9 +108,10 @@ pub fn enter(
     link: &mut impl Link,
     players: Vec<u32>,
     name: String,
+    install: Install,
     wait: Duration,
 ) -> Result<Welcome, NotJoined> {
-    join(link, players, name).map_err(|_| NotJoined::Lost)?;
+    join(link, players, name, install).map_err(|_| NotJoined::Lost)?;
     let asked = Instant::now();
     loop {
         match welcome(link)? {

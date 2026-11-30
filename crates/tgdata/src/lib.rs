@@ -27,6 +27,7 @@ mod guard;
 mod heroes;
 mod hotkeys;
 mod id;
+mod install;
 mod interface;
 mod messages;
 mod morale;
@@ -78,6 +79,7 @@ pub use guard::{GUARDING, GuardRules};
 pub use heroes::Hero;
 pub use hotkeys::{Hotkey, HotkeyConfiguration};
 pub use id::Id;
+pub use install::Install;
 pub use interface::{
     ActionButton, Backup, Command, ConnectionLook, CursorLook, FontLook, FormationLook,
     MinimapPeriods, SupplyBorder, Typeface,
@@ -129,6 +131,8 @@ pub struct GameData {
     depots: Vec<Depot>,
     /// Each depot's priority, or none for one [`GameData::add_depot`] adds.
     priorities: Vec<Option<i32>>,
+    /// The game's sources, in the order they were added.
+    sources: Vec<Source>,
     /// Each depot's paths, as it spells them, to look them up without a
     /// lock.
     entries: Vec<Vec<String>>,
@@ -449,7 +453,7 @@ impl Depot {
 
     /// Every file's path, `/` between its parts: an archive's in its
     /// order, a folder's sorted, leaving out those whose names start with
-    /// a `.`.
+    /// a `.` and the archives it holds, which are sources of their own.
     fn names(&self) -> Vec<String> {
         match self {
             Depot::Archive(archive) => (locked(archive).entries.iter())
@@ -458,6 +462,7 @@ impl Depot {
             Depot::Folder(dir) => {
                 let mut names = Vec::new();
                 walk(dir, "", &mut names);
+                names.retain(|n| !is_archive(n));
                 names.sort_unstable();
                 names
             }
@@ -475,6 +480,11 @@ impl Depot {
             Depot::Folder(dir) => std::fs::read(dir.join(name)).ok(),
         }
     }
+}
+
+/// Whether the file at `path` is an archive.
+fn is_archive(path: &str) -> bool {
+    path.to_ascii_lowercase().ends_with(".rwd")
 }
 
 /// Adds the paths of the files under `dir` to `out`, each after `prefix`.
@@ -528,29 +538,53 @@ fn find_path(dir: &Path, path: &str) -> Option<PathBuf> {
 /// The sources an install without `startup/autoexec.txt` is read from.
 const DEFAULT_SOURCES: &str = "adddepot Data.rwd\nadddepot Music.rwd\nadddepot Speech.rwd\n";
 
+/// How `startup/autoexec.txt` added a source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Added {
+    Depot,
+    /// A localised one.
+    Local,
+    Mod,
+}
+
+/// One of the game's sources, as it was added.
+struct Source {
+    added: Added,
+    /// Its path as written.
+    written: String,
+    priority: i32,
+    /// An archive's release number and mod name, from its header; 0 and
+    /// empty for a folder.
+    release: u32,
+    mod_name: String,
+}
+
 /// The sources `autoexec` adds that are there under `dir`, in the order it
-/// adds them, with their priorities.
-fn sources(dir: &Path, autoexec: &str) -> Vec<(PathBuf, i32)> {
+/// adds them: where each is, how and as what path it was added, and its
+/// priority.
+fn sources(dir: &Path, autoexec: &str) -> Vec<(PathBuf, Added, String, i32)> {
     let mut out = Vec::new();
     for line in autoexec.lines() {
         let mut words = line.split_whitespace();
         let (Some(command), Some(path)) = (words.next(), words.next()) else {
             continue;
         };
-        if !["adddepot", "addlocaledepot"]
-            .iter()
-            .any(|c| c.eq_ignore_ascii_case(command))
-        {
+        let added = [
+            ("adddepot", Added::Depot),
+            ("addlocaledepot", Added::Local),
+            ("addmod", Added::Mod),
+        ];
+        let Some(&(_, added)) = added.iter().find(|(c, _)| c.eq_ignore_ascii_case(command)) else {
             continue;
-        }
+        };
         // The user's documents folder is the Windows one, which this
         // project has no counterpart to.
         if path.contains('%') {
             continue;
         }
         let priority = words.next().and_then(|p| p.parse().ok()).unwrap_or(0);
-        if let Some(path) = find_path(dir, path) {
-            out.push((path, priority));
+        if let Some(found) = find_path(dir, path) {
+            out.push((found, added, path.to_string(), priority));
         }
     }
     out
@@ -567,11 +601,10 @@ impl GameData {
             .and_then(|p| std::fs::read(p).ok())
             .map(|b| tgi::decode(&b));
         let mut game = GameData::without_depots(dir);
-        for (path, priority) in sources(dir, autoexec.as_deref().unwrap_or(DEFAULT_SOURCES)) {
-            match Depot::open(&path) {
-                Ok(depot) => game.push(depot, Some(priority)),
-                Err(e) => log::warn!("{e}"),
-            }
+        for (path, added, written, priority) in
+            sources(dir, autoexec.as_deref().unwrap_or(DEFAULT_SOURCES))
+        {
+            game.add_source(&path, added, written, priority);
         }
         let names: Vec<String> = game.entries().map(str::to_string).collect();
         game.tag = game_tag(&names);
@@ -579,11 +612,56 @@ impl GameData {
         Ok(game)
     }
 
+    /// Adds the folder or archive at `path` as one of the game's sources,
+    /// and each archive in a folder as one of its own, after it.
+    fn add_source(&mut self, path: &Path, added: Added, written: String, priority: i32) {
+        let depot = match Depot::open(path) {
+            Ok(depot) => depot,
+            Err(e) => return log::warn!("{e}"),
+        };
+        let (release, mod_name) = match &depot {
+            Depot::Archive(archive) => match locked(archive).header() {
+                Ok(header) => (header.source_check.unwrap_or(0), header.mod_name),
+                Err(e) => {
+                    log::warn!("{}: {e}", path.display());
+                    (0, String::new())
+                }
+            },
+            Depot::Folder(_) => (0, String::new()),
+        };
+        let archives: Vec<String> = match &depot {
+            Depot::Folder(dir) => {
+                let mut names = Vec::new();
+                walk(dir, "", &mut names);
+                names.retain(|n| is_archive(n));
+                names.sort_unstable();
+                names
+            }
+            Depot::Archive(_) => Vec::new(),
+        };
+        self.push(depot, Some(priority));
+        self.sources.push(Source {
+            added,
+            written: written.clone(),
+            priority,
+            release,
+            mod_name,
+        });
+        for name in archives {
+            let within = match written.ends_with(['/', '\\']) {
+                true => format!("{written}{name}"),
+                false => format!("{written}/{name}"),
+            };
+            self.add_source(&path.join(&name), added, within, 0);
+        }
+    }
+
     fn without_depots(dir: &Path) -> Self {
         GameData {
             dir: dir.to_path_buf(),
             depots: Vec::new(),
             priorities: Vec::new(),
+            sources: Vec::new(),
             entries: Vec::new(),
             paths: HashMap::new(),
             tgis: Vec::new(),
@@ -1456,16 +1534,69 @@ mod tests {
                         adddepot %USERDATA%/data/ 1\n\
                         ADDDEPOT Userdata/ 1\n";
         let found: Vec<_> = (sources(&dir, autoexec).into_iter())
-            .map(|(p, priority)| (p.strip_prefix(&dir).unwrap().to_path_buf(), priority))
+            .map(|(p, added, written, priority)| {
+                let p = p.strip_prefix(&dir).unwrap().to_path_buf();
+                (p, added, written, priority)
+            })
             .collect();
         assert_eq!(
             found,
             [
-                (PathBuf::from("Data"), 0),
-                (PathBuf::from("Video"), 0),
-                (PathBuf::from("Userdata"), 1),
+                (
+                    PathBuf::from("Data"),
+                    Added::Depot,
+                    "./data/../data/".into(),
+                    0
+                ),
+                (PathBuf::from("Video"), Added::Local, "video/".into(), 0),
+                (
+                    PathBuf::from("Userdata"),
+                    Added::Depot,
+                    "Userdata/".into(),
+                    1
+                ),
             ]
         );
+    }
+
+    #[test]
+    fn an_install_is_compared_on_its_version_counted_sources_mods_and_definitions() {
+        let dir = folder(
+            "install",
+            &[
+                ("Data.rwd", ""),
+                (
+                    "startup/autoexec.txt",
+                    "adddepot Data/\naddlocaledepot Video/\naddmod Mods/My\nadddepot User/ 1\n",
+                ),
+                (
+                    "Data/AVars_version.tgi",
+                    "[Vars]\n{\nstring Version = 1.0.5.0\n}\n",
+                ),
+                (
+                    "Data/AVars_AA.tgi",
+                    "[Vars]\n{\nstring ApplicationIDS = A&A\n}\n",
+                ),
+                ("Data/index.lst", "units.tgi\ntext.tgi\n"),
+                ("Data/units.tgi", "[Unit]\n{\n\tIDS = Tank  \n}\n"),
+                ("Data/text.tgi", "[Text]\n{\n}\n"),
+                ("Video/v", ""),
+                ("Mods/My/m", ""),
+                ("User/units.tgi", "[Unit]\n{\n\tIDS = Tonk\n}\n"),
+            ],
+        );
+        let install = GameData::open(&dir).unwrap().install();
+        assert_eq!(install.version, "1.0.5.0");
+        assert_eq!(install.game, "A&A");
+        assert_eq!(
+            install.sources,
+            [("data/".into(), 0), ("mods/my".into(), 0)]
+        );
+        assert_eq!(install.mods, [""]);
+        // The higher priority copy is the one read, its sum the one taken.
+        let read = "[Unit]{\tIDS = Tonk}";
+        assert_eq!(install.data, read.chars().map(u64::from).sum::<u64>());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1588,6 +1719,12 @@ mod tests {
             }
         }
         game
+    }
+
+    #[test]
+    fn this_projects_own_data_adds_nothing_to_the_data_sum() {
+        // The standalone server doesn't read it, so its sum would differ.
+        assert_eq!(own_data().install().data, 0);
     }
 
     #[test]

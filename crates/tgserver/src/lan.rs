@@ -33,6 +33,8 @@ pub struct Advert {
     pub map: String,
     /// The protocol its host speaks, which a joiner must too.
     pub protocol: u32,
+    /// Its host's release, which a joiner must have too.
+    pub version: String,
     /// Whether its match is under way, and so it's too late to join.
     pub playing: bool,
     /// The port its host takes joins on.
@@ -40,10 +42,10 @@ pub struct Advert {
 }
 
 impl Advert {
-    /// Whether a game of this program could join it, as far as versions
-    /// go.
-    pub fn compatible(&self) -> bool {
-        self.protocol == PROTOCOL
+    /// Whether a game of this program of release `version` could join
+    /// it, as far as versions go.
+    pub fn compatible(&self, version: &str) -> bool {
+        self.protocol == PROTOCOL && self.version == version
     }
 }
 
@@ -193,6 +195,7 @@ mod tests {
             locked: false,
             map: "(2v2)Berlin".into(),
             protocol: PROTOCOL,
+            version: "1.0.5.0".into(),
             playing: false,
             port: 7290,
         };
@@ -213,6 +216,7 @@ mod tests {
         }
         let ours = found.iter().find(|f| f.advert == advert).expect("answered");
         assert_eq!(ours.at, SocketAddr::from(([127, 0, 0, 1], 7290)));
-        assert!(ours.advert.compatible());
+        assert!(ours.advert.compatible("1.0.5.0"));
+        assert!(!ours.advert.compatible("1.0.4.0"));
     }
 }
