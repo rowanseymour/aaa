@@ -41,14 +41,19 @@ pub struct Entered {
     pub entity: Entity,
 }
 
-/// A field `width` wide holding `text`, taking up to `longest`
-/// characters.
-pub fn field(text_now: impl Into<String>, longest: usize, width: Val) -> impl Bundle {
-    let field = Field {
-        text: text_now.into(),
-        longest,
-        ..default()
-    };
+impl Field {
+    /// A field holding `text`, taking up to `longest` characters.
+    pub fn new(text: impl Into<String>, longest: usize) -> Self {
+        Field {
+            text: text.into(),
+            longest,
+            ..default()
+        }
+    }
+}
+
+/// `field` laid out `width` wide.
+pub fn field(field: Field, width: Val) -> impl Bundle {
     (
         field,
         clickable(card(Node { width, ..padded() })),

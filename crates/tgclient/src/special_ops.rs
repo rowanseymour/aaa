@@ -179,7 +179,7 @@ fn setup(mut commands: Commands, loaded: Res<Loaded>, local: Res<Local>, leaders
     };
     let game = &loaded.game;
     let strings = game.strings();
-    let said = |key: &str, or: &str| strings.get(key).map_or(or, String::as_str).to_string();
+    let said = crate::ui::said(&strings);
     let operations = game.special_operations();
     let vfx = game.vfx();
     let words = Words {

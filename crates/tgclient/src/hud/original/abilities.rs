@@ -223,18 +223,7 @@ impl Built {
     fn spawn(self, screen: &mut ChildSpawnerCommands) {
         let index = self.index;
         let at = self.at;
-        // Placed within the button, as a share of its size.
-        let within = |inner: Rect| {
-            let share = |v: f32, of: f32| Val::Percent(100.0 * v / of.max(1.0));
-            Node {
-                position_type: PositionType::Absolute,
-                left: share(inner.left - at.left, at.width()),
-                top: share(inner.top - at.top, at.height()),
-                width: share(inner.width().max(0.0), at.width()),
-                height: share(inner.height().max(0.0), at.height()),
-                ..default()
-            }
-        };
+        let within = |inner: Rect| super::placed_in(inner, at);
         screen
             .spawn((
                 Ability {

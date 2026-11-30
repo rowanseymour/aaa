@@ -110,15 +110,10 @@ fn refresh(
     local: Res<Local>,
     lists: Query<(Entity, &Contents)>,
 ) {
-    if !displays.is_open(Panel::Technologies) {
-        shown.refreshed = None;
-        return;
-    }
     let now = real.elapsed_secs_f64();
-    if shown.refreshed.is_some_and(|then| now - then < 1.0) {
+    if !displays.due(Panel::Technologies, &mut shown.refreshed, now) {
         return;
     }
-    shown.refreshed = Some(now);
     // A line for each grant, so a technology can show more than once.
     let held = local.0.and_then(|p| sim.0.technologies.get(&p));
     let ids: Vec<Id> = (held.into_iter().flatten())

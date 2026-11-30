@@ -5,7 +5,7 @@
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
 use bevy::ui_widgets::Button;
-use tgdata::widgets::{Rect, SCREEN};
+use tgdata::widgets::Rect;
 
 use super::minimap;
 use crate::Loaded;
@@ -26,12 +26,7 @@ pub fn spawn(
     let game = &loaded.game;
     let widgets = game.game_widgets();
     let strings = game.strings();
-    let screen = Rect {
-        left: 0.0,
-        top: 0.0,
-        right: SCREEN[0],
-        bottom: SCREEN[1],
-    };
+    let screen = Rect::SCREEN;
     let mut panels: Vec<_> = (Idle::ALL.iter())
         .filter_map(|&idle| {
             let panel = (widgets.iter()).find(|w| w.name.eq_ignore_ascii_case(idle.widget()))?;

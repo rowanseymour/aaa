@@ -15,6 +15,11 @@ impl Strings {
     pub fn get(&self, key: &str) -> Option<&String> {
         self.0.get(&key.to_ascii_lowercase())
     }
+
+    /// The text under `key`, or `or` where there's none.
+    pub fn or(&self, key: &str, or: &str) -> String {
+        self.get(key).map_or(or, String::as_str).to_string()
+    }
 }
 
 impl FromIterator<(String, String)> for Strings {

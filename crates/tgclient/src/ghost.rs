@@ -55,10 +55,7 @@ pub fn show(
         let facing = actions::UNPACK_FACING;
         (&u.building, at, facing, sim.0.room_to_unpack(u, at, facing))
     });
-    let ground_point = match pointer.at(&loaded.map.ground) {
-        Some(Pointing::Ground(p)) => Some(p),
-        _ => None,
-    };
+    let ground_point = pointer.at(&loaded.map.ground).and_then(Pointing::ground);
     let placing =
         crate::placing::placed(*page, &sim.0, &selected.0, local.0, anchor.0, ground_point);
     let placing = placing.and_then(|(template, at, facing, fits)| {
@@ -168,10 +165,8 @@ pub fn land(
 ) {
     let organization = looks.delivered(&sim.0, chosen.0, *page);
     // The minimap doesn't aim one: it stays where it was.
-    let point = match pointer.at(&loaded.map.ground) {
-        Some(Pointing::Ground(p)) => Some(p),
-        _ => landing.0.as_ref().map(|(_, _, at, _)| *at),
-    };
+    let point = (pointer.at(&loaded.map.ground).and_then(Pointing::ground))
+        .or_else(|| landing.0.as_ref().map(|(_, _, at, _)| *at));
     let player = local.0.unwrap_or(0);
     let wanted = organization.zip(point).map(|(r, at)| {
         let fits = sim.0.room_to_land(player, &r.template, at);

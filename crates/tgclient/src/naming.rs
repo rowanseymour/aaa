@@ -94,7 +94,10 @@ fn ask(
 ) {
     let asked = confirm::ask(commands, screen, question);
     let lobby = screen == Screen::Lobby;
-    let typed = field(nickname, longest.unwrap_or(usize::MAX), percent(100));
+    let typed = field(
+        Field::new(nickname, longest.unwrap_or(usize::MAX)),
+        percent(100),
+    );
     let id = commands
         .spawn((
             ChildOf(asked.dialog()),
@@ -143,7 +146,7 @@ impl Renaming<'_, '_> {
         {
             let counting = staged.entry.staging().countdown.is_some();
             // Sent all the same, so the host says why it's refused.
-            let _ = staged.entry.choose(tgserver::Choice::Name(name.clone()));
+            staged.choose(tgserver::Choice::Name(name.clone()));
             if counting {
                 return;
             }

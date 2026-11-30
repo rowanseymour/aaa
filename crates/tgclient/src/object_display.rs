@@ -866,13 +866,17 @@ enum Holder {
 fn holder(sim: &World, mode: &Mode) -> Option<Holder> {
     Some(match *mode.actor()? {
         Actor::Organization(r) => Holder::Piece(Piece::Organization(r)),
-        Actor::Building(b, _) => {
-            let unpacked = (sim.organizations.iter()).position(|r| r.unpacked_into == Some(b));
-            Holder::Piece(unpacked.map_or(Piece::Building(b), Piece::Organization))
-        }
+        Actor::Building(b, _) => building_holder(sim, b),
         Actor::Unit(_, u) => Holder::Unit(u),
         Actor::Flare(_) => return None,
     })
+}
+
+/// Whose properties show for building `b`: the organization that unpacked
+/// into it, or else the building itself.
+fn building_holder(sim: &World, b: usize) -> Holder {
+    let unpacked = (sim.organizations.iter()).position(|r| r.unpacked_into == Some(b));
+    Holder::Piece(unpacked.map_or(Piece::Building(b), Piece::Organization))
 }
 
 /// The properties an organization or building holds that have an icon,
@@ -1410,7 +1414,7 @@ impl Shows<'_> {
         let (sim, game, banners, images) =
             (self.sim, self.game, &mut *self.banners, &mut *self.images);
         let organization = &sim.organizations[r];
-        let [red, green, blue] = (sim.sides.player(organization.owner)).map_or([1.0; 3], |p| p.rgb);
+        let [red, green, blue] = sim.sides.rgb(organization.owner);
         let template = organization.template.as_str();
         let icon = banners.icon(game, images, template);
         let shown = self.detail.banners.iter().find(|(of, ..)| *of == r);
@@ -1860,8 +1864,7 @@ pub fn refresh(
     }
     let defense = |of: Target| {
         let (now, plain) = sim.defense(of).unwrap_or_default();
-        // Adding nothing keeps what rounds up to nothing from reading "-0".
-        (format!("{:.0}", now.round() + 0.0), now.partial_cmp(&plain))
+        (figure(now), now.partial_cmp(&plain))
     };
     let tint = |against: Option<std::cmp::Ordering>, plain: Option<Color>| match against {
         Some(std::cmp::Ordering::Greater) => RAISED,
@@ -1895,8 +1898,11 @@ pub fn refresh(
     // A weapon whose plain main damage is nothing shows no figure.
     let attack = |of: Target, i: usize| {
         let (now, plain) = sim.attack(of, i)?;
-        let figure = format!("{:.0}", now.round() + 0.0);
-        let figure = if plain == 0.0 { String::new() } else { figure };
+        let figure = if plain == 0.0 {
+            String::new()
+        } else {
+            figure(now)
+        };
         Some((figure, now.partial_cmp(&plain)))
     };
     for (of, mut text, mut colour) in &mut strikes {
@@ -1937,8 +1943,8 @@ pub fn refresh(
             {
                 None
             }
-            Status::Building(b) => hq_state(sim, b).unwrap_or_else(|| building_state(sim, b)),
-            Status::Structure(b) => building_state(sim, b),
+            Status::Building(b) => hq_state(sim, b).unwrap_or_else(|| Some(building_state(sim, b))),
+            Status::Structure(b) => Some(building_state(sim, b)),
             Status::Unit(u) => unit_state(sim, u),
         };
         let words = ids.map(|i| looks.state(i)).unwrap_or_default();
@@ -1946,6 +1952,12 @@ pub fn refresh(
             text.0 = words;
         }
     }
+}
+
+/// A defense or attack value as the display writes it, whole.
+fn figure(value: f32) -> String {
+    // Adding nothing keeps what rounds up to nothing from reading "-0".
+    format!("{:.0}", value.round() + 0.0)
 }
 
 /// What a unit of an organization is doing on its own account, as the
@@ -1996,20 +2008,20 @@ fn hq_state(sim: &World, b: usize) -> Option<Option<&'static str>> {
 /// What a building's doing, as the game's actor state ids. One that packs
 /// up rests as a regiment does when nothing else is going on; any other is
 /// just normal.
-fn building_state(sim: &World, b: usize) -> Option<&'static str> {
+fn building_state(sim: &World, b: usize) -> &'static str {
     let building = &sim.buildings[b];
     let structure = crate::actions::structure_state(building);
     // A queue outweighs being out of supply, which outweighs resting, which
     // outweighs disabled, even while either holds the queue up.
     match structure {
-        "structure_packing" | "structure_unpacking" => Some(structure),
-        _ if building.besieged.is_some() => Some("under_siege"),
-        _ if building.constructing => Some("construction"),
-        "structure_researching" | "structure_recruiting" => Some(structure),
-        _ if sim.out_of_supply(b) && building.standing() => Some("out_of_supply"),
-        _ if sim.rules().packing.contains_key(&building.template) => Some("mind_resting"),
-        _ if building.state == State::Disabled => Some("disabled"),
-        _ => Some(structure),
+        "structure_packing" | "structure_unpacking" => structure,
+        _ if building.besieged.is_some() => "under_siege",
+        _ if building.constructing => "construction",
+        "structure_researching" | "structure_recruiting" => structure,
+        _ if sim.out_of_supply(b) && building.standing() => "out_of_supply",
+        _ if sim.rules().packing.contains_key(&building.template) => "mind_resting",
+        _ if building.state == State::Disabled => "disabled",
+        _ => structure,
     }
 }
 
@@ -2159,11 +2171,7 @@ impl Teller<'_> {
                     lines.extend(self.list("ui_tooltip_item_title_upgrades", upgrades));
                     lines.extend(self.researches(b));
                     lines.extend(self.given(&building.template));
-                    let unpacked =
-                        (sim.organizations.iter()).position(|r| r.unpacked_into == Some(b));
-                    lines.extend(self.properties(Holder::Piece(
-                        unpacked.map_or(Piece::Building(b), Piece::Organization),
-                    )));
+                    lines.extend(self.properties(building_holder(sim, b)));
                 }
                 lines.extend(self.faction(&building.template, building.owner));
                 (building.template.clone(), lines)
@@ -3120,7 +3128,7 @@ mod tests {
     fn a_building_that_packs_rests_and_any_other_is_normal() {
         let mut sim = hq_by(tgsim::Rules::default());
         sim.buildings[0].state = State::Standing;
-        assert_eq!(building_state(&sim, 0), Some("structure_normal"));
+        assert_eq!(building_state(&sim, 0), "structure_normal");
         let truck = tgmap::Organization {
             id: 0,
             template: "truck".into(),
@@ -3150,13 +3158,9 @@ mod tests {
         rules.packing.insert(Id::from("hq"), packs);
         let mut sim = hq_by(rules);
         sim.buildings[0].state = State::Standing;
-        assert_eq!(building_state(&sim, 0), Some("mind_resting"));
+        assert_eq!(building_state(&sim, 0), "mind_resting");
         sim.buildings[0].state = State::Disabled;
-        assert_eq!(
-            building_state(&sim, 0),
-            Some("mind_resting"),
-            "ties, and wins"
-        );
+        assert_eq!(building_state(&sim, 0), "mind_resting", "ties, and wins");
     }
 
     #[test]
@@ -3164,9 +3168,9 @@ mod tests {
         let mut sim = hq_by(tgsim::Rules::default());
         sim.buildings[0].state = State::Standing;
         sim.buildings[0].constructing = true;
-        assert_eq!(building_state(&sim, 0), Some("construction"));
+        assert_eq!(building_state(&sim, 0), "construction");
         sim.buildings[0].besieged = Some(u64::MAX);
-        assert_eq!(building_state(&sim, 0), Some("under_siege"));
+        assert_eq!(building_state(&sim, 0), "under_siege");
     }
 
     #[test]

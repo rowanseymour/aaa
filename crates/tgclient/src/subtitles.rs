@@ -154,22 +154,13 @@ fn at(parts: &[Part], elapsed: f32) -> Option<&str> {
 /// Puts the panel up, empty, where the layouts have it.
 fn spawn(mut commands: Commands, loaded: Res<Loaded>, mut faces: ResMut<Assets<Face>>) {
     let game = &loaded.game;
-    let screen = Rect {
-        left: 0.0,
-        top: 0.0,
-        right: SCREEN[0],
-        bottom: SCREEN[1],
-    };
     let panel = game.screen_widget(FILE, HOLDER).and_then(|holder| {
         let panel = holder.children.into_iter().find(|w| w.name == PANEL)?;
-        let bounds = panel.bounds(screen);
+        let bounds = panel.bounds(Rect::SCREEN);
         let label = panel.children.into_iter().find(|w| w.name == LABEL)?;
         let at = label.bounds(bounds);
-        let text = label
-            .parts
-            .into_iter()
-            .find(|p| p.kind.as_deref() == Some("LABEL"))?;
-        Some((text.bounds.place(at), text))
+        let text = label.label_part()?;
+        Some((text.bounds.place(at), text.clone()))
     });
     let Some((at, label)) = panel else {
         warn!("{FILE}: no {PANEL} panel");

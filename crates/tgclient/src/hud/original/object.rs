@@ -13,11 +13,11 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::text::Font as Face;
 use bevy::ui_widgets::Button;
 use tgdata::Id;
-use tgdata::widgets::{RESTING, Rect, SCREEN, ViewElement, Widget};
+use tgdata::widgets::{RESTING, Rect, ViewElement, Widget};
 use tgsim::{Relation, Target};
 
-use super::Pictures;
 use super::lettering::{Letters, Measured, PLAIN, Sliced};
+use super::{Pictures, moved, placed_in};
 use crate::object_display::{
     self as shown, Armed, Defends, Fill, Looks, Marker, Mode, Parts as _, Pick, Place, Queued,
     Says, Shield, Showing, Shows, ShowsFrom, Status, Strikes, UnitPicture, WhileSeen,
@@ -65,7 +65,7 @@ impl Layout {
             strips: HashMap::new(),
         };
         for name in [SIMPLE, COMPANY, GROUP] {
-            let Some(widget) = display.children.iter().find(|c| c.name == name) else {
+            let Some(widget) = display.child(name) else {
                 continue;
             };
             layout.load(widget, pictures, letters, faces);
@@ -172,24 +172,6 @@ fn joined(pictures: &mut Pictures, ends: &str, middle: &str) -> Option<(Handle<I
     Some((pictures.images.add(image), half as f32))
 }
 
-/// The whole of the layouts' screen.
-const SCREEN_RECT: Rect = Rect {
-    left: 0.0,
-    top: 0.0,
-    right: SCREEN[0],
-    bottom: SCREEN[1],
-};
-
-/// `at` moved `x` across and `y` down.
-fn moved(at: Rect, x: f32, y: f32) -> Rect {
-    Rect {
-        left: at.left + x,
-        top: at.top + y,
-        right: at.right + x,
-        bottom: at.bottom + y,
-    }
-}
-
 /// What the display's parts are drawn in, over the whole layouts' screen.
 #[derive(Component)]
 pub struct Holder;
@@ -228,11 +210,7 @@ pub struct Shaded {
 
 impl Shaded {
     pub(super) fn of(element: &ViewElement) -> Self {
-        let number = |key| {
-            element
-                .value(key)
-                .and_then(|v| v.trim().parse::<f32>().ok())
-        };
+        let number = |key| element.number::<f32>(key);
         Shaded {
             start: element.colour_of("start_color").unwrap_or([1.0; 3]),
             mid: element.colour_of("mid_color").unwrap_or([0.5; 3]),
@@ -296,16 +274,7 @@ impl Painter<'_> {
     /// The node covering `at`, a rectangle of the layouts' screen, within
     /// the [`frame`](Painter::frame).
     fn place(&self, at: Rect) -> Node {
-        let f = self.frame;
-        let percent = |v: f32, of: f32| Val::Percent(100.0 * v / of.max(f32::EPSILON));
-        Node {
-            position_type: PositionType::Absolute,
-            left: percent(at.left - f.left, f.width()),
-            top: percent(at.top - f.top, f.height()),
-            width: percent(at.width().max(0.0), f.width()),
-            height: percent(at.height().max(0.0), f.height()),
-            ..default()
-        }
+        placed_in(at, self.frame)
     }
 
     /// Draws `widget`, `within` its parent's bounds, and all within it but
@@ -536,7 +505,7 @@ pub fn lay_out(
             painter: Painter {
                 layout: &layout,
                 letters: &letters,
-                frame: SCREEN_RECT,
+                frame: Rect::SCREEN,
             },
             display,
             area: display.bounds(layout.at),
@@ -557,18 +526,6 @@ struct Draw<'a, 'w> {
     display: &'a Widget,
     area: Rect,
     shows: Shows<'a>,
-}
-
-/// `r` placed within `at`, as a share of its size.
-fn share(r: Rect, at: Rect) -> Node {
-    Node {
-        position_type: PositionType::Absolute,
-        left: Val::Percent(100.0 * (r.left - at.left) / at.width().max(1.0)),
-        top: Val::Percent(100.0 * (r.top - at.top) / at.height().max(1.0)),
-        width: Val::Percent(100.0 * r.width() / at.width().max(1.0)),
-        height: Val::Percent(100.0 * r.height() / at.height().max(1.0)),
-        ..default()
-    }
 }
 
 /// A button's pictures, which [`Pressable`](super::Pressable) shows by
@@ -601,10 +558,10 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
     /// drawn in the states they're in, with a place for the formation's
     /// picture that [`show`](crate::formations::show) fills.
     fn formation_buttons(&mut self) {
-        let Some(panel) = self.display.children.iter().find(|c| c.name == FORMATIONS) else {
+        let Some(panel) = self.display.child(FORMATIONS) else {
             return;
         };
-        let Some(button) = panel.children.iter().find(|c| c.name == FORMATION_BUTTON) else {
+        let Some(button) = panel.child(FORMATION_BUTTON) else {
             return;
         };
         let within = panel.bounds(self.area);
@@ -615,7 +572,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
             right: within.width(),
             bottom: within.height(),
         });
-        let decal = button.children.iter().find(|c| c.name == FORMATION_DECAL);
+        let decal = button.child(FORMATION_DECAL);
         for n in 0..crate::formations::MOST {
             let top = within.top + row * n as f32;
             let at = Rect {
@@ -634,7 +591,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
                 ))
                 .with_children(|b| {
                     spawn_faces(b, faces);
-                    b.spawn((share(icon, at), crate::formations::FormationIcon));
+                    b.spawn((placed_in(icon, at), crate::formations::FormationIcon));
                 });
         }
     }
@@ -746,10 +703,10 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
     /// The shield, with `target`'s defence by it, for one with a body,
     /// whose `template` gives the icon.
     fn defense(&mut self, target: Target, template: &Id) {
-        let Some(values) = self.display.children.iter().find(|c| c.name == "Values") else {
+        let Some(values) = self.display.child("Values") else {
             return;
         };
-        let Some(widget) = values.children.iter().find(|c| c.name == "DefenseValues") else {
+        let Some(widget) = values.child("DefenseValues") else {
             return;
         };
         let within = values.bounds(self.area);
@@ -767,15 +724,15 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
     /// `target`'s weapons, each its icon with its main damage by it, a row
     /// each down from the top of the values.
     fn attacks(&mut self, target: Target) {
-        let Some(values) = self.display.children.iter().find(|c| c.name == "Values") else {
+        let Some(values) = self.display.child("Values") else {
             return;
         };
-        let Some(widget) = values.children.iter().find(|c| c.name == "AttackValues") else {
+        let Some(widget) = values.child("AttackValues") else {
             return;
         };
-        let most = (values.value("max_widgets_values")).and_then(|v| v.parse().ok());
+        let most = values.number("max_widgets_values");
         let most = most.unwrap_or(shown::MOST_WEAPONS).min(shown::MOST_WEAPONS);
-        let apart = (values.value("display_values_separation")).and_then(|v| v.parse().ok());
+        let apart = values.number("display_values_separation");
         let apart: f32 = apart.unwrap_or(0.0);
         let within = values.bounds(self.area);
         let row = widget.bounds(within).height() + apart;
@@ -809,26 +766,17 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
     /// What a building is commissioning: the first in the big place with
     /// its progress, those waiting in the small ones.
     fn queue(&mut self, b: usize) {
-        let Some(panel) = self
-            .display
-            .children
-            .iter()
-            .find(|c| c.name == "QueuePanel")
-        else {
+        let Some(panel) = self.display.child("QueuePanel") else {
             return;
         };
-        let number = |key: &str| {
-            panel
-                .value(key)
-                .and_then(|v| v.trim().parse::<usize>().ok())
-        };
+        let number = |key: &str| panel.number::<usize>(key);
         let most = number("max_queue_widgets").unwrap_or(shown::MAX_QUEUED);
         let across = number("max_queue_widgets_horizontal").unwrap_or(3).max(1);
         let at = panel.bounds(self.area);
         let queue: Vec<String> = (self.shows.sim.buildings[b].queue.iter())
             .map(|c| c.template().to_string())
             .collect();
-        let child = |name: &str| panel.children.iter().find(|c| c.name == name);
+        let child = |name: &str| panel.child(name);
         let (Some(current), Some(progress), Some(waiting)) =
             (child("CurrentButton"), child("Progress"), child("Queue"))
         else {
@@ -848,7 +796,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
             .paint(self.s, progress, at, &["TargetPercentage"]);
         self.fill(&parts, "StatusBar", Fill::Progress(b));
         self.says(&parts, "", held(0));
-        let Some(button) = waiting.children.iter().find(|c| c.name == "QueueButton") else {
+        let Some(button) = waiting.child("QueueButton") else {
             return;
         };
         let row = waiting.bounds(at);
@@ -865,10 +813,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
             self.button(&parts, Queued(place), held(place), &id);
         }
         if queue.len() > most
-            && let Some(more) = waiting
-                .children
-                .iter()
-                .find(|c| c.name == "QueueMoreIndicator")
+            && let Some(more) = waiting.child("QueueMoreIndicator")
         {
             self.painter.paint(self.s, more, row, &[]);
         }
@@ -878,18 +823,13 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
     /// `captain`, who has the portrait: its picture over its health, in a
     /// block for each kind of slot.
     fn units(&mut self, r: usize, captain: usize) {
-        let Some(panel) = self
-            .display
-            .children
-            .iter()
-            .find(|c| c.name == "CompanyUnits")
-        else {
+        let Some(panel) = self.display.child("CompanyUnits") else {
             return;
         };
-        let Some(card) = panel.children.iter().find(|c| c.name == "CompanyUnit") else {
+        let Some(card) = panel.child("CompanyUnit") else {
             return;
         };
-        let number = |key: &str| panel.value(key).and_then(|v| v.trim().parse::<f32>().ok());
+        let number = |key: &str| panel.number::<f32>(key);
         let gap = Vec2::new(
             number("horizontal_unit_separation").unwrap_or(2.0),
             number("vertical_unit_separation").unwrap_or(2.0),
@@ -956,19 +896,10 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
         if count == 0 {
             return;
         }
-        let Some(panel) = self
-            .display
-            .children
-            .iter()
-            .find(|c| c.name == "HQAttached")
-        else {
+        let Some(panel) = self.display.child("HQAttached") else {
             return;
         };
-        let Some(place) = panel
-            .children
-            .iter()
-            .find(|c| c.name == "HQAttachedOrganization")
-        else {
+        let Some(place) = panel.child("HQAttachedOrganization") else {
             return;
         };
         let at = panel.bounds(self.area);
@@ -1033,8 +964,9 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
     /// A card for each, side by side, the display's offset apart and that
     /// far down from its top, as the game draws them.
     fn cards(&mut self, rs: &[usize]) {
-        let offset = (self.display.value("mini_display_offset"))
-            .and_then(|v| v.trim().parse::<f32>().ok())
+        let offset = self
+            .display
+            .number::<f32>("mini_display_offset")
             .unwrap_or(0.0);
         // Each card after the last, whatever its kind and so its width.
         let mut left = 0.0;
@@ -1052,23 +984,35 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
             let commands = self.s.commands_mut();
             let mut holder = commands.entity(holder);
             holder.with_children(|s| {
-                let mut draw = Draw {
-                    s,
-                    painter: Painter {
-                        frame: card.bounds(SCREEN_RECT),
-                        ..self.painter
-                    },
-                    display: self.display,
-                    area: SCREEN_RECT,
-                    shows: self.shows.reborrow(),
-                };
-                draw.card(card, r, true);
+                let shows = self.shows.reborrow();
+                Draw::filling(s, self.painter, self.display, card, shows).card(card, r, true);
             });
         }
     }
 }
 
-impl Draw<'_, '_> {
+impl<'a, 'w> Draw<'a, 'w> {
+    /// Draws within `card`'s bounds over the whole of the node `s` spawns
+    /// into, for drawing the card alone.
+    fn filling(
+        s: &'a mut ChildSpawnerCommands<'w>,
+        painter: Painter<'a>,
+        display: &'a Widget,
+        card: &Widget,
+        shows: Shows<'a>,
+    ) -> Self {
+        Draw {
+            s,
+            painter: Painter {
+                frame: card.bounds(Rect::SCREEN),
+                ..painter
+            },
+            display,
+            area: Rect::SCREEN,
+            shows,
+        }
+    }
+
     /// The pictures of `button` at `at` for the states it shows them in,
     /// each placed within it.
     fn faces(&self, button: &Widget, at: Rect) -> Vec<(Node, super::Drawn)> {
@@ -1085,14 +1029,14 @@ impl Draw<'_, '_> {
                     image: image.clone(),
                     greyed: None,
                 };
-                Some((share(e.bounds.place(at), at), drawn))
+                Some((placed_in(e.bounds.place(at), at), drawn))
             })
             .collect()
     }
 
     /// The display's widget called `name`, drawn but for `skip`.
     fn part(&mut self, name: &str, skip: &[&str]) -> Parts {
-        let Some(widget) = self.display.children.iter().find(|c| c.name == name) else {
+        let Some(widget) = self.display.child(name) else {
             return Parts::new();
         };
         self.painter.paint(self.s, widget, self.area, skip)
@@ -1129,14 +1073,14 @@ impl Draw<'_, '_> {
     /// An icon for each property the shown thing holds that shows, left to
     /// right along the `Properties` panel, as many as it has places for.
     fn properties(&mut self) {
-        let Some(panel) = (self.display.children.iter()).find(|c| c.name == "Properties") else {
+        let Some(panel) = self.display.child("Properties") else {
             return;
         };
-        let Some(bar) = panel.children.iter().find(|c| c.name == "PropertyBar") else {
+        let Some(bar) = panel.child("PropertyBar") else {
             return;
         };
-        let separation = (panel.value("property_separation"))
-            .and_then(|v| v.trim().parse::<f32>().ok())
+        let separation = panel
+            .number::<f32>("property_separation")
             .unwrap_or(1.0)
             .min(2.0);
         let at = panel.bounds(self.area);
@@ -1159,10 +1103,7 @@ impl Draw<'_, '_> {
         }
         // The rest behind one marker at the panel's right end, which lists
         // them.
-        let indicator = panel
-            .children
-            .iter()
-            .find(|c| c.name == "PropertyMoreIndicator");
+        let indicator = panel.child("PropertyMoreIndicator");
         if let (Some(tip), Some(indicator)) = (more, indicator) {
             let size = indicator.bounds(at);
             let within = moved(size, at.right - size.right, 0.0);
@@ -1183,9 +1124,8 @@ impl Draw<'_, '_> {
 
     /// The font of the display's label widget called `name`.
     fn font(&self, name: &str) -> String {
-        let widget = self.display.children.iter().find(|c| c.name == name);
-        let label =
-            widget.and_then(|w| w.parts.iter().find(|p| p.kind.as_deref() == Some("LABEL")));
+        let widget = self.display.child(name);
+        let label = widget.and_then(Widget::label_part);
         label.and_then(|l| l.font.clone()).unwrap_or(PLAIN.into())
     }
 
@@ -1327,7 +1267,7 @@ impl Draw<'_, '_> {
             "Health/TargetPercentage",
             "PrimaryHealth/TargetPercentage",
         ];
-        let parts = self.painter.paint(self.s, card, SCREEN_RECT, &skip);
+        let parts = self.painter.paint(self.s, card, Rect::SCREEN, &skip);
         let captain = shown::captain(self.shows.sim, self.shows.looks, r);
         let of = match lone {
             true => Says::Unit(captain),
@@ -1345,12 +1285,12 @@ impl Draw<'_, '_> {
             .observe(shown::pick);
             shown::centres(&mut node, of);
         }
-        let Some(portrait) = card.children.iter().find(|c| c.name == "PortraitButton") else {
+        let Some(portrait) = card.child("PortraitButton") else {
             return;
         };
-        let bounds = card.bounds(SCREEN_RECT);
+        let bounds = card.bounds(Rect::SCREEN);
         let at = portrait.bounds(bounds);
-        let inner = |child: &str| portrait.children.iter().find(|c| c.name == child);
+        let inner = |child: &str| portrait.child(child);
         match lone {
             true => {
                 if let Some(icon) = inner("Icon") {
@@ -1384,7 +1324,7 @@ impl Draw<'_, '_> {
     /// [`show_card_buttons`]: crate::actions::show_card_buttons
     fn card_button(&mut self, card: &Widget, at: Rect, r: usize) {
         let name = crate::actions::CARD_BUTTON;
-        let Some(button) = card.children.iter().find(|c| c.name == name) else {
+        let Some(button) = card.child(name) else {
             return;
         };
         let at = button.bounds(at);
@@ -1413,14 +1353,14 @@ impl Draw<'_, '_> {
     /// The small bars on a group display's card at `at` for the
     /// organization at `r`, two to a row, each over its own plate.
     fn health_bars(&mut self, card: &Widget, at: Rect, r: usize) {
-        let Some(panel) = card.children.iter().find(|c| c.name == "HealthBars") else {
+        let Some(panel) = card.child("HealthBars") else {
             return;
         };
-        let Some(bar) = panel.children.iter().find(|c| c.name == "Health") else {
+        let Some(bar) = panel.child("Health") else {
             return;
         };
-        let plate = panel.children.iter().find(|c| c.name == "HealthBarBorder");
-        let number = |key: &str| panel.value(key).and_then(|v| v.trim().parse::<f32>().ok());
+        let plate = panel.child("HealthBarBorder");
+        let number = |key: &str| panel.number::<f32>(key);
         let gap = number("bar_separation").unwrap_or(5.0);
         let border = Vec2::new(
             number("horizontal_border_separation").unwrap_or(3.0),
@@ -1484,7 +1424,7 @@ fn card_widget(display: &Widget, lone: bool) -> Option<&Widget> {
         true => "SimpleActorMini",
         false => "CompanyMini",
     };
-    display.children.iter().find(|c| c.name == name)
+    display.child(name)
 }
 
 /// What the group display's cards are drawn with, wherever they're shown:
@@ -1500,7 +1440,7 @@ impl Cards {
     /// How big the card for a thing on its own, or an organization, is, in
     /// the layouts' units; none where the layouts have no such card.
     pub(crate) fn size(&self, lone: bool) -> Option<Vec2> {
-        let at = card_widget(self.layout.displays.get(GROUP)?, lone)?.bounds(SCREEN_RECT);
+        let at = card_widget(self.layout.displays.get(GROUP)?, lone)?.bounds(Rect::SCREEN);
         Some(Vec2::new(at.width(), at.height()))
     }
 
@@ -1509,8 +1449,8 @@ impl Cards {
     /// interface shows elsewhere.
     pub(crate) fn top(&self, lone: bool) -> Option<f32> {
         let card = card_widget(self.layout.displays.get(GROUP)?, lone)?;
-        let at = card.bounds(SCREEN_RECT);
-        let portrait = card.children.iter().find(|c| c.name == "PortraitButton")?;
+        let at = card.bounds(Rect::SCREEN);
+        let portrait = card.child("PortraitButton")?;
         Some(portrait.bounds(at).top - at.top)
     }
 
@@ -1518,11 +1458,8 @@ impl Cards {
     /// left corner, in the layouts' units: left, top, width and height.
     pub(crate) fn button(&self) -> Option<[f32; 4]> {
         let card = card_widget(self.layout.displays.get(GROUP)?, false)?;
-        let at = card.bounds(SCREEN_RECT);
-        let button = card
-            .children
-            .iter()
-            .find(|c| c.name == crate::actions::CARD_BUTTON)?;
+        let at = card.bounds(Rect::SCREEN);
+        let button = card.child(crate::actions::CARD_BUTTON)?;
         let b = button.bounds(at);
         Some([b.left - at.left, b.top - at.top, b.width(), b.height()])
     }
@@ -1536,18 +1473,12 @@ impl Cards {
         let Some(card) = card_widget(display, shown::lone(shows.sim, r)) else {
             return;
         };
-        let mut draw = Draw {
-            s,
-            painter: Painter {
-                layout: &self.layout,
-                letters: &self.letters,
-                frame: card.bounds(SCREEN_RECT),
-            },
-            display,
-            area: SCREEN_RECT,
-            shows,
+        let painter = Painter {
+            layout: &self.layout,
+            letters: &self.letters,
+            frame: Rect::SCREEN,
         };
-        draw.card(card, r, false);
+        Draw::filling(s, painter, display, card, shows).card(card, r, false);
     }
 }
 

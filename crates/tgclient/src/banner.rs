@@ -104,23 +104,13 @@ struct Words([f32; 3]);
 pub(crate) fn layout(game: &tgdata::GameData) -> Option<(Widget, ViewElement)> {
     let panel = game.screen_widget(FILE, PANEL)?;
     let label = (panel.children.iter()).find(|w| w.name == LABEL)?;
-    let text = (label.parts.iter()).find(|p| p.kind.as_deref() == Some("LABEL"))?;
+    let text = label.label_part()?;
     Some((panel.clone(), text.clone()))
-}
-
-/// The layouts' screen, which the panel's placed on.
-fn screen() -> Rect {
-    Rect {
-        left: 0.0,
-        top: 0.0,
-        right: SCREEN[0],
-        bottom: SCREEN[1],
-    }
 }
 
 /// Where the panel's label sits, on the layouts' screen.
 pub(crate) fn label_bounds(panel: &Widget, label: &ViewElement) -> Rect {
-    label.bounds.place(panel.bounds(screen()))
+    label.bounds.place(panel.bounds(Rect::SCREEN))
 }
 
 /// Puts the panel up, hidden: as wide as the layouts have it and as tall
@@ -142,7 +132,7 @@ fn spawn(
         warn!("{FILE}: no {PANEL}");
         return;
     };
-    let at = panel.bounds(screen());
+    let at = panel.bounds(Rect::SCREEN);
     let words_at = label_bounds(&panel, &label);
     let backdrop = (panel.children.iter())
         .find(|w| w.name == BACKDROP)

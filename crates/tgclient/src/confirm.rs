@@ -199,6 +199,11 @@ fn cancel(
         return;
     }
     keys.clear_just_pressed(KeyCode::Escape);
+    take_down(&mut commands, &questions);
+}
+
+/// Takes down every question that's up.
+pub fn take_down(commands: &mut Commands, questions: &Query<Entity, With<Question>>) {
     questions
         .iter()
         .for_each(|q| commands.entity(q).try_despawn());

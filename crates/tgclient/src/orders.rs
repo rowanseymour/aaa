@@ -238,9 +238,13 @@ impl Orders {
     /// Whether the game is for dropping those holding the match, as the
     /// host last said: it clears every vote as it drops them.
     pub(crate) fn voted(&self) -> bool {
+        self.my_seats().any(|s| s.vote)
+    }
+
+    /// The game's client's seats, as the host last said.
+    fn my_seats(&self) -> impl Iterator<Item = &tgserver::protocol::Seated> {
         let status = self.status().map(|s| s.seats.iter());
-        let mut seats = status.into_iter().flatten();
-        seats.any(|s| s.client == self.me && s.vote)
+        status.into_iter().flatten().filter(|s| s.client == self.me)
     }
 
     /// What the host knows the game's client as.
@@ -258,9 +262,7 @@ impl Orders {
     /// Whether the game is for kicking `client` out, as the host last
     /// said.
     pub(crate) fn kicking(&self, client: u32) -> bool {
-        let status = self.status().map(|s| s.seats.iter());
-        let mut seats = status.into_iter().flatten();
-        seats.any(|s| s.client == self.me && s.kicking.contains(&client))
+        self.my_seats().any(|s| s.kicking.contains(&client))
     }
 
     /// Tells the host whether the game is for kicking `client` out.
@@ -443,11 +445,17 @@ impl Orders {
 
     /// As [`Orders::paused`], once what's been asked is carried out.
     pub(crate) fn pausing(&self) -> bool {
-        let asked = self.asked.iter().rev().find_map(|(_, a)| match a {
+        let asked = self.last_asked(|a| match a {
             Action::Pause(pause) => Some(*pause),
             _ => None,
         });
         asked.unwrap_or(self.paused())
+    }
+
+    /// What `pick` makes of the latest of what's been asked that it picks
+    /// out, as that's what holds once it's carried out.
+    fn last_asked<T>(&self, pick: impl Fn(&Action) -> Option<T>) -> Option<T> {
+        self.asked.iter().rev().find_map(|(_, a)| pick(a))
     }
 
     /// How many times as fast the match is played.
@@ -457,7 +465,7 @@ impl Orders {
 
     /// As [`Orders::speed`], once what's been asked is carried out.
     pub(crate) fn speeding(&self) -> f32 {
-        let asked = self.asked.iter().rev().find_map(|(_, a)| match a {
+        let asked = self.last_asked(|a| match a {
             Action::Speed(speed) if SPEEDS.contains(speed) => Some(*speed),
             _ => None,
         });
@@ -467,7 +475,7 @@ impl Orders {
     /// Whether a scripted scene is being hurried on, once what's been
     /// asked is carried out.
     pub(crate) fn skipping(&self) -> bool {
-        let asked = self.asked.iter().rev().find_map(|(_, a)| match a {
+        let asked = self.last_asked(|a| match a {
             Action::Skip(skip) => Some(*skip),
             _ => None,
         });

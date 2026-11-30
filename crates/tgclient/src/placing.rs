@@ -82,10 +82,7 @@ pub fn place(
     if !buttons.pressed(MouseButton::Left) && !buttons.just_released(MouseButton::Left) {
         anchor.0 = None;
     }
-    let cursor = match pointer.at(&loaded.map.ground) {
-        Some(Pointing::Ground(p)) => Some(p),
-        _ => None,
-    };
+    let cursor = pointer.at(&loaded.map.ground).and_then(Pointing::ground);
     if buttons.just_pressed(MouseButton::Left) {
         anchor.0 = cursor;
         return;

@@ -621,12 +621,7 @@ pub fn spawn(
     }
     // The message log goes where the layouts put it, or failing that in the
     // corner between the floater along the top and the one down the left.
-    let screen = Rect {
-        left: 0.0,
-        top: 0.0,
-        right: SCREEN[0],
-        bottom: SCREEN[1],
-    };
+    let screen = Rect::SCREEN;
     let edge = |name: &str, of: fn(Rect) -> f32| named(name).map_or(0.0, |w| of(w.bounds(screen)));
     let log = named(LOG).map(|w| w.bounds(screen));
     commands.insert_resource(log.map_or_else(
@@ -751,21 +746,20 @@ fn picture(chain: &[Step], image: Handle<Image>) -> impl Bundle {
 
 /// Where on the layouts' screen the steps from it lead.
 fn reach(chain: &[Step]) -> Rect {
-    let screen = Rect {
-        left: 0.0,
-        top: 0.0,
-        right: SCREEN[0],
-        bottom: SCREEN[1],
-    };
-    chain.iter().fold(screen, |within, step| match *step {
+    chain.iter().fold(Rect::SCREEN, |within, step| match *step {
         Step::Into(b) => b.place(within),
-        Step::By([x, y]) => Rect {
-            left: within.left + x,
-            top: within.top + y,
-            right: within.right + x,
-            bottom: within.bottom + y,
-        },
+        Step::By([x, y]) => moved(within, x, y),
     })
+}
+
+/// `at` moved `x` across and `y` down.
+fn moved(at: Rect, x: f32, y: f32) -> Rect {
+    Rect {
+        left: at.left + x,
+        top: at.top + y,
+        right: at.right + x,
+        bottom: at.bottom + y,
+    }
 }
 
 /// A picture's node, given the steps from the screen to it.
@@ -775,13 +769,20 @@ fn placed(chain: &[Step]) -> Node {
 
 /// The node covering `at`, a rectangle of the layouts' screen.
 fn on_screen(at: Rect) -> Node {
-    let percent = |v: f32, of: f32| Val::Percent(100.0 * v / of);
+    placed_in(at, Rect::SCREEN)
+}
+
+/// The node covering `at`, a rectangle of the layouts' screen, within the
+/// node covering `frame`, as shares of its size.
+fn placed_in(at: Rect, frame: Rect) -> Node {
+    // A frame with no size has nothing to be a share of.
+    let share = |v: f32, of: f32| Val::Percent(100.0 * v / of.max(1.0));
     Node {
         position_type: PositionType::Absolute,
-        left: percent(at.left, SCREEN[0]),
-        top: percent(at.top, SCREEN[1]),
-        width: percent(at.width().max(0.0), SCREEN[0]),
-        height: percent(at.height().max(0.0), SCREEN[1]),
+        left: share(at.left - frame.left, frame.width()),
+        top: share(at.top - frame.top, frame.height()),
+        width: share(at.width().max(0.0), frame.width()),
+        height: share(at.height().max(0.0), frame.height()),
         ..default()
     }
 }
@@ -825,12 +826,7 @@ pub(crate) fn load_cards(
         known: HashMap::new(),
     };
     let mut letters = lettering::Letters::default();
-    let at = display.bounds(Rect {
-        left: 0.0,
-        top: 0.0,
-        right: SCREEN[0],
-        bottom: SCREEN[1],
-    });
+    let at = display.bounds(Rect::SCREEN);
     let layout = object::Layout::read(display, at, &mut pictures, (&mut letters, &mut faces));
     commands.insert_resource(Cards { layout, letters });
 }
@@ -1164,17 +1160,8 @@ impl BuiltPressable {
         }
         button.with_children(|button| {
             for face in self.faces {
-                // Placed within the button, as a share of its size.
-                let share = |v: f32, of: f32| Val::Percent(100.0 * v / of.max(1.0));
                 button.spawn((
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: share(face.at.left - at.left, at.width()),
-                        top: share(face.at.top - at.top, at.height()),
-                        width: share(face.at.width().max(0.0), at.width()),
-                        height: share(face.at.height().max(0.0), at.height()),
-                        ..default()
-                    },
+                    placed_in(face.at, at),
                     ImageNode::new(face.image.clone()).with_mode(NodeImageMode::Stretch),
                     Visibility::Hidden,
                     Drawn {
@@ -1294,11 +1281,7 @@ fn grid_buttons(area: Rect, button: &Widget, pictures: &mut Pictures) -> Vec<Bui
         .collect();
     let inset = |prefix: &str, side: &str, of: f32| {
         let key = format!("{prefix}{side}");
-        button
-            .value(&key)
-            .and_then(|v| v.parse::<f32>().ok())
-            .unwrap_or(0.0)
-            / of
+        button.number::<f32>(&key).unwrap_or(0.0) / of
     };
     let insets = |prefix: &str| {
         [

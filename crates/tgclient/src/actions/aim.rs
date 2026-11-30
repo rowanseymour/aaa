@@ -4,6 +4,7 @@ use bevy::prelude::*;
 
 use crate::control_groups::ControlGroups;
 use crate::messages::{About, By, Failed, Refused};
+use crate::pointing::Pointing;
 use crate::{Loaded, Local, Orders, Selected, SelectedBuilding, Sim};
 
 use super::card_buttons::AimedFor;
@@ -219,337 +220,358 @@ pub fn aim(
         return;
     };
     let point = at.point();
-    if let Page::Delivering(i) = *page {
-        // Only the map aims one, and a place it can't land goes on
-        // being aimed.
-        let organization = menus.delivered(&sim.0, chosen.0, *page);
-        let (Some(b), Some(organization), crate::pointing::Pointing::Ground(_)) =
-            (chosen.0, organization, at)
-        else {
-            return;
+    let mut giving = Giving {
+        sim: &sim.0,
+        player,
+        orders: &mut orders,
+        refused: &mut refused,
+        failed: &mut failed,
+        sounds: &mut sounds,
+        time: &time,
+        log: log.as_deref(),
+        menus: &menus,
+        looks: &looks,
+        size: loaded.map.ground.size(),
+    };
+    let aimed = match *page {
+        Page::Delivering(i) => giving.deliver(chosen.0, i, at),
+        Page::Flaring(i, target) => {
+            let focus = clicked(&giving, &pointer, &scenery, *focus, at);
+            if let Some(command) = menus.team.get(i) {
+                flare(
+                    giving.sim,
+                    giving.orders,
+                    (&mut *giving.refused, &mut *giving.failed),
+                    giving.log,
+                    player,
+                    (command.ids.as_str(), target),
+                    focus,
+                    point,
+                );
+            }
+            Aimed::Done
+        }
+        Page::AirAttack => {
+            let focus = clicked(&giving, &pointer, &scenery, *focus, at);
+            if let Some(b) = chosen.0 {
+                air_attack(
+                    giving.sim,
+                    giving.orders,
+                    giving.refused,
+                    player,
+                    b,
+                    focus,
+                    point,
+                );
+            }
+            Aimed::Done
+        }
+        // Air recon takes only places, so a click on a thing is on the
+        // ground under it.
+        Page::AirRecon => {
+            if let Some(b) = chosen.0 {
+                let recon = tgsim::Command::AirRecon {
+                    building: b,
+                    at: point,
+                };
+                if let Err(e) = giving.orders.give(giving.sim, player, recon) {
+                    debug!(
+                        "can't air recon from {}: {e:?}",
+                        giving.sim.buildings[b].template
+                    );
+                }
+            }
+            Aimed::Done
+        }
+        Page::Aiming(aim) => {
+            let focus = clicked(&giving, &pointer, &scenery, *focus, at);
+            let given = aimed_for.given(&selected.0);
+            giving.orders.queue(crate::commanding::queuing(&keys));
+            groups.gather(giving.orders, player, &given);
+            giving.order(aim, &given, focus, at)
+        }
+        _ => {
+            if let Some(b) = chosen.0 {
+                let rally = tgsim::Command::Rally {
+                    building: b,
+                    at: Some(point),
+                };
+                if let Err(e) = giving.orders.give(giving.sim, player, rally) {
+                    debug!("can't rally {}: {e:?}", giving.sim.buildings[b].template);
+                }
+            }
+            Aimed::Done
+        }
+    };
+    if aimed == Aimed::Done {
+        *page = Page::Orders;
+    }
+}
+
+/// What a click at `at` is on: what the cursor's over on the map, or on
+/// the minimap an enemy's mark, as its marks are too close together to
+/// pick out friends.
+fn clicked(
+    giving: &Giving,
+    pointer: &crate::pointing::Pointer,
+    scenery: &crate::banners::Scenery,
+    focus: crate::Focus,
+    at: Pointing,
+) -> crate::Focus {
+    let sim = giving.sim;
+    match at {
+        Pointing::Ground(_) => focus,
+        Pointing::Minimap(p) => {
+            crate::pointing::nearest_organization(sim, p, pointer.minimap.reach(), |r| {
+                !scenery.has(sim, r)
+                    && sim
+                        .sides
+                        .relation(giving.player, sim.organizations[r].owner)
+                        == tgsim::Relation::Enemy
+            })
+            .map_or(crate::Focus::Nothing, crate::Focus::Organization)
+        }
+    }
+}
+
+/// Whether a click gave the aimed order, or left it aimed for another.
+#[derive(PartialEq)]
+enum Aimed {
+    Done,
+    KeepAiming,
+}
+
+/// What giving an order aimed at a click needs.
+struct Giving<'a, 'w> {
+    sim: &'a tgsim::World,
+    player: u32,
+    orders: &'a mut Orders,
+    refused: &'a mut MessageWriter<'w, Refused>,
+    failed: &'a mut MessageWriter<'w, Failed>,
+    sounds: &'a mut crate::sound::Sounds,
+    time: &'a Time,
+    log: Option<&'a crate::messages::MessageLog>,
+    menus: &'a Looks,
+    looks: &'a crate::waypoints::Looks,
+    /// How far across the map is.
+    size: f32,
+}
+
+impl Giving<'_, '_> {
+    /// Tells the player the order refuses `about`, which calls it off.
+    fn refuse(&mut self, about: About, by: Option<By>) -> Aimed {
+        self.refused.write(Refused { about, by });
+        Aimed::Done
+    }
+
+    fn fail(&mut self, text: String, about: Option<About>, at: Option<[f32; 2]>) {
+        self.failed.write(Failed { text, about, at });
+    }
+
+    fn acknowledge(&mut self, given: &[usize]) {
+        let (sim, player) = (self.sim, self.player);
+        crate::commanding::acknowledge(sim, self.sounds, self.time, player, given);
+    }
+
+    /// Gives each of `given` the command `command` makes for it, answering
+    /// if any took it. Returns whether any did.
+    fn give_all(&mut self, given: &[usize], command: impl Fn(usize) -> tgsim::Command) -> bool {
+        let (took, _) =
+            crate::commanding::give_each(self.sim, self.orders, self.player, given, command);
+        if !took.is_empty() {
+            self.acknowledge(given);
+        }
+        !took.is_empty()
+    }
+
+    /// Sends `given` to `point` for `aim`.
+    fn send(&mut self, given: &[usize], point: [f32; 2], aim: Aim) {
+        let together = (aim, self.looks.together(aim));
+        crate::commanding::send(
+            self.sim,
+            self.orders,
+            self.player,
+            given,
+            point,
+            together,
+            self.size,
+        );
+    }
+
+    /// Delivers the `i`th of the building `chosen`'s menu to the ground at
+    /// `at`. Only the map aims one, and a place it can't land goes on being
+    /// aimed.
+    fn deliver(&mut self, chosen: Option<usize>, i: usize, at: Pointing) -> Aimed {
+        let organization = self.menus.delivered(self.sim, chosen, Page::Delivering(i));
+        let (Some(b), Some(organization), Some(point)) = (chosen, organization, at.ground()) else {
+            return Aimed::KeepAiming;
         };
         let deliver = tgsim::Command::Deliver {
             building: b,
             template: organization.template.clone(),
             to: point,
         };
-        match orders.give(&sim.0, player, deliver) {
-            Err(tgsim::Refused::NoRoom) => {}
-            // The money may have gone since it was aimed.
-            Err(tgsim::Refused::Unaffordable) => {
-                let listed = menus.menu(&sim.0, chosen.0).get(i);
-                let name = listed.map_or("", |r| r.look.name.as_str());
-                let cost = sim.0.cost(b, organization).ceil().to_string();
-                let text = fill(&menus.recruit.affording, &[name, &cost]);
-                let about = About::Building(b);
-                failed.write(Failed {
-                    text,
-                    about: Some(about),
-                    at: None,
-                });
-                *page = Page::Orders;
-            }
-            // Limits aren't checked until the order is given here.
+        match self.orders.give(self.sim, self.player, deliver) {
+            Ok(()) => {}
+            Err(tgsim::Refused::NoRoom) => return Aimed::KeepAiming,
+            // The money may have gone since it was aimed, and limits aren't
+            // checked until the order is given here.
             Err(e) => {
-                debug!("can't deliver {}: {e:?}", organization.template);
-                let log = log.as_deref();
-                if let Some(text) = super::press::recruit_refused(&sim.0, &menus, log, b, i, e) {
-                    failed.write(Failed {
-                        text,
-                        about: Some(About::Building(b)),
-                        at: None,
-                    });
+                if e != tgsim::Refused::Unaffordable {
+                    debug!("can't deliver {}: {e:?}", organization.template);
                 }
-                *page = Page::Orders;
-            }
-            Ok(()) => *page = Page::Orders,
-        }
-        return;
-    }
-    let focus = match at {
-        crate::pointing::Pointing::Ground(_) => *focus,
-        // The minimap's marks are too close together to pick out friends,
-        // so a click there is only ever on an enemy or the ground.
-        crate::pointing::Pointing::Minimap(p) => {
-            crate::pointing::nearest_organization(&sim.0, p, pointer.minimap.reach(), |r| {
-                !scenery.has(&sim.0, r)
-                    && sim.0.sides.relation(player, sim.0.organizations[r].owner)
-                        == tgsim::Relation::Enemy
-            })
-            .map_or(crate::Focus::Nothing, crate::Focus::Organization)
-        }
-    };
-    if let Page::Flaring(i, target) = *page {
-        *page = Page::Orders;
-        if let Some(command) = menus.team.get(i) {
-            flare(
-                &sim.0,
-                &mut orders,
-                (&mut refused, &mut failed),
-                log.as_deref(),
-                player,
-                (command.ids.as_str(), target),
-                focus,
-                point,
-            );
-        }
-        return;
-    }
-    if *page == Page::AirAttack {
-        *page = Page::Orders;
-        if let Some(b) = chosen.0 {
-            air_attack(&sim.0, &mut orders, &mut refused, player, b, focus, point);
-        }
-        return;
-    }
-    // Air recon takes only places, so a click on a thing is on the ground
-    // under it.
-    if *page == Page::AirRecon {
-        *page = Page::Orders;
-        if let Some(b) = chosen.0 {
-            let recon = tgsim::Command::AirRecon {
-                building: b,
-                at: point,
-            };
-            if let Err(e) = orders.give(&sim.0, player, recon) {
-                debug!(
-                    "can't air recon from {}: {e:?}",
-                    sim.0.buildings[b].template
-                );
+                let (sim, menus, log) = (self.sim, self.menus, self.log);
+                if let Some(text) = super::press::recruit_refused(sim, menus, log, b, i, e) {
+                    self.fail(text, Some(About::Building(b)), None);
+                }
             }
         }
-        return;
+        Aimed::Done
     }
-    let Page::Aiming(aim) = *page else {
-        if let Some(b) = chosen.0
-            && let Err(e) = orders.give(
-                &sim.0,
-                player,
-                tgsim::Command::Rally {
-                    building: b,
-                    at: Some(point),
-                },
-            )
+
+    /// Gives `aim` to `given`, on what's at `focus` or at `at`.
+    fn order(&mut self, aim: Aim, given: &[usize], focus: crate::Focus, at: Pointing) -> Aimed {
+        let point = at.point();
+        // A flare is no enemy's and has no body: what's given on a thing
+        // refuses it, and the rest take the place it's at.
+        if let crate::Focus::Flare(id) = focus
+            && let Some(flare) = self.sim.flare(id)
+            && matches!(aim, Aim::Attack | Aim::Bombard | Aim::Repair)
         {
-            debug!("can't rally {}: {e:?}", sim.0.buildings[b].template);
+            if let Some(log) = self.log {
+                let said = log.look.said(
+                    "ui_error_command_target_actor|ss",
+                    "%s is an invalid target for %s",
+                );
+                let name = log.look.name(flare.template.as_str());
+                let text = fill(&said, &[&name, self.menus.order(aim)]);
+                self.fail(text, None, Some(self.sim.flare_position(flare)));
+            }
+            return Aimed::Done;
         }
-        *page = Page::Orders;
-        return;
-    };
-    // Aimed from a card's button, it's that card's regiment's alone.
-    let given = match aimed_for.0 {
-        Some(r) => vec![r],
-        None => selected.0.clone(),
-    };
-    orders.queue(crate::commanding::queuing(&keys));
-    // With Group Behavior on, what each is told goes as one group.
-    if groups.grouping(&given) {
-        orders.gather(player, groups.selection(&given));
-    }
-    // A flare is no enemy's and has no body: what's given on a thing
-    // refuses it, and the rest take the place it's at.
-    if let crate::Focus::Flare(id) = focus
-        && let Some(flare) = sim.0.flare(id)
-        && matches!(aim, Aim::Attack | Aim::Bombard | Aim::Repair)
-    {
-        *page = Page::Orders;
-        if let Some(log) = log.as_deref() {
-            let said = log.look.said(
-                "ui_error_command_target_actor|ss",
-                "%s is an invalid target for %s",
-            );
-            let name = log.look.name(flare.template.as_str());
-            failed.write(Failed {
-                text: fill(&said, &[&name, menus.order(aim)]),
-                about: None,
-                at: Some(sim.0.flare_position(flare)),
-            });
+        match aim {
+            Aim::Repair => self.repair(given, focus),
+            Aim::Bombard => self.bombard(given, focus, point),
+            Aim::Attack => self.attack(given, focus, point),
+            Aim::Guard => self.guard(given, focus, at),
+            Aim::Unpack => self.unpack(given, point),
+            Aim::Move | Aim::Run | Aim::Explore => {
+                self.acknowledge(given);
+                self.send(given, point, aim);
+                Aimed::Done
+            }
         }
-        return;
     }
-    if aim == Aim::Repair {
-        *page = Page::Orders;
+
+    fn repair(&mut self, given: &[usize], focus: crate::Focus) -> Aimed {
         let Some(piece) = focus.piece() else {
-            let text = fill(&menus.no_target, &[menus.order(aim)]);
-            failed.write(Failed {
-                text,
-                about: None,
-                at: None,
-            });
-            return;
+            let text = fill(&self.menus.no_target, &[self.menus.order(Aim::Repair)]);
+            self.fail(text, None, None);
+            return Aimed::Done;
         };
-        let (organizations, _) =
-            crate::commanding::give_each(&sim.0, &mut orders, player, &given, point, |r| {
-                tgsim::Command::Repair {
-                    organization: r,
-                    piece,
-                }
-            });
-        if organizations.is_empty() {
-            refused.write(Refused {
-                about: About::from(piece),
-                by: Some(aim.into()),
-            });
-            return;
+        let repair = |r| tgsim::Command::Repair {
+            organization: r,
+            piece,
+        };
+        if !self.give_all(given, repair) {
+            return self.refuse(About::from(piece), Some(Aim::Repair.into()));
         }
-        crate::commanding::acknowledge(&sim.0, &mut sounds, &time, player, &given);
-        return;
+        Aimed::Done
     }
-    if aim == Aim::Bombard {
-        *page = Page::Orders;
+
+    fn bombard(&mut self, given: &[usize], focus: crate::Focus, point: [f32; 2]) -> Aimed {
         // It refuses only what's the player's own or an ally's; the rest
         // is down to what each regiment can shell.
-        if let Struck::Friend(about) = attack_at(&sim.0, player, focus) {
-            refused.write(Refused {
-                about,
-                by: Some(aim.into()),
-            });
-            return;
+        if let Struck::Friend(about) = attack_at(self.sim, self.player, focus) {
+            return self.refuse(about, Some(Aim::Bombard.into()));
         }
         let on = focus.piece();
         let target = on.map_or(tgsim::Shelled::Place(point), tgsim::Shelled::Thing);
-        let (organizations, _) =
-            crate::commanding::give_each(&sim.0, &mut orders, player, &given, point, |r| {
-                tgsim::Command::Bombard {
-                    organization: r,
-                    target,
-                }
-            });
-        if organizations.is_empty() {
-            if on.is_none() {
-                failed.write(Failed {
-                    text: menus.no_bombard.clone(),
-                    about: None,
-                    at: Some(point),
-                });
-            }
-            return;
+        let bombard = |r| tgsim::Command::Bombard {
+            organization: r,
+            target,
+        };
+        if !self.give_all(given, bombard) && on.is_none() {
+            let text = self.menus.no_bombard.clone();
+            self.fail(text, None, Some(point));
         }
-        crate::commanding::acknowledge(&sim.0, &mut sounds, &time, player, &given);
-        return;
+        Aimed::Done
     }
-    if aim == Aim::Attack {
-        match attack_at(&sim.0, player, focus) {
-            Struck::Friend(about) => {
-                refused.write(Refused {
-                    about,
-                    by: Some(aim.into()),
-                });
-                *page = Page::Orders;
-                return;
+
+    fn attack(&mut self, given: &[usize], focus: crate::Focus, point: [f32; 2]) -> Aimed {
+        match attack_at(self.sim, self.player, focus) {
+            Struck::Friend(about) => self.refuse(about, Some(Aim::Attack.into())),
+            Struck::Neutral(about) => self.refuse(about, None),
+            Struck::Ground => {
+                self.acknowledge(given);
+                self.send(given, point, Aim::Attack);
+                Aimed::Done
             }
-            Struck::Neutral(about) => {
-                refused.write(Refused { about, by: None });
-                *page = Page::Orders;
-                return;
-            }
-            Struck::Ground => {}
             Struck::Enemy(e) => {
                 let (pursuing, rest) =
-                    crate::commanding::pursue(&sim.0, &mut orders, player, &given, e);
+                    crate::commanding::pursue(self.sim, self.orders, self.player, given, e);
                 // An enemy none of them can attack is no target either.
                 if pursuing.is_empty() {
-                    let about = About::Organization(e);
-                    refused.write(Refused { about, by: None });
-                    *page = Page::Orders;
-                    return;
+                    return self.refuse(About::Organization(e), None);
                 }
                 // Those with nothing to fire go there as they would anywhere.
-                crate::commanding::send(
-                    &sim.0,
-                    &mut orders,
-                    player,
-                    &rest,
-                    point,
-                    (aim, looks.together(aim)),
-                    loaded.map.ground.size(),
-                );
-                crate::commanding::acknowledge(&sim.0, &mut sounds, &time, player, &given);
-                *page = Page::Orders;
-                return;
+                self.send(&rest, point, Aim::Attack);
+                self.acknowledge(given);
+                Aimed::Done
             }
         }
     }
-    // A flare is guarded beside, until it goes.
-    if aim == Aim::Guard
-        && let crate::Focus::Flare(id) = focus
-        && let Some(flare) = sim.0.flare(id)
-    {
-        let at = sim.0.flare_position(flare);
-        let (organizations, _) =
-            crate::commanding::give_each(&sim.0, &mut orders, player, &given, at, |r| {
-                tgsim::Command::GuardFlare {
-                    organization: r,
-                    flare: id,
-                }
-            });
-        if !organizations.is_empty() {
-            crate::commanding::acknowledge(&sim.0, &mut sounds, &time, player, &given);
-        }
-        *page = Page::Orders;
-        return;
-    }
-    // Enemy marks are all a minimap click picks out, to attack; guarding
-    // there guards the place.
-    if aim == Aim::Guard
-        && matches!(at, crate::pointing::Pointing::Ground(_))
-        && let Some(about) = enemy_at(&sim.0, player, focus)
-    {
-        refused.write(Refused {
-            about,
-            by: Some(aim.into()),
-        });
-        *page = Page::Orders;
-        return;
-    }
-    if aim == Aim::Guard
-        && let Some(piece) = guard_at(&sim.0, player, &given, focus)
-    {
-        let (organizations, _) =
-            crate::commanding::give_each(&sim.0, &mut orders, player, &given, point, |r| {
-                tgsim::Command::GuardPiece {
-                    organization: r,
-                    piece,
-                }
-            });
-        if organizations.is_empty() {
-            return;
-        }
-        crate::commanding::acknowledge(&sim.0, &mut sounds, &time, player, &given);
-        *page = Page::Orders;
-        return;
-    }
-    match aim {
-        Aim::Unpack => {
-            let &[r] = &given[..] else {
-                return;
-            };
-            let unpack = tgsim::Command::Unpack {
+
+    fn guard(&mut self, given: &[usize], focus: crate::Focus, at: Pointing) -> Aimed {
+        // A flare is guarded beside, until it goes.
+        if let crate::Focus::Flare(id) = focus
+            && self.sim.flare(id).is_some()
+        {
+            self.give_all(given, |r| tgsim::Command::GuardFlare {
                 organization: r,
-                at: point,
-                facing: UNPACK_FACING,
+                flare: id,
+            });
+            return Aimed::Done;
+        }
+        // Enemy marks are all a minimap click picks out, to attack;
+        // guarding there guards the place.
+        if at.ground().is_some()
+            && let Some(about) = enemy_at(self.sim, self.player, focus)
+        {
+            return self.refuse(about, Some(Aim::Guard.into()));
+        }
+        if let Some(piece) = guard_at(self.sim, self.player, given, focus) {
+            let guard = |r| tgsim::Command::GuardPiece {
+                organization: r,
+                piece,
             };
-            if orders.give(&sim.0, player, unpack).is_err() {
-                return;
-            }
-            crate::commanding::acknowledge(&sim.0, &mut sounds, &time, player, &given);
+            return match self.give_all(given, guard) {
+                true => Aimed::Done,
+                false => Aimed::KeepAiming,
+            };
         }
-        // Given above.
-        Aim::Repair | Aim::Bombard => return,
-        Aim::Move | Aim::Attack | Aim::Run | Aim::Guard | Aim::Explore => {
-            crate::commanding::acknowledge(&sim.0, &mut sounds, &time, player, &given);
-            crate::commanding::send(
-                &sim.0,
-                &mut orders,
-                player,
-                &given,
-                point,
-                (aim, looks.together(aim)),
-                loaded.map.ground.size(),
-            );
-        }
+        self.acknowledge(given);
+        self.send(given, at.point(), Aim::Guard);
+        Aimed::Done
     }
-    *page = Page::Orders;
+
+    /// Unpacks the one truck `given` at `point`; anywhere it won't, the
+    /// order waits for another click.
+    fn unpack(&mut self, given: &[usize], point: [f32; 2]) -> Aimed {
+        let &[r] = given else {
+            return Aimed::KeepAiming;
+        };
+        let unpack = tgsim::Command::Unpack {
+            organization: r,
+            at: point,
+            facing: UNPACK_FACING,
+        };
+        if self.orders.give(self.sim, self.player, unpack).is_err() {
+            return Aimed::KeepAiming;
+        }
+        self.acknowledge(given);
+        Aimed::Done
+    }
 }
 
 #[cfg(test)]

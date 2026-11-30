@@ -61,17 +61,10 @@ fn spawn(
     let Some(widget) = game.screen_widget(FILE, LABEL) else {
         return;
     };
-    let label = (widget.parts.iter()).find(|p| p.kind.as_deref() == Some("LABEL"));
-    let Some(label) = label else {
+    let Some(label) = widget.label_part() else {
         return;
     };
-    let screen = Rect {
-        left: 0.0,
-        top: 0.0,
-        right: SCREEN[0],
-        bottom: SCREEN[1],
-    };
-    let at = label.bounds.place(widget.bounds(screen));
+    let at = label.bounds.place(widget.bounds(Rect::SCREEN));
     let key = label.text.as_deref().unwrap_or_default();
     let strings = game.strings();
     let words = match key.strip_prefix('#') {

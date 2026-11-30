@@ -154,9 +154,7 @@ pub fn list(
         listed.0 = None;
         return;
     }
-    let span = (log.lines.front())
-        .zip(log.lines.back())
-        .map(|(a, b)| (a.serial, b.serial));
+    let span = span(&log);
     if listed.0 == Some(span) && !hud.is_changed() {
         return;
     }
@@ -183,15 +181,20 @@ pub fn relist(
     hud: Res<Hud>,
     mut lists: Query<(Entity, &mut WholeLog, &mut ScrollPosition)>,
 ) {
-    let span = (log.lines.front())
-        .zip(log.lines.back())
-        .map(|(a, b)| (a.serial, b.serial));
+    let span = span(&log);
     for (list, mut shown, mut scroll) in &mut lists {
         if shown.0 != Some(span) || hud.is_changed() {
             list_all(&mut commands, list, &log, &mut scroll, *hud);
             shown.0 = Some(span);
         }
     }
+}
+
+/// The serials of the log's oldest and newest lines, if it has any.
+fn span(log: &MessageLog) -> Option<(u64, u64)> {
+    (log.lines.front())
+        .zip(log.lines.back())
+        .map(|(a, b)| (a.serial, b.serial))
 }
 
 /// Lists every line of the log in `list`, scrolled to the newest.

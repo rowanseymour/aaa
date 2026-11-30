@@ -175,10 +175,7 @@ pub fn cursor(
         let Some(at) = pointed.map(crate::pointing::Pointing::point) else {
             return false;
         };
-        let given = match aimed_for.0 {
-            Some(r) => vec![r],
-            None => selected.0.clone(),
-        };
+        let given = aimed_for.given(&selected.0);
         // What's under it, as a click there would bombard.
         let target = focus
             .piece()

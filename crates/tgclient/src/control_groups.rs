@@ -119,6 +119,14 @@ impl ControlGroups {
         self.behavior(selected) == Some(true)
     }
 
+    /// With Group Behavior on for `selected`, has what each is told from
+    /// now on go to them as one group.
+    pub(crate) fn gather(&self, orders: &mut crate::Orders, player: u32, selected: &[usize]) {
+        if self.grouping(selected) {
+            orders.gather(player, self.selection(selected));
+        }
+    }
+
     /// Flips the switch of `selected`'s current group.
     pub fn toggle(&mut self, selected: &[usize]) {
         if selected.len() < 2 {

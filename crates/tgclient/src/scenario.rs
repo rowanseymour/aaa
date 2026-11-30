@@ -11,8 +11,8 @@ use crate::fields::{Field, field};
 use crate::lan::Staged;
 use crate::lobby::{self, Lobby};
 use crate::ui::{
-    self, Chosen, Dropdown, Font, Ink, Surface, button, called, label, layer, panel, slug, switch,
-    text,
+    self, Chosen, Dropdown, Font, Ink, SpawnButton, Surface, called, label, layer, panel, slug,
+    switch, text,
 };
 use crate::{Data, Screen, Side, confirm};
 
@@ -249,20 +249,14 @@ pub(crate) fn open(
             },
         ))
         .id();
-    commands
-        .spawn((
-            ChildOf(buttons),
-            button("Load", Font::Large),
-            called("scenario.load"),
-        ))
-        .observe(load);
-    commands
-        .spawn((
-            ChildOf(buttons),
-            button(words.cancel(), Font::Large),
-            called("scenario.cancel"),
-        ))
-        .observe(close);
+    commands.spawn_button(buttons, "Load", Font::Large, "scenario.load", load);
+    commands.spawn_button(
+        buttons,
+        words.cancel(),
+        Font::Large,
+        "scenario.cancel",
+        close,
+    );
 }
 
 fn pick_map(
@@ -464,19 +458,16 @@ fn rule_row(commands: &mut Commands, panel: Entity, rule: &LobbyRule, values: &R
         RuleKind::Typed { max } => {
             let longest = max.to_string().len();
             let shown = tgdata::number(value).map_or_else(String::new, |n| n.to_string());
-            commands
-                .spawn((
-                    ChildOf(row),
-                    field(shown.clone(), longest, px(200)),
-                    RuleField(rule.id.clone()),
-                    called(id),
-                ))
-                .insert(Field {
-                    text: shown,
-                    longest,
-                    digits: true,
-                    ..default()
-                });
+            let typing = Field {
+                digits: true,
+                ..Field::new(shown, longest)
+            };
+            commands.spawn((
+                ChildOf(row),
+                field(typing, px(200)),
+                RuleField(rule.id.clone()),
+                called(id),
+            ));
         }
         RuleKind::Slid { min, max, .. } => {
             let at = tgdata::number(value).unwrap_or(min);

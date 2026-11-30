@@ -191,15 +191,8 @@ pub(crate) fn setup(
         let thing = match stored.get(&m.id) {
             Some(&t) => Cow::Borrowed(t),
             None => {
-                let footing = models.footing(m.template.as_str());
-                let at = thing_at(
-                    &map.ground,
-                    footing,
-                    m.id,
-                    m.template.as_str(),
-                    m.position,
-                    m.facing,
-                );
+                let template = m.template.as_str();
+                let at = standing(&models, &map.ground, m.id, template, m.position, m.facing);
                 Cow::Owned(at)
             }
         };
@@ -227,25 +220,10 @@ pub(crate) fn setup(
     for (i, b) in map.buildings.iter().enumerate() {
         debug_assert_eq!(sim.0.buildings[i].id, b.id);
         let thing = stored[&b.id];
-        match models.spawn_object(
-            &mut commands,
-            &mut assets.models(),
-            thing,
-            tgmap::owner(thing),
-        ) {
-            Some(e) => {
-                let [x, y, z] = thing.position;
-                let depth = models.remains_depth(thing, true);
-                commands.entity(e).insert(BuildingView {
-                    building: i,
-                    placed: world(x, y, z),
-                    shot: None,
-                    destroyed: false,
-                    depth,
-                    packing: None,
-                });
-            }
-            None => missing += 1,
+        let (models, parts) = (&mut models, &mut assets.models());
+        let owner = tgmap::owner(thing);
+        if spawn_building_view(&mut commands, models, parts, thing, owner, i).is_none() {
+            missing += 1;
         }
     }
     info!(
@@ -290,6 +268,49 @@ pub(crate) fn setup(
     sounds.load_objects(game);
 }
 
+/// Spawns the model of the sim's `building`, placed as `thing`; `None` if it
+/// has none.
+fn spawn_building_view(
+    commands: &mut Commands,
+    models: &mut Models,
+    assets: &mut ModelAssets,
+    thing: &Thing,
+    owner: Option<u32>,
+    building: usize,
+) -> Option<Entity> {
+    let e = models.spawn_object(commands, assets, thing, owner)?;
+    let [x, y, z] = thing.position;
+    let depth = models.remains_depth(thing, true);
+    commands.entity(e).insert(BuildingView {
+        building,
+        placed: world(x, y, z),
+        shot: None,
+        destroyed: false,
+        depth,
+        packing: None,
+    });
+    Some(e)
+}
+
+/// A placed object of `template` standing as its model does.
+fn standing(
+    models: &Models,
+    ground: &Ground,
+    id: u32,
+    template: &str,
+    position: [f32; 2],
+    facing: [f32; 2],
+) -> Thing {
+    thing_at(
+        ground,
+        models.footing(template),
+        id,
+        template,
+        position,
+        facing,
+    )
+}
+
 /// A placed object standing on the ground, for drawing what the sim adds.
 pub(crate) fn thing_at(
     ground: &Ground,
@@ -329,11 +350,12 @@ pub(crate) fn spawn_views(
     for u in viewed.units..sim.0.units.len() {
         let unit = &sim.0.units[u];
         let organization = &sim.0.organizations[unit.organization];
-        let thing = thing_at(
+        let template = unit.template.as_str();
+        let thing = standing(
+            &drawn.0,
             &map.ground,
-            drawn.0.footing(unit.template.as_str()),
             unit.id,
-            unit.template.as_str(),
+            template,
             unit.position,
             unit.facing,
         );
@@ -352,35 +374,20 @@ pub(crate) fn spawn_views(
     }
     viewed.units = sim.0.units.len();
     for (b, building) in sim.0.buildings.iter().enumerate().skip(viewed.buildings) {
-        let thing = thing_at(
+        let (template, at) = (building.template.as_str(), building.position);
+        let thing = standing(
+            &drawn.0,
             &map.ground,
-            drawn.0.footing(building.template.as_str()),
             building.id,
-            building.template.as_str(),
-            building.position,
+            template,
+            at,
             building.facing,
         );
-        let mut models = assets.models();
-        let Some(e) =
-            drawn
-                .0
-                .spawn_object(&mut commands, &mut models, &thing, Some(building.owner))
-        else {
-            continue;
-        };
-        let [x, y, z] = thing.position;
-        let depth = drawn.0.remains_depth(&thing, true);
-        commands.entity(e).insert((
-            BuildingView {
-                building: b,
-                placed: world(x, y, z),
-                shot: None,
-                destroyed: false,
-                depth,
-                packing: None,
-            },
-            DespawnOnExit(Screen::Match),
-        ));
+        let (models, parts) = (&mut drawn.0, &mut assets.models());
+        let owner = Some(building.owner);
+        if let Some(e) = spawn_building_view(&mut commands, models, parts, &thing, owner, b) {
+            commands.entity(e).insert(DespawnOnExit(Screen::Match));
+        }
     }
     viewed.buildings = sim.0.buildings.len();
 }

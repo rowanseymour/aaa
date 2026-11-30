@@ -5,10 +5,11 @@
 use std::collections::HashMap;
 
 use bevy::prelude::*;
+use tgck::map::Thing;
 use tgdata::Footing;
 use tgrender::MapAssets;
-use tgrender::models::pose;
-use tgsim::Seen;
+use tgrender::models::{ModelAssets, Models, pose};
+use tgsim::{Descent, Seen};
 
 use crate::views::thing_at;
 use crate::{Drawn, Loaded, Local, Screen, Sim, fog};
@@ -68,6 +69,9 @@ pub fn show(
             }
         }
     };
+    let stands = |id, template: &str, at, facing| {
+        thing_at(ground, Footing::Ground, id, template, at, facing)
+    };
     let done = |d: &tgsim::Delivery| {
         (d.left.is_some() || d.down.is_some())
             && d.organization
@@ -80,28 +84,18 @@ pub fn show(
         let level = ground.stand_at(Footing::Ground, delivery.target) + delivery.height;
         // Down, its unit's remains are drawn instead.
         if delivery.left.is_some() || delivery.down.is_some() {
-            if let Some(Some(e)) = flights.planes.remove(&d) {
-                commands.entity(e).despawn();
-            }
+            take_down(&mut commands, &mut flights.planes, d);
         } else {
             let at = delivery.drawn_at(t);
             let plane = *flights.planes.entry(d).or_insert_with(|| {
-                let template = delivery.template.as_str();
-                let thing = thing_at(
-                    ground,
-                    Footing::Ground,
-                    delivery.id,
-                    template,
-                    at,
-                    delivery.facing,
-                );
-                let mut models = assets.models();
-                let e =
-                    drawn
-                        .0
-                        .spawn_unit(&mut commands, &mut models, &thing, delivery.owner, 0.0)?;
-                commands.entity(e).insert(DespawnOnExit(Screen::Match));
-                Some(e)
+                let thing = stands(delivery.id, delivery.template.as_str(), at, delivery.facing);
+                spawn_model(
+                    &mut commands,
+                    &mut drawn.0,
+                    &mut assets,
+                    &thing,
+                    |m, c, a, t| m.spawn_unit(c, a, t, delivery.owner, 0.0),
+                )
             });
             let (mut over, turned) = pose(ground, at, delivery.facing, None, Footing::Ground);
             over.y = level;
@@ -118,34 +112,22 @@ pub fn show(
         if let Some(b) = delivery.building {
             let building = &sim.0.buildings[b];
             let Some(descent) = building.descent.filter(|_| !building.gone()) else {
-                if let Some(Some(e)) = flights.crates.remove(&b) {
-                    commands.entity(e).despawn();
-                }
+                take_down(&mut commands, &mut flights.crates, b);
                 continue;
             };
             let at = descent.over(t);
             let falling = *flights.crates.entry(b).or_insert_with(|| {
-                let template = building.template.as_str();
-                let thing = thing_at(
-                    ground,
-                    Footing::Ground,
-                    building.id,
-                    template,
-                    at,
-                    building.facing,
-                );
-                let mut models = assets.models();
-                let e =
-                    drawn
-                        .0
-                        .spawn_falling(&mut commands, &mut models, &thing, delivery.owner)?;
-                commands.entity(e).insert(DespawnOnExit(Screen::Match));
-                Some(e)
+                let thing = stands(building.id, building.template.as_str(), at, building.facing);
+                spawn_model(
+                    &mut commands,
+                    &mut drawn.0,
+                    &mut assets,
+                    &thing,
+                    |m, c, a, t| m.spawn_falling(c, a, t, delivery.owner),
+                )
             });
             let (mut over, turned) = pose(ground, at, building.facing, None, Footing::Ground);
-            let lands = ground.stand_at(Footing::Ground, descent.lands());
-            let let_go = level - delivery.height + descent.dropped_from();
-            over.y = lands + (let_go - lands) * descent.left(t);
+            over.y = falling_height(ground, &descent, level - delivery.height, t);
             if let Some(e) = falling {
                 place(e, over, turned, seen(delivery.owner, at), 1.0);
             }
@@ -156,29 +138,22 @@ pub fn show(
         for &u in &sim.0.organizations[r].units {
             let unit = &sim.0.units[u];
             let Some(descent) = unit.descent else {
-                if let Some(Some(e)) = flights.falling.remove(&u) {
-                    commands.entity(e).despawn();
-                }
+                take_down(&mut commands, &mut flights.falling, u);
                 continue;
             };
             let at = unit.drawn_at(t);
             let falling = *flights.falling.entry(u).or_insert_with(|| {
-                let template = unit.template.as_str();
-                let thing = thing_at(ground, Footing::Ground, unit.id, template, at, unit.facing);
-                let mut models = assets.models();
-                let e =
-                    drawn
-                        .0
-                        .spawn_falling(&mut commands, &mut models, &thing, delivery.owner)?;
-                commands.entity(e).insert(DespawnOnExit(Screen::Match));
-                Some(e)
+                let thing = stands(unit.id, unit.template.as_str(), at, unit.facing);
+                spawn_model(
+                    &mut commands,
+                    &mut drawn.0,
+                    &mut assets,
+                    &thing,
+                    |m, c, a, t| m.spawn_falling(c, a, t, delivery.owner),
+                )
             });
-            // From where the aircraft let it go, however high the ground
-            // is there, down to the ground where it lands.
             let (mut over, turned) = pose(ground, at, unit.facing, None, Footing::Ground);
-            let lands = ground.stand_at(Footing::Ground, descent.lands());
-            let let_go = level - delivery.height + descent.dropped_from();
-            over.y = lands + (let_go - lands) * descent.left(t);
+            over.y = falling_height(ground, &descent, level - delivery.height, t);
             if let Some(e) = falling {
                 place(e, over, turned, seen(delivery.owner, at), 1.0);
             }
@@ -190,23 +165,20 @@ pub fn show(
     let mut forgotten = Vec::new();
     for (s, sortie) in sim.0.sorties.iter().enumerate() {
         let Some(u) = sortie.plane.filter(|_| !sortie.stage.over()) else {
-            if let Some(Some(e)) = flights.sorties.remove(&s) {
-                forgotten.push(e);
-                commands.entity(e).despawn();
-            }
+            forgotten.extend(take_down(&mut commands, &mut flights.sorties, s));
             continue;
         };
         let unit = &sim.0.units[u];
         let at = unit.drawn_at(t);
         let plane = *flights.sorties.entry(s).or_insert_with(|| {
-            let template = unit.template.as_str();
-            let thing = thing_at(ground, Footing::Ground, unit.id, template, at, unit.facing);
-            let mut models = assets.models();
-            let e = drawn
-                .0
-                .spawn_unit(&mut commands, &mut models, &thing, sortie.owner, 0.0)?;
-            commands.entity(e).insert(DespawnOnExit(Screen::Match));
-            Some(e)
+            let thing = stands(unit.id, unit.template.as_str(), at, unit.facing);
+            spawn_model(
+                &mut commands,
+                &mut drawn.0,
+                &mut assets,
+                &thing,
+                |m, c, a, t| m.spawn_unit(c, a, t, sortie.owner, 0.0),
+            )
         });
         let (mut over, turned) = pose(ground, at, unit.facing, None, Footing::Ground);
         over.y = ground.stand_at(Footing::Ground, at) + sortie.height;
@@ -221,7 +193,36 @@ pub fn show(
     }
 }
 
-/// Forgets what was drawn of the last match's deliveries.
-pub fn reset(mut flights: ResMut<Flights>) {
-    *flights = Flights::default();
+/// Draws `thing` as `spawn` does, for as long as the match lasts; `None`
+/// where it has no model to draw.
+pub(crate) fn spawn_model(
+    commands: &mut Commands,
+    models: &mut Models,
+    assets: &mut MapAssets,
+    thing: &Thing,
+    spawn: impl FnOnce(&mut Models, &mut Commands, &mut ModelAssets, &Thing) -> Option<Entity>,
+) -> Option<Entity> {
+    let e = spawn(models, commands, &mut assets.models(), thing)?;
+    commands.entity(e).insert(DespawnOnExit(Screen::Match));
+    Some(e)
+}
+
+/// Takes away what's drawn under `key`, giving what was despawned.
+fn take_down(
+    commands: &mut Commands,
+    drawn: &mut HashMap<usize, Option<Entity>>,
+    key: usize,
+) -> Option<Entity> {
+    let e = drawn.remove(&key).flatten()?;
+    commands.entity(e).despawn();
+    Some(e)
+}
+
+/// How high what's dropped is drawn, a fraction `t` of a tick on: from where
+/// it was let go, `dropped_from` over `base`, however high the ground is
+/// there, down to the ground where it lands.
+fn falling_height(ground: &tgmap::Ground, descent: &Descent, base: f32, t: f32) -> f32 {
+    let lands = ground.stand_at(Footing::Ground, descent.lands());
+    let let_go = base + descent.dropped_from();
+    lands + (let_go - lands) * descent.left(t)
 }

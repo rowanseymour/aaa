@@ -1175,7 +1175,6 @@ fn banner(shows: &mut Shows, parent: &mut ChildSpawnerCommands, node: Node, r: u
 
 /// A bar in `node`, filled as `fill` says, giving `of`'s tooltip where
 /// it has one of its own rather than leaving that to what it's on.
-/// The organization at `r`'s morale bar.
 fn bar(parent: &mut ChildSpawnerCommands, node: Node, fill: Fill, of: Option<Says>) {
     let gauge = match fill {
         Fill::Progress(_) => Gauge::Progress,

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use tgdata::{Campaign, Id, MissionKind};
 
 use crate::loading::Pending;
-use crate::ui::{Font, Ink, Surface, button, called, coloured, label, panel, toggle};
+use crate::ui::{Font, Ink, SpawnButton, Surface, called, coloured, label, panel, toggle};
 use crate::{Data, Screen, Seed, confirm, menu};
 
 /// The progress file's name, beside the options file.
@@ -417,27 +417,21 @@ fn spawn(
         ))
         .id();
     if picked.mission.is_some() {
-        commands
-            .spawn((
-                button(
-                    said("choose_campaign_Client_View_text", "Play"),
-                    Font::Large,
-                ),
-                called("campaign.play"),
-                ChildOf(right),
-            ))
-            .observe(ask_play);
+        commands.spawn_button(
+            right,
+            said("choose_campaign_Client_View_text", "Play"),
+            Font::Large,
+            "campaign.play",
+            ask_play,
+        );
     }
-    commands
-        .spawn((
-            button(
-                said("choose_campaign_Client_View_text_4", "Back"),
-                Font::Large,
-            ),
-            called("campaign.back"),
-            ChildOf(right),
-        ))
-        .observe(menu::open(menu::MenuPage::NewGame));
+    commands.spawn_button(
+        right,
+        said("choose_campaign_Client_View_text_4", "Back"),
+        Font::Large,
+        "campaign.back",
+        menu::open(menu::MenuPage::NewGame),
+    );
 }
 
 fn choose_campaign(

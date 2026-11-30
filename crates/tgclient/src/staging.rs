@@ -12,7 +12,9 @@ use crate::lan::{Hosting, Notice, Staged};
 use crate::loading::{HostedAt, Pending};
 use crate::lobby::Lobby;
 use crate::messages::filled;
-use crate::ui::{self, Chosen, Font, Ink, Surface, button, called, label, panel, text, toggle};
+use crate::ui::{
+    self, Chosen, Font, Ink, SpawnButton, Surface, called, label, panel, text, toggle,
+};
 use crate::{Data, Screen, confirm};
 
 /// The most lines the log keeps.
@@ -276,17 +278,11 @@ pub(crate) fn spawn_log(commands: &mut Commands, parent: Entity) {
         .spawn((
             ChildOf(row),
             ChatBox,
-            field("", SAID_LONGEST, percent(100)),
+            field(Field::new("", SAID_LONGEST), percent(100)),
             called("lobby.chat"),
         ))
         .observe(send_entered);
-    commands
-        .spawn((
-            ChildOf(row),
-            button("Send", Font::Body),
-            called("lobby.send"),
-        ))
-        .observe(send_pressed);
+    commands.spawn_button(row, "Send", Font::Body, "lobby.send", send_pressed);
 }
 
 /// What saying something needs besides the box it's typed in.
@@ -466,13 +462,11 @@ fn follow(
         let map = staging.map.clone();
         if reported.0.as_ref() != Some(&map) {
             let holds = crate::lobby::has_map(&data, &map);
-            // A host that's gone is found so as the lobby next hears from
-            // it.
-            let _ = staged.entry.choose(Choice::Holds(map.clone(), holds));
+            staged.choose(Choice::Holds(map.clone(), holds));
             reported.0 = Some(map);
         }
     }
-    let host = staged.entry.staging().guest(me).is_some_and(|g| g.host);
+    let host = staged.hosting();
     for told in staged.entry.take_told() {
         let line = match told {
             Told::Joined(name) => filled(&words.joined, &[&name]),
@@ -670,13 +664,13 @@ fn show_controls(
     commands.spawn((ChildOf(bar), label(players, Font::Body, Ink::Muted)));
     match host {
         true => {
-            _ = commands
-                .spawn((
-                    ChildOf(controls),
-                    button("Game Settings", Font::Large),
-                    called("lobby.settings"),
-                ))
-                .observe(crate::lan::open_settings)
+            _ = commands.spawn_button(
+                controls,
+                "Game Settings",
+                Font::Large,
+                "lobby.settings",
+                crate::lan::open_settings,
+            )
         }
         false => {
             _ = commands.spawn((
@@ -686,51 +680,51 @@ fn show_controls(
         }
     }
     match host {
-        true if staging.countdown.is_some() => commands
-            .spawn((
-                ChildOf(controls),
-                button("Abort", Font::Large),
-                called("lobby.abort"),
-            ))
-            .observe(|_: On<Activate>, mut staged: ResMut<Staged>| {
-                let _ = staged.entry.choose(Choice::Launch(false));
-            }),
-        true => commands
-            .spawn((
-                ChildOf(controls),
-                button("Launch", Font::Large),
-                called("lobby.launch"),
-            ))
-            .observe(|_: On<Activate>, mut staged: ResMut<Staged>| {
-                let _ = staged.entry.choose(Choice::Launch(true));
-            }),
+        true if staging.countdown.is_some() => {
+            commands.spawn_button(
+                controls,
+                "Abort",
+                Font::Large,
+                "lobby.abort",
+                |_: On<Activate>, mut staged: ResMut<Staged>| {
+                    staged.choose(Choice::Launch(false));
+                },
+            );
+        }
+        true => {
+            commands.spawn_button(
+                controls,
+                "Launch",
+                Font::Large,
+                "lobby.launch",
+                |_: On<Activate>, mut staged: ResMut<Staged>| {
+                    staged.choose(Choice::Launch(true));
+                },
+            );
+        }
         false if watching => {
             commands.spawn((ChildOf(controls), ui::disabled("Ready", Font::Large)));
             return_exit(&mut commands, controls);
             return;
         }
-        false => commands
-            .spawn((
-                ChildOf(controls),
-                ui::toggle("Ready", Font::Large),
-                called("lobby.ready"),
-            ))
-            .insert(ui::Chosen(ready))
-            .observe(move |_: On<Activate>, mut staged: ResMut<Staged>| {
-                let _ = staged.entry.choose(Choice::Ready(!ready));
-            }),
-    };
+        false => {
+            commands
+                .spawn((
+                    ChildOf(controls),
+                    ui::toggle("Ready", Font::Large),
+                    called("lobby.ready"),
+                ))
+                .insert(ui::Chosen(ready))
+                .observe(move |_: On<Activate>, mut staged: ResMut<Staged>| {
+                    staged.choose(Choice::Ready(!ready));
+                });
+        }
+    }
     return_exit(&mut commands, controls);
 }
 
 fn return_exit(commands: &mut Commands, controls: Entity) {
-    commands
-        .spawn((
-            ChildOf(controls),
-            button("Exit", Font::Large),
-            called("lobby.exit"),
-        ))
-        .observe(ask_exit);
+    commands.spawn_button(controls, "Exit", Font::Large, "lobby.exit", ask_exit);
 }
 
 fn ask_exit(
@@ -801,15 +795,15 @@ pub(crate) fn marks(
     }
     if hosting && !guest.host {
         let client = guest.client;
-        commands
-            .spawn((
-                ChildOf(row),
-                button("Kick", Font::Body),
-                called(format!("lobby.kick.{}", ui::slug(&guest.name))),
-            ))
-            .observe(move |_: On<Activate>, mut staged: ResMut<Staged>| {
-                let _ = staged.entry.choose(Choice::Kick(client));
-            });
+        commands.spawn_button(
+            row,
+            "Kick",
+            Font::Body,
+            format!("lobby.kick.{}", ui::slug(&guest.name)),
+            move |_: On<Activate>, mut staged: ResMut<Staged>| {
+                staged.choose(Choice::Kick(client));
+            },
+        );
     }
 }
 

@@ -510,11 +510,7 @@ fn play(
         let Some(file) = sounds.pick(&request.audio, &audio) else {
             continue;
         };
-        let game = match (&loaded, &data) {
-            (Some(loaded), _) => Some(&*loaded.game),
-            (None, Some(data)) => Some(&*data.0),
-            (None, None) => None,
-        };
+        let game = game_data(loaded.as_deref(), data.as_deref());
         let speed = 1.0 + sounds.between(audio.pitch_adjust);
         debug!("{}: {file} at {volume:.2}", request.audio);
         if volumes.is_muted() {
@@ -607,6 +603,19 @@ fn pause_speech(orders: Option<Res<Orders>>, playing: Query<(&Playing, &AudioSin
             true => sink.pause(),
             false => sink.play(),
         }
+    }
+}
+
+/// The game data audio's files are read from: the match's while one's
+/// loaded, else the menus'.
+pub(crate) fn game_data<'a>(
+    loaded: Option<&'a Loaded>,
+    data: Option<&'a Data>,
+) -> Option<&'a GameData> {
+    match (loaded, data) {
+        (Some(loaded), _) => Some(&loaded.game),
+        (None, Some(data)) => Some(&data.0),
+        (None, None) => None,
     }
 }
 

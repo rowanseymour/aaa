@@ -120,7 +120,7 @@ fn resources(dir: &str) -> Res {
 }
 
 fn widgets(dir: &str, name: Option<&str>) -> Res {
-    use tgdata::widgets::{Rect, SCREEN, ViewElement, Widget};
+    use tgdata::widgets::{Rect, ViewElement, Widget};
     fn rect(r: Rect) -> String {
         format!("({}, {})-({}, {})", r.left, r.top, r.right, r.bottom)
     }
@@ -165,18 +165,12 @@ fn widgets(dir: &str, name: Option<&str>) -> Res {
         Ok(())
     }
     let game = GameData::open(dir.as_ref())?;
-    let screen = Rect {
-        left: 0.0,
-        top: 0.0,
-        right: SCREEN[0],
-        bottom: SCREEN[1],
-    };
     let widgets = game.game_widgets();
     let picked = widgets
         .iter()
         .filter(|w| name.is_none_or(|n| w.name.eq_ignore_ascii_case(n)));
     for w in picked {
-        widget(w, screen, 0)?;
+        widget(w, Rect::SCREEN, 0)?;
     }
     Ok(())
 }

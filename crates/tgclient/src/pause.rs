@@ -9,7 +9,7 @@ use crate::intent::Intent;
 use crate::loading::LoadingScreen;
 use crate::marks::SelectionBox;
 use crate::options::Options;
-use crate::ui::{self, Font};
+use crate::ui::{self, Font, SpawnButton};
 use crate::{Focus, Local, Orders, Screen, Sim, console};
 use crate::{confirm, menu};
 use tgsim::Action;
@@ -222,58 +222,52 @@ fn open(
         ))
         .id();
     let column = commands.spawn((ChildOf(overlay), ui::dialog())).id();
-    commands
-        .spawn((
-            ui::button("Options", Font::Large),
-            ui::called("pause.options"),
-            ChildOf(column),
-        ))
-        .observe(options);
+    commands.spawn_button(column, "Options", Font::Large, "pause.options", options);
     let connection = words.connection.clone();
     // Greyed where there's nobody else to be connected to.
     if crate::connection::openable(&orders) {
-        commands
-            .spawn((
-                ui::button(connection, Font::Large),
-                ui::called("pause.connection"),
-                ChildOf(column),
-            ))
-            .observe(connection_status);
+        commands.spawn_button(
+            column,
+            connection,
+            Font::Large,
+            "pause.connection",
+            connection_status,
+        );
     } else {
         commands.spawn((ui::disabled(connection, Font::Large), ChildOf(column)));
     }
     if let Some(side) = side {
-        commands
-            .spawn((
-                ui::button("Resign", Font::Large),
-                ui::called("pause.resign"),
-                ChildOf(column),
-            ))
-            .observe(ask_resign(side));
+        commands.spawn_button(
+            column,
+            "Resign",
+            Font::Large,
+            "pause.resign",
+            ask_resign(side),
+        );
     }
     if let Some(leaving) = leaving {
-        commands
-            .spawn((
-                ui::button(leaving, Font::Large),
-                ui::called("pause.leave"),
-                ChildOf(column),
-            ))
-            .observe(crate::leaving::ask_end);
+        commands.spawn_button(
+            column,
+            leaving,
+            Font::Large,
+            "pause.leave",
+            crate::leaving::ask_end,
+        );
     }
-    commands
-        .spawn((
-            ui::button("Quit to Desktop", Font::Large),
-            ui::called("pause.quit"),
-            ChildOf(column),
-        ))
-        .observe(ask_quit);
-    commands
-        .spawn((
-            ui::button("Return to Game", Font::Large),
-            ui::called("pause.return"),
-            ChildOf(column),
-        ))
-        .observe(resume);
+    commands.spawn_button(
+        column,
+        "Quit to Desktop",
+        Font::Large,
+        "pause.quit",
+        ask_quit,
+    );
+    commands.spawn_button(
+        column,
+        "Return to Game",
+        Font::Large,
+        "pause.return",
+        resume,
+    );
 }
 
 /// Opens the connection dialog over the menu.

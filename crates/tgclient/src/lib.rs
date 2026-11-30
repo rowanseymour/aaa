@@ -99,6 +99,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Instant;
 
+use bevy::ecs::component::Mutable;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use cli::{Options, usage};
@@ -186,6 +187,22 @@ enum Screen {
     Match,
     Debriefing,
     Campaign,
+}
+
+/// Adding resources that last a match.
+trait PerMatch {
+    /// Adds the resource `R`, made anew as each match starts so none of the
+    /// last one's lingers.
+    fn init_per_match<R: Resource<Mutability = Mutable> + Default>(&mut self) -> &mut Self;
+}
+
+impl PerMatch for App {
+    fn init_per_match<R: Resource<Mutability = Mutable> + Default>(&mut self) -> &mut Self {
+        self.init_resource::<R>()
+            .add_systems(OnEnter(Screen::Match), |mut r: ResMut<R>| {
+                *r = R::default();
+            })
+    }
 }
 
 /// The game's data, which a match shares as it's loaded and played.
@@ -568,8 +585,8 @@ pub fn run(program: Program) -> ExitCode {
         .init_resource::<ghost::Ghost>()
         .init_resource::<placing::Anchor>()
         .init_resource::<ghost::Landing>()
-        .init_resource::<deliveries::Flights>()
-        .init_resource::<flares::Flares>()
+        .init_per_match::<deliveries::Flights>()
+        .init_per_match::<flares::Flares>()
         .init_resource::<supply::Border>()
         .init_resource::<idle::Shown>()
         .init_resource::<clock::PauseState>()
@@ -620,8 +637,6 @@ pub fn run(program: Program) -> ExitCode {
             (
                 setup,
                 title_window,
-                deliveries::reset,
-                flares::reset,
                 fog::setup,
                 setup_overlays,
                 keys::load,

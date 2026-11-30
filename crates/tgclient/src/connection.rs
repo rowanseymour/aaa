@@ -14,7 +14,7 @@ use tgdata::PingLook;
 use tgserver::protocol::{Seated, Standing, Status};
 
 use crate::loading::LoadingScreen;
-use crate::ui::{self, Font, Ink};
+use crate::ui::{self, Font, Ink, SpawnButton};
 use crate::{Orders, Screen, Sim, confirm, menu, messages};
 
 /// How long the match is held before the dialog opens by itself, so that
@@ -446,23 +446,23 @@ fn draw(
         .id();
     // Only one the player opened, with nothing holding the match.
     if opened == Opened::Player && !status.held {
-        commands
-            .spawn((
-                ChildOf(buttons),
-                ui::button(words.close.clone(), Font::Body),
-                ui::called("connection.close"),
-            ))
-            .observe(close);
+        commands.spawn_button(
+            buttons,
+            words.close.clone(),
+            Font::Body,
+            "connection.close",
+            close,
+        );
     }
     // Loading, only once the match is held.
     if opened != Opened::Loading || status.held {
-        commands
-            .spawn((
-                ChildOf(buttons),
-                ui::button(words.leave.clone(), Font::Body),
-                ui::called("connection.leave"),
-            ))
-            .observe(ask_leave);
+        commands.spawn_button(
+            buttons,
+            words.leave.clone(),
+            Font::Body,
+            "connection.leave",
+            ask_leave,
+        );
     }
 }
 
@@ -706,13 +706,13 @@ fn chat_panel(commands: &mut Commands, panel: Entity, words: &Words) {
             ..default()
         },
     ));
-    commands
-        .spawn((
-            ChildOf(line),
-            ui::button(words.send.clone(), Font::Body),
-            ui::called("connection.send"),
-        ))
-        .observe(send_pressed);
+    commands.spawn_button(
+        line,
+        words.send.clone(),
+        Font::Body,
+        "connection.send",
+        send_pressed,
+    );
 }
 
 /// Takes the keyboard while the dialog is open, for its chat: what's

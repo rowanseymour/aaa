@@ -329,18 +329,7 @@ pub fn setup(
         .collect();
     let has = GameHas::of(sim.0.rules(), &commands_by_id);
     let mut look_of = |game: &GameData, ids: &str| match commands_by_id.get(&Id::from(ids)) {
-        Some(c) => (
-            c.slot.map(|slot| Place {
-                slot,
-                high: c.high_importance,
-            }),
-            Look {
-                name: c.name.clone(),
-                help: c.tooltip.clone(),
-                disabled: c.disabled.clone(),
-                icon: c.icon.as_deref().and_then(|p| image(game, p)),
-            },
-        ),
+        Some(c) => command_look(c, c.icon.as_deref().and_then(|p| image(game, p))),
         None => {
             warn!("no {ids} command in the game's data");
             (
@@ -369,9 +358,8 @@ pub fn setup(
     let (site, cancel) = look_of(game, CANCEL_LOOK);
     let cancel_flare = look_of(game, CANCEL_FLARE);
     let strings = game.strings();
-    let title = |key: &str, or: &str| strings.get(key).map_or(or, String::as_str).to_string();
+    let title = crate::ui::said(&strings);
     let cost = title("ui_tooltip_item_title_cost", "Cost");
-    let cost_title = cost.clone();
     let production = title("ui_tooltip_item_title_production", "Production");
     let upkeep = title("ui_tooltip_item_title_upkeep", "Upkeep");
     let requires = title("ui_tooltip_item_title_requires", "Requires");
@@ -406,18 +394,13 @@ pub fn setup(
     let all_allies = tooltip_only(ALL_ALLIES);
     let ally = tooltip_only(SELECT_ALLY);
     let team = (game.team_commands().into_iter())
-        .map(|c| TeamCommand {
-            place: c.slot.map(|slot| Place {
-                slot,
-                high: c.high_importance,
-            }),
-            look: Look {
-                name: c.name,
-                help: c.tooltip,
-                disabled: c.disabled,
-                icon: c.icon.as_deref().and_then(|p| image(game, p)),
-            },
-            ids: c.ids,
+        .map(|c| {
+            let (place, look) = command_look(&c, c.icon.as_deref().and_then(|p| image(game, p)));
+            TeamCommand {
+                ids: c.ids,
+                place,
+                look,
+            }
         })
         .collect();
     let affording = title(
@@ -462,6 +445,16 @@ pub fn setup(
             })
             .collect()
     };
+    // A row for each of the labelled amounts that has any.
+    let economy = |rows: &[(&String, &[tgdata::Amount], Sign)]| -> Vec<Row> {
+        (rows.iter())
+            .filter(|(_, amounts, _)| !amounts.is_empty())
+            .map(|&(label, amounts, sign)| Row {
+                label: label.clone(),
+                amounts: quantities(amounts, sign),
+            })
+            .collect()
+    };
     let technologies = game.technologies();
     let resources = game.resources();
     let researches = (sim.0.rules().research_lists.iter())
@@ -469,7 +462,7 @@ pub fn setup(
             let topics = list.iter().map(|item| {
                 let id = &item.technology;
                 let technology = technologies.get(id);
-                let cost: Vec<tgdata::Amount> = (item.cost.nonzero())
+                let price: Vec<tgdata::Amount> = (item.cost.nonzero())
                     .map(|(kind, amount)| tgdata::Amount {
                         kind: kind.clone(),
                         resource: (resources.iter())
@@ -486,13 +479,7 @@ pub fn setup(
                         icon: (technology.and_then(|t| t.icon.as_deref()))
                             .and_then(|p| image(game, p)),
                     },
-                    economy: match cost.is_empty() {
-                        true => Vec::new(),
-                        false => vec![Row {
-                            label: cost_title.clone(),
-                            amounts: quantities(&cost, Sign::Bare),
-                        }],
-                    },
+                    economy: economy(&[(&cost, &price, Sign::Bare)]),
                     notes: technology.map_or_else(Vec::new, |t| {
                         (t.lines.iter().cloned())
                             .chain(t.description.clone())
@@ -529,18 +516,11 @@ pub fn setup(
                 let organization = sim.0.rules().raisable.get(id).cloned();
                 let costed = listing.is_some_and(|l| !l.cost.is_empty());
                 let economy = listing.map_or_else(Vec::new, |l| {
-                    [
+                    economy(&[
                         (&cost, &l.cost, Sign::Bare),
                         (&production, &l.production, Sign::Earned),
                         (&upkeep, &l.upkeep, Sign::Spent),
-                    ]
-                    .into_iter()
-                    .filter(|(_, amounts, _)| !amounts.is_empty())
-                    .map(|(label, amounts, sign)| Row {
-                        label: label.clone(),
-                        amounts: quantities(amounts, sign),
-                    })
-                    .collect()
+                    ])
                 });
                 Recruit {
                     id: id.to_string(),
@@ -579,17 +559,10 @@ pub fn setup(
         .map(|id| {
             let listing = listings.get(id);
             let economy = listing.map_or_else(Vec::new, |l| {
-                [
+                economy(&[
                     (&cost, &l.cost, Sign::Bare),
                     (&upkeep, &l.upkeep, Sign::Spent),
-                ]
-                .into_iter()
-                .filter(|(_, amounts, _)| !amounts.is_empty())
-                .map(|(label, amounts, sign)| Row {
-                    label: label.clone(),
-                    amounts: quantities(amounts, sign),
-                })
-                .collect()
+                ])
             });
             let look = Look {
                 name: listing.map_or_else(|| id.to_string(), |l| l.name.clone()),
@@ -658,6 +631,21 @@ pub fn setup(
     commands.init_resource::<Refusal>();
     commands.init_resource::<Said>();
     commands.insert_resource(Page::Orders);
+}
+
+/// Where the command `c` goes and how it shows, with `icon`.
+fn command_look(c: &tgdata::Command, icon: Option<Handle<Image>>) -> (Option<Place>, Look) {
+    let place = c.slot.map(|slot| Place {
+        slot,
+        high: c.high_importance,
+    });
+    let look = Look {
+        name: c.name.clone(),
+        help: c.tooltip.clone(),
+        disabled: c.disabled.clone(),
+        icon,
+    };
+    (place, look)
 }
 
 /// The look of the button for `entry`.
