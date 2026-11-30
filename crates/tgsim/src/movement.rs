@@ -9,8 +9,8 @@ use tgmap::{Id, Obstacle, Shape, Tile};
 use crate::value::MULTIPLY_FLOOR;
 
 use crate::{
-    ARRIVAL_REACH, Banner, EXACT_REACH, Leg, NotYours, Order, TICK, Trailer, Unit, World, heading,
-    next_chance, normalised, on_look, path, within, within_strictly,
+    ARRIVAL_REACH, Banner, EXACT_REACH, Leg, NotYours, Order, TICK, Trailer, Unit, World, ahead,
+    dot, heading, next_chance, normalised, on_look, path, within, within_strictly,
 };
 
 /// How near a unit's destination is for a move that has to end right there
@@ -293,16 +293,18 @@ impl Unit {
             let heading = normalised(along).unwrap_or(self.facing);
             let lead = match self.onward() {
                 Some(onward) if self.turn_radius > 0.0 && !self.going_straight() => {
-                    let cos = heading[0] * onward[0] + heading[1] * onward[1];
+                    let cos = dot(heading, onward);
                     let sin = (heading[0] * onward[1] - heading[1] * onward[0]).abs();
                     // The tangent of half the angle between the two legs.
                     self.turn_radius * sin / (1.0 + cos)
                 }
                 _ => 0.0,
             };
-            let aim = [next[0] - heading[0] * lead, next[1] - heading[1] * lead];
-            let left =
-                (aim[0] - self.position[0]) * heading[0] + (aim[1] - self.position[1]) * heading[1];
+            let aim = ahead(next, heading, -lead);
+            let left = dot(
+                [aim[0] - self.position[0], aim[1] - self.position[1]],
+                heading,
+            );
             if left <= 0.0 || within(self.position, aim, reach) {
                 self.pass();
                 continue;
@@ -1028,7 +1030,7 @@ impl World {
                     let cross = h[0] * k[1] - h[1] * k[0];
                     if cross.abs() > 1e-4 {
                         let t = ((b[0] - a[0]) * k[1] - (b[1] - a[1]) * k[0]) / cross;
-                        moved[i] = [a[0] + h[0] * t, a[1] + h[1] * t];
+                        moved[i] = ahead(a, h, t);
                     }
                 }
                 moved
@@ -1368,7 +1370,7 @@ impl World {
         let mut back = 0.0;
         while back < length {
             let t = 1.0 - back / length;
-            let spot = [from[0] + off[0] * t, from[1] + off[1] * t];
+            let spot = ahead(from, off, t);
             let pulled = back > 0.0;
             if pulled && stands(spot, true) {
                 return Some(spot);

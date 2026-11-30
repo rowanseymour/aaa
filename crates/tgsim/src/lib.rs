@@ -1941,6 +1941,15 @@ fn lerp(a: [f32; 2], b: [f32; 2], t: f32) -> [f32; 2] {
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
 }
 
+/// The point `by` along `way` from `from`.
+fn ahead(from: [f32; 2], way: [f32; 2], by: f32) -> [f32; 2] {
+    [from[0] + way[0] * by, from[1] + way[1] * by]
+}
+
+fn dot(a: [f32; 2], b: [f32; 2]) -> f32 {
+    a[0] * b[0] + a[1] * b[1]
+}
+
 /// Which way `to` lies from `from`, unless they are the same point.
 fn heading(from: [f32; 2], to: [f32; 2]) -> Option<[f32; 2]> {
     normalised([to[0] - from[0], to[1] - from[1]])

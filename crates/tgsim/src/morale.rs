@@ -7,7 +7,7 @@ use tgmap::{Id, MoraleEffect};
 
 use crate::path;
 use crate::supply::on_beat;
-use crate::{Notice, Order, Piece, Refused, Target, World, distance, normalised, ticks_in};
+use crate::{Notice, Order, Piece, Refused, Target, World, distance, dot, normalised, ticks_in};
 
 /// Seconds a routing organization with nowhere to run waits before it
 /// looks again.
@@ -730,7 +730,7 @@ fn edge_cut(from: [f32; 2], way: [f32; 2], length: f32, size: f32) -> f32 {
 fn angle_between(a: [f32; 2], b: [f32; 2]) -> f32 {
     match (normalised(a), normalised(b)) {
         (Some(a), Some(b)) => {
-            let cos = (a[0] * b[0] + a[1] * b[1]).clamp(-1.0, 1.0);
+            let cos = dot(a, b).clamp(-1.0, 1.0);
             libm::acosf(cos).to_degrees()
         }
         _ => 0.0,

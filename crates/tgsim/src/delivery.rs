@@ -6,7 +6,7 @@ use std::f32::consts::FRAC_PI_4;
 
 use tgmap::{Airlift, Domain, Id, Obstacle, Shape};
 
-use crate::{Notice, Refused, Seen, TICK, World, distance, heading, normalised, within};
+use crate::{Notice, Refused, Seen, TICK, World, ahead, distance, heading, normalised, within};
 
 /// The game's own ticks a second, which what falls comes down by: each
 /// one it drops by gravity times the tick's length squared.
@@ -183,10 +183,7 @@ impl Delivery {
     /// Where along its line it is, `past` short of where the tick has it.
     fn drop_point(&self, past: f32) -> [f32; 2] {
         let along = (self.flown - past).max(0.0);
-        [
-            self.entry[0] + self.line[0] * along,
-            self.entry[1] + self.line[1] * along,
-        ]
+        ahead(self.entry, self.line, along)
     }
 
     /// The template of what it's yet to begin dropping.
@@ -581,11 +578,7 @@ impl World {
         let own = self.rules.falls.get(template).map_or(0.0, |f| f.height);
         let from = (height - own).max(0.0);
         let on = self.carry(template, from, pace);
-        (
-            from,
-            self.pathing
-                .inside([at[0] + line[0] * on, at[1] + line[1] * on]),
-        )
+        (from, self.pathing.inside(ahead(at, line, on)))
     }
 
     /// How far on from where it's let go something of `template` lands,

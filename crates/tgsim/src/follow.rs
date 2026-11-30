@@ -1,7 +1,7 @@
 //! Organizations moved onto something, keeping near it.
 
 use crate::supply::on_beat;
-use crate::{PURSUIT_DRIFT, PURSUIT_REACH, Piece, World, heading, squared_distance, within};
+use crate::{PURSUIT_DRIFT, PURSUIT_REACH, Piece, World, ahead, heading, squared_distance, within};
 
 /// The share of its reach short of what it's moved onto that an
 /// organization makes for: a little inside, so that it's within reach once
@@ -21,7 +21,7 @@ impl World {
         match (within(here, there, reach), self.group_aim(r)) {
             (true, _) => (here, way),
             (false, Some(aim)) => (aim, way),
-            (false, None) => ([there[0] - way[0] * reach, there[1] - way[1] * reach], way),
+            (false, None) => (ahead(there, way, -reach), way),
         }
     }
 

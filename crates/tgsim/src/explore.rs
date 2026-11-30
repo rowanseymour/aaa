@@ -6,7 +6,7 @@ use std::f32::consts::TAU;
 use tgmap::pathing::CELL_SIZE;
 use tgmap::{FogSetting, Tile};
 
-use crate::{Refused, Seen, World, distance, heading, within};
+use crate::{Refused, Seen, World, distance, dot, heading, within};
 
 /// How near the point an organization's sent to explore some member must
 /// be able to stand for it to head there first, and how near any place it
@@ -241,7 +241,7 @@ impl World {
                 Some(last) => {
                     let a = heading(here, at);
                     let b = heading(here, last);
-                    a.zip(b).map_or(0.0, |(a, b)| a[0] * b[0] + a[1] * b[1])
+                    a.zip(b).map_or(0.0, |(a, b)| dot(a, b))
                 }
                 None => 0.0,
             };

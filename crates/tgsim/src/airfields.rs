@@ -11,8 +11,8 @@ use crate::combat::Aimed;
 use crate::delivery::Plunge;
 use crate::targets::User;
 use crate::{
-    Left, Notice, Piece, Projectile, Refused, Relation, State, TICK, Target, World, distance,
-    ticks_in,
+    Left, Notice, Piece, Projectile, Refused, Relation, State, TICK, Target, World, ahead,
+    distance, dot, ticks_in,
 };
 
 /// How far short of its target a plane starts its run in, as a share of
@@ -215,15 +215,15 @@ impl Path {
             .unwrap_or(facing);
         // A point more than 60° off its heading has it go round first.
         let towards = crate::heading(at, plan.to);
-        let behind = towards.is_some_and(|w| w[0] * facing[0] + w[1] * facing[1] < RUNNING);
+        let behind = towards.is_some_and(|w| dot(w, facing) < RUNNING);
         let reach = match behind {
             true => (off / 3.0).max(radius),
             false => off / 3.0,
         };
         let curve = [
             at,
-            [at[0] + facing[0] * reach, at[1] + facing[1] * reach],
-            [plan.to[0] - end[0] * reach, plan.to[1] - end[1] * reach],
+            ahead(at, facing, reach),
+            ahead(plan.to, end, -reach),
             plan.to,
         ];
         let mut length = 0.0;
@@ -289,10 +289,7 @@ struct Strip {
 impl Strip {
     /// The point `along` the runway from its start.
     fn along(&self, along: f32) -> [f32; 2] {
-        [
-            self.start[0] + self.way[0] * along,
-            self.start[1] + self.way[1] * along,
-        ]
+        ahead(self.start, self.way, along)
     }
 
     /// How far past its start planes climb to, and land from.
@@ -305,10 +302,7 @@ impl Strip {
 
     /// The point planes taxi straight out to from the hangar.
     fn taxied(&self) -> [f32; 2] {
-        [
-            self.hangar[0] + self.hangar_way[0] * self.hangar_length,
-            self.hangar[1] + self.hangar_way[1] * self.hangar_length,
-        ]
+        ahead(self.hangar, self.hangar_way, self.hangar_length)
     }
 }
 
@@ -986,7 +980,7 @@ impl World {
         let half = full / 2.0;
         let speed = self.sorties[s].speed;
         let towards_from = |at: [f32; 2], facing| crate::heading(at, aim).unwrap_or(facing);
-        let back = |way: [f32; 2]| [aim[0] - way[0] * standoff, aim[1] - way[1] * standoff];
+        let back = |way: [f32; 2]| ahead(aim, way, -standoff);
         let plan = |to, heading, height| Plan {
             to,
             heading,
@@ -1003,7 +997,7 @@ impl World {
         let unit = &self.units[u];
         let (at, facing) = (unit.position, unit.facing);
         let towards = towards_from(at, facing);
-        let ahead = facing[0] * towards[0] + facing[1] * towards[1];
+        let pointing = dot(facing, towards);
         let done = flown == Some(true);
         let height = self.sorties[s].height;
         let straight = |seconds: f32, height| {
@@ -1021,7 +1015,7 @@ impl World {
             Leg::Approach(_) if done => Some(Leg::Run(plan(aim, None, -half))),
             // Coming down along the line to a point half its height below
             // the ground there.
-            Leg::Run(_) if done || height <= half || ahead < RUNNING => {
+            Leg::Run(_) if done || height <= half || pointing < RUNNING => {
                 Some(Leg::ClimbOut(straight(CLIMB_OUT, height)))
             }
             Leg::ClimbOut(_) if done => Some(Leg::ClimbOn(straight(CLIMB_ON, full))),
@@ -1521,7 +1515,7 @@ impl World {
             let Some(way) = crate::heading(at, towards) else {
                 continue;
             };
-            if facing[0] * way[0] + facing[1] * way[1] < POINTED {
+            if dot(facing, way) < POINTED {
                 continue;
             }
             let Some(w) = self.air_weapon(s, u, aimed) else {
@@ -1645,8 +1639,7 @@ impl World {
 /// The angle from `from` to `to`, counter-clockwise positive.
 fn angle(from: [f32; 2], to: [f32; 2]) -> f32 {
     let cross = from[0] * to[1] - from[1] * to[0];
-    let dot = from[0] * to[0] + from[1] * to[1];
-    libm::atan2f(cross, dot)
+    libm::atan2f(cross, dot(from, to))
 }
 
 /// `v` turned `by` radians counter-clockwise.
