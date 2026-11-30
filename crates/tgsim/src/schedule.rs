@@ -382,7 +382,7 @@ mod tests {
         }
     }
 
-    /// Four organizations of riflemen at war.
+    /// Five organizations of riflemen at war.
     fn fresh() -> World {
         let rifles = (0..5).map(|_| soldier(vec![rifle(12.0, 25.0)])).collect();
         let mut w = battle(&[1, 2, 3, 2, 1], rifles, at_war());

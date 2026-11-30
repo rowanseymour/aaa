@@ -399,14 +399,10 @@ mod tests {
         // And taking the regiment's own copy of one its members' template
         // lists leaves theirs.
         let template = w.units[1].template.clone();
-        let oil = || tgmap::Kind {
-            properties: vec![Id::from("oil")],
-            ..Default::default()
-        };
         w.rules
             .kinds
-            .insert(w.organizations[1].template.clone(), oil());
-        w.rules.kinds.insert(template, oil());
+            .insert(w.organizations[1].template.clone(), kind(&["oil"]));
+        w.rules.kinds.insert(template, kind(&["oil"]));
         assert!(w.lose_own(Thing::Organization(1), &Id::from("oil")));
         let on = w.weighed(Target::Unit(1));
         assert!(w.keeps_own(&on, &Id::from("oil")));

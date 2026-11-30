@@ -51,6 +51,21 @@ fn profile(moods: Vec<Ego>) -> Profile {
     }
 }
 
+/// [`halves`], with soldiers rated as riflemen doing 50.
+fn rated_halves(w: &mut World) {
+    halves(w);
+    rate(w, "soldier", 50.0);
+}
+
+/// Has `ego` like `actor` by `value`.
+fn likes(ego: &mut Ego, actor: &str, value: f32) {
+    ego.goal_engine.actor_priority.push(ActorPriority {
+        actor_ids: Some(Id::from(actor)),
+        value,
+        ..Default::default()
+    });
+}
+
 /// Asks for one of whatever has `property`, liking it by `value`.
 fn asks_for(ego: &mut Ego, property: &str, value: f32) {
     let property = Some(Id::from(property));
@@ -158,14 +173,7 @@ fn its_mood_changes_only_once_its_filters_fail() {
 #[test]
 fn its_trucks_drive_off_to_unpack_away_from_the_enemy() {
     let mut w = base();
-    let truck = {
-        let mut t = testing::truck();
-        t.owner = 1;
-        t.id = 40;
-        t.place([20.0, 40.0], [0.0, 1.0]);
-        t
-    };
-    let t = w.add_organization(&truck);
+    let t = testing::numbered_truck(&mut w, 40, 1, [20.0, 40.0]);
     // Player 2's strength fills the right half.
     let mut enemy = testing::raised_company(&mut w, 2);
     enemy.id = 50;
@@ -224,15 +232,10 @@ fn it_researches_what_its_mood_rates() {
 #[test]
 fn it_attacks_an_enemy_it_knows_of() {
     let mut w = testing::skirmish();
-    halves(&mut w);
-    rate(&mut w, "soldier", 50.0);
+    rated_halves(&mut w);
     // It's worth attacking only for what the mood makes of it.
     let mut ego = mood();
-    ego.goal_engine.actor_priority.push(ActorPriority {
-        actor_ids: Some(Id::from("squad")),
-        value: 500.0,
-        ..Default::default()
-    });
+    likes(&mut ego, "squad", 500.0);
     ego.goal_engine.offensive_cv.min_cv_to_assign = 1.0;
     let orders = planner(vec![ego]).think(&w, 1);
     assert!(
@@ -247,14 +250,9 @@ fn it_attacks_an_enemy_it_knows_of() {
 #[test]
 fn a_mood_weighs_its_goals() {
     let mut w = testing::skirmish();
-    halves(&mut w);
-    rate(&mut w, "soldier", 50.0);
+    rated_halves(&mut w);
     let mut ego = mood();
-    ego.goal_engine.actor_priority.push(ActorPriority {
-        actor_ids: Some(Id::from("squad")),
-        value: 500.0,
-        ..Default::default()
-    });
+    likes(&mut ego, "squad", 500.0);
     ego.goal_engine.offensive_cv.min_cv_to_assign = 1.0;
     // Attacking is ruled out, and defending pays nothing.
     for goal in ["ATTACK_REGION", "DEFEND_REGION"] {
@@ -325,11 +323,7 @@ fn a_thing_takes_the_best_of_the_entries_it_matches_not_their_sum() {
         value: 100.0,
         ..Default::default()
     });
-    ego.goal_engine.actor_priority.push(ActorPriority {
-        actor_ids: Some(Id::from("truck")),
-        value: -1000.0,
-        ..Default::default()
-    });
+    likes(&mut ego, "truck", -1000.0);
     // 250, not 250 + 100 - 1000.
     assert_eq!(
         planner(vec![ego]).think(&w, 1),
@@ -339,17 +333,8 @@ fn a_thing_takes_the_best_of_the_entries_it_matches_not_their_sum() {
 
 #[test]
 fn a_hurt_unit_out_of_supply_runs_back_into_it() {
-    let mut w = testing::division();
-    halves(&mut w);
-    rate(&mut w, "soldier", 50.0);
+    let w = hurt(0.1);
     let c = 1;
-    for u in w.organizations[c].units.clone() {
-        w.units[u].position = [70.0, 70.0];
-        w.units[u].health = 0.1 * w.max_health(u);
-    }
-    w.organizations[c].position = [70.0, 70.0];
-    // Its supply laid.
-    testing::run(&mut w, 1.0);
     assert!(!w.supplied(1, w.centre(c)) && w.supplied(1, [20.0, 25.0]));
     let orders = planner(vec![mood()]).think(&w, 1);
     let ran = orders.iter().find_map(|o| match *o {
@@ -408,8 +393,7 @@ fn shared_out(
 fn a_goal_takes_a_unit_from_one_ranked_above_that_gains_less_from_it() {
     use super::planner::Key;
     let mut w = testing::skirmish();
-    halves(&mut w);
-    rate(&mut w, "soldier", 50.0);
+    rated_halves(&mut w);
     let mut ego = mood();
     // Its rifleman is next to no use defending.
     ego.goal_engine.goal_priority.push(GoalPriority {
@@ -434,8 +418,7 @@ fn a_goal_takes_a_unit_from_one_ranked_above_that_gains_less_from_it() {
 fn a_unit_stays_on_its_attack_when_one_nearby_is_ranked_higher() {
     use super::planner::Key;
     let mut w = testing::skirmish();
-    halves(&mut w);
-    rate(&mut w, "soldier", 50.0);
+    rated_halves(&mut w);
     let goals = |w: &World| vec![fight(0, true, 1000.0, w), fight(1, true, 500.0, w)];
     let mut p = planner(vec![mood()]);
     p.serving.insert(Member::Organization(0), Key::Attack(1));
@@ -471,11 +454,7 @@ fn airfield(health: f32) -> World {
 /// A mood that likes attacking houses.
 fn likes_houses() -> Ego {
     let mut ego = mood();
-    ego.goal_engine.actor_priority.push(ActorPriority {
-        actor_ids: Some(Id::from("house")),
-        value: 500.0,
-        ..Default::default()
-    });
+    likes(&mut ego, "house", 500.0);
     ego
 }
 
@@ -491,10 +470,7 @@ fn it_air_attacks_a_damaged_target_with_its_escort_on() {
     use crate::airfields::tests::FIELD;
     // Whole, alone and in no region it attacks, the house isn't worth it.
     let w = airfield(100.0);
-    assert_eq!(
-        air_attacks(&planner(vec![likes_houses()]).think(&w, 1)),
-        [] as [&Command; 0]
-    );
+    assert!(air_attacks(&planner(vec![likes_houses()]).think(&w, 1)).is_empty());
     let w = airfield(60.0);
     let mut p = planner(vec![likes_houses()]);
     let orders = p.think(&w, 1);
@@ -518,7 +494,7 @@ fn it_waits_before_air_attacking_the_same_target_again() {
     assert_eq!(air_attacks(&p.think(&w, 1)).len(), 1);
     // Nothing went, but it plans again before 120 seconds are out.
     w.ticks += 90 * SECOND;
-    assert_eq!(air_attacks(&p.think(&w, 1)), [] as [&Command; 0]);
+    assert!(air_attacks(&p.think(&w, 1)).is_empty());
     w.ticks += 30 * SECOND;
     assert_eq!(air_attacks(&p.think(&w, 1)).len(), 1);
 }
@@ -531,7 +507,7 @@ fn a_side_whose_game_has_no_air_attacks_sends_none() {
         ..profile(vec![likes_houses()])
     };
     let mut p = Planner::new(Arc::new(profile), 1, 0.0);
-    assert_eq!(air_attacks(&p.think(&w, 1)), [] as [&Command; 0]);
+    assert!(air_attacks(&p.think(&w, 1)).is_empty());
 }
 
 #[test]
@@ -550,7 +526,7 @@ fn an_airfield_sends_nothing_else_while_its_attack_is_out() {
     // The bomber and its escort.
     assert_eq!(w.sorties.len(), 3);
     w.ticks += 30 * SECOND;
-    assert_eq!(air_attacks(&p.think(&w, 1)), [] as [&Command; 0]);
+    assert!(air_attacks(&p.think(&w, 1)).is_empty());
 }
 
 #[test]
@@ -562,7 +538,7 @@ fn an_air_attack_cut_from_its_orders_doesnt_count_as_sent() {
     };
     // Room for the escort, not the attack after it.
     let mut p = Planner::new(Arc::new(profile(1)), 1, 0.0);
-    assert_eq!(air_attacks(&p.think(&w, 1)), [] as [&Command; 0]);
+    assert!(air_attacks(&p.think(&w, 1)).is_empty());
     w.ticks += 30 * SECOND;
     // With room again, it sends it at the next think.
     let mut q = Planner::new(Arc::new(profile(100)), 1, 0.0);
@@ -584,8 +560,7 @@ fn mortar_and_house(range: f32) -> World {
         testing::at_war(),
     );
     w.add_buildings(&[testing::building(9, 2, [10.0, 30.0])]);
-    halves(&mut w);
-    rate(&mut w, "soldier", 50.0);
+    rated_halves(&mut w);
     w
 }
 
@@ -616,7 +591,7 @@ fn it_bombards_a_building_its_bombarder_already_reaches() {
 fn it_never_moves_anything_to_bombard() {
     let w = mortar_and_house(10.0);
     let orders = planner(vec![likes_houses()]).think(&w, 1);
-    assert_eq!(bombards(&orders), [] as [&Command; 0], "{orders:?}");
+    assert!(bombards(&orders).is_empty(), "{orders:?}");
 }
 
 #[test]
@@ -631,17 +606,12 @@ fn it_bombards_a_unit_only_while_its_fighting() {
         vec![testing::soldier(vec![mortar]), testing::soldier(Vec::new())],
         testing::at_war(),
     );
-    halves(&mut w);
-    rate(&mut w, "soldier", 50.0);
+    rated_halves(&mut w);
     let mut ego = mood();
-    ego.goal_engine.actor_priority.push(ActorPriority {
-        actor_ids: Some(Id::from("squad")),
-        value: 500.0,
-        ..Default::default()
-    });
+    likes(&mut ego, "squad", 500.0);
     assert!(!w.fighting(1));
     let orders = planner(vec![ego]).think(&w, 1);
-    assert_eq!(bombards(&orders), [] as [&Command; 0], "{orders:?}");
+    assert!(bombards(&orders).is_empty(), "{orders:?}");
 }
 
 /// A bombard goal on player 2's house with `priority`.
@@ -761,7 +731,7 @@ fn it_stops_at_the_first_operation_it_cant_afford() {
         amount: 100.0,
     });
     let orders = planner(vec![ego.clone()]).think(&w, 1);
-    assert_eq!(operations(&orders), [] as [&Command; 0], "{orders:?}");
+    assert!(operations(&orders).is_empty(), "{orders:?}");
     // With enough for the first, both are used.
     let w = general(60.0, &[50.0, 10.0]);
     assert_eq!(operations(&planner(vec![ego]).think(&w, 1)).len(), 2);
@@ -773,7 +743,7 @@ fn it_never_uses_an_operation_its_mood_doesnt_list() {
     let mut ego = mood();
     spies_on_buildings(&mut ego, "other", 200.0);
     let orders = planner(vec![ego]).think(&w, 1);
-    assert_eq!(operations(&orders), [] as [&Command; 0], "{orders:?}");
+    assert!(operations(&orders).is_empty(), "{orders:?}");
 }
 
 #[test]
@@ -813,7 +783,7 @@ fn a_place_is_ruled_out_by_a_factor_below_its_minimum() {
     let orders = planner(vec![near_its_own(0.0)]).think(&w, 1);
     assert_eq!(operations(&orders).len(), 1, "{orders:?}");
     let orders = planner(vec![near_its_own(1.0)]).think(&w, 1);
-    assert_eq!(operations(&orders), [] as [&Command; 0], "{orders:?}");
+    assert!(operations(&orders).is_empty(), "{orders:?}");
 }
 
 #[test]
@@ -893,8 +863,7 @@ fn allies() -> World {
         .map(|_| testing::soldier(vec![testing::rifle(12.0, 10.0)]))
         .collect();
     let mut w = with_flares(testing::battle(&[1, 3], fighters, testing::at_war()));
-    halves(&mut w);
-    rate(&mut w, "soldier", 50.0);
+    rated_halves(&mut w);
     w
 }
 
@@ -938,14 +907,9 @@ fn it_goes_to_a_unit_its_ally_flares_for_defence() {
 #[test]
 fn it_attacks_an_enemy_its_ally_flares() {
     let mut w = with_flares(testing::skirmish());
-    halves(&mut w);
-    rate(&mut w, "soldier", 50.0);
+    rated_halves(&mut w);
     let mut ego = mood();
-    ego.goal_engine.actor_priority.push(ActorPriority {
-        actor_ids: Some(Id::from("squad")),
-        value: -1000.0,
-        ..Default::default()
-    });
+    likes(&mut ego, "squad", -1000.0);
     ego.goal_engine.offensive_cv.min_cv_to_assign = 1.0;
     let attack = Command::Attack {
         organization: 0,
@@ -1040,13 +1004,7 @@ fn it_goes_to_defend_its_building_when_an_enemy_hits_it() {
     let orders = p.think(&w, 1);
     assert!(!defends(&orders), "{orders:?}");
     w.ticks += 60 * SECOND;
-    w.buildings[0].struck = Some(crate::Struck {
-        from: None,
-        by: 2,
-        at: w.ticks,
-        filter: 0,
-        damage: 1.0,
-    });
+    w.buildings[0].struck = Some(testing::struck(2, None, w.ticks));
     let orders = p.think(&w, 1);
     assert!(defends(&orders), "{orders:?}");
 }
@@ -1081,7 +1039,7 @@ fn an_attack_flare_doesnt_make_an_air_attack_of_a_target_worth_none() {
     let on = crate::FlareAim::Thing(Piece::Building(2));
     w.apply(1, flare("team_attack", None, on)).unwrap();
     let orders = planner(vec![likes_houses()]).think(&w, 1);
-    assert_eq!(air_attacks(&orders), [] as [&Command; 0], "{orders:?}");
+    assert!(air_attacks(&orders).is_empty(), "{orders:?}");
 }
 
 #[test]
@@ -1101,7 +1059,7 @@ fn an_attack_flare_on_a_building_has_it_bombarded() {
         target: Shelled::Thing(Piece::Building(0)),
     };
     let orders = planner(vec![ego.clone()]).think(&w, 1);
-    assert_eq!(bombards(&orders), [] as [&Command; 0], "{orders:?}");
+    assert!(bombards(&orders).is_empty(), "{orders:?}");
     let on = crate::FlareAim::Thing(Piece::Building(0));
     w.apply(1, flare("team_attack", None, on)).unwrap();
     let orders = planner(vec![ego]).think(&w, 1);
@@ -1120,11 +1078,10 @@ fn recovers_only_above_1000() -> Ego {
 }
 
 /// [`testing::division`] with player 1's second regiment out of supply
-/// at `health` of its whole, flared by its side for building.
-fn hurt_and_flared(health: f32) -> World {
-    let mut w = with_flares(testing::division());
-    halves(&mut w);
-    rate(&mut w, "soldier", 50.0);
+/// at `health` of its whole, its supply laid.
+fn hurt(health: f32) -> World {
+    let mut w = testing::division();
+    rated_halves(&mut w);
     let c = 1;
     for u in w.organizations[c].units.clone() {
         w.units[u].position = [70.0, 70.0];
@@ -1132,7 +1089,13 @@ fn hurt_and_flared(health: f32) -> World {
     }
     w.organizations[c].position = [70.0, 70.0];
     testing::run(&mut w, 1.0);
-    let on = crate::FlareAim::Thing(crate::Piece::Organization(c));
+    w
+}
+
+/// [`hurt`], its regiment flared by its side for building.
+fn hurt_and_flared(health: f32) -> World {
+    let mut w = with_flares(hurt(health));
+    let on = crate::FlareAim::Thing(crate::Piece::Organization(1));
     w.apply(1, flare("team_build", None, on)).unwrap();
     w
 }
@@ -1178,11 +1141,7 @@ fn builds(orders: &[Command]) -> bool {
 fn a_build_flare_on_a_place_raises_building_in_its_region() {
     let mut w = builder();
     let mut ego = mood();
-    ego.goal_engine.actor_priority.push(ActorPriority {
-        actor_ids: Some(Id::from("bunker")),
-        value: 100.0,
-        ..Default::default()
-    });
+    likes(&mut ego, "bunker", 100.0);
     ego.goal_engine.goal_priority.push(GoalPriority {
         goal_ids: Some(Id::from("CONSTRUCT")),
         minimum: 1000.0,
@@ -1239,11 +1198,7 @@ fn way_past(house: Option<[f32; 2]>) -> World {
 fn an_enemy_building_on_the_way_keeps_a_unit_off_an_attack_and_is_flared() {
     // Only the regiment far off is worth going for.
     let mut ego = mood();
-    ego.goal_engine.actor_priority.push(ActorPriority {
-        actor_ids: Some(Id::from("house")),
-        value: -1000.0,
-        ..Default::default()
-    });
+    likes(&mut ego, "house", -1000.0);
     let attack = |w: &World| Command::Attack {
         organization: 0,
         to: w.centre(1),

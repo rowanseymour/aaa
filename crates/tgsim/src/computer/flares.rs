@@ -302,8 +302,8 @@ pub(super) fn heeded_own(picture: &Picture, own: &[Own]) -> Vec<Heeded> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{building, skirmish, with_buildings};
-    use crate::{Bombarder, Struck};
+    use crate::Bombarder;
+    use crate::testing::{building, skirmish, struck, with_buildings};
 
     /// Player 1's rifleman and house, and player 2's rifleman.
     fn world() -> World {
@@ -320,16 +320,6 @@ mod tests {
         watch.look(w, 1, &numbers)
     }
 
-    fn struck(by: u32, at: u64) -> Option<Struck> {
-        Some(Struck {
-            from: None,
-            by,
-            at,
-            filter: 0,
-            damage: 1.0,
-        })
-    }
-
     fn one(flares: &[Own]) -> (Asks, Option<Piece>, f32, bool) {
         assert_eq!(flares.len(), 1, "{flares:?}");
         let f = &flares[0];
@@ -339,14 +329,18 @@ mod tests {
     #[test]
     fn it_flares_its_building_for_defence_when_an_enemy_hits_it() {
         let mut w = world();
-        let hit = flared(&mut w, |w| w.buildings[0].struck = struck(2, w.ticks));
+        let hit = flared(&mut w, |w| {
+            w.buildings[0].struck = Some(struck(2, None, w.ticks))
+        });
         let house = Some(Piece::Building(0));
         assert_eq!(one(&hit), (Asks::Defend, house, 500.0, false));
         assert_eq!(hit[0].ends, w.ticks + 2400);
         // An old hit, or one of its own, isn't news.
-        let old = flared(&mut w, |w| w.buildings[0].struck = struck(2, 0));
+        let old = flared(&mut w, |w| w.buildings[0].struck = Some(struck(2, None, 0)));
         assert!(old.is_empty());
-        let own = flared(&mut w, |w| w.buildings[0].struck = struck(1, w.ticks));
+        let own = flared(&mut w, |w| {
+            w.buildings[0].struck = Some(struck(1, None, w.ticks))
+        });
         assert!(own.is_empty());
     }
 
@@ -379,7 +373,7 @@ mod tests {
         let mut w = world();
         let fell = w.centre(1);
         let beaten = flared(&mut w, |w| {
-            w.organizations[1].struck = struck(1, w.ticks);
+            w.organizations[1].struck = Some(struck(1, None, w.ticks));
             w.destroy(1);
         });
         assert_eq!(one(&beaten), (Asks::Attack, None, 200.0, true));

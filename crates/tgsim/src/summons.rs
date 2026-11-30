@@ -367,7 +367,7 @@ mod tests {
     use tgmap::{Domain, Operation, Pathing, Shape};
 
     use super::*;
-    use crate::testing::{building, building_of, kind, truck, with_buildings};
+    use crate::testing::{airlift, building, building_of, kind, truck, with_buildings};
     use crate::{Command, SpecialOp};
 
     const AT: [f32; 2] = [30.0, 30.0];
@@ -557,15 +557,7 @@ mod tests {
 
     /// Has what's summoned flown in by a plane.
     fn flown(w: &mut World, template: &str) {
-        let airlift = tgmap::Airlift {
-            transport: "plane".into(),
-            speed: 7.0,
-            turn_radius: 18.0,
-            height: 17.0,
-            taxi_height: 1.0,
-            delay: 0.4,
-        };
-        w.rules.airlifts.insert(Id::from(template), airlift);
+        w.rules.airlifts.insert(Id::from(template), airlift());
     }
 
     #[test]

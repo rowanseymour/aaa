@@ -1957,9 +1957,7 @@ mod tests {
         // One out of the fight, to be given orders after.
         w.units[4].position = [38.0, 0.0];
         w.organizations[4].position = [38.0, 0.0];
-        let house = building(20, 2, [30.0, 10.0]);
-        w.pathing.block(house.obstacle.as_ref().unwrap());
-        w.add_buildings(&[house]);
+        let mut w = with_buildings(w, &[building(20, 2, [30.0, 10.0])]);
         let to = [30.0, 30.0];
         move_to(&mut w, 1, 0, to);
         let to = [10.0, 50.0];

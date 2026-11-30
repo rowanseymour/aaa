@@ -223,14 +223,7 @@ mod tests {
         w.rules.sellable.insert(Id::from("depot"));
         w.rules.economy.sell_factor = 0.5;
         w.apply(1, Command::Attach { organization: 1 }).unwrap();
-        let unpack = Command::Unpack {
-            organization: 0,
-            at: [30.0, 40.0],
-            facing: NORTH,
-        };
-        w.apply(1, unpack).unwrap();
-        run(&mut w, 11.0);
-        let depot = w.organizations[0].unpacked_into.unwrap();
+        let depot = unpacked_hq(&mut w);
         assert_eq!(w.hq_of(depot), Some(50));
         assert_eq!(w.organizations[1].hq, Some(50));
         let before = w.stockpile(1);

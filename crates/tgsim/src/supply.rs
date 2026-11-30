@@ -1083,16 +1083,7 @@ mod tests {
         w.rules
             .supplies
             .insert(Id::from("depot"), supply(20.0, true, 30.0));
-        let hq = Command::Unpack {
-            organization: 0,
-            at: [30.0, 40.0],
-            facing: NORTH,
-        };
-        w.apply(1, hq).unwrap();
-        while w.organizations[0].unpacked_into.is_none() {
-            w.tick();
-        }
-        let b = w.organizations[0].unpacked_into.unwrap();
+        let b = unpack_hq(&mut w);
         run(&mut w, 1.0);
         assert!(w.buildings[b].busy());
         assert!(w.buildings[b].supply.zone.is_none());
@@ -1291,14 +1282,7 @@ mod tests {
     #[test]
     fn hqs_raise_what_they_have_places_for_as_leaders_alone() {
         let mut w = division();
-        let hq = Command::Unpack {
-            organization: 0,
-            at: [30.0, 40.0],
-            facing: NORTH,
-        };
-        w.apply(1, hq).unwrap();
-        run(&mut w, 30.0);
-        let b = w.organizations[0].unpacked_into.expect("unpacked");
+        let b = unpacked_hq(&mut w);
         assert!(!w.buildings[b].busy());
         assert_eq!(w.hq_of(b), Some(50));
         w.buildings[b].deploy = w.buildings[0].deploy;
@@ -1351,11 +1335,7 @@ mod tests {
         // One carrying out a bombard order when its first hit lands waits
         // out the weapon's recharge too, from each hit, and the shelled
         // organization doesn't resupply meanwhile.
-        let mut t = truck();
-        (t.id, t.owner) = (70, 2);
-        t.members[0].id = 70;
-        t.place([60.0, 30.0], [0.0, 1.0]);
-        w.add_organization(&t);
+        numbered_truck(&mut w, 70, 2, [60.0, 30.0]);
         let mortar = Target::Unit(w.organizations[2].units[0]);
         let a = w.organizations[1].units[0];
         w.units[a].health = 10.0;
@@ -1509,11 +1489,9 @@ mod tests {
         // Only on those with the properties a technology needs.
         w.grant(1, Id::from("foraging"));
         assert_eq!(w.resupply_multiplier(1), 1.0);
-        let kind = tgmap::Kind {
-            properties: vec![Id::from("org_unit")],
-            ..Default::default()
-        };
-        w.rules.kinds.insert(Id::from("company"), kind);
+        w.rules
+            .kinds
+            .insert(Id::from("company"), kind(&["org_unit"]));
         assert_eq!(w.resupply_multiplier(1), 1.25);
         // They add up, on the half its health a second it gets back.
         w.give(Piece::Organization(1), Id::from("rations"), 1.0);
@@ -1696,15 +1674,7 @@ mod tests {
         let drop = Id::from("drop");
         let dropped = tgmap::Operation::Drop(Id::from("provisions"));
         w.rules.operations.insert(drop.clone(), dropped);
-        let airlift = tgmap::Airlift {
-            transport: "plane".into(),
-            speed: 7.0,
-            turn_radius: 18.0,
-            height: 17.0,
-            taxi_height: 1.0,
-            delay: 0.4,
-        };
-        w.rules.airlifts.insert(Id::from("provisions"), airlift);
+        w.rules.airlifts.insert(Id::from("provisions"), airlift());
         // Its drag cancels any lead, so it comes straight down.
         let fall = tgmap::Fall {
             height: 2.0,

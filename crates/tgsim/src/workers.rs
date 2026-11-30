@@ -69,11 +69,7 @@ mod tests {
         );
         w.units[2].position = [35.0, 35.0];
         w.organizations[2].position = [35.0, 35.0];
-        let mut t = truck();
-        t.owner = 1;
-        t.renumber(20);
-        t.place([30.0, 10.0], [0.0, 1.0]);
-        w.add_organization(&t);
+        numbered_truck(&mut w, 20, 1, [30.0, 10.0]);
         w
     }
 

@@ -928,19 +928,16 @@ mod tests {
     }
 
     fn moves(to: [[f32; 2]; 2]) -> Command {
-        Command::Group {
-            orders: vec![
-                Command::Move {
-                    organization: 0,
-                    to: to[0],
-                },
-                Command::Move {
-                    organization: 1,
-                    to: to[1],
-                },
-            ],
-            selection: None,
-        }
+        group(vec![
+            Command::Move {
+                organization: 0,
+                to: to[0],
+            },
+            Command::Move {
+                organization: 1,
+                to: to[1],
+            },
+        ])
     }
 
     #[test]
@@ -970,27 +967,20 @@ mod tests {
         assert_eq!(w.organizations[1].group, None);
         // Left alone, the group goes.
         assert_eq!(w.organizations[0].group.is_some(), w.groups.len() == 1);
-        w.ticks += SECOND;
     }
 
     #[test]
     fn a_group_order_one_regiment_takes_is_its_own() {
         let mut w = grouped();
         w.apply(7, moves([[9.0, 50.0], [11.0, 30.0]])).unwrap();
-        let alone = Command::Group {
-            orders: vec![Command::Move {
-                organization: 1,
-                to: [11.0, 40.0],
-            }],
-            selection: None,
-        };
+        let alone = group(vec![Command::Move {
+            organization: 1,
+            to: [11.0, 40.0],
+        }]);
         w.apply(7, alone).unwrap();
         assert_eq!(w.organizations[1].group, None);
         // Nor does a group's order nest another's.
-        let nested = Command::Group {
-            orders: vec![moves([[9.0, 50.0], [11.0, 30.0]])],
-            selection: None,
-        };
+        let nested = group(vec![moves([[9.0, 50.0], [11.0, 30.0]])]);
         assert!(w.apply(7, nested).is_err());
     }
 
@@ -1001,14 +991,7 @@ mod tests {
             w.organizations[r].hq = Some(99);
         }
         let detach = |organization| Command::Detach { organization };
-        w.apply(
-            7,
-            Command::Group {
-                orders: vec![detach(0), detach(1)],
-                selection: None,
-            },
-        )
-        .unwrap();
+        w.apply(7, group(vec![detach(0), detach(1)])).unwrap();
         let group = w.organizations[0].group;
         assert!(group.is_some() && w.organizations[1].group == group);
         // Given to one alone, it takes that one out.
@@ -1050,10 +1033,7 @@ mod tests {
         assert!(w.group_in_fight(id));
         // Engaged, a queued order on an enemy is what it's after.
         w.organizations[0].order = crate::Order::Move;
-        let queued = Command::Pursue {
-            organization: 0,
-            enemy: 3,
-        };
+        let queued = pursue(0, 3);
         w.organizations[0].queue = vec![queued];
         assert!(!w.group_in_fight(id));
         // Only the first engaged is looked at.
@@ -1241,10 +1221,7 @@ mod tests {
 
     /// Both of regiments 0 and 1 given `order` as a group.
     fn both(order: impl Fn(usize) -> Command) -> Command {
-        Command::Group {
-            orders: vec![order(0), order(1)],
-            selection: None,
-        }
+        group(vec![order(0), order(1)])
     }
 
     #[test]
@@ -1278,11 +1255,7 @@ mod tests {
     #[test]
     fn a_group_sent_after_an_enemy_heads_for_its_places_round_it_then_for_the_enemy() {
         let mut w = before(2, vec![rifle(10.0, 1.0)]);
-        let pursue = |organization| Command::Pursue {
-            organization,
-            enemy: 2,
-        };
-        w.apply(1, both(pursue)).unwrap();
+        w.apply(1, both(|r| pursue(r, 2))).unwrap();
         // Outside the group's zone round the enemy, each moves for its
         // place round it, the enemy still what it's after.
         assert_eq!(w.organizations[0].order, crate::Order::Move);

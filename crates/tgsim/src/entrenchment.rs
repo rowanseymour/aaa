@@ -163,9 +163,6 @@ mod tests {
         w.morale_effects(0).map(|e| e.loss_rate).sum()
     }
 
-    /// Gives `command`, planned at once rather than at the regiment's
-    /// next look.
-
     #[test]
     fn a_regiment_sitting_from_the_start_entrenches_its_time_in() {
         let mut w = trench();

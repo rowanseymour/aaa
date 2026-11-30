@@ -40,8 +40,6 @@ fn bunker(start: f32, sweep: f32, bombard: bool) -> World {
     w
 }
 
-/// Tells `thing` to use `ability` on `target`, as player 1, whose
-/// `thing` needn't be.
 /// [`skirmish`] with player 1's rifleman performing its rifle as the
 /// Rifle ability, reaching 25, and player 2's unarmed soldier out of its
 /// control range, so it wouldn't fire by itself.
@@ -54,6 +52,8 @@ fn performing_skirmish() -> World {
     w
 }
 
+/// Tells `thing` to use `ability` on `target`, as player 1, whose
+/// `thing` needn't be.
 fn tell(w: &mut World, thing: u32, ability: &str, target: u32) {
     let ability = Id::from(ability);
     let command = Command::Ability {

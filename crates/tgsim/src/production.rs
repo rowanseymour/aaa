@@ -468,13 +468,7 @@ mod tests {
         assert!(lacking.hidden);
         assert_eq!(w.apply(1, commission()), Err(Refused::Lacking));
         // What the recruiter carries itself counts only for it.
-        w.rules.kinds.insert(
-            Id::from("hq"),
-            tgmap::Kind {
-                properties: vec![Id::from("boat")],
-                ..tgmap::Kind::default()
-            },
-        );
+        w.rules.kinds.insert(Id::from("hq"), kind(&["boat"]));
         let lacking = w.lacks(1, 0, &organization);
         assert_eq!(lacking.properties, [Id::from("tech_heavy")]);
         assert!(!lacking.hidden);
@@ -490,13 +484,9 @@ mod tests {
     fn commissions_put_out_onto_a_neighbours_ground_can_leave_it() {
         // A depot beside the HQ covers where it puts out what it makes,
         // and a house stands in the way out.
-        let mut w = headquarters();
         let depot = building(6, 1, [28.0, 20.0]);
         let house = building(7, 1, [26.0, 12.0]);
-        for b in [&depot, &house] {
-            w.pathing.block(b.obstacle.as_ref().unwrap());
-        }
-        w.add_buildings(&[depot, house]);
+        let mut w = with_buildings(headquarters(), &[depot, house]);
         w.apply(1, commission(0, "truck")).unwrap();
         run(&mut w, 4.0);
         assert!(near(w.units[0].position, [26.0, 20.0]));

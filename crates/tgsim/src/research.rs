@@ -648,9 +648,7 @@ mod tests {
         // and gets on once that's called off.
         w.set_stockpile(1, 60.0);
         w.apply(1, research("tech_heavy")).unwrap();
-        for _ in 0..30 {
-            w.tick();
-        }
+        run(&mut w, 3.0);
         assert!(!w.holds(1, &Id::from("tech_heavy")));
         let truck = w.buildings[0].queue[0].id;
         let cancel = Command::CancelCommission {
@@ -658,9 +656,7 @@ mod tests {
             commission: truck,
         };
         w.apply(1, cancel).unwrap();
-        for _ in 0..10 {
-            w.tick();
-        }
+        run(&mut w, 1.0);
         assert!(w.holds(1, &Id::from("tech_heavy")));
     }
 
@@ -671,9 +667,7 @@ mod tests {
         let list = w.rules.research_lists.get_mut(&Id::from("house")).unwrap();
         list[0].grant = tgmap::Grant::Building;
         w.apply(1, research("tech_heavy")).unwrap();
-        for _ in 0..10 {
-            w.tick();
-        }
+        run(&mut w, 1.0);
         // The building has it, which is enough for what needs it there, but
         // the side doesn't.
         assert!(!w.holds(1, &Id::from("tech_heavy")));
@@ -716,9 +710,7 @@ mod tests {
         let heavy = list[0].clone();
         w.apply(1, research("tech_heavy")).unwrap();
         assert_eq!(w.researchable(1, 0, &heavy), Researchable::Taken);
-        for _ in 0..10 {
-            w.tick();
-        }
+        run(&mut w, 1.0);
         assert!(
             w.notices
                 .iter()

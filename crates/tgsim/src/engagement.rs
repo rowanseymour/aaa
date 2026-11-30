@@ -692,14 +692,7 @@ mod tests {
     fn pursuing_organizations_engage_their_enemy_once_within_control_range() {
         let mut w = skirmish();
         w.units[1].fighter = Some(soldier(Vec::new()));
-        order(
-            &mut w,
-            1,
-            Command::Pursue {
-                organization: 0,
-                enemy: 1,
-            },
-        );
+        order(&mut w, 1, pursue(0, 1));
         assert_eq!(w.organizations[0].order, Order::Pursue(1));
         assert_eq!(w.organizations[0].current_formation(), 1);
         // Away to 38 by 4s; in the tiles its control range of 18 takes in
@@ -729,11 +722,7 @@ mod tests {
         tough.health = 1e6;
         w.units[1].fighter = Some(tough);
         w.units[1].health = 1e6;
-        let pursue = Command::Pursue {
-            organization: 0,
-            enemy: 1,
-        };
-        w.apply(1, pursue).unwrap();
+        w.apply(1, pursue(0, 1)).unwrap();
         run(&mut w, 8.0);
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
         assert!(!w.organizations[0].chasing());
@@ -811,14 +800,7 @@ mod tests {
             flags: vec![Id::from("tank")],
             ..soldier(Vec::new())
         });
-        w.apply(
-            1,
-            Command::Pursue {
-                organization: 0,
-                enemy: 1,
-            },
-        )
-        .unwrap();
+        w.apply(1, pursue(0, 1)).unwrap();
         // Within 0.6 of its control range of 18, from 19.2, after 4.6s.
         run(&mut w, 4.0);
         assert!(w.organizations[0].engaged.is_empty());
@@ -832,14 +814,7 @@ mod tests {
         let mut w = skirmish();
         w.units[1].fighter = Some(soldier(Vec::new()));
         w.units[0].fighter = Some(soldier(vec![rifle(4.0, 50.0)]));
-        w.apply(
-            1,
-            Command::Pursue {
-                organization: 0,
-                enemy: 1,
-            },
-        )
-        .unwrap();
+        w.apply(1, pursue(0, 1)).unwrap();
         // Engaged from 19.2, after 4.6s, then closing in alone to 26.
         run(&mut w, 5.5);
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
@@ -910,14 +885,7 @@ mod tests {
         );
         w.units[1].position = [20.0, 10.0];
         w.units[2].position = [10.0, 38.0];
-        order(
-            &mut w,
-            1,
-            Command::Pursue {
-                organization: 0,
-                enemy: 2,
-            },
-        );
+        order(&mut w, 1, pursue(0, 2));
         // Engaged by what fired on it, it goes after its own enemy first,
         // not yet among what it's engaged with, so picked afresh...
         run(&mut w, 1.0);
@@ -951,14 +919,7 @@ mod tests {
         w.units[1].position = [16.0, 10.0];
         w.organizations[1].formations[0].aggressive = false;
         w.units[2].position = [10.0, 20.0];
-        w.apply(
-            1,
-            Command::Pursue {
-                organization: 0,
-                enemy: 2,
-            },
-        )
-        .unwrap();
+        w.apply(1, pursue(0, 2)).unwrap();
         run(&mut w, 0.5);
         assert_eq!(w.units[0].target, Some(Target::Unit(2)));
         run(&mut w, 2.0);
@@ -975,14 +936,7 @@ mod tests {
         for x in 0..40 {
             w.pathing.set_blocked(Tile::new(x, 10));
         }
-        w.apply(
-            1,
-            Command::Pursue {
-                organization: 0,
-                enemy: 1,
-            },
-        )
-        .unwrap();
+        w.apply(1, pursue(0, 1)).unwrap();
         run(&mut w, 10.0);
         assert!(w.organizations[0].engaged.is_empty());
         assert_eq!(w.organizations[0].order, Order::Move);

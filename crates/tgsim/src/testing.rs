@@ -44,28 +44,13 @@ pub(crate) fn world(pathing: Pathing) -> World {
         offsets,
         aggressive: false,
     };
-    let organization = tgmap::Organization {
-        hq: None,
-        id: 1,
-        template: "squad".into(),
-        owner: 7,
-        facing: [0.0, 1.0],
-        members: vec![member(2, [9.0, 10.0], 3.0), member(3, [11.0, 10.0], 2.0)],
-        formations: vec![
-            formation("line", vec![[-1.0, 0.0], [1.0, 0.0]]),
-            formation("file", vec![[0.0, 1.0], [0.0, -1.0]]),
-        ],
-        formation: 0,
-        combat: None,
-        operational_range: None,
-        control_range: None,
-        primary: None,
-        morale: 1.0,
-        experience: 0.0,
-        efficiency: None,
-        unpacks: None,
-    };
-    World::from_organizations(Sides::default(), pathing, &[organization])
+    let mut o = organization(1, "squad", 7, member(2, [9.0, 10.0], 3.0));
+    o.members.push(member(3, [11.0, 10.0], 2.0));
+    o.formations = vec![
+        formation("line", vec![[-1.0, 0.0], [1.0, 0.0]]),
+        formation("file", vec![[0.0, 1.0], [0.0, -1.0]]),
+    ];
+    World::from_organizations(Sides::default(), pathing, &[o])
 }
 
 /// An organization of `owner`'s of the one member `m`, facing +y in a
@@ -470,35 +455,84 @@ pub(crate) fn truck() -> tgmap::Organization {
     let mut m = member(0, [0.0, 0.0], 3.0);
     m.template = "truck".into();
     m.fighter = Some(soldier(Vec::new()));
-    tgmap::Organization {
-        hq: None,
-        id: 0,
-        template: "truck".into(),
-        owner: 0,
-        facing: [0.0, 1.0],
-        members: vec![m],
-        formations: vec![tgmap::Formation {
-            id: String::new(),
-            offsets: vec![[0.0, 0.0]],
-            aggressive: false,
-        }],
-        formation: 0,
-        combat: None,
-        operational_range: None,
-        control_range: None,
-        primary: Some(0),
-        morale: 1.0,
-        experience: 0.0,
-        efficiency: None,
-        unpacks: Some(Unpacks {
-            building: depot,
-            room: Shape::Rect {
-                width: 12.0,
-                height: 12.0,
-            },
-            offset: [0.0, 0.0],
-            seconds: 7.0,
-        }),
+    let mut t = organization(0, "truck", 0, m);
+    t.formations[0].id = String::new();
+    t.primary = Some(0);
+    t.unpacks = Some(Unpacks {
+        building: depot,
+        room: Shape::Rect {
+            width: 12.0,
+            height: 12.0,
+        },
+        offset: [0.0, 0.0],
+        seconds: 7.0,
+    });
+    t
+}
+
+/// A [`truck`] of `owner`'s at `at` facing +y, put on the map.
+pub(crate) fn owned_truck(w: &mut World, owner: u32, at: [f32; 2]) -> usize {
+    numbered_truck(w, 0, owner, at)
+}
+
+/// An [`owned_truck`] with id `id`.
+pub(crate) fn numbered_truck(w: &mut World, id: u32, owner: u32, at: [f32; 2]) -> usize {
+    let mut t = truck();
+    t.owner = owner;
+    t.renumber(id);
+    t.place(at, [0.0, 1.0]);
+    w.add_organization(&t)
+}
+
+/// Has player 1 unpack organization 0 at 30,40 facing [`NORTH`], and runs
+/// until it's unpacked into a building, which it gives.
+pub(crate) fn unpack_hq(w: &mut World) -> usize {
+    w.apply(1, unpack(0, [30.0, 40.0])).unwrap();
+    run_until(w, 30.0, |w| w.organizations[0].unpacked_into.is_some());
+    w.organizations[0].unpacked_into.unwrap()
+}
+
+/// [`unpack_hq`], run on until the building's done unpacking.
+pub(crate) fn unpacked_hq(w: &mut World) -> usize {
+    let b = unpack_hq(w);
+    run_until(w, 10.0, |w| !w.buildings[b].busy());
+    b
+}
+
+/// Unpacks the organization at `organization` at `at`, facing [`NORTH`].
+pub(crate) fn unpack(organization: usize, at: [f32; 2]) -> Command {
+    Command::Unpack {
+        organization,
+        at,
+        facing: NORTH,
+    }
+}
+
+/// Sends the organization at `organization` after the one at `enemy`.
+pub(crate) fn pursue(organization: usize, enemy: usize) -> Command {
+    Command::Pursue {
+        organization,
+        enemy,
+    }
+}
+
+/// `orders` given as a group, under no selection.
+pub(crate) fn group(orders: Vec<Command>) -> Command {
+    Command::Group {
+        orders,
+        selection: None,
+    }
+}
+
+/// A plane like the game's, flying in what it's given for.
+pub(crate) fn airlift() -> tgmap::Airlift {
+    tgmap::Airlift {
+        transport: "plane".into(),
+        speed: 7.0,
+        turn_radius: 18.0,
+        height: 17.0,
+        taxi_height: 1.0,
+        delay: 0.4,
     }
 }
 
@@ -661,11 +695,7 @@ pub(crate) fn division() -> World {
     w.rules
         .recruit_lists
         .insert(Id::from("depot"), vec![Id::from("company")]);
-    let mut t = truck();
-    (t.id, t.owner) = (50, 1);
-    t.members[0].id = 50;
-    t.place([30.0, 30.0], [0.0, 1.0]);
-    w.add_organization(&t);
+    numbered_truck(&mut w, 50, 1, [30.0, 30.0]);
     let mut c = raised_company(&mut w, 1);
     c.renumber(60);
     c.primary = Some(0);
@@ -735,17 +765,22 @@ pub(crate) fn rate(w: &mut World, template: &str, damage: f32) {
     w.rules.combat_profiles.insert(template.into(), profile);
 }
 
+/// A hit by player `by`'s `from` at tick `at`, of any damage.
+pub(crate) fn struck(by: u32, from: Option<crate::Target>, at: u64) -> crate::Struck {
+    crate::Struck {
+        from,
+        by,
+        at,
+        filter: tgmap::ANY_DAMAGE,
+        damage: 1.0,
+    }
+}
+
 /// Has the unit at `k` hit the unit at `u` just now, as kill credit
 /// remembers it.
 pub(crate) fn hit_by(w: &mut World, u: usize, k: usize) {
     let by = w.organizations[w.units[k].organization].owner;
-    let struck = Some(crate::Struck {
-        from: Some(crate::Target::Unit(k)),
-        by,
-        at: w.ticks,
-        filter: tgmap::ANY_DAMAGE,
-        damage: 1.0,
-    });
+    let struck = Some(struck(by, Some(crate::Target::Unit(k)), w.ticks));
     w.units[u].struck = struck;
     let r = w.units[u].organization;
     w.organizations[r].struck = struck;
