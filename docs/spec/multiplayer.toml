@@ -960,7 +960,7 @@ text = '''
 The host's alone (greyed out or hidden for everyone else, and refused by the host if sent anyway):
 - What to play: the Scenario Map, Saved Game, Film and Random Map buttons, greyed for others.
 - The Teams dropdown ("Select Team Structure"; its Custom entry opens the team management dialog), greyed for others.
-- Game Settings (the action panel's button, and clicking the game's name): it opens the multiplayer options (game name, password, most players, observers, as when creating the game) for the host in multiplayer only, and does nothing for anyone else. Turning observers off moves no one who's observing, and lowering the most players removes no one.
+- Game Settings: the game's name, password, most players and observers (see Game Settings).
 - Launch and Abort, in place of the Ready toggle (see Ready).
 - Kick on the slots, and in an internet game Ban (see Kicking and banning).
 '''
@@ -994,6 +994,52 @@ text = '''Nothing on a slot can be changed when a film is chosen.'''
 id = "lobby-refusals"
 tags = ["code", "data"]
 text = '''A refusal shows only on the machine that asked, as an error line: "Session Order Failed", "Set Player Side Failed", "Set Side Nation Failed", "Set Side General Failed", "Set Max Players Failed", "Set Allow Observers Failed", "Set Game Name Failed", "Set Game Password Failed", and during the countdown "Cannot issue command while launch is counting down".'''
+
+[[topic]]
+title = "Game Settings"
+under = "The multiplayer lobby"
+intro = '''The host changes the name, password, most players and observers chosen on creating the game.'''
+
+[[topic.rule]]
+id = "game-settings-opening"
+tags = ["code", "data"]
+text = '''Two controls open it. One is the action panel's Game Settings button (tooltip "Open multiplayer game settings. Change the game name, password, or maximum number of players."). The other is an invisible button over the top bar, from the start of the game's name across to the end of "%d/%d Players" (everything right of the Teams dropdown). It has no art and no hover or pressed look, so nothing shows it can be clicked. Both work only for the host of a multiplayer game; for anyone else, and in a single-player custom game, the action panel button shows its greyed look and the bar does nothing. Neither is greyed during the launch countdown.'''
+
+[[topic.rule]]
+id = "game-settings-dialog"
+tags = ["data"]
+text = '''It isn't Create's dialog but `UI/Shared/multiplayer_options_dialog.tgi`: the title "Multiplayer Options", the same Game Name and Password boxes, Max Players dropdown and Observers toggle as Create (same labels), a "Port" line showing the game's port (it can't be changed here), and "Ok" and "Cancel". The password is shown as typed, not masked, as in Create.'''
+
+[[topic.rule]]
+id = "game-settings-start"
+tags = ["code"]
+text = '''Each time it opens it's filled from the game as it is now: its current name, password, most players and observers setting, not what's kept with the preferences. Max Players offers the same range as Create (`MultiplayerMinNumPlayers` to `MultiplayerMaxNumPlayers`).'''
+
+[[topic.rule]]
+id = "game-settings-ok"
+tags = ["code"]
+text = '''Cancel closes it with nothing changed. Ok closes it and sends all four (name, password, most players, observers) as host-only lobby orders, each whether it changed or not, so every machine's lobby shows the new name, lock and "%d/%d Players" together. Nothing is checked or filled in: the name is taken as typed, and an empty one leaves the game with no name (no fallback to "%s's Game"), in the lobby and on the LAN list alike. An accepted change posts nothing, in chat or the message log, and leaves everyone's ready marks as they were.'''
+
+[[topic.rule]]
+id = "game-settings-kept"
+tags = ["code"]
+text = '''Ok also keeps the password, most players and observers setting with the player's preferences, the same ones Create starts from, so the next Create offers them. The name isn't kept: Create goes on offering the name last entered in Create (see [the Create dialog's defaults](#create-game-defaults)).'''
+
+[[topic.rule]]
+id = "game-settings-effects"
+tags = ["code"]
+text = '''
+What each change does to the game:
+- Name: the lobby shows it at once on every machine; the LAN list shows it when the list next searches (see [finding games](#finding-games)).
+- Password: it's asked only of people joining, so setting, changing or clearing it affects no one already in; from then on joiners need the new one, or none. The lobby's lock appears or goes at once, the LAN list's on its next search.
+- Most players: any value the dropdown offers is accepted, even below the people already in. No one is removed and no slot changes (open slots stay open); "%d/%d Players" can read, say, "5/3", and the game is full to joiners ("Game is full") until enough people leave.
+- Observers off: everyone observing stays, but no one can switch to observer (the Observer slot action is gone), and a joiner is turned away as full once no open side slot is left for them. Observers on again lifts both. With a film chosen, observers are allowed whatever the setting.
+'''
+
+[[topic.rule]]
+id = "game-settings-countdown"
+tags = ["code", "data"]
+text = '''During the launch countdown the dialog still opens, but every change is refused: Ok then posts "Cannot issue command while launch is counting down" four times on the host's machine, one for each order (see [changes during the countdown](#changes-during-countdown)), and the countdown goes on.'''
 
 [[topic]]
 title = "Slots"
@@ -1580,4 +1626,9 @@ asked = 2026-11-23
 [[open]]
 q = '''While the joining box is up, can the LAN list still be clicked (Game Info, right-click), or does the box take all input?'''
 by = "implementer"
+asked = 2026-11-30
+
+[[open]]
+q = '''When a second game on one machine had to take the next free port, does Game Settings' Port line show the port it got or the one it asked for?'''
+by = "analysis"
 asked = 2026-11-30
