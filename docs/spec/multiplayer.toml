@@ -1008,7 +1008,7 @@ text = '''Two controls open it. One is the action panel's Game Settings button (
 [[topic.rule]]
 id = "game-settings-dialog"
 tags = ["data"]
-text = '''It isn't Create's dialog but `UI/Shared/multiplayer_options_dialog.tgi`: the title "Multiplayer Options", the same Game Name and Password boxes, Max Players dropdown and Observers toggle as Create (same labels), a "Port" line showing the game's port (it can't be changed here), and "Ok" and "Cancel". The password is shown as typed, not masked, as in Create.'''
+text = '''It isn't Create's dialog but `UI/Shared/multiplayer_options_dialog.tgi`: the title "Multiplayer Options", the same Game Name and Password boxes, Max Players dropdown and Observers toggle as Create (same labels), a "Port" line showing the port the game is actually on, so 7291 for a second game on one machine (see [the host's port](#host-port); it can't be changed here), and "Ok" and "Cancel". The password is shown as typed, not masked, as in Create.'''
 
 [[topic.rule]]
 id = "game-settings-start"
@@ -1626,9 +1626,4 @@ asked = 2026-11-23
 [[open]]
 q = '''While the joining box is up, can the LAN list still be clicked (Game Info, right-click), or does the box take all input?'''
 by = "implementer"
-asked = 2026-11-30
-
-[[open]]
-q = '''When a second game on one machine had to take the next free port, does Game Settings' Port line show the port it got or the one it asked for?'''
-by = "analysis"
 asked = 2026-11-30
