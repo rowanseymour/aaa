@@ -796,12 +796,12 @@ The host checks a joiner in this order and refuses at the first that fails, each
 1. The game's original host has gone: "Cannot join a game where the current host is different from the original host".
 2. An internet game joined from the LAN screen, or the reverse: "Cannot join internet games from LAN lobby".
 3. Its match is under way or its launch countdown is running: "Game is already in progress".
-4. A different version or build: "Incorrect Version".
+4. A different version or game ([Joining checks](#joining-checks)): "Incorrect Version".
 5. A wrong or missing password: the password prompt above, not a line.
 6. Banned: "You are currently banned from this game". Only internet games check this, so a LAN game never turns anyone away as banned.
-7. Different game archives: "Bad Depot Checksums - Versions Incompatible".
-8. A mod the joiner lacks: "The game is using a mod you do not have".
-9. Different data: "Bad Data Checksums - Versions Incompatible".
+7. Different data sources: "Bad Depot Checksums - Versions Incompatible".
+8. Different mods: "The game is using a mod you do not have".
+9. Different definition data: "Bad Data Checksums - Versions Incompatible".
 10. Then, as the join is taken in: "Game is full". Full is when the people in the game (observers counted, computer players not) have reached its most players, or when observers aren't allowed and no open side slot is left for the newcomer.
 '''
 
@@ -809,6 +809,53 @@ The host checks a joiner in this order and refuses at the first that fails, each
 id = "join-refusal-box"
 tags = ["code", "guess"]
 text = '''Each refusal but the password reaches the joiner as an OK box with its line, in place of the joining box; OK leaves them on the LAN screen.'''
+
+[[topic]]
+title = "Joining checks"
+under = "Joining a game"
+intro = '''What the version, data source, mod and data checks of [Refusals](#refusals) compare. Each machine works out its own values from its own install; the host compares the joiner's with its own.'''
+
+[[topic.rule]]
+id = "join-version-check"
+tags = ["code", "data"]
+text = '''The version check compares two values exactly, as text with case: `Version` (stock `1.0.5.0`, from `AVars_version.tgi`) and `ApplicationIDS` (stock `A&A`, from `AVars_AA.tgi`). Either differing refuses with "Incorrect Version". No build number is compared.'''
+
+[[topic.rule]]
+id = "incompatible-in-list"
+tags = ["code"]
+text = '''A host advertises its `Version`, and that is what the LAN list's Incompatible colour and Game Info's "Incompatible" status test: a game whose version differs from the player's own. Game Info shows the version itself. The list reflects none of the other checks, so a game listed as compatible can still refuse a joiner over data sources, mods or data.'''
+
+[[topic.rule]]
+id = "data-source-list"
+tags = ["code", "data"]
+text = '''
+The data source check compares, ignoring case, a list of the sources each machine added with `adddepot` or `addmod` at priority 0, in the order they were added (see [data sources](data.toml#data-sources)). Each entry is the source's path as written when it was added, and a number: for an archive, the number that ends its `Header` section (`rwd.ksy`'s `unknown3`); for a folder, 0. So:
+- Localised sources (`addlocaledepot`: stock video and speech) and sources at a higher priority (stock `Userdata/` and `%USERDATA%/data/`) don't count, so two installs differing only in those pass.
+- What a folder holds never counts: adding, changing or removing loose files in `data/` passes this check (but see the data check below).
+- An archive counts by its path and header number, not its contents: a `Data.rwd` from a release with another number is refused, one edited inside but keeping the number isn't.
+- An archive found in a folder source is a source of its own at priority 0 ([archives in folders](data.toml#archives-in-folders)), so one dropped into `data/`, or even `Userdata/`, is refused by a joiner or host without it.
+- Adding, removing, reordering or respelling the counted lines of `startup/autoexec.txt` is refused (`data/` and `data` differ).
+'''
+
+[[topic.rule]]
+id = "mod-list"
+tags = ["code"]
+text = '''A mod is a data source added with `addmod <path> [priority]` in place of `adddepot` (`remmod` removes one); the stock game adds none, and nothing else marks a game as using a mod. The mod check compares, ignoring case, the list of each machine's mods at any priority in the order added, each entry being an archive's mod name, the second of the two strings after the product in its `Header` section (`rwd.ksy`'s `unknown2`), or nothing for a folder. The lists must match as a whole: a joiner with a mod the host lacks is refused with the same line as one lacking the host's. A mod added at priority 0 is also in the data source list, so a difference there is refused first, as "Bad Depot Checksums"; this line is seen only for mods at a higher priority.'''
+
+[[topic.rule]]
+id = "data-checksum"
+tags = ["code"]
+text = '''The data check compares one number exactly. Each machine makes it at start-up as its definition files load ([which files load](data.toml#which-files-load)): every file holding at least one definition of a counted kind adds the sum of the character codes of all its lines, each taken without its line break and trailing whitespace (comments, blank lines and indentation included). A file adds its sum once however many definitions it holds, and files of no counted kind add nothing. A file's lines are those of the copy actually read, so an edited loose override of a counted file is caught here even though the data source check passes it, as is a new file the index lists pick up. Being a sum, it misses an edit that keeps the total, such as swapping two characters (`150` to `105`).'''
+
+[[topic.rule]]
+id = "data-checksum-kinds"
+tags = ["code"]
+text = '''Counted kinds: `Thing`, `Unit`, `Projectile`, `VFX`, `TriggerElement`, `TargetType`, `AbilityType`, `EnchantmentType`, `DamageType`, `Nation`, `Faction`, `WorldRule`, `Resource`, `TeamCommand`, `ActorCommand`, `ActorState`, `Handicap`, `Property`, `AbilityDefinition`, `SettlementLayout`, `OrganizationLayout`, `Formation`, `GroupFormation`, `Terrain`, `DenizenType`, `NameList`. Every other kind is not counted, among them `Text`, fonts, glyphs, audio, cursors, game types, campaigns and the interface's kinds. Variable files (`[Vars]`, AVars and UVars) never count, so editing a gameplay variable passes all three checks.'''
+
+[[topic.rule]]
+id = "map-not-in-join-checks"
+tags = ["code"]
+text = '''Nothing of the map or saved game being played is in the joining checks: it's checked once chosen, in the lobby ([choosing what to play](#choosing-what-to-play)).'''
 
 [[topic]]
 title = "Creating a game"
@@ -1442,9 +1489,9 @@ by = "implementer"
 asked = 2026-11-14
 
 [[open]]
-q = '''What data versions exactly do the two joining checksums cover? Both are built from the data sources added at start-up, but which of them count isn't settled.'''
+q = '''Do AA's releases in other languages have a `Data.rwd` with the same header number as the English one, so that they pass the data source check together? Their localised sources and text don't count, but their archives haven't been compared.'''
 by = "analysis"
-asked = 2026-11-14
+asked = 2026-11-30
 
 [[open]]
 q = '''Besides the editor's test play, which kind of match isn't recorded as a film?'''

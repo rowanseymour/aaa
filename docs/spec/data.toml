@@ -27,7 +27,12 @@ intro = '''Where a file named in the lists is read from, when the archive, the l
 [[topic.rule]]
 id = "source-priority"
 tags = ["code", "data"]
-text = '''The game reads its files from the sources that `startup/autoexec.txt` adds (`adddepot`, and `addlocaledepot` for localised ones): archives such as `Data.rwd` and folders such as `data/`, each taking paths relative to its own root. A number after the source is its priority; without one it's 0. The stock file adds, in order, `EngineData/`, `Data.rwd`, `data/`, then music, video and speech, all at priority 0, and last `%USERDATA%/data/` and `Userdata/` at priority 1.'''
+text = '''The game reads its files from the sources that `startup/autoexec.txt` adds (`adddepot`, `addlocaledepot` for localised ones and `addmod` for mods; [joining checks](multiplayer.toml#joining-checks) tell them apart): archives such as `Data.rwd` and folders such as `data/`, each taking paths relative to its own root. A number after the source is its priority; without one it's 0. The stock file adds, in order, `EngineData/`, `Data.rwd`, `data/`, then music, video and speech, all at priority 0, and last `%USERDATA%/data/` and `Userdata/` at priority 1.'''
+
+[[topic.rule]]
+id = "archives-in-folders"
+tags = ["code"]
+text = '''An archive (`.rwd`) in a folder source isn't read as a loose file: it's added as a source of its own at priority 0, whatever the folder's priority.'''
 
 [[topic.rule]]
 id = "one-copy-per-path"
