@@ -53,6 +53,10 @@ pub struct Words {
     counting: String,
     aborted: String,
     counting_refused: String,
+    name_refused: String,
+    password_refused: String,
+    most_refused: String,
+    observers_refused: String,
     refused: String,
     side_refused: String,
     ready_refused: String,
@@ -94,6 +98,10 @@ impl Words {
             refused: said("session_order_failed", "Session Order Failed"),
             side_refused: said("set_player_side_failed", "Set Player Side Failed"),
             ready_refused: said("set_player_ready_failed", "Set Player Ready Failed"),
+            name_refused: said("set_game_name_failed", "Set Game Name Failed"),
+            password_refused: said("set_game_password_failed", "Set Game Password Failed"),
+            most_refused: said("set_max_players_failed", "Set Max Players Failed"),
+            observers_refused: said("set_allow_observers_failed", "Set Allow Observers Failed"),
             said: said("public_chat|ss", "%s: %s"),
             team_said: said("team_chat|ss", "%s: %s"),
             whispered: said("private_chat|ss", "%s: %s"),
@@ -478,6 +486,10 @@ fn follow(
             Told::Refused { choice, .. } => match choice {
                 Choice::Side(_) | Choice::Shift(..) => words.side_refused.clone(),
                 Choice::Ready(_) => words.ready_refused.clone(),
+                Choice::GameName(_) => words.name_refused.clone(),
+                Choice::Password(_) => words.password_refused.clone(),
+                Choice::Most(_) => words.most_refused.clone(),
+                Choice::Observers(_) => words.observers_refused.clone(),
                 _ => words.refused.clone(),
             },
         };
@@ -633,15 +645,46 @@ fn show_controls(
         true => " (password)",
         false => "",
     };
+    // Clicking the game's name and how full it is opens its settings, though
+    // nothing shows it can be.
+    let bar = commands
+        .spawn((
+            ChildOf(controls),
+            bevy::ui_widgets::Button,
+            called("lobby.settings.bar"),
+            Node {
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ))
+        .observe(crate::lan::open_settings)
+        .id();
     commands.spawn((
-        ChildOf(controls),
+        ChildOf(bar),
         text(format!("{}{lock}", staging.name), Font::Large),
     ));
     let players = filled(
         &words.players,
         &[&staging.guests.len().to_string(), &staging.most.to_string()],
     );
-    commands.spawn((ChildOf(controls), label(players, Font::Body, Ink::Muted)));
+    commands.spawn((ChildOf(bar), label(players, Font::Body, Ink::Muted)));
+    match host {
+        true => {
+            _ = commands
+                .spawn((
+                    ChildOf(controls),
+                    button("Game Settings", Font::Large),
+                    called("lobby.settings"),
+                ))
+                .observe(crate::lan::open_settings)
+        }
+        false => {
+            _ = commands.spawn((
+                ChildOf(controls),
+                ui::disabled("Game Settings", Font::Large),
+            ))
+        }
+    }
     match host {
         true if staging.countdown.is_some() => commands
             .spawn((
