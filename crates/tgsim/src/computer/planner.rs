@@ -7,7 +7,7 @@ use std::sync::Arc;
 use tgmap::Id;
 use tgmap::sai::{Ego, Profile};
 
-use super::flares::Heeded;
+use super::flares::{Heeded, Own, Watch};
 use super::picture::{Known, Picture};
 use super::{ComputerPlayer, air, bombarding, choosing, economy, fighting, flares, operations};
 use crate::{Command, Piece, SECOND, World};
@@ -142,6 +142,10 @@ pub struct Planner {
     since: Option<u64>,
     /// The flares it heeds this think.
     pub(super) flares: Vec<Heeded>,
+    /// The flares it placed for itself, and what it last saw of the match
+    /// to tell when to place more.
+    own: Vec<Own>,
+    watch: Watch,
     /// The random amount each goal carried out last think had.
     carried: HashMap<Key, f32>,
     /// The random amount each goal weighed this think has.
@@ -187,6 +191,8 @@ impl Planner {
             planned: 0,
             since: None,
             flares: Vec::new(),
+            own: Vec::new(),
+            watch: Watch::default(),
             carried: HashMap::new(),
             pending: HashMap::new(),
             serving: HashMap::new(),
@@ -318,6 +324,7 @@ impl Planner {
         let since = self.since.unwrap_or(world.ticks);
         let obey = self.ego().goal_engine.team_commands.obey_flare_priority;
         self.flares = flares::heeded(&picture, since, obey);
+        self.flares.extend(flares::heeded_own(&picture, &self.own));
         self.retreating
             .retain(|&r| picture.organizations.contains(&r));
         log::debug!(
@@ -404,8 +411,19 @@ impl Planner {
 
 impl ComputerPlayer for Planner {
     fn think(&mut self, world: &World, player: u32) -> Vec<Command> {
-        // It begins once it's first asked, switched off or not.
+        // It begins once it's first asked, switched off or not, and sees
+        // what happens all the while.
         self.since.get_or_insert(world.ticks);
+        let numbers = self.ego().goal_engine.internal_flares.clone();
+        for flare in self.watch.look(world, player, &numbers) {
+            log::debug!(
+                "{player}: flares {:?} on {:?} at {:?}",
+                flare.asks,
+                flare.on,
+                flare.at
+            );
+            flares::place(&mut self.own, flare, world.ticks);
+        }
         // Switched off, it forgets nothing, and carries on once it's back.
         let off = !world.computer_may_play(player);
         if off || self.profile.moods.is_empty() || world.regions.regions.is_empty() {

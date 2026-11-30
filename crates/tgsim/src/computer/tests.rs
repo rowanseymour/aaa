@@ -1023,3 +1023,28 @@ fn an_explore_flare_draws_its_explorer() {
     p.think(&w, 1);
     assert_eq!(p.exploring.get(&0), Some(&0));
 }
+
+#[test]
+fn it_goes_to_defend_its_building_when_an_enemy_hits_it() {
+    let mut w = testing::with_buildings(allies(), &[testing::building(9, 1, [60.0, 60.0])]);
+    let mut p = planner(vec![mood()]);
+    let centre = w.regions.regions[1].centre;
+    let defends = |orders: &[Command]| {
+        orders.contains(&Command::Move {
+            organization: 0,
+            to: centre,
+        })
+    };
+    let orders = p.think(&w, 1);
+    assert!(!defends(&orders), "{orders:?}");
+    w.ticks += 60 * SECOND;
+    w.buildings[0].struck = Some(crate::Struck {
+        from: None,
+        by: 2,
+        at: w.ticks,
+        filter: 0,
+        damage: 1.0,
+    });
+    let orders = p.think(&w, 1);
+    assert!(defends(&orders), "{orders:?}");
+}
