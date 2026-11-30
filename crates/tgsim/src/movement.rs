@@ -67,8 +67,7 @@ impl Trailer {
             None => {
                 // Straight behind it.
                 let hitch = tgmap::from_local(position, facing, trailer.hitch);
-                let [x, y] = trailer.coupling;
-                (tgmap::from_local(hitch, facing, [-x, -y]), facing)
+                (coupled(hitch, facing, trailer.coupling), facing)
             }
         };
         let towed =
@@ -87,8 +86,7 @@ impl Trailer {
     /// Stands it straight behind its unit, and what it tows behind it.
     pub(crate) fn behind(&mut self, position: [f32; 2], facing: [f32; 2]) {
         let hitch = tgmap::from_local(position, facing, self.hitch);
-        let [x, y] = self.coupling;
-        self.position = tgmap::from_local(hitch, facing, [-x, -y]);
+        self.position = coupled(hitch, facing, self.coupling);
         self.previous = self.position;
         self.facing = facing;
         if let Some(t) = &mut self.trailer {
@@ -103,8 +101,7 @@ impl Trailer {
         let hitch = tgmap::from_local(position, facing, self.hitch);
         let to = [hitch[0] - self.position[0], hitch[1] - self.position[1]];
         self.facing = normalised(to).unwrap_or(self.facing);
-        let [x, y] = self.coupling;
-        self.position = tgmap::from_local(hitch, self.facing, [-x, -y]);
+        self.position = coupled(hitch, self.facing, self.coupling);
         if let Some(t) = &mut self.trailer {
             t.follow(self.position, self.facing);
         }
@@ -114,6 +111,33 @@ impl Trailer {
     pub fn drawn_at(&self, t: f32) -> [f32; 2] {
         crate::lerp(self.previous, self.position, t)
     }
+}
+
+/// Where a trailer facing `facing` stands with its `coupling` on `hitch`.
+fn coupled(hitch: [f32; 2], facing: [f32; 2], [x, y]: [f32; 2]) -> [f32; 2] {
+    tgmap::from_local(hitch, facing, [-x, -y])
+}
+
+/// How near its destination a unit has to come to have got there, for a
+/// move that has to end right there if `exact`.
+fn arrival_reach(exact: bool) -> f32 {
+    if exact { EXACT_REACH } else { ARRIVAL_REACH }
+}
+
+/// How far `at` is from being level with `aim`, going along `heading`.
+fn left_to(at: [f32; 2], aim: [f32; 2], heading: [f32; 2]) -> f32 {
+    dot([aim[0] - at[0], aim[1] - at[1]], heading)
+}
+
+/// How far it is from `from` along `points`, next point last.
+fn length_along(from: [f32; 2], points: &[[f32; 2]]) -> f32 {
+    let mut at = from;
+    let mut left = 0.0;
+    for &p in points.iter().rev() {
+        left += crate::distance(at, p);
+        at = p;
+    }
+    left
 }
 
 impl Unit {
@@ -143,13 +167,7 @@ impl Unit {
 
     /// How far it has left to go along its path.
     pub(crate) fn route_left(&self) -> f32 {
-        let mut at = self.position;
-        let mut left = 0.0;
-        for &p in self.path.iter().rev() {
-            left += crate::distance(at, p);
-            at = p;
-        }
-        left
+        length_along(self.position, &self.path)
     }
 
     /// How far it has left to go along its leader's route: to the leader's
@@ -159,13 +177,7 @@ impl Unit {
         if self.sources.is_empty() {
             return self.route_left();
         }
-        let mut at = self.position;
-        let mut left = 0.0;
-        for &p in self.sources.iter().rev() {
-            left += crate::distance(at, p);
-            at = p;
-        }
-        left
+        length_along(self.position, &self.sources)
     }
 
     /// Sets it off along `path`, next waypoint last, to stop at its end.
@@ -301,10 +313,7 @@ impl Unit {
                 _ => 0.0,
             };
             let aim = ahead(next, heading, -lead);
-            let left = dot(
-                [aim[0] - self.position[0], aim[1] - self.position[1]],
-                heading,
-            );
+            let left = left_to(self.position, aim, heading);
             if left <= 0.0 || within(self.position, aim, reach) {
                 self.pass();
                 continue;
@@ -345,8 +354,7 @@ impl Unit {
             false => top,
         };
         let step = self.speed * self.pace * TICK;
-        let left = (leg.aim[0] - self.position[0]) * leg.heading[0]
-            + (leg.aim[1] - self.position[1]) * leg.heading[1];
+        let left = left_to(self.position, leg.aim, leg.heading);
         let ends = left <= step;
         // Only one going straight along the leg stops level with its end.
         let go = match ends && self.facing == leg.heading {
@@ -1072,9 +1080,8 @@ impl World {
             // Held to a heading alongside its line, it makes for the
             // point itself where that heading runs into something.
             if let Some(leg) = unit.leg {
-                let [hx, hy] = leg.heading;
-                let ahead = ((leg.aim[0] - at[0]) * hx + (leg.aim[1] - at[1]) * hy).max(0.0);
-                let end = [at[0] + hx * ahead, at[1] + hy * ahead];
+                let left = left_to(at, leg.aim, leg.heading).max(0.0);
+                let end = ahead(at, leg.heading, left);
                 if !path::clear(&self.pathing, unit.domain, at, end) {
                     let unit = &mut self.units[u];
                     (unit.from, unit.leg) = (at, None);
@@ -1180,7 +1187,7 @@ impl World {
         if self.units[u].in_air() {
             return;
         }
-        let reach = if exact { EXACT_REACH } else { ARRIVAL_REACH };
+        let reach = arrival_reach(exact);
         if within(self.units[u].position, place, reach) {
             let alone = self.lone(self.units[u].organization);
             let unit = &mut self.units[u];
@@ -1665,43 +1672,47 @@ impl World {
                 self.think(u);
             }
             self.end_area_stage(u);
-            let unit = &self.units[u];
-            if let (true, Some(goal)) = (unit.path.is_empty(), unit.goal) {
-                let reach = match unit.exact {
-                    true => EXACT_REACH,
-                    false => ARRIVAL_REACH,
-                };
-                let (exact, ways) = (unit.exact, unit.ways);
-                let there = self.got_to(u, goal, reach);
-                // A stage of a long way done, the next is planned afresh: a
-                // cut tile route once it's driven, one over areas once it's
-                // in or beside the area.
-                let done = unit.stage_done || (unit.stage && unit.stage_area.is_none());
-                self.units[u].stage_done = done;
-                let ways = if done { 0 } else { ways };
-                let again = (!there && ways < WAYS_TRIED)
-                    .then(|| self.plan(u, goal, exact, false))
-                    .flatten();
-                let unit = &mut self.units[u];
-                match again {
-                    // Given up, it stops where it is, as it faces.
-                    None => {
-                        unit.halt();
-                        if there && !alone {
-                            unit.facing = facing;
-                        }
-                    }
-                    Some(route) => {
-                        // Trying another way is the same move.
-                        let shelling = unit.shelling;
-                        unit.take_route(route, goal, exact);
-                        (unit.ways, unit.shelling) = (ways + 1, shelling);
-                    }
-                }
-            }
+            self.arrive_or_try_again(u, (!alone).then_some(facing));
             let unit = &mut self.units[u];
             if let Some(t) = &mut unit.trailer {
                 t.follow(unit.position, unit.facing);
+            }
+        }
+    }
+
+    /// Has the unit at `u`, once it's run out of path short of where it was
+    /// to stop, find another way from where it is, until it's tried enough;
+    /// otherwise it stops, turning to `facing` if it got there.
+    fn arrive_or_try_again(&mut self, u: usize, facing: Option<[f32; 2]>) {
+        let unit = &self.units[u];
+        let (true, Some(goal)) = (unit.path.is_empty(), unit.goal) else {
+            return;
+        };
+        let (exact, ways) = (unit.exact, unit.ways);
+        let there = self.got_to(u, goal, arrival_reach(exact));
+        // A stage of a long way done, the next is planned afresh: a cut
+        // tile route once it's driven, one over areas once it's in or
+        // beside the area.
+        let done = unit.stage_done || (unit.stage && unit.stage_area.is_none());
+        self.units[u].stage_done = done;
+        let ways = if done { 0 } else { ways };
+        let again = (!there && ways < WAYS_TRIED)
+            .then(|| self.plan(u, goal, exact, false))
+            .flatten();
+        let unit = &mut self.units[u];
+        match again {
+            // Given up, it stops where it is, as it faces.
+            None => {
+                unit.halt();
+                if let Some(facing) = facing.filter(|_| there) {
+                    unit.facing = facing;
+                }
+            }
+            Some(route) => {
+                // Trying another way is the same move.
+                let shelling = unit.shelling;
+                unit.take_route(route, goal, exact);
+                (unit.ways, unit.shelling) = (ways + 1, shelling);
             }
         }
     }
