@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Entrenched: a wall of sandbags, over a light diamond. -->
+  <polygon fill="none" stroke="#1c1a10" stroke-width="4.5" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <polygon fill="none" stroke="#ecebe2" stroke-width="2" stroke-linejoin="round" points="32,3 61,32 32,61 3,32"/>
+  <g stroke="#1c1a10" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" paint-order="stroke">
+    <rect fill="#c9b07a" x="11" y="38" width="14" height="8" rx="4"/>
+    <rect fill="#c9b07a" x="25" y="38" width="14" height="8" rx="4"/>
+    <rect fill="#c9b07a" x="39" y="38" width="14" height="8" rx="4"/>
+    <rect fill="#b89c64" x="18" y="30" width="14" height="8" rx="4"/>
+    <rect fill="#b89c64" x="32" y="30" width="14" height="8" rx="4"/>
+    <rect fill="#a88c58" x="25" y="22" width="14" height="8" rx="4"/>
+  </g>
+</svg>
