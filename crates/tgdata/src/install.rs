@@ -68,6 +68,11 @@ impl GameData {
         (*self.kept("install", || self.read_install())).clone()
     }
 
+    /// The language the install is in, as its data names it.
+    pub fn language(&self) -> String {
+        self.avar(|v| v.language_ids.clone()).unwrap_or_default()
+    }
+
     fn read_install(&self) -> Install {
         let var = |of: fn(&crate::defs::AVars) -> Option<String>| self.avar(of).unwrap_or_default();
         let sources = (self.sources.iter())

@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use socket2::{Domain, Protocol, Socket, Type};
+use tgdata::RuleValues;
 
 use crate::protocol::{PROTOCOL, decode, encode};
 
@@ -18,7 +19,7 @@ pub const QUERY_PORT: u16 = 8850;
 const MAGIC: [u8; 4] = *b"tglq";
 
 /// The longest answer taken.
-const LONGEST: usize = 2048;
+const LONGEST: usize = 8192;
 
 /// What a host says of its game.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -39,6 +40,20 @@ pub struct Advert {
     pub playing: bool,
     /// The port its host takes joins on.
     pub port: u16,
+    /// The map's width and height in world units, if it records them.
+    pub size: Option<[u32; 2]>,
+    /// How many sides are on each team, in the lobby's team setup.
+    pub teams: Vec<u32>,
+    /// The game time its match has played, in seconds.
+    pub seconds: u64,
+    /// Its host's language, as the host's data names it.
+    pub language: String,
+    /// Whether people may come in to watch.
+    pub observers: bool,
+    /// The world rules it plays by that the map doesn't fix, as set.
+    pub rules: RuleValues,
+    /// The people in it, its host first.
+    pub players: Vec<String>,
 }
 
 impl Advert {
@@ -81,9 +96,11 @@ impl Advertiser {
         self.advert = advert;
     }
 
-    /// Has it say from now on that its match is under way.
-    pub fn playing(&mut self) {
+    /// Has it say from now on that its match is under way, and has played
+    /// `seconds` of game time.
+    pub fn playing(&mut self, seconds: u64) {
         self.advert.playing = true;
+        self.advert.seconds = seconds;
     }
 
     /// Answers the queries that have come.
@@ -137,6 +154,12 @@ impl Search {
         }
         search.sent = Instant::now();
         Ok(search)
+    }
+
+    /// Asks the game found at `at` alone for what it is now: Game Info's
+    /// question.
+    pub fn of(at: SocketAddr) -> std::io::Result<Search> {
+        Search::to(SocketAddr::new(at.ip(), QUERY_PORT))
     }
 
     /// Sends a query to `at`, a broadcast address or a host's.
@@ -198,13 +221,19 @@ mod tests {
             version: "1.0.5.0".into(),
             playing: false,
             port: 7290,
+            size: Some([1024, 768]),
+            teams: vec![2, 2],
+            seconds: 0,
+            language: "English".into(),
+            observers: true,
+            rules: [("FogOfWar".into(), "Explored".into())].into(),
+            players: vec!["Bob".into(), "Al".into()],
         };
         let Ok(mut host) = Advertiser::new(advert.clone()) else {
             // Nowhere to listen in this environment.
             return;
         };
-        let at = SocketAddrV4::new(Ipv4Addr::LOCALHOST, QUERY_PORT).into();
-        let mut search = Search::to(at).unwrap();
+        let mut search = Search::of(SocketAddr::from(([127, 0, 0, 1], 7290))).unwrap();
         let mut found = Vec::new();
         for _ in 0..100 {
             host.answer();

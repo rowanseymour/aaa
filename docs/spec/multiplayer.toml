@@ -734,13 +734,52 @@ The list searches again by itself `GameSpyLANLobbyRefreshTime` (stock
 
 [[topic.rule]]
 id = "game-info"
-tags = ["code", "data", "guess"]
+tags = ["code"]
+text = '''Game Info (or right-clicking a row, which selects it first) asks the selected game for its full details; with nothing selected it does nothing. `UI/Menus/server_info_dialog.tgi` opens, with Close and three panels, only when that game's details arrive. If they never do, nothing happens: no dialog, no message. The dialog is filled once, when it opens, and doesn't follow later changes to the game; Game Info again (for this game or another) fills it afresh. Nothing about a join under way stops Game Info.'''
+
+[[topic.rule]]
+id = "game-info-main"
+tags = ["code", "data"]
 text = '''
-Game Info (or right-clicking a row, which selects it first) asks the selected game for its details and opens `UI/Menus/server_info_dialog.tgi`, with Close and three panels; with nothing selected it does nothing.
-- Main: game name, ping in ms, status ("Open", "Closed" while playing, "Incompatible", `ui_server_info_status_*`), version, map and map size, players "%d/%d", the mod if any, game time as h:mm:ss, locale, language, team setup, "Password: Required" only if it has one, and Allow Observers only if it allows them. Labels are the `server_info_dialog_text_*` strings.
-- World Rules: each rule and its value ("true"/"false" for flags).
-- Players: each player's name, a line each.
+The Main panel is one line per item, in this order. Each line is a label (the `server_info_dialog_text_*` string, no colon) with its value starting at a fixed column, the dialog's `column_width` (stock 150) scaled like the rest of the interface. All in white.
+- The game's name on its own, with no label.
+- "Ping": the ping in ms, written "%dms" (no space).
+- "Status": "Open" while its host is in the lobby, "Closed" once playing, "Incompatible" when its version differs from the player's (`ui_server_info_status_*`).
+- "Version": its version.
+- The kind of game as the label ("Map", "Saved Game", "Random Map", "Film", "Editor", or "Unknown", the `gs_gametype_*` strings), then the map's name. For a map the player also has, that's the title of their own copy; for a random map, the name of its random map setup; otherwise the name the host reports, which for a saved game is "Save:" and for a film "Film:" before the name.
+- "Map Size": the map's width and height in world units as whole numbers, "%dx%d"; left out if the host reports none.
+- "Players": "%d/%d", the people in the game (observers counted, computer players not) and its most players.
+- "Teams": the lobby's team setup as the number of sides on each team, joined by "v" (e.g. "2v2", "1v1v1v1"); left out if empty.
+- "Game Time": the match's elapsed game time (game time, not real time), "%d:%02d:%02d" (hours not padded).
+- "Language": the host's language as its data names it (`LanguageIDS` in `AVars_Locale.tgi`, "English" on a stock English install).
+- "Password" with "Required" (`ui_server_info_password_required`), only if it has one.
+- "Allow Observers" with "True" (the `true` display string), only if it allows them.
+
+There's no line for the locale or for a mod, though the dialog defines labels for them.
 '''
+
+[[topic.rule]]
+id = "game-info-time-lobby"
+tags = ["guess"]
+text = '''A game still in the lobby has no match clock to report, and shows "0:00:00".'''
+
+[[topic.rule]]
+id = "game-info-world-rules"
+tags = ["code", "data"]
+text = '''
+The World Rules panel lists only the rules whose value differs from the rule's default, leaving out the `Multiplayer` rule and any the map fixes, in the order the world rules are defined. It's empty when none differ. Each is a line of the rule's display name, then at the same column as the Main panel its value:
+- a flag: "True" or "False" (the `true`/`false` display strings, not the rule's own `true_name`/`false_name`);
+- a whole number: as is;
+- a number with a fraction (`fixed`, e.g. Money, Starting Experience): as short as it can be written, so "1000", "0.5";
+- a choice: the chosen option's display name (e.g. "Night" for Time of Day).
+
+A rule the player's own data doesn't have is left out.
+'''
+
+[[topic.rule]]
+id = "game-info-players"
+tags = ["code", "guess"]
+text = '''The Players panel lists the people in the game, one name a line (each indented by a space), in white: observers are included, computer players aren't. They come in the host's order for its people: the host first and the rest in the order they joined (the order is a guess).'''
 
 [[topic.rule]]
 id = "selecting-joining-game"
@@ -1537,3 +1576,8 @@ asked = 2026-11-17
 q = '''Do the screens after the match (debriefing, scores) name a taken-over side by its new name or by the one it had at the start?'''
 by = "implementer"
 asked = 2026-11-23
+
+[[open]]
+q = '''While the joining box is up, can the LAN list still be clicked (Game Info, right-click), or does the box take all input?'''
+by = "implementer"
+asked = 2026-11-30

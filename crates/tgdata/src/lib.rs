@@ -1600,6 +1600,44 @@ mod tests {
     }
 
     #[test]
+    fn game_info_shows_the_world_rules_set_otherwise_than_their_defaults() {
+        let rules = "[WorldRule]\n{\nids = Multiplayer\ntype = bool\ndefault = false\n}\n\
+                     [WorldRule]\n{\nids = Money\nname = Money\ntype = fixed\ndefault = 500\n}\n\
+                     [WorldRule]\n{\nids = Fog\nname = Fog\ntype = enum\ndefault = EXPLORED\n\
+                     [enum_value]\n{\nids = NONE\nname = Clear\n}\n}\n\
+                     [WorldRule]\n{\nids = Night\nname = Night\ntype = bool\ndefault = false\n}\n\
+                     [WorldRule]\n{\nids = Age\nname = Age\ntype = int\ndefault = 3\n}\n";
+        let dir = folder(
+            "rules-shown",
+            &[
+                ("index.lst", "Game/world_rules.tgi\n"),
+                ("Game/world_rules.tgi", rules),
+            ],
+        );
+        let mut game = empty();
+        game.add_depot(&dir).unwrap();
+        let values: RuleValues = [
+            ("Age", "3"),
+            ("Night", "1"),
+            ("Fog", "none"),
+            ("Money", "1000.0"),
+            ("Multiplayer", "true"),
+        ]
+        .map(|(id, v)| (Id::from(id), v.to_string()))
+        .into();
+        let shown = game.rules_shown(&values);
+        let shown: Vec<(&str, &str)> = shown
+            .iter()
+            .map(|(n, v)| (n.as_str(), v.as_str()))
+            .collect();
+        assert_eq!(
+            shown,
+            [("Money", "1000"), ("Fog", "Clear"), ("Night", "True")]
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn a_path_is_read_from_the_highest_priority_source_added_last() {
         let first = folder("priority-first", &[("x.tgi", "one"), ("y.tgi", "three")]);
         let second = folder("priority-second", &[("X.tgi", "two")]);

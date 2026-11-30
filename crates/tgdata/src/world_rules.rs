@@ -16,6 +16,8 @@ pub const STOCKPILE: &str = "ResourceStockpileDefault";
 pub const STARTING_EXPERIENCE: &str = "StartingExperience";
 pub const CITY_VICTORY_RATIO: &str = "CityVictoryRatio";
 pub const DIFFICULTY_LEVEL: &str = "DifficultyLevel";
+/// Whether a match is played between machines, which no lobby sets.
+pub const MULTIPLAYER: &str = "Multiplayer";
 
 /// What world rules are set to, as the data writes them, by the rule's
 /// id.
@@ -69,6 +71,15 @@ impl LobbyRule {
             }
             _ => number(value).map_or_else(|| value.to_string(), |n| n.to_string()),
         }
+    }
+}
+
+/// A flag as a world rule's value writes it.
+fn tgi_bool(value: &str) -> Option<bool> {
+    match value {
+        v if v == "1" || v.eq_ignore_ascii_case("true") => Some(true),
+        v if v == "0" || v.eq_ignore_ascii_case("false") => Some(false),
+        _ => None,
     }
 }
 
@@ -148,6 +159,67 @@ impl GameData {
                 id,
                 kind,
             });
+        }
+        out
+    }
+
+    /// Each world rule `values` sets otherwise than its default, but
+    /// [`MULTIPLAYER`], in the order the data defines them, as Game Info
+    /// lists them: its name and what it's set to.
+    pub fn rules_shown(&self, values: &RuleValues) -> Vec<(String, String)> {
+        let strings = self.strings();
+        let word = |key: &str, or: &str| strings.get(key).cloned().unwrap_or(or.into());
+        let flag = |v: &str| tgi_bool(v);
+        let mut out = Vec::new();
+        for rule in self.world_rules().iter() {
+            let Some(id) = rule.ids.clone() else {
+                continue;
+            };
+            let Some(value) = values.get(&id).map(|v| v.trim()) else {
+                continue;
+            };
+            if id.as_str().eq_ignore_ascii_case(MULTIPLAYER) {
+                continue;
+            }
+            let default = rule.default.as_deref().unwrap_or_default().trim();
+            let kind = rule
+                .kind
+                .as_deref()
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            let float = |v: &str| v.parse::<f32>().ok();
+            let same = match kind.as_str() {
+                "bool" => flag(value) == flag(default),
+                "fixed" | "int" => float(value).is_some() && float(value) == float(default),
+                _ => value.eq_ignore_ascii_case(default),
+            };
+            if same {
+                continue;
+            }
+            let shown = match kind.as_str() {
+                "bool" => match flag(value) {
+                    Some(true) => word("true", "True"),
+                    Some(false) => word("false", "False"),
+                    None => value.to_string(),
+                },
+                "fixed" => float(value).map_or_else(|| value.to_string(), |n| n.to_string()),
+                "enum" | "enum_specified" => {
+                    let choices = match kind.as_str() {
+                        "enum" => rule.enum_value.clone(),
+                        _ => self.rule_values(&id),
+                    };
+                    let chosen = (choices.iter()).find(|c| {
+                        c.ids
+                            .as_ref()
+                            .is_some_and(|i| i.as_str().eq_ignore_ascii_case(value))
+                    });
+                    (chosen.and_then(|c| localized(&strings, c.name.as_deref())))
+                        .unwrap_or_else(|| value.to_string())
+                }
+                _ => value.to_string(),
+            };
+            let name = localized(&strings, rule.name.as_deref()).unwrap_or_else(|| id.to_string());
+            out.push((name, shown));
         }
         out
     }
