@@ -78,6 +78,7 @@ pub(crate) fn organization(
         operational_range: None,
         control_range: None,
         primary: None,
+        slots: Vec::new(),
         morale: 1.0,
         experience: 0.0,
         efficiency: None,

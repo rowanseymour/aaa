@@ -355,6 +355,10 @@ pub struct Organization {
     /// The place in `units` of its layout's primary slot, whose member
     /// unpacks it, for a layout that has one.
     pub primary: Option<usize>,
+    /// The property of the slot of each place in `units`, such as
+    /// `captain`, which its member holds; none where its layout doesn't
+    /// say.
+    pub slots: Vec<Id>,
     /// The building it unpacked into, by index into [`World::buildings`].
     pub unpacked_into: Option<usize>,
     /// For one just put out by a building, the building's rally point, to
@@ -1770,7 +1774,7 @@ digest!(Organization {
     chased, quarry, follow, on_flare, build, mending, explore, queue,
 } skip {
     // Its template's.
-    formations, unpacks, primary,
+    formations, unpacks, primary, slots,
     // Follows from where it stands.
     terrain,
 });

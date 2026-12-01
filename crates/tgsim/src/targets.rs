@@ -196,8 +196,10 @@ impl World {
                 let own = unit.fighter.iter().flat_map(|f| f.flags.iter().cloned());
                 let timed = (unit.properties.iter()).filter_map(|h| table.get(&h.property));
                 let stance = self.stance_property(u).into_iter().flat_map(of);
+                let slot = self.slot_property(u).into_iter().flat_map(of);
                 own.chain(timed.flat_map(|e| e.types.iter().cloned()))
                     .chain(stance)
+                    .chain(slot)
                     .chain(regiment(
                         unit.organization,
                         &unit.template,
@@ -219,6 +221,17 @@ impl World {
                     .collect()
             }
         }
+    }
+
+    /// The property of the slot the unit at `u` fills in its regiment,
+    /// such as `captain`.
+    pub(crate) fn slot_property(&self, u: usize) -> Option<&Id> {
+        let organization = &self.organizations[self.units[u].organization];
+        let place = organization.units.iter().position(|&v| v == u)?;
+        organization
+            .slots
+            .get(place)
+            .filter(|p| !p.as_str().is_empty())
     }
 
     /// Whether `user` can build things of `t`'s kind: a side on its own
@@ -426,6 +439,19 @@ mod tests {
         w.buildings[0].health = 50.0;
         w.buildings[0].constructing = true;
         assert!(!is(&w, Thing::Building(0), "capturable"));
+    }
+
+    #[test]
+    fn a_member_has_its_slots_types() {
+        let mut w = battle(&[1], vec![soldier(vec![])], at_war());
+        let types = tgmap::PropertyTypes {
+            types: vec![Id::from("commanding_officer")],
+            requires: Vec::new(),
+        };
+        w.rules.property_types.insert(Id::from("captain"), types);
+        assert!(!is(&w, Thing::Unit(0), "commanding_officer"));
+        w.organizations[0].slots = vec![Id::from("captain")];
+        assert!(is(&w, Thing::Unit(0), "commanding_officer"));
     }
 
     #[test]

@@ -277,6 +277,7 @@ impl World {
             rally: None,
             leader: organization.primary,
             primary: organization.primary,
+            slots: organization.slots.clone(),
             hq: organization.hq,
             // Until its first look, so it doesn't start out marked.
             in_supply: true,
