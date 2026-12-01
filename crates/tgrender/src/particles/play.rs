@@ -1,6 +1,7 @@
 //! Particle systems playing: their particles born, moved and dying.
 
-use crate::models::{Animated, MaterialStores, OnScreen};
+use crate::models::{Animated, MaterialStores};
+use crate::screen::OnScreen;
 use crate::space::{bevy_transform, in_world};
 use bevy::math::Affine3A;
 use bevy::prelude::*;
@@ -824,7 +825,7 @@ impl Rng {
 
 /// Plays every particle system whose model is on screen
 /// ([particles](../../../../docs/spec/particles.toml#back-on-screen)), as
-/// [`crate::models::judge_on_screen`] found this frame. Those off screen
+/// [`crate::screen::judge_on_screen`] found this frame. Those off screen
 /// keep the time they miss for when they're back. Runs once transforms are
 /// propagated, so it sees where the anchors are this frame.
 pub fn play(

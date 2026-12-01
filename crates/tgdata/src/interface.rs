@@ -157,6 +157,21 @@ impl GameData {
         minimaps.into_iter().next()
     }
 
+    /// The side, in world units, of the square blocks the map is cut
+    /// into, `AVars.tgi`'s `TerrainBlockSize`.
+    pub fn terrain_block_size(&self) -> f32 {
+        self.avar(|v| v.terrain_block_size).unwrap_or(8.0)
+    }
+
+    /// The lowest and highest the ground can be, `SVars.tgi`'s
+    /// `ElevationMin` and `ElevationMax`.
+    pub fn elevations(&self) -> [f32; 2] {
+        [
+            self.svar(|v| v.elevation_min).unwrap_or(-10.0),
+            self.svar(|v| v.elevation_max).unwrap_or(14.0),
+        ]
+    }
+
     /// How the supply border is drawn; green and thin where the settings
     /// don't say.
     pub fn supply_border(&self) -> SupplyBorder {
@@ -168,7 +183,7 @@ impl GameData {
                 .avar(|v| v.view_zone_friendly_supply_width)
                 .unwrap_or(0.15),
             texture: self.avar(|v| v.view_zone_friendly_supply_texture.clone()),
-            block: self.avar(|v| v.terrain_block_size).unwrap_or(8.0),
+            block: self.terrain_block_size(),
         }
     }
 
