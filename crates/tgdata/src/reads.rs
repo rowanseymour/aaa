@@ -79,6 +79,7 @@ static READS: LazyLock<HashMap<&str, Vec<Read>>> = LazyLock::new(|| {
         ("sun", vec![read::<defs::Sun>()]),
         ("svars", vec![read::<defs::SVars>()]),
         ("targettype", vec![read::<defs::TargetType>()]),
+        ("teamcommand", vec![read::<defs::ActorCommand>()]),
         ("terrain", vec![read::<defs::Terrain>()]),
         ("thing", vec![read::<defs::Thing>(), read::<defs::Vfx>()]),
         ("unit", vec![read::<defs::Thing>(), read::<defs::Vfx>()]),
@@ -175,5 +176,12 @@ mod tests {
         let read = |key: &str| counts.iter().find(|(_, k, _)| k == key).unwrap().2;
         assert_eq!(read("ids"), tgi::Count { read: 1, unread: 0 });
         assert_eq!(read("category"), tgi::Count { read: 1, unread: 0 });
+    }
+
+    #[test]
+    fn team_commands_are_read_as_actor_commands() {
+        let parsed = tgi::parse("[TeamCommand]\n{\nIDS = team_attack\n}\n");
+        let block = parsed.root.blocks().next().unwrap();
+        assert!(decode::<defs::ActorCommand>(block, None).is_ok());
     }
 }
