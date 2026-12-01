@@ -628,8 +628,10 @@ fn turn_turrets(playing: &mut Playing, fighter: &tgmap::Fighter, aims: &[tgsim::
         let (Some(i), Some(node)) = (weapon.aimed_by, &weapon.turret_point) else {
             continue;
         };
-        if let (Some(turret), Some(aim)) = (fighter.turrets.get(i), aims.get(i)) {
-            playing.turn(node.as_str(), aim.yaw - turret.start);
+        // One not yet turned is at its start.
+        if let Some(turret) = fighter.turrets.get(i) {
+            let yaw = aims.get(i).map_or(0.0, |aim| aim.yaw - turret.start);
+            playing.turn(node.as_str(), yaw);
         }
     }
 }

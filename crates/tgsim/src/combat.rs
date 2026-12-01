@@ -530,6 +530,11 @@ impl World {
             (unit.target, unit.closing, unit.using) = (None, None, None);
             return;
         }
+        // One told to use an ability decides nothing else till it has.
+        if self.told.iter().any(|x| x.by == Target::Unit(u)) {
+            self.units[u].using = None;
+            return;
+        }
         // A use it's started it sees through, unless what it's turning
         // to is gone or out of its reach.
         if let Some((w, t)) = self.units[u].using {
