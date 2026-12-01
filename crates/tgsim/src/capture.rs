@@ -122,21 +122,23 @@ impl World {
         }
     }
 
-    /// The armed things in the zone of the city centred on `c`, each with
-    /// its owner and its health's share. Independent sides' and nobody's
-    /// don't count, nor does the centre.
+    /// The things with some weight in the zone of the city centred on
+    /// `c`, each with its owner and its weight: its combat value times
+    /// its health's share. Independent sides' and nobody's don't count,
+    /// nor does the centre.
     pub(crate) fn occupants(&self, c: usize, zone: f32) -> Vec<(u32, f32)> {
         let zone = self.pathing.zone(self.buildings[c].position, zone);
         self.targets()
             .filter(|&t| t != Target::Building(c) && self.in_zone(&zone, t))
             .filter(|&t| self.contends(self.owner(t)))
             .filter_map(|t| {
-                let f = self.fighter(t).filter(|f| !f.weapons.is_empty())?;
+                let f = self.fighter(t)?;
                 let (health, full) = match t {
                     Target::Unit(u) => (self.units[u].health, self.max_health(u)),
                     Target::Building(b) => (self.buildings[b].health, f.health),
                 };
-                Some((self.owner(t), health / full))
+                let weight = self.target_value(t) * health / full;
+                (weight > 0.0).then_some((self.owner(t), weight))
             })
             .collect()
     }
@@ -256,6 +258,7 @@ mod tests {
     #[test]
     fn cities_go_to_whoever_holds_their_zone() {
         let mut w = siege(&city());
+        rate(&mut w, "soldier", 10.0);
         // Walking into its zone, not stopping to fight it.
         w.organizations[0].formations[0].aggressive = false;
         run(&mut w, 1.0);
@@ -275,6 +278,7 @@ mod tests {
     #[test]
     fn cities_take_members_by_id_when_they_change_hands() {
         let mut w = siege(&city()[..1]);
+        rate(&mut w, "soldier", 10.0);
         // Its member 31 comes after it, and nothing has the id 99.
         w.buildings[0].members.push(99);
         w.add_buildings(&city()[1..]);
@@ -302,6 +306,7 @@ mod tests {
             at_war(),
         );
         w.add_buildings(&city());
+        rate(&mut w, "soldier", 10.0);
         // Player 2's soldier inside the zone, out of the other's reach.
         w.units[1].position = [40.0, 15.0];
         move_to(&mut w, 1, 0, [30.0, 10.0]);
@@ -318,6 +323,7 @@ mod tests {
         sides.players[0].independent = true;
         let mut w = battle(&[1], vec![soldier(vec![rifle(1.0, 30.0)])], sides);
         w.add_buildings(&city());
+        rate(&mut w, "soldier", 10.0);
         w.units[0].position = [40.0, 15.0];
         run(&mut w, 1.0);
         assert_eq!(w.buildings[0].owner, 2);
