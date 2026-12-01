@@ -12,8 +12,8 @@ use crate::control_groups;
 use super::looks::{Looks, look_of};
 use super::press::{first_hq, sell_command};
 use super::{
-    CANCEL, COMMAND_ALL, Entry, Face, Give, MENU_CANCEL, MOST_ALLIES, Menu, ONE_ALLY, ORDERS,
-    Offer, Page, SLOTS, Shown, TEAM_CHAT, Target,
+    AIR_AFTER, CANCEL, COMMAND_ALL, Entry, Face, Give, MENU_CANCEL, MOST_ALLIES, Menu, ONE_ALLY,
+    ORDERS, Offer, Page, SLOTS, Shown, TEAM_CHAT, Target,
 };
 
 /// Where a command's button goes: its slot and, that taken, which end of
@@ -86,6 +86,16 @@ pub(crate) struct BuildingButtons<'a> {
     air_recon: Option<Place>,
     /// Where an airfield's escort switch goes.
     escort: Option<Place>,
+}
+
+/// Where the selected carriers' air buttons go: Air Attack and Air Recon
+/// while enough of some carrier's planes are ready, and the escort switch
+/// while one has an escort group.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct AirButtons {
+    pub(crate) air_attack: Option<Place>,
+    pub(crate) air_recon: Option<Place>,
+    pub(crate) escort: Option<Place>,
 }
 
 impl BuildingButtons<'_> {
@@ -254,13 +264,16 @@ pub(crate) fn asks(ids: &str, target: Target, people: &[u32]) -> bool {
 }
 
 /// The buttons a page has, by slot, given each of [`ORDERS`]' slot and
-/// whether the selection has it, or a selected building's buttons, and
-/// the team commands for a player with allies.
+/// whether the selection has it, with its carriers' air buttons, or a
+/// selected building's buttons, and the team commands for a player with
+/// allies.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn layout(
     page: Page,
     slots: &[Option<Place>],
     offered: &[bool],
     building: Option<BuildingButtons>,
+    air: Option<AirButtons>,
     hq: bool,
     builds: usize,
     team: Option<TeamButtons>,
@@ -349,14 +362,32 @@ pub(crate) fn layout(
             };
             aiming(&mut out, place.map(|p| (p, entry)));
         }
-        (
-            Page::Menu(_) | Page::Rally | Page::AirAttack | Page::AirRecon | Page::Delivering(_),
-            None,
-        ) => {}
+        (Page::AirAttack | Page::AirRecon, None) => {
+            let air = air.unwrap_or_default();
+            let (place, entry) = match page {
+                Page::AirAttack => (air.air_attack, Entry::AirAttack),
+                _ => (air.air_recon, Entry::AirRecon),
+            };
+            aiming(&mut out, place.map(|p| (p, entry)));
+        }
+        (Page::Menu(_) | Page::Rally | Page::Delivering(_), None) => {}
         (Page::Placing(_), Some(_)) => {}
         (Page::Orders, None) => {
             let shown = (slots.iter().enumerate()).filter(|&(i, _)| offered[i]);
-            place(&mut out, shown.map(|(i, &p)| (p, Entry::Order(i))));
+            let orders = shown.map(|(i, &p)| (p, Entry::Order(i)));
+            // A carrier's air commands come between its orders, in the
+            // game's order of commands.
+            let (before, after): (Vec<_>, Vec<_>) =
+                orders.partition(|&(_, e)| matches!(e, Entry::Order(i) if i < AIR_AFTER));
+            let air = air.unwrap_or_default();
+            let air = [
+                (air.air_attack, Entry::AirAttack),
+                (air.air_recon, Entry::AirRecon),
+                (air.escort, Entry::Escort),
+            ];
+            let air = air.into_iter().filter(|(p, _)| p.is_some());
+            let all: Vec<_> = before.into_iter().chain(air).chain(after).collect();
+            place(&mut out, all.into_iter());
         }
         (Page::Aiming(aim), _) => {
             let aimed = ORDERS.iter().position(|(_, g)| *g == Some(Give::Aim(aim)));
@@ -412,6 +443,40 @@ fn deploys(sim: &tgsim::World, b: usize) -> bool {
 fn airfield(sim: &tgsim::World, b: usize, job: tgmap::AirJob) -> bool {
     sim.airfield(tgsim::Target::Building(b))
         .is_some_and(|a| a.group(job).is_some())
+}
+
+/// The carriers among the selected organizations, as bases: their
+/// living units with a stock of aircraft.
+pub(crate) fn carriers(sim: &tgsim::World, selected: &[usize]) -> Vec<tgsim::Target> {
+    (selected.iter())
+        .flat_map(|&r| sim.survivors(r))
+        .map(tgsim::Target::Unit)
+        .filter(|&t| sim.airfield(t).is_some())
+        .collect()
+}
+
+/// What the grid's air buttons send planes from: the selected building,
+/// or else each of the selected carriers.
+pub(crate) fn air_bases(
+    sim: &tgsim::World,
+    selected: &[usize],
+    building: Option<usize>,
+) -> Vec<tgsim::Target> {
+    match building {
+        Some(b) => vec![tgsim::Target::Building(b)],
+        None => carriers(sim, selected),
+    }
+}
+
+/// Whether the first of the selected carriers with an escort group has its
+/// escort on, which the Escort button switches; none without one.
+pub(crate) fn escorted(sim: &tgsim::World, selected: &[usize]) -> Option<bool> {
+    (carriers(sim, selected).into_iter())
+        .find(|&c| {
+            sim.airfield(c)
+                .is_some_and(|a| a.group(tgmap::AirJob::Escort).is_some())
+        })
+        .map(|c| sim.airbase(c).escort)
 }
 
 /// Whether pressing the button for `entry` can do anything now.
@@ -571,6 +636,15 @@ pub(crate) fn contents(
                     .filter(|_| deploys && airfield(sim, b, tgmap::AirJob::Escort)),
             }
         }),
+        building.is_none().then(|| {
+            let carriers = carriers(sim, selected);
+            let ready = |job| carriers.iter().any(|&c| sim.planes_ready(c, job));
+            AirButtons {
+                air_attack: (looks.air_attack.0).filter(|_| ready(tgmap::AirJob::Offensive)),
+                air_recon: (looks.air_recon.0).filter(|_| ready(tgmap::AirJob::Recon)),
+                escort: escorted(sim, selected).and_then(|on| looks.escort(on).0),
+            }
+        }),
         hq.is_some(),
         builds.len(),
         allied(sim, local).then_some(TeamButtons {
@@ -581,7 +655,9 @@ pub(crate) fn contents(
     );
     let faces = entries.map(|entry| {
         entry.map(|e| Face {
-            icon: look_of(e, sim, looks, building, &builds).icon.clone(),
+            icon: look_of(e, sim, looks, selected, building, &builds)
+                .icon
+                .clone(),
             ready: ready(
                 e,
                 sim,
@@ -825,7 +901,7 @@ mod tests {
             "hq_attach",
             "hq_detach",
         ]);
-        let grid = layout(Page::Orders, &GAME, &attached, None, false, 0, None);
+        let grid = layout(Page::Orders, &GAME, &attached, None, None, false, 0, None);
         for (slot, id) in [
             (0, "move"),
             (1, "kill"),
@@ -837,7 +913,7 @@ mod tests {
         }
         assert_eq!(grid.iter().flatten().count(), 7);
         let truck = having(&["move", "stop", "unpack", "disband"]);
-        let grid = layout(Page::Orders, &GAME, &truck, None, false, 0, None);
+        let grid = layout(Page::Orders, &GAME, &truck, None, None, false, 0, None);
         assert_eq!(grid[9], order("unpack"));
         assert_eq!(grid[11], order("disband"));
         assert_eq!(grid.iter().flatten().count(), 4);
@@ -857,12 +933,12 @@ mod tests {
             "hq_detach",
             "disband",
         ]);
-        let grid = layout(Page::Orders, &GAME, &both, None, false, 0, None);
+        let grid = layout(Page::Orders, &GAME, &both, None, None, false, 0, None);
         assert_eq!(grid[11], order("hq_detach"));
         assert_eq!(grid[10], order("hq_attach"));
         assert_eq!(grid[9], order("disband"));
         let rout = having(&["move", "guard", "rout", "hq_attach"]);
-        let grid = layout(Page::Orders, &GAME, &rout, None, false, 0, None);
+        let grid = layout(Page::Orders, &GAME, &rout, None, None, false, 0, None);
         assert_eq!(grid[10], order("hq_attach"));
         // The first slot no shown order wants, not Move's.
         assert_eq!(grid[0], order("move"));
@@ -873,12 +949,21 @@ mod tests {
     fn the_build_menu_lists_what_can_be_built_and_sites_offer_only_cancel() {
         // Not with Group Behavior's, which would take Construct's slot.
         let all = ORDERS.map(|(id, _)| !id.starts_with("group_behavior"));
-        let menu = layout(Page::Menu(Menu::Build), &GAME, &all, None, false, 3, None);
+        let menu = layout(
+            Page::Menu(Menu::Build),
+            &GAME,
+            &all,
+            None,
+            None,
+            false,
+            3,
+            None,
+        );
         let built: Vec<Option<Entry>> = (0..3).map(|i| Some(Entry::Build(i))).collect();
         assert_eq!(menu[..3], built[..]);
         assert_eq!(menu.iter().flatten().count(), 4);
         assert_eq!(menu[MENU_CANCEL], Some(Entry::Cancel));
-        let grid = layout(Page::Orders, &GAME, &all, None, false, 3, None);
+        let grid = layout(Page::Orders, &GAME, &all, None, None, false, 3, None);
         assert_eq!(grid[4], order("construct"));
         assert_eq!(grid[5], order("repair"));
         let site = BuildingButtons {
@@ -895,7 +980,7 @@ mod tests {
             air_recon: None,
             escort: None,
         };
-        let grid = layout(Page::Orders, &GAME, &all, Some(site), false, 0, None);
+        let grid = layout(Page::Orders, &GAME, &all, Some(site), None, false, 0, None);
         assert_eq!(grid[11], Some(Entry::CancelSite));
         assert_eq!(grid.iter().flatten().count(), 1);
     }
@@ -903,16 +988,25 @@ mod tests {
     #[test]
     fn hqs_have_a_button_for_their_organizations_where_nothing_else_is() {
         let truck = having(&["move", "stop", "unpack", "disband"]);
-        let grid = layout(Page::Orders, &GAME, &truck, None, true, 0, None);
+        let grid = layout(Page::Orders, &GAME, &truck, None, None, true, 0, None);
         assert_eq!(grid[COMMAND_ALL], Some(Entry::CommandAll));
         assert_eq!(grid.iter().flatten().count(), 5);
         // Not over an order, nor while one's aimed.
         let mut slots = GAME;
         let moving = ORDERS.iter().position(|(id, _)| *id == "move").unwrap();
         slots[moving] = at(COMMAND_ALL);
-        let grid = layout(Page::Orders, &slots, &truck, None, true, 0, None);
+        let grid = layout(Page::Orders, &slots, &truck, None, None, true, 0, None);
         assert_eq!(grid[COMMAND_ALL], order("move"));
-        let grid = layout(Page::Aiming(Aim::Move), &GAME, &truck, None, true, 0, None);
+        let grid = layout(
+            Page::Aiming(Aim::Move),
+            &GAME,
+            &truck,
+            None,
+            None,
+            true,
+            0,
+            None,
+        );
         assert!(!grid.contains(&Some(Entry::CommandAll)));
     }
 
@@ -958,7 +1052,7 @@ mod tests {
     #[test]
     fn the_ally_page_offers_all_allies_then_each_and_a_way_back() {
         let all = [true; ORDERS.len()];
-        let grid = layout(Page::Allies, &GAME, &all, None, true, 0, team());
+        let grid = layout(Page::Allies, &GAME, &all, None, None, true, 0, team());
         assert_eq!(grid[0], Some(Entry::AllAllies));
         assert_eq!(grid[1], Some(Entry::Ally(0)));
         assert_eq!(grid[2], Some(Entry::Ally(1)));
@@ -969,7 +1063,7 @@ mod tests {
             allies: 14,
             ..team().unwrap()
         };
-        let grid = layout(Page::Allies, &GAME, &all, None, true, 0, Some(many));
+        let grid = layout(Page::Allies, &GAME, &all, None, None, true, 0, Some(many));
         assert_eq!(grid[10], Some(Entry::Ally(9)));
         assert_eq!(grid[11], Some(Entry::TeamCancel));
     }
@@ -994,23 +1088,24 @@ mod tests {
     #[test]
     fn a_player_with_allies_has_the_team_commands_whatever_is_selected() {
         let truck = having(&["move", "stop", "unpack", "disband"]);
-        let grid = layout(Page::Orders, &GAME, &truck, None, true, 0, team());
+        let grid = layout(Page::Orders, &GAME, &truck, None, None, true, 0, team());
         assert_eq!(grid[8], Some(Entry::TeamCommands));
         assert_eq!(grid.iter().flatten().count(), 6);
         // With nothing of the player's selected, it's all there is.
         let none = [false; ORDERS.len()];
-        let grid = layout(Page::Orders, &GAME, &none, None, false, 0, team());
+        let grid = layout(Page::Orders, &GAME, &none, None, None, false, 0, team());
         assert_eq!(
             grid.iter().flatten().collect::<Vec<_>>(),
             [&Entry::TeamCommands]
         );
         // Not without allies, nor while an order's aimed.
-        let grid = layout(Page::Orders, &GAME, &truck, None, true, 0, None);
+        let grid = layout(Page::Orders, &GAME, &truck, None, None, true, 0, None);
         assert!(!grid.contains(&Some(Entry::TeamCommands)));
         let grid = layout(
             Page::Aiming(Aim::Move),
             &GAME,
             &truck,
+            None,
             None,
             true,
             0,
@@ -1022,11 +1117,21 @@ mod tests {
     #[test]
     fn a_flare_being_aimed_keeps_the_team_commands_up_with_its_own_lit() {
         let aiming = Page::Flaring(0, Target::All);
-        let grid = layout(aiming, &GAME, &[true; ORDERS.len()], None, true, 0, team());
+        let grid = layout(
+            aiming,
+            &GAME,
+            &[true; ORDERS.len()],
+            None,
+            None,
+            true,
+            0,
+            team(),
+        );
         let page = layout(
             Page::Team(Target::All),
             &GAME,
             &[true; ORDERS.len()],
+            None,
             None,
             true,
             0,
@@ -1044,6 +1149,7 @@ mod tests {
             &GAME,
             &[true; ORDERS.len()],
             None,
+            None,
             true,
             0,
             team(),
@@ -1059,6 +1165,7 @@ mod tests {
             Page::Team(Target::All),
             &GAME,
             &[true; ORDERS.len()],
+            None,
             None,
             true,
             0,
@@ -1099,6 +1206,7 @@ mod tests {
             &GAME,
             &[true; ORDERS.len()],
             None,
+            None,
             false,
             0,
             None,
@@ -1130,6 +1238,7 @@ mod tests {
             &GAME,
             &[true; ORDERS.len()],
             Some(hq),
+            None,
             false,
             0,
             None,
@@ -1152,6 +1261,7 @@ mod tests {
                 &GAME,
                 &[true; ORDERS.len()],
                 Some(depot),
+                None,
                 false,
                 0,
                 None
@@ -1164,6 +1274,7 @@ mod tests {
             &GAME,
             &[true; ORDERS.len()],
             Some(hq),
+            None,
             false,
             0,
             None,
@@ -1175,6 +1286,7 @@ mod tests {
             &GAME,
             &[true; ORDERS.len()],
             Some(hq),
+            None,
             false,
             0,
             None,
@@ -1212,6 +1324,7 @@ mod tests {
             &GAME,
             &[true; ORDERS.len()],
             Some(hq),
+            None,
             false,
             0,
             None,
@@ -1229,6 +1342,7 @@ mod tests {
             &GAME,
             &[true; ORDERS.len()],
             Some(none),
+            None,
             false,
             0,
             None,
@@ -1240,6 +1354,7 @@ mod tests {
             &GAME,
             &[true; ORDERS.len()],
             Some(hq),
+            None,
             false,
             0,
             None,
@@ -1265,6 +1380,7 @@ mod tests {
             &GAME,
             &[true; ORDERS.len()],
             Some(ship),
+            None,
             false,
             0,
             None,
@@ -1283,6 +1399,7 @@ mod tests {
             &GAME,
             &[true; ORDERS.len()],
             Some(crowded),
+            None,
             false,
             0,
             None,
@@ -1300,6 +1417,7 @@ mod tests {
             &GAME,
             &[true; ORDERS.len()],
             Some(crowded),
+            None,
             false,
             0,
             None,
@@ -1311,6 +1429,7 @@ mod tests {
             &GAME,
             &[true; ORDERS.len()],
             Some(ship),
+            None,
             false,
             0,
             None,
@@ -1322,6 +1441,7 @@ mod tests {
             &GAME,
             &[true; ORDERS.len()],
             Some(ship),
+            None,
             false,
             0,
             None,
@@ -1361,6 +1481,7 @@ mod tests {
             &GAME,
             &[true; ORDERS.len()],
             Some(pool),
+            None,
             false,
             0,
             None,
@@ -1372,6 +1493,7 @@ mod tests {
             &GAME,
             &[true; ORDERS.len()],
             Some(pool),
+            None,
             false,
             0,
             None,
@@ -1396,6 +1518,7 @@ mod tests {
             &GAME,
             &[true; ORDERS.len()],
             Some(done),
+            None,
             false,
             0,
             None,
@@ -1420,19 +1543,46 @@ mod tests {
             escort: at(9),
         };
         let all = [true; ORDERS.len()];
-        let grid = layout(Page::Orders, &GAME, &all, Some(airfield), false, 0, None);
+        let grid = layout(
+            Page::Orders,
+            &GAME,
+            &all,
+            Some(airfield),
+            None,
+            false,
+            0,
+            None,
+        );
         assert_eq!(grid[4], Some(Entry::AirAttack));
         assert_eq!(grid[5], Some(Entry::AirRecon));
         // Pack keeps slot 9 over Escort, which takes the first free one
         // (`airfields#grid-slots`).
         assert_eq!(grid[9], Some(Entry::Pack));
         assert_eq!(grid[0], Some(Entry::Escort));
-        let aiming = layout(Page::AirAttack, &GAME, &all, Some(airfield), false, 0, None);
+        let aiming = layout(
+            Page::AirAttack,
+            &GAME,
+            &all,
+            Some(airfield),
+            None,
+            false,
+            0,
+            None,
+        );
         assert_eq!(aiming[4], Some(Entry::AirAttack));
         assert_eq!(aiming[CANCEL], Some(Entry::Cancel));
         assert_eq!(aiming.iter().flatten().count(), 2);
         assert!(lit(Entry::AirAttack, Page::AirAttack));
-        let aiming = layout(Page::AirRecon, &GAME, &all, Some(airfield), false, 0, None);
+        let aiming = layout(
+            Page::AirRecon,
+            &GAME,
+            &all,
+            Some(airfield),
+            None,
+            false,
+            0,
+            None,
+        );
         assert_eq!(aiming[5], Some(Entry::AirRecon));
         assert_eq!(aiming.iter().flatten().count(), 2);
         assert!(lit(Entry::AirRecon, Page::AirRecon));
@@ -1443,8 +1593,78 @@ mod tests {
             air_recon: None,
             ..airfield
         };
-        let grid = layout(Page::Orders, &GAME, &all, Some(none_ready), false, 0, None);
+        let grid = layout(
+            Page::Orders,
+            &GAME,
+            &all,
+            Some(none_ready),
+            None,
+            false,
+            0,
+            None,
+        );
         assert!(!grid.contains(&Some(Entry::AirAttack)) && !grid.contains(&Some(Entry::AirRecon)));
         assert_eq!(grid[0], Some(Entry::Escort));
+    }
+
+    #[test]
+    fn a_carrier_has_its_air_buttons_among_its_orders_in_the_game_s_order() {
+        // `airfields#carrier-is-airfield`, `commands#command-order`
+        assert_eq!(ORDERS[AIR_AFTER - 1].0, "unpack");
+        assert_eq!(ORDERS[AIR_AFTER].0, "attach");
+        let ship = having(&[
+            "kill", "bombard", "guard", "move", "stop", "retreat", "disband",
+        ]);
+        let air = AirButtons {
+            air_attack: at(4),
+            air_recon: at(5),
+            escort: at(9),
+        };
+        let grid = layout(Page::Orders, &GAME, &ship, None, Some(air), false, 0, None);
+        assert_eq!(grid[4], Some(Entry::AirAttack));
+        assert_eq!(grid[5], Some(Entry::AirRecon));
+        // Escort comes after Bombard, so keeps slot 9; Bombard takes the
+        // first free one.
+        assert_eq!(grid[9], Some(Entry::Escort));
+        assert_eq!(grid[7], order("bombard"));
+        assert_eq!(grid[0], order("move"));
+        // Attach comes after it, so keeps slot 9 in turn.
+        let mut led = ship;
+        led[AIR_AFTER] = true;
+        let grid = layout(Page::Orders, &GAME, &led, None, Some(air), false, 0, None);
+        assert_eq!(grid[9], order("attach"));
+        assert_eq!(grid[7], order("bombard"));
+        assert_eq!(grid[8], Some(Entry::Escort));
+        // With too few planes ready, no Air Attack or Air Recon.
+        let none_ready = AirButtons {
+            air_attack: None,
+            air_recon: None,
+            ..air
+        };
+        let grid = layout(
+            Page::Orders,
+            &GAME,
+            &ship,
+            None,
+            Some(none_ready),
+            false,
+            0,
+            None,
+        );
+        assert!(!grid.contains(&Some(Entry::AirAttack)) && !grid.contains(&Some(Entry::AirRecon)));
+        // Aimed like an airfield's.
+        let aiming = layout(
+            Page::AirAttack,
+            &GAME,
+            &ship,
+            None,
+            Some(air),
+            false,
+            0,
+            None,
+        );
+        assert_eq!(aiming[4], Some(Entry::AirAttack));
+        assert_eq!(aiming[CANCEL], Some(Entry::Cancel));
+        assert_eq!(aiming.iter().flatten().count(), 2);
     }
 }
