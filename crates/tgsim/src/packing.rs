@@ -398,6 +398,26 @@ mod tests {
     }
 
     #[test]
+    fn a_trigger_unpacking_where_theres_no_room_drives_there_and_gives_up() {
+        let mut w = headquarters();
+        let r = placed_truck(&mut w, |_| {});
+        let at = crate::scripted::Aim::At([28.0, 20.0]);
+        let truck = crate::targets::Thing::Organization(r);
+        assert!(w.order_by_trigger(truck, "unpack", at));
+        assert!(w.underway(r));
+        run(&mut w, 10.0);
+        assert!(w.notices.contains(&cannot(r)));
+        assert!(w.units[0].alive());
+        assert_eq!(w.buildings.len(), 1);
+        assert!(w.units[0].position[1] < 25.0);
+        // A person's order there is refused at once.
+        assert_eq!(
+            w.order_unpack(1, r, [28.0, 20.0], NORTH),
+            Err(Refused::NoRoom)
+        );
+    }
+
+    #[test]
     fn unpacking_clears_the_scenery_under_the_building() {
         let mut w = headquarters();
         let tree = |at: [f32; 2]| Obstacle {

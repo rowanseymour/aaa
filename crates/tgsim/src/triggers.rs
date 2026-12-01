@@ -83,6 +83,9 @@ pub struct Triggers {
     pub(crate) computer: crate::scripted::ComputerControl,
     /// What `actors_lock` has locked.
     pub(crate) locks: crate::scripted::Locks,
+    /// Whether a trigger's order is being given, which goes ahead where a
+    /// person's would be refused for want of room, to fail on the way.
+    pub(crate) ordering: bool,
 }
 
 /// Something events hear of that the world keeps nothing of.
@@ -1174,8 +1177,8 @@ impl World {
         true
     }
 
-    /// Takes `t` off the map at once, without its dying; false for one
-    /// already gone.
+    /// Takes `t` off the map at once, without its dying, or with its
+    /// remains if it's died; false for one already gone.
     fn remove_thing(&mut self, t: Thing) -> bool {
         let ticks = self.ticks;
         let units = match t {
@@ -1190,7 +1193,7 @@ impl World {
                 organization.units.clone()
             }
             Thing::Building(b) => {
-                if !self.buildings[b].standing() && self.buildings[b].state != State::Disabled {
+                if !self.building_on_map(b) {
                     return false;
                 }
                 self.remove(b, State::Sold(ticks));
@@ -1200,7 +1203,17 @@ impl World {
         };
         let mut removed = false;
         for u in units {
-            removed |= self.units[u].disband(ticks);
+            if !self.unit_on_map(u) {
+                continue;
+            }
+            let unit = &mut self.units[u];
+            match unit.alive() {
+                true => removed |= unit.disband(ticks),
+                false => {
+                    unit.left = Some(crate::Left::Disbanded(ticks));
+                    removed = true;
+                }
+            }
         }
         removed
     }
@@ -2737,6 +2750,29 @@ mod tests {
     }
 
     #[test]
+    fn removing_the_dead_takes_their_remains_off_at_once() {
+        let removed = |id| element("object_removed", vec![actor_id(id)]);
+        let mut w = veterans();
+        w.rules.remains.insert(w.units[0].template.clone(), [60.0, 10.0]);
+        let ticks = w.ticks;
+        w.units[0].die(ticks);
+        run(&mut w, 5.0);
+        assert!(w.unit_on_map(0));
+        let id = w.units[0].id;
+        assert!(w.carry_out(&removed(id)).is_some());
+        assert!(!w.unit_on_map(0));
+        assert!(w.carry_out(&removed(id)).is_none());
+        let mut w = crate::testing::headquarters();
+        w.rules.remains.insert(w.buildings[0].template.clone(), [60.0, 10.0]);
+        w.fall(0, None);
+        run(&mut w, 5.0);
+        assert!(w.building_on_map(0));
+        let id = w.buildings[0].id;
+        assert!(w.carry_out(&removed(id)).is_some());
+        assert!(!w.building_on_map(0));
+    }
+
+    #[test]
     fn money_is_given_to_a_side() {
         let gives = element(
             "kingdom_gains_value_primary_resource",
@@ -3425,6 +3461,19 @@ mod tests {
         assert!(fought, "never fought");
         assert!(w.underway(0), "never set off again");
         assert_eq!(w.regiment_speed(0), top / 2.0);
+    }
+
+    #[test]
+    fn a_building_switched_off_is_left_to_itself() {
+        let mut w = crate::testing::headquarters();
+        let id = w.buildings[0].id;
+        assert!(w.computer_may_use(0));
+        let off = element("sai_disabled_for_actor", vec![actor_id(id)]);
+        assert!(w.carry_out(&off).is_some());
+        assert!(!w.computer_may_use(0));
+        let on = element("sai_enabled_for_actor", vec![actor_id(id)]);
+        assert!(w.carry_out(&on).is_some());
+        assert!(w.computer_may_use(0));
     }
 
     #[test]

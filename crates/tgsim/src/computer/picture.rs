@@ -83,7 +83,9 @@ impl<'w> Picture<'w> {
         let buildings: Vec<usize> = (0..world.buildings.len())
             .filter(|&b| {
                 let building = &world.buildings[b];
-                building.owner == player && building.state == State::Standing
+                building.owner == player
+                    && building.state == State::Standing
+                    && world.computer_may_use(b)
             })
             .collect();
         let regions = world.regions.regions.len();
@@ -369,6 +371,16 @@ pub(super) fn morale_share(world: &World, r: usize) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn buildings_switched_off_are_left_out() {
+        let mut w = crate::testing::headquarters();
+        let seen = |w: &crate::World| super::Picture::new(w, 1, &mut Vec::new()).buildings;
+        assert_eq!(seen(&w), [0]);
+        let id = w.buildings[0].id;
+        w.triggers.computer.off_for_things.insert(id);
+        assert!(seen(&w).is_empty());
+    }
+
     #[test]
     fn strength_weakens_to_the_edge_of_its_reach() {
         let mut into = [0.0; 4];
