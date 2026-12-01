@@ -296,7 +296,7 @@ The emit start and stop times become the emitter's on/off switching, against the
 [[topic.rule]]
 id = "old-emit-clock"
 tags = ["code", "data"]
-text = '''That switching plays on the controller's own clock, with its frequency, phase and cycle type (both stock models loop), so it repeats every cycle. In both stock models it's on throughout. A negative emit start just means on from the cycle's start: nothing is emitted ahead of time and the system still starts empty.'''
+text = '''That switching plays on the controller's clock (below), wrapped by its cycle type (both stock models loop), so it repeats every cycle. In both stock models it's on throughout. A negative emit start just means on from the cycle's start: nothing is emitted ahead of time and the system still starts empty.'''
 
 [[topic.rule]]
 id = "old-births-per-cycle"
@@ -306,7 +306,7 @@ text = '''Births then follow the rule under Birth and movement on that looping c
 [[topic.rule]]
 id = "old-emitter-disabled-flag"
 tags = ["code", "data"]
-text = '''If the controller's flags have 0x1 set the emitter never runs, so nothing is born; the controller's own active flag (0x8) is ignored. Both stock controllers have flags 0x8.'''
+text = '''The controller's flags don't stop it: like any animation it runs whether or not its file switches it off ([models](models.toml#switched-off-animation-plays)). Both stock controllers have flags 0x8.'''
 
 [[topic.rule]]
 id = "old-reset"
@@ -316,7 +316,12 @@ text = '''With "reset" set, every particle is removed each time the controller's
 [[topic.rule]]
 id = "old-modifier-clock"
 tags = ["code"]
-text = '''Ageing, movement and the modifiers run on the model's clock scaled by the controller's frequency and phase, continuously, never looping (as in newer systems). So with the doodad's model updated, the tank's smoke and the mist carry on for ever.'''
+text = '''
+The system's clock is the controller's: its frequency × the game clock − the time its model was made, both in game-clock seconds since the match began, as for any animation in an effect ([effects](effects.toml#effect-clock)); the controller's saved phase is replaced. So the start offset is counted in the system's own seconds, unscaled, after the game clock is scaled:
+- at frequency 1 (the tank's smoke) the clock is the time since the model was made;
+- at frequency 0.5, 4 s after a model made at game time 0 the clock reads 2 s, but after one made at 300 s it reads 0.5 × 304 − 300 = −148 s.
+Ageing, movement and the modifiers follow that clock continuously, never looping (as in newer systems), so with the doodad's model updated the tank's smoke and the mist carry on for ever. Births follow the same clock wrapped by the cycle, above.
+'''
 
 [[topic]]
 title = "Old modifiers"
