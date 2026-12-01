@@ -9,16 +9,16 @@ intro = '''63 of the 179 effect models have particle systems; the rest are anima
 [[topic.rule]]
 id = "birth-rate"
 tags = ["code"]
-text = '''Birth: while the emitter's on/off keys have it on, particles are born at `birth_rate` per second, itself keyed over the animation: the k-th particle after the emitter switched on is born k / rate seconds after it. Several born within one frame start at their own ages, already moved on by the time since their birth. Nothing is born on a system's first frame, or while it already holds its maximum number of particles.'''
+text = '''Birth: while the emitter's on/off keys have it on, particles are born at `birth_rate` per second, itself keyed over the animation: the k-th particle after the emitter switched on is born k / rate seconds after it. Several born within one frame start at their own ages ([new particles' ages](#new-particle-ages)). Nothing is born on a system's first frame, or while it already holds its maximum number of particles.'''
 
 [[topic.rule]]
 id = "births-count-forwards"
 tags = ["code"]
 text = '''
-Births only ever count forwards through the emitter's key time:
-- a frame whose key time is later than the last frame's has the births between the two, within the on/off keys' on spans;
-- a frame whose key time is earlier is taken as the cycle having wrapped round: it has the births from the last frame's time to the end of the on span that time was in, and none from the cycle's start (as for old systems under Emitting).
-So an emitter that plays backwards and forwards doesn't follow its turn: a turn within one frame counts only the net step if that lands later, or the run out to the span's end if it lands earlier, and each frame of the backward run counts again everything from its previous time to the span's end. No stock emitter in either game plays backwards and forwards.
+A frame's births depend only on where the emitter's key time (its controller's clock, wrapped by its cycle type, so a looping one only ever reads a time within one cycle) stood at the last frame and stands now. Within an on span the k-th birth is k / rate after the span's start, so each frame counts the births whose times it passed, from the span's start; nothing is carried over from frame to frame. Births only ever count forwards:
+- a frame whose key time is later than the last frame's has the births between the two, across every on span between them;
+- a frame whose key time is earlier is taken as the cycle having wrapped round, and has only one stretch of births: if the last time was in an on span, the rest of that span; if it was in an off span with an on span later in the cycle, the whole of that next span; if it was after the cycle's last on span, the cycle's first on span up to the new time. Every other birth since the last frame (from the cycle's start, or in later spans) is skipped.
+So an emitter that plays backwards and forwards doesn't follow its turn: a turn within one frame counts only the net step if that lands later, or the wrap's stretch if it lands earlier, and each frame of the backward run counts its wrap's stretch again. No stock emitter in either game plays backwards and forwards.
 '''
 
 [[topic.rule]]
@@ -27,9 +27,19 @@ tags = ["code", "data"]
 text = '''A frame in which an emitter's key time hasn't moved since the last (a clamped one held at its end, or while the game is paused for one on game time) has no births at all, whatever its on/off keys say. So a clamped emitter emits up to its end and then stops, whether its last key there says on or off; an off key exactly at the end takes away no births before it. Every clamped stock emitter's last key is an off key at its end time, apart from a few in Kohan II's animation clips, which end on.'''
 
 [[topic.rule]]
+id = "new-particle-ages"
+tags = ["code"]
+text = '''A particle born this frame ends the frame aged by the time from its birth to the end of the stretch it was counted over (the new key time, or its on span's end if that came first), plus however much the system's own time step this frame exceeds the key time's step (counted through the cycle's end on a wrap). In a frame of usual length the two steps are equal, so a particle from a span that ended mid-frame is younger than the time since its birth by the time since the span ended. New particles take places oldest first, and births stop once the system is full, counting the particles that this frame's ageing is about to remove.'''
+
+[[topic.rule]]
+id = "long-frames"
+tags = ["code"]
+text = '''A frame longer than a looping emitter's cycle (a hitch, a high game speed, a system's first frame back on screen) is no different to the emitter: it counts only the births from where its key time was to where it lands ([births count forwards](#births-count-forwards)), so the whole cycles passed through, and their on spans, add nothing. With a 0.5 s cycle on throughout at 10 a second, a 2.2 s frame from key time 0.1 lands on 0.3 and has the 2 births between; from 0.4 it lands on 0.1, a wrap, and has the 1 birth up to 0.5. Ageing and the modifiers meanwhile act over the whole 2.2 s in one step, new particles included, so those 2 are aged 2 s more than their place in the cycle ([new particles' ages](#new-particle-ages)), and any whose life span is shorter dies that same frame. The same holds for older systems' births, for clocks on real time as on game time, and in Kohan II.'''
+
+[[topic.rule]]
 id = "back-on-screen"
 tags = ["code", "data"]
-text = '''A particle system in a thing's model, or in a permanent effect's, doesn't run while that is off screen ([models](models.toml#models-off-screen)), and nothing is reset when it comes back. Its first frame back takes all the time it missed in one step. Every particle is aged by the whole time it was away, including those the emitter adds that frame, since they are counted from when the system last ran. So any particle whose life span is shorter than the time away dies at once. The modifiers then act on the survivors over the same step, new ones included: each particle moves by its velocity over the whole time away, and gravity, drag, rotation and the rest act over it too, in one step, not divided into frames. That frame's births are only those due between the emitter's last key time and its new one ([births count forwards](#births-count-forwards)), not the whole time away. From the next frame it emits as usual and refills over its particles' life spans, as after the map loads. This order of events relies on the emitter's controller coming before the system's own update. It does in every stock model's newer-format systems, and in every older system, since converting one as its model loads always puts the emitter first. Kohan II does the same.'''
+text = '''A particle system in a thing's model, or in a permanent effect's, doesn't run while that is off screen ([models](models.toml#models-off-screen)), and nothing is reset when it comes back. Its first frame back takes all the time it missed in one step, as a [long frame](#long-frames): births only from the emitter's last key time to its new one, and every particle aged by the whole time away, so any whose life span is shorter than that dies at once. The modifiers then act on the survivors over the same step, new ones included: each particle moves by its velocity over the whole time away, and gravity, drag, rotation and the rest act over it too, in one step, not divided into frames. From the next frame it emits as usual and refills over its particles' life spans, as after the map loads. This order of events relies on the emitter's controller coming before the system's own update. It does in every stock model's newer-format systems, and in every older system, since converting one as its model loads always puts the emitter first. Kohan II does the same.'''
 
 [[topic.rule]]
 id = "starts-empty"
@@ -321,7 +331,7 @@ text = '''That switching plays on the controller's clock (below), wrapped by its
 [[topic.rule]]
 id = "old-births-per-cycle"
 tags = ["code"]
-text = '''Births then follow the rule under Birth and movement on that looping clock: the k-th birth of a cycle comes k / rate after the cycle starts (k from 1). When the cycle wraps, any births due between the cycle's start and the first frame after the wrap are skipped, so each cycle has a slightly longer gap at its start (the tank's first system: 18 births each 5 s at 0.27 s spacing, then a gap of about 0.47 s).'''
+text = '''Births then follow the rule under Birth and movement on that looping clock: the k-th birth of a cycle comes k / rate after the cycle starts (k from 1). When the cycle wraps, any births due between the cycle's start and the first frame after the wrap are skipped ([births count forwards](#births-count-forwards); a frame passing several wraps is a [long frame](#long-frames)), so each cycle has a slightly longer gap at its start (the tank's first system: 18 births each 5 s at 0.27 s spacing, then a gap of about 0.47 s).'''
 
 [[topic.rule]]
 id = "old-emitter-disabled-flag"
@@ -331,7 +341,7 @@ text = '''The controller's flags don't stop it: like any animation it runs wheth
 [[topic.rule]]
 id = "old-reset"
 tags = ["code", "data"]
-text = '''With "reset" set, every particle is removed each time the controller's clock wraps, the controller then always looping whatever its cycle type. Neither stock model sets it.'''
+text = '''With "reset" set, the controller always loops whatever its cycle type, and every particle is removed on each frame whose wrapped clock reads earlier than the last frame's: once however many cycles the frame passed, and not at all on a long frame that lands later in the cycle than it started. The births that frame's wrap makes are removed with the rest. Neither stock model sets it.'''
 
 [[topic.rule]]
 id = "old-modifier-clock"
