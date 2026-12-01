@@ -25,6 +25,8 @@ pub struct Rig {
     meshes: Vec<RigMesh>,
     /// What it plays in its plain look.
     own: ClipSet,
+    /// It plays the animation in its model's own file rather than clips.
+    own_file: bool,
     /// What it plays in each look that has its own, by the look's ids.
     looks: Vec<(String, ClipSet)>,
 }
@@ -332,6 +334,7 @@ impl Nodes {
             index: self.index,
             meshes,
             own,
+            own_file: clips.idle.is_none(),
             looks,
         })
     }
@@ -629,6 +632,7 @@ impl Rig {
             once: None,
             rate: 1.0,
             phase: None,
+            real: false,
             held: false,
             look: None,
         });
@@ -735,6 +739,8 @@ pub struct Playing {
     rate: f32,
     /// Replaces its controllers' own phases, as [`key_time`] takes it.
     phase: Option<f32>,
+    /// It plays on the wall clock rather than the game's.
+    real: bool,
     /// It's dead with no death of its own to play, so holds whatever it
     /// was showing.
     held: bool,
@@ -810,11 +816,15 @@ fn set_of(rig: &Rig, look: Option<usize>) -> &ClipSet {
 }
 
 impl Playing {
-    /// Plays at `rate` from `start` on, reading keys with `phase` as
-    /// [`key_time`] takes it.
-    pub(crate) fn set_clock(&mut self, rate: f32, start: f32, phase: Option<f32>) {
-        (self.rate, self.phase) = (rate, phase);
-        self.time += start;
+    /// Plays its own file's animation at `rate` from `start` on, reading
+    /// keys with `phase` as [`key_time`] takes it, on the wall clock if
+    /// `real`; clips keep their own pace.
+    pub(crate) fn set_clock(&mut self, rate: f32, start: f32, phase: Option<f32>, real: bool) {
+        self.rate = rate;
+        self.real = real;
+        if self.rig.own_file {
+            (self.time, self.phase) = (start, phase);
+        }
     }
 
     /// Plays the ability animation with these ids once from the start,
@@ -908,6 +918,7 @@ pub fn play(
         // A portrait's sitter carries on while the game is paused.
         let dt = match sitting {
             true => real.delta_secs(),
+            false if p.real => real.delta_secs() * p.rate,
             false => time.delta_secs() * p.rate,
         };
         let set = set_of(&p.rig, p.look);
@@ -1247,6 +1258,7 @@ mod tests {
             index: HashMap::new(),
             meshes: Vec::new(),
             own: set(1.0),
+            own_file: false,
             looks: vec![("kneel".into(), set(0.5))],
         };
         let mut p = Playing {
@@ -1257,6 +1269,7 @@ mod tests {
             once: None,
             rate: 1.0,
             phase: None,
+            real: false,
             held: false,
             look: None,
         };

@@ -7,7 +7,7 @@ use std::f32::consts::TAU;
 use bevy::prelude::*;
 use tgdata::{Decal, Id, Shape, Targets, Vfx, VfxCue};
 use tgrender::camera::RtsCamera;
-use tgrender::models::{EffectClock, Footprint};
+use tgrender::models::{Footprint, ModelClock};
 use tgrender::space::map_point;
 use tgrender::{MapAssets, MapObject};
 use tgsim::{State, Target, World};
@@ -88,6 +88,7 @@ pub(super) struct Placed<'a> {
 pub(super) fn play(
     mut commands: Commands,
     time: Res<Time>,
+    real: Res<Time<Real>>,
     sim: Res<Sim>,
     mut effects: ResMut<Effects>,
     loaded: Res<Loaded>,
@@ -193,7 +194,7 @@ pub(super) fn play(
         let Some(vfx) = effects.vfx.get(&cue.vfx).cloned() else {
             continue;
         };
-        let effect = |ends, discard| {
+        let effect = |ends, real, discard| {
             let holding = p.holding.clone();
             let vfx = cue.vfx.clone();
             let effect = Effect {
@@ -201,6 +202,7 @@ pub(super) fn play(
                 by,
                 holding,
                 ends,
+                real,
                 discard,
             };
             (effect, DespawnOnExit(Screen::Match))
@@ -211,7 +213,7 @@ pub(super) fn play(
                 _ => None,
             };
             if let Some(view) = view {
-                commands.spawn((Lowers(view), effect(None, false)));
+                commands.spawn((Lowers(view), effect(None, false, false)));
             }
             continue;
         }
@@ -311,7 +313,7 @@ pub(super) fn play(
                 cue.vfx, decal.texture, transform.translation
             );
             let ends = lasts.map(|s| now + f64::from(s + decal.fade[1]));
-            let mut entity = commands.spawn((laid, effect(ends, false)));
+            let mut entity = commands.spawn((laid, effect(ends, false, false)));
             gate(&mut entity);
             if decal.fade != [0.0; 2] {
                 entity.insert(Fading {
@@ -339,11 +341,21 @@ pub(super) fn play(
         };
         debug!("{}: {path} at {}", cue.vfx, transform.translation);
         let mut entity = commands.entity(e);
-        entity.insert(effect(lasts.map(|s| now + f64::from(s)), discard));
+        // One on the wall clock lasts by it from now.
+        let from = if vfx.real_time {
+            real.elapsed_secs_f64()
+        } else {
+            now
+        };
+        let ends = lasts.map(|s| from + f64::from(s));
+        entity.insert(effect(ends, vfx.real_time, discard));
         gate(&mut entity);
-        entity.insert(EffectClock {
+        let made = p.tick as f32 * tgsim::TICK + cue.delay;
+        entity.insert(ModelClock {
             rate: rate(&vfx, cue, length).unwrap_or(1.0),
-            made: p.tick as f32 * tgsim::TICK + cue.delay,
+            made,
+            now: made,
+            real: vfx.real_time,
         });
         if attach.is_none()
             && let Some(anchor) = tie(view, None, lasts.is_none())

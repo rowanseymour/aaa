@@ -690,7 +690,8 @@ pub fn run(program: Program) -> ExitCode {
                 (
                     fog::look,
                     (fog::shade_ground, fog::hide_scenery),
-                    spawn_views,
+                    // So new models' clocks are set before they first play.
+                    spawn_views.before(tgrender::models::pace),
                     (show_units, show_trailers, show_buildings, show_packing)
                         .before(tgrender::Animate),
                     deliveries::show,

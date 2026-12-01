@@ -66,7 +66,7 @@ pub(super) type Playing<'a> = (
 /// is up, whose thing has gone, or that went off screen.
 pub(super) fn follow(
     mut commands: Commands,
-    time: Res<Time>,
+    (time, real): (Res<Time>, Res<Time<Real>>),
     sim: Res<Sim>,
     mut effects: Query<Playing>,
     lit: Res<Effects>,
@@ -99,7 +99,12 @@ pub(super) fn follow(
     ) in &mut effects
     {
         let with = |shown: &Visibility| shown_with(*shown, lit.shows(nightly, unfilmed));
-        if effect.ends.is_some_and(|t| t <= now) {
+        let clock = if effect.real {
+            real.elapsed_secs_f64()
+        } else {
+            now
+        };
+        if effect.ends.is_some_and(|t| t <= clock) {
             commands.entity(e).despawn();
             continue;
         }

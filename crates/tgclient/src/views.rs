@@ -10,7 +10,7 @@ use tgdata::Footing;
 use tgmap::{Ground, Shape};
 use tgrender::MapObject;
 use tgrender::camera::{self, RtsCamera};
-use tgrender::models::{ModelAssets, Models, pose};
+use tgrender::models::{ModelAssets, ModelClock, Models, pose};
 use tgrender::space::world;
 use tgrender::{MapAssets, Playing};
 use tgsim::{State, TICK};
@@ -62,8 +62,8 @@ pub(crate) struct TrailerView {
 }
 
 /// Spawns the model of the sim's `unit`, placed as `thing`, moving at up to
-/// `speed`, and of any `trailer` it tows, with what that tows in turn;
-/// false if the unit has none.
+/// `speed`, and of any `trailer` it tows, with what that tows in turn, all
+/// timed by `clock`; false if the unit has none.
 #[allow(clippy::too_many_arguments)]
 fn spawn_unit_view(
     commands: &mut Commands,
@@ -75,6 +75,7 @@ fn spawn_unit_view(
     trailer: Option<&tgsim::Trailer>,
     owner: u32,
     unit: usize,
+    clock: ModelClock,
 ) -> bool {
     let towed = std::iter::successors(trailer, |t| t.trailer.as_deref());
     for (along, t) in towed.enumerate() {
@@ -89,18 +90,22 @@ fn spawn_unit_view(
         );
         if let Some(e) = models.spawn_object(commands, assets, &towed, Some(owner)) {
             let conform = models.conform(t.template.as_str());
-            commands.entity(e).insert(TrailerView {
-                unit,
-                along,
-                conform,
-                footing,
-            });
+            commands.entity(e).insert((
+                TrailerView {
+                    unit,
+                    along,
+                    conform,
+                    footing,
+                },
+                clock,
+            ));
         }
     }
     let Some(e) = models.spawn_unit(commands, assets, thing, owner, speed) else {
         return false;
     };
     let depth = models.remains_depth(thing, false);
+    commands.entity(e).insert(clock);
     commands.entity(e).insert(UnitView {
         unit,
         shot: None,
@@ -207,6 +212,7 @@ pub(crate) fn setup(
             sim.0.units[i].trailer.as_ref(),
             owner,
             i,
+            ModelClock::default(),
         ) {
             missing += 1;
         }
@@ -222,7 +228,8 @@ pub(crate) fn setup(
         let thing = stored[&b.id];
         let (models, parts) = (&mut models, &mut assets.models());
         let owner = tgmap::owner(thing);
-        if spawn_building_view(&mut commands, models, parts, thing, owner, i).is_none() {
+        let clock = ModelClock::default();
+        if spawn_building_view(&mut commands, models, parts, thing, owner, i, clock).is_none() {
             missing += 1;
         }
     }
@@ -277,8 +284,10 @@ fn spawn_building_view(
     thing: &Thing,
     owner: Option<u32>,
     building: usize,
+    clock: ModelClock,
 ) -> Option<Entity> {
     let e = models.spawn_object(commands, assets, thing, owner)?;
+    commands.entity(e).insert(clock);
     let [x, y, z] = thing.position;
     let depth = models.remains_depth(thing, true);
     commands.entity(e).insert(BuildingView {
@@ -347,6 +356,7 @@ pub(crate) fn spawn_views(
     mut assets: MapAssets,
 ) {
     let map = &loaded.map;
+    let now = sim.0.ticks as f32 * TICK;
     for u in viewed.units..sim.0.units.len() {
         let unit = &sim.0.units[u];
         let organization = &sim.0.organizations[unit.organization];
@@ -370,6 +380,7 @@ pub(crate) fn spawn_views(
             unit.trailer.as_ref(),
             organization.owner,
             u,
+            made_at(now, now),
         );
     }
     viewed.units = sim.0.units.len();
@@ -385,11 +396,23 @@ pub(crate) fn spawn_views(
         );
         let (models, parts) = (&mut drawn.0, &mut assets.models());
         let owner = Some(building.owner);
-        if let Some(e) = spawn_building_view(&mut commands, models, parts, &thing, owner, b) {
+        let clock = made_at(building.created as f32 * tgsim::TICK, now);
+        if let Some(e) = spawn_building_view(&mut commands, models, parts, &thing, owner, b, clock)
+        {
             commands.entity(e).insert(DespawnOnExit(Screen::Match));
         }
     }
     viewed.buildings = sim.0.buildings.len();
+}
+
+/// The clock of a model spawned at game time `now` for what was made at
+/// game time `made`.
+fn made_at(made: f32, now: f32) -> ModelClock {
+    ModelClock {
+        made,
+        now,
+        ..default()
+    }
 }
 
 /// Takes away the scenery the sim has cleared from under new buildings.
