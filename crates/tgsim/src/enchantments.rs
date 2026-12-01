@@ -133,7 +133,7 @@ impl World {
             let radius = kind.map_or(0.0, |k| bounding_radius(k.soft));
             (Thing::Organization(r), self.leader_position(r), radius)
         });
-        let others = (self.soft_circles(self.targets())).map(|(t, at, r)| (Thing::from(t), at, r));
+        let others = (self.targetable_circles()).map(|(t, at, r)| (Thing::from(t), at, r));
         let fits = |t| self.reaches(user, &e.targets, t);
         let caught = caught(at, e.area, e.max_targets, regiments.chain(others), fits);
         caught.into_iter().map(|(t, _)| t).collect()
@@ -368,6 +368,15 @@ mod tests {
         assert_eq!(w.organizations[0].morale, morale + 1.0);
         run(&mut w, 5.5);
         assert!(!holds(&w, 0, "courage") && w.defense(Target::Unit(0)) == Some((0.0, 0.0)));
+    }
+
+    #[test]
+    fn enchantments_pass_over_what_isnt_targetable() {
+        let mut w = enchanted();
+        w.units[1].fighter.as_mut().unwrap().targetable = false;
+        w.operate(1, &Id::from("courage"), [10.0, 12.0], None)
+            .unwrap();
+        assert!(holds(&w, 0, "courage") && !holds(&w, 1, "courage"));
     }
 
     #[test]

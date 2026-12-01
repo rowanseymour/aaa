@@ -300,6 +300,13 @@ impl World {
         })
     }
 
+    /// [`World::soft_circles`] of what an area can catch: only things
+    /// whose flags have them `targetable`.
+    pub(crate) fn targetable_circles(&self) -> impl Iterator<Item = (Target, [f32; 2], f32)> {
+        let targetable = |&t: &Target| self.fighter(t).is_some_and(|f| f.targetable);
+        self.soft_circles(self.targets().filter(targetable))
+    }
+
     /// What the properties `t` holds add to its fighting.
     pub(crate) fn effect(&self, t: Target) -> CombatEffect {
         match t {
@@ -1317,8 +1324,7 @@ impl World {
             }
         } else {
             let fits = |target| self.reaches(user, &weapon.targets, target);
-            let targetable = |&t: &Target| self.fighter(t).is_some_and(|f| f.targetable);
-            let things = self.soft_circles(self.targets().filter(targetable));
+            let things = self.targetable_circles();
             let caught = caught(at, weapon.area, weapon.max_targets, things, fits);
             reached.extend(caught.into_iter().map(|(t, d)| (t, falloff(weapon, d))));
         }
