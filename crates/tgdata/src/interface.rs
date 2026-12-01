@@ -163,6 +163,15 @@ impl GameData {
         self.avar(|v| v.terrain_block_size).unwrap_or(8.0)
     }
 
+    /// The nearest and furthest the game's camera sees, `AVars.tgi`'s
+    /// `CameraNearPlane` and `CameraFarPlane`.
+    pub fn camera_planes(&self) -> [f32; 2] {
+        [
+            self.avar(|v| v.camera_near_plane).unwrap_or(1.0),
+            self.avar(|v| v.camera_far_plane).unwrap_or(512.0),
+        ]
+    }
+
     /// The lowest and highest the ground can be, `SVars.tgi`'s
     /// `ElevationMin` and `ElevationMax`.
     pub fn elevations(&self) -> [f32; 2] {
