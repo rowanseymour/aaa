@@ -1154,16 +1154,12 @@ impl World {
             return 0;
         };
         let armed = !f.weapons.is_empty();
-        if let Target::Unit(u) = t {
-            let unit = &self.units[u];
-            let organization = &self.organizations[unit.organization];
-            // A unit in no organization is one of its own template.
-            let lone = unit.template == organization.template;
-            if organization.aggressive() || armed && lone {
-                return 3;
-            }
+        if let Target::Unit(u) = t
+            && (self.aggressive(self.units[u].organization) || armed && self.alone(u))
+        {
+            return 3;
         }
-        match (armed, f.capturable || f.destructible) {
+        match (armed, self.can_be_taken(t)) {
             (true, _) => 2,
             (false, true) => 1,
             (false, false) => 0,
@@ -1902,6 +1898,31 @@ mod tests {
     }
 
     #[test]
+    fn defenders_never_fire_on_unarmed_things_that_cant_be_taken() {
+        let mut pillbox = building(20, 2, [10.0, 24.0]);
+        pillbox.fighter.weapons = vec![rifle(12.0, 10.0)];
+        pillbox.fighter.notice = Some(8.0);
+        pillbox.awake = true;
+        // Oil tanks, in reach.
+        let mut tanks = building(21, 1, [10.0, 33.0]);
+        tanks.fighter.flags.push(Id::from("invulnerable"));
+        let mut w = siege(&[pillbox, tanks]);
+        run(&mut w, 2.0);
+        assert_eq!(w.buildings[0].noticed, [Piece::Building(1)]);
+        assert_eq!(w.buildings[1].health, 100.0);
+        // Nor on what can't be destroyed and can't be captured yet.
+        w.buildings[1].fighter.flags.clear();
+        w.buildings[1].fighter.destructible = false;
+        w.buildings[1].fighter.capturable = true;
+        w.buildings[1].constructing = true;
+        run(&mut w, 2.0);
+        assert_eq!(w.buildings[1].health, 100.0);
+        w.buildings[1].constructing = false;
+        run(&mut w, 2.0);
+        assert!(w.buildings[1].health < 100.0);
+    }
+
+    #[test]
     fn defending_turrets_turn_to_their_target_before_firing() {
         // Pointing 90° off the soldier, it takes a second to turn.
         let mut w = turreted(90.0, 360.0);
@@ -2138,7 +2159,7 @@ mod tests {
         );
         // The rifleman's regiment is engaged from further off.
         w.organizations[1].operational_range = 50.0;
-        w.organizations[1].engaged = vec![Piece::Organization(0)];
+        engage(&mut w, 1, vec![Piece::Organization(0)]);
         w.units[1].position = [10.0, 44.0];
         w.tick();
         assert!(w.units[0].health < 100.0);

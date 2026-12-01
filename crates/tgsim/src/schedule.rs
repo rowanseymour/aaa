@@ -388,7 +388,7 @@ mod tests {
         let mut w = battle(&[1, 2, 3, 2, 1], rifles, at_war());
         // One out of the fight, to be given orders after.
         w.units[4].position = [38.0, 0.0];
-        w.organizations[4].position = [38.0, 0.0];
+        put_organization(&mut w, 4, [38.0, 0.0]);
         w
     }
 

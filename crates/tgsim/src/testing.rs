@@ -262,6 +262,7 @@ pub(crate) fn skirmish() -> World {
         at_war(),
     );
     w.units[1].position = [10.0, 30.0];
+    put_organization(&mut w, 1, [10.0, 30.0]);
     let r = &mut w.organizations[0];
     // Only the second takes on what comes near it.
     r.formations[0].aggressive = false;
@@ -792,4 +793,18 @@ pub(crate) fn hit_by(w: &mut World, u: usize, k: usize) {
     w.units[u].struck = struck;
     let r = w.units[u].organization;
     w.organizations[r].struck = struck;
+}
+
+/// Engages the organization at `r` with `enemies` there and then, its
+/// members handed the first as on joining a fight.
+pub(crate) fn engage(w: &mut World, r: usize, enemies: Vec<crate::Piece>) {
+    w.organizations[r].engaged = enemies;
+    w.hand_out_target(r, true);
+}
+
+/// Puts the organization at `r` at `at`, its own position with it, for
+/// one a test moves by hand.
+pub(crate) fn put_organization(w: &mut World, r: usize, at: [f32; 2]) {
+    w.organizations[r].position = at;
+    w.organizations[r].banner = crate::Banner::at(at);
 }

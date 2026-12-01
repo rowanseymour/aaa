@@ -1253,7 +1253,7 @@ mod tests {
         let leader = w.organizations[1].leader_unit().unwrap();
         w.units[leader].position[0] += 3.0;
         let at = [5.0, 5.0];
-        w.organizations[1].position = at;
+        put_organization(&mut w, 1, at);
         w.arrive(1, 2);
         let organization = &w.organizations[1];
         let place = tgmap::from_local(at, organization.facing, organization.offset_of(2));

@@ -304,6 +304,7 @@ mod tests {
         w.add_buildings(&city());
         // Player 2's soldier inside the zone, out of the other's reach.
         w.units[1].position = [40.0, 15.0];
+        put_organization(&mut w, 1, [40.0, 15.0]);
         move_to(&mut w, 1, 0, [30.0, 10.0]);
         run(&mut w, 15.0);
         assert_eq!(w.buildings[0].owner, 2);

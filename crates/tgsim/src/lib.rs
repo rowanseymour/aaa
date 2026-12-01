@@ -606,26 +606,6 @@ impl Organization {
             false => self.formation,
         }
     }
-
-    /// Whether it takes on enemies that come within its control range or
-    /// that it runs into, not only what fires on it: always while engaged,
-    /// attacking or guarding, never while running or routing, else as its
-    /// formation is.
-    pub fn aggressive(&self) -> bool {
-        if self.routing() {
-            return false;
-        }
-        match self.order {
-            Order::Run => false,
-            Order::Attack | Order::Pursue(_) => true,
-            Order::Move => {
-                !self.engaged.is_empty()
-                    || self.bombard.is_some()
-                    || self.guarding()
-                    || self.formations[self.formation].aggressive
-            }
-        }
-    }
 }
 
 /// An organization or a building: what a side owns on the map, and so what a
@@ -820,6 +800,9 @@ pub struct Unit {
     fired_ago: Vec<f32>,
     /// What it last fired on.
     pub target: Option<Target>,
+    /// What its regiment last handed it of what it's engaged with; `None`
+    /// for one yet to be handed anything this fight.
+    pub(crate) handed: Option<Piece>,
     /// What its organization last had it bombard, which it goes on
     /// bombarding until it's sent somewhere.
     pub shelling: Option<Bombardment>,
@@ -1829,7 +1812,7 @@ digest!(Unit {
     id, template, organization, position, previous, facing, end_facing, path, from, leg, goal,
     exact, ways, look, speed, pace, detour, straight, stage, sources, with, judged_with, astray, errand, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, busy, decided, met, health,
     health_factor,
-    fired_ago, target, shelling, shot, mended_ago, mended, died, death, dying, stance, stance_due,
+    fired_ago, target, handed, shelling, shot, mended_ago, mended, died, death, dying, stance, stance_due,
     stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, descent,
     aloft, landed, properties, airbase,
 } skip {
@@ -2057,7 +2040,7 @@ mod tests {
         let mut w = battle(&[1, 2, 3, 2, 1], rifles(5), at_war());
         // One out of the fight, to be given orders after.
         w.units[4].position = [38.0, 0.0];
-        w.organizations[4].position = [38.0, 0.0];
+        put_organization(&mut w, 4, [38.0, 0.0]);
         let mut w = with_buildings(w, &[building(20, 2, [30.0, 10.0])]);
         let to = [30.0, 30.0];
         move_to(&mut w, 1, 0, to);
@@ -2268,7 +2251,7 @@ mod tests {
         let played = format!("{}\n{}", snapshot(&battle), snapshot(&towing));
         assert_eq!(
             fingerprint(&[&battle, &towing]),
-            0xe4dd_560e_e497_5d33,
+            0x90f8_87ca_12cf_cf1a,
             "{played}"
         );
     }

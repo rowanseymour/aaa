@@ -3114,7 +3114,7 @@ mod tests {
         let mut w = lone_vehicle();
         w.pathing = pathing;
         w.units[0].stand_at([1.0, 1.0], [1.0, 0.0]);
-        w.organizations[0].position = [1.0, 1.0];
+        put_organization(&mut w, 0, [1.0, 1.0]);
         assert!(w.no_route(0, [1.0, 5.0]));
         move_to(&mut w, 7, 0, [1.0, 5.0]);
         assert!(!w.organizations[0].travelling && !w.units[0].moving());

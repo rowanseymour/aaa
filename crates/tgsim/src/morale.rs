@@ -1237,6 +1237,8 @@ mod tests {
         let top = w.pathing.size() - 1.0;
         w.units[0].position = [20.0, top];
         w.units[1].position = [20.0, top - 10.0];
+        put_organization(&mut w, 0, [20.0, top]);
+        put_organization(&mut w, 1, [20.0, top - 10.0]);
         engaged(&mut w);
         w.organizations[0].morale = 20.2;
         run(&mut w, 1.0);

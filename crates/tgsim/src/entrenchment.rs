@@ -312,7 +312,7 @@ mod tests {
             w.pathing.set(tgmap::Tile::new(10, y), tgmap::Domain::Naval);
         }
         w.units[0].position = [19.5, 10.0];
-        w.organizations[0].position = [19.5, 10.0];
+        put_organization(&mut w, 0, [19.5, 10.0]);
         run(&mut w, 31.0);
         let wade = Command::Move {
             organization: 0,

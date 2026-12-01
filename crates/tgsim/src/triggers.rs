@@ -3028,7 +3028,7 @@ mod tests {
         let fighters = vec![soldier(vec![rifle()]), soldier(vec![rifle()])];
         let mut w = battle(&[1, 2], fighters, at_war());
         w.units[1].position = [30.0, 30.0];
-        w.organizations[1].position = [30.0, 30.0];
+        crate::testing::put_organization(&mut w, 1, [30.0, 30.0]);
         w
     }
 
@@ -3152,7 +3152,7 @@ mod tests {
     fn a_trigger_moves_a_sides_things_in_an_area() {
         let mut w = among(vec![circle(7, [10.0, 10.0], 3.0)], vec![], &[]);
         w.units[1].position = [10.0, 12.0];
-        w.organizations[1].position = [10.0, 12.0];
+        crate::testing::put_organization(&mut w, 1, [10.0, 12.0]);
         w.organizations[1].owner = 2;
         w.triggers.inside = vec![vec![
             Thing::Organization(0),
@@ -3251,7 +3251,7 @@ mod tests {
         let mut w = battle(&[1, 2], fighters, at_war());
         w.organizations[1].formations[0].aggressive = false;
         w.units[1].position = [10.0, 35.0];
-        w.organizations[1].position = [10.0, 35.0];
+        crate::testing::put_organization(&mut w, 1, [10.0, 35.0]);
         let shelled = |w: &World| w.organizations[0].bombard.map(|b| b.target);
         let at = element(
             "actor_performs_command_at_location",

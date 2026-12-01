@@ -89,7 +89,7 @@ mod tests {
             at_war(),
         );
         w.units[1].position = [10.0, 40.0];
-        w.organizations[1].position = [10.0, 40.0];
+        put_organization(&mut w, 1, [10.0, 40.0]);
         w
     }
 
@@ -172,7 +172,7 @@ mod tests {
         let mut w = with_buildings(w, &[building(9, 1, [40.0, 40.0])]);
         for (r, at) in [(0, [10.0, 40.0]), (1, [70.0, 40.0])] {
             w.units[r].position = at;
-            w.organizations[r].position = at;
+            put_organization(&mut w, r, at);
         }
         for organization in 0..2 {
             let onto = Command::MoveOnto {
