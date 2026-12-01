@@ -471,8 +471,6 @@ pub struct ElementComponent {
     /// Comma separated templates of the buildings its owner needs to
     /// recruit it, read into a [`Requires`](crate::Requires).
     pub required_structures: Option<String>,
-    #[serde(default)]
-    pub required_structures_any: bool,
     /// Comma separated properties the recruiter, or for a technology its
     /// side, needs to recruit it.
     pub required_properties: Option<String>,
