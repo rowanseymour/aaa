@@ -422,6 +422,14 @@ impl World {
         }
     }
 
+    /// How fast a target is going at the moment.
+    fn moving_at(&self, t: Target) -> f32 {
+        match t {
+            Target::Unit(u) => self.units[u].speed,
+            Target::Building(_) => 0.0,
+        }
+    }
+
     /// How far a point is from a target: to a building's edge, a unit's
     /// middle.
     pub(crate) fn reach(&self, from: [f32; 2], t: Target) -> f32 {
@@ -756,9 +764,9 @@ impl World {
 
     /// The projectile `s`, of player `by`, fires with its weapon `w` at
     /// `aimed`: flying for its life if it has one, else from `s` to where it
-    /// aims at its speed, and aimed ahead of a moving target by as far as
-    /// it moves in that time. Heights aren't simulated, so distances are
-    /// across the ground.
+    /// aims at its speed, or a bomb at the speed of what drops it, and
+    /// aimed ahead of a moving target by as far as it moves in that time.
+    /// Heights aren't simulated, so distances are across the ground.
     fn launch(
         &self,
         s: Target,
@@ -769,9 +777,13 @@ impl World {
         aimed: Aimed,
     ) -> Projectile {
         let aim = self.aimed_point(aimed);
-        let seconds = match (flight.life > 0.0, flight.speed > 0.0) {
+        let speed = match flight.kind {
+            tgmap::FlightKind::Bomb => self.moving_at(s),
+            _ => flight.speed,
+        };
+        let seconds = match (flight.life > 0.0, speed > 0.0) {
             (true, _) => flight.life,
-            (false, true) => distance(self.position(s), aim) / flight.speed,
+            (false, true) => distance(self.position(s), aim) / speed,
             (false, false) => 0.0,
         };
         let velocity = aimed.thing().map_or([0.0; 2], |t| self.velocity(t));
@@ -1484,6 +1496,32 @@ mod tests {
         run(&mut w, 0.6);
         assert_eq!(w.units[0].health, 70.0);
         assert_eq!(w.landings.len(), 2);
+    }
+
+    #[test]
+    fn bombs_fall_at_the_speed_of_what_drops_them() {
+        let flight = tgmap::Flight {
+            kind: tgmap::FlightKind::Bomb,
+            speed: 25.0,
+            life: 0.0,
+        };
+        let bomb = Weapon {
+            flight: Some(flight),
+            ..rifle(12.0, 30.0)
+        };
+        let mut w = battle(&[1, 2], vec![soldier(vec![bomb.clone()])], at_war());
+        // 10 to the spot at 5 a second, not the bomb's own 25.
+        w.units[0].speed = 5.0;
+        let aimed = Aimed::Ground([10.0, 20.0]);
+        let dropped = w.launch(Target::Unit(0), 1, 0, &bomb, flight, aimed);
+        assert_eq!(dropped.lands, w.ticks + ticks_in(2.0));
+        // A shell flies at its own speed, whatever its firer's.
+        let shell = tgmap::Flight {
+            kind: tgmap::FlightKind::Lob,
+            ..flight
+        };
+        let fired = w.launch(Target::Unit(0), 1, 0, &bomb, shell, aimed);
+        assert_eq!(fired.lands, w.ticks + ticks_in(0.4));
     }
 
     #[test]
