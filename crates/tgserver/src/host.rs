@@ -34,6 +34,10 @@ const HEARD_A_TURN: usize = 64;
 /// to.
 pub(crate) const GREETED: usize = 32;
 
+/// How long one greeted has to ask to come in, which a machine does as
+/// soon as it's connected, before it's let go to make room.
+pub(crate) const JOINING: Duration = Duration::from_secs(10);
+
 /// The longest message taken from a client, in bytes, which is well over
 /// what anything it has to say comes to. A longer one is taken as
 /// nonsense, so that what every copy of the match keeps of it is small.
@@ -48,6 +52,10 @@ const HELD_LONGEST: usize = 64 * 1024;
 /// message a link takes: more go over several, all but the last playing
 /// no tick, which comes to the same.
 const STEP_LONGEST: usize = 256 * 1024;
+
+/// The most characters in what a client names its machine's computer
+/// player, well over any profile's name, numbered.
+const COMPUTER_NAME_LONGEST: usize = 64;
 
 /// How long a client playing the match goes unheard from before it holds
 /// the match.
@@ -76,7 +84,7 @@ pub struct Host<L> {
     schedule: Schedule,
     clients: Vec<Seat<L>>,
     /// Links to those that have yet to ask to be let in.
-    greeted: Vec<L>,
+    greeted: Vec<(L, Instant)>,
     /// What the next client let in is known as.
     next: u32,
     /// How many clients it's to have before the match begins, and the
@@ -251,10 +259,11 @@ pub fn refuse(link: &mut impl Link, refusal: Refusal) {
 }
 
 /// Keeps `link` among those `greeted` that have yet to ask to come in,
-/// unless there are as many as are kept, when it's refused.
-pub(crate) fn greet<L: Link>(greeted: &mut Vec<L>, mut link: L) {
+/// with when it came, `now`, unless there are as many as are kept, when
+/// it's refused.
+pub(crate) fn greet<L: Link>(greeted: &mut Vec<(L, Instant)>, mut link: L, now: Instant) {
     match greeted.len() < GREETED {
-        true => greeted.push(link),
+        true => greeted.push((link, now)),
         false => refuse(&mut link, Refusal::Full),
     }
 }
@@ -554,7 +563,7 @@ impl<L: Link> Host<L> {
     /// goes.
     pub fn admit_running(
         &mut self,
-        mut link: L,
+        link: L,
         mut players: Vec<u32>,
         mut computers: Vec<u32>,
         name: &str,
@@ -564,8 +573,21 @@ impl<L: Link> Host<L> {
         computers.sort_unstable();
         computers.dedup();
         computers.retain(|p| !players.contains(p));
+        self.admit_named(link, players, computers, crate::name(name))
+    }
+
+    /// As [`Host::admit_running`], for a person going by `name`, made
+    /// already: as a lobby has it, numbered perhaps past what's typed, so
+    /// not cut again. None for one with no name.
+    pub(crate) fn admit_named(
+        &mut self,
+        mut link: L,
+        players: Vec<u32>,
+        computers: Vec<u32>,
+        name: Option<String>,
+    ) -> Result<u32, Refusal> {
         let taken = |name: &str| self.client_named(name);
-        let name = crate::name(name).map(|n| crate::unique(&n, &self.naming.numbered, taken));
+        let name = name.map(|n| crate::unique(&n, &self.naming.numbered, taken));
         // Its name is what it asked with, so it didn't ask with a message.
         let refused = (self.refuses(&players, &computers))
             .or_else(|| name.is_none().then_some(Refusal::Lost))
@@ -635,19 +657,21 @@ impl<L: Link> Host<L> {
     /// Takes a link to a client that has yet to say what it wants, which
     /// [`Host::seat`] lets in once it has.
     pub fn greet(&mut self, link: L) {
-        greet(&mut self.greeted, link);
+        greet(&mut self.greeted, link, self.clock.now());
     }
 
     /// Lets in the clients greeted that have since asked to join, each as
     /// [`Host::admit`] would, returning what became of each that asked.
     pub fn seat(&mut self) -> Vec<Result<u32, Refusal>> {
         let mut seated = Vec::new();
-        for mut link in std::mem::take(&mut self.greeted) {
+        let now = self.clock.now();
+        for (mut link, at) in std::mem::take(&mut self.greeted) {
             let asked = match link.receive() {
-                Ok(None) if !self.begun => {
-                    self.greeted.push(link);
+                Ok(None) if !self.begun && now < at + JOINING => {
+                    self.greeted.push((link, at));
                     continue;
                 }
+                Ok(None) if !self.begun => Err(Refusal::Lost),
                 // Too late to ask, as it's told on not being let in.
                 Ok(None) => Ok((Vec::new(), String::new())),
                 Ok(Some(message)) => joining(&message).and_then(|j| {
@@ -779,6 +803,33 @@ impl<L: Link> Host<L> {
             || (self.naming.computers.iter()).any(|(p, c)| c == name && !played(p))
     }
 
+    /// What a client `asked`, after `before` this turn: as asked, but for
+    /// naming its machine's computer player, which is made unlike anyone
+    /// else's name in the match as the host's own are, and dropped where
+    /// it's been named already or the name isn't one.
+    fn name_computer(
+        &mut self,
+        asked: (Option<u32>, Action),
+        before: &[(Option<u32>, Action)],
+    ) -> Option<(Option<u32>, Action)> {
+        let (client, Action::NameComputer { player, name }) = asked else {
+            return Some(asked);
+        };
+        let naming = |(_, a): &(_, Action)| matches!(a, Action::NameComputer { player: p, .. } if *p == player);
+        let named = self.world.sides.computers.contains_key(&player)
+            || self.put_off.iter().chain(before).any(naming);
+        let fit = !name.trim().is_empty()
+            && !name.chars().any(char::is_control)
+            && name.chars().count() <= COMPUTER_NAME_LONGEST;
+        if named || !fit {
+            return None;
+        }
+        // What the host would have named it is moot.
+        self.profile_names.remove(&player);
+        let name = crate::unique(&name, &self.naming.numbered, |n| self.named(n));
+        Some((client, Action::NameComputer { player, name }))
+    }
+
     /// Whether a client goes by `name`.
     fn client_named(&self, name: &str) -> bool {
         self.clients.iter().any(|c| c.name == name)
@@ -889,7 +940,10 @@ impl<L: Link> Host<L> {
         }
         self.begun |= play;
         let mut heard = self.hear();
-        actions.append(&mut heard.actions);
+        for asked in std::mem::take(&mut heard.actions) {
+            let asked = self.name_computer(asked, &actions);
+            actions.extend(asked);
+        }
         let mut events = Vec::new();
         for (client, step) in heard.diverged {
             events.push(Event::Diverged { client, step });
@@ -1094,11 +1148,10 @@ impl<L: Link> Host<L> {
         let needed = self.kicks_needed();
         for (voter, target, vote) in kicks {
             let sided = |id| self.clients.iter().find(|c| c.id == id && c.sided());
-            // Whoever runs the host is there for good: kicking it would
-            // leave everyone else's match with nobody to play it on.
-            let can = voter != target
-                && sided(voter).is_some()
-                && sided(target).is_some_and(|t| !t.trusted);
+            // Anyone may vote, but only those with a side count. Whoever
+            // runs the host is there for good: kicking it would leave
+            // everyone else's match with nobody to play it on.
+            let can = voter != target && sided(target).is_some_and(|t| !t.trusted);
             if !can {
                 continue;
             }
@@ -1651,7 +1704,8 @@ mod tests {
             votes,
             needed: 2,
         };
-        // Only those with players vote, and not for kicking themselves.
+        // Nobody votes for kicking themselves, and anyone without a
+        // player may vote, but their vote doesn't count.
         clients[3].kick(3, true).unwrap();
         clients[2].kick(3, true).unwrap();
         clients[0].kick(3, true).unwrap();
@@ -1659,7 +1713,8 @@ mod tests {
         clients[0].kick(3, false).unwrap();
         play(&mut host, &mut clients, 1);
         for c in &mut clients {
-            assert_eq!(c.take_kicking(), [vote(1, true, 1), vote(1, false, 0)]);
+            let votes = [vote(1, true, 1), vote(1, false, 0), vote(4, true, 0)];
+            assert_eq!(c.take_kicking(), votes);
         }
         clients[0].kick(3, true).unwrap();
         clients[1].kick(3, true).unwrap();
@@ -2694,6 +2749,35 @@ mod tests {
             ]
         );
         assert_eq!(clients[0].world().hash(), host.world().hash());
+    }
+
+    #[test]
+    fn a_computer_player_a_client_names_is_named_once_unlike_anyone_else() {
+        let mut host = Host::new(setup(), fresh());
+        marching(&mut host);
+        host.profile_names.insert(4, "Kesselring AI".into());
+        let (ours, mut theirs) = pair();
+        host.admit_running(ours, vec![3], vec![2], "Kesselring")
+            .unwrap();
+        welcome(&mut theirs).unwrap().unwrap();
+        let mut clients = vec![
+            running(&mut host, &[1], &[]),
+            Copy {
+                client: Client::new(theirs),
+                world: fresh(),
+            },
+        ];
+        // What's no name is dropped, and once named, it stays so.
+        let long = "a".repeat(COMPUTER_NAME_LONGEST + 1);
+        for name in [" ", "Zhukov\u{7}", &long, "Kesselring AI", "Konev AI"] {
+            let name = name.to_string();
+            clients[1]
+                .ask(Action::NameComputer { player: 2, name })
+                .unwrap();
+        }
+        play(&mut host, &mut clients, 1);
+        let named = host.world().sides.computers.get(&2);
+        assert_eq!(named.map(String::as_str), Some("Kesselring AI (1)"));
     }
 
     #[test]
