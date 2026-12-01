@@ -1039,11 +1039,11 @@ text = '''
 
 [[topic.rule]]
 id = "who-takes-order"
-tags = ["code", "guess"]
+tags = ["code"]
 text = '''
 Who takes the order:
 - A regiment takes it as a regiment, as a person's order to it.
-- A unit named alone, one in a regiment included, takes it itself; its regiment isn't ordered. A move sends it off on its own, out of formation, under the same rules as a unit moved by `kingdom_actors_in_area_move_to_location` (below): it may give up and go back to its regiment. An attack or bombard order sends it after the target on its own. A unit doesn't take up `guard`. What it does instead is open.
+- A unit named alone, one in a regiment included, takes it itself; its regiment isn't ordered. What one of a regiment's units does with it is under [A regiment's unit ordered alone](#a-regiments-unit-ordered-alone). A unit refuses `guard`, and carries on as it was.
 - A building, or any other thing that can't take orders of that kind, refuses it, except that an order a settlement's central building can't take passes to its settlement. Nothing in a settlement is known to take the commands triggers use, so the end is the same.
 '''
 
@@ -1123,6 +1123,90 @@ text = '''`actor_performs_animation` (`ma_actor`, `ma_animation`): the thing pla
 id = "ability-used-by-kingdom"
 tags = ["code", "guess"]
 text = '''`ability_used_by_kingdom_from_location_at_location` (`ma_ability`, `ma_kingdom`, `ma_location` from, `ma_location` at): the side uses that special operation (`v_weapons`) at the second place, as if from the first, without paying for it or waiting for its recharge; nothing happens if the place is out of its range. Only operations aimed at an area work.'''
+
+[[topic]]
+title = "A regiment's unit ordered alone"
+under = "Orders"
+intro = '''What one unit of a regiment does with an order meant for it alone, from `actor_performs_command_on_actor` or `actor_performs_command_at_location`. A move is under `kingdom_actors_in_area_move_to_location` (above): the unit sets off alone, and may give up and go back to its regiment.'''
+
+[[topic.rule]]
+id = "member-attacks-thing"
+tags = ["code"]
+text = '''`kill` on an enemy unit or building the unit can attack (one of its abilities' `targets` match it): the unit leaves its formation and goes after that very thing alone, closing until an ability reaches and firing as any unit fires at its target ([combat](combat.toml#choosing-an-ability)), following it as it moves. A unit of an enemy regiment is the target itself; the rest of its regiment isn't.'''
+
+[[topic.rule]]
+id = "member-attack-no-give-up"
+tags = ["code"]
+text = '''No distance ends it: the `MoverDetachedSecondsUntilReattach` give-up of a unit moved alone doesn't apply, so it follows the target however far from its regiment that takes it. Losing sight of the target doesn't end it either.'''
+
+[[topic.rule]]
+id = "member-attack-other-enemies"
+tags = ["code"]
+text = '''It leaves other enemies alone, except as an engaged unit changes target ([combat](combat.toml#early-target-change)): an enemy that hits it from within its regiment's `operational_range` (measured from the regiment), or one it runs into on its way that is nearer than its target, becomes its target if its abilities rate better against it. Hits from beyond that range are ignored. The new target is attacked under the same order.'''
+
+[[topic.rule]]
+id = "member-attack-joins-regiment-fight"
+tags = ["code"]
+text = '''If its regiment becomes engaged meanwhile, the unit is drawn into that fight within about a second, as any of the regiment's units not fighting for it ([combat](combat.toml#regiment-handed-target)): its own order is over, and from then on it fights and goes back to its place as the regiment's other units do.'''
+
+[[topic.rule]]
+id = "member-attacks-regiment"
+tags = ["code"]
+text = '''
+`kill` on a regiment (rather than one of its units): the unit fights as if its own regiment were engaged, picking its targets as an engaged unit does ([combat](combat.toml#picking-targets)), among enemies within its regiment's `operational_range` of the regiment's position.
+- The named regiment gets no preference over other enemies there, and if it's beyond that range the unit doesn't go after it at all. While its own regiment isn't engaged with the named regiment, the unit picks afresh every time it decides rather than sticking with a target.
+- With nothing to pick it goes to its place in the formation and waits there, taking on whatever enemy comes within that range.
+- This holds whatever regiment is named, its own side's or an ally's included. It doesn't end when the named regiment dies, only with the unit's or its regiment's next order. A unit that can't move refuses it.
+'''
+
+[[topic.rule]]
+id = "member-cant-attack"
+tags = ["code"]
+text = '''`kill` on a unit or building the unit can't attack (its own side's, an ally's, a neutral's, or one none of its abilities can hit): it moves onto the thing instead, as a move of its own, under the same give-up rule as a unit moved alone. A unit that can't move refuses it.'''
+
+[[topic.rule]]
+id = "member-kill-bombards"
+tags = ["code"]
+text = '''A unit that can bombard ([combat](combat.toml#who-can-bombard)) takes `kill` on any thing as `bombard` on it (below), even if it has other weapons; if it refuses the bombard, it moves onto the thing as above.'''
+
+[[topic.rule]]
+id = "member-kill-place"
+tags = ["code"]
+text = '''`kill` at a place: a unit that can bombard bombards the place (below). Any other unit just moves there, as `actor_moves_to_location` would send it, under the same give-up rule; it doesn't attack the ground as a regiment does.'''
+
+[[topic.rule]]
+id = "member-bombards"
+tags = ["code"]
+text = '''`bombard` on a thing or at a place: the unit carries it out as one of a bombarding regiment's units does ([combat](combat.toml#carrying-it-out)): it drives towards the spot the order remembered (where the thing was when ordered) or the place until it's in reach, stops, and fires only its bombarding abilities, at a regiment's nearest thing when the target is a regiment. It's taken or refused as for a regiment ([combat](combat.toml#taking-the-order)), judged on this unit alone; a unit with no bombarding ability refuses it and carries on as it was. The effect succeeds either way.'''
+
+[[topic.rule]]
+id = "member-bombard-end"
+tags = ["code"]
+text = '''
+It ends:
+- on a thing, as a regiment's bombardment does ([combat](combat.toml#when-it-stops)), except that a moving thing lost in fog ends it with no message;
+- when the unit reaches the remembered spot with the thing still out of reach: no regiment sends it on, so it stops there;
+- when it can't find a way, or can't move and is out of reach.
+
+At a place it never ends by itself. No distance from its regiment ends it (no `MoverDetachedSecondsUntilReattach` give-up), and its regiment's fights don't draw it away.
+'''
+
+[[topic.rule]]
+id = "member-order-ends"
+tags = ["code"]
+text = '''When its own attack or bombard order ends (the target dead, no longer an enemy or no longer to be bombarded, gone, or out of its way's reach), a unit still with its regiment (its leader, or inside the regiment's control zone, as [supply](supply.toml#member-with-regiment) has it) stands where it is. One outside heads back to the regiment, out of formation, and stands as soon as it's inside the control zone. It doesn't go back to its place in the formation by itself; the regiment's next order puts it there.'''
+
+[[topic.rule]]
+id = "member-order-replaced"
+tags = ["code"]
+text = '''
+Its regiment's own next order replaces the unit's, as it does a unit's own move:
+- a move or an attack hands every member its place on the regiment's route ([movement](movement.toml#members-routes));
+- a stop sends every member to its place in the formation;
+- a bombard re-orders its bombarding units each second and sends the others to their places.
+
+A regiment already moving when the unit was ordered takes it back only when the unit comes back inside its control zone after leaving it ([movement](movement.toml#joining-member-route)). An idle regiment leaves it be.
+'''
 
 [[topic]]
 title = "Locking"
@@ -1222,11 +1306,6 @@ text = '''The rest are listed by name, not yet specified.'''
 id = "unspecified-element-names"
 tags = []
 text = '''`actor_performs_command_with_actor_data_at_location`, `actor_teleports_to_location`, `fog_restored_in_area`, `global_toggle_fidgets`, `kingdom_actors_in_area_teleport_to_location`, `play_game_music`, `play_music`, `stop_music`, `vfx_on_actor`.'''
-
-[[open]]
-q = '''What a unit named alone does with a `guard` order, which it doesn't take up, and whether an attack order takes it back to its regiment as a move does.'''
-by = "implementer"
-asked = 2026-11-22
 
 [[open]]
 q = '''What a person's group does with one of its regiments that a trigger has ordered.'''

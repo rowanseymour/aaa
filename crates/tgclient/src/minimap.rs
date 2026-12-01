@@ -578,9 +578,7 @@ fn take_marks(
     for (u, unit) in sim.units.iter().enumerate().filter(shown) {
         let organization = &sim.organizations[unit.organization];
         let own = mine(organization.owner);
-        // Its regiment's engagement, or its own: engaged or under siege.
-        let fighting =
-            !organization.engaged.is_empty() || sim.unit_engaged(u) || unit.besieged.is_some();
+        let fighting = fighting(sim, u);
         let picked = own && selected.0.contains(&unit.organization);
         let rgb = match picked {
             true => colours.selected,
@@ -592,6 +590,14 @@ fn take_marks(
             .push((to_px(unit.position), picked, Ink { rgb, warning }));
     }
     marks
+}
+
+/// Whether the unit at `u` is in a fight, which its mark blinks for: its
+/// regiment's engagement or its own target, or a siege.
+fn fighting(sim: &tgsim::World, u: usize) -> bool {
+    let unit = &sim.units[u];
+    let organization = &sim.organizations[unit.organization];
+    !organization.engaged.is_empty() || sim.unit_engaged(u) || unit.besieged.is_some()
 }
 
 /// Draws the marks from the lowest rank up: units' dots edged in black,
@@ -950,6 +956,21 @@ mod tests {
         assert_eq!(calm.now(true), [1; 3]);
         assert_eq!(fought.now(true), [2; 3]);
         assert_eq!(fought.now(false), [1; 3]);
+    }
+
+    #[test]
+    fn units_blink_in_their_regiments_fight_or_their_own() {
+        let mut sim = crate::orders::testing::fresh();
+        assert!(!fighting(&sim, 0));
+        // A target of its own, outside any engagement of its regiment's.
+        sim.units[0].target = Some(tgsim::Target::Unit(1));
+        assert!(sim.organizations[0].engaged.is_empty());
+        assert!(fighting(&sim, 0));
+        sim.units[0].target = None;
+        sim.organizations[0]
+            .engaged
+            .push(tgsim::Piece::Organization(1));
+        assert!(fighting(&sim, 0));
     }
 
     #[test]

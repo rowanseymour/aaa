@@ -613,7 +613,10 @@ fn start_search(browser: &mut Browser, keeps: bool) {
 /// Gathers the answers to the search under way, ending it once it's had
 /// time to hear them all, and searches again a while after.
 fn search(mut browser: ResMut<Browser>, joining: Option<Res<Joining>>) {
-    let Some(search) = browser.search.as_mut() else {
+    // Polled without marking the browser changed, as the list is rebuilt
+    // whenever it is, and a row rebuilt between press and release can't be
+    // clicked.
+    let Some(search) = browser.bypass_change_detection().search.as_mut() else {
         let due = browser.ended.is_some_and(|e| e.elapsed() >= SEARCH_AGAIN);
         if due && joining.is_none() {
             start_search(&mut browser, true);
@@ -622,6 +625,9 @@ fn search(mut browser: ResMut<Browser>, joining: Option<Res<Joining>>) {
     };
     let found = search.found();
     let over = search.age() >= SEARCHING;
+    if found.is_empty() && !over {
+        return;
+    }
     for game in found {
         if game.advert.most == 0 {
             continue;

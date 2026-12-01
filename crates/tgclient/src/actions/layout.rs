@@ -741,6 +741,24 @@ mod tests {
     }
 
     #[test]
+    fn hq_attach_shows_while_an_hq_takes_the_kind_and_greys_with_no_free_place() {
+        let i = ORDERS
+            .iter()
+            .position(|(id, _)| *id == "hq_attach")
+            .unwrap();
+        let w = crate::orders::testing::with_hq(0);
+        assert!(offered(&w, Some(1), &[0], GameHas::default(), None)[i]);
+        assert!(!can(&w, Some(1), Give::Attach, 0));
+        let mut w = crate::orders::testing::with_hq(1);
+        assert!(can(&w, Some(1), Give::Attach, 0));
+        // Attached, its own HQ is no HQ to go to.
+        w.apply(1, tgsim::Command::Attach { organization: 0 })
+            .unwrap();
+        assert!(offered(&w, Some(1), &[0], GameHas::default(), None)[i]);
+        assert!(!can(&w, Some(1), Give::Attach, 0));
+    }
+
+    #[test]
     fn what_the_data_offers_only_alone_shows_only_with_one_selected() {
         let w = crate::orders::testing::fresh();
         let mut has = GameHas::default();

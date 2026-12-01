@@ -1147,6 +1147,8 @@ pub fn choose(
                     && was.slots == now.slots
                     && was.banners == now.banners
                     && was.stockpile == now.stockpile
+                    && was.members == now.members
+                    && was.seen_as == now.seen_as
             }
             _ => false,
         };
@@ -3230,6 +3232,27 @@ mod tests {
         assert_eq!(building_state(&sim, 0), "construction");
         sim.buildings[0].besieged = Some(u64::MAX);
         assert_eq!(building_state(&sim, 0), "under_siege");
+    }
+
+    #[test]
+    fn an_hq_place_held_by_a_transport_selects_the_transport() {
+        let mut app = App::new();
+        let hook = |mut commands: Commands| {
+            for (i, holding) in [
+                Holding::Flown(None, 0, Some(3)),
+                Holding::Flown(None, 1, None),
+            ]
+            .iter()
+            .enumerate()
+            {
+                holding.hook(&mut commands.spawn_empty(), i);
+            }
+        };
+        app.add_systems(Update, hook);
+        app.update();
+        let world = app.world_mut();
+        let picks: Vec<usize> = (world.query::<&Pick>().iter(world)).map(|p| p.0).collect();
+        assert_eq!(picks, [3]);
     }
 
     #[test]

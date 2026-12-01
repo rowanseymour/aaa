@@ -1,6 +1,7 @@
 //! Units moving: finding their way, driving each leg and keeping their
 //! places in their organization's formation.
 
+use std::collections::BTreeMap;
 use std::f32::consts::FRAC_PI_4;
 
 use tgmap::pathing::CELL_SIZE;
@@ -640,10 +641,14 @@ impl World {
     /// faces along the leg its leader is on.
     pub(crate) fn take_places(&mut self, organization: usize) {
         self.organizations[organization].hand_out = false;
-        // The regiment's own move replaces its members'.
+        // The regiment's own move replaces its members' moves; what else
+        // they were ordered alone its next order ends.
         for &u in &self.organizations[organization].units {
             self.units[u].astray = None;
         }
+        let errands: Vec<usize> = (self.organizations[organization].units.iter().copied())
+            .filter(|&u| self.units[u].errand.is_some())
+            .collect();
         let r = &self.organizations[organization];
         let exact = self.exact_move(organization);
         let leader = self.pacer_unit(organization).filter(|_| r.travelling);
@@ -705,7 +710,7 @@ impl World {
             }
         }
         for (u, place) in places {
-            if !self.units[u].alive() || lead.is_some_and(|(l, _)| l == u) {
+            if !self.units[u].alive() || lead.is_some_and(|(l, _)| l == u) || errands.contains(&u) {
                 continue;
             }
             match (lead, route.points.is_empty()) {
@@ -743,7 +748,11 @@ impl World {
         let turn = turn && !self.lone(r);
         for (u, place) in self.formation_places(r) {
             let unit = &self.units[u];
-            if !unit.alive() || unit.closing.is_some() || unit.astray.is_some() {
+            if !unit.alive()
+                || unit.closing.is_some()
+                || unit.astray.is_some()
+                || unit.errand.is_some()
+            {
                 continue;
             }
             match !arrived && within(unit.position, place, ARRIVAL_REACH) {
@@ -780,6 +789,7 @@ impl World {
             if unit.alive()
                 && unit.closing.is_none()
                 && unit.astray.is_none()
+                && unit.errand.is_none()
                 && !within(unit.position, place, ARRIVAL_REACH)
             {
                 self.take_place(u, place, facing, exact);
@@ -852,10 +862,26 @@ impl World {
             let route = organization.route.clone();
             for (u, place) in self.destination_places(r) {
                 let unit = &self.units[u];
-                if u == l || !unit.alive() || unit.closing.is_some() || unit.astray.is_some() {
+                if u == l || !unit.alive() || unit.astray.is_some() {
                     continue;
                 }
                 let inside = zone.holds(unit.position);
+                // One on an order of its own it takes back only once it's
+                // come back inside after leaving.
+                if unit.errand.is_some() {
+                    let back = inside && unit.with == Some(false);
+                    self.units[u].with = Some(inside);
+                    if back && !route.is_empty() {
+                        let unit = &mut self.units[u];
+                        (unit.errand, unit.closing, unit.shelling) = (None, None, None);
+                        unit.target = None;
+                        self.take_copy(r, l, u, &route, (place, exact));
+                    }
+                    continue;
+                }
+                if unit.closing.is_some() {
+                    continue;
+                }
                 let due = match unit.with {
                     None => true,
                     Some(was) => inside && !was,
@@ -1653,6 +1679,8 @@ impl World {
             .map(|r| self.handed_speed(r))
             .collect();
         self.keep_places(&tops);
+        // Members judged with their regiments this tick share its zone.
+        let mut zones = BTreeMap::new();
         for u in 0..self.units.len() {
             let limit = self.speed_limit(u).unwrap_or(f32::INFINITY);
             let r = self.units[u].organization;
@@ -1665,17 +1693,18 @@ impl World {
                 continue;
             }
             // One waiting for the rest of its group stands, not turning.
-            if waiting[r] && unit.astray.is_none() {
+            if waiting[r] && unit.astray.is_none() && unit.errand.is_none() {
                 unit.speed = 0.0;
                 continue;
             }
-            let top = match (unit.returning, unit.astray) {
-                (true, _) => self.rules.catchup_speed * own,
-                (false, Some(astray)) => astray.pace * own,
-                (false, None) => tops[r],
+            let top = match (unit.returning, unit.astray, unit.errand) {
+                (true, _, _) => self.rules.catchup_speed * own,
+                (false, Some(astray), _) => astray.pace * own,
+                (false, None, Some(_)) => own,
+                (false, None, None) => tops[r],
             };
-            // One on a move of its own arrives as it came.
-            let alone = alone || unit.astray.is_some();
+            // One on an order of its own arrives as it came.
+            let alone = alone || unit.astray.is_some() || unit.errand.is_some();
             let reach = self.rules.leg_reach;
             if unit.look == 0 {
                 unit.take_leg(reach);
@@ -1685,11 +1714,20 @@ impl World {
                 self.units[u].look = self.look_ticks(u, straight);
             }
             let unit = &mut self.units[u];
+            let moving = !unit.path.is_empty();
             if unit.drive(top.min(limit), own, reach) {
                 self.think(u);
+                // A straggler counts as back from its first look inside,
+                // not only once it stops.
+                if self.units[u].returning {
+                    self.judge_with(u, &mut zones);
+                }
             }
             self.end_area_stage(u);
             self.arrive_or_try_again(u, (!alone).then_some(facing));
+            if moving && self.units[u].path.is_empty() {
+                self.judge_with(u, &mut zones);
+            }
             let unit = &mut self.units[u];
             if let Some(t) = &mut unit.trailer {
                 t.follow(unit.position, unit.facing);

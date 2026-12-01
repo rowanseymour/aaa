@@ -768,8 +768,14 @@ pub struct Unit {
     /// Whether it was inside its moving regiment's control zone when the
     /// regiment last looked; `None` for one that's joined since.
     with: Option<bool>,
+    /// Whether it was with its organization for supply as of its last
+    /// look; `None` until it's had one.
+    judged_with: Option<bool>,
     /// The move of its own it's on, out of its regiment's formation.
     pub(crate) astray: Option<crate::astray::Astray>,
+    /// The order other than a move it's carrying out on its own, out of
+    /// its regiment's formation.
+    pub(crate) errand: Option<crate::astray::Errand>,
     /// Whether it's making its way back to its moving regiment after
     /// being cut off from it, which it does at its catch-up speed until
     /// it's handed another.
@@ -1628,6 +1634,7 @@ impl World {
         self.keep_banners();
         self.keep_routes();
         self.keep_astray();
+        self.keep_errands();
         self.stand();
         self.notice();
         let fired_on = self.fight();
@@ -1823,7 +1830,7 @@ digest!(Leg {
 
 digest!(Unit {
     id, template, organization, position, previous, facing, end_facing, path, from, leg, goal,
-    exact, ways, look, speed, pace, detour, straight, stage, sources, with, astray, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, busy, decided, met, health,
+    exact, ways, look, speed, pace, detour, straight, stage, sources, with, judged_with, astray, errand, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, busy, decided, met, health,
     health_factor,
     fired_ago, target, shelling, shot, mended_ago, mended, died, death, dying, stance, stance_due,
     stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, descent,

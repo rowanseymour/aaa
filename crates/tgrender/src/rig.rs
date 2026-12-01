@@ -519,14 +519,24 @@ impl Nodes {
             return None;
         }
         let keys = kf.get_as::<nif::TextKeys>(sequence.text_keys);
-        let time = |text: &str| keys?.keys.iter().find(|k| k.text == text).map(|k| k.time);
+        // Some files pad the key's text with a trailing space.
+        let time = |text: &str| {
+            let key = keys?.keys.iter().find(|k| k.text.trim() == text);
+            key.map(|k| k.time)
+        };
         let span = match (time("start"), time("end")) {
             (Some(start), Some(end)) if end > start => end - start,
-            _ => length,
+            _ => (channels.iter())
+                .map(|c| c.controller.stop - c.controller.start)
+                .fold(0.0, f32::max),
         };
         Some(Clip {
             channels,
-            speed: if length > 0.0 { span / length } else { 1.0 },
+            speed: if length > 0.0 && span > 0.0 {
+                span / length
+            } else {
+                1.0
+            },
             length,
         })
     }
@@ -717,7 +727,8 @@ pub struct Playing {
     once: Option<Once>,
     /// Seconds of animation per second played.
     pub(crate) rate: f32,
-    /// It's dead with no death of its own to play, so lies as it stood.
+    /// It's dead with no death of its own to play, so holds whatever it
+    /// was showing.
     held: bool,
     /// The look it plays the animations of, as an index into
     /// [`Rig::looks`]; `None` for its plain look.
@@ -797,7 +808,7 @@ impl Playing {
         let Some(clip) = set_of(&self.rig, self.look).ability(ids) else {
             return false;
         };
-        if self.dying() {
+        if self.dying() || self.held {
             return false;
         }
         self.once = Some(Once::start(clip));
@@ -813,14 +824,14 @@ impl Playing {
         let set = set_of(&self.rig, self.look);
         match ids.and_then(|ids| set.death(ids)) {
             Some(clip) => self.once = Some(Once::start(clip)),
-            None => (self.once, self.moving, self.held) = (None, None, true),
+            None => self.held = true,
         }
     }
 
     /// Back from its death to idling, for one that's been replaced.
     pub fn revive(&mut self) {
         if self.dying() || self.held {
-            self.once = None;
+            (self.once, self.moving) = (None, None);
             self.time = 0.0;
             self.held = false;
         }
@@ -860,6 +871,9 @@ impl Playing {
     /// Switches between idling and moving at `speed`, for rigs with a
     /// moving animation.
     pub fn set_moving(&mut self, speed: Option<f32>) {
+        if self.held {
+            return;
+        }
         let speed = speed.filter(|_| set_of(&self.rig, self.look).moving.is_some());
         if speed.is_some() != self.moving.is_some() {
             self.time = 0.0;
@@ -882,7 +896,7 @@ pub fn play(
             false => time.delta_secs() * p.rate,
         };
         let set = set_of(&p.rig, p.look);
-        if let Some(once) = &mut p.once {
+        if let Some(once) = p.once.as_mut().filter(|_| !p.held) {
             once.time += dt;
             let ended = once.time >= set.once(once.clip).length;
             if ended && matches!(once.clip, OnceClip::Ability(_)) {

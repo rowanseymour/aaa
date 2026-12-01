@@ -4,6 +4,7 @@
 use tgmap::pathing::CELL_SIZE;
 use tgmap::{Tile, Zone};
 
+use crate::astray::Errand;
 use crate::supply::on_beat;
 use crate::{
     CONTACT, Order, PURSUIT_DRIFT, Piece, Relation, SECOND, Step, TICK, Target, Unreached, World,
@@ -234,6 +235,11 @@ impl World {
                 // Only looked at, so the match's chances are left as they are.
                 if self.decide_attack(u, &mut self.rng.clone()).is_some() {
                     self.units[u].halt();
+                    continue;
+                }
+                // Ordered alone after it, its order's over.
+                if let Some(Errand::Attack(_)) = self.units[u].errand {
+                    self.end_errand(u);
                     continue;
                 }
                 let place = self.formation_places(r).into_iter().find(|&(v, _)| v == u);

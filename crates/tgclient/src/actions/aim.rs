@@ -176,7 +176,7 @@ fn flare(
 pub fn aim(
     (buttons, keys): (Res<ButtonInput<MouseButton>>, Res<ButtonInput<KeyCode>>),
     pointer: crate::pointing::Pointer,
-    scenery: Res<crate::banners::Scenery>,
+    (scenery, fog): (Res<crate::banners::Scenery>, Option<Res<crate::fog::Fog>>),
     loaded: Res<Loaded>,
     local: Res<Local>,
     (selected, chosen, groups, aimed_for): (
@@ -236,7 +236,7 @@ pub fn aim(
     let aimed = match *page {
         Page::Delivering(i) => giving.deliver(chosen.0, i, at),
         Page::Flaring(i, target) => {
-            let focus = clicked(&giving, &pointer, &scenery, *focus, at);
+            let focus = clicked(&giving, &pointer, &scenery, fog.as_deref(), *focus, at);
             if let Some(command) = menus.team.get(i) {
                 flare(
                     giving.sim,
@@ -252,7 +252,7 @@ pub fn aim(
             Aimed::Done
         }
         Page::AirAttack => {
-            let focus = clicked(&giving, &pointer, &scenery, *focus, at);
+            let focus = clicked(&giving, &pointer, &scenery, fog.as_deref(), *focus, at);
             if let Some(b) = chosen.0 {
                 air_attack(
                     giving.sim,
@@ -284,7 +284,7 @@ pub fn aim(
             Aimed::Done
         }
         Page::Aiming(aim) => {
-            let focus = clicked(&giving, &pointer, &scenery, *focus, at);
+            let focus = clicked(&giving, &pointer, &scenery, fog.as_deref(), *focus, at);
             let given = aimed_for.given(&selected.0);
             // On the ground, a move or guard waits for the button to be
             // let go, facing along any drag.
@@ -328,6 +328,7 @@ fn clicked(
     giving: &Giving,
     pointer: &crate::pointing::Pointer,
     scenery: &crate::banners::Scenery,
+    fog: Option<&crate::fog::Fog>,
     focus: crate::Focus,
     at: Pointing,
 ) -> crate::Focus {
@@ -335,8 +336,10 @@ fn clicked(
     match at {
         Pointing::Ground(_) => focus,
         Pointing::Minimap(p) => {
-            crate::pointing::nearest_organization(sim, p, pointer.minimap.reach(), |r| {
-                !scenery.has(sim, r)
+            // Only what the player sees, as the minimap marks no other.
+            crate::pointing::nearest_organization(sim, p, pointer.minimap.reach(), |u, r| {
+                fog.is_none_or(|f| f.shows_unit(u))
+                    && !scenery.has(sim, r)
                     && sim
                         .sides
                         .relation(giving.player, sim.organizations[r].owner)

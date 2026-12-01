@@ -366,12 +366,11 @@ impl System {
         let (on, rate) = match &e.keys {
             Some(k) => {
                 let kt = k.time(t);
-                (
-                    bool_at(&k.keys.active, kt).unwrap_or(true),
-                    k.keys.birth_rate.sample(kt).unwrap_or(0.0),
-                )
+                let cycle = k.loops().then_some((k.controller.start, k.controller.stop));
+                let on = on_during(&k.keys.active, k.time(t - dt), kt, cycle);
+                (on, k.keys.birth_rate.sample(kt).unwrap_or(0.0))
             }
-            None => (false, 0.0),
+            None => (None, 0.0),
         };
         if let Some(k) = e.keys.as_ref().filter(|_| e.cycles)
             && k.wraps(t - dt, t)
@@ -383,17 +382,18 @@ impl System {
             state.owed = ((k.time(t) - k.controller.start) * rate).fract();
             return;
         }
-        if !on || rate <= 0.0 {
+        let Some(On { share, since }) = on.filter(|_| rate > 0.0) else {
             state.owed = 0.0;
             return;
-        }
+        };
         // Nothing is born on a system's first frame.
         if !state.played {
             return;
         }
-        state.owed += rate * dt;
+        state.owed += rate * dt * share;
         let due = state.owed.floor();
         state.owed -= due;
+        let since = since * dt;
         let mut settings = e.settings.clone();
         if let Some(r) = &e.radius {
             settings.radius = r.keys.sample(r.time(t)).unwrap_or(settings.radius);
@@ -406,7 +406,7 @@ impl System {
                 break;
             }
             // The k-th of those owed, last born youngest.
-            let age = (state.owed + (due - 1.0 - k as f32)) / rate;
+            let age = (state.owed + (due - 1.0 - k as f32)) / rate + since;
             let mut p = birth(&settings, &e.shape, space, &mut state.rng);
             p.age = age;
             p.id = state.born;
@@ -414,7 +414,69 @@ impl System {
             p.position += p.velocity * age;
             state.particles.push(p);
         }
+        if since > 0.0 {
+            state.owed = 0.0;
+        }
     }
+}
+
+/// How much of a frame an emitter was on for, as shares of the frame.
+#[derive(Debug, PartialEq)]
+struct On {
+    share: f32,
+    /// Since it last switched off, if it's off by the frame's end.
+    since: f32,
+}
+
+/// How much of the key time played from `before` to `t` on/off keys are
+/// on for; `None` if not at all. Keys that are all missing count as on.
+/// Looping round `cycle`'s start and stop if given, else playing backwards
+/// when `t` is the earlier.
+fn on_during(keys: &BoolKeys, before: f32, t: f32, cycle: Option<(f32, f32)>) -> Option<On> {
+    const ALL: On = On {
+        share: 1.0,
+        since: 0.0,
+    };
+    let at_end = match bool_at(keys, t) {
+        Some(on) => on,
+        None => return Some(ALL),
+    };
+    let legs = match cycle {
+        Some((start, stop)) if before > t => vec![(before, stop), (start, t)],
+        _ => vec![(before, t)],
+    };
+    // How long each stretch held between keys lasts, and whether it's on,
+    // in the order played.
+    let mut stretches: Vec<(f32, bool)> = Vec::new();
+    for (from, to) in legs {
+        let (lo, hi) = (from.min(to), from.max(to));
+        let mut edges = vec![lo];
+        edges.extend((keys.iter().map(|&(at, _)| at)).filter(|&at| at > lo && at < hi));
+        edges.push(hi);
+        let mut leg: Vec<(f32, bool)> = (edges.windows(2))
+            .map(|w| (w[1] - w[0], bool_at(keys, w[0]) == Some(true)))
+            .collect();
+        if from > to {
+            leg.reverse();
+        }
+        stretches.extend(leg);
+    }
+    let span: f32 = stretches.iter().map(|s| s.0).sum();
+    if span <= 0.0 {
+        return at_end.then_some(ALL);
+    }
+    let on: f32 = stretches.iter().filter(|s| s.1).map(|s| s.0).sum();
+    if on <= 0.0 {
+        return None;
+    }
+    let since: f32 = (stretches.iter().rev())
+        .take_while(|s| !s.1)
+        .map(|s| s.0)
+        .sum();
+    Some(On {
+        share: on / span,
+        since: since / span,
+    })
 }
 
 /// Whether on/off keys are on at key time `t`, or turned on at any point
@@ -828,6 +890,39 @@ mod tests {
         assert_eq!(play(&s, 8.0, 0.1).particles.len(), 49);
         s.capacity = 7;
         assert_eq!(play(&s, 2.0, 0.1).particles.len(), 7);
+    }
+
+    #[test]
+    fn a_short_burst_bears_as_many_at_any_frame_rate() {
+        let mut e = emitter(500.0);
+        if let Some(k) = &mut e.keys {
+            k.keys.active = vec![(0.0, false), (1.0, true), (1.02, false)];
+        }
+        let s = system(vec![StepKind::Emit(Box::new(e))]);
+        for fps in [30.0, 60.0, 144.0, 1000.0 / 7.0] {
+            assert_eq!(play(&s, 1.5, 1.0 / fps).born, 10, "at {fps} fps");
+        }
+    }
+
+    #[test]
+    fn on_during_measures_the_frame_the_keys_are_on_for() {
+        let keys: BoolKeys = vec![(0.0, false), (1.0, true), (1.5, false)];
+        let share = |on: Option<On>| on.map(|on| (on.share, on.since));
+        assert_eq!(share(on_during(&keys, 0.0, 0.5, None)), None);
+        assert_eq!(share(on_during(&keys, 0.5, 2.5, None)), Some((0.25, 0.5)));
+        assert_eq!(share(on_during(&keys, 1.2, 1.4, None)), Some((1.0, 0.0)));
+        // Played backwards, it ends at the earlier time.
+        assert_eq!(share(on_during(&keys, 2.0, 1.0, None)), Some((0.5, 0.0)));
+        assert_eq!(
+            share(on_during(&Vec::new(), 0.0, 1.0, None)),
+            Some((1.0, 0.0))
+        );
+        // Looping round from near the end to just past the start.
+        let keys: BoolKeys = vec![(0.0, true), (0.5, false)];
+        let on = on_during(&keys, 9.75, 0.25, Some((0.0, 10.0))).unwrap();
+        assert_eq!((on.share, on.since), (0.5, 0.0));
+        let on = on_during(&keys, 0.25, 0.75, Some((0.0, 10.0))).unwrap();
+        assert_eq!((on.share, on.since), (0.5, 0.5));
     }
 
     #[test]
