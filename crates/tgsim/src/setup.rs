@@ -195,7 +195,13 @@ impl World {
         // A lone unit is its own organization, so takes one id.
         let ids = organization.members.len() as u32 + u32::from(!organization.lone());
         organization.renumber(self.take_ids(ids));
-        self.add_organization(&organization)
+        let r = self.add_organization(&organization);
+        // Its carriers start with their stocks empty, as airfields put
+        // up in play do.
+        for u in self.organizations[r].units.clone() {
+            self.empty_hangar(crate::Target::Unit(u));
+        }
+        r
     }
 
     /// Adds an organization of `template`, one of [`Rules::raisable`], owned by

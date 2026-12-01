@@ -142,7 +142,9 @@ pub(super) fn airfields(picture: &Picture) -> Vec<(usize, f32)> {
     let world = picture.world;
     (picture.buildings.iter().copied())
         .filter_map(|b| {
-            let group = world.airfield(crate::Target::Building(b))?.group(AirJob::Offensive)?;
+            let group = world
+                .airfield(crate::Target::Building(b))?
+                .group(AirJob::Offensive)?;
             let speeds = (group.templates.iter())
                 .filter_map(|t| world.rules.raisable.get(t))
                 .flat_map(|o| o.members.iter().map(|m| m.speed));
@@ -155,6 +157,9 @@ pub(super) fn airfields(picture: &Picture) -> Vec<(usize, f32)> {
 /// Whether the building at `b`'s attack is still out, its planes not all
 /// home.
 pub(super) fn attack_out(world: &World, b: usize) -> bool {
-    (world.sorties.iter())
-        .any(|s| s.airfield == crate::Target::Building(b) && matches!(s.job, crate::Job::Attack(_)) && !s.stage.over())
+    (world.sorties.iter()).any(|s| {
+        s.airfield == crate::Target::Building(b)
+            && matches!(s.job, crate::Job::Attack(_))
+            && !s.stage.over()
+    })
 }

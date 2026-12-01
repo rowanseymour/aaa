@@ -311,9 +311,7 @@ impl World {
             Command::CancelConstruction { building } => {
                 self.cancel_construction(player, building)?
             }
-            Command::AirAttack { base, at, on } => {
-                self.order_air_attack(player, base, at, on)?
-            }
+            Command::AirAttack { base, at, on } => self.order_air_attack(player, base, at, on)?,
             Command::AirRecon { base, at } => self.order_air_recon(player, base, at)?,
             Command::Escort { base, on } => self.set_escort(player, base, on)?,
             Command::Group { orders, selection } => self.order_group(player, orders, selection)?,

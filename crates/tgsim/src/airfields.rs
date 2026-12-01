@@ -6,7 +6,7 @@
 
 use std::f32::consts::FRAC_PI_4;
 
-use tgmap::{AirJob, Id, Tile, Weapon};
+use tgmap::{AirJob, Id, Shape, Tile, Weapon};
 
 use crate::abilities::Rating;
 use crate::combat::Aimed;
@@ -38,6 +38,11 @@ const CLIMB_ON: f32 = 3.0;
 /// for a runway without a length.
 const CLIMB_LENGTHS: f32 = 4.0;
 const CLIMB_UNSIZED: f32 = 24.0;
+
+/// How far short of a landing runway's touchdown a plane comes in from,
+/// in its landing lengths; and the length taken for one without.
+const APPROACH_LENGTHS: f32 = 3.0;
+const LANDING_UNSIZED: f32 = 6.0;
 
 /// How near an escort comes to its place beside the plane it flies with
 /// to hold it there.
@@ -71,8 +76,8 @@ pub struct Airbase {
     pub escort: bool,
     /// The enemies it has noticed near it, in the order it noticed them.
     pub intruders: Vec<Piece>,
-    /// Whether its guard zone is laid round it.
-    pub guarding: bool,
+    /// Where its guard zone was laid round it, while it is.
+    pub guarded: Option<[f32; 2]>,
 }
 
 /// A plane an airfield has sent out.
@@ -107,6 +112,9 @@ pub struct Sortie {
     /// The legs it has still to fly taking off or landing, and the path
     /// of the one it's on.
     legs: Vec<Plan>,
+    /// Where its home was when it last worked out the point it comes in
+    /// to land from, while it's heading there.
+    approached_from: Option<[f32; 2]>,
     path: Option<Path>,
     /// The side the next turn away goes to: 1 for the left.
     side: f32,
@@ -292,14 +300,33 @@ fn bezier_way(c: &[[f32; 2]; 4], t: f32) -> Option<[f32; 2]> {
 
 /// Where a runway's planes wait, the way they face there, how far they
 /// taxi straight out, and where the runway starts, the way it runs and
-/// its length, on the map.
+/// its length, on the map, with the height each raises planes taxiing
+/// there by; and where they land, for a runway with a way of its own
+/// for that.
 struct Strip {
     hangar: [f32; 2],
+    hangar_height: f32,
     hangar_way: [f32; 2],
     hangar_length: f32,
     start: [f32; 2],
+    height: f32,
     way: [f32; 2],
     length: f32,
+    landing: Option<LandingStrip>,
+}
+
+/// A landing runway's way on the map: where planes touch down, the way
+/// they run on and how far, and where they go to in its hangar, the way
+/// they face there and how far they taxi along it, with the heights.
+struct LandingStrip {
+    touchdown: [f32; 2],
+    height: f32,
+    way: [f32; 2],
+    length: f32,
+    hangar: [f32; 2],
+    hangar_height: f32,
+    hangar_way: [f32; 2],
+    hangar_length: f32,
 }
 
 impl Strip {
@@ -308,11 +335,27 @@ impl Strip {
         ahead(self.start, self.way, along)
     }
 
-    /// How far past its start planes climb to, and land from.
+    /// How far past its start planes climb to, and come in to land from
+    /// where it has no landing way of its own.
     fn climb(&self) -> f32 {
         match self.length > 0.0 {
             true => CLIMB_LENGTHS * self.length,
             false => CLIMB_UNSIZED,
+        }
+    }
+
+    /// Where a plane coming home heads first, and the way it points
+    /// there: out beyond the runway it lands on.
+    fn approach(&self) -> ([f32; 2], [f32; 2]) {
+        match &self.landing {
+            None => (self.along(self.climb()), against(self.way)),
+            Some(l) => {
+                let length = match l.length > 0.0 {
+                    true => l.length,
+                    false => LANDING_UNSIZED,
+                };
+                (ahead(l.touchdown, l.way, -APPROACH_LENGTHS * length), l.way)
+            }
         }
     }
 
@@ -580,7 +623,12 @@ impl World {
     }
 
     /// Sets `base`'s escort on or off.
-    pub(crate) fn set_escort(&mut self, player: u32, base: Target, on: bool) -> Result<(), Refused> {
+    pub(crate) fn set_escort(
+        &mut self,
+        player: u32,
+        base: Target,
+        on: bool,
+    ) -> Result<(), Refused> {
         self.may_set_escort(player, base)?;
         self.airbase_mut(base).escort = on;
         if !on {
@@ -676,12 +724,13 @@ impl World {
                 None => Stage::Lost(self.ticks),
             },
             plane,
-            height: taxi.taxi_height,
+            height: taxi.taxi_height + strip.hangar_height,
             took_off: None,
             mana,
             target: None,
             leg: Leg::Start,
             legs: Vec::new(),
+            approached_from: None,
             path: None,
             side: 1.0,
             slot,
@@ -716,11 +765,23 @@ impl World {
         };
         Strip {
             hangar: tgmap::from_local(at, facing, runway.hangar_offset),
+            hangar_height: runway.hangar_height,
             hangar_way: way(runway.hangar_orientation),
             hangar_length: runway.hangar_length,
             start: tgmap::from_local(at, facing, runway.offset),
+            height: runway.height,
             way: way(runway.orientation),
             length: runway.length,
+            landing: runway.landing.map(|l| LandingStrip {
+                touchdown: tgmap::from_local(at, facing, l.offset),
+                height: l.height,
+                way: way(l.orientation),
+                length: l.length,
+                hangar: tgmap::from_local(at, facing, l.hangar_offset),
+                hangar_height: l.hangar_height,
+                hangar_way: way(l.hangar_orientation),
+                hangar_length: l.hangar_length,
+            }),
         }
     }
 
@@ -789,21 +850,29 @@ impl World {
         let template = self.sorties[s].template.clone();
         let taxi = self.taxi(&template);
         let full = self.sorties[s].plane.map_or(0.0, |u| self.flying_speed(u));
-        let ground = |to, way, speed| Plan {
+        // Each leg on the ground at its runway point's height.
+        let ground = |to, way, raised: f32, speed| Plan {
             to,
             heading: Some(way),
-            height: taxi.taxi_height,
+            height: taxi.taxi_height + raised,
             speed,
         };
         let mut legs = Vec::new();
         if strip.hangar_length > 0.0 {
-            legs.push(ground(strip.taxied(), strip.hangar_way, taxi.taxi_speed));
+            let (way, raised) = (strip.hangar_way, strip.hangar_height);
+            legs.push(ground(strip.taxied(), way, raised, taxi.taxi_speed));
         }
         if distance(strip.hangar, strip.start) > 1e-4 {
-            legs.push(ground(strip.start, strip.way, taxi.taxi_speed));
+            legs.push(ground(
+                strip.start,
+                strip.way,
+                strip.height,
+                taxi.taxi_speed,
+            ));
         }
         if strip.length > 0.0 {
-            legs.push(ground(strip.along(strip.length), strip.way, full));
+            let end = strip.along(strip.length);
+            legs.push(ground(end, strip.way, strip.height, full));
         }
         legs.push(Plan {
             to: strip.along(strip.climb()),
@@ -1249,7 +1318,9 @@ impl World {
     /// still with it.
     fn still_intruding(&self, base: Target, piece: Piece) -> bool {
         let (owner, (at, _)) = (self.owner(base), self.base_place(base));
-        let range = self.airfield(base).map_or(0.0, |a| a.guard_operational_range);
+        let range = self
+            .airfield(base)
+            .map_or(0.0, |a| a.guard_operational_range);
         if !self.piece_exists(piece)
             || self.sides.relation(owner, self.piece_owner(piece)) != Relation::Enemy
         {
@@ -1279,32 +1350,39 @@ impl World {
         let defends = self.airfield(base).and_then(|a| a.group(AirJob::Defensive));
         if defends.is_none() || !self.base_standing(base) {
             let airbase = self.airbase_mut(base);
-            (airbase.intruders, airbase.guarding) = (Vec::new(), false);
+            (airbase.intruders, airbase.guarded) = (Vec::new(), None);
             return;
         }
         let range = self.airfield(base).map_or(0.0, |a| a.guard_range);
         let mut intruders = std::mem::take(&mut self.airbase_mut(base).intruders);
         intruders.retain(|&p| self.still_intruding(base, p));
         let (owner, (at, _)) = (self.owner(base), self.base_place(base));
+        // The zone's laid again round a base that's moved onto another
+        // tile.
+        let was = self.airbase(base).guarded;
+        let relaid = was.is_none_or(|w| Tile::at(w) != Tile::at(at));
+        let laid_at = if relaid { at } else { was.unwrap_or(at) };
         // Only lay the zone with an enemy near enough to be in it.
         let near = self.targets().any(|t| {
             self.sides.relation(owner, self.owner(t)) == Relation::Enemy
-                && self.reach(at, t) <= range + 2.0 * tgmap::pathing::CELL_SIZE
+                && self.reach(laid_at, t) <= range + 2.0 * tgmap::pathing::CELL_SIZE
         });
         if !near {
             let airbase = self.airbase_mut(base);
-            (airbase.intruders, airbase.guarding) = (intruders, true);
+            (airbase.intruders, airbase.guarded) = (intruders, Some(laid_at));
             return;
         }
-        let zone = self.pathing.zone(at, range);
-        // What's there as the zone's laid comes in with it.
-        let laid = !self.airbase(base).guarding;
+        let zone = self.pathing.zone(laid_at, range);
+        // What the zone comes to cover as it's laid comes in with it, all
+        // of it the first time.
+        let before = (was.filter(|_| relaid)).map(|w| self.pathing.zone(w, range));
+        let covered = |t: Target| relaid && before.as_ref().is_none_or(|z| !self.in_zone(z, t));
         let came = |t: Target| match t {
             Target::Unit(v) => {
                 let unit = &self.units[v];
-                laid || Tile::at(unit.previous) != Tile::at(unit.position)
+                covered(t) || Tile::at(unit.previous) != Tile::at(unit.position)
             }
-            Target::Building(_) => laid,
+            Target::Building(_) => covered(t),
         };
         let seen = |t: Target| match t {
             Target::Unit(v) => self.sees_unit(owner, v),
@@ -1323,7 +1401,7 @@ impl World {
             }
         }
         let airbase = self.airbase_mut(base);
-        (airbase.intruders, airbase.guarding) = (intruders, true);
+        (airbase.intruders, airbase.guarded) = (intruders, Some(laid_at));
     }
 
     /// Sends out `base`'s defensive group, free, again and
@@ -1393,34 +1471,90 @@ impl World {
             (sortie.airfield, sortie.elsewhere) = (home, true);
             log::debug!("{} making for {home:?} instead", sortie.template);
         }
-        let strip = self.strip(home);
-        let template = self.sorties[s].template.clone();
-        let taxi = self.taxi(&template);
-        let full = self.sorties[s].speed;
-        let against = |w: [f32; 2]| [-w[0], -w[1]];
-        let ground = |to, way, speed| Plan {
+        self.aim_approach(s);
+    }
+
+    /// Sets sortie `s` heading for the point it comes in to land from,
+    /// worked out from where its home is now.
+    fn aim_approach(&mut self, s: usize) {
+        let home = self.sorties[s].airfield;
+        let (to, way) = self.strip(home).approach();
+        let height = self.operational_height(&self.sorties[s].template);
+        let there = self.base_place(home).0;
+        let sortie = &mut self.sorties[s];
+        sortie.legs = vec![Plan {
             to,
-            heading: Some(against(way)),
-            height: taxi.taxi_height,
+            heading: Some(way),
+            height,
+            speed: sortie.speed,
+        }];
+        (sortie.approached_from, sortie.path) = (Some(there), None);
+    }
+
+    /// Whether sortie `s`'s plane at `u`, heading for the point it comes
+    /// in to land from, works it out again: its home has moved on from
+    /// where it was then by more than the reach of its soft shape, or by
+    /// anything once the plane is near the point.
+    fn reaims(&self, s: usize, u: usize) -> bool {
+        let sortie = &self.sorties[s];
+        let (Some(from), Some(approach)) = (sortie.approached_from, sortie.legs.first()) else {
+            return false;
+        };
+        let home = sortie.airfield;
+        let moved = distance(from, self.base_place(home).0);
+        let reach = match self.fighter(home).map(|f| f.soft) {
+            Some(Shape::Circle { radius }) => radius,
+            Some(Shape::Rect { width, height }) => (width * width + height * height).sqrt() / 2.0,
+            Some(Shape::Point) | None => 0.0,
+        };
+        let close = distance(self.units[u].position, approach.to) <= 2.0 * self.units[u].speed_max;
+        moved > reach || close && moved > 0.0
+    }
+
+    /// Lays sortie `s`'s legs down onto its home's runway, from the point
+    /// it came in from, fixed on the map from here on. A home without a
+    /// landing way of its own has it land along the take-off's backwards;
+    /// one with has it land forwards along that.
+    fn land_legs(&mut self, s: usize) {
+        let strip = self.strip(self.sorties[s].airfield);
+        let taxi = self.taxi(&self.sorties[s].template);
+        let (came, slow) = (self.sorties[s].speed, taxi.taxi_speed);
+        let ground = |to, way, raised: f32, speed| Plan {
+            to,
+            heading: Some(way),
+            height: taxi.taxi_height + raised,
             speed,
         };
-        let mut legs = vec![
-            Plan {
-                to: strip.along(strip.climb()),
-                heading: Some(against(strip.way)),
-                height: taxi.height,
-                speed: full,
-            },
-            ground(strip.along(strip.length), strip.way, full),
-        ];
-        if strip.length > 0.0 {
-            legs.push(ground(strip.start, strip.way, taxi.taxi_speed));
+        let mut legs = Vec::new();
+        match &strip.landing {
+            None => {
+                let (raised, back) = (strip.height, against(strip.way));
+                legs.push(ground(strip.along(strip.length), back, raised, came));
+                if strip.length > 0.0 {
+                    legs.push(ground(strip.start, back, raised, slow));
+                }
+                if strip.hangar_length > 0.0 {
+                    let (raised, back) = (strip.hangar_height, against(strip.hangar_way));
+                    legs.push(ground(strip.taxied(), back, raised, slow));
+                    legs.push(ground(strip.hangar, back, raised, slow));
+                }
+            }
+            Some(l) => {
+                legs.push(ground(l.touchdown, l.way, l.height, came));
+                if l.length != 0.0 {
+                    let rolled = ahead(l.touchdown, l.way, l.length);
+                    legs.push(ground(rolled, l.way, l.height, slow));
+                }
+                if l.hangar_length != 0.0 {
+                    let (way, raised) = (l.hangar_way, l.hangar_height);
+                    let stored = ahead(l.hangar, way, l.hangar_length);
+                    legs.push(ground(l.hangar, way, raised, slow));
+                    legs.push(ground(stored, way, raised, slow));
+                }
+            }
         }
-        if strip.hangar_length > 0.0 {
-            legs.push(ground(strip.taxied(), strip.hangar_way, taxi.taxi_speed));
-            legs.push(ground(strip.hangar, strip.hangar_way, taxi.taxi_speed));
-        }
-        self.sorties[s].legs = legs;
+        let sortie = &mut self.sorties[s];
+        (sortie.legs, sortie.approached_from, sortie.path) = (legs, None, None);
     }
 
     /// The nearest base of sortie `s`'s side still there, other than the
@@ -1469,8 +1603,16 @@ impl World {
                 return;
             }
         }
-        if self.fly_legs(s, u) {
-            self.land_sortie(s, u);
+        let approaching = self.sorties[s].approached_from.is_some();
+        if approaching && self.reaims(s, u) {
+            self.aim_approach(s);
+        }
+        if !self.fly_legs(s, u) {
+            return;
+        }
+        match approaching {
+            true => self.land_legs(s),
+            false => self.land_sortie(s, u),
         }
     }
 
@@ -1650,12 +1792,14 @@ impl World {
         }
     }
 
-    /// Rebuilds and repairs each airfield's planes: one place at a time,
-    /// a damaged plane at home before an empty place, at its plane's
-    /// resupply rate, slowed by its side's shortage and while under siege.
+    /// Rebuilds and repairs each base's planes: one place at a time, a
+    /// damaged plane at home before an empty place, at its plane's
+    /// resupply rate, slowed by its side's shortage and while an airfield
+    /// is under siege.
     pub(crate) fn rebuild_planes(&mut self) {
         for base in self.bases() {
-            if !self.base_standing(base) || self.base_busy(base) {
+            let going_up = matches!(base, Target::Building(b) if self.buildings[b].constructing);
+            if !self.base_standing(base) || going_up {
                 continue;
             }
             let hangar = &self.airbase(base).hangar;
@@ -1674,11 +1818,12 @@ impl World {
                 .copied()
                 .unwrap_or(0.0);
             let short = self.short(self.owner(base)).unwrap_or(0.0);
+            // A carrier is never under siege.
             let besieged = match base {
-                Target::Building(b) => self.buildings[b].besieged,
-                Target::Unit(u) => self.units[u].besieged,
+                Target::Building(b) => self.buildings[b].besieged.is_some(),
+                Target::Unit(_) => false,
             };
-            let siege = match besieged.is_some() {
+            let siege = match besieged {
                 true => self.rules.denizen_siege_rate,
                 false => 1.0,
             };
@@ -1717,6 +1862,11 @@ impl World {
     }
 }
 
+/// The way opposite `w`.
+fn against(w: [f32; 2]) -> [f32; 2] {
+    [-w[0], -w[1]]
+}
+
 /// The angle from `from` to `to`, counter-clockwise positive.
 fn angle(from: [f32; 2], to: [f32; 2]) -> f32 {
     let cross = from[0] * to[1] - from[1] * to[0];
@@ -1739,7 +1889,7 @@ crate::hash::digest!(Airbase {
     hangar,
     escort,
     intruders,
-    guarding
+    guarded
 });
 
 crate::hash::digest!(Sortie {
@@ -1758,6 +1908,7 @@ crate::hash::digest!(Sortie {
     target,
     leg,
     legs,
+    approached_from,
     path,
     side,
     slot,
@@ -1834,7 +1985,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::testing::*;
     use crate::{Command, Pathing};
-    use tgmap::{AirGroup, Aircraft, Airfield, Domain, Runway};
+    use tgmap::{AirGroup, Aircraft, Airfield, Domain, Landing, Runway};
 
     /// The airfield's index in [`World::buildings`].
     pub(crate) const FIELD: usize = 1;
@@ -1901,9 +2052,11 @@ pub(crate) mod tests {
                 ],
                 runway: Runway {
                     offset: [0.0, 5.0],
+                    height: 0.0,
                     orientation: [-1.0, 0.0],
                     length: 4.8,
                     hangar_offset: [2.5, 1.0],
+                    hangar_height: 0.0,
                     hangar_orientation: [0.0, 1.0],
                     hangar_length: 2.45,
                     delay: 1.0,
@@ -1939,11 +2092,7 @@ pub(crate) mod tests {
     }
 
     fn attack(on: Option<Piece>, at: [f32; 2]) -> Command {
-        Command::AirAttack {
-            base: BASE,
-            at,
-            on,
-        }
+        Command::AirAttack { base: BASE, at, on }
     }
 
     fn on_house() -> Command {
@@ -2151,7 +2300,9 @@ pub(crate) mod tests {
         assert!(!w.units[u].in_air() && w.units[u].landed.is_some());
         // Rebuilt from the moment it's lost, twenty seconds from nothing
         // to whole.
-        run_until(&mut w, 30.0, |w| w.buildings[FIELD].airbase.hangar[0].ready());
+        run_until(&mut w, 30.0, |w| {
+            w.buildings[FIELD].airbase.hangar[0].ready()
+        });
         let seconds = (w.ticks - shot) as f32 * TICK;
         assert!((seconds - 20.0).abs() < 0.5, "{seconds}s");
     }
@@ -2274,10 +2425,7 @@ pub(crate) mod tests {
     }
 
     fn escort(on: bool) -> Command {
-        Command::Escort {
-            base: BASE,
-            on,
-        }
+        Command::Escort { base: BASE, on }
     }
 
     /// An enemy regiment of player 2's of one truck at `at`.
@@ -2466,10 +2614,7 @@ pub(crate) mod tests {
     fn air_recon_costs_flies_to_the_place_and_straight_home() {
         // `airfields#air-recon-cost`, `airfields#recon-group`,
         // `airfields#recon-flight`
-        let recon = |at| Command::AirRecon {
-            base: BASE,
-            at,
-        };
+        let recon = |at| Command::AirRecon { base: BASE, at };
         let mut w = field();
         w.set_stockpile(1, 20.0);
         w.take_notices();
@@ -2516,7 +2661,10 @@ pub(crate) mod tests {
         // What's there as the zone's laid comes in with it.
         let there = intruder(&mut w, [20.0, 70.0]);
         w.watch_for_intruders(BASE);
-        assert_eq!(w.buildings[FIELD].airbase.intruders, [Piece::Organization(there)]);
+        assert_eq!(
+            w.buildings[FIELD].airbase.intruders,
+            [Piece::Organization(there)]
+        );
         let mut w = field();
         w.watch_for_intruders(BASE);
         let r = intruder(&mut w, [20.0, 85.0]);
@@ -2527,10 +2675,16 @@ pub(crate) mod tests {
         w.watch_for_intruders(BASE);
         assert!(w.buildings[FIELD].airbase.intruders.is_empty());
         step(&mut w, u, [20.0, 75.0]);
-        assert_eq!(w.buildings[FIELD].airbase.intruders, [Piece::Organization(r)]);
+        assert_eq!(
+            w.buildings[FIELD].airbase.intruders,
+            [Piece::Organization(r)]
+        );
         // Kept short of 48 from the airfield, forgotten at it.
         step(&mut w, u, [20.0, 97.5]);
-        assert_eq!(w.buildings[FIELD].airbase.intruders, [Piece::Organization(r)]);
+        assert_eq!(
+            w.buildings[FIELD].airbase.intruders,
+            [Piece::Organization(r)]
+        );
         step(&mut w, u, [20.0, 98.5]);
         assert!(w.buildings[FIELD].airbase.intruders.is_empty());
         // Beyond the zone, coming nearer isn't coming in.
@@ -2700,16 +2854,32 @@ pub(crate) mod tests {
 
     #[test]
     fn a_plane_comes_in_beyond_the_runway_lands_along_it_and_taxis_to_the_hangar() {
-        // `airfields#landing-approach`, `airfields#landing-touchdown`
+        // `airfields#landing-approach`, `airfields#landing-touchdown`,
+        // `airfields#legs-fixed-on-map`
         let mut w = field();
         w.apply(1, attack(None, [70.0, 80.0])).unwrap();
         run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
         run(&mut w, 3.0);
         w.sorties[0].mana = 0.0;
         w.tick();
-        let legs: Vec<_> = w.sorties[0].legs.iter().map(|p| (p.to, p.height)).collect();
+        let legs = |w: &World| -> Vec<_> {
+            (w.sorties[0].legs.iter())
+                .map(|p| (p.to, p.height, p.heading))
+                .collect()
+        };
+        // First out beyond the runway, pointed back along it.
+        let approach = legs(&w);
+        assert_eq!(approach.len(), 1);
+        let (to, height, heading) = approach[0];
+        assert!(near(to, [39.2, 45.0]) && height == 17.0);
+        assert!(near(heading.unwrap(), [-1.0, 0.0]));
+        // Its legs onto the runway are laid once it's there.
+        run_until(&mut w, 60.0, |w| w.sorties[0].legs.len() > 1);
+        let speed = w.sorties[0].speed;
+        assert_eq!(w.sorties[0].legs[0].speed, speed);
+        assert_eq!(w.sorties[0].legs[1].speed, 3.0);
+        let legs: Vec<_> = (legs(&w).into_iter()).map(|(to, h, _)| (to, h)).collect();
         let ends = [
-            ([39.2, 45.0], 17.0),
             ([24.8, 45.0], 1.0),
             ([20.0, 45.0], 1.0),
             ([17.5, 46.55], 1.0),
@@ -2759,5 +2929,312 @@ pub(crate) mod tests {
         intruder(&mut w, [30.0, 70.0]);
         w.tick();
         assert!(w.sorties.iter().all(|s| matches!(s.stage, Stage::Lost(_))));
+    }
+
+    /// [`field`] with player 1's carrier at 60,20 facing +x, as the map
+    /// has it, and its unit's index: a stock of a bomber and two fighters
+    /// in the airfield's groups, an attack costing 100 and recon 25, a
+    /// deck as the US carrier's (its runway from its centre 0.5 to its
+    /// left, 10 long, its hangar 10 astern; landing from 10 astern along
+    /// 10 to its centre and on 10 ahead, all 1.5 up) and a soft circle of
+    /// 11.1.
+    fn fleet() -> (World, usize) {
+        let mut w = field();
+        let mut carrier = w.rules.airfields[&Id::from("airfield")].clone();
+        carrier.stock = ["bomber", "fighter", "fighter"].map(Id::from).to_vec();
+        carrier.attack_cost = [(Id::from("money"), 100.0)].into();
+        carrier.runway = Runway {
+            offset: [-0.5, 0.0],
+            height: 1.5,
+            orientation: [0.0, 1.0],
+            length: 10.0,
+            hangar_offset: [-0.5, -10.0],
+            hangar_height: 1.5,
+            hangar_orientation: [0.0, 1.0],
+            hangar_length: 10.0,
+            delay: 1.0,
+            landing: Some(Landing {
+                offset: [-0.5, -10.0],
+                height: 1.5,
+                orientation: [0.0, 1.0],
+                length: 10.0,
+                hangar_offset: [-0.5, 0.0],
+                hangar_height: 1.5,
+                hangar_orientation: [0.0, 1.0],
+                hangar_length: 10.0,
+            }),
+        };
+        w.rules.airfields.insert(Id::from("carrier"), carrier);
+        let mut m = crate::testing::member(50, [60.0, 20.0], 2.0);
+        (m.template, m.facing) = ("carrier".into(), [1.0, 0.0]);
+        let mut hull = soldier(Vec::new());
+        (hull.health, hull.soft) = (3000.0, Shape::Circle { radius: 11.1 });
+        m.fighter = Some(hull);
+        let mut o = organization(49, "carrier", 1, m);
+        o.facing = [1.0, 0.0];
+        w.rules.raisable.insert(Id::from("carrier"), o.clone());
+        let r = w.add_organization(&o);
+        let u = w.organizations[r].units[0];
+        (w, u)
+    }
+
+    /// Whether the legs sortie `s` has left end at `ends`, each at its
+    /// height.
+    fn legs_end(w: &World, s: usize, ends: &[([f32; 2], f32)]) -> bool {
+        let legs = &w.sorties[s].legs;
+        legs.len() == ends.len()
+            && (legs.iter().zip(ends)).all(|(p, &(to, h))| near(p.to, to) && p.height == h)
+    }
+
+    #[test]
+    fn a_carrier_keeps_a_stock_and_sends_its_planes_off_its_deck() {
+        // `airfields#carrier-is-airfield`, `airfields#taxi-heights`
+        let (mut w, c) = fleet();
+        let carrier = Target::Unit(c);
+        assert!(w.airbase(carrier).hangar.iter().all(Berth::ready));
+        assert!(w.planes_ready(carrier, AirJob::Offensive));
+        let strike = Command::AirAttack {
+            base: carrier,
+            at: [80.0, 50.0],
+            on: Some(Piece::Building(2)),
+        };
+        w.apply(1, strike).unwrap();
+        assert_eq!(w.stockpile(1), 400.0);
+        assert_eq!(w.sorties[0].airfield, carrier);
+        assert_eq!(w.airbase(carrier).hangar[0].out, Some(0));
+        // At its hangar 10 astern, 1.5 up on the deck; and off at once.
+        let u = w.sorties[0].plane.unwrap();
+        assert!(near(w.units[u].position, [50.0, 20.5]));
+        assert_eq!(w.sorties[0].height, 2.5);
+        assert_eq!(w.sorties[0].stage, Stage::Waiting);
+        w.tick();
+        assert_eq!(w.sorties[0].stage, Stage::TakingOff);
+        let ends = [
+            ([60.0, 20.5], 2.5),
+            ([60.0, 20.5], 2.5),
+            ([70.0, 20.5], 2.5),
+            ([100.0, 20.5], 17.0),
+        ];
+        let flown = w.sorties[0].legs.len();
+        assert!(legs_end(&w, 0, &ends[ends.len() - flown..]), "{flown}");
+        run_until(&mut w, 120.0, |w| w.sorties[0].stage.over());
+        assert!(matches!(w.sorties[0].stage, Stage::Landed(_)));
+    }
+
+    #[test]
+    fn a_carriers_plane_comes_in_astern_and_lands_forwards_along_its_deck() {
+        // `airfields#landing-approach`, `airfields#landing-runway`,
+        // `airfields#stored-at-end`
+        let (mut w, c) = fleet();
+        let carrier = Target::Unit(c);
+        let recon = Command::AirRecon {
+            base: carrier,
+            at: [90.0, 90.0],
+        };
+        w.apply(1, recon).unwrap();
+        assert_eq!(w.stockpile(1), 475.0);
+        assert_eq!(w.sorties[0].template, Id::from("fighter"));
+        run_until(&mut w, 60.0, |w| w.sorties[0].stage == Stage::Home);
+        // 30 astern of the touchdown, pointed the way the ship faces.
+        assert!(legs_end(&w, 0, &[([20.0, 20.5], 15.0)]));
+        assert!(near(w.sorties[0].legs[0].heading.unwrap(), [1.0, 0.0]));
+        run_until(&mut w, 60.0, |w| w.sorties[0].legs.len() > 1);
+        let ends = [
+            ([50.0, 20.5], 2.5),
+            ([60.0, 20.5], 2.5),
+            ([60.0, 20.5], 2.5),
+            ([70.0, 20.5], 2.5),
+        ];
+        assert!(legs_end(&w, 0, &ends));
+        let speeds: Vec<_> = w.sorties[0].legs.iter().map(|p| p.speed).collect();
+        assert_eq!(speeds, [w.sorties[0].speed, 3.0, 3.0, 3.0]);
+        let u = w.sorties[0].plane.unwrap();
+        run_until(&mut w, 60.0, |w| w.sorties[0].stage.over());
+        assert!(matches!(w.sorties[0].stage, Stage::Landed(_)));
+        assert!(near(w.units[u].position, [70.0, 20.5]));
+        assert!(w.airbase(carrier).hangar[1].ready());
+    }
+
+    #[test]
+    fn the_approach_follows_a_carrier_under_way() {
+        // `airfields#approach-follows-home`
+        let (mut w, c) = fleet();
+        let recon = Command::AirRecon {
+            base: Target::Unit(c),
+            at: [90.0, 90.0],
+        };
+        w.apply(1, recon).unwrap();
+        run_until(&mut w, 60.0, |w| w.sorties[0].stage == Stage::Home);
+        let sail = |w: &mut World, to: [f32; 2]| {
+            let unit = &mut w.units[c];
+            (unit.position, unit.previous) = (to, to);
+        };
+        // Far off, it keeps its point until the ship's gone further than
+        // its soft circle.
+        sail(&mut w, [60.0, 31.0]);
+        w.tick();
+        assert!(near(w.sorties[0].legs[0].to, [20.0, 20.5]));
+        sail(&mut w, [60.0, 31.2]);
+        w.tick();
+        assert!(near(w.sorties[0].legs[0].to, [20.0, 31.7]));
+        // Close, any move at all.
+        let u = w.sorties[0].plane.unwrap();
+        let close = |w: &World| distance(w.units[u].position, w.sorties[0].legs[0].to) <= 22.0;
+        run_until(&mut w, 60.0, close);
+        sail(&mut w, [60.0, 32.2]);
+        w.tick();
+        assert!(near(w.sorties[0].legs[0].to, [20.0, 32.7]));
+    }
+
+    #[test]
+    fn a_carrier_under_way_leaves_its_planes_where_they_were_laid() {
+        // `airfields#legs-fixed-on-map`
+        let (mut w, c) = fleet();
+        let carrier = Target::Unit(c);
+        let escort = Command::Escort {
+            base: carrier,
+            on: true,
+        };
+        w.apply(1, escort).unwrap();
+        let strike = Command::AirAttack {
+            base: carrier,
+            at: [80.0, 50.0],
+            on: None,
+        };
+        w.apply(1, strike).unwrap();
+        // The bomber and its escort wait at the hangar; the first goes.
+        assert_eq!(w.sorties.len(), 3);
+        assert!((w.sorties.iter()).all(|o| o.airfield == carrier));
+        assert!(matches!(w.sorties[1].job, Job::Escort { .. }));
+        w.tick();
+        assert_eq!(w.sorties[0].stage, Stage::TakingOff);
+        let unit = &mut w.units[c];
+        (unit.position, unit.previous) = ([60.0, 40.0], [60.0, 40.0]);
+        w.tick();
+        let waiting = w.sorties[1].plane.unwrap();
+        assert_eq!(w.sorties[1].stage, Stage::Waiting);
+        assert!(near(w.units[waiting].position, [50.0, 20.5]));
+        // The first took off from where the deck was.
+        let flown = w.sorties[0].legs.len();
+        assert!(near(w.sorties[0].legs[flown - 1].to, [100.0, 20.5]));
+        // The next takes off from where it is now.
+        run_until(&mut w, 5.0, |w| w.sorties[1].stage == Stage::TakingOff);
+        let last = *w.sorties[1].legs.last().unwrap();
+        assert!(near(last.to, [100.0, 40.5]));
+    }
+
+    #[test]
+    fn a_carrier_rebuilds_its_planes_and_is_never_under_siege() {
+        // `airfields#carrier-never-under-siege`, `airfields#repair-before-build`
+        let (mut w, c) = fleet();
+        let carrier = Target::Unit(c);
+        w.empty_hangar(carrier);
+        w.units[c].besieged = Some(u64::MAX);
+        run(&mut w, 1.0);
+        let healths: Vec<_> = (w.airbase(carrier).hangar.iter())
+            .map(|p| p.health)
+            .collect();
+        assert!((healths[0] - 0.05).abs() < 1e-3, "{healths:?}");
+        assert_eq!(healths[1..], [0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_carrier_recruited_in_play_starts_with_its_stock_empty() {
+        // `airfields#carrier-is-airfield`
+        let (mut w, _) = fleet();
+        let r = w.raise(&Id::from("carrier"), 1, [60.0, 90.0], [1.0, 0.0]);
+        let u = w.organizations[r.unwrap()].units[0];
+        let hangar = &w.airbase(Target::Unit(u)).hangar;
+        assert_eq!(hangar.len(), 3);
+        assert!(hangar.iter().all(|p| p.health == 0.0));
+    }
+
+    #[test]
+    fn a_carriers_guard_zone_moves_with_it() {
+        // `airfields#carrier-is-airfield`, `airfields#guard-range`
+        let (mut w, c) = fleet();
+        let carrier = Target::Unit(c);
+        // Beyond its guard zone, standing still.
+        let there = intruder(&mut w, [40.0, 62.0]);
+        w.tick();
+        assert!(w.airbase(carrier).intruders.is_empty());
+        // The zone comes to it as the ship moves.
+        let unit = &mut w.units[c];
+        (unit.position, unit.previous) = ([40.0, 40.0], [40.0, 40.0]);
+        w.tick();
+        assert_eq!(w.airbase(carrier).intruders, [Piece::Organization(there)]);
+        assert!(
+            w.sorties
+                .iter()
+                .any(|s| s.airfield == carrier && matches!(s.job, Job::Defend { .. }))
+        );
+    }
+
+    #[test]
+    fn a_sunk_carriers_waiting_planes_die_and_those_out_land_at_an_airfield() {
+        // `airfields#carrier-sunk`, `airfields#carrier-airfield-exchange`
+        let (mut w, c) = fleet();
+        let carrier = Target::Unit(c);
+        // A bomber's place at the airfield, left empty for it.
+        w.rules.resupply_rates.insert(Id::from("bomber"), 0.0);
+        w.buildings[FIELD].airbase.hangar[1].health = 0.0;
+        let strike = |at| Command::AirAttack {
+            base: carrier,
+            at,
+            on: None,
+        };
+        w.apply(1, strike([70.0, 80.0])).unwrap();
+        run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
+        let recon = Command::AirRecon {
+            base: carrier,
+            at: [90.0, 90.0],
+        };
+        w.apply(1, recon).unwrap();
+        let waiting = w.sorties[1].plane.unwrap();
+        w.kill(c);
+        w.tick();
+        assert!(w.units[waiting].died.is_some());
+        let bomber = w.sorties[0].plane.unwrap();
+        w.sorties[0].mana = 0.0;
+        w.tick();
+        assert!(w.units[bomber].alive());
+        assert_eq!(w.sorties[0].airfield, BASE);
+        run_until(&mut w, 120.0, |w| w.sorties[0].stage.over());
+        assert!(matches!(w.sorties[0].stage, Stage::Landed(_)));
+        assert_eq!(w.buildings[FIELD].airbase.hangar[1].health, 1.0);
+    }
+
+    #[test]
+    fn an_airfields_plane_lands_on_a_carrier_when_its_airfield_is_gone() {
+        // `airfields#carrier-airfield-exchange`, `airfields#landing-elsewhere`
+        let (mut w, c) = fleet();
+        let carrier = Target::Unit(c);
+        w.rules.resupply_rates.insert(Id::from("bomber"), 0.0);
+        w.airbase_mut(carrier).hangar[0].health = 0.0;
+        w.apply(1, attack(None, [70.0, 80.0])).unwrap();
+        run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
+        w.buildings[FIELD].state = State::Destroyed(w.ticks);
+        w.sorties[0].mana = 0.0;
+        w.tick();
+        assert_eq!(w.sorties[0].airfield, carrier);
+        let u = w.sorties[0].plane.unwrap();
+        run_until(&mut w, 120.0, |w| w.sorties[0].stage.over());
+        assert!(matches!(w.sorties[0].stage, Stage::Landed(_)));
+        assert!(near(w.units[u].position, [70.0, 20.5]));
+        assert_eq!(w.airbase(carrier).hangar[0].health, 1.0);
+    }
+
+    #[test]
+    fn only_its_owner_orders_a_carrier() {
+        // `airfields#carrier-is-airfield`
+        let (mut w, c) = fleet();
+        let strike = Command::AirAttack {
+            base: Target::Unit(c),
+            at: [80.0, 50.0],
+            on: None,
+        };
+        assert_eq!(w.apply(2, strike.clone()), Err(Refused::NotYours));
+        w.kill(c);
+        assert_eq!(w.apply(1, strike), Err(Refused::NotYours));
     }
 }
