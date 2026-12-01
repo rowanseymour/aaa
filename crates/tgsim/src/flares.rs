@@ -154,7 +154,9 @@ impl World {
         let Some(kind) = self.rules.flares.get(template) else {
             return false;
         };
-        if kind.on_thing != matches!(aimed, FlareAim::Thing(_)) || self.sides.player(player).is_none() {
+        if kind.on_thing != matches!(aimed, FlareAim::Thing(_))
+            || self.sides.player(player).is_none()
+        {
             return false;
         }
         let seconds = match seconds < 0.0 {
@@ -481,7 +483,10 @@ mod tests {
         // Below 0 it lasts the template's own time.
         let defend = Id::from("defend_actor_flare");
         assert!(w.flare_by_trigger(1, &defend, on(0), -1.0));
-        assert_eq!(w.flares.last().unwrap().ends, w.ticks + crate::ticks_in(180.0));
+        assert_eq!(
+            w.flares.last().unwrap().ends,
+            w.ticks + crate::ticks_in(180.0)
+        );
     }
 
     #[test]

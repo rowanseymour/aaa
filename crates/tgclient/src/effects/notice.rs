@@ -210,7 +210,11 @@ pub(super) fn notice(
     let shown = &sim.triggers.shown;
     for s in shown.get(effects.shown..).unwrap_or_default() {
         match &s.scripted {
-            Scripted::Vfx { vfx, at: on, degrees } => {
+            Scripted::Vfx {
+                vfx,
+                at: on,
+                degrees,
+            } => {
                 effects.scripted(vfx, *on, *degrees, s.at, at.at);
             }
             Scripted::Sound { audio, at: on } => sounds.scripted(&time, audio, *on),

@@ -134,7 +134,9 @@ mod tests {
     fn raisable(w: &mut crate::World, template: &str, floats: bool) {
         let mut m = member(0, [0.0, 0.0], 1.0);
         m.template = template.into();
-        w.rules.raisable.insert(template.into(), organization(0, template, 0, m));
+        w.rules
+            .raisable
+            .insert(template.into(), organization(0, template, 0, m));
         let body = crate::Body {
             shape: Shape::Circle { radius: 1.0 },
             water: floats,

@@ -294,14 +294,23 @@ mod tests {
         let sim = allied_sides();
         let mut look = look(&[]);
         look.map = std::sync::Arc::new(
-            [("trigger_18_element_6".to_string(), "Hold the line".to_string())]
-                .into_iter()
-                .collect(),
+            [(
+                "trigger_18_element_6".to_string(),
+                "Hold the line".to_string(),
+            )]
+            .into_iter()
+            .collect(),
         );
         let leaders = Leaders::default();
         let told = |player| {
             let text = "trigger_18_element_6".to_string();
-            told(&sim, Some(3), &leaders, &look, Notice::Message { player, text })
+            told(
+                &sim,
+                Some(3),
+                &leaders,
+                &look,
+                Notice::Message { player, text },
+            )
         };
         let Some(Told::Line(kind, line, None)) = told(Some(3)) else {
             panic!("a message is a line of its own");

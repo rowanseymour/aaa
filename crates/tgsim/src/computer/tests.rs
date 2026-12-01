@@ -939,8 +939,11 @@ fn a_flare_a_trigger_placed_is_heeded_below_a_persons() {
     let mut w = allies();
     let place = crate::FlareAim::Place([60.0, 20.0]);
     assert!(w.flare_by_trigger(3, &"defend_location_flare".into(), place, 300.0));
-    w.apply(3, flare("team_defend", None, crate::FlareAim::Place([20.0, 20.0])))
-        .unwrap();
+    w.apply(
+        3,
+        flare("team_defend", None, crate::FlareAim::Place([20.0, 20.0])),
+    )
+    .unwrap();
     let picture = super::picture::Picture::new(&w, 1, &mut Vec::new());
     let heeded = super::flares::heeded(&picture, 0, 99999.0);
     let priorities: Vec<f32> = heeded.iter().map(|f| f.priority).collect();

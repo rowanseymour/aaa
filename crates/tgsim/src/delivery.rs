@@ -1055,7 +1055,11 @@ mod tests {
         let named = ("Reinforcements".to_string(), w.organizations[r].id);
         assert!(w.triggers.names.contains(&named));
         // Nothing's posted as recruited.
-        assert!(!w.notices.iter().any(|n| matches!(n, Notice::Recruited { .. })));
+        assert!(
+            !w.notices
+                .iter()
+                .any(|n| matches!(n, Notice::Recruited { .. }))
+        );
     }
 
     #[test]

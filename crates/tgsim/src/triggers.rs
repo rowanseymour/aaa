@@ -574,9 +574,7 @@ impl World {
             }
             "cutscene_complete" => {
                 let video = name(p.first())?;
-                let ended = |h: &Happening| {
-                    matches!(h, Happening::CutsceneEnded { video: v } if v.eq_ignore_ascii_case(video))
-                };
+                let ended = |h: &Happening| matches!(h, Happening::CutsceneEnded { video: v } if v.eq_ignore_ascii_case(video));
                 self.triggers.happened.iter().any(ended).then(Vec::new)
             }
             "event_script_heard" => {
@@ -2677,7 +2675,10 @@ mod tests {
         // The event thing isn't a name it takes.
         let event = element("actor_captured_by_kingdom", vec![event_thing(), kingdom(1)]);
         w.triggers.event_thing = Some(Thing::Building(0));
-        w.happen(Happening::Captured { building: 0, player: 1 });
+        w.happen(Happening::Captured {
+            building: 0,
+            player: 1,
+        });
         assert!(w.heard(&event, &[]).is_none());
         // Handed over by a trigger, it isn't heard as captured.
         let back = element(
@@ -3056,16 +3057,34 @@ mod tests {
         w.rules.vfx.insert(Id::from("v1_explosion"));
         let sound = |id| string("mi_sound", id);
         let shown = |w: &World| w.triggers.shown.last().map(|s| s.scripted.clone());
-        assert!(w.carry_out(&element("play_sound", vec![sound("nothing")])).is_none());
-        assert!(w.carry_out(&element("play_sound", vec![sound("company_engaged_sfx")])).is_some());
+        assert!(
+            w.carry_out(&element("play_sound", vec![sound("nothing")]))
+                .is_none()
+        );
+        assert!(
+            w.carry_out(&element("play_sound", vec![sound("company_engaged_sfx")]))
+                .is_some()
+        );
         let audio = Id::from("company_engaged_sfx");
-        assert_eq!(shown(&w), Some(Scripted::Sound { audio: audio.clone(), at: None }));
+        assert_eq!(
+            shown(&w),
+            Some(Scripted::Sound {
+                audio: audio.clone(),
+                at: None
+            })
+        );
         let placed = element(
             "play_sound_at_location",
             vec![sound("company_engaged_sfx"), place([3.0, 4.0])],
         );
         assert!(w.carry_out(&placed).is_some());
-        assert_eq!(shown(&w), Some(Scripted::Sound { audio, at: Some([3.0, 4.0]) }));
+        assert_eq!(
+            shown(&w),
+            Some(Scripted::Sound {
+                audio,
+                at: Some([3.0, 4.0])
+            })
+        );
         let vfx = element(
             "vfx_at_location_with_rotation",
             vec![string("mi_vfx", "v1_explosion"), place([3.0, 4.0]), int(90)],
@@ -3078,13 +3097,28 @@ mod tests {
         };
         assert_eq!(shown(&w), Some(explosion));
         // A regiment flashes as its units.
-        assert!(w.carry_out(&element("flash_actor", vec![actor_id(1)])).is_some());
-        let units = w.organizations[0].units.iter().map(|&u| crate::Target::Unit(u));
+        assert!(
+            w.carry_out(&element("flash_actor", vec![actor_id(1)]))
+                .is_some()
+        );
+        let units = w.organizations[0]
+            .units
+            .iter()
+            .map(|&u| crate::Target::Unit(u));
         assert_eq!(shown(&w), Some(Scripted::Flash(units.collect())));
-        assert!(w.carry_out(&element("flash_actor", vec![named("nobody")])).is_none());
-        let button = element("flash_ui_button", vec![string("mi_script_command", "ActorCommand move")]);
+        assert!(
+            w.carry_out(&element("flash_actor", vec![named("nobody")]))
+                .is_none()
+        );
+        let button = element(
+            "flash_ui_button",
+            vec![string("mi_script_command", "ActorCommand move")],
+        );
         assert!(w.carry_out(&button).is_some());
-        assert_eq!(shown(&w), Some(Scripted::FlashButton("ActorCommand move".into())));
+        assert_eq!(
+            shown(&w),
+            Some(Scripted::FlashButton("ActorCommand move".into()))
+        );
         let unit = w.units[0].id;
         let build = element(
             "actor_performs_animation",
@@ -3143,7 +3177,13 @@ mod tests {
         let speak = |id: &str| element("play_speech", vec![string("mi_sound", id)]);
         let w = with(
             veterans(),
-            vec![trigger(1, false, false, Vec::new(), vec![speak("allies01_intro"), speak("gone")])],
+            vec![trigger(
+                1,
+                false,
+                false,
+                Vec::new(),
+                vec![speak("allies01_intro"), speak("gone")],
+            )],
             &[],
         );
         let sounds = [Id::from("allies01_intro")].into();
@@ -3157,7 +3197,13 @@ mod tests {
         let mut w = with(
             veterans(),
             vec![
-                trigger(1, true, false, Vec::new(), vec![element("play_cutscene", vec![video()])]),
+                trigger(
+                    1,
+                    true,
+                    false,
+                    Vec::new(),
+                    vec![element("play_cutscene", vec![video()])],
+                ),
                 heard(2, true, vec![ended], vec![incr("ended")]),
             ],
             &[("ended", 0.0)],
@@ -3655,7 +3701,8 @@ mod tests {
         };
         (w.rules.flares).insert("attack_location_flare".into(), flare("kill", false));
         (w.rules.flares).insert("defend_actor_flare".into(), flare("guard", true));
-        let template = |source: &str, id: &str| parameter("ma_flare", source, Value::String(id.into()));
+        let template =
+            |source: &str, id: &str| parameter("ma_flare", source, Value::String(id.into()));
         let at = element(
             "team_command_flare_on_position",
             vec![
