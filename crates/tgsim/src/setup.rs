@@ -430,6 +430,7 @@ impl World {
             ethereal: m.ethereal,
             sources: Vec::new(),
             with: None,
+            judged_with: None,
             astray: None,
             errand: None,
             returning: false,

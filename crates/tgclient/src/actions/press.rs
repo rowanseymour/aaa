@@ -574,6 +574,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn command_all_shows_for_an_hq_first_and_acts_on_one_alone() {
+        let mut w = crate::orders::testing::with_hq(1);
+        assert_eq!(first_hq(&w, &[], Some(0)), Some(50));
+        assert_eq!(shown_hq(&w, &[], Some(0)), Some(50));
+        // A regiment first isn't an HQ, attached or not.
+        w.apply(1, tgsim::Command::Attach { organization: 0 })
+            .unwrap();
+        assert_eq!(first_hq(&w, &[0, 1], None), None);
+        assert_eq!(shown_hq(&w, &[0, 1], None), None);
+    }
+
+    #[test]
     fn buttons_go_by_the_names_the_hotkeys_bind() {
         let attach = ORDERS.iter().position(|(i, _)| *i == "hq_attach");
         let attach = Entry::Order(attach.unwrap());

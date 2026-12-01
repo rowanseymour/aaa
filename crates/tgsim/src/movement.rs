@@ -1,6 +1,7 @@
 //! Units moving: finding their way, driving each leg and keeping their
 //! places in their organization's formation.
 
+use std::collections::BTreeMap;
 use std::f32::consts::FRAC_PI_4;
 
 use tgmap::pathing::CELL_SIZE;
@@ -1676,6 +1677,8 @@ impl World {
             .map(|r| self.handed_speed(r))
             .collect();
         self.keep_places(&tops);
+        // Members judged with their regiments this tick share its zone.
+        let mut zones = BTreeMap::new();
         for u in 0..self.units.len() {
             let limit = self.speed_limit(u).unwrap_or(f32::INFINITY);
             let r = self.units[u].organization;
@@ -1709,11 +1712,20 @@ impl World {
                 self.units[u].look = self.look_ticks(u, straight);
             }
             let unit = &mut self.units[u];
+            let moving = !unit.path.is_empty();
             if unit.drive(top.min(limit), own, reach) {
                 self.think(u);
+                // A straggler counts as back from its first look inside,
+                // not only once it stops.
+                if self.units[u].returning {
+                    self.judge_with(u, &mut zones);
+                }
             }
             self.end_area_stage(u);
             self.arrive_or_try_again(u, (!alone).then_some(facing));
+            if moving && self.units[u].path.is_empty() {
+                self.judge_with(u, &mut zones);
+            }
             let unit = &mut self.units[u];
             if let Some(t) = &mut unit.trailer {
                 t.follow(unit.position, unit.facing);

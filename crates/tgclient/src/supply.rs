@@ -144,16 +144,8 @@ pub fn tint_buildings(
     };
     let now = time.elapsed_secs_f64();
     for (entity, view, tinted, tint) in &mut views {
-        let b = view.building;
-        let building = &sim.0.buildings[b];
-        let standing = !building.gone();
-        let active = [
-            (OUT_OF_SUPPLY, standing && sim.0.out_of_supply(b)),
-            (UNDER_SIEGE, standing && building.besieged.is_some()),
-        ];
-        let active: Vec<_> = (active.into_iter())
-            .filter(|&(_, on)| on)
-            .filter_map(|(id, _)| Some((id, effects.tint(id)?)))
+        let active: Vec<_> = (tints(&sim.0, view.building).into_iter())
+            .filter_map(|id| Some((id, effects.tint(id)?)))
             .collect();
         if active.is_empty() {
             if tinted.is_some() {
@@ -172,11 +164,7 @@ pub fn tint_buildings(
                 since.push((id, now));
             }
         }
-        // The first held of the strongest.
-        let shown = (since.iter())
-            .filter_map(|&(id, at)| Some((at, active.iter().find(|(a, _)| *a == id)?.1)))
-            .reduce(|a, b| if b.1.priority > a.1.priority { b } else { a });
-        let Some((at, pulse)) = shown else {
+        let Some((at, pulse)) = strongest(since, &active) else {
             continue;
         };
         let level = (pulse.level((now - at) as f32) * TINT_STEPS).round() / TINT_STEPS;
@@ -188,6 +176,31 @@ pub fn tint_buildings(
             commands.entity(entity).insert(colour);
         }
     }
+}
+
+/// The tints the building at `b` is drawn in while it stands: going
+/// without supply, and under siege.
+fn tints(sim: &tgsim::World, b: usize) -> Vec<&'static str> {
+    let building = &sim.buildings[b];
+    let standing = !building.gone();
+    let tints = [
+        (OUT_OF_SUPPLY, standing && sim.out_of_supply(b)),
+        (UNDER_SIEGE, standing && building.besieged.is_some()),
+    ];
+    (tints.into_iter())
+        .filter_map(|(id, on)| on.then_some(id))
+        .collect()
+}
+
+/// Of the `active` tints, begun when `since` says, the one that shows and
+/// when it began: the first begun of those with the highest priority.
+fn strongest(
+    since: &[(&'static str, f64)],
+    active: &[(&'static str, tgdata::VfxTint)],
+) -> Option<(f64, tgdata::VfxTint)> {
+    (since.iter())
+        .filter_map(|&(id, at)| Some((at, active.iter().find(|(a, _)| *a == id)?.1)))
+        .reduce(|a, b| if b.1.priority > a.1.priority { b } else { a })
 }
 
 /// Loads how the border looks.
@@ -216,5 +229,32 @@ pub fn setup(
 pub fn toggle_border(mut intents: MessageReader<Intent>, mut border: ResMut<Border>) {
     if asked(&mut intents, keys::SUPPLY_BORDER) {
         border.0 = !border.0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_siege_tint_takes_over_from_going_without_supply() {
+        let mut sim = crate::orders::testing::with_hq(1);
+        assert!(tints(&sim, 0).is_empty());
+        sim.buildings[0].besieged = Some(0);
+        assert_eq!(tints(&sim, 0), [UNDER_SIEGE]);
+        let tint = |priority| tgdata::VfxTint {
+            colour: [priority as f32; 3],
+            max: 1.0,
+            rise: 0.0,
+            fall: 0.0,
+            repeating: true,
+            priority,
+        };
+        let (pulse, siege) = (tint(0), tint(1));
+        let since = [(OUT_OF_SUPPLY, 1.0), (UNDER_SIEGE, 2.0)];
+        let both = [(OUT_OF_SUPPLY, pulse), (UNDER_SIEGE, siege)];
+        assert_eq!(strongest(&since, &both), Some((2.0, siege)));
+        // The siege over, the pulse goes on from when it began.
+        assert_eq!(strongest(&since, &both[..1]), Some((1.0, pulse)));
     }
 }
