@@ -426,7 +426,10 @@ pub(crate) fn show_packing(
             continue;
         }
         let building = &sim.0.buildings[view.building];
+        let destroyed = matches!(building.state, State::Destroyed(_));
+        // A building destroyed mid-way shows only its ruin.
         let wanted = match (building.unpacking, building.packing) {
+            _ if destroyed => None,
             (Some((start, _)), _) => Some((start, true)),
             (None, Some((start, _))) => Some((start, false)),
             _ => None,
@@ -455,7 +458,7 @@ pub(crate) fn show_packing(
         }
         let falling = building.descent.is_some();
         let shown = ui::visible(view.packing.is_none() && !gone && !falling);
-        if !matches!(building.state, State::Destroyed(_)) {
+        if !destroyed {
             visibility.set_if_neq(shown);
         }
     }
@@ -664,7 +667,11 @@ pub(crate) fn show_buildings(
         }
         if let Some(remains) = sim.0.building_remains(view.building) {
             match sunk(remains, sim.0.ticks, fixed.overstep_fraction()) {
-                Some(sunk) => transform.translation = view.placed - Vec3::Y * view.depth * sunk,
+                // Shown even to a side that never saw it standing.
+                Some(sunk) => {
+                    transform.translation = view.placed - Vec3::Y * view.depth * sunk;
+                    visibility.set_if_neq(Visibility::Inherited);
+                }
                 None => *visibility = Visibility::Hidden,
             }
             continue;

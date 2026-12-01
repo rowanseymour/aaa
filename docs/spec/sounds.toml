@@ -258,6 +258,14 @@ tags = ["code"]
 text = '''The FX slider sets both the flat and the positioned sound volumes (`Audio2DVolume` and `Audio3DVolume`), so it governs the chat sound and units' replies as well as world sounds.'''
 
 [[topic]]
+title = "Copies playing at once"
+
+[[topic.rule]]
+id = "simultaneous-limit-any"
+tags = ["code", "data"]
+text = '''An audio entry's `simultaneous_limit` is how many copies of it may be playing, or waiting to start, at once; the template's default is 2. A request with the limit already reached is dropped, unless the entry has `INTERRUPT` and a copy is playing for it to take the place of (as with music). So `simultaneous_limit = 0` means the entry never plays: it's always at its limit, with no copy to take over. It doesn't mean no limit, nor one copy. No shipped entry sets 0.'''
+
+[[topic]]
 title = "Picking a sound's file"
 intro = '''This holds for every audio entry, not just the interface's.'''
 

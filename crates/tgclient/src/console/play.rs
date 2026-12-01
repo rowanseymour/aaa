@@ -344,14 +344,22 @@ pub(crate) fn order(world: &mut World, args: &[&str], aim: Aim) -> Reply {
     let (r, owner) = owned_organization(sim, id)?;
     let (organization, to) = (r, point);
     let command = match aim {
-        Aim::Move => tgsim::Command::Move { organization, to },
+        Aim::Move => tgsim::Command::Move {
+            organization,
+            to,
+            facing: None,
+        },
         Aim::Attack => tgsim::Command::Attack { organization, to },
         Aim::Bombard => tgsim::Command::Bombard {
             organization,
             target: tgsim::Shelled::Place(to),
         },
         Aim::Run => tgsim::Command::Run { organization, to },
-        Aim::Guard => tgsim::Command::Guard { organization, to },
+        Aim::Guard => tgsim::Command::Guard {
+            organization,
+            to,
+            facing: None,
+        },
         Aim::Explore => tgsim::Command::Explore { organization, to },
         Aim::Unpack => tgsim::Command::Unpack {
             organization,

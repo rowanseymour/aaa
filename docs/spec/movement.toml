@@ -266,7 +266,7 @@ text = '''**Getting onto its route.** Every point keeps the leader's heading, so
 [[topic.rule]]
 id = "member-move-end"
 tags = ["code"]
-text = '''**At the end.** A member's move ends when it has no route left and is within 0.5 of its destination; if it isn't, it plans its own way there, as under [Arriving](#arriving). It can also stop short (well ahead of its place when the leader has stopped, below). When its move ends it faces the regiment's facing at once.'''
+text = '''**At the end.** A member's move ends when it has no route left and has arrived, which is mostly within 0.5 of its destination ([Arriving](#arriving)); if it hasn't, it plans its own way there, as under [Arriving](#arriving). It can also stop short (well ahead of its place when the leader has stopped, below). When its move ends it faces the regiment's facing at once.'''
 
 [[topic.rule]]
 id = "regiment-arrival-facing"
@@ -542,7 +542,14 @@ title = "Arriving"
 [[topic.rule]]
 id = "arrival-check"
 tags = ["code"]
-text = '''When a unit has no route left it stops dead and checks where it is. It has arrived if it is within 0.5 of its destination, or within 0.1 on a move that needs exact arrival (below), or any move whose destination is already within 0.5 of the unit when the move starts. It is not moved onto the spot.'''
+text = '''
+When a unit has no route left it stops dead and checks where it is. It is not moved onto the spot.
+- On a move that needs exact arrival (below) it has arrived only within 0.1 of its destination. That holds however close it started: an exact move is never satisfied by 0.5.
+- On any other move it has arrived within 0.5.
+- A move whose destination is already within 0.5 of the unit when the move is given needs exact arrival, whatever kind of move it is. The one exception is a member keeping its place in an organized formation ([Members' routes](#members-routes)), which still arrives within 0.5.
+
+So a lone tank ordered to a spot 0.35 away, or a member sent to its place 0.35 away when its regiment arrives, doesn't count as there already: it drives the last bit (a straight leg, [A destination close by](#a-destination-close-by)) and has arrived only once within 0.1. Sent to a spot 0.6 away, it has arrived anywhere within 0.5 of it, so it may stop 0.45 short. A lone truck sent to unpack 0.3 away needs 0.1 too; if its leg runs out with it still 0.3 off, it hasn't arrived and plans again.
+'''
 
 [[topic.rule]]
 id = "exact-arrival-moves"
@@ -551,7 +558,7 @@ text = '''
 These are the moves a unit makes on its own that need exact arrival:
 - going to another thing: a man's approach to the target of his attack (until he's in range, [combat](combat.toml#attack-orders)), a man walking to the thing he repairs, a member that has fallen out of its regiment heading back to it, and a unit in no regiment ordered to move onto a thing it doesn't attack;
 - going to a spot of its own: a truck to the spot it unpacks on ([Unpacking after a move](#unpacking-after-a-move)), and a unit just recruited walking out to its place by the building, or to the free spot it's moved to when that place is taken.
-A regiment's move never does, whether to a spot or onto a thing: the regiment arrives within 0.5, and its members, following its route or keeping their places, within 0.5 as well.
+A regiment's move never does, whether to a spot or onto a thing: the regiment arrives within 0.5, and its members, following its route or keeping their places, within 0.5 as well (unless a move starts within 0.5, above).
 '''
 
 [[topic.rule]]

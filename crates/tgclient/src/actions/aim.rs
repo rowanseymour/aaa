@@ -189,7 +189,7 @@ pub fn aim(
     (looks, menus): (Res<crate::waypoints::Looks>, Res<Looks>),
     sim: Res<Sim>,
     mut orders: ResMut<Orders>,
-    mut page: ResMut<Page>,
+    (mut page, mut dragging): (ResMut<Page>, ResMut<crate::facing::Dragging>),
     time: Res<Time>,
     mut sounds: ResMut<crate::sound::Sounds>,
     (mut refused, mut failed): (MessageWriter<Refused>, MessageWriter<Failed>),
@@ -286,6 +286,19 @@ pub fn aim(
         Page::Aiming(aim) => {
             let focus = clicked(&giving, &pointer, &scenery, fog.as_deref(), *focus, at);
             let given = aimed_for.given(&selected.0);
+            // On the ground, a move or guard waits for the button to be
+            // let go, facing along any drag.
+            if let (true, crate::Focus::Nothing, Pointing::Ground(at)) =
+                (crate::facing::takes_facing(aim), focus, at)
+            {
+                dragging.0 = Some(crate::facing::Drag {
+                    button: MouseButton::Left,
+                    at,
+                    aim,
+                    given,
+                });
+                return;
+            }
             giving.orders.queue(crate::commanding::queuing(&keys));
             groups.gather(giving.orders, player, &given);
             giving.order(aim, &given, focus, at)
@@ -312,7 +325,8 @@ pub fn aim(
 /// without it, gives that command as its button and a click there would,
 /// to those selected that have it; the rest are left alone, and with none
 /// to take it nothing happens. On the ground it needs a command a right
-/// click gives on a place, Move, among the selection.
+/// click gives on a place, Move, among the selection, and is given as
+/// that would be, once the button's let go.
 #[allow(clippy::too_many_arguments)]
 pub fn narrowed_right_click(
     (buttons, keys): (Res<ButtonInput<MouseButton>>, Res<ButtonInput<KeyCode>>),
@@ -327,6 +341,7 @@ pub fn narrowed_right_click(
     time: Res<Time>,
     mut sounds: ResMut<crate::sound::Sounds>,
     (mut refused, mut failed): (MessageWriter<Refused>, MessageWriter<Failed>),
+    mut dragging: ResMut<crate::facing::Dragging>,
 ) {
     if !buttons.just_pressed(MouseButton::Right) {
         return;
@@ -339,7 +354,7 @@ pub fn narrowed_right_click(
     };
     let sim = &sim.0;
     // Others' things take no orders.
-    let (Some(i), Pointing::Ground(_), true) = (
+    let (Some(i), Pointing::Ground(point), true) = (
         narrowed,
         at,
         crate::selection::commanded(sim, local.0, &selected.0, None),
@@ -352,6 +367,17 @@ pub fn narrowed_right_click(
     };
     let given = takers(sim, local.0, &selected.0, menus.has, i, *focus);
     if given.is_empty() {
+        return;
+    }
+    // On the ground it's the plain right click's drag, given once the
+    // button's let go.
+    if *focus == crate::Focus::Nothing {
+        dragging.0 = Some(crate::facing::Drag {
+            button: MouseButton::Right,
+            at: point,
+            aim,
+            given,
+        });
         return;
     }
     let mut giving = Giving {
@@ -487,7 +513,7 @@ impl Giving<'_, '_> {
             self.orders,
             self.player,
             given,
-            point,
+            (point, None),
             together,
             self.size,
         );

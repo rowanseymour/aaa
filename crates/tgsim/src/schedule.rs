@@ -395,7 +395,11 @@ mod tests {
     /// A match played for a minute, its sides given orders along the way.
     fn played() -> (World, Schedule) {
         let (mut w, mut s) = (fresh(), Schedule::default());
-        let go = |organization, to| Command::Move { organization, to };
+        let go = |organization, to| Command::Move {
+            organization,
+            to,
+            facing: None,
+        };
         s.give(&w, 1, go(0, [30.0, 30.0])).unwrap();
         steps(&mut s, &mut w, 30);
         s.give(&w, 3, go(2, [10.0, 50.0])).unwrap();
@@ -436,8 +440,16 @@ mod tests {
         let to = [5.0, 5.0];
         let given = (0..w.organizations.len()).any(|organization| {
             let owner = w.organizations[organization].owner;
-            s.give(&w, owner, Command::Move { organization, to })
-                .is_ok()
+            s.give(
+                &w,
+                owner,
+                Command::Move {
+                    organization,
+                    to,
+                    facing: None,
+                },
+            )
+            .is_ok()
         });
         assert!(given);
         let before = w.hash();
@@ -508,7 +520,8 @@ mod tests {
                 2,
                 Command::Move {
                     organization: 0,
-                    to
+                    to,
+                    facing: None
                 }
             )
             .is_err()
@@ -529,6 +542,7 @@ mod tests {
             Command::Move {
                 organization: 0,
                 to,
+                facing: None,
             },
         )
         .unwrap();

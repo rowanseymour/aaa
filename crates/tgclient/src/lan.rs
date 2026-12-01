@@ -14,7 +14,7 @@ use tgserver::{Entry, Lobby, NotJoined, Refusal, Staging};
 use crate::fields::{Entered, Field, field};
 use crate::messages::filled;
 use crate::orders::Line;
-use crate::ui::{self, Font, Ink, SpawnButton, Surface, called, label, panel, text};
+use crate::ui::{self, ButtonId, Font, Ink, SpawnButton, Surface, called, label, panel, text};
 use crate::{Data, Nickname, Screen, confirm, menu};
 
 /// The port a host takes joins on unless it's taken, as the game's
@@ -613,9 +613,8 @@ fn start_search(browser: &mut Browser, keeps: bool) {
 /// Gathers the answers to the search under way, ending it once it's had
 /// time to hear them all, and searches again a while after.
 fn search(mut browser: ResMut<Browser>, joining: Option<Res<Joining>>) {
-    // Polled without marking the browser changed, as the list is rebuilt
-    // whenever it is, and a row rebuilt between press and release can't be
-    // clicked.
+    // Polled without marking the browser changed, so the list's rows are
+    // brought in line only when there's something new to show.
     let Some(search) = browser.bypass_change_detection().search.as_mut() else {
         let due = browser.ended.is_some_and(|e| e.elapsed() >= SEARCH_AGAIN);
         if due && joining.is_none() {
@@ -643,9 +642,16 @@ fn search(mut browser: ResMut<Browser>, joining: Option<Res<Joining>>) {
                         == Advert { seconds: 0, ..game.advert.clone() }
                     && (g.at.ip().is_loopback() || game.at.ip().is_loopback()))
         };
+        let browser = &mut *browser;
         match browser.games.iter_mut().find(|g| same(g)) {
             Some(listed) if game.at.ip().is_loopback() && !listed.at.ip().is_loopback() => {}
-            Some(listed) => *listed = game,
+            Some(listed) => {
+                // Heard again by another address, it stays chosen.
+                if browser.selected == Some(listed.at) {
+                    browser.selected = Some(game.at);
+                }
+                *listed = game;
+            }
             None => browser.games.push(game),
         }
     }
@@ -659,62 +665,226 @@ fn search(mut browser: ResMut<Browser>, joining: Option<Res<Joining>>) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn show_games(
     mut commands: Commands,
     browser: Res<Browser>,
-    list: Single<Entity, With<GameList>>,
+    list: Single<(Entity, Option<&Children>), With<GameList>>,
+    mut rows: Rows,
+    mut parts: Parts,
     look: Res<crate::connection::Look>,
     data: Res<Data>,
     mut version: Local<Option<String>>,
 ) {
-    commands.entity(*list).despawn_children();
     let version = version.get_or_insert_with(|| data.0.install().version);
-    for game in &browser.games {
+    let (list, children) = *list;
+    let shown = Shown {
+        browser: &browser,
+        look: &look,
+        version,
+    };
+    show_rows(&mut commands, shown, list, children, &mut rows, &mut parts);
+}
+
+/// What the list's rows are drawn from.
+#[derive(Clone, Copy)]
+struct Shown<'a> {
+    browser: &'a Browser,
+    look: &'a crate::connection::Look,
+    version: &'a str,
+}
+
+/// What a row shows of a game that its answers can change.
+struct RowLook {
+    id: ButtonId,
+    chosen: bool,
+    cells: [(String, Color); 3],
+    ping: Option<Handle<Image>>,
+    map: String,
+}
+
+impl Shown<'_> {
+    fn row(&self, game: &Found) -> RowLook {
         let advert = &game.advert;
-        let ink = match (advert.compatible(version), advert.playing) {
+        let ink = match (advert.compatible(self.version), advert.playing) {
             (false, _) => Color::srgb(1.0, 0.2, 0.2),
             (true, true) => Color::srgb(0.6, 0.6, 0.6),
             (true, false) => Color::WHITE,
         };
-        let ping = look.ping_glyph(game.ping.as_millis() as u32);
-        let chosen = browser.selected == Some(game.at);
-        let line = commands
-            .spawn((
-                ChildOf(*list),
-                ui::clickable(ui::card(row())),
-                GameRow(game.at),
-                called(format!("lan.game.{}", ui::slug(&advert.name))),
-            ))
-            .insert(ui::Chosen(chosen))
-            .observe(press_game)
-            .observe(right_click_game)
-            .id();
         let lock = match advert.locked {
             true => "*",
             false => "",
         };
-        let cells: [(String, Color); 3] = [
-            (lock.into(), Color::WHITE),
-            (advert.name.clone(), ink),
-            (format!("{}/{}", advert.people, advert.most), Color::WHITE),
-        ];
-        for ((words, colour), (_, width)) in cells.into_iter().zip(COLUMNS) {
-            commands.spawn((
-                ChildOf(line),
-                cell(width),
-                children![ui::coloured(words, Font::Body, colour)],
-            ));
+        RowLook {
+            id: called(format!("lan.game.{}", ui::slug(&advert.name))),
+            chosen: self.browser.selected == Some(game.at),
+            cells: [
+                (lock.into(), Color::WHITE),
+                (advert.name.clone(), ink),
+                (format!("{}/{}", advert.people, advert.most), Color::WHITE),
+            ],
+            ping: self.look.ping_glyph(game.ping.as_millis() as u32),
+            map: tgdata::map_title(&advert.map).to_string(),
         }
-        let glyph = commands.spawn((ChildOf(line), cell(COLUMNS[3].1))).id();
-        if let Some(ping) = ping {
-            commands.spawn((ChildOf(glyph), ImageNode::new(ping)));
+    }
+}
+
+/// The list's rows.
+type Rows<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static GameRow,
+        &'static RowParts,
+        &'static mut ButtonId,
+        &'static mut ui::Chosen,
+    ),
+>;
+
+/// The parts of rows, to change in place.
+type Parts<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Option<&'static mut Text>,
+        Option<&'static mut TextColor>,
+        Option<&'static mut ImageNode>,
+        Option<&'static mut Node>,
+    ),
+>;
+
+/// The entities of a row that change with its game's answers.
+#[derive(Component)]
+struct RowParts {
+    cells: [Entity; 3],
+    ping: Entity,
+    map: Entity,
+}
+
+/// Brings the list's rows in line with the games found: each game keeps
+/// its row while it's listed, changed in place, since a row respawned
+/// between a press and its release loses the click.
+fn show_rows(
+    commands: &mut Commands,
+    shown: Shown,
+    list: Entity,
+    children: Option<&Children>,
+    rows: &mut Rows,
+    parts: &mut Parts,
+) {
+    let games = &shown.browser.games;
+    let mut kept = std::collections::HashMap::new();
+    for (entity, GameRow(at), ..) in rows.iter() {
+        match games.iter().any(|g| g.at == *at) {
+            true => {
+                kept.insert(*at, entity);
+            }
+            false => commands.entity(entity).despawn(),
         }
-        let map = tgdata::map_title(&advert.map).to_string();
-        commands.spawn((
-            ChildOf(line),
-            cell(COLUMNS[4].1),
-            children![label(map, Font::Body, Ink::Body)],
-        ));
+    }
+    // Rows kept stay where they are and new ones go at the end, so the
+    // list's put in order only when a game's place in it has changed.
+    let mut placed: Vec<Entity> = children.map_or(Vec::new(), |c| {
+        c.iter().filter(|e| kept.values().any(|k| k == e)).collect()
+    });
+    let mut order = Vec::with_capacity(games.len());
+    for game in games {
+        let look = shown.row(game);
+        let row = match kept.get(&game.at) {
+            Some(&row) => {
+                update_row(rows, parts, row, look);
+                row
+            }
+            None => {
+                let row = spawn_row(commands, list, game.at, look);
+                placed.push(row);
+                row
+            }
+        };
+        order.push(row);
+    }
+    if placed != order {
+        commands.entity(list).replace_children(&order);
+    }
+}
+
+fn spawn_row(commands: &mut Commands, list: Entity, at: SocketAddr, look: RowLook) -> Entity {
+    let line = commands
+        .spawn((
+            ChildOf(list),
+            ui::clickable(ui::card(row())),
+            GameRow(at),
+            look.id,
+        ))
+        .insert(ui::Chosen(look.chosen))
+        .observe(press_game)
+        .observe(right_click_game)
+        .id();
+    let mut cells = [Entity::PLACEHOLDER; 3];
+    for ((text, (words, colour)), (_, width)) in cells.iter_mut().zip(look.cells).zip(COLUMNS) {
+        *text = commands.spawn(ui::coloured(words, Font::Body, colour)).id();
+        commands
+            .spawn((ChildOf(line), cell(width)))
+            .add_child(*text);
+    }
+    let glyph = commands.spawn((ChildOf(line), cell(COLUMNS[3].1))).id();
+    let ping = commands
+        .spawn((
+            ChildOf(glyph),
+            ImageNode::new(look.ping.clone().unwrap_or_default()),
+            Node {
+                display: shown_if(look.ping.is_some()),
+                ..default()
+            },
+        ))
+        .id();
+    let map = commands.spawn(label(look.map, Font::Body, Ink::Body)).id();
+    commands
+        .spawn((ChildOf(line), cell(COLUMNS[4].1)))
+        .add_child(map);
+    commands.entity(line).insert(RowParts { cells, ping, map });
+    line
+}
+
+/// Lays out a ping glyph only when there's one to draw.
+fn shown_if(drawn: bool) -> Display {
+    match drawn {
+        true => Display::Flex,
+        false => Display::None,
+    }
+}
+
+fn update_row(rows: &mut Rows, parts: &mut Parts, row: Entity, look: RowLook) {
+    let Ok((_, _, row_parts, mut id, mut chosen)) = rows.get_mut(row) else {
+        return;
+    };
+    id.set_if_neq(look.id);
+    chosen.set_if_neq(ui::Chosen(look.chosen));
+    let RowParts { cells, ping, map } = *row_parts;
+    for (entity, (words, colour)) in cells.into_iter().zip(look.cells) {
+        if let Ok((Some(mut text), Some(mut ink), ..)) = parts.get_mut(entity) {
+            if text.0 != words {
+                text.0 = words;
+            }
+            ink.set_if_neq(TextColor(colour));
+        }
+    }
+    if let Ok((_, _, Some(mut image), Some(mut node))) = parts.get_mut(ping) {
+        let display = shown_if(look.ping.is_some());
+        if node.display != display {
+            node.display = display;
+        }
+        if let Some(glyph) = look.ping
+            && image.image != glyph
+        {
+            image.image = glyph;
+        }
+    }
+    if let Ok((Some(mut text), ..)) = parts.get_mut(map)
+        && text.0 != look.map
+    {
+        text.0 = look.map;
     }
 }
 
@@ -1645,5 +1815,108 @@ mod tests {
         again.take(&made.kept());
         assert_eq!(again.name, None);
         assert_eq!(again.port, PORT.to_string());
+    }
+
+    /// Shows the browser's games as a build of release 1.0 would.
+    fn show(
+        mut commands: Commands,
+        browser: Res<Browser>,
+        list: Single<(Entity, Option<&Children>), With<GameList>>,
+        mut rows: Rows,
+        mut parts: Parts,
+        look: Res<crate::connection::Look>,
+    ) {
+        let (list, children) = *list;
+        let shown = Shown {
+            browser: &browser,
+            look: &look,
+            version: "1.0",
+        };
+        show_rows(&mut commands, shown, list, children, &mut rows, &mut parts);
+    }
+
+    fn found(port: u16, name: &str, people: u32) -> Found {
+        Found {
+            at: SocketAddr::from(([192, 168, 1, 9], port)),
+            advert: Advert {
+                name: name.into(),
+                people,
+                most: 8,
+                locked: false,
+                map: "(2v2)Berlin".into(),
+                protocol: tgserver::protocol::PROTOCOL,
+                version: "1.0".into(),
+                playing: false,
+                port,
+                size: None,
+                teams: vec![],
+                seconds: 0,
+                language: String::new(),
+                observers: false,
+                rules: Default::default(),
+                players: vec![],
+            },
+            ping: Duration::from_millis(20),
+        }
+    }
+
+    /// The rows listed, by the entity and words of each.
+    fn listed(app: &mut App) -> Vec<(Entity, String, Vec<String>)> {
+        let world = app.world_mut();
+        let list = world
+            .query_filtered::<&Children, With<GameList>>()
+            .single(world)
+            .map_or(vec![], |c| c.to_vec());
+        list.into_iter()
+            .map(|row| {
+                let id = world.get::<ButtonId>(row).unwrap().0.clone();
+                let words = world
+                    .get::<RowParts>(row)
+                    .unwrap()
+                    .cells
+                    .map(|c| world.get::<Text>(c).unwrap().0.clone());
+                (row, id, words.to_vec())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_game_keeps_its_row_as_it_answers_again() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<Browser>()
+            .init_resource::<crate::connection::Look>()
+            .add_systems(Update, show.run_if(resource_changed::<Browser>));
+        app.world_mut().spawn(GameList);
+        app.world_mut()
+            .resource_mut::<Browser>()
+            .games
+            .push(found(7290, "Tank Rush", 1));
+        app.update();
+        let [(row, id, words)] = listed(&mut app).try_into().unwrap();
+        assert_eq!(id, "lan.game.tank-rush");
+        assert_eq!(words[2], "1/8");
+
+        // Its answer to the next search changes the row, not replaces it,
+        // and a new game is listed after it.
+        app.world_mut().resource_mut::<Browser>().games[0] = found(7290, "Tank Rush", 2);
+        app.world_mut()
+            .resource_mut::<Browser>()
+            .games
+            .push(found(7291, "Blitz", 1));
+        app.update();
+        let [first, second] = listed(&mut app).try_into().unwrap();
+        assert_eq!(
+            first,
+            (row, id, vec!["".into(), "Tank Rush".into(), "2/8".into()])
+        );
+        assert_eq!(second.1, "lan.game.blitz");
+
+        // A game that goes takes only its own row.
+        app.world_mut().resource_mut::<Browser>().games.remove(0);
+        app.update();
+        let [only] = listed(&mut app).try_into().unwrap();
+        assert_eq!(only.0, second.0);
+        assert!(app.world().get_entity(row).is_err());
     }
 }
