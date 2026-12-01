@@ -8,6 +8,7 @@
 mod abilities;
 mod airfields;
 mod areas;
+mod astray;
 mod attach;
 mod badges;
 mod bombard;
@@ -386,6 +387,9 @@ pub struct Organization {
     /// while it's still pursuing that enemy, as [`Organization::chasing`]
     /// has it.
     pub chased: Option<usize>,
+    /// While it's pursuing a single unit rather than the whole of the
+    /// enemy's regiment, that unit, by index into [`World::units`].
+    pub quarry: Option<usize>,
     /// What it was moved onto, which it keeps near until it's given
     /// another order.
     pub follow: Option<Piece>,
@@ -553,6 +557,7 @@ impl Organization {
     /// it forgets. What it's engaged with it stays engaged with.
     pub(crate) fn take_order(&mut self, order: Order) {
         self.order = order;
+        self.quarry = None;
         self.ordered_speed = None;
         self.follow = None;
         self.on_flare = None;
@@ -761,6 +766,8 @@ pub struct Unit {
     /// Whether it was inside its moving regiment's control zone when the
     /// regiment last looked; `None` for one that's joined since.
     with: Option<bool>,
+    /// The move of its own it's on, out of its regiment's formation.
+    pub(crate) astray: Option<crate::astray::Astray>,
     /// Whether it's making its way back to its moving regiment after
     /// being cut off from it, which it does at its catch-up speed until
     /// it's handed another.
@@ -1181,9 +1188,16 @@ pub enum Command {
     /// nothing on the way.
     Run { organization: usize, to: [f32; 2] },
     /// Sends an organization after the enemy organization `enemy`, breaking off
-    /// any engagement, to engage it once near enough. Refused for an
-    /// organization with nothing to fire, or what isn't an enemy's.
-    Pursue { organization: usize, enemy: usize },
+    /// any engagement, to engage it once near enough; or, given a `unit` of
+    /// `enemy`'s, after that very unit, the attack ending once it's gone.
+    /// Refused for an organization with nothing to fire, or what isn't an
+    /// enemy's.
+    Pursue {
+        organization: usize,
+        enemy: usize,
+        #[serde(default)]
+        unit: Option<usize>,
+    },
     /// Posts an organization at `to`, which it goes to as on [`Command::Move`]
     /// and comes back to after every fight, until it's given another
     /// order. Resting there it's as [`Organization::guarding`] has it.
@@ -1599,6 +1613,7 @@ impl World {
         self.travel();
         self.keep_banners();
         self.keep_routes();
+        self.keep_astray();
         self.stand();
         self.notice();
         let fired_on = self.fight();
@@ -1751,7 +1766,7 @@ digest!(Organization {
     unpacked_into, rally, leader, hq, in_supply, replacing, bombarding, bombard, bombarded, properties,
     guard, arriving, terrain_properties, settled, travelling, route_end, route, heading, tries, sent, hand_out, pending, targeted, given_speed, pacer, checked_as, stage, resend_places, turn_to, entrenched, morale, morale_max,
     mind, engaged_before, experience, level, engaging_before, efficiency, struck, broken_places,
-    chased, follow, on_flare, build, mending, explore, queue,
+    chased, quarry, follow, on_flare, build, mending, explore, queue,
 } skip {
     // Its template's.
     formations, unpacks, primary,
@@ -1794,7 +1809,7 @@ digest!(Leg {
 
 digest!(Unit {
     id, template, organization, position, previous, facing, end_facing, path, from, leg, goal,
-    exact, ways, look, speed, pace, detour, straight, stage, sources, with, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, busy, decided, met, health,
+    exact, ways, look, speed, pace, detour, straight, stage, sources, with, astray, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, busy, decided, met, health,
     health_factor,
     fired_ago, target, shelling, shot, mended_ago, mended, died, death, dying, stance, stance_due,
     stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, descent,

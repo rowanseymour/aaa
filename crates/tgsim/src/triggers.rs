@@ -2977,9 +2977,11 @@ mod tests {
         };
         assert!(w.carry_out(&kill(1, 3)).is_some());
         assert_eq!(w.organizations[0].order, crate::Order::Pursue(1));
-        // Named by one of its units, the enemy is its regiment.
+        assert_eq!(w.organizations[0].quarry, None);
+        // Named by one of its units, the enemy is that unit itself.
         assert!(w.carry_out(&kill(1, 4)).is_some());
         assert_eq!(w.organizations[0].order, crate::Order::Pursue(1));
+        assert_eq!(w.organizations[0].quarry, Some(1));
         // Any side's thing takes a trigger's orders.
         assert!(w.carry_out(&kill(3, 1)).is_some());
         assert_eq!(w.organizations[1].order, crate::Order::Pursue(0));
@@ -3092,6 +3094,32 @@ mod tests {
             vec![kingdom(1), area(8), place([30.0, 30.0])],
         );
         assert!(w.carry_out(&nowhere).is_none());
+    }
+
+    #[test]
+    fn a_trigger_moves_a_unit_in_the_area_without_its_regiment_on_its_own() {
+        let mut w = among(vec![circle(7, [10.0, 10.0], 3.0)], vec![], &[]);
+        w.triggers.inside = vec![vec![Thing::Unit(0), Thing::Unit(1)]];
+        let moves = element(
+            "kingdom_actors_in_area_move_to_location",
+            vec![kingdom(1), area(7), place([10.0, 14.0])],
+        );
+        assert!(w.carry_out(&moves).is_some());
+        w.plan_pending();
+        // Each unit takes the order itself, its regiment not ordered.
+        for r in 0..2 {
+            assert_eq!(w.organizations[r].position, w.units[r].position);
+            assert!(w.units[r].astray.is_some());
+        }
+        // So does one named alone.
+        let mut w = foes();
+        let moves = element(
+            "actor_moves_to_location",
+            vec![actor_id(2), place([10.0, 14.0]), int(0)],
+        );
+        assert!(w.carry_out(&moves).is_some());
+        assert!(w.units[0].astray.is_some());
+        assert_eq!(w.organizations[0].position, [10.0, 10.0]);
     }
 
     #[test]

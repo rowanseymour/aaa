@@ -97,6 +97,9 @@ pub struct Rules {
     /// How many times its own top speed a member catching up with its
     /// place in its regiment goes at most.
     pub catchup_speed: f32,
+    /// The seconds a regiment's member sent off on a move of its own stays
+    /// out of its regiment's zone before it gives up and goes back.
+    pub reattach_seconds: f32,
     /// The least a regiment's banner goes a second catching up with its
     /// leader.
     pub banner_catchup_floor: f32,
@@ -287,6 +290,7 @@ impl Default for Rules {
             type_slots: Default::default(),
             efficiency_rates: [0.01, 0.02],
             catchup_speed: 1.75,
+            reattach_seconds: 2.0,
             banner_catchup_floor: 0.5,
             group_zone_range_min: 18.0,
             move_fail_seconds: 5.0,

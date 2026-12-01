@@ -395,6 +395,7 @@ pub(crate) fn after(world: &mut World, id: &str, enemy: &str, aim: Aim) -> Reply
         _ => tgsim::Command::Pursue {
             organization: r,
             enemy: e,
+            unit: None,
         },
     };
     give(world, owner, command)?;

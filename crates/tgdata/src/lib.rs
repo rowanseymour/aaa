@@ -992,6 +992,13 @@ impl GameData {
         self.svar(|v| v.mover_catchup_speed)
     }
 
+    /// The seconds a regiment's member sent off on a move of its own stays
+    /// out of its regiment's zone before it gives up and goes back, if the
+    /// data says.
+    pub fn reattach_seconds(&self) -> Option<f32> {
+        self.svar(|v| v.mover_detached_seconds_until_reattach)
+    }
+
     /// How near the end of a leg a unit taking it up has to be to pass
     /// it, if the data says.
     pub fn leg_reach(&self) -> Option<f32> {

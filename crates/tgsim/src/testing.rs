@@ -513,6 +513,7 @@ pub(crate) fn pursue(organization: usize, enemy: usize) -> Command {
     Command::Pursue {
         organization,
         enemy,
+        unit: None,
     }
 }
 

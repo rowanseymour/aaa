@@ -378,6 +378,7 @@ pub(crate) fn pursue(
             false => tgsim::Command::Pursue {
                 organization: r,
                 enemy: e,
+                unit: None,
             },
         }
     })

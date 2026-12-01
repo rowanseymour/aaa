@@ -1637,6 +1637,9 @@ pub struct SVars {
     /// How many times its own top speed a regiment's member catching up
     /// with its place goes at most.
     pub mover_catchup_speed: Option<f32>,
+    /// The seconds a regiment's member sent off on a move of its own stays
+    /// out of its regiment's zone before it gives up and goes back.
+    pub mover_detached_seconds_until_reattach: Option<f32>,
     /// The least a regiment's banner goes a second catching up with its
     /// leader.
     pub banner_min_catchup_speed: Option<f32>,
