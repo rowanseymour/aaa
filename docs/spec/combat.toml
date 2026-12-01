@@ -595,13 +595,8 @@ id = "use-cut-short"
 tags = ["code"]
 text = '''
 A use is dropped the moment the unit starts moving: a move order from its player, its regiment's rout or retreat, any order that sets it walking. What hasn't happened yet doesn't: a shot not yet gone off never goes off and the ability stays charged, and a turret left part way round stays there until it [goes back](#turret-reset). The unit's fight doesn't wait for a use to end before it moves, so this happens as soon as the move begins.
-- A told use ([Told to use an ability](#told-to-use-an-ability)) that's taken replaces a use under way the same way: the old one is dropped and the new one starts.
+- Being told to use an ability ([Told to use an ability](#told-to-use-an-ability)) drops a unit's use under way the same way, through the stop that comes first, whether the told use is then taken or refused. Only a unit still playing its landing animation (a paratrooper just down) keeps it. A building's use isn't touched by the stop, so it goes on if the told one is refused, and is replaced if it's taken.
 '''
-
-[[topic.rule]]
-id = "refused-told-use-keeps-use"
-tags = ["guess"]
-text = '''A told use that's refused leaves a use under way alone: the stop that comes first doesn't end it, so it plays out.'''
 
 [[topic]]
 title = "Defending buildings"
@@ -794,7 +789,7 @@ text = '''It goes out as an order, like a person's, so every machine in a match 
 [[topic.rule]]
 id = "stops-first"
 tags = ["code"]
-text = '''Otherwise the thing is first told to stop, as a trigger's Stop does ([triggers](triggers.toml#computer-control)), whatever happens next: even when the definition is one its `[PerformerComponent]` doesn't have.'''
+text = '''Otherwise the thing is first told to stop, as a trigger's Stop does ([triggers](triggers.toml#computer-control)), whatever happens next: even when the definition is one its `[PerformerComponent]` doesn't have. A building has no mind of its own to stop, so the stop leaves a building's use alone. A unit's stop drops any use it had under way ([use-cut-short](#use-cut-short)).'''
 
 [[topic.rule]]
 id = "told-use-conditions"
