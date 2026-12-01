@@ -122,6 +122,9 @@ struct Effect {
     holding: Option<Id>,
     /// When it ends, unless it lasts until stopped.
     ends: Option<f64>,
+    /// It's timed by the wall clock, which `ends` is then on, rather than
+    /// the game's.
+    real: bool,
     /// It goes once its spot is off screen.
     discard: bool,
 }
@@ -808,6 +811,7 @@ mod tests {
             by: None,
             holding: None,
             ends: None,
+            real: false,
             discard: false,
         };
         let world = app.world_mut();
@@ -833,6 +837,7 @@ mod tests {
             by: None,
             holding: None,
             ends: None,
+            real: false,
             discard: false,
         };
         let unfilmed = app

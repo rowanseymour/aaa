@@ -274,6 +274,27 @@ tags = ["code", "data"]
 text = '''Every animation in a model plays, whatever its own flags say: one switched off in the file (its active flag 0x8 clear) is switched on when the model loads, and one marked to run on the application's clock (flag 0x1) runs on the model's clock like the rest. Its cycle type and its start and end times are kept. So the move-order marker (`Effects/MoveEffect/MoveEffect.NIF`, every controller flagged 0x5: clamp, app clock, not active) animates like any other effect, its pieces moving and fading on their keys.'''
 
 [[topic.rule]]
+id = "thing-model-clock"
+tags = ["code"]
+text = '''
+A map object's, building's or unit's model plays its own animations (those in its model file, apart from a unit's separate clips, particle systems included) by the clock effects use ([effects](effects.toml#effect-clock)): each reads its speed × the game clock − the game time the thing was made, with the phase saved in the file replaced. Nothing is randomised, so things with the same model made at the same moment move in step.
+- Things on the map when the match begins are made as it loads, at game time 0, so they all read the game clock itself scaled by their speeds.
+- A thing that appears later (a building put up or placed, a recruited unit, a thing a trigger creates) is made then, so at speed 1 its animations start from their beginning at that moment.
+
+Kohan II does the same.
+'''
+
+[[topic.rule]]
+id = "saved-game-model-clock"
+tags = ["guess"]
+text = '''Loading a saved game makes every thing anew at the game time the save was made, so every model's clock counts from that time, as if all of them had appeared at that moment.'''
+
+[[topic.rule]]
+id = "models-off-screen"
+tags = ["code"]
+text = '''A thing's model is updated only while it's on screen. Because each animation reads a clock that runs regardless, one that comes back on screen shows where its clock has got to, not where it stopped.'''
+
+[[topic.rule]]
 id = "model-length"
 tags = ["code", "data"]
 text = '''A model's length is the latest end time of any animation in it (on nodes, shapes or their properties, switched off in the file or not), not counting their speeds. A model with no animation has length 0. The move-order marker's is 1.333 s: most of its controllers run 0 to 1.333 s, the rest end earlier.'''

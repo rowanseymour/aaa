@@ -354,6 +354,8 @@ pub struct Animated {
     rate: f32,
     /// Replaces its controllers' own phases, as [`key_time`] takes it.
     phase: Option<f32>,
+    /// It plays on the wall clock rather than the game's.
+    real: bool,
     material: PartMaterial,
 }
 
@@ -364,22 +366,26 @@ impl Animated {
             time: offset,
             rate: 1.0,
             phase: None,
+            real: false,
             material,
         }
     }
 
     /// One played at `rate` seconds of animation per second, from `offset`,
-    /// its keys read with `phase` as [`key_time`].
+    /// its keys read with `phase` as [`key_time`], on the wall clock if
+    /// `real`.
     pub(crate) fn at_rate(
         animation: Arc<Animation>,
         offset: f32,
         rate: f32,
         phase: Option<f32>,
+        real: bool,
         material: PartMaterial,
     ) -> Self {
         Animated {
             rate,
             phase,
+            real,
             ..Animated::new(animation, offset, material)
         }
     }
@@ -421,29 +427,66 @@ impl Animated {
 
 pub fn animate(
     time: Res<Time>,
+    real: Res<Time<Real>>,
     mut parts: Query<(&mut Animated, &mut Transform)>,
     mut stores: MaterialStores,
 ) {
     let mut materials = stores.parts();
     for (mut a, mut transform) in &mut parts {
-        a.time += time.delta_secs() * a.rate;
+        let dt = if a.real {
+            real.delta_secs()
+        } else {
+            time.delta_secs()
+        };
+        a.time += dt * a.rate;
         if let Some(moved) = a.pose(&mut materials) {
             *transform = moved;
         }
     }
 }
 
-/// Times a newly spawned effect's model by the game clock, as
-/// [effects](../../../docs/spec/effects.toml#effect-clock) has it: each of its
-/// animations reads its keys at its own speed × `rate` × the game clock,
-/// less `made`.
-#[derive(Component, Clone, Copy)]
-pub struct EffectClock {
+/// How a newly spawned model's own animations, particle systems included,
+/// are timed ([models](../../../docs/spec/models.toml#thing-model-clock),
+/// [effects](../../../docs/spec/effects.toml#effect-clock)). On the game
+/// clock, each reads its keys at its own speed × `rate` × the game clock,
+/// less `made`; on the wall clock, at its speed × `rate` × the seconds since
+/// it was spawned, plus its file's phase. A rig playing clips of its own
+/// keeps its own pace.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct ModelClock {
     /// Seconds of its animation per second played, as an effect stretched
     /// or squeezed to a duration is.
     pub rate: f32,
-    /// The game clock, in seconds since the match began, when it was made.
+    /// The game clock, in seconds since the match began, when what it shows
+    /// was made.
     pub made: f32,
+    /// The game clock as it's spawned.
+    pub now: f32,
+    /// It plays on the wall clock rather than the game's.
+    pub real: bool,
+}
+
+impl Default for ModelClock {
+    /// Made as it's spawned, at the start of the game clock.
+    fn default() -> Self {
+        ModelClock {
+            rate: 1.0,
+            made: 0.0,
+            now: 0.0,
+            real: false,
+        }
+    }
+}
+
+impl ModelClock {
+    /// Where an animation played from 0 starts, and the phase its keys are
+    /// read with.
+    fn start(self) -> (f32, Option<f32>) {
+        match self.real {
+            true => (0.0, None),
+            false => (self.rate * self.now, Some(-self.made)),
+        }
+    }
 }
 
 /// The time in `c`'s keys at `t` seconds of playing, with `phase` in place
@@ -453,27 +496,26 @@ pub(crate) fn key_time(c: &Controller, t: f32, phase: Option<f32>) -> f32 {
 }
 
 /// Sets the clocks of the animations and particle systems under a newly
-/// spawned effect's model by its [`EffectClock`]. Each played from 0, so
-/// starting it at `rate` × `made` puts it at `rate` × the game clock.
+/// spawned model by its [`ModelClock`].
 pub fn pace(
-    clocked: Query<(Entity, &EffectClock), Added<EffectClock>>,
+    clocked: Query<(Entity, &ModelClock), Added<ModelClock>>,
     children: Query<&Children>,
     mut animated: Query<&mut Animated>,
     mut rigs: Query<&mut crate::rig::Playing>,
     mut systems: Query<&mut particles::Particles>,
 ) {
-    for (root, &EffectClock { rate, made }) in &clocked {
-        let (start, phase) = (rate * made, Some(-made));
+    for (root, &clock) in &clocked {
+        let (start, phase) = clock.start();
         for e in std::iter::once(root).chain(children.iter_descendants(root)) {
             if let Ok(mut a) = animated.get_mut(e) {
-                (a.rate, a.phase) = (rate, phase);
-                a.time += start;
+                (a.rate, a.phase, a.real) = (clock.rate, phase, clock.real);
+                a.time = start;
             }
             if let Ok(mut p) = rigs.get_mut(e) {
-                p.set_clock(rate, start, phase);
+                p.set_clock(clock.rate, start, phase, clock.real);
             }
             if let Ok(mut s) = systems.get_mut(e) {
-                s.set_clock(rate, start, phase);
+                s.set_clock(clock.rate, start, phase, clock.real);
             }
         }
     }
@@ -936,12 +978,13 @@ impl Models {
         let mut root = commands.spawn((
             root(thing.template.clone(), placed(thing, view)),
             MapObject(thing.clone()),
+            ModelClock::default(),
         ));
         if let Some(size) = model.selection {
             root.insert(Footprint(size * view.scale * thing.scale));
         }
-        // Spread over a minute by the golden ratio, so any run of ids lands
-        // well apart.
+        // Clips of its own spread over a minute by the golden ratio, so any
+        // run of ids lands well apart.
         let offset = (thing.id as f32 * 0.618_034).fract() * 60.0;
         let root = root.id();
         self.spawn_meshes(commands, assets, root, model, paint, offset);
