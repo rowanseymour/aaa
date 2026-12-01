@@ -54,6 +54,8 @@ pub struct Effects {
     landed: Option<u64>,
     /// The tick of the last special operation seen carried out.
     operated: Option<u64>,
+    /// How many of what the triggers have shown have been seen.
+    shown: usize,
     /// How far up an attacker a hit on its target lands, as a share of
     /// the attacker's height.
     aim: f32,
@@ -236,6 +238,7 @@ impl Effects {
             shots: HashMap::new(),
             landed: None,
             operated: None,
+            shown: 0,
             aim: game.aim_heights().straight,
             detail: 1.0,
             night,
@@ -341,6 +344,37 @@ impl Effects {
             .map(|c| c.visuals.clone())
             .unwrap_or_default();
         self.queue(when, &visuals, Source::Operation, None);
+    }
+
+    /// Queues the effect `vfx` a trigger plays on the ground at `landed`,
+    /// turned `degrees` about the vertical, at the sim's `tick`.
+    fn scripted(&mut self, vfx: &Id, landed: [f32; 2], degrees: f32, tick: u64, at: f64) {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let cue = VfxCue {
+            vfx: vfx.clone(),
+            stop: false,
+            at: "SELF".into(),
+            location: None,
+            attached: false,
+            translation: [0.0; 3],
+            // Turned from the way the game's models face, -y.
+            orientation: [sin, -cos, 0.0],
+            duration: None,
+            delay: 0.0,
+            every: 1,
+            terrain: None,
+            targets: tgdata::Targets::default(),
+            stop_on_destructed: false,
+            chain: Vec::new(),
+            chain_immediate: Vec::new(),
+        };
+        let when = When {
+            at,
+            tick,
+            weapon: None,
+            landed: Some(landed),
+        };
+        self.queue(when, &[cue], Source::Operation, None);
     }
 
     /// Queues the commands a thing of `template` has for being created.
@@ -699,6 +733,55 @@ mod tests {
     }
 
     #[test]
+    fn real_time_pictures_on_the_ground_fade_while_the_game_is_paused() {
+        use std::time::Duration;
+        use tgrender::decals::DecalMaterial;
+        let mut world = World::new();
+        world.insert_resource(Time::<()>::default());
+        world.insert_resource(Time::<Real>::default());
+        let mut materials = Assets::<DecalMaterial>::default();
+        let decal = tgdata::Decal {
+            texture: String::new(),
+            size: 1.0,
+            colour: [1.0; 3],
+            lit: false,
+            additive: false,
+            fade: [2.0, 2.0],
+            layer: 0,
+        };
+        let mut lay = |real| {
+            let material = materials.add(DecalMaterial::default());
+            let fading = Fading {
+                decal: decal.clone(),
+                made: 0.0,
+                life: Some(1.0),
+                settled: false,
+                real,
+            };
+            (fading, MeshMaterial3d(material))
+        };
+        let (on_wall, on_game) = (lay(true), lay(false));
+        let (wall, game) = (on_wall.1.0.clone(), on_game.1.0.clone());
+        world.spawn(on_wall);
+        world.spawn(on_game);
+        world.insert_resource(materials);
+        let alpha = |world: &World, m: &Handle<DecalMaterial>| {
+            let materials = world.resource::<Assets<DecalMaterial>>();
+            materials.get(m).unwrap().base.base_color.alpha()
+        };
+        // A second on the wall clock with the game standing still.
+        (world.resource_mut::<Time<Real>>()).advance_by(Duration::from_secs(1));
+        world.run_system_cached(fade).unwrap();
+        assert_eq!(alpha(&world, &wall), 0.5);
+        assert_eq!(alpha(&world, &game), 0.0);
+        // Its life over, it goes from how far it had come in.
+        (world.resource_mut::<Time<Real>>()).advance_by(Duration::from_secs(1));
+        world.run_system_cached(fade).unwrap();
+        assert_eq!(alpha(&world, &wall), 0.25);
+        assert_eq!(alpha(&world, &game), 0.0);
+    }
+
+    #[test]
     fn terrain_filters_match_their_group() {
         let snow = Id::from("snow");
         assert!(terrain_allows(None, None));
@@ -876,6 +959,7 @@ mod tests {
             shots: HashMap::new(),
             landed: None,
             operated: None,
+            shown: 0,
             aim: 0.65,
             detail: 1.0,
             night: false,

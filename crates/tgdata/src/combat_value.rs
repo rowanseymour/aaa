@@ -57,7 +57,7 @@ pub struct CombatProfile {
 }
 
 /// One of a template's abilities, as its combat value sees it.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct CombatAbility {
     /// Its main damage; 0 for one that does none.
     pub damage: f32,
@@ -75,6 +75,8 @@ pub struct CombatAbility {
     pub projectile: bool,
     /// It's a `BOMBARD` ability.
     pub bombard: bool,
+    /// The properties its user needs for it to count.
+    pub requires: Vec<crate::Id>,
 }
 
 /// `a`, used by something animated by `animations`.
@@ -92,6 +94,7 @@ fn ability(a: &defs::Ability, animations: &[defs::Animation]) -> Option<CombatAb
         ignored: d.flags.iter().any(|f| f.ignore_for_cv),
         projectile: crate::not_null(d.projectile_ids.clone()).is_some(),
         bombard: d.flags.iter().any(|f| f.bombard),
+        requires: crate::supply::listed(a.required_properties.as_deref()),
     })
 }
 
@@ -175,6 +178,7 @@ mod tests {
             ignored: false,
             projectile: false,
             bombard: false,
+            requires: Vec::new(),
         };
         let flak = CombatAbility {
             range: 30.0,
@@ -200,7 +204,21 @@ mod tests {
              \t\t\t\trange = 20\n\t\t\t\trecharge_time = 2\n\t\t\t}\n\t\t}\n\
              \t}\n}\n",
         );
-        let a = profile(&t).unwrap().abilities[0];
+        let a = profile(&t).unwrap().abilities.remove(0);
         assert_eq!((a.played, a.recharge), (3.5, 2.0));
+    }
+
+    #[test]
+    fn an_animation_without_a_length_takes_its_templates() {
+        let t = thing(
+            "[Template AttackAnimation]\nlength = 1.5\n\
+             [Thing]\n{\n\t[BodyComponent]\n\t{\n\t\thealth = 100\n\t}\n\
+             \t[CharacterComponent]\n\t{\n\t\t[Animation Template=AttackAnimation]\n\t\t{\n\t\t\tIDS = fire\n\t\t}\n\t}\n\
+             \t[PerformerComponent]\n\t{\n\
+             \t\t[Ability]\n\t\t{\n\t\t\tanimation1 = fire\n\t\t\t[AbilityDefinition]\n\t\t\t{\n\
+             \t\t\t\trange = 20\n\t\t\t\trecharge_time = 1\n\t\t\t}\n\t\t}\n\
+             \t}\n}\n",
+        );
+        assert_eq!(profile(&t).unwrap().abilities[0].played, 1.5);
     }
 }

@@ -123,6 +123,9 @@ pub enum Notice {
     Gained { player: u32, technology: Id },
     /// It no longer holds a technology it did.
     TechnologyLost { player: u32, technology: Id },
+    /// A trigger's message, by the map's string, for this side's player or,
+    /// with none, every player.
+    Message { player: Option<u32>, text: String },
     /// One of its objectives was given or set active again, completed or
     /// failed, as `standing` says, or taken away, with none.
     Objective {

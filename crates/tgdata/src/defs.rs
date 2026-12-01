@@ -1537,6 +1537,9 @@ pub struct Glyph {
 /// The game's tuning settings.
 #[derive(Debug, Clone, Deserialize)]
 pub struct SVars {
+    /// The lowest and highest the ground can be.
+    pub elevation_min: Option<f32>,
+    pub elevation_max: Option<f32>,
     #[serde(rename = "TAIUseRegionPathPlanner")]
     pub use_region_path_planner: Option<bool>,
     /// How the map is cut into areas: see [`AreaRules`](crate::AreaRules).
@@ -1630,6 +1633,9 @@ pub struct SVars {
     pub kill_credit_timeout: Option<f32>,
     /// Added to a target's score for a unit it's attacking.
     pub ability_score_attacker_bonus: Option<f32>,
+    /// What a computer player makes of a team command a trigger gave.
+    #[serde(rename = "SAITriggerTeamCommandPriority")]
+    pub trigger_team_command_priority: Option<f32>,
     /// Whether a regiment's attack target comes before all else its
     /// members could fire on.
     pub kill_target_is_highest_priority: Option<bool>,
@@ -1797,6 +1803,9 @@ pub struct AVars {
     pub text_font_ids_tool_tip_name: Option<String>,
     /// The side, in world units, of the squares the terrain is drawn in.
     pub terrain_block_size: Option<f32>,
+    /// How near and far the game's camera sees.
+    pub camera_near_plane: Option<f32>,
+    pub camera_far_plane: Option<f32>,
     /// How much of the sun's ambient and diffuse light the ground reflects.
     pub terrain_ambient: Option<f32>,
     pub terrain_diffuse: Option<f32>,

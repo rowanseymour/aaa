@@ -56,7 +56,7 @@ impl World {
     /// Whether the unit at `u` holds property `p`: from its template, its
     /// side's technologies, its organization's level or what its
     /// organization holds for a time.
-    fn unit_holds(&self, u: usize, p: &Id) -> bool {
+    pub(crate) fn unit_holds(&self, u: usize, p: &Id) -> bool {
         let unit = &self.units[u];
         let r = unit.organization;
         let organization = &self.organizations[r];
@@ -324,10 +324,7 @@ impl World {
             .and_then(|t| Some((t, self.choose(u, &ranges, t, rng)?)));
         let keeps = kept.filter(|&(t, _)| unit.closing.is_none() || self.tier(u, t) >= 5);
         if let Some((t, pick)) = keeps {
-            let by = unit
-                .struck
-                .filter(|s| s.at >= unit.decided)
-                .and_then(|s| s.from);
+            let by = self.struck_by(u);
             let worth = |(a, p): (Target, Pick)| (p.rating, p.score + self.attacker_bonus(u, a));
             let mut best = (t, pick);
             for a in [by, unit.met].into_iter().flatten() {
@@ -372,6 +369,16 @@ impl World {
         best.map(|(t, pick, _)| (t, pick))
     }
 
+    /// What's hit the unit at `u` since it last chose its target, for it
+    /// to turn on: none while a trigger has it locked.
+    fn struck_by(&self, u: usize) -> Option<Target> {
+        let unit = &self.units[u];
+        if self.locked(unit.id) {
+            return None;
+        }
+        unit.struck.filter(|s| s.at >= unit.decided)?.from
+    }
+
     /// What the unit at `u`, ordered alone after `t`, takes on: `t`,
     /// unless an enemy that's hit it from within its regiment's
     /// operational range, or that it's run into nearer than `t`, rates
@@ -386,10 +393,7 @@ impl World {
             self.organizations[r].operational_range.max(CONTACT),
         );
         let off = |a: Target| distance(unit.position, self.position(a));
-        let by = (unit.struck)
-            .filter(|s| s.at >= unit.decided)
-            .and_then(|s| s.from)
-            .filter(|&a| self.reach(centre, a) <= reach);
+        let by = (self.struck_by(u)).filter(|&a| self.reach(centre, a) <= reach);
         let met = unit.met.filter(|&a| off(a) < off(t));
         let worth = |(a, p): (Target, Pick)| (p.rating, p.score + self.attacker_bonus(u, a));
         let mut best = (t, pick);
@@ -657,8 +661,14 @@ mod tests {
         assert_eq!(w.units[0].health, 90.0);
         assert_eq!(w.units[0].target, Some(Target::Unit(1)));
         // Both now rate waiting, but what fires on it gets its 0.5 more.
+        let mut locked = w.clone();
         w.tick();
         assert_eq!(w.units[0].target, Some(Target::Unit(2)));
+        // Locked by a trigger, it doesn't turn.
+        let id = locked.units[0].id;
+        locked.triggers.locks.things.insert(id);
+        locked.tick();
+        assert_eq!(locked.units[0].target, Some(Target::Unit(1)));
     }
 
     #[test]
