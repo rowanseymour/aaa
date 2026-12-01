@@ -13,6 +13,17 @@ pub(crate) enum Aim {
     On(Thing),
 }
 
+/// Who takes a trigger's order given to a thing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Taker {
+    /// A regiment, or a lone unit's own organization, by index into
+    /// [`World::organizations`].
+    Organization(usize),
+    /// A regiment's member, by index into [`World::units`], which takes
+    /// the order itself, its regiment not ordered.
+    Member(usize),
+}
+
 /// What the map's triggers have switched computer control off for.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct ComputerControl {
@@ -51,9 +62,13 @@ impl World {
         if let (Thing::Building(b), "air_attack") = (t, command) {
             return self.air_attack_by_trigger(b, aim);
         }
-        let Some(organization) = self.orderable(t) else {
-            log::debug!("{t:?} takes no {command} order from triggers");
-            return false;
+        let organization = match self.taker(t) {
+            Some(Taker::Organization(r)) => r,
+            Some(Taker::Member(u)) => return self.order_member(u, command, aim, 0.0),
+            None => {
+                log::debug!("{t:?} takes no {command} order from triggers");
+                return false;
+            }
         };
         let Some(order) = self.trigger_command(organization, command, aim) else {
             log::debug!("{t:?} refused {command} {aim:?} from triggers");
@@ -104,10 +119,14 @@ impl World {
     /// Orders `t` to move to `to` at `pace`, a share of its top speed
     /// then, or at top speed for 0. Whether it took the order.
     pub(crate) fn move_by_trigger(&mut self, t: Thing, to: [f32; 2], pace: f32) -> bool {
+        if let Some(Taker::Member(u)) = self.taker(t) {
+            self.unlock(t);
+            return self.order_member(u, "move", Aim::At(to), pace);
+        }
         if !self.order_by_trigger(t, "move", Aim::At(to)) {
             return false;
         }
-        if let Some(r) = self.orderable(t)
+        if let Some(Taker::Organization(r)) = self.taker(t)
             && pace > 0.0
             && pace < 1.0
         {
@@ -118,37 +137,69 @@ impl World {
     }
 
     /// Orders every thing of `player`'s on `things` that can move to `to`.
+    /// A member of a regiment that's on `things` too moves as a regiment,
+    /// the regiment's move replacing its own.
     pub(crate) fn move_all_by_trigger(&mut self, player: u32, things: &[Thing], to: [f32; 2]) {
+        let theirs: Vec<Thing> = (things.iter().copied())
+            .filter(|&t| self.thing_owner(t) == Some(player))
+            .collect();
+        let regiments: BTreeSet<usize> = (theirs.iter())
+            .filter_map(|&t| match self.taker(t) {
+                Some(Taker::Organization(r)) => Some(r),
+                _ => None,
+            })
+            .collect();
         let mut ordered = BTreeSet::new();
-        for &t in things {
-            if self.thing_owner(t) != Some(player) {
-                continue;
-            }
-            match self.orderable(t) {
-                Some(r) if ordered.insert(r) => {
+        for t in theirs {
+            match self.taker(t) {
+                Some(Taker::Organization(r)) if ordered.insert(r) => {
                     self.move_by_trigger(t, to, 0.0);
                 }
-                Some(_) => {}
-                None => {
-                    self.unlock(t);
-                    log::debug!("triggers can't move {t:?} out of its regiment");
+                Some(Taker::Member(u)) if !regiments.contains(&self.units[u].organization) => {
+                    self.move_by_trigger(t, to, 0.0);
                 }
+                _ => self.unlock(t),
             }
         }
     }
 
-    /// The organization an order to `t` goes to: a regiment, or a lone unit's
-    /// own organization.
-    fn orderable(&self, t: Thing) -> Option<usize> {
-        let r = match t {
-            Thing::Organization(r) => r,
-            Thing::Unit(u) => {
-                let r = self.units[u].organization;
-                self.lone(r).then_some(r)?
-            }
+    /// Who takes an order to `t`: a regiment, a lone unit's own
+    /// organization, or a regiment's member itself.
+    fn taker(&self, t: Thing) -> Option<Taker> {
+        let (r, member) = match t {
+            Thing::Organization(r) => (r, None),
+            Thing::Unit(u) => (self.units[u].organization, Some(u)),
             Thing::Building(_) | Thing::Prop(_) => return None,
         };
-        (!self.destroyed(r)).then_some(r)
+        if self.destroyed(r) {
+            return None;
+        }
+        match member.filter(|_| !self.lone(r)) {
+            Some(u) => self.units[u].alive().then_some(Taker::Member(u)),
+            None => Some(Taker::Organization(r)),
+        }
+    }
+
+    /// Has the regiment's member at `u` carry out the command with the id
+    /// `command` on what `aim` names itself, at `pace` of its top speed,
+    /// all of it for 0. Whether it took the order: a move sends it off on
+    /// its own, out of formation; it takes no other.
+    fn order_member(&mut self, u: usize, command: &str, aim: Aim, pace: f32) -> bool {
+        let to = match (command, aim) {
+            ("move", Aim::At(to)) => Some(to),
+            ("move", Aim::On(t)) => match t {
+                Thing::Organization(r) => Some(self.centre(r)),
+                Thing::Unit(v) => Some(self.units[v].position),
+                Thing::Building(b) => Some(self.buildings[b].position),
+                Thing::Prop(p) => Some(self.props[p].position),
+            },
+            _ => None,
+        };
+        let Some(to) = to else {
+            log::debug!("unit {u} in a regiment takes no {command} order from triggers");
+            return false;
+        };
+        self.send_astray(u, to, pace)
     }
 
     /// The player's command that `command` on `aim` is, for `organization`.
@@ -169,6 +220,11 @@ impl World {
             // enemy building, and to anything else.
             ("kill", Aim::On(t)) => {
                 let piece = piece(t)?;
+                // A unit is the target itself, not its regiment.
+                let unit = match t {
+                    Thing::Unit(u) => Some(u),
+                    _ => None,
+                };
                 let attackable = self.hostile(organization, piece) && self.armed(organization);
                 match (piece, attackable) {
                     // What has only bombarding weapons bombards instead.
@@ -179,6 +235,7 @@ impl World {
                     (Piece::Organization(enemy), true) => Command::Pursue {
                         organization,
                         enemy,
+                        unit,
                     },
                     (Piece::Building(b), true) => Command::Attack {
                         organization,
@@ -278,7 +335,7 @@ impl World {
             }
             false => {
                 off.insert(id);
-                if let Some(r) = self.orderable(t) {
+                if let Some(Taker::Organization(r)) = self.taker(t) {
                     self.stop_by_trigger(r);
                 }
             }
@@ -319,5 +376,155 @@ impl World {
             Thing::Building(b) => self.buildings[b].id,
             Thing::Prop(p) => self.props[p].id,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tgmap::{Domain, Pathing};
+
+    use super::Aim;
+    use crate::targets::Thing;
+    use crate::testing::*;
+    use crate::{Order, TICK, World, distance};
+
+    /// Player 7's squad of two soldiers at 9,10 and 11,10, the first
+    /// leading, with a control zone 6 across.
+    fn squad() -> World {
+        let mut w = world(Pathing::uniform(40, Domain::Land));
+        w.organizations[0].control_range = 6.0;
+        w
+    }
+
+    /// Whether the unit at `u` is within reach of where it was sent.
+    fn got_to(w: &World, u: usize, at: [f32; 2]) -> bool {
+        distance(w.units[u].position, at) <= crate::ARRIVAL_REACH
+    }
+
+    #[test]
+    fn a_member_ordered_alone_sets_off_on_its_own_and_stays_inside_its_regiments_zone() {
+        let mut w = squad();
+        let to = [11.0, 14.0];
+        assert!(w.move_by_trigger(Thing::Unit(1), to, 0.0));
+        // Its regiment isn't ordered.
+        assert_eq!(w.organizations[0].position, [10.0, 10.0]);
+        run(&mut w, 10.0);
+        assert!(got_to(&w, 1, to));
+        assert!(near(w.units[0].position, [9.0, 10.0]));
+        // Nothing pulls it back while it's in the zone.
+        run(&mut w, 10.0);
+        assert!(got_to(&w, 1, to));
+    }
+
+    #[test]
+    fn a_member_out_of_its_regiments_zone_goes_back_after_a_while() {
+        let mut w = squad();
+        assert!(w.move_by_trigger(Thing::Unit(1), [11.0, 35.0], 0.0));
+        let mut out = None;
+        while w.units[1].astray.is_some() {
+            assert!(w.ticks < crate::ticks_in(30.0), "never went back");
+            w.tick();
+            if out.is_none() && w.units[1].astray.is_some_and(|a| a.outside.is_some()) {
+                out = Some(w.ticks);
+            }
+        }
+        let out = out.expect("never left the zone");
+        let seconds = (w.ticks - out) as f32 * TICK;
+        assert!((seconds - w.rules.reattach_seconds).abs() <= 2.0 * TICK);
+        assert!(w.units[1].position[1] < 35.0);
+        run(&mut w, 20.0);
+        assert!(got_to(&w, 1, [11.0, 10.0]));
+    }
+
+    #[test]
+    fn a_member_outside_its_regiments_zone_keeps_on_for_a_place_inside_it() {
+        let place = [11.0, 12.0];
+        let away = |w: &mut World| {
+            w.units[1].position = [11.0, 34.0];
+            assert!(w.move_by_trigger(Thing::Unit(1), place, 0.0));
+        };
+        let mut w = squad();
+        away(&mut w);
+        run(&mut w, 20.0);
+        assert!(got_to(&w, 1, place));
+        assert!(w.units[1].astray.is_some());
+        // Not for a regiment that's running.
+        let mut w = squad();
+        away(&mut w);
+        w.organizations[0].order = Order::Run;
+        run(&mut w, 3.0);
+        assert!(w.units[1].astray.is_none());
+    }
+
+    #[test]
+    fn a_regiments_own_move_replaces_its_members() {
+        let mut w = squad();
+        assert!(w.move_by_trigger(Thing::Unit(1), [11.0, 14.0], 0.0));
+        run(&mut w, 1.0);
+        order(
+            &mut w,
+            7,
+            crate::Command::Move {
+                organization: 0,
+                to: [20.0, 10.0],
+            },
+        );
+        assert!(w.units[1].astray.is_none());
+        run(&mut w, 20.0);
+        assert!(near(w.centre(0), [20.0, 10.0]));
+    }
+
+    #[test]
+    fn a_member_ordered_alone_takes_only_a_move() {
+        let mut w = squad();
+        assert!(!w.order_by_trigger(Thing::Unit(1), "guard", Aim::At([20.0, 10.0])));
+        assert!(w.units[1].astray.is_none());
+        assert!(w.order_by_trigger(Thing::Unit(1), "move", Aim::On(Thing::Unit(0))));
+        assert!(w.units[1].astray.is_some());
+    }
+
+    /// Player 1's rifleman at 10,10 and player 2's pair of them at 2,35
+    /// and 30,35, out of its range.
+    fn odds() -> World {
+        let rifleman = |id, at| {
+            let mut m = member(id, at, 2.0);
+            m.fighter = Some(soldier(vec![rifle(5.0, 10.0)]));
+            m
+        };
+        let mut one = organization(1, "squad", 1, rifleman(2, [10.0, 10.0]));
+        let mut two = organization(3, "squad", 2, rifleman(4, [2.0, 35.0]));
+        two.members.push(rifleman(5, [30.0, 35.0]));
+        two.formations[0].offsets = vec![[-14.0, 0.0], [14.0, 0.0]];
+        for o in [&mut one, &mut two] {
+            (o.operational_range, o.control_range) = (Some(34.0), Some(18.0));
+        }
+        let pathing = Pathing::uniform(40, Domain::Land);
+        World::from_organizations(at_war(), pathing, &[one, two])
+    }
+
+    #[test]
+    fn killing_a_unit_goes_after_that_unit_not_its_regiment() {
+        let mut w = odds();
+        assert!(w.order_by_trigger(Thing::Organization(0), "kill", Aim::On(Thing::Unit(2))));
+        assert_eq!(w.organizations[0].order, Order::Pursue(1));
+        assert_eq!(w.organizations[0].quarry, Some(2));
+        w.plan_pending();
+        assert!(near(w.organizations[0].position, [30.0, 35.0]));
+        // Once it's gone the attack is over, though its regiment isn't.
+        let tick = w.ticks;
+        w.units[2].die(tick);
+        w.tick();
+        assert_eq!(w.organizations[0].order, Order::Move);
+        assert!(!w.destroyed(1));
+        // Named as a regiment, it's after the whole of it.
+        let mut w = odds();
+        assert!(w.order_by_trigger(
+            Thing::Organization(0),
+            "kill",
+            Aim::On(Thing::Organization(1))
+        ));
+        assert_eq!(w.organizations[0].quarry, None);
+        w.plan_pending();
+        assert!(near(w.organizations[0].position, [16.0, 35.0]));
     }
 }

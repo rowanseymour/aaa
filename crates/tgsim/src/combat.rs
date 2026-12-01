@@ -1126,7 +1126,11 @@ impl World {
             Target::Unit(u) => (self.units[u].position, self.units[u].facing),
             Target::Building(b) => (self.buildings[b].position, self.buildings[b].facing),
         };
-        let turrets = self.fighter(s).map(|f| &f.turrets[..]).unwrap_or_default();
+        // A disabled building that fires on still turns its turrets to.
+        let turrets = self
+            .any_fighter(s)
+            .map(|f| &f.turrets[..])
+            .unwrap_or_default();
         (weapon.aimed_by.and_then(|i| turrets.get(i)))
             .is_none_or(|turret| crate::in_arc(position, facing, turret, at))
     }
@@ -1244,7 +1248,7 @@ impl World {
     /// side, do to it as it's used: before anything else of the use lands,
     /// and as if from its own side.
     fn use_on_user(&self, weapon: &Weapon, (from, by): (Target, u32), hits: &mut Vec<Hit>) {
-        let Some(f) = self.fighter(from) else {
+        let Some(f) = self.any_fighter(from) else {
             return;
         };
         let shelter = self.shelter(from);
@@ -1913,6 +1917,19 @@ mod tests {
         assert_eq!(w.buildings[0].noticed, [Piece::Organization(0)]);
         assert!(w.units[0].health < 100.0);
         // Back ahead of it, the soldier's out of the arc and left be.
+        w.units[0].position = [10.0, 14.0];
+        let health = w.units[0].health;
+        run(&mut w, 10.0);
+        assert_eq!(w.units[0].health, health);
+    }
+
+    #[test]
+    fn disabled_defending_turrets_still_fire_only_within_their_arc() {
+        let mut w = turreted(90.0, 70.0);
+        w.units[0].position = [20.0, 22.0];
+        run(&mut w, 1.0);
+        assert!(w.units[0].health < 100.0);
+        w.buildings[0].state = State::Disabled;
         w.units[0].position = [10.0, 14.0];
         let health = w.units[0].health;
         run(&mut w, 10.0);

@@ -626,7 +626,7 @@ impl World {
     /// its place, and on its way to where the organization's going.
     pub(crate) fn arrive(&mut self, r: usize, p: usize) {
         let organization = &self.organizations[r];
-        let (at, facing) = (self.leader_position(r), organization.facing);
+        let (at, facing) = (self.regiment_position(r), organization.facing);
         let offset = |p: usize| organization.offset_of(p);
         let nearest = self.recruiter(r);
         // Out of a building it comes as a recruit does: made at one point
@@ -636,10 +636,8 @@ impl World {
             Some((point(b.deploy?.creation), point(b.deploy?.deployment)))
         });
         let out = points.map(|(creation, _)| creation);
-        // Where it stands from the leader, as in the formation.
-        let [lx, ly] = organization.leader.map_or([0.0, 0.0], offset);
-        let [x, y] = offset(p);
-        let stand = out.unwrap_or(tgmap::from_local(at, facing, [x - lx, y - ly]));
+        // Its own place in the formation round the regiment's position.
+        let stand = out.unwrap_or(tgmap::from_local(at, facing, offset(p)));
         let place = organization.place_of(p);
         let mut u = organization.units[p];
         let full = self.max_health(u);
@@ -681,11 +679,12 @@ impl World {
         }
     }
 
-    /// The nearest building near the organization at `r` that recruits its
-    /// kind and has a way for its recruits out, whatever it's doing.
+    /// The nearest building near the organization at `r`'s position that
+    /// recruits its kind and has a way for its recruits out, whatever it's
+    /// doing.
     pub(crate) fn recruiter(&self, r: usize) -> Option<&Building> {
         let organization = &self.organizations[r];
-        let at = self.leader_position(r);
+        let at = self.regiment_position(r);
         let recruits = |b: &&Building| {
             let list = self.rules.recruit_lists.get(&b.template);
             b.standing()
@@ -1208,6 +1207,27 @@ mod tests {
         assert!(!w.units[lost].alive() && w.unit_on_map(lost));
         assert_eq!((w.units[lost].id, w.units[lost].position), (id, fell));
         assert_ne!(w.units[new].id, id);
+    }
+
+    #[test]
+    fn a_replacement_with_no_building_near_takes_its_place_round_the_regiments_position() {
+        let mut w = division();
+        let lost = w.organizations[1].units[2];
+        w.units[lost].die(0);
+        // Its leader strayed from where the regiment stands.
+        let leader = w.organizations[1].leader_unit().unwrap();
+        w.units[leader].position[0] += 3.0;
+        let at = [5.0, 5.0];
+        w.organizations[1].position = at;
+        w.arrive(1, 2);
+        let organization = &w.organizations[1];
+        let place = tgmap::from_local(at, organization.facing, organization.offset_of(2));
+        let u = organization.units[2];
+        assert!(
+            near(w.units[u].position, place),
+            "{:?}",
+            w.units[u].position
+        );
     }
 
     #[test]

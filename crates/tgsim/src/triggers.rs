@@ -293,6 +293,7 @@ const HANDLED: &[&str] = &[
     "camera_returns_to_default_over_time",
     "global_toggle_letterbox",
     "global_toggle_screenfade",
+    "global_toggle_cutscene_mode",
     "play_speech",
     "display_banner_text_fade",
     "actor_moves_to_location",
@@ -537,7 +538,7 @@ impl World {
                 .flat_map(|d| d.killer.into_iter().chain([d.dead]))
                 .collect(),
             (true, false) => {
-                let named = self.thing(destroyed)?;
+                let named = self.thing_or_gone(destroyed)?;
                 let death = deaths.iter().find(|d| d.dead == named)?;
                 vec![death.killer?]
             }
@@ -548,7 +549,7 @@ impl World {
                 killed.then(|| vec![named])?
             }
             (false, false) => {
-                let (named, by) = (self.thing(destroyed)?, self.thing(killer)?);
+                let (named, by) = (self.thing_or_gone(destroyed)?, self.thing(killer)?);
                 let death = deaths.iter().find(|d| d.dead == named)?;
                 let unit_of = |k: Thing| match (by, k) {
                     (Thing::Organization(r), Thing::Unit(u)) => self.units[u].organization == r,
@@ -1184,7 +1185,11 @@ impl World {
     /// Adds `by` to the morale of the regiment `t` is or is in.
     fn modify_morale(&mut self, t: Thing, by: f32) -> bool {
         let regiment = self.regiment_of(t);
-        let has = |r: usize| self.organizations[r].morale_max > 0.0 && self.organization_on_map(r);
+        // One killed during this pass can still gain, but not lose.
+        let there = |r: usize| {
+            self.organization_on_map(r) || (by > 0.0 && self.last_died(r) == Some(self.ticks))
+        };
+        let has = |r: usize| self.organizations[r].morale_max > 0.0 && there(r);
         let Some(r) = regiment.filter(|&r| has(r)) else {
             return false;
         };
@@ -1203,11 +1208,11 @@ impl World {
         match (p.source.as_str(), &p.value) {
             ("mi_actor_event", _) => self.triggers.event_thing,
             ("mi_actor_condition", _) => self.triggers.condition_thing,
-            ("mi_actor_id", Value::Int(id)) => self.by_id(*id),
+            ("mi_actor_id", Value::Int(id)) => self.found_by_id(*id),
             // The one that came into being last.
             ("mi_actor_named", Value::String(n)) => (self.triggers.names.iter().rev())
                 .filter(|(name, _)| name.eq_ignore_ascii_case(n))
-                .find_map(|&(_, id)| self.by_id(id)),
+                .find_map(|&(_, id)| self.found_by_id(id)),
             _ => None,
         }
     }
@@ -1255,6 +1260,46 @@ impl World {
             .or_else(|| unit().map(Thing::Unit))
             .or_else(|| building().map(Thing::Building))
             .or_else(|| prop().map(Thing::Prop))
+    }
+
+    /// The thing triggers find by the map id `id`: one on the map, or a
+    /// regiment killed during this trigger pass, which later triggers
+    /// still find.
+    fn found_by_id(&self, id: u32) -> Option<Thing> {
+        self.by_id(id).or_else(|| {
+            (0..self.organizations.len())
+                .find(|&r| self.organizations[r].id == id && self.last_died(r) == Some(self.ticks))
+                .map(Thing::Organization)
+        })
+    }
+
+    /// When the last of the organization at `r`'s members died, if all
+    /// have.
+    fn last_died(&self, r: usize) -> Option<u64> {
+        let members = self.organizations[r].units.iter();
+        members
+            .map(|&u| self.units[u].died)
+            .collect::<Option<Vec<_>>>()?
+            .into_iter()
+            .max()
+    }
+
+    /// The thing `p` names, or else a regiment it names that's gone, as
+    /// `actor_destroys_actor` looks for what was destroyed.
+    fn thing_or_gone(&self, p: Option<&Parameter>) -> Option<Thing> {
+        let gone = |id: u32| {
+            (0..self.organizations.len())
+                .find(|&r| self.organizations[r].id == id)
+                .map(Thing::Organization)
+        };
+        self.thing(p)
+            .or_else(|| match (p?.source.as_str(), &p?.value) {
+                ("mi_actor_id", Value::Int(id)) => gone(*id),
+                ("mi_actor_named", Value::String(n)) => (self.triggers.names.iter().rev())
+                    .filter(|(name, _)| name.eq_ignore_ascii_case(n))
+                    .find_map(|&(_, id)| gone(id)),
+                _ => None,
+            })
     }
 
     /// The area a parameter names by id.
@@ -2110,6 +2155,28 @@ mod tests {
     }
 
     #[test]
+    fn a_regiment_killed_during_the_pass_still_gains_morale_but_loses_none() {
+        let morale = |w: &World| w.organizations[1].morale;
+        for (by, gains) in [(5.0, true), (-3.0, false)] {
+            let mut w = running(vec![element(
+                "actor_modify_morale",
+                vec![actor_id(77), fixed(by)],
+            )]);
+            w.organizations[1].id = 77;
+            w.organizations[1].morale = 4.0;
+            // As if a trigger earlier in the pass had killed it.
+            let pass = w.ticks + 1;
+            w.units[1].die(pass);
+            w.tick();
+            assert!(w.destroyed(1));
+            let expected = if gains { 9.0 } else { 4.0 };
+            assert!((morale(&w) - expected).abs() < 1e-4, "{by}: {}", morale(&w));
+            // Not once the pass is over.
+            assert_eq!(w.by_id(77), None);
+        }
+    }
+
+    #[test]
     fn the_dead_are_found_until_their_remains_are_taken_off() {
         let mut w = running(vec![
             element("actor_gains_experience", vec![actor_id(1), fixed(12.0)]),
@@ -2217,6 +2284,23 @@ mod tests {
         w.tick();
         assert_eq!(count(&w, "kills"), 1.0);
         w.tick();
+        assert_eq!(count(&w, "kills"), 1.0);
+    }
+
+    #[test]
+    fn a_destroyed_regiment_is_heard_of_by_its_id() {
+        let killed = element("actor_destroys_actor", vec![any(), actor_id(77)]);
+        let mut w = with(
+            veterans(),
+            vec![heard(1, true, vec![killed], vec![incr("kills")])],
+            &[("kills", 0.0)],
+        );
+        w.organizations[1].id = 77;
+        crate::testing::hit_by(&mut w, 1, 0);
+        let ticks = w.ticks;
+        w.units[1].die(ticks);
+        w.tick();
+        assert!(w.destroyed(1));
         assert_eq!(count(&w, "kills"), 1.0);
     }
 
@@ -2977,9 +3061,11 @@ mod tests {
         };
         assert!(w.carry_out(&kill(1, 3)).is_some());
         assert_eq!(w.organizations[0].order, crate::Order::Pursue(1));
-        // Named by one of its units, the enemy is its regiment.
+        assert_eq!(w.organizations[0].quarry, None);
+        // Named by one of its units, the enemy is that unit itself.
         assert!(w.carry_out(&kill(1, 4)).is_some());
         assert_eq!(w.organizations[0].order, crate::Order::Pursue(1));
+        assert_eq!(w.organizations[0].quarry, Some(1));
         // Any side's thing takes a trigger's orders.
         assert!(w.carry_out(&kill(3, 1)).is_some());
         assert_eq!(w.organizations[1].order, crate::Order::Pursue(0));
@@ -3092,6 +3178,32 @@ mod tests {
             vec![kingdom(1), area(8), place([30.0, 30.0])],
         );
         assert!(w.carry_out(&nowhere).is_none());
+    }
+
+    #[test]
+    fn a_trigger_moves_a_unit_in_the_area_without_its_regiment_on_its_own() {
+        let mut w = among(vec![circle(7, [10.0, 10.0], 3.0)], vec![], &[]);
+        w.triggers.inside = vec![vec![Thing::Unit(0), Thing::Unit(1)]];
+        let moves = element(
+            "kingdom_actors_in_area_move_to_location",
+            vec![kingdom(1), area(7), place([10.0, 14.0])],
+        );
+        assert!(w.carry_out(&moves).is_some());
+        w.plan_pending();
+        // Each unit takes the order itself, its regiment not ordered.
+        for r in 0..2 {
+            assert_eq!(w.organizations[r].position, w.units[r].position);
+            assert!(w.units[r].astray.is_some());
+        }
+        // So does one named alone.
+        let mut w = foes();
+        let moves = element(
+            "actor_moves_to_location",
+            vec![actor_id(2), place([10.0, 14.0]), int(0)],
+        );
+        assert!(w.carry_out(&moves).is_some());
+        assert!(w.units[0].astray.is_some());
+        assert_eq!(w.organizations[0].position, [10.0, 10.0]);
     }
 
     #[test]

@@ -109,17 +109,12 @@ fn possible_structures(
     out
 }
 
-/// Whether the structures a unit requires are among `possible`, by any of
-/// the ids each goes by: all of them, or one for a unit that needs any. A
-/// unit with none passes everywhere.
+/// Whether every structure a unit requires is among `possible`, by any of
+/// the ids it goes by. A unit with none passes everywhere.
 fn buildable(requires: Option<&Requires>, possible: &HashSet<Id>) -> bool {
     requires.is_none_or(|r| {
-        let mut structures = r.structures.iter();
         let found = |ids: &Vec<Id>| ids.iter().any(|id| possible.contains(id));
-        match r.any && !r.structures.is_empty() {
-            true => structures.any(found),
-            false => structures.all(found),
-        }
+        r.structures.iter().all(found)
     })
 }
 
@@ -217,7 +212,6 @@ mod tests {
         assert_eq!(found, want);
         let needs = |groups: &[&[&str]]| Requires {
             structures: groups.iter().map(|g| ids(g)).collect(),
-            any: false,
             properties: Vec::new(),
             hide: true,
         };

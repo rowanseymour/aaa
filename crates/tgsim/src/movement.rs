@@ -204,7 +204,7 @@ impl Unit {
 
     /// Sets it off along `route` to stop at `goal`, which is where it's
     /// judged to have got to, wherever the route ends.
-    fn take_route(&mut self, route: Route, goal: [f32; 2], exact: bool) {
+    pub(crate) fn take_route(&mut self, route: Route, goal: [f32; 2], exact: bool) {
         self.take(route.points, exact);
         self.goal = Some(goal);
         (self.stage, self.straight) = (route.stage, route.straight);
@@ -312,6 +312,13 @@ impl Unit {
                 }
                 _ => 0.0,
             };
+            // A way straight back has no half angle: as for one nearly
+            // straight back, the turn begins before the waypoint, so it's
+            // passed.
+            if lead.is_nan() {
+                self.pass();
+                continue;
+            }
             let aim = ahead(next, heading, -lead);
             let left = left_to(self.position, aim, heading);
             if left <= 0.0 || within(self.position, aim, reach) {
@@ -633,6 +640,10 @@ impl World {
     /// faces along the leg its leader is on.
     pub(crate) fn take_places(&mut self, organization: usize) {
         self.organizations[organization].hand_out = false;
+        // The regiment's own move replaces its members'.
+        for &u in &self.organizations[organization].units {
+            self.units[u].astray = None;
+        }
         let r = &self.organizations[organization];
         let exact = self.exact_move(organization);
         let leader = self.pacer_unit(organization).filter(|_| r.travelling);
@@ -732,7 +743,7 @@ impl World {
         let turn = turn && !self.lone(r);
         for (u, place) in self.formation_places(r) {
             let unit = &self.units[u];
-            if !unit.alive() || unit.closing.is_some() {
+            if !unit.alive() || unit.closing.is_some() || unit.astray.is_some() {
                 continue;
             }
             match within(unit.position, place, ARRIVAL_REACH) {
@@ -768,6 +779,7 @@ impl World {
             let unit = &self.units[u];
             if unit.alive()
                 && unit.closing.is_none()
+                && unit.astray.is_none()
                 && !within(unit.position, place, ARRIVAL_REACH)
             {
                 self.take_place(u, place, facing, exact);
@@ -840,7 +852,7 @@ impl World {
             let route = organization.route.clone();
             for (u, place) in self.destination_places(r) {
                 let unit = &self.units[u];
-                if u == l || !unit.alive() || unit.closing.is_some() {
+                if u == l || !unit.alive() || unit.closing.is_some() || unit.astray.is_some() {
                     continue;
                 }
                 let inside = zone.holds(unit.position);
@@ -1651,14 +1663,17 @@ impl World {
                 continue;
             }
             // One waiting for the rest of its group stands, not turning.
-            if waiting[r] {
+            if waiting[r] && unit.astray.is_none() {
                 unit.speed = 0.0;
                 continue;
             }
-            let top = match unit.returning {
-                true => self.rules.catchup_speed * own,
-                false => tops[r],
+            let top = match (unit.returning, unit.astray) {
+                (true, _) => self.rules.catchup_speed * own,
+                (false, Some(astray)) => astray.pace * own,
+                (false, None) => tops[r],
             };
+            // One on a move of its own arrives as it came.
+            let alone = alone || unit.astray.is_some();
             let reach = self.rules.leg_reach;
             if unit.look == 0 {
                 unit.take_leg(reach);
@@ -3115,6 +3130,17 @@ mod tests {
         (u.leg, u.straight) = (None, true);
         u.take_leg(0.1);
         assert_eq!(u.leg.unwrap().aim, [10.0, 20.0]);
+    }
+
+    #[test]
+    fn a_way_straight_back_leads_into_its_turn_as_one_nearly_so() {
+        let mut w = lone_vehicle();
+        let u = &mut w.units[0];
+        // North to 10,20, then straight back south.
+        u.path = vec![[10.0, 12.0], [10.0, 20.0]];
+        u.take_leg(0.1);
+        // Each passed, as it's already beyond where the way back ends.
+        assert!(u.path.is_empty() && u.leg.is_none(), "{:?}", u.leg);
     }
 
     #[test]

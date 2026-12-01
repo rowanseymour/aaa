@@ -44,7 +44,7 @@ text = '''
 The requirements are on a unit's `[ElementComponent]`:
 - `required_properties` is met when the recruiter has the property (in Kohan II, the settlement or the thing recruiting), or, for a technology (`is_technology`), when the side has it (how a side gets one: [research](research.toml));
 - `required_structures` is met by a finished structure of that template, or one upgraded from it however many times, standing in the recruiter's settlement (its centre included) or belonging to no settlement. Structures in the side's other settlements don't count, nor do ones still being built. In Kohan II a town, city or citadel centre counts as `human_center_village`, so a settlement's level matters only through its centre. AA has no settlements, so there any of the side's finished structures counts.
-- Where several structures are listed (`human_woodmill,human_library`) all are needed.
+- Where several structures are listed (`human_woodmill,human_library`) all are needed. An element has no "any of" switch: a `required_structures_any` on its `[ElementComponent]` is ignored, both here and in the editor's check below (only research items have one, [research](research.toml)).
 '''
 
 [[topic.rule]]

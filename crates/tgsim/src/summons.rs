@@ -165,19 +165,50 @@ impl World {
     }
 
     /// Where a summon aimed at `at` would come down: the clear spot nearest
-    /// it for what it brings, or for a regiment its leader; none where it
-    /// can't be aimed or there's no room.
+    /// it for a lone unit, or for a regiment its leader's, or `at` itself
+    /// for one flown in; none where it can't be aimed or there's no room.
     pub(crate) fn summon_spot(&self, summon: &Summon, at: [f32; 2]) -> Option<[f32; 2]> {
         if !self.summons_to(summon, at) {
             return None;
         }
         let organization = self.rules.raisable.get(&summon.template)?;
+        match (
+            organization.lone(),
+            self.rules.airlifts.contains_key(&summon.template),
+        ) {
+            (true, _) => self.lone_spot(organization, at),
+            (false, true) => Some(at),
+            (false, false) => self.leader_spot(organization, at, FACING, &self.blocking()),
+        }
+    }
+
+    /// The clear spot nearest `at` for the lone unit of `organization`.
+    fn lone_spot(&self, organization: &tgmap::Organization, at: [f32; 2]) -> Option<[f32; 2]> {
         let shape = organization.members.first()?.shape;
         self.first_clear(
             rings(at, FACING, 1.0, RINGS),
             FACING,
             shape,
             &self.blocking(),
+        )
+    }
+
+    /// The clear spot nearest `at` for `organization`'s leader, facing
+    /// `facing`.
+    fn leader_spot(
+        &self,
+        organization: &tgmap::Organization,
+        at: [f32; 2],
+        facing: [f32; 2],
+        blocking: &[Obstacle],
+    ) -> Option<[f32; 2]> {
+        let leader = organization.primary.unwrap_or(0);
+        let shape = organization.members.get(leader)?.shape;
+        self.first_clear(
+            rings(at, facing, step(shape), REGIMENT_RINGS),
+            facing,
+            shape,
+            blocking,
         )
     }
 
@@ -206,15 +237,7 @@ impl World {
         // A regiment looks for room member by member, as it comes down if
         // it's flown in.
         let to = match lone {
-            true => {
-                let shape = organization.members[0].shape;
-                self.first_clear(
-                    rings(at, FACING, 1.0, RINGS),
-                    FACING,
-                    shape,
-                    &self.blocking(),
-                )
-            }
+            true => self.lone_spot(&organization, at),
             false => Some(at),
         };
         let r = match (to, flown) {
@@ -259,12 +282,7 @@ impl World {
         let leader = organization.primary.unwrap_or(0);
         let shape = organization.members[leader].shape;
         let mut blocking = self.blocking();
-        let found = self.first_clear(
-            rings(at, facing, step(shape), REGIMENT_RINGS),
-            facing,
-            shape,
-            &blocking,
-        )?;
+        let found = self.leader_spot(&organization, at, facing, &blocking)?;
         blocking.push(spot(found, facing, shape));
         let [x, y] = organization.members[leader].position;
         for m in &mut organization.members {
@@ -455,6 +473,10 @@ mod tests {
     fn a_regiments_leader_finds_room_then_each_other_member() {
         let mut w = with_buildings(summoning(false, None), &[building(9, 2, AT)]);
         summons_tanks(&mut w);
+        let Some(Operation::Summon(s)) = w.rules.operations.get(&Id::from("reorganization")) else {
+            unreachable!()
+        };
+        let expected = w.summon_spot(s, AT);
         w.apply(1, summon(AT)).unwrap();
         let r = w.organizations.len() - 1;
         let units = w.organizations[r].units.clone();
@@ -463,6 +485,8 @@ mod tests {
         let leader = w.units[units[0]].position;
         assert_eq!(leader[0], AT[0]);
         assert!(leader[1] <= AT[1] - 4.0);
+        // Where a computer player looking for a spot would have expected.
+        assert_eq!(expected, Some(leader));
         // The others clear of the house and of one another.
         let house = w.buildings[0].obstacle.as_ref().unwrap();
         for (i, &u) in units.iter().enumerate() {

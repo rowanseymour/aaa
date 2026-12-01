@@ -270,6 +270,7 @@ pub fn start(game: &GameData, setup: &Setup, mapped: impl FnOnce()) -> Result<St
             falling.unwrap_or(defaults.efficiency_rates[1]),
         ],
         catchup_speed: game.catchup_speed().unwrap_or(defaults.catchup_speed),
+        reattach_seconds: (game.reattach_seconds()).unwrap_or(defaults.reattach_seconds),
         banner_catchup_floor: (game.banner_catchup_floor())
             .unwrap_or(defaults.banner_catchup_floor),
         group_zone_range_min: (game.group_zone_range_min())

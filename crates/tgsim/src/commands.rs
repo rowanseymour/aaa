@@ -2,6 +2,8 @@
 
 use tgmap::Id;
 
+use crate::bombard::Shelled;
+use crate::flares::FlareAim;
 use crate::packing::unpack_facing;
 use crate::{
     Building, Command, Commission, NotYours, Notice, Order, Piece, Refused, Work, World, heading,
@@ -33,6 +35,7 @@ impl World {
     pub fn check(&self, player: u32, command: &Command) -> Result<(), Refused> {
         self.playable(player)?;
         self.heeded(command)?;
+        self.aimed_on_map(command)?;
         match *command {
             // Taken if any of them is.
             Command::Group { ref orders, .. } => {
@@ -62,7 +65,8 @@ impl World {
             Command::Pursue {
                 organization,
                 enemy,
-            } => self.may_pursue(player, organization, enemy),
+                unit,
+            } => self.may_pursue(player, organization, enemy, unit),
             // What can be guarded can be moved onto.
             Command::GuardPiece {
                 organization,
@@ -180,6 +184,7 @@ impl World {
     ) -> Result<(), Refused> {
         self.playable(player)?;
         self.heeded(&command)?;
+        self.aimed_on_map(&command)?;
         let steering = steered(&command);
         let ordering = ordered(&command);
         let bombard = matches!(command, Command::Bombard { .. });
@@ -198,7 +203,8 @@ impl World {
             Command::Pursue {
                 organization,
                 enemy,
-            } => self.order_pursue(player, organization, enemy)?,
+                unit,
+            } => self.order_pursue(player, organization, enemy, unit)?,
             Command::Stop { organization } => self.order_stop(player, organization)?,
             Command::Bombard {
                 organization,
@@ -362,6 +368,44 @@ impl World {
         }
     }
 
+    /// Refuses a command no player could give: aimed at or facing no
+    /// finite point, or sending anything off the map, which its way there
+    /// would never reach. Other places off the map are refused, if at all,
+    /// for their own reasons.
+    fn aimed_on_map(&self, command: &Command) -> Result<(), Refused> {
+        let size = self.pathing.size();
+        let on_map = |at: &[f32; 2]| at.iter().all(|c| (0.0..=size).contains(c));
+        let finite = |v: &[f32; 2]| v.iter().all(|c| c.is_finite());
+        let fine = match command {
+            Command::Move { to, .. }
+            | Command::Attack { to, .. }
+            | Command::Run { to, .. }
+            | Command::Guard { to, .. }
+            | Command::Explore { to, .. }
+            | Command::AirRecon { at: to, .. }
+            | Command::AirAttack { at: to, .. }
+            | Command::Bombard {
+                target: Shelled::Place(to),
+                ..
+            }
+            | Command::Flare {
+                aimed: FlareAim::Place(to),
+                ..
+            } => on_map(to),
+            Command::Rally { at, .. } => at.as_ref().is_none_or(on_map),
+            Command::Deliver { to, .. } | Command::Operate { at: to, .. } => finite(to),
+            Command::Unpack { at, facing, .. } | Command::Build { at, facing, .. } => {
+                finite(at) && finite(facing)
+            }
+            Command::Queued { command } => return self.aimed_on_map(command),
+            Command::Group { orders, .. } => {
+                return orders.iter().try_for_each(|o| self.aimed_on_map(o));
+            }
+            _ => true,
+        };
+        fine.then_some(()).ok_or(Refused::Unable)
+    }
+
     pub(crate) fn may_command(&self, player: u32, organization: usize) -> Result<(), NotYours> {
         match self.commands(player, organization) {
             true => Ok(()),
@@ -377,12 +421,21 @@ impl World {
             .ok_or(Refused::NotYours)
     }
 
-    fn may_pursue(&self, player: u32, organization: usize, enemy: usize) -> Result<(), Refused> {
+    fn may_pursue(
+        &self,
+        player: u32,
+        organization: usize,
+        enemy: usize,
+        unit: Option<usize>,
+    ) -> Result<(), Refused> {
         self.may_command(player, organization)?;
+        let member =
+            |u: usize| (self.units.get(u)).is_some_and(|v| v.organization == enemy && v.alive());
         if !self.armed(organization)
             || enemy >= self.organizations.len()
             || self.destroyed(enemy)
             || !self.hostile(organization, Piece::Organization(enemy))
+            || unit.is_some_and(|u| !member(u))
         {
             return Err(Refused::Unable);
         }
@@ -535,10 +588,12 @@ impl World {
         player: u32,
         organization: usize,
         enemy: usize,
+        unit: Option<usize>,
     ) -> Result<(), Refused> {
-        self.may_pursue(player, organization, enemy)?;
+        self.may_pursue(player, organization, enemy, unit)?;
         let r = &mut self.organizations[organization];
         r.take_order(Order::Pursue(enemy));
+        r.quarry = unit;
         r.engaged.clear();
         self.chase(organization, enemy, true);
         Ok(())
