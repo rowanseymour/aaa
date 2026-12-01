@@ -1185,8 +1185,13 @@ impl World {
             return 0;
         };
         let armed = !f.weapons.is_empty();
+        // One in no regiment goes by its arms alone, whatever its own
+        // organization is doing.
         if let Target::Unit(u) = t
-            && (self.aggressive(self.units[u].organization) || armed && self.alone(u))
+            && match self.alone(u) {
+                true => armed,
+                false => self.aggressive(self.units[u].organization),
+            }
         {
             return 3;
         }
@@ -1965,6 +1970,18 @@ mod tests {
         assert_eq!(w.buildings[0].noticed, [Piece::Organization(0)]);
         assert!(!w.buildings[0].awake);
         assert_eq!(w.units[0].health, 100.0);
+    }
+
+    #[test]
+    fn defenders_rank_a_unit_in_no_regiment_by_its_arms_alone() {
+        let mut w = siege(&[]);
+        let r = owned_truck(&mut w, 2, [10.0, 30.0]);
+        let truck = Target::Unit(w.organizations[r].units[0]);
+        assert_eq!(w.defended_rank(truck), 1);
+        // Its organization aggressive, it is still unarmed.
+        w.organizations[r].formations[0].aggressive = true;
+        assert!(w.aggressive(r));
+        assert_eq!(w.defended_rank(truck), 1);
     }
 
     #[test]
