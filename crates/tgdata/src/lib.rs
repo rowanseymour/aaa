@@ -1494,7 +1494,7 @@ mod tests {
     }
 
     /// The warnings `f` logs on this thread, which is its own for each test.
-    fn warnings(f: impl FnOnce()) -> Vec<String> {
+    pub(crate) fn warnings(f: impl FnOnce()) -> Vec<String> {
         use std::cell::RefCell;
 
         thread_local! {
