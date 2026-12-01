@@ -217,6 +217,13 @@ impl Staging {
     /// person may then take: anyone on another goes to watch.
     fn arrange(&mut self, preset: Preset, sides: Vec<u32>) {
         self.preset = preset;
+        // A side left out stands as a new map leaves one: nothing chosen
+        // for it, nobody's computer player but the host's, and not open.
+        for &side in self.sides.iter().filter(|s| !sides.contains(s)) {
+            self.slots.empty(side);
+            self.slots.open.remove(&side);
+            self.owners.remove(&side);
+        }
         self.sides = sides;
         for guest in &mut self.guests {
             guest.side = guest.side.filter(|s| self.sides.contains(s));
@@ -1490,15 +1497,19 @@ mod tests {
         let (mut lobby, mut host, _) = hosted();
         let mut bob = ask(&mut lobby, "Bob", "sesame").unwrap();
         bob.choose(Choice::Side(Some(2))).unwrap();
+        bob.choose(Choice::Nation(2, Some(Id::from("usa"))))
+            .unwrap();
         bob.choose(Choice::Holds("field".into(), true)).unwrap();
         turn(&mut lobby, &mut [&mut host, &mut bob]);
-        let free_for_one = Choice::Preset {
-            preset: Preset::FreeForAll(1),
+        let narrower = Choice::Preset {
+            preset: Preset::FreeForAll(2),
             sides: vec![1],
         };
-        host.choose(free_for_one).unwrap();
+        host.choose(narrower).unwrap();
         turn(&mut lobby, &mut [&mut host, &mut bob]);
         assert_eq!(bob.staging().guest(2).unwrap().side, None);
+        // What was chosen for the side left out goes with it.
+        assert!(bob.staging().slots.nations.is_empty());
         // A new map has to be had afresh, but for by the host.
         let map = Choice::Map {
             map: "hills".into(),
@@ -1510,6 +1521,25 @@ mod tests {
         turn(&mut lobby, &mut [&mut host, &mut bob]);
         let staging = bob.staging();
         assert!(staging.guest(1).unwrap().holds && !staging.guest(2).unwrap().holds);
+    }
+
+    #[test]
+    fn a_computer_player_on_a_side_left_out_is_nobodys_but_the_hosts() {
+        let (mut lobby, mut host, _) = hosted();
+        let mut bob = ask(&mut lobby, "Bob", "sesame").unwrap();
+        bob.choose(Choice::Side(Some(2))).unwrap();
+        bob.choose(Choice::Computer(1, None)).unwrap();
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        assert!(bob.staging().owns(2, 1));
+        let narrower = Choice::Preset {
+            preset: Preset::FreeForAll(2),
+            sides: vec![2],
+        };
+        host.choose(narrower).unwrap();
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        let staging = bob.staging();
+        assert!(staging.owners.is_empty() && !staging.slots.is_open(1));
+        assert_eq!(staging.guest(2).unwrap().side, Some(2));
     }
 
     #[test]

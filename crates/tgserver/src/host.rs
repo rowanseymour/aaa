@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::time::{Duration, Instant};
 
+use log::debug;
 use serde::{Deserialize, Serialize};
 use tgdata::Install;
 use tgsim::{Action, ComputerPlayer, Outcome, Record, Schedule, World};
@@ -37,6 +38,16 @@ pub(crate) const GREETED: usize = 32;
 /// what anything it has to say comes to. A longer one is taken as
 /// nonsense, so that what every copy of the match keeps of it is small.
 pub(crate) const LONGEST_HEARD: usize = 1024;
+
+/// The most bytes of actions a client may have waiting while the match is
+/// held, well over what a person gives in a hold; what it asks beyond
+/// that is dropped, so that one asking without end doesn't mount up.
+const HELD_LONGEST: usize = 64 * 1024;
+
+/// The most bytes of actions sent in one step, well under the longest
+/// message a link takes: more go over several, all but the last playing
+/// no tick, which comes to the same.
+const STEP_LONGEST: usize = 256 * 1024;
 
 /// How long a client playing the match goes unheard from before it holds
 /// the match.
@@ -154,8 +165,9 @@ struct Seat<L> {
     /// Whether it's for dropping those holding the match.
     vote: bool,
     /// How many it had asked for before the first of its actions put off
-    /// while the match is held.
+    /// while the match is held, and how many bytes those put off come to.
     put_off_from: Option<u64>,
+    put_off_bytes: usize,
     /// The clients it's for kicking out.
     kicking: Vec<u32>,
     /// Whether it's been kicked out, and is to be told so as it goes.
@@ -593,6 +605,7 @@ impl<L: Link> Host<L> {
             allowance: ALLOWANCE,
             vote: false,
             put_off_from: None,
+            put_off_bytes: 0,
             kicking: Vec::new(),
             kicked: false,
         });
@@ -610,7 +623,8 @@ impl<L: Link> Host<L> {
             return Some(Refusal::Full);
         }
         players.iter().chain(computers).find_map(|&p| {
-            if self.world.sides.player(p).is_none() {
+            // Independent players are nobody's to play.
+            if self.world.sides.player(p).is_none_or(|q| q.independent) {
                 return Some(Refusal::NoPlayer(p));
             }
             let taken = self.clients.iter().any(|c| c.plays(p));
@@ -679,6 +693,9 @@ impl<L: Link> Host<L> {
                 for other in &mut self.clients {
                     other.kicking.retain(|&c| c != client);
                 }
+                // What it asked while the match was held goes with it,
+                // rather than steer the computer player taking its side.
+                self.put_off.retain(|&(asker, _)| asker != Some(client));
                 if let Some(pauses) = &mut self.pauses {
                     let let_go = pauses.leave(client).into_iter().map(|a| (None, a));
                     self.put_off.extend(let_go);
@@ -894,7 +911,18 @@ impl<L: Link> Host<L> {
         let ticking = if play && self.held {
             // What's asked while the match is held waits for it to go on,
             // and so isn't answered until it has.
-            self.put_off.append(&mut actions);
+            for (client, action) in actions.drain(..) {
+                let seat = client.and_then(|c| self.clients.iter_mut().find(|s| s.id == c));
+                if let Some(seat) = seat {
+                    let bytes = encode(&action).len();
+                    if seat.put_off_bytes + bytes > HELD_LONGEST {
+                        debug!("client {}: dropped an action asked while held", seat.id);
+                        continue;
+                    }
+                    seat.put_off_bytes += bytes;
+                }
+                self.put_off.push((client, action));
+            }
             for seat in &mut self.clients {
                 let first = heard.first_taken.iter().find(|&&(id, _)| id == seat.id);
                 seat.put_off_from = seat.put_off_from.or(first.map(|&(_, asked)| asked));
@@ -903,6 +931,7 @@ impl<L: Link> Host<L> {
         } else if play {
             for seat in &mut self.clients {
                 seat.put_off_from = None;
+                seat.put_off_bytes = 0;
             }
             let mut put_off = std::mem::take(&mut self.put_off);
             put_off.append(&mut actions);
@@ -928,10 +957,7 @@ impl<L: Link> Host<L> {
             given.extend(orders);
         }
         if let Some(tick) = tick.filter(|&tick| tick || !given.is_empty()) {
-            self.tell(&ToClient::Step(Bundle {
-                actions: given,
-                tick,
-            }));
+            self.tell_steps(given, tick);
             self.issued += u64::from(tick);
             match tick {
                 true => _ = self.schedule.step(&mut self.world),
@@ -1235,6 +1261,30 @@ impl<L: Link> Host<L> {
                 seat.lost |= seat.link.send(alive.clone()).is_err();
             }
         }
+    }
+
+    /// Tells every client to carry out `actions` and then play a tick or
+    /// not, over as many steps as keep each to [`STEP_LONGEST`].
+    fn tell_steps(&mut self, actions: Vec<Action>, tick: bool) {
+        let mut step = Vec::new();
+        let mut bytes = 0;
+        for action in actions {
+            let length = encode(&action).len();
+            if !step.is_empty() && bytes + length > STEP_LONGEST {
+                let actions = std::mem::take(&mut step);
+                self.tell(&ToClient::Step(Bundle {
+                    actions,
+                    tick: false,
+                }));
+                bytes = 0;
+            }
+            bytes += length;
+            step.push(action);
+        }
+        self.tell(&ToClient::Step(Bundle {
+            actions: step,
+            tick,
+        }));
     }
 
     /// Sends `message` to every client.
@@ -1836,6 +1886,79 @@ mod tests {
     }
 
     #[test]
+    fn what_piles_up_while_held_is_capped_and_let_go_in_steps_a_link_takes() {
+        let clock = Clock::stopped();
+        let mut host = Host::new(setup(), fresh());
+        host.clock(clock.clone());
+        let mut joined = |players: Vec<u32>| {
+            let (ours, mut theirs) = pair();
+            host.admit(ours, players, "Bob").unwrap();
+            welcome(&mut theirs).unwrap().unwrap();
+            theirs
+        };
+        let (mut flooding, mut quiet) = (joined(vec![1]), joined(vec![2]));
+        let send = |link: &mut Local, message: &ToHost| link.send(encode(message)).unwrap();
+        send(&mut quiet, &ToHost::Ready);
+        host.turn();
+        clock.pass(UNHEARD);
+        let order = Action::Order {
+            player: 1,
+            command: Command::Commission {
+                building: 0,
+                template: "a".repeat(LONGEST_HEARD - 64).as_str().into(),
+            },
+        };
+        for _ in 0..40 {
+            for _ in 0..HEARD_A_TURN {
+                send(&mut flooding, &ToHost::Ask(order.clone()));
+            }
+            host.turn();
+        }
+        assert!(host.held());
+        for link in [&mut quiet, &mut flooding] {
+            send(link, &ToHost::Played(u64::MAX));
+        }
+        host.turn();
+        assert!(!host.held());
+        let (mut longest, mut steps, mut orders) = (0, 0, 0);
+        while let Ok(Some(message)) = flooding.receive() {
+            if let Some(ToClient::Step(bundle)) = decode(&message) {
+                longest = longest.max(message.len());
+                steps += 1;
+                orders += bundle.actions.iter().filter(|a| **a == order).count();
+            }
+        }
+        assert!(longest <= STEP_LONGEST + LONGEST_HEARD);
+        assert!(orders > 0 && orders <= HELD_LONGEST / (LONGEST_HEARD - 64));
+        assert!(steps > 1);
+    }
+
+    #[test]
+    fn what_someone_asks_while_the_match_is_held_goes_with_them() {
+        let clock = Clock::stopped();
+        let (mut host, mut clients) = hosted_by(&clock, &[&[1], &[2], &[3]]);
+        play(&mut host, &mut clients, 2);
+        wait_out(&clock, &mut host, &mut clients, 2, 3);
+        assert!(host.held());
+        let order = go(2, 1, [20.0, 20.0]);
+        clients[1].ask(order.clone()).unwrap();
+        host.turn();
+        clients[1].leave().unwrap();
+        host.turn();
+        clients.remove(1);
+        clients[1].advance(usize::MAX).unwrap();
+        host.turn();
+        assert!(!host.held());
+        let given = host.schedule().record().given.iter();
+        assert!(
+            given
+                .clone()
+                .any(|g| matches!(g.action, Action::TakeOver { player: 2, .. }))
+        );
+        assert!(!given.into_iter().any(|g| g.action == order));
+    }
+
+    #[test]
     fn what_is_said_for_everyone_is_passed_on_at_once_held_or_not() {
         let clock = Clock::stopped();
         let (mut host, mut clients) = hosted_by(&clock, &[&[1], &[2], &[]]);
@@ -1974,6 +2097,15 @@ mod tests {
         };
         assert_eq!(admit(&[1]), Err(Refusal::Taken(1)));
         assert_eq!(admit(&[2, 7]), Err(Refusal::NoPlayer(7)));
+        // Nor is an independent player anyone's to play.
+        host.world.sides.players.push(player(5, true, false));
+        let mut admit = |players: &[u32]| host.admit(pair().0, players.to_vec(), "Bob");
+        assert_eq!(admit(&[5]), Err(Refusal::NoPlayer(5)));
+        let mut admit = |players: &[u32]| {
+            let (ours, theirs) = pair();
+            drop(theirs);
+            host.admit(ours, players.to_vec(), "Bob")
+        };
         // Its other end having gone already.
         assert_eq!(admit(&[2]), Err(Refusal::Lost));
         let (ours, _theirs) = pair();

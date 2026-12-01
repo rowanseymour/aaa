@@ -8,6 +8,7 @@ use tgmap::Player;
 const MOST: usize = 8;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Sent")]
 pub enum Preset {
     #[default]
     /// The teams the map was made with, every side playing.
@@ -16,6 +17,32 @@ pub enum Preset {
     Teams { teams: usize, size: usize },
     /// So many sides, each on its own.
     FreeForAll(usize),
+}
+
+/// A [`Preset`] as it comes from another machine, taken only where it's
+/// one the lobby lists, so that a host can't have a guest arrange sides
+/// in teams of none or of more than any map has.
+#[derive(Deserialize)]
+enum Sent {
+    Custom,
+    Teams { teams: usize, size: usize },
+    FreeForAll(usize),
+}
+
+impl TryFrom<Sent> for Preset {
+    type Error = &'static str;
+
+    fn try_from(sent: Sent) -> Result<Preset, &'static str> {
+        let preset = match sent {
+            Sent::Custom => Preset::Custom,
+            Sent::Teams { teams, size } => Preset::Teams { teams, size },
+            Sent::FreeForAll(n) => Preset::FreeForAll(n),
+        };
+        match Preset::all().any(|p| p == preset) {
+            true => Ok(preset),
+            false => Err("no such team setup"),
+        }
+    }
 }
 
 impl Preset {
@@ -281,5 +308,17 @@ mod tests {
         ];
         let pairs = Preset::Teams { teams: 2, size: 2 };
         assert_eq!(pairs.arrange(&three), Some(vec![vec![1, 2], vec![3, 4]]));
+    }
+
+    #[test]
+    fn only_the_presets_listed_are_taken_from_another_machine() {
+        let sent = |preset: Preset| postcard::to_stdvec(&preset).unwrap();
+        let taken = |bytes: &[u8]| postcard::from_bytes::<Preset>(bytes).ok();
+        for preset in Preset::all() {
+            assert_eq!(taken(&sent(preset)), Some(preset));
+        }
+        let none = Preset::Teams { teams: 3, size: 0 };
+        assert_eq!(taken(&sent(none)), None);
+        assert_eq!(taken(&sent(Preset::FreeForAll(usize::MAX))), None);
     }
 }
