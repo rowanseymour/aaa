@@ -23,6 +23,9 @@ const GAME_FOV_4_3: f32 = 15f32.to_radians();
 pub const GAME_ZOOM: (f32, f32) = (0.7, 1.4);
 
 const FREE_FOV: f32 = FRAC_PI_4;
+/// How near and far a camera sees unless told otherwise: far enough to
+/// see a whole map from the editor's furthest zoom.
+const WIDE_PLANES: [f32; 2] = [0.1, 10_000.0];
 const FREE_DISTANCE: (f32, f32) = (5.0, 2000.0);
 
 #[derive(Component)]
@@ -42,6 +45,8 @@ pub struct RtsCamera {
     /// Whether the keyboard moves it at all; off while something else
     /// takes the keys, the mouse still moving it.
     pub keys: bool,
+    /// The nearest and furthest it sees.
+    pub planes: [f32; 2],
 }
 
 /// The game camera's distance from its focus at zoom 1.
@@ -65,6 +70,7 @@ impl RtsCamera {
             zoom: GAME_ZOOM,
             letter_keys: true,
             keys: true,
+            planes: WIDE_PLANES,
         }
     }
 
@@ -80,6 +86,7 @@ impl RtsCamera {
             letter_keys: self.letter_keys,
             keys: self.keys,
             freeable: self.freeable,
+            planes: self.planes,
             ..RtsCamera::new(self.focus)
         };
     }
@@ -107,8 +114,8 @@ impl RtsCamera {
     pub fn projection(&self) -> Projection {
         Projection::Perspective(PerspectiveProjection {
             fov: if self.free { FREE_FOV } else { game_fov() },
-            // Far enough to see a whole map from the editor's furthest zoom.
-            far: 10_000.0,
+            near: self.planes[0],
+            far: self.planes[1],
             ..default()
         })
     }
@@ -187,5 +194,29 @@ pub fn update(
         cam.distance = (cam.distance * 0.9f32.powf(lines)).clamp(near, far);
 
         *transform = cam.transform();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_camera_sees_between_its_planes_whatever_its_angles() {
+        let mut cam = RtsCamera {
+            planes: [1.0, 512.0],
+            ..RtsCamera::new(Vec3::ZERO)
+        };
+        cam.yaw += 1.0;
+        cam.default_angles();
+        let Projection::Perspective(p) = cam.projection() else {
+            panic!("not a perspective");
+        };
+        assert_eq!((p.near, p.far), (1.0, 512.0));
+        // Unless told, as far as the editor needs.
+        let Projection::Perspective(p) = RtsCamera::new(Vec3::ZERO).projection() else {
+            panic!("not a perspective");
+        };
+        assert_eq!(p.far, 10_000.0);
     }
 }

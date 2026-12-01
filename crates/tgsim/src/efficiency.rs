@@ -20,7 +20,8 @@ impl World {
         let organization = &self.organizations[r];
         let (owner, held) = (organization.owner, &organization.properties);
         let state = self.state(r).map(Id::from);
-        let more = [self.level_property(r), state.as_ref()];
+        let spent = self.spent_state(r).map(Id::from);
+        let more = [self.level_property(r), state.as_ref(), spent.as_ref()];
         self.held_effect(
             owner,
             &organization.template,
@@ -91,8 +92,12 @@ impl World {
                 }
             }
             Some(Target::Building(b)) => {
-                // One standing in a regiment keeps the one the map gives it.
                 let building = &self.buildings[b];
+                if let Some(r) = building.unpacked_from.filter(|&r| !self.lone(r)) {
+                    return self.organizations[r].efficiency;
+                }
+                // One the map stands in a regiment has no regiment in play,
+                // so keeps the one the map gives it.
                 let regiment = building.organization.as_ref().and_then(|o| o.efficiency);
                 regiment.unwrap_or_else(|| strength(self.building_boost(b).efficiency))
             }
@@ -102,13 +107,15 @@ impl World {
 
     /// Eases each regiment's attack efficiency towards its target on its
     /// beat, a second's worth at a time. A regiment has a leader for as
-    /// long as it has members, so only one that's gone holds it.
+    /// long as it has members, so only one that's gone holds it; one
+    /// unpacked into a building still has that building.
     pub(crate) fn keep_efficiency(&mut self) {
         let [climbing, falling] = self.rules.efficiency_rates;
         let seconds = BEAT as f32 * TICK;
         for r in 0..self.organizations.len() {
             let beat = on_beat(self.ticks, r);
-            if !beat || self.lone(r) || self.destroyed(r) {
+            let gone = self.destroyed(r) && self.organizations[r].unpacked_into.is_none();
+            if !beat || self.lone(r) || gone {
                 continue;
             }
             let target = self.efficiency_target(r);

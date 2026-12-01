@@ -171,7 +171,7 @@ impl World {
     }
 
     /// Carries on with each use things have been told to make: turning a
-    /// building's turret to the target, then the one shot. A shot whose
+    /// turret, or a unit without one, to the target, then the one shot. A shot whose
     /// target is gone goes off at once where it last stood.
     pub(crate) fn told_uses(&mut self, hits: &mut Vec<Hit>, launched: &mut Vec<Projectile>) {
         for mut told in std::mem::take(&mut self.told) {
@@ -192,9 +192,12 @@ impl World {
             if there {
                 told.at = self.position(t);
             }
-            if let (Target::Building(b), true) = (s, there)
-                && !self.turn_told(b, w, told.at)
-            {
+            let pointing = match s {
+                _ if !there => true,
+                Target::Unit(u) => self.turn_to_use(u, w, told.at),
+                Target::Building(b) => self.turn_told(b, w, told.at),
+            };
+            if !pointing {
                 self.told.push(told);
                 continue;
             }

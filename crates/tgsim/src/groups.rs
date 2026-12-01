@@ -1058,10 +1058,10 @@ mod tests {
         let id = w.organizations[0].group.unwrap();
         assert!(!w.group_in_fight(id));
         w.organizations[0].order = crate::Order::Pursue(crate::Piece::Organization(2));
-        w.organizations[0].engaged = vec![Organization(2)];
+        engage(&mut w, 0, vec![Organization(2)]);
         assert!(!w.group_in_fight(id));
         // Drawn into another fight, it is.
-        w.organizations[0].engaged = vec![Organization(3)];
+        engage(&mut w, 0, vec![Organization(3)]);
         assert!(w.group_in_fight(id));
         // Engaged, a queued order on an enemy is what it's after.
         w.organizations[0].order = crate::Order::Move;
@@ -1069,7 +1069,7 @@ mod tests {
         w.organizations[0].queue = vec![queued];
         assert!(!w.group_in_fight(id));
         // Only the first engaged is looked at.
-        w.organizations[1].engaged = vec![Organization(2)];
+        engage(&mut w, 1, vec![Organization(2)]);
         assert!(!w.group_in_fight(id));
     }
 
@@ -1100,7 +1100,7 @@ mod tests {
         let stopped = w.units[1].position;
         w.units[1].goal = None;
         w.units[1].path.clear();
-        w.organizations[1].position = stopped;
+        put_organization(&mut w, 1, stopped);
         run(&mut w, 1.0);
         assert!(!w.underway(1));
         w.apply(7, formation(0)).unwrap();
@@ -1276,7 +1276,7 @@ mod tests {
         let mut w = battle(&[1, 1, owner], fighters, at_war());
         for (r, at) in [(0, [20.0, 10.0]), (1, [40.0, 10.0]), (2, [30.0, 40.0])] {
             w.units[r].position = at;
-            w.organizations[r].position = at;
+            put_organization(&mut w, r, at);
         }
         w
     }
@@ -1352,10 +1352,10 @@ mod tests {
         if piece == crate::Piece::Building(0) {
             w = with_buildings(w, &[building(9, owner, [30.0, 40.0])]);
             w.units[2].position = [55.0, 55.0];
-            w.organizations[2].position = [55.0, 55.0];
+            put_organization(&mut w, 2, [55.0, 55.0]);
         }
         w.units[1].position = [40.0, 0.0];
-        w.organizations[1].position = [40.0, 0.0];
+        put_organization(&mut w, 1, [40.0, 0.0]);
         if let Some(range) = range {
             for template in [w.units[2].template.clone(), "house".into()] {
                 w.rules.guard_zones.insert(template, range);
@@ -1442,7 +1442,7 @@ mod tests {
         let mut w = grouped_with_enemies();
         w.apply(7, moves([[9.0, 50.0], [11.0, 50.0]])).unwrap();
         let id = w.organizations[0].group.unwrap();
-        w.organizations[0].engaged = vec![Organization(2)];
+        engage(&mut w, 0, vec![Organization(2)]);
         w.see_to_fight(id);
         let guarding = w.organizations[1].guard.and_then(|g| g.of);
         assert_eq!(guarding, Some(Organization(0)));

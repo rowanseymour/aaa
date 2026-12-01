@@ -635,6 +635,7 @@ impl Rig {
             real: false,
             held: false,
             look: None,
+            turned: Vec::new(),
         });
         joints
     }
@@ -747,6 +748,9 @@ pub struct Playing {
     /// The look it plays the animations of, as an index into
     /// [`Rig::looks`]; `None` for its plain look.
     look: Option<usize>,
+    /// Nodes turned about the model's up by radians, counter-clockwise
+    /// seen from above, on top of their animation: its turrets.
+    turned: Vec<(usize, f32)>,
 }
 
 struct Once {
@@ -893,6 +897,20 @@ impl Playing {
         matches!(&self.once, Some(o) if matches!(o.clip, OnceClip::Death(_)))
     }
 
+    /// Turns its node named `name`, if it has one, `yaw` radians from
+    /// where it's modelled about the model's up, counter-clockwise seen
+    /// from above.
+    pub fn turn(&mut self, name: &str, yaw: f32) {
+        let nodes = &self.rig.nodes;
+        let Some(node) = nodes.iter().position(|n| n.name.eq_ignore_ascii_case(name)) else {
+            return;
+        };
+        match self.turned.iter_mut().find(|(n, _)| *n == node) {
+            Some(turned) => turned.1 = yaw,
+            None => self.turned.push((node, yaw)),
+        }
+    }
+
     /// Switches between idling and moving at `speed`, for rigs with a
     /// moving animation.
     pub fn set_moving(&mut self, speed: Option<f32>) {
@@ -956,6 +974,24 @@ pub fn play(
                 if channels.iter().any(|c| matches!(c.keys, Moves::Path(_))) {
                     squash(&mut transform, &pose);
                 }
+            }
+        }
+        let posed = |node: usize| {
+            let channels = clip.channels.iter().filter(|c| c.node == node);
+            bevy_transform(&pose(channels, p.rig.nodes[node].rest, t, p.phase))
+        };
+        for &(node, yaw) in &p.turned {
+            // The model's up as the node's parent has it.
+            let mut above = Quat::IDENTITY;
+            let mut parent = p.rig.nodes[node].parent;
+            while let Some(n) = parent {
+                above = posed(n).rotation * above;
+                parent = p.rig.nodes[n].parent;
+            }
+            let up = above.inverse() * Vec3::Y;
+            if let Ok(mut transform) = transforms.get_mut(p.joints[node]) {
+                *transform = posed(node);
+                transform.rotation = Quat::from_axis_angle(up, yaw) * transform.rotation;
             }
         }
     }
@@ -1032,6 +1068,7 @@ mod tests {
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
     use nif::{Interpolation, Key, PathSettings, SceneObject};
+    use std::f32::consts::FRAC_PI_2;
 
     fn node(name: &str, controller: nif::Ref, children: Vec<nif::Ref>) -> Object {
         Object::Node(nif::Node {
@@ -1272,6 +1309,7 @@ mod tests {
             real: false,
             held: false,
             look: None,
+            turned: Vec::new(),
         };
         p.use_ability("attack1");
         p.once.as_mut().unwrap().time = 0.4;
@@ -1287,6 +1325,59 @@ mod tests {
         // A look without its own set plays the plain one's.
         p.set_look(Some("prone"));
         assert_eq!((p.look, p.time), (None, 0.0));
+    }
+
+    #[test]
+    fn turrets_turn_about_the_models_up_whatever_their_parents_lean() {
+        let idle = Clip {
+            channels: Vec::new(),
+            speed: 1.0,
+            length: 1.0,
+        };
+        let mut root = rig_node("Scene Root", None, [0.0; 3]);
+        // Leaning over, as a node modelled on its side is.
+        root.rest.rotation = [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]];
+        let rig = Rig {
+            nodes: vec![root, rig_node("Turret", Some(0), [0.0, 0.0, 1.0])],
+            index: HashMap::new(),
+            meshes: Vec::new(),
+            own: ClipSet {
+                idle,
+                moving: None,
+                abilities: Vec::new(),
+                deaths: Vec::new(),
+            },
+            own_file: false,
+            looks: Vec::new(),
+        };
+        let mut world = World::new();
+        world.init_resource::<Time>();
+        world.init_resource::<Time<Real>>();
+        let joints: Vec<Entity> = (rig.nodes.iter())
+            .map(|n| world.spawn(bevy_transform(&n.rest)).id())
+            .collect();
+        let mut p = Playing {
+            rig: Arc::new(rig),
+            joints: joints.clone(),
+            time: 0.0,
+            moving: None,
+            once: None,
+            rate: 1.0,
+            phase: None,
+            real: false,
+            held: false,
+            look: None,
+            turned: Vec::new(),
+        };
+        p.turn("turret", FRAC_PI_2);
+        world.spawn(p);
+        world.run_system_once(play).expect("runs");
+        let rotation = |e: Entity| world.get::<Transform>(e).expect("posed").rotation;
+        let lean = rotation(joints[0]);
+        let turned = lean * rotation(joints[1]);
+        // The game's counter-clockwise from above is Bevy's about +y.
+        let want = Quat::from_rotation_y(FRAC_PI_2) * lean;
+        assert!(turned.abs_diff_eq(want, 1e-5));
     }
 
     #[test]

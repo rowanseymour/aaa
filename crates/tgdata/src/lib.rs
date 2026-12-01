@@ -1062,6 +1062,11 @@ impl GameData {
         self.svar(|v| v.ability_score_attacker_bonus)
     }
 
+    /// `SAITriggerTeamCommandPriority`.
+    pub fn trigger_flare_priority(&self) -> Option<f32> {
+        self.svar(|v| v.trigger_team_command_priority)
+    }
+
     /// `KillTargetIsHighestPriority`.
     pub fn attack_target_first(&self) -> Option<bool> {
         self.svar(|v| v.kill_target_is_highest_priority)
@@ -1494,7 +1499,7 @@ mod tests {
     }
 
     /// The warnings `f` logs on this thread, which is its own for each test.
-    fn warnings(f: impl FnOnce()) -> Vec<String> {
+    pub(crate) fn warnings(f: impl FnOnce()) -> Vec<String> {
         use std::cell::RefCell;
 
         thread_local! {

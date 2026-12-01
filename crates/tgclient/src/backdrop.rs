@@ -181,6 +181,7 @@ fn show(
     }
     let mut cam = RtsCamera::new(Vec3::ZERO);
     cam.distance *= ZOOM;
+    cam.planes = data.0.camera_planes();
     let camera = camera::spawn(&mut commands, cam);
     // Below the cameras of the screens the menu opens, which would otherwise
     // lose the interface to it: it goes to the top camera, on or off.

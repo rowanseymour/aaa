@@ -125,30 +125,36 @@ impl World {
         match aimed {
             Aimed::Thing(t) => self.fighter(t).is_some() && self.bears_on(u, weapon, t),
             Aimed::Ground(at) => {
-                let off = distance(self.units[u].position, at);
+                let gap = self.gap_to_spot(Target::Unit(u), at);
                 weapon.area > 0.0
-                    && !(weapon.min_range > 0.0 && off <= weapon.min_range)
+                    && !(weapon.min_range > 0.0 && gap.is_none_or(|g| g <= weapon.min_range))
                     && self.in_arc_at(Target::Unit(u), weapon, at)
             }
         }
     }
 
     /// The unit at `u`'s weapons it can shell `aimed` with, by index, and
-    /// whether each is in reach of it: centre to centre, short of its range.
-    /// A regiment's in reach where its own position is, or what's aimed at.
+    /// whether each is in reach of it: edge to edge, within its range. A
+    /// regiment's in reach where its own position is, or what's aimed at.
     fn shelling_weapons(&self, u: usize, aimed: Aimed, b: Bombardment) -> Vec<(usize, bool)> {
         let Some(fighter) = &self.units[u].fighter else {
             return Vec::new();
         };
         let ranges = self.ranges(u);
-        let from = self.units[u].position;
-        let mut off = distance(from, self.aimed_point(aimed));
+        let mut gap = match aimed {
+            Aimed::Thing(t) => self.gap(Target::Unit(u), t),
+            Aimed::Ground(at) => self.gap_to_spot(Target::Unit(u), at),
+        };
         if let Shelled::Thing(Piece::Organization(e)) = b.target {
-            off = off.min(distance(from, self.centre(e)));
+            // `None` is on top of it, so nearer than any gap.
+            let at = self.organizations[e].banner.at;
+            gap = gap
+                .zip(self.gap_to_spot(Target::Unit(u), at))
+                .map(|(a, g)| a.min(g));
         }
         (fighter.weapons.iter().enumerate())
             .filter(|(_, w)| self.shells_with(u, w) && self.bears(u, w, aimed))
-            .map(|(w, _)| (w, off < ranges[w]))
+            .map(|(w, _)| (w, gap.is_none_or(|g| g <= ranges[w])))
             .collect()
     }
 
@@ -628,7 +634,7 @@ mod tests {
         w.organizations[1].formations[0].aggressive = false;
         let unit = &mut w.units[1];
         (unit.position, unit.previous) = ([10.0, 35.0], [10.0, 35.0]);
-        w.organizations[1].position = [10.0, 35.0];
+        put_organization(&mut w, 1, [10.0, 35.0]);
         w
     }
 
@@ -680,6 +686,53 @@ mod tests {
     }
 
     #[test]
+    fn reach_runs_to_the_full_range() {
+        // Centre to centre, 25 to the enemy, which is just in reach.
+        let mut w = shelling(vec![mortar(25.0)]);
+        w.units[0].speed_max = 0.0;
+        assert_eq!(w.apply(1, bombard(ENEMY)), Ok(()));
+        assert!(w.could_bombard(0, Shelled::Place([10.0, 35.0])));
+    }
+
+    #[test]
+    fn too_near_a_place_is_measured_from_the_firers_edge() {
+        // 6 from its middle, but 4 from its edge, inside the least range.
+        let mut w = shelling(vec![Weapon {
+            min_range: 5.0,
+            ..mortar(30.0)
+        }]);
+        let place = Shelled::Place([10.0, 16.0]);
+        assert!(w.could_bombard(0, place));
+        w.units[0].fighter.as_mut().unwrap().target = tgmap::Shape::Circle { radius: 2.0 };
+        assert!(!w.could_bombard(0, place));
+    }
+
+    #[test]
+    fn reach_is_edge_to_edge() {
+        // 25 between middles, 21 between edges, so in reach only by its edge.
+        let mut w = shelling(vec![mortar(22.0)]);
+        w.units[0].speed_max = 0.0;
+        assert!(!w.could_bombard(0, ENEMY));
+        for u in [0, 1] {
+            w.units[u].fighter.as_mut().unwrap().target = tgmap::Shape::Circle { radius: 2.0 };
+        }
+        assert!(w.could_bombard(0, ENEMY));
+    }
+
+    #[test]
+    fn a_place_under_the_firer_is_too_near() {
+        let mut w = shelling(vec![Weapon {
+            min_range: 5.0,
+            ..mortar(30.0)
+        }]);
+        w.units[0].fighter.as_mut().unwrap().target = tgmap::Shape::Rect {
+            width: 4.0,
+            height: 4.0,
+        };
+        assert!(!w.could_bombard(0, Shelled::Place([10.0, 11.0])));
+    }
+
+    #[test]
     fn places_out_of_reach_of_what_cant_move_cant_be_bombarded() {
         // The bombard cursor marks a place out of range by this.
         let mut w = shelling(vec![mortar(10.0)]);
@@ -712,7 +765,7 @@ mod tests {
         w.organizations[0].formations[0].aggressive = false;
         w.apply(1, bombard(ENEMY)).unwrap();
         assert!(w.organizations[0].bombarding);
-        assert!(w.organizations[0].aggressive());
+        assert!(w.aggressive(0));
         run(&mut w, 1.0);
         assert!(near(w.units[0].position, [10.0, 10.0]));
         assert!(w.units[1].health < 100.0);
@@ -747,7 +800,7 @@ mod tests {
         // It comes near, and its shelling turns to an engagement.
         let unit = &mut w.units[1];
         (unit.position, unit.previous) = ([10.0, 16.0], [10.0, 16.0]);
-        w.organizations[1].position = [10.0, 16.0];
+        put_organization(&mut w, 1, [10.0, 16.0]);
         w.organizations[1].bombarded.clear();
         while w.organizations[0].engaged.is_empty() {
             w.tick();
@@ -788,21 +841,15 @@ mod tests {
     #[test]
     fn a_regiment_is_in_reach_where_its_own_position_is() {
         let mut w = battle(
-            &[1, 2, 2],
-            vec![
-                soldier(vec![mortar(21.0)]),
-                soldier(Vec::new()),
-                soldier(Vec::new()),
-            ],
+            &[1, 2],
+            vec![soldier(vec![mortar(21.0)]), soldier(Vec::new())],
             at_war(),
         );
-        // Its two men 22.4 off, either side of its middle 20 off.
+        // Its man 22.4 off, its position further still and then 20 off.
         w.units[1].position = [0.0, 30.0];
+        w.organizations[1].banner.at = [0.0, 35.0];
         assert!(!w.bombards_from_here(0, ENEMY));
-        w.units[2].position = [20.0, 30.0];
-        w.units[2].organization = 1;
-        w.organizations[1].units.push(2);
-        w.organizations[2].units.clear();
+        w.organizations[1].banner.at = [10.0, 30.0];
         assert!(w.bombards_from_here(0, ENEMY));
     }
 
@@ -860,7 +907,7 @@ mod tests {
         run(&mut w, 0.5);
         assert!(w.units[0].shelling.is_some());
         // Engaged, a stop sends nobody to their places.
-        w.organizations[0].engaged = vec![Piece::Organization(1)];
+        engage(&mut w, 0, vec![Piece::Organization(1)]);
         w.apply(1, Command::Stop { organization: 0 }).unwrap();
         assert!(w.units[0].shelling.is_none());
     }
