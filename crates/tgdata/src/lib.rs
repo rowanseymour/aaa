@@ -2152,6 +2152,21 @@ mod tests {
     }
 
     #[test]
+    fn settings_read_what_alt_right_click_gives() {
+        let parsed = tgi::parse(
+            "[UVars]\n{\n\tstring HotkeyAltRightClickCommand = retreat\n\tbool SwapRightClickWithAltRightClick = true\n}\n",
+        );
+        let templates = tgi::Templates::new([&parsed.root]);
+        let block = parsed.root.blocks_of("UVars").next().unwrap();
+        let uvars: defs::UVars = templates.deserialize(block).unwrap();
+        assert_eq!(
+            uvars.hotkey_alt_right_click_command,
+            Some(Id::from("retreat"))
+        );
+        assert_eq!(uvars.swap_right_click_with_alt_right_click, Some(true));
+    }
+
+    #[test]
     fn settings_read_how_dark_night_is() {
         let parsed = tgi::parse("[SVars]\n{\n\tSunNightThreshold = 1.6\n}\n");
         let templates = tgi::Templates::new([&parsed.root]);

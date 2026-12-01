@@ -1143,6 +1143,11 @@ tags = ["code", "data"]
 text = '''Run (retreat) ends every engagement and starts none until the regiment arrives. Running while engaged costs `MoraleRetreatPenalty` morale, 0 in AA ([morale](morale.toml)).'''
 
 [[topic.rule]]
+id = "run-onto-thing"
+tags = ["code"]
+text = '''Run aimed at a thing is carried out as a move onto it ([Resting](#attack-efficiency), [move onto an enemy](#move-onto-enemy)): it follows a regiment or unit, stops short of a building, and onto an enemy it can attack it becomes an attack order.'''
+
+[[topic.rule]]
 id = "formation-aggressiveness"
 tags = ["code"]
 text = '''Aggressiveness comes from the formation: aggressive and defensive formations are aggressive, column isn't. An attack order makes the regiment aggressive and puts it in its combat formation for the whole move; a plain move keeps the player's formation and its aggressiveness.'''

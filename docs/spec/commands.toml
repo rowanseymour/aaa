@@ -39,7 +39,7 @@ The game's order of commands is fixed by the game, not by the data files: the or
 [[topic.rule]]
 id = "whose-commands-show"
 tags = ["code", "data"]
-text = '''Only the player's own things count, and with several selected a command shows when any of them can carry it out. A `non_group_command` (Disband, Sell) shows only when exactly one thing is selected; with more it has no button and its key does nothing.'''
+text = '''Only the player's own things count, and with several selected a command shows when any of them can carry it out. A `non_group_command` (Disband, Sell, an airfield's air commands) shows only when exactly one thing is selected, of any kind; with more it has no button and its key does nothing.'''
 
 [[topic.rule]]
 id = "unavailable-commands"
@@ -439,7 +439,32 @@ text = '''**Facing.** An order on a place whose command takes a facing (fixed by
 [[topic.rule]]
 id = "alt-right-click"
 tags = ["code", "data"]
-text = '''Alt + right click gives only the command named by the `HotkeyAltRightClickCommand` setting (stock `retreat`), under the same target rules; `SwapRightClickWithAltRightClick` swaps the two clicks. If no command fits, nothing happens and nothing is posted.'''
+text = '''Alt + right click is a right click whose choice of command is narrowed to the one named by the `HotkeyAltRightClickCommand` setting (`UVars.tgi`, stock `retreat`, Run). Everything else about the click is the plain right click's: what it picks out, the facing drag on the ground, Shift or Ctrl queueing it ([queued orders](#queued-orders)), the reply ([sounds](sounds.toml#when-commanded)), and each selected regiment getting the order only if it can take it. A setting that names no command makes Alt + right click a plain right click.'''
+
+[[topic.rule]]
+id = "alt-right-click-targets"
+tags = ["code", "data"]
+text = '''The command's own right-click switches (`can_hot_command_actor`, `can_hot_command_location`) don't apply to it, so stock Run, which has both false, is given; only its target demands ([command targets](#command-targets)) do, and Run's take any thing and any place. So with infantry selected, Alt + right click on open ground runs there, and on any thing (the player's own, an ally's, an enemy's or a neutral regiment or building) gives Run aimed at that thing, the same order as Run's button and a click on that thing.'''
+
+[[topic.rule]]
+id = "alt-right-click-facing"
+tags = ["code"]
+text = '''On the ground the drag is the plain right click's: it happens when some selected regiment has a command that a right click may give on a place and that takes a facing (stock: Move), whatever Alt chooses, and Run is given on release with the dragged facing ([facing](#order-facing)). A command that takes a facing is given on a place only through that drag, so with no such command in the selection the Alt click gives nothing.'''
+
+[[topic.rule]]
+id = "alt-right-click-nothing"
+tags = ["code"]
+text = '''Selected regiments that don't have the command are left as they are while the others take it. If none of the selection has it (a building alone, say, even one that sets a rally point on a plain right click), nothing happens: no order, no reply and no line.'''
+
+[[topic.rule]]
+id = "alt-right-click-armed"
+tags = ["code"]
+text = '''While a targeted command is armed, any right click calls it off ([click ends command](#click-ends-command)), Alt or not.'''
+
+[[topic.rule]]
+id = "alt-right-click-swap"
+tags = ["code", "data"]
+text = '''`SwapRightClickWithAltRightClick` (`UVars.tgi`, stock `false`) swaps only the choice of command: with it on, a plain right click gives only the named command, as above, and Alt + right click makes the plain right click's full choice, setting a rally point included. Calling off an armed command isn't swapped: both clicks still do it.'''
 
 [[topic]]
 title = "Queued orders"
@@ -447,7 +472,7 @@ title = "Queued orders"
 [[topic.rule]]
 id = "queueing-click"
 tags = ["code"]
-text = '''Holding Shift or Ctrl while clicking an order onto the map (a targeted command's click, or the click that places a building) marks it queued.'''
+text = '''Holding Shift or Ctrl while clicking an order onto the map (a targeted command's click, a right click's order, or the click that places a building) marks it queued.'''
 
 [[topic.rule]]
 id = "queue-append"
