@@ -801,6 +801,9 @@ pub struct Unit {
     closing: Option<f32>,
     /// When it last found no way to its target while closing in.
     unreached: Option<Unreached>,
+    /// For one ordered alone after a thing, how many plans in a row have
+    /// left it short of reach, and how far short the best of them did.
+    short: Option<(u8, f32)>,
     /// The tick it next decides what to do: once the ability it's using
     /// is over, it's waited a while for one, or it's reacted to its
     /// organization engaging.
@@ -1827,7 +1830,7 @@ digest!(Leg {
 
 digest!(Unit {
     id, template, organization, position, previous, facing, end_facing, path, from, leg, goal,
-    exact, ways, look, speed, pace, detour, straight, stage, sources, with, judged_with, astray, errand, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, busy, decided, met, health,
+    exact, ways, look, speed, pace, detour, straight, stage, sources, with, judged_with, astray, errand, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, short, busy, decided, met, health,
     health_factor,
     fired_ago, target, shelling, shot, mended_ago, mended, died, death, dying, stance, stance_due,
     stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, descent,

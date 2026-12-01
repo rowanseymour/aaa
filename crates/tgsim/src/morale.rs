@@ -108,11 +108,20 @@ impl World {
     /// What the organization at `r` is doing, as the data's actor state id
     /// for it, e.g. `mind_resting`.
     pub fn activity(&self, r: usize) -> &'static str {
+        match self.organizations[r].mind {
+            Mind::Exhausted => "mind_exhausted",
+            _ => self.carrying_out(r),
+        }
+    }
+
+    /// What the organization at `r` is carrying out, as
+    /// [`World::activity`] has it, but for being Exhausted, which holds
+    /// alongside it.
+    pub(crate) fn carrying_out(&self, r: usize) -> &'static str {
         let organization = &self.organizations[r];
         let mending = organization.mending.filter(|_| !self.underway(r));
         match organization.mind {
             Mind::Routing { .. } => "mind_routing",
-            Mind::Exhausted => "mind_exhausted",
             _ if !organization.engaged.is_empty() => "mind_engaged",
             Mind::Reforming { .. } => "mind_reforming",
             _ if organization.chasing() => "mind_chasing",

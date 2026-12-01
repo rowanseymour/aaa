@@ -834,7 +834,13 @@ impl World {
         match (t, named) {
             (_, "dead") => self.dying(t),
             (Thing::Organization(r), _) if named.starts_with("mind_") => {
-                !self.destroyed(r) && self.activity(r) == named
+                // Exhausted holds alongside the one thing it's doing.
+                let exhausted = matches!(self.organizations[r].mind, crate::Mind::Exhausted);
+                let holds = match named {
+                    "mind_exhausted" => exhausted,
+                    _ => self.carrying_out(r) == named,
+                };
+                !self.destroyed(r) && holds
             }
             (Thing::Organization(r), "out_of_supply") => !self.organizations[r].in_supply,
             (Thing::Organization(r), "hq_attached") => self.organizations[r].hq.is_some(),
@@ -2819,6 +2825,10 @@ mod tests {
         let regiment = crate::targets::Thing::Organization(0);
         assert!(w.in_trigger_state(regiment, doing.unwrap() as u32));
         assert!(!w.in_trigger_state(regiment, 17));
+        // Exhausted, it's still doing what it was.
+        w.organizations[0].mind = crate::Mind::Exhausted;
+        assert!(w.in_trigger_state(regiment, 5));
+        assert!(w.in_trigger_state(regiment, doing.unwrap() as u32));
     }
 
     #[test]

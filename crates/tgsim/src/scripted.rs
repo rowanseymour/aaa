@@ -401,8 +401,12 @@ impl World {
             }
             false => {
                 off.insert(id);
-                if let Some(Taker::Organization(r)) = self.taker(t) {
-                    self.stop_by_trigger(r);
+                match self.taker(t) {
+                    Some(Taker::Organization(r)) => self.stop_by_trigger(r),
+                    // The computer player orders only regiments, so goes on
+                    // using its regiment.
+                    Some(Taker::Member(u)) => self.stop_member(u),
+                    None => {}
                 }
             }
         }
@@ -432,6 +436,16 @@ impl World {
         let b = &self.buildings[building];
         let off = &self.triggers.computer.off_for_things;
         self.computer_may_play(b.owner) && !off.contains(&b.id)
+    }
+
+    /// Has the regiment's member at `u` drop any order of its own and
+    /// stand, turned at once to its regiment's facing; one outside its
+    /// regiment's zone heads back.
+    fn stop_member(&mut self, u: usize) {
+        let facing = self.regiment_facing(self.units[u].organization);
+        let unit = &mut self.units[u];
+        (unit.astray, unit.target, unit.facing) = (None, None, facing);
+        self.end_errand(u);
     }
 
     pub(crate) fn stop_by_trigger(&mut self, organization: usize) {
@@ -670,6 +684,37 @@ mod tests {
         assert!(!w.units[1].moving());
         assert!(w.with_regiment(1));
         assert!(!near(w.units[1].position, [11.0, 10.0]));
+    }
+
+    #[test]
+    fn a_member_ordered_alone_gives_up_on_a_target_it_has_no_way_to() {
+        let mut w = sortie(vec![rifle(3.0, 25.0)]);
+        // A wall right across the map between them.
+        for x in 0..w.pathing.side as i32 {
+            w.pathing.set_blocked(tgmap::Tile::new(x, 10));
+        }
+        assert!(w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Unit(3))));
+        run(&mut w, 5.0);
+        assert!(!matches!(w.units[1].errand, Some(Errand::Attack(_))));
+        assert!(w.units[1].target.is_none() || !w.units[1].moving());
+        assert!(w.units[3].alive());
+    }
+
+    #[test]
+    fn a_member_switched_off_stops_and_its_regiment_stays_the_computers() {
+        let mut w = sortie(vec![rifle(3.0, 25.0)]);
+        assert!(w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Unit(3))));
+        w.tick();
+        w.set_thing_computer_control(Thing::Unit(1), false);
+        let unit = &w.units[1];
+        assert!(unit.errand.is_none() && unit.target.is_none() && !unit.moving());
+        assert_eq!(unit.facing, w.regiment_facing(0));
+        assert!(w.computer_may_order(0));
+        // Taken far off first, it heads back.
+        let mut w = sortie(vec![rifle(3.0, 25.0)]);
+        w.units[1].position = [11.0, 30.0];
+        w.set_thing_computer_control(Thing::Unit(1), false);
+        assert_eq!(w.units[1].errand, Some(Errand::Rejoin));
     }
 
     #[test]
