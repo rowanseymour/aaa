@@ -298,17 +298,18 @@ impl World {
     }
 
     /// What the properties the building at `b` holds add to its fighting:
-    /// its template's own, its side's technologies on its kind and those
-    /// it holds for a time.
+    /// its template's own, its side's technologies on its kind, those it
+    /// holds for a time and, unpacked from a regiment, the regiment's level.
     pub(crate) fn building_boost(&self, b: usize) -> CombatEffect {
         let building = &self.buildings[b];
         let on = [crate::targets::Thing::Building(b)];
+        let level = building.unpacked_from.and_then(|r| self.level_property(r));
         self.held_effect(
             building.owner,
             &building.template,
             &building.properties,
             &on,
-            [],
+            level,
         )
     }
 

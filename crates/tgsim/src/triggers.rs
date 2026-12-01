@@ -353,6 +353,7 @@ const HANDLED: &[&str] = &[
     "actor_loses_technology",
     "kingdom_gains_hero",
     "kingdom_loses_hero",
+    "actor_set_experience_max",
     "kingdom_mission_won",
     "set_variable",
     "incr_variable",
@@ -919,6 +920,11 @@ impl World {
                     Some(hero) => self.lose_hero(k, &hero),
                     None => self.lose_random_hero(k),
                 }
+            }
+            "actor_set_experience_max" => {
+                let (k, most) = (self.kingdom(p.first())?, self.number(p.get(2))?);
+                let hero = hero(p.get(1))??;
+                self.set_hero_experience_max(k, &hero, most)
             }
             "kingdom_gains_technology" => {
                 let t = self.property(p.get(1))?;
@@ -2264,6 +2270,33 @@ mod tests {
         // The hero for scenarios alone isn't taken at random.
         let left: Vec<String> = w.heroes(1).iter().map(|h| h.hero.to_string()).collect();
         assert_eq!(left, ["cutscene"]);
+    }
+
+    #[test]
+    fn a_ceiling_is_set_on_a_named_hero_the_side_holds() {
+        let named = |h: &str| parameter("ma_hero", "mi_hero_named", Value::String(h.into()));
+        let random = parameter("ma_hero", "mi_hero_random", Value::Int(0));
+        let most = |h: Parameter, v: f32| {
+            element("actor_set_experience_max", vec![kingdom(1), h, fixed(v)])
+        };
+        let effects = vec![
+            most(named("andyr"), 50.0),
+            most(named("arossa"), 50.0),
+            most(random, 50.0),
+            most(named("azura"), 0.0),
+        ];
+        let mut w = with(
+            pool(),
+            vec![trigger(1, true, false, Vec::new(), effects)],
+            &[],
+        );
+        for h in ["andyr", "azura"] {
+            w.gain_hero(1, &tgmap::Id::from(h));
+        }
+        w.pools.get_mut(&1).unwrap()[1].experience_max = Some(10.0);
+        w.tick();
+        let ceilings: Vec<Option<f32>> = w.heroes(1).iter().map(|h| h.experience_max).collect();
+        assert_eq!(ceilings, [Some(50.0), None]);
     }
 
     fn actor_id(id: u32) -> Parameter {

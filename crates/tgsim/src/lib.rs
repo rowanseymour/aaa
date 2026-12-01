@@ -587,12 +587,13 @@ impl Organization {
         self.engaged.is_empty() && self.guard.is_some_and(|g| g.step == Step::Arrived)
     }
 
-    /// Its zone of control's radius now.
+    /// Its zone of control's radius now: longer guarding, shorter
+    /// Exhausted.
     pub fn control(&self, rules: &tgmap::GuardRules) -> f32 {
-        match self.guarding() {
-            true => self.control_range * rules.control,
-            false => self.control_range,
-        }
+        let guarding = if self.guarding() { rules.control } else { 1.0 };
+        let exhausted = self.mind == morale::Mind::Exhausted || self.spent();
+        let exhausted = if exhausted { rules.exhausted } else { 1.0 };
+        self.control_range * guarding * exhausted
     }
 
     /// Index into `formations` of the one it's in: its combat formation
@@ -609,11 +610,13 @@ impl Organization {
 
     /// Whether it takes on enemies that come within its control range or
     /// that it runs into, not only what fires on it: always while engaged,
-    /// attacking or guarding, never while running or routing, else as its
-    /// formation is.
+    /// attacking, guarding, reforming or Exhausted, never while running or
+    /// routing, else as its formation is.
     pub fn aggressive(&self) -> bool {
-        if self.routing() {
-            return false;
+        match self.mind {
+            morale::Mind::Routing { .. } => return false,
+            morale::Mind::Reforming { .. } | morale::Mind::Exhausted => return true,
+            morale::Mind::Steady => {}
         }
         match self.order {
             Order::Run => false,

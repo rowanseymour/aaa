@@ -8,6 +8,7 @@ use tgdata::{Footing, Id, Shape, TerrainKind, Variation};
 /// The ground: the height map, with the mountain height map added around
 /// mountains and water (where it lays the water's bed), and mountains'
 /// tiles each raised a little more.
+#[derive(Clone)]
 pub struct Ground {
     /// Vertices per side.
     pub side: usize,

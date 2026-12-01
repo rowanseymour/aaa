@@ -665,6 +665,56 @@ mod tests {
         assert_eq!(w.organizations[r].unpacked_into, Some(2));
     }
 
+    /// Player 1's [`convoy`], numbered from 30, unpacked into its depot,
+    /// which it gives.
+    fn unpacked_convoy(w: &mut World) -> (usize, usize) {
+        w.rules.packing.insert("depot".into(), packs());
+        let mut c = convoy();
+        c.owner = 1;
+        c.renumber(30);
+        c.place([30.0, 30.0], [0.0, 1.0]);
+        let r = w.add_organization(&c);
+        w.apply(1, unpack(r, [30.0, 40.0])).unwrap();
+        run(w, 13.0);
+        (r, w.organizations[r].unpacked_into.unwrap())
+    }
+
+    #[test]
+    fn buildings_of_regiments_that_take_no_orders_dont_pack() {
+        let mut w = headquarters();
+        let (r, depot) = unpacked_convoy(&mut w);
+        let pack = Command::Pack { building: depot };
+        assert_eq!(w.check(1, &pack), Ok(()));
+        w.organizations[r].mind = crate::Mind::Exhausted;
+        assert_eq!(w.check(1, &pack), Err(Refused::Exhausted));
+    }
+
+    #[test]
+    fn an_unpacked_regiments_building_has_its_level() {
+        let mut w = headquarters();
+        let level = |n: usize, required: f32| tgmap::Level {
+            required,
+            property: Id::from(format!("convoy_level_{n}")),
+        };
+        let levels = tgmap::Levels {
+            levels: vec![level(0, 0.0), level(1, 10.0)],
+            fake_value: None,
+        };
+        w.rules.experience_levels.insert("convoy".into(), levels);
+        let veteran = tgmap::CombatEffect {
+            defense: 3.0,
+            health: 0.5,
+            ..Default::default()
+        };
+        (w.rules.combat_effects).insert("convoy_level_1".into(), veteran);
+        let (r, depot) = unpacked_convoy(&mut w);
+        let full = w.building_max_health(depot);
+        w.gain_experience(r, 10.0);
+        run(&mut w, 0.1);
+        assert_eq!(w.building_boost(depot).defense, 3.0);
+        assert!((w.building_max_health(depot) - full * 1.5).abs() < 1e-3);
+    }
+
     #[test]
     fn captured_buildings_pack_into_trucks_for_their_new_owner() {
         let mut w = headquarters();

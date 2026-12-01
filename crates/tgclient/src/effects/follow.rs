@@ -3,14 +3,13 @@
 
 use bevy::prelude::*;
 use tgdata::Decal;
-use tgrender::camera::RtsCamera;
 use tgrender::decals::{DecalMaterial, decal_colour};
+use tgrender::screen::OnScreen;
 
 use crate::Sim;
 use crate::ui::visible;
 use crate::views::BuildingView;
 
-use super::play::on_screen;
 use super::{Effect, Effects, Follow, NightOnly, NotInFilm, Stopped, Subject, Tied};
 
 /// A picture laid on the ground that takes time to show or to go.
@@ -22,6 +21,8 @@ pub(super) struct Fading {
     pub(super) life: Option<f32>,
     /// It's shown in full and stays so, with nothing left to change.
     pub(super) settled: bool,
+    /// `made` and `life` are on the wall clock rather than the game's.
+    pub(super) real: bool,
 }
 
 /// Seconds a picture laid on the ground takes to show, given its own time
@@ -71,10 +72,9 @@ pub(super) fn follow(
     mut effects: Query<Playing>,
     lit: Res<Effects>,
     anchors: Query<(&Transform, &Visibility, Option<&BuildingView>), Without<Effect>>,
-    cameras: Query<(&Camera, &GlobalTransform), With<RtsCamera>>,
+    screens: Query<&OnScreen>,
 ) {
     let now = time.elapsed_secs_f64();
-    let camera = cameras.iter().find(|(c, _)| c.is_active);
     // A building's hidden once it's gone, though its view stays.
     let there = |anchor: Entity| {
         (anchors.get(anchor).ok())
@@ -114,8 +114,8 @@ pub(super) fn follow(
             // much of it shows.
             match fading.filter(|f| f.decal.fade[1] > 0.0) {
                 Some(mut f) => {
-                    (f.life, f.settled) = (Some((now - f.made) as f32), false);
-                    effect.ends = Some(now + f64::from(f.decal.fade[1]));
+                    (f.life, f.settled) = (Some((clock - f.made) as f32), false);
+                    effect.ends = Some(clock + f64::from(f.decal.fade[1]));
                     commands.entity(e).remove::<(Tied, Stopped)>();
                 }
                 None => commands.entity(e).despawn(),
@@ -154,7 +154,7 @@ pub(super) fn follow(
                 transform.rotation = placed.rotation;
             }
         }
-        if effect.discard && !on_screen(camera, transform.translation) {
+        if effect.discard && screens.get(e).is_ok_and(|on| !on.0) {
             trace!("{}: off screen", effect.vfx);
             commands.entity(e).despawn();
         }
@@ -197,15 +197,18 @@ pub(super) fn shown_with(shown: Visibility, now: bool) -> Visibility {
 
 /// Shows pictures laid on the ground as far as they've come in or gone.
 pub(super) fn fade(
-    time: Res<Time>,
+    (time, real): (Res<Time>, Res<Time<Real>>),
     mut laid: Query<(&mut Fading, &MeshMaterial3d<DecalMaterial>)>,
     mut materials: ResMut<Assets<DecalMaterial>>,
 ) {
-    let now = time.elapsed_secs_f64();
     for (mut fading, material) in &mut laid {
         if fading.settled {
             continue;
         }
+        let now = match fading.real {
+            true => real.elapsed_secs_f64(),
+            false => time.elapsed_secs_f64(),
+        };
         let age = (now - fading.made) as f32;
         let shown = opacity(fading.decal.fade, age, fading.life);
         if fading.life.is_none() && age >= fading.decal.fade[0] {
