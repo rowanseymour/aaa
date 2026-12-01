@@ -471,6 +471,10 @@ impl World {
     /// with still none in reach.
     fn bombard_from_nearer(&mut self, r: usize, b: Bombardment, now: Bombardment) {
         if b.moving && !self.underway(r) {
+            // A guard leaves what it couldn't get at till its next fight.
+            if let (Some(guard), Shelled::Thing(p)) = (&mut self.organizations[r].guard, b.target) {
+                guard.unreachable = Some(p);
+            }
             return self.end_bombard(r, Ended::Done);
         }
         for u in self.survivors(r).collect::<Vec<_>>() {

@@ -150,11 +150,9 @@ talk is our own, so this project and the original can't join each other's matche
 
 - **Console.** A command console, also reachable over a local port, for testing and
   scripting; the original has none. See [its commands](console.md).
-- **Telling a thing to use an ability.** The original's script command for it works only
-  with its DevMode user setting on, and in a multiplayer match only for a player whose
-  name starts with `%`. Here it's the console's `ability`, which like the console's other
-  aids for developing the game runs only with `--dev`, in a match no other machine
-  shares. See [verbs.rs](../crates/tgclient/src/console/verbs.rs).
+- **Telling a thing to use an ability.** The original's script command for it is a
+  developer's one; here it's the console's `ability`, one of its aids for developing the
+  game. See [its commands](console.md).
 - **Fog of war override.** `--fog` sets how much the fog hides, for testing.
 - **Watching computer players.** `--side 0` gives every side to a computer player,
   for testing them. See [lobby.rs](../crates/tgclient/src/lobby.rs).

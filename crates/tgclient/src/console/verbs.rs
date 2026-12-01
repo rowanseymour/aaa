@@ -342,7 +342,7 @@ pub(crate) const VERBS: &[Verb] = &[
     verb(
         "ability",
         "thing ability target",
-        "has a building or unit, by its id or its organization's, use an ability of its performer, by its definition's id, once on another thing, by its id, as a map's script can; refused silently where it couldn't fire on it now",
+        "has a building or unit, by its id, or a lone unit's by its organization's, use an ability of its performer, by its definition's id, once on another thing, by its id, as a map's script can; refused silently where it couldn't fire on it now",
         |world, args, _| tell_ability(world, args),
     )
     .dev()

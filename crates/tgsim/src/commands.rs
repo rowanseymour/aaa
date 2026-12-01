@@ -6,8 +6,8 @@ use crate::bombard::Shelled;
 use crate::flares::FlareAim;
 use crate::packing::unpack_facing;
 use crate::{
-    Building, Command, Commission, NotYours, Notice, Order, Piece, Refused, Work, World, heading,
-    normalised, ticks_in, unpack_site,
+    Building, Command, Commission, NotYours, Notice, Order, Piece, Refused, Target, Work, World,
+    heading, normalised, ticks_in, unpack_site,
 };
 
 impl World {
@@ -459,10 +459,26 @@ impl World {
             || !there
             || !self.hostile(organization, enemy)
             || unit.is_some_and(|u| !member(u))
+            || !self.may_target(organization, enemy, unit)
         {
             return Err(Refused::Unable);
         }
         Ok(())
+    }
+
+    /// Whether some weapon of a member of the organization at `r` is for
+    /// `enemy`: the `unit` of it, else any of its members, or the
+    /// building. Arcs and ranges don't count.
+    fn may_target(&self, r: usize, enemy: Piece, unit: Option<usize>) -> bool {
+        let targets: Vec<Target> = match (enemy, unit) {
+            (_, Some(u)) => vec![Target::Unit(u)],
+            (Piece::Organization(e), None) => self.survivors(e).map(Target::Unit).collect(),
+            (Piece::Building(b), None) => vec![Target::Building(b)],
+        };
+        self.survivors(r).any(|u| {
+            let s = Target::Unit(u);
+            (self.weapons(s).iter()).any(|w| targets.iter().any(|&t| self.can_target(s, w, t)))
+        })
     }
 
     /// Whether the organization at `r` has Move, and as a regiment Guard:
@@ -630,12 +646,24 @@ impl World {
         unit: Option<usize>,
     ) -> Result<(), Refused> {
         self.may_pursue(player, organization, enemy, unit)?;
+        self.begin_pursuit(organization, enemy, unit, false);
+        Ok(())
+    }
+
+    /// Sends an organization after `enemy`, or its `unit`, approached as a
+    /// plain move where it's `onto_enemy`.
+    fn begin_pursuit(
+        &mut self,
+        organization: usize,
+        enemy: Piece,
+        unit: Option<usize>,
+        onto_enemy: bool,
+    ) {
         let r = &mut self.organizations[organization];
         r.take_order(Order::Pursue(enemy));
-        r.quarry = unit;
+        (r.quarry, r.onto_enemy) = (unit, onto_enemy);
         r.engaged.clear();
         self.chase(organization, enemy, true);
-        Ok(())
     }
 
     pub(crate) fn advance(
@@ -721,8 +749,7 @@ impl World {
         // Onto an enemy it can attack, it's an attack, though approached
         // as a move.
         if self.may_pursue(player, organization, piece, None).is_ok() {
-            self.order_pursue(player, organization, piece, None)?;
-            self.organizations[organization].onto_enemy = true;
+            self.begin_pursuit(organization, piece, None, true);
             return Ok(());
         }
         let (to, _) = self.near(organization, piece);

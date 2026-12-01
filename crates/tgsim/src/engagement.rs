@@ -541,7 +541,7 @@ mod tests {
 
     use crate::testing::*;
 
-    use tgmap::{Domain, Fighter, Id, Pathing, Tile};
+    use tgmap::{Domain, Id, Pathing, Tile};
 
     use crate::{CONTACT, Command, Order, Piece, Refused, State, Target, Unit, distance};
 
@@ -878,11 +878,9 @@ mod tests {
     #[test]
     fn pursuing_organizations_engage_what_they_cant_fire_on_once_near_enough() {
         let mut w = skirmish();
-        // Nothing of the pursuer's fires on it, so it never draws it in.
-        w.units[1].fighter = Some(Fighter {
-            flags: vec![Id::from("tank")],
-            ..soldier(Vec::new())
-        });
+        w.units[1].fighter = Some(soldier(Vec::new()));
+        // Its rifle can't bear on it this near, so it never draws it in.
+        w.units[0].fighter.as_mut().unwrap().weapons[0].min_range = 25.0;
         w.apply(1, pursue(0, 1)).unwrap();
         // Within 0.6 of its control range of 18, from 19.2, after 4.6s.
         run(&mut w, 4.0);
@@ -894,10 +892,9 @@ mod tests {
 
     #[test]
     fn organizations_attack_buildings_measured_to_their_centre() {
-        let mut bunker = building(20, 2, [10.0, 30.0]);
-        // Nothing of the attacker's fires on it, so it never draws it in.
-        bunker.fighter.flags = vec![Id::from("tank")];
-        let mut w = siege(&[bunker]);
+        let mut w = siege(&[building(20, 2, [10.0, 30.0])]);
+        // Its rifle can't bear on it this near, so it never draws it in.
+        w.units[0].fighter.as_mut().unwrap().weapons[0].min_range = 25.0;
         let attack = Command::Pursue {
             organization: 0,
             enemy: Piece::Building(0),
@@ -1103,6 +1100,25 @@ mod tests {
             w.order_pursue(2, 0, Piece::Organization(1), None),
             Err(Refused::NotYours)
         );
+    }
+
+    #[test]
+    fn organizations_attack_only_what_a_weapon_of_theirs_is_for() {
+        let mut w = skirmish();
+        // Its rifle isn't for tanks, wherever they stand.
+        w.units[1].fighter.as_mut().unwrap().flags = vec![Id::from("tank")];
+        assert_eq!(
+            w.order_pursue(1, 0, Piece::Organization(1), None),
+            Err(Refused::Unable)
+        );
+        // Moved onto, it's only followed.
+        let onto = Command::MoveOnto {
+            organization: 0,
+            piece: Piece::Organization(1),
+        };
+        w.apply(1, onto).unwrap();
+        assert_eq!(w.organizations[0].order, Order::Move);
+        assert_eq!(w.organizations[0].follow, Some(Piece::Organization(1)));
     }
 
     #[test]

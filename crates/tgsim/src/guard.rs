@@ -433,6 +433,29 @@ mod tests {
     }
 
     #[test]
+    fn guards_leave_intruders_they_cant_get_to_shell() {
+        let mut w = escort();
+        w.units[0].fighter = Some(soldier(vec![mortar(5.0)]));
+        // Unarmed, so it never draws the guard into a fight.
+        w.units[2].fighter = Some(soldier(Vec::new()));
+        run(&mut w, 5.0);
+        // A wall from y 24 to 26, short of its reach of the intruder.
+        for x in 0..40 {
+            w.pathing.set_blocked(Tile::new(x, 12));
+        }
+        w.organizations[2].engaged.push(Piece::Organization(1));
+        w.tick();
+        assert!(w.organizations[0].bombard.is_some());
+        run(&mut w, 15.0);
+        // It gave up, and stays at its post while the intruder fights on.
+        assert!(w.organizations[2].engaged.contains(&Piece::Organization(1)));
+        assert_eq!(w.organizations[0].bombard, None);
+        assert!(w.organizations[0].guarding());
+        run(&mut w, 3.0);
+        assert!(w.organizations[0].guarding());
+    }
+
+    #[test]
     fn guards_of_what_sends_out_defenders_go_after_what_it_noticed() {
         let mut w = escort();
         w.rules.airfields = crate::airfields::tests::field().rules.airfields;
