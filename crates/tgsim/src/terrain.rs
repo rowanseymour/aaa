@@ -96,10 +96,7 @@ impl World {
     /// more than one way counts once.
     pub(crate) fn shelter(&self, t: Target) -> TerrainEffect {
         let effects = &self.rules.combat_effects;
-        let (owner, template) = match t {
-            Target::Unit(u) => (self.owner(t), &self.units[u].template),
-            Target::Building(b) => (self.owner(t), &self.buildings[b].template),
-        };
+        let (owner, template) = self.owner_and_template(t.into()).expect("not a prop");
         let (held, on) = (self.timed_on(t), self.weighed(t));
         let mut ids = self.bearing_ids(effects, |e| &e.requires, owner, template, held, &on, false);
         if let Target::Unit(u) = t
