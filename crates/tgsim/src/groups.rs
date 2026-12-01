@@ -294,6 +294,7 @@ impl World {
             Command::Bombard { target, .. } => match target {
                 Shelled::Thing(p) => (self.middle(p), false),
                 Shelled::Place(at) => (at, false),
+                Shelled::Unit(u) => (self.units[u].position, false),
             },
             _ => return None,
         };

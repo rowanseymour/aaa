@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 use tgmap::Weapon;
 
+use crate::astray::Errand;
 use crate::combat::{Aimed, Hit};
 use crate::hash::{Digest, Hasher, digest};
 use crate::{
@@ -26,6 +27,9 @@ const WAIT: f32 = 1.0;
 pub enum Shelled {
     /// An organization or building.
     Thing(Piece),
+    /// One unit, by index into [`World::units`]: as one of a regiment's
+    /// units ordered alone shells it.
+    Unit(usize),
     /// A spot on the ground.
     Place([f32; 2]),
 }
@@ -44,6 +48,7 @@ impl Digest for Shelled {
         match *self {
             Shelled::Thing(p) => (0u8, p).digest(h),
             Shelled::Place(at) => (1u8, at).digest(h),
+            Shelled::Unit(u) => (2u8, u).digest(h),
         }
     }
 }
@@ -93,6 +98,7 @@ impl World {
         match b.target {
             Shelled::Place(at) => Some(Aimed::Ground(at)),
             Shelled::Thing(Piece::Building(x)) => Some(Aimed::Thing(Target::Building(x))),
+            Shelled::Unit(v) => (self.units[v].alive()).then_some(Aimed::Thing(Target::Unit(v))),
             Shelled::Thing(Piece::Organization(e)) => (self.survivors(e))
                 .min_by(|&a, &c| {
                     let d = |v: usize| distance(from, self.units[v].position);
@@ -134,11 +140,16 @@ impl World {
     /// from where it stands, or, when `closing`, from wherever one that
     /// can move gets to.
     fn bombardable(&self, r: usize, b: Bombardment, closing: bool) -> bool {
-        self.survivors(r).any(|u| {
-            let moves = closing && self.units[u].speed_max > 0.0;
-            self.shell_aim(u, b).is_some_and(|aimed| {
-                (self.shelling_weapons(u, aimed).iter()).any(|&(_, near)| moves || near)
-            })
+        self.survivors(r)
+            .any(|u| self.unit_bombardable(u, b, closing))
+    }
+
+    /// Whether the unit at `u` could shell `b`, as [`World::bombardable`]
+    /// has it for a whole organization.
+    fn unit_bombardable(&self, u: usize, b: Bombardment, closing: bool) -> bool {
+        let moves = closing && self.units[u].speed_max > 0.0;
+        self.shell_aim(u, b).is_some_and(|aimed| {
+            (self.shelling_weapons(u, aimed).iter()).any(|&(_, near)| moves || near)
         })
     }
 
@@ -171,6 +182,8 @@ impl World {
             Shelled::Thing(Piece::Building(b)) => {
                 b < self.buildings.len() && self.fighter(Target::Building(b)).is_some()
             }
+            // Only a regiment's unit ordered alone shells a unit.
+            Shelled::Unit(_) => false,
         };
         match alive && self.could_bombard(r, target) {
             true => Ok(()),
@@ -191,6 +204,7 @@ impl World {
         match target {
             Shelled::Place(at) => at,
             Shelled::Thing(piece) => self.middle(piece),
+            Shelled::Unit(u) => self.units[u].position,
         }
     }
 
@@ -236,16 +250,98 @@ impl World {
             }
             self.order_bombarders(r);
         }
+        for u in 0..self.units.len() {
+            if let Some(Errand::Bombard(b)) = self.units[u].errand
+                && (self.ticks + u as u64).is_multiple_of(every)
+            {
+                self.bombard_on(u, b);
+            }
+        }
+    }
+
+    /// Has the unit at `u`, a regiment's member, shell `target` on its own,
+    /// judged as an organization's order is on this unit alone. Whether it
+    /// took the order.
+    pub(crate) fn bombard_alone(&mut self, u: usize, target: Shelled) -> bool {
+        let alive = match target {
+            Shelled::Place(_) => true,
+            Shelled::Unit(v) => self.units[v].alive(),
+            Shelled::Thing(Piece::Organization(e)) => !self.destroyed(e),
+            Shelled::Thing(Piece::Building(b)) => self.fighter(Target::Building(b)).is_some(),
+        };
+        let b = self.bombardment(target);
+        if !alive || !self.can_bombard(u) || !self.unit_bombardable(u, b, true) {
+            return false;
+        }
+        let unit = &mut self.units[u];
+        if matches!(unit.errand, Some(Errand::Bombard(was)) if was.target == target) {
+            return true;
+        }
+        (unit.astray, unit.errand) = (None, Some(Errand::Bombard(b)));
+        (unit.target, unit.closing, unit.with) = (None, None, None);
+        self.bombard_on(u, b);
+        true
+    }
+
+    /// Has the unit at `u`, shelling alone for the order `b`, carry on: it
+    /// drives towards the spot until it's in reach, and gives the order up
+    /// when its target's done with, lost in fog, or out of reach from the
+    /// spot, or there's no way there.
+    fn bombard_on(&mut self, u: usize, b: Bombardment) {
+        let owner = self.owner(Target::Unit(u));
+        let now = match self.shelled_by(owner, b, |b| self.unit_can_shell(u, b)) {
+            Ok(now) => now,
+            Err(_) => return self.end_errand(u),
+        };
+        let unit = &self.units[u];
+        let weapons = (self.shell_aim(u, now)).map_or(Vec::new(), |a| self.shelling_weapons(u, a));
+        let near = weapons.iter().any(|&(_, n)| n);
+        let there = within(unit.position, now.spot, ARRIVAL_REACH);
+        let stuck = unit.speed_max <= 0.0 || (there && !unit.moving());
+        if weapons.is_empty() || (!near && stuck) {
+            return self.end_errand(u);
+        }
+        self.units[u].shelling = Some(now);
+        if near || self.units[u].moving() {
+            return;
+        }
+        if self.no_route(u, now.spot) {
+            return self.end_errand(u);
+        }
+        let way = self.way(u, now.spot);
+        let unit = &mut self.units[u];
+        unit.take(way, false);
+        unit.shelling = Some(now);
     }
 
     /// What the organization at `r` shells now for its order `b`: a thing
     /// that doesn't move, or is gone, is shelled where it stood while that
     /// spot is out of its side's sight.
     fn shelled_now(&self, r: usize, b: Bombardment) -> Result<Bombardment, Ended> {
-        let owner = self.organizations[r].owner;
+        let shells = |b| self.can_shell(r, b);
+        self.shelled_by(self.organizations[r].owner, b, shells)
+    }
+
+    /// What `owner`'s things shell now for the order `b`, as
+    /// [`World::shelled_now`] has it, `shells` saying whether they have a
+    /// weapon for it.
+    fn shelled_by(
+        &self,
+        owner: u32,
+        b: Bombardment,
+        shells: impl Fn(Bombardment) -> bool,
+    ) -> Result<Bombardment, Ended> {
         let at_spot = self.bombardment(Shelled::Place(b.spot));
         match b.target {
             Shelled::Place(_) => return Ok(b),
+            Shelled::Unit(v) => {
+                if !self.units[v].alive() {
+                    return Err(Ended::Done);
+                }
+                if !self.sees_unit(owner, v) {
+                    return Err(Ended::LostInFog);
+                }
+            }
             Shelled::Thing(Piece::Organization(e)) => {
                 if self.destroyed(e) {
                     return Err(Ended::Done);
@@ -270,21 +366,24 @@ impl World {
                 }
             }
         }
-        self.can_shell(r, b).then_some(b).ok_or(Ended::Done)
+        shells(b).then_some(b).ok_or(Ended::Done)
     }
 
     /// Whether any member of the organization at `r` has a bombarding
     /// weapon for `b`'s target, wherever it is.
     fn can_shell(&self, r: usize, b: Bombardment) -> bool {
-        self.survivors(r).any(|u| {
-            let Some(Aimed::Thing(t)) = self.shell_aim(u, b) else {
-                return true;
-            };
-            let s = Target::Unit(u);
-            self.fighter(t).is_some()
-                && (self.weapons(s).iter())
-                    .any(|w| self.shells_with(u, w) && self.can_target(s, w, t))
-        })
+        self.survivors(r).any(|u| self.unit_can_shell(u, b))
+    }
+
+    /// Whether the unit at `u` has a bombarding weapon for `b`'s target,
+    /// wherever it is.
+    fn unit_can_shell(&self, u: usize, b: Bombardment) -> bool {
+        let Some(Aimed::Thing(t)) = self.shell_aim(u, b) else {
+            return true;
+        };
+        let s = Target::Unit(u);
+        self.fighter(t).is_some()
+            && (self.weapons(s).iter()).any(|w| self.shells_with(u, w) && self.can_target(s, w, t))
     }
 
     /// Hands what to shell to each member of the organization at `r` that

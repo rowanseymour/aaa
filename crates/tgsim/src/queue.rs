@@ -29,7 +29,7 @@ fn marked(command: &Command) -> Option<Marked> {
         Command::Guard { to, .. } => ("guard", Aimed::Place(to)),
         Command::GuardPiece { piece, .. } => ("guard", Aimed::Thing(piece)),
         Command::MoveOnto { piece, .. } => ("move", Aimed::Thing(piece)),
-        Command::Bombard { target, .. } => ("bombard", shelled(target)),
+        Command::Bombard { target, .. } => ("bombard", shelled(target)?),
         Command::Explore { to, .. } => ("explore", Aimed::Place(to)),
         Command::Unpack { at, .. } => ("unpack", Aimed::Place(at)),
         Command::Build { at, .. } => ("construct", Aimed::Place(at)),
@@ -39,10 +39,12 @@ fn marked(command: &Command) -> Option<Marked> {
     Some(Marked { command, at })
 }
 
-fn shelled(target: Shelled) -> Aimed {
+fn shelled(target: Shelled) -> Option<Aimed> {
     match target {
-        Shelled::Thing(piece) => Aimed::Thing(piece),
-        Shelled::Place(at) => Aimed::Place(at),
+        Shelled::Thing(piece) => Some(Aimed::Thing(piece)),
+        Shelled::Place(at) => Some(Aimed::Place(at)),
+        // No regiment's order is on one unit.
+        Shelled::Unit(_) => None,
     }
 }
 
@@ -84,7 +86,7 @@ impl World {
         } else if let Some((at, _)) = organization.unpack_at {
             ("unpack", Aimed::Place(at))
         } else if let Some(b) = &organization.bombard {
-            ("bombard", shelled(b.target))
+            ("bombard", shelled(b.target)?)
         } else if let Some(e) = &organization.explore {
             ("explore", Aimed::Place(e.point))
         } else if let Some(g) = &organization.guard {

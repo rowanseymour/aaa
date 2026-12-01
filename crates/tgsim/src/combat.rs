@@ -7,6 +7,7 @@ use tgmap::{
 };
 
 use crate::abilities::Rating;
+use crate::astray::Errand;
 use crate::value::MULTIPLY_FLOOR;
 use crate::{
     Footing, LANDINGS_KEPT, Landing, Order, Piece, Projectile, Relation, State, TICK, Target,
@@ -520,6 +521,13 @@ impl World {
         unit.decided = self.ticks;
         unit.met = None;
         let Some((t, pick)) = decided else {
+            // Ordered alone after a thing it no longer has a weapon for,
+            // its order's over.
+            if let Some(Errand::Attack(_)) = unit.errand {
+                self.end_errand(u);
+                return;
+            }
+            let unit = &mut self.units[u];
             unit.target = None;
             if self.units[u].shelling.is_some() {
                 self.bombard_with(u, hits, launched);
@@ -529,6 +537,10 @@ impl World {
             return;
         };
         unit.target = Some(t);
+        // What it's taken on instead is attacked under the same order.
+        if let Some(Errand::Attack(_)) = unit.errand {
+            unit.errand = Some(Errand::Attack(t));
+        }
         if pick.rating == Rating::MoveIntoRange {
             unit.closing = Some(pick.range);
             return;

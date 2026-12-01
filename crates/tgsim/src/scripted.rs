@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use crate::targets::Thing;
-use crate::{Command, Piece, Shelled, World};
+use crate::{Command, Piece, Shelled, Target, World};
 
 /// What a trigger's order is carried out on.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -182,24 +182,54 @@ impl World {
 
     /// Has the regiment's member at `u` carry out the command with the id
     /// `command` on what `aim` names itself, at `pace` of its top speed,
-    /// all of it for 0. Whether it took the order: a move sends it off on
-    /// its own, out of formation; it takes no other.
+    /// all of it for 0. Whether it took the order: it takes a move, an
+    /// attack or a bombard on its own, out of formation, and no other.
     fn order_member(&mut self, u: usize, command: &str, aim: Aim, pace: f32) -> bool {
-        let to = match (command, aim) {
-            ("move", Aim::At(to)) => Some(to),
-            ("move", Aim::On(t)) => match t {
-                Thing::Organization(r) => Some(self.centre(r)),
-                Thing::Unit(v) => Some(self.units[v].position),
-                Thing::Building(b) => Some(self.buildings[b].position),
-                Thing::Prop(p) => Some(self.props[p].position),
-            },
-            _ => None,
+        let shelled = |t: Thing| match t {
+            Thing::Organization(r) => Some(Shelled::Thing(Piece::Organization(r))),
+            Thing::Unit(v) => Some(Shelled::Unit(v)),
+            Thing::Building(b) => Some(Shelled::Thing(Piece::Building(b))),
+            Thing::Prop(_) => None,
         };
-        let Some(to) = to else {
-            log::debug!("unit {u} in a regiment takes no {command} order from triggers");
-            return false;
-        };
-        self.send_astray(u, to, pace)
+        let bombards = self.can_bombard(u);
+        match (command, aim) {
+            ("move", Aim::At(to)) => self.send_astray(u, to, pace),
+            ("move", Aim::On(t)) => self.send_astray(u, self.thing_at(t), pace),
+            ("bombard", Aim::At(at)) => self.bombard_alone(u, Shelled::Place(at)),
+            ("bombard", Aim::On(t)) => shelled(t).is_some_and(|s| self.bombard_alone(u, s)),
+            // What can bombard bombards; anything else just goes there.
+            ("kill", Aim::At(at)) => {
+                bombards && self.bombard_alone(u, Shelled::Place(at))
+                    || self.send_astray(u, at, 0.0)
+            }
+            ("kill", Aim::On(t)) => {
+                if bombards && shelled(t).is_some_and(|s| self.bombard_alone(u, s)) {
+                    return true;
+                }
+                let attacked = match t {
+                    Thing::Organization(_) => !bombards && self.fight_alone(u),
+                    Thing::Unit(v) => self.attack_alone(u, Target::Unit(v)),
+                    Thing::Building(b) => self.attack_alone(u, Target::Building(b)),
+                    Thing::Prop(_) => false,
+                };
+                // What it can't attack it moves onto instead.
+                attacked || self.send_astray(u, self.thing_at(t), 0.0)
+            }
+            _ => {
+                log::debug!("unit {u} in a regiment takes no {command} order from triggers");
+                false
+            }
+        }
+    }
+
+    /// Where `t` stands.
+    fn thing_at(&self, t: Thing) -> [f32; 2] {
+        match t {
+            Thing::Organization(r) => self.centre(r),
+            Thing::Unit(v) => self.units[v].position,
+            Thing::Building(b) => self.buildings[b].position,
+            Thing::Prop(p) => self.props[p].position,
+        }
     }
 
     /// The player's command that `command` on `aim` is, for `organization`.
@@ -384,6 +414,7 @@ mod tests {
     use tgmap::{Domain, Pathing};
 
     use super::Aim;
+    use crate::astray::Errand;
     use crate::targets::Thing;
     use crate::testing::*;
     use crate::{Order, TICK, World, distance};
@@ -526,5 +557,177 @@ mod tests {
         assert_eq!(w.organizations[0].quarry, None);
         w.plan_pending();
         assert!(near(w.organizations[0].position, [16.0, 35.0]));
+    }
+
+    /// Player 1's pair of men with `weapons` at 9,10 and 11,10, the first
+    /// leading, with a control zone 6 across, and player 2's unarmed pair
+    /// at 5,30 and 25,30.
+    fn sortie(weapons: Vec<tgmap::Weapon>) -> World {
+        let man = |id, at, weapons| {
+            let mut m = member(id, at, 2.0);
+            m.fighter = Some(soldier(weapons));
+            m
+        };
+        let mut ours = organization(1, "squad", 1, man(2, [9.0, 10.0], weapons.clone()));
+        ours.members.push(man(3, [11.0, 10.0], weapons));
+        ours.formations[0].offsets = vec![[-1.0, 0.0], [1.0, 0.0]];
+        let mut theirs = organization(4, "squad", 2, man(5, [5.0, 30.0], vec![]));
+        theirs.members.push(man(6, [25.0, 30.0], vec![]));
+        theirs.formations[0].offsets = vec![[-10.0, 0.0], [10.0, 0.0]];
+        for o in [&mut ours, &mut theirs] {
+            (o.operational_range, o.control_range) = (Some(34.0), Some(3.0));
+        }
+        let pathing = Pathing::uniform(40, Domain::Land);
+        let mut w = World::from_organizations(at_war(), pathing, &[ours, theirs]);
+        w.rules.engage_reaction = 0.0;
+        w
+    }
+
+    /// A bombarding weapon reaching `range`.
+    fn mortar(range: f32) -> tgmap::Weapon {
+        tgmap::Weapon {
+            bombard: true,
+            area: 2.0,
+            ..rifle(range, 10.0)
+        }
+    }
+
+    #[test]
+    fn a_member_ordered_to_kill_a_unit_goes_after_it_alone_however_far() {
+        let mut w = sortie(vec![rifle(3.0, 25.0)]);
+        let kill =
+            |w: &mut World| w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Unit(3)));
+        assert!(kill(&mut w));
+        run_until(&mut w, 30.0, |w| !w.units[3].alive());
+        // That very unit, not the rest of its regiment, and its own
+        // regiment didn't come.
+        assert!(w.units[2].alive());
+        assert!(near(w.units[0].position, [9.0, 10.0]));
+        assert!(distance(w.units[1].position, [9.0, 10.0]) > 10.0);
+        // Done with it, far from its regiment, it heads back, and stands
+        // once inside the zone rather than at its place.
+        run(&mut w, 1.0);
+        assert_eq!(w.units[1].errand, Some(Errand::Rejoin));
+        run_until(&mut w, 30.0, |w| w.units[1].errand.is_none());
+        run(&mut w, 1.0);
+        assert!(!w.units[1].moving());
+        assert!(w.with_regiment(1));
+        assert!(!near(w.units[1].position, [11.0, 10.0]));
+    }
+
+    #[test]
+    fn a_member_ordered_to_kill_joins_its_regiments_fight() {
+        let mut w = sortie(vec![rifle(3.0, 25.0)]);
+        assert!(w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Unit(3))));
+        w.organizations[0]
+            .engaged
+            .push(crate::Piece::Organization(1));
+        run(&mut w, 1.0);
+        assert_eq!(w.units[1].errand, None);
+    }
+
+    #[test]
+    fn a_regiments_next_order_replaces_its_members_own() {
+        let mut w = sortie(vec![rifle(3.0, 25.0)]);
+        assert!(w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Unit(3))));
+        run(&mut w, 2.0);
+        order(&mut w, 1, crate::Command::Stop { organization: 0 });
+        assert_eq!(w.units[1].errand, None);
+        run(&mut w, 20.0);
+        assert!(w.units[3].alive());
+        assert!(distance(w.units[1].position, [11.0, 10.0]) <= crate::ARRIVAL_REACH);
+    }
+
+    #[test]
+    fn a_member_ordered_to_kill_a_regiment_fights_as_if_its_regiment_were_engaged() {
+        let mut w = sortie(vec![rifle(3.0, 25.0)]);
+        assert!(w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Organization(1))));
+        assert_eq!(w.units[1].errand, Some(Errand::Fight));
+        run(&mut w, 1.0);
+        // Its regiment isn't engaged, but it picks a target within range.
+        assert!(w.organizations[0].engaged.is_empty());
+        assert!(w.units[1].target.is_some());
+        assert!(w.units[0].target.is_none());
+        // Beyond its regiment's range it has nothing to pick.
+        let mut w = sortie(vec![rifle(3.0, 25.0)]);
+        w.organizations[0].operational_range = 5.0;
+        assert!(w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Organization(1))));
+        run(&mut w, 2.0);
+        assert!(w.units[1].target.is_none());
+        assert!(near(w.units[1].position, [11.0, 10.0]));
+    }
+
+    #[test]
+    fn a_member_ordered_to_kill_what_it_cant_attack_moves_onto_it() {
+        let mut w = sortie(vec![rifle(3.0, 25.0)]);
+        assert!(w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Unit(0))));
+        assert!(w.units[1].errand.is_none() && w.units[1].astray.is_some());
+        // Unarmed, it moves onto an enemy too.
+        let mut w = sortie(vec![]);
+        assert!(w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Unit(3))));
+        assert!(w.units[1].astray.is_some());
+        // And at a place it just goes there.
+        assert!(w.order_by_trigger(Thing::Unit(1), "kill", Aim::At([20.0, 10.0])));
+        assert!(w.units[1].astray.is_some_and(|a| a.to == [20.0, 10.0]));
+    }
+
+    #[test]
+    fn a_member_ordered_to_bombard_shells_alone_however_its_regiment_fights() {
+        let mut w = sortie(vec![mortar(8.0)]);
+        // Without a bombarding weapon it refuses.
+        let mut unarmed = sortie(vec![]);
+        assert!(!unarmed.order_by_trigger(Thing::Unit(1), "bombard", Aim::At([11.0, 30.0])));
+        // `kill` is a bombard for what can bombard.
+        assert!(w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Unit(3))));
+        assert!(matches!(w.units[1].errand, Some(Errand::Bombard(_))));
+        assert!(w.order_by_trigger(Thing::Unit(1), "bombard", Aim::At([11.0, 30.0])));
+        w.organizations[0]
+            .engaged
+            .push(crate::Piece::Organization(1));
+        run_until(&mut w, 20.0, |w| w.units[1].shot.is_some());
+        assert!(matches!(w.units[1].errand, Some(Errand::Bombard(_))));
+        // It drove into reach and stopped there.
+        assert!(distance(w.units[1].position, [11.0, 30.0]) < 8.0);
+        assert!(!w.units[1].moving());
+        // At a place it never stops by itself.
+        w.organizations[0].engaged.clear();
+        run(&mut w, 10.0);
+        assert!(w.units[1].errand.is_some());
+    }
+
+    #[test]
+    fn a_member_bombarding_a_unit_stops_when_it_dies() {
+        let mut w = sortie(vec![mortar(8.0)]);
+        assert!(w.order_by_trigger(Thing::Unit(1), "bombard", Aim::On(Thing::Unit(3))));
+        run_until(&mut w, 30.0, |w| !w.units[3].alive());
+        run(&mut w, 2.0);
+        assert!(!matches!(w.units[1].errand, Some(Errand::Bombard(_))));
+        assert!(w.units[1].shelling.is_none());
+    }
+
+    #[test]
+    fn a_marching_regiment_takes_a_member_back_only_once_it_returns() {
+        let mut w = sortie(vec![rifle(3.0, 25.0)]);
+        w.organizations[0].operational_range = 5.0;
+        order(
+            &mut w,
+            1,
+            crate::Command::Move {
+                organization: 0,
+                to: [30.0, 10.0],
+            },
+        );
+        run(&mut w, 1.0);
+        assert!(w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Organization(1))));
+        // Inside the zone all along, it's left to its order.
+        run(&mut w, 2.0);
+        assert_eq!(w.units[1].errand, Some(Errand::Fight));
+        // Out of it and back, it's taken back.
+        w.units[1].position = [w.units[0].position[0], 25.0];
+        run(&mut w, 1.5);
+        assert_eq!(w.units[1].errand, Some(Errand::Fight));
+        w.units[1].position = w.units[0].position;
+        run(&mut w, 1.5);
+        assert_eq!(w.units[1].errand, None);
     }
 }
