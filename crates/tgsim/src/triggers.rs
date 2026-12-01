@@ -1003,7 +1003,8 @@ impl World {
                 true
             }
             "global_set_sun_colors" => {
-                let sun = name(p.first()).filter(|&sun| self.rules.suns.contains(&Id::from(sun)))?;
+                let sun =
+                    name(p.first()).filter(|&sun| self.rules.suns.contains(&Id::from(sun)))?;
                 self.triggers.suns.push(SunChange {
                     sun: Id::from(sun),
                     at: self.ticks,
@@ -1938,7 +1939,11 @@ mod tests {
     #[test]
     fn a_condition_tests_what_template_a_thing_is() {
         let is = |t: &str| {
-            let template = parameter("ma_actor_data", "mi_actor_data_named", Value::String(t.into()));
+            let template = parameter(
+                "ma_actor_data",
+                "mi_actor_data_named",
+                Value::String(t.into()),
+            );
             element("actor_is_type_actor_data", vec![actor_id(1), template])
         };
         let mut w = foes();
@@ -2837,7 +2842,12 @@ mod tests {
         let mut w = crate::testing::headquarters();
         let hq = Thing::Building(0);
         assert!(w.in_trigger_state(hq, number("structure_normal")));
-        for state in ["under_siege", "disabled", "structure_packing", "structure_recruiting"] {
+        for state in [
+            "under_siege",
+            "disabled",
+            "structure_packing",
+            "structure_recruiting",
+        ] {
             assert!(!w.in_trigger_state(hq, number(state)), "{state}");
         }
         w.buildings[0].besieged = Some(w.ticks);
@@ -3012,7 +3022,9 @@ mod tests {
     fn removing_the_dead_takes_their_remains_off_at_once() {
         let removed = |id| element("object_removed", vec![actor_id(id)]);
         let mut w = veterans();
-        w.rules.remains.insert(w.units[0].template.clone(), [60.0, 10.0]);
+        w.rules
+            .remains
+            .insert(w.units[0].template.clone(), [60.0, 10.0]);
         let ticks = w.ticks;
         w.units[0].die(ticks);
         run(&mut w, 5.0);
@@ -3022,7 +3034,9 @@ mod tests {
         assert!(!w.unit_on_map(0));
         assert!(w.carry_out(&removed(id)).is_none());
         let mut w = crate::testing::headquarters();
-        w.rules.remains.insert(w.buildings[0].template.clone(), [60.0, 10.0]);
+        w.rules
+            .remains
+            .insert(w.buildings[0].template.clone(), [60.0, 10.0]);
         w.fall(0, None);
         run(&mut w, 5.0);
         assert!(w.building_on_map(0));
@@ -3337,7 +3351,8 @@ mod tests {
         assert_eq!(w.triggers.inside[0], [Thing::Building(depot)]);
         assert_eq!(count(&w, "any"), 2.0);
         // Packing up again hands the truck the building's place.
-        w.apply(1, crate::Command::Pack { building: depot }).unwrap();
+        w.apply(1, crate::Command::Pack { building: depot })
+            .unwrap();
         run(&mut w, 12.0);
         let u = w.organizations[r].units[0];
         assert!(w.triggers.inside[0].contains(&Thing::Unit(u)));
