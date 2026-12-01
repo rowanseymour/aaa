@@ -140,8 +140,11 @@ impl World {
                 }
             },
             command => match queued_for(&command) {
-                Some(r) if !self.takes_queued(r) || !self.organizations[r].queue.is_empty() => {
-                    self.may_command(player, r)?;
+                // One not `player`'s, or not there at all, is refused below.
+                Some(r)
+                    if self.commands(player, r)
+                        && (!self.takes_queued(r) || !self.organizations[r].queue.is_empty()) =>
+                {
                     self.may_steer(r)?;
                     self.organizations[r].queue.push(command);
                     Ok(())
@@ -303,6 +306,26 @@ mod tests {
         w.apply(7, queued(to([30.0, 30.0]))).unwrap();
         w.rout(0);
         assert!(w.organizations[0].queue.is_empty());
+    }
+
+    #[test]
+    fn orders_queued_for_no_regiment_or_off_the_map_are_refused() {
+        let mut w = world(Pathing::uniform(40, Domain::Land));
+        let nobody = Command::Move {
+            organization: 99,
+            to: [10.0, 10.0],
+        };
+        assert!(w.apply(7, queued(nobody)).is_err());
+        for far in [
+            [1e9, 5.0],
+            [f32::INFINITY, 5.0],
+            [f32::NAN, 5.0],
+            [-1.0, 5.0],
+        ] {
+            assert!(w.apply(7, to(far)).is_err(), "{far:?}");
+            assert!(w.apply(7, queued(to(far))).is_err(), "{far:?}");
+        }
+        assert!(w.organizations[0].queue.is_empty() && !w.underway(0));
     }
 
     #[test]

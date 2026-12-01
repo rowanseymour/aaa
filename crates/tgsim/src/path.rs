@@ -27,7 +27,7 @@ pub struct Way {
 pub fn find(pathing: &Pathing, domain: Domain, from: [f32; 2], to: [f32; 2]) -> Option<Way> {
     let start = Tile::at(from);
     let goal = Tile::at(to);
-    let (tiles, stage) = search(pathing, domain, start, goal);
+    let (tiles, stage) = search(pathing, domain, start, to);
     let Some(&end) = tiles.last() else {
         return Some(Way::default());
     };
@@ -48,7 +48,7 @@ pub fn find(pathing: &Pathing, domain: Domain, from: [f32; 2], to: [f32; 2]) -> 
 pub fn reaches(pathing: &Pathing, domain: Domain, from: [f32; 2], to: [f32; 2]) -> bool {
     let goal = Tile::at(to);
     pathing.passable(goal, domain)
-        && search(pathing, domain, Tile::at(from), goal).0.last() == Some(&goal)
+        && search(pathing, domain, Tile::at(from), to).0.last() == Some(&goal)
 }
 
 #[derive(PartialEq)]
@@ -71,11 +71,13 @@ impl PartialOrd for Open {
     }
 }
 
-/// The tiles from `start` to `goal`, or to the explored tile nearest `goal`
-/// if there's no way there or the search got [`MOST_STEPS`] out first, and
-/// whether it did. The start tile is left even if it's blocked.
-fn search(pathing: &Pathing, domain: Domain, start: Tile, goal: Tile) -> (Vec<Tile>, bool) {
+/// The tiles from `start` to the tile `to` is in, or to the explored tile
+/// whose centre is nearest `to` if there's no way there or the search got
+/// [`MOST_STEPS`] out first, and whether it did. The start tile is left even
+/// if it's blocked.
+fn search(pathing: &Pathing, domain: Domain, start: Tile, to: [f32; 2]) -> (Vec<Tile>, bool) {
     let side = pathing.side;
+    let goal = Tile::at(to);
     let Some(s) = start.index(side) else {
         return (Vec::new(), false);
     };
@@ -94,15 +96,21 @@ fn search(pathing: &Pathing, domain: Domain, start: Tile, goal: Tile) -> (Vec<Ti
         estimate: estimate(start),
         tile: s,
     });
-    let mut nearest = (estimate(start), s);
+    let nearness = |t: Tile| {
+        let c = t.centre();
+        let (dx, dy) = ((c[0] - to[0]).abs(), (c[1] - to[1]).abs());
+        dx.min(dy) * 1.414 + (dx.max(dy) - dx.min(dy))
+    };
+    let mut nearest = (nearness(start), s);
     while let Some(Open { tile: i, .. }) = open.pop() {
         let at = Tile::of_index(i, side);
-        let left = estimate(at);
-        if left < nearest.0 {
-            nearest = (left, i);
-        }
         if at == goal {
+            nearest.1 = i;
             break;
+        }
+        let near = nearness(at);
+        if near < nearest.0 {
+            nearest = (near, i);
         }
         if cut {
             break;
@@ -263,6 +271,16 @@ mod tests {
         let way = find(&p, Domain::Land, [3.0, 3.0], [17.0, 3.0]).unwrap();
         assert_eq!(way.points, [[9.0, 3.0]]);
         assert!(!way.stage);
+    }
+
+    #[test]
+    fn nearest_by_the_destination_itself_not_its_tile() {
+        let mut p = Pathing::uniform(10, Domain::Land);
+        p.set_blocked(Tile::new(7, 5));
+        // Every tile beside it is a step from its tile, but one centre is
+        // nearest the point.
+        let way = find(&p, Domain::Land, [3.0, 3.0], [15.9, 10.5]).unwrap();
+        assert_eq!(way.points.last(), Some(&Tile::new(8, 5).centre()));
     }
 
     #[test]

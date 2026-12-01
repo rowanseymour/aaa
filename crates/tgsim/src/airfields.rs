@@ -660,7 +660,7 @@ impl World {
                 }
                 Stage::Waiting => {
                     // Gone with an airfield gone before it took off.
-                    if !self.buildings[self.sorties[s].airfield].standing() {
+                    if self.buildings[self.sorties[s].airfield].gone() {
                         self.lose_plane(s);
                     }
                 }
@@ -2516,6 +2516,10 @@ pub(crate) mod tests {
         w.apply(1, on_house()).unwrap();
         w.tick();
         let u = w.sorties[1].plane.unwrap();
+        // Disabled, it's still there to wait at.
+        w.buildings[FIELD].state = State::Disabled;
+        w.tick();
+        assert!(w.units[u].alive());
         w.buildings[FIELD].state = State::Destroyed(w.ticks);
         w.tick();
         assert!(!w.units[u].alive());

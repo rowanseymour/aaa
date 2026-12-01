@@ -466,7 +466,11 @@ impl ComputerPlayer for Planner {
         // It begins once it's first asked, switched off or not, and sees
         // what happens all the while.
         self.since.get_or_insert(world.ticks);
-        let numbers = self.ego().goal_engine.internal_flares.clone();
+        // With no moods it has no numbers, so watches with the defaults.
+        let ego = self.profile.moods.get(self.mood);
+        let numbers = ego
+            .map(|e| e.goal_engine.internal_flares.clone())
+            .unwrap_or_default();
         for flare in self.watch.look(world, player, &numbers) {
             log::debug!(
                 "{player}: flares {:?} on {:?} at {:?}",
