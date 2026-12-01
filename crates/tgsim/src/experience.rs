@@ -1019,6 +1019,21 @@ pub(crate) mod regiment_tests {
     }
 
     #[test]
+    fn kills_between_things_worth_everything_are_even() {
+        let mut w = veterans();
+        rate(&mut w, "unbreakable", 10.0);
+        let profile = w.rules.combat_profiles.get_mut(&Id::from("unbreakable"));
+        profile.unwrap().defense = 10.0;
+        for u in &mut w.units {
+            u.template = "unbreakable".into();
+        }
+        assert_eq!(w.unit_value(0), crate::value::VALUE_MOST);
+        kill(&mut w, 1, 0);
+        assert!((w.organizations[0].experience - 1.0).abs() < 1e-4);
+        assert!(w.organizations[0].morale.is_finite());
+    }
+
+    #[test]
     fn a_kill_is_kept_within_the_gains_bounds() {
         let mut w = veterans();
         w.rules.experience_gains.gain_maximum = 0.8;

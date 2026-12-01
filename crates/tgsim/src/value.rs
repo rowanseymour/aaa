@@ -112,13 +112,14 @@ pub(crate) fn combat_value(
         };
         let mean_offense = means.offense();
         let offense_factor = mean_offense + (offense - mean_offense) * rules.offense_weight;
-        // Nothing floors what it takes: defense past the mean attack makes
-        // the ratio negative, and at it unbounded, either worth nothing.
+        // Nothing floors what it takes: defense at the mean attack makes it
+        // last for ever, and past it, negative, which leaves the ability
+        // worth little or less than nothing.
         let taken = means.attack - defense;
         let ratio = match (health > 0.0, taken != 0.0) {
             (false, _) => 0.0,
             (true, true) => health / taken / means.lifetime(),
-            (true, false) => return 0.0,
+            (true, false) => return f32::INFINITY,
         };
         let weight = match range >= rules.ranged_minimum && ratio < 1.0 {
             true => rules.defense_weight_ranged,
@@ -136,6 +137,12 @@ pub(crate) fn combat_value(
     best.max(0.0)
 }
 
+/// What an infinite combat value counts for wherever values are summed,
+/// scaled, divided or set against each other: still above any real one,
+/// but leaving room to add many up, and making no NaN of infinity less
+/// infinity, infinity over infinity or nothing times infinity.
+pub(crate) const VALUE_MOST: f32 = 1e30;
+
 /// The least a multiplier leaves of what it multiplies.
 pub(crate) const MULTIPLY_FLOOR: f32 = 0.05;
 
@@ -143,11 +150,13 @@ pub(crate) const MULTIPLY_FLOOR: f32 = 0.05;
 const FIXED_MOVEMENT: f32 = 0.8;
 
 impl World {
+    /// A template's combat value, an infinite one counted as
+    /// [`VALUE_MOST`].
     fn value_of(&self, template: &Id, boost: &CombatEffect, holds: &dyn Fn(&Id) -> bool) -> f32 {
         let rules = &self.rules;
         let (value_rules, means) = (&rules.combat_value_rules, &rules.combat_means);
         match rules.combat_profiles.get(template) {
-            Some(p) => combat_value(p, boost, holds, value_rules, means),
+            Some(p) => combat_value(p, boost, holds, value_rules, means).min(VALUE_MOST),
             None => 0.0,
         }
     }
@@ -374,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn defense_at_or_past_the_mean_attack_is_worth_nothing() {
+    fn defense_at_the_mean_attack_is_worth_everything_and_past_it_little_or_nothing() {
         let means = CombatMeans {
             attack: 10.0,
             defense: 1.0,
@@ -400,8 +409,14 @@ mod tests {
         };
         // Taking less than the least damage still lasts longer.
         assert!(value(9.5) > value(9.0));
-        assert_eq!(value(10.0), 0.0);
-        assert_eq!(value(12.0), 0.0);
+        assert_eq!(value(10.0), f32::INFINITY);
+        // Just past it the ratio is far below 1 − 1 ÷ weight, so the
+        // ability's worth less than nothing and doesn't count...
+        assert_eq!(value(10.5), 0.0);
+        // ...while far past it the ratio is just below 0, leaving a small
+        // positive defense factor.
+        let far = value(1010.0);
+        assert!(far > 0.0 && far < value(9.0), "{far}");
     }
 
     #[test]
