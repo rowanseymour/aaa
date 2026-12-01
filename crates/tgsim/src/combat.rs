@@ -563,10 +563,11 @@ impl World {
             return;
         }
         // A use it's started it sees through, unless what it's turning
-        // to is gone or out of its reach.
+        // to is gone or out of its reach or its turret's arc.
         if let Some((w, t)) = self.units[u].using {
-            let weapon = &self.weapons(Target::Unit(u))[w];
-            if self.fighter(t).is_some() && self.can_hit(Target::Unit(u), weapon, t) {
+            let (s, weapon) = (Target::Unit(u), &self.weapons(Target::Unit(u))[w]);
+            if self.fighter(t).is_some() && self.can_hit(s, weapon, t) && self.in_arc(s, weapon, t)
+            {
                 if self.turn_to_use(u, w, self.position(t)) {
                     self.units[u].using = None;
                     self.fire(u, w, Aimed::Thing(t), hits, launched);
@@ -1847,6 +1848,32 @@ mod tests {
         assert_eq!(w.units[0].turrets[0].yaw, 0.0);
         // Only the turret turned.
         assert_eq!(w.units[0].facing, [0.0, 1.0]);
+    }
+
+    #[test]
+    fn a_unit_drops_a_use_whose_target_leaves_its_turrets_arc_while_it_turns() {
+        let mut w = taking_places(Some((90.0, 0.0)));
+        w.organizations[0].combat = None;
+        let fighter = w.units[0].fighter.as_mut().unwrap();
+        fighter.turrets[0].sweep = PI;
+        // Pointing 80° right, at a target 80° left: nearly 2 seconds round.
+        w.units[0].turrets = vec![TurretAim {
+            yaw: -80f32.to_radians(),
+            idle: 0.0,
+        }];
+        let [x, y] = w.units[0].position;
+        let left = 80f32.to_radians();
+        let at = [x - 10.0 * libm::sinf(left), y + 10.0 * libm::cosf(left)];
+        w.units[1].position = at;
+        put_organization(&mut w, 1, at);
+        run(&mut w, 0.5);
+        assert!(w.units[0].using.is_some());
+        // Behind it, out of the turret's arc though still in range.
+        let behind = [x, y - 10.0];
+        w.units[1].position = behind;
+        put_organization(&mut w, 1, behind);
+        run(&mut w, 3.0);
+        assert_eq!(w.units[1].health, 100.0);
     }
 
     #[test]
