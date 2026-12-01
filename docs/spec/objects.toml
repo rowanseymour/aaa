@@ -249,7 +249,7 @@ text = '''"Within `d`" means gap ≤ `d`; "beyond `d`" means gap > `d`. A gap be
 [[topic.rule]]
 id = "spot-as-point"
 tags = ["code"]
-text = '''To a spot on the ground rather than a thing, the spot is a `POINT`.'''
+text = '''To a spot on the ground rather than a thing, the spot is a `POINT`, and the rules above hold for it as for a thing. So a spot inside a `RECT` or `SQUARE` firer's shape (a bombardment or area shot aimed at the ground under a building) is never ruled out by `min_range`, while one inside a `CIRCLE` firer's shape is within every distance and so always too near.'''
 
 [[topic]]
 title = "Zones"
