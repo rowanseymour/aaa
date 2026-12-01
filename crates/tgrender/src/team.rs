@@ -52,32 +52,41 @@ pub(crate) struct Tinted<M: Material>(Tint, Handle<M>, Handle<M>);
 
 /// A material whose colour a [`Tint`] can multiply.
 pub(crate) trait Tintable: Material + Clone {
-    fn colour(&mut self) -> &mut Color;
+    /// Multiplies each of its colours' channels by `by`'s.
+    fn multiply(&mut self, by: [f32; 3]);
+}
+
+/// `colour` with its channels multiplied by `by`'s.
+fn times(colour: Color, [r, g, b]: [f32; 3]) -> Color {
+    let c = colour.to_linear();
+    LinearRgba::new(c.red * r, c.green * g, c.blue * b, c.alpha).into()
 }
 
 impl Tintable for StandardMaterial {
-    fn colour(&mut self) -> &mut Color {
-        &mut self.base_color
+    fn multiply(&mut self, by: [f32; 3]) {
+        self.base_color = times(self.base_color, by);
     }
 }
 
 impl Tintable for TeamMaterial {
-    fn colour(&mut self) -> &mut Color {
-        &mut self.base.base_color
+    fn multiply(&mut self, by: [f32; 3]) {
+        self.base.multiply(by);
+        // The owner's colour shows where the texture doesn't, so it's
+        // tinted too.
+        self.extension.colour *= Vec3::from(by).extend(1.0);
     }
 }
 
 impl Tintable for crate::solid::SolidMaterial {
-    fn colour(&mut self) -> &mut Color {
-        &mut self.base.base_color
+    fn multiply(&mut self, by: [f32; 3]) {
+        self.base.multiply(by);
     }
 }
 
 /// A copy of a material with its colour multiplied by a tint.
-fn tinted<M: Tintable>(plain: &M, Tint([r, g, b]): Tint) -> M {
+fn tinted<M: Tintable>(plain: &M, Tint(by): Tint) -> M {
     let mut copy = plain.clone();
-    let c = copy.colour().to_linear();
-    *copy.colour() = LinearRgba::new(c.red * r, c.green * g, c.blue * b, c.alpha).into();
+    copy.multiply(by);
     copy
 }
 
@@ -186,5 +195,16 @@ mod tests {
         run(&mut world);
         assert_eq!(drawn(&world), (plain, 1.0));
         assert!(world.get::<Tinted<StandardMaterial>>(mesh).is_none());
+    }
+
+    #[test]
+    fn a_tint_reaches_the_owners_colour() {
+        let plain = TeamMaterial {
+            base: StandardMaterial::from_color(LinearRgba::WHITE),
+            extension: Team::new([0.8, 0.4, 1.0]),
+        };
+        let copy = tinted(&plain, Tint([0.5, 1.0, 0.25]));
+        assert_eq!(copy.extension.colour, Vec4::new(0.4, 0.4, 0.25, 1.0));
+        assert_eq!(copy.base.base_color.to_linear().blue, 0.25);
     }
 }
