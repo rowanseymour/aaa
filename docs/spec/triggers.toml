@@ -565,6 +565,11 @@ text = '''
 '''
 
 [[topic.rule]]
+id = "mind-states-one-at-a-time"
+tags = ["code"]
+text = '''The `mind_` states (0 to 18, 35 and 36) other than `mind_exhausted` are one at a time: a thing is in just one of them, the activity it's carrying out now, and taking up another leaves the last. A fight on the way is its activity while it lasts, so a regiment that engages under a move order is engaged and not moving; once the fight ends it carries on with the move and is moving again. The structure states (25 to 31) are likewise one at a time. Every other state, `mind_exhausted` included, holds alongside the rest.'''
+
+[[topic.rule]]
 id = "actor-inside-area"
 tags = ["code", "data"]
 text = '''
@@ -761,7 +766,7 @@ text = '''`global_adjust_sun_dimmer`: in [lighting](lighting.toml#changes-during
 [[topic.rule]]
 id = "change-weather"
 tags = ["code"]
-text = '''`change_weather` (`ma_weather`, `snow_heavy` or `rain_heavy`): switches the map's weather to that one (falling snow or rain); it only changes the look. Always succeeds.'''
+text = '''`change_weather` (`ma_weather`, `snow_heavy` or `rain_heavy`): switches the map's weather to that one, replacing any weather it had, the map's own included ([effects](effects.toml#weather)); it only changes the look. Always succeeds.'''
 
 [[topic.rule]]
 id = "vfx-at-location"
@@ -1143,6 +1148,11 @@ tags = ["code"]
 text = '''No distance ends it: the `MoverDetachedSecondsUntilReattach` give-up of a unit moved alone doesn't apply, so it follows the target however far from its regiment that takes it. Losing sight of the target doesn't end it either.'''
 
 [[topic.rule]]
+id = "member-attack-no-way"
+tags = ["code"]
+text = '''What does end it is its way to the target failing, as a unit's own move fails ([movement](movement.toml#moves-that-cant-be-made)): at once when there's no route (a target on another island, say, or cut off by water), or, when its route only brings it short (a target closed in by buildings), on its third plan in a row that leaves it short. It never waits and tries again: the order is over, and it stands or heads back as below. A target that moves makes it plan afresh, and a plan that gets it further on doesn't count towards the three.'''
+
+[[topic.rule]]
 id = "member-attack-other-enemies"
 tags = ["code"]
 text = '''It leaves other enemies alone, except as an engaged unit changes target ([combat](combat.toml#early-target-change)): an enemy that hits it from within its regiment's `operational_range` (measured from the regiment), or one it runs into on its way that is nearer than its target, becomes its target if its abilities rate better against it. Hits from beyond that range are ignored. The new target is attacked under the same order.'''
@@ -1197,7 +1207,7 @@ At a place it never ends by itself. No distance from its regiment ends it (no `M
 [[topic.rule]]
 id = "member-order-ends"
 tags = ["code"]
-text = '''When its own attack or bombard order ends (the target dead, no longer an enemy or no longer to be bombarded, gone, or out of its way's reach), a unit still with its regiment (its leader, or inside the regiment's control zone, as [supply](supply.toml#member-with-regiment) has it) stands where it is. One outside heads back to the regiment, out of formation, and stands as soon as it's inside the control zone. It doesn't go back to its place in the formation by itself; the regiment's next order puts it there.'''
+text = '''When its own attack or bombard order ends (the target dead, no longer an enemy or no longer to be bombarded, gone, or no way to it, below), a unit still with its regiment (its leader, or inside the regiment's control zone, as [supply](supply.toml#member-with-regiment) has it) stands where it is. One outside heads back to the regiment, out of formation, and stands as soon as it's inside the control zone. It doesn't go back to its place in the formation by itself; the regiment's next order puts it there.'''
 
 [[topic.rule]]
 id = "member-order-replaced"
@@ -1267,6 +1277,11 @@ A side or a thing can have computer control switched off. It only matters to a c
 - Each fails only when its parameter names nothing.
 - Shipped use: most campaign maps' Map Init switches off one or more computer sides, and some switch off single things (an airfield, an HQ). About half switch some of them back on later (a timer, a landing, the end of the intro, an objective reached); in the rest, the tutorials included, they stay off for good.
 '''
+
+[[topic.rule]]
+id = "sai-disabled-member"
+tags = ["code", "guess"]
+text = '''`sai_disabled_for_actor` naming one unit of a regiment: the computer player orders regiments, not their units, so it goes on using the regiment as before. The unit alone is told to stop: it drops any order of its own and stands where it is, turned at once to its regiment's facing. From there it's one of its regiment's units like any other: if it's outside the regiment's control zone it heads back, its regiment's orders move it as they move the rest ([A regiment's unit ordered alone](#member-order-replaced)), and its regiment's fight draws it in ([combat](combat.toml#regiment-handed-target)).'''
 
 [[topic]]
 title = "Resources"
