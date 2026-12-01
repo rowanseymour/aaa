@@ -43,7 +43,8 @@ impl World {
     }
 
     /// Whether the unit at `u` is in `state`, as [`World::unit_states`]
-    /// has them; a dead one is in no other.
+    /// has them. A dead one is in no other but falling, which it is until
+    /// it's down: under its parachute, or shot out of the sky.
     fn in_state(&self, u: usize, state: &str) -> bool {
         let unit = &self.units[u];
         // Not one that left the map by unpacking, which is no death.
@@ -53,7 +54,7 @@ impl World {
             return dead;
         }
         if dead {
-            return false;
+            return is(FALLING) && unit.in_air();
         }
         let bombarding = self.organizations[unit.organization].bombarding;
         let attacking = unit.target.is_some() && !bombarding && self.mending_with(u).is_none();

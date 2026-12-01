@@ -1823,6 +1823,31 @@ mod tests {
     }
 
     #[test]
+    fn supply_drops_destroyed_on_the_way_down_land_and_lie_there() {
+        // `combat#remains-timer-start`
+        let (mut w, drop) = dropping();
+        w.rules.remains.insert("provisions".into(), [1.0, 1.0]);
+        let (built, aimed) = (w.buildings.len(), [64.0, 80.0]);
+        let at = w.drop_spot(&Id::from("provisions"), aimed).unwrap();
+        w.operate(1, &drop, aimed, None).unwrap();
+        while w.buildings.len() == built {
+            w.tick();
+        }
+        w.tick();
+        w.remove(built, crate::State::Destroyed(w.ticks));
+        // Still on its way down, with its remains yet to start.
+        while w.buildings[built].descent.is_some() {
+            assert!(w.building_on_map(built) && w.building_remains(built).is_none());
+            w.tick();
+        }
+        let building = &w.buildings[built];
+        let landed = building.landed.expect("landed");
+        assert!(crate::distance(building.position, at) < 0.01 && building.obstacle.is_none());
+        let remains = w.building_remains(built).expect("down");
+        assert_eq!(remains.sinking, landed + crate::ticks_in(1.0));
+    }
+
+    #[test]
     fn supply_drops_with_no_room_to_land_are_lost() {
         let (mut w, drop) = dropping();
         let built = w.buildings.len();

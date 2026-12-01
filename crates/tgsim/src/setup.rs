@@ -533,6 +533,7 @@ impl World {
                     ..Default::default()
                 },
                 descent: None,
+                landed: None,
             });
             self.next_id = self.next_id.max(b.id + 1);
             if numbered {

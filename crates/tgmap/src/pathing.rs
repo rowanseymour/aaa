@@ -113,6 +113,9 @@ pub struct Pathing {
     /// Row-major, the ground's height in the middle of each tile; none for
     /// ground taken as level.
     heights: Option<Arc<Vec<f32>>>,
+    /// Likewise, the height a floating thing keeps there: the water's
+    /// surface where that's above the ground.
+    floats: Option<Arc<Vec<f32>>>,
 }
 
 impl Pathing {
@@ -145,6 +148,7 @@ impl Pathing {
             blockers: vec![0; tiles.len()],
             tiles,
             heights: None,
+            floats: None,
         }
     }
 
@@ -155,10 +159,31 @@ impl Pathing {
         self.heights = Some(Arc::new(tiles.collect()));
     }
 
+    /// Takes the height a floating thing keeps in the middle of each tile
+    /// from `float`.
+    pub fn set_float_heights(&mut self, float: impl Fn([f32; 2]) -> f32) {
+        let tiles =
+            (0..self.side * self.side).map(|i| float(Tile::of_index(i, self.side).centre()));
+        self.floats = Some(Arc::new(tiles.collect()));
+    }
+
     /// The ground's height under `at`, by the tile it's in: the nearest
     /// tile's beyond the map, and 0 on ground taken as level.
     pub fn height(&self, at: [f32; 2]) -> f32 {
-        let Some(heights) = &self.heights else {
+        self.tile_height(self.heights.as_deref(), at)
+    }
+
+    /// The height a floating thing keeps at `at`, as [`Pathing::height`]
+    /// has the ground's: the ground's where no water is known.
+    pub fn float_height(&self, at: [f32; 2]) -> f32 {
+        match &self.floats {
+            Some(floats) => self.tile_height(Some(floats), at),
+            None => self.height(at),
+        }
+    }
+
+    fn tile_height(&self, heights: Option<&Vec<f32>>, at: [f32; 2]) -> f32 {
+        let Some(heights) = heights else {
             return 0.0;
         };
         let last = self.side.saturating_sub(1) as f32;

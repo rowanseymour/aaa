@@ -99,8 +99,12 @@ pub struct Sortie {
     pub stage: Stage,
     /// The plane as a unit, by index into [`World::units`], once it's out.
     pub plane: Option<usize>,
-    /// How far above the ground it flies.
+    /// How far above the ground it flies, the water's surface over water;
+    /// once it's shot down, how high it is, the bed under any water being
+    /// what it falls to.
     pub height: f32,
+    /// How fast its height changed over the last tick it flew.
+    rising: f32,
     /// The tick it took off on.
     took_off: Option<u64>,
     /// What it has left to pay its weapons' mana with.
@@ -725,6 +729,7 @@ impl World {
             },
             plane,
             height: taxi.taxi_height + strip.hangar_height,
+            rising: 0.0,
             took_off: None,
             mana,
             target: None,
@@ -818,7 +823,12 @@ impl World {
                         self.lose_plane(s);
                     }
                 }
-                Stage::TakingOff | Stage::Out | Stage::Home => self.fly_sortie(s),
+                Stage::TakingOff | Stage::Out | Stage::Home => {
+                    let before = self.sorties[s].height;
+                    self.fly_sortie(s);
+                    let sortie = &mut self.sorties[s];
+                    sortie.rising = (sortie.height - before) / TICK;
+                }
                 Stage::Falling => self.fall_sortie(s),
                 _ => {}
             }
@@ -1647,12 +1657,18 @@ impl World {
         );
     }
 
-    /// Has the plane of sortie `s`, just shot down, drop out of its flight,
-    /// freeing its place in its airfield's stock.
+    /// Has the plane of sortie `s`, just shot down, drop out of its flight
+    /// as steeply as it was climbing or coming down, freeing its place in
+    /// its airfield's stock.
     fn sortie_shot_down(&mut self, s: usize) {
+        let over = (self.sorties[s].plane).map_or(0.0, |u| {
+            let at = self.units[u].position;
+            self.pathing.float_height(at)
+        });
         let sortie = &mut self.sorties[s];
         sortie.stage = Stage::Falling;
-        sortie.plunge = Some(Plunge::new(sortie.speed));
+        sortie.height += over;
+        sortie.plunge = Some(Plunge::new(sortie.speed, -sortie.rising));
         // One making for another building has no place there.
         let (base, berth, elsewhere) = (sortie.airfield, sortie.berth, sortie.elsewhere);
         if !elsewhere {
@@ -1664,7 +1680,7 @@ impl World {
 
     /// Brings the plane of sortie `s` down a tick further, on the way it
     /// was heading, until it comes to rest at its taxi height over the
-    /// ground, where its on-death ability goes off.
+    /// ground, under any water, where its on-death ability goes off.
     fn fall_sortie(&mut self, s: usize) {
         let (Some(u), Some(mut plunge)) = (self.sorties[s].plane, self.sorties[s].plunge) else {
             return;
@@ -1673,13 +1689,13 @@ impl World {
         self.sorties[s].plunge = Some(plunge);
         let unit = &mut self.units[u];
         (unit.previous, unit.position) = (unit.position, at);
-        let taxi = self.taxi(&self.sorties[s].template).taxi_height;
+        let floor = self.pathing.height(at) + self.taxi(&self.sorties[s].template).taxi_height;
         let sortie = &mut self.sorties[s];
         sortie.height -= sunk;
-        if sortie.height > taxi {
+        if sortie.height > floor {
             return;
         }
-        sortie.height = taxi;
+        sortie.height = floor;
         sortie.stage = Stage::Down(self.ticks);
         let ticks = self.ticks;
         let unit = &mut self.units[u];
@@ -1841,6 +1857,12 @@ impl World {
             .map(|s| s.height)
     }
 
+    /// How steeply sortie `s`'s plane is diving, shot down, as how far it
+    /// sinks for each unit it goes along the ground: 0 while it flies.
+    pub fn sortie_dive(&self, s: usize) -> f32 {
+        self.sorties[s].plunge.map_or(0.0, |p| p.dive())
+    }
+
     /// What sortie `s`'s plane is drawn at, of its size: smaller near the
     /// ground while it's waiting, taking off, landing or on a run in.
     pub fn flight_scale(&self, s: usize) -> f32 {
@@ -1903,6 +1925,7 @@ crate::hash::digest!(Sortie {
     stage,
     plane,
     height,
+    rising,
     took_off,
     mana,
     target,
@@ -2305,6 +2328,44 @@ pub(crate) mod tests {
         });
         let seconds = (w.ticks - shot) as f32 * TICK;
         assert!((seconds - 20.0).abs() < 0.5, "{seconds}s");
+    }
+
+    #[test]
+    fn a_plane_shot_climbing_falls_from_its_climb() {
+        // `combat#fall-speed`
+        let mut w = field();
+        w.apply(1, on_house()).unwrap();
+        run_until(&mut w, 20.0, |w| {
+            w.sorties[0].stage == Stage::TakingOff && w.sorties[0].rising > 1.0
+        });
+        let u = w.sorties[0].plane.unwrap();
+        w.land(crate::combat::Hit::strike(Target::Unit(u), 1000.0, 2, None));
+        w.tick();
+        assert_eq!(w.sorties[0].stage, Stage::Falling);
+        let height = w.sorties[0].height;
+        w.tick();
+        assert!(w.sorties[0].height > height && w.sortie_dive(0) < 0.0);
+        run_until(&mut w, 10.0, |w| w.sortie_dive(0) > 0.0);
+    }
+
+    #[test]
+    fn a_plane_shot_down_over_water_falls_to_the_bed() {
+        // `combat#plane-impact-height`, `airfields#flight-heights`
+        let mut w = field();
+        w.apply(1, on_house()).unwrap();
+        run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
+        w.pathing.set_heights(|_| -4.0);
+        w.pathing.set_float_heights(|_| 0.0);
+        let u = w.sorties[0].plane.unwrap();
+        w.land(crate::combat::Hit::strike(Target::Unit(u), 1000.0, 2, None));
+        w.tick();
+        // As high as it flew over the surface, until it sinks.
+        assert!(w.sorties[0].height > 16.0);
+        run_until(&mut w, 10.0, |w| {
+            matches!(w.sorties[0].stage, Stage::Down(_))
+        });
+        // Its taxi height, 1, over the bed.
+        assert_eq!(w.sorties[0].height, -3.0);
     }
 
     #[test]

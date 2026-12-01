@@ -232,6 +232,7 @@ impl Map {
         let mut pathing = Pathing::new(&terrain, &variations);
         pathing.set_area_rules(game.area_rules());
         pathing.set_heights(|at| ground.height_at(at));
+        pathing.set_float_heights(|at| ground.float_at(at));
         let tile_terrains = TileTerrains::new(&terrain, &variations);
         let Placed {
             off_map,

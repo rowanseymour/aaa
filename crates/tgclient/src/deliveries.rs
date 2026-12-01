@@ -99,19 +99,15 @@ pub fn show(
             });
             let (mut over, turned) = pose(ground, at, delivery.facing, None, Footing::Ground);
             over.y = level;
-            // Nose down as steeply as it dives: turning the way it's
-            // heading back about this axis takes it down towards the ground.
-            let [fx, fy] = delivery.facing;
-            let axis = tgrender::space::world(fx, fy, 0.0).cross(Vec3::Y);
-            let dip = Quat::from_axis_angle(axis.normalize_or_zero(), -delivery.dive().atan());
-            let turned = dip * turned;
+            let turned = nose_down(delivery.facing, delivery.dive()) * turned;
             if let Some(e) = plane {
                 place(e, over, turned, seen(delivery.owner, at), 1.0);
             }
         }
         if let Some(b) = delivery.building {
             let building = &sim.0.buildings[b];
-            let Some(descent) = building.descent.filter(|_| !building.gone()) else {
+            // Destroyed or not, it comes down.
+            let Some(descent) = building.descent else {
                 take_down(&mut commands, &mut flights.crates, b);
                 continue;
             };
@@ -181,8 +177,13 @@ pub fn show(
             )
         });
         let (mut over, turned) = pose(ground, at, unit.facing, None, Footing::Ground);
-        // Its height is over the water's surface where that's higher.
-        over.y = ground.stand_at(Footing::Water, at) + sortie.height;
+        over.y = match sortie.stage {
+            // Falling, its height is its own.
+            tgsim::Stage::Falling => sortie.height,
+            // Flying, it's over the water's surface where that's higher.
+            _ => ground.stand_at(Footing::Water, at) + sortie.height,
+        };
+        let turned = nose_down(unit.facing, sim.0.sortie_dive(s)) * turned;
         if let Some(e) = plane {
             // Smaller near the ground.
             let size = sim.0.flight_scale(s);
@@ -192,6 +193,16 @@ pub fn show(
     for e in forgotten {
         flights.full_size.remove(&e);
     }
+}
+
+/// The turn that pitches what's heading `facing` nose down as steeply as
+/// `dive`, how far it sinks for each unit it goes along the ground:
+/// turning the way it's heading back about this axis takes it down towards
+/// the ground.
+fn nose_down(facing: [f32; 2], dive: f32) -> Quat {
+    let [fx, fy] = facing;
+    let axis = tgrender::space::world(fx, fy, 0.0).cross(Vec3::Y);
+    Quat::from_axis_angle(axis.normalize_or_zero(), -dive.atan())
 }
 
 /// Draws `thing` as `spawn` does, for as long as the match lasts; `None`

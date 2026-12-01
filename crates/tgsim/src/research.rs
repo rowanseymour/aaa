@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use tgmap::{Grant, Id, Research};
 
 use crate::properties::KEPT;
-use crate::{Building, Held, Notice, Piece, Refused, State, World};
+use crate::{Building, Held, Notice, Piece, Refused, World};
 
 /// What a recruiter would need to raise an organization but hasn't, and so
 /// whether its menu offers it, greys it or leaves it out.
@@ -172,11 +172,7 @@ impl World {
     /// it's an independent one.
     fn grantee(&self, b: usize) -> Option<u32> {
         let building = &self.buildings[b];
-        let there = match building.state {
-            State::Destroyed(_) => (self.building_remains(b)).is_some_and(|r| self.ticks < r.gone),
-            State::Packed(..) | State::Sold(_) => false,
-            State::Standing | State::Disabled => true,
-        };
+        let there = self.building_on_map(b);
         let sided = self.contends(building.owner);
         (there && sided).then_some(building.owner)
     }
