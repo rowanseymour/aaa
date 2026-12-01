@@ -154,10 +154,14 @@ impl World {
     /// Each organization and what it meets: what fired on it within its
     /// operational range, what its moving units run into, and what's
     /// within an aggressive one's control. Its units note what they ran
-    /// into.
+    /// into. A lone unit meets nothing: it has no engagement, and fights
+    /// as [`decide_lone`](World::decide_lone) has it.
     fn meetings(&mut self, fired_on: &[(usize, Target)]) -> Vec<(usize, Piece)> {
         let mut meetings: Vec<(usize, Piece)> = Vec::new();
         for &(r, from) in fired_on {
+            if self.lone(r) {
+                continue;
+            }
             let organization = &self.organizations[r];
             let reach = organization.operational_range;
             if within_strictly(organization.banner.at, self.position(from), reach) {
@@ -166,7 +170,8 @@ impl World {
         }
         let mut run_into = Vec::new();
         for (u, unit) in self.units.iter().enumerate() {
-            if !unit.alive() || !unit.moving() || !self.aggressive(unit.organization) {
+            let r = unit.organization;
+            if !unit.alive() || !unit.moving() || !self.aggressive(r) || self.lone(r) {
                 continue;
             }
             let weapons = self.weapons(Target::Unit(u));
@@ -186,7 +191,7 @@ impl World {
             self.units[u].met = Some(Target::Unit(v));
         }
         for r in 0..self.organizations.len() {
-            if self.aggressive(r) && !self.destroyed(r) {
+            if self.aggressive(r) && !self.destroyed(r) && !self.lone(r) {
                 meetings.extend(self.in_control(r).into_iter().map(|e| (r, e)));
             }
         }
@@ -333,6 +338,12 @@ impl World {
                 // Ordered alone after it, its order's over.
                 if let Some(Errand::Attack(_)) = self.units[u].errand {
                     self.end_errand(u);
+                    continue;
+                }
+                // A lone unit has no place, and stands till it's hit again.
+                if self.lone(r) {
+                    self.units[u].halt();
+                    self.units[u].closing = None;
                     continue;
                 }
                 let place = self.formation_places(r).into_iter().find(|&(v, _)| v == u);
@@ -1449,8 +1460,8 @@ mod tests {
         let armed = || soldier(vec![rifle(12.0, 1.0)]);
         let fighters = vec![armed(), armed(), armed(), armed()];
         let mut w = battle(&[1, 2, 2, 2], fighters, at_war());
-        for r in 1..4 {
-            w.organizations[r].formations[0].aggressive = false;
+        for r in &mut w.organizations[1..] {
+            r.formations[0].aggressive = false;
         }
         // Armed but not aggressive, both tier 3.
         w.join(0, Piece::Organization(1));
