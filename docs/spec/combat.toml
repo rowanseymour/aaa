@@ -807,6 +807,11 @@ id = "any-performer-can-be-told"
 tags = ["code"]
 text = '''Any thing with a `[PerformerComponent]` can be told this way, units included, with any of its weapons. One without a turret faces the target as any attack does ([Firing and moving](#firing-while-moving)), so a plane in flight told to use one snaps its heading round to the target, levelled, rather than keeping its course.'''
 
+[[topic.rule]]
+id = "told-plane-stops"
+tags = ["code"]
+text = '''A plane told to use an ability also stops dead where it is, in the air, as any unit stops to fire, and its flight never starts again: nothing that runs after the use (its own decisions, new flight paths) sets it moving, so it hangs there for the rest of the match, still firing whatever it's told to. Being shot down still brings it down as usual ([Dying in the air](#dying-in-the-air)). Saving and loading the game sets it flying again along its flight. A plane's own attacks in normal play don't stop it: they go off from its flight, not as a told use ([airfields](airfields.toml)).'''
+
 [[topic]]
 title = "Things in the air"
 intro = '''What can hit aircraft in flight, the delivery transport among them, and men coming down under parachutes, and what they do about it. How they die once killed is under [Dying in the air](#dying-in-the-air).'''
@@ -1788,8 +1793,3 @@ asked = 2026-11-18
 q = '''What a plane that crashes into water looks like: does any splash show, and is the wreck visible under the surface for its last second?'''
 by = "implementer"
 asked = 2026-11-18
-
-[[open]]
-q = '''A plane in flight told (by the `Ability` command) to use an ability turns at once to face the target; does it keep flying while the use lasts, or hang where it is until its flight takes over again?'''
-by = "analysis"
-asked = 2026-12-01
