@@ -539,7 +539,10 @@ impl World {
         let p = &e.parameters;
         match e.name.as_str() {
             "actor_captured_by_kingdom" => {
-                let thing = self.thing(p.first());
+                // Only a thing named outright.
+                let named = (p.first())
+                    .is_some_and(|p| matches!(p.source.as_str(), "mi_actor_id" | "mi_actor_named"));
+                let thing = self.thing(p.first()).filter(|_| named);
                 let k = self.pick_kingdom(p.get(1), Role::Event)?;
                 let Some(Thing::Building(b)) = thing else {
                     return None;
@@ -2656,6 +2659,11 @@ mod tests {
         w.tick();
         w.tick();
         assert_eq!((count(&w, "ours"), count(&w, "theirs")), (1.0, 0.0));
+        // The event thing isn't a name it takes.
+        let event = element("actor_captured_by_kingdom", vec![event_thing(), kingdom(1)]);
+        w.triggers.event_thing = Some(Thing::Building(0));
+        w.happen(Happening::Captured { building: 0, player: 1 });
+        assert!(w.heard(&event, &[]).is_none());
         // Handed over by a trigger, it isn't heard as captured.
         let back = element(
             "actor_transfer_control_to_kingdom",
