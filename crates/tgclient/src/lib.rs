@@ -53,6 +53,7 @@ mod displays;
 mod drive;
 mod effects;
 mod emblem;
+mod facing;
 mod fields;
 mod flares;
 mod fog;
@@ -596,6 +597,7 @@ pub fn run(program: Program) -> ExitCode {
         .init_resource::<pointing::Placed>()
         .init_resource::<ghost::Ghost>()
         .init_resource::<placing::Anchor>()
+        .init_resource::<facing::Dragging>()
         .init_resource::<ghost::Landing>()
         .init_per_match::<deliveries::Flights>()
         .init_per_match::<flares::Flares>()
@@ -795,6 +797,7 @@ pub fn run(program: Program) -> ExitCode {
                         .run_if(not(actions::aiming))
                         .run_if(not(special_ops::armed)),
                     actions::aim.run_if(ui::pointer_away),
+                    facing::let_go,
                     placing::place.run_if(ui::pointer_away),
                     special_ops::give,
                 )

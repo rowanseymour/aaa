@@ -315,7 +315,11 @@ impl World {
         };
         match order {
             Command::MoveOnto { piece, .. } if !self.hostile(organization, *piece) => order.clone(),
-            _ => aimed(order, to).unwrap_or(Command::Move { organization, to }),
+            _ => aimed(order, to).unwrap_or(Command::Move {
+                organization,
+                to,
+                facing: None,
+            }),
         }
     }
 
@@ -425,9 +429,19 @@ impl World {
         self.mark_taking_part(id);
     }
 
-    /// Which way a group at `centre` turns to face for `orders`: towards
-    /// their point, if they have one it faces.
+    /// Which way a group at `centre` turns to face for `orders`: the way
+    /// they were dragged out, or else towards their point, if they have
+    /// one it faces.
     fn order_facing(&self, orders: &[Command], centre: [f32; 2]) -> Option<[f32; 2]> {
+        let dragged = orders.iter().find_map(|o| match *o {
+            Command::Move { facing, .. } | Command::Guard { facing, .. } => {
+                facing.and_then(crate::normalised)
+            }
+            _ => None,
+        });
+        if dragged.is_some() {
+            return dragged;
+        }
         (orders.iter())
             .find_map(|o| order_point(self, o))
             .filter(|&(_, faces)| faces)
@@ -490,7 +504,15 @@ impl World {
         for &r in members {
             if let Some(to) = self.place_round(id, r, at) {
                 let organization = r;
-                self.hand(owner, r, Command::Move { organization, to });
+                self.hand(
+                    owner,
+                    r,
+                    Command::Move {
+                        organization,
+                        to,
+                        facing: None,
+                    },
+                );
             }
         }
     }
@@ -923,10 +945,12 @@ mod tests {
             Command::Move {
                 organization: 0,
                 to: to[0],
+                facing: None,
             },
             Command::Move {
                 organization: 1,
                 to: to[1],
+                facing: None,
             },
         ])
     }
@@ -982,6 +1006,7 @@ mod tests {
         let alone = group(vec![Command::Move {
             organization: 1,
             to: [11.0, 40.0],
+            facing: None,
         }]);
         w.apply(7, alone).unwrap();
         assert_eq!(w.organizations[1].group, None);
@@ -1174,6 +1199,26 @@ mod tests {
     }
 
     #[test]
+    fn a_move_dragged_out_faces_the_group_that_way() {
+        let mut w = in_line();
+        let dragged = |organization| Command::Move {
+            organization,
+            to: [10.0, 50.0],
+            facing: Some([1.0, 0.0]),
+        };
+        w.apply(7, group(vec![dragged(0), dragged(1)])).unwrap();
+        let id = w.organizations[0].group.unwrap();
+        assert!(near(w.group(id).facing, [1.0, 0.0]));
+        // Set out across the way it faces: north and south of the point.
+        assert!(
+            near(w.destination(0), [10.0, 56.0]),
+            "{:?}",
+            w.destination(0)
+        );
+        assert!(near(w.destination(1), [10.0, 44.0]));
+    }
+
+    #[test]
     fn a_fresh_group_faces_as_the_last_made_for_its_selection_group() {
         let mut w = in_line();
         w.apply(7, moves([[10.0, 50.0], [10.0, 50.0]])).unwrap();
@@ -1249,6 +1294,7 @@ mod tests {
         let away = Command::Move {
             organization: 2,
             to: [30.0, 70.0],
+            facing: None,
         };
         w.apply(1, away).unwrap();
         run(&mut w, 40.0);

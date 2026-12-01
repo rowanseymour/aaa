@@ -835,6 +835,7 @@ mod tests {
             let order = Command::Move {
                 organization: 1,
                 to,
+                facing: None,
             };
             (!moved).then_some(order).into_iter().collect()
         }
@@ -858,6 +859,7 @@ mod tests {
             command: Command::Move {
                 organization: 1,
                 to: [30.0, 20.0],
+                facing: None,
             },
         };
         assert!(orders.may(&moved));
@@ -1224,6 +1226,7 @@ mod tests {
         let to = |at| Command::Move {
             organization: 0,
             to: at,
+            facing: None,
         };
         let sent = |orders: &Orders| {
             let asked = super::testing::asked(orders.record());

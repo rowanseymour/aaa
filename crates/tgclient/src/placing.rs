@@ -8,9 +8,6 @@ use crate::actions::{self, Page};
 use crate::pointing::{Pointer, Pointing};
 use crate::{Loaded, Local, Orders, Selected, Sim};
 
-/// How far a drag has to go before it turns the building.
-const TURNING: f32 = 1.0;
-
 /// Where the building being placed was pressed down on, while the press
 /// lasts.
 #[derive(Resource, Default)]
@@ -45,12 +42,7 @@ pub(crate) fn placed(
 /// The way a building pressed down on at `at` faces, dragged to `to`: along
 /// the drag, or the default way without one.
 fn turned(at: [f32; 2], to: [f32; 2]) -> [f32; 2] {
-    let way = [to[0] - at[0], to[1] - at[1]];
-    let length = way[0].hypot(way[1]);
-    match length >= TURNING {
-        true => [way[0] / length, way[1] / length],
-        false => actions::UNPACK_FACING,
-    }
+    crate::facing::dragged(at, to).unwrap_or(actions::UNPACK_FACING)
 }
 
 /// Orders the building being placed where the press let go, if it would

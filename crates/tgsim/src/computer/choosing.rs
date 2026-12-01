@@ -552,6 +552,7 @@ impl<'p, 'w> Board<'p, 'w> {
                         false => Command::Move {
                             organization: r,
                             to: *to,
+                            facing: None,
                         },
                     });
                 }

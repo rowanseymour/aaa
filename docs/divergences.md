@@ -35,6 +35,9 @@ differences in what you can see or do are.
 - **Idle buttons.** In both interfaces they show or hide as soon as there's something
   for them to step through, rather than up to a second late. See
   [idle.rs](../crates/tgclient/src/idle.rs).
+- **Order facing.** A move or guard dragged out to face a way turns to it as in the
+  original, but nothing is drawn along the drag while it's held. See
+  [facing.rs](../crates/tgclient/src/facing.rs).
 - **Politics button.** In both interfaces the button is lit exactly while the politics
   panel is open. The original's flips with each press whatever closed the panel, so
   closing it with Backspace leaves the button lit. See

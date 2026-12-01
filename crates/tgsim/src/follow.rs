@@ -112,6 +112,7 @@ mod tests {
         let away = Command::Move {
             organization: 1,
             to: [10.0, 75.0],
+            facing: None,
         };
         w.apply(1, away).unwrap();
         run(&mut w, 40.0);
@@ -135,6 +136,7 @@ mod tests {
         let towards = Command::Move {
             organization: 1,
             to: [10.0, 10.0],
+            facing: None,
         };
         order(&mut w, 1, towards);
         run(&mut w, 6.0);

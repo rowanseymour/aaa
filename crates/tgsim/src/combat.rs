@@ -1408,7 +1408,7 @@ mod tests {
         assert_eq!(w.units[0].health, 20.0);
         assert!(w.destroyed(1) && !w.destroyed(0));
         assert_eq!(w.units[0].target, None);
-        assert_eq!(w.order_move(2, 1, [0.0, 0.0]), Err(NotYours));
+        assert_eq!(w.order_move(2, 1, [0.0, 0.0], None), Err(NotYours));
     }
 
     #[test]

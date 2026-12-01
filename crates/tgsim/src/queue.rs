@@ -248,6 +248,7 @@ mod tests {
         Command::Move {
             organization: 0,
             to: at,
+            facing: None,
         }
     }
 
@@ -314,6 +315,7 @@ mod tests {
         let nobody = Command::Move {
             organization: 99,
             to: [10.0, 10.0],
+            facing: None,
         };
         assert!(w.apply(7, queued(nobody)).is_err());
         for far in [
@@ -357,6 +359,7 @@ mod tests {
         let move_to = |r: usize, at: [f32; 2]| Command::Move {
             organization: r,
             to: at,
+            facing: None,
         };
         let both = |at: [f32; 2]| vec![move_to(0, at), move_to(1, [at[0], at[1] + 10.0])];
         // The second has further to go.
