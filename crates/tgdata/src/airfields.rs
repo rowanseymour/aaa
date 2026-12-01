@@ -173,16 +173,17 @@ fn airfield(denizens: &defs::DenizenComponent) -> Option<Airfield> {
         // Planes wait at the runway's start where it sets no hangar.
         let [hx, hy, hz] = r.hangar_offset.unwrap_or([x, y, z]);
         let point = |p: Option<[f32; 3]>| p.unwrap_or([0.0; 3]);
+        // Lengths and delay the runway leaves out take the schema's defaults.
         Runway {
             offset: [x, y],
             height: z,
             orientation: unit(r.orientation),
-            length: r.length.unwrap_or(0.0),
+            length: r.length.unwrap_or(4.0),
             hangar_offset: [hx, hy],
             hangar_height: hz,
             hangar_orientation: unit(r.hangar_orientation.or(r.orientation)),
             hangar_length: r.hangar_length.unwrap_or(0.0),
-            delay: r.delay.unwrap_or(0.0),
+            delay: r.delay.unwrap_or(0.5),
             landing: r.has_landing_runway.unwrap_or(false).then(|| {
                 let [x, y, z] = point(r.landing_offset);
                 let [hx, hy, hz] = point(r.landing_hangar_offset);
@@ -211,7 +212,8 @@ fn airfield(denizens: &defs::DenizenComponent) -> Option<Airfield> {
         runway,
         attack_cost: cost(&denizens.air_attack_cost),
         recon_cost: cost(&denizens.air_recon_cost),
-        guard_range: denizens.guard_range.unwrap_or(0.0),
+        // The schema's default.
+        guard_range: denizens.guard_range.unwrap_or(10.0),
         guard_operational_range: denizens.guard_operational_range.unwrap_or(0.0),
     })
 }
@@ -358,5 +360,19 @@ mod tests {
     fn what_has_no_stock_is_no_airfield() {
         let found = airfield(&denizens("[DenizenComponent]\n{\n\tguard_range = 30\n}\n"));
         assert_eq!(found, None);
+    }
+
+    #[test]
+    fn what_a_runway_or_guard_leaves_out_takes_the_schemas_defaults() {
+        let found = airfield(&denizens(
+            "[DenizenComponent]\n{\n\t[Inventory]\n\tactor_ids = fighter\n\tcount = 1\n\n\
+             \t[Runway]\n\t{\n\t\toffset = 0, 5, 0\n\t}\n}\n",
+        ))
+        .expect("an airfield");
+        assert_eq!((found.runway.length, found.runway.delay), (4.0, 0.5));
+        assert_eq!(
+            (found.guard_range, found.guard_operational_range),
+            (10.0, 0.0)
+        );
     }
 }
