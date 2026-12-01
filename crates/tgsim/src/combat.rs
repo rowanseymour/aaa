@@ -821,7 +821,7 @@ impl World {
                     // than drawing its fire. A member away from its
                     // organization counts as itself, so not against it.
                     (Some(recharge), Some(from)) if alive => {
-                        if damages && self.with_organization(u) {
+                        if damages && self.judged_with(u) {
                             self.shell(r, from, recharge);
                         }
                     }

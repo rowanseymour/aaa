@@ -3235,6 +3235,27 @@ mod tests {
     }
 
     #[test]
+    fn an_hq_place_held_by_a_transport_selects_the_transport() {
+        let mut app = App::new();
+        let hook = |mut commands: Commands| {
+            for (i, holding) in [
+                Holding::Flown(None, 0, Some(3)),
+                Holding::Flown(None, 1, None),
+            ]
+            .iter()
+            .enumerate()
+            {
+                holding.hook(&mut commands.spawn_empty(), i);
+            }
+        };
+        app.add_systems(Update, hook);
+        app.update();
+        let world = app.world_mut();
+        let picks: Vec<usize> = (world.query::<&Pick>().iter(world)).map(|p| p.0).collect();
+        assert_eq!(picks, [3]);
+    }
+
+    #[test]
     fn command_all_takes_the_hq_an_organization_is_attached_to() {
         let mut sim = crate::orders::testing::fresh();
         assert_eq!(hq_for(&sim, 0), None);

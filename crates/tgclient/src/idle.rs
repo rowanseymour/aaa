@@ -207,6 +207,32 @@ mod tests {
     }
 
     #[test]
+    fn the_detached_button_lags_a_change_by_up_to_a_second() {
+        let mut app = App::new();
+        let world = crate::orders::testing::with_hq(1);
+        app.insert_resource(Sim(world))
+            .insert_resource(Local(Some(1)))
+            .insert_resource(Shown::default())
+            .add_systems(Update, refresh);
+        app.update();
+        let shown = |app: &App| app.world().resource::<Shown>().get(Idle::Detached);
+        assert!(shown(&app));
+        let attach = tgsim::Command::Attach { organization: 0 };
+        let mut sim = app.world_mut().resource_mut::<Sim>();
+        sim.0.apply(1, attach).unwrap();
+        sim.0.tick();
+        app.update();
+        assert!(shown(&app));
+        let second = (1.0 / tgsim::TICK).round() as u64;
+        let mut sim = app.world_mut().resource_mut::<Sim>();
+        while !sim.0.ticks.is_multiple_of(second) {
+            sim.0.tick();
+        }
+        app.update();
+        assert!(!shown(&app));
+    }
+
+    #[test]
     fn nothing_shows_with_no_side_to_play() {
         let mut app = App::new();
         let world = crate::special_ops::tests::operating(0.0);
