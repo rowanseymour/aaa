@@ -106,8 +106,6 @@ pub struct Requires {
     /// Each building, by every id that meets the need for it: its current
     /// one first, then any it was renamed from and what it upgrades into.
     pub structures: Vec<Vec<Id>>,
-    /// Whether one of them is enough, rather than all.
-    pub any: bool,
     /// Every one of them, the recruiter's own or, for a technology, its
     /// side's.
     pub properties: Vec<Id>,
@@ -245,7 +243,6 @@ impl GameData {
             let properties = supply::listed(e.required_properties.as_deref());
             (!structures.is_empty() || !properties.is_empty()).then_some(Requires {
                 structures,
-                any: e.required_structures_any,
                 properties,
                 hide: t.hide_if_missing_properties.unwrap_or(true),
             })

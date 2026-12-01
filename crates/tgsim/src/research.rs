@@ -271,7 +271,7 @@ impl World {
             let Some(r) = self.rules.requires.get(&m.template) else {
                 continue;
             };
-            let structures = self.missing(player, building, &r.structures, r.any);
+            let structures = self.missing(player, building, &r.structures, false);
             let properties: Vec<&Id> = (r.properties.iter())
                 .filter(|p| !self.carries(building, p) && !self.holds(player, p))
                 .collect();
