@@ -547,7 +547,7 @@ mod tests {
         w.organizations[1].formations[0].aggressive = false;
         let unit = &mut w.units[1];
         (unit.position, unit.previous) = ([10.0, 35.0], [10.0, 35.0]);
-        w.organizations[1].position = [10.0, 35.0];
+        put_organization(&mut w, 1, [10.0, 35.0]);
         w
     }
 
@@ -678,7 +678,7 @@ mod tests {
         w.organizations[0].formations[0].aggressive = false;
         w.apply(1, bombard(ENEMY)).unwrap();
         assert!(w.organizations[0].bombarding);
-        assert!(w.organizations[0].aggressive());
+        assert!(w.aggressive(0));
         run(&mut w, 1.0);
         assert!(near(w.units[0].position, [10.0, 10.0]));
         assert!(w.units[1].health < 100.0);
@@ -713,7 +713,7 @@ mod tests {
         // It comes near, and its shelling turns to an engagement.
         let unit = &mut w.units[1];
         (unit.position, unit.previous) = ([10.0, 16.0], [10.0, 16.0]);
-        w.organizations[1].position = [10.0, 16.0];
+        put_organization(&mut w, 1, [10.0, 16.0]);
         w.organizations[1].bombarded.clear();
         while w.organizations[0].engaged.is_empty() {
             w.tick();
@@ -782,7 +782,7 @@ mod tests {
         run(&mut w, 0.5);
         assert!(w.units[0].shelling.is_some());
         // Engaged, a stop sends nobody to their places.
-        w.organizations[0].engaged = vec![Piece::Organization(1)];
+        engage(&mut w, 0, vec![Piece::Organization(1)]);
         w.apply(1, Command::Stop { organization: 0 }).unwrap();
         assert!(w.units[0].shelling.is_none());
     }

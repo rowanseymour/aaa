@@ -3205,6 +3205,7 @@ mod tests {
             operational_range: None,
             control_range: None,
             primary: None,
+            slots: Vec::new(),
             unpacks: None,
             hq: None,
             morale: 1.0,

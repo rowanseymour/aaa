@@ -725,15 +725,18 @@ impl World {
         }
     }
 
-    /// What running costs the organization at `r` and gives those fighting
-    /// it, if it's fighting.
+    /// What running costs the organization at `r`, if it's engaged, and
+    /// gives those fighting it, if it's fighting.
     pub(crate) fn flee(&mut self, r: usize) {
         if self.organizations[r].morale_max <= 0.0 || !self.fighting(r) {
             return;
         }
         self.hearten_breakers(r);
-        let penalty = self.rules.morale_rules.retreat_penalty;
-        self.lose_morale(r, penalty, true);
+        // Only being shot at while doing something else costs nothing.
+        if !self.organizations[r].engaged.is_empty() {
+            let penalty = self.rules.morale_rules.retreat_penalty;
+            self.lose_morale(r, penalty, true);
+        }
     }
 
     /// Whether `player` may order the organization at `r` to rout: only
@@ -1144,6 +1147,24 @@ mod tests {
     }
 
     #[test]
+    fn running_costs_morale_only_while_engaged() {
+        let mut w = standoff();
+        w.rules.morale_rules.retreat_penalty = 5.0;
+        let run_off = Command::Run {
+            organization: 0,
+            to: [10.0, 0.0],
+            facing: None,
+        };
+        // Engaged by the enemy without engaging back.
+        w.organizations[1].engaged.push(Piece::Organization(0));
+        w.apply(1, run_off.clone()).unwrap();
+        assert_eq!(w.organizations[0].morale, 50.0);
+        engage(&mut w, 0, vec![Piece::Organization(1)]);
+        w.apply(1, run_off).unwrap();
+        assert_eq!(w.organizations[0].morale, 45.0);
+    }
+
+    #[test]
     fn unpacked_organizations_lose_no_morale() {
         let mut w = standoff();
         w.organizations[0].unpacked_into = Some(0);
@@ -1318,11 +1339,11 @@ mod tests {
     fn reforming_and_exhausted_regiments_are_aggressive_in_any_formation() {
         let mut w = standoff();
         w.organizations[0].formations[0].aggressive = false;
-        assert!(!w.organizations[0].aggressive());
+        assert!(!w.aggressive(0));
         w.organizations[0].mind = Mind::Reforming { until: 1000 };
-        assert!(w.organizations[0].aggressive());
+        assert!(w.aggressive(0));
         w.organizations[0].mind = Mind::Exhausted;
-        assert!(w.organizations[0].aggressive());
+        assert!(w.aggressive(0));
     }
 
     #[test]
@@ -1377,6 +1398,8 @@ mod tests {
         let top = w.pathing.size() - 1.0;
         w.units[0].position = [20.0, top];
         w.units[1].position = [20.0, top - 10.0];
+        put_organization(&mut w, 0, [20.0, top]);
+        put_organization(&mut w, 1, [20.0, top - 10.0]);
         engaged(&mut w);
         w.organizations[0].morale = 20.2;
         run(&mut w, 1.0);

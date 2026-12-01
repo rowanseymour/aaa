@@ -679,6 +679,17 @@ fn shape(
     }
 }
 
+/// How near something must come for a defender to notice it: its
+/// `control_range`, which mustn't be negative; one that is counts as 0.
+fn notice_range(thing: &defs::Thing, defender: &defs::DefenderComponent) -> f32 {
+    let range = defender.control_range.unwrap_or(0.0);
+    if range < 0.0 {
+        let name = thing.ids.as_ref().map_or("?", Id::as_str);
+        log::warn!("{name}: defender control_range {range} is negative");
+    }
+    range.max(0.0)
+}
+
 pub(crate) fn fighter(
     thing: &defs::Thing,
     shared: &HashMap<Id, defs::Property>,
@@ -691,8 +702,7 @@ pub(crate) fn fighter(
         capturable: body.captureable.unwrap_or(false),
         destructible: body.destructible.unwrap_or(true),
         targetable: thing.flag(|f| f.targetable) == Some(true),
-        notice: (thing.defender_component.as_ref())
-            .map(|d| d.control_range.unwrap_or(0.0).max(0.0)),
+        notice: (thing.defender_component.as_ref()).map(|d| notice_range(thing, d)),
         soft: soft_shape(thing),
         target: target_shape(thing),
         target_square: target_kind(thing).is_some_and(|k| k.eq_ignore_ascii_case("SQUARE")),
@@ -1371,6 +1381,21 @@ mod tests {
             offset: [1.0, -2.0],
         };
         assert_eq!(hq.turrets, [other, turret]);
+    }
+
+    #[test]
+    fn a_defenders_negative_control_range_is_a_data_error() {
+        let parsed = tgi::parse(
+            "[Thing]\n{\n\tIDS = bunker\n\t[BodyComponent]\n\thealth = 100\n\
+             \t[DefenderComponent]\n\t{\n\t\tcontrol_range = -5\n\t}\n}\n",
+        );
+        let templates = tgi::Templates::new([&parsed.root]);
+        let block = parsed.root.blocks_of("Thing").next().unwrap();
+        let thing: defs::Thing = templates.deserialize(block).unwrap();
+        let mut bunker = None;
+        let logged = crate::tests::warnings(|| bunker = fighter(&thing, &HashMap::new()));
+        assert_eq!(logged, ["bunker: defender control_range -5 is negative"]);
+        assert_eq!(bunker.unwrap().notice, Some(0.0));
     }
 
     #[test]
