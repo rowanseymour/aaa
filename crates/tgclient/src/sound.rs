@@ -309,6 +309,17 @@ impl Sounds {
         self.queued.push((time.elapsed_secs_f64(), request));
     }
 
+    /// Queues a sound a trigger plays, which belongs to no side: at a place
+    /// on the map, or heard as if from anywhere.
+    pub fn scripted(&mut self, time: &Time, audio: &Id, at: Option<[f32; 2]>) {
+        let request = Request {
+            audio: audio.clone(),
+            at,
+            owner: None,
+        };
+        self.queued.push((time.elapsed_secs_f64(), request));
+    }
+
     /// Queues an interface audio, such as a button's click.
     pub fn interface(&mut self, time: &Time, audio: &str) {
         let request = Request {

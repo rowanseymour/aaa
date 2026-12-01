@@ -335,7 +335,7 @@ impl World {
     }
 
     /// Who holds `t` and what it's made from; none for a prop.
-    fn owner_and_template(&self, t: Thing) -> Option<(u32, &Id)> {
+    pub(crate) fn owner_and_template(&self, t: Thing) -> Option<(u32, &Id)> {
         match t {
             Thing::Organization(r) => {
                 let o = &self.organizations[r];

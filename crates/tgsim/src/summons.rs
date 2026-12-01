@@ -156,12 +156,24 @@ impl World {
     /// facing `facing`: on the map, on land, and clear of `blocking`.
     pub(crate) fn first_clear(
         &self,
-        mut spots: impl Iterator<Item = [f32; 2]>,
+        spots: impl Iterator<Item = [f32; 2]>,
         facing: [f32; 2],
         shape: Option<Shape>,
         blocking: &[Obstacle],
     ) -> Option<[f32; 2]> {
-        spots.find(|&p| (self.pathing).room_for(&spot(p, facing, shape), Domain::Land, blocking))
+        self.first_clear_on(spots, facing, shape, Domain::Land, blocking)
+    }
+
+    /// As [`World::first_clear`], on the ground of `domain`.
+    pub(crate) fn first_clear_on(
+        &self,
+        mut spots: impl Iterator<Item = [f32; 2]>,
+        facing: [f32; 2],
+        shape: Option<Shape>,
+        domain: Domain,
+        blocking: &[Obstacle],
+    ) -> Option<[f32; 2]> {
+        spots.find(|&p| (self.pathing).room_for(&spot(p, facing, shape), domain, blocking))
     }
 
     /// Where a summon aimed at `at` would come down: the clear spot nearest

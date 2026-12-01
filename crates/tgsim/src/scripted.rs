@@ -64,7 +64,14 @@ impl World {
         }
         let organization = match self.taker(t) {
             Some(Taker::Organization(r)) => r,
-            Some(Taker::Member(u)) => return self.order_member(u, command, aim, 0.0),
+            // A member of a regiment that takes no orders takes none alone.
+            Some(Taker::Member(u)) => {
+                if self.may_steer(self.units[u].organization).is_err() {
+                    log::debug!("{t:?} refused {command} {aim:?} from triggers");
+                    return false;
+                }
+                return self.order_member(u, command, aim, 0.0);
+            }
             None => {
                 log::debug!("{t:?} takes no {command} order from triggers");
                 return false;
@@ -76,7 +83,10 @@ impl World {
         };
         let player = self.organizations[organization].owner;
         // A trigger's order leaves a regiment in its group.
-        match self.give_order(player, order, true) {
+        self.triggers.ordering = true;
+        let given = self.give_order(player, order, true);
+        self.triggers.ordering = false;
+        match given {
             Ok(()) => true,
             Err(e) => {
                 log::debug!("{t:?} refused {command} from triggers: {e:?}");
@@ -185,6 +195,10 @@ impl World {
     /// all of it for 0. Whether it took the order: it takes a move, an
     /// attack or a bombard on its own, out of formation, and no other.
     fn order_member(&mut self, u: usize, command: &str, aim: Aim, pace: f32) -> bool {
+        // A routing or Exhausted regiment's members take nothing.
+        if self.may_steer(self.units[u].organization).is_err() {
+            return false;
+        }
         let shelled = |t: Thing| match t {
             Thing::Organization(r) => Some(Shelled::Thing(Piece::Organization(r))),
             Thing::Unit(v) => Some(Shelled::Unit(v)),
@@ -202,12 +216,15 @@ impl World {
                 bombards && self.bombard_alone(u, Shelled::Place(at))
                     || self.send_astray(u, at, 0.0)
             }
+            // What can bombard never attacks: refused the bombard, it
+            // moves onto the thing.
+            ("kill", Aim::On(t)) if bombards => {
+                shelled(t).is_some_and(|s| self.bombard_alone(u, s))
+                    || self.send_astray(u, self.thing_at(t), 0.0)
+            }
             ("kill", Aim::On(t)) => {
-                if bombards && shelled(t).is_some_and(|s| self.bombard_alone(u, s)) {
-                    return true;
-                }
                 let attacked = match t {
-                    Thing::Organization(_) => !bombards && self.fight_alone(u),
+                    Thing::Organization(_) => self.fight_alone(u),
                     Thing::Unit(v) => self.attack_alone(u, Target::Unit(v)),
                     Thing::Building(b) => self.attack_alone(u, Target::Building(b)),
                     Thing::Prop(_) => false,
@@ -220,6 +237,23 @@ impl World {
                 false
             }
         }
+    }
+
+    /// Whether some unit of the organization at `r` has a weapon whose
+    /// targets take in `t`, or a unit of the regiment `t` is.
+    fn can_attack_thing(&self, r: usize, t: Thing) -> bool {
+        let targets: Vec<Target> = match t {
+            Thing::Unit(u) => vec![Target::Unit(u)],
+            Thing::Organization(e) => self.survivors(e).map(Target::Unit).collect(),
+            Thing::Building(b) => vec![Target::Building(b)],
+            Thing::Prop(_) => return false,
+        };
+        self.survivors(r).any(|u| {
+            let weapons = self.units[u].fighter.as_ref().map(|f| f.weapons.as_slice());
+            (weapons.unwrap_or_default().iter()).any(|weapon| {
+                (targets.iter()).any(|&t| self.can_target(Target::Unit(u), weapon, t))
+            })
+        })
     }
 
     /// Where `t` stands.
@@ -259,7 +293,8 @@ impl World {
                     Thing::Unit(u) => Some(u),
                     _ => None,
                 };
-                let attackable = self.hostile(organization, piece) && self.armed(organization);
+                let attackable =
+                    self.hostile(organization, piece) && self.can_attack_thing(organization, t);
                 match (piece, attackable) {
                     // What has only bombarding weapons bombards instead.
                     (_, true) if self.only_bombards(organization) => Command::Bombard {
@@ -373,8 +408,12 @@ impl World {
             }
             false => {
                 off.insert(id);
-                if let Some(Taker::Organization(r)) = self.taker(t) {
-                    self.stop_by_trigger(r);
+                match self.taker(t) {
+                    Some(Taker::Organization(r)) => self.stop_by_trigger(r),
+                    // The computer player orders only regiments, so goes on
+                    // using its regiment.
+                    Some(Taker::Member(u)) => self.stop_member(u),
+                    None => {}
                 }
             }
         }
@@ -398,6 +437,24 @@ impl World {
         self.computer_may_play(r.owner) && !off.contains(&r.id) && !lone
     }
 
+    /// Whether a computer player may use the building at this index into
+    /// [`World::buildings`].
+    pub fn computer_may_use(&self, building: usize) -> bool {
+        let b = &self.buildings[building];
+        let off = &self.triggers.computer.off_for_things;
+        self.computer_may_play(b.owner) && !off.contains(&b.id)
+    }
+
+    /// Has the regiment's member at `u` drop any order of its own and
+    /// stand, turned at once to its regiment's facing; one outside its
+    /// regiment's zone heads back.
+    fn stop_member(&mut self, u: usize) {
+        let facing = self.regiment_facing(self.units[u].organization);
+        let unit = &mut self.units[u];
+        (unit.astray, unit.target, unit.facing) = (None, None, facing);
+        self.end_errand(u);
+    }
+
     pub(crate) fn stop_by_trigger(&mut self, organization: usize) {
         let player = self.organizations[organization].owner;
         let stop = Command::Stop { organization };
@@ -407,7 +464,7 @@ impl World {
     }
 
     /// The id `t` has in the map, or was given as it was made.
-    fn thing_id(&self, t: Thing) -> u32 {
+    pub(crate) fn thing_id(&self, t: Thing) -> u32 {
         match t {
             Thing::Organization(r) => self.organizations[r].id,
             Thing::Unit(u) => self.units[u].id,
@@ -523,6 +580,16 @@ mod tests {
         assert!(w.units[1].astray.is_some());
     }
 
+    #[test]
+    fn a_member_of_a_regiment_taking_no_orders_takes_none_alone() {
+        let mut w = squad();
+        w.organizations[0].mind = crate::Mind::Exhausted;
+        let to = Aim::At([11.0, 14.0]);
+        assert!(!w.order_by_trigger(Thing::Unit(1), "move", to));
+        assert!(!w.order_by_trigger(Thing::Unit(1), "kill", to));
+        assert!(w.units[1].astray.is_none());
+    }
+
     /// Player 1's rifleman at 10,10 and player 2's pair of them at 2,35
     /// and 30,35, out of its range.
     fn odds() -> World {
@@ -566,6 +633,18 @@ mod tests {
         assert_eq!(w.organizations[0].quarry, None);
         w.plan_pending();
         assert!(near(w.organizations[0].position, [16.0, 35.0]));
+    }
+
+    #[test]
+    fn killing_what_no_weapon_can_target_moves_onto_it() {
+        let mut w = odds();
+        for u in &mut w.units {
+            let weapons = &mut u.fighter.as_mut().unwrap().weapons;
+            weapons[0].targets.required = vec![tgmap::Id::from("vehicle")];
+        }
+        assert!(w.order_by_trigger(Thing::Organization(0), "kill", Aim::On(Thing::Unit(2))));
+        assert_eq!(w.organizations[0].order, Order::Move);
+        assert!(w.organizations[0].follow.is_some());
     }
 
     /// Player 1's pair of men with `weapons` at 9,10 and 11,10, the first
@@ -622,6 +701,37 @@ mod tests {
         assert!(!w.units[1].moving());
         assert!(w.with_regiment(1));
         assert!(!near(w.units[1].position, [11.0, 10.0]));
+    }
+
+    #[test]
+    fn a_member_ordered_alone_gives_up_on_a_target_it_has_no_way_to() {
+        let mut w = sortie(vec![rifle(3.0, 25.0)]);
+        // A wall right across the map between them.
+        for x in 0..w.pathing.side as i32 {
+            w.pathing.set_blocked(tgmap::Tile::new(x, 10));
+        }
+        assert!(w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Unit(3))));
+        run(&mut w, 5.0);
+        assert!(!matches!(w.units[1].errand, Some(Errand::Attack(_))));
+        assert!(w.units[1].target.is_none() || !w.units[1].moving());
+        assert!(w.units[3].alive());
+    }
+
+    #[test]
+    fn a_member_switched_off_stops_and_its_regiment_stays_the_computers() {
+        let mut w = sortie(vec![rifle(3.0, 25.0)]);
+        assert!(w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Unit(3))));
+        w.tick();
+        w.set_thing_computer_control(Thing::Unit(1), false);
+        let unit = &w.units[1];
+        assert!(unit.errand.is_none() && unit.target.is_none() && !unit.moving());
+        assert_eq!(unit.facing, w.regiment_facing(0));
+        assert!(w.computer_may_order(0));
+        // Taken far off first, it heads back.
+        let mut w = sortie(vec![rifle(3.0, 25.0)]);
+        w.units[1].position = [11.0, 30.0];
+        w.set_thing_computer_control(Thing::Unit(1), false);
+        assert_eq!(w.units[1].errand, Some(Errand::Rejoin));
     }
 
     #[test]
@@ -702,6 +812,30 @@ mod tests {
         w.organizations[0].engaged.clear();
         run(&mut w, 10.0);
         assert!(w.units[1].errand.is_some());
+    }
+
+    #[test]
+    fn a_member_of_an_exhausted_or_routing_regiment_takes_no_order() {
+        let mut w = sortie(vec![rifle(3.0, 25.0)]);
+        w.organizations[0].mind = crate::Mind::Exhausted;
+        let to = Aim::At([20.0, 10.0]);
+        assert!(!w.order_by_trigger(Thing::Unit(1), "move", to));
+        assert!(!w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Unit(3))));
+        assert!(w.units[1].astray.is_none() && w.units[1].errand.is_none());
+        w.organizations[0].mind = crate::Mind::Steady;
+        assert!(w.order_by_trigger(Thing::Unit(1), "move", to));
+    }
+
+    #[test]
+    fn a_member_that_can_bombard_never_attacks_when_ordered_to_kill() {
+        // Out of its mortar's reach and unable to close, it's refused the
+        // bombard, and though its rifle reaches it doesn't attack.
+        let mut w = sortie(vec![mortar(8.0), rifle(30.0, 25.0)]);
+        w.units[1].speed_max = 0.0;
+        w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Unit(3)));
+        assert!(w.units[1].errand.is_none());
+        run(&mut w, 1.0);
+        assert!(w.units[1].target.is_none());
     }
 
     #[test]

@@ -625,8 +625,11 @@ impl World {
         let r = &mut self.organizations[organization];
         if formation < r.formations.len() && formation != r.formation {
             r.formation = formation;
-            // An engaged organization keeps to its combat formation for now.
-            if r.current_formation() == formation {
+            // An engaged organization keeps to its combat formation for now,
+            // and one without a formation until it has one again.
+            let formless = matches!(r.mind, crate::morale::Mind::Routing { .. })
+                || r.mind == crate::morale::Mind::Exhausted && r.engaged.is_empty();
+            if r.current_formation() == formation && !formless {
                 match r.route_end.is_some() {
                     true => r.hand_out = true,
                     false => self.take_places(organization),
@@ -2720,12 +2723,43 @@ mod tests {
         w.rules
             .broken_effects
             .insert("squad".into(), speeding(0.25));
-        (w.rules.formationless_states).insert("mind_exhausted".into());
         assert_eq!(w.regiment_speed(0), 1.5);
-        // Exhausted, even while it's engaged.
-        w.organizations[0].mind = crate::Mind::Exhausted;
-        (w.organizations[0].engaged).push(crate::Piece::Organization(0));
+        let doing = w.activity(0);
+        (w.rules.formationless_states).insert(doing.into());
         assert_eq!(w.regiment_speed(0), 2.5);
+    }
+
+    #[test]
+    fn an_exhausted_regiment_keeps_a_formation_chosen_for_later() {
+        let mut w = world(Pathing::uniform(20, Domain::Land));
+        w.organizations[0].mind = crate::Mind::Exhausted;
+        w.set_formation(7, 0, 1).unwrap();
+        assert_eq!(w.organizations[0].formation, 1);
+        assert!(!w.underway(0));
+        // Routing, it has none either.
+        w.organizations[0].mind = crate::Mind::Routing {
+            to: None,
+            until: 1000,
+            retry: 1000,
+        };
+        w.set_formation(7, 0, 0).unwrap();
+        assert!(!w.underway(0));
+        // Steady, it takes its places at once.
+        w.organizations[0].mind = crate::Mind::Steady;
+        w.set_formation(7, 0, 1).unwrap();
+        assert!(w.underway(0));
+    }
+
+    #[test]
+    fn a_formation_chosen_while_exhausted_is_taken_up_once_it_ends() {
+        let mut w = world(Pathing::uniform(20, Domain::Land));
+        (w.organizations[0].morale_max, w.organizations[0].morale) = (10.0, 5.0);
+        w.organizations[0].mind = crate::Mind::Exhausted;
+        w.set_formation(7, 0, 1).unwrap();
+        assert!(!w.underway(0));
+        w.tick();
+        assert_eq!(w.organizations[0].mind, crate::Mind::Steady);
+        assert!(w.underway(0));
     }
 
     #[test]
@@ -3116,7 +3150,7 @@ mod tests {
         let mut w = lone_vehicle();
         w.pathing = pathing;
         w.units[0].stand_at([1.0, 1.0], [1.0, 0.0]);
-        w.organizations[0].position = [1.0, 1.0];
+        put_organization(&mut w, 0, [1.0, 1.0]);
         assert!(w.no_route(0, [1.0, 5.0]));
         move_to(&mut w, 7, 0, [1.0, 5.0]);
         assert!(!w.organizations[0].travelling && !w.units[0].moving());

@@ -17,6 +17,7 @@ pub mod overlay;
 mod particles;
 pub mod portrait;
 mod rig;
+pub mod screen;
 pub mod shot;
 mod solid;
 pub mod space;
@@ -121,11 +122,11 @@ impl Plugin for MapRenderPlugin {
                         .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility),
                     rig::face_camera.before(bevy::transform::TransformSystems::Propagate),
                     rig::carry_skins.after(bevy::transform::TransformSystems::Propagate),
-                    models::judge_on_screen
+                    screen::judge_on_screen
                         .after(bevy::camera::visibility::VisibilitySystems::UpdateFrusta),
                     particles::play
                         .after(bevy::transform::TransformSystems::Propagate)
-                        .after(models::judge_on_screen),
+                        .after(screen::judge_on_screen),
                     particles::place_copies
                         .after(particles::play)
                         .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)

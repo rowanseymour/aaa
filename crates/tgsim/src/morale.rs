@@ -52,6 +52,11 @@ impl crate::Organization {
         matches!(self.mind, Mind::Routing { .. })
     }
 
+    /// Whether it's out of morale, whatever its morale has it doing.
+    pub fn spent(&self) -> bool {
+        self.morale_max > 0.0 && self.morale <= 0.0
+    }
+
     /// Whether it has no formation: routing, chasing, or Exhausted and
     /// not fighting.
     pub fn broken(&self) -> bool {
@@ -105,14 +110,32 @@ impl World {
         (mind.or(chasing)).or_else(|| self.resting(r).then_some(tgmap::RESTING))
     }
 
+    /// The Exhausted property the organization at `r` holds for being out
+    /// of morale, where [`World::state`] doesn't already give it: while it
+    /// routs or fights at 0, say.
+    pub fn spent_state(&self, r: usize) -> Option<&'static str> {
+        let organization = &self.organizations[r];
+        (organization.spent() && organization.mind != Mind::Exhausted).then_some(tgmap::EXHAUSTED)
+    }
+
     /// What the organization at `r` is doing, as the data's actor state id
     /// for it, e.g. `mind_resting`.
     pub fn activity(&self, r: usize) -> &'static str {
+        match self.organizations[r].mind {
+            // Fighting, it's in its combat formation like any other.
+            Mind::Exhausted if self.organizations[r].engaged.is_empty() => "mind_exhausted",
+            _ => self.carrying_out(r),
+        }
+    }
+
+    /// What the organization at `r` is carrying out, as
+    /// [`World::activity`] has it, but for being Exhausted, which holds
+    /// alongside it.
+    pub(crate) fn carrying_out(&self, r: usize) -> &'static str {
         let organization = &self.organizations[r];
         let mending = organization.mending.filter(|_| !self.underway(r));
         match organization.mind {
             Mind::Routing { .. } => "mind_routing",
-            Mind::Exhausted => "mind_exhausted",
             _ if !organization.engaged.is_empty() => "mind_engaged",
             Mind::Reforming { .. } => "mind_reforming",
             _ if organization.chasing() => "mind_chasing",
@@ -572,6 +595,10 @@ impl World {
             }
             Mind::Exhausted if self.organizations[r].morale > self.breakpoint(r) => {
                 self.organizations[r].mind = Mind::Steady;
+                // With a formation again, it takes up the one it has chosen.
+                if self.organizations[r].engaged.is_empty() {
+                    self.take_places(r);
+                }
             }
             _ => {}
         }
@@ -585,9 +612,7 @@ impl World {
         let reform = ticks_in(self.rules.morale_rules.reform_time);
         self.organizations[r].mind = match () {
             _ if self.organizations[r].morale <= 0.0 => {
-                for u in self.survivors(r).collect::<Vec<_>>() {
-                    self.units[u].halt();
-                }
+                self.stand_still(r);
                 Mind::Exhausted
             }
             _ if arrived => {
@@ -596,8 +621,22 @@ impl World {
                     until: ticks + reform,
                 }
             }
-            _ => Mind::Steady,
+            _ => {
+                self.stand_still(r);
+                Mind::Steady
+            }
         };
+    }
+
+    /// Has the organization at `r` give up the way it was going and stand
+    /// where it is.
+    fn stand_still(&mut self, r: usize) {
+        self.drop_route(r);
+        self.organizations[r].position = self.standing_point(r);
+        self.organizations[r].travelling = false;
+        for u in self.survivors(r).collect::<Vec<_>>() {
+            self.units[u].halt();
+        }
     }
 
     /// A second of the organization at `r`'s morale: lost to being fought,
@@ -632,20 +671,18 @@ impl World {
     }
 
     /// Whether the organization at `r` is doing something that lets it
-    /// regain morale: resting, guarding, reforming or exhausted.
+    /// regain morale: resting, guarding, reforming or exhausted, and never
+    /// while it's in a fight.
     fn regaining(&self, r: usize) -> bool {
         let organization = &self.organizations[r];
-        if organization.unpacked_into.is_some() {
+        if organization.unpacked_into.is_some() || self.fighting(r) {
             return false;
         }
         match organization.mind {
             Mind::Reforming { .. } | Mind::Exhausted => true,
             Mind::Routing { .. } => false,
-            // Standing still under a guard, or while some of it lands,
-            // counts as well as resting.
             Mind::Steady => {
-                (self.idle(r) && !organization.bombarding && organization.explore.is_none())
-                    || organization.guarding()
+                (self.resting(r) && organization.mending.is_none()) || organization.guarding()
             }
         }
     }
@@ -656,11 +693,10 @@ impl World {
         let Some(organization) = self.organizations.get(r) else {
             return Ok(());
         };
-        let spent = organization.morale_max > 0.0 && organization.morale <= 0.0;
         match organization.mind {
             Mind::Routing { .. } => Err(Refused::Routing),
             Mind::Exhausted => Err(Refused::Exhausted),
-            _ if spent => Err(Refused::Exhausted),
+            _ if organization.spent() => Err(Refused::Exhausted),
             _ => Ok(()),
         }
     }
@@ -675,27 +711,32 @@ impl World {
     }
 
     /// Whether `player` may order the organization at `r` to run: not while
-    /// it's fighting with its morale too low.
+    /// it's in a fight of its own with its morale too low. Being shot at
+    /// while doing something else isn't one.
     pub(crate) fn may_run(&self, player: u32, r: usize) -> Result<(), Refused> {
         self.may_command(player, r)?;
         let organization = &self.organizations[r];
         let penalty = self.rules.morale_rules.retreat_penalty;
         let low = organization.morale < self.breakpoint(r) + penalty + 1.0;
-        match organization.morale_max > 0.0 && low && self.fighting(r) {
+        let engaging = !organization.engaged.is_empty();
+        match organization.morale_max > 0.0 && low && engaging {
             true => Err(Refused::Unable),
             false => Ok(()),
         }
     }
 
-    /// What running costs the organization at `r` and gives those fighting
-    /// it, if it's fighting.
+    /// What running costs the organization at `r`, if it's engaged, and
+    /// gives those fighting it, if it's fighting.
     pub(crate) fn flee(&mut self, r: usize) {
         if self.organizations[r].morale_max <= 0.0 || !self.fighting(r) {
             return;
         }
         self.hearten_breakers(r);
-        let penalty = self.rules.morale_rules.retreat_penalty;
-        self.lose_morale(r, penalty, true);
+        // Only being shot at while doing something else costs nothing.
+        if !self.organizations[r].engaged.is_empty() {
+            let penalty = self.rules.morale_rules.retreat_penalty;
+            self.lose_morale(r, penalty, true);
+        }
     }
 
     /// Whether `player` may order the organization at `r` to rout: only
@@ -1106,6 +1147,24 @@ mod tests {
     }
 
     #[test]
+    fn running_costs_morale_only_while_engaged() {
+        let mut w = standoff();
+        w.rules.morale_rules.retreat_penalty = 5.0;
+        let run_off = Command::Run {
+            organization: 0,
+            to: [10.0, 0.0],
+            facing: None,
+        };
+        // Engaged by the enemy without engaging back.
+        w.organizations[1].engaged.push(Piece::Organization(0));
+        w.apply(1, run_off.clone()).unwrap();
+        assert_eq!(w.organizations[0].morale, 50.0);
+        engage(&mut w, 0, vec![Piece::Organization(1)]);
+        w.apply(1, run_off).unwrap();
+        assert_eq!(w.organizations[0].morale, 45.0);
+    }
+
+    #[test]
     fn unpacked_organizations_lose_no_morale() {
         let mut w = standoff();
         w.organizations[0].unpacked_into = Some(0);
@@ -1197,6 +1256,108 @@ mod tests {
     }
 
     #[test]
+    fn exhausted_regiments_regain_no_morale_while_fighting() {
+        let mut w = standoff();
+        engaged(&mut w);
+        w.organizations[0].mind = Mind::Exhausted;
+        w.organizations[0].morale = 0.0;
+        run(&mut w, 3.0);
+        // It fights on at 0 rather than climbing back and routing.
+        assert_eq!(w.organizations[0].morale, 0.0);
+        assert_eq!(w.organizations[0].mind, Mind::Exhausted);
+    }
+
+    #[test]
+    fn building_repairing_or_landing_regains_no_morale() {
+        let mut w = with_morale(supplied_division(), 5.0, 2.0);
+        let r = 1;
+        assert!(w.regaining(r));
+        w.organizations[r].mending = Some(Piece::Building(0));
+        assert!(!w.regaining(r));
+        // Nor while some of it is still landing.
+        w.organizations[r].mending = None;
+        w.organizations[r].arriving = true;
+        assert!(!w.regaining(r));
+    }
+
+    #[test]
+    fn run_is_withdrawn_only_in_a_fight_of_its_own() {
+        let mut w = standoff();
+        engaged(&mut w);
+        w.organizations[0].morale = 20.5;
+        let run_off = Command::Run {
+            organization: 0,
+            to: [10.0, 0.0],
+            facing: None,
+        };
+        assert_eq!(w.check(1, &run_off), Err(Refused::Unable));
+        // Merely shot at, it may run.
+        w.organizations[0].engaged.clear();
+        assert!(w.fighting(0));
+        assert_eq!(w.check(1, &run_off), Ok(()));
+    }
+
+    #[test]
+    fn regiments_out_of_morale_show_exhausted_and_control_less() {
+        let mut w = standoff();
+        w.organizations[0].control_range = 20.0;
+        assert_eq!(w.spent_state(0), None);
+        engaged(&mut w);
+        // Fallen to 0 mid-fight, it's steady but Exhausted.
+        w.lose_morale(0, 100.0, false);
+        assert_eq!(w.organizations[0].mind, Mind::Steady);
+        assert_eq!(w.spent_state(0), Some(tgmap::EXHAUSTED));
+        let rules = w.rules.guard_rules;
+        assert_eq!(w.organizations[0].control(&rules), 15.0);
+        // Routing at 0 too.
+        w.rout(0);
+        assert_eq!(w.state(0), Some(tgmap::ROUTING));
+        assert_eq!(w.spent_state(0), Some(tgmap::EXHAUSTED));
+        // Once Exhausted, its state gives it and nothing more does.
+        w.organizations[0].mind = Mind::Exhausted;
+        assert_eq!(w.state(0), Some(tgmap::EXHAUSTED));
+        assert_eq!(w.spent_state(0), None);
+        assert_eq!(w.organizations[0].control(&rules), 15.0);
+    }
+
+    #[test]
+    fn a_rout_out_of_time_stands_where_it_stopped() {
+        let mut w = standoff();
+        w.rules.morale_rules.routing_time = 0.5;
+        engaged(&mut w);
+        w.organizations[0].morale = 20.2;
+        run_until(&mut w, 2.0, |w| w.organizations[0].routing());
+        run_until(&mut w, 2.0, |w| !w.organizations[0].routing());
+        assert_eq!(w.organizations[0].mind, Mind::Steady);
+        assert!(!w.underway(0));
+        assert_eq!(w.organizations[0].route_end, None);
+        let at = w.units[0].position;
+        assert!(near(w.organizations[0].position, at));
+    }
+
+    #[test]
+    fn reforming_and_exhausted_regiments_are_aggressive_in_any_formation() {
+        let mut w = standoff();
+        w.organizations[0].formations[0].aggressive = false;
+        assert!(!w.aggressive(0));
+        w.organizations[0].mind = Mind::Reforming { until: 1000 };
+        assert!(w.aggressive(0));
+        w.organizations[0].mind = Mind::Exhausted;
+        assert!(w.aggressive(0));
+    }
+
+    #[test]
+    fn exhausted_regiments_fight_in_their_combat_formation() {
+        let mut w = standoff();
+        (w.rules.formationless_states).insert("mind_exhausted".into());
+        w.organizations[0].mind = Mind::Exhausted;
+        assert!(w.formationless(0));
+        engaged(&mut w);
+        assert_eq!(w.activity(0), "mind_engaged");
+        assert!(!w.organizations[0].broken() && !w.formationless(0));
+    }
+
+    #[test]
     fn a_regiment_losing_its_last_man_doesnt_rout() {
         let mut w = standoff();
         w.organizations[0].morale = 20.5;
@@ -1237,6 +1398,8 @@ mod tests {
         let top = w.pathing.size() - 1.0;
         w.units[0].position = [20.0, top];
         w.units[1].position = [20.0, top - 10.0];
+        put_organization(&mut w, 0, [20.0, top]);
+        put_organization(&mut w, 1, [20.0, top - 10.0]);
         engaged(&mut w);
         w.organizations[0].morale = 20.2;
         run(&mut w, 1.0);

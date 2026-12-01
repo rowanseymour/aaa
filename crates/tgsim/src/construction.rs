@@ -516,7 +516,7 @@ pub(crate) mod tests {
         ];
         let mut w = battle(&[1, 2], vec![engineer, soldier(Vec::new())], at_war());
         w.units[1].position = [35.0, 35.0];
-        w.organizations[1].position = [35.0, 35.0];
+        put_organization(&mut w, 1, [35.0, 35.0]);
         w.rules.economy = tgmap::EconomyRules {
             resources: aa_resources(),
             stockpile_max: 99999.0,
@@ -696,7 +696,7 @@ pub(crate) mod tests {
         // From the north-east, its way ends at the middle of the open
         // tile beside the site, short of the site's own position.
         engineer.position = [11.4, 28.0];
-        w.organizations[0].position = [11.4, 28.0];
+        put_organization(&mut w, 0, [11.4, 28.0]);
         w.apply(1, build([10.0, 20.0])).unwrap();
         run_until(&mut w, 10.0, |w| !w.buildings.is_empty());
         run_until(&mut w, 10.0, |w| w.units[0].mended.is_some());
@@ -714,7 +714,7 @@ pub(crate) mod tests {
             }
         }
         w.units[0].position = [10.0, 29.0];
-        w.organizations[0].position = [10.0, 29.0];
+        put_organization(&mut w, 0, [10.0, 29.0]);
         w.units[0].halt();
         for _ in 0..crate::ticks_in(5.0) {
             w.tick();

@@ -210,6 +210,10 @@ impl Map {
             }
         }
         let world_version = map.world_version().map_err(err)?;
+        if let Ok(updatables) = map.updatables() {
+            buildings::check_defenders(&things, updatables.count)
+                .map_err(|e| format!("{name}: {e}"))?;
+        }
         let mut warnings = Vec::new();
         // Without the triggers there's no telling what they need kept, so
         // nothing is cleared.

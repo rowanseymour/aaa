@@ -510,7 +510,8 @@ impl World {
         let Some(unpacks) = &self.organizations[organization].unpacks else {
             return Err(Refused::Unable);
         };
-        if !self.room_to_unpack(unpacks, unpack_site(at), facing) {
+        // A trigger's truck sets off anyway, to give up there.
+        if !self.triggers.ordering && !self.room_to_unpack(unpacks, unpack_site(at), facing) {
             return Err(Refused::NoRoom);
         }
         Ok(unpacks.offset)
@@ -519,6 +520,9 @@ impl World {
     /// How long the building takes to pack, if it can now.
     fn may_pack(&self, player: u32, building: usize) -> Result<u64, Refused> {
         let b = self.standing_for(player, building)?;
+        if let Some(r) = b.unpacked_from {
+            self.may_steer(r)?;
+        }
         let Some(packs) = self.rules.packing.get(&b.template) else {
             return Err(Refused::Unable);
         };
@@ -665,10 +669,10 @@ impl World {
         let here = self.standing_point(organization);
         let r = &mut self.organizations[organization];
         r.take_order(Order::Move);
-        if r.engaged.is_empty() {
-            let facing = r.facing;
-            self.send(organization, here, facing);
-        }
+        // It drops any fight it's in; only engaging afresh starts another.
+        r.engaged.clear();
+        let facing = r.facing;
+        self.send(organization, here, facing);
         Ok(())
     }
 

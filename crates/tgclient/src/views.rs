@@ -184,6 +184,11 @@ pub(crate) fn setup(
     let mut models = tgrender::spawn_map(&mut commands, &mut assets, game, map, false, |t| {
         leave_out.contains(&t.id)
     });
+    // Only the match's camera is judged block by block: the editor's
+    // can look past the horizon, and the menu's backdrop is another map.
+    let levels = game.elevations();
+    let blocks = tgrender::screen::Blocks::new(&map.ground, game.terrain_block_size(), levels);
+    commands.insert_resource(blocks);
     // Units are drawn as the map stores them, with its variations and
     // scales; members an organization has lost aren't stored, so stand on the
     // ground.
@@ -259,6 +264,7 @@ pub(crate) fn setup(
     // The letters are the game's hotkeys.
     let cam = RtsCamera {
         letter_keys: false,
+        planes: game.camera_planes(),
         ..cam
     };
     let camera = camera::spawn(&mut commands, cam);

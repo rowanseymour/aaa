@@ -155,6 +155,7 @@ impl World {
         let unit = &mut self.units[u];
         (unit.astray, unit.errand) = (None, Some(Errand::Attack(t)));
         (unit.target, unit.closing, unit.shelling) = (Some(t), None, None);
+        unit.short = None;
         // Only leaving its regiment from here on counts towards being taken
         // back.
         unit.with = None;

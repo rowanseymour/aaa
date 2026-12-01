@@ -299,11 +299,46 @@ id = "on-screen-test"
 tags = ["code"]
 text = '''
 Whether a thing is on screen is worked out each frame in two steps.
-1. The map is split into square blocks ([below](#terrain-blocks)). A block is in view if the camera's view of the ground covers it. A block outside that but beside a covered one is also in view if its box (its ground, up to its highest point) reaches into the camera's view volume. Otherwise it's only near. Every other block is out.
-2. A thing standing in a block that's in view or near is on screen if a sphere around it reaches into the camera's view volume. Otherwise it's off screen. A thing in a block that's out is off screen.
+1. The map is split into square blocks ([below](#terrain-blocks)), and each is found to be in view, near or out ([view of the ground](#view-of-the-ground), [view edge](#view-edge)).
+2. A thing in a block that's in view or near, this frame or the frame before, is on screen if its sphere reaches into the camera's view volume ([thing blocks](#thing-blocks)). Every other thing is off screen.
 
-The sphere is centred on the thing's position. Its radius is the larger of the model's radius ([below](#model-radius)) at the thing's scale and the thing's height (its top less its bottom). A thing higher above the ground than that radius (an aircraft) gets a sphere from the ground up to it instead: centred halfway down, with half that height as its radius. The view volume is the camera's own, near and far limits included, with no margin. A sphere or box counts as inside unless it lies wholly beyond one of the volume's six sides. Kohan II does the same.
+The sphere is centred on the thing's position. Its radius is the larger of the model's radius ([below](#model-radius)) at the thing's scale and the thing's height (its top less its bottom). A thing higher above the ground than that radius (an aircraft) gets a sphere from the ground up to its position instead: centred halfway, with half that height as its radius. Both heights are the ground's own, not the water surface, so a thing floating on water is measured from the bed beneath it. The view volume is the camera's own, near and far limits included, with no margin. A sphere counts as inside unless it lies wholly beyond one of the volume's six sides. Kohan II does the same.
 '''
+
+[[topic.rule]]
+id = "view-of-the-ground"
+tags = ["code", "data"]
+text = '''
+The camera's view of the ground is an outline on the map of what the screen can show at any ground height the map allows, between `ElevationMin` and `ElevationMax` (`SVars.tgi`, −10 and 14 in both games). The line from the camera through each of the screen's four corners is followed to two flat levels, one at each of those heights, wherever the ground and water actually are. Six of the eight points make the outline, in order around the screen: the two bottom corners at the high level and at the low level, and the two top corners at the low level. With the camera looking down, as the game's always does, that is the whole area the screen sweeps between the two levels.
+
+A corner line that points above the level isn't stopped: it is followed backwards, so its point lands behind the camera and the outline no longer matches the screen. One exactly parallel to the level leaves that point where it was the frame before.
+'''
+
+[[topic.rule]]
+id = "covered-blocks"
+tags = ["code"]
+text = '''Measuring in blocks from the map's corner (a point at map x is at x ÷ `TerrainBlockSize`), each row of blocks r is tested along its low-y edge, the line y = r. Where that line crosses the outline, with xl the leftmost crossing and xr the rightmost, the blocks from ⌊xl⌋ to ⌈xr⌉ are covered: so one more block on the high-x side than the line reaches when xr isn't whole. A row whose edge line doesn't cross the outline has none covered, so the row holding the outline's lowest point is covered only through the view edge. Each side of the outline counts as reaching from its first point up to, but not including, its next.'''
+
+[[topic.rule]]
+id = "view-edge"
+tags = ["code"]
+text = '''
+Every covered block starts in view. Then the edges are settled against each block's sphere ([block spheres](#block-spheres)), within the area from one block before the outline's lowest x and y to one block past its highest (⌊min⌋ − 1 to ⌈max⌉ + 1).
+- Where a covered block has an uncovered block beside it, sharing a side, its own sphere is tested. If it doesn't reach into the view volume, the block is only near and counts as uncovered from then on, so its neighbour further in can be tested in turn.
+- If it does reach, every block in a straight line beyond it on that side, out to the edge of the area, is tested, whether or not those between pass: each one whose sphere reaches into the view volume is in view and counts as covered from then on.
+
+The blocks are taken in two sweeps. First rows from low y to high, each block from low x to high, looking at its low-y side and then its low-x side. Then rows from high y to low, each block from high x to low, looking at its high-y side and then its high-x side. Blocks counted as covered in the first sweep, those it reached included, are looked at again in the second. Only the four sides count, never corners. Blocks off the map are never in view or near. Every block left untested, or tested and failing in a straight line, is out.
+'''
+
+[[topic.rule]]
+id = "block-spheres"
+tags = ["code"]
+text = '''A block's sphere is worked out from the map's heights at its four corners only, not the ground between them: eight points, each corner at its ground height and at its float-or-ground height (the water surface where there's water, else the ground again). It is centred on their average, reaching to the farthest of them. Things standing in the block don't count.'''
+
+[[topic.rule]]
+id = "thing-blocks"
+tags = ["code"]
+text = '''A thing is in every block that a square around it touches: its position plus and minus its model's radius at its scale, in both x and y (the radius alone, not its height). The square is clamped to the map, so a thing off the map counts as in the edge blocks nearest it.'''
 
 [[topic.rule]]
 id = "model-radius"

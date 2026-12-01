@@ -68,7 +68,7 @@ mod tests {
             at_war(),
         );
         w.units[2].position = [35.0, 35.0];
-        w.organizations[2].position = [35.0, 35.0];
+        put_organization(&mut w, 2, [35.0, 35.0]);
         numbered_truck(&mut w, 20, 1, [30.0, 10.0]);
         w
     }

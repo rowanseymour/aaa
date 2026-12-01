@@ -99,7 +99,7 @@ pub use props::Prop;
 pub use queue::{Aimed, Marked};
 pub use remains::Remains;
 pub use research::{Granted, Lacking, Researchable, Source};
-pub use rules::Rules;
+pub use rules::{Body, Rules};
 pub use schedule::{
     Action, CHAT_LONGEST, Channel, Diverged, Given, Pausing, Record, SPEEDS, Schedule, Votes,
 };
@@ -109,7 +109,7 @@ pub use summons::Summoned;
 pub use supply::{Bombarder, Supplying};
 pub use targets::TypeSlots;
 pub use tgmap::{Outcome, Player, Relation, Team};
-pub use triggers::{BannerText, Counter, Speech, SunChange, Switch, Triggers};
+pub use triggers::{BannerText, Counter, Scripted, Shown, Speech, SunChange, Switch, Triggers};
 pub use value::CombatMeans;
 pub use views::{Pace, Slide, View, ViewMove};
 
@@ -355,6 +355,10 @@ pub struct Organization {
     /// The place in `units` of its layout's primary slot, whose member
     /// unpacks it, for a layout that has one.
     pub primary: Option<usize>,
+    /// The property of the slot of each place in `units`, such as
+    /// `captain`, which its member holds; none where its layout doesn't
+    /// say.
+    pub slots: Vec<Id>,
     /// The building it unpacked into, by index into [`World::buildings`].
     pub unpacked_into: Option<usize>,
     /// For one just put out by a building, the building's rally point, to
@@ -587,12 +591,13 @@ impl Organization {
         self.engaged.is_empty() && self.guard.is_some_and(|g| g.step == Step::Arrived)
     }
 
-    /// Its zone of control's radius now.
+    /// Its zone of control's radius now: longer guarding, shorter
+    /// Exhausted.
     pub fn control(&self, rules: &tgmap::GuardRules) -> f32 {
-        match self.guarding() {
-            true => self.control_range * rules.control,
-            false => self.control_range,
-        }
+        let guarding = if self.guarding() { rules.control } else { 1.0 };
+        let exhausted = self.mind == morale::Mind::Exhausted || self.spent();
+        let exhausted = if exhausted { rules.exhausted } else { 1.0 };
+        self.control_range * guarding * exhausted
     }
 
     /// Index into `formations` of the one it's in: its combat formation
@@ -604,26 +609,6 @@ impl Organization {
         match fighting || self.guarding() {
             true => self.combat.unwrap_or(self.formation),
             false => self.formation,
-        }
-    }
-
-    /// Whether it takes on enemies that come within its control range or
-    /// that it runs into, not only what fires on it: always while engaged,
-    /// attacking or guarding, never while running or routing, else as its
-    /// formation is.
-    pub fn aggressive(&self) -> bool {
-        if self.routing() {
-            return false;
-        }
-        match self.order {
-            Order::Run => false,
-            Order::Attack | Order::Pursue(_) => true,
-            Order::Move => {
-                !self.engaged.is_empty()
-                    || self.bombard.is_some()
-                    || self.guarding()
-                    || self.formations[self.formation].aggressive
-            }
         }
     }
 }
@@ -801,6 +786,9 @@ pub struct Unit {
     closing: Option<f32>,
     /// When it last found no way to its target while closing in.
     unreached: Option<Unreached>,
+    /// For one ordered alone after a thing, how many plans in a row have
+    /// left it short of reach, and how far short the best of them did.
+    short: Option<(u8, f32)>,
     /// The tick it next decides what to do: once the ability it's using
     /// is over, it's waited a while for one, or it's reacted to its
     /// organization engaging.
@@ -826,6 +814,9 @@ pub struct Unit {
     fired_ago: Vec<f32>,
     /// What it last fired on.
     pub target: Option<Target>,
+    /// What its regiment last handed it of what it's engaged with; `None`
+    /// for one yet to be handed anything this fight.
+    pub(crate) handed: Option<Piece>,
     /// What its organization last had it bombard, which it goes on
     /// bombarding until it's sent somewhere.
     pub shelling: Option<Bombardment>,
@@ -1793,7 +1784,7 @@ digest!(Organization {
     chased, quarry, follow, on_flare, build, mending, explore, queue,
 } skip {
     // Its template's.
-    formations, unpacks, primary,
+    formations, unpacks, primary, slots,
     // Follows from where it stands.
     terrain,
 });
@@ -1833,10 +1824,10 @@ digest!(Leg {
 
 digest!(Unit {
     id, template, organization, position, previous, facing, end_facing, path, from, leg, goal,
-    exact, ways, look, speed, pace, detour, straight, stage, sources, with, judged_with, astray, errand, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, busy, decided, met, using,
+    exact, ways, look, speed, pace, detour, straight, stage, sources, with, judged_with, astray, errand, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, short, busy, decided, met, using,
     turrets, health,
     health_factor,
-    fired_ago, target, shelling, shot, mended_ago, mended, died, death, dying, stance, stance_due,
+    fired_ago, target, handed, shelling, shot, mended_ago, mended, died, death, dying, stance, stance_due,
     stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, descent,
     aloft, landed, properties, airbase,
 } skip {
@@ -2064,7 +2055,7 @@ mod tests {
         let mut w = battle(&[1, 2, 3, 2, 1], rifles(5), at_war());
         // One out of the fight, to be given orders after.
         w.units[4].position = [38.0, 0.0];
-        w.organizations[4].position = [38.0, 0.0];
+        put_organization(&mut w, 4, [38.0, 0.0]);
         let mut w = with_buildings(w, &[building(20, 2, [30.0, 10.0])]);
         let to = [30.0, 30.0];
         move_to(&mut w, 1, 0, to);
@@ -2275,7 +2266,7 @@ mod tests {
         let played = format!("{}\n{}", snapshot(&battle), snapshot(&towing));
         assert_eq!(
             fingerprint(&[&battle, &towing]),
-            0xe4dd_560e_e497_5d33,
+            0x90f8_87ca_12cf_cf1a,
             "{played}"
         );
     }

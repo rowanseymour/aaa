@@ -13,6 +13,11 @@ pub struct Pooled {
     /// in the pool.
     pub health: f32,
     pub experience: f32,
+    /// Which of its own levels its experience has reached, counting from 0.
+    pub level: usize,
+    /// The most experience a gain leaves it, as a trigger set it; none for
+    /// no ceiling.
+    pub experience_max: Option<f32>,
     /// Whether it's died and has yet to heal in full.
     pub fallen: bool,
     /// Its unit, by index into [`World::units`], while it leads a company.
@@ -23,6 +28,8 @@ crate::hash::digest!(Pooled {
     hero,
     health,
     experience,
+    level,
+    experience_max,
     fallen,
     unit
 });
@@ -53,6 +60,8 @@ impl World {
             hero: hero.clone(),
             health: 1.0,
             experience: 0.0,
+            level: 0,
+            experience_max: None,
             fallen: false,
             unit: None,
         };
@@ -84,17 +93,26 @@ impl World {
     }
 
     /// Takes the hero `hero` from `player`'s pool; saying whether it was
-    /// there.
+    /// there. One leading a company isn't in the pool, so isn't taken.
     pub(crate) fn lose_hero(&mut self, player: u32, hero: &Id) -> bool {
-        if let Some(r) = self.company_led_by(player, hero) {
-            self.release_hero(r);
+        if self.pooled(player, hero).is_none_or(|h| h.unit.is_some()) {
+            return false;
         }
         let Some(pool) = self.pools.get_mut(&player) else {
             return false;
         };
-        let before = pool.len();
         pool.retain(|h| h.hero != *hero);
-        pool.len() < before
+        true
+    }
+
+    /// Sets the most experience a gain leaves `player`'s hero `hero`, none
+    /// for 0 or less; saying whether it holds that hero.
+    pub(crate) fn set_hero_experience_max(&mut self, player: u32, hero: &Id, most: f32) -> bool {
+        let Some(pooled) = self.pooled_mut(player, hero) else {
+            return false;
+        };
+        pooled.experience_max = (most > 0.0).then_some(most);
+        true
     }
 
     /// Whether `player`'s hero `hero` could lead a company now: it's in the
@@ -355,7 +373,7 @@ impl World {
     pub(crate) fn lose_random_hero(&mut self, player: u32) -> bool {
         let random = |id: &Id| self.rules.heroes.iter().any(|h| h.id == *id && h.random);
         let candidates: Vec<Id> = (self.heroes(player).iter())
-            .filter(|h| random(&h.hero))
+            .filter(|h| h.unit.is_none() && random(&h.hero))
             .map(|h| h.hero.clone())
             .collect();
         if candidates.is_empty() {
@@ -524,6 +542,42 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_hero_gains_what_its_company_does_up_to_its_ceiling_reaching_its_own_levels() {
+        let mut w = led();
+        let levels = |of: &str, at: &[f32]| tgmap::Levels {
+            levels: (at.iter().enumerate())
+                .map(|(n, &required)| tgmap::Level {
+                    required,
+                    property: Id::from(format!("{of}_level_{n}")),
+                })
+                .collect(),
+            fake_value: None,
+        };
+        let company = levels("company", &[0.0, 100.0]);
+        (w.rules.experience_levels).insert(Id::from("company_pikeman"), company);
+        let hero = levels("andyr", &[0.0, 30.0, 60.0]);
+        (w.rules.experience_levels).insert(Id::from("andyr"), hero);
+        let heroic = tgmap::CombatEffect {
+            attack: 5.0,
+            ..Default::default()
+        };
+        (w.rules.combat_effects).insert(Id::from("andyr_level_1"), heroic);
+        w.apply(1, recruit_led("andyr")).unwrap();
+        let u = w.organizations[0].leader_unit().unwrap();
+        w.gain_experience(0, 40.0);
+        let andyr = w.pooled(1, &Id::from("andyr")).unwrap();
+        assert_eq!((andyr.experience, andyr.level), (40.0, 1));
+        assert_eq!(w.organizations[0].level, 0);
+        assert_eq!(w.effect(crate::Target::Unit(u)).attack, 5.0);
+        // A ceiling caps its gains, not its company's.
+        w.set_hero_experience_max(1, &Id::from("andyr"), 45.0);
+        w.gain_experience(0, 40.0);
+        let andyr = w.pooled(1, &Id::from("andyr")).unwrap();
+        assert_eq!((andyr.experience, andyr.level), (45.0, 1));
+        assert_eq!(w.organizations[0].experience, 80.0);
+    }
+
+    #[test]
     fn heroes_join_and_leave_only_companies_in_supply_of_two_or_more() {
         let mut w = led();
         w.apply(1, crate::companies::tests::recruit("company_pikeman"))
@@ -613,7 +667,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_hero_leaves_with_its_company_or_its_side_and_its_captain_returns() {
+    fn a_hero_leaves_with_its_company() {
         let mut w = led();
         let r = grown(&mut w);
         w.apply(1, attach(r)).unwrap();
@@ -625,11 +679,20 @@ pub(crate) mod tests {
         assert_eq!(w.heroes(1)[0].unit, None);
         assert!(w.heroes(1)[0].health < 0.27);
         assert!(!w.heroes(1)[0].fallen);
-        let other = grown(&mut w);
-        w.apply(1, attach(other)).unwrap();
-        assert!(w.lose_hero(1, &Id::from("andyr")));
-        assert_eq!(captain(&w, other).template.as_str(), "captain");
-        assert!(captain(&w, other).awaited);
+    }
+
+    #[test]
+    fn a_hero_leading_a_company_is_not_taken_from_its_side() {
+        let mut w = led();
+        let r = grown(&mut w);
+        w.apply(1, attach(r)).unwrap();
+        assert!(!w.lose_hero(1, &Id::from("andyr")));
+        assert!(!w.lose_random_hero(1));
+        assert_eq!(captain(&w, r).template.as_str(), "andyr");
+        w.apply(1, crate::Command::DetachHero { organization: r })
+            .unwrap();
+        assert!(w.lose_random_hero(1));
+        assert!(w.heroes(1).is_empty());
     }
 
     #[test]
