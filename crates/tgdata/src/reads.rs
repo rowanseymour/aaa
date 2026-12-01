@@ -177,4 +177,11 @@ mod tests {
         assert_eq!(read("ids"), tgi::Count { read: 1, unread: 0 });
         assert_eq!(read("category"), tgi::Count { read: 1, unread: 0 });
     }
+
+    #[test]
+    fn team_commands_are_read_as_actor_commands() {
+        let parsed = tgi::parse("[TeamCommand]\n{\nIDS = team_attack\n}\n");
+        let block = parsed.root.blocks().next().unwrap();
+        assert!(decode::<defs::ActorCommand>(block, None).is_ok());
+    }
 }
