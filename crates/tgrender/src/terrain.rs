@@ -191,7 +191,8 @@ pub fn prepare(game: &GameData, ground: &Ground, terrain: &Terrain, fade: f32) -
         .into_iter()
         .filter_map(|(t, n)| {
             let name = Id::from(terrain.names[t as usize].as_str());
-            let v = variations.get(&name).filter(|v| v.water.is_some())?;
+            let v = (variations.get(&name))
+                .filter(|v| v.water.as_ref().is_some_and(|w| !w.is_empty()))?;
             Some((n, t, v))
         })
         .max_by_key(|&(n, t, _)| (n, t))

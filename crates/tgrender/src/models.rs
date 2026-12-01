@@ -1102,15 +1102,15 @@ impl Models {
         // Each look's clips under its name, so they can't be taken for
         // another's.
         let in_looks = looks.iter().flat_map(|(look, l)| {
-            let kfs = (l
+            let clips = (l
                 .idle
                 .into_iter()
                 .chain(l.moving)
                 .chain(l.once.iter().copied()))
-            .map(|a| a.kf.clone());
-            std::iter::once(format!("look {look}")).chain(kfs)
+            .map(clip_key);
+            std::iter::once(format!("look {look}")).chain(clips)
         });
-        let own = (plays.idle.into_iter().chain(plays.moving).chain(once)).map(|a| a.kf.clone());
+        let own = (plays.idle.into_iter().chain(plays.moving).chain(once)).map(clip_key);
         let key = ModelKey::playing(path, own.chain(in_looks), view);
         if let Some(model) = self.models.get(&key) {
             return model.clone();
@@ -1250,13 +1250,26 @@ fn reflecting(
     copy
 }
 
+/// An animation as a rig plays it: templates sharing a `.kf` can time it
+/// differently or know it by other ids.
+fn clip_key(a: &tgdata::Animation) -> String {
+    let walk = a.walk_distance.map(f32::to_bits);
+    format!(
+        "{:?} {} {} {} {walk:?}",
+        a.kind,
+        a.ids,
+        a.kf,
+        a.length.to_bits()
+    )
+}
+
 /// What a model is loaded once for: the same file is another model when
 /// it plays other clips or finds its textures elsewhere.
 #[derive(PartialEq, Eq, Hash)]
 struct ModelKey {
     path: String,
-    /// The `.kf` files it plays, or none if it plays its own nodes'
-    /// animation.
+    /// The clips it plays, by [`clip_key`], or none if it plays its own
+    /// nodes' animation.
     clips: Option<Vec<String>>,
     lookup: Lookup,
 }
