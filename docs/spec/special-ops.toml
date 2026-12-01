@@ -579,7 +579,7 @@ text = '''What's summoned belongs to the side that used the operation. It costs 
 [[topic.rule]]
 id = "summon-placement"
 tags = ["code"]
-text = '''It's placed at the centre (a summon given on a thing goes to that thing's position), facing the map's default direction (0, −1).'''
+text = '''It's placed at the aimed point, facing the map's default direction (0, −1). It keeps that facing wherever the search below moves it, and its shape is tested for room at that facing.'''
 
 [[topic.rule]]
 id = "ethereal-placement"
@@ -602,7 +602,7 @@ tags = ["code", "guess"]
 text = '''
 A regiment (Maskirovka's and Panzer Hohle's decoys) isn't looked for as a whole and needn't find room for its whole formation:
 - its position is where its leader fits: the point, else the same rings, 10 of them, spaced by the leader's own blocking radius (at least a quarter tile), each first spot straight out in (0, −1) and turning as above. No spot means the summon fails (below);
-- the regiment faces (0, −1), and each other member is placed as a lost member's replacement is ([supply](supply.toml#what-supply-gives)): out of a nearby friendly building that recruits its kind, if there is one, otherwise at its own place in the formation, or failing that the nearest clear spot to it, out to 10 rings spaced by its own blocking radius;
+- the regiment and its leader face (0, −1) wherever the leader ends up. Each other member is placed as a lost member's replacement is ([supply](supply.toml#what-supply-gives)): out of a nearby friendly building that recruits its kind, if there is one, otherwise at its own place in the formation, or failing that the nearest clear spot to it, out to 10 rings spaced by its own blocking radius, each first spot straight out in the regiment's facing. A member placed in the formation or a clear spot faces the regiment's way, (0, −1);
 - a member that finds no room isn't made. The regiment then refills that place as it would a lost member.
 '''
 
