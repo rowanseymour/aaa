@@ -48,6 +48,7 @@ pub fn card_order(sim: &tgsim::World, player: Option<u32>, r: usize) -> Option<C
     let run = tgsim::Command::Run {
         organization: r,
         to: [0.0; 2],
+        facing: None,
     };
     if sim.check(player, &run).is_ok() {
         Some(CardOrder::Run)

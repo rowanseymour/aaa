@@ -408,6 +408,7 @@ fn recover_order(planner: &mut Planner, picture: &Picture, r: usize) -> Option<C
             (!headed || fought).then_some(Command::Run {
                 organization: r,
                 to,
+                facing: None,
             })
         }
         None if fought => Some(Command::Rout { organization: r }),
@@ -562,6 +563,7 @@ fn retreats(planner: &mut Planner, world: &World, player: u32, fighting: &[usize
             let run = to.map(|to| Command::Run {
                 organization: r,
                 to,
+                facing: None,
             });
             orders.extend(run.filter(|c| world.check(player, c).is_ok()));
         }

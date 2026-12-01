@@ -206,6 +206,14 @@ impl GameData {
         self.uvar(|v| v.ui_group_floater_is_open).unwrap_or(false)
     }
 
+    /// The command, by id, that Alt + right click gives in place of a
+    /// plain right click's choice, and whether the two clicks swap.
+    pub fn alt_right_click(&self) -> (Option<Id>, bool) {
+        let command = crate::not_null(self.uvar(|v| v.hotkey_alt_right_click_command.clone()));
+        let swap = self.uvar(|v| v.swap_right_click_with_alt_right_click);
+        (command, swap.unwrap_or(false))
+    }
+
     /// What colours a figure or option that's no good, such as a shortfall.
     pub fn invalid_colour(&self) -> Option<[f32; 3]> {
         self.uvar(|v| v.ui_color_option_invalid)

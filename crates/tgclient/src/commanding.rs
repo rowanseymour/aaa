@@ -234,13 +234,20 @@ pub(crate) fn queuing(keys: &ButtonInput<KeyCode>) -> bool {
     ])
 }
 
+/// Whether Alt is held: a right click then gives only the one command the
+/// data names for it.
+pub(crate) fn alt(keys: &ButtonInput<KeyCode>) -> bool {
+    keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight])
+}
+
 /// Right click sends the selected organizations where it points, each keeping
 /// its place relative to the rest, or after the enemy organization it's on,
 /// those that can't fight it going there instead; with Shift or Ctrl held,
 /// after what they've been told already. On the ground, the move waits for
 /// the button to be let go, facing along any drag ([`crate::facing`]).
 /// With a building that commissions selected, it sets its rally point
-/// there.
+/// there. A click narrowed to one command, by Alt or the swap setting, is
+/// [`actions::narrowed_right_click`]'s.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn command(
     (buttons, keys): (Res<ButtonInput<MouseButton>>, Res<ButtonInput<KeyCode>>),
@@ -248,7 +255,7 @@ pub(crate) fn command(
     loaded: Res<Loaded>,
     local: Res<Local>,
     focus: Res<Focus>,
-    looks: Res<waypoints::Looks>,
+    (looks, menus): (Res<waypoints::Looks>, Res<actions::Looks>),
     sim: Res<Sim>,
     mut orders: ResMut<Orders>,
     (selected, chosen): (Res<Selected>, Res<SelectedBuilding>),
@@ -265,6 +272,7 @@ pub(crate) fn command(
     // Others' things take no orders.
     if !buttons.just_pressed(MouseButton::Right)
         || !selection::commanded(&sim.0, local.0, &selected.0, chosen.0)
+        || menus.narrowed(alt(&keys)).is_some()
     {
         return;
     }
@@ -295,56 +303,69 @@ pub(crate) fn command(
     acknowledge(&sim.0, &mut sounds, &time, player, &selected.0);
     orders.queue(queuing(&keys));
     groups.gather(&mut orders, player, &selected.0);
-    let mut moving = selected.0.clone();
-    // A flare is moved onto, following what it's on, until it goes.
-    if let Focus::Flare(id) = *focus
-        && let Some(flare) = sim.0.flare(id)
-    {
-        let point = sim.0.flare_position(flare);
-        let (_, rest) = give_each(&sim.0, &mut orders, player, &moving, |r| {
-            tgsim::Command::MoveOntoFlare {
-                organization: r,
-                flare: id,
-            }
-        });
-        moving = rest;
-        let together = (actions::Aim::Move, looks.together(actions::Aim::Move));
-        send(
-            &sim.0,
-            &mut orders,
-            player,
-            &moving,
-            (point, None),
-            together,
-            ground.size(),
-        );
-        return;
-    }
-    if let Some(e) = enemy_organization(&sim.0, player, *focus) {
-        let (_, rest) = pursue(&sim.0, &mut orders, player, &selected.0, e);
-        moving = rest;
-    }
-    // What can't be attacked there is repaired, by those that can, or
-    // else moved onto.
-    if let Some(piece) = focus.piece() {
-        let (_, rest) = give_each(&sim.0, &mut orders, player, &moving, |r| {
-            tgsim::Command::Repair {
-                organization: r,
-                piece,
-            }
-        });
-        let (_, rest) = approach(&sim.0, &mut orders, player, &rest, piece);
-        moving = rest;
-    }
+    let (moving, point) = onto(
+        &sim.0,
+        &mut orders,
+        player,
+        &selected.0,
+        *focus,
+        point,
+        true,
+    );
+    let aim = actions::Aim::Move;
+    let together = (aim, looks.together(aim));
     send(
         &sim.0,
         &mut orders,
         player,
         &moving,
         (point, None),
-        (actions::Aim::Move, looks.together(actions::Aim::Move)),
+        together,
         ground.size(),
     );
+}
+
+/// Moves organizations onto what's at `focus`: a flare, following what
+/// it's on until it goes, or after the enemy organization it's on, or onto
+/// any other thing, those that can `repair` it repairing it instead.
+/// Returns those left to go to a place, and the place: the flare's, or
+/// else `point`.
+pub(crate) fn onto(
+    sim: &World,
+    orders: &mut Orders,
+    player: u32,
+    organizations: &[usize],
+    focus: Focus,
+    point: [f32; 2],
+    repair: bool,
+) -> (Vec<usize>, [f32; 2]) {
+    if let Focus::Flare(id) = focus
+        && let Some(flare) = sim.flare(id)
+    {
+        let (_, rest) = give_each(sim, orders, player, organizations, |r| {
+            tgsim::Command::MoveOntoFlare {
+                organization: r,
+                flare: id,
+            }
+        });
+        return (rest, sim.flare_position(flare));
+    }
+    let mut moving = organizations.to_vec();
+    if let Some(e) = enemy_organization(sim, player, focus) {
+        (_, moving) = pursue(sim, orders, player, organizations, e);
+    }
+    // What can't be attacked there is repaired, by those that can, or
+    // else moved onto.
+    if let Some(piece) = focus.piece() {
+        if repair {
+            (_, moving) = give_each(sim, orders, player, &moving, |r| tgsim::Command::Repair {
+                organization: r,
+                piece,
+            });
+        }
+        (_, moving) = approach(sim, orders, player, &moving, piece);
+    }
+    (moving, point)
 }
 
 /// The enemy organization of `player`'s that `focus` is on, if it's one.
@@ -464,8 +485,8 @@ pub(crate) fn spread(
 
 /// Gives organizations an order at a point, each keeping its place relative to
 /// the rest within a map `size` across, unless they all go `together` to
-/// the point itself, as a group's do; a move or guard turns to `facing`
-/// once there.
+/// the point itself, as a group's do; an order that takes a facing turns
+/// to `facing` once there.
 pub(crate) fn send(
     sim: &World,
     orders: &mut Orders,
@@ -494,7 +515,11 @@ pub(crate) fn send(
                 organization,
                 target: tgsim::Shelled::Place(to),
             },
-            actions::Aim::Run => tgsim::Command::Run { organization, to },
+            actions::Aim::Run => tgsim::Command::Run {
+                organization,
+                to,
+                facing,
+            },
             actions::Aim::Guard => tgsim::Command::Guard {
                 organization,
                 to,
@@ -532,11 +557,10 @@ pub(crate) fn choose_formation(
         KeyCode::Digit9,
     ];
     // The digits alone are the control groups'.
-    let alt = keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
     let (Some(f), Some(player), true) = (
         KEYS.iter().position(|&k| keys.just_pressed(k)),
         local.0,
-        alt,
+        alt(&keys),
     ) else {
         return;
     };
@@ -548,6 +572,26 @@ pub(crate) fn choose_formation(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn moving_onto_an_enemy_goes_after_it_and_onto_the_ground_leaves_a_place() {
+        let sim = crate::orders::testing::fresh();
+        let mut orders = Orders::hosting(Default::default(), sim.clone(), Some(1), "Player");
+        let point = [30.0, 30.0];
+        let (rest, at) = onto(
+            &sim,
+            &mut orders,
+            1,
+            &[0],
+            Focus::Organization(1),
+            point,
+            false,
+        );
+        assert!(rest.is_empty(), "it pursues");
+        assert_eq!(at, point);
+        let (rest, at) = onto(&sim, &mut orders, 1, &[0], Focus::Nothing, point, false);
+        assert_eq!((rest, at), (vec![0], point));
+    }
 
     #[test]
     fn organizations_spread_round_a_point_as_they_stand_round_their_centre() {

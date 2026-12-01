@@ -354,7 +354,11 @@ pub(crate) fn order(world: &mut World, args: &[&str], aim: Aim) -> Reply {
             organization,
             target: tgsim::Shelled::Place(to),
         },
-        Aim::Run => tgsim::Command::Run { organization, to },
+        Aim::Run => tgsim::Command::Run {
+            organization,
+            to,
+            facing: None,
+        },
         Aim::Guard => tgsim::Command::Guard {
             organization,
             to,

@@ -157,6 +157,10 @@ pub struct Looks {
     /// For a place none of the selection can bombard.
     pub(crate) no_bombard: String,
     pub(crate) has: GameHas,
+    /// The command the data names for Alt + right click, as
+    /// [`Looks::narrowed`] gives it, and whether the two clicks swap.
+    narrowed: Option<Option<usize>>,
+    swap_right_clicks: bool,
     /// What each of the map's building templates commissions, in its
     /// buttons' order.
     menus: HashMap<String, Vec<Recruit>>,
@@ -296,11 +300,24 @@ impl Looks {
         self.sources.get(&icon.id()).map(String::as_str)
     }
 
+    /// The command a right click, with Alt held or not, is narrowed to: its
+    /// place in [`ORDERS`], or `None` for one the grid has no order for.
+    /// `None` for the full choice.
+    pub(crate) fn narrowed(&self, alt: bool) -> Option<Option<usize>> {
+        narrowing(self.narrowed, self.swap_right_clicks, alt)
+    }
+
     /// The name of the order that aims `aim`.
     pub fn order(&self, aim: Aim) -> &str {
         let i = ORDERS.iter().position(|(_, g)| *g == Some(Give::Aim(aim)));
         i.map_or("", |i| self.orders[i].1.name.as_str())
     }
+}
+
+/// Whether a right click is narrowed to the command the data names:
+/// Alt narrows it, or with the clicks swapped its absence does.
+fn narrowing(named: Option<Option<usize>>, swap: bool, alt: bool) -> Option<Option<usize>> {
+    named.filter(|_| alt != swap)
 }
 
 /// Loads how each command looks and what each building offers, for
@@ -328,6 +345,9 @@ pub fn setup(
         .map(|c| (c.ids.clone(), c))
         .collect();
     let has = GameHas::of(sim.0.rules(), &commands_by_id);
+    let (alt, swap_right_clicks) = game.alt_right_click();
+    let narrowed = (alt.filter(|id| commands_by_id.contains_key(id)))
+        .map(|id| ORDERS.iter().position(|(o, _)| *o == id.as_str()));
     let mut look_of = |game: &GameData, ids: &str| match commands_by_id.get(&Id::from(ids)) {
         Some(c) => command_look(c, c.icon.as_deref().and_then(|p| image(game, p))),
         None => {
@@ -618,6 +638,8 @@ pub fn setup(
         no_target,
         no_bombard,
         has,
+        narrowed,
+        swap_right_clicks,
         research_requires,
         menus,
         researches,
@@ -698,6 +720,20 @@ pub(crate) fn look_of<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alt_narrows_a_right_click_and_the_swap_turns_it_round() {
+        let run = Some(Some(7));
+        assert_eq!(narrowing(run, false, true), run);
+        assert_eq!(narrowing(run, false, false), None);
+        assert_eq!(narrowing(run, true, false), run);
+        assert_eq!(narrowing(run, true, true), None);
+        // A command the grid has no order for still narrows, to nothing.
+        assert_eq!(narrowing(Some(None), false, true), Some(None));
+        // Naming no command leaves both clicks plain.
+        assert_eq!(narrowing(None, false, true), None);
+        assert_eq!(narrowing(None, true, false), None);
+    }
 
     #[test]
     fn a_refused_recruit_is_told_in_the_games_words() {

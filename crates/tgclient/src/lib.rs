@@ -791,7 +791,7 @@ pub fn run(program: Program) -> ExitCode {
                     focus,
                     (
                         select,
-                        command
+                        (command, actions::narrowed_right_click)
                             .run_if(minimap::pointer_away)
                             .run_if(ui::pointer_away),
                     )

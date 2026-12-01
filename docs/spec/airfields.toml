@@ -47,7 +47,10 @@ text = '''A plane that dies away from home frees its place at once, at no health
 [[topic.rule]]
 id = "grid-commands"
 tags = ["code"]
-text = '''An airfield's Air Attack has a button only while at least its attack group's fewest planes are ready, and Air Recon likewise for its recon group; otherwise there's no button, never a greyed one. One of the two Escort buttons shows whenever the airfield has an escort group. While the airfield is razing itself none of these show.'''
+text = '''
+An airfield's Air Attack has a button only while at least its attack group's fewest planes are ready, and Air Recon likewise for its recon group; otherwise there's no button, never a greyed one. One of the two Escort buttons shows whenever the airfield has an escort group. While the airfield is razing itself none of these show.
+- All three are one-thing commands (`non_group_command = true` on `air_attack`, `air_recon`, `escort_on` and `escort_off`, [commands](commands.toml#whose-commands-show)): they show only while the airfield or carrier is the only thing selected. With two carriers selected, or a carrier with regiments or anything else, none of them has a button and their keys do nothing, whatever each carrier has ready or however its Escort is set; nor does a right click ever give them. So air orders go to one airfield or carrier at a time, and each one ordered pays its own cost.
+'''
 
 [[topic.rule]]
 id = "grid-slots"
