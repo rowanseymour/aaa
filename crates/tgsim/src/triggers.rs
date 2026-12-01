@@ -758,6 +758,26 @@ impl World {
                 self.organizations[r].entrenched.is_some()
             }
             (Thing::Organization(r), "unpacked") => self.organizations[r].unpacked_into.is_some(),
+            (Thing::Organization(r), "targeted") => self.organizations[r].targeted,
+            (Thing::Organization(r), "missing_primary") => {
+                let organization = &self.organizations[r];
+                let primary = organization.primary.and_then(|p| organization.units.get(p));
+                primary.is_some_and(|&u| !self.units[u].alive())
+            }
+            (Thing::Unit(u), "under_siege") => self.units[u].besieged.is_some(),
+            (Thing::Unit(u), "falling") => self.units[u].descent.is_some(),
+            (Thing::Building(b), "under_siege") => self.buildings[b].besieged.is_some(),
+            (Thing::Building(b), "disabled") => self.buildings[b].state == State::Disabled,
+            (Thing::Building(b), "structure_packing") => self.buildings[b].packing.is_some(),
+            (Thing::Building(b), "structure_unpacking") => self.buildings[b].unpacking.is_some(),
+            (Thing::Building(b), "structure_researching" | "structure_recruiting") => {
+                let working = self.buildings[b].queue.front().map(|c| &c.work);
+                match working {
+                    Some(crate::Work::Research(_)) => named == "structure_researching",
+                    Some(crate::Work::Raise(_)) => named == "structure_recruiting",
+                    None => false,
+                }
+            }
             (Thing::Building(b), "construction") => self.buildings[b].constructing,
             (Thing::Building(b), "structure_normal") => {
                 let building = &self.buildings[b];
@@ -2595,6 +2615,31 @@ mod tests {
         let regiment = crate::targets::Thing::Organization(0);
         assert!(w.in_trigger_state(regiment, doing.unwrap() as u32));
         assert!(!w.in_trigger_state(regiment, 17));
+    }
+
+    #[test]
+    fn buildings_and_units_have_their_own_states() {
+        let number = |name: &str| super::STATES.iter().position(|&s| s == name).unwrap() as u32;
+        let mut w = crate::testing::headquarters();
+        let hq = Thing::Building(0);
+        assert!(w.in_trigger_state(hq, number("structure_normal")));
+        for state in ["under_siege", "disabled", "structure_packing", "structure_recruiting"] {
+            assert!(!w.in_trigger_state(hq, number(state)), "{state}");
+        }
+        w.buildings[0].besieged = Some(w.ticks);
+        w.buildings[0].packing = Some((w.ticks, w.ticks + 10));
+        assert!(w.in_trigger_state(hq, number("under_siege")));
+        assert!(w.in_trigger_state(hq, number("structure_packing")));
+        w.buildings[0].state = crate::State::Disabled;
+        assert!(w.in_trigger_state(hq, number("disabled")));
+        let mut w = veterans();
+        let unit = Thing::Unit(0);
+        assert!(!w.in_trigger_state(unit, number("under_siege")));
+        w.units[0].besieged = Some(w.ticks);
+        assert!(w.in_trigger_state(unit, number("under_siege")));
+        let regiment = Thing::Organization(0);
+        w.organizations[0].targeted = true;
+        assert!(w.in_trigger_state(regiment, number("targeted")));
     }
 
     #[test]
