@@ -241,6 +241,7 @@ const HANDLED: &[&str] = &[
     "kingdom_recruits_actor",
     "actor_is_dead",
     "actor_owned_by_kingdom",
+    "actor_is_type_actor_data",
     "actor_comparison_life",
     "actor_comparison_morale",
     "actor_has_state",
@@ -599,6 +600,10 @@ impl World {
                 (Some(t), Some(k)) => self.thing_owner(t) == Some(k),
                 _ => false,
             },
+            "actor_is_type_actor_data" => match (thing(self), template(p.get(1))) {
+                (Some(t), Some(Some(template))) => self.template_of(t) == &template,
+                _ => false,
+            },
             "actor_comparison_life" | "actor_comparison_morale" => {
                 let life = c.name == "actor_comparison_life";
                 let Some(t) = thing(self) else {
@@ -686,6 +691,16 @@ impl World {
                 kingdom(self, 0).is_some_and(|k| !self.settlements.iter().any(|s| s.owner == k))
             }
             _ => false,
+        }
+    }
+
+    /// The template `t` was made from.
+    fn template_of(&self, t: Thing) -> &Id {
+        match t {
+            Thing::Organization(r) => &self.organizations[r].template,
+            Thing::Unit(u) => &self.units[u].template,
+            Thing::Building(b) => &self.buildings[b].template,
+            Thing::Prop(p) => &self.props[p].template,
         }
     }
 
@@ -795,7 +810,7 @@ impl World {
                 }
             }
             "kingdom_gains_technology" => {
-                let t = technology(p.get(1))?;
+                let t = self.property(p.get(1))?;
                 let all = p.first().is_some_and(|p| p.source == "mi_kingdom_all");
                 let kingdoms: Vec<u32> = match all {
                     true => tgmap::sides(&self.sides.players).map(|k| k.id).collect(),
@@ -807,17 +822,17 @@ impl World {
                 !kingdoms.is_empty()
             }
             "kingdom_loses_technology" => {
-                let (k, t) = (self.kingdom(p.first())?, technology(p.get(1))?);
+                let (k, t) = (self.kingdom(p.first())?, self.property(p.get(1))?);
                 self.lose_given(k, &t);
                 true
             }
             "actor_gains_technology" => {
-                let (t, tech) = (self.thing(p.first())?, technology(p.get(1))?);
+                let (t, tech) = (self.thing(p.first())?, self.property(p.get(1))?);
                 self.gain_own(t, tech);
                 true
             }
             "actor_loses_technology" => {
-                let (t, tech) = (self.thing(p.first())?, technology(p.get(1))?);
+                let (t, tech) = (self.thing(p.first())?, self.property(p.get(1))?);
                 if !self.lose_own(t, &tech) {
                     log::debug!("{t:?} has no copy of {tech} a trigger can take");
                 }
@@ -875,7 +890,7 @@ impl World {
                 true
             }
             "global_set_sun_colors" => {
-                let sun = name(p.first()).filter(|sun| !sun.is_empty())?;
+                let sun = name(p.first()).filter(|&sun| self.rules.suns.contains(&Id::from(sun)))?;
                 self.triggers.suns.push(SunChange {
                     sun: Id::from(sun),
                     at: self.ticks,
@@ -974,11 +989,14 @@ impl World {
                 let command = name(p.first()).filter(|c| !c.is_empty())?;
                 let on = int(p.get(1))?;
                 let command = command.to_lowercase();
+                // Stopping fails for what wasn't listened for.
                 match on != 0 {
-                    true => self.triggers.listening.insert(command),
+                    true => {
+                        self.triggers.listening.insert(command);
+                        true
+                    }
                     false => self.triggers.listening.remove(&command),
-                };
-                true
+                }
             }
             "actor_transfer_control_to_kingdom" => {
                 let (t, k) = (self.thing(p.first())?, self.kingdom(p.get(1))?);
@@ -1046,6 +1064,11 @@ impl World {
             _ => false,
         };
         done.then_some(())
+    }
+
+    /// The property a parameter names, of those the game defines.
+    fn property(&self, p: Option<&Parameter>) -> Option<Id> {
+        technology(p).filter(|t| self.rules.properties.contains_key(t))
     }
 
     /// Gives a side the map's objective `name`, active.
@@ -1651,6 +1674,7 @@ mod tests {
         let lose = trigger(2, true, false, vec![has(1), has(2)], once);
         let last = trigger(3, true, false, vec![after(1)], vec![loses(kingdom(1))]);
         let mut w = with(pool(), vec![start, lose, last], &[("n", 0.0)]);
+        w.rules.properties.insert(Id::from("radar"), true);
         w.grant(2, Id::from("radar"));
         w.sides.players[2].barred.push(Id::from("radar"));
         w.tick();
@@ -1671,6 +1695,38 @@ mod tests {
         run(&mut w, 1.0);
         assert!(!w.holds(1, &Id::from("radar")));
         assert_eq!(told(&w, true), 1);
+    }
+
+    #[test]
+    fn a_condition_tests_what_template_a_thing_is() {
+        let is = |t: &str| {
+            let template = parameter("ma_actor_data", "mi_actor_data_named", Value::String(t.into()));
+            element("actor_is_type_actor_data", vec![actor_id(1), template])
+        };
+        let mut w = foes();
+        assert_eq!(w.organizations[0].id, 1);
+        let squad = w.organizations[0].template.to_string();
+        assert!(w.condition_holds(0, &is(&squad)));
+        assert!(!w.condition_holds(0, &is("ger_depot_oil")));
+    }
+
+    #[test]
+    fn technologies_must_name_a_property_and_restrictions_bar_only_technologies() {
+        let gains = |t: &str| element("kingdom_gains_technology", vec![kingdom(1), tech(t)]);
+        let mut w = with(pool(), vec![], &[]);
+        w.rules.properties.insert(Id::from("radar"), true);
+        w.rules.properties.insert(Id::from("veteran"), false);
+        let barred = &mut w.sides.players[0].barred;
+        barred.extend([Id::from("radar"), Id::from("veteran")]);
+        assert!(w.carry_out(&gains("nothing")).is_none());
+        assert!(!w.holds(1, &Id::from("nothing")));
+        // Barred, but carried out.
+        assert!(w.carry_out(&gains("radar")).is_some());
+        assert!(!w.holds(1, &Id::from("radar")));
+        assert!(w.carry_out(&gains("veteran")).is_some());
+        assert!(w.holds(1, &Id::from("veteran")));
+        let actor = element("actor_gains_technology", vec![actor_id(1), tech("nothing")]);
+        assert!(w.carry_out(&actor).is_none());
     }
 
     #[test]
@@ -1739,6 +1795,11 @@ mod tests {
             vec![trigger(1, true, false, vec![after(1)], vec![set])],
             &[],
         );
+        w.rules.suns.insert(Id::from("sun_night"));
+        // One naming no definition fails.
+        let dawn = parameter("ma_sun", "mi_sun", Value::String("sun_dawn".into()));
+        let unknown = element("global_set_sun_colors", vec![dawn, int(1)]);
+        assert!(w.carry_out(&unknown).is_none());
         run(&mut w, 0.5);
         assert!(w.triggers.suns.is_empty());
         run(&mut w, 1.0);
@@ -2009,6 +2070,9 @@ mod tests {
         for t in templates {
             w.rules.kinds.insert(t, tgmap::Kind::default());
         }
+        for t in ["radar", "armoured"] {
+            w.rules.properties.insert(Id::from(t), true);
+        }
         (w.rules.property_requires).insert(Id::from("armoured"), vec![Id::from("tank")]);
         // Each property bears once on a member, its regiment's copies and
         // its side's grant together.
@@ -2073,6 +2137,9 @@ mod tests {
             .collect();
         for t in templates {
             w.rules.kinds.insert(t, tgmap::Kind::default());
+        }
+        for t in ["radar", "armoured"] {
+            w.rules.properties.insert(Id::from(t), true);
         }
         let sharp = tgmap::CombatEffect {
             attack: 5.0,
@@ -2742,6 +2809,11 @@ mod tests {
         assert!(late.is_err());
         w.tick();
         assert_eq!(count(&w, "moves"), 1.0);
+        let stop = element(
+            "effect_ui_script_listen",
+            vec![command("ActorCommand move"), boolean(0)],
+        );
+        assert!(w.carry_out(&stop).is_none());
     }
 
     /// Two regiments of player 1's, ids 1 and 3 with units 2 and 4, at
