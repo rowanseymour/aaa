@@ -264,6 +264,7 @@ pub(crate) fn setup(
     // The letters are the game's hotkeys.
     let cam = RtsCamera {
         letter_keys: false,
+        planes: game.camera_planes(),
         ..cam
     };
     let camera = camera::spawn(&mut commands, cam);
