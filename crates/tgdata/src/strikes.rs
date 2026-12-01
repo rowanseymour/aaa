@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use crate::supply::is;
+use crate::supply::{duration, is};
 use crate::{Damage, Flight, GameData, Id, Targets, defs};
 
 /// A special operation that does damage round where it lands, as Carpet
@@ -57,6 +57,7 @@ pub(crate) fn strike(
     a: &defs::AbilityDefinition,
     flights: &HashMap<Id, Flight>,
     lookouts: &HashMap<Id, Lookout>,
+    properties: &HashMap<Id, defs::Property>,
 ) -> Option<Strike> {
     let mains: Vec<&defs::Effect> = (a.effect.iter())
         .filter(|e| is(&e.kind, "MAIN_DAMAGE"))
@@ -85,7 +86,7 @@ pub(crate) fn strike(
         let p = e.enchantment_property.as_ref()?;
         Some(Affliction {
             property: p.ids.clone()?,
-            seconds: p.duration.unwrap_or(0.0),
+            seconds: duration(p, properties),
             kind: p.enchantment_type.clone(),
         })
     });
@@ -157,7 +158,7 @@ mod tests {
             looks: 5,
         };
         let lookouts = HashMap::from([(Id::from("eye"), eye)]);
-        let s = strike(&bomb, &flights, &lookouts).unwrap();
+        let s = strike(&bomb, &flights, &lookouts, &HashMap::new()).unwrap();
         let explosive = |amount| Damage {
             kind: Id::from("explosive"),
             amount,
@@ -170,15 +171,21 @@ mod tests {
         // Without a projectile it lands at once; without damage it's none.
         let mut now = bomb.clone();
         now.projectile_ids = None;
-        assert_eq!(strike(&now, &flights, &lookouts).unwrap().delay, 0.0);
+        assert_eq!(
+            strike(&now, &flights, &lookouts, &HashMap::new())
+                .unwrap()
+                .delay,
+            0.0
+        );
         let fear = definition("[AbilityDefinition]\n{\n\tIDS = fear\n}\n");
-        assert_eq!(strike(&fear, &flights, &lookouts), None);
+        assert_eq!(strike(&fear, &flights, &lookouts, &HashMap::new()), None);
     }
 
     #[test]
     fn only_damage_on_all_round_an_area_is_a_strike() {
         let none = (HashMap::new(), HashMap::new());
-        let strikes = |text: &str| strike(&definition(text), &none.0, &none.1).is_some();
+        let strikes =
+            |text: &str| strike(&definition(text), &none.0, &none.1, &HashMap::new()).is_some();
         let main = "\t[Effect]\n\t{\n\t\ttype = MAIN_DAMAGE\n\t\tdamage_type_IDS = flame\n\t\tamount = 9\n";
         // Damage on one thing, with no area, as Industrial Sabotage's.
         assert!(!strikes(&format!(
@@ -208,7 +215,7 @@ mod tests {
              \t\t\t[Modifier]\n\t\t\t{\n\t\t\t\ttype = PERIODIC_DAMAGE\n\
              \t\t\t\tdamage_type = flame\n\t\t\t\tamount = 15\n\t\t\t}\n\t\t}\n\t}\n}\n",
         );
-        let s = strike(&bomb, &HashMap::new(), &HashMap::new()).unwrap();
+        let s = strike(&bomb, &HashMap::new(), &HashMap::new(), &HashMap::new()).unwrap();
         let radiation = Affliction {
             property: Id::from("radiation"),
             seconds: 10.0,

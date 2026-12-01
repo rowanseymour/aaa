@@ -479,7 +479,7 @@ fn audio(
 /// The archive path of a file an [`Audio`] names: from the root where it
 /// starts with a `/`, else from `Audio/`.
 fn audio_path(file: &str) -> String {
-    crate::beside("Audio/", &file.replace('\\', "/"))
+    crate::beside("Audio/", file)
 }
 
 /// The files of an audio file list, which `NULL` leaves empty.

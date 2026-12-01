@@ -80,10 +80,7 @@ impl<'a> Templates<'a> {
                 out.push(None);
                 continue;
             }
-            let only_templates = root
-                .blocks()
-                .all(|b| b.kind().is_some_and(|k| k.eq_ignore_ascii_case("Template")));
-            if only_templates && !by_name.is_empty() {
+            if Self::shared_by(root) && !by_name.is_empty() {
                 let mut grown = (*shared).clone();
                 grown.extend(by_name.iter().map(|(k, v)| (k.clone(), *v)));
                 shared = Arc::new(grown);
@@ -95,6 +92,13 @@ impl<'a> Templates<'a> {
             }));
         }
         out
+    }
+
+    /// Whether a file's templates are seen by the files after it: it holds
+    /// templates and nothing else.
+    pub fn shared_by(root: &Block) -> bool {
+        let template = |b: &Block| b.kind().is_some_and(|k| k.eq_ignore_ascii_case("Template"));
+        root.blocks().next().is_some() && root.blocks().all(template)
     }
 
     /// A template by name, case-insensitive.

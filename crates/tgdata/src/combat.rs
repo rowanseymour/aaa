@@ -564,7 +564,7 @@ pub(crate) fn conform(thing: &defs::Thing) -> Option<Shape> {
 
 fn blocking_shape(thing: &defs::Thing) -> Shape {
     let kind = thing.sized(|s| s.blocking_shape.as_deref());
-    shape(thing, kind, |s| s.blocking_radius, 0.2)
+    shape(thing, kind, &SHARED_SIZES, |s| s.blocking_radius, 0.2)
 }
 
 /// The soft shape, which where the template leaves it `null` takes the
@@ -572,7 +572,7 @@ fn blocking_shape(thing: &defs::Thing) -> Shape {
 pub(crate) fn soft_shape(thing: &defs::Thing) -> Shape {
     let kind = (thing.sized(|s| s.soft_shape.as_deref()).and_then(named))
         .or_else(|| thing.sized(|s| s.blocking_shape.as_deref()));
-    shape(thing, kind, |s| s.soft_radius, 0.5)
+    shape(thing, kind, &SHARED_SIZES, |s| s.soft_radius, 0.5)
 }
 
 /// The target shape, which where the template leaves it `null` is the
@@ -580,7 +580,7 @@ pub(crate) fn soft_shape(thing: &defs::Thing) -> Shape {
 fn target_shape(thing: &defs::Thing) -> Shape {
     let size = |f: fn(&defs::Size) -> Option<&str>| thing.sized(f);
     match size(|s| s.target_shape.as_deref()).and_then(named) {
-        Some(kind) => shape(thing, Some(kind), |s| s.target_radius, 0.5),
+        Some(kind) => shape(thing, Some(kind), &TARGET_SIZES, |s| s.target_radius, 0.5),
         None => soft_shape(thing),
     }
 }
@@ -594,11 +594,33 @@ fn target_kind(thing: &defs::Thing) -> Option<&str> {
         .map(str::trim)
 }
 
-/// A shape of the template's `[Size]`, which its shapes share all but the
-/// radius of, `default` where it sets none.
+/// The `[Size]` fields that size a square or a rectangle.
+struct SideSizes {
+    square: fn(&defs::Size) -> Option<f32>,
+    width: fn(&defs::Size) -> Option<f32>,
+    height: fn(&defs::Size) -> Option<f32>,
+}
+
+/// The sides the blocking and soft shapes share.
+const SHARED_SIZES: SideSizes = SideSizes {
+    square: |s| s.square_size,
+    width: |s| s.rect_width,
+    height: |s| s.rect_height,
+};
+
+/// The target shape's own sides.
+const TARGET_SIZES: SideSizes = SideSizes {
+    square: |s| s.target_square_size,
+    width: |s| s.target_rect_width,
+    height: |s| s.target_rect_height,
+};
+
+/// A shape of the template's `[Size]`, a circle `default` in radius where it
+/// sets none.
 fn shape(
     thing: &defs::Thing,
     kind: Option<&str>,
+    sides: &SideSizes,
     radius: fn(&defs::Size) -> Option<f32>,
     default: f32,
 ) -> Shape {
@@ -606,15 +628,15 @@ fn shape(
     match kind.unwrap_or("CIRCLE").to_ascii_uppercase().as_str() {
         "POINT" => Shape::Point,
         "SQUARE" => {
-            let side = size(|s| s.square_size).unwrap_or(4.0);
+            let side = size(sides.square).unwrap_or(4.0);
             Shape::Rect {
                 width: side,
                 height: side,
             }
         }
         "RECT" => Shape::Rect {
-            width: size(|s| s.rect_width).unwrap_or(4.0),
-            height: size(|s| s.rect_height).unwrap_or(4.0),
+            width: size(sides.width).unwrap_or(4.0),
+            height: size(sides.height).unwrap_or(4.0),
         },
         _ => Shape::Circle {
             radius: size(radius).unwrap_or(default),
@@ -929,6 +951,21 @@ mod tests {
             target_kind(&templates.deserialize(hut).unwrap()),
             Some("SQUARE")
         );
+    }
+
+    #[test]
+    fn target_shapes_are_sized_by_their_own_sides() {
+        let parsed = tgi::parse(
+            "[Thing]\n{\n\tIDS = battleship\n\t[Size]\n\tblocking_shape = RECT\n\
+             \trect_width = 3\n\trect_height = 5\n\ttarget_shape = RECT\n\
+             \ttarget_rect_width = 4\n\ttarget_rect_height = 16\n}\n",
+        );
+        let templates = tgi::Templates::new([&parsed.root]);
+        let ship = parsed.root.blocks_of("Thing").next().unwrap();
+        let ship: defs::Thing = templates.deserialize(ship).unwrap();
+        let rect = |width, height| Shape::Rect { width, height };
+        assert_eq!(target_shape(&ship), rect(4.0, 16.0));
+        assert_eq!(soft_shape(&ship), rect(3.0, 5.0));
     }
 
     #[test]

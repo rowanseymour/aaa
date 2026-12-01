@@ -273,7 +273,7 @@ impl GameData {
     /// missing from the archive are left out, so a view may have none.
     fn view(&self, file: &str, thing: &defs::Thing, view: &defs::View) -> Option<View> {
         let prefix = view.resource_prefix.as_deref().unwrap_or("");
-        let path = |m: &str| beside(file, &m.replace("%s", prefix).replace('\\', "/"));
+        let path = |m: &str| beside(file, &m.replace("%s", prefix));
         // Aspects take their model, if they don't name one, from templates
         // such as the schema's `%s.nif`.
         let aspects: Vec<String> = view
@@ -382,7 +382,7 @@ impl GameData {
 /// animation's ids.
 fn kf_path(file: &str, prefix: &str, kf: &str, ids: &str) -> String {
     let kf = kf.replacen("%s", prefix, 1).replacen("%s", ids, 1);
-    beside(file, &kf.replace('\\', "/"))
+    beside(file, &kf)
 }
 
 /// The animations a view's normal aspect lists, as a portrait's does, with
@@ -496,19 +496,31 @@ fn join(dir: &str, path: &str) -> String {
     parts.join("/")
 }
 
-/// The id, unless it's the data's word for none.
 /// The archive folders a model's textures are searched for in.
 pub(crate) fn texture_dirs(paths: &[defs::TextureSearchPath]) -> Vec<String> {
     paths
         .iter()
         .filter_map(|b| b.path.as_deref())
-        .map(|p| p.trim_matches('/').to_string())
+        // A value may list several folders, comma-separated.
+        .flat_map(|p| p.split(','))
+        .map(|p| p.trim().trim_matches('/'))
+        .filter(|p| !p.is_empty())
+        .map(str::to_string)
         .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn texture_search_paths_may_list_several_folders() {
+        let path = |p: &str| defs::TextureSearchPath {
+            path: Some(p.into()),
+        };
+        let dirs = texture_dirs(&[path("/Special/Markers,/Shared/Textures"), path("/Units/")]);
+        assert_eq!(dirs, ["Special/Markers", "Shared/Textures", "Units"]);
+    }
 
     #[test]
     fn falls_as_its_falling_model_without_its_animations() {
