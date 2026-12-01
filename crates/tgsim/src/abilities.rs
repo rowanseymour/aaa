@@ -271,10 +271,27 @@ impl World {
     /// aggressive, then other armed ones, then what can be captured or
     /// destroyed, then the rest.
     fn tier(&self, u: usize, t: Target) -> u8 {
+        self.tier_from(self.units[u].organization, t)
+    }
+
+    /// The tier of `enemy` as the organization at `r` sees it: an
+    /// organization's is its highest member's.
+    pub(crate) fn piece_tier(&self, r: usize, enemy: crate::Piece) -> u8 {
+        match enemy {
+            crate::Piece::Organization(e) => (self.survivors(e))
+                .map(|v| self.tier_from(r, Target::Unit(v)))
+                .max()
+                .unwrap_or(0),
+            crate::Piece::Building(b) => self.tier_from(r, Target::Building(b)),
+        }
+    }
+
+    /// [`World::tier`] for the units of the organization at `r`, which
+    /// is the same for each of them.
+    fn tier_from(&self, r: usize, t: Target) -> u8 {
         let Some(f) = self.fighter(t) else {
             return 0;
         };
-        let r = self.units[u].organization;
         let attacked = match (self.organizations[r].order, t) {
             (Order::Pursue(e), t) => self.piece(t) == e,
             _ => false,
