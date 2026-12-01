@@ -179,7 +179,7 @@ impl World {
     /// Whether `t` keeps off enchantments of type `kind` that `player`
     /// gives: one of a side that's neither its own nor an ally, that it's
     /// immune to.
-    fn keeps_off(&self, player: u32, kind: Option<&Id>, t: Thing) -> bool {
+    pub(crate) fn keeps_off(&self, player: u32, kind: Option<&Id>, t: Thing) -> bool {
         let owner = self.thing_owner(t);
         let friendly = owner.is_some_and(|o| self.sides.friendly(player, o));
         !friendly && kind.is_some_and(|k| self.thing_effect(t).immune_to(k))

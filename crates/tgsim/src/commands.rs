@@ -442,21 +442,42 @@ impl World {
         &self,
         player: u32,
         organization: usize,
-        enemy: usize,
+        enemy: Piece,
         unit: Option<usize>,
     ) -> Result<(), Refused> {
         self.may_command(player, organization)?;
-        let member =
-            |u: usize| (self.units.get(u)).is_some_and(|v| v.organization == enemy && v.alive());
+        let member = |u: usize| {
+            (self.units.get(u))
+                .is_some_and(|v| Piece::Organization(v.organization) == enemy && v.alive())
+        };
+        let there = match enemy {
+            Piece::Organization(e) => e < self.organizations.len() && !self.destroyed(e),
+            Piece::Building(b) => (self.buildings.get(b)).is_some_and(|b| b.standing()),
+        };
         if !self.armed(organization)
-            || enemy >= self.organizations.len()
-            || self.destroyed(enemy)
-            || !self.hostile(organization, Piece::Organization(enemy))
+            || self.only_bombards(organization)
+            || !there
+            || !self.hostile(organization, enemy)
             || unit.is_some_and(|u| !member(u))
         {
             return Err(Refused::Unable);
         }
         Ok(())
+    }
+
+    /// Whether the organization at `r` has Move, and as a regiment Guard:
+    /// some member of it isn't fixed, it isn't unpacked or unpacking, and
+    /// it isn't routing or Exhausted.
+    pub fn moves(&self, r: usize) -> bool {
+        self.may_steer(r).is_ok()
+            && !self.unpacking(r)
+            && self.organizations[r].unpacked_into.is_none()
+            && self.survivors(r).any(|u| self.units[u].speed_max > 0.0)
+    }
+
+    /// Whether the organization at `r` has Guard: a regiment that moves.
+    pub fn guards(&self, r: usize) -> bool {
+        !self.lone(r) && self.moves(r)
     }
 
     /// Whether any of an organization's members has something to fire.
@@ -605,7 +626,7 @@ impl World {
         &mut self,
         player: u32,
         organization: usize,
-        enemy: usize,
+        enemy: Piece,
         unit: Option<usize>,
     ) -> Result<(), Refused> {
         self.may_pursue(player, organization, enemy, unit)?;
@@ -697,6 +718,13 @@ impl World {
         piece: Piece,
     ) -> Result<(), Refused> {
         self.may_guard(player, organization, piece)?;
+        // Onto an enemy it can attack, it's an attack, though approached
+        // as a move.
+        if self.may_pursue(player, organization, piece, None).is_ok() {
+            self.order_pursue(player, organization, piece, None)?;
+            self.organizations[organization].onto_enemy = true;
+            return Ok(());
+        }
         let (to, _) = self.near(organization, piece);
         self.advance(player, organization, to, Order::Move, None, None)?;
         self.organizations[organization].follow = Some(piece);

@@ -158,9 +158,20 @@ impl World {
     /// zone of the organization at `r` while staying within its
     /// operational range: one to chase.
     fn slipped(&self, r: usize, e: usize) -> bool {
+        let enemy = Piece::Organization(e);
+        !self.pursued_in_control(r, enemy) && self.within_range(r, enemy)
+    }
+
+    /// Whether what the organization at `r` goes after in `enemy` is in
+    /// its control zone.
+    fn pursued_in_control(&self, r: usize, enemy: Piece) -> bool {
         let zone = self.control_zone(r);
-        let in_control = (self.pursued(r, e)).any(|u| self.in_zone(&zone, Target::Unit(u)));
-        !in_control && self.within_range(r, Piece::Organization(e))
+        match enemy {
+            Piece::Organization(e) => {
+                (self.pursued(r, e)).any(|u| self.in_zone(&zone, Target::Unit(u)))
+            }
+            Piece::Building(b) => self.in_zone(&zone, Target::Building(b)),
+        }
     }
 
     /// The members of the enemy organization `e` that the organization at
@@ -170,33 +181,39 @@ impl World {
         (self.survivors(e)).filter(move |&u| quarry.is_none_or(|q| q == u))
     }
 
-    /// Where what the organization at `r` goes after in the enemy
-    /// organization `e` stands: the one unit it was sent after, or `e`'s
-    /// members on average.
-    fn pursued_at(&self, r: usize, e: usize) -> [f32; 2] {
+    /// Where what the organization at `r` goes after in `enemy` stands:
+    /// the one unit it was sent after, or `enemy`'s middle.
+    fn pursued_at(&self, r: usize, enemy: Piece) -> [f32; 2] {
         match self.organizations[r].quarry {
             Some(u) => self.units[u].position,
-            None => self.centre(e),
+            None => self.middle(enemy),
         }
     }
 
     /// Looks at how the organization at `r` stands to the enemy `e` it's
     /// pursuing: breaking off a fight to chase it once it's slipped away,
     /// or ending a chase once it's back in reach or gone too far, else
-    /// turning after it.
-    fn keep_chasing(&mut self, r: usize, e: usize) {
+    /// turning after it. Only what it was ordered to attack is chased: not
+    /// a building, which doesn't get away, nor a guard's intruder.
+    fn keep_chasing(&mut self, r: usize, enemy: Piece) {
         let organization = &self.organizations[r];
+        let Piece::Organization(e) = enemy else {
+            return;
+        };
+        if organization.guard.is_some() {
+            return;
+        }
         let (chasing, fighting) = (organization.chasing(), !organization.engaged.is_empty());
         if !chasing && !fighting {
             return;
         }
         match (chasing, self.slipped(r, e)) {
             (false, true) => self.break_off(r, e),
-            (true, true) => _ = self.chase(r, e, false),
+            (true, true) => _ = self.chase(r, enemy, false),
             (true, false) => {
                 // Back to the attack order's approach, in formation.
                 self.organizations[r].chased = None;
-                self.chase(r, e, true);
+                self.chase(r, enemy, true);
             }
             (false, false) => {}
         }
@@ -214,7 +231,7 @@ impl World {
             unit.closing = None;
         }
         self.break_formation(r);
-        self.chase(r, e, true);
+        self.chase(r, Piece::Organization(e), true);
     }
 
     /// Moves each unit that's chosen to go after its target until it's
@@ -305,13 +322,18 @@ impl World {
         }
     }
 
-    /// Whether the enemy organization `e` an organization is pursuing, or
-    /// the one unit of it it was sent after, is no longer one to go after.
-    fn lost(&self, r: usize, e: usize) -> bool {
+    /// Whether the enemy an organization is pursuing, or the one unit of
+    /// it it was sent after, is no longer one to go after.
+    fn lost(&self, r: usize, enemy: Piece) -> bool {
         let quarry = self.organizations[r].quarry;
-        let gone =
-            quarry.is_some_and(|u| self.units[u].organization != e || !self.units[u].alive());
-        gone || self.destroyed(e) || !self.hostile(r, Piece::Organization(e))
+        let gone = quarry.is_some_and(|u| {
+            Piece::Organization(self.units[u].organization) != enemy || !self.units[u].alive()
+        });
+        let dead = match enemy {
+            Piece::Organization(e) => self.destroyed(e),
+            Piece::Building(b) => !self.buildings[b].standing(),
+        };
+        gone || dead || !self.hostile(r, enemy)
     }
 
     /// Calls off an organization's pursuit, leaving it to stand where it is
@@ -330,38 +352,36 @@ impl World {
         }
     }
 
-    /// Moves an organization that isn't engaged on after the enemy organization
-    /// `e` it's pursuing: engaging it once it's in [`PURSUIT_REACH`](crate::PURSUIT_REACH), else
+    /// Moves an organization that isn't engaged on after the enemy `enemy`
+    /// it's pursuing: engaging it once it's in [`PURSUIT_REACH`](crate::PURSUIT_REACH), else
     /// turning after it as it gets away, and giving up where it stops short of
     /// it.
-    fn pursue(&mut self, r: usize, e: usize) {
+    fn pursue(&mut self, r: usize, enemy: Piece) {
         if self.destroyed(r) {
             return;
         }
         let reach = self.reach_of(r);
-        let zone = self.control_zone(r);
-        let in_control = (self.pursued(r, e)).any(|u| self.in_zone(&zone, Target::Unit(u)));
-        if in_control && within(self.centre(r), self.pursued_at(r, e), reach) {
-            let enemy = Piece::Organization(e);
+        let in_control = self.pursued_in_control(r, enemy);
+        if in_control && within(self.centre(r), self.pursued_at(r, enemy), reach) {
             self.organizations[r].engaged.push(enemy);
             self.hold(r, enemy);
             self.react(r);
             return;
         }
-        if !self.chase(r, e, false) && !self.underway(r) {
+        if !self.chase(r, enemy, false) && !self.underway(r) {
             if let Some(guard) = &mut self.organizations[r].guard {
-                guard.unreachable = Some(e);
+                guard.unreachable = Some(enemy);
             }
             self.give_up(r);
         }
     }
 
-    /// Sends an organization toward what it goes after in the enemy
-    /// organization `e`, as [`World::pursued_at`] has it, `afresh` or once
-    /// that's drifted [`PURSUIT_DRIFT`] off where the organization's
-    /// headed. Returns whether it was sent.
-    pub(crate) fn chase(&mut self, r: usize, e: usize, afresh: bool) -> bool {
-        let (here, there) = (self.centre(r), self.pursued_at(r, e));
+    /// Sends an organization toward what it goes after in `enemy`, as
+    /// [`World::pursued_at`] has it, `afresh` or once that's drifted
+    /// [`PURSUIT_DRIFT`] off where the organization's headed. Returns
+    /// whether it was sent.
+    pub(crate) fn chase(&mut self, r: usize, enemy: Piece, afresh: bool) -> bool {
+        let (here, there) = (self.centre(r), self.pursued_at(r, enemy));
         let off = squared_distance(self.organizations[r].position, there);
         if !afresh && off <= PURSUIT_DRIFT * squared_distance(here, there) {
             return false;
@@ -494,10 +514,12 @@ impl World {
     /// Sends an organization that's no longer engaged on its way again, in the
     /// formation it was put in, or after the enemy it's pursuing.
     fn disengage(&mut self, r: usize) {
-        if let Order::Pursue(e) = self.organizations[r].order {
-            match self.slipped(r, e) {
-                true => self.break_off(r, e),
-                false => _ = self.chase(r, e, true),
+        if let Order::Pursue(enemy) = self.organizations[r].order {
+            // A guard goes back at its intruder in formation, never chasing.
+            let guard = self.organizations[r].guard.is_some();
+            match enemy {
+                Piece::Organization(e) if !guard && self.slipped(r, e) => self.break_off(r, e),
+                _ => _ = self.chase(r, enemy, true),
             }
             return;
         }
@@ -721,7 +743,10 @@ mod tests {
         let mut w = skirmish();
         w.units[1].fighter = Some(soldier(Vec::new()));
         order(&mut w, 1, pursue(0, 1));
-        assert_eq!(w.organizations[0].order, Order::Pursue(1));
+        assert_eq!(
+            w.organizations[0].order,
+            Order::Pursue(Piece::Organization(1))
+        );
         assert_eq!(w.organizations[0].current_formation(), 1);
         // Away to 38 by 4s; in the tiles its control range of 18 takes in
         // after 6s.
@@ -780,7 +805,10 @@ mod tests {
         assert!(w.organizations[0].broken());
         assert_eq!(w.state(0), Some(tgmap::CHASING));
         assert_eq!(w.units[0].target, None);
-        assert_eq!(w.organizations[0].order, Order::Pursue(1));
+        assert_eq!(
+            w.organizations[0].order,
+            Order::Pursue(Piece::Organization(1))
+        );
         assert!(w.units[0].moving());
         // Once it's caught up the chase is over and the fight back on.
         run(&mut w, 40.0);
@@ -798,14 +826,17 @@ mod tests {
         w.organizations[0].chased = Some(1);
         // Only a pursuit of the enemy it broke off for is a chase.
         assert!(!w.organizations[0].chasing());
-        w.organizations[0].order = Order::Pursue(1);
+        w.organizations[0].order = Order::Pursue(Piece::Organization(1));
         assert!(w.organizations[0].chasing());
         w.units[1].position = [10.0, 60.0];
         // On its beat, with the enemy beyond its operational range.
         run(&mut w, 1.0);
         assert!(!w.organizations[0].chasing());
         assert!(!w.organizations[0].broken());
-        assert_eq!(w.organizations[0].order, Order::Pursue(1));
+        assert_eq!(
+            w.organizations[0].order,
+            Order::Pursue(Piece::Organization(1))
+        );
         assert!(w.underway(0));
     }
 
@@ -813,7 +844,7 @@ mod tests {
     fn a_new_order_ends_a_chase_for_good() {
         let mut w = skirmish();
         w.organizations[0].chased = Some(1);
-        w.organizations[0].order = Order::Pursue(1);
+        w.organizations[0].order = Order::Pursue(Piece::Organization(1));
         w.apply(
             1,
             Command::Move {
@@ -825,7 +856,7 @@ mod tests {
         .unwrap();
         let attack = Command::Pursue {
             organization: 0,
-            enemy: 1,
+            enemy: Piece::Organization(1),
             unit: None,
         };
         w.apply(1, attack).unwrap();
@@ -837,7 +868,7 @@ mod tests {
         let mut w = skirmish();
         w.units[1].fighter = Some(soldier(Vec::new()));
         w.organizations[0].chased = Some(1);
-        w.organizations[0].order = Order::Pursue(1);
+        w.organizations[0].order = Order::Pursue(Piece::Organization(1));
         w.units[1].position = [10.0, 20.0];
         run(&mut w, 1.0);
         assert!(!w.organizations[0].chasing());
@@ -859,6 +890,61 @@ mod tests {
         run(&mut w, 1.0);
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
         assert!((18.5..20.5).contains(&w.units[0].position[1]));
+    }
+
+    #[test]
+    fn organizations_attack_buildings_measured_to_their_centre() {
+        let mut bunker = building(20, 2, [10.0, 30.0]);
+        // Nothing of the attacker's fires on it, so it never draws it in.
+        bunker.fighter.flags = vec![Id::from("tank")];
+        let mut w = siege(&[bunker]);
+        let attack = Command::Pursue {
+            organization: 0,
+            enemy: Piece::Building(0),
+            unit: None,
+        };
+        w.apply(1, attack).unwrap();
+        assert_eq!(w.organizations[0].order, Order::Pursue(Piece::Building(0)));
+        assert_eq!(w.activity(0), "mind_attacking");
+        // Within 0.6 of its control range of 18 of the centre, from 19.2.
+        run(&mut w, 4.0);
+        assert!(w.organizations[0].engaged.is_empty());
+        run(&mut w, 1.0);
+        assert_eq!(w.organizations[0].engaged, [Piece::Building(0)]);
+        assert!((18.5..20.5).contains(&w.units[0].position[1]));
+        // Gone, the attack's over.
+        w.buildings[0].state = State::Destroyed(w.ticks);
+        run(&mut w, 1.0);
+        assert_eq!(w.organizations[0].order, Order::Move);
+    }
+
+    #[test]
+    fn a_move_onto_an_enemy_is_an_attack_approached_as_a_move() {
+        let mut w = skirmish();
+        w.units[1].fighter = Some(soldier(Vec::new()));
+        let onto = |piece| Command::MoveOnto {
+            organization: 0,
+            piece,
+        };
+        w.apply(1, onto(Piece::Organization(1))).unwrap();
+        assert_eq!(
+            w.organizations[0].order,
+            Order::Pursue(Piece::Organization(1))
+        );
+        // In the formation it was put in, as unaggressive as that is.
+        assert_eq!(w.organizations[0].current_formation(), 0);
+        assert!(!w.organizations[0].aggressive());
+        assert_eq!(w.activity(0), "mind_moving");
+        run(&mut w, 5.0);
+        assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
+        // An enemy building too; with nothing to fire, it's only a move.
+        let mut w = siege(&[building(20, 2, [10.0, 30.0])]);
+        w.apply(1, onto(Piece::Building(0))).unwrap();
+        assert_eq!(w.organizations[0].order, Order::Pursue(Piece::Building(0)));
+        w.units[0].fighter = Some(soldier(Vec::new()));
+        w.apply(1, onto(Piece::Building(0))).unwrap();
+        assert_eq!(w.organizations[0].order, Order::Move);
+        assert_eq!(w.organizations[0].follow, Some(Piece::Building(0)));
     }
 
     #[test]
@@ -949,7 +1035,10 @@ mod tests {
         run(&mut w, 12.0);
         assert!(!w.units[1].alive() && w.units[2].alive());
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(2)]);
-        assert_eq!(w.organizations[0].order, Order::Pursue(2));
+        assert_eq!(
+            w.organizations[0].order,
+            Order::Pursue(Piece::Organization(2))
+        );
         // ...and then back to its own.
         run(&mut w, 5.0);
         assert!(!w.units[2].alive());
@@ -1000,11 +1089,20 @@ mod tests {
     fn organizations_only_pursue_enemies_and_only_when_armed() {
         let mut w = skirmish();
         w.organizations[1].owner = 1;
-        assert_eq!(w.order_pursue(1, 0, 1, None), Err(Refused::Unable));
+        assert_eq!(
+            w.order_pursue(1, 0, Piece::Organization(1), None),
+            Err(Refused::Unable)
+        );
         let mut w = skirmish();
         w.units[0].fighter = Some(soldier(Vec::new()));
-        assert_eq!(w.order_pursue(1, 0, 1, None), Err(Refused::Unable));
-        assert_eq!(w.order_pursue(2, 0, 1, None), Err(Refused::NotYours));
+        assert_eq!(
+            w.order_pursue(1, 0, Piece::Organization(1), None),
+            Err(Refused::Unable)
+        );
+        assert_eq!(
+            w.order_pursue(2, 0, Piece::Organization(1), None),
+            Err(Refused::NotYours)
+        );
     }
 
     #[test]

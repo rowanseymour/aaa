@@ -11,8 +11,8 @@ use crate::astray::Errand;
 use crate::combat::{Aimed, Hit};
 use crate::hash::{Digest, Hasher, digest};
 use crate::{
-    ARRIVAL_REACH, Notice, Order, Piece, Projectile, Refused, Seen, State, Target, World, distance,
-    ticks_in, within,
+    ARRIVAL_REACH, Left, Notice, Order, Piece, Projectile, Refused, Seen, State, Target, World,
+    distance, ticks_in, within,
 };
 
 /// Seconds between an organization's orders to its bombarding members.
@@ -56,7 +56,7 @@ impl Digest for Shelled {
 digest!(Bombardment { target, spot });
 
 /// Why a bombard order ends.
-enum Ended {
+pub(crate) enum Ended {
     /// Its target is dead, or none of its members can shell it.
     Done,
     /// Its target moves and its side can't see it any more.
@@ -80,10 +80,13 @@ impl World {
         self.survivors(r).any(|u| self.can_bombard(u))
     }
 
-    /// Whether every armed member of the organization at `r` has only
-    /// bombarding weapons, at least one of them, which leaves it no
-    /// Attack.
+    /// Whether the organization at `r` is a lone unit whose weapons, at
+    /// least one, are all bombarding ones, which leaves it no Attack. A
+    /// regiment keeps Attack whatever its members have.
     pub fn only_bombards(&self, r: usize) -> bool {
+        if !self.lone(r) {
+            return false;
+        }
         let fighters = self
             .survivors(r)
             .filter_map(|u| self.units[u].fighter.as_ref());
@@ -221,6 +224,13 @@ impl World {
         {
             return Ok(());
         }
+        self.begin_bombard(r, target);
+        Ok(())
+    }
+
+    /// Has the organization at `r` drop what it was doing and bombard
+    /// `target`, as a bombard order it's taken.
+    pub(crate) fn begin_bombard(&mut self, r: usize, target: Shelled) {
         let bombardment = self.bombardment(target);
         let here = self.standing_point(r);
         let organization = &mut self.organizations[r];
@@ -233,7 +243,6 @@ impl World {
             self.send(r, here, facing);
             self.order_bombarders(r);
         }
-        Ok(())
     }
 
     /// Has each organization carrying out a bombard order, and not caught
@@ -343,8 +352,13 @@ impl World {
                 }
             }
             Shelled::Thing(Piece::Organization(e)) => {
+                // Gone from the world without dying, it's shelled where it
+                // was until that's seen.
                 if self.destroyed(e) {
-                    return Err(Ended::Done);
+                    return match self.left_world(e) && self.seen(owner, b.spot) != Seen::Visible {
+                        true => Ok(at_spot),
+                        false => Err(Ended::Done),
+                    };
                 }
                 if !self.survivors(e).any(|u| self.sees_unit(owner, u)) {
                     return Err(Ended::LostInFog);
@@ -367,6 +381,18 @@ impl World {
             }
         }
         shells(b).then_some(b).ok_or(Ended::Done)
+    }
+
+    /// Whether the organization at `e` went from the world without dying:
+    /// unpacked into a building or disbanded.
+    fn left_world(&self, e: usize) -> bool {
+        let gone = |u: &usize| {
+            matches!(
+                self.units[*u].left,
+                Some(Left::Unpacked(_) | Left::Disbanded(_))
+            )
+        };
+        self.organizations[e].units.iter().any(gone)
     }
 
     /// Whether any member of the organization at `r` has a bombarding
@@ -494,7 +520,7 @@ impl World {
     /// Ends the organization at `r`'s bombard order, telling its side if
     /// it lost its target in fog. Its members aren't stopped: one shelling
     /// a place goes on till it's sent somewhere.
-    fn end_bombard(&mut self, r: usize, why: Ended) {
+    pub(crate) fn end_bombard(&mut self, r: usize, why: Ended) {
         let organization = &mut self.organizations[r];
         organization.bombard = None;
         organization.bombarding = false;
@@ -523,15 +549,6 @@ mod tests {
     use super::*;
     use crate::testing::*;
     use crate::{Command, Piece};
-
-    /// A bombarding weapon reaching `range`, hitting round where it lands.
-    fn mortar(range: f32) -> Weapon {
-        Weapon {
-            bombard: true,
-            area: 2.0,
-            ..rifle(range, 10.0)
-        }
-    }
 
     /// Player 1's mortarman at 10,10, armed with `weapons`, and player 2's
     /// unarmed man at 10,35, beyond the fight either would pick.
@@ -788,5 +805,33 @@ mod tests {
         let shelling = w.units[0].shelling.unwrap();
         assert_eq!(shelling.target, Shelled::Place([30.0, 30.0]));
         assert!(w.buildings[0].health < w.buildings[0].fighter.health);
+    }
+
+    #[test]
+    fn a_regiment_gone_without_dying_is_shelled_where_it_was_till_seen() {
+        let mut w = shelling(vec![mortar(30.0)]);
+        let sight = |w: &mut World, range| {
+            let sight = tgmap::Sight { range, remote: 0.0 };
+            w.rules.sights.insert(Id::from("squad"), sight);
+        };
+        sight(&mut w, 40.0);
+        w.set_fog(FogSetting::Full);
+        w.apply(1, bombard(ENEMY)).unwrap();
+        run(&mut w, 1.0);
+        assert!(w.organizations[0].bombarding);
+        // It disbands as its spot goes out of sight.
+        sight(&mut w, 5.0);
+        w.tick();
+        w.units[1].left = Some(Left::Disbanded(w.ticks));
+        run(&mut w, 1.5);
+        assert!(w.organizations[0].bombarding);
+        assert_eq!(
+            w.units[0].shelling.map(|s| s.target),
+            Some(Shelled::Place([10.0, 35.0]))
+        );
+        // Once the spot's seen, the order's over.
+        sight(&mut w, 40.0);
+        run(&mut w, 1.5);
+        assert!(!w.organizations[0].bombarding);
     }
 }

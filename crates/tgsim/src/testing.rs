@@ -205,6 +205,7 @@ pub(crate) fn soldier(weapons: Vec<Weapon>) -> Fighter {
         soft: Shape::Point,
         target: Shape::Point,
         target_square: false,
+        performer: false,
     }
 }
 
@@ -272,6 +273,15 @@ pub(crate) fn skirmish() -> World {
     });
     r.combat = Some(1);
     w
+}
+
+/// A bombarding weapon reaching `range`, hitting round where it lands.
+pub(crate) fn mortar(range: f32) -> tgmap::Weapon {
+    tgmap::Weapon {
+        bombard: true,
+        area: 2.0,
+        ..rifle(range, 10.0)
+    }
 }
 
 /// An unarmed building of `owner`'s with 100 health, 6 across and
@@ -519,7 +529,7 @@ pub(crate) fn unpack(organization: usize, at: [f32; 2]) -> Command {
 pub(crate) fn pursue(organization: usize, enemy: usize) -> Command {
     Command::Pursue {
         organization,
-        enemy,
+        enemy: crate::Piece::Organization(enemy),
         unit: None,
     }
 }

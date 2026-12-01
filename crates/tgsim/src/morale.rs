@@ -116,14 +116,16 @@ impl World {
             _ if !organization.engaged.is_empty() => "mind_engaged",
             Mind::Reforming { .. } => "mind_reforming",
             _ if organization.chasing() => "mind_chasing",
-            _ if matches!(organization.order, Order::Pursue(_)) => "mind_attacking",
+            _ if matches!(organization.order, Order::Pursue(_)) && !organization.onto_enemy => {
+                "mind_attacking"
+            }
             _ if organization.guarding() => "mind_guarding",
             _ if organization.bombarding => "mind_bombard",
             _ if organization.explore.is_some() => "mind_exploring",
             _ if self.underway(r) || organization.unpack_at.is_some() => match organization.order {
                 Order::Run => "mind_retreating",
-                Order::Attack | Order::Pursue(_) => "mind_attacking",
-                Order::Move => "mind_moving",
+                Order::Attack => "mind_attacking",
+                Order::Move | Order::Pursue(_) => "mind_moving",
             },
             _ => match mending {
                 Some(Piece::Building(b)) if self.buildings[b].constructing => "mind_building",

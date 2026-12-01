@@ -92,6 +92,9 @@ pub struct Fighter {
     /// Whether that's a square, which gives way to a rectangle where
     /// ranges keep only one of two as it is.
     pub target_square: bool,
+    /// Whether it has a `[PerformerComponent]`, which can be told to use
+    /// one of its abilities.
+    pub performer: bool,
 }
 
 /// A part of a fighter that turns to aim its weapons, without turning the
@@ -702,6 +705,7 @@ pub(crate) fn fighter(
         .collect();
     fighter.turrets = turrets.iter().map(|(_, t)| t.clone()).collect();
     if let Some(p) = &thing.performer_component {
+        fighter.performer = true;
         fighter.check_resistance = p.check_damage_resistance;
         fighter.mana = p.mana_max.unwrap_or(0.0);
         fighter.bonus = Ratings {

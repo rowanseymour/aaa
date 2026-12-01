@@ -3060,15 +3060,24 @@ mod tests {
             )
         };
         assert!(w.carry_out(&kill(1, 3)).is_some());
-        assert_eq!(w.organizations[0].order, crate::Order::Pursue(1));
+        assert_eq!(
+            w.organizations[0].order,
+            crate::Order::Pursue(crate::Piece::Organization(1))
+        );
         assert_eq!(w.organizations[0].quarry, None);
         // Named by one of its units, the enemy is that unit itself.
         assert!(w.carry_out(&kill(1, 4)).is_some());
-        assert_eq!(w.organizations[0].order, crate::Order::Pursue(1));
+        assert_eq!(
+            w.organizations[0].order,
+            crate::Order::Pursue(crate::Piece::Organization(1))
+        );
         assert_eq!(w.organizations[0].quarry, Some(1));
         // Any side's thing takes a trigger's orders.
         assert!(w.carry_out(&kill(3, 1)).is_some());
-        assert_eq!(w.organizations[1].order, crate::Order::Pursue(0));
+        assert_eq!(
+            w.organizations[1].order,
+            crate::Order::Pursue(crate::Piece::Organization(0))
+        );
         // Nothing to attack, it moves onto the thing instead: a refusal
         // would leave it pursuing.
         w.organizations[1].owner = 1;
@@ -3241,7 +3250,7 @@ mod tests {
     }
 
     #[test]
-    fn a_trigger_orders_a_bombardment_and_artillery_bombards_what_it_attacks() {
+    fn a_trigger_orders_a_bombardment_and_artillery_attacks_what_it_attacks() {
         let mortar = tgmap::Weapon {
             bombard: true,
             area: 2.0,
@@ -3268,7 +3277,14 @@ mod tests {
         };
         assert!(w.carry_out(&on("move")).is_some());
         assert_eq!(shelled(&w), None);
+        // A regiment of artillery attacks as any other.
         assert!(w.carry_out(&on("kill")).is_some());
+        assert_eq!(shelled(&w), None);
+        assert_eq!(
+            w.organizations[0].order,
+            crate::Order::Pursue(crate::Piece::Organization(1))
+        );
+        assert!(w.carry_out(&on("bombard")).is_some());
         assert_eq!(shelled(&w), Some(enemy));
         // What can't bombard refuses it.
         let bombard = element(

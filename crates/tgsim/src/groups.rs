@@ -123,7 +123,7 @@ fn order_piece(command: &Command) -> Option<Piece> {
         Command::MoveOnto { piece, .. }
         | Command::GuardPiece { piece, .. }
         | Command::Repair { piece, .. } => Some(piece),
-        Command::Pursue { enemy, .. } => Some(Piece::Organization(enemy)),
+        Command::Pursue { enemy, .. } => Some(enemy),
         _ => None,
     }
 }
@@ -290,7 +290,7 @@ impl World {
             | Command::Attack { to, .. } => (to, true),
             Command::MoveOnto { piece, .. } => (self.middle(piece), !self.hostile(r, piece)),
             Command::GuardPiece { piece, .. } => (self.middle(piece), false),
-            Command::Pursue { enemy, .. } => (self.middle(Piece::Organization(enemy)), false),
+            Command::Pursue { enemy, .. } => (self.middle(enemy), false),
             Command::Bombard { target, .. } => match target {
                 Shelled::Thing(p) => (self.middle(p), false),
                 Shelled::Place(at) => (at, false),
@@ -805,7 +805,7 @@ impl World {
         let o = &self.organizations[r];
         let enemy = |p: Piece| self.hostile(r, p).then_some(p);
         let ordered = match o.order {
-            crate::Order::Pursue(t) => Some(Piece::Organization(t)),
+            crate::Order::Pursue(t) => Some(t),
             _ => o.follow.and_then(enemy),
         };
         let grouped = || {
@@ -907,7 +907,7 @@ impl World {
 fn queued_target(command: &Command) -> Option<Piece> {
     match *command {
         Command::Queued { ref command } => queued_target(command),
-        Command::Pursue { enemy, .. } => Some(Piece::Organization(enemy)),
+        Command::Pursue { enemy, .. } => Some(enemy),
         Command::MoveOnto { piece, .. } => Some(piece),
         _ => None,
     }
@@ -1057,7 +1057,7 @@ mod tests {
         w.apply(7, moves([[9.0, 50.0], [11.0, 30.0]])).unwrap();
         let id = w.organizations[0].group.unwrap();
         assert!(!w.group_in_fight(id));
-        w.organizations[0].order = crate::Order::Pursue(2);
+        w.organizations[0].order = crate::Order::Pursue(crate::Piece::Organization(2));
         w.organizations[0].engaged = vec![Organization(2)];
         assert!(!w.group_in_fight(id));
         // Drawn into another fight, it is.
@@ -1330,11 +1330,16 @@ mod tests {
         assert_eq!(w.attack_target(0), Some(crate::Piece::Organization(2)));
         // Once inside, it goes for the enemy itself.
         let mut seconds = 0;
-        while w.organizations[0].order != crate::Order::Pursue(2) && seconds < 20 {
+        while w.organizations[0].order != crate::Order::Pursue(crate::Piece::Organization(2))
+            && seconds < 20
+        {
             run(&mut w, 1.0);
             seconds += 1;
         }
-        assert_eq!(w.organizations[0].order, crate::Order::Pursue(2));
+        assert_eq!(
+            w.organizations[0].order,
+            crate::Order::Pursue(crate::Piece::Organization(2))
+        );
         assert!(crate::distance(w.centre(0), w.centre(2)) <= 18.5);
     }
 
@@ -1443,7 +1448,7 @@ mod tests {
         assert_eq!(guarding, Some(Organization(0)));
         assert_eq!(w.organizations[1].group, Some(id));
         // Fighting what it was sent to attack still counts here.
-        w.organizations[0].order = crate::Order::Pursue(2);
+        w.organizations[0].order = crate::Order::Pursue(crate::Piece::Organization(2));
         w.see_to_fight(id);
         assert!(w.organizations[1].guard.is_some());
         // With none engaged, the fight is over and the move given again.
