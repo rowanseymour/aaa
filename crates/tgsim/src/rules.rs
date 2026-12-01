@@ -155,6 +155,9 @@ pub struct Rules {
     pub properties: HashMap<Id, bool>,
     /// The sun definitions triggers can turn the sun's colours to, by id.
     pub suns: HashSet<Id>,
+    /// The sounds and the visual effects triggers can play, by id.
+    pub sounds: HashSet<Id>,
+    pub vfx: HashSet<Id>,
     /// What each template's things are, by template, for the technologies
     /// and operations that work only on some.
     pub kinds: HashMap<Id, tgmap::Kind>,
@@ -320,6 +323,8 @@ impl Default for Rules {
             kept_from_members: HashSet::new(),
             properties: HashMap::new(),
             suns: HashSet::new(),
+            sounds: HashSet::new(),
+            vfx: HashSet::new(),
             kinds: HashMap::new(),
             sort_objectives: true,
             difficulties: Vec::new(),

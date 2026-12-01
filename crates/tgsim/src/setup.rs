@@ -58,6 +58,9 @@ impl World {
             })
             .collect();
         world.triggers = crate::Triggers::new(map.triggers.as_ref());
+        for line in world.triggers.unheard_speech(&world.rules.sounds) {
+            log::error!("the map's triggers play speech {line}, which there's no audio for");
+        }
         world.triggers.names = map.named().map(|(n, id)| (n.to_string(), id)).collect();
         world.triggers.objectives = map.objectives.clone().into();
         world.triggers.areas = map.areas.clone().into();

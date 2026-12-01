@@ -290,6 +290,28 @@ mod tests {
     }
 
     #[test]
+    fn a_triggers_message_is_told_to_its_side_in_the_maps_words() {
+        let sim = allied_sides();
+        let mut look = look(&[]);
+        look.map = std::sync::Arc::new(
+            [("trigger_18_element_6".to_string(), "Hold the line".to_string())]
+                .into_iter()
+                .collect(),
+        );
+        let leaders = Leaders::default();
+        let told = |player| {
+            let text = "trigger_18_element_6".to_string();
+            told(&sim, Some(3), &leaders, &look, Notice::Message { player, text })
+        };
+        let Some(Told::Line(kind, line, None)) = told(Some(3)) else {
+            panic!("a message is a line of its own");
+        };
+        assert_eq!((kind, line.as_str()), ("GENERIC_EVENT", "Hold the line"));
+        assert!(told(None).is_some());
+        assert!(told(Some(1)).is_none());
+    }
+
+    #[test]
     fn a_number_with_its_places_given_fills_like_any_other() {
         let line = fill_all("Game speed changed to %.0f%%", &["141"]);
         assert_eq!(line.text, "Game speed changed to 141%");

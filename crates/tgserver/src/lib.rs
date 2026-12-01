@@ -231,6 +231,8 @@ pub fn start(game: &GameData, setup: &Setup, mapped: impl FnOnce()) -> Result<St
         suns: (game.sun_presets().into_iter())
             .filter_map(|s| s.ids)
             .collect(),
+        sounds: game.audio().keys().cloned().collect(),
+        vfx: game.vfx().keys().cloned().collect(),
         kinds: game.kinds(),
         sort_objectives: game.sort_objectives(),
         heroes,

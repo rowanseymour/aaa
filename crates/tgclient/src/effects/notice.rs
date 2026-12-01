@@ -5,7 +5,7 @@
 use bevy::prelude::*;
 use tgdata::{HealthCue, HealthTrigger, Id, VfxCue, Weapon};
 use tgrender::MapObject;
-use tgsim::{Landing, Operated, State, Target, World};
+use tgsim::{Landing, Operated, Scripted, State, Target, World};
 
 use crate::Sim;
 use crate::views::{BuildingView, UnitView};
@@ -207,6 +207,17 @@ pub(super) fn notice(
     if let Some(o) = operated.last() {
         effects.operated = Some(o.tick);
     }
+    let shown = &sim.triggers.shown;
+    for s in shown.get(effects.shown..).unwrap_or_default() {
+        match &s.scripted {
+            Scripted::Vfx { vfx, at: on, degrees } => {
+                effects.scripted(vfx, *on, *degrees, s.at, at.at);
+            }
+            Scripted::Sound { audio, at: on } => sounds.scripted(&time, audio, *on),
+            _ => {}
+        }
+    }
+    effects.shown = shown.len();
     for (e, view, seen) in &mut units {
         let unit = &sim.units[view.unit];
         let fighter = unit.fighter.as_ref();
