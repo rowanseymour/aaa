@@ -74,6 +74,8 @@ impl Particles {
         // Its own clock runs at its speed from the model's.
         self.state.time = start * self.system.clock;
         self.state.phase = phase;
+        // Time missed before now is counted in the new start.
+        self.state.missed = 0.0;
     }
 }
 
@@ -1019,6 +1021,35 @@ mod tests {
         // ones too.
         let (_, after) = back_from(&s(1.0), 2.0, 1.5, 0.1);
         assert!(after.particles.is_empty());
+    }
+
+    #[test]
+    fn systems_off_screen_keep_the_time_they_miss() {
+        let mut world = World::new();
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_millis(250));
+        world.insert_resource(time);
+        world.insert_resource(Time::<Real>::default());
+        let root = world.spawn(OnScreen(false)).id();
+        let anchor = world.spawn(GlobalTransform::IDENTITY).id();
+        world.entity_mut(anchor).insert(Particles {
+            system: Arc::new(system(vec![StepKind::Age])),
+            root,
+            anchors: vec![anchor],
+            state: State::new(1, 0.0),
+            copies: Vec::new(),
+            rate: 2.0,
+            real: false,
+        });
+        let state = |world: &World| {
+            let s = &world.get::<Particles>(anchor).unwrap().state;
+            (s.time, s.missed)
+        };
+        world.run_system_cached(super::play).unwrap();
+        assert_eq!(state(&world), (0.0, 0.5));
+        world.entity_mut(root).insert(OnScreen(true));
+        world.run_system_cached(super::play).unwrap();
+        assert_eq!(state(&world), (1.0, 0.0));
     }
 
     #[test]

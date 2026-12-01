@@ -342,14 +342,14 @@ pub(super) fn play(
         debug!("{}: {path} at {}", cue.vfx, transform.translation);
         // A permanent one's systems stop while off screen, as its thing's
         // do if it's on one.
-        let test = match attach {
-            Some((anchor, _)) => ScreenTest::As(anchor),
-            None => ScreenTest::Sphere(drawn.0.radius(path) * transform.scale.x),
-        };
-        let mut entity = commands.entity(e);
         if lasts.is_none() {
-            entity.insert(test);
+            let test = match attach {
+                Some((anchor, _)) => ScreenTest::As(anchor),
+                None => ScreenTest::Sphere(drawn.0.radius(path) * transform.scale.x),
+            };
+            commands.entity(e).insert(test);
         }
+        let mut entity = commands.entity(e);
         // One on the wall clock lasts by it from now.
         let from = if vfx.real_time {
             real.elapsed_secs_f64()
