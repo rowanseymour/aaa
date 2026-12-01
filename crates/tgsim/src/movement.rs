@@ -247,6 +247,8 @@ impl Unit {
         self.busy = 0;
         self.decided = 0;
         self.met = None;
+        self.using = None;
+        self.turrets.clear();
         self.target = None;
         self.shot = None;
         self.fired_ago.fill(f32::INFINITY);
@@ -393,7 +395,7 @@ impl Unit {
 
 /// Turns `facing` toward `to`, both unit vectors, by up to `most` radians,
 /// returning how far it turned.
-fn steer(facing: &mut [f32; 2], to: [f32; 2], most: f32) -> f32 {
+pub(crate) fn steer(facing: &mut [f32; 2], to: [f32; 2], most: f32) -> f32 {
     let [fx, fy] = *facing;
     let angle = libm::atan2f(fx * to[1] - fy * to[0], fx * to[0] + fy * to[1]);
     if angle.abs() <= most {

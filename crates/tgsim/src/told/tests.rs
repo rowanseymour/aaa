@@ -187,6 +187,41 @@ fn a_unit_can_be_told_and_is_stopped_first() {
 }
 
 #[test]
+fn a_told_unit_turns_its_turret_to_the_target_before_the_shot() {
+    let mut w = performing_skirmish();
+    let fighter = w.units[0].fighter.as_mut().unwrap();
+    fighter.weapons[0].aimed_by = Some(0);
+    // Facing behind, 2 seconds from the target.
+    fighter.turrets = vec![Turret {
+        turn_rate: 90f32.to_radians(),
+        sweep: 360f32.to_radians(),
+        start: 180f32.to_radians(),
+        reset: None,
+        offset: [0.0; 2],
+    }];
+    tell(&mut w, 2, "Rifle", 4);
+    run(&mut w, 1.5);
+    assert_eq!(w.units[1].health, 100.0);
+    run(&mut w, 1.0);
+    assert_eq!(w.units[1].health, 50.0);
+    assert_eq!(w.units[0].facing, [0.0, 1.0]);
+}
+
+#[test]
+fn a_told_unit_without_a_turret_turns_to_face_the_target_before_the_shot() {
+    let mut w = performing_skirmish();
+    // To its right, turning a radian a second: π/2 seconds round.
+    w.units[1].position = [32.0, 10.0];
+    w.units[0].turn_radius = 2.0;
+    tell(&mut w, 2, "Rifle", 4);
+    run(&mut w, 1.0);
+    assert_eq!(w.units[1].health, 100.0);
+    run(&mut w, 1.0);
+    assert_eq!(w.units[1].health, 50.0);
+    assert!(near(w.units[0].facing, [1.0, 0.0]));
+}
+
+#[test]
 fn a_lone_unit_is_named_by_its_organizations_id() {
     let mut w = bunker(0.0, 360.0, false);
     // As a lone unit is raised: its own template, sharing its id.

@@ -809,6 +809,12 @@ pub struct Unit {
     decided: u64,
     /// The enemy it last ran into on its way since then.
     met: Option<Target>,
+    /// The ability it's started to use, by index into its fighter's
+    /// weapons, and on what, while it turns to it.
+    using: Option<(usize, Target)>,
+    /// Where each of its fighter's turrets points, filled in from their
+    /// start as they're first turned.
+    pub turrets: Vec<TurretAim>,
     /// What it can take and deal; `None` for what can't be hurt.
     pub fighter: Option<Fighter>,
     pub health: f32,
@@ -1494,8 +1500,8 @@ fn in_arc(position: [f32; 2], facing: [f32; 2], turret: &Turret, at: [f32; 2]) -
             .is_none_or(|yaw| wrap(yaw - turret.start).abs() <= turret.sweep / 2.0)
 }
 
-/// Where one of a building's turrets points, in radians from the
-/// building's facing, counter-clockwise seen from above.
+/// Where one of a thing's turrets points, in radians from the thing's
+/// facing, counter-clockwise seen from above.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TurretAim {
     pub yaw: f32,
@@ -1827,7 +1833,8 @@ digest!(Leg {
 
 digest!(Unit {
     id, template, organization, position, previous, facing, end_facing, path, from, leg, goal,
-    exact, ways, look, speed, pace, detour, straight, stage, sources, with, judged_with, astray, errand, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, busy, decided, met, health,
+    exact, ways, look, speed, pace, detour, straight, stage, sources, with, judged_with, astray, errand, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, busy, decided, met, using,
+    turrets, health,
     health_factor,
     fired_ago, target, shelling, shot, mended_ago, mended, died, death, dying, stance, stance_due,
     stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, descent,
