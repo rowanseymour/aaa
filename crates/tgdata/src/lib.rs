@@ -311,9 +311,9 @@ impl Scoped<'_> {
 /// Defining an id again is an error that ends the reading of its file
 /// there, the definitions before it kept: the files that do, by lower-case
 /// path, each as far as it's read. Templates aren't definitions, so a file
-/// keeps all of its own. A block refused before its id is read claims
-/// none: a thing of no category the data defines, or a kind told apart by
-/// `name` without one.
+/// keeps all of its own while it keeps any definitions. A block refused
+/// before its id is read claims none: a thing of no category the data
+/// defines, or a kind told apart by `name` without one.
 fn cut_short<P: Borrow<tgi::Parsed>>(files: &[(String, P)]) -> HashMap<String, Arc<tgi::Parsed>> {
     let scopes = scoped(files);
     let categories: HashSet<Id> = (scopes.iter())
@@ -372,6 +372,12 @@ fn cut_short<P: Borrow<tgi::Parsed>>(files: &[(String, P)]) -> HashMap<String, A
                             if b.kind().is_some_and(|k| k.eq_ignore_ascii_case("Template")))
                     });
                     root.items.extend(templates);
+                    // With no definitions kept, its templates serve none,
+                    // and kept alone they'd pass for a templates-only file
+                    // whose templates every later file sees.
+                    if tgi::Templates::shared_by(&root) {
+                        root.items.clear();
+                    }
                     let parsed = tgi::Parsed {
                         root,
                         warnings: Vec::new(),
@@ -2290,6 +2296,30 @@ mod tests {
                     .collect()
             })
             .collect()
+    }
+
+    #[test]
+    fn a_file_cut_short_before_its_first_definition_shares_no_templates() {
+        let files: Vec<_> = [
+            ("a.tgi", "[Thing]\nids = tank\ncategory = unit\n"),
+            (
+                "b.tgi",
+                "[Template Base]\nx = 1\n[Thing]\nids = tank\ncategory = unit\n\
+                 [Thing]\nids = jeep\ncategory = unit\n",
+            ),
+            (
+                "c.tgi",
+                "[Template Base]\nx = 2\n[Thing]\nids = truck\ncategory = unit\n",
+            ),
+        ]
+        .iter()
+        .map(|(n, t)| (n.to_string(), tgi::parse(t)))
+        .collect();
+        let files = as_read(&files);
+        let found: Vec<_> = (Definitions::new(&files).things.iter())
+            .map(|t| t.id.to_string())
+            .collect();
+        assert_eq!(found, ["tank", "truck"]);
     }
 
     #[test]
