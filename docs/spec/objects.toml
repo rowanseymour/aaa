@@ -90,7 +90,7 @@ A thing has room when all of these hold:
 - Every tile the shape overlaps is passable for it: land, or water for `water_based` things. A tile counts when the shape and the tile's square overlap at all, tested exactly: the tiles in the shape's bounding box that a turned rectangle, or a circle, doesn't reach don't count, however impassable. This isn't the quarter-tile test of [Blocked tiles](#blocked-tiles): a tile the shape only grazes counts here, and the shape isn't grown. With padding (unpacking), the tiles the padded shape overlaps count.
   - The shape and the square must share some area: a tile the shape only touches, along an edge or at a corner, doesn't count. The bounding box already leaves out the tiles beyond an edge lying on a tile line (as in [Blocked tiles](#blocked-tiles)); within the box, a circle that just reaches a tile's corner leaves that tile out too. A rectangle square to the map shares area with every tile in its box (a sliver under 0.0001 wide may go either way). The exception is a turned rectangle that exactly touches a tile inside its box, corner to corner or edge to corner: that tile counts, though with a turned facing whether the contact is exact comes down to rounding.
   - A `POINT`, or a shape reaching less than 0.0001 from its centre, has the one tile it lies in. On a tile line that's the tile on the higher side, so a point on a tile corner has only the tile with the larger x and larger y.
-- No other `blocking` thing's blocking shape overlaps the shape. While a map loads and when a truck unpacks, only **static** blocking things count: units, organizations and projectiles are no obstacle then, and the unpacking truck is never an obstacle to its own building.
+- No other `blocking` thing's blocking shape overlaps the shape, as [Shapes overlapping](#shapes-overlapping) has it. While a map loads and when a truck unpacks, only **static** blocking things count: units, organizations and projectiles are no obstacle then, and the unpacking truck is never an obstacle to its own building.
 '''
 
 [[topic.rule]]
@@ -112,6 +112,62 @@ text = '''So a shape too small to block any tile still needs its own tile passab
 id = "settlement-spacing-conditions"
 tags = ["code", "data"]
 text = '''The placement check also has settlement and spacing conditions, which the shipped data never sets off; see [buildings](buildings.toml).'''
+
+[[topic]]
+title = "Shapes overlapping"
+under = "Room to stand"
+intro = '''When one thing's shape is in another's way. The same test serves every check for a clear spot: room to stand at map load and when unpacking, and the searches for the nearest clear spot made for summoned, delivered and trigger-created things.'''
+
+[[topic.rule]]
+id = "overlap-by-kind"
+tags = ["code"]
+text = '''
+Two shapes overlap, at their positions and facings, by the pair of kinds (`SQUARE` behaves as a `RECT`; `d` is the distance between centres, `r` a circle's radius):
+- `POINT` and `POINT`: only at exactly the same position. Two points at the same spot block each other.
+- `POINT` and `CIRCLE`: when `d² + 0.0001 ≤ r²`. A point on the circle's outline, or within a hair of it inside, doesn't overlap: it has room there.
+- `CIRCLE` and `CIRCLE`: when `d² + 0.0001 ≤ (r₁ + r₂)²`. Circles that only touch don't overlap.
+- `RECT` and `POINT`: when the point is inside the rectangle or on its outline, edges and corners included. A point touching a rectangle is in its way.
+- `RECT` and `CIRCLE`: when the circle's centre is inside the rectangle or on its outline, or strictly closer to it than `r`. A circle that only touches an edge or a corner doesn't overlap.
+- `RECT` and `RECT` facing exactly the same way: when they share more than a sliver along both axes (at least 0.0001 each way). Rectangles that only touch, edge to edge or corner to corner, don't overlap.
+- `RECT` and `RECT` facing any other way, a quarter or half turn included: when they share any point. Here touching, edge to edge or at a corner, does overlap.
+'''
+
+[[topic.rule.example]]
+given = { a = "POINT at (4.5, 3)", b = "RECT 4 by 4 centred (2.5, 2.5), facing (0, -1)" }
+then = { overlap = true }
+note = "On the high-x edge, which isn't on a tile line, so the two are compared."
+
+[[topic.rule.example]]
+given = { a = "POINT at (5, 0)", b = "CIRCLE r 5 at (0, 0)" }
+then = { overlap = false }
+
+[[topic.rule.example]]
+given = { a = "CIRCLE r 1 at (5.5, 2.5)", b = "RECT 4 by 4 centred (2.5, 2.5), facing (0, -1)" }
+then = { overlap = false }
+note = "Touching the high-x edge."
+
+[[topic.rule.example]]
+given = { a = "CIRCLE r 1 at (0, 0)", b = "CIRCLE r 2 at (3, 0)" }
+then = { overlap = false }
+
+[[topic.rule]]
+id = "overlap-turned-rect-rounding"
+tags = ["code"]
+text = '''A point or circle is measured against a rectangle in the rectangle's own turned frame, so for a rectangle at a facing other than one along the map's axes, whether contact exactly on its outline counts comes down to rounding.'''
+
+[[topic.rule]]
+id = "overlap-either-way-round"
+tags = ["code"]
+text = '''The test is the same whichever of the two is the thing being placed, and the same at map load as in play. What differs between checks is only the shape checked (padded or not, see [Room to stand](#building-padding)) and which things count as obstacles; and, below, which things get compared at all.'''
+
+[[topic.rule]]
+id = "compared-sharing-a-tile"
+tags = ["code"]
+text = '''
+A shape is only compared with things listed in the tiles its bounding box covers (by the rule of [Blocked tiles](#bounding-box-tiles)), and a thing is listed in the tiles its **soft** shape's bounding box covers, by the same rule. A shape and a thing that share no tile this way never get in each other's way, whatever the test above says.
+- Since a box whose high edge (larger x or larger y) lies exactly on a tile line doesn't take in the tile beyond, contact exactly along that line can go unnoticed. A `POINT` on the high-x edge of a building's `SQUARE` whose soft shape is the square itself (`soft_shape` unset or `null`, as for most buildings), with that edge on a tile line, lies in the tile beyond, where the building isn't listed: it has room there. On the low-x edge, or on the high-x edge where it isn't on a tile line, the building is in its way. The same holds with the roles swapped, when the standing point's own soft shape is a point.
+- A thing whose soft shape reaches past its blocking shape (a larger soft circle, say) is listed in the tiles beyond and is compared as usual.
+'''
 
 [[topic]]
 title = "Scenery under a building"

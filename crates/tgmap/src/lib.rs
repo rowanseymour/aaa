@@ -109,6 +109,9 @@ pub struct Map {
     /// The world rules the map stores, which those chosen for the match
     /// replace.
     pub rules: StoredRules,
+    /// Past every id the map has given out, including those of things it
+    /// left out, since triggers name things by id.
+    first_free: u32,
 }
 
 /// An objective a map's triggers can give a side.
@@ -261,6 +264,7 @@ impl Map {
             &recruits.ranges,
         );
         let settlements = founded(&centres, &buildings, next);
+        let mut spare = next + settlements.len() as u32..;
         let ids: HashSet<u32> = buildings.iter().map(|b| b.id).collect();
         let props = props::props(
             buildings::standing(&standing),
@@ -279,6 +283,7 @@ impl Map {
             fighters,
             &recruits.layouts,
             &recruits.ranges,
+            &mut spare,
         );
         for r in &mut organizations {
             recruits.give_unpacks(r);
@@ -302,6 +307,7 @@ impl Map {
             })
             .collect();
         Ok(Map {
+            first_free: spare.start,
             title: tgdata::map_title(name).to_string(),
             strings: Arc::new(strings),
             ground,
@@ -356,8 +362,7 @@ impl Map {
     /// The id after every one the map has given out, for what's added to
     /// it.
     pub fn next_id(&self) -> u32 {
-        let settlements = self.settlements.iter().map(|s| s.id + 1);
-        next_id(&self.things).max(settlements.max().unwrap_or(1))
+        self.first_free.max(next_id(&self.things))
     }
 
     /// The objects standing on the map, organizations' members among them:
@@ -435,6 +440,7 @@ impl Map {
         self.things.retain(|t| !owned_by_leaver(t));
         self.organizations.retain(|r| !leaving.contains(&r.owner));
         self.settlements.retain(|s| !leaving.contains(&s.owner));
+        (self.props).retain(|p| !p.owner.is_some_and(|o| leaving.contains(&o)));
         // A building whose own owner stays still goes with an organization
         // it stands in that leaves.
         let standing: HashSet<u32> = buildings::standing(&self.things)
@@ -595,8 +601,8 @@ fn placed(things: &[Thing], bodies: &HashMap<Id, tgdata::Body>, pathing: &Pathin
     let mut out = Placed::default();
     type Near = HashMap<Tile, Vec<usize>>;
     let mut fixed: Vec<Obstacle> = Vec::new();
-    // The static blocking things by the tiles their boxes span, to test
-    // only those nearby.
+    // The static blocking things by the tiles their soft shapes' boxes
+    // span: only those sharing a tile get in the way.
     let mut near: Near = HashMap::new();
     // The tiles the group being placed has added to `near`, to take back
     // if the group goes.
@@ -626,7 +632,7 @@ fn placed(things: &[Thing], bodies: &HashMap<Id, tgdata::Body>, pathing: &Pathin
             return Fit::Crowded;
         }
         if body.fixed {
-            for tile in tiles {
+            for tile in pathing::spanned(o.bounds(o.soft)) {
                 near.entry(tile).or_default().push(fixed.len());
                 added.push(tile);
             }
@@ -1320,8 +1326,14 @@ mod tests {
             (Id::from("cow"), moves(None)),
         ]);
         let none = HashMap::new();
-        let organizations =
-            units::organizations(&things, &bodies, &HashMap::new(), &none, &HashMap::new());
+        let organizations = units::organizations(
+            &things,
+            &bodies,
+            &HashMap::new(),
+            &none,
+            &HashMap::new(),
+            &mut (1000..),
+        );
         // The gun goes with the truck, and the cow is nobody's.
         let [truck] = &organizations[..] else {
             panic!("{organizations:?}");
@@ -1338,8 +1350,14 @@ mod tests {
         let things = [crate::fixtures::hurt(placed(1, "gun", 2, None, None), 0.4)];
         let bodies = HashMap::from([(Id::from("gun"), moves(None))]);
         let none = HashMap::new();
-        let organizations =
-            units::organizations(&things, &bodies, &HashMap::new(), &none, &HashMap::new());
+        let organizations = units::organizations(
+            &things,
+            &bodies,
+            &HashMap::new(),
+            &none,
+            &HashMap::new(),
+            &mut (1000..),
+        );
         assert_eq!(organizations[0].members[0].health, 0.4);
     }
 
@@ -1368,6 +1386,7 @@ mod tests {
             &fighters,
             &HashMap::new(),
             &HashMap::new(),
+            &mut (1000..),
         );
         let buildings = buildings::buildings(
             &standing,
@@ -1459,7 +1478,8 @@ mod tests {
                 &bodies,
                 &fighters,
                 &HashMap::new(),
-                &HashMap::new()
+                &HashMap::new(),
+                &mut (1000..),
             )
             .is_empty()
         );

@@ -71,7 +71,7 @@ impl World {
                 let blocking = self.blocking();
                 let clear = |&(p, f): &([f32; 2], [f32; 2])| {
                     let there = spot(p, f, shape);
-                    blocking.iter().all(|o| !o.overlaps(&there))
+                    blocking.iter().all(|o| !o.blocks(&there))
                 };
                 if self.lone_spots(b, shape).iter().any(clear) {
                     self.refund(owner, done.paid);

@@ -447,12 +447,15 @@ pub struct Formation {
 
 /// The owned organizations whose members can all move, and the owned units that
 /// move on their own, such as trucks and ships, each an organization of one.
+/// The members organizations have lost take their ids from `spare`, which
+/// no id on the map may reach.
 pub(crate) fn organizations(
     things: &[Thing],
     bodies: &HashMap<Id, Body>,
     fighters: &HashMap<Id, Fighter>,
     layouts: &HashMap<Id, Layout>,
     ranges: &HashMap<Id, Ranges>,
+    spare: &mut std::ops::RangeFrom<u32>,
 ) -> Vec<Organization> {
     let by_id: HashMap<u32, &Thing> = things.iter().map(|t| (t.id, t)).collect();
     // Trailers move but go with what tows them.
@@ -474,8 +477,6 @@ pub(crate) fn organizations(
         Some(member)
     };
     let ranges = |template: &str| ranges_of(ranges, template);
-    // Ids no thing on the map has, for the members organizations have lost.
-    let mut spare = crate::next_id(things)..;
     // A map's attachments are the ones its HQs list in their places.
     let attached: HashMap<u32, u32> = things
         .iter()
@@ -492,14 +493,14 @@ pub(crate) fn organizations(
                 if towed.contains(&t.id) {
                     return None;
                 }
-                return Some(lone(placed(t)?, owner, facing(t), ranges(&t.template)));
+                return Some(lone(placed(t)?, owner, unit_facing(t), ranges(&t.template)));
             };
             let standing = stored
                 .members
                 .iter()
                 .map(placed)
                 .collect::<Option<Vec<_>>>()?;
-            let facing = facing(t);
+            let facing = unit_facing(t);
             let layout = layouts.get(&Id::from(stored.layout.as_str()));
             let among = centre(&standing).unwrap_or([t.position[0], t.position[1]]);
             // With the members it's lost, where the record says what they
@@ -1007,7 +1008,7 @@ pub(crate) fn emptied(t: &Thing, owner: u32, ranges: Ranges) -> Organization {
         id: t.id,
         template: Id::from(t.template.as_str()),
         owner,
-        facing: facing(t),
+        facing: unit_facing(t),
         members: Vec::new(),
         ..one_place(ranges)
     }
@@ -1209,6 +1210,7 @@ mod tests {
             &HashMap::new(),
             &HashMap::from([(Id::from("line"), layout())]),
             &HashMap::new(),
+            &mut (1000..),
         )
     }
 
@@ -1255,6 +1257,7 @@ mod tests {
             &HashMap::new(),
             &HashMap::new(),
             &HashMap::new(),
+            &mut (1000..),
         );
         let hqs: Vec<_> = organizations.iter().map(|o| (o.id, o.hq)).collect();
         assert_eq!(hqs, [(10, Some(30)), (20, None), (30, None)]);
@@ -1308,17 +1311,37 @@ mod tests {
             &HashMap::new(),
             &HashMap::from([(Id::from("line"), layout())]),
             &HashMap::new(),
+            &mut (100..),
         );
         let [r] = &all[..] else {
             panic!();
         };
         let lost: Vec<_> = r.members.iter().map(|m| m.lost).collect();
         assert_eq!(lost, [None, Some(20.0), None]);
-        // Under an id nothing on the map has.
-        assert_eq!(r.members[1].id, 4);
+        // Under the first id it's given to spare.
+        assert_eq!(r.members[1].id, 100);
         assert_eq!(r.members[1].template.as_str(), "rifle");
         assert_eq!(r.formations[1].offsets.len(), 3);
         assert_eq!(r.primary, Some(2));
+    }
+
+    #[test]
+    fn organizations_face_the_way_the_map_has_them_at_unit_length() {
+        let mut truck = crate::fixtures::placed(1, "truck", 2, None, None);
+        truck.facing = [0.0, -0.5, 0.0];
+        let moves = Body {
+            speed: Some(3.0),
+            ..Body::default()
+        };
+        let all = organizations(
+            &[truck],
+            &HashMap::from([(Id::from("truck"), moves)]),
+            &HashMap::new(),
+            &HashMap::new(),
+            &HashMap::new(),
+            &mut (1000..),
+        );
+        assert_eq!(all[0].facing, [0.0, -1.0]);
     }
 
     #[test]
@@ -1515,6 +1538,7 @@ mod tests {
             &recruits.fighters,
             &recruits.layouts,
             &recruits.ranges,
+            &mut (1000..),
         );
         recruits.give_unpacks(&mut placed[0]);
         let unpacks = placed[0]

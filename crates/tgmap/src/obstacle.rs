@@ -3,7 +3,7 @@
 
 use tgdata::Shape;
 
-use crate::pathing::{covered, spanned};
+use crate::pathing::{covered, span, spanned};
 use crate::tile::Tile;
 
 /// An object that keeps movers off the ground under it.
@@ -19,12 +19,8 @@ pub struct Obstacle {
     pub soft: Shape,
 }
 
-/// Whether shapes that only touch are apart or together.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Contact {
-    Separates,
-    Joins,
-}
+/// How little shared ground or room doesn't count, for rounding's sake.
+const HAIR: f32 = 0.0001;
 
 impl Obstacle {
     /// One of `shape` standing at `position` facing `facing`, its soft shape
@@ -53,41 +49,91 @@ impl Obstacle {
         }
     }
 
-    /// Whether it and `other` share any ground; touching isn't enough.
+    /// Whether it and `other` are in each other's way, by the pair of
+    /// shapes they are: "Shapes overlapping" in `docs/spec/objects.toml`.
     pub fn overlaps(&self, other: &Obstacle) -> bool {
         match (self.shape, other.shape) {
-            (Shape::Rect { .. }, Shape::Rect { .. }) => !self.apart(other, Contact::Separates),
-            (Shape::Rect { .. }, _) => other.overlaps(self),
-            (Shape::Circle { radius }, _) => other.distance(self.position) < radius,
-            (Shape::Point, _) => other.distance(self.position) == 0.0,
+            (Shape::Rect { .. }, Shape::Rect { .. }) if self.facing == other.facing => {
+                self.shares_more_than_a_sliver(other)
+            }
+            (Shape::Rect { .. }, Shape::Rect { .. }) => !self.apart(other),
+            (Shape::Rect { .. }, Shape::Point) => self.distance(other.position) == 0.0,
+            (Shape::Rect { .. }, Shape::Circle { radius }) => {
+                let gap = self.distance(other.position);
+                gap == 0.0 || gap < radius
+            }
+            (_, Shape::Rect { .. }) => other.overlaps(self),
+            (Shape::Point, Shape::Point) => self.position == other.position,
+            _ => {
+                let reach = self.radius() + other.radius();
+                let [dx, dy] = [0, 1].map(|i| other.position[i] - self.position[i]);
+                dx * dx + dy * dy + HAIR <= reach * reach
+            }
         }
     }
 
+    /// Whether, standing, it's in the way of `o` being placed: it overlaps
+    /// `o` and shares a tile with it, its soft shape's box against `o`'s
+    /// blocking shape's, so contact along a tile line can go unnoticed.
+    pub fn blocks(&self, o: &Obstacle) -> bool {
+        let (low, high) = span(o.bounds(o.shape));
+        let (own_low, own_high) = span(self.bounds(self.soft));
+        let shares = low.x <= own_high.x
+            && own_low.x <= high.x
+            && low.y <= own_high.y
+            && own_low.y <= high.y;
+        shares && self.overlaps(o)
+    }
+
     /// Like [`overlaps`](Self::overlaps), except that two rectangles only
-    /// touching meet.
+    /// touching always meet.
     pub fn meets(&self, other: &Obstacle) -> bool {
         match (self.shape, other.shape) {
-            (Shape::Rect { .. }, Shape::Rect { .. }) => !self.apart(other, Contact::Joins),
+            (Shape::Rect { .. }, Shape::Rect { .. }) => !self.apart(other),
             _ => self.overlaps(other),
         }
     }
 
-    /// Whether an axis of either rectangle keeps the other clear of it.
-    fn apart(&self, other: &Obstacle, contact: Contact) -> bool {
-        self.separated_from(other, contact) || other.separated_from(self, contact)
+    /// A circle's radius, 0 for any other shape.
+    fn radius(&self) -> f32 {
+        match self.shape {
+            Shape::Circle { radius } => radius,
+            _ => 0.0,
+        }
     }
 
-    /// Whether one of this rectangle's axes keeps `other`'s corners clear
-    /// of it.
-    fn separated_from(&self, other: &Obstacle, contact: Contact) -> bool {
+    /// Whether this rectangle and `other`, facing the same way, share at
+    /// least a hair along both of this one's axes.
+    fn shares_more_than_a_sliver(&self, other: &Obstacle) -> bool {
         let (Shape::Rect { width, height }, Some(corners)) = (self.shape, other.corners()) else {
             return false;
         };
         let local = corners.map(|c| crate::to_local(self.position, self.facing, c));
-        let beyond = |c: f32, edge: f32| c > edge || (contact == Contact::Separates && c == edge);
+        let shared = |axis: usize, half: f32| {
+            let lo = local.iter().map(|c| c[axis]).fold(f32::INFINITY, f32::min);
+            let hi = local
+                .iter()
+                .map(|c| c[axis])
+                .fold(f32::NEG_INFINITY, f32::max);
+            hi.min(half) - lo.max(-half) >= HAIR
+        };
+        shared(0, width / 2.0) && shared(1, height / 2.0)
+    }
+
+    /// Whether an axis of either rectangle keeps the other clear of it.
+    fn apart(&self, other: &Obstacle) -> bool {
+        self.separated_from(other) || other.separated_from(self)
+    }
+
+    /// Whether one of this rectangle's axes keeps `other`'s corners clear
+    /// of it.
+    fn separated_from(&self, other: &Obstacle) -> bool {
+        let (Shape::Rect { width, height }, Some(corners)) = (self.shape, other.corners()) else {
+            return false;
+        };
+        let local = corners.map(|c| crate::to_local(self.position, self.facing, c));
         let clear = |axis: usize, half: f32| {
-            local.iter().all(|c| beyond(c[axis], half))
-                || local.iter().all(|c| beyond(-half, c[axis]))
+            local.iter().all(|c| c[axis] > half) || local.iter().all(|c| c[axis] < -half)
         };
         clear(0, width / 2.0) || clear(1, height / 2.0)
     }
@@ -153,5 +199,60 @@ mod tests {
         let point = |x| at([x, 0.0], [0.0, 1.0], Shape::Point);
         assert!(point(0.5).overlaps(&a) && a.overlaps(&point(0.5)));
         assert!(!point(1.5).overlaps(&a));
+    }
+
+    #[test]
+    fn touching_overlaps_only_where_the_spec_says() {
+        let at = Obstacle::new;
+        let north = [0.0, 1.0];
+        let square = Shape::Rect {
+            width: 4.0,
+            height: 4.0,
+        };
+        let block = at([2.5, 2.5], north, square);
+        let point = |x: f32, y: f32| at([x, y], north, Shape::Point);
+        let circle = |x: f32, r: f32| at([x, 0.0], north, Shape::Circle { radius: r });
+        // A point on a rectangle's outline is in its way, either way round.
+        assert!(point(4.5, 3.0).overlaps(&block) && block.overlaps(&point(4.5, 3.0)));
+        // One on a circle's outline, or a hair inside, isn't.
+        let round = circle(0.0, 5.0);
+        assert!(!point(5.0, 0.0).overlaps(&round) && !round.overlaps(&point(5.0, 0.0)));
+        assert!(!point(4.999995, 0.0).overlaps(&round));
+        assert!(point(4.9, 0.0).overlaps(&round));
+        // Nor are touching circles, nor a circle touching a rectangle.
+        assert!(!circle(0.0, 1.0).overlaps(&circle(3.0, 2.0)));
+        let touching = at([5.5, 2.5], north, Shape::Circle { radius: 1.0 });
+        assert!(!touching.overlaps(&block) && !block.overlaps(&touching));
+        // Two points block each other only on the same spot.
+        assert!(point(1.0, 1.0).overlaps(&point(1.0, 1.0)));
+        assert!(!point(1.0, 1.0).overlaps(&point(1.0, 1.5)));
+        // Rectangles facing the same way that only touch don't overlap...
+        let beside = at([6.5, 2.5], north, square);
+        assert!(!block.overlaps(&beside) && !beside.overlaps(&block));
+        assert!(block.overlaps(&at([6.4, 2.5], north, square)));
+        // ...but turned, even a half turn, they do.
+        let turned = at([6.5, 2.5], [0.0, -1.0], square);
+        assert!(block.overlaps(&turned) && turned.overlaps(&block));
+        let quarter = at([6.5, 2.5], [1.0, 0.0], square);
+        assert!(block.overlaps(&quarter));
+        assert!(!block.overlaps(&at([6.6, 2.5], [1.0, 0.0], square)));
+    }
+
+    #[test]
+    fn contact_along_a_tile_line_can_go_unnoticed() {
+        let at = Obstacle::new;
+        let north = [0.0, 1.0];
+        let square = Shape::Rect {
+            width: 4.0,
+            height: 4.0,
+        };
+        // Its high-x edge on the tile line at 4, its low-x one at 0.
+        let block = at([2.0, 2.0], north, square);
+        let point = |x: f32| at([x, 1.0], north, Shape::Point);
+        assert!(block.overlaps(&point(4.0)) && !block.blocks(&point(4.0)));
+        assert!(block.blocks(&point(0.0)));
+        // Off a tile line, the high-x edge is in the way too.
+        let off_line = at([2.5, 2.0], north, square);
+        assert!(off_line.blocks(&point(4.5)));
     }
 }
