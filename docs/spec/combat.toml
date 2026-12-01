@@ -153,6 +153,28 @@ id = "area-effects"
 tags = ["code"]
 text = '''Every effect of the ability goes only to the things the area hits: `max_targets` limits the things, not the effects, and each thing hit takes each of the ability's effects whose `targets` it matches (Target filters, below).'''
 
+[[topic.rule]]
+id = "volley"
+tags = ["code"]
+text = '''
+An ability with a `volley_area` above 0 is a volley. When it's used, it picks its targets as an area attack picks them, with `volley_area` for `area`: every valid target within `volley_area` of the impact point (edge distance, as above), up to `max_targets`, the nearest by centre. The thing it was aimed at is one of them when it's valid. It then strikes each one separately, as though aimed at that thing alone:
+- With a projectile, each gets a projectile of its own, launched from the user at once; each does its work on landing ([Projectiles](#projectiles)).
+- Without one, each is hit at once.
+- What happens once per use, not per target: its cost and recharge, its effects that require `self` ([Target filters](#self-effects)), and its start and use visuals. Its per-target visuals come with each strike.
+- The targets aren't checked against the ability's `range`, minimum range or turret arc: one at the far side of the volley can be beyond the user's reach. One that the ability would refuse as a direct target, for already holding the enchantment it gives or being at full health for a heal, still takes one of the `max_targets` places and gets nothing.
+- A volley's strikes have no falloff: `attenuation_range_min` and `attenuation_factor_max` apply only to an `area`.
+'''
+
+[[topic.rule]]
+id = "volley-with-area"
+tags = ["code"]
+text = '''With an `area` as well, each strike of a volley is an area attack of its own, picking up to `max_targets` again. With a projectile, each blast is centred where that projectile lands, on its target. Without one, every blast is centred on the volley's own impact point, so a thing there is hit once for each target the volley picked. No shipped ability sets both.'''
+
+[[topic.rule]]
+id = "volley-example"
+tags = ["code", "data"]
+text = '''Kohan II's `fireball` and `fireball2` (`Spells/fireball.tgi`) have an area of 2 and no volley: one fireball, which on landing hits up to 6 enemies within 2 of its target, with falloff. `fireball3` has `volley_area` 3, `max_targets` 8 and no area: up to 8 enemies within 3 of the one it's cast at each get a fireball of their own, 75 `fire` damage and the burning, at full strength, and nothing round them is hit. Its `impulse_area` of 3 does nothing, as there's no area for it.'''
+
 [[topic]]
 title = "Projectiles"
 
@@ -1598,6 +1620,11 @@ Each of a thing's abilities has a value, using the thing's current damage, range
 id = "thing-value"
 tags = ["code"]
 text = '''A thing's combat value is the largest of its abilities' values, counting the weapons of its `[DefenderComponent]` as well as its own, and never below 0. Abilities marked `ignore_for_cv`, and ones it can't use at the moment (their `required_properties` unmet), don't count. A thing with no abilities is worth 0.'''
+
+[[topic.rule]]
+id = "value-ignores-targets"
+tags = ["code", "data"]
+text = '''Who an ability's damage goes to plays no part in its value, or in the mean attack: its main damage `amount` counts whatever the effect's `targets`. Damage that goes only to the user counts as if it hit the enemy: the minefield's and beach mine pole's `mine_self_attack` (25 that requires `self`, range 5, recharge 10, no area) is valued as a 25-damage attack. Additive damage never counts, to the user or anyone (the banzai charges' and the Goliath's 900 to themselves are additive). Nothing beyond the abilities named under [thing-value](#thing-value) is left out.'''
 
 [[topic.rule]]
 id = "value-recomputed"

@@ -425,7 +425,7 @@ mod tests {
         let ours = building_of("Old_Pool", 7, 1, [35.0, 5.0]);
         w.add_buildings(&[theirs, ours]);
         assert_eq!(lacks(&w), ["depot"]);
-        w.rules.requires.get_mut(&Id::from("truck")).unwrap().any = true;
+        w.add_buildings(&[building_of("depot", 8, 1, [65.0, 5.0])]);
         assert!(lacks(&w).is_empty());
         w.apply(1, commission()).unwrap();
         // Losing it stops further commissions.
