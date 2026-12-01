@@ -517,7 +517,6 @@ impl World {
                 },
                 properties: Vec::new(),
                 created: self.ticks,
-                remembered: Vec::new(),
                 constructing: false,
                 hangar,
                 escort: false,
