@@ -7,7 +7,7 @@ use std::f32::consts::TAU;
 use bevy::prelude::*;
 use tgdata::{Decal, Id, Shape, Targets, Vfx, VfxCue};
 use tgrender::camera::RtsCamera;
-use tgrender::models::{Footprint, ModelClock};
+use tgrender::models::{Footprint, ModelClock, ScreenTest};
 use tgrender::space::map_point;
 use tgrender::{MapAssets, MapObject};
 use tgsim::{State, Target, World};
@@ -340,6 +340,16 @@ pub(super) fn play(
             continue;
         };
         debug!("{}: {path} at {}", cue.vfx, transform.translation);
+        // A permanent one's systems stop while off screen, as its thing's
+        // do if it's on one.
+        if lasts.is_none() {
+            let test = match attach {
+                Some((anchor, _)) => ScreenTest::As(anchor),
+                // Its model's radius as is, whatever size it's drawn.
+                None => ScreenTest::Sphere(drawn.0.radius(path)),
+            };
+            commands.entity(e).insert(test);
+        }
         let mut entity = commands.entity(e);
         // One on the wall clock lasts by it from now.
         let from = if vfx.real_time {

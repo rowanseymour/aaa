@@ -174,6 +174,19 @@ impl Nif {
         self.objects.get(r?)
     }
 
+    /// The radius stored for the model: a float at bytes 8 to 11 of the
+    /// `ppd` binary extra data on its first root.
+    pub fn stored_radius(&self) -> Option<f32> {
+        let root = self.get(*self.roots.first()?)?.scene()?;
+        root.extra_data.iter().find_map(|&r| {
+            let e = self.get_as::<ExtraData>(r).filter(|e| e.name == "ppd")?;
+            let ExtraValue::Binary(bytes) = &e.value else {
+                return None;
+            };
+            Some(f32::from_le_bytes(bytes.get(8..12)?.try_into().ok()?))
+        })
+    }
+
     /// Whether a shape is shadow geometry: a rough hull the game casts
     /// shadows with and never draws, hugging the mesh it shadows.
     pub fn casts_shadow_only(&self, av: &SceneObject) -> bool {

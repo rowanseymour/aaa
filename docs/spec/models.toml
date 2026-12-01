@@ -292,7 +292,33 @@ text = '''Loading a saved game makes every thing anew at the game time the save 
 [[topic.rule]]
 id = "models-off-screen"
 tags = ["code"]
-text = '''A thing's model is updated only while it's on screen. Because each animation reads a clock that runs regardless, one that comes back on screen shows where its clock has got to, not where it stopped.'''
+text = '''A thing's model is updated only while it's on screen, by the test below. Because each animation reads a clock that runs regardless, one that comes back on screen shows where its clock has got to, not where it stopped. The same goes for a permanent effect's model ([effects](effects.toml#effects-off-screen)). Kohan II does the same.'''
+
+[[topic.rule]]
+id = "on-screen-test"
+tags = ["code"]
+text = '''
+Whether a thing is on screen is worked out each frame in two steps.
+1. The map is split into square blocks ([below](#terrain-blocks)). A block is in view if the camera's view of the ground covers it. A block outside that but beside a covered one is also in view if its box (its ground, up to its highest point) reaches into the camera's view volume. Otherwise it's only near. Every other block is out.
+2. A thing standing in a block that's in view or near is on screen if a sphere around it reaches into the camera's view volume. Otherwise it's off screen. A thing in a block that's out is off screen.
+
+The sphere is centred on the thing's position. Its radius is the larger of the model's radius ([below](#model-radius)) at the thing's scale and the thing's height (its top less its bottom). A thing higher above the ground than that radius (an aircraft) gets a sphere from the ground up to it instead: centred halfway down, with half that height as its radius. The view volume is the camera's own, near and far limits included, with no margin. A sphere or box counts as inside unless it lies wholly beyond one of the volume's six sides. Kohan II does the same.
+'''
+
+[[topic.rule]]
+id = "model-radius"
+tags = ["code"]
+text = '''A model's radius is the one stored in its file, not one worked out from its meshes or particles: the `ppd` binary extra data on its root node holds it as a float at bytes 8–11. A model with no `ppd`, or whose stored radius is 0 or less, has a radius of 1. Kohan II does the same.'''
+
+[[topic.rule]]
+id = "stored-radius-values"
+tags = ["data"]
+text = '''The stored radius isn't how far the model reaches in three dimensions: an infantryman's is 0.49 though he stands 1.5 tall, a fighter's 1.98, the temperate bridge's 11.97. AA's effect models made only of particle systems store 0 (42 of them), and 14 effect models, chimney-type smoke among them (`risingsmoke.NIF`, `SmokeBunker.nif`), have no `ppd`; all of these have a radius of 1.'''
+
+[[topic.rule]]
+id = "terrain-blocks"
+tags = ["code", "data"]
+text = '''The blocks are `TerrainBlockSize` map units square (`AVars.tgi`, 8 in both games), counted from the map's corner.'''
 
 [[topic.rule]]
 id = "model-length"

@@ -1,6 +1,6 @@
 //! Particle systems playing: their particles born, moved and dying.
 
-use crate::models::{Animated, MaterialStores};
+use crate::models::{Animated, MaterialStores, OnScreen};
 use crate::space::{bevy_transform, in_world};
 use bevy::math::Affine3A;
 use bevy::prelude::*;
@@ -39,6 +39,7 @@ pub(crate) fn spawn(
             .collect();
         commands.entity(anchors[0]).insert(Particles {
             system: system.clone(),
+            root,
             anchors,
             state: State::new(seed.wrapping_mul(31).wrapping_add(i as u32), offset),
             copies: Vec::new(),
@@ -52,6 +53,8 @@ pub(crate) fn spawn(
 #[derive(Component)]
 pub struct Particles {
     pub(super) system: Arc<System>,
+    /// Its model's root, which says whether it's on screen.
+    root: Entity,
     anchors: Vec<Entity>,
     pub(super) state: State,
     /// The entity showing each mesh particle's copy, by particle.
@@ -71,6 +74,8 @@ impl Particles {
         // Its own clock runs at its speed from the model's.
         self.state.time = start * self.system.clock;
         self.state.phase = phase;
+        // Time missed before now is counted in the new start.
+        self.state.missed = 0.0;
     }
 }
 
@@ -181,6 +186,7 @@ type CopyMeshes = (Without<MeshCopy>, Without<Particles>);
 pub struct ParticleMesh;
 
 /// What changes as a system plays.
+#[cfg_attr(test, derive(Clone))]
 pub(super) struct State {
     /// Seconds into its model's animation, which its keys are read at.
     time: f32,
@@ -190,6 +196,8 @@ pub(super) struct State {
     /// Particles owed to the birth rate since the emitter came on.
     owed: f32,
     played: bool,
+    /// Seconds missed while off screen, which its next step takes.
+    missed: f32,
     pub(super) particles: Vec<Particle>,
     born: u32,
     rng: Rng,
@@ -203,6 +211,7 @@ impl State {
             phase: None,
             owed: 0.0,
             played: false,
+            missed: 0.0,
             particles: Vec::new(),
             born: 0,
             rng: Rng(u64::from(seed) ^ 0x9e37_79b9_7f4a_7c15),
@@ -238,14 +247,29 @@ struct Space {
 }
 
 impl System {
-    /// Runs its modifiers over `dt` seconds.
+    /// Runs its modifiers over `dt` seconds, and any it missed while off
+    /// screen.
     fn step(&self, state: &mut State, space: &Space, dt: f32) {
+        let back = state.missed > 0.0;
+        let dt = dt + std::mem::take(&mut state.missed);
         let before = state.time;
         state.time += dt;
         let (t, phase) = (state.time, state.phase);
         for p in &mut state.particles {
             p.new = false;
             p.left = None;
+        }
+        // Back from off screen, the emitters bear first, and what they bear
+        // goes through the modifiers over the whole step like the rest.
+        if back {
+            for step in &self.steps {
+                if let StepKind::Emit(e) = &step.kind {
+                    self.emit(e, state, space, dt, back);
+                }
+            }
+            for p in &mut state.particles {
+                p.new = false;
+            }
         }
         for step in &self.steps {
             // An emitter switched off still emits: its own keys decide.
@@ -267,7 +291,8 @@ impl System {
                     }
                     state.particles.retain(|p| p.age <= p.life);
                 }
-                StepKind::Emit(e) => self.emit(e, state, space, dt),
+                StepKind::Emit(_) if back => {}
+                StepKind::Emit(e) => self.emit(e, state, space, dt, back),
                 StepKind::Gravity {
                     anchor,
                     axis,
@@ -387,8 +412,10 @@ impl System {
         state.played = true;
     }
 
-    /// Bears the particles owed over the last `dt` seconds.
-    fn emit(&self, e: &Emitter, state: &mut State, space: &Space, dt: f32) {
+    /// Bears the particles owed over the last `dt` seconds; `back` from off
+    /// screen, only those due over the emitter's keys
+    /// ([particles](../../../../docs/spec/particles.toml#back-on-screen)).
+    fn emit(&self, e: &Emitter, state: &mut State, space: &Space, dt: f32, back: bool) {
         let (t, phase) = (state.time, state.phase);
         let (on, rate, ends_on) = match &e.keys {
             Some(k) => {
@@ -403,7 +430,7 @@ impl System {
                 // In seconds of the system's clock: a share of the frame
                 // going forwards, which keeps a frame that's on throughout
                 // exact, else by the keys' speed.
-                let seconds = |key: f32| match kt > kb {
+                let seconds = |key: f32| match kt > kb && !back {
                     true => dt * key / (kt - kb),
                     false => key / c.frequency,
                 };
@@ -454,9 +481,9 @@ impl System {
             let age = (state.owed + (due - 1.0 - k as f32)) / rate + since;
             let mut p = birth(&settings, &e.shape, space, &mut state.rng);
             p.age = age;
+            p.position += p.velocity * age;
             p.id = state.born;
             state.born = state.born.wrapping_add(1);
-            p.position += p.velocity * age;
             state.particles.push(p);
         }
         if !ends_on {
@@ -767,6 +794,7 @@ impl EmitterMesh {
 }
 
 /// A small random number generator, so each system plays its own way.
+#[cfg_attr(test, derive(Clone))]
 struct Rng(u64);
 
 impl Rng {
@@ -794,13 +822,17 @@ impl Rng {
     }
 }
 
-/// Plays every particle system. Runs once transforms are propagated, so it
-/// sees where the anchors are this frame.
+/// Plays every particle system whose model is on screen
+/// ([particles](../../../../docs/spec/particles.toml#back-on-screen)), as
+/// [`crate::models::judge_on_screen`] found this frame. Those off screen
+/// keep the time they miss for when they're back. Runs once transforms are
+/// propagated, so it sees where the anchors are this frame.
 pub fn play(
     time: Res<Time>,
     real: Res<Time<Real>>,
     mut systems: Query<(&mut Particles, &GlobalTransform), Without<ParticleMesh>>,
     anchors: Query<&GlobalTransform, Without<ParticleMesh>>,
+    roots: Query<&OnScreen>,
 ) {
     for (mut particles, own) in &mut systems {
         let particles = &mut *particles;
@@ -809,6 +841,10 @@ pub fn play(
             false => time.delta_secs(),
         };
         if dt <= 0.0 {
+            continue;
+        }
+        if roots.get(particles.root).is_ok_and(|on| !on.0) {
+            particles.state.missed += dt * particles.rate * particles.system.clock;
             continue;
         }
         let own = own.affine();
@@ -916,12 +952,17 @@ mod tests {
             anchors: vec![Affine3A::IDENTITY],
         };
         let mut state = State::new(1, 0.0);
+        run(system, &mut state, &space, seconds, dt);
+        state
+    }
+
+    /// Steps `state` on for `seconds` in frames of `dt`.
+    fn run(system: &System, state: &mut State, space: &Space, seconds: f32, dt: f32) {
         let mut t = 0.0;
         while t < seconds - 1e-4 {
-            system.step(&mut state, &space, dt);
+            system.step(state, space, dt);
             t += dt;
         }
-        state
     }
 
     #[test]
@@ -931,6 +972,107 @@ mod tests {
         // Ten a second after the first frame, at whatever frame rate.
         assert_eq!(play(&s, 1.1, 0.1).particles.len(), 10);
         assert_eq!(play(&s, 1.1, 0.01).particles.len(), 10);
+    }
+
+    /// `system` played for `seconds`, then off screen for `away` seconds,
+    /// then back for one frame of `dt`.
+    fn back_from(system: &System, seconds: f32, away: f32, dt: f32) -> (State, State) {
+        let space = Space {
+            anchors: vec![Affine3A::IDENTITY],
+        };
+        let mut state = play(system, seconds, dt);
+        let before = state.clone();
+        state.missed += away;
+        system.step(&mut state, &space, dt);
+        (before, state)
+    }
+
+    fn lasting(rate: f32, life: f32) -> Emitter {
+        let mut e = emitter(rate);
+        e.settings.life_span = life;
+        e
+    }
+
+    #[test]
+    fn back_on_screen_everything_is_aged_and_moved_by_the_time_away() {
+        let s = |life| {
+            system(vec![
+                StepKind::Age,
+                StepKind::Emit(Box::new(lasting(10.0, life))),
+                StepKind::Move,
+            ])
+        };
+        let (before, after) = back_from(&s(100.0), 2.0, 1.5, 0.1);
+        assert!(after.born > before.born);
+        // The youngest born that frame has all the time since it last ran.
+        for p in &after.particles {
+            assert!(p.age >= 1.6 - 1e-4, "aged {}", p.age);
+        }
+        for old in &before.particles {
+            let now = after.particles.iter().find(|p| p.id == old.id).unwrap();
+            assert!((now.age - old.age - 1.6).abs() < 1e-4);
+        }
+        // And moved over all of it, those born that frame too: from the
+        // box's floor, up at 2 a second.
+        for p in after.particles.iter().filter(|p| p.id >= before.born) {
+            assert!(p.position.y >= -1.0 + 2.0 * 1.6 - 1e-4);
+        }
+        // Any that lives less than the time away dies at once, the new
+        // ones too.
+        let (_, after) = back_from(&s(1.0), 2.0, 1.5, 0.1);
+        assert!(after.particles.is_empty());
+    }
+
+    #[test]
+    fn systems_off_screen_keep_the_time_they_miss() {
+        let mut world = World::new();
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_millis(250));
+        world.insert_resource(time);
+        world.insert_resource(Time::<Real>::default());
+        let root = world.spawn(OnScreen(false)).id();
+        let anchor = world.spawn(GlobalTransform::IDENTITY).id();
+        world.entity_mut(anchor).insert(Particles {
+            system: Arc::new(system(vec![StepKind::Age])),
+            root,
+            anchors: vec![anchor],
+            state: State::new(1, 0.0),
+            copies: Vec::new(),
+            rate: 2.0,
+            real: false,
+        });
+        let state = |world: &World| {
+            let s = &world.get::<Particles>(anchor).unwrap().state;
+            (s.time, s.missed)
+        };
+        world.run_system_cached(super::play).unwrap();
+        assert_eq!(state(&world), (0.0, 0.5));
+        world.entity_mut(root).insert(OnScreen(true));
+        world.run_system_cached(super::play).unwrap();
+        assert_eq!(state(&world), (1.0, 0.0));
+    }
+
+    #[test]
+    fn back_on_screen_births_are_those_between_the_key_times() {
+        let mut e = lasting(10.0, 100.0);
+        if let Some(k) = &mut e.keys {
+            // Looping over five seconds, on throughout.
+            k.controller.flags = 0x08;
+            k.controller.stop = 5.0;
+            k.keys.active = vec![(0.0, true)];
+        }
+        let s = system(vec![StepKind::Emit(Box::new(e))]);
+        // 10.5 s go by, but the key time moves only from 1 s to 1.5 s.
+        let (before, after) = back_from(&s, 1.0, 10.0, 0.5);
+        assert!((4..=6).contains(&(after.born - before.born)));
+        // And from the next frame it emits as usual.
+        let space = Space {
+            anchors: vec![Affine3A::IDENTITY],
+        };
+        let mut state = after;
+        let born = state.born;
+        run(&s, &mut state, &space, 1.0, 0.1);
+        assert!((9..=11).contains(&(state.born - born)));
     }
 
     #[test]

@@ -21,6 +21,9 @@ pub(crate) struct Measures {
     pub timing: Option<EffectTiming>,
     /// How the camera it holds for its portrait sees it.
     pub camera: Option<Seen>,
+    /// Its radius, as its file stores it
+    /// ([models](../../../docs/spec/models.toml#model-radius)).
+    pub radius: f32,
 }
 
 impl Measures {
@@ -37,6 +40,7 @@ impl Measures {
             extent: Extent::of(&points),
             timing: EffectTiming::of(nif),
             camera: portrait::seen_by(nif, &nodes.frames),
+            radius: nif.stored_radius().filter(|r| *r > 0.0).unwrap_or(1.0),
         }
     }
 }
@@ -92,6 +96,40 @@ mod tests {
             },
             properties: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_models_radius_is_the_one_its_file_stores() {
+        let radius = |extra: Option<(&str, f32)>| {
+            let mut av = scene("root", [0.0; 3]);
+            let mut objects = Vec::new();
+            if let Some((name, r)) = extra {
+                av.extra_data.push(Some(1));
+                let mut bytes = vec![0; 8];
+                bytes.extend(r.to_le_bytes());
+                objects.push(nif::Object::ExtraData(nif::ExtraData {
+                    name: name.into(),
+                    value: nif::ExtraValue::Binary(bytes),
+                }));
+            }
+            let root = nif::Object::Node(nif::Node {
+                av,
+                children: Vec::new(),
+                billboard: None,
+            });
+            objects.insert(0, root);
+            let nif = Nif {
+                objects,
+                roots: vec![Some(0)],
+                incomplete: None,
+            };
+            Measures::of(&nif, &Nodes::new(&nif)).radius
+        };
+        assert_eq!(radius(Some(("ppd", 0.49))), 0.49);
+        // None stored, or none worth having, is 1.
+        assert_eq!(radius(Some(("ppd", 0.0))), 1.0);
+        assert_eq!(radius(Some(("other", 2.0))), 1.0);
+        assert_eq!(radius(None), 1.0);
     }
 
     #[test]
