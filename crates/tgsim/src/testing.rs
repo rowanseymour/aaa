@@ -190,6 +190,7 @@ pub(crate) fn soldier(weapons: Vec<Weapon>) -> Fighter {
         defense: 0.0,
         capturable: false,
         destructible: true,
+        targetable: true,
         resists: HashMap::new(),
         flags: vec![Id::from("infantry")],
         builds: Vec::new(),

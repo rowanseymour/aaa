@@ -239,7 +239,7 @@ impl World {
         };
         let shelter = self.shelter(t);
         let ground = self.protection(t, &shelter);
-        let hurt = |d: &tgmap::Damage| d.amount * (1.0 - resistance(f, &ground, &d.kind));
+        let hurt = |d: &tgmap::Damage| d.amount * resistance(f, &ground, &d.kind);
         let amount = hurt(first) + periodic.map(hurt).sum::<f32>();
         if amount <= 0.0 {
             return;
