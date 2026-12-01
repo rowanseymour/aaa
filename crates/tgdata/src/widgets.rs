@@ -434,7 +434,7 @@ impl GameData {
             if path.is_empty() {
                 continue;
             }
-            let path = crate::beside(list, &path.replace('\\', "/"));
+            let path = crate::beside(list, path);
             if path.to_ascii_lowercase().ends_with(".lst") {
                 self.take_ui_list(&path, open, out);
             } else {

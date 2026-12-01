@@ -156,7 +156,7 @@ impl Words<'_> {
             .or_else(|| shared?.name.as_deref())
             .and_then(|n| localized(self.strings, Some(n)))
             .unwrap_or_default();
-        let seconds = p.duration.or_else(|| shared?.duration).unwrap_or(0.0);
+        let seconds = crate::supply::duration(p, self.properties);
         let Some(format) = self.said("ability_effect_desc_enchantment|sf") else {
             return Vec::new();
         };
