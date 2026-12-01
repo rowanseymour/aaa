@@ -613,9 +613,8 @@ fn start_search(browser: &mut Browser, keeps: bool) {
 /// Gathers the answers to the search under way, ending it once it's had
 /// time to hear them all, and searches again a while after.
 fn search(mut browser: ResMut<Browser>, joining: Option<Res<Joining>>) {
-    // Polled without marking the browser changed, as the list is rebuilt
-    // whenever it is, and a row rebuilt between press and release can't be
-    // clicked.
+    // Polled without marking the browser changed, so the list's rows are
+    // brought in line only when there's something new to show.
     let Some(search) = browser.bypass_change_detection().search.as_mut() else {
         let due = browser.ended.is_some_and(|e| e.elapsed() >= SEARCH_AGAIN);
         if due && joining.is_none() {
@@ -643,9 +642,16 @@ fn search(mut browser: ResMut<Browser>, joining: Option<Res<Joining>>) {
                         == Advert { seconds: 0, ..game.advert.clone() }
                     && (g.at.ip().is_loopback() || game.at.ip().is_loopback()))
         };
+        let browser = &mut *browser;
         match browser.games.iter_mut().find(|g| same(g)) {
             Some(listed) if game.at.ip().is_loopback() && !listed.at.ip().is_loopback() => {}
-            Some(listed) => *listed = game,
+            Some(listed) => {
+                // Heard again by another address, it stays chosen.
+                if browser.selected == Some(listed.at) {
+                    browser.selected = Some(game.at);
+                }
+                *listed = game;
+            }
             None => browser.games.push(game),
         }
     }
@@ -744,7 +750,7 @@ type Parts<'w, 's> = Query<
         Option<&'static mut Text>,
         Option<&'static mut TextColor>,
         Option<&'static mut ImageNode>,
-        Option<&'static mut Visibility>,
+        Option<&'static mut Node>,
     ),
 >;
 
@@ -827,9 +833,9 @@ fn spawn_row(commands: &mut Commands, list: Entity, at: SocketAddr, look: RowLoo
         .spawn((
             ChildOf(glyph),
             ImageNode::new(look.ping.clone().unwrap_or_default()),
-            match look.ping {
-                Some(_) => Visibility::Inherited,
-                None => Visibility::Hidden,
+            Node {
+                display: shown_if(look.ping.is_some()),
+                ..default()
             },
         ))
         .id();
@@ -839,6 +845,14 @@ fn spawn_row(commands: &mut Commands, list: Entity, at: SocketAddr, look: RowLoo
         .add_child(map);
     commands.entity(line).insert(RowParts { cells, ping, map });
     line
+}
+
+/// Lays out a ping glyph only when there's one to draw.
+fn shown_if(drawn: bool) -> Display {
+    match drawn {
+        true => Display::Flex,
+        false => Display::None,
+    }
 }
 
 fn update_row(rows: &mut Rows, parts: &mut Parts, row: Entity, look: RowLook) {
@@ -856,11 +870,11 @@ fn update_row(rows: &mut Rows, parts: &mut Parts, row: Entity, look: RowLook) {
             ink.set_if_neq(TextColor(colour));
         }
     }
-    if let Ok((_, _, Some(mut image), Some(mut visible))) = parts.get_mut(ping) {
-        visible.set_if_neq(match look.ping {
-            Some(_) => Visibility::Inherited,
-            None => Visibility::Hidden,
-        });
+    if let Ok((_, _, Some(mut image), Some(mut node))) = parts.get_mut(ping) {
+        let display = shown_if(look.ping.is_some());
+        if node.display != display {
+            node.display = display;
+        }
         if let Some(glyph) = look.ping
             && image.image != glyph
         {
