@@ -32,9 +32,8 @@ impl GameData {
     /// for the match to say.
     pub fn settlement_recruits(&self) -> HashMap<Id, Vec<Id>> {
         let definitions = self.definitions();
-        let things: HashMap<&Id, &defs::Thing> = (definitions.things.iter())
-            .map(|t| (&t.id, &t.thing))
-            .collect();
+        // Companies may name their units by ids since renamed.
+        let things = definitions.by_id(&self.translations());
         let layouts = self.layouts();
         let companies: Vec<(Id, Vec<Id>)> = (definitions.things.iter())
             .filter_map(|t| Some((t.id.clone(), company(&t.thing, &layouts, &things)?)))
@@ -64,7 +63,7 @@ impl GameData {
 fn company(
     thing: &defs::Thing,
     layouts: &HashMap<Id, Layout>,
-    things: &HashMap<&Id, &defs::Thing>,
+    things: &HashMap<Id, &defs::Thing>,
 ) -> Option<Vec<Id>> {
     let o = thing.organization_component.as_ref()?;
     let layout = layouts.get(o.layout_ids.as_ref()?)?;
@@ -146,7 +145,7 @@ mod tests {
     fn a_company_is_recruitable_with_a_captain_unless_it_says_otherwise() {
         let unit = thing("[Thing]\n{\n\tids = pikeman\n\t[ElementComponent]\n}\n");
         let id = Id::from("pikeman");
-        let things = HashMap::from([(&id, &unit)]);
+        let things = HashMap::from([(id.clone(), &unit)]);
         let layouts = HashMap::from([
             (Id::from("captained"), layout(Some(1))),
             (Id::from("leaderless"), layout(None)),
@@ -174,7 +173,7 @@ mod tests {
         let hidden =
             thing("[Thing]\n{\n\tids = hidden\n\trecruitable = NO\n\t[ElementComponent]\n}\n");
         let (d, h) = (Id::from("doodad"), Id::from("hidden"));
-        let things = HashMap::from([(&d, &doodad), (&h, &hidden)]);
+        let things = HashMap::from([(d, &doodad), (h, &hidden)]);
         for unit in ["doodad", "hidden", "missing"] {
             let text = format!(
                 "[Thing]\n{{\n\tids = c\n\t[OrganizationComponent]\n\t{{\n\t\tlayout_IDS = l\n\

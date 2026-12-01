@@ -818,6 +818,7 @@ mod tests {
         let attack = Command::Pursue {
             organization: 0,
             enemy: 1,
+            unit: None,
         };
         w.apply(1, attack).unwrap();
         assert!(!w.organizations[0].chasing());
