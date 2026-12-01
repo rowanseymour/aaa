@@ -120,6 +120,7 @@ impl World {
                 "mind_attacking"
             }
             _ if organization.guarding() => "mind_guarding",
+            _ if organization.bombard.is_some_and(|b| b.moving) => "mind_moving",
             _ if organization.bombarding => "mind_bombard",
             _ if organization.explore.is_some() => "mind_exploring",
             _ if self.underway(r) || organization.unpack_at.is_some() => match organization.order {

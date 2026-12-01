@@ -1,8 +1,9 @@
 //! Bombard orders: an organization shelling a thing or a place with its
 //! members' bombarding weapons, from where they stand or as near as each
-//! needs to get. The organization itself stays put; about once a second it
-//! hands each member that can bombard what to shell, and a member out of
-//! reach drives towards it.
+//! needs to get. Until one of its members has the target in reach the
+//! organization moves towards it; then it stops, and about once a second
+//! hands each member that can bombard what to shell, a member out of reach
+//! driving towards it.
 
 use serde::{Deserialize, Serialize};
 use tgmap::Weapon;
@@ -11,8 +12,8 @@ use crate::astray::Errand;
 use crate::combat::{Aimed, Hit};
 use crate::hash::{Digest, Hasher, digest};
 use crate::{
-    ARRIVAL_REACH, Left, Notice, Order, Piece, Projectile, Refused, Seen, State, Target, World,
-    distance, ticks_in, within,
+    ARRIVAL_REACH, Left, Notice, Order, PURSUIT_DRIFT, Piece, Projectile, Refused, Seen, State,
+    Target, World, distance, squared_distance, ticks_in, within,
 };
 
 /// Seconds between an organization's orders to its bombarding members.
@@ -41,6 +42,9 @@ pub struct Bombardment {
     /// Where a thing stood as the order was given, never updated, or the
     /// place: where members out of reach drive to.
     pub spot: [f32; 2],
+    /// Whether the organization itself is moving towards it, none of its
+    /// members having it in reach.
+    pub moving: bool,
 }
 
 impl Digest for Shelled {
@@ -53,7 +57,11 @@ impl Digest for Shelled {
     }
 }
 
-digest!(Bombardment { target, spot });
+digest!(Bombardment {
+    target,
+    spot,
+    moving
+});
 
 /// Why a bombard order ends.
 pub(crate) enum Ended {
@@ -199,6 +207,7 @@ impl World {
         Bombardment {
             target,
             spot: self.spot(target),
+            moving: false,
         }
     }
 
@@ -423,6 +432,21 @@ impl World {
             Ok(now) => now,
             Err(why) => return self.end_bombard(r, why),
         };
+        let now = Bombardment {
+            moving: false,
+            ..now
+        };
+        if !self.bombardable(r, now, false) {
+            return self.bombard_from_nearer(r, b, now);
+        }
+        // In reach, it stops where it is, its members that can't bombard
+        // taking their places.
+        if b.moving {
+            self.set_bombard_moving(r, false);
+            let (here, facing) = (self.standing_point(r), self.organizations[r].facing);
+            self.drop_route(r);
+            self.send_now(r, here, facing);
+        }
         for u in self.survivors(r).collect::<Vec<_>>() {
             if !self.can_bombard(u) {
                 continue;
@@ -432,6 +456,39 @@ impl World {
                 // Finding no way there ends it, without a word.
                 return self.end_bombard(r, Ended::Done);
             }
+        }
+    }
+
+    /// Moves the organization at `r`, none of whose members has its order
+    /// `b`'s target `now` in reach, towards it as a move does, giving its
+    /// members no orders meanwhile; or ends the order where it's got there
+    /// with still none in reach.
+    fn bombard_from_nearer(&mut self, r: usize, b: Bombardment, now: Bombardment) {
+        if b.moving && !self.underway(r) {
+            return self.end_bombard(r, Ended::Done);
+        }
+        for u in self.survivors(r).collect::<Vec<_>>() {
+            self.units[u].shelling = None;
+        }
+        // A thing that moves is followed; anything else is gone to where
+        // the order has it.
+        let there = match now.target {
+            Shelled::Thing(Piece::Organization(e)) => self.centre(e),
+            Shelled::Unit(v) => self.units[v].position,
+            Shelled::Thing(Piece::Building(_)) | Shelled::Place(_) => now.spot,
+        };
+        let headed = self.organizations[r].position;
+        let off = squared_distance(headed, there);
+        let drifted = off > PURSUIT_DRIFT * squared_distance(self.centre(r), there);
+        if !b.moving || drifted {
+            self.set_bombard_moving(r, true);
+            self.send_along(r, there);
+        }
+    }
+
+    fn set_bombard_moving(&mut self, r: usize, moving: bool) {
+        if let Some(b) = &mut self.organizations[r].bombard {
+            b.moving = moving;
         }
     }
 
@@ -692,23 +749,46 @@ mod tests {
     }
 
     #[test]
-    fn units_out_of_reach_drive_towards_where_the_target_stood() {
+    fn out_of_reach_the_regiment_itself_moves_towards_its_target() {
         let mut w = shelling(vec![mortar(15.0)]);
+        // Too short a control range to take the enemy on as it nears.
+        w.organizations[0].control_range = 4.0;
         w.apply(1, bombard(ENEMY)).unwrap();
         let spot = w.organizations[0].bombard.unwrap().spot;
         assert!(near(spot, [10.0, 35.0]));
-        // The target moving off doesn't move the spot.
+        // The target moving off doesn't move the spot, but the regiment
+        // follows it, giving its members no orders.
         w.units[1].position = [20.0, 35.0];
         run(&mut w, 1.0);
         assert!(near(w.organizations[0].bombard.unwrap().spot, spot));
+        assert!(w.organizations[0].bombard.unwrap().moving);
+        assert!(w.units[0].shelling.is_none());
+        assert_eq!(w.activity(0), "mind_moving");
         assert!(w.units[0].position[1] > 10.5);
-        // The organization itself stays.
-        assert!(near(w.organizations[0].position, [10.0, 10.0]));
-        assert_eq!(w.unit_activity(0), "mind_moving");
         run(&mut w, 8.0);
+        // Once in reach it stops and shells.
+        assert!(!w.organizations[0].bombard.unwrap().moving);
         assert!(w.units[1].health < 100.0);
         assert!(!w.units[0].moving());
+        assert_eq!(w.activity(0), "mind_bombard");
         assert_eq!(w.unit_activity(0), "mind_bombard");
+        assert!(distance(w.units[0].position, w.units[1].position) < 15.0);
+    }
+
+    #[test]
+    fn a_regiment_that_gets_there_with_none_in_reach_gives_up() {
+        let mut w = shelling(vec![mortar(10.0)]);
+        // A wall right across the map, from y 22 to 24, short of its reach.
+        for x in 0..w.pathing.side as i32 {
+            w.pathing.set_blocked(tgmap::Tile::new(x, 11));
+        }
+        w.organizations[0].control_range = 4.0;
+        w.apply(1, bombard(ENEMY)).unwrap();
+        run(&mut w, 1.0);
+        assert!(w.organizations[0].bombarding);
+        run(&mut w, 15.0);
+        assert!(!w.organizations[0].bombarding);
+        assert_eq!(w.units[1].health, 100.0);
     }
 
     #[test]
