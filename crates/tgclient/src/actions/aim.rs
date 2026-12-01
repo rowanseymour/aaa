@@ -73,15 +73,15 @@ fn guard_at(
         .then_some(piece)
 }
 
-/// Sends the airfield at `b`'s air attack on what's at `focus`, or at
-/// `point` on the ground; the player's own things and allies' it refuses,
-/// telling them so.
+/// Sends the air attack of each of `bases`, airfields or carriers, on
+/// what's at `focus`, or at `point` on the ground; the player's own
+/// things and allies' it refuses, telling them so.
 fn air_attack(
     sim: &tgsim::World,
     orders: &mut Orders,
     refused: &mut MessageWriter<Refused>,
     player: u32,
-    b: usize,
+    bases: &[tgsim::Target],
     focus: crate::Focus,
     point: [f32; 2],
 ) {
@@ -96,13 +96,15 @@ fn air_attack(
             return;
         }
     }
-    let attack = tgsim::Command::AirAttack {
-        base: tgsim::Target::Building(b),
-        at: point,
-        on,
-    };
-    if let Err(e) = orders.give(sim, player, attack) {
-        debug!("can't air attack from {}: {e:?}", sim.buildings[b].template);
+    for &base in bases {
+        let attack = tgsim::Command::AirAttack {
+            base,
+            at: point,
+            on,
+        };
+        if let Err(e) = orders.give(sim, player, attack) {
+            debug!("can't air attack from {base:?}: {e:?}");
+        }
     }
 }
 
@@ -253,32 +255,25 @@ pub fn aim(
         }
         Page::AirAttack => {
             let focus = clicked(&giving, &pointer, &scenery, fog.as_deref(), *focus, at);
-            if let Some(b) = chosen.0 {
-                air_attack(
-                    giving.sim,
-                    giving.orders,
-                    giving.refused,
-                    player,
-                    b,
-                    focus,
-                    point,
-                );
-            }
+            let bases = super::air_bases(giving.sim, &selected.0, chosen.0);
+            air_attack(
+                giving.sim,
+                giving.orders,
+                giving.refused,
+                player,
+                &bases,
+                focus,
+                point,
+            );
             Aimed::Done
         }
         // Air recon takes only places, so a click on a thing is on the
         // ground under it.
         Page::AirRecon => {
-            if let Some(b) = chosen.0 {
-                let recon = tgsim::Command::AirRecon {
-                    base: tgsim::Target::Building(b),
-                    at: point,
-                };
+            for base in super::air_bases(giving.sim, &selected.0, chosen.0) {
+                let recon = tgsim::Command::AirRecon { base, at: point };
                 if let Err(e) = giving.orders.give(giving.sim, player, recon) {
-                    debug!(
-                        "can't air recon from {}: {e:?}",
-                        giving.sim.buildings[b].template
-                    );
+                    debug!("can't air recon from {base:?}: {e:?}");
                 }
             }
             Aimed::Done
