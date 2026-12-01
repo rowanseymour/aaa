@@ -33,6 +33,10 @@ pub struct Flare {
     pub at: [f32; 2],
     /// The tick it goes on.
     pub ends: u64,
+    /// Whether a trigger placed it, which a computer player takes as less
+    /// pressing than a person's.
+    #[serde(default)]
+    pub scripted: bool,
 }
 
 /// What a flare is placed on: a place, a thing, or another flare by its
@@ -131,6 +135,47 @@ impl World {
         aimed: FlareAim,
     ) -> Result<(), Refused> {
         let template = self.may_flare(player, command, to, aimed)?;
+        let seconds = self.rules.flares[&template].duration;
+        self.put_flare(player, template, to, aimed, seconds, false);
+        Ok(())
+    }
+
+    /// Places the flare `template` for `player`, for all its allies, on
+    /// what `aimed` is for `seconds`, or the template's own time for less
+    /// than 0, as a trigger does. False for a template that names nothing
+    /// or is for the other kind of aim.
+    pub(crate) fn flare_by_trigger(
+        &mut self,
+        player: u32,
+        template: &Id,
+        aimed: FlareAim,
+        seconds: f32,
+    ) -> bool {
+        let Some(kind) = self.rules.flares.get(template) else {
+            return false;
+        };
+        if kind.on_thing != matches!(aimed, FlareAim::Thing(_)) || self.sides.player(player).is_none() {
+            return false;
+        }
+        let seconds = match seconds < 0.0 {
+            true => kind.duration,
+            false => seconds,
+        };
+        self.put_flare(player, template.clone(), None, aimed, seconds, true);
+        true
+    }
+
+    /// Puts out a flare of `template`'s for `player`, taking away its
+    /// oldest when it has as many as a side keeps.
+    fn put_flare(
+        &mut self,
+        player: u32,
+        template: Id,
+        to: Option<u32>,
+        aimed: FlareAim,
+        seconds: f32,
+        scripted: bool,
+    ) {
         let at = self.flare_aim_at(aimed);
         let (on, over) = match aimed {
             _ if !self.rules.flares[&template].on_thing => (None, None),
@@ -143,7 +188,6 @@ impl World {
             let oldest = self.flares.iter().position(|f| f.owner == player);
             oldest.map(|i| self.flares.remove(i));
         }
-        let seconds = self.rules.flares[&template].duration;
         let id = self.next_id;
         self.next_id += 1;
         self.flares.push(Flare {
@@ -155,9 +199,9 @@ impl World {
             over,
             at,
             ends: self.ticks + crate::ticks_in(seconds),
+            scripted,
         });
         self.notices.push(Notice::Flared { flare: id });
-        Ok(())
     }
 
     /// The order `command`, a Move or Guard on the flare `id`, comes to
@@ -376,7 +420,8 @@ crate::hash::digest!(Flare {
     on,
     over,
     at,
-    ends
+    ends,
+    scripted
 });
 
 #[cfg(test)]
@@ -421,6 +466,22 @@ mod tests {
 
     fn on(r: usize) -> FlareAim {
         FlareAim::Thing(Piece::Organization(r))
+    }
+
+    #[test]
+    fn a_trigger_places_a_flare_of_the_right_kind_for_as_long_as_it_says() {
+        let mut w = sides();
+        let attack = Id::from("attack_location_flare");
+        assert!(!w.flare_by_trigger(1, &Id::from("nothing"), FlareAim::Place([5.0, 5.0]), 1.0));
+        assert!(!w.flare_by_trigger(1, &attack, on(1), 300.0));
+        assert!(w.flare_by_trigger(1, &attack, FlareAim::Place([5.0, 5.0]), 300.0));
+        let flare = w.flares.last().unwrap();
+        assert!(flare.scripted && flare.to.is_none());
+        assert_eq!(flare.ends, w.ticks + crate::ticks_in(300.0));
+        // Below 0 it lasts the template's own time.
+        let defend = Id::from("defend_actor_flare");
+        assert!(w.flare_by_trigger(1, &defend, on(0), -1.0));
+        assert_eq!(w.flares.last().unwrap().ends, w.ticks + crate::ticks_in(180.0));
     }
 
     #[test]

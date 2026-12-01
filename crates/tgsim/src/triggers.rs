@@ -269,6 +269,9 @@ const HANDLED: &[&str] = &[
     "unit_create_named",
     "organization_create_named",
     "building_create_named",
+    "actor_create_transported_named",
+    "team_command_flare_on_position",
+    "team_command_flare_on_actor",
     "actor_transfer_control_to_kingdom",
     "true",
     "activation_time",
@@ -1036,6 +1039,37 @@ impl World {
                 let at = crate::making::location(p.get(2));
                 let name = name(p.get(3)).unwrap_or_default();
                 self.make_named(&template?, owner?, at?, name)
+            }
+            "actor_create_transported_named" => {
+                let template = crate::making::made_template(p.first())?;
+                let owner = self.kingdom(p.get(1))?;
+                let from = crate::making::location(p.get(2))?;
+                let to = crate::making::location(p.get(3))?;
+                let name = name(p.get(4)).unwrap_or_default();
+                if !name.is_empty() && self.name_taken(name) {
+                    return None;
+                }
+                // Only aircraft are flown in: boats aren't sailed yet.
+                let flown = self.fly_in_named(owner, &template, from, to, name);
+                if !flown {
+                    log::debug!("triggers can't fly {template} in from {from:?}");
+                }
+                flown
+            }
+            "team_command_flare_on_position" | "team_command_flare_on_actor" => {
+                let template = Id::from(name(p.first())?);
+                let k = self.kingdom(p.get(1))?;
+                let aimed = match e.name.as_str() {
+                    "team_command_flare_on_position" => {
+                        crate::FlareAim::Place(crate::making::location(p.get(2))?)
+                    }
+                    _ => crate::FlareAim::Thing(match self.thing(p.get(2))? {
+                        Thing::Building(b) => Piece::Building(b),
+                        t => Piece::Organization(self.regiment_of(t)?),
+                    }),
+                };
+                let seconds = self.number(p.get(3))?;
+                self.flare_by_trigger(k, &template, aimed, seconds)
             }
             "actor_moves_to_location" => {
                 let pace = self.number(p.get(2)).unwrap_or(0.0);
@@ -3287,6 +3321,55 @@ mod tests {
         assert!(w.carry_out(&at("unpack")).is_some());
         assert!(w.carry_out(&at("dance")).is_some());
         assert_eq!(w.organizations[1].order, crate::Order::Move);
+    }
+
+    #[test]
+    fn a_trigger_places_team_command_flares_on_a_place_or_a_thing() {
+        let mut w = foes();
+        let flare = |command: &str, on_thing| tgmap::Flare {
+            command: command.into(),
+            on_thing,
+            duration: 180.0,
+            offset: [0.0; 3],
+            all_allies: [1.0; 3],
+        };
+        (w.rules.flares).insert("attack_location_flare".into(), flare("kill", false));
+        (w.rules.flares).insert("defend_actor_flare".into(), flare("guard", true));
+        let template = |source: &str, id: &str| parameter("ma_flare", source, Value::String(id.into()));
+        let at = element(
+            "team_command_flare_on_position",
+            vec![
+                template("mi_flare_data_location", "attack_location_flare"),
+                kingdom(1),
+                place([10.0, 30.0]),
+                int(999999),
+            ],
+        );
+        assert!(w.carry_out(&at).is_some());
+        // A unit's flare is on its regiment.
+        let on = element(
+            "team_command_flare_on_actor",
+            vec![
+                template("mi_flare_data_actor", "defend_actor_flare"),
+                kingdom(1),
+                actor_id(2),
+                fixed(1e9),
+            ],
+        );
+        assert!(w.carry_out(&on).is_some());
+        assert_eq!(w.flares[1].on, Some(crate::Piece::Organization(0)));
+        // The wrong kind for its aim fails.
+        let wrong = element(
+            "team_command_flare_on_actor",
+            vec![
+                template("mi_flare_data_actor", "attack_location_flare"),
+                kingdom(1),
+                actor_id(2),
+                int(300),
+            ],
+        );
+        assert!(w.carry_out(&wrong).is_none());
+        assert_eq!(w.flares.len(), 2);
     }
 
     #[test]

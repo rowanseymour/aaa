@@ -128,6 +128,9 @@ pub struct Rules {
     pub kill_credit_seconds: f32,
     /// Added to a target's score for a unit it's attacking.
     pub attacker_bonus: f32,
+    /// The priority a computer player gives a flare a trigger placed for
+    /// its side.
+    pub trigger_flare_priority: f32,
     /// Whether an organization's attack target comes before all else its
     /// members could fire on.
     pub attack_target_first: bool,
@@ -307,6 +310,7 @@ impl Default for Rules {
             siege_seconds: 7.0,
             kill_credit_seconds: 2.0,
             attacker_bonus: 0.5,
+            trigger_flare_priority: 20000.0,
             attack_target_first: true,
             engage_reaction: 0.3,
             supply_effects: HashMap::new(),

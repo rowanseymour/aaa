@@ -151,6 +151,8 @@ pub struct Delivery {
     plunge: Option<Plunge>,
     /// The tick it came down on, shot down.
     pub down: Option<u64>,
+    /// The name a trigger gave what it delivers, empty for none.
+    pub name: String,
 }
 
 /// An aircraft shot down, falling out of its flight.
@@ -429,6 +431,30 @@ impl World {
         (self.airlift(player, cargo, entry, to, facing, None)).is_some()
     }
 
+    /// Sends an aircraft in from `from` to drop what `template` raises at
+    /// `to` for `player`, as a trigger does, naming it `name` once it's
+    /// dropped; false for what nothing flies.
+    pub(crate) fn fly_in_named(
+        &mut self,
+        player: u32,
+        template: &Id,
+        from: [f32; 2],
+        to: [f32; 2],
+        name: &str,
+    ) -> bool {
+        let Some(mut organization) = self.rules.raisable.get(template).cloned() else {
+            return false;
+        };
+        organization.owner = player;
+        let cargo = Cargo::Organization(Box::new(organization));
+        let facing = crate::summons::FACING;
+        let Some(d) = self.airlift(player, cargo, from, to, facing, None) else {
+            return false;
+        };
+        self.deliveries[d].name = name.to_string();
+        true
+    }
+
     /// Sends an aircraft in from `entry` to drop `cargo` at `to`,
     /// holding a place for it at `hq`, returning its index.
     fn airlift(
@@ -482,6 +508,7 @@ impl World {
             plunge: None,
             down: None,
             airlift,
+            name: String::new(),
         });
         // The aircraft is a unit of its own, there to be shot at.
         let template = self.deliveries[d].template.clone();
@@ -776,6 +803,11 @@ impl World {
                 self.units[u].awaited = true;
             }
             self.deliveries[d].organization = Some(r);
+            let name = std::mem::take(&mut self.deliveries[d].name);
+            if !name.is_empty() {
+                let id = self.organizations[r].id;
+                self.triggers.names.push((name, id));
+            }
             log::debug!(
                 "{} {} dropping from {} {}",
                 self.organizations[r].template,
@@ -969,7 +1001,7 @@ crate::hash::digest!(Ramp {
 
 crate::hash::digest!(Delivery {
     id, template, owner, position, previous, facing, height, target, hq, organization, building,
-    left, entry, line, flown, mark, ramp, released, held, plane, plunge, down,
+    left, entry, line, flown, mark, ramp, released, held, plane, plunge, down, name,
 } skip {
     // Its template's.
     cargo, footprint, airlift,
@@ -1008,6 +1040,22 @@ mod tests {
         };
         w.rules.falls.insert(Id::from("soldier"), fall);
         w
+    }
+
+    #[test]
+    fn a_trigger_flies_in_from_its_own_place_and_names_what_it_drops() {
+        let mut w = airfield();
+        let company = Id::from("company");
+        assert!(!w.fly_in_named(1, &Id::from("house"), [5.0, 5.0], [30.0, 30.0], "x"));
+        assert!(w.fly_in_named(1, &company, [5.0, 5.0], [30.0, 30.0], "Reinforcements"));
+        assert_eq!(w.deliveries[0].entry, [5.0, 5.0]);
+        assert_eq!(w.deliveries[0].hq, None);
+        run_until(&mut w, 60.0, |w| w.deliveries[0].organization.is_some());
+        let r = w.deliveries[0].organization.unwrap();
+        let named = ("Reinforcements".to_string(), w.organizations[r].id);
+        assert!(w.triggers.names.contains(&named));
+        // Nothing's posted as recruited.
+        assert!(!w.notices.iter().any(|n| matches!(n, Notice::Recruited { .. })));
     }
 
     #[test]
