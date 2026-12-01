@@ -587,6 +587,10 @@ impl World {
                 self.end_errand(u);
                 return;
             }
+            if self.lone(r) && matches!(self.organizations[r].order, Order::Pursue(_)) {
+                self.call_off_lone_attack(u);
+                return;
+            }
             let unit = &mut self.units[u];
             unit.target = None;
             if self.units[u].shelling.is_some() {

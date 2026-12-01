@@ -42,9 +42,11 @@ impl World {
         self.join_fights(meetings);
         for r in 0..self.organizations.len() {
             let organization = &self.organizations[r];
+            // A unit on its own goes after what it's attacking itself.
             if let Order::Pursue(e) = organization.order
                 && organization.engaged.is_empty()
                 && !organization.chasing()
+                && !self.lone(r)
             {
                 self.pursue(r, e);
             }
@@ -397,10 +399,14 @@ impl World {
                 way = vec![goal];
             }
             // Ordered alone after it, it gives up once there's no way there.
-            if let Some(Errand::Attack(_)) = self.units[u].errand
-                && self.no_way(u, &way, goal, gap, range)
-            {
-                self.end_errand(u);
+            let lone_attack =
+                self.lone(r) && matches!(self.organizations[r].order, Order::Pursue(_));
+            let alone = lone_attack || matches!(self.units[u].errand, Some(Errand::Attack(_)));
+            if alone && self.no_way(u, &way, goal, gap, range) {
+                match lone_attack {
+                    true => self.call_off_lone_attack(u),
+                    false => self.end_errand(u),
+                }
                 continue;
             }
             let unit = &mut self.units[u];
@@ -453,6 +459,16 @@ impl World {
             Piece::Building(b) => !self.buildings[b].standing(),
         };
         gone || dead || !self.hostile(r, enemy)
+    }
+
+    /// Has the unit at `u`, standing alone and attacking, give up its
+    /// attack and stand where it is.
+    pub(crate) fn call_off_lone_attack(&mut self, u: usize) {
+        let unit = &mut self.units[u];
+        (unit.target, unit.closing) = (None, None);
+        unit.halt();
+        let r = unit.organization;
+        self.give_up(r);
     }
 
     /// Calls off an organization's pursuit, leaving it to stand where it is
