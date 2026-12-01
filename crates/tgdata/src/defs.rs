@@ -1734,6 +1734,10 @@ pub struct UVars {
     pub ui_color_modifier_neutral: Option<[f32; 3]>,
     /// The id of the [`HotkeyConfiguration`] in use.
     pub hotkey_configuration: Option<Id>,
+    /// The command Alt + right click narrows a right click to, and whether
+    /// a plain right click does that instead.
+    pub hotkey_alt_right_click_command: Option<Id>,
+    pub swap_right_click_with_alt_right_click: Option<bool>,
     /// The options' volumes, as they start.
     pub audio_main_volume: Option<f32>,
     pub audio_speech_volume: Option<f32>,
