@@ -1535,6 +1535,9 @@ pub struct Glyph {
 /// The game's tuning settings.
 #[derive(Debug, Clone, Deserialize)]
 pub struct SVars {
+    /// The lowest and highest the ground can be.
+    pub elevation_min: Option<f32>,
+    pub elevation_max: Option<f32>,
     #[serde(rename = "TAIUseRegionPathPlanner")]
     pub use_region_path_planner: Option<bool>,
     /// How the map is cut into areas: see [`AreaRules`](crate::AreaRules).

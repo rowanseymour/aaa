@@ -31,7 +31,7 @@ const UNDER_ALL: f32 = -100_000.0;
 /// ground by its own depth offset rather than the one its sorting takes.
 pub type DecalMaterial = ExtendedMaterial<StandardMaterial, Lifted>;
 
-#[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
+#[derive(Asset, AsBindGroup, TypePath, Debug, Clone, Default)]
 #[bind_group_data(Lift)]
 pub struct Lifted {
     /// The depth offset, in the graphics card's units.

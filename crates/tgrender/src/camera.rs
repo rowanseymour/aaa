@@ -23,6 +23,9 @@ const GAME_FOV_4_3: f32 = 15f32.to_radians();
 pub const GAME_ZOOM: (f32, f32) = (0.7, 1.4);
 
 const FREE_FOV: f32 = FRAC_PI_4;
+/// How far it sees: far enough to see a whole map from the editor's
+/// furthest zoom.
+pub(crate) const FAR: f32 = 10_000.0;
 const FREE_DISTANCE: (f32, f32) = (5.0, 2000.0);
 
 #[derive(Component)]
@@ -107,8 +110,7 @@ impl RtsCamera {
     pub fn projection(&self) -> Projection {
         Projection::Perspective(PerspectiveProjection {
             fov: if self.free { FREE_FOV } else { game_fov() },
-            // Far enough to see a whole map from the editor's furthest zoom.
-            far: 10_000.0,
+            far: FAR,
             ..default()
         })
     }

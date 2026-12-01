@@ -6,8 +6,8 @@ use std::f32::consts::TAU;
 
 use bevy::prelude::*;
 use tgdata::{Decal, Id, Shape, Targets, Vfx, VfxCue};
-use tgrender::camera::RtsCamera;
-use tgrender::models::{Footprint, ModelClock, ScreenTest};
+use tgrender::models::{Footprint, ModelClock};
+use tgrender::screen::{Blocks, OnScreen, ScreenTest, Standing};
 use tgrender::space::map_point;
 use tgrender::{MapAssets, MapObject};
 use tgsim::{State, Target, World};
@@ -54,13 +54,20 @@ pub(super) fn lifetime(vfx: &Vfx, cue: &VfxCue, animation: Option<f32>) -> Optio
     Some(vfx.duration.or(animation).unwrap_or(0.0))
 }
 
-/// Whether a point is within the camera's view; true where that can't be
-/// told.
-pub(super) fn on_screen(camera: Option<(&Camera, &GlobalTransform)>, at: Vec3) -> bool {
-    let Some(ndc) = camera.and_then(|(c, g)| c.world_to_ndc(g, at)) else {
-        return true;
-    };
-    ndc.x.abs() <= 1.0 && ndc.y.abs() <= 1.0 && (0.0..=1.0).contains(&ndc.z)
+/// Whether an effect counts as on screen as it's made: with its thing if
+/// it's attached to one by its `anchor`, else as the block of the map its
+/// spot `at` is in stands
+/// ([effects](../../../../docs/spec/effects.toml#effects-off-screen)).
+pub(super) fn starts_on_screen(
+    blocks: Option<&Blocks>,
+    screens: &Query<&OnScreen>,
+    anchor: Option<Entity>,
+    at: Vec3,
+) -> bool {
+    match anchor {
+        Some(a) => screens.get(a).map_or(true, |on| on.0),
+        None => blocks.is_none_or(|b| b.standing(at) == Standing::InView),
+    }
 }
 
 /// A thing's view as effects find it.
@@ -98,7 +105,7 @@ pub(super) fn play(
     buildings: Query<(Entity, &BuildingView, Option<&Footprint>)>,
     things: Query<(&Transform, &MapObject, Option<&Footprint>)>,
     playing: Query<(Entity, &Effect, Has<Fading>)>,
-    cameras: Query<(&Camera, &GlobalTransform), With<RtsCamera>>,
+    (blocks, screens): (Option<Res<Blocks>>, Query<&OnScreen>),
     fog: Res<crate::fog::Fog>,
 ) {
     let now = time.elapsed_secs_f64();
@@ -168,7 +175,6 @@ pub(super) fn play(
             fighter: fighter(sim, t),
         })
     };
-    let camera = cameras.iter().find(|(c, _)| c.is_active);
     let Loaded { game, map } = &*loaded;
     for (_, p) in due {
         let cue = &p.cue;
@@ -264,7 +270,9 @@ pub(super) fn play(
         let length = path.and_then(|p| drawn.0.effect_timing(p).map(|t| t.length));
         let lasts = lifetime(&vfx, cue, length);
         let discard = lasts.is_some() && !vfx.never_discard;
-        if discard && !on_screen(camera, transform.translation) {
+        let anchor = attach.map(|(anchor, _)| anchor);
+        let seen = starts_on_screen(blocks.as_deref(), &screens, anchor, transform.translation);
+        if discard && !seen {
             continue;
         }
         let fogged = fog.at(map_point(transform.translation)) != tgsim::Seen::Visible;
@@ -312,19 +320,24 @@ pub(super) fn play(
                 "{}: {} at {}",
                 cue.vfx, decal.texture, transform.translation
             );
-            let ends = lasts.map(|s| now + f64::from(s + decal.fade[1]));
-            let mut entity = commands.spawn((laid, effect(ends, false, false)));
+            // One on the wall clock lasts and fades by it.
+            let from = match vfx.real_time {
+                true => real.elapsed_secs_f64(),
+                false => now,
+            };
+            let ends = lasts.map(|s| from + f64::from(s + decal.fade[1]));
+            let mut entity = commands.spawn((laid, effect(ends, vfx.real_time, false)));
             gate(&mut entity);
             if decal.fade != [0.0; 2] {
                 entity.insert(Fading {
                     decal: decal.clone(),
-                    made: now,
+                    made: from,
                     life: lasts,
                     settled: false,
+                    real: vfx.real_time,
                 });
             }
-            let attached = attach.map(|(anchor, _)| anchor);
-            if let Some(anchor) = tie(view, attached, lasts.is_none()) {
+            if let Some(anchor) = tie(view, anchor, lasts.is_none()) {
                 entity.insert(Tied(anchor));
             }
             continue;
@@ -341,14 +354,14 @@ pub(super) fn play(
         };
         debug!("{}: {path} at {}", cue.vfx, transform.translation);
         // A permanent one's systems stop while off screen, as its thing's
-        // do if it's on one.
-        if lasts.is_none() {
-            let test = match attach {
-                Some((anchor, _)) => ScreenTest::As(anchor),
+        // do if it's on one, and one to be discarded goes once it's off.
+        if lasts.is_none() || discard {
+            let test = match anchor {
+                Some(anchor) => ScreenTest::As(anchor),
                 // Its model's radius as is, whatever size it's drawn.
-                None => ScreenTest::Sphere(drawn.0.radius(path)),
+                None => ScreenTest::sphere(drawn.0.radius(path)),
             };
-            commands.entity(e).insert(test);
+            commands.entity(e).insert((test, OnScreen(seen)));
         }
         let mut entity = commands.entity(e);
         // One on the wall clock lasts by it from now.
