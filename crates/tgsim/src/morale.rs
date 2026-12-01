@@ -1092,6 +1092,7 @@ mod tests {
         let run_off = Command::Run {
             organization: 0,
             to: [10.0, 0.0],
+            facing: None,
         };
         assert_eq!(w.check(1, &run_off), Err(Refused::Unable));
         w.organizations[0].morale = 21.0;

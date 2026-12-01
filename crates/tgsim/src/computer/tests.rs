@@ -343,7 +343,9 @@ fn a_hurt_unit_out_of_supply_runs_back_into_it() {
     assert!(!w.supplied(1, w.centre(c)) && w.supplied(1, [20.0, 25.0]));
     let orders = planner(vec![mood()]).think(&w, 1);
     let ran = orders.iter().find_map(|o| match *o {
-        Command::Run { organization, to } if organization == c => Some(to),
+        Command::Run {
+            organization, to, ..
+        } if organization == c => Some(to),
         _ => None,
     });
     let to = ran.unwrap_or_else(|| panic!("didn't run: {orders:?}"));

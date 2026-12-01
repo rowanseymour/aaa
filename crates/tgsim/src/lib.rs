@@ -1192,7 +1192,12 @@ pub enum Command {
     Attack { organization: usize, to: [f32; 2] },
     /// As [`Command::Move`], but breaking off any engagement and engaging
     /// nothing on the way.
-    Run { organization: usize, to: [f32; 2] },
+    Run {
+        organization: usize,
+        to: [f32; 2],
+        #[serde(default)]
+        facing: Option<[f32; 2]>,
+    },
     /// Sends an organization after the enemy organization `enemy`, breaking off
     /// any engagement, to engage it once near enough; or, given a `unit` of
     /// `enemy`'s, after that very unit, the attack ending once it's gone.
@@ -2062,6 +2067,7 @@ mod tests {
             Command::Run {
                 organization: 2,
                 to,
+                facing: None,
             },
         )
         .unwrap();

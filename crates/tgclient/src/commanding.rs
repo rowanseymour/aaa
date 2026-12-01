@@ -485,8 +485,8 @@ pub(crate) fn spread(
 
 /// Gives organizations an order at a point, each keeping its place relative to
 /// the rest within a map `size` across, unless they all go `together` to
-/// the point itself, as a group's do; a move or guard turns to `facing`
-/// once there.
+/// the point itself, as a group's do; an order that takes a facing turns
+/// to `facing` once there.
 pub(crate) fn send(
     sim: &World,
     orders: &mut Orders,
@@ -515,7 +515,11 @@ pub(crate) fn send(
                 organization,
                 target: tgsim::Shelled::Place(to),
             },
-            actions::Aim::Run => tgsim::Command::Run { organization, to },
+            actions::Aim::Run => tgsim::Command::Run {
+                organization,
+                to,
+                facing,
+            },
             actions::Aim::Guard => tgsim::Command::Guard {
                 organization,
                 to,

@@ -1022,6 +1022,7 @@ mod tests {
             Command::Run {
                 organization: 0,
                 to: [10.0, 50.0],
+                facing: None,
             },
         )
         .unwrap();
@@ -1033,6 +1034,30 @@ mod tests {
         assert!(w.units[0].alive() && w.units[1].alive());
         assert!(near(w.units[0].position, [10.0, 50.0]));
         assert_eq!(w.organizations[0].order, Order::Move);
+    }
+
+    #[test]
+    fn a_run_dragged_out_turns_to_its_facing_once_there() {
+        let mut w = skirmish();
+        move_to(&mut w, 1, 0, [10.0, 50.0]);
+        run(&mut w, 4.5);
+        assert!(!w.organizations[0].engaged.is_empty());
+        let facing = [1.0, 0.0];
+        let to = [10.0, 50.0];
+        let order = Command::Run {
+            organization: 0,
+            to,
+            facing: Some(facing),
+        };
+        w.apply(1, order).unwrap();
+        assert!(near(w.destination(0), to));
+        run(&mut w, 30.0);
+        let r = &w.organizations[0];
+        assert!(
+            near(r.position, to) && near(r.facing, facing),
+            "{:?}",
+            (r.position, r.facing)
+        );
     }
 
     #[test]

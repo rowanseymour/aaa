@@ -202,10 +202,14 @@ impl World {
                 facing,
             } => self.order_move(player, organization, to, facing)?,
             Command::Attack { organization, to } => self.order_attack(player, organization, to)?,
-            Command::Run { organization, to } => {
+            Command::Run {
+                organization,
+                to,
+                facing,
+            } => {
                 self.may_run(player, organization)?;
                 self.flee(organization);
-                self.order_run(player, organization, to)?
+                self.order_run(player, organization, to, facing)?
             }
             Command::Rout { organization } => {
                 self.may_rout(player, organization)?;
@@ -390,11 +394,10 @@ impl World {
         let on_map = |at: &[f32; 2]| at.iter().all(|c| (0.0..=size).contains(c));
         let finite = |v: &[f32; 2]| v.iter().all(|c| c.is_finite());
         let fine = match command {
-            Command::Move { to, facing, .. } | Command::Guard { to, facing, .. } => {
-                on_map(to) && facing.as_ref().is_none_or(finite)
-            }
+            Command::Move { to, facing, .. }
+            | Command::Guard { to, facing, .. }
+            | Command::Run { to, facing, .. } => on_map(to) && facing.as_ref().is_none_or(finite),
             Command::Attack { to, .. }
-            | Command::Run { to, .. }
             | Command::Explore { to, .. }
             | Command::AirRecon { at: to, .. }
             | Command::AirAttack { at: to, .. }
@@ -644,12 +647,16 @@ impl World {
         player: u32,
         organization: usize,
         target: [f32; 2],
+        facing: Option<[f32; 2]>,
     ) -> Result<(), NotYours> {
         self.may_command(player, organization)?;
         let r = &mut self.organizations[organization];
         r.take_order(Order::Run);
         r.engaged.clear();
-        self.send_along(organization, target);
+        match facing.and_then(normalised) {
+            Some(facing) => self.send(organization, target, facing),
+            None => self.send_along(organization, target),
+        }
         Ok(())
     }
 
@@ -850,6 +857,7 @@ mod tests {
             Command::Run {
                 organization: 0,
                 to: [10.0, 20.0],
+                facing: None,
             },
             Command::Stop { organization: 0 },
             Command::Guard {
