@@ -54,10 +54,11 @@ fn performing_skirmish() -> World {
     w
 }
 
-/// Tells `thing` to use `ability` on `target`, as player 1, whose
-/// `thing` needn't be.
+/// Tells `thing` to use `ability`, an ability definition in the data, on
+/// `target`, as player 1, whose `thing` needn't be.
 fn tell(w: &mut World, thing: u32, ability: &str, target: u32) {
     let ability = Id::from(ability);
+    w.rules.ability_definitions.insert(ability.clone());
     let command = Command::Ability {
         thing,
         ability,
@@ -185,6 +186,7 @@ fn a_unit_can_be_told_and_is_stopped_first() {
     move_to(&mut w, 1, 0, to);
     run(&mut w, 1.0);
     // Its enemy can tell it, too.
+    w.rules.ability_definitions.insert(Id::from("Rifle"));
     let command = Command::Ability {
         thing: 2,
         ability: Id::from("Rifle"),
@@ -215,6 +217,47 @@ fn a_unit_is_stopped_whatever_it_is_told_to_use_on_whatever() {
     // But not for an id that names nothing, nor without a performer.
     assert!(!stopped("Rifle", 99, true));
     assert!(!stopped("Rifle", 4, false));
+}
+
+#[test]
+fn an_ability_defined_nowhere_in_the_data_doesnt_even_stop_it() {
+    let to = [30.0, 10.0];
+    let mut w = performing_skirmish();
+    move_to(&mut w, 1, 0, to);
+    run(&mut w, 1.0);
+    let command = Command::Ability {
+        thing: 2,
+        ability: Id::from("Rifle"),
+        target: 4,
+    };
+    w.apply(1, command).unwrap();
+    run(&mut w, 1.0);
+    assert_eq!(w.destination(0), to);
+    assert_eq!(w.units[1].health, 100.0);
+}
+
+#[test]
+fn what_is_outside_any_regiment_is_held_to_no_experience_limits() {
+    // A building's, which no level ever reaches.
+    let mut w = bunker(0.0, 360.0, false);
+    w.buildings[0].fighter.weapons[0].choice.levels = [Some(1), None];
+    tell(&mut w, 20, "Shell", 2);
+    w.tick();
+    assert_eq!(health(&w), 90.0);
+    // A lone unit's, as a lone unit is raised: its own template.
+    let lone = |alone: bool| {
+        let mut w = performing_skirmish();
+        if alone {
+            w.organizations[0].template = w.units[0].template.clone();
+        }
+        let rifle = &mut w.units[0].fighter.as_mut().unwrap().weapons[0];
+        rifle.choice.levels = [Some(1), None];
+        tell(&mut w, 2, "Rifle", 4);
+        run(&mut w, 1.0);
+        w.units[1].health
+    };
+    assert_eq!(lone(true), 50.0);
+    assert_eq!(lone(false), 100.0);
 }
 
 #[test]
@@ -306,8 +349,8 @@ fn a_told_unit_without_a_turret_faces_the_target_at_once() {
     w.units[0].turn_radius = 2.0;
     tell(&mut w, 2, "Rifle", 4);
     w.tick();
-    assert_eq!(w.units[1].health, 50.0);
     assert!(near(w.units[0].facing, [1.0, 0.0]));
+    assert_eq!(w.units[1].health, 50.0);
 }
 
 #[test]
@@ -395,4 +438,39 @@ fn a_plane_pays_for_what_its_told_to_use_from_its_sortie() {
     assert_eq!(w.buildings[2].health, whole);
     assert_eq!(told(&mut w, 8.0), 3.0);
     assert!(w.buildings[2].health < whole);
+}
+
+#[test]
+fn a_plane_told_to_use_an_ability_hangs_where_it_is_facing_the_target() {
+    let mut w = crate::airfields::tests::field();
+    let attack = Command::AirAttack {
+        base: crate::airfields::tests::BASE,
+        at: [100.0, 100.0],
+        on: None,
+    };
+    w.apply(1, attack).unwrap();
+    run_until(&mut w, 20.0, |w| w.sorties[0].stage == crate::Stage::Out);
+    let u = w.sorties[0].plane.expect("off");
+    let bomb = &mut w.units[u].fighter.as_mut().unwrap().weapons[0];
+    (bomb.definition, bomb.performed, bomb.range) = (Some(Id::from("Bomb")), true, 200.0);
+    w.units[u].fighter.as_mut().unwrap().performer = true;
+    w.sorties[0].mana = 100.0;
+    let (plane, house) = (w.units[u].id, w.buildings[2].id);
+    tell(&mut w, plane, "Bomb", house);
+    w.tick();
+    let at = w.units[u].position;
+    let [x, y] = w.buildings[2].position;
+    let to = crate::normalised([x - at[0], y - at[1]]).unwrap();
+    assert!(near(w.units[u].facing, to));
+    assert!(w.units[u].shot.is_some());
+    // It never flies on, nor home.
+    run(&mut w, 30.0);
+    assert_eq!(w.units[u].position, at);
+    assert_eq!(w.units[u].previous, at);
+    assert_eq!(w.sorties[0].stage, crate::Stage::Out);
+    // Shot down, it still comes down.
+    let hit = crate::combat::Hit::strike(crate::Target::Unit(u), 1000.0, 2, None);
+    w.land(hit);
+    w.tick();
+    assert_eq!(w.sorties[0].stage, crate::Stage::Falling);
 }

@@ -26,7 +26,8 @@ impl World {
     /// `[PerformerComponent]` ability whose definition is `ability` on the
     /// thing with the id `target`, unless it can't right now: nothing
     /// moves it closer or waits. Nothing happens at all where either id
-    /// names nothing or the thing has no `[PerformerComponent]`.
+    /// names nothing, `ability` names no ability definition, or the thing
+    /// has no `[PerformerComponent]`.
     pub(crate) fn tell_ability(&mut self, thing: u32, ability: &Id, target: u32) {
         // A lone unit has its organization's id.
         let fighting = |t: Thing| match t {
@@ -41,6 +42,9 @@ impl World {
         let (Some(by), Some(on)) = (self.by_id(thing), self.by_id(target)) else {
             return refused("no such thing");
         };
+        if !self.rules.ability_definitions.contains(ability) {
+            return refused("no such ability");
+        }
         let performer = |s: &Target| self.fighter(*s).is_some_and(|f| f.performer);
         let Some(s) = fighting(by).filter(performer) else {
             return refused("it performs nothing");
@@ -58,6 +62,9 @@ impl World {
         match self.may_use_told(s, w, t) {
             Err(why) => refused(why),
             Ok(()) => {
+                if let Target::Unit(u) = s {
+                    self.hold_flight(u);
+                }
                 let at = self.position(t);
                 self.told.push(Told {
                     by: s,

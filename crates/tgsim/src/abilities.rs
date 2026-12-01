@@ -41,15 +41,18 @@ pub(crate) struct Pick {
 
 impl World {
     /// Whether the unit at `u` has `weapon` to use: it holds all the
-    /// properties it needs, its organization's level is within its limits,
-    /// and it's a bombarding one while its organization bombards.
+    /// properties it needs, its regiment's level is within its limits,
+    /// and it's a bombarding one while its organization bombards. A lone
+    /// unit is never given a level, so no limit holds it back.
     pub(crate) fn has(&self, u: usize, weapon: &Weapon) -> bool {
-        let organization = &self.organizations[self.units[u].organization];
+        let r = self.units[u].organization;
+        let organization = &self.organizations[r];
         let [lowest, highest] = weapon.choice.levels;
         let level = organization.level;
+        let levelled = !self.lone(r);
         (weapon.bombard || !organization.bombarding)
-            && lowest.is_none_or(|l| level >= l)
-            && highest.is_none_or(|h| level <= h)
+            && (!levelled || lowest.is_none_or(|l| level >= l))
+            && (!levelled || highest.is_none_or(|h| level <= h))
             && weapon.choice.requires.iter().all(|p| self.unit_holds(u, p))
     }
 

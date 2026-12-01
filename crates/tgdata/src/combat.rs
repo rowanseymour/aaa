@@ -1,7 +1,7 @@
 //! How objects stand, move and fight: their bodies, blocking shapes,
 //! weapons and what those can hit.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::strings::localized;
@@ -385,6 +385,16 @@ pub struct PropertyTypes {
     pub requires: Vec<Id>,
 }
 
+/// [`GameData::ability_definitions`] of `definitions`.
+fn ability_definitions(definitions: &crate::Definitions) -> HashSet<Id> {
+    let used = (definitions.things.iter())
+        .flat_map(|t| t.thing.abilities())
+        .filter_map(|a| a.ability_definition.as_ref())
+        .filter_map(|d| not_null(d.template.clone().or_else(|| d.ids.clone())));
+    let alone = definitions.abilities.iter().map(|(id, _)| id.clone());
+    used.chain(alone).collect()
+}
+
 fn property_types(p: &defs::Property) -> Option<PropertyTypes> {
     let types = listed(p.enabled_target_flags.as_deref());
     (!types.is_empty()).then(|| PropertyTypes {
@@ -516,6 +526,12 @@ impl GameData {
     /// template id, including the ids the game has since renamed.
     pub fn fighters(&self) -> Arc<HashMap<Id, Fighter>> {
         self.kept("fighters", || self.read_fighters())
+    }
+
+    /// The ids of every ability definition: those defined on their own and
+    /// those things' abilities are made from or name.
+    pub fn ability_definitions(&self) -> HashSet<Id> {
+        ability_definitions(&self.definitions())
     }
 
     fn read_fighters(&self) -> HashMap<Id, Fighter> {
@@ -1411,6 +1427,24 @@ mod tests {
         let logged = crate::tests::warnings(|| bunker = fighter(&thing, &HashMap::new()));
         assert_eq!(logged, ["bunker: defender control_range -5 is negative"]);
         assert_eq!(bunker.unwrap().notice, Some(0.0));
+    }
+
+    #[test]
+    fn ability_definitions_are_those_things_use_and_those_on_their_own() {
+        let parsed = tgi::parse(
+            "[Template Shell]\n{\n\trange = 40\n}\n\
+             [Template Unused]\n{\n\trange = 40\n}\n\
+             [Thing]\n{\n\tIDS = bunker\n\t[PerformerComponent]\n\t{\n\t\t[Ability]\n\t\t{\n\
+             \t\t\t[AbilityDefinition Template=Shell]\n\t\t\t{\n\t\t\t}\n\t\t}\n\
+             \t\t[Ability]\n\t\t{\n\t\t\t[AbilityDefinition]\n\t\t\t{\n\t\t\t\tIDS = heal\n\
+             \t\t\t}\n\t\t}\n\t}\n}\n\
+             [AbilityDefinition]\n{\n\tIDS = airstrike\n}\n",
+        );
+        let definitions = crate::Definitions::new(&[("units/test.tgi".to_string(), parsed)]);
+        let mut found: Vec<_> = ability_definitions(&definitions).into_iter().collect();
+        found.sort_by_key(|a| a.as_str().to_lowercase());
+        let found: Vec<_> = found.iter().map(Id::as_str).collect();
+        assert_eq!(found, ["airstrike", "heal", "Shell"]);
     }
 
     #[test]

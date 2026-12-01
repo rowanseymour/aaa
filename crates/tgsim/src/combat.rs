@@ -695,7 +695,7 @@ impl World {
     /// The turret the unit at `u`'s weapon `w` is on, by index into its
     /// fighter's, if it's on one that can turn: one that can't counts as
     /// none.
-    fn turret_for(&self, u: usize, w: usize) -> Option<usize> {
+    pub(crate) fn turret_for(&self, u: usize, w: usize) -> Option<usize> {
         let fighter = self.units[u].fighter.as_ref()?;
         let i = fighter.weapons.get(w)?.aimed_by?;
         let turret = fighter.turrets.get(i)?;
