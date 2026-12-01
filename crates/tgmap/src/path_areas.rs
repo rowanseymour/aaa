@@ -208,8 +208,8 @@ impl PathAreas {
         }
         let end = match (found, cut) {
             (true, _) => goal,
-            (false, true) => nearest,
-            (false, false) => return None,
+            (false, true) if self.joins(bit, start, goal) => nearest,
+            (false, _) => return None,
         };
         let mut areas = vec![end];
         while let Some(&a) = areas.last()
@@ -219,6 +219,26 @@ impl PathAreas {
         }
         areas.reverse();
         Some(Chain { areas, cut: !found })
+    }
+
+    /// Whether any chain of areas with tiles `bit` lets a mover cross joins
+    /// `from` to `to`, however long.
+    fn joins(&self, bit: u8, from: u32, to: u32) -> bool {
+        let mut seen = vec![false; self.areas.len()];
+        seen[from as usize] = true;
+        let mut open = vec![from];
+        while let Some(a) = open.pop() {
+            if a == to {
+                return true;
+            }
+            for &b in &self.areas[a as usize].borders {
+                if !seen[b as usize] && self.areas[b as usize].kind & bit != 0 {
+                    seen[b as usize] = true;
+                    open.push(b);
+                }
+            }
+        }
+        false
     }
 }
 
@@ -417,5 +437,21 @@ mod tests {
         // Not so a short way along it.
         let chain = areas.chain(1, from, [1.0, 2.0 * 9.0 + 1.0]).unwrap();
         assert!(!chain.cut);
+    }
+
+    #[test]
+    fn no_chain_leads_past_the_limit_to_ground_cut_off() {
+        // The winding corridor, its last stretch walled off.
+        let side = 200;
+        let mut bits = vec![1u8; side * side];
+        for y in (3..side).step_by(4) {
+            let gap = if y % 8 == 3 && y != 195 { side - 1 } else { 0 };
+            for x in (0..side).filter(|&x| x != gap || y == 195) {
+                bits[y * side + x] = 2;
+            }
+        }
+        let areas = PathAreas::draw(side, &bits, &AreaRules::default());
+        let to = [1.0, 2.0 * 197.0 + 1.0];
+        assert_eq!(areas.chain(1, [1.0, 1.0], to), None);
     }
 }

@@ -263,7 +263,7 @@ impl Regions {
 }
 
 /// Squares of [`FRESH_SQUARE`] tiles, each the land in it, its centre the
-/// middle of that land, next to the squares beside it.
+/// tile of that land nearest its middle, next to the squares beside it.
 fn squares(pathing: &Pathing) -> (Vec<Region>, Vec<u32>) {
     let side = pathing.side as i32;
     let across = (side + FRESH_SQUARE - 1) / FRESH_SQUARE;
@@ -285,13 +285,29 @@ fn squares(pathing: &Pathing) -> (Vec<Region>, Vec<u32>) {
             }
         }
     }
+    // The middle of a square's land can be off it, in water between banks,
+    // so its centre is the land tile nearest there.
+    let middles: Vec<[f32; 2]> = (sums.iter())
+        .map(|&([x, y], n)| [x / n.max(1) as f32, y / n.max(1) as f32])
+        .collect();
+    let mut centres: Vec<Option<[f32; 2]>> = vec![None; sums.len()];
+    for (i, &square) in tiles.iter().enumerate() {
+        if square == NONE {
+            continue;
+        }
+        let at = Tile::of_index(i, pathing.side).centre();
+        let middle = middles[square as usize];
+        let best = &mut centres[square as usize];
+        if best.is_none_or(|b| distance(at, middle) < distance(b, middle)) {
+            *best = Some(at);
+        }
+    }
     // Squares with no land are left out, so number the rest afresh.
     let mut numbers = vec![NONE; sums.len()];
     let mut regions = Vec::new();
-    for (s, &([x, y], n)) in sums.iter().enumerate() {
-        if n > 0 {
+    for (s, centre) in centres.into_iter().enumerate() {
+        if let Some(centre) = centre {
             numbers[s] = regions.len() as u32;
-            let centre = [x / n as f32, y / n as f32];
             regions.push(Region {
                 centre,
                 neighbours: Vec::new(),
@@ -345,6 +361,23 @@ mod tests {
         assert!(regions[1].centre[0] < 36.0 * tgck::map::CELL_SIZE);
         assert_eq!(regions[0].neighbours.len(), 2);
         assert_eq!(tiles[47], NONE);
+    }
+
+    #[test]
+    fn a_square_split_by_water_is_centred_on_its_land() {
+        let mut pathing = Pathing::uniform(24, Domain::Land);
+        for y in 0..24 {
+            for x in 10..15 {
+                pathing.set(Tile::new(x, y), Domain::Naval);
+            }
+        }
+        let (regions, tiles) = squares(&pathing);
+        let regions = Regions::with_islands(&pathing, regions, tiles);
+        let [region] = &regions.regions[..] else {
+            panic!("{:?}", regions.regions);
+        };
+        assert!(pathing.crossable(Tile::at(region.centre), Domain::Land));
+        assert_eq!(region.island, Some(0));
     }
 
     #[test]

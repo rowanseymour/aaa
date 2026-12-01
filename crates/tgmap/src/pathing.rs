@@ -271,6 +271,8 @@ impl Pathing {
     pub fn on_map(&self, o: &Obstacle) -> bool {
         let size = self.size();
         let (lo, hi) = o.bounds(o.shape);
+        // Strictly short of the far edge, though a box ending on it takes
+        // up no tile beyond it: the game refuses it too.
         lo.iter().chain(&hi).all(|&c| (0.0..size).contains(&c))
     }
 
