@@ -1850,7 +1850,8 @@ impl World {
     }
 
     /// How far above the ground the plane at `u` flies, for one an
-    /// airfield sent out.
+    /// airfield sent out: once it's shot down, its own height, as
+    /// [`Sortie::height`] has it.
     pub fn flight_height(&self, u: usize) -> Option<f32> {
         (self.sorties.iter())
             .find(|s| s.plane == Some(u) && !s.stage.over())

@@ -177,11 +177,14 @@ pub fn show(
             )
         });
         let (mut over, turned) = pose(ground, at, unit.facing, None, Footing::Ground);
+        // Flying, it's over the water's surface where that's higher.
+        let surface = ground.stand_at(Footing::Water, at);
         over.y = match sortie.stage {
-            // Falling, its height is its own.
-            tgsim::Stage::Falling => sortie.height,
-            // Flying, it's over the water's surface where that's higher.
-            _ => ground.stand_at(Footing::Water, at) + sortie.height,
+            // Falling, its height is its own, over the simulation's
+            // tile-by-tile ground, which is shifted to the drawn ground so
+            // it doesn't jump as it's hit.
+            tgsim::Stage::Falling => sortie.height + surface - sim.0.pathing.float_height(at),
+            _ => surface + sortie.height,
         };
         let turned = nose_down(unit.facing, sim.0.sortie_dive(s)) * turned;
         if let Some(e) = plane {
