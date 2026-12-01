@@ -97,7 +97,7 @@ text = '''A temporary effect is not created at all when its spot (or, attached, 
 [[topic.rule]]
 id = "effects-off-screen"
 tags = ["code"]
-text = '''An effect attached to a thing is on or off screen with its thing. One placed on its own is tested at its spot like a thing ([models](models.toml#on-screen-test)), with its model's radius; when it's created, it starts with its block's standing, and a temporary one whose block isn't in view isn't made (above). A permanent effect's model is updated only while it's on screen, as a thing's is ([models](models.toml#models-off-screen)), and its particle systems catch up as a thing's do ([particles](particles.toml#back-on-screen)). Kohan II does the same.'''
+text = '''An effect attached to a thing is on or off screen with its thing. One placed on its own is tested at its spot like a thing ([models](models.toml#on-screen-test)), with its model's radius ([models](models.toml#model-radius)) as is, not scaled by the effect's size, and no height of its own, so one whose spot is higher above the ground than that radius gets the sphere from the ground up; when it's created, it starts with its block's standing, and a temporary one whose block isn't in view isn't made (above). A permanent effect's model is updated only while it's on screen, as a thing's is ([models](models.toml#models-off-screen)), and its particle systems catch up as a thing's do ([particles](particles.toml#back-on-screen)). Kohan II does the same.'''
 
 [[topic.rule]]
 id = "fog-culling"
