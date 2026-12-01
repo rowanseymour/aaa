@@ -66,7 +66,7 @@ text = '''Running while engaged: `MoraleRetreatPenalty`, 0 in AA (5 in `SVars.tg
 [[topic.rule]]
 id = "morale-loss-effect"
 tags = ["code", "data"]
-text = '''Weapons and operations with a `MoraleLossEffect`: its `amount` from the regiment of every unit hit, once per unit, so an area hit on several men of one regiment counts several times. An area attack's falloff scales it, as it does main damage ([combat](combat.toml#area-attacks)). Stock amounts: mortars and halftrack artillery 0.75 (Japanese mortars 1), self-propelled guns 1, flamethrowers 1 (the British flame tank 0.5), battleships 1.5, bombers 0.5 (one American bomb 2), rocket trucks 0.25, the decoy tanks of Maskirovka and Panzer Hohle 0.25; Demoralization 3 and Propaganda War 4 ([special operations](special-ops.toml#enchantments)).'''
+text = '''Weapons and operations with a `MoraleLossEffect`: its `amount` from the regiment of every unit hit, once per unit, so an area hit on several men of one regiment counts several times. An area attack's falloff scales it, as it does main damage ([combat](combat.toml#area-attacks)). Stock amounts: mortars and halftrack artillery 0.75 (Japanese mortars 1), self-propelled guns 1, artillery bunkers 1.25, flamethrowers 1 (the British flame tank 0.5), battleships 1.5, bombers 0.5 (one American bomb 2), rocket trucks 0.25, the decoy tanks of Maskirovka and Panzer Hohle 0.25; Demoralization 3 and Propaganda War 4 ([special operations](special-ops.toml#enchantments)).'''
 
 [[topic.rule]]
 id = "trigger-morale-loss"
@@ -257,7 +257,7 @@ text = '''Rout (the order) is offered only while the regiment is in a fight of i
 [[topic.rule]]
 id = "run-order"
 tags = ["code", "data"]
-text = '''Run is withdrawn while the regiment is engaged and its morale is below its breakpoint + `MoraleRetreatPenalty` + 1: below 21 for a regiment with a breakpoint of 20.'''
+text = '''Run is withdrawn while the regiment is in a fight of its own, as for Rout above (being shot at while doing something else doesn't count), and its morale is below its breakpoint + `MoraleRetreatPenalty` + 1: below 21 for a regiment with a breakpoint of 20.'''
 
 [[topic]]
 title = "A regiment's experience"
@@ -334,7 +334,7 @@ tags = ["code", "data"]
 text = '''
 Where the player sees it:
 - the thing tooltip's "Experience" row, for the regiment and for each of its units: the level's name, then the points held over the next level's figure ("Regular 212/350"), or the points alone at the last level ([object display](object-display.toml#the-thing-tooltip));
-- the level's property among the regiment's property icons (Regular to Elite; Recruit has no icon) and in the tooltip's "Properties" row;
+- the level's property among the regiment's property icons (Regular to Elite; Recruit has no icon), though not in the tooltip's "Properties" row ([object display](object-display.toml#properties-row));
 - the banner's rank decal (`AAExperienceBannerDecal`): the level's place in the list picks the decal, Recruit `BannerRankBase`, Regular `BannerRank1`, Veteran `BannerRank2`, Elite `BannerRank3` (a level past the last decal would keep the last). Only that one texture shows: `BannerRankBase` isn't laid under the others. It changes as soon as the level does. `BannerRankBase.png` is fully transparent, so a Recruit regiment shows no rank; Regular has one gold chevron, Veteran two, Elite three and an emblem. Each decal is a full-size overlay on the banner's decal plane, so where it shows is in the picture: the chevrons sit at the banner's right edge, centred top to bottom, beyond the frame. A thing with no experience shows none. That it's drawn above the Engaged decals and under the HQ badge, in the order `AABanner` lists them, is a guess;
 - the message when a level is gained. Nothing else shows it.
 '''
