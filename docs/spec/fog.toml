@@ -199,7 +199,7 @@ tags = ["code", "guess"]
 text = '''
 Remembered things: when a thing that a side has explored drops out of its sight, the side keeps a picture of it as last seen, owner included, and shows that under the explored fog. When the side sees the spot again the picture is dropped and the real state shows: a building captured meanwhile shows its new owner, and one destroyed meanwhile shows as it now is, its ruin still sinking if it hasn't finished, else nothing.
 - Pictures are never kept for `invisible` things or dead ones. They're kept for buildings and cities; whether moving units leave one is open.
-- A picture goes with the thing it shows: once a destroyed building's remains have sunk away and it's gone from the map, the side's picture of it goes too, even with the spot still under fog.
+- A picture outlasts the thing it shows: a building destroyed out of a side's sight keeps its picture after its remains have sunk away, until that side sees the spot again, and until every side that remembers it has, it can still be named by id ([combat](combat.toml#remembered-building)).
 - Indestructible scenery (trees, rocks: `invulnerable`, not `ownable`) shows on any explored ground as it really is.
 '''
 

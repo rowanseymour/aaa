@@ -190,14 +190,14 @@ text = '''
 The flight time is fixed when the projectile is launched:
 - `projectile_life`, when it's above 0.
 - Otherwise, for `projectile_type` `ANTIGRAV` (the default) or `LOB`: the straight-line distance from where the projectile starts to its aim point, divided by `projectile_speed`.
-- For `BOMB`: the distance across the ground from the user (the dropping aircraft) to the aim point, divided by the user's speed at that moment, not `projectile_speed`.
+- For `BOMB`: the distance across the ground from the user (the dropping aircraft) to the aim point, divided by the user's speed at that moment, not `projectile_speed`. Nothing guards against a user standing still: at speed 0 the time has no end, so the bomb never lands (no shipped data does this).
 '''
 
 [[topic.rule]]
 id = "projectile-aim-point"
 tags = ["code"]
 text = '''
-The aim point is on the target: the point on the edge of its target shape that faces where the projectile set off from, `ProjectileTargetHeightRatio` (0.65, `SVars.tgi`) of its height above where it stands.
+The aim point is on the target: the point on the edge of its target shape that faces where the projectile set off from, `ProjectileTargetHeightRatio` (0.65, `SVars.tgi`) of its height above where it stands. Its height is its template's `[Size]` `height` times the thing's scale, not its model's: 2 for every AA actor (`template_actor.tgi`) except `chaparral_airfield` (3).
 - A projectile follows its target. Every tick while the target is still on the map, the aim point is worked out afresh from where the target is then (for a target in the air, simply its position), and moved on by the target's velocity times the flight time left; the projectile is placed on the straight line from where it set off to that point, as far along as the time gone allows. So it lands on the target wherever the target has gone: a shot can't miss. Once the target is off the map, the aim point stays where it last was.
 - At launch only, the aim point is raised by a further `ProjectileTargetHeightRatio` of the target's height for `ANTIGRAV`, or `ProjectileArcingTargetHeightRatio` (0.35) for `LOB` and `BOMB`, and moved on by the target's velocity times the whole flight time. That's the point the flight time is measured to; the first tick replaces it.
 - Aimed at the ground, the aim point is the spot aimed at, raised by the height of the ability's `spawn_position`, and it doesn't move.
@@ -351,7 +351,16 @@ text = '''While its regiment is engaged (Engagement, below), each unit picks a t
 [[topic.rule]]
 id = "target-candidates"
 tags = ["code", "data"]
-text = '''Candidates: targetable enemies near the regiment's position, within its `operational_range` (34 for ground regiments), whatever the regiment's engagement lists. The circle is around the regiment, not the unit, so a unit at the edge of the formation looks no further than one at the centre. A thing counts when its soft shape's bounding circle ([objects](objects.toml)) reaches into that circle. While the regiment isn't moving, the things in the circle are listed once and the list is rebuilt only when it's `UAICachedORActorListTimeout` (1 second) old, so a thing that has just come in can wait up to a second to be considered; while the regiment moves, the circle is searched afresh each time. A unit standing alone, outside any regiment, only ever looks around its current target: within twice its distance to it, measured from the unit; with no target it picks nothing.'''
+text = '''Candidates: targetable enemies near the regiment's position ([movement](movement.toml#regiment-position): where the regiment's own position is now, trailing its leader on the march, not where it's headed), within its `operational_range` (34 for ground regiments), whatever the regiment's engagement lists. The circle is around the regiment, not the unit, so a unit at the edge of the formation looks no further than one at the centre. A thing counts when its soft shape's bounding circle ([objects](objects.toml)) reaches into that circle. While the regiment isn't moving, the things in the circle are listed once and the list is rebuilt only when it's `UAICachedORActorListTimeout` (1 second) old, so a thing that has just come in can wait up to a second to be considered; while the regiment moves, the circle is searched afresh each time. '''
+
+[[topic.rule]]
+id = "lone-unit-targets"
+tags = ["code"]
+text = '''
+A unit standing alone, outside any regiment, has no engagement and nothing hands it a target:
+- Its first target is an enemy that hits it, if it has an ability for that enemy: it fights back, going after the attacker as any unit goes after its target. It doesn't while it's walking under a move order. An enemy merely coming near starts nothing, and nor does running into one.
+- Once it has a target it picks only around it: among enemies within twice its distance to that target, measured from the unit. With no target left it picks nothing, and stands until it's hit again.
+'''
 
 [[topic.rule]]
 id = "usable-candidates"
@@ -361,7 +370,7 @@ text = '''A unit only considers things it has an ability for: one whose `targets
 [[topic.rule]]
 id = "regiment-handed-target"
 tags = ["code"]
-text = '''The target its regiment hands it: when a unit joins its regiment's fight (and whenever it isn't fighting while the regiment is engaged, which the regiment checks about once a second), the regiment gives it one of its engagement targets, the same for every unit. Which one, when the engagement has several, is open. The unit treats that thing as its current target when it picks.'''
+text = '''The target its regiment hands it: when a unit joins its regiment's fight (and whenever it isn't fighting while the regiment is engaged, which the regiment checks about once a second), the regiment gives it one of its engagement targets, the same for every unit. With several, it's the one of highest tier (as in the table below, from the regiment's side) at the moment that enemy joined the engagement, a tier that isn't looked at again; among equals, the one that joined first. The unit treats that thing as its current target when it picks.'''
 
 [[topic.rule]]
 id = "target-tiers"
@@ -472,6 +481,7 @@ text = '''
 What can be used in a fight: every ability in the block that is available. Nothing about the ability's kind decides it: `ability_type` (`attack`, `repair` or `null`) plays no part, and neither does whether it has damage effects. Only the rating does: an engineer's repair abilities (`targets = +constructable +friend ...`) rate "can't" against any enemy, so they never come up in a fight, while `banzai2`, the Goliath's `doodlebug_charge` and the like (`ability_type = null`) are used like any attack.
 - `ability_type` matters only to properties that add effects to every ability of a type (`AbilityEffectModifier` with `ability_type = attack`, [special operations](special-ops.toml#what-the-modifiers-do)): a `null` ability gets none of those.
 - An ability is available unless its `[Ability]` block sets `required_properties` the unit doesn't all hold (the American bomber's napalm attack needs `tech_napalm`), or `required_experience_min`/`_max` that the regiment's level is outside (-1, the default, is no limit). Availability is looked at again whenever the unit's properties or level change. An unavailable ability is passed over altogether.
+- Every ability starts out available, and the experience limits are first applied when the thing is given a level: as it joins a regiment, and whenever its regiment's experience changes. A thing outside any regiment (every building, a lone unit) is never given one, so its abilities stay available whatever their experience limits: a building told to use an ability with `required_experience_min` 1 isn't refused for that.
 - When the unit is bombarding ([Attack orders](#attack-orders)), only abilities flagged `bombard` count.
 '''
 
@@ -556,13 +566,27 @@ title = "Firing and moving"
 
 [[topic.rule]]
 id = "firing-while-moving"
-tags = ["code", "guess"]
-text = '''Units without a turret don't fire while moving under a move order: they turn to face the target and play the attack animation. Units with a turret fire on the move, turning only the turret.'''
+tags = ["code"]
+text = '''
+No unit fires on the move:
+- A unit only starts an attack while it's fighting: its regiment engaged, or bombarding, or (alone) answering fire. A regiment walking under a move order that hasn't engaged holds fire, and an engagement stops it ([Engagement](#engagement)). A man walking back to his place in the formation has nothing to fire at: he goes there only once he has no target ([Back to its place](#back-to-its-place)).
+- Starting an attack stops the unit where it stands, turret or not, for as long as the use lasts ([Choosing an ability](#one-ability-at-a-time)); a unit closing in on its target stops to fire as soon as it's in reach, and walks on afterwards if its fight takes it further.
+- A unit without a turret (or with one that can't turn, [Turrets](#fixed-turret)) faces its target at once as the attack starts: its facing snaps round, flat across the ground, with no turning at its movement turn rate. One with a turret keeps its facing and turns only the turret ([Turrets](#unit-turrets)).
+'''
 
 [[topic.rule]]
 id = "attack-finishes-first"
 tags = ["code"]
 text = '''A unit waits for its current attack to finish before choosing again (Choosing an ability, above).'''
+
+[[topic.rule]]
+id = "target-gone-while-turning"
+tags = ["code"]
+text = '''
+Any use, chosen or told, goes ahead once started; it's never dropped part way:
+- If the target dies or leaves the map while the turret is still turning, the turret stops turning and the attack goes on at once. A target that only moves out of reach is followed by the turret as usual.
+- When the shot goes off (after the turn and the attack animation's lead-in), it's tested again ([Range and recharge](#range-and-recharge)), with the target where it is then. A target that has died is taken as the ground under its body by an ability with an `area`, a `volley_area` or `target_location`, which fires there; any other fires nothing. A target gone from the map is taken as the ground where it stood when the use started, under the same terms. A target out of reach, out of the arc or no longer matching gets nothing. A shot that doesn't go off leaves the ability charged; the use still plays out, and the unit then decides again.
+'''
 
 [[topic]]
 title = "Defending buildings"
@@ -627,7 +651,7 @@ Picking a target, per weapon: only noticed things the weapon could use right now
 | — | anything else is never fired at |
 
 Ties go to the one whose centre is nearest the building's. There's no score for how well the weapon suits the target, and no ordered target.
-- Enemy buildings without weapons of their own, such as airfields, are rank 1: bodies are destructible and actors not invulnerable unless their template says otherwise, and no airfield does. The bunkers' and HQs' stock attacks take `targets = +enemy, -air, -mine, -water`, which takes in enemy buildings.
+- Enemy buildings without weapons of their own, such as the sides' airfields (`usa_airfield` and the like), are rank 1: bodies are destructible and actors not invulnerable unless their template says otherwise. The campaign airfields that do (`chaparral_airfield`, `island_airfield_allies`, `island_airfield_axis`; [invulnerable](#actor-organization-types)) are never fired at. The bunkers' and HQs' stock attacks take `targets = +enemy, -air, -mine, -water`, which takes in enemy buildings.
 '''
 
 [[topic.rule]]
@@ -697,7 +721,7 @@ text = '''Pointing at it means exactly: the turret stops on the target's directi
 [[topic.rule]]
 id = "fixed-turret"
 tags = ["code", "data"]
-text = '''A turret with a turn rate of 0 never turns, so a building's weapon on it fires only at something exactly in line with it. On a unit, a turret that can't turn (turn rate or sweep 0) counts as none when an ability starts: the unit turns to face the target instead. None is shipped.'''
+text = '''A turret with a turn rate of 0 never turns, so a building's weapon on it fires only at something exactly in line with it. On a unit, a turret that can't turn (turn rate or sweep 0) counts as none when an ability starts: the unit faces the target instead ([Firing and moving](#firing-while-moving)). Its arc still limits what the weapon can be aimed at, measured from the unit's facing as it stands: with a sweep of 0 only something exactly along the start direction; with a turn rate of 0 and a full sweep, anything. None is shipped.'''
 
 [[topic.rule]]
 id = "turret-turns-when-recharged"
@@ -724,6 +748,11 @@ id = "unit-turrets"
 tags = ["code"]
 text = '''Units' turrets (tanks and the like) follow the same rule: the turret turns toward the target and the attack starts once it points at it.'''
 
+[[topic.rule]]
+id = "turret-drawn"
+tags = ["code"]
+text = '''The turret's part of the model (the node its `[Turret]` block names) is drawn turned to the turret's direction from the thing's facing, start included, its modelled pose taken as pointing along the facing. So it's drawn at `yaw_start_degrees` from the moment the thing appears, and on screen it turns exactly as the turret does: a turn to an aim is the aim less where it pointed before. Between ticks the drawn direction is blended from the last two, as other drawn movement is.'''
+
 [[topic]]
 title = "Told to use an ability"
 
@@ -745,12 +774,12 @@ Who tells it: only the `Ability` script command, `Ability <name> <ability> <targ
 [[topic.rule]]
 id = "ability-command-order"
 tags = ["code"]
-text = '''It goes out as an order, like a person's, so every machine in a match carries it out at the same step. It does nothing if either name or the ability id names nothing, or the thing has no `[PerformerComponent]`.'''
+text = '''It goes out as an order, like a person's, so every machine in a match carries it out at the same step. It does nothing at all, the thing doesn't even stop, if either name names nothing, the ability id names no ability definition in the data, or the thing has no `[PerformerComponent]`.'''
 
 [[topic.rule]]
 id = "stops-first"
 tags = ["code"]
-text = '''The thing is first told to stop, as a trigger's Stop does ([triggers](triggers.toml#computer-control)), whatever happens next.'''
+text = '''Otherwise the thing is first told to stop, as a trigger's Stop does ([triggers](triggers.toml#computer-control)), whatever happens next: even when the definition is one its `[PerformerComponent]` doesn't have.'''
 
 [[topic.rule]]
 id = "told-use-conditions"
@@ -769,11 +798,6 @@ tags = ["code"]
 text = '''Otherwise it's a single use, exactly as one a unit chooses ([Firing and moving](#firing-and-moving)): a weapon on a turret turns it toward the target first and fires once it points there; one without a turret turns the thing to face the target, if it can move. Then it fires once and recharges. Nothing repeats it: one command, one shot.'''
 
 [[topic.rule]]
-id = "target-gone-while-turning"
-tags = ["code"]
-text = '''If the target is gone (destroyed or removed) while the turret is still turning, the turret stops turning and the shot goes off at once.'''
-
-[[topic.rule]]
 id = "told-bombard-shot"
 tags = ["code"]
 text = '''The shot is started as a bombardment when the ability has `bombard = true` in its `[Flags]` (the bunker's has), which decides whether its damage counts as bombardment for supply ([supply](supply.toml#bombardment)); otherwise it's an ordinary shot.'''
@@ -781,7 +805,7 @@ text = '''The shot is started as a bombardment when the ability has `bombard = t
 [[topic.rule]]
 id = "any-performer-can-be-told"
 tags = ["code"]
-text = '''Any thing with a `[PerformerComponent]` can be told this way, units included, with any of its weapons.'''
+text = '''Any thing with a `[PerformerComponent]` can be told this way, units included, with any of its weapons. One without a turret faces the target as any attack does ([Firing and moving](#firing-while-moving)), so a plane in flight told to use one snaps its heading round to the target, levelled, rather than keeping its course.'''
 
 [[topic]]
 title = "Things in the air"
@@ -1033,12 +1057,17 @@ A paratrooper (or any unit with a character) killed while still falling under it
 [[topic.rule]]
 id = "paratrooper-death-animation"
 tags = ["code", "data"]
-text = '''Its death animation starts at once, in the air, chosen from the falling stance's set (Death animations, above): AA's paratroopers' falling set has two `die` animations for any damage, both leaving `length` unset, so 1 second. Its remains' time starts when the animation ends, usually still in the air, and starts over from the beginning when it lands. So it's at least `rot_time` + `sink_time` from touchdown before it's taken off; it could only go in the air if those were shorter than the rest of its fall, which AA's infantry (5 + 3) never are. Its on-death ability, if it had one, fires at each of those two starts; AA's infantry have none.'''
+text = '''Its death animation starts at once, in the air, chosen from the falling stance's set (Death animations, above): AA's paratroopers' falling set has two `die` animations for any damage, both leaving `length` unset, so 1 second. It's played on the falling model (`AspectFalling`, the figure under the parachute) and holds its last pose when it ends. Its remains' time starts when the animation ends, usually still in the air, and starts over from the beginning when it lands. So it's at least `rot_time` + `sink_time` from touchdown before it's taken off; it could only go in the air if those were shorter than the rest of its fall, which AA's infantry (5 + 3) never are. Its on-death ability, if it had one, fires at each of those two starts; AA's infantry have none.'''
 
 [[topic.rule]]
 id = "paratrooper-lands-dead"
 tags = ["code", "guess"]
 text = '''Landing dead, it doesn't play its `SUMMON` (landing) animation or take up its place in the regiment. It still leaves the `falling` state, so effects for that, such as the closing parachute, play as for a living man.'''
+
+[[topic.rule]]
+id = "paratrooper-dead-look"
+tags = ["code", "data"]
+text = '''What lies on the ground is still the falling model in the last pose of its falling death: it's never swapped for the ordinary soldier model, and no standing death plays. Leaving the `falling` state would change its stance, but a dead man's change of stance waits for his next animation, and the dead start none. It rots and sinks so ([Death](#remains-appearance)).'''
 
 [[topic]]
 title = "Leaving the map"
@@ -1123,7 +1152,8 @@ text = '''
 How those distances are measured:
 - `operational_range` is centre to centre: from the regiment's position to the other thing's position, and strictly less than the range. No shape or radius comes into it. For an enemy regiment, it's enough that the regiment itself or any one of its units with it is that close.
 - `control_range` is the radius of a zone around the regiment's position ([objects](objects.toml), Zones): the enemy has come within it when it comes into that zone, and it must be within `operational_range` as well.
-- Running into an enemy is the unit's own next step being blocked by that enemy, as it would be by any obstacle: blocking shape against blocking shape, as real shapes.
+- The regiment's position is where it stands now ([movement](movement.toml#regiment-position)), not where it's headed.
+- Running into an enemy is the unit's own next step being blocked by that enemy, as it would be by any obstacle: blocking shape against blocking shape, as real shapes. An enemy building counts like an enemy unit when its footprint blocks the step; passing close by without being blocked doesn't count. When it doesn't lead to a fight, the enemy is simply an obstacle: the unit steers round or waits for an enemy unit as for any other unit, and goes round an enemy building as round any building ([movement](movement.toml)).
 '''
 
 [[topic.rule]]
@@ -1322,12 +1352,12 @@ under = "Bombard orders"
 [[topic.rule]]
 id = "bombard-thing-accepted"
 tags = ["code"]
-text = '''On a thing, it's taken when at least one of the regiment's units has a bombarding ability whose `targets` match the thing, which turns far enough to bear on it (turret arc), and the thing is alive. Distance doesn't count, except for a regiment that can't move (unpacked) or a unit that can't: then the thing must already be in range. A thing in fog is taken as long as it's alive, without looking at the units' abilities or arcs.'''
+text = '''On a thing, it's taken when at least one of the regiment's units has a bombarding ability whose `targets` match the thing, which turns far enough to bear on it (turret arc), and has the thing outside its `min_range` from where the unit stands now, and the thing is alive. So a regiment ordered to shell something inside every such unit's `min_range` refuses: it doesn't back off to fire, whether it can move or not. Distance doesn't otherwise count, except for a regiment that can't move (unpacked) or a unit that can't: then the thing must already be in range as well. A thing in fog is taken as long as it's alive, without looking at the units' abilities, arcs or `min_range`.'''
 
 [[topic.rule]]
 id = "bombard-place-accepted"
 tags = ["code"]
-text = '''On a place, it's taken when some unit's bombarding ability can be aimed at the ground (it has an `area`, a `volley_area`, or targets a location), under the same arc and distance rules.'''
+text = '''On a place, it's taken when some unit's bombarding ability can be aimed at the ground (it has an `area`, a `volley_area`, or targets a location), under the same arc, `min_range` and distance rules.'''
 
 [[topic.rule]]
 id = "bombard-refused"
@@ -1510,7 +1540,7 @@ text = '''
 Whom it fights, looked at each time it thinks:
 - the regiments that are engaging the guarded thing right now;
 - if there are none, whatever the guarded thing is itself engaged with (its first target);
-- for a guarded thing that sends out its own defenders (the airfields and aircraft carriers), the intruders that thing has noticed instead.
+- for a guarded thing that sends out its own defenders (the airfields and aircraft carriers), the intruders that thing has noticed, in place of both of the above: the regiments engaging it don't count unless they're among its intruders.
 '''
 
 [[topic.rule]]
@@ -1620,7 +1650,7 @@ Each of a thing's abilities has a value, using the thing's current damage, range
 - The animation length is the `length` of the `[Animation]` that the ability's `animation1` names among the unit's character animations (its `CharacterComponent`; the stance sets of `template_aspect_animation_set_aa.tgi` must give it the same length): the length the data asks for, not the `.kf` file's own. Unset, it's 1 for an `AttackAnimation` and 1.5 for a `ProjectileAttackAnimation`; the stock overrides are 1.5 for machine-gunners and 3 for mortars and rocket launchers. A thing with no character animations (vehicles, aircraft, ships, buildings) has a length of 0.
 - In AA's data `recharge_time` is the longer for every attack: every attack's `reload_time` is 0, and each unit's recharge outlasts its attack animation (rifles 3, submachine guns and machine guns 2, mortars 9, rocket launchers 6).
 - offense factor = mean offense + (offense − mean offense) × `CombatValueOffenseWeight` (0.5).
-- lifetime ratio = (maximum health ÷ (mean attack − the thing's defense)) ÷ mean lifetime; 0 with no health. Defense factor = 1 + (lifetime ratio − 1) × weight. The weight is `CombatValueDefenseWeightRanged` (0.25) when the ability's range is at least `CombatValueRangedMinimum` (12) and the ratio is below 1, and `CombatValueDefenseWeight` (0.5) otherwise.
+- lifetime ratio = (maximum health ÷ (mean attack − the thing's defense)) ÷ mean lifetime; 0 with no health. Defense factor = 1 + (lifetime ratio − 1) × weight. The weight is `CombatValueDefenseWeightRanged` (0.25) when the ability's range is at least `CombatValueRangedMinimum` (12) and the ratio is below 1, and `CombatValueDefenseWeight` (0.5) otherwise. Nothing floors the attack here (`CombatDamageMinimum` is the offense's floor only): with the mean attack equal to the thing's defense the ratio is unbounded, and below it the ratio is negative, so the defense factor and the value come out negative and the thing's value is 0 ([thing-value](#thing-value)). AA's data never gets there: its highest defense in play is 15, under its mean attack.
 - movement factor = 1 + (top speed ÷ mean speed − 1) × `CombatValueMovementWeight` (0.2), or `CombatValueMovementDefault` (1) if that comes out at or below 0. A thing that can't move gets 0.8.
 - value = defense factor × offense factor × movement factor, plus the `performer_cv_bias` of its properties and its own `cv_bias` (0 throughout AA's data). The constants are in `Game/SVars.tgi`.
 '''
@@ -1665,11 +1695,6 @@ by = "analysis"
 asked = 2026-11-18
 
 [[open]]
-q = '''When a regiment is engaged with several targets, which one does it hand to its units?'''
-by = "analysis"
-asked = 2026-11-18
-
-[[open]]
 q = '''How does a siege play out?'''
 by = "analysis"
 asked = 2026-11-08
@@ -1691,11 +1716,6 @@ asked = 2026-11-08
 
 [[open]]
 q = '''When an area attack has more targets than `max_targets` and two are equally near, which is hit?'''
-by = "analysis"
-asked = 2026-11-09
-
-[[open]]
-q = '''A moving unit bumping into an enemy: is it exactly the obstacle test its movement uses (blocking shapes), and from how far ahead?'''
 by = "analysis"
 asked = 2026-11-09
 
@@ -1760,21 +1780,16 @@ by = "analysis"
 asked = 2026-11-18
 
 [[open]]
-q = '''Told to use an ability: when the target is gone before the turret has turned to it, where does the shot land (the target's last spot, or nowhere)?'''
-by = "implementer"
-asked = 2026-11-24
-
-[[open]]
 q = '''Exactly when in its attack animation a unit's ability goes off.'''
 by = "analysis"
-asked = 2026-11-18
-
-[[open]]
-q = '''A paratrooper killed in the air: at touchdown, is he drawn on in the falling look (figure under the parachute) or swapped to his ground model, and does the closing-parachute effect play for him? Not seen in the game.'''
-by = "implementer"
 asked = 2026-11-18
 
 [[open]]
 q = '''What a plane that crashes into water looks like: does any splash show, and is the wreck visible under the surface for its last second?'''
 by = "implementer"
 asked = 2026-11-18
+
+[[open]]
+q = '''A plane in flight told (by the `Ability` command) to use an ability turns at once to face the target; does it keep flying while the use lasts, or hang where it is until its flight takes over again?'''
+by = "analysis"
+asked = 2026-12-01
