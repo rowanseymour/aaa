@@ -60,7 +60,7 @@ impl World {
         if self.rules.formation_types.is_empty() && self.rules.broken_types.is_empty() {
             return &[];
         }
-        let types = match organization.broken() {
+        let types = match organization.broken() || self.formationless(r) {
             true => self.rules.broken_types.get(&organization.template),
             false => (organization.formations)
                 .get(organization.current_formation())
@@ -226,6 +226,23 @@ mod tests {
         w.rules.broken_effects.insert(template, efficient(0.25));
         w.organizations[0].mind = Mind::Exhausted;
         assert_eq!(w.efficiency_target(0), 0.25);
+    }
+
+    #[test]
+    fn a_regiment_without_a_formation_takes_its_broken_formations_types() {
+        let mut w = column();
+        let id = Id::from(w.organizations[0].formations[0].id.as_str());
+        let template = w.organizations[0].template.clone();
+        w.rules
+            .formation_types
+            .insert(id, vec![Id::from("drilled")]);
+        w.rules
+            .broken_types
+            .insert(template, vec![Id::from("scattered")]);
+        assert_eq!(w.formation_types(0), [Id::from("drilled")]);
+        let activity = Id::from(w.activity(0));
+        w.rules.formationless_states.insert(activity);
+        assert_eq!(w.formation_types(0), [Id::from("scattered")]);
     }
 
     #[test]

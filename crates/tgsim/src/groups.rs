@@ -462,7 +462,7 @@ impl World {
     fn piece_gone(&self, piece: Piece) -> bool {
         match piece {
             Piece::Organization(e) => self.destroyed(e),
-            Piece::Building(b) => !self.buildings[b].standing(),
+            Piece::Building(b) => self.buildings[b].gone(),
         }
     }
 
@@ -929,6 +929,21 @@ mod tests {
                 to: to[1],
             },
         ])
+    }
+
+    #[test]
+    fn a_group_keeps_to_a_disabled_building() {
+        let mut house = building(50, 7, [30.0, 40.0]);
+        house.obstacle = None;
+        let mut w = with_buildings(grouped(), &[house]);
+        w.buildings[0].state = crate::State::Disabled;
+        let guard = |organization| Command::GuardPiece {
+            organization,
+            piece: crate::Piece::Building(0),
+        };
+        w.apply(7, group(vec![guard(0), guard(1)])).unwrap();
+        run(&mut w, 3.0);
+        assert_eq!(w.groups[0].orders.len(), 2);
     }
 
     #[test]

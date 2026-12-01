@@ -110,6 +110,11 @@ fn it_recruits_what_its_mood_asks_for() {
 }
 
 #[test]
+fn with_no_moods_it_does_nothing() {
+    assert_eq!(planner(vec![]).think(&base(), 1), []);
+}
+
+#[test]
 fn it_recruits_nothing_its_mood_doesnt_like() {
     let w = base();
     let mut ego = mood();
@@ -1222,4 +1227,37 @@ fn an_enemy_building_on_the_way_keeps_a_unit_off_an_attack_and_is_flared() {
     let w = way_past(Some([0.85, 0.8]));
     let orders = planner(vec![ego]).think(&w, 1);
     assert!(orders.contains(&attack(&w)), "{orders:?}");
+}
+
+#[test]
+fn it_knows_only_enemy_buildings_its_side_has_seen() {
+    let w = testing::skirmish();
+    let far = w.pathing.size() - 5.0;
+    let mut w = testing::with_buildings(w, &[testing::building(50, 2, [far, far])]);
+    let sight = tgmap::Sight {
+        range: 15.0,
+        remote: 0.0,
+    };
+    w.rules.sights.insert(Id::from("squad"), sight);
+    w.set_fog(tgmap::FogSetting::Explored);
+    w.tick();
+    assert!(!w.sees_building(1, 0));
+    let known = |w: &World, memory: &mut Vec<_>| {
+        let picture = super::picture::Picture::new(w, 1, memory);
+        picture
+            .known
+            .iter()
+            .any(|k| k.piece == crate::Piece::Building(0))
+    };
+    let mut memory = Vec::new();
+    assert!(!known(&w, &mut memory));
+    // Once seen, it's remembered.
+    w.units[0].position = [far - 5.0, far - 5.0];
+    w.tick();
+    assert!(w.sees_building(1, 0));
+    assert!(known(&w, &mut memory));
+    w.units[0].position = [5.0, 5.0];
+    w.tick();
+    assert!(!w.sees_building(1, 0));
+    assert!(known(&w, &mut memory));
 }

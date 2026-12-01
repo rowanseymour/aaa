@@ -579,7 +579,8 @@ mod tests {
         assert!(matches!(w.buildings[0].state, State::Destroyed(_)));
         assert!(w.organizations[0].engaged.is_empty());
         run(&mut w, 20.0);
-        assert!(near(w.units[0].position, [10.0, 50.0]));
+        // Within the reach that counts as there, by its way round the pillbox.
+        assert!(distance(w.units[0].position, [10.0, 50.0]) < 0.01);
     }
 
     #[test]
@@ -799,6 +800,27 @@ mod tests {
         assert!(!w.organizations[0].broken());
         assert_eq!(w.organizations[0].order, Order::Pursue(1));
         assert!(w.underway(0));
+    }
+
+    #[test]
+    fn a_new_order_ends_a_chase_for_good() {
+        let mut w = skirmish();
+        w.organizations[0].chased = Some(1);
+        w.organizations[0].order = Order::Pursue(1);
+        w.apply(
+            1,
+            Command::Move {
+                organization: 0,
+                to: [10.0, 5.0],
+            },
+        )
+        .unwrap();
+        let attack = Command::Pursue {
+            organization: 0,
+            enemy: 1,
+        };
+        w.apply(1, attack).unwrap();
+        assert!(!w.organizations[0].chasing());
     }
 
     #[test]

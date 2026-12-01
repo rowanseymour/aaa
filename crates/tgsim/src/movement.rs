@@ -312,6 +312,13 @@ impl Unit {
                 }
                 _ => 0.0,
             };
+            // A way straight back has no half angle: as for one nearly
+            // straight back, the turn begins before the waypoint, so it's
+            // passed.
+            if lead.is_nan() {
+                self.pass();
+                continue;
+            }
             let aim = ahead(next, heading, -lead);
             let left = left_to(self.position, aim, heading);
             if left <= 0.0 || within(self.position, aim, reach) {
@@ -3123,6 +3130,17 @@ mod tests {
         (u.leg, u.straight) = (None, true);
         u.take_leg(0.1);
         assert_eq!(u.leg.unwrap().aim, [10.0, 20.0]);
+    }
+
+    #[test]
+    fn a_way_straight_back_leads_into_its_turn_as_one_nearly_so() {
+        let mut w = lone_vehicle();
+        let u = &mut w.units[0];
+        // North to 10,20, then straight back south.
+        u.path = vec![[10.0, 12.0], [10.0, 20.0]];
+        u.take_leg(0.1);
+        // Each passed, as it's already beyond where the way back ends.
+        assert!(u.path.is_empty() && u.leg.is_none(), "{:?}", u.leg);
     }
 
     #[test]

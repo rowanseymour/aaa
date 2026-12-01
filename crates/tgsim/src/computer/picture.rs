@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use tgmap::{Id, Relation};
 
-use crate::{Piece, Seen, State, Target, World};
+use crate::{Piece, State, Target, World};
 
 /// How far a unit's strength is felt, in seconds of travel at its speed.
 const INFLUENCE_SECONDS: f32 = 45.0;
@@ -227,13 +227,13 @@ impl<'w> Picture<'w> {
             if building.state != State::Standing || !self.enemy_of(building.owner) {
                 continue;
             }
-            // One on ground it has explored, as it shows a person under
-            // the fog.
-            if world.building_seen(self.player, b) != Seen::Unexplored {
+            // One seen before is remembered below, as its side's map has
+            // it.
+            if world.sees_building(self.player, b) {
                 now.push(Known {
                     piece: Piece::Building(b),
                     at: building.position,
-                    seen: world.sees_building(self.player, b),
+                    seen: true,
                 });
             }
         }

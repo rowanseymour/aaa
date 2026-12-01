@@ -332,6 +332,7 @@ impl World {
             let unit = &mut self.units[u];
             unit.target = None;
             unit.closing = None;
+            unit.shelling = None;
         }
         self.break_formation(r);
         self.run_away(r);

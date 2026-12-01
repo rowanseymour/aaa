@@ -491,6 +491,9 @@ mod tests {
         assert_eq!(w.apply(1, bombard(place)), Err(Refused::Unable));
         let mut w = shelling(vec![mortar(30.0)]);
         assert_eq!(w.apply(1, bombard(place)), Ok(()));
+        // Nowhere off the map, where its way would never end.
+        let off = Shelled::Place([1e9, 5.0]);
+        assert_eq!(w.apply(1, bombard(off)), Err(Refused::Unable));
     }
 
     #[test]
@@ -502,6 +505,22 @@ mod tests {
         w.units[0].speed_max = 0.0;
         assert!(!w.could_bombard(0, at([10.0, 30.0])));
         assert!(w.could_bombard(0, at([10.0, 15.0])));
+    }
+
+    #[test]
+    fn a_rout_stops_the_shelling_even_with_nowhere_to_run() {
+        let mut w = shelling(vec![mortar(30.0)]);
+        w.rules.morale_rules.rout.random_candidates = 0;
+        w.rules.morale_rules.routing_time = 3.0;
+        (w.organizations[0].morale, w.organizations[0].morale_max) = (50.0, 100.0);
+        w.apply(1, bombard(ENEMY)).unwrap();
+        run(&mut w, 1.0);
+        w.rout(0);
+        run(&mut w, 4.0);
+        assert!(!w.organizations[0].routing());
+        let health = w.units[1].health;
+        run(&mut w, 10.0);
+        assert_eq!(w.units[1].health, health);
     }
 
     #[test]
