@@ -151,6 +151,26 @@ impl World {
         Ok(())
     }
 
+    /// Has `player` carry out the special operation `id` at `at` as a
+    /// trigger does: without paying for it or waiting on its recharge,
+    /// whether or not its side has it. Only one aimed at a place works.
+    pub(crate) fn operate_by_trigger(&mut self, player: u32, id: &Id, at: [f32; 2]) -> bool {
+        match self.rules.operations.get(id) {
+            None | Some(Operation::Reveal { .. }) => return false,
+            Some(_) => {}
+        }
+        if self.operate(player, id, at, None).is_err() {
+            return false;
+        }
+        self.operated.push(Operated {
+            tick: self.ticks,
+            player,
+            operation: id.clone(),
+            at: Some(at),
+        });
+        true
+    }
+
     /// Whether `player`'s minimap has its fog lifted, as Radar Scan does.
     pub fn revealed(&self, player: u32) -> bool {
         self.reveals.contains_key(&player)
@@ -590,6 +610,19 @@ mod tests {
         // Nor one the side hasn't, nor one for a side with no faction.
         assert_eq!(w.check(1, &operate(2)), Err(Refused::NotYours));
         assert_eq!(w.check(2, &operate(0)), Err(Refused::NotYours));
+    }
+
+    #[test]
+    fn a_trigger_carries_out_an_operation_for_nothing() {
+        let mut w = operating(0.0);
+        let resupply = Id::from("resupply");
+        assert!(w.operate_by_trigger(1, &resupply, [4.0, 4.0]));
+        assert_eq!(w.experience(1), Some(0.0));
+        assert_eq!(w.special_op(1, 0).unwrap().charged(), 1.0);
+        assert_eq!(w.operated.len(), 1);
+        // Even for a side without it, but never one that names nothing.
+        assert!(w.operate_by_trigger(2, &resupply, [4.0, 4.0]));
+        assert!(!w.operate_by_trigger(1, &Id::from("code_breaker"), [4.0, 4.0]));
     }
 
     #[test]

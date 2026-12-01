@@ -272,6 +272,7 @@ const HANDLED: &[&str] = &[
     "actor_create_transported_named",
     "team_command_flare_on_position",
     "team_command_flare_on_actor",
+    "ability_used_by_kingdom_from_location_at_location",
     "actor_transfer_control_to_kingdom",
     "true",
     "activation_time",
@@ -1070,6 +1071,14 @@ impl World {
                 };
                 let seconds = self.number(p.get(3))?;
                 self.flare_by_trigger(k, &template, aimed, seconds)
+            }
+            // Nothing limits where an operation can be aimed from, so the
+            // place it's used from plays no part.
+            "ability_used_by_kingdom_from_location_at_location" => {
+                let operation = name(p.first()).filter(|o| !o.is_empty())?;
+                let k = self.kingdom(p.get(1))?;
+                let at = crate::making::location(p.get(3))?;
+                self.operate_by_trigger(k, &Id::from(operation), at)
             }
             "actor_moves_to_location" => {
                 let pace = self.number(p.get(2)).unwrap_or(0.0);
