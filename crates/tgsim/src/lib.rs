@@ -978,9 +978,6 @@ pub struct Building {
     inside: BTreeMap<Target, Footing>,
     /// While it's under siege, the tick that may end on.
     pub besieged: Option<u64>,
-    /// The sides that remember its remains under the fog, once they've
-    /// been taken off the map, until they see the place again.
-    pub remembered: Vec<u32>,
     /// The last hit an enemy dealt it.
     pub struck: Option<Struck>,
     /// Where each of its fighter's turrets points.
@@ -1670,7 +1667,6 @@ impl World {
         self.lead_sides();
         self.look();
         self.ticks += 1;
-        self.clear_remains();
         self.check_areas();
         self.run_triggers();
         self.settle_outcomes();
@@ -1853,7 +1849,7 @@ digest!(Building {
     id, template, number, owner, position, facing, health, health_factor, fired_ago, target, aimed,
     noticed, awake,
     inside, besieged, struck, turrets, shot, state, unpacking, packing, queue, progress, paused, rally,
-    captured, unpacked_from, zone, members, supply, properties, created, remembered, constructing,
+    captured, unpacked_from, zone, members, supply, properties, created, constructing,
     airbase, descent,
 } skip {
     // Its template's, or as the map has it.
