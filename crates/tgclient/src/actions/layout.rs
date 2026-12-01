@@ -12,8 +12,9 @@ use crate::control_groups;
 use super::looks::{Looks, look_of};
 use super::press::{first_hq, sell_command};
 use super::{
-    AIR_AFTER, CANCEL, COMMAND_ALL, Entry, Face, Give, MENU_CANCEL, MOST_ALLIES, Menu, ONE_ALLY,
-    ORDERS, Offer, Page, SLOTS, Shown, TEAM_CHAT, Target,
+    AIR_AFTER, AIR_ATTACK, AIR_RECON, CANCEL, COMMAND_ALL, ESCORT_OFF, ESCORT_ON, Entry, Face,
+    Give, MENU_CANCEL, MOST_ALLIES, Menu, ONE_ALLY, ORDERS, Offer, Page, SLOTS, Shown, TEAM_CHAT,
+    Target,
 };
 
 /// Where a command's button goes: its slot and, that taken, which end of
@@ -205,6 +206,8 @@ pub(crate) struct GameHas {
     heroes: bool,
     /// Per [`ORDERS`], whether it's offered only with one thing selected.
     pub(crate) alone: [bool; ORDERS.len()],
+    /// The same for Air Attack, Air Recon and either Escort.
+    pub(crate) air_alone: [bool; 3],
 }
 
 impl GameHas {
@@ -213,6 +216,11 @@ impl GameHas {
         GameHas {
             heroes: !rules.heroes.is_empty(),
             alone: ORDERS.map(|(ids, _)| alone(ids)),
+            air_alone: [
+                alone(AIR_ATTACK),
+                alone(AIR_RECON),
+                alone(ESCORT_ON) || alone(ESCORT_OFF),
+            ],
         }
     }
 }
@@ -639,10 +647,14 @@ pub(crate) fn contents(
         building.is_none().then(|| {
             let carriers = carriers(sim, selected);
             let ready = |job| carriers.iter().any(|&c| sim.planes_ready(c, job));
+            // What the data offers only to one thing selected alone.
+            let [attack, recon, escort] = looks.has.air_alone.map(|a| !a || selected.len() == 1);
             AirButtons {
-                air_attack: (looks.air_attack.0).filter(|_| ready(tgmap::AirJob::Offensive)),
-                air_recon: (looks.air_recon.0).filter(|_| ready(tgmap::AirJob::Recon)),
-                escort: escorted(sim, selected).and_then(|on| looks.escort(on).0),
+                air_attack: (looks.air_attack.0)
+                    .filter(|_| attack && ready(tgmap::AirJob::Offensive)),
+                air_recon: (looks.air_recon.0).filter(|_| recon && ready(tgmap::AirJob::Recon)),
+                escort: (escorted(sim, selected).filter(|_| escort))
+                    .and_then(|on| looks.escort(on).0),
             }
         }),
         hq.is_some(),
