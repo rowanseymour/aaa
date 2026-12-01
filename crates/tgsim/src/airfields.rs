@@ -1773,12 +1773,12 @@ impl World {
                     .map(|p| p.weapon)
             }
             Aimed::Ground(at) => {
-                let off = distance(self.units[u].position, at);
+                let gap = self.gap_to_spot(Target::Unit(u), at);
                 (fighter.weapons.iter().enumerate())
                     .filter(|&(w, weapon)| {
                         self.has(u, weapon)
                             && weapon.area > 0.0
-                            && off <= ranges[w]
+                            && gap.is_none_or(|g| g <= ranges[w])
                             && self.ready(u, w)
                             && payable(w)
                     })

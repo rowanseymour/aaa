@@ -1224,29 +1224,20 @@ impl World {
     /// square beside a rectangle does, else the smaller, or `t` if they're
     /// as big.
     pub(crate) fn gap(&self, s: Target, t: Target) -> Option<f32> {
-        let (from, to) = (self.outline(s), self.outline(t));
-        // A rectangle before a square before the rest, then the bigger.
-        let rank = |of: Target, o: &Obstacle| {
-            let square = self.fighter(of).is_some_and(|f| f.target_square);
-            match o.shape {
-                Shape::Rect { .. } if square => 1,
-                Shape::Rect { .. } => 2,
-                _ => 0,
-            }
-        };
-        let (kept, other) = match (rank(s, &from), rank(t, &to)) {
-            (0, 0) => {
-                let apart = distance(from.position, to.position);
-                return Some(apart - bounding_radius(from.shape) - bounding_radius(to.shape));
-            }
-            (a, b) if a < b => (to, from),
-            (a, b) if a == b && bounding_radius(to.shape) > bounding_radius(from.shape) => {
-                (to, from)
-            }
-            _ => (from, to),
-        };
-        let apart = kept.distance(other.position);
-        (apart > 0.0).then(|| apart - bounding_radius(other.shape))
+        gap_between(self.ranged_outline(s), self.ranged_outline(t))
+    }
+
+    /// As [`gap`](Self::gap), from `s` to the spot `at` on the ground.
+    pub(crate) fn gap_to_spot(&self, s: Target, at: [f32; 2]) -> Option<f32> {
+        let spot = Obstacle::new(at, [0.0, -1.0], Shape::Point);
+        gap_between(self.ranged_outline(s), (spot, false))
+    }
+
+    /// `t`'s [`outline`](Self::outline), and whether its target shape is
+    /// a square.
+    fn ranged_outline(&self, t: Target) -> (Obstacle, bool) {
+        let square = self.fighter(t).is_some_and(|f| f.target_square);
+        (self.outline(t), square)
     }
 
     /// Whether `weapon` fires on what `t` is, wherever it stands.
@@ -1357,6 +1348,31 @@ impl World {
             }
         }
     }
+}
+
+/// How far apart two outlines are, edge to edge, each with whether it's a
+/// square; `None` where one stands on the other.
+fn gap_between(
+    (from, from_square): (Obstacle, bool),
+    (to, to_square): (Obstacle, bool),
+) -> Option<f32> {
+    // A rectangle before a square before the rest, then the bigger.
+    let rank = |o: &Obstacle, square: bool| match o.shape {
+        Shape::Rect { .. } if square => 1,
+        Shape::Rect { .. } => 2,
+        _ => 0,
+    };
+    let (kept, other) = match (rank(&from, from_square), rank(&to, to_square)) {
+        (0, 0) => {
+            let apart = distance(from.position, to.position);
+            return Some(apart - bounding_radius(from.shape) - bounding_radius(to.shape));
+        }
+        (a, b) if a < b => (to, from),
+        (a, b) if a == b && bounding_radius(to.shape) > bounding_radius(from.shape) => (to, from),
+        _ => (from, to),
+    };
+    let apart = kept.distance(other.position);
+    (apart > 0.0).then(|| apart - bounding_radius(other.shape))
 }
 
 #[cfg(test)]
@@ -2117,6 +2133,18 @@ mod tests {
             ..rifle(1.0, 30.0)
         };
         assert!(w.can_hit(s, &weapon, t));
+    }
+
+    #[test]
+    fn ranges_to_the_ground_run_from_the_firers_edge() {
+        // A house 6 square, a spot 12 from its middle.
+        let mut w = siege(&[building(20, 2, [10.0, 25.0])]);
+        let (s, b) = (Target::Unit(0), Target::Building(0));
+        assert_eq!(w.gap_to_spot(b, [10.0, 37.0]), Some(9.0));
+        assert_eq!(w.gap_to_spot(b, [10.0, 26.0]), None);
+        assert_eq!(w.gap_to_spot(s, [10.0, 22.0]), Some(12.0));
+        w.units[0].fighter.as_mut().unwrap().target = Shape::Circle { radius: 1.5 };
+        assert_eq!(w.gap_to_spot(s, [10.0, 22.0]), Some(10.5));
     }
 
     #[test]

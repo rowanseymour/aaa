@@ -114,16 +114,16 @@ impl World {
         match aimed {
             Aimed::Thing(t) => self.fighter(t).is_some() && self.bears_on(u, weapon, t),
             Aimed::Ground(at) => {
-                let off = distance(self.units[u].position, at);
+                let gap = self.gap_to_spot(Target::Unit(u), at);
                 weapon.area > 0.0
-                    && !(weapon.min_range > 0.0 && off <= weapon.min_range)
+                    && !(weapon.min_range > 0.0 && gap.is_some_and(|g| g <= weapon.min_range))
                     && self.in_arc_at(Target::Unit(u), weapon, at)
             }
         }
     }
 
     /// The unit at `u`'s weapons it can shell `aimed` with, by index, and
-    /// whether each is in reach of it: centre to centre, short of its range.
+    /// whether each is in reach of it: centre to centre, within its range.
     fn shelling_weapons(&self, u: usize, aimed: Aimed) -> Vec<(usize, bool)> {
         let Some(fighter) = &self.units[u].fighter else {
             return Vec::new();
@@ -132,7 +132,7 @@ impl World {
         let off = distance(self.units[u].position, self.aimed_point(aimed));
         (fighter.weapons.iter().enumerate())
             .filter(|(_, w)| self.shells_with(u, w) && self.bears(u, w, aimed))
-            .map(|(w, _)| (w, off < ranges[w]))
+            .map(|(w, _)| (w, off <= ranges[w]))
             .collect()
     }
 
@@ -593,6 +593,28 @@ mod tests {
         // Nowhere off the map, where its way would never end.
         let off = Shelled::Place([1e9, 5.0]);
         assert_eq!(w.apply(1, bombard(off)), Err(Refused::Unable));
+    }
+
+    #[test]
+    fn reach_runs_to_the_full_range() {
+        // Centre to centre, 25 to the enemy, which is just in reach.
+        let mut w = shelling(vec![mortar(25.0)]);
+        w.units[0].speed_max = 0.0;
+        assert_eq!(w.apply(1, bombard(ENEMY)), Ok(()));
+        assert!(w.could_bombard(0, Shelled::Place([10.0, 35.0])));
+    }
+
+    #[test]
+    fn too_near_a_place_is_measured_from_the_shells_edge() {
+        // 6 from its middle, but 4 from its edge, inside the least range.
+        let mut w = shelling(vec![Weapon {
+            min_range: 5.0,
+            ..mortar(30.0)
+        }]);
+        let place = Shelled::Place([10.0, 16.0]);
+        assert!(w.could_bombard(0, place));
+        w.units[0].fighter.as_mut().unwrap().target = tgmap::Shape::Circle { radius: 2.0 };
+        assert!(!w.could_bombard(0, place));
     }
 
     #[test]
