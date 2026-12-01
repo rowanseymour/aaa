@@ -694,6 +694,8 @@ impl World {
         unit.descent = None;
         // What the one before held went with it.
         unit.properties.clear();
+        // Joining a fight already under way, it waits to be handed a target.
+        unit.handed = None;
         unit.awaited = false;
         unit.judged_with = None;
         unit.health = full;
@@ -1263,6 +1265,16 @@ mod tests {
             "{:?}",
             w.units[u].position
         );
+    }
+
+    #[test]
+    fn a_replacement_waits_to_be_handed_a_target() {
+        let mut w = division();
+        let lost = w.organizations[1].units[2];
+        w.units[lost].handed = Some(crate::Piece::Organization(0));
+        w.units[lost].die(0);
+        w.arrive(1, 2);
+        assert_eq!(w.units[w.organizations[1].units[2]].handed, None);
     }
 
     #[test]
