@@ -207,9 +207,25 @@ impl World {
             // Only a regiment's unit ordered alone shells a unit.
             Shelled::Unit(_) => false,
         };
-        match alive && self.could_bombard(r, target) {
+        let taken = match self.fogged(self.organizations[r].owner, target) {
+            true => self.bombards_at_all(r),
+            false => self.could_bombard(r, target),
+        };
+        match alive && taken {
             true => Ok(()),
             false => Err(Refused::Unable),
+        }
+    }
+
+    /// Whether `target` is a thing `owner` doesn't see now, of which it
+    /// can't judge whether its regiment could shell it.
+    fn fogged(&self, owner: u32, target: Shelled) -> bool {
+        match target {
+            Shelled::Thing(Piece::Organization(e)) => {
+                !self.survivors(e).any(|u| self.sees_unit(owner, u))
+            }
+            Shelled::Thing(Piece::Building(b)) => !self.sees_building(owner, b),
+            Shelled::Place(_) | Shelled::Unit(_) => false,
         }
     }
 
@@ -668,6 +684,44 @@ mod tests {
         let mut w = shelling(vec![mortar(30.0)]);
         w.units[0].speed_max = 0.0;
         assert_eq!(w.apply(1, bombard(ENEMY)), Ok(()));
+    }
+
+    #[test]
+    fn a_target_inside_every_least_range_is_refused_from_where_it_stands() {
+        // 25 off, inside a least range of 26: no backing off to fire,
+        // whether it can move or not.
+        let near_miss = Weapon {
+            min_range: 26.0,
+            ..mortar(40.0)
+        };
+        let mut w = shelling(vec![near_miss.clone()]);
+        assert_eq!(w.apply(1, bombard(ENEMY)), Err(Refused::Unable));
+        assert!(!w.could_bombard(0, Shelled::Place([10.0, 35.0])));
+        w.units[0].speed_max = 0.0;
+        assert_eq!(w.apply(1, bombard(ENEMY)), Err(Refused::Unable));
+        // One unit with the target outside its least range is enough.
+        let mut w = shelling(vec![near_miss, mortar(40.0)]);
+        assert_eq!(w.apply(1, bombard(ENEMY)), Ok(()));
+    }
+
+    #[test]
+    fn a_thing_in_fog_is_taken_whatever_the_least_range() {
+        let w = shelling(vec![Weapon {
+            min_range: 50.0,
+            ..mortar(60.0)
+        }]);
+        let mut w = with_buildings(w, &[building(9, 2, [30.0, 30.0])]);
+        let house = Shelled::Thing(Piece::Building(0));
+        assert_eq!(w.apply(1, bombard(house)), Err(Refused::Unable));
+        w.rules.sights.insert(
+            Id::from("squad"),
+            tgmap::Sight {
+                range: 5.0,
+                remote: 0.0,
+            },
+        );
+        w.set_fog(FogSetting::Full);
+        assert_eq!(w.apply(1, bombard(house)), Ok(()));
     }
 
     #[test]
