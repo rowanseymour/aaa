@@ -427,6 +427,7 @@ impl World {
             sources: Vec::new(),
             with: None,
             astray: None,
+            errand: None,
             returning: false,
             onto: None,
             stage_area: None,

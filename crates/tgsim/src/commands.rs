@@ -188,6 +188,13 @@ impl World {
         let steering = steered(&command);
         let ordering = ordered(&command);
         let bombard = matches!(command, Command::Bombard { .. });
+        // A regiment's order replaces what its members were ordered alone,
+        // so it hands them their places as it would any other member.
+        if let Some(r) = steering
+            && self.check(player, &command).is_ok()
+        {
+            self.call_back(r);
+        }
         match command {
             Command::Move { organization, to } => self.order_move(player, organization, to)?,
             Command::Attack { organization, to } => self.order_attack(player, organization, to)?,

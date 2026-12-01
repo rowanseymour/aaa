@@ -2,6 +2,7 @@
 
 use tgmap::{Id, Ratings, Weapon};
 
+use crate::astray::Errand;
 use crate::combat::recharged;
 use crate::combat::resistance;
 use crate::{CONTACT, Order, TICK, Target, World, distance, next_chance};
@@ -118,10 +119,12 @@ impl World {
     }
 
     /// Whether the unit at `u` can go after what's out of its range: it
-    /// moves, and its organization's engaged.
+    /// moves, and its organization's engaged or it's been ordered alone to
+    /// fight.
     fn can_close(&self, u: usize) -> bool {
         let unit = &self.units[u];
-        unit.speed_max > 0.0 && !self.organizations[unit.organization].engaged.is_empty()
+        let alone = matches!(unit.errand, Some(Errand::Attack(_) | Errand::Fight));
+        unit.speed_max > 0.0 && (alone || !self.organizations[unit.organization].engaged.is_empty())
     }
 
     /// Whether the unit at `u` could use `weapon` on `t`, however far it
@@ -294,11 +297,19 @@ impl World {
     /// rates better; otherwise it picks afresh from the enemies within its
     /// organization's operational range of its centre, and what its
     /// organization is engaged with. A unit only picks while its
-    /// organization is engaged.
+    /// organization is engaged, or it's been ordered alone to fight; one
+    /// ordered alone after a thing takes on only that, and one bombarding
+    /// or heading back to its regiment alone takes on nothing.
     pub(crate) fn decide_attack(&self, u: usize, rng: &mut u64) -> Option<(Target, Pick)> {
         let unit = &self.units[u];
         let r = unit.organization;
-        if self.organizations[r].engaged.is_empty() {
+        let fighting = match unit.errand {
+            Some(Errand::Attack(t)) => return self.decide_alone(u, t, rng),
+            Some(Errand::Bombard(_)) => return None,
+            Some(Errand::Fight) => true,
+            Some(Errand::Rejoin) | None => false,
+        };
+        if self.organizations[r].engaged.is_empty() && !fighting {
             return None;
         }
         let ranges = self.ranges(u);
@@ -359,6 +370,40 @@ impl World {
             }
         }
         best.map(|(t, pick, _)| (t, pick))
+    }
+
+    /// What the unit at `u`, ordered alone after `t`, takes on: `t`,
+    /// unless an enemy that's hit it from within its regiment's
+    /// operational range, or that it's run into nearer than `t`, rates
+    /// better.
+    fn decide_alone(&self, u: usize, t: Target, rng: &mut u64) -> Option<(Target, Pick)> {
+        let unit = &self.units[u];
+        let r = unit.organization;
+        let ranges = self.ranges(u);
+        let pick = self.choose(u, &ranges, t, rng)?;
+        let (centre, reach) = (
+            self.centre(r),
+            self.organizations[r].operational_range.max(CONTACT),
+        );
+        let off = |a: Target| distance(unit.position, self.position(a));
+        let by = (unit.struck)
+            .filter(|s| s.at >= unit.decided)
+            .and_then(|s| s.from)
+            .filter(|&a| self.reach(centre, a) <= reach);
+        let met = unit.met.filter(|&a| off(a) < off(t));
+        let worth = |(a, p): (Target, Pick)| (p.rating, p.score + self.attacker_bonus(u, a));
+        let mut best = (t, pick);
+        for a in [by, met].into_iter().flatten() {
+            if a == t || !self.hostile(r, self.piece(a)) {
+                continue;
+            }
+            if let Some(p) = self.choose(u, &ranges, a, rng)
+                && worth((a, p)) > worth(best)
+            {
+                best = (a, p);
+            }
+        }
+        Some(best)
     }
 }
 
