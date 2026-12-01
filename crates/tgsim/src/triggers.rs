@@ -2820,6 +2820,39 @@ mod tests {
     }
 
     #[test]
+    fn a_truck_and_its_building_are_the_same_thing_to_an_area() {
+        let entered = element("actor_enters_area", vec![any(), area(7)]);
+        let mut w = with(
+            crate::testing::headquarters(),
+            vec![heard(1, true, vec![entered], vec![incr("any")])],
+            &[("any", 0.0)],
+        );
+        w.triggers.inside = vec![Vec::new()];
+        w.triggers.areas = vec![circle(7, [40.0, 40.0], 12.0)].into();
+        (w.rules.packing).insert("depot".into(), crate::testing::packs());
+        let mut t = crate::testing::truck();
+        t.owner = 1;
+        t.renumber(9);
+        t.place([40.0, 34.0], [0.0, 1.0]);
+        let r = w.add_organization(&t);
+        // The truck enters, and its organization.
+        w.tick();
+        assert_eq!(count(&w, "any"), 2.0);
+        w.order_unpack(1, r, [40.0, 40.0], [0.0, -1.0]).unwrap();
+        run(&mut w, 12.0);
+        let depot = w.buildings.len() - 1;
+        assert_eq!(w.buildings[depot].id, 9);
+        assert_eq!(w.triggers.inside[0], [Thing::Building(depot)]);
+        assert_eq!(count(&w, "any"), 2.0);
+        // Packing up again hands the truck the building's place.
+        w.apply(1, crate::Command::Pack { building: depot }).unwrap();
+        run(&mut w, 12.0);
+        let u = w.organizations[r].units[0];
+        assert!(w.triggers.inside[0].contains(&Thing::Unit(u)));
+        assert_eq!(count(&w, "any"), 2.0);
+    }
+
+    #[test]
     fn being_inside_is_tested_by_outline_or_for_anything_by_the_list_test() {
         let inside = |actor| element("actor_inside_area", vec![actor, area(7)]);
         let condition = parameter("ma_actor", "mi_actor_condition", Value::Int(0));

@@ -202,12 +202,15 @@ impl World {
                 bombards && self.bombard_alone(u, Shelled::Place(at))
                     || self.send_astray(u, at, 0.0)
             }
+            // What can bombard never attacks: refused the bombard, it
+            // moves onto the thing.
+            ("kill", Aim::On(t)) if bombards => {
+                shelled(t).is_some_and(|s| self.bombard_alone(u, s))
+                    || self.send_astray(u, self.thing_at(t), 0.0)
+            }
             ("kill", Aim::On(t)) => {
-                if bombards && shelled(t).is_some_and(|s| self.bombard_alone(u, s)) {
-                    return true;
-                }
                 let attacked = match t {
-                    Thing::Organization(_) => !bombards && self.fight_alone(u),
+                    Thing::Organization(_) => self.fight_alone(u),
                     Thing::Unit(v) => self.attack_alone(u, Target::Unit(v)),
                     Thing::Building(b) => self.attack_alone(u, Target::Building(b)),
                     Thing::Prop(_) => false,
@@ -407,7 +410,7 @@ impl World {
     }
 
     /// The id `t` has in the map, or was given as it was made.
-    fn thing_id(&self, t: Thing) -> u32 {
+    pub(crate) fn thing_id(&self, t: Thing) -> u32 {
         match t {
             Thing::Organization(r) => self.organizations[r].id,
             Thing::Unit(u) => self.units[u].id,
@@ -702,6 +705,18 @@ mod tests {
         w.organizations[0].engaged.clear();
         run(&mut w, 10.0);
         assert!(w.units[1].errand.is_some());
+    }
+
+    #[test]
+    fn a_member_that_can_bombard_never_attacks_when_ordered_to_kill() {
+        // Out of its mortar's reach and unable to close, it's refused the
+        // bombard, and though its rifle reaches it doesn't attack.
+        let mut w = sortie(vec![mortar(8.0), rifle(30.0, 25.0)]);
+        w.units[1].speed_max = 0.0;
+        w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Unit(3)));
+        assert!(w.units[1].errand.is_none());
+        run(&mut w, 1.0);
+        assert!(w.units[1].target.is_none());
     }
 
     #[test]

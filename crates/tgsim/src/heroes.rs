@@ -84,17 +84,16 @@ impl World {
     }
 
     /// Takes the hero `hero` from `player`'s pool; saying whether it was
-    /// there.
+    /// there. One leading a company isn't in the pool, so isn't taken.
     pub(crate) fn lose_hero(&mut self, player: u32, hero: &Id) -> bool {
-        if let Some(r) = self.company_led_by(player, hero) {
-            self.release_hero(r);
+        if self.pooled(player, hero).is_none_or(|h| h.unit.is_some()) {
+            return false;
         }
         let Some(pool) = self.pools.get_mut(&player) else {
             return false;
         };
-        let before = pool.len();
         pool.retain(|h| h.hero != *hero);
-        pool.len() < before
+        true
     }
 
     /// Whether `player`'s hero `hero` could lead a company now: it's in the
@@ -355,7 +354,7 @@ impl World {
     pub(crate) fn lose_random_hero(&mut self, player: u32) -> bool {
         let random = |id: &Id| self.rules.heroes.iter().any(|h| h.id == *id && h.random);
         let candidates: Vec<Id> = (self.heroes(player).iter())
-            .filter(|h| random(&h.hero))
+            .filter(|h| h.unit.is_none() && random(&h.hero))
             .map(|h| h.hero.clone())
             .collect();
         if candidates.is_empty() {
@@ -613,7 +612,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_hero_leaves_with_its_company_or_its_side_and_its_captain_returns() {
+    fn a_hero_leaves_with_its_company() {
         let mut w = led();
         let r = grown(&mut w);
         w.apply(1, attach(r)).unwrap();
@@ -625,11 +624,20 @@ pub(crate) mod tests {
         assert_eq!(w.heroes(1)[0].unit, None);
         assert!(w.heroes(1)[0].health < 0.27);
         assert!(!w.heroes(1)[0].fallen);
-        let other = grown(&mut w);
-        w.apply(1, attach(other)).unwrap();
-        assert!(w.lose_hero(1, &Id::from("andyr")));
-        assert_eq!(captain(&w, other).template.as_str(), "captain");
-        assert!(captain(&w, other).awaited);
+    }
+
+    #[test]
+    fn a_hero_leading_a_company_is_not_taken_from_its_side() {
+        let mut w = led();
+        let r = grown(&mut w);
+        w.apply(1, attach(r)).unwrap();
+        assert!(!w.lose_hero(1, &Id::from("andyr")));
+        assert!(!w.lose_random_hero(1));
+        assert_eq!(captain(&w, r).template.as_str(), "andyr");
+        w.apply(1, crate::Command::DetachHero { organization: r })
+            .unwrap();
+        assert!(w.lose_random_hero(1));
+        assert!(w.heroes(1).is_empty());
     }
 
     #[test]
