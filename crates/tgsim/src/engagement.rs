@@ -1123,7 +1123,8 @@ mod tests {
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
         let held = w.organizations[0].position;
         w.apply(1, Command::Stop { organization: 0 }).unwrap();
-        assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
+        // It drops the fight, though engaging afresh may start another.
+        assert!(w.organizations[0].engaged.is_empty());
         w.destroy(1);
         run(&mut w, 10.0);
         assert!(w.organizations[0].engaged.is_empty());

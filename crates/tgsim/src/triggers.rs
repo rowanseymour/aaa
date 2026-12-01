@@ -83,6 +83,9 @@ pub struct Triggers {
     pub(crate) computer: crate::scripted::ComputerControl,
     /// What `actors_lock` has locked.
     pub(crate) locks: crate::scripted::Locks,
+    /// Whether a trigger's order is being given, which goes ahead where a
+    /// person's would be refused for want of room, to fail on the way.
+    pub(crate) ordering: bool,
 }
 
 /// Something events hear of that the world keeps nothing of.
@@ -241,6 +244,7 @@ const HANDLED: &[&str] = &[
     "kingdom_recruits_actor",
     "actor_is_dead",
     "actor_owned_by_kingdom",
+    "actor_is_type_actor_data",
     "actor_comparison_life",
     "actor_comparison_morale",
     "actor_has_state",
@@ -600,6 +604,10 @@ impl World {
                 (Some(t), Some(k)) => self.thing_owner(t) == Some(k),
                 _ => false,
             },
+            "actor_is_type_actor_data" => match (thing(self), template(p.get(1))) {
+                (Some(t), Some(Some(template))) => self.template_of(t) == &template,
+                _ => false,
+            },
             "actor_comparison_life" | "actor_comparison_morale" => {
                 let life = c.name == "actor_comparison_life";
                 let Some(t) = thing(self) else {
@@ -690,6 +698,16 @@ impl World {
         }
     }
 
+    /// The template `t` was made from.
+    fn template_of(&self, t: Thing) -> &Id {
+        match t {
+            Thing::Organization(r) => &self.organizations[r].template,
+            Thing::Unit(u) => &self.units[u].template,
+            Thing::Building(b) => &self.buildings[b].template,
+            Thing::Prop(p) => &self.props[p].template,
+        }
+    }
+
     /// What the player of side `k` has selected.
     fn selection(&self, k: u32) -> &[Piece] {
         self.triggers.selected.get(&k).map_or(&[], Vec::as_slice)
@@ -741,6 +759,26 @@ impl World {
                 self.organizations[r].entrenched.is_some()
             }
             (Thing::Organization(r), "unpacked") => self.organizations[r].unpacked_into.is_some(),
+            (Thing::Organization(r), "targeted") => self.organizations[r].targeted,
+            (Thing::Organization(r), "missing_primary") => {
+                let organization = &self.organizations[r];
+                let primary = organization.primary.and_then(|p| organization.units.get(p));
+                primary.is_some_and(|&u| !self.units[u].alive())
+            }
+            (Thing::Unit(u), "under_siege") => self.units[u].besieged.is_some(),
+            (Thing::Unit(u), "falling") => self.units[u].descent.is_some(),
+            (Thing::Building(b), "under_siege") => self.buildings[b].besieged.is_some(),
+            (Thing::Building(b), "disabled") => self.buildings[b].state == State::Disabled,
+            (Thing::Building(b), "structure_packing") => self.buildings[b].packing.is_some(),
+            (Thing::Building(b), "structure_unpacking") => self.buildings[b].unpacking.is_some(),
+            (Thing::Building(b), "structure_researching" | "structure_recruiting") => {
+                let working = self.buildings[b].queue.front().map(|c| &c.work);
+                match working {
+                    Some(crate::Work::Research(_)) => named == "structure_researching",
+                    Some(crate::Work::Raise(_)) => named == "structure_recruiting",
+                    None => false,
+                }
+            }
             (Thing::Building(b), "construction") => self.buildings[b].constructing,
             (Thing::Building(b), "structure_normal") => {
                 let building = &self.buildings[b];
@@ -801,7 +839,7 @@ impl World {
                 self.set_hero_experience_max(k, &hero, most)
             }
             "kingdom_gains_technology" => {
-                let t = technology(p.get(1))?;
+                let t = self.property(p.get(1))?;
                 let all = p.first().is_some_and(|p| p.source == "mi_kingdom_all");
                 let kingdoms: Vec<u32> = match all {
                     true => tgmap::sides(&self.sides.players).map(|k| k.id).collect(),
@@ -813,17 +851,17 @@ impl World {
                 !kingdoms.is_empty()
             }
             "kingdom_loses_technology" => {
-                let (k, t) = (self.kingdom(p.first())?, technology(p.get(1))?);
+                let (k, t) = (self.kingdom(p.first())?, self.property(p.get(1))?);
                 self.lose_given(k, &t);
                 true
             }
             "actor_gains_technology" => {
-                let (t, tech) = (self.thing(p.first())?, technology(p.get(1))?);
+                let (t, tech) = (self.thing(p.first())?, self.property(p.get(1))?);
                 self.gain_own(t, tech);
                 true
             }
             "actor_loses_technology" => {
-                let (t, tech) = (self.thing(p.first())?, technology(p.get(1))?);
+                let (t, tech) = (self.thing(p.first())?, self.property(p.get(1))?);
                 if !self.lose_own(t, &tech) {
                     log::debug!("{t:?} has no copy of {tech} a trigger can take");
                 }
@@ -881,7 +919,8 @@ impl World {
                 true
             }
             "global_set_sun_colors" => {
-                let sun = name(p.first()).filter(|sun| !sun.is_empty())?;
+                let sun =
+                    name(p.first()).filter(|&sun| self.rules.suns.contains(&Id::from(sun)))?;
                 self.triggers.suns.push(SunChange {
                     sun: Id::from(sun),
                     at: self.ticks,
@@ -980,11 +1019,14 @@ impl World {
                 let command = name(p.first()).filter(|c| !c.is_empty())?;
                 let on = int(p.get(1))?;
                 let command = command.to_lowercase();
+                // Stopping fails for what wasn't listened for.
                 match on != 0 {
-                    true => self.triggers.listening.insert(command),
+                    true => {
+                        self.triggers.listening.insert(command);
+                        true
+                    }
                     false => self.triggers.listening.remove(&command),
-                };
-                true
+                }
             }
             "actor_transfer_control_to_kingdom" => {
                 let (t, k) = (self.thing(p.first())?, self.kingdom(p.get(1))?);
@@ -1052,6 +1094,11 @@ impl World {
             _ => false,
         };
         done.then_some(())
+    }
+
+    /// The property a parameter names, of those the game defines.
+    fn property(&self, p: Option<&Parameter>) -> Option<Id> {
+        technology(p).filter(|t| self.rules.properties.contains_key(t))
     }
 
     /// Gives a side the map's objective `name`, active.
@@ -1157,8 +1204,8 @@ impl World {
         true
     }
 
-    /// Takes `t` off the map at once, without its dying; false for one
-    /// already gone.
+    /// Takes `t` off the map at once, without its dying, or with its
+    /// remains if it's died; false for one already gone.
     fn remove_thing(&mut self, t: Thing) -> bool {
         let ticks = self.ticks;
         let units = match t {
@@ -1173,7 +1220,7 @@ impl World {
                 organization.units.clone()
             }
             Thing::Building(b) => {
-                if !self.buildings[b].standing() && self.buildings[b].state != State::Disabled {
+                if !self.building_on_map(b) {
                     return false;
                 }
                 self.remove(b, State::Sold(ticks));
@@ -1183,7 +1230,17 @@ impl World {
         };
         let mut removed = false;
         for u in units {
-            removed |= self.units[u].disband(ticks);
+            if !self.unit_on_map(u) {
+                continue;
+            }
+            let unit = &mut self.units[u];
+            match unit.alive() {
+                true => removed |= unit.disband(ticks),
+                false => {
+                    unit.left = Some(crate::Left::Disbanded(ticks));
+                    removed = true;
+                }
+            }
         }
         removed
     }
@@ -1657,6 +1714,7 @@ mod tests {
         let lose = trigger(2, true, false, vec![has(1), has(2)], once);
         let last = trigger(3, true, false, vec![after(1)], vec![loses(kingdom(1))]);
         let mut w = with(pool(), vec![start, lose, last], &[("n", 0.0)]);
+        w.rules.properties.insert(Id::from("radar"), true);
         w.grant(2, Id::from("radar"));
         w.sides.players[2].barred.push(Id::from("radar"));
         w.tick();
@@ -1677,6 +1735,42 @@ mod tests {
         run(&mut w, 1.0);
         assert!(!w.holds(1, &Id::from("radar")));
         assert_eq!(told(&w, true), 1);
+    }
+
+    #[test]
+    fn a_condition_tests_what_template_a_thing_is() {
+        let is = |t: &str| {
+            let template = parameter(
+                "ma_actor_data",
+                "mi_actor_data_named",
+                Value::String(t.into()),
+            );
+            element("actor_is_type_actor_data", vec![actor_id(1), template])
+        };
+        let mut w = foes();
+        assert_eq!(w.organizations[0].id, 1);
+        let squad = w.organizations[0].template.to_string();
+        assert!(w.condition_holds(0, &is(&squad)));
+        assert!(!w.condition_holds(0, &is("ger_depot_oil")));
+    }
+
+    #[test]
+    fn technologies_must_name_a_property_and_restrictions_bar_only_technologies() {
+        let gains = |t: &str| element("kingdom_gains_technology", vec![kingdom(1), tech(t)]);
+        let mut w = with(pool(), vec![], &[]);
+        w.rules.properties.insert(Id::from("radar"), true);
+        w.rules.properties.insert(Id::from("veteran"), false);
+        let barred = &mut w.sides.players[0].barred;
+        barred.extend([Id::from("radar"), Id::from("veteran")]);
+        assert!(w.carry_out(&gains("nothing")).is_none());
+        assert!(!w.holds(1, &Id::from("nothing")));
+        // Barred, but carried out.
+        assert!(w.carry_out(&gains("radar")).is_some());
+        assert!(!w.holds(1, &Id::from("radar")));
+        assert!(w.carry_out(&gains("veteran")).is_some());
+        assert!(w.holds(1, &Id::from("veteran")));
+        let actor = element("actor_gains_technology", vec![actor_id(1), tech("nothing")]);
+        assert!(w.carry_out(&actor).is_none());
     }
 
     #[test]
@@ -1745,6 +1839,11 @@ mod tests {
             vec![trigger(1, true, false, vec![after(1)], vec![set])],
             &[],
         );
+        w.rules.suns.insert(Id::from("sun_night"));
+        // One naming no definition fails.
+        let dawn = parameter("ma_sun", "mi_sun", Value::String("sun_dawn".into()));
+        let unknown = element("global_set_sun_colors", vec![dawn, int(1)]);
+        assert!(w.carry_out(&unknown).is_none());
         run(&mut w, 0.5);
         assert!(w.triggers.suns.is_empty());
         run(&mut w, 1.0);
@@ -2042,6 +2141,9 @@ mod tests {
         for t in templates {
             w.rules.kinds.insert(t, tgmap::Kind::default());
         }
+        for t in ["radar", "armoured"] {
+            w.rules.properties.insert(Id::from(t), true);
+        }
         (w.rules.property_requires).insert(Id::from("armoured"), vec![Id::from("tank")]);
         // Each property bears once on a member, its regiment's copies and
         // its side's grant together.
@@ -2106,6 +2208,9 @@ mod tests {
             .collect();
         for t in templates {
             w.rules.kinds.insert(t, tgmap::Kind::default());
+        }
+        for t in ["radar", "armoured"] {
+            w.rules.properties.insert(Id::from(t), true);
         }
         let sharp = tgmap::CombatEffect {
             attack: 5.0,
@@ -2551,6 +2656,36 @@ mod tests {
     }
 
     #[test]
+    fn buildings_and_units_have_their_own_states() {
+        let number = |name: &str| super::STATES.iter().position(|&s| s == name).unwrap() as u32;
+        let mut w = crate::testing::headquarters();
+        let hq = Thing::Building(0);
+        assert!(w.in_trigger_state(hq, number("structure_normal")));
+        for state in [
+            "under_siege",
+            "disabled",
+            "structure_packing",
+            "structure_recruiting",
+        ] {
+            assert!(!w.in_trigger_state(hq, number(state)), "{state}");
+        }
+        w.buildings[0].besieged = Some(w.ticks);
+        w.buildings[0].packing = Some((w.ticks, w.ticks + 10));
+        assert!(w.in_trigger_state(hq, number("under_siege")));
+        assert!(w.in_trigger_state(hq, number("structure_packing")));
+        w.buildings[0].state = crate::State::Disabled;
+        assert!(w.in_trigger_state(hq, number("disabled")));
+        let mut w = veterans();
+        let unit = Thing::Unit(0);
+        assert!(!w.in_trigger_state(unit, number("under_siege")));
+        w.units[0].besieged = Some(w.ticks);
+        assert!(w.in_trigger_state(unit, number("under_siege")));
+        let regiment = Thing::Organization(0);
+        w.organizations[0].targeted = true;
+        assert!(w.in_trigger_state(regiment, number("targeted")));
+    }
+
+    #[test]
     fn health_is_compared_as_a_share_and_a_regiment_has_none() {
         let life = |id, n| {
             element(
@@ -2703,6 +2838,33 @@ mod tests {
     }
 
     #[test]
+    fn removing_the_dead_takes_their_remains_off_at_once() {
+        let removed = |id| element("object_removed", vec![actor_id(id)]);
+        let mut w = veterans();
+        w.rules
+            .remains
+            .insert(w.units[0].template.clone(), [60.0, 10.0]);
+        let ticks = w.ticks;
+        w.units[0].die(ticks);
+        run(&mut w, 5.0);
+        assert!(w.unit_on_map(0));
+        let id = w.units[0].id;
+        assert!(w.carry_out(&removed(id)).is_some());
+        assert!(!w.unit_on_map(0));
+        assert!(w.carry_out(&removed(id)).is_none());
+        let mut w = crate::testing::headquarters();
+        w.rules
+            .remains
+            .insert(w.buildings[0].template.clone(), [60.0, 10.0]);
+        w.fall(0, None);
+        run(&mut w, 5.0);
+        assert!(w.building_on_map(0));
+        let id = w.buildings[0].id;
+        assert!(w.carry_out(&removed(id)).is_some());
+        assert!(!w.building_on_map(0));
+    }
+
+    #[test]
     fn money_is_given_to_a_side() {
         let gives = element(
             "kingdom_gains_value_primary_resource",
@@ -2775,6 +2937,11 @@ mod tests {
         assert!(late.is_err());
         w.tick();
         assert_eq!(count(&w, "moves"), 1.0);
+        let stop = element(
+            "effect_ui_script_listen",
+            vec![command("ActorCommand move"), boolean(0)],
+        );
+        assert!(w.carry_out(&stop).is_none());
     }
 
     /// Two regiments of player 1's, ids 1 and 3 with units 2 and 4, at
@@ -2850,6 +3017,40 @@ mod tests {
             w.triggers.inside[0],
             [Thing::Unit(0), Thing::Organization(0)]
         );
+    }
+
+    #[test]
+    fn a_truck_and_its_building_are_the_same_thing_to_an_area() {
+        let entered = element("actor_enters_area", vec![any(), area(7)]);
+        let mut w = with(
+            crate::testing::headquarters(),
+            vec![heard(1, true, vec![entered], vec![incr("any")])],
+            &[("any", 0.0)],
+        );
+        w.triggers.inside = vec![Vec::new()];
+        w.triggers.areas = vec![circle(7, [40.0, 40.0], 12.0)].into();
+        (w.rules.packing).insert("depot".into(), crate::testing::packs());
+        let mut t = crate::testing::truck();
+        t.owner = 1;
+        t.renumber(9);
+        t.place([40.0, 34.0], [0.0, 1.0]);
+        let r = w.add_organization(&t);
+        // The truck enters, and its organization.
+        w.tick();
+        assert_eq!(count(&w, "any"), 2.0);
+        w.order_unpack(1, r, [40.0, 40.0], [0.0, -1.0]).unwrap();
+        run(&mut w, 12.0);
+        let depot = w.buildings.len() - 1;
+        assert_eq!(w.buildings[depot].id, 9);
+        assert_eq!(w.triggers.inside[0], [Thing::Building(depot)]);
+        assert_eq!(count(&w, "any"), 2.0);
+        // Packing up again hands the truck the building's place.
+        w.apply(1, crate::Command::Pack { building: depot })
+            .unwrap();
+        run(&mut w, 12.0);
+        let u = w.organizations[r].units[0];
+        assert!(w.triggers.inside[0].contains(&Thing::Unit(u)));
+        assert_eq!(count(&w, "any"), 2.0);
     }
 
     #[test]
@@ -3353,6 +3554,19 @@ mod tests {
         assert!(fought, "never fought");
         assert!(w.underway(0), "never set off again");
         assert_eq!(w.regiment_speed(0), top / 2.0);
+    }
+
+    #[test]
+    fn a_building_switched_off_is_left_to_itself() {
+        let mut w = crate::testing::headquarters();
+        let id = w.buildings[0].id;
+        assert!(w.computer_may_use(0));
+        let off = element("sai_disabled_for_actor", vec![actor_id(id)]);
+        assert!(w.carry_out(&off).is_some());
+        assert!(!w.computer_may_use(0));
+        let on = element("sai_enabled_for_actor", vec![actor_id(id)]);
+        assert!(w.carry_out(&on).is_some());
+        assert!(w.computer_may_use(0));
     }
 
     #[test]

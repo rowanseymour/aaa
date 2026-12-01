@@ -320,6 +320,12 @@ impl GameData {
         kept.into_keys().collect()
     }
 
+    /// Every property, by id, with whether it's a technology a side can
+    /// hold.
+    pub fn properties(&self) -> HashMap<Id, bool> {
+        self.effects_with_levels(|p| Some(p.is_technology))
+    }
+
     /// What `effect` makes of each property, for those it makes anything
     /// of, by its id: the shared ones, technologies among them, and those
     /// abilities give.
