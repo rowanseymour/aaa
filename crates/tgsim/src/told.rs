@@ -3,8 +3,8 @@
 
 use tgmap::Id;
 
+use crate::combat::Hit;
 use crate::combat::recharged;
-use crate::combat::{Aimed, Hit};
 use crate::targets::Thing;
 use crate::{Projectile, State, Target, World};
 
@@ -16,8 +16,8 @@ pub struct Told {
     /// By index into its fighter's weapons.
     pub weapon: usize,
     pub target: Target,
-    /// Where the target last stood, which the shot goes off at if the
-    /// target's gone before the turret's there.
+    /// Where the target stood when the thing was told, where the shot
+    /// goes should the target leave the map meanwhile.
     pub at: [f32; 2],
 }
 
@@ -26,7 +26,8 @@ impl World {
     /// `[PerformerComponent]` ability whose definition is `ability` on the
     /// thing with the id `target`, unless it can't right now: nothing
     /// moves it closer or waits. Nothing happens at all where either id
-    /// names nothing or the thing has no `[PerformerComponent]`.
+    /// names nothing, `ability` names no ability definition, or the thing
+    /// has no `[PerformerComponent]`.
     pub(crate) fn tell_ability(&mut self, thing: u32, ability: &Id, target: u32) {
         // A lone unit has its organization's id.
         let fighting = |t: Thing| match t {
@@ -41,6 +42,9 @@ impl World {
         let (Some(by), Some(on)) = (self.by_id(thing), self.by_id(target)) else {
             return refused("no such thing");
         };
+        if !self.rules.ability_definitions.contains(ability) {
+            return refused("no such ability");
+        }
         let performer = |s: &Target| self.fighter(*s).is_some_and(|f| f.performer);
         let Some(s) = fighting(by).filter(performer) else {
             return refused("it performs nothing");
@@ -58,6 +62,9 @@ impl World {
         match self.may_use_told(s, w, t) {
             Err(why) => refused(why),
             Ok(()) => {
+                if let Target::Unit(u) = s {
+                    self.hold_flight(u);
+                }
                 let at = self.position(t);
                 self.told.push(Told {
                     by: s,
@@ -171,10 +178,11 @@ impl World {
     }
 
     /// Carries on with each use things have been told to make: turning a
-    /// turret, or a unit without one, to the target, then the one shot. A shot whose
-    /// target is gone goes off at once where it last stood.
+    /// turret, or a unit without one, to the target, then the one shot,
+    /// as [`World::shot_at`] finds it can go off. A turret stops turning
+    /// once the target's gone.
     pub(crate) fn told_uses(&mut self, hits: &mut Vec<Hit>, launched: &mut Vec<Projectile>) {
-        for mut told in std::mem::take(&mut self.told) {
+        for told in std::mem::take(&mut self.told) {
             let (s, w, t) = (told.by, told.weapon, told.target);
             let usable = match s {
                 Target::Unit(u) => self.units[u].alive() && self.unit_may_fire(u),
@@ -188,24 +196,27 @@ impl World {
             if !usable || !self.told_ready(s, w) {
                 continue;
             }
-            let there = self.fighter(t).is_some();
-            if there {
-                told.at = self.position(t);
-            }
             let pointing = match s {
-                _ if !there => true,
-                Target::Unit(u) => self.turn_to_use(u, w, told.at),
-                Target::Building(b) => self.turn_told(b, w, told.at),
+                _ if self.fighter(t).is_none() => true,
+                Target::Unit(u) => self.turn_to_use(u, w, self.position(t)),
+                Target::Building(b) => self.turn_told(b, w, self.position(t)),
             };
             if !pointing {
                 self.told.push(told);
                 continue;
             }
-            let aimed = match there {
-                true => Aimed::Thing(t),
-                false => Aimed::Ground(told.at),
-            };
             let weapon = self.weapon_of(s, w);
+            let range = match s {
+                Target::Unit(u) => self.ranges(u)[w],
+                Target::Building(_) => weapon.range,
+            };
+            let Some(aimed) = self.shot_at(s, weapon, range, t, told.at) else {
+                if let Target::Unit(u) = s {
+                    let weapon = weapon.clone();
+                    self.play_out(u, &weapon);
+                }
+                continue;
+            };
             let (bombard, cost) = (weapon.bombard, weapon.mana_cost);
             match self.sortie_of(s) {
                 Some(x) if self.sorties[x].mana < cost => continue,

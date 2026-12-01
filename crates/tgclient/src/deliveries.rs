@@ -7,9 +7,9 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 use tgck::map::Thing;
 use tgdata::Footing;
-use tgrender::MapAssets;
 use tgrender::models::{ModelAssets, Models, pose};
-use tgsim::{Descent, Seen};
+use tgrender::{MapAssets, Playing};
+use tgsim::{Descent, Seen, TICK};
 
 use crate::views::thing_at;
 use crate::{Drawn, Loaded, Local, Screen, Sim, fog};
@@ -21,6 +21,9 @@ pub struct Flights {
     /// `None` for one with no model to draw.
     planes: HashMap<usize, Option<Entity>>,
     falling: HashMap<usize, Option<Entity>>,
+    /// The falling model of each unit killed in the air, by its index,
+    /// which it lies on the ground as once down, with how far it sinks.
+    fallen: HashMap<usize, (Entity, f32)>,
     /// The falling model of each building coming down, by its index.
     crates: HashMap<usize, Option<Entity>>,
     /// Each airfield's plane out, by its sortie's index.
@@ -30,6 +33,14 @@ pub struct Flights {
     /// How many of the sim's deliveries, from the first, are over: gone,
     /// with all they brought on the ground.
     over: usize,
+}
+
+impl Flights {
+    /// Whether the unit at `u`, killed in the air, is drawn on the model
+    /// it fell on rather than its own.
+    pub(crate) fn lies_fallen(&self, u: usize) -> bool {
+        self.fallen.contains_key(&u) || matches!(self.falling.get(&u), Some(Some(_)))
+    }
 }
 
 /// Draws each aircraft where it flies, until it leaves the map, and each
@@ -46,6 +57,7 @@ pub fn show(
     mut assets: MapAssets,
     mut flights: ResMut<Flights>,
     mut placed: Query<(&mut Transform, &mut Visibility)>,
+    mut playing: Query<&mut Playing>,
 ) {
     let map = &loaded.map;
     let ground = &map.ground;
@@ -58,6 +70,8 @@ pub fn show(
         crate::ui::visible(ours || fog.at(at) == Seen::Visible)
     };
     let full_size = &mut flights.full_size;
+    // The falling models of the dead, by the unit each is.
+    let mut dying: Vec<(Entity, usize)> = Vec::new();
     // `size` is of the size it was first drawn at.
     let mut place = |e: Entity, at: Vec3, turned: Quat, shown: Visibility, size: f32| {
         if let Ok((mut transform, mut visibility)) = placed.get_mut(e) {
@@ -134,7 +148,19 @@ pub fn show(
         for &u in &sim.0.organizations[r].units {
             let unit = &sim.0.units[u];
             let Some(descent) = unit.descent else {
-                take_down(&mut commands, &mut flights.falling, u);
+                // Killed in the air, he lies on the model he fell on.
+                let kept = (unit.landed.is_some())
+                    .then(|| flights.falling.remove(&u).flatten())
+                    .flatten();
+                match kept {
+                    Some(e) => {
+                        let thing =
+                            stands(unit.id, unit.template.as_str(), unit.position, unit.facing);
+                        let depth = drawn.0.remains_depth(&thing, false);
+                        flights.fallen.insert(u, (e, depth));
+                    }
+                    None => _ = take_down(&mut commands, &mut flights.falling, u),
+                }
                 continue;
             };
             let at = unit.drawn_at(t);
@@ -152,7 +178,40 @@ pub fn show(
             over.y = falling_height(ground, &descent, level - delivery.height, t);
             if let Some(e) = falling {
                 place(e, over, turned, seen(delivery.owner, at), 1.0);
+                if unit.died.is_some() {
+                    dying.push((e, u));
+                }
             }
+        }
+    }
+    let mut gone = Vec::new();
+    for (&u, &(e, depth)) in &flights.fallen {
+        let unit = &sim.0.units[u];
+        let remains = sim.0.unit_remains(u);
+        let Some(sunk) = remains.and_then(|r| crate::views::sunk(r, sim.0.ticks, t)) else {
+            gone.push(u);
+            continue;
+        };
+        let at = unit.drawn_at(t);
+        let (mut over, turned) = pose(ground, at, unit.facing, None, Footing::Ground);
+        over.y -= depth * sunk;
+        let owner = sim.0.organizations[unit.organization].owner;
+        place(e, over, turned, seen(owner, at), 1.0);
+        dying.push((e, u));
+    }
+    for u in gone {
+        if let Some((e, _)) = flights.fallen.remove(&u) {
+            commands.entity(e).despawn();
+        }
+    }
+    // The death of one killed in the air plays on the model he falls on,
+    // from when he died, and holds its last pose.
+    for (e, u) in dying {
+        let unit = &sim.0.units[u];
+        if let Ok(mut p) = playing.get_mut(e) {
+            p.set_look(sim.0.stance_look(u).map(|l| l.as_str()));
+            let into = sim.0.ticks.saturating_sub(unit.died.unwrap_or(sim.0.ticks)) as f32 * TICK;
+            p.die(unit.death.as_ref().map(|d| d.as_str()), into);
         }
     }
     // Those over, from the first, are passed over from here on.

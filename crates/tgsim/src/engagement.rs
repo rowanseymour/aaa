@@ -54,12 +54,19 @@ impl World {
         }
     }
 
-    /// Has the organization at `r`, while engaged, hand the first of what
-    /// it's engaged with to each of its members on the ground: to `all`,
-    /// or only those not fighting. Which of several it hands is open in
-    /// the spec; the first is the one that started the fight.
+    /// Has the organization at `r`, while engaged, hand what it's engaged
+    /// with to each of its members on the ground: to `all`, or only those
+    /// not fighting. Of several, it's the one of highest tier as it
+    /// joined the engagement, the first to join among equals.
     pub(crate) fn hand_out_target(&mut self, r: usize, all: bool) {
-        let Some(&handed) = self.organizations[r].engaged.first() else {
+        let organization = &self.organizations[r];
+        let joined = |e: &Piece| {
+            let mut tiers = organization.joined_tiers.iter();
+            tiers.find(|(p, _)| p == e).map_or(0, |&(_, tier)| tier)
+        };
+        // Reversed, as the last of the highest is the one found.
+        let handed = organization.engaged.iter().rev().max_by_key(|e| joined(e));
+        let Some(&handed) = handed else {
             return;
         };
         for u in self.survivors(r).collect::<Vec<_>>() {
@@ -135,6 +142,7 @@ impl World {
             return;
         }
         // However the fight ended, the next is handed out afresh.
+        self.organizations[r].joined_tiers.clear();
         for &u in &self.organizations[r].units {
             self.units[u].handed = None;
         }
@@ -146,10 +154,14 @@ impl World {
     /// Each organization and what it meets: what fired on it within its
     /// operational range, what its moving units run into, and what's
     /// within an aggressive one's control. Its units note what they ran
-    /// into.
+    /// into. A lone unit meets nothing: it has no engagement, and fights
+    /// as [`decide_lone`](World::decide_lone) has it.
     fn meetings(&mut self, fired_on: &[(usize, Target)]) -> Vec<(usize, Piece)> {
         let mut meetings: Vec<(usize, Piece)> = Vec::new();
         for &(r, from) in fired_on {
+            if self.lone(r) {
+                continue;
+            }
             let organization = &self.organizations[r];
             let reach = organization.operational_range;
             if within_strictly(organization.banner.at, self.position(from), reach) {
@@ -158,7 +170,8 @@ impl World {
         }
         let mut run_into = Vec::new();
         for (u, unit) in self.units.iter().enumerate() {
-            if !unit.alive() || !unit.moving() || !self.aggressive(unit.organization) {
+            let r = unit.organization;
+            if !unit.alive() || !unit.moving() || !self.aggressive(r) || self.lone(r) {
                 continue;
             }
             let weapons = self.weapons(Target::Unit(u));
@@ -178,7 +191,7 @@ impl World {
             self.units[u].met = Some(Target::Unit(v));
         }
         for r in 0..self.organizations.len() {
-            if self.aggressive(r) && !self.destroyed(r) {
+            if self.aggressive(r) && !self.destroyed(r) && !self.lone(r) {
                 meetings.extend(self.in_control(r).into_iter().map(|e| (r, e)));
             }
         }
@@ -201,7 +214,7 @@ impl World {
                 continue;
             }
             let first = organization.engaged.is_empty();
-            self.organizations[r].engaged.push(enemy);
+            self.join(r, enemy);
             // A fight ends a chase, the attack order going on beneath it.
             self.organizations[r].chased = None;
             if first {
@@ -210,6 +223,16 @@ impl World {
                 self.hand_out_target(r, true);
             }
         }
+    }
+
+    /// Adds `enemy` to what the organization at `r` is engaged with, with
+    /// its tier as it joins.
+    pub(crate) fn join(&mut self, r: usize, enemy: Piece) {
+        let tier = self.piece_tier(r, enemy);
+        let organization = &mut self.organizations[r];
+        organization.joined_tiers.retain(|&(p, _)| p != enemy);
+        organization.joined_tiers.push((enemy, tier));
+        organization.engaged.push(enemy);
     }
 
     /// Whether the enemy organization `e` has pulled out of the control
@@ -315,6 +338,12 @@ impl World {
                 // Ordered alone after it, its order's over.
                 if let Some(Errand::Attack(_)) = self.units[u].errand {
                     self.end_errand(u);
+                    continue;
+                }
+                // A lone unit has no place, and stands till it's hit again.
+                if self.lone(r) {
+                    self.units[u].halt();
+                    self.units[u].closing = None;
                     continue;
                 }
                 let place = self.formation_places(r).into_iter().find(|&(v, _)| v == u);
@@ -453,7 +482,7 @@ impl World {
         let reach = self.reach_of(r);
         let in_control = self.pursued_in_control(r, enemy);
         if in_control && within(self.centre(r), self.pursued_at(r, enemy), reach) {
-            self.organizations[r].engaged.push(enemy);
+            self.join(r, enemy);
             self.hold(r, enemy);
             self.react(r);
             self.hand_out_target(r, true);
@@ -1424,5 +1453,29 @@ mod tests {
         run(&mut w, 10.0);
         assert!(w.organizations[0].engaged.is_empty());
         assert!(near(w.organizations[0].position, held));
+    }
+
+    #[test]
+    fn organizations_hand_out_the_highest_tier_as_it_joined_then_the_first() {
+        let armed = || soldier(vec![rifle(12.0, 1.0)]);
+        let fighters = vec![armed(), armed(), armed(), armed()];
+        let mut w = battle(&[1, 2, 2, 2], fighters, at_war());
+        for r in &mut w.organizations[1..] {
+            r.formations[0].aggressive = false;
+        }
+        // Armed but not aggressive, both tier 3.
+        w.join(0, Piece::Organization(1));
+        w.join(0, Piece::Organization(2));
+        w.hand_out_target(0, true);
+        assert_eq!(w.units[0].handed, Some(Piece::Organization(1)));
+        // Aggressive only once it's joined, it's still taken as it was.
+        w.organizations[2].formations[0].aggressive = true;
+        w.hand_out_target(0, true);
+        assert_eq!(w.units[0].handed, Some(Piece::Organization(1)));
+        // Aggressive as it joins, tier 5, it comes first.
+        w.organizations[3].formations[0].aggressive = true;
+        w.join(0, Piece::Organization(3));
+        w.hand_out_target(0, true);
+        assert_eq!(w.units[0].handed, Some(Piece::Organization(3)));
     }
 }

@@ -127,6 +127,9 @@ pub struct Sortie {
     /// The speed it's flying at.
     speed: f32,
     plunge: Option<Plunge>,
+    /// Whether it's been told to use an ability, which stops it dead
+    /// where it is for good, flying on no further.
+    held: bool,
 }
 
 /// What a plane is sent out for.
@@ -741,6 +744,7 @@ impl World {
             slot,
             speed: 0.0,
             plunge: None,
+            held: false,
         });
         if plane.is_some() {
             self.airbase_mut(base).hangar[berth].out = Some(s);
@@ -823,6 +827,7 @@ impl World {
                         self.lose_plane(s);
                     }
                 }
+                Stage::TakingOff | Stage::Out | Stage::Home if self.sorties[s].held => self.hang(s),
                 Stage::TakingOff | Stage::Out | Stage::Home => {
                     let before = self.sorties[s].height;
                     self.fly_sortie(s);
@@ -832,6 +837,29 @@ impl World {
                 Stage::Falling => self.fall_sortie(s),
                 _ => {}
             }
+        }
+    }
+
+    /// Stops the plane at `u`, if an airfield sent it out and it's flying,
+    /// where it is for the rest of the match, as a plane told to use an
+    /// ability is.
+    pub(crate) fn hold_flight(&mut self, u: usize) {
+        let flying = |x: &Sortie| {
+            x.plane == Some(u) && matches!(x.stage, Stage::TakingOff | Stage::Out | Stage::Home)
+        };
+        if let Some(sortie) = self.sorties.iter_mut().find(|x| flying(x)) {
+            sortie.held = true;
+            self.units[u].speed = 0.0;
+        }
+    }
+
+    /// Keeps sortie `s`'s held plane where it is, a tick on.
+    fn hang(&mut self, s: usize) {
+        let sortie = &mut self.sorties[s];
+        (sortie.speed, sortie.rising, sortie.path) = (0.0, 0.0, None);
+        if let Some(u) = sortie.plane {
+            let unit = &mut self.units[u];
+            (unit.previous, unit.speed) = (unit.position, 0.0);
         }
     }
 
@@ -1938,6 +1966,7 @@ crate::hash::digest!(Sortie {
     slot,
     speed,
     plunge,
+    held,
 });
 
 crate::hash::digest!(Plan {

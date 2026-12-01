@@ -120,13 +120,14 @@ impl World {
     }
 
     /// Whether the unit at `u` could aim `weapon` at `aimed`, however far
-    /// it is: only a weapon that hits an area is aimed at the ground.
+    /// it is: only a weapon that [can be](Weapon::aims_at_ground) is aimed
+    /// at the ground.
     fn bears(&self, u: usize, weapon: &Weapon, aimed: Aimed) -> bool {
         match aimed {
             Aimed::Thing(t) => self.fighter(t).is_some() && self.bears_on(u, weapon, t),
             Aimed::Ground(at) => {
                 let gap = self.gap_to_spot(Target::Unit(u), at);
-                weapon.area > 0.0
+                weapon.aims_at_ground()
                     && !(weapon.min_range > 0.0 && gap.is_none_or(|g| g <= weapon.min_range))
                     && self.in_arc_at(Target::Unit(u), weapon, at)
             }
@@ -207,9 +208,25 @@ impl World {
             // Only a regiment's unit ordered alone shells a unit.
             Shelled::Unit(_) => false,
         };
-        match alive && self.could_bombard(r, target) {
+        let taken = match self.fogged(self.organizations[r].owner, target) {
+            true => self.bombards_at_all(r),
+            false => self.could_bombard(r, target),
+        };
+        match alive && taken {
             true => Ok(()),
             false => Err(Refused::Unable),
+        }
+    }
+
+    /// Whether `target` is a thing `owner` doesn't see now, of which it
+    /// can't judge whether its regiment could shell it.
+    fn fogged(&self, owner: u32, target: Shelled) -> bool {
+        match target {
+            Shelled::Thing(Piece::Organization(e)) => {
+                !self.survivors(e).any(|u| self.sees_unit(owner, u))
+            }
+            Shelled::Thing(Piece::Building(b)) => !self.sees_building(owner, b),
+            Shelled::Place(_) | Shelled::Unit(_) => false,
         }
     }
 
@@ -587,6 +604,10 @@ impl World {
             self.units[u].busy = self.ticks + self.recharged_in(u, w, most);
             return;
         }
+        // As any attack: its turret turned there first, or else it faces it.
+        if !self.turn_to_use(u, w, self.aimed_point(aimed)) {
+            return;
+        }
         self.fire(u, w, aimed, hits, launched);
     }
 
@@ -671,13 +692,65 @@ mod tests {
     }
 
     #[test]
-    fn the_ground_is_shelled_only_with_what_hits_an_area() {
+    fn a_target_inside_every_least_range_is_refused_from_where_it_stands() {
+        // 25 off, inside a least range of 26: no backing off to fire,
+        // whether it can move or not.
+        let near_miss = Weapon {
+            min_range: 26.0,
+            ..mortar(40.0)
+        };
+        let mut w = shelling(vec![near_miss.clone()]);
+        assert_eq!(w.apply(1, bombard(ENEMY)), Err(Refused::Unable));
+        assert!(!w.could_bombard(0, Shelled::Place([10.0, 35.0])));
+        w.units[0].speed_max = 0.0;
+        assert_eq!(w.apply(1, bombard(ENEMY)), Err(Refused::Unable));
+        // One unit with the target outside its least range is enough.
+        let mut w = shelling(vec![near_miss, mortar(40.0)]);
+        assert_eq!(w.apply(1, bombard(ENEMY)), Ok(()));
+    }
+
+    #[test]
+    fn a_thing_in_fog_is_taken_whatever_the_least_range() {
+        let w = shelling(vec![Weapon {
+            min_range: 50.0,
+            ..mortar(60.0)
+        }]);
+        let mut w = with_buildings(w, &[building(9, 2, [30.0, 30.0])]);
+        let house = Shelled::Thing(Piece::Building(0));
+        assert_eq!(w.apply(1, bombard(house)), Err(Refused::Unable));
+        w.rules.sights.insert(
+            Id::from("squad"),
+            tgmap::Sight {
+                range: 5.0,
+                remote: 0.0,
+            },
+        );
+        w.set_fog(FogSetting::Full);
+        assert_eq!(w.apply(1, bombard(house)), Ok(()));
+    }
+
+    #[test]
+    fn the_ground_is_shelled_only_with_what_can_be_aimed_at_it() {
         let place = Shelled::Place([10.0, 30.0]);
-        let mut w = shelling(vec![Weapon {
+        let pointed = Weapon {
             area: 0.0,
             ..mortar(30.0)
-        }]);
+        };
+        let mut w = shelling(vec![pointed.clone()]);
         assert_eq!(w.apply(1, bombard(place)), Err(Refused::Unable));
+        // A volley's spread, or aiming at a spot, will do without an area.
+        let volley = Weapon {
+            volley_area: 3.0,
+            ..pointed.clone()
+        };
+        let mut w = shelling(vec![volley]);
+        assert_eq!(w.apply(1, bombard(place)), Ok(()));
+        let spot = Weapon {
+            target_location: true,
+            ..pointed
+        };
+        let mut w = shelling(vec![spot]);
+        assert_eq!(w.apply(1, bombard(place)), Ok(()));
         let mut w = shelling(vec![mortar(30.0)]);
         assert_eq!(w.apply(1, bombard(place)), Ok(()));
         // Nowhere off the map, where its way would never end.
@@ -773,6 +846,44 @@ mod tests {
         // it into a fight.
         assert!(!w.organizations[1].bombarded.is_empty());
         assert!(w.organizations[1].engaged.is_empty());
+    }
+
+    #[test]
+    fn shelling_turns_to_the_target_first_as_any_attack() {
+        // Shelling a place to its north, then turned to face east before
+        // its next shot.
+        let turned_away = |weapon: Weapon, turrets: Vec<tgmap::Turret>| {
+            let mut w = shelling(vec![weapon]);
+            w.units[0].fighter.as_mut().unwrap().turrets = turrets;
+            w.apply(1, bombard(Shelled::Place([10.0, 30.0]))).unwrap();
+            run_until(&mut w, 2.0, |w| w.units[0].shot.is_some());
+            (w.units[0].shot, w.units[0].facing) = (None, [1.0, 0.0]);
+            run_until(&mut w, 12.0, |w| {
+                let fired = w.units[0].shot.is_some();
+                assert!(fired || w.units[0].facing == [1.0, 0.0]);
+                fired
+            });
+            w
+        };
+        // Without a turret, it faces the place at once as it fires.
+        let w = turned_away(mortar(30.0), Vec::new());
+        assert!(near(w.units[0].facing, [0.0, 1.0]));
+        // With one, the turret comes round to it and the unit doesn't.
+        let turret = tgmap::Turret {
+            turn_rate: std::f32::consts::FRAC_PI_2,
+            sweep: std::f32::consts::TAU,
+            start: 0.0,
+            reset: None,
+            offset: [0.0; 2],
+        };
+        let aimed = Weapon {
+            aimed_by: Some(0),
+            ..mortar(30.0)
+        };
+        let w = turned_away(aimed, vec![turret]);
+        assert_eq!(w.units[0].facing, [1.0, 0.0]);
+        let yaw = w.units[0].turrets[0].yaw.abs();
+        assert!((yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-3, "{yaw}");
     }
 
     #[test]

@@ -146,6 +146,12 @@ impl World {
         self.organizations[r].unpacked_into.is_some() || !self.destroyed(r)
     }
 
+    /// Whether the building at `b` still counts as there: on the map, or
+    /// taken off while a side still has a picture of it standing.
+    pub(crate) fn building_exists(&self, b: usize) -> bool {
+        self.building_on_map(b) || !self.buildings[b].pictured.is_empty()
+    }
+
     /// Whether the building at `b` is still there, remains and all.
     pub(crate) fn building_on_map(&self, b: usize) -> bool {
         match self.buildings[b].state {
@@ -237,6 +243,32 @@ mod tests {
         w.units[1].left = None;
         w.units[1].awaited = true;
         assert!(!w.unit_on_map(1));
+    }
+
+    #[test]
+    fn a_building_destroyed_out_of_sight_lasts_while_a_side_remembers_it() {
+        let house = building(9, 2, [40.0, 10.0]);
+        let mut w = with_buildings(battle(&[1, 2], vec![soldier(vec![])], at_war()), &[house]);
+        w.rules.remains.insert("house".into(), [0.5, 0.5]);
+        let sight = |w: &mut crate::World, range| {
+            let sight = tgmap::Sight { range, remote: 0.0 };
+            w.rules.sights.insert(Id::from("squad"), sight);
+        };
+        sight(&mut w, 40.0);
+        w.set_fog(tgmap::FogSetting::Full);
+        w.tick();
+        sight(&mut w, 5.0);
+        w.tick();
+        w.buildings[0].state = State::Destroyed(w.ticks);
+        run(&mut w, 2.0);
+        assert!(!w.building_on_map(0));
+        assert_eq!(w.by_id(9), Some(crate::targets::Thing::Building(0)));
+        // Its owner saw it go; the side that didn't, and its ally sharing
+        // its sight, remember it.
+        assert_eq!(w.buildings[0].pictured, [1, 3].into());
+        sight(&mut w, 40.0);
+        w.tick();
+        assert_eq!(w.by_id(9), None);
     }
 
     #[test]

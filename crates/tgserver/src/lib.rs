@@ -231,6 +231,7 @@ pub fn start(game: &GameData, setup: &Setup, mapped: impl FnOnce()) -> Result<St
         suns: (game.sun_presets().into_iter())
             .filter_map(|s| s.ids)
             .collect(),
+        ability_definitions: game.ability_definitions(),
         bodies: (game.bodies().into_iter())
             .map(|(id, b)| {
                 let body = tgsim::Body {

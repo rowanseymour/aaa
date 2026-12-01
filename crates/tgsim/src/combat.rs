@@ -11,7 +11,7 @@ use crate::astray::Errand;
 use crate::value::MULTIPLY_FLOOR;
 use crate::{
     Footing, LANDINGS_KEPT, Landing, Order, Piece, Projectile, Relation, State, TICK, Target,
-    TurretAim, World, ahead, bounding_radius, distance, supply, targets::User, ticks_in, wrap,
+    TurretAim, Use, World, ahead, bounding_radius, distance, supply, targets::User, ticks_in, wrap,
 };
 
 /// The most seconds a unit waiting to use an ability goes before deciding
@@ -562,19 +562,17 @@ impl World {
             self.units[u].using = None;
             return;
         }
-        // A use it's started it sees through, unless what it's turning
-        // to is gone or out of its reach or its turret's arc.
-        if let Some((w, t)) = self.units[u].using {
-            let (s, weapon) = (Target::Unit(u), &self.weapons(Target::Unit(u))[w]);
-            if self.fighter(t).is_some() && self.can_hit(s, weapon, t) && self.in_arc(s, weapon, t)
-            {
-                if self.turn_to_use(u, w, self.position(t)) {
-                    self.units[u].using = None;
-                    self.fire(u, w, Aimed::Thing(t), hits, launched);
-                }
+        // A use it's started goes ahead whatever becomes of the target:
+        // the turret follows one still there, and stops for one that's
+        // not.
+        if let Some(using) = self.units[u].using {
+            let t = using.target;
+            if self.fighter(t).is_some() && !self.turn_to_use(u, using.weapon, self.position(t)) {
                 return;
             }
             self.units[u].using = None;
+            self.go_off(u, using, hits, launched);
+            return;
         }
         let mut rng = self.rng;
         let decided = self.decide_attack(u, &mut rng);
@@ -615,31 +613,101 @@ impl World {
             self.units[u].busy = self.ticks + self.recharged_in(u, pick.weapon, most);
             return;
         }
-        // Without a turret it holds fire on the move.
-        if self.units[u].moving() && self.turret_for(u, pick.weapon).is_none() {
-            return;
+        let at = self.position(t);
+        let using = Use {
+            weapon: pick.weapon,
+            target: t,
+            at,
+        };
+        match self.turn_to_use(u, pick.weapon, at) {
+            true => self.go_off(u, using, hits, launched),
+            false => self.units[u].using = Some(using),
         }
-        match self.turn_to_use(u, pick.weapon, self.position(t)) {
-            true => self.fire(u, pick.weapon, Aimed::Thing(t), hits, launched),
-            false => self.units[u].using = Some((pick.weapon, t)),
+    }
+
+    /// Has the unit at `u` make the shot of `using` once it's turned, if
+    /// [`World::shot_at`] finds it can go off. One that can't leaves the
+    /// ability charged, but the use plays out all the same.
+    fn go_off(
+        &mut self,
+        u: usize,
+        using: Use,
+        hits: &mut Vec<Hit>,
+        launched: &mut Vec<Projectile>,
+    ) {
+        let (s, w) = (Target::Unit(u), using.weapon);
+        let range = self.ranges(u)[w];
+        let weapon = &self.weapons(s)[w];
+        match self.shot_at(s, weapon, range, using.target, using.at) {
+            Some(aimed) => self.fire(u, w, aimed, hits, launched),
+            None => {
+                let weapon = weapon.clone();
+                self.play_out(u, &weapon);
+            }
         }
+    }
+
+    /// Where `s`'s shot with `weapon`, reaching `range`, at `t` goes off,
+    /// tested afresh as it does: at `t` while it's still there to fire on;
+    /// at the ground under its body once it's died, or at `from`, where it
+    /// stood as the use started, once it's left the map, for a weapon
+    /// that can be fired at the ground. `None` for a shot that can't go
+    /// off.
+    pub(crate) fn shot_at(
+        &self,
+        s: Target,
+        weapon: &Weapon,
+        range: f32,
+        t: Target,
+        from: [f32; 2],
+    ) -> Option<Aimed> {
+        let too_near = |g: f32| weapon.min_range > 0.0 && g <= weapon.min_range;
+        if self.fighter(t).is_some() {
+            // Standing on a thing is in reach of it, and never too near, as
+            // for choosing it.
+            let hits = !self.gap(s, t).is_some_and(|g| g > range || too_near(g))
+                && self.can_target(s, weapon, t)
+                && self.in_arc(s, weapon, t);
+            return hits.then_some(Aimed::Thing(t));
+        }
+        let at = match t {
+            Target::Unit(v) if self.units[v].left.is_none() => self.units[v].position,
+            Target::Unit(_) => from,
+            // It never moves, so where it stood is where it lies.
+            Target::Building(b) => self.buildings[b].position,
+        };
+        // A spot under the firer is too near, as for bombarding it.
+        let gap = self.gap_to_spot(s, at);
+        let outside = gap.is_some_and(|g| g > range)
+            || weapon.min_range > 0.0 && gap.is_none_or(|g| g <= weapon.min_range);
+        let fires = weapon.aims_at_ground() && !outside && self.in_arc_at(s, weapon, at);
+        fires.then_some(Aimed::Ground(at))
+    }
+
+    /// Has the unit at `u` play out a use of `weapon` whose shot didn't go
+    /// off: it goes through the motions, but fires nothing.
+    pub(crate) fn play_out(&mut self, u: usize, weapon: &Weapon) {
+        let till = self.ticks + ticks_in(weapon.choice.lasts);
+        let unit = &mut self.units[u];
+        (unit.busy, unit.used_till) = (till, till);
+        self.play_once(u, weapon.animation.as_deref());
     }
 
     /// The turret the unit at `u`'s weapon `w` is on, by index into its
     /// fighter's, if it's on one that can turn: one that can't counts as
     /// none.
-    fn turret_for(&self, u: usize, w: usize) -> Option<usize> {
+    pub(crate) fn turret_for(&self, u: usize, w: usize) -> Option<usize> {
         let fighter = self.units[u].fighter.as_ref()?;
         let i = fighter.weapons.get(w)?.aimed_by?;
         let turret = fighter.turrets.get(i)?;
         (turret.turn_rate > 0.0 && turret.sweep > 0.0).then_some(i)
     }
 
-    /// Turns the unit at `u` toward `at` for its weapon `w` by a tick's
-    /// worth: the weapon's turret, or else the unit itself if it can move
-    /// and is standing. Returns whether it's ready to fire there.
+    /// Turns the unit at `u` toward `at` for its weapon `w`: the weapon's
+    /// turret by a tick's worth, or else the unit itself at once, if it can
+    /// move. Returns whether it's ready to fire there.
     pub(crate) fn turn_to_use(&mut self, u: usize, w: usize, at: [f32; 2]) -> bool {
-        let (own, turret) = (self.unit_speed(u), self.turret_for(u, w));
+        let turret = self.turret_for(u, w);
         let unit = &mut self.units[u];
         let Some(fighter) = &unit.fighter else {
             return false;
@@ -648,20 +716,11 @@ impl World {
             if unit.speed_max <= 0.0 {
                 return true;
             }
-            if unit.moving() {
-                return false;
+            let to = [at[0] - unit.position[0], at[1] - unit.position[1]];
+            if let Some(to) = crate::normalised(to) {
+                unit.facing = to;
             }
-            let Some(to) = crate::normalised([at[0] - unit.position[0], at[1] - unit.position[1]])
-            else {
-                return true;
-            };
-            // It turns as it does on the move.
-            let most = match unit.turn_radius > 0.0 {
-                true => own / unit.turn_radius * TICK,
-                false => f32::INFINITY,
-            };
-            crate::movement::steer(&mut unit.facing, to, most);
-            return unit.facing == to;
+            return true;
         };
         let turret = fighter.turrets[i].clone();
         let yaw = crate::yaw_to(unit.position, unit.facing, &turret, at);
@@ -706,6 +765,7 @@ impl World {
         unit.shot = Some((self.ticks, w));
         unit.fired_ago[w] = 0.0;
         unit.busy = self.ticks + ticks_in(weapon.choice.lasts);
+        unit.used_till = unit.busy;
         self.play_once(u, weapon.animation.as_deref());
         self.units[u].fired_in_fight = true;
         self.shoot(Target::Unit(u), w, &weapon, aimed, bombard, hits, launched);
@@ -896,17 +956,25 @@ impl World {
         let seconds = match (flight.life > 0.0, speed > 0.0) {
             (true, _) => flight.life,
             (false, true) => distance(self.position(s), aim) / speed,
+            // A bomb from what's standing still takes forever to fall.
+            (false, false) if flight.kind == tgmap::FlightKind::Bomb => f32::INFINITY,
             (false, false) => 0.0,
         };
         let velocity = aimed.thing().map_or([0.0; 2], |t| self.velocity(t));
+        let led = match seconds.is_finite() {
+            true => ahead(aim, velocity, seconds),
+            false => aim,
+        };
         Projectile {
             from: s,
             by,
             weapon: w,
             shot: weapon.clone(),
             target: aimed.thing(),
-            at: self.impact(s, weapon, ahead(aim, velocity, seconds)),
-            lands: self.ticks + (seconds / TICK - 1e-4).ceil().max(0.0) as u64,
+            at: self.impact(s, weapon, led),
+            lands: self
+                .ticks
+                .saturating_add((seconds / TICK - 1e-4).ceil().max(0.0) as u64),
             bombard: self.bombards(s, weapon),
         }
     }
@@ -1645,6 +1713,11 @@ mod tests {
         };
         let fired = w.launch(Target::Unit(0), 1, 0, &bomb, shell, aimed);
         assert_eq!(fired.lands, w.ticks + ticks_in(0.4));
+        // Dropped by what's standing still, a bomb never lands.
+        w.units[0].speed = 0.0;
+        let dropped = w.launch(Target::Unit(0), 1, 0, &bomb, flight, aimed);
+        assert_eq!(dropped.lands, u64::MAX);
+        assert_eq!(dropped.at, [10.0, 20.0]);
     }
 
     #[test]
@@ -1810,27 +1883,33 @@ mod tests {
     }
 
     #[test]
-    fn units_without_turrets_hold_fire_while_they_take_their_places_in_a_fight() {
+    fn units_stop_where_they_stand_to_fire_and_walk_on_once_the_use_is_over() {
         let mut w = taking_places(None);
-        w.tick();
-        assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
-        w.tick();
+        let fighter = w.units[0].fighter.as_mut().unwrap();
+        fighter.weapons[0].choice.lasts = 1.0;
+        run_until(&mut w, 1.0, |w| w.units[1].health == 90.0);
+        // On its way to its place, it fired at once.
         assert!(w.units[0].moving());
-        run_until(&mut w, 3.0, |w| {
-            let moving = w.units[0].moving();
-            assert!(!moving || w.units[1].health == 100.0);
-            !moving
-        });
-        run(&mut w, 2.0 * TICK);
-        assert_eq!(w.units[1].health, 90.0);
+        let at = w.units[0].position;
+        run(&mut w, 0.9);
+        assert_eq!(w.units[0].position, at);
+        // Its rifle still recharging, it walks on.
+        run(&mut w, 0.5);
+        assert_ne!(w.units[0].position, at);
     }
 
     #[test]
-    fn units_with_turrets_fire_on_the_move() {
-        let mut w = taking_places(Some((3600.0, 0.0)));
-        run(&mut w, 2.0 * TICK);
+    fn units_with_turrets_stop_where_they_stand_while_the_turret_turns() {
+        let mut w = taking_places(Some((90.0, 180.0)));
+        run_until(&mut w, 1.0, |w| w.units[0].using.is_some());
         assert!(w.units[0].moving());
-        assert_eq!(w.units[1].health, 90.0);
+        let (at, from) = (w.units[0].position, w.ticks);
+        run_until(&mut w, 3.0, |w| {
+            assert_eq!(w.units[0].position, at);
+            w.units[1].health == 90.0
+        });
+        // Facing its place to the east, the turret has a quarter turn to make.
+        assert!(w.ticks - from >= ticks_in(0.9));
     }
 
     #[test]
@@ -1848,11 +1927,12 @@ mod tests {
     }
 
     #[test]
-    fn a_unit_drops_a_use_whose_target_leaves_its_turrets_arc_while_it_turns() {
+    fn a_use_whose_target_leaves_the_arc_plays_out_without_a_shot() {
         let mut w = taking_places(Some((90.0, 0.0)));
         w.organizations[0].combat = None;
         let fighter = w.units[0].fighter.as_mut().unwrap();
         fighter.turrets[0].sweep = PI;
+        fighter.weapons[0].choice.lasts = 1.0;
         // Pointing 80° right, at a target 80° left: nearly 2 seconds round.
         w.units[0].turrets = vec![TurretAim {
             yaw: -80f32.to_radians(),
@@ -1865,27 +1945,122 @@ mod tests {
         put_organization(&mut w, 1, at);
         run(&mut w, 0.5);
         assert!(w.units[0].using.is_some());
-        // Behind it, out of the turret's arc though still in range.
+        // Behind it, out of the turret's arc though still in range: the
+        // turret follows it round.
         let behind = [x, y - 10.0];
         w.units[1].position = behind;
         put_organization(&mut w, 1, behind);
+        run_until(&mut w, 3.0, |w| w.units[0].using.is_none());
+        // The shot didn't go off, so the rifle's still charged, but the
+        // use plays out.
+        assert!(w.units[0].shot.is_none() && w.ready(0, 0));
+        assert_eq!(w.units[0].used_till, w.ticks + ticks_in(1.0) - 1);
         run(&mut w, 3.0);
         assert_eq!(w.units[1].health, 100.0);
     }
 
+    /// [`taking_places`], standing, its turret turned to face behind, and
+    /// half a second into turning round to its target.
+    fn turning_to_use(area: f32) -> World {
+        let mut w = taking_places(Some((90.0, 180.0)));
+        w.organizations[0].combat = None;
+        let fighter = w.units[0].fighter.as_mut().unwrap();
+        fighter.weapons[0].area = area;
+        run(&mut w, 0.5);
+        assert!(w.units[0].using.is_some());
+        w
+    }
+
     #[test]
-    fn a_unit_without_a_turret_turns_to_face_its_target_before_the_attack_starts() {
+    fn a_target_dying_as_the_turret_turns_stops_it_and_the_use_goes_on() {
+        let mut w = turning_to_use(0.0);
+        let ticks = w.ticks;
+        w.units[1].die(ticks);
+        let yaw = w.units[0].turrets[0].yaw;
+        w.tick();
+        assert_eq!(w.units[0].turrets[0].yaw, yaw);
+        assert!(w.units[0].using.is_none());
+        // Nothing fired at the ground for a weapon that can't be.
+        assert!(w.units[0].shot.is_none() && w.ready(0, 0));
+    }
+
+    #[test]
+    fn a_target_dying_as_the_turret_turns_leaves_its_body_to_fire_on() {
+        let mut w = turning_to_use(2.0);
+        let ticks = w.ticks;
+        w.units[1].die(ticks);
+        w.tick();
+        assert_eq!(w.units[0].shot, Some((w.ticks - 1, 0)));
+    }
+
+    #[test]
+    fn a_shot_is_tested_again_as_it_goes_off() {
+        let mut w = taking_places(None);
+        let (s, t) = (Target::Unit(0), Target::Unit(1));
+        let mut weapon = rifle(12.0, 10.0);
+        let started = [10.0, 21.0];
+        assert_eq!(
+            w.shot_at(s, &weapon, 12.0, t, started),
+            Some(Aimed::Thing(t))
+        );
+        // Out of reach where it is now.
+        w.units[1].position = [10.0, 30.0];
+        assert_eq!(w.shot_at(s, &weapon, 12.0, t, started), None);
+        // Dead, it's the ground under the body for what can be fired there.
+        w.units[1].position = [10.0, 20.0];
+        let ticks = w.ticks;
+        w.units[1].die(ticks);
+        assert_eq!(w.shot_at(s, &weapon, 12.0, t, started), None);
+        weapon.volley_area = 2.0;
+        let body = Some(Aimed::Ground([10.0, 20.0]));
+        assert_eq!(w.shot_at(s, &weapon, 12.0, t, started), body);
+        // Gone from the map, it's where it stood as the use started.
+        w.units[1].left = Some(crate::Left::Disbanded(ticks));
+        let (volley, at_spot) = (weapon.clone(), Some(Aimed::Ground(started)));
+        assert_eq!(w.shot_at(s, &volley, 12.0, t, started), at_spot);
+        weapon.volley_area = 0.0;
+        weapon.target_location = true;
+        assert_eq!(w.shot_at(s, &weapon, 12.0, t, started), at_spot);
+    }
+
+    #[test]
+    fn a_unit_without_a_turret_faces_its_target_at_once_as_the_attack_starts() {
         let mut w = taking_places(None);
         w.organizations[0].combat = None;
         run_until(&mut w, 1.0, |w| w.units[1].health == 90.0);
-        // Turned away, turning a radian a second: its rifle is ready again
-        // in 2 seconds, but it takes π to come round.
+        // Turned away, turning only a radian a second on the move.
         (w.units[0].facing, w.units[0].turn_radius) = ([0.0, -1.0], 2.0);
-        run(&mut w, 4.5);
-        assert_eq!(w.units[1].health, 90.0);
-        run(&mut w, 1.0);
+        run_until(&mut w, 2.5, |w| {
+            let fired = w.units[1].health == 80.0;
+            assert!(fired || w.units[0].facing == [0.0, -1.0]);
+            fired
+        });
         assert_eq!(w.units[1].health, 80.0);
         assert!(near(w.units[0].facing, [0.0, 1.0]));
+        // One that can't move fires as it faces.
+        (w.units[0].facing, w.units[0].speed_max) = ([1.0, 0.0], 0.0);
+        assert!(w.turn_to_use(0, 0, w.units[1].position));
+        assert_eq!(w.units[0].facing, [1.0, 0.0]);
+    }
+
+    #[test]
+    fn a_unit_with_a_turret_that_cant_turn_faces_its_target_within_the_arc() {
+        // Never turning but aiming anywhere, it's the man that turns.
+        let mut w = taking_places(Some((0.0, 0.0)));
+        w.organizations[0].combat = None;
+        w.units[0].facing = [1.0, 0.0];
+        run_until(&mut w, 1.0, |w| w.units[1].health == 90.0);
+        assert!(near(w.units[0].facing, [0.0, 1.0]));
+        // Sweeping nothing, it aims only along its start from where the
+        // man faces as he stands.
+        let mut w = taking_places(Some((90.0, 0.0)));
+        w.organizations[0].combat = None;
+        w.units[0].fighter.as_mut().unwrap().turrets[0].sweep = 0.0;
+        w.units[0].facing = [1.0, 0.0];
+        run(&mut w, 2.0);
+        assert_eq!(w.units[1].health, 100.0);
+        w.units[0].facing = [0.0, 1.0];
+        run_until(&mut w, 1.0, |w| w.units[1].health == 90.0);
     }
 
     #[test]
@@ -2363,6 +2538,22 @@ mod tests {
             ..rifle(1.0, 30.0)
         };
         assert!(w.can_hit(s, &weapon, t));
+    }
+
+    #[test]
+    fn a_shot_from_on_top_of_its_target_is_never_too_near() {
+        let mut w = siege(&[building(20, 2, [10.0, 25.0])]);
+        let (s, t) = (Target::Unit(0), Target::Building(0));
+        w.units[0].position = [10.0, 24.0];
+        let mut weapon = Weapon {
+            min_range: 5.0,
+            ..rifle(1.0, 30.0)
+        };
+        weapon.targets.excluded.clear();
+        assert_eq!(
+            w.shot_at(s, &weapon, 1.0, t, [10.0, 25.0]),
+            Some(Aimed::Thing(t))
+        );
     }
 
     #[test]

@@ -159,6 +159,8 @@ pub(crate) fn rifle(range: f32, amount: f32) -> Weapon {
         max_targets: 0,
         full_within: 1.0,
         edge_damage: 1.0,
+        volley_area: 0.0,
+        target_location: false,
         targets: tgmap::Targets {
             required: vec![Id::from("enemy")],
             excluded: vec![Id::from("tank")],

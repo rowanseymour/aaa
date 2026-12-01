@@ -497,10 +497,12 @@ pub(crate) fn show_packing(
 /// moving animation while they move, their attack as they fire and their
 /// death as they die, each from the animations of the look their stance
 /// gives them; the dead without one are hidden.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn show_units(
     sim: Res<Sim>,
     loaded: Res<Loaded>,
     fog: Res<fog::Fog>,
+    flights: Res<crate::deliveries::Flights>,
     fixed: Res<Time<Fixed>>,
     time: Res<Time>,
     mut sounds: ResMut<sound::Sounds>,
@@ -515,8 +517,10 @@ pub(crate) fn show_units(
     for (mut view, mut transform, mut visibility, mut playing) in &mut views {
         let unit = &sim.0.units[view.unit];
         let owner = sim.0.organizations[unit.organization].owner;
-        // What's in the air is drawn with its delivery.
-        if unit.left.is_some() || unit.awaited || unit.in_air() {
+        // What's in the air is drawn with its delivery, as is one killed
+        // under his parachute, on the model he fell on, if he had one.
+        let fell_dead = unit.landed.is_some() && flights.lies_fallen(view.unit);
+        if unit.left.is_some() || unit.awaited || unit.in_air() || fell_dead {
             visibility.set_if_neq(Visibility::Hidden);
             continue;
         }

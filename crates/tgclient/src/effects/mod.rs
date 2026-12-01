@@ -990,6 +990,8 @@ mod tests {
             max_targets: 0,
             full_within: 0.0,
             edge_damage: 1.0,
+            volley_area: 0.0,
+            target_location: false,
             targets: Targets::default(),
             hits: Vec::new(),
             centred_on_user: false,

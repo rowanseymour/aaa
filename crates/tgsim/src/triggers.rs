@@ -1510,7 +1510,8 @@ impl World {
         k
     }
 
-    /// The thing on the map with the map id `id`.
+    /// The thing on the map with the map id `id`, or a building taken off
+    /// that a side still remembers.
     pub(crate) fn by_id(&self, id: u32) -> Option<Thing> {
         let organization = (0..self.organizations.len())
             .find(|&r| self.organizations[r].id == id && self.organization_on_map(r));
@@ -1518,7 +1519,7 @@ impl World {
             || (0..self.units.len()).find(|&u| self.units[u].id == id && self.unit_on_map(u));
         let building = || {
             (0..self.buildings.len())
-                .find(|&b| self.buildings[b].id == id && self.building_on_map(b))
+                .find(|&b| self.buildings[b].id == id && self.building_exists(b))
         };
         let prop =
             || (0..self.props.len()).find(|&p| self.props[p].id == id && self.props[p].there());

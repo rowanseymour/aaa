@@ -248,6 +248,7 @@ impl Unit {
         self.decided = 0;
         self.met = None;
         self.using = None;
+        self.used_till = 0;
         self.turrets.clear();
         self.target = None;
         self.shot = None;
@@ -1684,6 +1685,7 @@ impl World {
             .map(|r| self.handed_speed(r))
             .collect();
         self.keep_places(&tops);
+        let ticks = self.ticks;
         // Members judged with their regiments this tick share its zone.
         let mut zones = BTreeMap::new();
         for u in 0..self.units.len() {
@@ -1697,8 +1699,10 @@ impl World {
             if unit.in_air() {
                 continue;
             }
-            // One waiting for the rest of its group stands, not turning.
-            if waiting[r] && unit.astray.is_none() && unit.errand.is_none() {
+            // One waiting for the rest of its group stands, not turning,
+            // as does one using an ability till the use is over.
+            let using = unit.using.is_some() || ticks < unit.used_till;
+            if using || waiting[r] && unit.astray.is_none() && unit.errand.is_none() {
                 unit.speed = 0.0;
                 continue;
             }

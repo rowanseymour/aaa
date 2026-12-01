@@ -1,7 +1,7 @@
 //! How objects stand, move and fight: their bodies, blocking shapes,
 //! weapons and what those can hit.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::strings::localized;
@@ -142,6 +142,10 @@ pub struct Weapon {
     pub full_within: f32,
     /// ...falling to this fraction of it at the area's edge.
     pub edge_damage: f32,
+    /// Radius of the area a volley of it spreads over.
+    pub volley_area: f32,
+    /// It's aimed at a spot on the ground.
+    pub target_location: bool,
     pub targets: Targets,
     /// What each use does, in the order its ability lists its effects.
     pub hits: Vec<WeaponHit>,
@@ -255,6 +259,11 @@ pub struct Ratings {
 }
 
 impl Weapon {
+    /// Whether it can be fired at a spot on the ground.
+    pub fn aims_at_ground(&self) -> bool {
+        self.area > 0.0 || self.volley_area > 0.0 || self.target_location
+    }
+
     /// Its main damage, as it lands on what it's fired at.
     pub fn main_damage(&self) -> impl Iterator<Item = &Damage> {
         (self.hits.iter())
@@ -374,6 +383,16 @@ pub struct PropertyTypes {
     /// For a technology, the properties a thing of the side needs for it
     /// to be on it.
     pub requires: Vec<Id>,
+}
+
+/// [`GameData::ability_definitions`] of `definitions`.
+fn ability_definitions(definitions: &crate::Definitions) -> HashSet<Id> {
+    let used = (definitions.things.iter())
+        .flat_map(|t| t.thing.abilities())
+        .filter_map(|a| a.ability_definition.as_ref())
+        .filter_map(|d| not_null(d.template.clone().or_else(|| d.ids.clone())));
+    let alone = definitions.abilities.iter().map(|(id, _)| id.clone());
+    used.chain(alone).collect()
 }
 
 fn property_types(p: &defs::Property) -> Option<PropertyTypes> {
@@ -507,6 +526,12 @@ impl GameData {
     /// template id, including the ids the game has since renamed.
     pub fn fighters(&self) -> Arc<HashMap<Id, Fighter>> {
         self.kept("fighters", || self.read_fighters())
+    }
+
+    /// The ids of every ability definition: those defined on their own and
+    /// those things' abilities are made from or name.
+    pub fn ability_definitions(&self) -> HashSet<Id> {
+        ability_definitions(&self.definitions())
     }
 
     fn read_fighters(&self) -> HashMap<Id, Fighter> {
@@ -781,6 +806,8 @@ pub(crate) fn fighter(
             max_targets: d.max_targets.unwrap_or(0),
             full_within: d.attenuation_range_min.unwrap_or(1.0),
             edge_damage: d.attenuation_factor_max.unwrap_or(1.0),
+            volley_area: d.volley_area,
+            target_location: d.flags.iter().any(|f| f.target_location),
             targets: Targets::of(d.targets.as_deref()),
             hits,
             centred_on_user: d.flags.iter().any(|f| f.center_on_source),
@@ -1400,6 +1427,24 @@ mod tests {
         let logged = crate::tests::warnings(|| bunker = fighter(&thing, &HashMap::new()));
         assert_eq!(logged, ["bunker: defender control_range -5 is negative"]);
         assert_eq!(bunker.unwrap().notice, Some(0.0));
+    }
+
+    #[test]
+    fn ability_definitions_are_those_things_use_and_those_on_their_own() {
+        let parsed = tgi::parse(
+            "[Template Shell]\n{\n\trange = 40\n}\n\
+             [Template Unused]\n{\n\trange = 40\n}\n\
+             [Thing]\n{\n\tIDS = bunker\n\t[PerformerComponent]\n\t{\n\t\t[Ability]\n\t\t{\n\
+             \t\t\t[AbilityDefinition Template=Shell]\n\t\t\t{\n\t\t\t}\n\t\t}\n\
+             \t\t[Ability]\n\t\t{\n\t\t\t[AbilityDefinition]\n\t\t\t{\n\t\t\t\tIDS = heal\n\
+             \t\t\t}\n\t\t}\n\t}\n}\n\
+             [AbilityDefinition]\n{\n\tIDS = airstrike\n}\n",
+        );
+        let definitions = crate::Definitions::new(&[("units/test.tgi".to_string(), parsed)]);
+        let mut found: Vec<_> = ability_definitions(&definitions).into_iter().collect();
+        found.sort_by_key(|a| a.as_str().to_lowercase());
+        let found: Vec<_> = found.iter().map(Id::as_str).collect();
+        assert_eq!(found, ["airstrike", "heal", "Shell"]);
     }
 
     #[test]

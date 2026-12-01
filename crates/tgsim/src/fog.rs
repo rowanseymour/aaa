@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use tgmap::{FogSetting, Id, Relation, Tile};
 
-use crate::{Piece, World, distance};
+use crate::{Piece, State, World, distance};
 
 /// How a tile stands for a side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -335,6 +335,30 @@ impl World {
         }
         for (p, at, radius) in remote {
             self.fog.stamp(p, at, radius, true);
+        }
+        self.keep_pictures();
+    }
+
+    /// Has each side that sees a building take a picture of it standing,
+    /// or drop the one it had of it gone or dead.
+    fn keep_pictures(&mut self) {
+        let players: Vec<u32> = self.sides.players.iter().map(|p| p.id).collect();
+        for b in 0..self.buildings.len() {
+            let building = &self.buildings[b];
+            let standing = matches!(building.state, State::Standing | State::Disabled);
+            if !standing && building.pictured.is_empty() {
+                continue;
+            }
+            let seeing: Vec<u32> = (players.iter().copied())
+                .filter(|&p| self.sees_building(p, b))
+                .collect();
+            let pictured = &mut self.buildings[b].pictured;
+            for p in seeing {
+                match standing {
+                    true => pictured.insert(p),
+                    false => pictured.remove(&p),
+                };
+            }
         }
     }
 

@@ -1195,7 +1195,8 @@ mod tests {
             (o.template, o.unpacks) = (if air { "flak" } else { "rifles" }.into(), None);
             (o.control_range, o.operational_range) = (Some(18.0), Some(34.0));
             o.formations[0].aggressive = true;
-            o.members[0].template = o.template.clone();
+            // A regiment of one, as a lone unit engages nothing.
+            o.members[0].template = "gunner".into();
             o.members[0].fighter = Some(soldier(vec![gun]));
             o
         };

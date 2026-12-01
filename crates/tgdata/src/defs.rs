@@ -914,6 +914,9 @@ pub struct AbilityFlags {
     /// Its area is round its user rather than where it lands.
     #[serde(default)]
     pub center_on_source: bool,
+    /// It's aimed at a spot on the ground.
+    #[serde(default)]
+    pub target_location: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
