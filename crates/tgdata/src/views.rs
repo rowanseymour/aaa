@@ -38,6 +38,8 @@ pub struct View {
     /// Archive path of the model it's drawn with as it falls, under its
     /// parachute.
     pub falling: Option<String>,
+    /// Archive path of the model it's drawn with dead, its wreck or ruin.
+    pub death: Option<String>,
     /// Archive path of its picture in the interface, such as a unit's
     /// portrait in its regiment's panel or a building's button.
     pub icon: Option<String>,
@@ -94,6 +96,7 @@ impl View {
             unpacking: None,
             packing: None,
             falling: None,
+            death: None,
             icon: None,
             portrait: None,
             faction_portrait: false,
@@ -109,6 +112,7 @@ impl View {
         Some(View {
             models: vec![self.falling.clone()?],
             animations: Vec::new(),
+            death: None,
             ..self.clone()
         })
     }
@@ -311,10 +315,11 @@ impl GameData {
         let unpacking = state_model("aspect_unpacking");
         let packing = state_model("aspect_packing");
         let falling = state_model("falling");
+        let death = state_model("aspect_death");
         let aspects: Vec<String> = aspects
             .into_iter()
             .filter(|p| {
-                let states = [&unpacking, &packing, &falling];
+                let states = [&unpacking, &packing, &falling, &death];
                 self.exists(p) && states.iter().all(|s| Some(p) != s.as_ref())
             })
             .collect();
@@ -367,6 +372,7 @@ impl GameData {
             unpacking,
             packing,
             falling,
+            death,
             icon,
             portrait: not_null(view.portrait_ids.clone()),
             faction_portrait: thing.show_faction_portrait == Some(true),

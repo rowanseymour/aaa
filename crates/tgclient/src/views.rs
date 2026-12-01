@@ -543,8 +543,12 @@ pub(crate) fn show_units(
                 );
             }
             // As the simulation picked it; with none, it lies as it stood.
+            // It started as he died, which for one killed in the air was
+            // before he's drawn here.
             if let Some(p) = playing.as_mut() {
-                p.die(unit.death.as_ref().map(|d| d.as_str()));
+                let died = unit.died.unwrap_or(sim.0.ticks);
+                let into = sim.0.ticks.saturating_sub(died) as f32 * TICK;
+                p.die(unit.death.as_ref().map(|d| d.as_str()), into);
             }
         }
         // Its remains, till they're taken off.
@@ -615,6 +619,32 @@ pub(crate) fn show_units(
             let speed = sim.0.organizations[unit.organization].speed;
             playing.set_moving(unit.moving().then_some(speed));
         }
+    }
+}
+
+/// Draws the dead and destroyed with their death models, those that have
+/// one, from the moment they die; a building under the fog stays as it was
+/// last seen.
+pub(crate) fn show_wrecks(
+    sim: Res<Sim>,
+    fog: Res<fog::Fog>,
+    mut wrecks: Query<(
+        &mut tgrender::models::Wreck,
+        &Children,
+        Option<&UnitView>,
+        Option<&BuildingView>,
+    )>,
+    mut visibilities: Query<&mut Visibility, Without<tgrender::models::Wreck>>,
+) {
+    for (mut wreck, children, unit, building) in &mut wrecks {
+        let dead = match (unit, building) {
+            (Some(view), _) => sim.0.units[view.unit].died.is_some(),
+            (None, Some(view)) if fog.building(view.building) == fog::Look::Shown => {
+                matches!(sim.0.buildings[view.building].state, State::Destroyed(_))
+            }
+            _ => continue,
+        };
+        tgrender::models::show_wreck(&mut wreck, children, dead, &mut visibilities);
     }
 }
 

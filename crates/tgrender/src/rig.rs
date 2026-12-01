@@ -840,15 +840,15 @@ impl Playing {
         true
     }
 
-    /// Plays the death with these ids and stays at its end; without one it
-    /// can play, it stops where it is.
-    pub fn die(&mut self, ids: Option<&str>) {
+    /// Plays the death with these ids, from `into` seconds into it, and
+    /// stays at its end; without one it can play, it stops where it is.
+    pub fn die(&mut self, ids: Option<&str>, into: f32) {
         if self.dying() || self.held {
             return;
         }
         let set = set_of(&self.rig, self.look);
         match ids.and_then(|ids| set.death(ids)) {
-            Some(clip) => self.once = Some(Once::start(clip)),
+            Some(clip) => self.once = Some(Once { clip, time: into }),
             None => self.held = true,
         }
     }

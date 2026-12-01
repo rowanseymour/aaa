@@ -218,6 +218,38 @@ pub(crate) enum Meshes {
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Footprint(pub Vec2);
 
+/// On the root of an object with a death model: the hidden child holding
+/// that model, which [`show_wreck`] swaps in for the rest of its children.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Wreck {
+    pub model: Entity,
+    /// Whether it's the one shown.
+    pub shown: bool,
+}
+
+/// Shows an object's death model in place of its model while it's `dead`,
+/// its model again otherwise.
+pub fn show_wreck(
+    wreck: &mut Wreck,
+    children: &Children,
+    dead: bool,
+    visibilities: &mut Query<&mut Visibility, Without<Wreck>>,
+) {
+    if wreck.shown == dead {
+        return;
+    }
+    wreck.shown = dead;
+    for &child in children {
+        let shown = (child == wreck.model) == dead;
+        if let Ok(mut visibility) = visibilities.get_mut(child) {
+            visibility.set_if_neq(match shown {
+                true => Visibility::Inherited,
+                false => Visibility::Hidden,
+            });
+        }
+    }
+}
+
 /// How a model's root is tested for being on screen, which its particle
 /// systems run only while they are
 /// ([models](../../../docs/spec/models.toml#on-screen-test)). Roots without
@@ -1066,6 +1098,17 @@ impl Models {
         let offset = (thing.id as f32 * 0.618_034).fract() * 60.0;
         let root = root.id();
         self.spawn_meshes(commands, assets, root, model, paint, offset);
+        let death = view.death.as_deref();
+        if let Some(wreck) = death.and_then(|path| self.own_animation(assets, path, view)) {
+            let holder = commands
+                .spawn((Transform::IDENTITY, Visibility::Hidden, ChildOf(root)))
+                .id();
+            self.spawn_meshes(commands, assets, holder, wreck, paint, 0.0);
+            commands.entity(root).insert(Wreck {
+                model: holder,
+                shown: false,
+            });
+        }
         Some(root)
     }
 
@@ -1577,6 +1620,39 @@ fn idle_in(list: &[tgdata::Animation]) -> Option<&tgdata::Animation> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    type Wrecks = (
+        Query<'static, 'static, (&'static mut Wreck, &'static Children)>,
+        Query<'static, 'static, &'static mut Visibility, Without<Wreck>>,
+    );
+
+    #[test]
+    fn the_dead_show_their_wreck_in_place_of_their_model() {
+        let mut world = World::new();
+        let root = world.spawn(Visibility::default()).id();
+        let part = world.spawn((Visibility::Inherited, ChildOf(root))).id();
+        let model = world.spawn((Visibility::Hidden, ChildOf(root))).id();
+        world.entity_mut(root).insert(Wreck {
+            model,
+            shown: false,
+        });
+        let shown = |world: &mut World, dead: bool| {
+            let mut state: bevy::ecs::system::SystemState<Wrecks> =
+                bevy::ecs::system::SystemState::new(world);
+            let (mut wrecks, mut visibilities) = state.get_mut(world).unwrap();
+            let (mut wreck, children) = wrecks.single_mut().unwrap();
+            show_wreck(&mut wreck, children, dead, &mut visibilities);
+            [part, model].map(|e| *world.get::<Visibility>(e).unwrap())
+        };
+        assert_eq!(
+            shown(&mut world, true),
+            [Visibility::Hidden, Visibility::Inherited]
+        );
+        assert_eq!(
+            shown(&mut world, false),
+            [Visibility::Inherited, Visibility::Hidden]
+        );
+    }
 
     #[test]
     fn roots_are_on_screen_while_their_sphere_reaches_the_view() {
