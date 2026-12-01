@@ -1203,9 +1203,13 @@ impl World {
                 self.show(Scripted::FlashButton(command.to_string()))
             }
             "actor_performs_animation" => {
+                // A lone unit is named by its organization's id too.
                 let thing = match self.thing(p.first())? {
                     Thing::Unit(u) => crate::Target::Unit(u),
                     Thing::Building(b) => crate::Target::Building(b),
+                    Thing::Organization(r) if self.lone(r) => {
+                        crate::Target::Unit(*self.organizations[r].units.first()?)
+                    }
                     Thing::Organization(_) | Thing::Prop(_) => return None,
                 };
                 let animation = Id::from(name(p.get(1)).filter(|a| !a.is_empty())?);
@@ -3071,6 +3075,28 @@ mod tests {
         let snow = element("change_weather", vec![string("mi_weather", "snow_heavy")]);
         assert!(w.carry_out(&snow).is_some());
         assert_eq!(shown(&w), Some(Scripted::Weather(Id::from("snow_heavy"))));
+    }
+
+    #[test]
+    fn a_lone_unit_named_by_its_id_plays_an_animation() {
+        let mut truck = crate::testing::truck();
+        (truck.id, truck.owner, truck.members[0].id) = (6, 1, 6);
+        let mut w = World::from_organizations(
+            at_war(),
+            tgmap::Pathing::uniform(40, tgmap::Domain::Land),
+            &[truck],
+        );
+        let build = element(
+            "actor_performs_animation",
+            vec![actor_id(6), string("mi_animation", "build1")],
+        );
+        assert!(w.carry_out(&build).is_some());
+        let shown = w.triggers.shown.last().map(|s| s.scripted.clone());
+        let animation = Scripted::Animation {
+            thing: crate::Target::Unit(0),
+            animation: Id::from("build1"),
+        };
+        assert_eq!(shown, Some(animation));
     }
 
     #[test]
