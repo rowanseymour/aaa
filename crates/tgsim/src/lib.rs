@@ -341,6 +341,9 @@ pub struct Organization {
     /// The enemies it's engaged with. While there are any it holds its
     /// ground against them.
     pub engaged: Vec<Piece>,
+    /// The tier each enemy it's engaged with had as it joined the
+    /// engagement, which decides what it hands its units.
+    joined_tiers: Vec<(Piece, u8)>,
     /// Where it was headed and how it was to face there when it engaged,
     /// to carry on once it's done.
     resume: Option<([f32; 2], [f32; 2])>,
@@ -695,6 +698,18 @@ struct Leg {
     snapped: bool,
 }
 
+/// A use of an ability a unit has started on a thing, which goes ahead
+/// whatever becomes of the thing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Use {
+    /// By index into its fighter's weapons.
+    weapon: usize,
+    target: Target,
+    /// Where the target stood as the use started, where the shot goes
+    /// should the target leave the map meanwhile.
+    at: [f32; 2],
+}
+
 /// When a unit closing in last found no way to its target.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Unreached {
@@ -804,9 +819,10 @@ pub struct Unit {
     decided: u64,
     /// The enemy it last ran into on its way since then.
     met: Option<Target>,
-    /// The ability it's started to use, by index into its fighter's
-    /// weapons, and on what, while it turns to it.
-    using: Option<(usize, Target)>,
+    /// The use it's started, while it turns to the target.
+    using: Option<Use>,
+    /// The tick the use it last made is over, which it stands still till.
+    used_till: u64,
     /// Where each of its fighter's turrets points, filled in from their
     /// start as they're first turned.
     pub turrets: Vec<TurretAim>,
@@ -1786,7 +1802,7 @@ digest!(Sides { names, computers } skip {
 digest!(Organization {
     group, group_speed, ordered_speed, taking_part,
     id, template, number, owner, units, speed, position, banner, facing, formation, combat,
-    operational_range, control_range, order, engaged, resume, unpack_at, unpack_again,
+    operational_range, control_range, order, engaged, joined_tiers, resume, unpack_at, unpack_again,
     unpacked_into, rally, leader, hq, in_supply, replacing, bombarding, bombard, bombarded, properties,
     guard, arriving, terrain_properties, settled, travelling, route_end, route, heading, tries, sent, hand_out, pending, targeted, given_speed, pacer, checked_as, stage, resend_places, turn_to, entrenched, morale, morale_max,
     mind, engaged_before, experience, level, engaging_before, efficiency, struck, broken_places,
@@ -1826,6 +1842,8 @@ digest!(Unreached {
     tick
 });
 
+digest!(Use { weapon, target, at });
+
 digest!(Leg {
     heading,
     aim,
@@ -1834,7 +1852,7 @@ digest!(Leg {
 
 digest!(Unit {
     id, template, organization, position, previous, facing, end_facing, path, from, leg, goal,
-    exact, ways, look, speed, pace, detour, straight, stage, sources, with, judged_with, astray, errand, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, short, busy, decided, met, using,
+    exact, ways, look, speed, pace, detour, straight, stage, sources, with, judged_with, astray, errand, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, short, busy, decided, met, using, used_till,
     turrets, health,
     health_factor,
     fired_ago, target, handed, shelling, shot, mended_ago, mended, died, death, dying, stance, stance_due,

@@ -272,6 +272,7 @@ impl World {
             control_range: organization.control_range.unwrap_or(0.0),
             order: Order::Move,
             engaged: Vec::new(),
+            joined_tiers: Vec::new(),
             resume: None,
             unpacks: organization.unpacks.clone(),
             unpack_at: None,
@@ -463,6 +464,7 @@ impl World {
             decided: 0,
             met: None,
             using: None,
+            used_till: 0,
             turrets: Vec::new(),
             handed: None,
         }

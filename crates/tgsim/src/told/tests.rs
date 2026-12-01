@@ -144,18 +144,27 @@ fn its_turret_turns_to_the_target_before_the_shot() {
 }
 
 #[test]
-fn a_shot_whose_target_goes_while_the_turret_turns_goes_off_at_once() {
-    let mut w = bunker(90.0, 360.0, false);
-    let shed = building(30, 1, [10.0, 4.0]);
-    w.add_buildings(&[shed]);
-    tell(&mut w, 20, "Shell", 30);
-    run(&mut w, 0.5);
-    let yaw = w.buildings[0].turrets[0].yaw;
-    w.buildings[1].state = State::Destroyed(w.ticks);
-    w.tick();
-    assert!(w.told.is_empty());
+fn a_shot_whose_target_dies_while_the_turret_turns_goes_off_at_once_at_the_body() {
+    let destroyed_as_it_turns = |area: f32| {
+        let mut w = bunker(90.0, 360.0, false);
+        w.buildings[0].fighter.weapons[0].area = area;
+        let shed = building(30, 1, [10.0, 4.0]);
+        w.add_buildings(&[shed]);
+        tell(&mut w, 20, "Shell", 30);
+        run(&mut w, 0.5);
+        let yaw = w.buildings[0].turrets[0].yaw;
+        w.buildings[1].state = State::Destroyed(w.ticks);
+        w.tick();
+        assert!(w.told.is_empty());
+        assert_eq!(w.buildings[0].turrets[0].yaw, yaw);
+        w
+    };
+    let w = destroyed_as_it_turns(2.0);
     assert_eq!(w.buildings[0].shot.map(|(tick, _)| tick), Some(w.ticks - 1));
-    assert_eq!(w.buildings[0].turrets[0].yaw, yaw);
+    // What can't be fired at the ground fires nothing, and stays charged.
+    let w = destroyed_as_it_turns(0.0);
+    assert_eq!(w.buildings[0].shot, None);
+    assert!(w.buildings[0].fired_ago[0].is_infinite());
 }
 
 #[test]
@@ -290,15 +299,13 @@ fn a_told_unit_decides_nothing_else_while_its_turret_turns() {
 }
 
 #[test]
-fn a_told_unit_without_a_turret_turns_to_face_the_target_before_the_shot() {
+fn a_told_unit_without_a_turret_faces_the_target_at_once() {
     let mut w = performing_skirmish();
-    // To its right, turning a radian a second: π/2 seconds round.
+    // To its right, though it turns only a radian a second on the move.
     w.units[1].position = [32.0, 10.0];
     w.units[0].turn_radius = 2.0;
     tell(&mut w, 2, "Rifle", 4);
-    run(&mut w, 1.0);
-    assert_eq!(w.units[1].health, 100.0);
-    run(&mut w, 1.0);
+    w.tick();
     assert_eq!(w.units[1].health, 50.0);
     assert!(near(w.units[0].facing, [1.0, 0.0]));
 }

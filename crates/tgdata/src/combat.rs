@@ -142,6 +142,10 @@ pub struct Weapon {
     pub full_within: f32,
     /// ...falling to this fraction of it at the area's edge.
     pub edge_damage: f32,
+    /// Radius of the area a volley of it spreads over.
+    pub volley_area: f32,
+    /// It's aimed at a spot on the ground.
+    pub target_location: bool,
     pub targets: Targets,
     /// What each use does, in the order its ability lists its effects.
     pub hits: Vec<WeaponHit>,
@@ -255,6 +259,11 @@ pub struct Ratings {
 }
 
 impl Weapon {
+    /// Whether it can be fired at a spot on the ground.
+    pub fn aims_at_ground(&self) -> bool {
+        self.area > 0.0 || self.volley_area > 0.0 || self.target_location
+    }
+
     /// Its main damage, as it lands on what it's fired at.
     pub fn main_damage(&self) -> impl Iterator<Item = &Damage> {
         (self.hits.iter())
@@ -781,6 +790,8 @@ pub(crate) fn fighter(
             max_targets: d.max_targets.unwrap_or(0),
             full_within: d.attenuation_range_min.unwrap_or(1.0),
             edge_damage: d.attenuation_factor_max.unwrap_or(1.0),
+            volley_area: d.volley_area,
+            target_location: d.flags.iter().any(|f| f.target_location),
             targets: Targets::of(d.targets.as_deref()),
             hits,
             centred_on_user: d.flags.iter().any(|f| f.center_on_source),

@@ -3,8 +3,8 @@
 
 use tgmap::Id;
 
+use crate::combat::Hit;
 use crate::combat::recharged;
-use crate::combat::{Aimed, Hit};
 use crate::targets::Thing;
 use crate::{Projectile, State, Target, World};
 
@@ -16,8 +16,8 @@ pub struct Told {
     /// By index into its fighter's weapons.
     pub weapon: usize,
     pub target: Target,
-    /// Where the target last stood, which the shot goes off at if the
-    /// target's gone before the turret's there.
+    /// Where the target stood when the thing was told, where the shot
+    /// goes should the target leave the map meanwhile.
     pub at: [f32; 2],
 }
 
@@ -171,10 +171,11 @@ impl World {
     }
 
     /// Carries on with each use things have been told to make: turning a
-    /// turret, or a unit without one, to the target, then the one shot. A shot whose
-    /// target is gone goes off at once where it last stood.
+    /// turret, or a unit without one, to the target, then the one shot,
+    /// as [`World::shot_at`] finds it can go off. A turret stops turning
+    /// once the target's gone.
     pub(crate) fn told_uses(&mut self, hits: &mut Vec<Hit>, launched: &mut Vec<Projectile>) {
-        for mut told in std::mem::take(&mut self.told) {
+        for told in std::mem::take(&mut self.told) {
             let (s, w, t) = (told.by, told.weapon, told.target);
             let usable = match s {
                 Target::Unit(u) => self.units[u].alive() && self.unit_may_fire(u),
@@ -188,24 +189,27 @@ impl World {
             if !usable || !self.told_ready(s, w) {
                 continue;
             }
-            let there = self.fighter(t).is_some();
-            if there {
-                told.at = self.position(t);
-            }
             let pointing = match s {
-                _ if !there => true,
-                Target::Unit(u) => self.turn_to_use(u, w, told.at),
-                Target::Building(b) => self.turn_told(b, w, told.at),
+                _ if self.fighter(t).is_none() => true,
+                Target::Unit(u) => self.turn_to_use(u, w, self.position(t)),
+                Target::Building(b) => self.turn_told(b, w, self.position(t)),
             };
             if !pointing {
                 self.told.push(told);
                 continue;
             }
-            let aimed = match there {
-                true => Aimed::Thing(t),
-                false => Aimed::Ground(told.at),
-            };
             let weapon = self.weapon_of(s, w);
+            let range = match s {
+                Target::Unit(u) => self.ranges(u)[w],
+                Target::Building(_) => weapon.range,
+            };
+            let Some(aimed) = self.shot_at(s, weapon, range, t, told.at) else {
+                if let Target::Unit(u) = s {
+                    let weapon = weapon.clone();
+                    self.play_out(u, &weapon);
+                }
+                continue;
+            };
             let (bombard, cost) = (weapon.bombard, weapon.mana_cost);
             match self.sortie_of(s) {
                 Some(x) if self.sorties[x].mana < cost => continue,
