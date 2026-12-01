@@ -123,8 +123,6 @@ impl World {
             });
             return Ok(());
         };
-        // On to the settlement's rally point, as a building's recruits go.
-        self.organizations[r].rally = self.buildings[centre].rally;
         if let Some(hero) = hero {
             let organization = &self.organizations[r];
             let captain = organization.leader_unit();
@@ -132,22 +130,8 @@ impl World {
                 pooled.unit = captain;
             }
         }
-        log::debug!(
-            "{} {} recruited at {} {}",
-            self.organizations[r].template,
-            self.organizations[r].id,
-            self.buildings[centre].template,
-            self.buildings[centre].id
-        );
-        self.happen(crate::triggers::Happening::Recruited {
-            player,
-            template: self.organizations[r].template.clone(),
-        });
-        self.notices.push(Notice::PutOut {
-            player,
-            building: centre,
-            organization: r,
-        });
+        // It arrives as any building's recruit does.
+        self.put_out(centre, r, self.buildings[centre].rally);
         Ok(())
     }
 }
@@ -244,7 +228,7 @@ pub(crate) mod tests {
         };
         assert!(w.notices.contains(&put_out));
         let r = &w.organizations[0];
-        assert_eq!(r.owner, 1);
+        assert_eq!((r.owner, r.hq), (1, None));
         let awaited: Vec<bool> = r.units.iter().map(|&u| w.units[u].awaited).collect();
         assert_eq!(awaited, [true, true, false]);
         // The captain stands clear of the centre, facing the way it does.

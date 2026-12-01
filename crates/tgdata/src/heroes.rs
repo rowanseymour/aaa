@@ -36,7 +36,8 @@ fn heroes(definitions: &Definitions) -> Vec<Hero> {
             random: (t.thing.element_component.as_ref())
                 .and_then(|e| e.random_hero)
                 .unwrap_or(true),
-            group: (t.thing.placement.as_ref()).and_then(|p| p.placement_group_ids.clone()),
+            group: (t.thing.placement.as_ref())
+                .and_then(|p| crate::not_null(p.placement_group_ids.clone())),
         })
         .collect()
 }

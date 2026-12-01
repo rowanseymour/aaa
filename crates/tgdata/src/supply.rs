@@ -134,9 +134,15 @@ pub(crate) fn reveals(
             false => &p.modifier,
         };
         let flag = |m: &defs::Modifier| is(&m.modifier_flag, "MINIMAP_NO_FOG");
-        let seconds = p.duration.or_else(|| shared?.duration).unwrap_or(0.0);
-        modifiers.iter().any(flag).then_some(seconds)
+        modifiers.iter().any(flag).then(|| duration(p, properties))
     })
+}
+
+/// How long a property an effect gives lasts: its own duration, else that
+/// of the shared property it names.
+pub(crate) fn duration(p: &defs::Property, properties: &HashMap<Id, defs::Property>) -> f32 {
+    let shared = || properties.get(p.ids.as_ref()?);
+    p.duration.or_else(|| shared()?.duration).unwrap_or(0.0)
 }
 
 /// What an operation that gives a property for a time does, for one
@@ -144,6 +150,7 @@ pub(crate) fn reveals(
 fn enchantment(
     a: &defs::AbilityDefinition,
     flights: &HashMap<Id, crate::Flight>,
+    properties: &HashMap<Id, defs::Property>,
 ) -> Option<Enchantment> {
     let p = a
         .effect
@@ -173,7 +180,7 @@ fn enchantment(
         area: a.area,
         max_targets: a.max_targets.unwrap_or(0),
         property: p.ids.clone()?,
-        seconds: p.duration.unwrap_or(0.0),
+        seconds: duration(p, properties),
         kind: p.enchantment_type.clone(),
         morale: amount("MORALE_GAIN") - amount("MORALE_LOSS"),
         damage,
@@ -387,7 +394,7 @@ impl GameData {
         let lookouts = self.lookouts();
         let mut out = HashMap::new();
         for (id, a) in &definitions.abilities {
-            if let Some(s) = strike(a, &flights, &lookouts) {
+            if let Some(s) = strike(a, &flights, &lookouts, &definitions.properties) {
                 out.insert(id.clone(), Operation::Strike(Box::new(s)));
                 continue;
             }
@@ -401,7 +408,7 @@ impl GameData {
                 Operation::Drop(template)
             } else if let Some(summon) = summon(a) {
                 Operation::Summon(summon)
-            } else if let Some(e) = enchantment(a, &flights) {
+            } else if let Some(e) = enchantment(a, &flights, &definitions.properties) {
                 Operation::Enchant(e)
             } else {
                 continue;
@@ -421,6 +428,27 @@ mod tests {
         let templates = tgi::Templates::new([&parsed.root]);
         let block = parsed.root.blocks_of("AbilityDefinition").next().unwrap();
         templates.deserialize(block).unwrap()
+    }
+
+    #[test]
+    fn properties_last_as_long_as_the_shared_one_they_name_unless_they_say() {
+        let parsed = tgi::parse("[Property]\n{\n\tIDS = haste\n\tduration = 7\n}\n");
+        let templates = tgi::Templates::new([&parsed.root]);
+        let shared: defs::Property =
+            (templates.deserialize(parsed.root.blocks_of("Property").next().unwrap())).unwrap();
+        let properties = HashMap::from([(Id::from("haste"), shared)]);
+        let given = |text: &str| {
+            let parsed = tgi::parse(text);
+            let templates = tgi::Templates::new([&parsed.root]);
+            let block = parsed.root.blocks_of("Property").next().unwrap();
+            templates.deserialize::<defs::Property>(block).unwrap()
+        };
+        let named = given("[Property]\n{\n\tIDS = haste\n}\n");
+        assert_eq!(duration(&named, &properties), 7.0);
+        let own = given("[Property]\n{\n\tIDS = haste\n\tduration = 3\n}\n");
+        assert_eq!(duration(&own, &properties), 3.0);
+        let unknown = given("[Property]\n{\n\tIDS = slow\n}\n");
+        assert_eq!(duration(&unknown, &properties), 0.0);
     }
 
     #[test]

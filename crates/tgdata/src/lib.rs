@@ -900,7 +900,8 @@ impl GameData {
 
     /// Every `.tgi` file the game loads whose lower-case path passes
     /// `filter`, parsed, in the order the game loads them, each as far as
-    /// it's read ([`cut_short`]).
+    /// it's read ([`cut_short`]); with them the files whose templates every
+    /// later file sees, so that [`scoped`] finds those.
     pub(crate) fn parse_tgis(
         &self,
         filter: impl Fn(&str) -> bool,
@@ -909,10 +910,11 @@ impl GameData {
             cut_short(&self.parse_named(self.tgis.iter().map(String::as_str)))
         });
         (self.tgis.iter())
-            .filter(|n| filter(&n.to_ascii_lowercase()))
             .filter_map(|n| {
-                let parsed = cut.get(&n.to_ascii_lowercase()).cloned();
-                Some((n.clone(), parsed.or_else(|| self.parsed(n))?))
+                let lower = n.to_ascii_lowercase();
+                let parsed = cut.get(&lower).cloned().or_else(|| self.parsed(n))?;
+                let wanted = filter(&lower) || tgi::Templates::shared_by(&parsed.root);
+                wanted.then(|| (n.clone(), parsed))
             })
             .collect()
     }
@@ -1418,12 +1420,14 @@ pub(crate) fn icon_beside(file: &str, icon: Option<&str>) -> Option<String> {
 }
 
 /// A path a file gives relative to its own folder, unless it starts with `/`.
+/// The data separates folders with either slash.
 pub(crate) fn beside(file: &str, path: &str) -> String {
+    let path = path.replace('\\', "/");
     match path.strip_prefix('/') {
         Some(abs) => abs.to_string(),
         None => match file.rsplit_once('/') {
             Some((dir, _)) => format!("{dir}/{path}"),
-            None => path.to_string(),
+            None => path,
         },
     }
 }
@@ -1518,6 +1522,32 @@ mod tests {
             std::fs::write(path, text).unwrap();
         }
         dir
+    }
+
+    #[test]
+    fn subsets_of_the_files_see_the_shared_templates() {
+        let dir = folder(
+            "shared-templates",
+            &[
+                ("index.lst", "Templates/sun.tgi\nSun/dusk.tgi\n"),
+                (
+                    "Templates/sun.tgi",
+                    "[template Sun]\n{\n\tpoint3 diffuse = 1,1,1\n\
+                     \tpoint3 ambient = 0.8,0.8,0.8\n\tpoint3 specular = 0.5,0.5,0.5\n}\n",
+                ),
+                (
+                    "Sun/dusk.tgi",
+                    "[Sun Template=Sun]\n{\n\tIDS = dusk\n\tdiffuse = 1,0,0\n}\n",
+                ),
+            ],
+        );
+        let mut game = empty();
+        game.add_depot(&dir).unwrap();
+        let suns = game.sun_presets();
+        assert_eq!(suns.len(), 1);
+        assert_eq!(suns[0].diffuse, [1.0, 0.0, 0.0]);
+        assert_eq!(suns[0].ambient, [0.8, 0.8, 0.8]);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -2054,6 +2084,7 @@ mod tests {
         let pattern = beside("cursors/cursors_aa.tgi", "Cursors/movement_%d.tga");
         assert_eq!(pattern, "cursors/Cursors/movement_%d.tga");
         assert_eq!(beside("effects/w.tgi", "/UI/x.png"), "UI/x.png");
+        assert_eq!(beside("effects/w.tgi", "Move\\M.nif"), "effects/Move/M.nif");
         let there = |n: &str| ["a_1.tga", "a_2.tga", "a_4.tga"].contains(&n);
         assert_eq!(frames("a_%d.tga", there), ["a_1.tga", "a_2.tga"]);
         let from_zero = |n: &str| ["b_0.tga", "b_1.tga"].contains(&n);

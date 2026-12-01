@@ -398,6 +398,7 @@ impl GameData {
     pub fn random_flag(&self) -> Option<String> {
         let files = self.parse_tgis(|n| n.starts_with("templates/"));
         let nation = (files.iter())
+            .filter(|(n, _)| n.to_ascii_lowercase().starts_with("templates/"))
             .flat_map(|(_, p)| p.root.blocks_of("Template"))
             .find(|t| t.name().is_some_and(|n| n.eq_ignore_ascii_case("Nation")))?;
         nation.value("flag_icon").and_then(ui_path)

@@ -140,7 +140,7 @@ impl World {
 
     /// Tells the side the organization at `r` is out of the building at
     /// `b`, under the building's HQ, and sends it on to `rally`.
-    fn put_out(&mut self, b: usize, r: usize, rally: Option<[f32; 2]>) {
+    pub(crate) fn put_out(&mut self, b: usize, r: usize, rally: Option<[f32; 2]>) {
         log::debug!(
             "{} {} put out by {} {}",
             self.organizations[r].template,

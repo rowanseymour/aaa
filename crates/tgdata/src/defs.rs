@@ -1046,10 +1046,13 @@ pub struct Size {
     /// blocking shape's kind.
     pub soft_shape: Option<String>,
     pub soft_radius: Option<f32>,
-    /// The outline weapons' ranges run to, sized as the soft shape but for
-    /// a circle's `target_radius`; `null` for the soft shape itself.
+    /// The outline weapons' ranges run to, sized by the `target_` fields;
+    /// `null` for the soft shape itself.
     pub target_shape: Option<String>,
     pub target_radius: Option<f32>,
+    pub target_square_size: Option<f32>,
+    pub target_rect_width: Option<f32>,
+    pub target_rect_height: Option<f32>,
     pub square_size: Option<f32>,
     pub rect_width: Option<f32>,
     pub rect_height: Option<f32>,
