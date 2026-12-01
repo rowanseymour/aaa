@@ -197,6 +197,10 @@ impl Pathing {
     }
 
     /// The areas moves are planned over.
+    pub(crate) fn area_rules(&self) -> &AreaRules {
+        &self.area_rules
+    }
+
     pub fn path_areas(&self) -> &PathAreas {
         &self.path_areas
     }
