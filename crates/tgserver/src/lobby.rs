@@ -11,7 +11,9 @@ use serde::{Deserialize, Serialize};
 use tgdata::{Id, Install, RuleValues};
 
 use crate::client::{ask_in, first_answer};
-use crate::host::{LONGEST_HEARD, greet, joining, other_data, other_version, worth_saying};
+use crate::host::{
+    JOINING, LONGEST_HEARD, greet, joining, other_data, other_version, worth_saying,
+};
 use crate::presets::Preset;
 use crate::protocol::{Gone, Hearers, Said, ToClient, ToHost, Welcome, decode, encode};
 use crate::slots::Slots;
@@ -442,7 +444,7 @@ pub struct Lobby<L> {
     /// The link to each guest, by what it knows them as.
     links: Vec<(u32, L)>,
     /// Links to those that have yet to ask to come in.
-    greeted: Vec<L>,
+    greeted: Vec<(L, Instant)>,
     next: u32,
     password: String,
     /// What a joiner's install must match.
@@ -579,19 +581,21 @@ impl<L: Link> Lobby<L> {
     /// Takes a link to someone who has yet to say what they want, which
     /// [`Lobby::seat`] lets in once they have.
     pub fn greet(&mut self, link: L) {
-        greet(&mut self.greeted, link);
+        greet(&mut self.greeted, link, self.clock.now());
     }
 
     /// Lets in those greeted that have since asked to come in, each as
     /// [`Lobby::admit`] would, returning what became of each that asked.
     pub fn seat(&mut self) -> Vec<Result<u32, Refusal>> {
         let mut seated = Vec::new();
-        for mut link in std::mem::take(&mut self.greeted) {
+        let now = self.clock.now();
+        for (mut link, at) in std::mem::take(&mut self.greeted) {
             let asked = match link.receive() {
-                Ok(None) => {
-                    self.greeted.push(link);
+                Ok(None) if now < at + JOINING => {
+                    self.greeted.push((link, at));
                     continue;
                 }
+                Ok(None) => Err(Refusal::Lost),
                 Ok(Some(message)) => joining(&message),
                 Err(_) => Err(Refusal::Lost),
             };
@@ -611,7 +615,6 @@ impl<L: Link> Lobby<L> {
     /// Whether the game is to launch now.
     pub fn turn(&mut self) -> bool {
         let now = self.clock.now();
-        let counting = self.staging.countdown.is_some();
         let mut changed = false;
         let mut gone = Vec::new();
         for at in 0..self.links.len() {
@@ -649,8 +652,8 @@ impl<L: Link> Lobby<L> {
         for (client, kicked) in gone {
             changed |= self.part(client, kicked);
         }
-        // Anyone going or no longer ready stops it.
-        if counting && self.staging.countdown.is_some() && (left || !self.staging.ready()) {
+        // Anyone going or no longer ready stops it, even as it starts.
+        if self.staging.countdown.is_some() && (left || !self.staging.ready()) {
             self.abort();
             changed = true;
         }
@@ -866,7 +869,8 @@ impl<L: Link> Lobby<L> {
                     .map(|(&p, _)| p)
                     .collect(),
             };
-            let Ok(id) = host.admit_running(link, players, computers, &guest.name) else {
+            let Ok(id) = host.admit_named(link, players, computers, Some(guest.name.clone()))
+            else {
                 continue;
             };
             if guest.host {
@@ -1490,6 +1494,11 @@ mod tests {
         turn(&mut lobby, &mut [&mut host, &mut bob]);
         assert_eq!(host.take_told(), [Told::Aborted]);
         assert_eq!(bob.staging().countdown, None);
+        // Nor does it start for someone going in the same turn.
+        host.choose(Choice::Launch(true)).unwrap();
+        bob.leave();
+        turn(&mut lobby, &mut [&mut host]);
+        assert_eq!(host.staging().countdown, None);
     }
 
     #[test]
@@ -1756,5 +1765,35 @@ mod tests {
         assert!(match_host.waiting());
         match_host.build(world);
         assert!(!match_host.waiting());
+    }
+
+    #[test]
+    fn a_name_numbered_past_what_is_typed_is_kept_at_launch() {
+        let (mut lobby, mut host, _) = hosted();
+        let long = "abcdefghijklmnopqr";
+        let first = ask(&mut lobby, long, "sesame").unwrap();
+        let mut second = ask(&mut lobby, long, "sesame").unwrap();
+        turn(&mut lobby, &mut [&mut host, &mut second]);
+        let numbered = format!("{long} (1)");
+        assert_eq!(second.staging().guest(3).unwrap().name, numbered);
+        first.leave();
+        turn(&mut lobby, &mut [&mut host, &mut second]);
+        let sides = tgsim::Sides {
+            players: vec![crate::testing::player(1, false, true)],
+            ..Default::default()
+        };
+        lobby.launch(Setup::default(), sides);
+        assert_eq!(second.listen().unwrap().expect("launched").name, numbered);
+    }
+
+    #[test]
+    fn someone_connected_who_never_asks_to_come_in_is_let_go() {
+        let (mut lobby, _host, clock) = hosted();
+        let (ours, _theirs) = pair();
+        lobby.greet(ours);
+        assert_eq!(lobby.seat(), []);
+        clock.pass(JOINING);
+        assert_eq!(lobby.seat(), [Err(Refusal::Lost)]);
+        assert_eq!(lobby.seat(), []);
     }
 }
