@@ -231,6 +231,15 @@ pub fn start(game: &GameData, setup: &Setup, mapped: impl FnOnce()) -> Result<St
         suns: (game.sun_presets().into_iter())
             .filter_map(|s| s.ids)
             .collect(),
+        bodies: (game.bodies().into_iter())
+            .map(|(id, b)| {
+                let body = tgsim::Body {
+                    shape: b.shape,
+                    water: b.water_based,
+                };
+                (id, body)
+            })
+            .collect(),
         sounds: game.audio().keys().cloned().collect(),
         vfx: game.vfx().keys().cloned().collect(),
         kinds: game.kinds(),

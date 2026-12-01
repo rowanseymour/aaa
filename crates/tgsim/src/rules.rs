@@ -155,6 +155,9 @@ pub struct Rules {
     pub properties: HashMap<Id, bool>,
     /// The sun definitions triggers can turn the sun's colours to, by id.
     pub suns: HashSet<Id>,
+    /// What each template stands on and takes up the ground with, for
+    /// what triggers make, by template.
+    pub bodies: HashMap<Id, Body>,
     /// The sounds and the visual effects triggers can play, by id.
     pub sounds: HashSet<Id>,
     pub vfx: HashSet<Id>,
@@ -323,6 +326,7 @@ impl Default for Rules {
             kept_from_members: HashSet::new(),
             properties: HashMap::new(),
             suns: HashSet::new(),
+            bodies: HashMap::new(),
             sounds: HashSet::new(),
             vfx: HashSet::new(),
             kinds: HashMap::new(),
@@ -366,4 +370,13 @@ impl Default for Rules {
             city_victory_ratio: 0,
         }
     }
+}
+
+/// What a template's things stand on, and the ground they take up whether
+/// or not they block.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Body {
+    pub shape: tgmap::Shape,
+    /// It floats, so stands on water rather than land.
+    pub water: bool,
 }

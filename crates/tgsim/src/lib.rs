@@ -99,7 +99,7 @@ pub use props::Prop;
 pub use queue::{Aimed, Marked};
 pub use remains::Remains;
 pub use research::{Granted, Lacking, Researchable, Source};
-pub use rules::Rules;
+pub use rules::{Body, Rules};
 pub use schedule::{
     Action, CHAT_LONGEST, Channel, Diverged, Given, Pausing, Record, SPEEDS, Schedule, Votes,
 };
