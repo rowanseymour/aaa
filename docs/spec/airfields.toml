@@ -119,6 +119,11 @@ tags = ["code"]
 text = '''A plane flies each leg of its flight (take-off, the legs of a pass, recon, coming home, landing) along a smooth path that runs exactly through the leg's point, arriving pointed the way the leg asks where it asks one. It has got there when it reaches the end of that path: there's no allowance for being near. Along each piece of the path its height and its speed change steadily from what they were at the piece's start to what the leg asks at its end.'''
 
 [[topic.rule]]
+id = "flight-heights"
+tags = ["code", "data"]
+text = '''Every height a plane flies at or is tested against is measured above the float-or-ground height under it ([terrain](terrain.toml#float-or-ground)): over water that's the water's surface, never the bed. This covers its operational height, the taxi heights of take-off and landing, a pass's dive and climb out, and the drawn-size scale. Only a plane falling once shot down goes by the bed ([combat](combat.toml#plane-impact-height)). So a stock fighter (operational height 15) cruises 15 above the waves, and one shot down there falls through the surface to 1 above the bed.'''
+
+[[topic.rule]]
 id = "leg-behind"
 tags = ["code"]
 text = '''A point it can't simply turn towards (more than 60° off its heading, or too near to turn onto) isn't skipped: the path first takes it round and then through the point. If no path can be made, it circles until it decides again.'''
@@ -343,7 +348,7 @@ So a carrier under way leaves a waiting plane behind, and a plane taking off or 
 id = "taxi-heights"
 tags = ["code", "data"]
 text = '''
-Wherever a take-off or landing leg says `taxi_height`, the plane flies at `taxi_height` plus the third value of that leg's runway point (`hangar_offset`, `offset`, `landing_offset` or `landing_hangar_offset`), measured above the ground or the water's surface under it, whichever is higher. The home's own height plays no part.
+Wherever a take-off or landing leg says `taxi_height`, the plane flies at `taxi_height` plus the third value of that leg's runway point (`hangar_offset`, `offset`, `landing_offset` or `landing_hangar_offset`), measured above the float-or-ground height under it ([Flying a leg](#flying-a-leg)). The home's own height plays no part.
 - On a carrier (third value 1.5 throughout) that's `taxi_height` + 1.5 above the water: `taxi_height` above a deck standing 1.5 out of the water.
 - On a stock airfield (third value −0.75) it's `taxi_height` − 0.75 above the ground.
 
