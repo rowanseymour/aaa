@@ -194,7 +194,7 @@ impl World {
             building.template
         );
         self.buildings[b].unpacked_from = Some(r);
-        self.empty_hangar(b);
+        self.empty_hangar(crate::Target::Building(b));
         let ticks = ticks_in(unpacks.seconds);
         self.buildings[b].unpacking = Some((self.ticks, self.ticks + ticks));
     }
@@ -291,7 +291,7 @@ impl World {
         }
         self.buildings[b].state = State::Packed(self.ticks, r);
         // A truck keeps no stock.
-        self.empty_hangar(b);
+        self.empty_hangar(crate::Target::Building(b));
     }
 
     /// Puts the members of an organization that unpacked back on the map, in

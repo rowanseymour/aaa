@@ -97,7 +97,7 @@ fn air_attack(
         }
     }
     let attack = tgsim::Command::AirAttack {
-        building: b,
+        base: tgsim::Target::Building(b),
         at: point,
         on,
     };
@@ -271,7 +271,7 @@ pub fn aim(
         Page::AirRecon => {
             if let Some(b) = chosen.0 {
                 let recon = tgsim::Command::AirRecon {
-                    building: b,
+                    base: tgsim::Target::Building(b),
                     at: point,
                 };
                 if let Err(e) = giving.orders.give(giving.sim, player, recon) {

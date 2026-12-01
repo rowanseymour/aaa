@@ -263,8 +263,9 @@ impl Presser<'_, '_> {
             Entry::AirRecon => *self.page = Page::AirRecon,
             Entry::Escort => {
                 if let Some(b) = self.chosen.0 {
-                    let on = !sim.buildings[b].escort;
-                    let escort = tgsim::Command::Escort { building: b, on };
+                    let on = !sim.buildings[b].airbase.escort;
+                    let base = tgsim::Target::Building(b);
+                    let escort = tgsim::Command::Escort { base, on };
                     if let Err(e) = self.orders.give(sim, player, escort) {
                         debug!("can't set {}'s escort: {e:?}", sim.buildings[b].template);
                     }

@@ -459,7 +459,7 @@ pub(crate) fn told(
         }
         Notice::AirUnaffordable {
             player,
-            building,
+            base,
             job,
             cost,
         } if ours(player) => {
@@ -472,7 +472,11 @@ pub(crate) fn told(
                 _ => look.said("denizen_air_attack", "Air Attack"),
             };
             let text = fill(&said, &[&job, &cost.ceil().to_string()]);
-            Told::Line("GENERIC_ERROR", text, at(About::Building(building)))
+            let about = match base {
+                tgsim::Target::Building(b) => About::Building(b),
+                tgsim::Target::Unit(u) => About::Organization(sim.units[u].organization),
+            };
+            Told::Line("GENERIC_ERROR", text, at(about))
         }
         Notice::NotBuilt {
             player,

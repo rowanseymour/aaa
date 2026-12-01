@@ -79,6 +79,23 @@ pub struct Runway {
     pub hangar_length: f32,
     /// Seconds between planes taking off.
     pub delay: f32,
+    /// The way planes land, for a runway they land on along a way of its
+    /// own, such as a carrier's; others land along the take-off's.
+    pub landing: Option<Landing>,
+}
+
+/// Where planes land on a runway with a way of its own for that, in the
+/// same axes as [`Runway`]'s: where they touch down, the way they run on
+/// from there and how far, and then where they go to in its hangar, the
+/// way they face there and how far they taxi along it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Landing {
+    pub offset: [f32; 2],
+    pub orientation: [f32; 2],
+    pub length: f32,
+    pub hangar_offset: [f32; 2],
+    pub hangar_orientation: [f32; 2],
+    pub hangar_length: f32,
 }
 
 impl Default for Runway {
@@ -91,6 +108,7 @@ impl Default for Runway {
             hangar_orientation: [0.0, 1.0],
             hangar_length: 0.0,
             delay: 0.0,
+            landing: None,
         }
     }
 }
@@ -150,6 +168,17 @@ fn airfield(denizens: &defs::DenizenComponent) -> Option<Airfield> {
             hangar_orientation: unit(r.hangar_orientation.or(r.orientation)),
             hangar_length: r.hangar_length.unwrap_or(0.0),
             delay: r.delay.unwrap_or(0.0),
+            landing: r.has_landing_runway.unwrap_or(false).then(|| {
+                let flat = |p: Option<[f32; 3]>| p.map_or([0.0; 2], |[x, y, _]| [x, y]);
+                Landing {
+                    offset: flat(r.landing_offset),
+                    orientation: unit(r.landing_orientation),
+                    length: r.landing_length.unwrap_or(0.0),
+                    hangar_offset: flat(r.landing_hangar_offset),
+                    hangar_orientation: unit(r.landing_hangar_orientation),
+                    hangar_length: r.landing_hangar_length.unwrap_or(0.0),
+                }
+            }),
         }
     });
     let cost = |c: &Option<defs::Resources>| {
@@ -266,6 +295,36 @@ mod tests {
             (found.guard_range, found.guard_operational_range),
             (30.0, 48.0)
         );
+    }
+
+    #[test]
+    fn a_carriers_runway_has_a_way_of_its_own_to_land_along() {
+        let found = airfield(&denizens(
+            "[DenizenComponent]\n{\n\
+             \t[Inventory]\n\tactor_ids = fighter\n\tcount = 6\n\n\
+             \t[Runway]\n\t{\n\t\thangar_offset = -0.5, -10, 1.5\n\
+             \t\thangar_orientation = 0, 1\n\t\thangar_length = 10\n\
+             \t\toffset = -0.5, 0, 1.5\n\t\torientation = 0, 1\n\t\tlength = 10\n\
+             \t\thas_landing_runway = true\n\
+             \t\tlanding_offset = -0.5, -10, 1.5\n\t\tlanding_orientation = 0, 1\n\
+             \t\tlanding_length = 10\n\
+             \t\tlanding_hangar_offset = -0.5, 0, 1.5\n\
+             \t\tlanding_hangar_orientation = 0, 1\n\t\tlanding_hangar_length = 10\n\
+             \t\tdelay = 1\n\t}\n}\n",
+        ))
+        .expect("an airfield");
+        let landing = found.runway.landing.expect("a landing runway");
+        assert_eq!(landing.offset, [-0.5, -10.0]);
+        assert_eq!(landing.orientation, [0.0, 1.0]);
+        assert_eq!(landing.length, 10.0);
+        assert_eq!(landing.hangar_offset, [-0.5, 0.0]);
+        assert_eq!(landing.hangar_orientation, [0.0, 1.0]);
+        assert_eq!(landing.hangar_length, 10.0);
+        let field = airfield(&denizens(
+            "[DenizenComponent]\n{\n\t[Inventory]\n\tactor_ids = bomber\n\tcount = 2\n}\n",
+        ))
+        .expect("an airfield");
+        assert_eq!(field.runway.landing, None);
     }
 
     #[test]

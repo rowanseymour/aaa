@@ -587,14 +587,14 @@ impl<'p, 'w> Board<'p, 'w> {
                 sent_at = Some(*target);
                 for &m in &self.members[g] {
                     let Member::AttackGroup(b) = m else { continue };
-                    if !world.buildings[b].escort {
+                    if !world.buildings[b].airbase.escort {
                         given.push(Command::Escort {
-                            building: b,
+                            base: crate::Target::Building(b),
                             on: true,
                         });
                     }
                     given.push(Command::AirAttack {
-                        building: b,
+                        base: crate::Target::Building(b),
                         at: *at,
                         on: seen.then_some(*target),
                     });

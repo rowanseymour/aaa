@@ -1,6 +1,8 @@
 //! Airfields' aircraft: the stock each keeps and rebuilds, and what it
 //! sends out from its runway and brings home again: air attacks with
 //! their escorts, air recon, and the fighters that see off intruders.
+//! What keeps a stock is a base: a building such as an airfield, or a
+//! unit such as a carrier.
 
 use std::f32::consts::FRAC_PI_4;
 
@@ -59,12 +61,26 @@ impl Berth {
     }
 }
 
+/// What a base keeps for its aircraft: an airfield building's, or a
+/// carrier's.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Airbase {
+    /// The places in its stock.
+    pub hangar: Vec<Berth>,
+    /// Whether its air attacks take an escort.
+    pub escort: bool,
+    /// The enemies it has noticed near it, in the order it noticed them.
+    pub intruders: Vec<Piece>,
+    /// Whether its guard zone is laid round it.
+    pub guarding: bool,
+}
+
 /// A plane an airfield has sent out.
 #[derive(Debug, Clone)]
 pub struct Sortie {
-    /// Its airfield, by index into [`World::buildings`], and its place in
-    /// the airfield's stock; or once it's making for another, that one.
-    pub airfield: usize,
+    /// Its base, and its place in the base's stock; or once it's making
+    /// for another, that one.
+    pub airfield: Target,
     pub berth: usize,
     /// Whether it's making for a building other than the one it came
     /// from, which has no place kept for it.
@@ -307,10 +323,77 @@ impl Strip {
 }
 
 impl World {
-    /// What the building at `b` keeps and sends out, if it has a stock of
-    /// aircraft.
-    pub fn airfield(&self, b: usize) -> Option<&tgmap::Airfield> {
-        self.rules.airfields.get(&self.buildings.get(b)?.template)
+    /// What `base` keeps and sends out, if it has a stock of aircraft.
+    pub fn airfield(&self, base: Target) -> Option<&tgmap::Airfield> {
+        let template = match base {
+            Target::Building(b) => &self.buildings.get(b)?.template,
+            Target::Unit(u) => &self.units.get(u)?.template,
+        };
+        self.rules.airfields.get(template)
+    }
+
+    /// What `base` keeps for its aircraft.
+    pub fn airbase(&self, base: Target) -> &Airbase {
+        match base {
+            Target::Building(b) => &self.buildings[b].airbase,
+            Target::Unit(u) => &self.units[u].airbase,
+        }
+    }
+
+    pub(crate) fn airbase_mut(&mut self, base: Target) -> &mut Airbase {
+        match base {
+            Target::Building(b) => &mut self.buildings[b].airbase,
+            Target::Unit(u) => &mut self.units[u].airbase,
+        }
+    }
+
+    /// Every base with a stock.
+    fn bases(&self) -> Vec<Target> {
+        let buildings = (0..self.buildings.len()).map(Target::Building);
+        let units = (0..self.units.len()).map(Target::Unit);
+        (buildings.chain(units))
+            .filter(|&t| !self.airbase(t).hangar.is_empty())
+            .collect()
+    }
+
+    /// Whether `base` is there to send planes out and take them in: a
+    /// standing building, or a living unit.
+    fn base_standing(&self, base: Target) -> bool {
+        match base {
+            Target::Building(b) => self.buildings[b].standing(),
+            Target::Unit(u) => self.units[u].alive(),
+        }
+    }
+
+    /// Whether `base` is going up, packing or unpacking, and so sends
+    /// nothing out.
+    fn base_busy(&self, base: Target) -> bool {
+        match base {
+            Target::Building(b) => self.buildings[b].busy(),
+            Target::Unit(_) => false,
+        }
+    }
+
+    /// Whether `base` has left the map: destroyed, packed up or sold, or
+    /// for a unit dead or gone.
+    fn base_left(&self, base: Target) -> bool {
+        match base {
+            Target::Building(b) => self.buildings[b].gone(),
+            Target::Unit(u) => !self.units[u].alive(),
+        }
+    }
+
+    /// Where `base` stands and the way it faces.
+    fn base_place(&self, base: Target) -> ([f32; 2], [f32; 2]) {
+        match base {
+            Target::Building(b) => (self.buildings[b].position, self.buildings[b].facing),
+            Target::Unit(u) => (self.units[u].position, self.units[u].facing),
+        }
+    }
+
+    /// Whether `base` is packed into a truck, which has no runway.
+    fn base_packed(&self, base: Target) -> bool {
+        matches!(base, Target::Building(b) if matches!(self.buildings[b].state, State::Packed(..)))
     }
 
     /// The stock a building of `template` has, every place full if
@@ -326,21 +409,21 @@ impl World {
             .collect()
     }
 
-    /// Empties the stock of the building at `b`, as one put up in play
+    /// Empties the stock of `base`, as one put up or recruited in play
     /// starts.
-    pub(crate) fn empty_hangar(&mut self, b: usize) {
-        for berth in &mut self.buildings[b].hangar {
+    pub(crate) fn empty_hangar(&mut self, base: Target) {
+        for berth in &mut self.airbase_mut(base).hangar {
             berth.health = 0.0;
         }
     }
 
-    /// The places in the building at `b`'s stock whose planes are ready
-    /// for the group it sends on `job`, at most as many as go out.
-    fn ready_for(&self, b: usize, job: AirJob) -> Vec<usize> {
-        let Some(group) = self.airfield(b).and_then(|a| a.group(job)) else {
+    /// The places in `base`'s stock whose planes are ready for the group
+    /// it sends on `job`, at most as many as go out.
+    fn ready_for(&self, base: Target, job: AirJob) -> Vec<usize> {
+        let Some(group) = self.airfield(base).and_then(|a| a.group(job)) else {
             return Vec::new();
         };
-        let hangar = &self.buildings[b].hangar;
+        let hangar = &self.airbase(base).hangar;
         let ready = (hangar.iter().enumerate())
             .filter(|(_, berth)| berth.ready() && group.templates.contains(&berth.template))
             .map(|(i, _)| i);
@@ -351,70 +434,84 @@ impl World {
         }
     }
 
-    /// Whether the building at `b` has enough planes ready to send out on
-    /// `job`.
-    pub fn planes_ready(&self, b: usize, job: AirJob) -> bool {
-        !self.ready_for(b, job).is_empty()
+    /// Whether `base` has enough planes ready to send out on `job`.
+    pub fn planes_ready(&self, base: Target, job: AirJob) -> bool {
+        !self.ready_for(base, job).is_empty()
     }
 
-    /// What sending its group on `job` from the building at `b` costs in
-    /// money: an air attack or air recon.
-    pub fn air_cost(&self, b: usize, job: AirJob) -> f32 {
+    /// What sending its group on `job` from `base` costs in money: an air
+    /// attack or air recon.
+    pub fn air_cost(&self, base: Target, job: AirJob) -> f32 {
         let money = Id::from(crate::economy::money(&self.rules.economy));
-        let costs = self.airfield(b).map(|a| match job {
+        let costs = self.airfield(base).map(|a| match job {
             AirJob::Recon => &a.recon_cost,
             _ => &a.attack_cost,
         });
         costs.and_then(|c| c.get(&money)).copied().unwrap_or(0.0)
     }
 
-    /// The building at `b`, if it's `player`'s and can send its group on
-    /// `job`: a standing airfield with a group for it, neither going up
-    /// nor packing or unpacking.
-    fn sending_airfield(&self, player: u32, b: usize, job: AirJob) -> Result<(), Refused> {
-        let building = self.standing_for(player, b)?;
-        let group = self.airfield(b).and_then(|a| a.group(job));
-        if building.busy() || group.is_none() {
+    /// Whether `base` is `player`'s and there to take orders: a standing
+    /// building or a living unit.
+    fn base_for(&self, player: u32, base: Target) -> Result<(), Refused> {
+        match base {
+            Target::Building(b) => self.standing_for(player, b).map(|_| ()),
+            Target::Unit(u) if u < self.units.len() => {
+                match self.units[u].alive() && self.owner(base) == player {
+                    true => Ok(()),
+                    false => Err(Refused::NotYours),
+                }
+            }
+            Target::Unit(_) => Err(Refused::NotYours),
+        }
+    }
+
+    /// Whether `base` is `player`'s and can send its group on `job`: a
+    /// base with a group for it, there and neither going up nor packing
+    /// or unpacking.
+    fn sending_airfield(&self, player: u32, base: Target, job: AirJob) -> Result<(), Refused> {
+        self.base_for(player, base)?;
+        let group = self.airfield(base).and_then(|a| a.group(job));
+        if self.base_busy(base) || group.is_none() {
             return Err(Refused::Unable);
         }
         Ok(())
     }
 
-    /// Whether `player` may send the building at `b`'s group on `job`
-    /// now, an air attack on `on` or air recon: one its side can't afford
-    /// is taken, to tell it so.
+    /// Whether `player` may send `base`'s group on `job` now, an air
+    /// attack on `on` or air recon: one its side can't afford is taken,
+    /// to tell it so.
     pub(crate) fn may_send(
         &self,
         player: u32,
-        b: usize,
+        base: Target,
         job: AirJob,
         on: Option<Piece>,
     ) -> Result<(), Refused> {
-        self.sending_airfield(player, b, job)?;
+        self.sending_airfield(player, base, job)?;
         if on.is_some_and(|p| !self.piece_exists(p)) {
             return Err(Refused::Unable);
         }
-        if !self.affords(player, b, job) {
+        if !self.affords(player, base, job) {
             return Ok(());
         }
-        if !self.planes_ready(b, job) {
+        if !self.planes_ready(base, job) {
             return Err(Refused::Unable);
         }
         Ok(())
     }
 
-    fn affords(&self, player: u32, b: usize, job: AirJob) -> bool {
-        self.air_cost(b, job) <= self.stockpile(player)
+    fn affords(&self, player: u32, base: Target, job: AirJob) -> bool {
+        self.air_cost(base, job) <= self.stockpile(player)
     }
 
-    /// Pays for the building at `b`'s group on `job`, or tells its side
-    /// it can't, returning whether it was paid for.
-    fn pay_for(&mut self, player: u32, b: usize, job: AirJob) -> bool {
-        let cost = self.air_cost(b, job);
-        if !self.affords(player, b, job) {
+    /// Pays for `base`'s group on `job`, or tells its side it can't,
+    /// returning whether it was paid for.
+    fn pay_for(&mut self, player: u32, base: Target, job: AirJob) -> bool {
+        let cost = self.air_cost(base, job);
+        if !self.affords(player, base, job) {
             (self.notices).push(Notice::AirUnaffordable {
                 player,
-                building: b,
+                base,
                 job,
                 cost,
             });
@@ -431,68 +528,68 @@ impl World {
         wave
     }
 
-    /// Sends the building at `b`'s planes in `berths` out on `job`, as one
+    /// Sends `base`'s planes in `berths` out on `job`, as one
     /// wave.
-    fn send_wave(&mut self, b: usize, berths: &[usize], job: Job) {
+    fn send_wave(&mut self, base: Target, berths: &[usize], job: Job) {
         let wave = self.new_wave();
         for &berth in berths {
-            self.send_out(b, berth, wave, job, [0.0; 2]);
+            self.send_out(base, berth, wave, job, [0.0; 2]);
         }
     }
 
-    /// Sends an air attack from the building at `b` on `on`, or at `at`
+    /// Sends an air attack from `base` on `on`, or at `at`
     /// for none, paying for it; or tells its side it can't afford one.
     pub(crate) fn order_air_attack(
         &mut self,
         player: u32,
-        b: usize,
+        base: Target,
         at: [f32; 2],
         on: Option<Piece>,
     ) -> Result<(), Refused> {
-        self.may_send(player, b, AirJob::Offensive, on)?;
-        if !self.pay_for(player, b, AirJob::Offensive) {
+        self.may_send(player, base, AirJob::Offensive, on)?;
+        if !self.pay_for(player, base, AirJob::Offensive) {
             return Ok(());
         }
         let aim = match on {
             Some(piece) => AirAim::Thing(piece),
             None => AirAim::Place(self.pathing.inside(at)),
         };
-        let ready = self.ready_for(b, AirJob::Offensive);
-        self.send_wave(b, &ready, Job::Attack(aim));
+        let ready = self.ready_for(base, AirJob::Offensive);
+        self.send_wave(base, &ready, Job::Attack(aim));
         // Its escort, if that's on and ready, takes off after it.
-        self.send_escorts(b);
+        self.send_escorts(base);
         Ok(())
     }
 
-    /// Sends air recon from the building at `b` to `at`, paying for it; or
+    /// Sends air recon from `base` to `at`, paying for it; or
     /// tells its side it can't afford it.
     pub(crate) fn order_air_recon(
         &mut self,
         player: u32,
-        b: usize,
+        base: Target,
         at: [f32; 2],
     ) -> Result<(), Refused> {
-        self.may_send(player, b, AirJob::Recon, None)?;
-        if !self.pay_for(player, b, AirJob::Recon) {
+        self.may_send(player, base, AirJob::Recon, None)?;
+        if !self.pay_for(player, base, AirJob::Recon) {
             return Ok(());
         }
         let at = self.pathing.inside(at);
-        let ready = self.ready_for(b, AirJob::Recon);
-        self.send_wave(b, &ready, Job::Recon(at));
+        let ready = self.ready_for(base, AirJob::Recon);
+        self.send_wave(base, &ready, Job::Recon(at));
         Ok(())
     }
 
-    /// Sets the building at `b`'s escort on or off.
-    pub(crate) fn set_escort(&mut self, player: u32, b: usize, on: bool) -> Result<(), Refused> {
-        self.may_set_escort(player, b)?;
-        self.buildings[b].escort = on;
+    /// Sets `base`'s escort on or off.
+    pub(crate) fn set_escort(&mut self, player: u32, base: Target, on: bool) -> Result<(), Refused> {
+        self.may_set_escort(player, base)?;
+        self.airbase_mut(base).escort = on;
         if !on {
             // What's escorting leaves its attack, which may take another
             // once it's switched on again, and comes home; what's yet to
             // take off stays.
             for s in 0..self.sorties.len() {
                 let sortie = &self.sorties[s];
-                if sortie.airfield != b || !matches!(sortie.job, Job::Escort { .. }) {
+                if sortie.airfield != base || !matches!(sortie.job, Job::Escort { .. }) {
                     continue;
                 }
                 self.sorties[s].wave = self.new_wave();
@@ -505,29 +602,29 @@ impl World {
         Ok(())
     }
 
-    /// Whether `player` may set the building at `b`'s escort.
-    pub(crate) fn may_set_escort(&self, player: u32, b: usize) -> Result<(), Refused> {
-        self.standing_for(player, b)?;
-        match self.airfield(b).and_then(|a| a.group(AirJob::Escort)) {
+    /// Whether `player` may set `base`'s escort.
+    pub(crate) fn may_set_escort(&self, player: u32, base: Target) -> Result<(), Refused> {
+        self.base_for(player, base)?;
+        match self.airfield(base).and_then(|a| a.group(AirJob::Escort)) {
             Some(_) => Ok(()),
             None => Err(Refused::Unable),
         }
     }
 
-    /// Sends the building at `b`'s escort group with each of its air
+    /// Sends `base`'s escort group with each of its air
     /// attacks still out that has had none, while its escort is on and
     /// the group is ready.
-    fn send_escorts(&mut self, b: usize) {
-        if !self.buildings[b].escort || !self.buildings[b].standing() {
+    fn send_escorts(&mut self, base: Target) {
+        if !self.airbase(base).escort || !self.base_standing(base) {
             return;
         }
         let mut waves: Vec<u32> = (self.sorties.iter())
-            .filter(|o| o.airfield == b && o.stage.on_job() && matches!(o.job, Job::Attack(_)))
+            .filter(|o| o.airfield == base && o.stage.on_job() && matches!(o.job, Job::Attack(_)))
             .map(|o| o.wave)
             .collect();
         waves.sort();
         waves.dedup();
-        let slots = (self.airfield(b))
+        let slots = (self.airfield(base))
             .and_then(|a| a.group(AirJob::Escort))
             .map(|g| g.formation.clone())
             .unwrap_or_default();
@@ -537,23 +634,23 @@ impl World {
             if escorted {
                 continue;
             }
-            let escort = self.ready_for(b, AirJob::Escort);
+            let escort = self.ready_for(base, AirJob::Escort);
             if escort.is_empty() {
                 return;
             }
             for (i, berth) in escort.into_iter().enumerate() {
                 let [x, y, _] = slots.get(i).copied().unwrap_or([0.0; 3]);
-                self.send_out(b, berth, wave, Job::Escort { after: None }, [x, y]);
+                self.send_out(base, berth, wave, Job::Escort { after: None }, [x, y]);
             }
         }
     }
 
-    /// Puts the plane in the building at `b`'s place `berth` at its
+    /// Puts the plane in `base`'s place `berth` at its
     /// hangar, to wait its turn on the runway.
-    fn send_out(&mut self, b: usize, berth: usize, wave: u32, job: Job, slot: [f32; 2]) {
-        let strip = self.strip(b);
-        let building = &self.buildings[b];
-        let (owner, place) = (building.owner, &building.hangar[berth]);
+    fn send_out(&mut self, base: Target, berth: usize, wave: u32, job: Job, slot: [f32; 2]) {
+        let strip = self.strip(base);
+        let owner = self.owner(base);
+        let place = &self.airbase(base).hangar[berth];
         let (template, health) = (place.template.clone(), place.health);
         let s = self.sorties.len();
         let raised = self.raise(&template, owner, strip.hangar, strip.hangar_way);
@@ -567,7 +664,7 @@ impl World {
             mana = unit.fighter.as_ref().map_or(0.0, |f| f.mana);
         }
         self.sorties.push(Sortie {
-            airfield: b,
+            airfield: base,
             berth,
             elsewhere: false,
             template,
@@ -592,7 +689,7 @@ impl World {
             plunge: None,
         });
         if plane.is_some() {
-            self.buildings[b].hangar[berth].out = Some(s);
+            self.airbase_mut(base).hangar[berth].out = Some(s);
         }
     }
 
@@ -606,15 +703,14 @@ impl World {
             let unit = &mut self.units[u];
             (unit.aloft, unit.left) = (false, Some(Left::Disbanded(ticks)));
         }
-        let (b, berth) = (sortie.airfield, sortie.berth);
-        self.buildings[b].hangar[berth].out = None;
+        let (base, berth) = (sortie.airfield, sortie.berth);
+        self.airbase_mut(base).hangar[berth].out = None;
     }
 
-    /// The building at `b`'s runway and hangar on the map.
-    fn strip(&self, b: usize) -> Strip {
-        let building = &self.buildings[b];
-        let runway = self.airfield(b).map(|a| a.runway).unwrap_or_default();
-        let (at, facing) = (building.position, building.facing);
+    /// `base`'s runway and hangar on the map.
+    fn strip(&self, base: Target) -> Strip {
+        let runway = self.airfield(base).map(|a| a.runway).unwrap_or_default();
+        let (at, facing) = self.base_place(base);
         let way = |w: [f32; 2]| {
             crate::normalised(tgmap::from_local([0.0; 2], facing, w)).unwrap_or(facing)
         };
@@ -643,14 +739,11 @@ impl World {
     /// and launches the next plane waiting on each runway, then flies on
     /// and brings home or down each plane out.
     pub(crate) fn fly_sorties(&mut self) {
-        for b in 0..self.buildings.len() {
-            if self.buildings[b].hangar.is_empty() {
-                continue;
-            }
-            self.watch_for_intruders(b);
-            self.send_defenders(b);
-            self.send_escorts(b);
-            self.launch_next(b);
+        for base in self.bases() {
+            self.watch_for_intruders(base);
+            self.send_defenders(base);
+            self.send_escorts(base);
+            self.launch_next(base);
         }
         for s in 0..self.sorties.len() {
             let shot = (self.sorties[s].plane).is_some_and(|u| self.units[u].died.is_some());
@@ -660,7 +753,7 @@ impl World {
                 }
                 Stage::Waiting => {
                     // Gone with an airfield gone before it took off.
-                    if self.buildings[self.sorties[s].airfield].gone() {
+                    if self.base_left(self.sorties[s].airfield) {
                         self.lose_plane(s);
                     }
                 }
@@ -671,16 +764,16 @@ impl World {
         }
     }
 
-    /// Sends the first plane waiting at the building at `b` down its
+    /// Sends the first plane waiting at `base` down its
     /// runway, once its delay has passed since the last took off.
-    fn launch_next(&mut self, b: usize) {
-        let delay = self.airfield(b).map_or(0.0, |a| a.runway.delay);
-        if delay <= 0.0 || !self.buildings[b].standing() {
+    fn launch_next(&mut self, base: Target) {
+        let delay = self.airfield(base).map_or(0.0, |a| a.runway.delay);
+        if delay <= 0.0 || !self.base_standing(base) {
             return;
         }
         let delay = ticks_in(delay);
         let last = (self.sorties.iter())
-            .filter(|o| o.airfield == b && !o.elsewhere)
+            .filter(|o| o.airfield == base && !o.elsewhere)
             .filter_map(|o| o.took_off)
             .max();
         if last.is_some_and(|t| self.ticks < t + delay) {
@@ -688,11 +781,11 @@ impl World {
         }
         let alive = |o: &Sortie| o.plane.is_some_and(|u| self.units[u].died.is_none());
         let Some(s) = (self.sorties.iter())
-            .position(|o| o.airfield == b && o.stage == Stage::Waiting && alive(o))
+            .position(|o| o.airfield == base && o.stage == Stage::Waiting && alive(o))
         else {
             return;
         };
-        let strip = self.strip(b);
+        let strip = self.strip(base);
         let template = self.sorties[s].template.clone();
         let taxi = self.taxi(&template);
         let full = self.sorties[s].plane.map_or(0.0, |u| self.flying_speed(u));
@@ -721,7 +814,7 @@ impl World {
         let sortie = &mut self.sorties[s];
         (sortie.stage, sortie.took_off, sortie.legs) = (Stage::TakingOff, Some(self.ticks), legs);
         sortie.speed = taxi.taxi_speed;
-        log::debug!("{template} took off from building {b}");
+        log::debug!("{template} took off from {base:?}");
     }
 
     /// How fast the plane at `u` flies: its top speed as its properties
@@ -1115,9 +1208,9 @@ impl World {
     /// left, its airfield gone, or once it's out of shots and has
     /// finished its pass.
     fn fly_defence(&mut self, s: usize, u: usize) {
-        let b = self.sorties[s].airfield;
-        let intruders = match self.buildings[b].standing() {
-            true => self.buildings[b].intruders.clone(),
+        let base = self.sorties[s].airfield;
+        let intruders = match self.base_standing(base) {
+            true => self.airbase(base).intruders.clone(),
             false => Vec::new(),
         };
         let on = match self.sorties[s].job {
@@ -1150,19 +1243,19 @@ impl World {
         }
     }
 
-    /// Whether `piece` is still an intruder of the building at `b`: an
+    /// Whether `piece` is still an intruder of `base`: an
     /// enemy of its side's that can be targeted, within its guard
     /// operational range and, for a regiment, with some of its units
     /// still with it.
-    fn still_intruding(&self, b: usize, piece: Piece) -> bool {
-        let building = &self.buildings[b];
-        let range = self.airfield(b).map_or(0.0, |a| a.guard_operational_range);
+    fn still_intruding(&self, base: Target, piece: Piece) -> bool {
+        let (owner, (at, _)) = (self.owner(base), self.base_place(base));
+        let range = self.airfield(base).map_or(0.0, |a| a.guard_operational_range);
         if !self.piece_exists(piece)
-            || self.sides.relation(building.owner, self.piece_owner(piece)) != Relation::Enemy
+            || self.sides.relation(owner, self.piece_owner(piece)) != Relation::Enemy
         {
             return false;
         }
-        let near = |t: Target| distance(building.position, self.position(t)) < range;
+        let near = |t: Target| distance(at, self.position(t)) < range;
         match piece {
             Piece::Building(x) => {
                 let t = Target::Building(x);
@@ -1180,34 +1273,32 @@ impl World {
         }
     }
 
-    /// Forgets the building at `b`'s intruders that no longer are, and
+    /// Forgets `base`'s intruders that no longer are, and
     /// notices enemies its side sees coming into its guard zone.
-    fn watch_for_intruders(&mut self, b: usize) {
-        let defends = self.airfield(b).and_then(|a| a.group(AirJob::Defensive));
-        if defends.is_none() || !self.buildings[b].standing() {
-            let building = &mut self.buildings[b];
-            (building.intruders, building.guarding) = (Vec::new(), false);
+    fn watch_for_intruders(&mut self, base: Target) {
+        let defends = self.airfield(base).and_then(|a| a.group(AirJob::Defensive));
+        if defends.is_none() || !self.base_standing(base) {
+            let airbase = self.airbase_mut(base);
+            (airbase.intruders, airbase.guarding) = (Vec::new(), false);
             return;
         }
-        let range = self.airfield(b).map_or(0.0, |a| a.guard_range);
-        let mut intruders = std::mem::take(&mut self.buildings[b].intruders);
-        intruders.retain(|&p| self.still_intruding(b, p));
-        let building = &self.buildings[b];
+        let range = self.airfield(base).map_or(0.0, |a| a.guard_range);
+        let mut intruders = std::mem::take(&mut self.airbase_mut(base).intruders);
+        intruders.retain(|&p| self.still_intruding(base, p));
+        let (owner, (at, _)) = (self.owner(base), self.base_place(base));
         // Only lay the zone with an enemy near enough to be in it.
-        let owner = building.owner;
         let near = self.targets().any(|t| {
             self.sides.relation(owner, self.owner(t)) == Relation::Enemy
-                && self.reach(building.position, t) <= range + 2.0 * tgmap::pathing::CELL_SIZE
+                && self.reach(at, t) <= range + 2.0 * tgmap::pathing::CELL_SIZE
         });
         if !near {
-            let building = &mut self.buildings[b];
-            (building.intruders, building.guarding) = (intruders, true);
+            let airbase = self.airbase_mut(base);
+            (airbase.intruders, airbase.guarding) = (intruders, true);
             return;
         }
-        let zone = self.pathing.zone(building.position, range);
+        let zone = self.pathing.zone(at, range);
         // What's there as the zone's laid comes in with it.
-        let laid = !building.guarding;
-        let owner = building.owner;
+        let laid = !self.airbase(base).guarding;
         let came = |t: Target| match t {
             Target::Unit(v) => {
                 let unit = &self.units[v];
@@ -1227,44 +1318,49 @@ impl World {
         });
         for t in noticed {
             let piece = self.piece(t);
-            if !intruders.contains(&piece) && self.still_intruding(b, piece) {
+            if !intruders.contains(&piece) && self.still_intruding(base, piece) {
                 intruders.push(piece);
             }
         }
-        let building = &mut self.buildings[b];
-        (building.intruders, building.guarding) = (intruders, true);
+        let airbase = self.airbase_mut(base);
+        (airbase.intruders, airbase.guarding) = (intruders, true);
     }
 
-    /// Sends out the building at `b`'s defensive group, free, again and
+    /// Sends out `base`'s defensive group, free, again and
     /// again while it has intruders and the group's planes are ready.
-    fn send_defenders(&mut self, b: usize) {
-        let building = &self.buildings[b];
-        if building.intruders.is_empty() || !building.standing() || building.busy() {
+    fn send_defenders(&mut self, base: Target) {
+        if self.airbase(base).intruders.is_empty()
+            || !self.base_standing(base)
+            || self.base_busy(base)
+        {
             return;
         }
         loop {
-            let defenders = self.ready_for(b, AirJob::Defensive);
+            let defenders = self.ready_for(base, AirJob::Defensive);
             if defenders.is_empty() {
                 return;
             }
-            self.send_wave(b, &defenders, Job::Defend { on: None });
+            self.send_wave(base, &defenders, Job::Defend { on: None });
             // What couldn't be put on the map stays ready; don't try again.
             if defenders
                 .iter()
-                .all(|&p| self.buildings[b].hangar[p].out.is_none())
+                .all(|&p| self.airbase(base).hangar[p].out.is_none())
             {
                 return;
             }
         }
     }
 
-    /// Whether the building at `b` is gone for good, leaving its planes
+    /// Whether `base` is gone for good, leaving its planes
     /// nowhere to come home to.
-    fn airfield_gone(&self, b: usize) -> bool {
-        matches!(
-            self.buildings[b].state,
-            State::Destroyed(_) | State::Sold(_)
-        )
+    fn airfield_gone(&self, base: Target) -> bool {
+        match base {
+            Target::Building(b) => matches!(
+                self.buildings[b].state,
+                State::Destroyed(_) | State::Sold(_)
+            ),
+            Target::Unit(u) => !self.units[u].alive(),
+        }
     }
 
     /// Turns sortie `s` for home, on the legs that bring it in to land.
@@ -1283,19 +1379,19 @@ impl World {
     /// has it die where it is.
     fn find_home(&mut self, s: usize) {
         let sortie = &self.sorties[s];
-        let b = sortie.airfield;
-        let home = match self.buildings[b].state {
-            State::Packed(..) => None,
-            _ if self.airfield_gone(b) => self.another_home(s),
-            _ => Some(b),
+        let base = sortie.airfield;
+        let home = match base {
+            _ if self.base_packed(base) => None,
+            _ if self.airfield_gone(base) => self.another_home(s),
+            _ => Some(base),
         };
         let Some(home) = home else {
             return self.lose_plane(s);
         };
-        if home != b {
+        if home != base {
             let sortie = &mut self.sorties[s];
             (sortie.airfield, sortie.elsewhere) = (home, true);
-            log::debug!("{} making for building {home} instead", sortie.template);
+            log::debug!("{} making for {home:?} instead", sortie.template);
         }
         let strip = self.strip(home);
         let template = self.sorties[s].template.clone();
@@ -1327,24 +1423,21 @@ impl World {
         self.sorties[s].legs = legs;
     }
 
-    /// The nearest standing building of sortie `s`'s side, other than the
-    /// one it's making for, whose stock has places for its kind of plane.
-    fn another_home(&self, s: usize) -> Option<usize> {
+    /// The nearest base of sortie `s`'s side still there, other than the
+    /// one it's making for, whose stock has places for its kind of plane:
+    /// another airfield or a carrier.
+    fn another_home(&self, s: usize) -> Option<Target> {
         let sortie = &self.sorties[s];
         let at = sortie.plane.map_or([0.0; 2], |u| self.units[u].position);
-        (0..self.buildings.len())
-            .filter(|&b| b != sortie.airfield)
-            .filter(|&b| {
-                let building = &self.buildings[b];
-                building.standing()
-                    && building.owner == sortie.owner
-                    && building
-                        .hangar
-                        .iter()
-                        .any(|p| p.template == sortie.template)
+        (self.bases().into_iter())
+            .filter(|&base| base != sortie.airfield)
+            .filter(|&base| {
+                self.base_standing(base)
+                    && self.owner(base) == sortie.owner
+                    && (self.airbase(base).hangar.iter()).any(|p| p.template == sortie.template)
             })
             .min_by(|&a, &c| {
-                let d = |b: usize| distance(at, self.buildings[b].position);
+                let d = |base: Target| distance(at, self.base_place(base).0);
                 d(a).total_cmp(&d(c))
             })
     }
@@ -1368,9 +1461,8 @@ impl World {
     /// back along it, landing at the end. One whose home has gone looks
     /// for another.
     fn fly_home(&mut self, s: usize, u: usize) {
-        let b = self.sorties[s].airfield;
-        let packed = matches!(self.buildings[b].state, State::Packed(..));
-        if packed || self.airfield_gone(b) {
+        let base = self.sorties[s].airfield;
+        if self.base_packed(base) || self.airfield_gone(base) {
             self.sorties[s].path = None;
             self.find_home(s);
             if !self.units[u].alive() {
@@ -1391,8 +1483,8 @@ impl World {
         let unit = &mut self.units[u];
         (unit.aloft, unit.left) = (false, Some(Left::Disbanded(ticks)));
         let sortie = &self.sorties[s];
-        let b = sortie.airfield;
-        let hangar = &self.buildings[b].hangar;
+        let base = sortie.airfield;
+        let hangar = &self.airbase(base).hangar;
         let berth = match sortie.elsewhere {
             false => Some(sortie.berth),
             true => (hangar.iter())
@@ -1403,11 +1495,11 @@ impl World {
             None => Stage::Lost(ticks),
         };
         if let Some(berth) = berth {
-            let place = &mut self.buildings[b].hangar[berth];
+            let place = &mut self.airbase_mut(base).hangar[berth];
             (place.out, place.health) = (None, health.clamp(0.0, 1.0));
         }
         log::debug!(
-            "{} {} landed at building {b}",
+            "{} {} landed at {base:?}",
             self.units[u].template,
             self.units[u].id
         );
@@ -1420,9 +1512,9 @@ impl World {
         sortie.stage = Stage::Falling;
         sortie.plunge = Some(Plunge::new(sortie.speed));
         // One making for another building has no place there.
-        let (b, berth, elsewhere) = (sortie.airfield, sortie.berth, sortie.elsewhere);
+        let (base, berth, elsewhere) = (sortie.airfield, sortie.berth, sortie.elsewhere);
         if !elsewhere {
-            let place = &mut self.buildings[b].hangar[berth];
+            let place = &mut self.airbase_mut(base).hangar[berth];
             (place.out, place.health) = (None, 0.0);
         }
         self.fall_sortie(s);
@@ -1562,16 +1654,16 @@ impl World {
     /// a damaged plane at home before an empty place, at its plane's
     /// resupply rate, slowed by its side's shortage and while under siege.
     pub(crate) fn rebuild_planes(&mut self) {
-        for b in 0..self.buildings.len() {
-            let building = &self.buildings[b];
-            if building.hangar.is_empty() || !building.standing() || building.constructing {
+        for base in self.bases() {
+            if !self.base_standing(base) || self.base_busy(base) {
                 continue;
             }
+            let hangar = &self.airbase(base).hangar;
             let home = |p: &&crate::Berth| p.out.is_none() && p.health < 1.0;
-            let damaged = (building.hangar.iter().enumerate())
+            let damaged = (hangar.iter().enumerate())
                 .filter(|(_, p)| home(p))
                 .find(|(_, p)| p.health > 0.0);
-            let empty = (building.hangar.iter().enumerate()).find(|(_, p)| home(p));
+            let empty = (hangar.iter().enumerate()).find(|(_, p)| home(p));
             let Some((i, place)) = damaged.or(empty) else {
                 continue;
             };
@@ -1581,13 +1673,17 @@ impl World {
                 .get(&place.template)
                 .copied()
                 .unwrap_or(0.0);
-            let short = self.short(building.owner).unwrap_or(0.0);
-            let siege = match building.besieged.is_some() {
+            let short = self.short(self.owner(base)).unwrap_or(0.0);
+            let besieged = match base {
+                Target::Building(b) => self.buildings[b].besieged,
+                Target::Unit(u) => self.units[u].besieged,
+            };
+            let siege = match besieged.is_some() {
                 true => self.rules.denizen_siege_rate,
                 false => 1.0,
             };
             let gain = rate * (1.0 - short) * siege * TICK;
-            let place = &mut self.buildings[b].hangar[i];
+            let place = &mut self.airbase_mut(base).hangar[i];
             place.health = (place.health + gain).min(1.0);
         }
     }
@@ -1637,6 +1733,13 @@ crate::hash::digest!(Berth {
     template,
     health,
     out
+});
+
+crate::hash::digest!(Airbase {
+    hangar,
+    escort,
+    intruders,
+    guarding
 });
 
 crate::hash::digest!(Sortie {
@@ -1736,6 +1839,9 @@ pub(crate) mod tests {
     /// The airfield's index in [`World::buildings`].
     pub(crate) const FIELD: usize = 1;
 
+    /// The airfield as a base.
+    pub(crate) const BASE: Target = Target::Building(FIELD);
+
     /// A plane of `template` that flies at `speed`, of `health`, armed
     /// with `weapons` and `mana` to pay for them.
     fn plane(
@@ -1801,6 +1907,7 @@ pub(crate) mod tests {
                     hangar_orientation: [0.0, 1.0],
                     hangar_length: 2.45,
                     delay: 1.0,
+                    landing: None,
                 },
                 attack_cost: [(Id::from("money"), 150.0)].into(),
                 recon_cost: [(Id::from("money"), 25.0)].into(),
@@ -1809,7 +1916,7 @@ pub(crate) mod tests {
             },
         );
         // The stock as the map has it.
-        w.buildings[FIELD].hangar = w.hangar(&Id::from("airfield"), true);
+        w.buildings[FIELD].airbase.hangar = w.hangar(&Id::from("airfield"), true);
         let mut gun = rifle(14.0, 10.0);
         (gun.recharge, gun.mana_cost) = (0.2, 1.0);
         for (template, speed, health, weapons, mana, height, radius) in [
@@ -1833,7 +1940,7 @@ pub(crate) mod tests {
 
     fn attack(on: Option<Piece>, at: [f32; 2]) -> Command {
         Command::AirAttack {
-            building: FIELD,
+            base: BASE,
             at,
             on,
         }
@@ -1846,13 +1953,13 @@ pub(crate) mod tests {
     #[test]
     fn an_air_attack_takes_off_bombs_its_target_and_comes_home() {
         let mut w = field();
-        assert!(w.buildings[FIELD].hangar.iter().all(Berth::ready));
-        assert!(w.planes_ready(FIELD, AirJob::Offensive));
+        assert!(w.buildings[FIELD].airbase.hangar.iter().all(Berth::ready));
+        assert!(w.planes_ready(BASE, AirJob::Offensive));
         w.apply(1, on_house()).unwrap();
         // Paid for as it goes out: one bomber, the first.
         assert_eq!(w.stockpile(1), 350.0);
         assert_eq!(w.sorties.len(), 1);
-        assert_eq!(w.buildings[FIELD].hangar[0].out, Some(0));
+        assert_eq!(w.buildings[FIELD].airbase.hangar[0].out, Some(0));
         w.tick();
         let u = w.sorties[0].plane.expect("out");
         assert!(w.units[u].in_air() && !w.commands(1, w.units[u].organization));
@@ -1869,7 +1976,7 @@ pub(crate) mod tests {
         assert!(w.buildings[2].gone());
         assert!(matches!(w.sorties[0].stage, Stage::Landed(_)));
         assert!(!w.units[u].alive() && !w.units[u].in_air());
-        assert!(w.buildings[FIELD].hangar[0].ready());
+        assert!(w.buildings[FIELD].airbase.hangar[0].ready());
     }
 
     #[test]
@@ -1877,7 +1984,7 @@ pub(crate) mod tests {
         let mut w = field();
         w.set_stockpile(1, 100.0);
         // Taken, to be told, however few planes are ready.
-        for berth in &mut w.buildings[FIELD].hangar[..2] {
+        for berth in &mut w.buildings[FIELD].airbase.hangar[..2] {
             berth.health = 0.5;
         }
         assert_eq!(w.check(1, &on_house()), Ok(()));
@@ -1885,7 +1992,7 @@ pub(crate) mod tests {
         assert_eq!(w.apply(1, on_house()), Ok(()));
         let told = Notice::AirUnaffordable {
             player: 1,
-            building: FIELD,
+            base: BASE,
             job: AirJob::Offensive,
             cost: 150.0,
         };
@@ -1897,8 +2004,8 @@ pub(crate) mod tests {
     fn without_planes_ready_nothing_goes_out_or_is_paid_or_said() {
         let mut w = field();
         // One being repaired, the other away.
-        w.buildings[FIELD].hangar[0].health = 0.5;
-        w.buildings[FIELD].hangar[1].out = Some(9);
+        w.buildings[FIELD].airbase.hangar[0].health = 0.5;
+        w.buildings[FIELD].airbase.hangar[1].out = Some(9);
         w.take_notices();
         assert_eq!(w.apply(1, on_house()), Err(Refused::Unable));
         assert!(w.take_notices().is_empty());
@@ -1907,8 +2014,8 @@ pub(crate) mod tests {
         let mut w = field();
         assert_eq!(w.apply(2, on_house()), Err(Refused::NotYours));
         let mut hq = on_house();
-        if let Command::AirAttack { building, .. } = &mut hq {
-            *building = 0;
+        if let Command::AirAttack { base, .. } = &mut hq {
+            *base = Target::Building(0);
         }
         assert_eq!(w.apply(1, hq), Err(Refused::Unable));
     }
@@ -1934,7 +2041,7 @@ pub(crate) mod tests {
         // Twelve bombs of five from sixty.
         assert!(w.sorties[0].mana < 5.0, "{}", w.sorties[0].mana);
         run_until(&mut w, 200.0, |w| w.sorties[0].stage.over());
-        assert!(w.buildings[FIELD].hangar[0].ready());
+        assert!(w.buildings[FIELD].airbase.hangar[0].ready());
     }
 
     #[test]
@@ -2036,7 +2143,7 @@ pub(crate) mod tests {
         let shot = w.ticks;
         w.tick();
         assert_eq!(w.sorties[0].stage, Stage::Falling);
-        let place = &w.buildings[FIELD].hangar[0];
+        let place = &w.buildings[FIELD].airbase.hangar[0];
         assert!(place.out.is_none() && place.health < 0.01);
         run_until(&mut w, 10.0, |w| {
             matches!(w.sorties[0].stage, Stage::Down(_))
@@ -2044,7 +2151,7 @@ pub(crate) mod tests {
         assert!(!w.units[u].in_air() && w.units[u].landed.is_some());
         // Rebuilt from the moment it's lost, twenty seconds from nothing
         // to whole.
-        run_until(&mut w, 30.0, |w| w.buildings[FIELD].hangar[0].ready());
+        run_until(&mut w, 30.0, |w| w.buildings[FIELD].airbase.hangar[0].ready());
         let seconds = (w.ticks - shot) as f32 * TICK;
         assert!((seconds - 20.0).abs() < 0.5, "{seconds}s");
     }
@@ -2052,11 +2159,12 @@ pub(crate) mod tests {
     #[test]
     fn planes_are_rebuilt_one_place_at_a_time_the_damaged_first() {
         let mut w = field();
-        w.empty_hangar(FIELD);
-        w.buildings[FIELD].hangar[3].health = 0.5;
+        w.empty_hangar(BASE);
+        w.buildings[FIELD].airbase.hangar[3].health = 0.5;
         run(&mut w, 1.0);
         let healths = |w: &World| {
             w.buildings[FIELD]
+                .airbase
                 .hangar
                 .iter()
                 .map(|p| p.health)
@@ -2069,7 +2177,7 @@ pub(crate) mod tests {
         assert!(h[3] == 1.0 && h[0] > 0.0 && h[1] == 0.0, "{h:?}");
         // A quarter as fast under siege.
         let mut w = field();
-        w.empty_hangar(FIELD);
+        w.empty_hangar(BASE);
         w.buildings[FIELD].besieged = Some(u64::MAX);
         run(&mut w, 4.0);
         let h = healths(&w);
@@ -2109,7 +2217,7 @@ pub(crate) mod tests {
             w.apply(
                 1,
                 Command::Escort {
-                    building: FIELD,
+                    base: BASE,
                     on: true
                 }
             ),
@@ -2156,7 +2264,7 @@ pub(crate) mod tests {
         w.apply(
             1,
             Command::Escort {
-                building: FIELD,
+                base: BASE,
                 on: false,
             },
         )
@@ -2167,7 +2275,7 @@ pub(crate) mod tests {
 
     fn escort(on: bool) -> Command {
         Command::Escort {
-            building: FIELD,
+            base: BASE,
             on,
         }
     }
@@ -2302,7 +2410,7 @@ pub(crate) mod tests {
         // Not ready when ordered, it goes out once it is.
         let mut w = field();
         w.apply(1, escort(true)).unwrap();
-        for berth in &mut w.buildings[FIELD].hangar[2..] {
+        for berth in &mut w.buildings[FIELD].airbase.hangar[2..] {
             berth.health = 0.9;
         }
         w.apply(1, attack(None, [70.0, 80.0])).unwrap();
@@ -2359,7 +2467,7 @@ pub(crate) mod tests {
         // `airfields#air-recon-cost`, `airfields#recon-group`,
         // `airfields#recon-flight`
         let recon = |at| Command::AirRecon {
-            building: FIELD,
+            base: BASE,
             at,
         };
         let mut w = field();
@@ -2368,7 +2476,7 @@ pub(crate) mod tests {
         assert_eq!(w.apply(1, recon([90.0, 90.0])), Ok(()));
         let told = Notice::AirUnaffordable {
             player: 1,
-            building: FIELD,
+            base: BASE,
             job: AirJob::Recon,
             cost: 25.0,
         };
@@ -2376,7 +2484,7 @@ pub(crate) mod tests {
         assert!(w.sorties.is_empty());
         // Too few ready: nothing, and nothing paid.
         let mut w = field();
-        for berth in &mut w.buildings[FIELD].hangar[2..] {
+        for berth in &mut w.buildings[FIELD].airbase.hangar[2..] {
             berth.health = 0.5;
         }
         assert_eq!(w.apply(1, recon([90.0, 90.0])), Err(Refused::Unable));
@@ -2398,7 +2506,7 @@ pub(crate) mod tests {
     fn step(w: &mut World, u: usize, to: [f32; 2]) {
         let unit = &mut w.units[u];
         (unit.previous, unit.position) = (unit.position, to);
-        w.watch_for_intruders(FIELD);
+        w.watch_for_intruders(BASE);
     }
 
     #[test]
@@ -2407,27 +2515,27 @@ pub(crate) mod tests {
         let mut w = field();
         // What's there as the zone's laid comes in with it.
         let there = intruder(&mut w, [20.0, 70.0]);
-        w.watch_for_intruders(FIELD);
-        assert_eq!(w.buildings[FIELD].intruders, [Piece::Organization(there)]);
+        w.watch_for_intruders(BASE);
+        assert_eq!(w.buildings[FIELD].airbase.intruders, [Piece::Organization(there)]);
         let mut w = field();
-        w.watch_for_intruders(FIELD);
+        w.watch_for_intruders(BASE);
         let r = intruder(&mut w, [20.0, 85.0]);
         let u = w.organizations[r].units[0];
         // Standing inside isn't coming in; stepping onto another tile is.
         let unit = &mut w.units[u];
         (unit.previous, unit.position) = ([20.0, 72.0], [20.0, 72.0]);
-        w.watch_for_intruders(FIELD);
-        assert!(w.buildings[FIELD].intruders.is_empty());
+        w.watch_for_intruders(BASE);
+        assert!(w.buildings[FIELD].airbase.intruders.is_empty());
         step(&mut w, u, [20.0, 75.0]);
-        assert_eq!(w.buildings[FIELD].intruders, [Piece::Organization(r)]);
+        assert_eq!(w.buildings[FIELD].airbase.intruders, [Piece::Organization(r)]);
         // Kept short of 48 from the airfield, forgotten at it.
         step(&mut w, u, [20.0, 97.5]);
-        assert_eq!(w.buildings[FIELD].intruders, [Piece::Organization(r)]);
+        assert_eq!(w.buildings[FIELD].airbase.intruders, [Piece::Organization(r)]);
         step(&mut w, u, [20.0, 98.5]);
-        assert!(w.buildings[FIELD].intruders.is_empty());
+        assert!(w.buildings[FIELD].airbase.intruders.is_empty());
         // Beyond the zone, coming nearer isn't coming in.
         step(&mut w, u, [20.0, 90.0]);
-        assert!(w.buildings[FIELD].intruders.is_empty());
+        assert!(w.buildings[FIELD].airbase.intruders.is_empty());
     }
 
     #[test]
@@ -2539,7 +2647,7 @@ pub(crate) mod tests {
             w.units[u].die(w.ticks);
         }
         w.tick();
-        for berth in &mut w.buildings[FIELD].hangar[2..] {
+        for berth in &mut w.buildings[FIELD].airbase.hangar[2..] {
             berth.health = 1.0;
         }
         run(&mut w, 1.0);
@@ -2570,7 +2678,7 @@ pub(crate) mod tests {
         assert_eq!(w.sorties[0].stage, Stage::Out);
         run_until(&mut w, 30.0, |w| w.sorties[0].stage == Stage::Home);
         assert!(matches!(w.sorties[0].leg, Leg::Approach(_)));
-        assert!(w.buildings[FIELD].intruders == [Piece::Organization(r)]);
+        assert!(w.buildings[FIELD].airbase.intruders == [Piece::Organization(r)]);
     }
 
     #[test]
@@ -2586,7 +2694,7 @@ pub(crate) mod tests {
             .unwrap();
         w.buildings[FIELD].state = State::Packed(w.ticks, truck);
         w.tick();
-        assert!(w.buildings[FIELD].intruders.is_empty());
+        assert!(w.buildings[FIELD].airbase.intruders.is_empty());
         assert!(!w.units[u].alive());
     }
 
@@ -2623,8 +2731,8 @@ pub(crate) mod tests {
         let mut w = field();
         let mut other = w.buildings[FIELD].clone();
         other.position = [20.0, 100.0];
-        other.hangar = w.hangar(&Id::from("airfield"), true);
-        other.hangar[1].health = 0.0;
+        other.airbase.hangar = w.hangar(&Id::from("airfield"), true);
+        other.airbase.hangar[1].health = 0.0;
         w.buildings.push(other);
         // Left empty for it.
         w.rules.resupply_rates.insert(Id::from("bomber"), 0.0);
@@ -2637,10 +2745,10 @@ pub(crate) mod tests {
         w.sorties[0].mana = 0.0;
         w.tick();
         assert!(w.units[u].alive());
-        assert_eq!(w.sorties[0].airfield, b);
+        assert_eq!(w.sorties[0].airfield, Target::Building(b));
         run_until(&mut w, 120.0, |w| w.sorties[0].stage.over());
         assert!(matches!(w.sorties[0].stage, Stage::Landed(_)));
-        assert_eq!(w.buildings[b].hangar[1].health, 0.5);
+        assert_eq!(w.buildings[b].airbase.hangar[1].health, 0.5);
     }
 
     #[test]

@@ -402,6 +402,10 @@ impl World {
             landed: None,
             properties: Vec::new(),
             terrain: TerrainIndex::default(),
+            airbase: crate::Airbase {
+                hangar: self.hangar(&m.template, true),
+                ..Default::default()
+            },
             id: m.id,
             template: m.template.clone(),
             organization: r,
@@ -518,10 +522,10 @@ impl World {
                 created: self.ticks,
                 remembered: Vec::new(),
                 constructing: false,
-                hangar,
-                escort: false,
-                intruders: Vec::new(),
-                guarding: false,
+                airbase: crate::Airbase {
+                    hangar,
+                    ..Default::default()
+                },
                 descent: None,
             });
             self.next_id = self.next_id.max(b.id + 1);

@@ -410,7 +410,7 @@ fn deploys(sim: &tgsim::World, b: usize) -> bool {
 
 /// Whether the building at `b` sends planes out on `job`.
 fn airfield(sim: &tgsim::World, b: usize, job: tgmap::AirJob) -> bool {
-    sim.airfield(b).is_some_and(|a| a.group(job).is_some())
+    sim.airfield(tgsim::Target::Building(b)).is_some_and(|a| a.group(job).is_some())
 }
 
 /// Whether pressing the button for `entry` can do anything now.
@@ -560,10 +560,10 @@ pub(crate) fn contents(
                     .filter(|_| local.is_some_and(|p| sim.check(p, &sell_command(b)).is_ok())),
                 site: looks.site.filter(|_| sim.buildings[b].constructing),
                 air_attack: (looks.air_attack.0)
-                    .filter(|_| deploys && sim.planes_ready(b, tgmap::AirJob::Offensive)),
+                    .filter(|_| deploys && sim.planes_ready(tgsim::Target::Building(b), tgmap::AirJob::Offensive)),
                 air_recon: (looks.air_recon.0)
-                    .filter(|_| deploys && sim.planes_ready(b, tgmap::AirJob::Recon)),
-                escort: (looks.escort(sim.buildings[b].escort).0)
+                    .filter(|_| deploys && sim.planes_ready(tgsim::Target::Building(b), tgmap::AirJob::Recon)),
+                escort: (looks.escort(sim.buildings[b].airbase.escort).0)
                     .filter(|_| deploys && airfield(sim, b, tgmap::AirJob::Escort)),
             }
         }),
