@@ -143,12 +143,7 @@ impl Progress {
         };
         let written = toml::to_string(&self.kept)
             .map_err(|e| e.to_string())
-            .and_then(|text| {
-                if let Some(dir) = path.parent() {
-                    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-                }
-                std::fs::write(path, text).map_err(|e| e.to_string())
-            });
+            .and_then(|text| crate::saved::write_whole(path, &text));
         if let Err(e) = written {
             warn!("{}: {e}", path.display());
         }

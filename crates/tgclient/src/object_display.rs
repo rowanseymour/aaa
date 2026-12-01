@@ -1147,6 +1147,8 @@ pub fn choose(
                     && was.slots == now.slots
                     && was.banners == now.banners
                     && was.stockpile == now.stockpile
+                    && was.members == now.members
+                    && was.seen_as == now.seen_as
             }
             _ => false,
         };

@@ -176,10 +176,10 @@ fn joined(pictures: &mut Pictures, ends: &str, middle: &str) -> Option<(Handle<I
 #[derive(Component)]
 pub struct Holder;
 
-/// One of the icons of the properties the shown thing holds, which change
-/// without the rest of the display being laid out again.
+/// The layer the icons of the properties the shown thing holds are drawn
+/// in, which change without the rest of the display being laid out again.
 #[derive(Component)]
-pub struct PropertyIcon;
+pub struct PropertyLayer;
 
 impl Holder {
     pub(super) fn bundle() -> impl Bundle {
@@ -473,7 +473,7 @@ pub fn lay_out(
     letters: Res<Letters>,
     mut from: ShowsFrom,
     holder: Single<Entity, With<Holder>>,
-    icons: Query<Entity, With<PropertyIcon>>,
+    layers: Query<Entity, With<PropertyLayer>>,
 ) {
     let Some(layout) = layout else {
         return;
@@ -483,7 +483,7 @@ pub fn lay_out(
     }
     let holder = *holder;
     match showing.icons_only {
-        true => icons.iter().for_each(|e| commands.entity(e).despawn()),
+        true => layers.iter().for_each(|e| commands.entity(e).despawn()),
         false => drop(commands.entity(holder).despawn_related::<Children>()),
     }
     let Some((mode, detail)) = &showing.now else {
@@ -1089,9 +1089,34 @@ impl<'a, 'w> Draw<'a, 'w> {
             .shows
             .looks
             .property_tips(&self.shows.detail.properties);
-        for (n, (_, icon, tip, tint)) in tips.into_iter().enumerate() {
-            let within = moved(at, n as f32 * (width + separation), 0.0);
-            let parts = self.painter.paint(self.s, bar, within, &[]);
+        let indicator = panel.child("PropertyMoreIndicator");
+        // Drawn in a layer of their own, as a widget's parts are drawn
+        // beside one another rather than within it, so that taking the
+        // layer away takes every part with it.
+        let layer = Node {
+            position_type: PositionType::Absolute,
+            width: percent(100),
+            height: percent(100),
+            ..default()
+        };
+        let layer = self.s.spawn((layer, PropertyLayer, Pickable::IGNORE)).id();
+        let painter = &self.painter;
+        let mut icons = Vec::new();
+        let mut marker = None;
+        self.s.commands_mut().entity(layer).with_children(|s| {
+            for n in 0..tips.len() {
+                let within = moved(at, n as f32 * (width + separation), 0.0);
+                icons.push(painter.paint(s, bar, within, &[]));
+            }
+            // The rest behind one marker at the panel's right end, which
+            // lists them.
+            if let (Some(_), Some(indicator)) = (&more, indicator) {
+                let size = indicator.bounds(at);
+                let within = moved(size, at.right - size.right, 0.0);
+                marker = Some(painter.paint(s, indicator, within, &[]));
+            }
+        });
+        for ((_, icon, tip, tint), parts) in tips.into_iter().zip(icons) {
             // One whose file is missing still takes its place, drawn plain.
             let icon = self.shows.image(Some(&icon)).unwrap_or_default();
             if let Some(mut decal) = self.entity(&parts, "Decal") {
@@ -1100,13 +1125,7 @@ impl<'a, 'w> Draw<'a, 'w> {
             }
             self.mark_icon(&parts, Hint(tip), seen);
         }
-        // The rest behind one marker at the panel's right end, which lists
-        // them.
-        let indicator = panel.child("PropertyMoreIndicator");
-        if let (Some(tip), Some(indicator)) = (more, indicator) {
-            let size = indicator.bounds(at);
-            let within = moved(size, at.right - size.right, 0.0);
-            let parts = self.painter.paint(self.s, indicator, within, &[]);
+        if let (Some(tip), Some(parts)) = (more, marker) {
             self.mark_icon(&parts, Hint(tip), seen);
         }
     }
@@ -1114,7 +1133,7 @@ impl<'a, 'w> Draw<'a, 'w> {
     /// Makes the root of `parts` one of the property icons, saying `hint`.
     fn mark_icon(&mut self, parts: &Parts, hint: Hint, seen: Option<WhileSeen>) {
         if let Some(mut icon) = self.entity(parts, "") {
-            icon.insert((PropertyIcon, hint, Pickable::default()));
+            icon.insert((hint, Pickable::default()));
             if let Some(seen) = seen {
                 icon.insert(seen);
             }
