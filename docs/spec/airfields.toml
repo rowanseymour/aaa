@@ -289,8 +289,14 @@ The offsets and directions are turned with the home's facing, as for take-off ([
 
 [[topic.rule]]
 id = "approach-follows-home"
-tags = ["code", "guess"]
-text = '''The approach point follows its home. While the plane flies there, the point is worked out again from where the home is now whenever the home has moved on from where it was when the point was last worked out: by more than a short way while the plane is still far off, by any amount once the plane is within twice its `speed_max` of the point. How far the short way is hasn't been traced. So a plane chases a carrier under way, but only up to the approach point: the legs after it are fixed (below).'''
+tags = ["code", "data"]
+text = '''
+The approach point follows its home. While the plane flies there, the point is worked out again from where the home is now once the home has moved on from where it was when the point was last worked out:
+- while the plane is still far off, once the home is more than its soft shape's radius (`soft_radius` for a circle; the half diagonal for a square or rectangle) from there, measured in three dimensions;
+- once the plane is within twice its `speed_max` of the point, by any amount.
+
+Stock carriers have soft circles of 11.1 (US, Japan) or 10.1 (Britain, Germany, Soviet Union). So a plane heading back to a moving US carrier re-aims each time the ship has gone more than 11.1, and every time it moves once the plane is close. It follows the carrier only as far as the approach point: the legs after it are fixed (below).
+'''
 
 [[topic.rule]]
 id = "landing-touchdown"
