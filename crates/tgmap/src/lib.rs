@@ -601,8 +601,8 @@ fn placed(things: &[Thing], bodies: &HashMap<Id, tgdata::Body>, pathing: &Pathin
     let mut out = Placed::default();
     type Near = HashMap<Tile, Vec<usize>>;
     let mut fixed: Vec<Obstacle> = Vec::new();
-    // The static blocking things by the tiles their boxes span, to test
-    // only those nearby.
+    // The static blocking things by the tiles their soft shapes' boxes
+    // span: only those sharing a tile get in the way.
     let mut near: Near = HashMap::new();
     // The tiles the group being placed has added to `near`, to take back
     // if the group goes.
@@ -632,7 +632,7 @@ fn placed(things: &[Thing], bodies: &HashMap<Id, tgdata::Body>, pathing: &Pathin
             return Fit::Crowded;
         }
         if body.fixed {
-            for tile in tiles {
+            for tile in pathing::spanned(o.bounds(o.soft)) {
                 near.entry(tile).or_default().push(fixed.len());
                 added.push(tile);
             }

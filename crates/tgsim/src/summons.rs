@@ -536,7 +536,8 @@ mod tests {
             width: 30.0,
             height: 30.0,
         };
-        big.obstacle.as_mut().unwrap().shape = wide;
+        let obstacle = big.obstacle.as_mut().unwrap();
+        (obstacle.shape, obstacle.soft) = (wide, wide);
         let mut w = with_buildings(summoning(false, None), &[big]);
         let before = w.organizations.len();
         w.apply(1, summon(AT)).unwrap();

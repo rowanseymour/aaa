@@ -294,9 +294,8 @@ impl Pathing {
     /// Whether something blocking that takes up `o`'s shape could stand
     /// there among the blocking things `others`: its shape is on the map,
     /// its ground is `domain`'s (see [`ground_for`](Self::ground_for)), and
-    /// it overlaps none of them. Its
-    /// size makes no difference, so a shape too small to block a tile still
-    /// needs these.
+    /// none of them [blocks](Obstacle::blocks) it. Its size makes no
+    /// difference, so a shape too small to block a tile still needs these.
     pub fn room_for<'a>(
         &self,
         o: &Obstacle,
@@ -305,7 +304,7 @@ impl Pathing {
     ) -> bool {
         self.on_map(o)
             && self.ground_for(o, domain)
-            && others.into_iter().all(|other| !other.overlaps(o))
+            && others.into_iter().all(|other| !other.blocks(o))
     }
 
     /// The zone of `radius` around `centre`: the tiles a walk from the one
