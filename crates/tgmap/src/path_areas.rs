@@ -45,16 +45,16 @@ pub struct Chain {
 
 /// A rectangle of tiles: its low corner and its size.
 #[derive(Debug, Clone, Copy)]
-struct Rect {
-    x: usize,
-    y: usize,
-    w: usize,
-    h: usize,
+pub(crate) struct Rect {
+    pub(crate) x: usize,
+    pub(crate) y: usize,
+    pub(crate) w: usize,
+    pub(crate) h: usize,
 }
 
 impl Rect {
     /// The row-major indices of its tiles on a map `side` tiles across.
-    fn tiles(self, side: usize) -> impl Iterator<Item = usize> {
+    pub(crate) fn tiles(self, side: usize) -> impl Iterator<Item = usize> {
         (self.y..self.y + self.h)
             .flat_map(move |y| (self.x..self.x + self.w).map(move |x| y * side + x))
     }
@@ -243,14 +243,14 @@ impl PathAreas {
 }
 
 /// The longest side an area is cut to on a map `side` tiles across.
-fn widest(side: usize, rules: &AreaRules) -> usize {
+pub(crate) fn widest(side: usize, rules: &AreaRules) -> usize {
     let w = rules.widest * libm::powf(side as f32 / rules.base_width, rules.width_power);
     (w.round() as usize).max(1)
 }
 
 /// The rectangles of one kind of tile covering the map: squares from the
 /// largest down, each grown right and down as far as its kind goes.
-fn rectangles(side: usize, bits: &[u8], rules: &AreaRules) -> Vec<Rect> {
+pub(crate) fn rectangles(side: usize, bits: &[u8], rules: &AreaRules) -> Vec<Rect> {
     let mut covered = vec![false; side * side];
     let mut out = Vec::new();
     let [mult, div] = rules.shrink;
@@ -332,7 +332,7 @@ fn cut(r: Rect, widest: usize) -> Vec<Rect> {
 }
 
 /// The tiles just outside `r`'s edges, on the map.
-fn edge(r: Rect, side: usize) -> Vec<(usize, usize)> {
+pub(crate) fn edge(r: Rect, side: usize) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     for x in r.x..r.x + r.w {
         if r.y > 0 {
