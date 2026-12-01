@@ -128,19 +128,6 @@ impl<K> Timed<K> {
     fn loops(&self) -> bool {
         self.controller.cycle() == nif::Cycle::Loop
     }
-
-    /// Whether its key time wraps round between `before` and `t`, however
-    /// many cycles apart they are.
-    fn wraps(&self, before: f32, t: f32, phase: Option<f32>) -> bool {
-        let c = &self.controller;
-        let span = c.stop - c.start;
-        if !self.loops() || span <= 0.0 {
-            return false;
-        }
-        let phase = phase.unwrap_or(c.phase);
-        let cycle = |t: f32| ((t * c.frequency + phase - c.start) / span).floor();
-        cycle(t) != cycle(before)
-    }
 }
 
 enum StepKind {
@@ -203,10 +190,7 @@ struct Emitter {
     keys: Option<Timed<nif::EmitterKeys>>,
     radius: Option<Timed<Keys<f32>>>,
     speed: Option<Timed<Keys<f32>>>,
-    /// Births count from the start of each cycle of its keys, as in the
-    /// older format, rather than from when it came on.
-    cycles: bool,
-    /// Every particle goes when its keys wrap round.
+    /// Every particle goes on each frame its key time steps back.
     reset: bool,
 }
 
@@ -399,7 +383,6 @@ impl System {
                         radius: keyed(ControllerKind::EmitterInitialRadius)
                             .and_then(|c| Timed::of(nif, c)),
                         speed: keyed(ControllerKind::EmitterSpeed).and_then(|c| Timed::of(nif, c)),
-                        cycles: false,
                         reset: false,
                     }))
                 }
@@ -501,7 +484,6 @@ impl System {
             }),
             radius: None,
             speed: None,
-            cycles: true,
             reset: c.reset,
         };
         let mut kinds = vec![StepKind::Age, StepKind::Emit(Box::new(emitter))];

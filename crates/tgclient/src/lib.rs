@@ -878,7 +878,12 @@ pub fn run(program: Program) -> ExitCode {
             Startup,
             (ui::load_gem, connection::load, ui::ImageCache::setup),
         )
-        .add_systems(OnExit(Screen::Match), ui::ImageCache::forget);
+        .add_systems(
+            OnExit(Screen::Match),
+            (ui::ImageCache::forget, |mut commands: Commands| {
+                commands.remove_resource::<tgrender::screen::Blocks>()
+            }),
+        );
     saved.apply(app.world_mut());
     // Beside where the options belong, whether or not they could be read.
     app.insert_resource(campaigns::Progress::beside(options.as_deref()))
