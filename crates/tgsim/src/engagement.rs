@@ -735,7 +735,9 @@ mod tests {
     #[test]
     fn organizations_engage_only_what_they_can_fire_on() {
         let mut w = skirmish();
+        // Stood in its place, so it fires without first walking to one.
         w.units[1].position = [10.0, 16.0];
+        put_organization(&mut w, 1, [10.0, 16.0]);
         // Its rifle can't hurt tanks, so neither being fired on by one nor
         // its coming near starts anything.
         w.units[1].fighter.as_mut().unwrap().flags = vec![Id::from("tank")];
