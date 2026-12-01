@@ -38,8 +38,7 @@ pub(super) fn blocker(
     to: usize,
     depth: u32,
 ) -> Option<usize> {
-    let kind = |r: usize| regions.regions[r].island.is_some();
-    let open = |r: usize| kind(r) == kind(from);
+    let open = |r: usize| regions.kind(r) == regions.kind(from);
     let chain = regions.chain(from, to, open)?;
     let n = regions.regions.len();
     // A region is checked once, but each chain region's search spreads

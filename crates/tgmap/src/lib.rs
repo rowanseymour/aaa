@@ -27,7 +27,7 @@ pub use outline::Outline;
 pub use path_areas::{Chain, MOST_AREAS, PathArea, PathAreas};
 pub use pathing::{Domain, Pathing, Zone};
 pub use props::{Prop, PropTemplate};
-pub use regions::{Region, Regions};
+pub use regions::{Region, RegionKind, Regions};
 pub use tgck::map::Relation;
 
 /// A map's triggers, as its file holds them.

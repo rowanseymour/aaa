@@ -177,6 +177,12 @@ impl Pathing {
         self.set_bits(tile, 0);
     }
 
+    /// Opens one tile to land units and ships alike, for tests.
+    #[cfg(test)]
+    pub(crate) fn open_to_both(&mut self, tile: Tile) {
+        self.set_bits(tile, LAND | NAVAL);
+    }
+
     fn set_bits(&mut self, tile: Tile, bits: u8) {
         if let Some(i) = tile.index(self.side) {
             self.tiles[i] = bits;
@@ -196,11 +202,11 @@ impl Pathing {
         self.path_areas = Arc::new(PathAreas::draw(self.side, &self.tiles, &self.area_rules));
     }
 
-    /// The areas moves are planned over.
     pub(crate) fn area_rules(&self) -> &AreaRules {
         &self.area_rules
     }
 
+    /// The areas moves are planned over.
     pub fn path_areas(&self) -> &PathAreas {
         &self.path_areas
     }

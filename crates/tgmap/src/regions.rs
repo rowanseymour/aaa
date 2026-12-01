@@ -13,10 +13,14 @@ use crate::nearest::{Nearest, distance};
 use crate::path_areas::{Rect, edge, rectangles, widest};
 use crate::{Domain, Pathing, Tile};
 
-/// The kinds of ground a map stored without regions is cut by.
-const LAND: u8 = 0;
-const WATER: u8 = 1;
-const BLOCKED: u8 = 2;
+/// The kind of ground a region is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RegionKind {
+    Land,
+    Water,
+    /// Neither land units nor ships can cross it.
+    Blocked,
+}
 
 /// Marks a tile in no region.
 const NONE: u32 = u32::MAX;
@@ -24,6 +28,8 @@ const NONE: u32 = u32::MAX;
 /// One patch of ground.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Region {
+    /// The middle of its ground, which can lie outside it where its ground
+    /// bends round.
     pub centre: [f32; 2],
     /// The regions next to it, with the distance between the centres.
     pub neighbours: Vec<(usize, f32)>,
@@ -41,6 +47,8 @@ pub struct Regions {
     side: usize,
     /// Row-major, each tile's region, or [`NONE`].
     tiles: Vec<u32>,
+    /// Each region's kind of ground.
+    kinds: Vec<RegionKind>,
 }
 
 impl Regions {
@@ -81,7 +89,7 @@ impl Regions {
             }
             _ => cut_afresh(pathing, terrains),
         };
-        Regions::with_islands(pathing, regions, tiles)
+        Regions::with_islands(pathing, terrains, regions, tiles)
     }
 
     /// Regions laid out by hand, each tile in the region whose centre is
@@ -99,25 +107,31 @@ impl Regions {
                 near.unwrap_or(NONE)
             })
             .collect();
-        Regions::with_islands(pathing, regions, tiles)
+        Regions::with_islands(pathing, &TileTerrains::default(), regions, tiles)
     }
 
     /// `regions`, with each of the row-major `tiles` in one or none, grouped
     /// into land masses.
-    fn with_islands(pathing: &Pathing, regions: Vec<Region>, tiles: Vec<u32>) -> Regions {
+    fn with_islands(
+        pathing: &Pathing,
+        terrains: &TileTerrains,
+        regions: Vec<Region>,
+        tiles: Vec<u32>,
+    ) -> Regions {
         let mut out = Regions {
             regions,
             islands: Vec::new(),
             side: pathing.side,
             tiles,
+            kinds: Vec::new(),
         };
-        out.find_islands(pathing);
+        out.find_islands(pathing, terrains);
         out
     }
 
-    /// Groups the land regions into land masses: those a land mover could
-    /// get between.
-    fn find_islands(&mut self, pathing: &Pathing) {
+    /// Finds each region's kind of ground, and groups the land regions
+    /// into land masses: those a land mover could get between.
+    fn find_islands(&mut self, pathing: &Pathing, terrains: &TileTerrains) {
         // A centre can lie outside its own region, even on another mass,
         // so such a region is placed by a tile of its own.
         let mut first = vec![None; self.regions.len()];
@@ -132,10 +146,17 @@ impl Regions {
                 _ => region.centre,
             })
             .collect();
+        let tile_kinds = kinds(pathing, terrains);
+        self.kinds = (places.iter())
+            .map(|&p| {
+                Tile::at(p)
+                    .index(self.side)
+                    .map_or(RegionKind::Blocked, |i| tile_kinds[i])
+            })
+            .collect();
         let mut islands: Vec<Vec<usize>> = Vec::new();
         for (r, &place) in places.iter().enumerate() {
-            // By the ground, whatever stands on it.
-            if !pathing.crossable(Tile::at(place), Domain::Land) {
+            if self.kinds[r] != RegionKind::Land {
                 continue;
             }
             let found =
@@ -152,6 +173,11 @@ impl Regions {
             }
         }
         self.islands = islands;
+    }
+
+    /// Region `r`'s kind of ground.
+    pub fn kind(&self, r: usize) -> RegionKind {
+        self.kinds[r]
     }
 
     /// The region `at` is in, if any.
@@ -277,24 +303,24 @@ impl Regions {
     }
 }
 
-/// Each tile's kind: by who can cross it, else, for one both land units
-/// and ships can, by its terrain.
-fn kinds(pathing: &Pathing, terrains: &TileTerrains) -> Vec<u8> {
+/// Each tile's kind, whatever stands on it: by who can cross it, else, for
+/// one both land units and ships can, by its terrain.
+fn kinds(pathing: &Pathing, terrains: &TileTerrains) -> Vec<RegionKind> {
     let side = pathing.side;
     (0..side * side)
         .map(|i| {
             let tile = Tile::of_index(i, side);
             let land = pathing.crossable(tile, Domain::Land);
             match (land, pathing.crossable(tile, Domain::Naval)) {
-                (true, false) => LAND,
-                (false, true) => WATER,
-                (false, false) => BLOCKED,
+                (true, false) => RegionKind::Land,
+                (false, true) => RegionKind::Water,
+                (false, false) => RegionKind::Blocked,
                 (true, true) => {
                     let terrain = terrains.get(terrains.at(tile.centre()));
                     match (terrain.water, terrain.mountain) {
-                        (true, _) => WATER,
-                        (_, true) => BLOCKED,
-                        _ => LAND,
+                        (true, _) => RegionKind::Water,
+                        (_, true) => RegionKind::Blocked,
+                        _ => RegionKind::Land,
                     }
                 }
             }
@@ -303,7 +329,7 @@ fn kinds(pathing: &Pathing, terrains: &TileTerrains) -> Vec<u8> {
 }
 
 /// Each tile's mass: the tiles of its kind it joins along tile edges.
-fn masses(side: usize, kinds: &[u8]) -> Vec<u32> {
+fn masses(side: usize, kinds: &[RegionKind]) -> Vec<u32> {
     let mut out = vec![NONE; kinds.len()];
     let mut next = 0;
     for start in 0..kinds.len() {
@@ -359,75 +385,12 @@ fn cut_afresh(pathing: &Pathing, terrains: &TileTerrains) -> (Vec<Region>, Vec<u
     let side = pathing.side;
     let rules = pathing.area_rules();
     let kinds = kinds(pathing, terrains);
-    let masses = masses(side, &kinds);
-    let mut tiles = vec![NONE; side * side];
-    let mut sizes: Vec<u32> = Vec::new();
-    // Which masses have a region.
-    let mut settled = vec![false; masses.iter().map(|&m| m as usize + 1).max().unwrap_or(0)];
-    let found = |r: Rect, tiles: &mut Vec<u32>, sizes: &mut Vec<u32>, joining: Option<u32>| {
-        let region = joining.unwrap_or_else(|| {
-            sizes.push(0);
-            sizes.len() as u32 - 1
-        });
-        for i in r.tiles(side) {
-            tiles[i] = region;
-        }
-        sizes[region as usize] += (r.w * r.h) as u32;
-    };
-    let mut waiting = Vec::new();
-    let pieces = rectangles(side, &kinds, rules)
+    let bits: Vec<u8> = kinds.iter().map(|&k| k as u8).collect();
+    let pieces: Vec<Rect> = rectangles(side, &bits, rules)
         .into_iter()
-        .flat_map(|r| cut(r, widest(side, rules)));
-    for r in pieces {
-        let big = (r.w * r.h) as u32 >= rules.least_tiles
-            && r.w as u32 >= rules.least_width
-            && r.h as u32 >= rules.least_width;
-        if big {
-            found(r, &mut tiles, &mut sizes, None);
-            settled[masses[r.y * side + r.x] as usize] = true;
-        } else {
-            waiting.push(r);
-        }
-    }
-    while !waiting.is_empty() {
-        let mut left = Vec::new();
-        for &r in &waiting {
-            let kind = kinds[r.y * side + r.x];
-            let mut shared: Vec<(u32, u32)> = Vec::new();
-            let mut too_big = false;
-            for (x, y) in edge(r, side) {
-                let region = tiles[y * side + x];
-                if region == NONE || kinds[y * side + x] != kind {
-                    continue;
-                }
-                if sizes[region as usize] > rules.most_joined {
-                    too_big = true;
-                    continue;
-                }
-                match shared.iter_mut().find(|(s, _)| *s == region) {
-                    Some((_, n)) => *n += 1,
-                    None => shared.push((region, 1)),
-                }
-            }
-            // The longest border, then the smaller region.
-            let best = (shared.iter())
-                .min_by_key(|&&(s, n)| (std::cmp::Reverse(n), sizes[s as usize]))
-                .map(|&(s, _)| s);
-            let mass = masses[r.y * side + r.x] as usize;
-            if best.is_some() || too_big || !settled[mass] {
-                found(r, &mut tiles, &mut sizes, best);
-                settled[mass] = true;
-            } else {
-                left.push(r);
-            }
-        }
-        // Each round settles one at least, since a mass with a region has
-        // a waiting piece beside one; this only guards against looping.
-        if left.len() == waiting.len() {
-            found(left.remove(0), &mut tiles, &mut sizes, None);
-        }
-        waiting = left;
-    }
+        .flat_map(|r| cut(r, widest(side, rules)))
+        .collect();
+    let (tiles, sizes) = settle(side, &kinds, &pieces, rules);
     let mut sums = vec![[0.0f32; 2]; sizes.len()];
     for (i, &r) in tiles.iter().enumerate() {
         let [x, y] = Tile::of_index(i, side).centre();
@@ -459,14 +422,102 @@ fn cut_afresh(pathing: &Pathing, terrains: &TileTerrains) -> (Vec<Region>, Vec<u
     (regions, tiles)
 }
 
+/// Which region each row-major tile `pieces` cover is in, and how many
+/// tiles each region has: pieces big enough are regions of their own, and
+/// the rest join a neighbour of their kind, going round until all have.
+fn settle(
+    side: usize,
+    kinds: &[RegionKind],
+    pieces: &[Rect],
+    rules: &tgdata::AreaRules,
+) -> (Vec<u32>, Vec<u32>) {
+    let masses = masses(side, kinds);
+    let mut tiles = vec![NONE; side * side];
+    let mut sizes: Vec<u32> = Vec::new();
+    // Which masses have a region.
+    let mut settled = vec![false; masses.iter().map(|&m| m as usize + 1).max().unwrap_or(0)];
+    let found = |r: Rect,
+                 tiles: &mut Vec<u32>,
+                 sizes: &mut Vec<u32>,
+                 settled: &mut Vec<bool>,
+                 joining: Option<u32>| {
+        let region = joining.unwrap_or_else(|| {
+            sizes.push(0);
+            sizes.len() as u32 - 1
+        });
+        for i in r.tiles(side) {
+            tiles[i] = region;
+        }
+        sizes[region as usize] += (r.w * r.h) as u32;
+        settled[masses[r.y * side + r.x] as usize] = true;
+    };
+    let mut waiting = Vec::new();
+    for &r in pieces {
+        let big = (r.w * r.h) as u32 >= rules.least_tiles
+            && r.w as u32 >= rules.least_width
+            && r.h as u32 >= rules.least_width;
+        if big {
+            found(r, &mut tiles, &mut sizes, &mut settled, None);
+        } else {
+            waiting.push(r);
+        }
+    }
+    while !waiting.is_empty() {
+        let mut left = Vec::new();
+        for &r in &waiting {
+            let kind = kinds[r.y * side + r.x];
+            let mut shared: Vec<(u32, u32)> = Vec::new();
+            let mut too_big = false;
+            for (x, y) in edge(r, side) {
+                let region = tiles[y * side + x];
+                if region == NONE || kinds[y * side + x] != kind {
+                    continue;
+                }
+                if sizes[region as usize] > rules.most_joined {
+                    too_big = true;
+                    continue;
+                }
+                match shared.iter_mut().find(|(s, _)| *s == region) {
+                    Some((_, n)) => *n += 1,
+                    None => shared.push((region, 1)),
+                }
+            }
+            // The longest border, then the smaller region.
+            let best = (shared.iter())
+                .min_by_key(|&&(s, n)| (std::cmp::Reverse(n), sizes[s as usize]))
+                .map(|&(s, _)| s);
+            let unsettled = !settled[masses[r.y * side + r.x] as usize];
+            if best.is_some() || too_big || unsettled {
+                found(r, &mut tiles, &mut sizes, &mut settled, best);
+            } else {
+                left.push(r);
+            }
+        }
+        // Each round settles one at least, since a mass with a region has
+        // a waiting piece beside one; this only guards against looping.
+        if left.len() == waiting.len() {
+            found(left.remove(0), &mut tiles, &mut sizes, &mut settled, None);
+        }
+        waiting = left;
+    }
+    (tiles, sizes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn afresh(pathing: &Pathing) -> Regions {
-        let terrains = TileTerrains::uniform(pathing.side, Default::default());
-        let (regions, tiles) = cut_afresh(pathing, &terrains);
-        Regions::with_islands(pathing, regions, tiles)
+    fn afresh(pathing: &Pathing, terrains: &TileTerrains) -> Regions {
+        let (regions, tiles) = cut_afresh(pathing, terrains);
+        Regions::with_islands(pathing, terrains, regions, tiles)
+    }
+
+    fn plain(side: usize) -> TileTerrains {
+        TileTerrains::uniform(side, Default::default())
+    }
+
+    fn rect(x: usize, y: usize, w: usize, h: usize) -> Rect {
+        Rect { x, y, w, h }
     }
 
     #[test]
@@ -475,7 +526,7 @@ mod tests {
         for y in 0..48 {
             pathing.set(Tile::new(47, y), Domain::Naval);
         }
-        let regions = afresh(&pathing);
+        let regions = afresh(&pathing, &plain(pathing.side));
         // 47 columns of land cut into 5 × 5 pieces no more than 11 a side,
         // and a strip of water too thin for a region but alone on its mass.
         assert_eq!(regions.regions.len(), 26);
@@ -496,7 +547,7 @@ mod tests {
                 pathing.set(Tile::new(x, y), Domain::Naval);
             }
         }
-        let regions = afresh(&pathing);
+        let regions = afresh(&pathing, &plain(pathing.side));
         let west = regions.at(Tile::new(2, 2).centre()).unwrap();
         let east = regions.at(Tile::new(20, 2).centre()).unwrap();
         assert_ne!(west, east);
@@ -519,10 +570,85 @@ mod tests {
         for (x, y) in [(5, 5), (6, 5), (5, 6), (6, 6)] {
             pathing.set(Tile::new(x, y), Domain::Land);
         }
-        let regions = afresh(&pathing);
+        let regions = afresh(&pathing, &plain(pathing.side));
         let islet = regions.at(Tile::new(5, 5).centre()).unwrap();
         assert_eq!(regions.main_island(), [islet]);
         assert_eq!(regions.regions[islet].centre, [12.0, 12.0]);
+    }
+
+    #[test]
+    fn ground_both_can_cross_is_cut_by_its_terrain() {
+        let mut pathing = Pathing::uniform(24, Domain::Land);
+        let mut terrains = plain(24);
+        let shallows = crate::TileTerrain {
+            water: true,
+            ..Default::default()
+        };
+        for y in 0..24 {
+            for x in 10..15 {
+                pathing.open_to_both(Tile::new(x, y));
+                terrains.set(Tile::new(x, y), shallows.clone());
+            }
+        }
+        let regions = afresh(&pathing, &terrains);
+        let ford = regions.at(Tile::new(12, 12).centre()).unwrap();
+        assert_eq!(regions.kind(ford), RegionKind::Water);
+        assert_eq!(regions.regions[ford].island, None);
+        let west = regions.at(Tile::new(2, 2).centre()).unwrap();
+        assert_eq!(regions.kind(west), RegionKind::Land);
+    }
+
+    #[test]
+    fn a_small_piece_joins_the_region_it_borders_most() {
+        let rules = tgdata::AreaRules::default();
+        let kinds = vec![RegionKind::Land; 64];
+        // A 1-wide strip between a region it borders 8 along and one it
+        // borders 4 along.
+        let pieces = [rect(0, 0, 4, 8), rect(5, 0, 3, 4), rect(4, 0, 1, 8)];
+        let (tiles, sizes) = settle(8, &kinds, &pieces, &rules);
+        assert_eq!(tiles[4], 0);
+        assert_eq!(sizes, [40, 12]);
+        // Bordering both alike, it joins the smaller.
+        let pieces = [rect(0, 0, 4, 8), rect(5, 0, 3, 8), rect(4, 0, 1, 8)];
+        let (tiles, _) = settle(8, &kinds, &pieces, &rules);
+        assert_eq!(tiles[4], 1);
+        // Bordering only regions too big to join, it's one of its own.
+        let rules = tgdata::AreaRules {
+            most_joined: 20,
+            ..rules
+        };
+        let (tiles, sizes) = settle(8, &kinds, &pieces, &rules);
+        assert_eq!(tiles[4], 2);
+        assert_eq!(sizes, [32, 24, 8]);
+    }
+
+    #[test]
+    fn a_region_whose_centre_lies_in_another_is_placed_by_its_own_ground() {
+        let mut pathing = Pathing::uniform(24, Domain::Land);
+        for y in 0..24 {
+            for x in 10..15 {
+                pathing.set(Tile::new(x, y), Domain::Naval);
+            }
+        }
+        let tiles = (0..24 * 24)
+            .map(|i| match i % 24 {
+                0..10 => 0,
+                10..15 => 1,
+                _ => 2,
+            })
+            .collect();
+        let at = |x: i32| Region {
+            centre: Tile::new(x, 5).centre(),
+            neighbours: Vec::new(),
+            island: None,
+        };
+        // The east bank's centre is on the west bank.
+        let laid = vec![at(2), at(12), at(3)];
+        let regions = Regions::with_islands(&pathing, &plain(24), laid, tiles);
+        assert_eq!(regions.kind(1), RegionKind::Water);
+        assert_eq!(regions.kind(2), RegionKind::Land);
+        assert_eq!(regions.islands.len(), 2);
+        assert_ne!(regions.regions[0].island, regions.regions[2].island);
     }
 
     #[test]
