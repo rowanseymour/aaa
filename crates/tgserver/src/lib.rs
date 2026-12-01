@@ -420,12 +420,16 @@ pub fn nations(
     seed: u64,
 ) -> HashMap<u32, Nation> {
     let find = |id: &str| nations.iter().find(|n| n.id.as_str() == id);
+    // Drawn from in an order every machine shares, whatever language
+    // each one's names are in.
+    let mut drawn: Vec<&Nation> = nations.iter().collect();
+    drawn.sort_by(|a, b| a.id.cmp(&b.id));
     tgmap::sides(players)
         .filter_map(|p| {
             let nation = match (&p.nation, chosen.get(&p.id)) {
                 (Some(fixed), _) => find(fixed),
                 (None, Some(id)) => find(id.as_str()),
-                (None, None) => pick_at_random(seed, Pick::Nation, p.id, nations),
+                (None, None) => pick_at_random(seed, Pick::Nation, p.id, &drawn).copied(),
             };
             Some((p.id, nation?.clone()))
         })
@@ -604,6 +608,35 @@ mod tests {
         assert!(["nation_usa", "nation_ger"].contains(&id(13)));
         // Independent players play as no nation.
         assert!(!nations.contains_key(&11));
+    }
+
+    #[test]
+    fn nations_left_to_chance_agree_whatever_language_names_them() {
+        let nation = |id: &str, name: &str| Nation {
+            id: Id::from(id),
+            name: name.to_string(),
+            placeholders: HashMap::new(),
+            factions: Vec::new(),
+            flag: None,
+            music: None,
+            skin: Vec::new(),
+        };
+        // Listed by name, as the game's data gives them, in two languages.
+        let english = [nation("nation_ger", "Germany"), nation("nation_usa", "USA")];
+        let german = [
+            nation("nation_usa", "Amerika"),
+            nation("nation_ger", "Deutschland"),
+        ];
+        let players = players();
+        for seed in 0..16 {
+            let picked = |all: &[Nation]| {
+                let nations = nations(&players, &BTreeMap::new(), all, seed);
+                let mut ids: Vec<_> = nations.iter().map(|(&p, n)| (p, n.id.clone())).collect();
+                ids.sort();
+                ids
+            };
+            assert_eq!(picked(&english), picked(&german));
+        }
     }
 
     #[test]
