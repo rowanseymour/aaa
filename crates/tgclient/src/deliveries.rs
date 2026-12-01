@@ -35,6 +35,14 @@ pub struct Flights {
     over: usize,
 }
 
+impl Flights {
+    /// Whether the unit at `u`, killed in the air, is drawn on the model
+    /// it fell on rather than its own.
+    pub(crate) fn lies_fallen(&self, u: usize) -> bool {
+        self.fallen.contains_key(&u) || matches!(self.falling.get(&u), Some(Some(_)))
+    }
+}
+
 /// Draws each aircraft where it flies, until it leaves the map, and each
 /// unit it's dropped where it's fallen to, until it lands.
 #[allow(clippy::too_many_arguments)]
