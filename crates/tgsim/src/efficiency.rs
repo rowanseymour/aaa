@@ -20,7 +20,8 @@ impl World {
         let organization = &self.organizations[r];
         let (owner, held) = (organization.owner, &organization.properties);
         let state = self.state(r).map(Id::from);
-        let more = [self.level_property(r), state.as_ref()];
+        let spent = self.spent_state(r).map(Id::from);
+        let more = [self.level_property(r), state.as_ref(), spent.as_ref()];
         self.held_effect(
             owner,
             &organization.template,
