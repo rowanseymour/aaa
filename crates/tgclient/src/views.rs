@@ -515,8 +515,11 @@ pub(crate) fn show_units(
     for (mut view, mut transform, mut visibility, mut playing) in &mut views {
         let unit = &sim.0.units[view.unit];
         let owner = sim.0.organizations[unit.organization].owner;
-        // What's in the air is drawn with its delivery.
-        if unit.left.is_some() || unit.awaited || unit.in_air() {
+        // What's in the air is drawn with its delivery, as is one killed
+        // under his parachute, on the model he fell on.
+        let parachuted = || !sim.0.sorties.iter().any(|s| s.plane == Some(view.unit));
+        let fell_dead = unit.landed.is_some() && parachuted();
+        if unit.left.is_some() || unit.awaited || unit.in_air() || fell_dead {
             visibility.set_if_neq(Visibility::Hidden);
             continue;
         }
