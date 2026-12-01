@@ -158,8 +158,25 @@ impl World {
     /// operational range: one to chase.
     fn slipped(&self, r: usize, e: usize) -> bool {
         let zone = self.control_zone(r);
-        let in_control = (self.survivors(e)).any(|u| self.in_zone(&zone, Target::Unit(u)));
+        let in_control = (self.pursued(r, e)).any(|u| self.in_zone(&zone, Target::Unit(u)));
         !in_control && self.within_range(r, Piece::Organization(e))
+    }
+
+    /// The members of the enemy organization `e` that the organization at
+    /// `r` goes after: the one unit it was sent after, or all of them.
+    fn pursued(&self, r: usize, e: usize) -> impl Iterator<Item = usize> + '_ {
+        let quarry = self.organizations[r].quarry;
+        (self.survivors(e)).filter(move |&u| quarry.is_none_or(|q| q == u))
+    }
+
+    /// Where what the organization at `r` goes after in the enemy
+    /// organization `e` stands: the one unit it was sent after, or `e`'s
+    /// members on average.
+    fn pursued_at(&self, r: usize, e: usize) -> [f32; 2] {
+        match self.organizations[r].quarry {
+            Some(u) => self.units[u].position,
+            None => self.centre(e),
+        }
     }
 
     /// Looks at how the organization at `r` stands to the enemy `e` it's
@@ -282,10 +299,13 @@ impl World {
         }
     }
 
-    /// Whether the enemy organization `e` an organization is pursuing is no
-    /// longer one to go after.
+    /// Whether the enemy organization `e` an organization is pursuing, or
+    /// the one unit of it it was sent after, is no longer one to go after.
     fn lost(&self, r: usize, e: usize) -> bool {
-        self.destroyed(e) || !self.hostile(r, Piece::Organization(e))
+        let quarry = self.organizations[r].quarry;
+        let gone =
+            quarry.is_some_and(|u| self.units[u].organization != e || !self.units[u].alive());
+        gone || self.destroyed(e) || !self.hostile(r, Piece::Organization(e))
     }
 
     /// Calls off an organization's pursuit, leaving it to stand where it is
@@ -314,8 +334,8 @@ impl World {
         }
         let reach = self.reach_of(r);
         let zone = self.control_zone(r);
-        let in_control = (self.survivors(e)).any(|u| self.in_zone(&zone, Target::Unit(u)));
-        if in_control && within(self.centre(r), self.centre(e), reach) {
+        let in_control = (self.pursued(r, e)).any(|u| self.in_zone(&zone, Target::Unit(u)));
+        if in_control && within(self.centre(r), self.pursued_at(r, e), reach) {
             let enemy = Piece::Organization(e);
             self.organizations[r].engaged.push(enemy);
             self.hold(r, enemy);
@@ -330,11 +350,12 @@ impl World {
         }
     }
 
-    /// Sends an organization toward where the enemy organization `e` stands on
-    /// average, `afresh` or once it's drifted [`PURSUIT_DRIFT`] off where
-    /// the organization's headed. Returns whether it was sent.
+    /// Sends an organization toward what it goes after in the enemy
+    /// organization `e`, as [`World::pursued_at`] has it, `afresh` or once
+    /// that's drifted [`PURSUIT_DRIFT`] off where the organization's
+    /// headed. Returns whether it was sent.
     pub(crate) fn chase(&mut self, r: usize, e: usize, afresh: bool) -> bool {
-        let (here, there) = (self.centre(r), self.centre(e));
+        let (here, there) = (self.centre(r), self.pursued_at(r, e));
         let off = squared_distance(self.organizations[r].position, there);
         if !afresh && off <= PURSUIT_DRIFT * squared_distance(here, there) {
             return false;
@@ -948,11 +969,11 @@ mod tests {
     fn organizations_only_pursue_enemies_and_only_when_armed() {
         let mut w = skirmish();
         w.organizations[1].owner = 1;
-        assert_eq!(w.order_pursue(1, 0, 1), Err(Refused::Unable));
+        assert_eq!(w.order_pursue(1, 0, 1, None), Err(Refused::Unable));
         let mut w = skirmish();
         w.units[0].fighter = Some(soldier(Vec::new()));
-        assert_eq!(w.order_pursue(1, 0, 1), Err(Refused::Unable));
-        assert_eq!(w.order_pursue(2, 0, 1), Err(Refused::NotYours));
+        assert_eq!(w.order_pursue(1, 0, 1, None), Err(Refused::Unable));
+        assert_eq!(w.order_pursue(2, 0, 1, None), Err(Refused::NotYours));
     }
 
     #[test]

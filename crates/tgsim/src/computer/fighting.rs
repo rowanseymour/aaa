@@ -591,6 +591,7 @@ fn pursuits(planner: &Planner, world: &World, player: u32, fighting: &[usize]) -
             let pursue = Command::Pursue {
                 organization: r,
                 enemy: e,
+                unit: None,
             };
             if world.check(player, &pursue).is_ok() {
                 orders.push(pursue);
@@ -619,6 +620,7 @@ fn pursuits(planner: &Planner, world: &World, player: u32, fighting: &[usize]) -
             let pursue = Command::Pursue {
                 organization: r,
                 enemy,
+                unit: None,
             };
             if world.check(player, &pursue).is_ok() {
                 orders.push(pursue);

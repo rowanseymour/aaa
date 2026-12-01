@@ -62,7 +62,8 @@ impl World {
             Command::Pursue {
                 organization,
                 enemy,
-            } => self.may_pursue(player, organization, enemy),
+                unit,
+            } => self.may_pursue(player, organization, enemy, unit),
             // What can be guarded can be moved onto.
             Command::GuardPiece {
                 organization,
@@ -198,7 +199,8 @@ impl World {
             Command::Pursue {
                 organization,
                 enemy,
-            } => self.order_pursue(player, organization, enemy)?,
+                unit,
+            } => self.order_pursue(player, organization, enemy, unit)?,
             Command::Stop { organization } => self.order_stop(player, organization)?,
             Command::Bombard {
                 organization,
@@ -377,12 +379,21 @@ impl World {
             .ok_or(Refused::NotYours)
     }
 
-    fn may_pursue(&self, player: u32, organization: usize, enemy: usize) -> Result<(), Refused> {
+    fn may_pursue(
+        &self,
+        player: u32,
+        organization: usize,
+        enemy: usize,
+        unit: Option<usize>,
+    ) -> Result<(), Refused> {
         self.may_command(player, organization)?;
+        let member =
+            |u: usize| (self.units.get(u)).is_some_and(|v| v.organization == enemy && v.alive());
         if !self.armed(organization)
             || enemy >= self.organizations.len()
             || self.destroyed(enemy)
             || !self.hostile(organization, Piece::Organization(enemy))
+            || unit.is_some_and(|u| !member(u))
         {
             return Err(Refused::Unable);
         }
@@ -535,10 +546,12 @@ impl World {
         player: u32,
         organization: usize,
         enemy: usize,
+        unit: Option<usize>,
     ) -> Result<(), Refused> {
-        self.may_pursue(player, organization, enemy)?;
+        self.may_pursue(player, organization, enemy, unit)?;
         let r = &mut self.organizations[organization];
         r.take_order(Order::Pursue(enemy));
+        r.quarry = unit;
         r.engaged.clear();
         self.chase(organization, enemy, true);
         Ok(())

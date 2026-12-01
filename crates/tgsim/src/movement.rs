@@ -204,7 +204,7 @@ impl Unit {
 
     /// Sets it off along `route` to stop at `goal`, which is where it's
     /// judged to have got to, wherever the route ends.
-    fn take_route(&mut self, route: Route, goal: [f32; 2], exact: bool) {
+    pub(crate) fn take_route(&mut self, route: Route, goal: [f32; 2], exact: bool) {
         self.take(route.points, exact);
         self.goal = Some(goal);
         (self.stage, self.straight) = (route.stage, route.straight);
@@ -633,6 +633,10 @@ impl World {
     /// faces along the leg its leader is on.
     pub(crate) fn take_places(&mut self, organization: usize) {
         self.organizations[organization].hand_out = false;
+        // The regiment's own move replaces its members'.
+        for &u in &self.organizations[organization].units {
+            self.units[u].astray = None;
+        }
         let r = &self.organizations[organization];
         let exact = self.exact_move(organization);
         let leader = self.pacer_unit(organization).filter(|_| r.travelling);
@@ -732,7 +736,7 @@ impl World {
         let turn = turn && !self.lone(r);
         for (u, place) in self.formation_places(r) {
             let unit = &self.units[u];
-            if !unit.alive() || unit.closing.is_some() {
+            if !unit.alive() || unit.closing.is_some() || unit.astray.is_some() {
                 continue;
             }
             match within(unit.position, place, ARRIVAL_REACH) {
@@ -768,6 +772,7 @@ impl World {
             let unit = &self.units[u];
             if unit.alive()
                 && unit.closing.is_none()
+                && unit.astray.is_none()
                 && !within(unit.position, place, ARRIVAL_REACH)
             {
                 self.take_place(u, place, facing, exact);
@@ -840,7 +845,7 @@ impl World {
             let route = organization.route.clone();
             for (u, place) in self.destination_places(r) {
                 let unit = &self.units[u];
-                if u == l || !unit.alive() || unit.closing.is_some() {
+                if u == l || !unit.alive() || unit.closing.is_some() || unit.astray.is_some() {
                     continue;
                 }
                 let inside = zone.holds(unit.position);
@@ -1651,14 +1656,17 @@ impl World {
                 continue;
             }
             // One waiting for the rest of its group stands, not turning.
-            if waiting[r] {
+            if waiting[r] && unit.astray.is_none() {
                 unit.speed = 0.0;
                 continue;
             }
-            let top = match unit.returning {
-                true => self.rules.catchup_speed * own,
-                false => tops[r],
+            let top = match (unit.returning, unit.astray) {
+                (true, _) => self.rules.catchup_speed * own,
+                (false, Some(astray)) => astray.pace * own,
+                (false, None) => tops[r],
             };
+            // One on a move of its own arrives as it came.
+            let alone = alone || unit.astray.is_some();
             let reach = self.rules.leg_reach;
             if unit.look == 0 {
                 unit.take_leg(reach);
