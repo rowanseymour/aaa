@@ -1067,8 +1067,8 @@ pub fn face_camera(
 mod tests {
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
-    use std::f32::consts::FRAC_PI_2;
     use nif::{Interpolation, Key, PathSettings, SceneObject};
+    use std::f32::consts::FRAC_PI_2;
 
     fn node(name: &str, controller: nif::Ref, children: Vec<nif::Ref>) -> Object {
         Object::Node(nif::Node {
