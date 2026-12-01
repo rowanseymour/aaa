@@ -281,8 +281,8 @@ pub fn aim(
         Page::Aiming(aim) => {
             let focus = clicked(&giving, &pointer, &scenery, fog.as_deref(), *focus, at);
             let given = aimed_for.given(&selected.0);
-            // On the ground, a move or guard waits for the button to be
-            // let go, facing along any drag.
+            // On the ground, an order that takes a facing waits for the
+            // button to be let go, facing along any drag.
             if let (true, crate::Focus::Nothing, Pointing::Ground(at)) =
                 (crate::facing::takes_facing(aim), focus, at)
             {

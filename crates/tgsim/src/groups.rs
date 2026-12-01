@@ -435,9 +435,9 @@ impl World {
     /// one it faces.
     fn order_facing(&self, orders: &[Command], centre: [f32; 2]) -> Option<[f32; 2]> {
         let dragged = orders.iter().find_map(|o| match *o {
-            Command::Move { facing, .. } | Command::Guard { facing, .. } => {
-                facing.and_then(crate::normalised)
-            }
+            Command::Move { facing, .. }
+            | Command::Guard { facing, .. }
+            | Command::Run { facing, .. } => facing.and_then(crate::normalised),
             _ => None,
         });
         if dragged.is_some() {
@@ -1200,23 +1200,33 @@ mod tests {
     }
 
     #[test]
-    fn a_move_dragged_out_faces_the_group_that_way() {
-        let mut w = in_line();
-        let dragged = |organization| Command::Move {
-            organization,
-            to: [10.0, 50.0],
-            facing: Some([1.0, 0.0]),
-        };
-        w.apply(7, group(vec![dragged(0), dragged(1)])).unwrap();
-        let id = w.organizations[0].group.unwrap();
-        assert!(near(w.group(id).facing, [1.0, 0.0]));
-        // Set out across the way it faces: north and south of the point.
-        assert!(
-            near(w.destination(0), [10.0, 56.0]),
-            "{:?}",
-            w.destination(0)
-        );
-        assert!(near(w.destination(1), [10.0, 44.0]));
+    fn a_move_or_run_dragged_out_faces_the_group_that_way() {
+        for running in [false, true] {
+            let mut w = in_line();
+            let (to, facing) = ([10.0, 50.0], Some([1.0, 0.0]));
+            let dragged = |organization| match running {
+                false => Command::Move {
+                    organization,
+                    to,
+                    facing,
+                },
+                true => Command::Run {
+                    organization,
+                    to,
+                    facing,
+                },
+            };
+            w.apply(7, group(vec![dragged(0), dragged(1)])).unwrap();
+            let id = w.organizations[0].group.unwrap();
+            assert!(near(w.group(id).facing, [1.0, 0.0]));
+            // Set out across the way it faces: north and south of the point.
+            assert!(
+                near(w.destination(0), [10.0, 56.0]),
+                "{:?}",
+                w.destination(0)
+            );
+            assert!(near(w.destination(1), [10.0, 44.0]));
+        }
     }
 
     #[test]
