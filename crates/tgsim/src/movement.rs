@@ -185,6 +185,10 @@ impl Unit {
     pub(crate) fn take(&mut self, path: Vec<[f32; 2]>, exact: bool) {
         // Being sent somewhere is a new order, which bombarding gives way to.
         self.shelling = None;
+        // Setting off cuts short what it's using, rather than waiting on it.
+        if !path.is_empty() {
+            self.drop_use();
+        }
         self.goal = path.first().copied();
         self.path = path;
         self.from = self.position;
@@ -218,6 +222,17 @@ impl Unit {
             self.from = next;
         }
         self.sources.truncate(self.path.len());
+    }
+
+    /// Drops the use it has under way: a shot not yet gone off never
+    /// goes, leaving the ability charged and any turret where it's got
+    /// to, and it no longer stands still or waits for the rest of it.
+    pub(crate) fn drop_use(&mut self) {
+        self.using = None;
+        if self.busy == self.used_till {
+            self.busy = 0;
+        }
+        self.used_till = 0;
     }
 
     /// Stops it where it is, with nowhere left to go.

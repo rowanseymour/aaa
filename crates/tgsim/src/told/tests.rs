@@ -474,3 +474,33 @@ fn a_plane_told_to_use_an_ability_hangs_where_it_is_facing_the_target() {
     w.tick();
     assert_eq!(w.sorties[0].stage, crate::Stage::Falling);
 }
+
+#[test]
+fn a_units_stop_drops_its_use_under_way_whether_or_not_its_told_one_is_taken() {
+    let mut w = performing_skirmish();
+    w.units[0].fighter.as_mut().unwrap().weapons[0].choice.lasts = 5.0;
+    tell(&mut w, 2, "Rifle", 4);
+    w.tick();
+    assert!(w.units[0].used_till > w.ticks);
+    tell(&mut w, 2, "Mortar", 4);
+    assert_eq!(w.units[0].used_till, 0);
+}
+
+#[test]
+fn a_buildings_use_goes_on_past_a_refused_one_and_gives_way_to_a_taken_one() {
+    // A quarter turn from the soldier, a second's turning.
+    let mut w = bunker(90.0, 360.0, false);
+    tell(&mut w, 20, "Shell", 2);
+    run(&mut w, 0.5);
+    tell(&mut w, 20, "Gun", 2);
+    run(&mut w, 0.6);
+    assert_eq!(health(&w), 90.0);
+    let mut w = bunker(90.0, 360.0, false);
+    let shed = building(30, 1, [34.0, 24.0]);
+    w.add_buildings(&[shed]);
+    tell(&mut w, 20, "Shell", 2);
+    run(&mut w, 0.5);
+    tell(&mut w, 20, "Shell", 30);
+    assert_eq!(w.told.len(), 1);
+    assert_eq!(w.told[0].target, crate::Target::Building(1));
+}
