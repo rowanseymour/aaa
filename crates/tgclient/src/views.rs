@@ -664,7 +664,11 @@ pub(crate) fn show_buildings(
         }
         if let Some(remains) = sim.0.building_remains(view.building) {
             match sunk(remains, sim.0.ticks, fixed.overstep_fraction()) {
-                Some(sunk) => transform.translation = view.placed - Vec3::Y * view.depth * sunk,
+                // Shown even to a side that never saw it standing.
+                Some(sunk) => {
+                    transform.translation = view.placed - Vec3::Y * view.depth * sunk;
+                    visibility.set_if_neq(Visibility::Inherited);
+                }
                 None => *visibility = Visibility::Hidden,
             }
             continue;

@@ -163,7 +163,9 @@ pub fn look(mut fog: ResMut<Fog>, sim: Res<Sim>, local: Res<Local>) {
                 fog.healths[b] = Some(health);
                 return Look::Shown;
             }
-            match fog.known[b] && sim.building_seen(p, b) != Seen::Unexplored {
+            // A picture goes with its building's remains, seen to go or not.
+            let gone = sim.building_remains(b).is_some_and(|r| sim.ticks >= r.gone);
+            match fog.known[b] && !gone && sim.building_seen(p, b) != Seen::Unexplored {
                 true => Look::Remembered,
                 false => Look::Hidden,
             }
@@ -240,5 +242,44 @@ pub fn cheat(
     // A multiplayer match isn't the game's to cheat at.
     if crate::intent::asked(&mut intents, "Fog") && !orders.multiplayer() {
         fog.lifted = !fog.lifted;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tgsim::State;
+
+    use super::*;
+
+    /// How player 3, who sees nothing but has explored the whole map, sees
+    /// player 1's HQ, which it has a picture of, destroyed `ago` ticks back
+    /// with remains that rot a second and sink a second.
+    fn hq_destroyed(ago: Option<u64>) -> Look {
+        let mut rules = tgsim::Rules::default();
+        rules.remains.insert("hq".into(), [1.0, 1.0]);
+        let mut world = crate::orders::testing::with_hq_by(1, rules);
+        world.set_fog(tgmap::FogSetting::Explored);
+        world.ticks = 1000;
+        if let Some(ago) = ago {
+            world.buildings[0].state = State::Destroyed(world.ticks - ago);
+        }
+        let mut app = App::new();
+        app.insert_resource(Sim(world))
+            .insert_resource(Local(Some(3)))
+            .insert_resource(Fog {
+                known: vec![true],
+                ..default()
+            })
+            .add_systems(Update, look);
+        app.update();
+        app.world().resource::<Fog>().building(0)
+    }
+
+    #[test]
+    fn picture_goes_with_destroyed_buildings_remains() {
+        let second = (1.0 / tgsim::TICK) as u64;
+        assert_eq!(hq_destroyed(None), Look::Remembered);
+        assert_eq!(hq_destroyed(Some(second)), Look::Remembered);
+        assert_eq!(hq_destroyed(Some(3 * second)), Look::Hidden);
     }
 }
