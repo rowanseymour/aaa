@@ -1032,6 +1032,8 @@ pub struct Building {
     pub airbase: Airbase,
     /// Its fall, for one coming down by parachute.
     pub descent: Option<Descent>,
+    /// The tick it came down on, for one destroyed on its way down.
+    pub landed: Option<u64>,
 }
 
 /// How a building stands.
@@ -1861,7 +1863,7 @@ digest!(Building {
     noticed, awake,
     inside, besieged, struck, turrets, shot, state, unpacking, packing, queue, progress, paused, rally,
     captured, unpacked_from, zone, members, supply, properties, created, constructing,
-    airbase, descent,
+    airbase, descent, landed,
 } skip {
     // Its template's, or as the map has it.
     fighter, deploy, organization, obstacle,

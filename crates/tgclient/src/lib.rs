@@ -134,7 +134,8 @@ use tgsim::{TICK, World};
 use ticking::{HoldFirstTick, InTouch, Telling, Ticks, carry_out, step};
 use ui_scale::{UiScaleSetting, fit_ui, target_map};
 use views::{
-    clear_scenery, setup, show_buildings, show_packing, show_trailers, show_units, spawn_views,
+    clear_scenery, setup, show_buildings, show_packing, show_trailers, show_units, show_wrecks,
+    spawn_views,
 };
 
 /// What a game's program says of it that its data doesn't.
@@ -694,6 +695,7 @@ pub fn run(program: Program) -> ExitCode {
                     spawn_views.before(tgrender::models::pace),
                     (show_units, show_trailers, show_buildings, show_packing)
                         .before(tgrender::Animate),
+                    show_wrecks,
                     deliveries::show,
                     flares::show,
                     fog::hide_buildings,

@@ -165,12 +165,16 @@ pub(crate) struct Plunge {
 }
 
 impl Plunge {
-    /// A fall starting level at `across` along the ground.
-    pub(crate) fn new(across: f32) -> Plunge {
-        Plunge {
-            across,
-            sinking: 0.0,
-        }
+    /// A fall starting at `across` along the ground, sinking at `sinking`:
+    /// negative for one shot while it climbed.
+    pub(crate) fn new(across: f32, sinking: f32) -> Plunge {
+        Plunge { across, sinking }
+    }
+
+    /// How steeply it's diving, as how far it sinks for each unit it goes
+    /// along the ground.
+    pub(crate) fn dive(&self) -> f32 {
+        self.sinking / self.across.max(f32::MIN_POSITIVE)
     }
 
     /// Sinks it faster by `pull` times its whole speed, returning its speed
@@ -196,8 +200,7 @@ impl Delivery {
     /// How steeply it's diving, as how far it sinks for each unit it goes
     /// along the ground: 0 in level flight.
     pub fn dive(&self) -> f32 {
-        self.plunge
-            .map_or(0.0, |p| p.sinking / p.across.max(f32::MIN_POSITIVE))
+        self.plunge.map_or(0.0, |p| p.dive())
     }
 
     /// Where it is `t` of the way from the last tick to this one.
@@ -648,7 +651,8 @@ impl World {
     fn shot_down(&mut self, d: usize) {
         let delivery = &mut self.deliveries[d];
         delivery.cargo = None;
-        delivery.plunge = Some(Plunge::new(delivery.ramp.speed()));
+        // Its flight is level.
+        delivery.plunge = Some(Plunge::new(delivery.ramp.speed(), 0.0));
         log::debug!("{} {} shot down", delivery.template, delivery.id);
     }
 
@@ -876,7 +880,9 @@ impl World {
     }
 
     /// Brings down the buildings deliveries have dropped. Each looks for
-    /// room as it lands, and one that finds none is taken off the map.
+    /// room as it lands, and one that finds none is taken off the map;
+    /// one destroyed on the way down lands where it was going, its remains
+    /// starting there.
     fn descend_buildings(&mut self) {
         let fallen = self.rules.gravity / GAME_TICKS * TICK;
         for d in 0..self.deliveries.len() {
@@ -887,8 +893,8 @@ impl World {
             let Some(mut descent) = building.descent else {
                 continue;
             };
-            // One destroyed on the way down stays where it was hit.
-            if building.gone() {
+            let destroyed = matches!(building.state, crate::State::Destroyed(_));
+            if building.gone() && !destroyed {
                 building.descent = None;
                 continue;
             }
@@ -897,6 +903,10 @@ impl World {
                 continue;
             }
             building.descent = None;
+            if destroyed {
+                (building.position, building.landed) = (descent.lands, Some(self.ticks));
+                continue;
+            }
             let (line, footprint) = (self.deliveries[d].line, self.deliveries[d].footprint.take());
             let shape = footprint.as_ref().map(|o| o.shape);
             // What it lands on stays in its way, so units count against it.
@@ -1142,8 +1152,9 @@ mod tests {
         let (started, shot_at) = (w.ticks, w.deliveries[0].position);
         while w.deliveries[0].down.is_none() {
             assert!(w.ticks - started < 400, "still falling");
-            // Its remains wait for it to come down.
+            // Its remains wait for it to come down, falling as it goes.
             assert!(w.unit_remains(u).is_none());
+            assert_eq!(w.unit_states(u), ["dead", "falling"]);
             dives.push(w.deliveries[0].dive());
             w.units[near].position = w.deliveries[0].position;
             w.tick();
@@ -1160,7 +1171,7 @@ mod tests {
         assert!((3.0..5.0).contains(&seconds), "{seconds}s");
         let landed = w.units[u].landed.expect("down");
         assert_eq!(w.unit_remains(u).expect("down").sinking, landed);
-        assert!(!w.units[u].in_air());
+        assert!(!w.units[u].in_air() && w.unit_states(u) == ["dead"]);
         // A spell, its full 150 kills the one there outright.
         assert!(!w.units[near].alive() && w.units[far].health == 100.0);
     }
@@ -1222,6 +1233,27 @@ mod tests {
         }
         let man = 0;
         w.rules.remains.insert("soldier".into(), [5.0, 3.0]);
+        // Dying on the ground standing, and under his parachute as he
+        // falls.
+        let die = |ids: &str| tgmap::Death {
+            ids: ids.into(),
+            filter: tgmap::ANY_DAMAGE,
+            threshold: 0.0,
+            weight: 1.0,
+            length: 1.0,
+        };
+        let falling = tgmap::Stance {
+            ids: "falling".into(),
+            health: 1.0,
+            states: vec!["falling".into()],
+            property: None,
+            look: Some("falling".into()),
+        };
+        w.rules.stances.insert("soldier".into(), vec![falling]);
+        let mut sets = plays(vec![die("die_standing")]);
+        sets.extend(plays(vec![die("die_falling")]));
+        sets[1].look = Some("falling".into());
+        w.rules.animation_sets.insert("soldier".into(), sets);
         w.units[man].fighter = Some(soldier(vec![rifle(30.0, 10.0)]));
         w.raise(&Id::from("truck"), 2, [30.0, 20.0], [0.0, 1.0])
             .unwrap();
@@ -1231,11 +1263,16 @@ mod tests {
         let kill = crate::combat::Hit::strike(crate::Target::Unit(man), 1000.0, 2, None);
         w.land(kill);
         let died = w.units[man].died.expect("dead");
-        // Dead, he comes down all the same, and lies where he lands.
+        w.tick();
+        assert_eq!(w.units[man].death, Some(Id::from("die_falling")));
+        // Dead, he comes down all the same, falling till he's down, and
+        // lies where he lands.
         while w.units[man].descent.is_some() {
             assert!(w.unit_remains(man).is_none());
+            assert_eq!(w.unit_states(man), ["dead", "falling"]);
             w.tick();
         }
+        assert_eq!(w.unit_states(man), ["dead"]);
         let landed = w.units[man].landed.expect("landed");
         assert!(landed > died);
         let rot = ticks_in(5.0);

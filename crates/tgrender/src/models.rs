@@ -219,6 +219,32 @@ pub(crate) enum Meshes {
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Footprint(pub Vec2);
 
+/// On the root of an object with a death model, which
+/// [`Models::show_wreck`] draws in place of its model while it's dead.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Wreck {
+    owner: Option<u32>,
+    /// The child it's drawn under, while it's shown.
+    model: Option<Entity>,
+}
+
+/// Hides the children an object was spawned with, or shows them again.
+fn hide_model(
+    children: &Children,
+    hidden: bool,
+    visibilities: &mut Query<&mut Visibility, Without<Wreck>>,
+) {
+    let visibility = match hidden {
+        true => Visibility::Hidden,
+        false => Visibility::Inherited,
+    };
+    for &child in children {
+        if let Ok(mut v) = visibilities.get_mut(child) {
+            v.set_if_neq(visibility);
+        }
+    }
+}
+
 /// What a model's controllers do to one of its meshes.
 pub struct Animation {
     /// The animated objects above the mesh, or the mesh itself, from the
@@ -1013,7 +1039,56 @@ impl Models {
         let offset = (thing.id as f32 * 0.618_034).fract() * 60.0;
         let root = root.id();
         self.spawn_meshes(commands, assets, root, model, paint, offset);
+        let death = view.death.as_deref();
+        if death.is_some_and(|path| self.own_animation(assets, path, view).is_some()) {
+            commands.entity(root).insert(Wreck { owner, model: None });
+        }
         Some(root)
+    }
+
+    /// Draws the object at `root` with its death model in place of its
+    /// model while it's `dead`, its model again otherwise.
+    #[allow(clippy::too_many_arguments)]
+    pub fn show_wreck(
+        &mut self,
+        commands: &mut Commands,
+        assets: &mut ModelAssets,
+        root: Entity,
+        thing: &Thing,
+        wreck: &mut Wreck,
+        children: &Children,
+        dead: bool,
+        visibilities: &mut Query<&mut Visibility, Without<Wreck>>,
+    ) {
+        if wreck.model.is_some() == dead {
+            return;
+        }
+        // Spawned only as it dies, so its animations and particles start
+        // then rather than playing unseen from the start of the match.
+        match wreck.model.take() {
+            Some(holder) => commands.entity(holder).despawn(),
+            None => {
+                let Some(view) = self.view(&thing.template).cloned() else {
+                    return;
+                };
+                let path = view.death.as_deref();
+                let Some(model) = path.and_then(|p| self.own_animation(assets, p, &view)) else {
+                    return;
+                };
+                let holder = commands
+                    .spawn((
+                        Transform::IDENTITY,
+                        Visibility::default(),
+                        ScreenTest::As(root),
+                        ChildOf(root),
+                    ))
+                    .id();
+                let paint = self.owners_paint(wreck.owner);
+                self.spawn_meshes(commands, assets, holder, model, paint, 0.0);
+                wreck.model = Some(holder);
+            }
+        }
+        hide_model(children, dead, visibilities);
     }
 
     /// Spawns an effect's model, such as the flag marking where an order
@@ -1524,6 +1599,30 @@ fn idle_in(list: &[tgdata::Animation]) -> Option<&tgdata::Animation> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_dead_hide_the_model_they_were_spawned_with() {
+        type Roots = (
+            Query<'static, 'static, &'static Children, With<Wreck>>,
+            Query<'static, 'static, &'static mut Visibility, Without<Wreck>>,
+        );
+        let mut world = World::new();
+        let wreck = Wreck {
+            owner: None,
+            model: None,
+        };
+        let root = world.spawn((Visibility::default(), wreck)).id();
+        let part = world.spawn((Visibility::Inherited, ChildOf(root))).id();
+        let hidden = |world: &mut World, dead: bool| {
+            let mut state: bevy::ecs::system::SystemState<Roots> =
+                bevy::ecs::system::SystemState::new(world);
+            let (roots, mut visibilities) = state.get_mut(world).unwrap();
+            hide_model(roots.single().unwrap(), dead, &mut visibilities);
+            *world.get::<Visibility>(part).unwrap()
+        };
+        assert_eq!(hidden(&mut world, true), Visibility::Hidden);
+        assert_eq!(hidden(&mut world, false), Visibility::Inherited);
+    }
 
     fn linear(keys: &[(f32, f32)]) -> Keys<f32> {
         Keys {

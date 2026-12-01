@@ -47,10 +47,16 @@ impl World {
         Some(self.remains_from(&unit.template, start))
     }
 
-    /// The remains of the building at `b`, once it's destroyed.
+    /// The remains of the building at `b`, once it's destroyed and, if
+    /// that was on its way down, it's landed.
     pub fn building_remains(&self, b: usize) -> Option<Remains> {
-        match self.buildings[b].state {
-            State::Destroyed(fell) => Some(self.remains_from(&self.buildings[b].template, fell)),
+        let building = &self.buildings[b];
+        match building.state {
+            State::Destroyed(_) if building.descent.is_some() => None,
+            State::Destroyed(fell) => {
+                let start = fell.max(building.landed.unwrap_or(0));
+                Some(self.remains_from(&building.template, start))
+            }
             _ => None,
         }
     }
@@ -145,7 +151,10 @@ impl World {
         match self.buildings[b].state {
             State::Standing | State::Disabled => true,
             State::Packed(..) | State::Sold(_) => false,
-            State::Destroyed(_) => self.remains_gone_at(b).is_some_and(|t| self.ticks < t),
+            State::Destroyed(_) => {
+                let falling = self.buildings[b].descent.is_some();
+                falling || self.remains_gone_at(b).is_some_and(|t| self.ticks < t)
+            }
         }
     }
 }
