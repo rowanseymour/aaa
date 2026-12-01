@@ -184,7 +184,7 @@ impl World {
             (true, Some(d), Some((t, target))) => {
                 let shelter = self.shelter(t);
                 let ground = self.protection(t, &shelter);
-                score * (1.0 - resistance(target, &ground, &d.kind))
+                score * resistance(target, &ground, &d.kind)
             }
             _ => score,
         }

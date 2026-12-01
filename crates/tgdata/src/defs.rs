@@ -1020,6 +1020,8 @@ pub struct Flags {
     pub invisible: bool,
     /// It counts as `invulnerable` to target filters.
     pub invulnerable: Option<bool>,
+    /// An area attack can hit it.
+    pub targetable: Option<bool>,
     /// It can belong to a side; one that can't belongs to nobody, whoever
     /// placed or made it.
     pub ownable: Option<bool>,

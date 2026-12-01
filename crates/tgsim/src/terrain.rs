@@ -92,14 +92,27 @@ impl World {
 
     /// What the properties `t` holds for a time or by its stance, and its
     /// side's technologies on its kind, add to its resistance, past its
-    /// template's own, which its fighter has already.
+    /// template's own, which its fighter has already. A property held
+    /// more than one way counts once.
     pub(crate) fn shelter(&self, t: Target) -> TerrainEffect {
         let effects = &self.rules.combat_effects;
-        let stance = match t {
-            Target::Unit(u) => self.stance_property(u).and_then(|p| effects.get(p)),
-            Target::Building(_) => None,
-        };
-        let borne = self.borne(effects, |e| &e.requires, t).chain(stance);
+        let (owner, template) = self.owner_and_template(t.into()).expect("not a prop");
+        let (held, on) = (self.timed_on(t), self.weighed(t));
+        let mut ids = self.bearing_ids(effects, |e| &e.requires, owner, template, held, &on, false);
+        if let Target::Unit(u) = t
+            && let Some(p) = self.stance_property(u)
+            && !ids.contains(&p)
+        {
+            ids.push(p);
+        }
+        let own = self
+            .rules
+            .kinds
+            .get(template)
+            .map_or(&[][..], |k| &k.properties);
+        let borne = (ids.into_iter())
+            .filter(|p| !own.contains(p))
+            .filter_map(|p| effects.get(p));
         TerrainEffect {
             resists: borne.flat_map(|e| e.resists.iter().cloned()).collect(),
             ..TerrainEffect::default()
