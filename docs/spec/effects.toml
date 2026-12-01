@@ -95,6 +95,11 @@ tags = ["code"]
 text = '''A temporary effect is not created at all when its spot (or, attached, its thing) is off screen, unless it has `never_discard_temporary`. One that's already playing is dropped when its spot leaves the screen. Permanent effects are created and kept off screen too. A command's own `duration` makes its effect count as temporary here, even for a permanent VFX.'''
 
 [[topic.rule]]
+id = "effects-off-screen"
+tags = ["code"]
+text = '''An effect attached to a thing is on or off screen with its thing. One placed on its own is tested at its spot like a thing ([models](models.toml#on-screen-test)), with its model's radius; when it's created, it starts with its block's standing, and a temporary one whose block isn't in view isn't made (above). A permanent effect's model is updated only while it's on screen, as a thing's is ([models](models.toml#models-off-screen)), and its particle systems catch up as a thing's do ([particles](particles.toml#back-on-screen)). Kohan II does the same.'''
+
+[[topic.rule]]
 id = "fog-culling"
 tags = ["code"]
 text = '''With fog of war on, a temporary effect isn't created where the local player can't see; with fog off (`FogOfWar` 0 in `SVars.tgi`, or fog revealed by the cheat) it is. Permanent effects attached to a thing ignore fog.'''
