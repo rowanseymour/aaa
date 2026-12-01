@@ -605,7 +605,7 @@ mod tests {
     }
 
     #[test]
-    fn too_near_a_place_is_measured_from_the_shells_edge() {
+    fn too_near_a_place_is_measured_from_the_firers_edge() {
         // 6 from its middle, but 4 from its edge, inside the least range.
         let mut w = shelling(vec![Weapon {
             min_range: 5.0,
