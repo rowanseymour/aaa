@@ -64,7 +64,14 @@ impl World {
         }
         let organization = match self.taker(t) {
             Some(Taker::Organization(r)) => r,
-            Some(Taker::Member(u)) => return self.order_member(u, command, aim, 0.0),
+            // A member of a regiment that takes no orders takes none alone.
+            Some(Taker::Member(u)) => {
+                if self.may_steer(self.units[u].organization).is_err() {
+                    log::debug!("{t:?} refused {command} {aim:?} from triggers");
+                    return false;
+                }
+                return self.order_member(u, command, aim, 0.0);
+            }
             None => {
                 log::debug!("{t:?} takes no {command} order from triggers");
                 return false;
@@ -521,6 +528,16 @@ mod tests {
         assert!(w.units[1].astray.is_none());
         assert!(w.order_by_trigger(Thing::Unit(1), "move", Aim::On(Thing::Unit(0))));
         assert!(w.units[1].astray.is_some());
+    }
+
+    #[test]
+    fn a_member_of_a_regiment_taking_no_orders_takes_none_alone() {
+        let mut w = squad();
+        w.organizations[0].mind = crate::Mind::Exhausted;
+        let to = Aim::At([11.0, 14.0]);
+        assert!(!w.order_by_trigger(Thing::Unit(1), "move", to));
+        assert!(!w.order_by_trigger(Thing::Unit(1), "kill", to));
+        assert!(w.units[1].astray.is_none());
     }
 
     /// Player 1's rifleman at 10,10 and player 2's pair of them at 2,35
