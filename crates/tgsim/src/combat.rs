@@ -1143,10 +1143,7 @@ impl World {
             },
             Target::Building(_) => None,
         };
-        let of_quarry = |t: Target| match (quarry, t) {
-            (Some(e), Target::Unit(v)) => self.units[v].organization == e,
-            _ => false,
-        };
+        let of_quarry = |t: Target| quarry == Some(self.piece(t));
         let pursued = self
             .targets()
             .filter(|&t| of_quarry(t) && self.can_hit(s, weapon, t));

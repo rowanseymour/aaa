@@ -27,6 +27,7 @@ fn bunker(start: f32, sweep: f32, bombard: bool) -> World {
         },
     ];
     bunker.fighter.notice = Some(20.0);
+    bunker.fighter.performer = true;
     bunker.fighter.turrets = vec![Turret {
         turn_rate: 90f32.to_radians(),
         sweep: sweep.to_radians(),
@@ -47,6 +48,7 @@ fn performing_skirmish() -> World {
     let mut w = skirmish();
     w.units[1].position = [10.0, 32.0];
     w.units[1].fighter = Some(soldier(Vec::new()));
+    w.units[0].fighter.as_mut().unwrap().performer = true;
     let rifle = &mut w.units[0].fighter.as_mut().unwrap().weapons[0];
     (rifle.definition, rifle.performed, rifle.range) = (Some(Id::from("Rifle")), true, 25.0);
     w
@@ -187,6 +189,63 @@ fn a_unit_can_be_told_and_is_stopped_first() {
 }
 
 #[test]
+fn a_unit_is_stopped_whatever_it_is_told_to_use_on_whatever() {
+    let to = [30.0, 10.0];
+    let stopped = |ability: &str, target: u32, performer: bool| {
+        let mut w = performing_skirmish();
+        w.units[0].fighter.as_mut().unwrap().performer = performer;
+        move_to(&mut w, 1, 0, to);
+        run(&mut w, 1.0);
+        tell(&mut w, 2, ability, target);
+        run(&mut w, 1.0);
+        w.destination(0) != to
+    };
+    // An ability it hasn't, or a target that's a regiment of several.
+    assert!(stopped("Mortar", 4, true));
+    assert!(stopped("Rifle", 3, true));
+    // But not for an id that names nothing, nor without a performer.
+    assert!(!stopped("Rifle", 99, true));
+    assert!(!stopped("Rifle", 4, false));
+}
+
+#[test]
+fn a_use_is_refused_on_what_is_immune_to_it_or_lacking_what_it_requires() {
+    // A use that only scares, on what keeps fear off.
+    let mut w = bunker(0.0, 360.0, false);
+    w.rules
+        .enchantment_types
+        .insert(Id::from("scared"), Id::from("fear"));
+    let brave = tgmap::CombatEffect {
+        immune: vec![Some(Id::from("fear"))],
+        ..Default::default()
+    };
+    w.rules.combat_effects.insert(Id::from("brave"), brave);
+    w.units[0].properties.push(crate::Held {
+        property: Id::from("brave"),
+        until: u64::MAX,
+        by: None,
+    });
+    w.buildings[0].fighter.weapons[0].hits = vec![tgmap::WeaponHit {
+        targets: Default::default(),
+        on_user: false,
+        does: tgmap::Does::Give {
+            property: Id::from("scared"),
+            seconds: 10.0,
+        },
+    }];
+    tell(&mut w, 20, "Shell", 2);
+    assert!(w.told.is_empty());
+    w.units[0].properties.clear();
+    tell(&mut w, 20, "Shell", 2);
+    assert_eq!(w.told.len(), 1);
+    // One needing a property the building doesn't hold.
+    let mut w = bunker(0.0, 360.0, false);
+    w.buildings[0].fighter.weapons[0].choice.requires = vec![Id::from("howitzers")];
+    tell(&mut w, 20, "Shell", 2);
+    assert!(w.told.is_empty());
+}
+
+#[test]
 fn a_told_unit_turns_its_turret_to_the_target_before_the_shot() {
     let mut w = performing_skirmish();
     let fighter = w.units[0].fighter.as_mut().unwrap();
@@ -314,6 +373,7 @@ fn a_plane_pays_for_what_its_told_to_use_from_its_sortie() {
     let u = w.sorties[0].plane.expect("off");
     let bomb = &mut w.units[u].fighter.as_mut().unwrap().weapons[0];
     (bomb.definition, bomb.performed) = (Some(Id::from("Bomb")), true);
+    w.units[u].fighter.as_mut().unwrap().performer = true;
     let (plane, house) = (w.units[u].id, w.buildings[2].id);
     let whole = w.buildings[2].health;
     let told = |w: &mut World, mana: f32| {

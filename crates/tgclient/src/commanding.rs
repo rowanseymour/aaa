@@ -326,10 +326,9 @@ pub(crate) fn command(
 }
 
 /// Moves organizations onto what's at `focus`: a flare, following what
-/// it's on until it goes, or after the enemy organization it's on, or onto
-/// any other thing, those that can `repair` it repairing it instead.
-/// Returns those left to go to a place, and the place: the flare's, or
-/// else `point`.
+/// it's on until it goes, or onto any thing, which for an enemy is an
+/// attack, those that can `repair` it repairing it instead. Returns those
+/// left to go to a place, and the place: the flare's, or else `point`.
 pub(crate) fn onto(
     sim: &World,
     orders: &mut Orders,
@@ -351,11 +350,6 @@ pub(crate) fn onto(
         return (rest, sim.flare_position(flare));
     }
     let mut moving = organizations.to_vec();
-    if let Some(e) = enemy_organization(sim, player, focus) {
-        (_, moving) = pursue(sim, orders, player, organizations, e);
-    }
-    // What can't be attacked there is repaired, by those that can, or
-    // else moved onto.
     if let Some(piece) = focus.piece() {
         if repair {
             (_, moving) = give_each(sim, orders, player, &moving, |r| tgsim::Command::Repair {
@@ -366,15 +360,6 @@ pub(crate) fn onto(
         (_, moving) = approach(sim, orders, player, &moving, piece);
     }
     (moving, point)
-}
-
-/// The enemy organization of `player`'s that `focus` is on, if it's one.
-fn enemy_organization(sim: &World, player: u32, focus: Focus) -> Option<usize> {
-    let Focus::Organization(e) = focus else {
-        return None;
-    };
-    let owner = sim.organizations[e].owner;
-    (sim.sides.relation(player, owner) == tgsim::Relation::Enemy).then_some(e)
 }
 
 /// Moves organizations onto `piece`. Returns those that went and those
@@ -394,27 +379,20 @@ fn approach(
     })
 }
 
-/// Sends organizations after the enemy organization `e`. Returns those that
-/// went and those that can't.
+/// Sends organizations after the enemy `enemy`. Returns those that went
+/// and those that can't.
 pub(crate) fn pursue(
     sim: &World,
     orders: &mut Orders,
     player: u32,
     organizations: &[usize],
-    e: usize,
+    enemy: tgsim::Piece,
 ) -> (Vec<usize>, Vec<usize>) {
-    // What has only bombarding weapons has no Attack, and bombards instead.
     give_each(sim, orders, player, organizations, |r| {
-        match sim.only_bombards(r) {
-            true => tgsim::Command::Bombard {
-                organization: r,
-                target: tgsim::Shelled::Thing(tgsim::Piece::Organization(e)),
-            },
-            false => tgsim::Command::Pursue {
-                organization: r,
-                enemy: e,
-                unit: None,
-            },
+        tgsim::Command::Pursue {
+            organization: r,
+            enemy,
+            unit: None,
         }
     })
 }

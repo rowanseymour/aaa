@@ -331,6 +331,7 @@ impl World {
             broken_places: Vec::new(),
             chased: None,
             quarry: None,
+            onto_enemy: false,
             follow: None,
             on_flare: None,
             build: None,

@@ -25,7 +25,7 @@ fn marked(command: &Command) -> Option<Marked> {
         Command::Move { to, .. } => ("move", Aimed::Place(to)),
         Command::Attack { to, .. } => ("kill", Aimed::Place(to)),
         Command::Run { to, .. } => ("retreat", Aimed::Place(to)),
-        Command::Pursue { enemy, .. } => ("kill", Aimed::Thing(Piece::Organization(enemy))),
+        Command::Pursue { enemy, .. } => ("kill", Aimed::Thing(enemy)),
         Command::Guard { to, .. } => ("guard", Aimed::Place(to)),
         Command::GuardPiece { piece, .. } => ("guard", Aimed::Thing(piece)),
         Command::MoveOnto { piece, .. } => ("move", Aimed::Thing(piece)),
@@ -94,7 +94,7 @@ impl World {
         } else if let Some(piece) = organization.follow {
             ("move", Aimed::Thing(piece))
         } else if let Order::Pursue(e) = organization.order {
-            ("kill", Aimed::Thing(Piece::Organization(e)))
+            ("kill", Aimed::Thing(e))
         } else if self.underway(r) {
             let command = match organization.order {
                 Order::Run => "retreat",

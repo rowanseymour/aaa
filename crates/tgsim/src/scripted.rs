@@ -239,23 +239,6 @@ impl World {
         }
     }
 
-    /// Whether some unit of the organization at `r` has a weapon whose
-    /// targets take in `t`, or a unit of the regiment `t` is.
-    fn can_attack_thing(&self, r: usize, t: Thing) -> bool {
-        let targets: Vec<Target> = match t {
-            Thing::Unit(u) => vec![Target::Unit(u)],
-            Thing::Organization(e) => self.survivors(e).map(Target::Unit).collect(),
-            Thing::Building(b) => vec![Target::Building(b)],
-            Thing::Prop(_) => return false,
-        };
-        self.survivors(r).any(|u| {
-            let weapons = self.units[u].fighter.as_ref().map(|f| f.weapons.as_slice());
-            (weapons.unwrap_or_default().iter()).any(|weapon| {
-                (targets.iter()).any(|&t| self.can_target(Target::Unit(u), weapon, t))
-            })
-        })
-    }
-
     /// Where `t` stands.
     fn thing_at(&self, t: Thing) -> [f32; 2] {
         match t {
@@ -284,8 +267,8 @@ impl World {
                 piece: piece(t)?,
             },
             ("kill", Aim::At(to)) => Command::Attack { organization, to },
-            // As a player's Attack on it: after an enemy regiment, onto an
-            // enemy building, and to anything else.
+            // As a player's Attack on it: after an enemy, and onto anything
+            // else.
             ("kill", Aim::On(t)) => {
                 let piece = piece(t)?;
                 // A unit is the target itself, not its regiment.
@@ -293,24 +276,14 @@ impl World {
                     Thing::Unit(u) => Some(u),
                     _ => None,
                 };
-                let attackable =
-                    self.hostile(organization, piece) && self.can_attack_thing(organization, t);
-                match (piece, attackable) {
-                    // What has only bombarding weapons bombards instead.
-                    (_, true) if self.only_bombards(organization) => Command::Bombard {
-                        organization,
-                        target: Shelled::Thing(piece),
-                    },
-                    (Piece::Organization(enemy), true) => Command::Pursue {
-                        organization,
-                        enemy,
-                        unit,
-                    },
-                    (Piece::Building(b), true) => Command::Attack {
-                        organization,
-                        to: self.buildings[b].position,
-                    },
-                    (_, false) => Command::MoveOnto {
+                let pursue = Command::Pursue {
+                    organization,
+                    enemy: piece,
+                    unit,
+                };
+                match self.check(self.organizations[organization].owner, &pursue) {
+                    Ok(()) => pursue,
+                    Err(_) => Command::MoveOnto {
                         organization,
                         piece,
                     },
@@ -613,7 +586,10 @@ mod tests {
     fn killing_a_unit_goes_after_that_unit_not_its_regiment() {
         let mut w = odds();
         assert!(w.order_by_trigger(Thing::Organization(0), "kill", Aim::On(Thing::Unit(2))));
-        assert_eq!(w.organizations[0].order, Order::Pursue(1));
+        assert_eq!(
+            w.organizations[0].order,
+            Order::Pursue(crate::Piece::Organization(1))
+        );
         assert_eq!(w.organizations[0].quarry, Some(2));
         w.plan_pending();
         assert!(near(w.organizations[0].position, [30.0, 35.0]));
@@ -669,15 +645,6 @@ mod tests {
         let mut w = World::from_organizations(at_war(), pathing, &[ours, theirs]);
         w.rules.engage_reaction = 0.0;
         w
-    }
-
-    /// A bombarding weapon reaching `range`.
-    fn mortar(range: f32) -> tgmap::Weapon {
-        tgmap::Weapon {
-            bombard: true,
-            area: 2.0,
-            ..rifle(range, 10.0)
-        }
     }
 
     #[test]

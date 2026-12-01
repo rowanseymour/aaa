@@ -107,10 +107,11 @@ impl BuildingButtons<'_> {
 }
 
 /// Which of [`ORDERS`] the selection has: packed buildings move, stop and,
-/// one at a time, unpack; organizations of them can also retreat and
-/// guard; anything else has the rest. What's unpacking has none, and with
-/// several selected an order shows while any of the rest has it, but those
-/// the data offers only to one thing selected alone. What isn't attached
+/// one at a time, unpack; organizations of them can also retreat; anything
+/// else has the rest. Move is for what moves, and Guard for regiments that
+/// do. What's unpacking has none, and with several selected an order shows
+/// while any of the rest has it, but Guard only while all of them have it
+/// and those the data offers only to one thing selected alone. What isn't attached
 /// to an HQ can be disbanded; what is can detach from it instead, and
 /// while it fights Disband is greyed. What isn't engaged can attach to an
 /// HQ while some HQ of its side takes its kind, and where the game has
@@ -146,7 +147,6 @@ pub(crate) fn offered(
     let builds = builder(sim, selected).is_some();
     let repairs = selected.iter().any(|&r| repairs(sim, r));
     let bombards = selected.iter().any(|&r| sim.bombards_at_all(r));
-    // What has only bombarding weapons has no Attack.
     let attacks = selected.iter().any(|&r| !sim.only_bombards(r));
     let mut out = ORDERS.map(|(ids, _)| match ids {
         control_groups::ENABLE => behavior == Some(false),
@@ -161,7 +161,9 @@ pub(crate) fn offered(
         "bombard" => bombards,
         "hq_attach" => attachable,
         "hq_detach" => any(&|r| r.hq.is_some()),
-        "retreat" | "guard" => !all_packed || !lone,
+        "move" => selected.iter().any(|&r| sim.moves(r)),
+        "guard" => selected.iter().all(|&r| sim.guards(r)),
+        "retreat" => !all_packed || !lone,
         "disband" => any(&|r| r.hq.is_none()),
         "attach" | "detach" => led,
         _ => true,
@@ -861,6 +863,30 @@ mod tests {
         assert!(offered(&w, None, &[0], has, None)[i("disband")]);
         // The rest show for the two as before.
         assert!(offered(&w, None, &[0, 1], has, None)[i("move")]);
+    }
+
+    #[test]
+    fn guard_is_offered_with_move_to_regiments_that_move_all_of_them() {
+        let mut w = crate::orders::testing::fresh();
+        w.organizations[1].owner = 1;
+        let has = |w: &tgsim::World, selected: &[usize], id: &str| {
+            let i = ORDERS.iter().position(|(o, _)| *o == id).unwrap();
+            offered(w, Some(1), selected, GameHas::default(), None)[i]
+        };
+        assert!(has(&w, &[0, 1], "guard") && has(&w, &[0, 1], "move"));
+        // A lone unit moves but has no Guard, and with it selected neither
+        // do the others.
+        let u = w.organizations[1].units[0];
+        w.organizations[1].template = w.units[u].template.clone();
+        assert!(has(&w, &[1], "move") && !has(&w, &[1], "guard"));
+        assert!(!has(&w, &[0, 1], "guard"));
+        // Neither for a regiment of fixed things, nor while it's Exhausted.
+        let v = w.organizations[0].units[0];
+        w.units[v].speed_max = 0.0;
+        assert!(!has(&w, &[0], "move") && !has(&w, &[0], "guard"));
+        w.units[v].speed_max = 2.0;
+        w.organizations[0].mind = tgsim::Mind::Exhausted;
+        assert!(!has(&w, &[0], "move") && !has(&w, &[0], "guard"));
     }
 
     #[test]
