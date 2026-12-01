@@ -2023,6 +2023,26 @@ mod tests {
     }
 
     #[test]
+    fn a_unit_with_a_turret_that_cant_turn_faces_its_target_within_the_arc() {
+        // Never turning but aiming anywhere, it's the man that turns.
+        let mut w = taking_places(Some((0.0, 0.0)));
+        w.organizations[0].combat = None;
+        w.units[0].facing = [1.0, 0.0];
+        run_until(&mut w, 1.0, |w| w.units[1].health == 90.0);
+        assert!(near(w.units[0].facing, [0.0, 1.0]));
+        // Sweeping nothing, it aims only along its start from where the
+        // man faces as he stands.
+        let mut w = taking_places(Some((90.0, 0.0)));
+        w.organizations[0].combat = None;
+        w.units[0].fighter.as_mut().unwrap().turrets[0].sweep = 0.0;
+        w.units[0].facing = [1.0, 0.0];
+        run(&mut w, 2.0);
+        assert_eq!(w.units[1].health, 100.0);
+        w.units[0].facing = [0.0, 1.0];
+        run_until(&mut w, 1.0, |w| w.units[1].health == 90.0);
+    }
+
+    #[test]
     fn weapons_hold_fire_on_friends_what_they_exclude_and_what_is_out_of_range() {
         let mut tank = soldier(vec![rifle(12.0, 30.0)]);
         tank.flags = vec![Id::from("tank")];
