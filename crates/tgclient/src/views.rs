@@ -625,18 +625,25 @@ pub(crate) fn show_units(
 /// Draws the dead and destroyed with their death models, those that have
 /// one, from the moment they die; a building under the fog stays as it was
 /// last seen.
+#[allow(clippy::type_complexity)]
 pub(crate) fn show_wrecks(
+    mut commands: Commands,
     sim: Res<Sim>,
     fog: Res<fog::Fog>,
+    mut drawn: ResMut<Drawn>,
+    mut assets: MapAssets,
     mut wrecks: Query<(
+        Entity,
         &mut tgrender::models::Wreck,
+        &MapObject,
         &Children,
         Option<&UnitView>,
         Option<&BuildingView>,
     )>,
     mut visibilities: Query<&mut Visibility, Without<tgrender::models::Wreck>>,
 ) {
-    for (mut wreck, children, unit, building) in &mut wrecks {
+    let mut models = assets.models();
+    for (root, mut wreck, object, children, unit, building) in &mut wrecks {
         let dead = match (unit, building) {
             (Some(view), _) => sim.0.units[view.unit].died.is_some(),
             (None, Some(view)) if fog.building(view.building) == fog::Look::Shown => {
@@ -644,7 +651,16 @@ pub(crate) fn show_wrecks(
             }
             _ => continue,
         };
-        tgrender::models::show_wreck(&mut wreck, children, dead, &mut visibilities);
+        drawn.0.show_wreck(
+            &mut commands,
+            &mut models,
+            root,
+            &object.0,
+            &mut wreck,
+            children,
+            dead,
+            &mut visibilities,
+        );
     }
 }
 
@@ -688,21 +704,6 @@ pub(crate) fn show_buildings(
             continue;
         }
         let building = &sim.0.buildings[view.building];
-        // What's in the air is drawn with its delivery.
-        if building.descent.is_some() {
-            visibility.set_if_neq(Visibility::Hidden);
-            continue;
-        }
-        // One that came down somewhere other than where it was let go.
-        let [x, y] = building.position;
-        let here = world(x, y, view.placed.y);
-        if here != view.placed {
-            let height = loaded
-                .map
-                .ground
-                .stand_at(Footing::Ground, building.position);
-            view.placed = world(x, y, height);
-        }
         if let (State::Destroyed(fell), false) = (building.state, view.destroyed) {
             view.destroyed = true;
             // Not for one that fell out of sight, first seen fallen now.
@@ -717,6 +718,21 @@ pub(crate) fn show_buildings(
                     owner,
                 );
             }
+        }
+        // What's in the air is drawn with its delivery.
+        if building.descent.is_some() {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        }
+        // One that came down somewhere other than where it was let go.
+        let [x, y] = building.position;
+        let here = world(x, y, view.placed.y);
+        if here != view.placed {
+            let height = loaded
+                .map
+                .ground
+                .stand_at(Footing::Ground, building.position);
+            view.placed = world(x, y, height);
         }
         if let Some(remains) = sim.0.building_remains(view.building) {
             match sunk(remains, sim.0.ticks, fixed.overstep_fraction()) {
