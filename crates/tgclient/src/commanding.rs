@@ -237,8 +237,10 @@ pub(crate) fn queuing(keys: &ButtonInput<KeyCode>) -> bool {
 /// Right click sends the selected organizations where it points, each keeping
 /// its place relative to the rest, or after the enemy organization it's on,
 /// those that can't fight it going there instead; with Shift or Ctrl held,
-/// after what they've been told already. With a building that
-/// commissions selected, it sets its rally point there.
+/// after what they've been told already. On the ground, the move waits for
+/// the button to be let go, facing along any drag ([`crate::facing`]).
+/// With a building that commissions selected, it sets its rally point
+/// there.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn command(
     (buttons, keys): (Res<ButtonInput<MouseButton>>, Res<ButtonInput<KeyCode>>),
@@ -250,7 +252,10 @@ pub(crate) fn command(
     sim: Res<Sim>,
     mut orders: ResMut<Orders>,
     (selected, chosen): (Res<Selected>, Res<SelectedBuilding>),
-    groups: Res<control_groups::ControlGroups>,
+    (groups, mut dragging): (
+        Res<control_groups::ControlGroups>,
+        ResMut<crate::facing::Dragging>,
+    ),
     time: Res<Time>,
     mut sounds: ResMut<sound::Sounds>,
 ) {
@@ -278,6 +283,15 @@ pub(crate) fn command(
         }
         return;
     }
+    if *focus == Focus::Nothing {
+        dragging.0 = Some(crate::facing::Drag {
+            button: MouseButton::Right,
+            at: point,
+            aim: actions::Aim::Move,
+            given: selected.0.clone(),
+        });
+        return;
+    }
     acknowledge(&sim.0, &mut sounds, &time, player, &selected.0);
     orders.queue(queuing(&keys));
     groups.gather(&mut orders, player, &selected.0);
@@ -300,7 +314,7 @@ pub(crate) fn command(
             &mut orders,
             player,
             &moving,
-            point,
+            (point, None),
             together,
             ground.size(),
         );
@@ -327,7 +341,7 @@ pub(crate) fn command(
         &mut orders,
         player,
         &moving,
-        point,
+        (point, None),
         (actions::Aim::Move, looks.together(actions::Aim::Move)),
         ground.size(),
     );
@@ -450,13 +464,14 @@ pub(crate) fn spread(
 
 /// Gives organizations an order at a point, each keeping its place relative to
 /// the rest within a map `size` across, unless they all go `together` to
-/// the point itself, as a group's do.
+/// the point itself, as a group's do; a move or guard turns to `facing`
+/// once there.
 pub(crate) fn send(
     sim: &World,
     orders: &mut Orders,
     player: u32,
     organizations: &[usize],
-    [px, py]: [f32; 2],
+    ([px, py], facing): ([f32; 2], Option<[f32; 2]>),
     (aim, together): (actions::Aim, bool),
     size: f32,
 ) {
@@ -469,14 +484,22 @@ pub(crate) fn send(
     };
     for (&organization, to) in organizations.iter().zip(targets) {
         let command = match aim {
-            actions::Aim::Move => tgsim::Command::Move { organization, to },
+            actions::Aim::Move => tgsim::Command::Move {
+                organization,
+                to,
+                facing,
+            },
             actions::Aim::Attack => tgsim::Command::Attack { organization, to },
             actions::Aim::Bombard => tgsim::Command::Bombard {
                 organization,
                 target: tgsim::Shelled::Place(to),
             },
             actions::Aim::Run => tgsim::Command::Run { organization, to },
-            actions::Aim::Guard => tgsim::Command::Guard { organization, to },
+            actions::Aim::Guard => tgsim::Command::Guard {
+                organization,
+                to,
+                facing,
+            },
             actions::Aim::Explore => tgsim::Command::Explore { organization, to },
             actions::Aim::Unpack => tgsim::Command::Unpack {
                 organization,

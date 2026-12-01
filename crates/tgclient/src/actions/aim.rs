@@ -189,7 +189,7 @@ pub fn aim(
     (looks, menus): (Res<crate::waypoints::Looks>, Res<Looks>),
     sim: Res<Sim>,
     mut orders: ResMut<Orders>,
-    mut page: ResMut<Page>,
+    (mut page, mut dragging): (ResMut<Page>, ResMut<crate::facing::Dragging>),
     time: Res<Time>,
     mut sounds: ResMut<crate::sound::Sounds>,
     (mut refused, mut failed): (MessageWriter<Refused>, MessageWriter<Failed>),
@@ -286,6 +286,19 @@ pub fn aim(
         Page::Aiming(aim) => {
             let focus = clicked(&giving, &pointer, &scenery, fog.as_deref(), *focus, at);
             let given = aimed_for.given(&selected.0);
+            // On the ground, a move or guard waits for the button to be
+            // let go, facing along any drag.
+            if let (true, crate::Focus::Nothing, Pointing::Ground(at)) =
+                (crate::facing::takes_facing(aim), focus, at)
+            {
+                dragging.0 = Some(crate::facing::Drag {
+                    button: MouseButton::Left,
+                    at,
+                    aim,
+                    given,
+                });
+                return;
+            }
             giving.orders.queue(crate::commanding::queuing(&keys));
             groups.gather(giving.orders, player, &given);
             giving.order(aim, &given, focus, at)
@@ -395,7 +408,7 @@ impl Giving<'_, '_> {
             self.orders,
             self.player,
             given,
-            point,
+            (point, None),
             together,
             self.size,
         );

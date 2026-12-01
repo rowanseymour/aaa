@@ -1185,10 +1185,16 @@ impl From<NotYours> for Refused {
 /// ever grow, so the same in every copy.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Command {
-    /// Sends an organization to `to`, turned to face the way it's going, each
-    /// member making for its place in the formation there. An engaged
+    /// Sends an organization to `to`, turned to face the way it's going, or
+    /// once there `facing`, the way the order was dragged out, each member
+    /// making for its place in the formation there. An engaged
     /// organization only sets off once it's done.
-    Move { organization: usize, to: [f32; 2] },
+    Move {
+        organization: usize,
+        to: [f32; 2],
+        #[serde(default)]
+        facing: Option<[f32; 2]>,
+    },
     /// As [`Command::Move`], but in its combat formation and taking on
     /// every enemy that comes within its control range on the way.
     Attack { organization: usize, to: [f32; 2] },
@@ -1208,8 +1214,14 @@ pub enum Command {
     },
     /// Posts an organization at `to`, which it goes to as on [`Command::Move`]
     /// and comes back to after every fight, until it's given another
-    /// order. Resting there it's as [`Organization::guarding`] has it.
-    Guard { organization: usize, to: [f32; 2] },
+    /// order, facing `facing` there if the order was dragged out one.
+    /// Resting there it's as [`Organization::guarding`] has it.
+    Guard {
+        organization: usize,
+        to: [f32; 2],
+        #[serde(default)]
+        facing: Option<[f32; 2]>,
+    },
     /// As [`Command::Guard`], but posted beside `piece`, following it and
     /// going after the enemy organizations fighting it, until it's gone.
     /// Refused for the organization itself, or what's already gone.
@@ -2165,7 +2177,15 @@ mod tests {
         let to = [40.0, 40.0];
         let given = (0..b.organizations.len()).any(|organization| {
             let owner = b.organizations[organization].owner;
-            b.apply(owner, Command::Move { organization, to }).is_ok()
+            b.apply(
+                owner,
+                Command::Move {
+                    organization,
+                    to,
+                    facing: None,
+                },
+            )
+            .is_ok()
         });
         assert!(given);
         assert_ne!(a.hash(), b.hash());
@@ -2250,7 +2270,7 @@ mod tests {
         let played = format!("{}\n{}", snapshot(&battle), snapshot(&towing));
         assert_eq!(
             fingerprint(&[&battle, &towing]),
-            0x040a_7cad_e832_47d2,
+            0xe4dd_560e_e497_5d33,
             "{played}"
         );
     }

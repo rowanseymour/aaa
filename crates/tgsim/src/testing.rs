@@ -87,8 +87,15 @@ pub(crate) fn organization(
 
 /// Has `player` move the organization at `organization` to `to`.
 pub(crate) fn move_to(w: &mut World, player: u32, organization: usize, to: [f32; 2]) {
-    w.apply(player, crate::Command::Move { organization, to })
-        .unwrap();
+    w.apply(
+        player,
+        crate::Command::Move {
+            organization,
+            to,
+            facing: None,
+        },
+    )
+    .unwrap();
 }
 
 /// Players 1 and 2 at war on open ground 40 across, with nothing on it.
