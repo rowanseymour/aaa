@@ -70,10 +70,11 @@ fn trimmed(mut values: Vec<f32>, discard: f32) -> f32 {
 }
 
 /// The combat value of something with `profile`'s figures and what
-/// `boost` adds to them.
+/// `boost` adds to them, which `holds` the properties it says it does.
 pub(crate) fn combat_value(
     profile: &CombatProfile,
     boost: &CombatEffect,
+    holds: &dyn Fn(&Id) -> bool,
     rules: &CombatValueRules,
     means: &CombatMeans,
 ) -> f32 {
@@ -82,6 +83,7 @@ pub(crate) fn combat_value(
     let movement = match profile.speed {
         None => FIXED_MOVEMENT,
         Some(speed) => {
+            let speed = speed * (1.0 + boost.speed).max(MULTIPLY_FLOOR);
             let m = 1.0 + (speed / means.speed - 1.0) * rules.movement_weight;
             match m > 0.0 {
                 true => m,
@@ -122,7 +124,11 @@ pub(crate) fn combat_value(
         let defense_factor = 1.0 + (ratio - 1.0) * weight;
         defense_factor * offense_factor * movement
     };
-    let counted = profile.abilities.iter().filter(|a| !a.ignored);
+    // What it can't use yet counts for nothing.
+    let usable = |a: &&CombatAbility| a.requires.iter().all(holds);
+    let counted = (profile.abilities.iter())
+        .filter(|a| !a.ignored)
+        .filter(usable);
     let best = counted.map(value).fold(0.0, f32::max);
     best.max(0.0)
 }
@@ -134,23 +140,36 @@ pub(crate) const MULTIPLY_FLOOR: f32 = 0.05;
 const FIXED_MOVEMENT: f32 = 0.8;
 
 impl World {
-    fn value_of(&self, template: &Id, boost: &CombatEffect) -> f32 {
+    fn value_of(&self, template: &Id, boost: &CombatEffect, holds: &dyn Fn(&Id) -> bool) -> f32 {
         let rules = &self.rules;
+        let (value_rules, means) = (&rules.combat_value_rules, &rules.combat_means);
         match rules.combat_profiles.get(template) {
-            Some(p) => combat_value(p, boost, &rules.combat_value_rules, &rules.combat_means),
+            Some(p) => combat_value(p, boost, holds, value_rules, means),
             None => 0.0,
         }
     }
 
-    /// A template's own combat value, with nothing added to it.
+    /// A template's own combat value, with nothing added to it and only
+    /// its own properties held.
     pub fn template_value(&self, template: &Id) -> f32 {
-        self.value_of(template, &CombatEffect::default())
+        let holds = |p: &Id| self.qualifies(template, std::slice::from_ref(p));
+        self.value_of(template, &CombatEffect::default(), &holds)
+    }
+
+    /// What a template is worth to `player`'s side: as
+    /// [`template_value`](Self::template_value), with the side's
+    /// technologies held too.
+    pub fn side_template_value(&self, player: u32, template: &Id) -> f32 {
+        let holds =
+            |p: &Id| self.qualifies(template, std::slice::from_ref(p)) || self.holds(player, p);
+        self.value_of(template, &CombatEffect::default(), &holds)
     }
 
     /// The unit at `u`'s combat value, with what its properties add.
     pub fn unit_value(&self, u: usize) -> f32 {
         let boost = self.boost(u);
-        self.value_of(&self.units[u].template, &boost)
+        let holds = |p: &Id| self.unit_holds(u, p);
+        self.value_of(&self.units[u].template, &boost, &holds)
     }
 
     /// A target's own combat value.
@@ -158,8 +177,14 @@ impl World {
         match t {
             Target::Unit(u) => self.unit_value(u),
             Target::Building(b) => {
+                let building = &self.buildings[b];
                 let boost = self.building_boost(b);
-                self.value_of(&self.buildings[b].template, &boost)
+                let holds = |p: &Id| {
+                    self.qualifies(&building.template, std::slice::from_ref(p))
+                        || self.holds(building.owner, p)
+                        || building.properties.iter().any(|h| &h.property == p)
+                };
+                self.value_of(&building.template, &boost, &holds)
             }
         }
     }
@@ -171,7 +196,10 @@ impl World {
         (self.organizations[r].units.iter())
             .map(|&u| match present(u) {
                 true => self.unit_value(u),
-                false => self.template_value(&self.units[u].template),
+                false => {
+                    let owner = self.organizations[r].owner;
+                    self.side_template_value(owner, &self.units[u].template)
+                }
             })
             .sum()
     }
@@ -181,7 +209,10 @@ impl World {
     pub(crate) fn piece_value(&self, p: Piece) -> f32 {
         match p {
             Piece::Organization(r) => self.full_value(r),
-            Piece::Building(b) => self.template_value(&self.buildings[b].template),
+            Piece::Building(b) => {
+                let building = &self.buildings[b];
+                self.side_template_value(building.owner, &building.template)
+            }
         }
     }
 }
@@ -225,6 +256,7 @@ mod tests {
                 ignored: false,
                 projectile: false,
                 bombard: false,
+                requires: Vec::new(),
             }],
         }
     }
@@ -239,7 +271,7 @@ mod tests {
         // attack is an entry of its own.
         profiles.insert("unarmed".into(), rifleman(0.0));
         let mut twice = rifleman(10.0);
-        twice.abilities.push(twice.abilities[0]);
+        twice.abilities.push(twice.abilities[0].clone());
         twice.abilities[1].ignored = true;
         profiles.insert("twice".into(), twice);
         // Unmoving ones, those with no abilities and heroes count for
@@ -271,7 +303,7 @@ mod tests {
         };
         let rules = rules();
         let value = |profile: &CombatProfile, boost: &CombatEffect| {
-            combat_value(profile, boost, &rules, &means)
+            combat_value(profile, boost, &|_| true, &rules, &means)
         };
         let plain = rifleman(10.0);
         let none = CombatEffect::default();
@@ -313,7 +345,10 @@ mod tests {
         // An attack doing 9 more than defense every 2 seconds at range 12.
         let offense = 9.0 / 2.0 * libm::powf(12.0, 0.15);
         let factor = 9.0 + (offense - 9.0) * 0.5;
-        let average = combat_value(&rifleman(10.0), &none, &rules, &means);
+        let value = |profile: &CombatProfile, boost: &CombatEffect| {
+            combat_value(profile, boost, &|_| true, &rules, &means)
+        };
+        let average = value(&rifleman(10.0), &none);
         assert!((average - factor).abs() < 1e-4, "{average}");
         // More attack and defense and health are worth more.
         let boost = CombatEffect {
@@ -322,16 +357,74 @@ mod tests {
             health: 0.05,
             ..Default::default()
         };
-        let regular = combat_value(&rifleman(10.0), &boost, &rules, &means);
+        let regular = value(&rifleman(10.0), &boost);
         assert!(regular > average);
         // Standing still is worth 0.8 of moving at the mean speed.
         let mut fixed = rifleman(10.0);
         fixed.speed = None;
-        let fixed = combat_value(&fixed, &none, &rules, &means);
+        let fixed = value(&fixed, &none);
         assert!((fixed - average * 0.8).abs() < 1e-4);
         // Nothing to do is worth nothing.
         let mut idle = rifleman(10.0);
         idle.abilities[0].ignored = true;
-        assert_eq!(combat_value(&idle, &none, &rules, &means), 0.0);
+        assert_eq!(value(&idle, &none), 0.0);
+    }
+
+    #[test]
+    fn faster_is_worth_more_and_locked_abilities_nothing() {
+        let means = CombatMeans {
+            attack: 10.0,
+            defense: 1.0,
+            speed: 2.0,
+            health: 100.0,
+        };
+        let rules = rules();
+        let none = CombatEffect::default();
+        let value = |profile: &CombatProfile, boost: &CombatEffect, holds: &dyn Fn(&Id) -> bool| {
+            combat_value(profile, boost, holds, &rules, &means)
+        };
+        let all = |_: &Id| true;
+        let plain = value(&rifleman(10.0), &none, &all);
+        // Half as fast again is a tenth more, at a movement weight of 0.2.
+        let faster = CombatEffect {
+            speed: 0.5,
+            ..Default::default()
+        };
+        let quick = value(&rifleman(10.0), &faster, &all);
+        assert!((quick - plain * 1.1).abs() < 1e-4, "{quick} {plain}");
+        // A grenade needing what it hasn't researched doesn't count.
+        let mut grenadier = rifleman(10.0);
+        let mut grenade = grenadier.abilities[0].clone();
+        (grenade.damage, grenade.requires) = (50.0, vec![Id::from("tech_rifle_grenade")]);
+        grenadier.abilities.push(grenade);
+        assert_eq!(value(&grenadier, &none, &|_| false), plain);
+        assert!(value(&grenadier, &none, &all) > plain);
+    }
+    #[test]
+    fn locked_abilities_count_once_the_side_or_the_building_holds_them() {
+        use crate::testing::{building, rate, siege};
+        let mut w = siege(&[building(20, 2, [10.0, 25.0])]);
+        rate(&mut w, "house", 10.0);
+        let plain = w.template_value(&Id::from("house"));
+        let profile = w.rules.combat_profiles.get_mut(&Id::from("house")).unwrap();
+        let mut gun = profile.abilities[0].clone();
+        (gun.damage, gun.requires) = (50.0, vec![Id::from("heavy_guns")]);
+        profile.abilities.push(gun);
+        let house = Target::Building(0);
+        assert_eq!(w.target_value(house), plain);
+        assert_eq!(w.side_template_value(2, &Id::from("house")), plain);
+        // Researched by its side.
+        w.grant(2, Id::from("heavy_guns"));
+        assert!(w.target_value(house) > plain);
+        assert!(w.side_template_value(2, &Id::from("house")) > plain);
+        assert_eq!(w.template_value(&Id::from("house")), plain);
+        // Or held by the building for a time.
+        w.technologies.clear();
+        w.buildings[0].properties.push(crate::Held {
+            property: Id::from("heavy_guns"),
+            until: u64::MAX,
+            by: None,
+        });
+        assert!(w.target_value(house) > plain);
     }
 }

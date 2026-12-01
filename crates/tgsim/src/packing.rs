@@ -716,6 +716,25 @@ mod tests {
     }
 
     #[test]
+    fn a_building_unpacked_from_a_regiment_hits_with_its_easing_efficiency() {
+        let mut w = headquarters();
+        let mut c = convoy();
+        c.owner = 1;
+        c.renumber(30);
+        c.place([30.0, 30.0], [0.0, 1.0]);
+        let r = w.add_organization(&c);
+        w.apply(1, unpack(r, [30.0, 40.0])).unwrap();
+        run(&mut w, 13.0);
+        let depot = crate::Target::Building(w.organizations[r].unpacked_into.unwrap());
+        w.organizations[r].efficiency = 0.4;
+        assert_eq!(w.efficiency(Some(depot)), 0.4);
+        // Still a member, so the regiment's goes on rising to full.
+        run(&mut w, 2.0);
+        let e = w.efficiency(Some(depot));
+        assert!(e > 0.4 && e == w.organizations[r].efficiency, "{e}");
+    }
+
+    #[test]
     fn captured_buildings_pack_into_trucks_for_their_new_owner() {
         let mut w = headquarters();
         w.rules.packing.insert("depot".into(), packs());
