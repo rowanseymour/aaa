@@ -236,7 +236,7 @@ impl Grounds<'_> {
         let mut notes = Vec::new();
         // A greyed technology's tooltip says only what it wants.
         let mut only = None;
-        let look = look_of(entry, sim, looks, building, &builds);
+        let look = look_of(entry, sim, looks, self.selected, building, &builds);
         let name = match entry {
             Entry::Ally(n) => self.ally_names.get(n).map_or("", String::as_str),
             _ => look.name.as_str(),

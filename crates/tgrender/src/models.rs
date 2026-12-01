@@ -247,11 +247,11 @@ struct TextureMotion {
 }
 
 impl TextureMotion {
-    /// Where the texture lies at `t`.
-    fn at(&self, t: f32) -> TexturePlacement {
+    /// Where the texture lies at `t`, read with `phase` as [`key_time`].
+    fn at(&self, t: f32, phase: Option<f32>) -> TexturePlacement {
         let mut p = self.rest;
         for (c, change, keys) in &self.changes {
-            let Some(v) = keys.sample(c.key_time(t)) else {
+            let Some(v) = keys.sample(key_time(c, t, phase)) else {
                 continue;
             };
             match change {
@@ -334,9 +334,9 @@ impl Animation {
         self.fade.is_some() || self.texture.is_some()
     }
 
-    fn transform(&self, t: f32) -> Transform {
+    fn transform(&self, t: f32, phase: Option<f32>) -> Transform {
         let placed = self.motion.iter().fold(nif::Transform::IDENTITY, |at, m| {
-            let own = m.keys.apply(&m.base, m.controller.key_time(t));
+            let own = m.keys.apply(&m.base, key_time(&m.controller, t, phase));
             at.then(&m.above).then(&own)
         });
         bevy_transform(&placed)
@@ -352,6 +352,8 @@ pub struct Animated {
     time: f32,
     /// Seconds of animation per second played.
     rate: f32,
+    /// Replaces its controllers' own phases, as [`key_time`] takes it.
+    phase: Option<f32>,
     material: PartMaterial,
 }
 
@@ -361,19 +363,23 @@ impl Animated {
             animation,
             time: offset,
             rate: 1.0,
+            phase: None,
             material,
         }
     }
 
-    /// One played at `rate` seconds of animation per second, from `offset`.
+    /// One played at `rate` seconds of animation per second, from `offset`,
+    /// its keys read with `phase` as [`key_time`].
     pub(crate) fn at_rate(
         animation: Arc<Animation>,
         offset: f32,
         rate: f32,
+        phase: Option<f32>,
         material: PartMaterial,
     ) -> Self {
         Animated {
             rate,
+            phase,
             ..Animated::new(animation, offset, material)
         }
     }
@@ -386,18 +392,18 @@ impl Animated {
     /// Paints its part at its time, and gives the part's transform then if
     /// it moves.
     pub(crate) fn pose(&self, materials: &mut PartMaterials) -> Option<Transform> {
-        let t = self.time;
-        let moved = (!self.animation.motion.is_empty()).then(|| self.animation.transform(t));
+        let (t, phase) = (self.time, self.phase);
+        let moved = (!self.animation.motion.is_empty()).then(|| self.animation.transform(t, phase));
         let alpha = self
             .animation
             .fade
             .as_ref()
-            .and_then(|(c, keys)| keys.sample(c.key_time(t)));
+            .and_then(|(c, keys)| keys.sample(key_time(c, t, phase)));
         let uv = self
             .animation
             .texture
             .as_ref()
-            .map(|m| uv_transform(&m.at(t)));
+            .map(|m| uv_transform(&m.at(t, phase)));
         if alpha.is_none() && uv.is_none() {
             return moved;
         }
@@ -427,31 +433,47 @@ pub fn animate(
     }
 }
 
-/// Plays a model, as spawned under the entity this is on, at this many
-/// seconds of its animation per second, as an effect stretched or squeezed
-/// to a duration is.
+/// Times a newly spawned effect's model by the game clock, as
+/// [effects](../../../docs/spec/effects.toml#effect-clock) has it: each of its
+/// animations reads its keys at its own speed × `rate` × the game clock,
+/// less `made`.
 #[derive(Component, Clone, Copy)]
-pub struct Rate(pub f32);
+pub struct EffectClock {
+    /// Seconds of its animation per second played, as an effect stretched
+    /// or squeezed to a duration is.
+    pub rate: f32,
+    /// The game clock, in seconds since the match began, when it was made.
+    pub made: f32,
+}
 
-/// Sets the pace of the animations and particle systems under a newly
-/// [`Rate`]d model.
+/// The time in `c`'s keys at `t` seconds of playing, with `phase` in place
+/// of its own if given.
+pub(crate) fn key_time(c: &Controller, t: f32, phase: Option<f32>) -> f32 {
+    c.key_time_from(t, phase.unwrap_or(c.phase))
+}
+
+/// Sets the clocks of the animations and particle systems under a newly
+/// spawned effect's model by its [`EffectClock`]. Each played from 0, so
+/// starting it at `rate` × `made` puts it at `rate` × the game clock.
 pub fn pace(
-    rated: Query<(Entity, &Rate), Added<Rate>>,
+    clocked: Query<(Entity, &EffectClock), Added<EffectClock>>,
     children: Query<&Children>,
     mut animated: Query<&mut Animated>,
     mut rigs: Query<&mut crate::rig::Playing>,
     mut systems: Query<&mut particles::Particles>,
 ) {
-    for (root, &Rate(rate)) in &rated {
+    for (root, &EffectClock { rate, made }) in &clocked {
+        let (start, phase) = (rate * made, Some(-made));
         for e in std::iter::once(root).chain(children.iter_descendants(root)) {
             if let Ok(mut a) = animated.get_mut(e) {
-                a.rate = rate;
+                (a.rate, a.phase) = (rate, phase);
+                a.time += start;
             }
             if let Ok(mut p) = rigs.get_mut(e) {
-                p.rate = rate;
+                p.set_clock(rate, start, phase);
             }
             if let Ok(mut s) = systems.get_mut(e) {
-                s.rate = rate;
+                s.set_clock(rate, start, phase);
             }
         }
     }
@@ -575,7 +597,7 @@ struct LookPlays<'a> {
 /// How an effect's model plays.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EffectTiming {
-    /// Seconds until the last of its keys has passed.
+    /// The model's length ([models](../../../docs/spec/models.toml#model-length)).
     pub length: f32,
     /// Some of it plays over and over rather than holding its end.
     pub loops: bool,
@@ -590,11 +612,8 @@ impl EffectTiming {
             let Object::Controller(c) = object else {
                 continue;
             };
-            if c.stop <= c.start || c.frequency <= 0.0 {
-                continue;
-            }
-            let loops = c.cycle() != nif::Cycle::Clamp;
-            let length = (c.stop - c.phase) / c.frequency;
+            let loops = c.stop > c.start && c.cycle() != nif::Cycle::Clamp;
+            let length = c.stop;
             let t = out.get_or_insert(EffectTiming {
                 length: 0.0,
                 loops: false,
@@ -1020,7 +1039,7 @@ impl Models {
                 part.draw(&mut child, &material);
                 if let Some(animation) = part.animation {
                     child.insert((
-                        animation.transform(offset),
+                        animation.transform(offset, None),
                         Animated::new(animation, offset, material),
                     ));
                 }
@@ -1102,15 +1121,15 @@ impl Models {
         // Each look's clips under its name, so they can't be taken for
         // another's.
         let in_looks = looks.iter().flat_map(|(look, l)| {
-            let kfs = (l
+            let clips = (l
                 .idle
                 .into_iter()
                 .chain(l.moving)
                 .chain(l.once.iter().copied()))
-            .map(|a| a.kf.clone());
-            std::iter::once(format!("look {look}")).chain(kfs)
+            .map(clip_key);
+            std::iter::once(format!("look {look}")).chain(clips)
         });
-        let own = (plays.idle.into_iter().chain(plays.moving).chain(once)).map(|a| a.kf.clone());
+        let own = (plays.idle.into_iter().chain(plays.moving).chain(once)).map(clip_key);
         let key = ModelKey::playing(path, own.chain(in_looks), view);
         if let Some(model) = self.models.get(&key) {
             return model.clone();
@@ -1250,13 +1269,26 @@ fn reflecting(
     copy
 }
 
+/// An animation as a rig plays it: templates sharing a `.kf` can time it
+/// differently or know it by other ids.
+fn clip_key(a: &tgdata::Animation) -> String {
+    let walk = a.walk_distance.map(f32::to_bits);
+    format!(
+        "{:?} {} {} {} {walk:?}",
+        a.kind,
+        a.ids,
+        a.kf,
+        a.length.to_bits()
+    )
+}
+
 /// What a model is loaded once for: the same file is another model when
 /// it plays other clips or finds its textures elsewhere.
 #[derive(PartialEq, Eq, Hash)]
 struct ModelKey {
     path: String,
-    /// The `.kf` files it plays, or none if it plays its own nodes'
-    /// animation.
+    /// The clips it plays, by [`clip_key`], or none if it plays its own
+    /// nodes' animation.
     clips: Option<Vec<String>>,
     lookup: Lookup,
 }
@@ -1319,12 +1351,13 @@ fn selection_box(nif: &Nif, frames: &Frames) -> Option<Vec2> {
     (size.min_element() > 0.0).then_some(size)
 }
 
-/// The first active controller of `kind` in the chain starting at `first`.
+/// The first controller of `kind` in the chain starting at `first`.
 pub(crate) fn controller(nif: &Nif, first: nif::Ref, kind: ControllerKind) -> Option<&Controller> {
     controllers(nif, first).find(|c| c.kind == kind)
 }
 
-/// The active controllers in the chain starting at `first`.
+/// The controllers in the chain starting at `first`, those switched off in
+/// the file too ([models](../../../docs/spec/models.toml#switched-off-animation-plays)).
 pub(crate) fn controllers(nif: &Nif, first: nif::Ref) -> impl Iterator<Item = &Controller> {
     let mut next = first;
     std::iter::from_fn(move || {
@@ -1333,7 +1366,6 @@ pub(crate) fn controllers(nif: &Nif, first: nif::Ref) -> impl Iterator<Item = &C
         Some(c)
     })
     .take(16)
-    .filter(|c| c.active())
 }
 
 /// The keyframes moving the shape at the end of `path`, on it or any
@@ -1458,6 +1490,35 @@ mod tests {
     }
 
     #[test]
+    fn an_effects_clock_counts_its_start_after_its_speed() {
+        // Held at its first key before 0, so the clock reads as it is.
+        let mut c = looping(TextureChange::Turn);
+        (c.frequency, c.phase, c.start, c.stop) = (0.5, 7.0, -1000.0, 1000.0);
+        c.set_cycle(nif::Cycle::Clamp);
+        // Made at 300 s and played 4 s from rate × made: 0.5 × 304 − 300.
+        assert_eq!(key_time(&c, 304.0, Some(-300.0)), -148.0);
+        // At speed 1 it's the time since it was made, whenever that was.
+        c.frequency = 1.0;
+        assert_eq!(key_time(&c, 304.0, Some(-300.0)), 4.0);
+        assert_eq!(key_time(&c, 4.0, None), 11.0, "its own phase otherwise");
+    }
+
+    #[test]
+    fn a_models_length_is_its_latest_end_switched_off_or_not() {
+        let mut slow = looping(TextureChange::Turn);
+        (slow.flags, slow.frequency, slow.stop) = (0x5, 0.25, 1.333);
+        let mut fast = looping(TextureChange::Turn);
+        (fast.frequency, fast.stop) = (4.0, 1.0);
+        let nif = Nif {
+            objects: vec![Object::Controller(slow), Object::Controller(fast)],
+            roots: Vec::new(),
+            incomplete: None,
+        };
+        let timing = EffectTiming::of(&nif).unwrap();
+        assert_eq!((timing.length, timing.loops), (1.333, true));
+    }
+
+    #[test]
     fn textures_turn_and_stretch_about_their_centre() {
         let turned = TexturePlacement {
             turn: std::f32::consts::PI,
@@ -1500,10 +1561,10 @@ mod tests {
                 ),
             ],
         };
-        let p = motion.at(1.0);
+        let p = motion.at(1.0, None);
         assert_eq!(p.offset, [0.0, 0.5]);
         assert_eq!((p.turn, p.scale), (0.5, [1.0, 1.0]));
-        assert_eq!(motion.at(5.0).offset, [0.0, 0.5]);
+        assert_eq!(motion.at(5.0, None).offset, [0.0, 0.5]);
     }
 
     fn scene(name: &str, controller: nif::Ref, transform: nif::Transform) -> nif::SceneObject {
@@ -1597,7 +1658,7 @@ mod tests {
             fade: None,
             texture: None,
         };
-        let at = animation.transform(0.0).translation;
+        let at = animation.transform(0.0, None).translation;
         assert!(at.abs_diff_eq(world(2.0, 9.0, 1.0), 1e-5), "{at}");
         // Unanimated, nothing moves it.
         assert!(super::motion(&nif, &[0], true).is_none());

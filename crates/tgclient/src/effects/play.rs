@@ -7,7 +7,7 @@ use std::f32::consts::TAU;
 use bevy::prelude::*;
 use tgdata::{Decal, Id, Shape, Targets, Vfx, VfxCue};
 use tgrender::camera::RtsCamera;
-use tgrender::models::{Footprint, Rate};
+use tgrender::models::{EffectClock, Footprint};
 use tgrender::space::map_point;
 use tgrender::{MapAssets, MapObject};
 use tgsim::{State, Target, World};
@@ -341,9 +341,10 @@ pub(super) fn play(
         let mut entity = commands.entity(e);
         entity.insert(effect(lasts.map(|s| now + f64::from(s)), discard));
         gate(&mut entity);
-        if let Some(rate) = rate(&vfx, cue, length) {
-            entity.insert(Rate(rate));
-        }
+        entity.insert(EffectClock {
+            rate: rate(&vfx, cue, length).unwrap_or(1.0),
+            made: p.tick as f32 * tgsim::TICK + cue.delay,
+        });
         if attach.is_none()
             && let Some(anchor) = tie(view, None, lasts.is_none())
         {

@@ -262,11 +262,22 @@ impl Presser<'_, '_> {
             Entry::AirAttack => *self.page = Page::AirAttack,
             Entry::AirRecon => *self.page = Page::AirRecon,
             Entry::Escort => {
-                if let Some(b) = self.chosen.0 {
-                    let on = !sim.buildings[b].escort;
-                    let escort = tgsim::Command::Escort { building: b, on };
-                    if let Err(e) = self.orders.give(sim, player, escort) {
-                        debug!("can't set {}'s escort: {e:?}", sim.buildings[b].template);
+                // Each base with an escort group takes what the button
+                // shows: the switch of the building, or of the first such
+                // carrier.
+                let bases = super::air_bases(sim, &self.selected.0, self.chosen.0);
+                let escorts = |&base: &tgsim::Target| {
+                    sim.airfield(base)
+                        .is_some_and(|a| a.group(tgmap::AirJob::Escort).is_some())
+                };
+                let bases: Vec<_> = bases.into_iter().filter(escorts).collect();
+                if let Some(&first) = bases.first() {
+                    let on = !sim.airbase(first).escort;
+                    for base in bases {
+                        let escort = tgsim::Command::Escort { base, on };
+                        if let Err(e) = self.orders.give(sim, player, escort) {
+                            debug!("can't set {base:?}'s escort: {e:?}");
+                        }
                     }
                 }
             }
@@ -572,6 +583,18 @@ pub(super) fn sell_command(building: usize) -> tgsim::Command {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn command_all_shows_for_an_hq_first_and_acts_on_one_alone() {
+        let mut w = crate::orders::testing::with_hq(1);
+        assert_eq!(first_hq(&w, &[], Some(0)), Some(50));
+        assert_eq!(shown_hq(&w, &[], Some(0)), Some(50));
+        // A regiment first isn't an HQ, attached or not.
+        w.apply(1, tgsim::Command::Attach { organization: 0 })
+            .unwrap();
+        assert_eq!(first_hq(&w, &[0, 1], None), None);
+        assert_eq!(shown_hq(&w, &[0, 1], None), None);
+    }
 
     #[test]
     fn buttons_go_by_the_names_the_hotkeys_bind() {

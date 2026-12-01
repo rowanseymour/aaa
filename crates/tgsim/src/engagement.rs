@@ -760,6 +760,7 @@ mod tests {
         let away = Command::Move {
             organization: 1,
             to: [10.0, 80.0],
+            facing: None,
         };
         w.apply(2, away).unwrap();
         let mut chased = false;
@@ -818,6 +819,7 @@ mod tests {
             Command::Move {
                 organization: 0,
                 to: [10.0, 5.0],
+                facing: None,
             },
         )
         .unwrap();

@@ -197,10 +197,16 @@ text = '''Buildings and other placed things are visible when any tile under thei
 id = "remembered-things"
 tags = ["code", "guess"]
 text = '''
-Remembered things: when a thing that a side has explored drops out of its sight, the side keeps a picture of it as last seen, owner included, and shows that under the explored fog. When the side sees the spot again the picture is dropped and the real state shows: a building destroyed or captured meanwhile is then gone or shows its new owner.
+Remembered things: when a thing that a side has explored drops out of its sight, the side keeps a picture of it as last seen, owner included, and shows that under the explored fog. When the side sees the spot again the picture is dropped and the real state shows: a building captured meanwhile shows its new owner, and one destroyed meanwhile shows as it now is, its ruin still sinking if it hasn't finished, else nothing.
 - Pictures are never kept for `invisible` things or dead ones. They're kept for buildings and cities; whether moving units leave one is open.
+- A picture goes with the thing it shows: once a destroyed building's remains have sunk away and it's gone from the map, the side's picture of it goes too, even with the spot still under fog.
 - Indestructible scenery (trees, rocks: `invulnerable`, not `ownable`) shows on any explored ground as it really is.
 '''
+
+[[topic.rule]]
+id = "destroyed-buildings-in-sight"
+tags = ["code"]
+text = '''A destroyed building's remains stay on the map while they rot and sink (how long: [combat](combat.toml)), and are seen like the building: whoever comes within sight of the spot then sees the ruin sinking, whether or not they ever saw the building standing or kept a picture of it.'''
 
 [[topic.rule]]
 id = "revealed-things"
@@ -306,10 +312,5 @@ asked = 2026-11-10
 
 [[open]]
 q = '''Some things lay their sight disc with their remote range in place of their detection range in a special state not identified yet.'''
-by = "analysis"
-asked = 2026-11-10
-
-[[open]]
-q = '''When a remembered building is destroyed, does its picture stay until the spot is seen again, or vanish once the remains are cleared away?'''
 by = "analysis"
 asked = 2026-11-10

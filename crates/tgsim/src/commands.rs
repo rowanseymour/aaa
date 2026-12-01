@@ -7,7 +7,7 @@ use crate::flares::FlareAim;
 use crate::packing::unpack_facing;
 use crate::{
     Building, Command, Commission, NotYours, Notice, Order, Piece, Refused, Work, World, heading,
-    ticks_in, unpack_site,
+    normalised, ticks_in, unpack_site,
 };
 
 impl World {
@@ -127,13 +127,13 @@ impl World {
             Command::CancelConstruction { building } => {
                 self.may_cancel_construction(player, building)
             }
-            Command::AirAttack { building, on, .. } => {
-                self.may_send(player, building, tgmap::AirJob::Offensive, on)
+            Command::AirAttack { base, on, .. } => {
+                self.may_send(player, base, tgmap::AirJob::Offensive, on)
             }
-            Command::AirRecon { building, .. } => {
-                self.may_send(player, building, tgmap::AirJob::Recon, None)
+            Command::AirRecon { base, .. } => {
+                self.may_send(player, base, tgmap::AirJob::Recon, None)
             }
-            Command::Escort { building, .. } => self.may_set_escort(player, building),
+            Command::Escort { base, .. } => self.may_set_escort(player, base),
             Command::Heard { ref command } => self.may_hear(command),
             Command::Ability { .. } => Ok(()),
             Command::Select { ref pieces } => self.may_select(pieces),
@@ -196,7 +196,11 @@ impl World {
             self.call_back(r);
         }
         match command {
-            Command::Move { organization, to } => self.order_move(player, organization, to)?,
+            Command::Move {
+                organization,
+                to,
+                facing,
+            } => self.order_move(player, organization, to, facing)?,
             Command::Attack { organization, to } => self.order_attack(player, organization, to)?,
             Command::Run { organization, to } => {
                 self.may_run(player, organization)?;
@@ -217,7 +221,11 @@ impl World {
                 organization,
                 target,
             } => self.order_bombard(player, organization, target)?,
-            Command::Guard { organization, to } => self.order_guard(player, organization, to)?,
+            Command::Guard {
+                organization,
+                to,
+                facing,
+            } => self.order_guard(player, organization, to, facing)?,
             Command::Explore { organization, to } => {
                 self.order_explore(player, organization, to)?
             }
@@ -311,11 +319,9 @@ impl World {
             Command::CancelConstruction { building } => {
                 self.cancel_construction(player, building)?
             }
-            Command::AirAttack { building, at, on } => {
-                self.order_air_attack(player, building, at, on)?
-            }
-            Command::AirRecon { building, at } => self.order_air_recon(player, building, at)?,
-            Command::Escort { building, on } => self.set_escort(player, building, on)?,
+            Command::AirAttack { base, at, on } => self.order_air_attack(player, base, at, on)?,
+            Command::AirRecon { base, at } => self.order_air_recon(player, base, at)?,
+            Command::Escort { base, on } => self.set_escort(player, base, on)?,
             Command::Group { orders, selection } => self.order_group(player, orders, selection)?,
             Command::Queued { command } => self.order_queued(player, *command)?,
             Command::Heard { command } => self.hear(&command)?,
@@ -384,10 +390,11 @@ impl World {
         let on_map = |at: &[f32; 2]| at.iter().all(|c| (0.0..=size).contains(c));
         let finite = |v: &[f32; 2]| v.iter().all(|c| c.is_finite());
         let fine = match command {
-            Command::Move { to, .. }
-            | Command::Attack { to, .. }
+            Command::Move { to, facing, .. } | Command::Guard { to, facing, .. } => {
+                on_map(to) && facing.as_ref().is_none_or(finite)
+            }
+            Command::Attack { to, .. }
             | Command::Run { to, .. }
-            | Command::Guard { to, .. }
             | Command::Explore { to, .. }
             | Command::AirRecon { at: to, .. }
             | Command::AirAttack { at: to, .. }
@@ -577,8 +584,9 @@ impl World {
         player: u32,
         organization: usize,
         target: [f32; 2],
+        facing: Option<[f32; 2]>,
     ) -> Result<(), NotYours> {
-        self.advance(player, organization, target, Order::Move, None)
+        self.advance(player, organization, target, Order::Move, None, facing)
     }
 
     fn order_attack(
@@ -587,7 +595,7 @@ impl World {
         organization: usize,
         target: [f32; 2],
     ) -> Result<(), NotYours> {
-        self.advance(player, organization, target, Order::Attack, None)
+        self.advance(player, organization, target, Order::Attack, None, None)
     }
 
     pub(crate) fn order_pursue(
@@ -613,16 +621,20 @@ impl World {
         target: [f32; 2],
         order: Order,
         unpack_at: Option<([f32; 2], [f32; 2])>,
+        facing: Option<[f32; 2]>,
     ) -> Result<(), NotYours> {
         self.may_command(player, organization)?;
         let r = &mut self.organizations[organization];
         r.take_order(order);
         r.unpack_at = unpack_at;
         let from = r.position;
-        let facing = heading(from, target).unwrap_or(r.facing);
-        match r.engaged.is_empty() {
-            true => self.send_along(organization, target),
-            false => r.resume = Some((target, facing)),
+        // One dragged out a facing turns to it once there.
+        let dragged = facing.and_then(normalised);
+        let facing = dragged.or(heading(from, target)).unwrap_or(r.facing);
+        match (r.engaged.is_empty(), dragged) {
+            (true, Some(facing)) => self.send(organization, target, facing),
+            (true, None) => self.send_along(organization, target),
+            (false, _) => r.resume = Some((target, facing)),
         }
         Ok(())
     }
@@ -658,14 +670,15 @@ impl World {
         player: u32,
         organization: usize,
         target: [f32; 2],
+        facing: Option<[f32; 2]>,
     ) -> Result<(), NotYours> {
         self.may_command(player, organization)?;
         let kept = self.organizations[organization].guard;
-        if kept.is_some_and(|g| g.of.is_none() && g.post == target) {
+        if kept.is_some_and(|g| g.of.is_none() && g.post == target && facing.is_none()) {
             return Ok(());
         }
         let from = self.organizations[organization].position;
-        let facing = heading(from, target);
+        let facing = facing.and_then(normalised).or(heading(from, target));
         self.post(organization, None, target, facing);
         Ok(())
     }
@@ -678,7 +691,7 @@ impl World {
     ) -> Result<(), Refused> {
         self.may_guard(player, organization, piece)?;
         let (to, _) = self.near(organization, piece);
-        self.advance(player, organization, to, Order::Move, None)?;
+        self.advance(player, organization, to, Order::Move, None, None)?;
         self.organizations[organization].follow = Some(piece);
         Ok(())
     }
@@ -709,7 +722,7 @@ impl World {
         let at = unpack_site(at);
         let stop = [at[0] + offset[0], at[1] + offset[1]];
         let unpack_at = Some((at, unpack_facing(facing)));
-        self.advance(player, organization, stop, Order::Move, unpack_at)?;
+        self.advance(player, organization, stop, Order::Move, unpack_at, None)?;
         Ok(at)
     }
 
@@ -832,6 +845,7 @@ mod tests {
             Command::Move {
                 organization: 0,
                 to: [10.0, 20.0],
+                facing: None,
             },
             Command::Run {
                 organization: 0,
@@ -841,6 +855,7 @@ mod tests {
             Command::Guard {
                 organization: 0,
                 to: [10.0, 20.0],
+                facing: None,
             },
         ];
         for order in orders {
@@ -850,6 +865,7 @@ mod tests {
                 Command::Guard {
                     organization: 0,
                     to: [5.0, 5.0],
+                    facing: None,
                 },
             )
             .unwrap();
@@ -874,7 +890,7 @@ mod tests {
     #[test]
     fn organizations_only_take_orders_from_their_owner() {
         let mut w = world(Pathing::uniform(20, Domain::Land));
-        assert_eq!(w.order_move(8, 0, [10.0, 20.0]), Err(NotYours));
+        assert_eq!(w.order_move(8, 0, [10.0, 20.0], None), Err(NotYours));
         assert_eq!(w.set_formation(8, 0, 1), Err(NotYours));
         run(&mut w, 5.0);
         assert!(near(w.units[0].position, [9.0, 10.0]));

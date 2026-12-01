@@ -821,7 +821,7 @@ impl World {
                     // than drawing its fire. A member away from its
                     // organization counts as itself, so not against it.
                     (Some(recharge), Some(from)) if alive => {
-                        if damages && self.with_organization(u) {
+                        if damages && self.judged_with(u) {
                             self.shell(r, from, recharge);
                         }
                     }
@@ -1420,7 +1420,7 @@ mod tests {
         assert_eq!(w.units[0].health, 20.0);
         assert!(w.destroyed(1) && !w.destroyed(0));
         assert_eq!(w.units[0].target, None);
-        assert_eq!(w.order_move(2, 1, [0.0, 0.0]), Err(NotYours));
+        assert_eq!(w.order_move(2, 1, [0.0, 0.0], None), Err(NotYours));
     }
 
     #[test]

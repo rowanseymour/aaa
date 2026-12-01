@@ -113,8 +113,8 @@ text = '''This includes every thing a map holds as it loads (see [objects](objec
 
 [[topic.rule]]
 id = "falling-and-aircraft-height"
-tags = ["code", "guess"]
-text = '''Units falling or dying land on the ground. Aircraft measure their height against the float-or-ground height, so they treat the water surface as the floor.'''
+tags = ["code"]
+text = '''Units falling or dying land on the ground, aircraft shot down included. Aircraft in flight measure their height against the float-or-ground height, so they treat the water surface as the floor ([airfields](airfields.toml#flight-heights)).'''
 
 [[topic.rule]]
 id = "conform-to-terrain"

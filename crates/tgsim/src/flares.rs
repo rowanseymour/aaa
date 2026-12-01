@@ -183,8 +183,16 @@ impl World {
                 organization,
                 piece,
             },
-            (None, false) => Command::Move { organization, to },
-            (None, true) => Command::Guard { organization, to },
+            (None, false) => Command::Move {
+                organization,
+                to,
+                facing: None,
+            },
+            (None, true) => Command::Guard {
+                organization,
+                to,
+                facing: None,
+            },
         })
     }
 

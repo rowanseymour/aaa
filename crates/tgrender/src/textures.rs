@@ -224,7 +224,12 @@ pub fn rgba8(image: Image) -> Option<Image> {
     if image.texture_descriptor.format == TextureFormat::Rgba8Unorm {
         image.texture_descriptor.format = TextureFormat::Rgba8UnormSrgb;
     }
-    image.convert(TextureFormat::Rgba8UnormSrgb)
+    let format = image.texture_descriptor.format;
+    let converted = image.convert(TextureFormat::Rgba8UnormSrgb);
+    if converted.is_none() {
+        warn!("can't read {format:?} textures on the CPU");
+    }
+    converted
 }
 
 /// Decompresses the top level of a BC1-3 (DXT1-5) image to RGBA8, for

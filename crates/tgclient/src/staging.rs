@@ -176,9 +176,9 @@ struct Pick(u32);
 #[derive(Resource)]
 struct Launched(Box<tgserver::Host<crate::orders::Line>>);
 
-/// The map this machine last told the lobby it had or not.
+/// The map this machine last told the lobby about, and whether it had it.
 #[derive(Resource, Default)]
-struct Reported(Option<String>);
+struct Reported(Option<(String, bool)>);
 
 fn clear_log(mut log: ResMut<Log>, mut reported: ResMut<Reported>, mut chatting: ResMut<Chatting>) {
     log.0.clear();
@@ -380,8 +380,9 @@ fn hears(lobby: &Lobby, said: &tgserver::protocol::Said, me: u32, side: Option<u
     }
 }
 
-/// The people listed, by name and client, and who what's typed goes to.
-type PeopleShown = (Vec<(String, u32)>, Chatting);
+/// The list the people are in, which each visit to the lobby makes anew,
+/// the people listed, by name and client, and who what's typed goes to.
+type PeopleShown = (Entity, Vec<(String, u32)>, Chatting);
 
 /// Lists the people in the game but the one here, by name, each to pick
 /// to whisper to, and marks who what's typed goes to.
@@ -402,14 +403,14 @@ fn show_people(
     for (to, mut chosen) in &mut talks {
         chosen.set_if_neq(Chosen(*to == chatting.to));
     }
-    let now = Some((people, chatting.clone()));
+    let list = *list;
+    let now = Some((list, people, chatting.clone()));
     if *shown == now {
         return;
     }
     *shown = now;
-    let list = *list;
     commands.entity(list).despawn_children();
-    let Some((people, _)) = shown.as_ref() else {
+    let Some((_, people, _)) = shown.as_ref() else {
         return;
     };
     for (name, client) in people {
@@ -470,15 +471,23 @@ fn follow(
 }
 
 /// Has the lobby show what the game has come to, and tells the host
-/// whether this machine has its map once the map is new to it.
+/// whether this machine has its map once the map is new to it, or once the
+/// host has it otherwise: a map changed away from and back again between
+/// two looks here.
 fn restaged(staged: &mut Staged, lobby: &mut Lobby, data: &Data, reported: &mut Reported) {
     let staging = staged.entry.staging();
-    lobby.follow(data, staging, staged.entry.me());
+    let me = staged.entry.me();
+    lobby.follow(data, staging, me);
     let map = staging.map.clone();
-    if reported.0.as_ref() != Some(&map) {
+    let host_has = staging.guest(me).map(|g| g.holds);
+    let stale = reported
+        .0
+        .as_ref()
+        .is_none_or(|(was, holds)| *was != map || host_has.is_some_and(|h| h != *holds));
+    if stale {
         let holds = crate::lobby::has_map(data, &map);
         staged.choose(Choice::Holds(map.clone(), holds));
-        reported.0 = Some(map);
+        reported.0 = Some((map, holds));
     }
 }
 

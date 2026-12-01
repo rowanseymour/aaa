@@ -244,8 +244,8 @@ tags = ["code", "guess"]
 text = '''
 Each VFX lasts one of four ways:
 - `permanent = true`: until stopped by a `FXC_StopVFX` with the same id, or until its thing goes. A stop reaches only attached effects that the same thing's commands created.
-- A `duration` (on the VFX, or on the command, which overrides it): that many seconds, with the model's animation stretched or squeezed to play exactly once over that time. Its particle systems run on the same stretched clock: an effect given twice its model's length emits at half the rate over its emitters' stretched on-times, and its particles move, grow, fade and die at half speed.
-- Temporary with no duration: the length of the model's own animation, played once. A model that doesn't animate ends at once.
+- A `duration` (on the VFX, or on the command, which overrides it): that many seconds. Every animation in the model, its particle systems' included, has its speed multiplied by the model's length / the duration, meant to fit one play into the duration; how far that works is under the effect's clock below. No stock model effect has a duration.
+- Temporary with no duration: the model's length ([models](models.toml#model-length)), played once. A model that doesn't animate ends at once.
 - Temporary effects without a model (tracers, text): a length the game works out per kind; a tracer flies at `speed` up to `length`.
 '''
 
@@ -268,6 +268,15 @@ Some permanent effects are stopped for the thing by the game, with no `FXC_StopV
 id = "force-real-time"
 tags = ["code", "guess"]
 text = '''Effects run on game time unless `force_real_time`, which puts them on the wall clock. Game time stops while the game is paused and speeds up with it.'''
+
+[[topic.rule]]
+id = "effect-clock"
+tags = ["code", "data"]
+text = '''
+An effect on game time sets the clock of each animation in its model, particle systems included, to its speed × the game clock − the effect's start time, where both times are game-clock seconds since the match began and the speed is the animation's own (its frequency in the file) times any `duration` stretch. Any phase saved in the file is replaced by this.
+- At speed 1 that's the time since the effect started: it plays from its beginning whenever it's made.
+- At any other speed the start time is taken off after scaling, in the animation's own seconds, so the clock depends on when in the match the effect was made: at speed 0.5 an effect made 300 s in reads 0.5 × 304 − 300 = −148 s four seconds later, not 2 s, and only one made at 0 s would read 2 s. Each animation then treats that time by its own cycle type: a clamped one holds its first key until the time reaches its start, a looping one plays from wherever the time falls in its cycle.
+'''
 
 [[topic.rule]]
 id = "chain"

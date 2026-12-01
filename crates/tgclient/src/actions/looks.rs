@@ -653,6 +653,7 @@ pub(crate) fn look_of<'a>(
     entry: Entry,
     sim: &tgsim::World,
     looks: &'a Looks,
+    selected: &[usize],
     building: Option<usize>,
     builds: &[Id],
 ) -> &'a Look {
@@ -676,7 +677,10 @@ pub(crate) fn look_of<'a>(
         Entry::AirAttack => &looks.air_attack.1,
         Entry::AirRecon => &looks.air_recon.1,
         Entry::Escort => {
-            let on = building.is_some_and(|b| sim.buildings[b].escort);
+            let on = match building {
+                Some(b) => sim.buildings[b].airbase.escort,
+                None => super::layout::escorted(sim, selected).unwrap_or(false),
+            };
             &looks.escort(on).1
         }
         Entry::CommandAll => &looks.command_all,

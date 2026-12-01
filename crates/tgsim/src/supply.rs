@@ -462,6 +462,40 @@ impl World {
         self.with_organization_in(&zone, u)
     }
 
+    /// Whether the unit at `u` counts as with its organization: its leader
+    /// always, the rest as of their last look, or now for one yet to have
+    /// one, and never while it falls by parachute.
+    pub(crate) fn judged_with(&self, u: usize) -> bool {
+        let unit = &self.units[u];
+        let organization = &self.organizations[unit.organization];
+        let leads = organization.leader_unit() == Some(u);
+        leads
+            || (unit.descent.is_none()
+                && unit
+                    .judged_with
+                    .unwrap_or_else(|| self.with_organization(u)))
+    }
+
+    /// Looks at whether the unit at `u` is with its organization, for
+    /// [`World::judged_with`], laying its organization's zone into `zones`
+    /// if it isn't there yet.
+    pub(crate) fn judge_with(&mut self, u: usize, zones: &mut BTreeMap<usize, Zone>) {
+        let r = self.units[u].organization;
+        let zone = zones.entry(r).or_insert_with(|| self.members_zone(r));
+        self.units[u].judged_with = Some(self.with_organization_in(zone, u));
+    }
+
+    /// Looks at whether each living unit on its beat is with its
+    /// organization.
+    fn judge_members(&mut self) {
+        let mut zones = BTreeMap::new();
+        for u in 0..self.units.len() {
+            if on_beat(self.ticks, u) && self.units[u].alive() {
+                self.judge_with(u, &mut zones);
+            }
+        }
+    }
+
     /// The ground round the organization at `r`'s own position that its
     /// members are with it on.
     fn members_zone(&self, r: usize) -> Zone {
@@ -532,6 +566,7 @@ impl World {
     /// and fill their ranks, and those out of it wear away while their
     /// side can't pay its upkeep.
     pub(crate) fn resupply(&mut self) {
+        self.judge_members();
         // Worked out once for all those looked at this tick.
         let mut shorts: BTreeMap<u32, Option<f32>> = BTreeMap::new();
         for r in 0..self.organizations.len() {
@@ -603,8 +638,7 @@ impl World {
         let places: Vec<usize> = (organization.leader.into_iter())
             .chain((0..organization.units.len()).filter(|&p| Some(p) != organization.leader))
             .collect();
-        let zone = self.members_zone(r);
-        let near = |&p: &usize| self.with_organization_in(&zone, organization.units[p]);
+        let near = |&p: &usize| self.judged_with(organization.units[p]);
         if let Some(&p) = places.iter().find(|p| hurt(p) && near(p)) {
             let (u, (rate, health)) = (organization.units[p], rate(organization.units[p]));
             let unit = &mut self.units[u];
@@ -661,6 +695,7 @@ impl World {
         // What the one before held went with it.
         unit.properties.clear();
         unit.awaited = false;
+        unit.judged_with = None;
         unit.health = full;
         unit.stand_at(stand, facing);
         match points {
@@ -1383,6 +1418,44 @@ mod tests {
     }
 
     #[test]
+    fn members_are_judged_with_their_regiment_on_their_own_beats_and_as_they_stop() {
+        let w = &mut supplied_division();
+        let units = w.organizations[1].units.clone();
+        let leader = units[w.organizations[1].leader.unwrap()];
+        let member = *units.iter().find(|&&u| u != leader).unwrap();
+        let home = w.units[member].position;
+        assert!(w.judged_with(member));
+        // Taken away, it counts as with it until its own next look.
+        w.units[member].position = [home[0] + 60.0, home[1]];
+        w.units[member].judged_with = Some(true);
+        let beat = |w: &World| crate::supply::on_beat(w.ticks, member);
+        while !beat(w) {
+            assert!(w.judged_with(member));
+            w.tick();
+        }
+        w.tick();
+        assert!(!w.judged_with(member));
+        // The leader always counts.
+        w.units[leader].judged_with = Some(false);
+        assert!(w.judged_with(leader));
+        // Judged away, but in fact in, it counts the moment its move ends,
+        // off its beat.
+        let w = &mut supplied_division();
+        while !beat(w) {
+            w.tick();
+        }
+        w.tick();
+        w.units[member].position = [home[0] + 0.5, home[1]];
+        w.units[member].take(vec![home], true);
+        w.units[member].judged_with = Some(false);
+        while !w.units[member].path.is_empty() {
+            assert!(!w.judged_with(member));
+            w.tick();
+        }
+        assert!(w.judged_with(member));
+    }
+
+    #[test]
     fn bombardment_of_a_member_away_from_its_organization_doesnt_count_against_it() {
         let mut w = supplied_division();
         let mut gun = building(30, 2, [40.0, 14.0]);
@@ -1401,6 +1474,8 @@ mod tests {
                 true => [10.0, 90.0],
                 false => [40.0, 30.0],
             };
+            // Each looked at since, as a hit goes by its last look.
+            w.judge_with(u, &mut Default::default());
         }
         w.tick();
         let hurt = |u: &&usize| w.units[**u].health == 90.0;

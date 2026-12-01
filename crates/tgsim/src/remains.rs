@@ -1,9 +1,9 @@
-//! What's still on the map: the dead until their remains are taken off,
-//! and a building's remains for as long as a side remembers them.
+//! What's still on the map: the dead and destroyed until their remains are
+//! taken off.
 
 use tgmap::{ANY_DAMAGE, BLEEDING, Death, Id};
 
-use crate::{Left, Seen, State, World, ticks_in};
+use crate::{Left, State, World, ticks_in};
 
 /// When a dead thing's remains start to sink and are taken off the map,
 /// by tick.
@@ -140,47 +140,12 @@ impl World {
         self.organizations[r].unpacked_into.is_some() || !self.destroyed(r)
     }
 
-    /// Whether the building at `b` is still there, remains and all, or
-    /// remembered by some side under the fog.
+    /// Whether the building at `b` is still there, remains and all.
     pub(crate) fn building_on_map(&self, b: usize) -> bool {
-        let building = &self.buildings[b];
-        match building.state {
+        match self.buildings[b].state {
             State::Standing | State::Disabled => true,
             State::Packed(..) | State::Sold(_) => false,
-            State::Destroyed(_) => {
-                self.remains_gone_at(b).is_some_and(|t| self.ticks < t)
-                    || !building.remembered.is_empty()
-            }
-        }
-    }
-
-    /// Takes off the map the remains of buildings whose time is up, each
-    /// side not watching them go remembering them, and forgets those a side
-    /// has seen the place of since.
-    pub(crate) fn clear_remains(&mut self) {
-        for b in 0..self.buildings.len() {
-            let (State::Destroyed(fell), Some(gone)) =
-                (self.buildings[b].state, self.remains_gone_at(b))
-            else {
-                continue;
-            };
-            // The first tick it's off the map: one that falls leaves no
-            // sooner than the tick after.
-            let leaving = self.ticks == gone.max(fell + 1);
-            if !leaving && self.buildings[b].remembered.is_empty() {
-                continue;
-            }
-            let unwatched =
-                |p: u32| !self.sees_building(p, b) && self.building_seen(p, b) == Seen::Explored;
-            let remembered: Vec<u32> = match leaving {
-                true => (self.sides.players.iter().map(|p| p.id))
-                    .filter(|&p| unwatched(p))
-                    .collect(),
-                false => (self.buildings[b].remembered.iter().copied())
-                    .filter(|&p| unwatched(p))
-                    .collect(),
-            };
-            self.buildings[b].remembered = remembered;
+            State::Destroyed(_) => self.remains_gone_at(b).is_some_and(|t| self.ticks < t),
         }
     }
 }
@@ -266,48 +231,15 @@ mod tests {
     }
 
     #[test]
-    fn a_side_remembers_remains_it_didnt_see_go_until_it_looks_again() {
+    fn a_destroyed_building_is_on_the_map_until_its_remains_sink_away() {
         let house = building(9, 2, [40.0, 10.0]);
         let mut w = with_buildings(battle(&[1, 2], vec![soldier(vec![])], at_war()), &[house]);
-        w.rules.sights.insert(
-            "squad".into(),
-            tgmap::Sight {
-                range: 8.0,
-                remote: 0.0,
-            },
-        );
-        w.set_fog(tgmap::FogSetting::Full);
         w.rules.remains.insert("house".into(), [0.5, 0.5]);
-        let put = |w: &mut crate::World, at: [f32; 2]| {
-            w.units[0].position = at;
-            w.units[0].previous = at;
-        };
-        put(&mut w, [38.0, 10.0]);
-        w.tick();
-        put(&mut w, [10.0, 70.0]);
-        w.tick();
         w.buildings[0].state = State::Destroyed(w.ticks);
-        let mut watched = w.clone();
-        // Even remains that go the moment it falls are remembered.
-        let mut instant = w.clone();
-        instant.rules.remains.insert("house".into(), [0.0, 0.0]);
-        instant.tick();
-        assert_eq!(instant.buildings[0].remembered, [1, 3]);
-        for _ in 0..SECOND {
-            w.tick();
-        }
-        // Player 3 shares player 1's sight.
-        assert_eq!(w.buildings[0].remembered, [1, 3]);
+        // Gone whether or not anyone saw it go.
+        w.ticks = SECOND - 1;
         assert!(w.building_on_map(0));
-        put(&mut w, [38.0, 10.0]);
-        w.tick();
-        assert!(w.buildings[0].remembered.is_empty());
+        w.ticks = SECOND;
         assert!(!w.building_on_map(0));
-        // One seen as it goes is gone for good.
-        put(&mut watched, [38.0, 10.0]);
-        for _ in 0..SECOND {
-            watched.tick();
-        }
-        assert!(!watched.building_on_map(0));
     }
 }

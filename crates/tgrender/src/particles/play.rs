@@ -56,7 +56,18 @@ pub struct Particles {
     /// The entity showing each mesh particle's copy, by particle.
     copies: Vec<(u32, Entity)>,
     /// Seconds of its animation per second played.
-    pub(crate) rate: f32,
+    rate: f32,
+}
+
+impl Particles {
+    /// Plays at `rate` from `start` seconds of its model's animation on,
+    /// reading keys with `phase` as [`crate::models::key_time`] takes it.
+    pub(crate) fn set_clock(&mut self, rate: f32, start: f32, phase: Option<f32>) {
+        self.rate = rate;
+        // Its own clock runs at its speed from the model's.
+        self.state.time += start * self.system.clock;
+        self.state.phase = phase;
+    }
 }
 
 /// Marks the entity a mesh particle's copy hangs from.
@@ -130,7 +141,13 @@ pub fn place_copies(
                     false => part.material.clone(),
                 };
                 let animated = part.animation.as_ref().map(|animation| {
-                    Animated::at_rate(animation.clone(), state.time, rate, material.clone())
+                    Animated::at_rate(
+                        animation.clone(),
+                        state.time,
+                        rate,
+                        state.phase,
+                        material.clone(),
+                    )
                 });
                 let posed = animated.as_ref().and_then(|a| a.pose(&mut materials));
                 let t = posed.unwrap_or_default();
@@ -162,6 +179,9 @@ pub struct ParticleMesh;
 pub(super) struct State {
     /// Seconds into its model's animation, which its keys are read at.
     time: f32,
+    /// Replaces its controllers' own phases, as
+    /// [`crate::models::key_time`] takes it.
+    phase: Option<f32>,
     /// Particles owed to the birth rate since the emitter came on.
     owed: f32,
     played: bool,
@@ -175,6 +195,7 @@ impl State {
     fn new(seed: u32, start: f32) -> State {
         State {
             time: start,
+            phase: None,
             owed: 0.0,
             played: false,
             particles: Vec::new(),
@@ -216,7 +237,7 @@ impl System {
     fn step(&self, state: &mut State, space: &Space, dt: f32) {
         let before = state.time;
         state.time += dt;
-        let t = state.time;
+        let (t, phase) = (state.time, state.phase);
         for p in &mut state.particles {
             p.new = false;
             p.left = None;
@@ -226,7 +247,8 @@ impl System {
             let on = match (&step.active, &step.kind) {
                 (_, StepKind::Emit(_)) => true,
                 (Some(a), _) => {
-                    on_since(&a.keys, a.time(before), a.time(t), a.loops()).unwrap_or(step.on)
+                    on_since(&a.keys, a.time(before, phase), a.time(t, phase), a.loops())
+                        .unwrap_or(step.on)
                 }
                 (None, _) => step.on,
             };
@@ -362,51 +384,51 @@ impl System {
 
     /// Bears the particles owed over the last `dt` seconds.
     fn emit(&self, e: &Emitter, state: &mut State, space: &Space, dt: f32) {
-        let t = state.time;
+        let (t, phase) = (state.time, state.phase);
         let (on, rate) = match &e.keys {
             Some(k) => {
-                let kt = k.time(t);
-                (
-                    bool_at(&k.keys.active, kt).unwrap_or(true),
-                    k.keys.birth_rate.sample(kt).unwrap_or(0.0),
-                )
+                let kt = k.time(t, phase);
+                let cycle = k.loops().then_some((k.controller.start, k.controller.stop));
+                let on = on_during(&k.keys.active, k.time(t - dt, phase), kt, cycle);
+                (on, k.keys.birth_rate.sample(kt).unwrap_or(0.0))
             }
-            None => (false, 0.0),
+            None => (None, 0.0),
         };
         if let Some(k) = e.keys.as_ref().filter(|_| e.cycles)
-            && k.wraps(t - dt, t)
+            && k.wraps(t - dt, t, phase)
         {
             if e.reset {
                 state.particles.clear();
             }
             // What came due since the cycle started is never born.
-            state.owed = ((k.time(t) - k.controller.start) * rate).fract();
+            state.owed = ((k.time(t, phase) - k.controller.start) * rate).fract();
             return;
         }
-        if !on || rate <= 0.0 {
+        let Some(On { share, since }) = on.filter(|_| rate > 0.0) else {
             state.owed = 0.0;
             return;
-        }
+        };
         // Nothing is born on a system's first frame.
         if !state.played {
             return;
         }
-        state.owed += rate * dt;
+        state.owed += rate * dt * share;
         let due = state.owed.floor();
         state.owed -= due;
+        let since = since * dt;
         let mut settings = e.settings.clone();
         if let Some(r) = &e.radius {
-            settings.radius = r.keys.sample(r.time(t)).unwrap_or(settings.radius);
+            settings.radius = r.keys.sample(r.time(t, phase)).unwrap_or(settings.radius);
         }
         if let Some(s) = &e.speed {
-            settings.speed = s.keys.sample(s.time(t)).unwrap_or(settings.speed);
+            settings.speed = s.keys.sample(s.time(t, phase)).unwrap_or(settings.speed);
         }
         for k in 0..due as usize {
             if state.particles.len() >= self.capacity {
                 break;
             }
             // The k-th of those owed, last born youngest.
-            let age = (state.owed + (due - 1.0 - k as f32)) / rate;
+            let age = (state.owed + (due - 1.0 - k as f32)) / rate + since;
             let mut p = birth(&settings, &e.shape, space, &mut state.rng);
             p.age = age;
             p.id = state.born;
@@ -414,7 +436,69 @@ impl System {
             p.position += p.velocity * age;
             state.particles.push(p);
         }
+        if since > 0.0 {
+            state.owed = 0.0;
+        }
     }
+}
+
+/// How much of a frame an emitter was on for, as shares of the frame.
+#[derive(Debug, PartialEq)]
+struct On {
+    share: f32,
+    /// Since it last switched off, if it's off by the frame's end.
+    since: f32,
+}
+
+/// How much of the key time played from `before` to `t` on/off keys are
+/// on for; `None` if not at all. Keys that are all missing count as on.
+/// Looping round `cycle`'s start and stop if given, else playing backwards
+/// when `t` is the earlier.
+fn on_during(keys: &BoolKeys, before: f32, t: f32, cycle: Option<(f32, f32)>) -> Option<On> {
+    const ALL: On = On {
+        share: 1.0,
+        since: 0.0,
+    };
+    let at_end = match bool_at(keys, t) {
+        Some(on) => on,
+        None => return Some(ALL),
+    };
+    let legs = match cycle {
+        Some((start, stop)) if before > t => vec![(before, stop), (start, t)],
+        _ => vec![(before, t)],
+    };
+    // How long each stretch held between keys lasts, and whether it's on,
+    // in the order played.
+    let mut stretches: Vec<(f32, bool)> = Vec::new();
+    for (from, to) in legs {
+        let (lo, hi) = (from.min(to), from.max(to));
+        let mut edges = vec![lo];
+        edges.extend((keys.iter().map(|&(at, _)| at)).filter(|&at| at > lo && at < hi));
+        edges.push(hi);
+        let mut leg: Vec<(f32, bool)> = (edges.windows(2))
+            .map(|w| (w[1] - w[0], bool_at(keys, w[0]) == Some(true)))
+            .collect();
+        if from > to {
+            leg.reverse();
+        }
+        stretches.extend(leg);
+    }
+    let span: f32 = stretches.iter().map(|s| s.0).sum();
+    if span <= 0.0 {
+        return at_end.then_some(ALL);
+    }
+    let on: f32 = stretches.iter().filter(|s| s.1).map(|s| s.0).sum();
+    if on <= 0.0 {
+        return None;
+    }
+    let since: f32 = (stretches.iter().rev())
+        .take_while(|s| !s.1)
+        .map(|s| s.0)
+        .sum();
+    Some(On {
+        share: on / span,
+        since: since / span,
+    })
 }
 
 /// Whether on/off keys are on at key time `t`, or turned on at any point
@@ -831,6 +915,39 @@ mod tests {
     }
 
     #[test]
+    fn a_short_burst_bears_as_many_at_any_frame_rate() {
+        let mut e = emitter(500.0);
+        if let Some(k) = &mut e.keys {
+            k.keys.active = vec![(0.0, false), (1.0, true), (1.02, false)];
+        }
+        let s = system(vec![StepKind::Emit(Box::new(e))]);
+        for fps in [30.0, 60.0, 144.0, 1000.0 / 7.0] {
+            assert_eq!(play(&s, 1.5, 1.0 / fps).born, 10, "at {fps} fps");
+        }
+    }
+
+    #[test]
+    fn on_during_measures_the_frame_the_keys_are_on_for() {
+        let keys: BoolKeys = vec![(0.0, false), (1.0, true), (1.5, false)];
+        let share = |on: Option<On>| on.map(|on| (on.share, on.since));
+        assert_eq!(share(on_during(&keys, 0.0, 0.5, None)), None);
+        assert_eq!(share(on_during(&keys, 0.5, 2.5, None)), Some((0.25, 0.5)));
+        assert_eq!(share(on_during(&keys, 1.2, 1.4, None)), Some((1.0, 0.0)));
+        // Played backwards, it ends at the earlier time.
+        assert_eq!(share(on_during(&keys, 2.0, 1.0, None)), Some((0.5, 0.0)));
+        assert_eq!(
+            share(on_during(&Vec::new(), 0.0, 1.0, None)),
+            Some((1.0, 0.0))
+        );
+        // Looping round from near the end to just past the start.
+        let keys: BoolKeys = vec![(0.0, true), (0.5, false)];
+        let on = on_during(&keys, 9.75, 0.25, Some((0.0, 10.0))).unwrap();
+        assert_eq!((on.share, on.since), (0.5, 0.0));
+        let on = on_during(&keys, 0.25, 0.75, Some((0.0, 10.0))).unwrap();
+        assert_eq!((on.share, on.since), (0.5, 0.5));
+    }
+
+    #[test]
     fn particles_start_in_the_box_and_fly_up_its_axis() {
         let s = system(vec![StepKind::Emit(Box::new(emitter(100.0)))]);
         let state = play(&s, 0.5, 0.05);
@@ -1101,13 +1218,13 @@ mod tests {
         if let Some(k) = &mut e.keys {
             k.controller.flags = 0x08;
             k.controller.stop = 5.0;
-            assert!(k.wraps(4.9, 5.1));
+            assert!(k.wraps(4.9, 5.1, None));
             // A frame of a whole cycle lands at the same key time.
-            assert!(k.wraps(1.0, 6.0));
-            assert!(!k.wraps(1.0, 4.0));
+            assert!(k.wraps(1.0, 6.0, None));
+            assert!(!k.wraps(1.0, 4.0, None));
             // Held at the end, it never wraps.
             k.controller.flags = 0x0c;
-            assert!(!k.wraps(1.0, 6.0));
+            assert!(!k.wraps(1.0, 6.0, None));
         }
     }
 

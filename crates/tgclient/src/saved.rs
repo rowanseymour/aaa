@@ -142,11 +142,6 @@ impl Saved {
         }
     }
 
-    /// Where the options are kept, if anywhere.
-    pub fn path(&self) -> Option<&Path> {
-        self.path.as_deref()
-    }
-
     /// Nothing chosen, and nowhere to keep what is.
     pub fn none() -> Saved {
         Saved {
@@ -280,10 +275,15 @@ fn merge(kept: &mut toml::Table, was: &toml::Table, now: &toml::Table) -> bool {
 
 fn write(path: &Path, chosen: &Chosen) -> Result<(), String> {
     let text = toml::to_string(chosen).map_err(|e| e.to_string())?;
+    write_whole(path, &text)
+}
+
+/// Writes `text` to the file at `path`, whole or not at all should the game
+/// stop partway.
+pub(crate) fn write_whole(path: &Path, text: &str) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    // Whole or not at all, should the game stop partway.
     let partial = path.with_extension("toml.new");
     std::fs::write(&partial, text).map_err(|e| e.to_string())?;
     std::fs::rename(&partial, path).map_err(|e| e.to_string())

@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::RenderTarget;
@@ -87,6 +87,8 @@ struct Wanted {
     frames: u32,
     quiet: u32,
     asked: bool,
+    /// Saved or given up on, so whichever comes second is ignored.
+    done: Arc<AtomicBool>,
 }
 
 /// Saves the next settled frame of a windowless run to `path`, triggering
@@ -113,6 +115,7 @@ impl Wanted {
             frames: 0,
             quiet: 0,
             asked: false,
+            done: default(),
         }
     }
 
@@ -120,9 +123,17 @@ impl Wanted {
     fn tick(&mut self, compiling: usize) -> Step {
         self.frames += 1;
         self.quiet = if compiling == 0 { self.quiet + 1 } else { 0 };
-        if self.frames >= MAX_FRAMES {
+        // A capture under way gets as long again to come back.
+        let limit = if self.asked {
+            2 * MAX_FRAMES
+        } else {
+            MAX_FRAMES
+        };
+        if self.frames >= limit {
             Step::GiveUp
-        } else if !self.asked && self.frames >= SETTLE_FRAMES && self.quiet >= QUIET_FRAMES {
+        } else if self.asked {
+            Step::Wait
+        } else if self.frames >= SETTLE_FRAMES && self.quiet >= QUIET_FRAMES {
             self.asked = true;
             Step::Capture
         } else {
@@ -239,8 +250,10 @@ fn advance(
     then: Then,
 ) {
     let path = wanted.path.clone();
+    let done = wanted.done.clone();
     match wanted.tick(compiling.0.load(Ordering::Relaxed)) {
         Step::Wait => {}
+        Step::GiveUp if done.swap(true, Ordering::Relaxed) => {}
         Step::GiveUp => {
             let said = format!("no frame for {} after {MAX_FRAMES} frames", path.display());
             commands.queue(move |world: &mut World| finish(world, then, Err(said)));
@@ -248,6 +261,9 @@ fn advance(
         Step::Capture => {
             commands.spawn(Screenshot::image(target.clone())).observe(
                 move |captured: On<ScreenshotCaptured>, mut commands: Commands| {
+                    if done.swap(true, Ordering::Relaxed) {
+                        return;
+                    }
                     let saved = save(&captured.image, &path)
                         .map(|_| path.clone())
                         .map_err(|e| format!("{}: {e}", path.display()));
@@ -326,5 +342,22 @@ mod tests {
             assert_eq!(shot.tick(1), Step::Wait);
         }
         assert_eq!(shot.tick(1), Step::GiveUp);
+    }
+
+    #[test]
+    fn gives_a_capture_under_way_longer() {
+        let mut shot = shot();
+        // Quiet just in time to capture on the last frame.
+        for _ in 1..MAX_FRAMES - QUIET_FRAMES {
+            assert_eq!(shot.tick(1), Step::Wait);
+        }
+        for _ in 1..QUIET_FRAMES {
+            assert_eq!(shot.tick(0), Step::Wait);
+        }
+        assert_eq!(shot.tick(0), Step::Capture);
+        while shot.frames < 2 * MAX_FRAMES - 1 {
+            assert_eq!(shot.tick(0), Step::Wait);
+        }
+        assert_eq!(shot.tick(0), Step::GiveUp);
     }
 }

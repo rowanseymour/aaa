@@ -487,7 +487,7 @@ text = '''The camera looks from the direction of the view's `position`, which th
 [[topic.rule]]
 id = "fitted-camera-target"
 tags = ["code"]
-text = '''It looks at the point above the model's origin at half the model's height, where the height is from its lowest to its highest vertex.'''
+text = '''It looks at the point above the model's origin at half the model's height, where the height is from its lowest to its highest vertex. So the framing measures the whole height but stands it on the origin, as if the origin were the model's bottom: a model reaching below its origin is aimed too high by that much and its lowest part can fall off the bottom of the picture. `USABattleship.nif` (about −0.86 to 4.57) is aimed at 2.71 above its waterline rather than its middle at 1.86, `USAFighter.NIF` (−0.51 to 0.64) at 0.58 rather than 0.07.'''
 
 [[topic.rule]]
 id = "fitted-camera-distance"
@@ -499,7 +499,7 @@ The distance is set so the model just fits top to bottom. With
 - `e` the camera's elevation (35.26 degrees), and
 - `v = CameraFOV × 0.375` (5.625 degrees, about half the picture's height as an angle),
 
-the camera stands `sqrt(r² + h²) × sin(180° - atan(h / r) - v - e) / sin(v)` from the point it looks at. That puts the near bottom edge of the cylinder of radius `r` and height `2h` on the bottom edge of the picture.
+the camera stands `sqrt(r² + h²) × sin(180° - atan(h / r) - v - e) / sin(v)` from the point it looks at. That puts the near bottom edge of the cylinder of radius `r` and height `2h`, standing on the origin, on the bottom edge of the picture.
 '''
 
 [[topic.rule]]

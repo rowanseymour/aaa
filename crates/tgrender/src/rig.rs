@@ -12,7 +12,7 @@ use bevy::mesh::{Mesh, VertexAttributeValues};
 use bevy::prelude::*;
 use nif::{Controller, ControllerKind, Keyframes, Keys, Nif, Object};
 
-use crate::models::{Animated, ModelAssets, Part, PartMaterial, controllers};
+use crate::models::{Animated, ModelAssets, Part, PartMaterial, controllers, key_time};
 use crate::particles::{Anchor, Frames};
 use crate::space::{affine, bevy_transform, column, world};
 
@@ -519,14 +519,24 @@ impl Nodes {
             return None;
         }
         let keys = kf.get_as::<nif::TextKeys>(sequence.text_keys);
-        let time = |text: &str| keys?.keys.iter().find(|k| k.text == text).map(|k| k.time);
+        // Some files pad the key's text with a trailing space.
+        let time = |text: &str| {
+            let key = keys?.keys.iter().find(|k| k.text.trim() == text);
+            key.map(|k| k.time)
+        };
         let span = match (time("start"), time("end")) {
             (Some(start), Some(end)) if end > start => end - start,
-            _ => length,
+            _ => (channels.iter())
+                .map(|c| c.controller.stop - c.controller.start)
+                .fold(0.0, f32::max),
         };
         Some(Clip {
             channels,
-            speed: if length > 0.0 { span / length } else { 1.0 },
+            speed: if length > 0.0 && span > 0.0 {
+                span / length
+            } else {
+                1.0
+            },
             length,
         })
     }
@@ -618,6 +628,7 @@ impl Rig {
             moving: None,
             once: None,
             rate: 1.0,
+            phase: None,
             held: false,
             look: None,
         });
@@ -628,13 +639,15 @@ impl Rig {
     fn pose(&self, i: usize, t: f32) -> nif::Transform {
         let idle = &self.own.idle;
         let channels = idle.channels.iter().filter(|c| c.node == i);
-        pose(channels, self.nodes[i].rest, t * idle.speed)
+        pose(channels, self.nodes[i].rest, t * idle.speed, None)
     }
 }
 
 impl Channel {
-    fn pose(&self, rest: &nif::Transform, time: f32) -> nif::Transform {
-        let mut t = self.keys.apply(rest, self.controller.key_time(time));
+    fn pose(&self, rest: &nif::Transform, time: f32, phase: Option<f32>) -> nif::Transform {
+        let mut t = self
+            .keys
+            .apply(rest, key_time(&self.controller, time, phase));
         if let Some(hold) = self.hold {
             t.translation = hold;
         }
@@ -647,8 +660,11 @@ fn pose<'a>(
     channels: impl IntoIterator<Item = &'a Channel>,
     rest: nif::Transform,
     t: f32,
+    phase: Option<f32>,
 ) -> nif::Transform {
-    channels.into_iter().fold(rest, |pose, c| c.pose(&pose, t))
+    channels
+        .into_iter()
+        .fold(rest, |pose, c| c.pose(&pose, t, phase))
 }
 
 /// A skinned mesh drawn away from its bones, on the mesh.
@@ -716,8 +732,11 @@ pub struct Playing {
     /// An animation it's playing once instead.
     once: Option<Once>,
     /// Seconds of animation per second played.
-    pub(crate) rate: f32,
-    /// It's dead with no death of its own to play, so lies as it stood.
+    rate: f32,
+    /// Replaces its controllers' own phases, as [`key_time`] takes it.
+    phase: Option<f32>,
+    /// It's dead with no death of its own to play, so holds whatever it
+    /// was showing.
     held: bool,
     /// The look it plays the animations of, as an index into
     /// [`Rig::looks`]; `None` for its plain look.
@@ -791,13 +810,20 @@ fn set_of(rig: &Rig, look: Option<usize>) -> &ClipSet {
 }
 
 impl Playing {
+    /// Plays at `rate` from `start` on, reading keys with `phase` as
+    /// [`key_time`] takes it.
+    pub(crate) fn set_clock(&mut self, rate: f32, start: f32, phase: Option<f32>) {
+        (self.rate, self.phase) = (rate, phase);
+        self.time += start;
+    }
+
     /// Plays the ability animation with these ids once from the start,
     /// unless it's dying or has none. True if it started.
     pub fn use_ability(&mut self, ids: &str) -> bool {
         let Some(clip) = set_of(&self.rig, self.look).ability(ids) else {
             return false;
         };
-        if self.dying() {
+        if self.dying() || self.held {
             return false;
         }
         self.once = Some(Once::start(clip));
@@ -813,14 +839,14 @@ impl Playing {
         let set = set_of(&self.rig, self.look);
         match ids.and_then(|ids| set.death(ids)) {
             Some(clip) => self.once = Some(Once::start(clip)),
-            None => (self.once, self.moving, self.held) = (None, None, true),
+            None => self.held = true,
         }
     }
 
     /// Back from its death to idling, for one that's been replaced.
     pub fn revive(&mut self) {
         if self.dying() || self.held {
-            self.once = None;
+            (self.once, self.moving) = (None, None);
             self.time = 0.0;
             self.held = false;
         }
@@ -860,6 +886,9 @@ impl Playing {
     /// Switches between idling and moving at `speed`, for rigs with a
     /// moving animation.
     pub fn set_moving(&mut self, speed: Option<f32>) {
+        if self.held {
+            return;
+        }
         let speed = speed.filter(|_| set_of(&self.rig, self.look).moving.is_some());
         if speed.is_some() != self.moving.is_some() {
             self.time = 0.0;
@@ -882,7 +911,7 @@ pub fn play(
             false => time.delta_secs() * p.rate,
         };
         let set = set_of(&p.rig, p.look);
-        if let Some(once) = &mut p.once {
+        if let Some(once) = p.once.as_mut().filter(|_| !p.held) {
             once.time += dt;
             let ended = once.time >= set.once(once.clip).length;
             if ended && matches!(once.clip, OnceClip::Ability(_)) {
@@ -910,7 +939,7 @@ pub fn play(
         // Each node's channels are next to each other.
         for channels in clip.channels.chunk_by(|a, b| a.node == b.node) {
             let node = channels[0].node;
-            let pose = pose(channels, p.rig.nodes[node].rest, t);
+            let pose = pose(channels, p.rig.nodes[node].rest, t, p.phase);
             if let Ok(mut transform) = transforms.get_mut(p.joints[node]) {
                 *transform = bevy_transform(&pose);
                 if channels.iter().any(|c| matches!(c.keys, Moves::Path(_))) {
@@ -1076,7 +1105,7 @@ mod tests {
         assert_eq!(clip.length, 2.0);
         let streamer = nodes.index[&1];
         let channels = clip.channels.iter().filter(|c| c.node == streamer);
-        pose(channels, nif::Transform::IDENTITY, t)
+        pose(channels, nif::Transform::IDENTITY, t, None)
     }
 
     #[test]
@@ -1227,6 +1256,7 @@ mod tests {
             moving: None,
             once: None,
             rate: 1.0,
+            phase: None,
             held: false,
             look: None,
         };

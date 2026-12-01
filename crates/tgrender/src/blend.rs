@@ -88,10 +88,15 @@ pub fn mask_array(files: &[(String, Vec<u8>)]) -> Option<Image> {
         .collect();
     bases.sort_by_key(|(p, _)| *p);
     let masks = derive(&bases);
-    let Some(fallback) = masks[0].clone() else {
+    if masks.iter().all(Option::is_none) {
         warn!("no terrain transition masks");
         return None;
-    };
+    }
+    // No other mask turns or mirrors into the centre's alone.
+    let fallback = masks[0].clone().unwrap_or_else(|| {
+        warn!("no terrain transition mask for a tile alone");
+        vec![0; MASK_SIZE * MASK_SIZE]
+    });
 
     let mut data = Vec::with_capacity(MASK_SIZE * MASK_SIZE * (EMPTY_MASK as usize + 1));
     for mask in masks {

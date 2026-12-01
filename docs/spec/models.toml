@@ -265,6 +265,19 @@ id = "opaque-no-depth-write"
 tags = ["code", "data"]
 text = '''A shape that doesn't blend but has write off (flags 1: `V1Rocket.nif`, `TropicalLilyPads01.nif`, `GBRDepotAmmo.nif` and a few more) is drawn in the opaque pass and can be painted over by anything drawn later, even something behind it.'''
 
+[[topic]]
+title = "Animation"
+
+[[topic.rule]]
+id = "switched-off-animation-plays"
+tags = ["code", "data"]
+text = '''Every animation in a model plays, whatever its own flags say: one switched off in the file (its active flag 0x8 clear) is switched on when the model loads, and one marked to run on the application's clock (flag 0x1) runs on the model's clock like the rest. Its cycle type and its start and end times are kept. So the move-order marker (`Effects/MoveEffect/MoveEffect.NIF`, every controller flagged 0x5: clamp, app clock, not active) animates like any other effect, its pieces moving and fading on their keys.'''
+
+[[topic.rule]]
+id = "model-length"
+tags = ["code", "data"]
+text = '''A model's length is the latest end time of any animation in it (on nodes, shapes or their properties, switched off in the file or not), not counting their speeds. A model with no animation has length 0. The move-order marker's is 1.333 s: most of its controllers run 0 to 1.333 s, the rest end earlier.'''
+
 [[open]]
 q = '''For a skin with no parts in its file, the game seems to make its own split before drawing. What does it drop when the three corners of a triangle need more than 4 bones between them? No stock vertex has more than 2 bones there, but a triangle could still reach 6.'''
 by = "analysis"

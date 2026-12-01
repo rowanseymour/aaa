@@ -491,7 +491,7 @@ pub(crate) fn embedded_image(
 ) -> Option<Image> {
     let &[width, height, offset] = p.mipmaps.first()?;
     let size = UVec2::new(width, height);
-    let pixels = (width * height) as usize;
+    let pixels = width as usize * height as usize;
     let (format, data, levels) = match p.pixel_format() {
         f @ (PixelFormat::Rgb | PixelFormat::Rgba) => {
             let n = if f == PixelFormat::Rgb { 3 } else { 4 };

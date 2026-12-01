@@ -73,15 +73,15 @@ fn guard_at(
         .then_some(piece)
 }
 
-/// Sends the airfield at `b`'s air attack on what's at `focus`, or at
-/// `point` on the ground; the player's own things and allies' it refuses,
-/// telling them so.
+/// Sends the air attack of each of `bases`, airfields or carriers, on
+/// what's at `focus`, or at `point` on the ground; the player's own
+/// things and allies' it refuses, telling them so.
 fn air_attack(
     sim: &tgsim::World,
     orders: &mut Orders,
     refused: &mut MessageWriter<Refused>,
     player: u32,
-    b: usize,
+    bases: &[tgsim::Target],
     focus: crate::Focus,
     point: [f32; 2],
 ) {
@@ -96,13 +96,15 @@ fn air_attack(
             return;
         }
     }
-    let attack = tgsim::Command::AirAttack {
-        building: b,
-        at: point,
-        on,
-    };
-    if let Err(e) = orders.give(sim, player, attack) {
-        debug!("can't air attack from {}: {e:?}", sim.buildings[b].template);
+    for &base in bases {
+        let attack = tgsim::Command::AirAttack {
+            base,
+            at: point,
+            on,
+        };
+        if let Err(e) = orders.give(sim, player, attack) {
+            debug!("can't air attack from {base:?}: {e:?}");
+        }
     }
 }
 
@@ -176,7 +178,7 @@ fn flare(
 pub fn aim(
     (buttons, keys): (Res<ButtonInput<MouseButton>>, Res<ButtonInput<KeyCode>>),
     pointer: crate::pointing::Pointer,
-    scenery: Res<crate::banners::Scenery>,
+    (scenery, fog): (Res<crate::banners::Scenery>, Option<Res<crate::fog::Fog>>),
     loaded: Res<Loaded>,
     local: Res<Local>,
     (selected, chosen, groups, aimed_for): (
@@ -189,7 +191,7 @@ pub fn aim(
     (looks, menus): (Res<crate::waypoints::Looks>, Res<Looks>),
     sim: Res<Sim>,
     mut orders: ResMut<Orders>,
-    mut page: ResMut<Page>,
+    (mut page, mut dragging): (ResMut<Page>, ResMut<crate::facing::Dragging>),
     time: Res<Time>,
     mut sounds: ResMut<crate::sound::Sounds>,
     (mut refused, mut failed): (MessageWriter<Refused>, MessageWriter<Failed>),
@@ -236,7 +238,7 @@ pub fn aim(
     let aimed = match *page {
         Page::Delivering(i) => giving.deliver(chosen.0, i, at),
         Page::Flaring(i, target) => {
-            let focus = clicked(&giving, &pointer, &scenery, *focus, at);
+            let focus = clicked(&giving, &pointer, &scenery, fog.as_deref(), *focus, at);
             if let Some(command) = menus.team.get(i) {
                 flare(
                     giving.sim,
@@ -252,40 +254,46 @@ pub fn aim(
             Aimed::Done
         }
         Page::AirAttack => {
-            let focus = clicked(&giving, &pointer, &scenery, *focus, at);
-            if let Some(b) = chosen.0 {
-                air_attack(
-                    giving.sim,
-                    giving.orders,
-                    giving.refused,
-                    player,
-                    b,
-                    focus,
-                    point,
-                );
-            }
+            let focus = clicked(&giving, &pointer, &scenery, fog.as_deref(), *focus, at);
+            let bases = super::air_bases(giving.sim, &selected.0, chosen.0);
+            air_attack(
+                giving.sim,
+                giving.orders,
+                giving.refused,
+                player,
+                &bases,
+                focus,
+                point,
+            );
             Aimed::Done
         }
         // Air recon takes only places, so a click on a thing is on the
         // ground under it.
         Page::AirRecon => {
-            if let Some(b) = chosen.0 {
-                let recon = tgsim::Command::AirRecon {
-                    building: b,
-                    at: point,
-                };
+            for base in super::air_bases(giving.sim, &selected.0, chosen.0) {
+                let recon = tgsim::Command::AirRecon { base, at: point };
                 if let Err(e) = giving.orders.give(giving.sim, player, recon) {
-                    debug!(
-                        "can't air recon from {}: {e:?}",
-                        giving.sim.buildings[b].template
-                    );
+                    debug!("can't air recon from {base:?}: {e:?}");
                 }
             }
             Aimed::Done
         }
         Page::Aiming(aim) => {
-            let focus = clicked(&giving, &pointer, &scenery, *focus, at);
+            let focus = clicked(&giving, &pointer, &scenery, fog.as_deref(), *focus, at);
             let given = aimed_for.given(&selected.0);
+            // On the ground, a move or guard waits for the button to be
+            // let go, facing along any drag.
+            if let (true, crate::Focus::Nothing, Pointing::Ground(at)) =
+                (crate::facing::takes_facing(aim), focus, at)
+            {
+                dragging.0 = Some(crate::facing::Drag {
+                    button: MouseButton::Left,
+                    at,
+                    aim,
+                    given,
+                });
+                return;
+            }
             giving.orders.queue(crate::commanding::queuing(&keys));
             groups.gather(giving.orders, player, &given);
             giving.order(aim, &given, focus, at)
@@ -315,6 +323,7 @@ fn clicked(
     giving: &Giving,
     pointer: &crate::pointing::Pointer,
     scenery: &crate::banners::Scenery,
+    fog: Option<&crate::fog::Fog>,
     focus: crate::Focus,
     at: Pointing,
 ) -> crate::Focus {
@@ -322,8 +331,10 @@ fn clicked(
     match at {
         Pointing::Ground(_) => focus,
         Pointing::Minimap(p) => {
-            crate::pointing::nearest_organization(sim, p, pointer.minimap.reach(), |r| {
-                !scenery.has(sim, r)
+            // Only what the player sees, as the minimap marks no other.
+            crate::pointing::nearest_organization(sim, p, pointer.minimap.reach(), |u, r| {
+                fog.is_none_or(|f| f.shows_unit(u))
+                    && !scenery.has(sim, r)
                     && sim
                         .sides
                         .relation(giving.player, sim.organizations[r].owner)
@@ -392,7 +403,7 @@ impl Giving<'_, '_> {
             self.orders,
             self.player,
             given,
-            point,
+            (point, None),
             together,
             self.size,
         );

@@ -752,6 +752,64 @@ pub(crate) mod testing {
         World::from_organizations_by(sides, pathing, rules, &organizations)
     }
 
+    /// A [`fresh`] match where player 1 also has an HQ, 50, standing as
+    /// building 0 with `places` places, that recruits squads.
+    pub(crate) fn with_hq(places: u32) -> World {
+        with_hq_by(places, tgsim::Rules::default())
+    }
+
+    /// A [`with_hq`] match played by `rules`.
+    pub(crate) fn with_hq_by(places: u32, mut rules: tgsim::Rules) -> World {
+        let logistics = |attachments: Option<u32>| tgmap::Logistics {
+            supply_used: attachments.is_none(),
+            detached: false,
+            shortfall_damage: 0.0,
+            attachments,
+            recruit_full: false,
+        };
+        rules.logistics.insert("squad".into(), logistics(None));
+        rules.logistics.insert("hq".into(), logistics(Some(places)));
+        rules
+            .recruit_lists
+            .insert("hq".into(), vec!["squad".into()]);
+        let mut w = fresh_by(rules);
+        let organization = Organization {
+            hq: None,
+            id: 50,
+            template: "hq".into(),
+            owner: 1,
+            facing: [0.0, 1.0],
+            members: Vec::new(),
+            formations: Vec::new(),
+            formation: 0,
+            combat: None,
+            operational_range: None,
+            control_range: None,
+            primary: None,
+            morale: 1.0,
+            experience: 0.0,
+            efficiency: None,
+            unpacks: None,
+        };
+        w.add_buildings(&[tgmap::Building {
+            id: 51,
+            template: "hq".into(),
+            owner: 1,
+            position: [20.0, 20.0],
+            facing: [0.0, -1.0],
+            fighter: Default::default(),
+            health: 1.0,
+            zone: None,
+            members: Vec::new(),
+            obstacle: None,
+            deploy: None,
+            organization: Some(Box::new(organization)),
+            awake: false,
+            stockpile: 0.0,
+        }]);
+        w
+    }
+
     /// What a match was given but for the names its host gives sides as it
     /// begins.
     pub(crate) fn asked(record: &Record) -> Vec<Action> {
@@ -835,6 +893,7 @@ mod tests {
             let order = Command::Move {
                 organization: 1,
                 to,
+                facing: None,
             };
             (!moved).then_some(order).into_iter().collect()
         }
@@ -858,6 +917,7 @@ mod tests {
             command: Command::Move {
                 organization: 1,
                 to: [30.0, 20.0],
+                facing: None,
             },
         };
         assert!(orders.may(&moved));
@@ -1224,6 +1284,7 @@ mod tests {
         let to = |at| Command::Move {
             organization: 0,
             to: at,
+            facing: None,
         };
         let sent = |orders: &Orders| {
             let asked = super::testing::asked(orders.record());

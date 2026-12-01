@@ -388,21 +388,21 @@ pub(crate) const VERBS: &[Verb] = &[
     verb(
         "airattack",
         "(x y | id)",
-        "sends the selected airfield's air attack at x y, or on a building or organization by its id",
+        "sends the selected airfield's or carrier's air attack at x y, or on a building or organization by its id",
         |world, args, _| air_attack(world, args),
     )
     .in_match(),
     verb(
         "airrecon",
         "x y",
-        "sends the selected airfield's air recon to x y",
+        "sends the selected airfield's or carrier's air recon to x y",
         |world, args, _| air_recon(world, args),
     )
     .in_match(),
     verb(
         "escort",
         "on | off",
-        "switches the selected airfield's escort for its air attacks on or off",
+        "switches the selected airfield's or carrier's escort for its air attacks on or off",
         |world, args, _| escort(world, args),
     )
     .in_match(),

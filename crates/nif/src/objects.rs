@@ -773,7 +773,7 @@ pub enum Cycle {
 }
 
 impl Controller {
-    /// Whether it plays at all.
+    /// Whether its file marks it as playing.
     pub fn active(&self) -> bool {
         self.flags & 8 != 0
     }

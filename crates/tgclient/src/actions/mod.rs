@@ -26,7 +26,9 @@ pub(crate) use card_buttons::{
     AimedFor, CARD_BUTTON, CardButton, card_order, hold_card_button, let_go_card_buttons,
     press_card_button, show_card_buttons,
 };
-pub(crate) use layout::{allied, allies, builder, builds, contents, lit, structure_state};
+pub(crate) use layout::{
+    air_bases, allied, allies, builder, builds, contents, lit, structure_state,
+};
 pub(crate) use looks::{Looks, Quantity, setup};
 pub(crate) use press::{act, widget};
 pub(crate) use tips::{Said, Tip, fill, hover, tell};
@@ -68,6 +70,10 @@ const ORDERS: [(&str, Option<Give>); 18] = [
     (control_groups::ENABLE, Some(Give::GroupBehavior)),
     (control_groups::DISABLE, Some(Give::GroupBehavior)),
 ];
+
+/// The first of [`ORDERS`] that comes after the air commands in the
+/// game's order of commands.
+const AIR_AFTER: usize = 12;
 
 /// The commands whose buttons open a recruiter's two menus.
 const DEPLOY: &str = "recruit";
@@ -206,10 +212,10 @@ pub enum Page {
     /// rally point there.
     Rally,
     /// Waiting for a click on the map, or a thing on it, to send the
-    /// selected airfield's air attack there.
+    /// selected airfield's or carriers' air attack there.
     AirAttack,
-    /// Waiting for a click on the map to send the selected airfield's air
-    /// recon there.
+    /// Waiting for a click on the map to send the selected airfield's or
+    /// carriers' air recon there.
     AirRecon,
     /// Waiting for a click on the map to have the selected building
     /// deliver there the entry at this index into its menu.
@@ -302,11 +308,12 @@ pub enum Entry {
     Sell,
     /// Waits for a place to set the selected building's rally point.
     Rally,
-    /// Waits for a target for the selected airfield's air attack.
+    /// Waits for a target for the selected airfield's or carriers' air
+    /// attack.
     AirAttack,
-    /// Waits for a place for the selected airfield's air recon.
+    /// Waits for a place for the selected airfield's or carriers' air recon.
     AirRecon,
-    /// Switches the selected airfield's escort on or off.
+    /// Switches the selected airfield's or carriers' escort on or off.
     Escort,
     /// Selects the organizations attached to the selected HQ.
     CommandAll,
@@ -413,7 +420,10 @@ pub fn back_out(
         Page::Placing(_) | Page::Menu(Menu::Build) => builder.is_none() || rebuilt,
         Page::Aiming(_) => selected.0.is_empty(),
         Page::Menu(_) => chosen.0.is_none() || switched,
-        Page::Rally | Page::AirAttack | Page::AirRecon => chosen.0.is_none(),
+        Page::Rally => chosen.0.is_none(),
+        // An air attack or recon is aimed for a building or the carriers
+        // selected.
+        Page::AirAttack | Page::AirRecon => air_bases(&sim.0, &selected.0, chosen.0).is_empty(),
         Page::Delivering(_) => chosen.0.is_none() || switched,
     };
     // Escape closes a display panel that's up, not the page under it.

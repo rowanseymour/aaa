@@ -1,6 +1,7 @@
 //! Units moving: finding their way, driving each leg and keeping their
 //! places in their organization's formation.
 
+use std::collections::BTreeMap;
 use std::f32::consts::FRAC_PI_4;
 
 use tgmap::pathing::CELL_SIZE;
@@ -609,7 +610,7 @@ impl World {
         }
         // Those in place stay put, turning only to a way the move was to
         // face, as they would on arriving.
-        self.rest_places(organization, facing.is_some());
+        self.rest_places(organization, facing.is_some(), false);
     }
 
     pub(crate) fn set_formation(
@@ -732,14 +733,14 @@ impl World {
         if let Some(facing) = organization.turn_to.take() {
             organization.facing = facing;
         }
-        self.rest_places(r, true);
+        self.rest_places(r, true, true);
     }
 
     /// Sends each member of the organization at `r`, come to rest, to its
-    /// place, but for those already in theirs, which stay put, turning to
-    /// face its way if `turn` and they're in a regiment; those that don't
-    /// get there it sends once more.
-    fn rest_places(&mut self, r: usize, turn: bool) {
+    /// place, but for those already in theirs, which stay put unless it's
+    /// `arrived`, turning to face its way if `turn` and they're in a
+    /// regiment; those that don't get there it sends once more.
+    fn rest_places(&mut self, r: usize, turn: bool, arrived: bool) {
         let organization = &mut self.organizations[r];
         organization.resend_places = true;
         let facing = organization.facing;
@@ -754,7 +755,7 @@ impl World {
             {
                 continue;
             }
-            match within(unit.position, place, ARRIVAL_REACH) {
+            match !arrived && within(unit.position, place, ARRIVAL_REACH) {
                 true => {
                     let unit = &mut self.units[u];
                     unit.halt();
@@ -1218,12 +1219,14 @@ impl World {
     }
 
     /// Sends a unit to stand at `place` facing `facing`, stopping right
-    /// there if `exact`. One already there has arrived.
+    /// there if `exact`, or if it's as near as a move's end counts as
+    /// there already. One already right there has arrived.
     pub(crate) fn take_place(&mut self, u: usize, place: [f32; 2], facing: [f32; 2], exact: bool) {
         // Nothing in the air sets off on a move.
         if self.units[u].in_air() {
             return;
         }
+        let exact = exact || within(self.units[u].position, place, ARRIVAL_REACH);
         let reach = arrival_reach(exact);
         if within(self.units[u].position, place, reach) {
             let alone = self.lone(self.units[u].organization);
@@ -1676,6 +1679,8 @@ impl World {
             .map(|r| self.handed_speed(r))
             .collect();
         self.keep_places(&tops);
+        // Members judged with their regiments this tick share its zone.
+        let mut zones = BTreeMap::new();
         for u in 0..self.units.len() {
             let limit = self.speed_limit(u).unwrap_or(f32::INFINITY);
             let r = self.units[u].organization;
@@ -1709,11 +1714,20 @@ impl World {
                 self.units[u].look = self.look_ticks(u, straight);
             }
             let unit = &mut self.units[u];
+            let moving = !unit.path.is_empty();
             if unit.drive(top.min(limit), own, reach) {
                 self.think(u);
+                // A straggler counts as back from its first look inside,
+                // not only once it stops.
+                if self.units[u].returning {
+                    self.judge_with(u, &mut zones);
+                }
             }
             self.end_area_stage(u);
             self.arrive_or_try_again(u, (!alone).then_some(facing));
+            if moving && self.units[u].path.is_empty() {
+                self.judge_with(u, &mut zones);
+            }
             let unit = &mut self.units[u];
             if let Some(t) = &mut unit.trailer {
                 t.follow(unit.position, unit.facing);
@@ -2455,6 +2469,32 @@ mod tests {
         run(&mut w, 10.0);
         assert!(near(w.units[0].position, [9.0, 30.0]));
         assert!(w.units[1].position[1] < 12.0);
+    }
+
+    #[test]
+    fn a_regiment_turns_to_the_facing_its_move_was_dragged_out_with() {
+        let order = |facing| crate::Command::Move {
+            organization: 0,
+            to: [10.0, 30.0],
+            facing,
+        };
+        let mut w = world(Pathing::uniform(20, Domain::Land));
+        w.apply(7, order(Some([2.0, 0.0]))).unwrap();
+        run(&mut w, 15.0);
+        assert!(near(w.organizations[0].facing, [1.0, 0.0]));
+        // Its left-hand man, facing east, is to the north.
+        assert!(distance(w.units[0].position, [10.0, 31.0]) < 0.5);
+        // Without one, it faces along its last leg.
+        let mut w = world(Pathing::uniform(20, Domain::Land));
+        w.apply(7, order(None)).unwrap();
+        run(&mut w, 15.0);
+        assert!(near(w.organizations[0].facing, [0.0, 1.0]));
+        // A unit on its own pays it no heed.
+        let mut w = lone_vehicle();
+        w.apply(7, order(Some([1.0, 0.0]))).unwrap();
+        run(&mut w, 15.0);
+        assert!(near(w.units[0].position, [10.0, 30.0]) || !w.units[0].moving());
+        assert!(near(w.units[0].facing, [0.0, 1.0]));
     }
 
     #[test]
@@ -3201,21 +3241,47 @@ mod tests {
     }
 
     #[test]
-    fn a_move_to_somewhere_already_near_has_arrived_before_it_starts() {
+    fn a_move_to_somewhere_already_near_has_to_end_right_there() {
         let mut w = lone_vehicle();
-        w.take_place(0, [10.0, 10.4], [0.0, 1.0], false);
+        w.take_place(0, [10.0, 10.05], [0.0, 1.0], false);
         assert!(!w.units[0].moving() && w.units[0].goal.is_none());
-        // One that has to end right there still goes the last bit.
-        w.take_place(0, [10.0, 10.4], [0.0, 1.0], true);
+        // Nearer than a move's end counts as there, it goes the last bit
+        // and has to get right there.
+        w.take_place(0, [10.0, 10.4], [0.0, 1.0], false);
         assert!(w.units[0].moving() && w.units[0].exact);
+        run(&mut w, 2.0);
+        assert!(distance(w.units[0].position, [10.0, 10.4]) <= EXACT_REACH);
+        // Further off, anywhere near will do.
+        w.take_place(0, [10.0, 11.0], [0.0, 1.0], false);
+        assert!(w.units[0].moving() && !w.units[0].exact);
     }
 
     #[test]
     fn a_unit_sent_to_a_place_it_is_already_at_stops_closing_in() {
         let mut w = lone_vehicle();
         w.units[0].closing = Some(1.0);
-        w.take_place(0, [10.0, 10.3], [0.0, 1.0], false);
+        w.take_place(0, [10.0, 10.05], [0.0, 1.0], false);
         assert!(w.units[0].closing.is_none() && !w.units[0].moving());
+    }
+
+    #[test]
+    fn a_regiment_once_there_sends_every_member_right_into_its_place() {
+        let nudged = || {
+            let mut w = world(Pathing::uniform(20, Domain::Land));
+            let (u, place) = w.formation_places(0)[0];
+            w.units[u].position = [place[0] + 0.3, place[1]];
+            (w, u, place)
+        };
+        // Arriving, even one nearly there goes right into it.
+        let (mut w, u, place) = nudged();
+        w.end_route(0);
+        assert!(w.units[u].moving() && w.units[u].exact);
+        run(&mut w, 2.0);
+        assert!(distance(w.units[u].position, place) <= EXACT_REACH);
+        // Giving up, one nearly there stays put.
+        let (mut w, u, _) = nudged();
+        w.stay(0, None);
+        assert!(!w.units[u].moving());
     }
 
     #[test]
@@ -3267,7 +3333,7 @@ mod tests {
         // The right-hand man stands a little off his place.
         w.units[1].position = [11.3, 10.0];
         let position = w.organizations[0].position;
-        w.advance(7, 0, [10.0, 30.0], crate::Order::Attack, None)
+        w.advance(7, 0, [10.0, 30.0], crate::Order::Attack, None, None)
             .unwrap();
         // Planned at its look, the move fails.
         assert_eq!(w.organizations[0].order, crate::Order::Attack);

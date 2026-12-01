@@ -472,7 +472,7 @@ fn air_attacks(orders: &[Command]) -> Vec<&Command> {
 #[test]
 fn it_air_attacks_a_damaged_target_with_its_escort_on() {
     use crate::Piece;
-    use crate::airfields::tests::FIELD;
+    use crate::airfields::tests::BASE;
     // Whole, alone and in no region it attacks, the house isn't worth it.
     let w = airfield(100.0);
     assert!(air_attacks(&planner(vec![likes_houses()]).think(&w, 1)).is_empty());
@@ -480,11 +480,11 @@ fn it_air_attacks_a_damaged_target_with_its_escort_on() {
     let mut p = planner(vec![likes_houses()]);
     let orders = p.think(&w, 1);
     let escort = Command::Escort {
-        building: FIELD,
+        base: BASE,
         on: true,
     };
     let strike = Command::AirAttack {
-        building: FIELD,
+        base: BASE,
         at: [80.0, 50.0],
         on: Some(Piece::Building(2)),
     };
@@ -881,6 +881,7 @@ fn it_defends_a_place_its_ally_flares_where_it_has_nothing() {
         orders.contains(&Command::Move {
             organization: 0,
             to: at,
+            facing: None,
         })
     };
     assert!(!moves(p.think(&w, 1)));
@@ -903,7 +904,8 @@ fn it_goes_to_a_unit_its_ally_flares_for_defence() {
     assert!(
         orders.contains(&Command::Move {
             organization: 0,
-            to
+            to,
+            facing: None
         }),
         "{orders:?}"
     );
@@ -941,6 +943,7 @@ fn it_heeds_its_own_sides_flares_for_all_allies_but_not_for_one() {
         orders.contains(&Command::Move {
             organization: 0,
             to: at,
+            facing: None,
         })
     };
     assert!(moves(None));
@@ -960,7 +963,8 @@ fn a_computer_player_that_begins_later_makes_no_goal_for_a_unit_flared_before() 
     assert!(
         !orders.contains(&Command::Move {
             organization: 0,
-            to
+            to,
+            facing: None
         }),
         "{orders:?}"
     );
@@ -1004,6 +1008,7 @@ fn it_goes_to_defend_its_building_when_an_enemy_hits_it() {
         orders.contains(&Command::Move {
             organization: 0,
             to: centre,
+            facing: None,
         })
     };
     let orders = p.think(&w, 1);
