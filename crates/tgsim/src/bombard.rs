@@ -135,12 +135,17 @@ impl World {
 
     /// The unit at `u`'s weapons it can shell `aimed` with, by index, and
     /// whether each is in reach of it: centre to centre, short of its range.
-    fn shelling_weapons(&self, u: usize, aimed: Aimed) -> Vec<(usize, bool)> {
+    /// A regiment's in reach where its own position is, or what's aimed at.
+    fn shelling_weapons(&self, u: usize, aimed: Aimed, b: Bombardment) -> Vec<(usize, bool)> {
         let Some(fighter) = &self.units[u].fighter else {
             return Vec::new();
         };
         let ranges = self.ranges(u);
-        let off = distance(self.units[u].position, self.aimed_point(aimed));
+        let from = self.units[u].position;
+        let mut off = distance(from, self.aimed_point(aimed));
+        if let Shelled::Thing(Piece::Organization(e)) = b.target {
+            off = off.min(distance(from, self.centre(e)));
+        }
         (fighter.weapons.iter().enumerate())
             .filter(|(_, w)| self.shells_with(u, w) && self.bears(u, w, aimed))
             .map(|(w, _)| (w, off < ranges[w]))
@@ -160,7 +165,7 @@ impl World {
     fn unit_bombardable(&self, u: usize, b: Bombardment, closing: bool) -> bool {
         let moves = closing && self.units[u].speed_max > 0.0;
         self.shell_aim(u, b).is_some_and(|aimed| {
-            (self.shelling_weapons(u, aimed).iter()).any(|&(_, near)| moves || near)
+            (self.shelling_weapons(u, aimed, b).iter()).any(|&(_, near)| moves || near)
         })
     }
 
@@ -312,7 +317,8 @@ impl World {
             Err(_) => return self.end_errand(u),
         };
         let unit = &self.units[u];
-        let weapons = (self.shell_aim(u, now)).map_or(Vec::new(), |a| self.shelling_weapons(u, a));
+        let weapons =
+            (self.shell_aim(u, now)).map_or(Vec::new(), |a| self.shelling_weapons(u, a, now));
         let near = weapons.iter().any(|&(_, n)| n);
         let there = within(unit.position, now.spot, ARRIVAL_REACH);
         let stuck = unit.speed_max <= 0.0 || (there && !unit.moving());
@@ -497,7 +503,7 @@ impl World {
     /// finds no way there.
     fn close_on(&mut self, u: usize, b: Bombardment) -> bool {
         let unit = &self.units[u];
-        let weapons = (self.shell_aim(u, b)).map_or(Vec::new(), |a| self.shelling_weapons(u, a));
+        let weapons = (self.shell_aim(u, b)).map_or(Vec::new(), |a| self.shelling_weapons(u, a, b));
         let near = weapons.iter().any(|&(_, n)| n);
         if weapons.is_empty() || (unit.speed_max <= 0.0 && !near) {
             self.units[u].shelling = None;
@@ -536,7 +542,7 @@ impl World {
             self.units[u].shelling = None;
             return;
         };
-        let weapons = self.shelling_weapons(u, aimed);
+        let weapons = self.shelling_weapons(u, aimed, b);
         if weapons.is_empty() {
             self.units[u].shelling = None;
             return;
@@ -773,6 +779,27 @@ mod tests {
         assert_eq!(w.activity(0), "mind_bombard");
         assert_eq!(w.unit_activity(0), "mind_bombard");
         assert!(distance(w.units[0].position, w.units[1].position) < 15.0);
+    }
+
+    #[test]
+    fn a_regiment_is_in_reach_where_its_own_position_is() {
+        let mut w = battle(
+            &[1, 2, 2],
+            vec![
+                soldier(vec![mortar(21.0)]),
+                soldier(Vec::new()),
+                soldier(Vec::new()),
+            ],
+            at_war(),
+        );
+        // Its two men 22.4 off, either side of its middle 20 off.
+        w.units[1].position = [0.0, 30.0];
+        assert!(!w.bombards_from_here(0, ENEMY));
+        w.units[2].position = [20.0, 30.0];
+        w.units[2].organization = 1;
+        w.organizations[1].units.push(2);
+        w.organizations[2].units.clear();
+        assert!(w.bombards_from_here(0, ENEMY));
     }
 
     #[test]
