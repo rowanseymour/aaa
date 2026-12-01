@@ -472,7 +472,17 @@ text = '''Where it comes from: the map's own weather (the map file's active weat
 [[topic.rule]]
 id = "weather-drops"
 tags = ["code", "data"]
-text = '''The weather is drawn as copies of its `resource` model, each a sheet of streaks or flakes, falling over the part of the map on screen. Each copy is dropped at a random spot over a random block that's in view or near ([models](models.toml#on-screen-test)), and falls in a straight line at `fall_speed` units a second (a random 0.9 to 1.1 times it, drawn per copy), tilted from straight down by a random angle up to `fall_angle_range` degrees, turned to point along its fall. Heavy rain falls at 40 with up to 5° of tilt, heavy snow at 6 with up to 25°.'''
+text = '''The weather is drawn as copies of its `resource` model, each a sheet of streaks or flakes, falling over the part of the map on screen. Each copy is dropped at a random spot over a random block that's in view or near ([models](models.toml#on-screen-test)), and falls in a straight line at `fall_speed` units a second (a random 0.9 to 1.1 times it, drawn per copy), pushed sideways by the wind (below) and tilted from straight down by a random angle up to `fall_angle_range` degrees, turned to point along its fall. Heavy rain falls at 40 with up to 5° of tilt, heavy snow at 6 with up to 25°.'''
+
+[[topic.rule]]
+id = "weather-wind"
+tags = ["code", "data"]
+text = '''
+The wind is the drift of the terrain's cloud shadows, from the `[CloudInfo]` of the map's terrain set (`Terrain/*.tgi`; `Templates/template_terrain.tgi` documents it):
+- Its direction is `cloud_movement_direction` made one long, each axis then divided by that axis of `cloud_scale`; a direction of (0, 0) counts as (1, 0). Its speed starts at `cloud_max_velocity`. With the `TerrainExtraQuality` graphics setting on (`UVars.tgi`, default on; the High preset on, Medium and Low off), each frame it changes by a random amount up to `cloud_max_delta_velocity_per_sec` × the frame's seconds either way, kept between `cloud_min_velocity` and `cloud_max_velocity`; with it off it stays put.
+- Each copy of the weather, when it's dropped, gets a sideways push of minus that direction × the speed at that moment × `wind_affect_percentage` ÷ 100 × 300 units a second, added to its fall before the tilt.
+- Every stock terrain set has direction (1, 0.5), scale 128 by 128 and speeds 0.3 to 0.6 changing by up to 0.02 a second. So the push is towards −x and −y, at most about 1.26 and 0.63 units a second for heavy rain (100%) and half that for heavy snow (50%): a slant of about 2° for rain and 7° for snow.
+'''
 
 [[topic.rule]]
 id = "weather-density"
@@ -523,8 +533,3 @@ asked = 2026-11-08
 q = '''Does a pulsing tint start its cycle over when its building scrolls back on screen, or only when it's first made? Scroll a building out of supply off screen and back, watching whether it comes back plain.'''
 by = "implementer"
 asked = 2026-11-10
-
-[[open]]
-q = '''Does wind ever slant the weather? Each weather has `wind_affect_percentage`, which scales a push along the map's wind, but nothing seen sets a wind, so it falls only as tilted by `fall_angle_range`.'''
-by = "analysis"
-asked = 2026-12-01
