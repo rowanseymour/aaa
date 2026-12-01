@@ -768,6 +768,7 @@ pub(crate) fn rate(w: &mut World, template: &str, damage: f32) {
             ignored: false,
             projectile: false,
             bombard: false,
+            requires: Vec::new(),
         }],
     };
     w.rules.combat_profiles.insert(template.into(), profile);

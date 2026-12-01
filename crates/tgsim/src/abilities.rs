@@ -56,7 +56,7 @@ impl World {
     /// Whether the unit at `u` holds property `p`: from its template, its
     /// side's technologies, its organization's level or what its
     /// organization holds for a time.
-    fn unit_holds(&self, u: usize, p: &Id) -> bool {
+    pub(crate) fn unit_holds(&self, u: usize, p: &Id) -> bool {
         let unit = &self.units[u];
         let r = unit.organization;
         let organization = &self.organizations[r];
