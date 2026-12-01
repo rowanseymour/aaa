@@ -487,6 +487,8 @@ impl Plugin for EffectsPlugin {
                 tint_units,
             )
                 .chain()
+                // So a model's clock is set before it first plays.
+                .before(tgrender::models::pace)
                 .after(crate::views::show_packing)
                 .after(crate::views::show_units)
                 .after(crate::views::show_buildings)

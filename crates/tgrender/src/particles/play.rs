@@ -56,7 +56,18 @@ pub struct Particles {
     /// The entity showing each mesh particle's copy, by particle.
     copies: Vec<(u32, Entity)>,
     /// Seconds of its animation per second played.
-    pub(crate) rate: f32,
+    rate: f32,
+}
+
+impl Particles {
+    /// Plays at `rate` from `start` seconds of its model's animation on,
+    /// reading keys with `phase` as [`crate::models::key_time`] takes it.
+    pub(crate) fn set_clock(&mut self, rate: f32, start: f32, phase: Option<f32>) {
+        self.rate = rate;
+        // Its own clock runs at its speed from the model's.
+        self.state.time += start * self.system.clock;
+        self.state.phase = phase;
+    }
 }
 
 /// Marks the entity a mesh particle's copy hangs from.
@@ -130,7 +141,13 @@ pub fn place_copies(
                     false => part.material.clone(),
                 };
                 let animated = part.animation.as_ref().map(|animation| {
-                    Animated::at_rate(animation.clone(), state.time, rate, material.clone())
+                    Animated::at_rate(
+                        animation.clone(),
+                        state.time,
+                        rate,
+                        state.phase,
+                        material.clone(),
+                    )
                 });
                 let posed = animated.as_ref().and_then(|a| a.pose(&mut materials));
                 let t = posed.unwrap_or_default();
@@ -162,6 +179,9 @@ pub struct ParticleMesh;
 pub(super) struct State {
     /// Seconds into its model's animation, which its keys are read at.
     time: f32,
+    /// Replaces its controllers' own phases, as
+    /// [`crate::models::key_time`] takes it.
+    phase: Option<f32>,
     /// Particles owed to the birth rate since the emitter came on.
     owed: f32,
     played: bool,
@@ -175,6 +195,7 @@ impl State {
     fn new(seed: u32, start: f32) -> State {
         State {
             time: start,
+            phase: None,
             owed: 0.0,
             played: false,
             particles: Vec::new(),
@@ -216,7 +237,7 @@ impl System {
     fn step(&self, state: &mut State, space: &Space, dt: f32) {
         let before = state.time;
         state.time += dt;
-        let t = state.time;
+        let (t, phase) = (state.time, state.phase);
         for p in &mut state.particles {
             p.new = false;
             p.left = None;
@@ -226,7 +247,8 @@ impl System {
             let on = match (&step.active, &step.kind) {
                 (_, StepKind::Emit(_)) => true,
                 (Some(a), _) => {
-                    on_since(&a.keys, a.time(before), a.time(t), a.loops()).unwrap_or(step.on)
+                    on_since(&a.keys, a.time(before, phase), a.time(t, phase), a.loops())
+                        .unwrap_or(step.on)
                 }
                 (None, _) => step.on,
             };
@@ -362,24 +384,24 @@ impl System {
 
     /// Bears the particles owed over the last `dt` seconds.
     fn emit(&self, e: &Emitter, state: &mut State, space: &Space, dt: f32) {
-        let t = state.time;
+        let (t, phase) = (state.time, state.phase);
         let (on, rate) = match &e.keys {
             Some(k) => {
-                let kt = k.time(t);
+                let kt = k.time(t, phase);
                 let cycle = k.loops().then_some((k.controller.start, k.controller.stop));
-                let on = on_during(&k.keys.active, k.time(t - dt), kt, cycle);
+                let on = on_during(&k.keys.active, k.time(t - dt, phase), kt, cycle);
                 (on, k.keys.birth_rate.sample(kt).unwrap_or(0.0))
             }
             None => (None, 0.0),
         };
         if let Some(k) = e.keys.as_ref().filter(|_| e.cycles)
-            && k.wraps(t - dt, t)
+            && k.wraps(t - dt, t, phase)
         {
             if e.reset {
                 state.particles.clear();
             }
             // What came due since the cycle started is never born.
-            state.owed = ((k.time(t) - k.controller.start) * rate).fract();
+            state.owed = ((k.time(t, phase) - k.controller.start) * rate).fract();
             return;
         }
         let Some(On { share, since }) = on.filter(|_| rate > 0.0) else {
@@ -396,10 +418,10 @@ impl System {
         let since = since * dt;
         let mut settings = e.settings.clone();
         if let Some(r) = &e.radius {
-            settings.radius = r.keys.sample(r.time(t)).unwrap_or(settings.radius);
+            settings.radius = r.keys.sample(r.time(t, phase)).unwrap_or(settings.radius);
         }
         if let Some(s) = &e.speed {
-            settings.speed = s.keys.sample(s.time(t)).unwrap_or(settings.speed);
+            settings.speed = s.keys.sample(s.time(t, phase)).unwrap_or(settings.speed);
         }
         for k in 0..due as usize {
             if state.particles.len() >= self.capacity {
@@ -1196,13 +1218,13 @@ mod tests {
         if let Some(k) = &mut e.keys {
             k.controller.flags = 0x08;
             k.controller.stop = 5.0;
-            assert!(k.wraps(4.9, 5.1));
+            assert!(k.wraps(4.9, 5.1, None));
             // A frame of a whole cycle lands at the same key time.
-            assert!(k.wraps(1.0, 6.0));
-            assert!(!k.wraps(1.0, 4.0));
+            assert!(k.wraps(1.0, 6.0, None));
+            assert!(!k.wraps(1.0, 4.0, None));
             // Held at the end, it never wraps.
             k.controller.flags = 0x0c;
-            assert!(!k.wraps(1.0, 6.0));
+            assert!(!k.wraps(1.0, 6.0, None));
         }
     }
 

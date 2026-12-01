@@ -119,8 +119,8 @@ impl<K: nif::ObjectType + Clone> Timed<K> {
 }
 
 impl<K> Timed<K> {
-    fn time(&self, t: f32) -> f32 {
-        self.controller.key_time(t)
+    fn time(&self, t: f32, phase: Option<f32>) -> f32 {
+        crate::models::key_time(&self.controller, t, phase)
     }
 
     /// Whether its key time wraps round to the start, rather than holding
@@ -131,13 +131,14 @@ impl<K> Timed<K> {
 
     /// Whether its key time wraps round between `before` and `t`, however
     /// many cycles apart they are.
-    fn wraps(&self, before: f32, t: f32) -> bool {
+    fn wraps(&self, before: f32, t: f32, phase: Option<f32>) -> bool {
         let c = &self.controller;
         let span = c.stop - c.start;
         if !self.loops() || span <= 0.0 {
             return false;
         }
-        let cycle = |t: f32| ((t * c.frequency + c.phase - c.start) / span).floor();
+        let phase = phase.unwrap_or(c.phase);
+        let cycle = |t: f32| ((t * c.frequency + phase - c.start) / span).floor();
         cycle(t) != cycle(before)
     }
 }
@@ -462,10 +463,7 @@ impl System {
         if c.reset {
             timing.set_cycle(nif::Cycle::Loop);
         }
-        let active = match t.flags & 1 {
-            0 => old_switching(t.start, t.stop, c.emit_start, emit_stop(c)),
-            _ => vec![(t.start, false)],
-        };
+        let active = old_switching(t.start, t.stop, c.emit_start, emit_stop(c));
         let emitter = Emitter {
             settings: nif::Emitter {
                 speed: c.speed,

@@ -12,7 +12,7 @@ use bevy::mesh::{Mesh, VertexAttributeValues};
 use bevy::prelude::*;
 use nif::{Controller, ControllerKind, Keyframes, Keys, Nif, Object};
 
-use crate::models::{Animated, ModelAssets, Part, PartMaterial, controllers};
+use crate::models::{Animated, ModelAssets, Part, PartMaterial, controllers, key_time};
 use crate::particles::{Anchor, Frames};
 use crate::space::{affine, bevy_transform, column, world};
 
@@ -628,6 +628,7 @@ impl Rig {
             moving: None,
             once: None,
             rate: 1.0,
+            phase: None,
             held: false,
             look: None,
         });
@@ -638,13 +639,15 @@ impl Rig {
     fn pose(&self, i: usize, t: f32) -> nif::Transform {
         let idle = &self.own.idle;
         let channels = idle.channels.iter().filter(|c| c.node == i);
-        pose(channels, self.nodes[i].rest, t * idle.speed)
+        pose(channels, self.nodes[i].rest, t * idle.speed, None)
     }
 }
 
 impl Channel {
-    fn pose(&self, rest: &nif::Transform, time: f32) -> nif::Transform {
-        let mut t = self.keys.apply(rest, self.controller.key_time(time));
+    fn pose(&self, rest: &nif::Transform, time: f32, phase: Option<f32>) -> nif::Transform {
+        let mut t = self
+            .keys
+            .apply(rest, key_time(&self.controller, time, phase));
         if let Some(hold) = self.hold {
             t.translation = hold;
         }
@@ -657,8 +660,11 @@ fn pose<'a>(
     channels: impl IntoIterator<Item = &'a Channel>,
     rest: nif::Transform,
     t: f32,
+    phase: Option<f32>,
 ) -> nif::Transform {
-    channels.into_iter().fold(rest, |pose, c| c.pose(&pose, t))
+    channels
+        .into_iter()
+        .fold(rest, |pose, c| c.pose(&pose, t, phase))
 }
 
 /// A skinned mesh drawn away from its bones, on the mesh.
@@ -726,7 +732,9 @@ pub struct Playing {
     /// An animation it's playing once instead.
     once: Option<Once>,
     /// Seconds of animation per second played.
-    pub(crate) rate: f32,
+    rate: f32,
+    /// Replaces its controllers' own phases, as [`key_time`] takes it.
+    phase: Option<f32>,
     /// It's dead with no death of its own to play, so holds whatever it
     /// was showing.
     held: bool,
@@ -802,6 +810,13 @@ fn set_of(rig: &Rig, look: Option<usize>) -> &ClipSet {
 }
 
 impl Playing {
+    /// Plays at `rate` from `start` on, reading keys with `phase` as
+    /// [`key_time`] takes it.
+    pub(crate) fn set_clock(&mut self, rate: f32, start: f32, phase: Option<f32>) {
+        (self.rate, self.phase) = (rate, phase);
+        self.time += start;
+    }
+
     /// Plays the ability animation with these ids once from the start,
     /// unless it's dying or has none. True if it started.
     pub fn use_ability(&mut self, ids: &str) -> bool {
@@ -924,7 +939,7 @@ pub fn play(
         // Each node's channels are next to each other.
         for channels in clip.channels.chunk_by(|a, b| a.node == b.node) {
             let node = channels[0].node;
-            let pose = pose(channels, p.rig.nodes[node].rest, t);
+            let pose = pose(channels, p.rig.nodes[node].rest, t, p.phase);
             if let Ok(mut transform) = transforms.get_mut(p.joints[node]) {
                 *transform = bevy_transform(&pose);
                 if channels.iter().any(|c| matches!(c.keys, Moves::Path(_))) {
@@ -1090,7 +1105,7 @@ mod tests {
         assert_eq!(clip.length, 2.0);
         let streamer = nodes.index[&1];
         let channels = clip.channels.iter().filter(|c| c.node == streamer);
-        pose(channels, nif::Transform::IDENTITY, t)
+        pose(channels, nif::Transform::IDENTITY, t, None)
     }
 
     #[test]
@@ -1241,6 +1256,7 @@ mod tests {
             moving: None,
             once: None,
             rate: 1.0,
+            phase: None,
             held: false,
             look: None,
         };
