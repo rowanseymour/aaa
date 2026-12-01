@@ -661,12 +661,11 @@ impl World {
         t: Target,
         from: [f32; 2],
     ) -> Option<Aimed> {
-        let outside = |gap: Option<f32>| {
-            gap.is_some_and(|g| g > range)
-                || weapon.min_range > 0.0 && gap.is_none_or(|g| g <= weapon.min_range)
-        };
+        let too_near = |g: f32| weapon.min_range > 0.0 && g <= weapon.min_range;
         if self.fighter(t).is_some() {
-            let hits = !outside(self.gap(s, t))
+            // Standing on a thing is in reach of it, and never too near, as
+            // for choosing it.
+            let hits = !self.gap(s, t).is_some_and(|g| g > range || too_near(g))
                 && self.can_target(s, weapon, t)
                 && self.in_arc(s, weapon, t);
             return hits.then_some(Aimed::Thing(t));
@@ -677,9 +676,11 @@ impl World {
             // It never moves, so where it stood is where it lies.
             Target::Building(b) => self.buildings[b].position,
         };
-        let fires = weapon.aims_at_ground()
-            && !outside(self.gap_to_spot(s, at))
-            && self.in_arc_at(s, weapon, at);
+        // A spot under the firer is too near, as for bombarding it.
+        let gap = self.gap_to_spot(s, at);
+        let outside = gap.is_some_and(|g| g > range)
+            || weapon.min_range > 0.0 && gap.is_none_or(|g| g <= weapon.min_range);
+        let fires = weapon.aims_at_ground() && !outside && self.in_arc_at(s, weapon, at);
         fires.then_some(Aimed::Ground(at))
     }
 
@@ -703,8 +704,8 @@ impl World {
     }
 
     /// Turns the unit at `u` toward `at` for its weapon `w`: the weapon's
-    /// turret by a tick's worth, or else the unit itself at once. Returns
-    /// whether it's ready to fire there.
+    /// turret by a tick's worth, or else the unit itself at once, if it can
+    /// move. Returns whether it's ready to fire there.
     pub(crate) fn turn_to_use(&mut self, u: usize, w: usize, at: [f32; 2]) -> bool {
         let turret = self.turret_for(u, w);
         let unit = &mut self.units[u];
@@ -712,6 +713,9 @@ impl World {
             return false;
         };
         let Some(i) = turret else {
+            if unit.speed_max <= 0.0 {
+                return true;
+            }
             let to = [at[0] - unit.position[0], at[1] - unit.position[1]];
             if let Some(to) = crate::normalised(to) {
                 unit.facing = to;
@@ -2033,6 +2037,10 @@ mod tests {
         });
         assert_eq!(w.units[1].health, 80.0);
         assert!(near(w.units[0].facing, [0.0, 1.0]));
+        // One that can't move fires as it faces.
+        (w.units[0].facing, w.units[0].speed_max) = ([1.0, 0.0], 0.0);
+        assert!(w.turn_to_use(0, 0, w.units[1].position));
+        assert_eq!(w.units[0].facing, [1.0, 0.0]);
     }
 
     #[test]
@@ -2530,6 +2538,22 @@ mod tests {
             ..rifle(1.0, 30.0)
         };
         assert!(w.can_hit(s, &weapon, t));
+    }
+
+    #[test]
+    fn a_shot_from_on_top_of_its_target_is_never_too_near() {
+        let mut w = siege(&[building(20, 2, [10.0, 25.0])]);
+        let (s, t) = (Target::Unit(0), Target::Building(0));
+        w.units[0].position = [10.0, 24.0];
+        let mut weapon = Weapon {
+            min_range: 5.0,
+            ..rifle(1.0, 30.0)
+        };
+        weapon.targets.excluded.clear();
+        assert_eq!(
+            w.shot_at(s, &weapon, 1.0, t, [10.0, 25.0]),
+            Some(Aimed::Thing(t))
+        );
     }
 
     #[test]
