@@ -231,6 +231,17 @@ pub fn start(game: &GameData, setup: &Setup, mapped: impl FnOnce()) -> Result<St
         suns: (game.sun_presets().into_iter())
             .filter_map(|s| s.ids)
             .collect(),
+        bodies: (game.bodies().into_iter())
+            .map(|(id, b)| {
+                let body = tgsim::Body {
+                    shape: b.shape,
+                    water: b.water_based,
+                };
+                (id, body)
+            })
+            .collect(),
+        sounds: game.audio().keys().cloned().collect(),
+        vfx: game.vfx().keys().cloned().collect(),
         kinds: game.kinds(),
         sort_objectives: game.sort_objectives(),
         heroes,
@@ -286,6 +297,8 @@ pub fn start(game: &GameData, setup: &Setup, mapped: impl FnOnce()) -> Result<St
         siege_seconds: game.siege_seconds().unwrap_or(defaults.siege_seconds),
         kill_credit_seconds: (game.kill_credit_seconds()).unwrap_or(defaults.kill_credit_seconds),
         attacker_bonus: game.attacker_bonus().unwrap_or(defaults.attacker_bonus),
+        trigger_flare_priority: (game.trigger_flare_priority())
+            .unwrap_or(defaults.trigger_flare_priority),
         attack_target_first: (game.attack_target_first()).unwrap_or(defaults.attack_target_first),
         engage_reaction: game.engage_reaction().unwrap_or(defaults.engage_reaction),
         ..defaults

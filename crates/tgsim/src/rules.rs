@@ -128,6 +128,9 @@ pub struct Rules {
     pub kill_credit_seconds: f32,
     /// Added to a target's score for a unit it's attacking.
     pub attacker_bonus: f32,
+    /// The priority a computer player gives a flare a trigger placed for
+    /// its side.
+    pub trigger_flare_priority: f32,
     /// Whether an organization's attack target comes before all else its
     /// members could fire on.
     pub attack_target_first: bool,
@@ -152,6 +155,12 @@ pub struct Rules {
     pub properties: HashMap<Id, bool>,
     /// The sun definitions triggers can turn the sun's colours to, by id.
     pub suns: HashSet<Id>,
+    /// What each template stands on and takes up the ground with, for
+    /// what triggers make, by template.
+    pub bodies: HashMap<Id, Body>,
+    /// The sounds and the visual effects triggers can play, by id.
+    pub sounds: HashSet<Id>,
+    pub vfx: HashSet<Id>,
     /// What each template's things are, by template, for the technologies
     /// and operations that work only on some.
     pub kinds: HashMap<Id, tgmap::Kind>,
@@ -307,6 +316,7 @@ impl Default for Rules {
             siege_seconds: 7.0,
             kill_credit_seconds: 2.0,
             attacker_bonus: 0.5,
+            trigger_flare_priority: 20000.0,
             attack_target_first: true,
             engage_reaction: 0.3,
             supply_effects: HashMap::new(),
@@ -316,6 +326,9 @@ impl Default for Rules {
             kept_from_members: HashSet::new(),
             properties: HashMap::new(),
             suns: HashSet::new(),
+            bodies: HashMap::new(),
+            sounds: HashSet::new(),
+            vfx: HashSet::new(),
             kinds: HashMap::new(),
             sort_objectives: true,
             difficulties: Vec::new(),
@@ -357,4 +370,13 @@ impl Default for Rules {
             city_victory_ratio: 0,
         }
     }
+}
+
+/// What a template's things stand on, and the ground they take up whether
+/// or not they block.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Body {
+    pub shape: tgmap::Shape,
+    /// It floats, so stands on water rather than land.
+    pub water: bool,
 }

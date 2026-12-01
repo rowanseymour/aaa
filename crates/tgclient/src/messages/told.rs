@@ -596,6 +596,10 @@ pub(crate) fn told(
             vec![look.name(technology.as_str()).into()],
             None,
         ),
+        Notice::Message { player, text } if player.is_none_or(ours) => {
+            let line = look.map.get(&text).cloned().unwrap_or(text);
+            Told::Line("GENERIC_EVENT", line, None)
+        }
         Notice::Objective {
             player,
             text,

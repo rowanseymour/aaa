@@ -460,6 +460,50 @@ id = "sounds-not-culled"
 tags = ["code", "guess"]
 text = '''Unlike visual effects, a sound command isn't held back by the detail setting, the fog of war or its spot being off screen. How the sound then fades or drops out with distance from the camera isn't settled.'''
 
+[[topic]]
+title = "Weather"
+intro = '''A map has at most one weather at a time, a `[Weather]` entry of `Weather/*.tgi` (`Templates/template_weather.tgi` documents the fields): AA's are `rain_light`, `rain_heavy`, `snow_light` and `snow_heavy`. It's only something to see.'''
+
+[[topic.rule]]
+id = "weather-sources"
+tags = ["code", "data"]
+text = '''Where it comes from: the map's own weather (the map file's active weather, which may be none), a random map's pick from its climate's `weather` list, or a trigger's `change_weather` ([triggers](triggers.toml#change-weather)). Whichever set it, it looks the same: the rules below don't depend on where it came from.'''
+
+[[topic.rule]]
+id = "weather-drops"
+tags = ["code", "data"]
+text = '''The weather is drawn as copies of its `resource` model, each a sheet of streaks or flakes, falling over the part of the map on screen. Each copy is dropped at a random spot over a random block that's in view or near ([models](models.toml#on-screen-test)), and falls in a straight line at `fall_speed` units a second (a random 0.9 to 1.1 times it, drawn per copy), pushed sideways by the wind (below) and tilted from straight down by a random angle up to `fall_angle_range` degrees, turned to point along its fall. Heavy rain falls at 40 with up to 5° of tilt, heavy snow at 6 with up to 25°.'''
+
+[[topic.rule]]
+id = "weather-wind"
+tags = ["code", "data"]
+text = '''
+The wind is the drift of the terrain's cloud shadows, from the `[CloudInfo]` of the map's terrain set (`Terrain/*.tgi`; `Templates/template_terrain.tgi` documents it):
+- Its direction is `cloud_movement_direction` made one long, each axis then divided by that axis of `cloud_scale`; a direction of (0, 0) counts as (1, 0). Its speed starts at `cloud_max_velocity`. With the `TerrainExtraQuality` graphics setting on (`UVars.tgi`, default on; the High preset on, Medium and Low off), each frame it changes by a random amount up to `cloud_max_delta_velocity_per_sec` × the frame's seconds either way, kept between `cloud_min_velocity` and `cloud_max_velocity`; with it off it stays put.
+- Each copy of the weather, when it's dropped, gets a sideways push of minus that direction × the speed at that moment × `wind_affect_percentage` ÷ 100 × 300 units a second, added to its fall before the tilt.
+- Every stock terrain set has direction (1, 0.5), scale 128 by 128 and speeds 0.3 to 0.6 changing by up to 0.02 a second. So the push is towards −x and −y, at most about 1.26 and 0.63 units a second for heavy rain (100%) and half that for heavy snow (50%): a slant of about 2° for rain and 7° for snow.
+'''
+
+[[topic.rule]]
+id = "weather-density"
+tags = ["code", "data"]
+text = '''How many fall at once: `density` copies per block in view or near, at most 128, so it thins only when little of the map is on screen. Heavy rain has density 2 and so reaches 128 with 64 blocks on screen; heavy snow has 1 (light snow 1.5, light rain 1).'''
+
+[[topic.rule]]
+id = "weather-heights"
+tags = ["code", "data"]
+text = '''Heights are the map's own levels, not above the ground: a copy starts at `fall_height` (30 for rain, 20 for snow) and falls through the ground until it's below `ElevationMin` (−10, `SVars.tgi`) by more than its model's height, when it starts again at `fall_height` over a fresh random spot. One that drifts out of the camera's view while over a block that isn't in view is taken away and dropped afresh; so is one that lands when more are falling than the count above allows.'''
+
+[[topic.rule]]
+id = "weather-at-once"
+tags = ["code"]
+text = '''It's there at full density from the first frame: when a weather starts (the match opening or a switch), the old one's copies vanish and the new one's are dropped at random heights from 0 up to `fall_height` plus the model's height, so the whole column is filled straight away. Copies made up as the view moves are dropped the same way.'''
+
+[[topic.rule]]
+id = "weather-silent"
+tags = ["code", "data"]
+text = '''No sound goes with it: a weather has no sound field, and nothing plays one when it starts or while it falls.'''
+
 [[open]]
 q = '''Is a ground decal clipped to its square, or does the texture's edge smear outwards over the terrain cells the square only partly covers? The stock textures are transparent at their edges, so it doesn't show.'''
 by = "analysis"

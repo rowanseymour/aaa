@@ -3,7 +3,7 @@
 //!
 //! An event, condition or effect not handled here never holds, or fails.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use tgmap::triggers::{Element, Parameter, Trigger, Value};
@@ -47,6 +47,10 @@ pub struct Triggers {
     pub speech: Vec<Speech>,
     /// The banner text triggers have put up, oldest first.
     pub banners: Vec<BannerText>,
+    /// What triggers have shown or played for the players, oldest first.
+    pub shown: Vec<Shown>,
+    /// What's happened that the triggers' next pass but one hears of.
+    pub(crate) later: Vec<Happening>,
     /// The letterbox and screen fade, once a trigger has switched them.
     pub letterbox: Option<crate::Slide>,
     pub screenfade: Option<crate::Slide>,
@@ -106,6 +110,8 @@ pub(crate) enum Happening {
     Heard { command: String },
     /// A thing came into the area triggers name by this id.
     Entered { area: u32, thing: Thing },
+    /// A video a trigger played has ended, by its path.
+    CutsceneEnded { video: String },
 }
 
 /// A thing that died since the last pass, with what last damaged it.
@@ -157,6 +163,41 @@ pub struct BannerText {
 
 crate::hash::digest!(BannerText { text, seconds, at });
 
+/// Something a trigger shows or plays for every player, which changes
+/// nothing in the match.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Scripted {
+    /// A sound, at a place on the map or nowhere.
+    Sound { audio: Id, at: Option<[f32; 2]> },
+    /// A visual effect played once on the ground at a place, turned
+    /// `degrees` about the vertical.
+    Vfx { vfx: Id, at: [f32; 2], degrees: f32 },
+    /// Things flashing as an order's target does: a regiment's units with
+    /// it.
+    Flash(Vec<crate::Target>),
+    /// The interface button that carries this script command flashing.
+    FlashButton(String),
+    /// A thing's model playing one of its animations.
+    Animation { thing: crate::Target, animation: Id },
+    /// The map's weather turning to this.
+    Weather(Id),
+}
+
+/// What a trigger showed or played, with the tick it did.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shown {
+    pub scripted: Scripted,
+    pub at: u64,
+}
+
+/// Only ever holds what triggers' parameters gave, whose debug form is
+/// exact, floats included.
+impl crate::hash::Digest for Shown {
+    fn digest(&self, h: &mut crate::hash::Hasher) {
+        format!("{self:?}").digest(h);
+    }
+}
+
 /// A trigger turning the sun's colours to a sun definition's, moving from
 /// whatever they show at `at` over `seconds` of game time.
 #[derive(Debug, Clone, PartialEq)]
@@ -199,6 +240,20 @@ impl Triggers {
     }
 }
 
+impl Triggers {
+    /// The lines of speech the triggers play that aren't among `sounds`.
+    pub(crate) fn unheard_speech(&self, sounds: &HashSet<Id>) -> Vec<String> {
+        let speech = (self.list.iter())
+            .flat_map(|t| &t.effects)
+            .filter(|e| e.name == "play_speech");
+        let lines = speech.filter_map(|e| name(e.parameters.first()));
+        lines
+            .filter(|l| !l.is_empty() && !sounds.contains(&Id::from(*l)))
+            .map(String::from)
+            .collect()
+    }
+}
+
 impl crate::hash::Digest for Triggers {
     fn digest(&self, h: &mut crate::hash::Hasher) {
         // The list is fixed by the map.
@@ -211,6 +266,8 @@ impl crate::hash::Digest for Triggers {
         self.cutscene.digest(h);
         self.speech.digest(h);
         self.banners.digest(h);
+        self.shown.digest(h);
+        format!("{:?}", self.later).digest(h);
         self.letterbox.digest(h);
         self.screenfade.digest(h);
         self.event_kingdom.digest(h);
@@ -269,6 +326,21 @@ const HANDLED: &[&str] = &[
     "unit_create_named",
     "organization_create_named",
     "building_create_named",
+    "actor_create_transported_named",
+    "team_command_flare_on_position",
+    "team_command_flare_on_actor",
+    "ability_used_by_kingdom_from_location_at_location",
+    "cutscene_complete",
+    "play_cutscene",
+    "play_sound",
+    "play_sound_at_location",
+    "vfx_at_location",
+    "vfx_at_location_with_rotation",
+    "flash_actor",
+    "flash_ui_button",
+    "actor_performs_animation",
+    "change_weather",
+    "kingdom_display_message",
     "actor_transfer_control_to_kingdom",
     "true",
     "activation_time",
@@ -367,6 +439,8 @@ impl World {
             }
         }
         self.triggers.happened.clear();
+        let later = std::mem::take(&mut self.triggers.later);
+        self.triggers.happened.extend(later);
     }
 
     /// Tests the trigger at `t`, running it once for each of its event
@@ -466,7 +540,10 @@ impl World {
         let p = &e.parameters;
         match e.name.as_str() {
             "actor_captured_by_kingdom" => {
-                let thing = self.thing(p.first());
+                // Only a thing named outright.
+                let named = (p.first())
+                    .is_some_and(|p| matches!(p.source.as_str(), "mi_actor_id" | "mi_actor_named"));
+                let thing = self.thing(p.first()).filter(|_| named);
                 let k = self.pick_kingdom(p.get(1), Role::Event)?;
                 let Some(Thing::Building(b)) = thing else {
                     return None;
@@ -495,6 +572,11 @@ impl World {
                     .filter(|&t| named.is_none_or(|n| n == t))
                     .collect();
                 (!things.is_empty()).then_some(things)
+            }
+            "cutscene_complete" => {
+                let video = name(p.first())?;
+                let ended = |h: &Happening| matches!(h, Happening::CutsceneEnded { video: v } if v.eq_ignore_ascii_case(video));
+                self.triggers.happened.iter().any(ended).then(Vec::new)
             }
             "event_script_heard" => {
                 let command = name(p.first())?.to_lowercase();
@@ -751,7 +833,13 @@ impl World {
         match (t, named) {
             (_, "dead") => self.dying(t),
             (Thing::Organization(r), _) if named.starts_with("mind_") => {
-                !self.destroyed(r) && self.activity(r) == named
+                // Exhausted holds alongside the one thing it's doing.
+                let exhausted = matches!(self.organizations[r].mind, crate::Mind::Exhausted);
+                let holds = match named {
+                    "mind_exhausted" => exhausted,
+                    _ => self.carrying_out(r) == named,
+                };
+                !self.destroyed(r) && holds
             }
             (Thing::Organization(r), "out_of_supply") => !self.organizations[r].in_supply,
             (Thing::Organization(r), "hq_attached") => self.organizations[r].hq.is_some(),
@@ -1044,6 +1132,114 @@ impl World {
                 let name = name(p.get(3)).unwrap_or_default();
                 self.make_named(&template?, owner?, at?, name)
             }
+            "actor_create_transported_named" => {
+                let template = crate::making::made_template(p.first())?;
+                let owner = self.kingdom(p.get(1))?;
+                let from = crate::making::location(p.get(2))?;
+                let to = crate::making::location(p.get(3))?;
+                let name = name(p.get(4)).unwrap_or_default();
+                if !name.is_empty() && self.name_taken(name) {
+                    return None;
+                }
+                // Only aircraft are flown in: boats aren't sailed yet.
+                let flown = self.fly_in_named(owner, &template, from, to, name);
+                if !flown {
+                    log::debug!("triggers can't fly {template} in from {from:?}");
+                }
+                flown
+            }
+            "team_command_flare_on_position" | "team_command_flare_on_actor" => {
+                let template = Id::from(name(p.first())?);
+                let k = self.kingdom(p.get(1))?;
+                let aimed = match e.name.as_str() {
+                    "team_command_flare_on_position" => {
+                        crate::FlareAim::Place(crate::making::location(p.get(2))?)
+                    }
+                    _ => crate::FlareAim::Thing(match self.thing(p.get(2))? {
+                        Thing::Building(b) => Piece::Building(b),
+                        t => Piece::Organization(self.regiment_of(t)?),
+                    }),
+                };
+                let seconds = self.number(p.get(3))?;
+                self.flare_by_trigger(k, &template, aimed, seconds)
+            }
+            // Nothing limits where an operation can be aimed from, so the
+            // place it's used from plays no part.
+            "ability_used_by_kingdom_from_location_at_location" => {
+                let operation = name(p.first()).filter(|o| !o.is_empty())?;
+                let k = self.kingdom(p.get(1))?;
+                let at = crate::making::location(p.get(3))?;
+                self.operate_by_trigger(k, &Id::from(operation), at)
+            }
+            // Videos aren't shown, so one ends as soon as it starts.
+            "play_cutscene" => {
+                let video = name(p.first()).filter(|v| !v.is_empty())?.to_string();
+                self.triggers.later.push(Happening::CutsceneEnded { video });
+                true
+            }
+            "play_sound" | "play_sound_at_location" => {
+                let audio = Id::from(name(p.first())?);
+                if !self.rules.sounds.contains(&audio) {
+                    return None;
+                }
+                let at = match e.name.as_str() {
+                    "play_sound" => None,
+                    _ => Some(crate::making::location(p.get(1))?),
+                };
+                self.show(Scripted::Sound { audio, at })
+            }
+            "vfx_at_location" | "vfx_at_location_with_rotation" => {
+                let vfx = Id::from(name(p.first())?);
+                if !self.rules.vfx.contains(&vfx) {
+                    return None;
+                }
+                let at = crate::making::location(p.get(1))?;
+                let degrees = match e.name.as_str() {
+                    "vfx_at_location" => 0.0,
+                    _ => self.number(p.get(2))?,
+                };
+                self.show(Scripted::Vfx { vfx, at, degrees })
+            }
+            "flash_actor" => {
+                let flashed = match self.thing(p.first())? {
+                    Thing::Organization(r) => self.survivors(r).map(crate::Target::Unit).collect(),
+                    Thing::Unit(u) => vec![crate::Target::Unit(u)],
+                    Thing::Building(b) => vec![crate::Target::Building(b)],
+                    Thing::Prop(_) => Vec::new(),
+                };
+                self.show(Scripted::Flash(flashed))
+            }
+            "flash_ui_button" => {
+                let command = name(p.first()).filter(|c| !c.is_empty())?;
+                self.show(Scripted::FlashButton(command.to_string()))
+            }
+            "actor_performs_animation" => {
+                // A lone unit is named by its organization's id too.
+                let thing = match self.thing(p.first())? {
+                    Thing::Unit(u) => crate::Target::Unit(u),
+                    Thing::Building(b) => crate::Target::Building(b),
+                    Thing::Organization(r) if self.lone(r) => {
+                        crate::Target::Unit(*self.organizations[r].units.first()?)
+                    }
+                    Thing::Organization(_) | Thing::Prop(_) => return None,
+                };
+                let animation = Id::from(name(p.get(1)).filter(|a| !a.is_empty())?);
+                self.show(Scripted::Animation { thing, animation })
+            }
+            "change_weather" => {
+                let weather = Id::from(name(p.first())?);
+                self.show(Scripted::Weather(weather))
+            }
+            "kingdom_display_message" => {
+                // Given no side, it's for everyone.
+                let player = match p.first() {
+                    Some(k) if k.source != "mi_kingdom_all" => Some(self.kingdom(Some(k))?),
+                    _ => None,
+                };
+                let text = name(p.get(1)).filter(|t| !t.is_empty())?.to_string();
+                self.notices.push(Notice::Message { player, text });
+                true
+            }
             "actor_moves_to_location" => {
                 let pace = self.number(p.get(2)).unwrap_or(0.0);
                 let (t, to) = (self.thing(p.first())?, crate::making::location(p.get(1))?);
@@ -1094,6 +1290,13 @@ impl World {
             _ => false,
         };
         done.then_some(())
+    }
+
+    /// Shows or plays `scripted` for every player.
+    fn show(&mut self, scripted: Scripted) -> bool {
+        let at = self.ticks;
+        self.triggers.shown.push(Shown { scripted, at });
+        true
     }
 
     /// The property a parameter names, of those the game defines.
@@ -1513,7 +1716,7 @@ fn name(p: Option<&Parameter>) -> Option<&str> {
 mod tests {
     use tgmap::triggers::{Element, Parameter, Trigger, Value};
 
-    use super::{Happening, Triggers};
+    use super::{Happening, Scripted, Triggers};
     use crate::experience::regiment_tests::veterans;
     use crate::heroes::tests::pool;
     use crate::targets::Thing;
@@ -2502,6 +2705,14 @@ mod tests {
         w.tick();
         w.tick();
         assert_eq!((count(&w, "ours"), count(&w, "theirs")), (1.0, 0.0));
+        // The event thing isn't a name it takes.
+        let event = element("actor_captured_by_kingdom", vec![event_thing(), kingdom(1)]);
+        w.triggers.event_thing = Some(Thing::Building(0));
+        w.happen(Happening::Captured {
+            building: 0,
+            player: 1,
+        });
+        assert!(w.heard(&event, &[]).is_none());
         // Handed over by a trigger, it isn't heard as captured.
         let back = element(
             "actor_transfer_control_to_kingdom",
@@ -2653,6 +2864,10 @@ mod tests {
         let regiment = crate::targets::Thing::Organization(0);
         assert!(w.in_trigger_state(regiment, doing.unwrap() as u32));
         assert!(!w.in_trigger_state(regiment, 17));
+        // Exhausted, it's still doing what it was.
+        w.organizations[0].mind = crate::Mind::Exhausted;
+        assert!(w.in_trigger_state(regiment, 5));
+        assert!(w.in_trigger_state(regiment, doing.unwrap() as u32));
     }
 
     #[test]
@@ -2862,6 +3077,176 @@ mod tests {
         let id = w.buildings[0].id;
         assert!(w.carry_out(&removed(id)).is_some());
         assert!(!w.building_on_map(0));
+    }
+
+    fn string(source: &str, s: &str) -> Parameter {
+        parameter("ma_string", source, Value::String(s.into()))
+    }
+
+    #[test]
+    fn triggers_show_and_play_things_for_every_player() {
+        let mut w = veterans();
+        w.rules.sounds.insert(Id::from("company_engaged_sfx"));
+        w.rules.vfx.insert(Id::from("v1_explosion"));
+        let sound = |id| string("mi_sound", id);
+        let shown = |w: &World| w.triggers.shown.last().map(|s| s.scripted.clone());
+        assert!(
+            w.carry_out(&element("play_sound", vec![sound("nothing")]))
+                .is_none()
+        );
+        assert!(
+            w.carry_out(&element("play_sound", vec![sound("company_engaged_sfx")]))
+                .is_some()
+        );
+        let audio = Id::from("company_engaged_sfx");
+        assert_eq!(
+            shown(&w),
+            Some(Scripted::Sound {
+                audio: audio.clone(),
+                at: None
+            })
+        );
+        let placed = element(
+            "play_sound_at_location",
+            vec![sound("company_engaged_sfx"), place([3.0, 4.0])],
+        );
+        assert!(w.carry_out(&placed).is_some());
+        assert_eq!(
+            shown(&w),
+            Some(Scripted::Sound {
+                audio,
+                at: Some([3.0, 4.0])
+            })
+        );
+        let vfx = element(
+            "vfx_at_location_with_rotation",
+            vec![string("mi_vfx", "v1_explosion"), place([3.0, 4.0]), int(90)],
+        );
+        assert!(w.carry_out(&vfx).is_some());
+        let explosion = Scripted::Vfx {
+            vfx: Id::from("v1_explosion"),
+            at: [3.0, 4.0],
+            degrees: 90.0,
+        };
+        assert_eq!(shown(&w), Some(explosion));
+        // A regiment flashes as its units.
+        assert!(
+            w.carry_out(&element("flash_actor", vec![actor_id(1)]))
+                .is_some()
+        );
+        let units = w.organizations[0]
+            .units
+            .iter()
+            .map(|&u| crate::Target::Unit(u));
+        assert_eq!(shown(&w), Some(Scripted::Flash(units.collect())));
+        assert!(
+            w.carry_out(&element("flash_actor", vec![named("nobody")]))
+                .is_none()
+        );
+        let button = element(
+            "flash_ui_button",
+            vec![string("mi_script_command", "ActorCommand move")],
+        );
+        assert!(w.carry_out(&button).is_some());
+        assert_eq!(
+            shown(&w),
+            Some(Scripted::FlashButton("ActorCommand move".into()))
+        );
+        let unit = w.units[0].id;
+        let build = element(
+            "actor_performs_animation",
+            vec![actor_id(unit), string("mi_animation", "build1")],
+        );
+        assert!(w.carry_out(&build).is_some());
+        let animation = Scripted::Animation {
+            thing: crate::Target::Unit(0),
+            animation: Id::from("build1"),
+        };
+        assert_eq!(shown(&w), Some(animation));
+        let snow = element("change_weather", vec![string("mi_weather", "snow_heavy")]);
+        assert!(w.carry_out(&snow).is_some());
+        assert_eq!(shown(&w), Some(Scripted::Weather(Id::from("snow_heavy"))));
+    }
+
+    #[test]
+    fn a_lone_unit_named_by_its_id_plays_an_animation() {
+        let mut truck = crate::testing::truck();
+        (truck.id, truck.owner, truck.members[0].id) = (6, 1, 6);
+        let mut w = World::from_organizations(
+            at_war(),
+            tgmap::Pathing::uniform(40, tgmap::Domain::Land),
+            &[truck],
+        );
+        let build = element(
+            "actor_performs_animation",
+            vec![actor_id(6), string("mi_animation", "build1")],
+        );
+        assert!(w.carry_out(&build).is_some());
+        let shown = w.triggers.shown.last().map(|s| s.scripted.clone());
+        let animation = Scripted::Animation {
+            thing: crate::Target::Unit(0),
+            animation: Id::from("build1"),
+        };
+        assert_eq!(shown, Some(animation));
+    }
+
+    #[test]
+    fn a_trigger_sends_a_message_to_a_side() {
+        let mut w = veterans();
+        let text = string("mi_localized_string", "trigger_18_element_6");
+        let to = element("kingdom_display_message", vec![kingdom(1), text.clone()]);
+        assert!(w.carry_out(&to).is_some());
+        let message = Notice::Message {
+            player: Some(1),
+            text: "trigger_18_element_6".into(),
+        };
+        assert!(w.notices.contains(&message));
+        let nobody = element("kingdom_display_message", vec![kingdom(99), text]);
+        assert!(w.carry_out(&nobody).is_none());
+    }
+
+    #[test]
+    fn speech_with_no_audio_is_found_as_the_map_loads() {
+        let speak = |id: &str| element("play_speech", vec![string("mi_sound", id)]);
+        let w = with(
+            veterans(),
+            vec![trigger(
+                1,
+                false,
+                false,
+                Vec::new(),
+                vec![speak("allies01_intro"), speak("gone")],
+            )],
+            &[],
+        );
+        let sounds = [Id::from("allies01_intro")].into();
+        assert_eq!(w.triggers.unheard_speech(&sounds), ["gone"]);
+    }
+
+    #[test]
+    fn a_video_played_has_ended_by_the_next_pass() {
+        let video = || string("mi_string", "/Video/Campaign/AxisVictory.bik");
+        let ended = element("cutscene_complete", vec![video()]);
+        let mut w = with(
+            veterans(),
+            vec![
+                trigger(
+                    1,
+                    true,
+                    false,
+                    Vec::new(),
+                    vec![element("play_cutscene", vec![video()])],
+                ),
+                heard(2, true, vec![ended], vec![incr("ended")]),
+            ],
+            &[("ended", 0.0)],
+        );
+        w.tick();
+        assert_eq!(count(&w, "ended"), 0.0);
+        w.tick();
+        assert_eq!(count(&w, "ended"), 1.0);
+        w.tick();
+        assert_eq!(count(&w, "ended"), 1.0);
     }
 
     #[test]
@@ -3335,6 +3720,56 @@ mod tests {
         assert!(w.carry_out(&at("unpack")).is_some());
         assert!(w.carry_out(&at("dance")).is_some());
         assert_eq!(w.organizations[1].order, crate::Order::Move);
+    }
+
+    #[test]
+    fn a_trigger_places_team_command_flares_on_a_place_or_a_thing() {
+        let mut w = foes();
+        let flare = |command: &str, on_thing| tgmap::Flare {
+            command: command.into(),
+            on_thing,
+            duration: 180.0,
+            offset: [0.0; 3],
+            all_allies: [1.0; 3],
+        };
+        (w.rules.flares).insert("attack_location_flare".into(), flare("kill", false));
+        (w.rules.flares).insert("defend_actor_flare".into(), flare("guard", true));
+        let template =
+            |source: &str, id: &str| parameter("ma_flare", source, Value::String(id.into()));
+        let at = element(
+            "team_command_flare_on_position",
+            vec![
+                template("mi_flare_data_location", "attack_location_flare"),
+                kingdom(1),
+                place([10.0, 30.0]),
+                int(999999),
+            ],
+        );
+        assert!(w.carry_out(&at).is_some());
+        // A unit's flare is on its regiment.
+        let on = element(
+            "team_command_flare_on_actor",
+            vec![
+                template("mi_flare_data_actor", "defend_actor_flare"),
+                kingdom(1),
+                actor_id(2),
+                fixed(1e9),
+            ],
+        );
+        assert!(w.carry_out(&on).is_some());
+        assert_eq!(w.flares[1].on, Some(crate::Piece::Organization(0)));
+        // The wrong kind for its aim fails.
+        let wrong = element(
+            "team_command_flare_on_actor",
+            vec![
+                template("mi_flare_data_actor", "attack_location_flare"),
+                kingdom(1),
+                actor_id(2),
+                int(300),
+            ],
+        );
+        assert!(w.carry_out(&wrong).is_none());
+        assert_eq!(w.flares.len(), 2);
     }
 
     #[test]
