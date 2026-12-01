@@ -66,7 +66,7 @@ mod value;
 mod views;
 mod workers;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::f32::consts::{PI, TAU};
 
 use tgmap::{
@@ -1050,6 +1050,9 @@ pub struct Building {
     pub descent: Option<Descent>,
     /// The tick it came down on, for one destroyed on its way down.
     pub landed: Option<u64>,
+    /// The sides with a picture of it as they last saw it standing, which
+    /// each keeps until it sees the spot again.
+    pub pictured: BTreeSet<u32>,
 }
 
 /// How a building stands.
@@ -1881,7 +1884,7 @@ digest!(Building {
     noticed, awake,
     inside, besieged, struck, turrets, shot, state, unpacking, packing, queue, progress, paused, rally,
     captured, unpacked_from, zone, members, supply, properties, created, constructing,
-    airbase, descent, landed,
+    airbase, descent, landed, pictured,
 } skip {
     // Its template's, or as the map has it.
     fighter, deploy, organization, obstacle,

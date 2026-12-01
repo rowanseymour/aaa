@@ -1,6 +1,6 @@
 //! Setting a match up from its map, and adding to it as it's played.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use tgmap::{Domain, Id, Map, Pathing, Role, TerrainIndex, Tile};
 
@@ -545,6 +545,7 @@ impl World {
                 },
                 descent: None,
                 landed: None,
+                pictured: BTreeSet::new(),
             });
             self.next_id = self.next_id.max(b.id + 1);
             if numbered {

@@ -158,14 +158,15 @@ pub fn look(mut fog: ResMut<Fog>, sim: Res<Sim>, local: Res<Local>) {
     fog.buildings = (0..sim.buildings.len())
         .map(|b| {
             if sim.sees_building(p, b) {
-                fog.known[b] = true;
+                // No picture's kept of the dead or gone.
+                let standing = !sim.buildings[b].gone();
+                fog.known[b] = standing;
                 let health = (sim.buildings[b].health, sim.building_max_health(b));
                 fog.healths[b] = Some(health);
                 return Look::Shown;
             }
-            // A picture goes with its building's remains, seen to go or not.
-            let gone = sim.building_remains(b).is_some_and(|r| sim.ticks >= r.gone);
-            match fog.known[b] && !gone && sim.building_seen(p, b) != Seen::Unexplored {
+            // A picture outlasts its building's remains, until it's seen gone.
+            match fog.known[b] && sim.building_seen(p, b) != Seen::Unexplored {
                 true => Look::Remembered,
                 false => Look::Hidden,
             }
@@ -276,10 +277,10 @@ mod tests {
     }
 
     #[test]
-    fn picture_goes_with_destroyed_buildings_remains() {
+    fn picture_outlasts_destroyed_buildings_remains() {
         let second = (1.0 / tgsim::TICK) as u64;
         assert_eq!(hq_destroyed(None), Look::Remembered);
         assert_eq!(hq_destroyed(Some(second)), Look::Remembered);
-        assert_eq!(hq_destroyed(Some(3 * second)), Look::Hidden);
+        assert_eq!(hq_destroyed(Some(3 * second)), Look::Remembered);
     }
 }
