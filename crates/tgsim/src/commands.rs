@@ -127,13 +127,13 @@ impl World {
             Command::CancelConstruction { building } => {
                 self.may_cancel_construction(player, building)
             }
-            Command::AirAttack { building, on, .. } => {
-                self.may_send(player, building, tgmap::AirJob::Offensive, on)
+            Command::AirAttack { base, on, .. } => {
+                self.may_send(player, base, tgmap::AirJob::Offensive, on)
             }
-            Command::AirRecon { building, .. } => {
-                self.may_send(player, building, tgmap::AirJob::Recon, None)
+            Command::AirRecon { base, .. } => {
+                self.may_send(player, base, tgmap::AirJob::Recon, None)
             }
-            Command::Escort { building, .. } => self.may_set_escort(player, building),
+            Command::Escort { base, .. } => self.may_set_escort(player, base),
             Command::Heard { ref command } => self.may_hear(command),
             Command::Ability { .. } => Ok(()),
             Command::Select { ref pieces } => self.may_select(pieces),
@@ -319,11 +319,9 @@ impl World {
             Command::CancelConstruction { building } => {
                 self.cancel_construction(player, building)?
             }
-            Command::AirAttack { building, at, on } => {
-                self.order_air_attack(player, building, at, on)?
-            }
-            Command::AirRecon { building, at } => self.order_air_recon(player, building, at)?,
-            Command::Escort { building, on } => self.set_escort(player, building, on)?,
+            Command::AirAttack { base, at, on } => self.order_air_attack(player, base, at, on)?,
+            Command::AirRecon { base, at } => self.order_air_recon(player, base, at)?,
+            Command::Escort { base, on } => self.set_escort(player, base, on)?,
             Command::Group { orders, selection } => self.order_group(player, orders, selection)?,
             Command::Queued { command } => self.order_queued(player, *command)?,
             Command::Heard { command } => self.hear(&command)?,

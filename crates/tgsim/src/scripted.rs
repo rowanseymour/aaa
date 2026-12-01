@@ -103,7 +103,7 @@ impl World {
         };
         let player = self.buildings[b].owner;
         let attack = Command::AirAttack {
-            building: b,
+            base: crate::Target::Building(b),
             at,
             on,
         };

@@ -247,7 +247,7 @@ fn a_plane_pays_for_what_its_told_to_use_from_its_sortie() {
     let mut w = crate::airfields::tests::field();
     // Sent off somewhere else, so it bombs nothing by itself.
     let attack = Command::AirAttack {
-        building: crate::airfields::tests::FIELD,
+        base: crate::airfields::tests::BASE,
         at: [100.0, 100.0],
         on: None,
     };

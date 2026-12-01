@@ -622,7 +622,7 @@ pub(super) fn building_order(
 
 pub(super) fn air_attack(world: &mut World, args: &[&str]) -> Reply {
     let player = playing(world)?;
-    let b = selected_building(world)?;
+    let base = selected_base(world)?;
     let (at, on) = match args {
         [x, y] => (map_place(world, x, y)?, None),
         [id] => {
@@ -641,23 +641,19 @@ pub(super) fn air_attack(world: &mut World, args: &[&str]) -> Reply {
         }
         _ => return Err(usage("airattack")),
     };
-    let attack = tgsim::Command::AirAttack {
-        building: b,
-        at,
-        on,
-    };
+    let attack = tgsim::Command::AirAttack { base, at, on };
     give(world, player, attack)?;
     Ok(String::new())
 }
 
 pub(super) fn air_recon(world: &mut World, args: &[&str]) -> Reply {
     let player = playing(world)?;
-    let building = selected_building(world)?;
+    let base = selected_base(world)?;
     let at = match args {
         [x, y] => map_place(world, x, y)?,
         _ => return Err(usage("airrecon")),
     };
-    give(world, player, tgsim::Command::AirRecon { building, at })?;
+    give(world, player, tgsim::Command::AirRecon { base, at })?;
     Ok(String::new())
 }
 
@@ -668,8 +664,8 @@ pub(super) fn escort(world: &mut World, args: &[&str]) -> Reply {
         _ => return Err(usage("escort")),
     };
     let player = playing(world)?;
-    let building = selected_building(world)?;
-    give(world, player, tgsim::Command::Escort { building, on })?;
+    let base = selected_base(world)?;
+    give(world, player, tgsim::Command::Escort { base, on })?;
     Ok(String::new())
 }
 
@@ -902,6 +898,20 @@ fn map_place(world: &World, x: &str, y: &str) -> Result<[f32; 2], String> {
 
 fn selected_building(world: &World) -> Result<usize, String> {
     (world.resource::<SelectedBuilding>().0).ok_or_else(|| "no building selected".into())
+}
+
+/// What keeps aircraft that's selected: the selected building, or else
+/// the first unit of the selection with a stock of aircraft, a carrier.
+fn selected_base(world: &World) -> Result<tgsim::Target, String> {
+    if let Some(b) = world.resource::<SelectedBuilding>().0 {
+        return Ok(tgsim::Target::Building(b));
+    }
+    let sim = &world.resource::<Sim>().0;
+    (world.resource::<Selected>().0.iter())
+        .flat_map(|&r| sim.organizations[r].units.iter().copied())
+        .map(tgsim::Target::Unit)
+        .find(|&t| sim.airfield(t).is_some())
+        .ok_or_else(|| "no airfield or carrier selected".into())
 }
 
 /// What's said of a cheat tried in a match hosted elsewhere.

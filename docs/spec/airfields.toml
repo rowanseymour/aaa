@@ -119,6 +119,11 @@ tags = ["code"]
 text = '''A plane flies each leg of its flight (take-off, the legs of a pass, recon, coming home, landing) along a smooth path that runs exactly through the leg's point, arriving pointed the way the leg asks where it asks one. It has got there when it reaches the end of that path: there's no allowance for being near. Along each piece of the path its height and its speed change steadily from what they were at the piece's start to what the leg asks at its end.'''
 
 [[topic.rule]]
+id = "flight-heights"
+tags = ["code", "data"]
+text = '''Every height a plane flies at or is tested against is measured above the float-or-ground height under it ([terrain](terrain.toml#float-or-ground)): over water that's the water's surface, never the bed. This covers its operational height, the taxi heights of take-off and landing, a pass's dive and climb out, and the drawn-size scale. Only a plane falling once shot down goes by the bed ([combat](combat.toml#plane-impact-height)). So a stock fighter (operational height 15) cruises 15 above the waves, and one shot down there falls through the surface to 1 above the bed.'''
+
+[[topic.rule]]
 id = "leg-behind"
 tags = ["code"]
 text = '''A point it can't simply turn towards (more than 60° off its heading, or too near to turn onto) isn't skipped: the path first takes it round and then through the point. If no path can be made, it circles until it decides again.'''
@@ -279,7 +284,24 @@ text = '''A plane that has finished flies back to its airfield at its operationa
 [[topic.rule]]
 id = "landing-approach"
 tags = ["code", "data"]
-text = '''It heads for a point out beyond the runway: from the runway's start, four times its `length` along the take-off direction (so three lengths past its end), at its operational height, arriving pointed back along the runway, against the take-off direction ([Flying a leg](#flying-a-leg)).'''
+text = '''
+It heads for a point at its operational height out beyond the runway it will land on ([Flying a leg](#flying-a-leg)):
+- An airfield's: from the runway's start, four times its `length` along the take-off direction (so three lengths past its end), arriving pointed back along the runway, against the take-off direction.
+- A home with `has_landing_runway` (the carriers): three times `landing_length` back from `landing_offset`, against `landing_orientation`, arriving pointed along `landing_orientation`. A `landing_length` that isn't above 0 counts as 6 here.
+
+The offsets and directions are turned with the home's facing, as for take-off ([Taking off](#taking-off)). So a plane coming home to the US carrier (`landing_offset` −0.5, −10; `landing_orientation` 0, 1, the way the ship faces; `landing_length` 10) heads for a point 40 astern of the ship's centre, pointed the way the ship faces.
+'''
+
+[[topic.rule]]
+id = "approach-follows-home"
+tags = ["code", "data"]
+text = '''
+The approach point follows its home. While the plane flies there, the point is worked out again from where the home is now once the home has moved on from where it was when the point was last worked out:
+- while the plane is still far off, once the home is more than its soft shape's radius (`soft_radius` for a circle; the half diagonal for a square or rectangle) from there, measured in three dimensions;
+- once the plane is within twice its `speed_max` of the point, by any amount.
+
+Stock carriers have soft circles of 11.1 (US, Japan) or 10.1 (Britain, Germany, Soviet Union). So a plane heading back to a moving US carrier re-aims each time the ship has gone more than 11.1, and every time it moves once the plane is close. It follows the carrier only as far as the approach point: the legs after it are fixed (below).
+'''
 
 [[topic.rule]]
 id = "landing-touchdown"
@@ -290,13 +312,84 @@ From there it lands, its legs the take-off's run backwards:
 - back along the runway to its start (if `length` isn't 0), at `taxi_speed` from here on;
 - if `hangar_length` is above 0, to `hangar_length` out from the hangar point and on to the hangar point, still at `taxi_height`, pointed against `hangar_orientation`.
 
-It goes back into the stock at the end of that. A building with `has_landing_runway` (carriers) lands planes the same way along its `landing_` fields: down at `landing_offset`, along `landing_length`, then to `landing_hangar_offset`.
+The first of these legs is flown at the speed it came in at; it slows to `taxi_speed` over the second ([Flying a leg](#flying-a-leg)).
+'''
+
+[[topic.rule]]
+id = "landing-runway"
+tags = ["code", "data"]
+text = '''
+A home with `has_landing_runway` (the carriers) lands planes along its `landing_` fields instead, all of them going forward, none reversed:
+- down to `landing_offset`, arriving pointed along `landing_orientation`, at the speed it came in at;
+- if `landing_length` isn't 0, on along `landing_orientation` for `landing_length`, at `taxi_speed` from here on;
+- if `landing_hangar_length` isn't 0, to `landing_hangar_offset`, arriving pointed along `landing_hangar_orientation`, and then on along that for `landing_hangar_length`. If it's 0, neither of these legs is flown.
+
+On the US carrier that's: touch down 10 astern of the centre, roll forward to the centre (the end of `landing_length`), then to `landing_hangar_offset`, which is that same spot, and forward another 10 to 10 ahead of the centre, where it's stored. The take-off runway and the take-off's `hangar_` fields play no part in landing.
+'''
+
+[[topic.rule]]
+id = "stored-at-end"
+tags = ["code"]
+text = '''A landing plane goes back into the stock the moment it reaches the end of its last leg. If its home is gone by then, it dies as in [When the airfield goes](#when-the-airfield-goes).'''
+
+[[topic.rule]]
+id = "legs-fixed-on-map"
+tags = ["code"]
+text = '''
+The points of a take-off or a landing are worked out once, from where the home is and how it faces at that moment, and then stay where they are on the map. A plane doesn't ride along with a home that moves:
+- a plane waiting for its turn stays where it appeared, at the hangar point as it was when the plane was sent out;
+- its take-off legs are worked out when its turn comes, from where the home is then;
+- its landing legs are worked out when it reaches the approach point.
+
+So a carrier under way leaves a waiting plane behind, and a plane taking off or landing on it carries on along points over the water where the deck was.
+'''
+
+[[topic.rule]]
+id = "taxi-heights"
+tags = ["code", "data"]
+text = '''
+Wherever a take-off or landing leg says `taxi_height`, the plane flies at `taxi_height` plus the third value of that leg's runway point (`hangar_offset`, `offset`, `landing_offset` or `landing_hangar_offset`), measured above the float-or-ground height under it ([Flying a leg](#flying-a-leg)). The home's own height plays no part.
+- On a carrier (third value 1.5 throughout) that's `taxi_height` + 1.5 above the water: `taxi_height` above a deck standing 1.5 out of the water.
+- On a stock airfield (third value −0.75) it's `taxi_height` − 0.75 above the ground.
+
+The legs to and out from a hangar point use that point's value; the legs along a runway use that runway's start.
 '''
 
 [[topic.rule]]
 id = "lost-on-sortie"
 tags = ["code"]
 text = '''A plane that dies on a sortie doesn't come back; its place is rebuilt ([Building and repairing planes](#building-and-repairing-planes)).'''
+
+[[topic]]
+title = "Carriers"
+
+[[topic.rule]]
+id = "carrier-is-airfield"
+tags = ["code", "data"]
+text = '''
+Everything here holds for any thing with a stock (a `[DenizenComponent]` with `[Inventory]` entries), a unit as much as a building. In AA that unit is the carrier, which works as an airfield does apart from how its planes land ([Coming home](#coming-home)): the same groups; Air Attack, Air Recon and Escort buttons, priced by its own `[AirAttackCost]` and `[AirReconCost]` (the US carrier's 100 and 25 `money`); the same runway queue and take-off; a guard zone of its own `guard_range` that moves with it ([objects](objects.toml#zones)), with operational range measured from where it is now; the same defenders; and the same building and repairing of planes, which carries on while it moves.
+
+A carrier recruited in play starts with its stock empty, as a new airfield does ([Building and repairing planes](#building-and-repairing-planes)).
+'''
+
+[[topic.rule]]
+id = "carrier-never-under-siege"
+tags = ["code"]
+text = '''A carrier is never under siege, so it always builds and repairs its planes at the full rate: `DenizenResupplyRateUnderSiege` never applies to it.'''
+
+[[topic.rule]]
+id = "carrier-sunk"
+tags = ["code"]
+text = '''A carrier sunk is an airfield destroyed ([When the airfield goes](#when-the-airfield-goes)): its planes in the air carry on with their job, those waiting for the runway die, and those heading home look for another home.'''
+
+[[topic.rule]]
+id = "carrier-airfield-exchange"
+tags = ["code", "data"]
+text = '''
+A plane only changes home when its own is gone ([When the airfield goes](#when-the-airfield-goes)). Then an airfield's plane can land on a carrier and a carrier's at an airfield: the new home is the nearest of its side, airfield or carrier, whose stock has a place for that kind of plane, and it lands there by that home's own runway. Kinds must match exactly:
+- the British, German, Japanese and Soviet carriers hold the same bombers and fighters as their nation's airfield, so all their planes can go either way;
+- the US carrier's fighter is the Corsair (`usa_fighter_corsair`), which no airfield holds, so only US bombers can cross.
+'''
 
 [[topic]]
 title = "When the airfield goes"
@@ -338,10 +431,5 @@ asked = 2026-11-26
 
 [[open]]
 q = '''The shape of a plane's path through a leg's point: how tight its turns are (its `turn_radius`, or less), and how it goes round a point it can't turn straight towards.'''
-by = "analysis"
-asked = 2026-11-26
-
-[[open]]
-q = '''Landing: how a plane's speed changes on the way down to the runway, and the exact moment it disappears into the stock (at the hangar point, or once its legs are done).'''
 by = "analysis"
 asked = 2026-11-26

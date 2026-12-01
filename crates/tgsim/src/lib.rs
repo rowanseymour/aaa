@@ -74,7 +74,7 @@ use tgmap::{
     Unpacks, Weapon,
 };
 
-pub use airfields::{AirAim, Berth, Job, Sortie, Stage};
+pub use airfields::{AirAim, Airbase, Berth, Job, Sortie, Stage};
 pub use attach::Hq;
 pub use badges::Badge;
 pub use bombard::{Bombardment, Shelled};
@@ -874,6 +874,8 @@ pub struct Unit {
     /// The terrain it's on, as [`tgmap::TileTerrains::get`] takes it: its
     /// organization's, or its own tile's while it straggles.
     pub terrain: TerrainIndex,
+    /// For a carrier, its aircraft.
+    pub airbase: Airbase,
 }
 
 impl Unit {
@@ -1025,15 +1027,8 @@ pub struct Building {
     /// Whether it's a site still going up, which does nothing a finished
     /// building does until its health is full.
     pub constructing: bool,
-    /// For an airfield, the places in its stock of aircraft.
-    pub hangar: Vec<Berth>,
-    /// For an airfield, whether its air attacks take an escort.
-    pub escort: bool,
-    /// For an airfield, the enemies it has noticed near it, in the order
-    /// it noticed them.
-    pub intruders: Vec<Piece>,
-    /// For an airfield, whether its guard zone is laid round it.
-    pub guarding: bool,
+    /// For an airfield, its aircraft.
+    pub airbase: Airbase,
     /// Its fall, for one coming down by parachute.
     pub descent: Option<Descent>,
 }
@@ -1376,23 +1371,24 @@ pub enum Command {
         at: [f32; 2],
         on: Option<Piece>,
     },
-    /// Sends an air attack from an airfield on `on`, or at `at` for none:
-    /// its attack group's planes that are ready, paid for as they go, and
-    /// an escort with them while that's on. One its side can't afford sends nothing
-    /// and tells it so. Refused for a building with no planes for one, and
-    /// while too few are ready.
+    /// Sends an air attack from a base, an airfield or a carrier, on
+    /// `on`, or at `at` for none: its attack group's planes that are
+    /// ready, paid for as they go, and an escort with them while that's
+    /// on. One its side can't afford sends nothing and tells it so.
+    /// Refused for a base with no planes for one, and while too few are
+    /// ready.
     AirAttack {
-        building: usize,
+        base: Target,
         at: [f32; 2],
         on: Option<Piece>,
     },
-    /// Sends air recon from an airfield to `at`: its recon group's planes
-    /// that are ready, paid for as they go. One its side can't afford
-    /// sends nothing and tells it so. Refused for a building with no
-    /// planes for it, and while too few are ready.
-    AirRecon { building: usize, at: [f32; 2] },
-    /// Sets whether an airfield's air attacks take an escort.
-    Escort { building: usize, on: bool },
+    /// Sends air recon from a base to `at`: its recon group's planes that
+    /// are ready, paid for as they go. One its side can't afford sends
+    /// nothing and tells it so. Refused for a base with no planes for it,
+    /// and while too few are ready.
+    AirRecon { base: Target, at: [f32; 2] },
+    /// Sets whether a base's air attacks take an escort.
+    Escort { base: Target, on: bool },
     /// Has the thing with the map id `thing` stop and use, once, the
     /// ability of its `[PerformerComponent]` whose definition is `ability`
     /// on the thing with the id `target`, as a map's script can, or does
@@ -1514,7 +1510,7 @@ fn wrap(angle: f32) -> f32 {
 type Footing = (Tile, u32);
 
 /// Something a weapon can fire on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Target {
     /// Index into [`World::units`].
     Unit(usize),
@@ -1834,7 +1830,7 @@ digest!(Unit {
     health_factor,
     fired_ago, target, shelling, shot, mended_ago, mended, died, death, dying, stance, stance_due,
     stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, descent,
-    aloft, landed, properties,
+    aloft, landed, properties, airbase,
 } skip {
     // Its template's.
     speed_max, ethereal,
@@ -1858,7 +1854,7 @@ digest!(Building {
     noticed, awake,
     inside, besieged, struck, turrets, shot, state, unpacking, packing, queue, progress, paused, rally,
     captured, unpacked_from, zone, members, supply, properties, created, remembered, constructing,
-    hangar, escort, intruders, guarding, descent,
+    airbase, descent,
 } skip {
     // Its template's, or as the map has it.
     fighter, deploy, organization, obstacle,

@@ -472,7 +472,7 @@ fn air_attacks(orders: &[Command]) -> Vec<&Command> {
 #[test]
 fn it_air_attacks_a_damaged_target_with_its_escort_on() {
     use crate::Piece;
-    use crate::airfields::tests::FIELD;
+    use crate::airfields::tests::BASE;
     // Whole, alone and in no region it attacks, the house isn't worth it.
     let w = airfield(100.0);
     assert!(air_attacks(&planner(vec![likes_houses()]).think(&w, 1)).is_empty());
@@ -480,11 +480,11 @@ fn it_air_attacks_a_damaged_target_with_its_escort_on() {
     let mut p = planner(vec![likes_houses()]);
     let orders = p.think(&w, 1);
     let escort = Command::Escort {
-        building: FIELD,
+        base: BASE,
         on: true,
     };
     let strike = Command::AirAttack {
-        building: FIELD,
+        base: BASE,
         at: [80.0, 50.0],
         on: Some(Piece::Building(2)),
     };

@@ -553,6 +553,15 @@ pub struct Runway {
     pub hangar_length: Option<f32>,
     /// Seconds between aircraft taking off.
     pub delay: Option<f32>,
+    /// Whether its aircraft land along a way of their own, as on a
+    /// carrier, given by the `landing_` fields as the take-off's are.
+    pub has_landing_runway: Option<bool>,
+    pub landing_offset: Option<[f32; 3]>,
+    pub landing_orientation: Option<[f32; 2]>,
+    pub landing_length: Option<f32>,
+    pub landing_hangar_offset: Option<[f32; 3]>,
+    pub landing_hangar_orientation: Option<[f32; 2]>,
+    pub landing_hangar_length: Option<f32>,
 }
 
 /// What makes a thing a settlement: the invisible thing that groups a
