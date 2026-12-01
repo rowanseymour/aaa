@@ -323,7 +323,7 @@ impl GameData {
     /// Every property, by id, with whether it's a technology a side can
     /// hold.
     pub fn properties(&self) -> HashMap<Id, bool> {
-        self.property_effects(|p| Some(p.is_technology))
+        self.effects_with_levels(|p| Some(p.is_technology))
     }
 
     /// What `effect` makes of each property, for those it makes anything
