@@ -676,10 +676,8 @@ impl World {
             // It never moves, so where it stood is where it lies.
             Target::Building(b) => self.buildings[b].position,
         };
-        // A spot under the firer is too near, as for bombarding it.
         let gap = self.gap_to_spot(s, at);
-        let outside = gap.is_some_and(|g| g > range)
-            || weapon.min_range > 0.0 && gap.is_none_or(|g| g <= weapon.min_range);
+        let outside = gap.is_some_and(|g| g > range || too_near(g));
         let fires = weapon.aims_at_ground() && !outside && self.in_arc_at(s, weapon, at);
         fires.then_some(Aimed::Ground(at))
     }
