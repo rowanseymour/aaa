@@ -216,6 +216,7 @@ mod tests {
         let across = Command::Move {
             organization: 0,
             to: [30.0, 10.0],
+            facing: None,
         };
         w.apply(1, across).unwrap();
         // Until its look it's as it was; then it finds no way and stays so.
@@ -240,6 +241,7 @@ mod tests {
             Command::Move {
                 organization: 0,
                 to: nudge,
+                facing: None,
             },
         );
         run(&mut w, 2.0);
@@ -251,6 +253,7 @@ mod tests {
             Command::Move {
                 organization: 0,
                 to,
+                facing: None,
             },
         );
         w.tick();
@@ -294,6 +297,7 @@ mod tests {
             Command::Move {
                 organization: 0,
                 to: [21.0, 10.0],
+                facing: None,
             },
         );
         w.tick();
@@ -313,6 +317,7 @@ mod tests {
         let wade = Command::Move {
             organization: 0,
             to: [21.0, 10.0],
+            facing: None,
         };
         order(&mut w, 1, wade);
         w.tick();

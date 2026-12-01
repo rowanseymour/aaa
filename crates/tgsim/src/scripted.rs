@@ -103,7 +103,7 @@ impl World {
         };
         let player = self.buildings[b].owner;
         let attack = Command::AirAttack {
-            building: b,
+            base: crate::Target::Building(b),
             at,
             on,
         };
@@ -240,7 +240,11 @@ impl World {
             _ => self.regiment_of(t).map(Piece::Organization),
         };
         Some(match (command, aim) {
-            ("move", Aim::At(to)) => Command::Move { organization, to },
+            ("move", Aim::At(to)) => Command::Move {
+                organization,
+                to,
+                facing: None,
+            },
             ("move", Aim::On(t)) => Command::MoveOnto {
                 organization,
                 piece: piece(t)?,
@@ -277,7 +281,11 @@ impl World {
                     },
                 }
             }
-            ("guard", Aim::At(to)) => Command::Guard { organization, to },
+            ("guard", Aim::At(to)) => Command::Guard {
+                organization,
+                to,
+                facing: None,
+            },
             ("guard", Aim::On(t)) => Command::GuardPiece {
                 organization,
                 piece: piece(t)?,
@@ -498,6 +506,7 @@ mod tests {
             crate::Command::Move {
                 organization: 0,
                 to: [20.0, 10.0],
+                facing: None,
             },
         );
         assert!(w.units[1].astray.is_none());
@@ -715,6 +724,7 @@ mod tests {
             crate::Command::Move {
                 organization: 0,
                 to: [30.0, 10.0],
+                facing: None,
             },
         );
         run(&mut w, 1.0);

@@ -244,6 +244,21 @@ mod tests {
     }
 
     #[test]
+    fn a_guard_dragged_out_faces_that_way_at_its_post() {
+        let mut w = skirmish();
+        let guard = |facing| Command::Guard {
+            organization: 0,
+            to: [10.0, 12.0],
+            facing,
+        };
+        w.apply(1, guard(Some([-3.0, 0.0]))).unwrap();
+        assert_eq!(w.organizations[0].guard.unwrap().facing, [-1.0, 0.0]);
+        // Given the same post again, it turns to the new facing.
+        w.apply(1, guard(Some([0.0, 2.0]))).unwrap();
+        assert_eq!(w.organizations[0].guard.unwrap().facing, [0.0, 1.0]);
+    }
+
+    #[test]
     fn guards_rest_at_their_post_ready_to_fight_and_come_back_after() {
         let mut w = skirmish();
         // Unarmed, so it never fires on them to draw them in.
@@ -251,6 +266,7 @@ mod tests {
         let guard = Command::Guard {
             organization: 0,
             to: [10.0, 12.0],
+            facing: None,
         };
         w.apply(1, guard.clone()).unwrap();
         // On the way it's as on a move.

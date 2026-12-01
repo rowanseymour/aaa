@@ -65,7 +65,7 @@ impl World {
         facing: [f32; 2],
     ) -> Result<(), Refused> {
         self.may_build(player, organization, &template)?;
-        self.advance(player, organization, at, Order::Move, None)?;
+        self.advance(player, organization, at, Order::Move, None, None)?;
         let facing = self.build_facing(&template, facing);
         self.organizations[organization].build = Some(Build {
             template,
@@ -146,7 +146,7 @@ impl World {
     ) -> Result<(), Refused> {
         self.may_repair(player, organization, piece)?;
         let (to, _) = self.near(organization, piece);
-        self.advance(player, organization, to, Order::Move, None)?;
+        self.advance(player, organization, to, Order::Move, None, None)?;
         self.organizations[organization].mending = Some(piece);
         Ok(())
     }
@@ -364,7 +364,7 @@ impl World {
         let b = self.buildings.len();
         self.push_buildings(std::slice::from_ref(&site), true);
         self.buildings[b].constructing = true;
-        self.empty_hangar(b);
+        self.empty_hangar(Target::Building(b));
         self.happen(Happening::Begun {
             player,
             template: template.clone(),

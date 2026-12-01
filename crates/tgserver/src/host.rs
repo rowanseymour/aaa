@@ -1501,7 +1501,11 @@ mod tests {
     }
 
     fn go(player: u32, organization: usize, to: [f32; 2]) -> Action {
-        let command = Command::Move { organization, to };
+        let command = Command::Move {
+            organization,
+            to,
+            facing: None,
+        };
         Action::Order { player, command }
     }
 
@@ -2605,6 +2609,7 @@ mod tests {
                 .then_some(Command::Move {
                     organization: 1,
                     to,
+                    facing: None,
                 })
                 .into_iter()
                 .collect()
@@ -2634,6 +2639,7 @@ mod tests {
             command: Command::Move {
                 organization: 1,
                 to: [30.0, 20.0],
+                facing: None,
             },
         };
         let given: Vec<_> = asked(host.schedule().record());
@@ -2677,6 +2683,7 @@ mod tests {
         let to = |x| Command::Move {
             organization: 1,
             to: [x, 20.0],
+            facing: None,
         };
         let order = |x| Action::Order {
             player: 2,

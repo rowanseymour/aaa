@@ -74,7 +74,7 @@ use tgmap::{
     Unpacks, Weapon,
 };
 
-pub use airfields::{AirAim, Berth, Job, Sortie, Stage};
+pub use airfields::{AirAim, Airbase, Berth, Job, Sortie, Stage};
 pub use attach::Hq;
 pub use badges::Badge;
 pub use bombard::{Bombardment, Shelled};
@@ -874,6 +874,8 @@ pub struct Unit {
     /// The terrain it's on, as [`tgmap::TileTerrains::get`] takes it: its
     /// organization's, or its own tile's while it straggles.
     pub terrain: TerrainIndex,
+    /// For a carrier, its aircraft.
+    pub airbase: Airbase,
 }
 
 impl Unit {
@@ -1022,15 +1024,8 @@ pub struct Building {
     /// Whether it's a site still going up, which does nothing a finished
     /// building does until its health is full.
     pub constructing: bool,
-    /// For an airfield, the places in its stock of aircraft.
-    pub hangar: Vec<Berth>,
-    /// For an airfield, whether its air attacks take an escort.
-    pub escort: bool,
-    /// For an airfield, the enemies it has noticed near it, in the order
-    /// it noticed them.
-    pub intruders: Vec<Piece>,
-    /// For an airfield, whether its guard zone is laid round it.
-    pub guarding: bool,
+    /// For an airfield, its aircraft.
+    pub airbase: Airbase,
     /// Its fall, for one coming down by parachute.
     pub descent: Option<Descent>,
 }
@@ -1182,10 +1177,16 @@ impl From<NotYours> for Refused {
 /// ever grow, so the same in every copy.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Command {
-    /// Sends an organization to `to`, turned to face the way it's going, each
-    /// member making for its place in the formation there. An engaged
+    /// Sends an organization to `to`, turned to face the way it's going, or
+    /// once there `facing`, the way the order was dragged out, each member
+    /// making for its place in the formation there. An engaged
     /// organization only sets off once it's done.
-    Move { organization: usize, to: [f32; 2] },
+    Move {
+        organization: usize,
+        to: [f32; 2],
+        #[serde(default)]
+        facing: Option<[f32; 2]>,
+    },
     /// As [`Command::Move`], but in its combat formation and taking on
     /// every enemy that comes within its control range on the way.
     Attack { organization: usize, to: [f32; 2] },
@@ -1205,8 +1206,14 @@ pub enum Command {
     },
     /// Posts an organization at `to`, which it goes to as on [`Command::Move`]
     /// and comes back to after every fight, until it's given another
-    /// order. Resting there it's as [`Organization::guarding`] has it.
-    Guard { organization: usize, to: [f32; 2] },
+    /// order, facing `facing` there if the order was dragged out one.
+    /// Resting there it's as [`Organization::guarding`] has it.
+    Guard {
+        organization: usize,
+        to: [f32; 2],
+        #[serde(default)]
+        facing: Option<[f32; 2]>,
+    },
     /// As [`Command::Guard`], but posted beside `piece`, following it and
     /// going after the enemy organizations fighting it, until it's gone.
     /// Refused for the organization itself, or what's already gone.
@@ -1361,23 +1368,24 @@ pub enum Command {
         at: [f32; 2],
         on: Option<Piece>,
     },
-    /// Sends an air attack from an airfield on `on`, or at `at` for none:
-    /// its attack group's planes that are ready, paid for as they go, and
-    /// an escort with them while that's on. One its side can't afford sends nothing
-    /// and tells it so. Refused for a building with no planes for one, and
-    /// while too few are ready.
+    /// Sends an air attack from a base, an airfield or a carrier, on
+    /// `on`, or at `at` for none: its attack group's planes that are
+    /// ready, paid for as they go, and an escort with them while that's
+    /// on. One its side can't afford sends nothing and tells it so.
+    /// Refused for a base with no planes for one, and while too few are
+    /// ready.
     AirAttack {
-        building: usize,
+        base: Target,
         at: [f32; 2],
         on: Option<Piece>,
     },
-    /// Sends air recon from an airfield to `at`: its recon group's planes
-    /// that are ready, paid for as they go. One its side can't afford
-    /// sends nothing and tells it so. Refused for a building with no
-    /// planes for it, and while too few are ready.
-    AirRecon { building: usize, at: [f32; 2] },
-    /// Sets whether an airfield's air attacks take an escort.
-    Escort { building: usize, on: bool },
+    /// Sends air recon from a base to `at`: its recon group's planes that
+    /// are ready, paid for as they go. One its side can't afford sends
+    /// nothing and tells it so. Refused for a base with no planes for it,
+    /// and while too few are ready.
+    AirRecon { base: Target, at: [f32; 2] },
+    /// Sets whether a base's air attacks take an escort.
+    Escort { base: Target, on: bool },
     /// Has the thing with the map id `thing` stop and use, once, the
     /// ability of its `[PerformerComponent]` whose definition is `ability`
     /// on the thing with the id `target`, as a map's script can, or does
@@ -1499,7 +1507,7 @@ fn wrap(angle: f32) -> f32 {
 type Footing = (Tile, u32);
 
 /// Something a weapon can fire on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Target {
     /// Index into [`World::units`].
     Unit(usize),
@@ -1818,7 +1826,7 @@ digest!(Unit {
     health_factor,
     fired_ago, target, shelling, shot, mended_ago, mended, died, death, dying, stance, stance_due,
     stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, descent,
-    aloft, landed, properties,
+    aloft, landed, properties, airbase,
 } skip {
     // Its template's.
     speed_max, ethereal,
@@ -1842,7 +1850,7 @@ digest!(Building {
     noticed, awake,
     inside, besieged, struck, turrets, shot, state, unpacking, packing, queue, progress, paused, rally,
     captured, unpacked_from, zone, members, supply, properties, created, constructing,
-    hangar, escort, intruders, guarding, descent,
+    airbase, descent,
 } skip {
     // Its template's, or as the map has it.
     fighter, deploy, organization, obstacle,
@@ -2161,7 +2169,15 @@ mod tests {
         let to = [40.0, 40.0];
         let given = (0..b.organizations.len()).any(|organization| {
             let owner = b.organizations[organization].owner;
-            b.apply(owner, Command::Move { organization, to }).is_ok()
+            b.apply(
+                owner,
+                Command::Move {
+                    organization,
+                    to,
+                    facing: None,
+                },
+            )
+            .is_ok()
         });
         assert!(given);
         assert_ne!(a.hash(), b.hash());
@@ -2246,7 +2262,7 @@ mod tests {
         let played = format!("{}\n{}", snapshot(&battle), snapshot(&towing));
         assert_eq!(
             fingerprint(&[&battle, &towing]),
-            0x040a_7cad_e832_47d2,
+            0xe4dd_560e_e497_5d33,
             "{played}"
         );
     }

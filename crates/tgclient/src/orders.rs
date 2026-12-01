@@ -755,7 +755,11 @@ pub(crate) mod testing {
     /// A [`fresh`] match where player 1 also has an HQ, 50, standing as
     /// building 0 with `places` places, that recruits squads.
     pub(crate) fn with_hq(places: u32) -> World {
-        let mut rules = tgsim::Rules::default();
+        with_hq_by(places, tgsim::Rules::default())
+    }
+
+    /// A [`with_hq`] match played by `rules`.
+    pub(crate) fn with_hq_by(places: u32, mut rules: tgsim::Rules) -> World {
         let logistics = |attachments: Option<u32>| tgmap::Logistics {
             supply_used: attachments.is_none(),
             detached: false,
@@ -889,6 +893,7 @@ mod tests {
             let order = Command::Move {
                 organization: 1,
                 to,
+                facing: None,
             };
             (!moved).then_some(order).into_iter().collect()
         }
@@ -912,6 +917,7 @@ mod tests {
             command: Command::Move {
                 organization: 1,
                 to: [30.0, 20.0],
+                facing: None,
             },
         };
         assert!(orders.may(&moved));
@@ -1278,6 +1284,7 @@ mod tests {
         let to = |at| Command::Move {
             organization: 0,
             to: at,
+            facing: None,
         };
         let sent = |orders: &Orders| {
             let asked = super::testing::asked(orders.record());

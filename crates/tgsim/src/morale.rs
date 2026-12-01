@@ -1001,6 +1001,7 @@ mod tests {
         let order = Command::Move {
             organization: 0,
             to,
+            facing: None,
         };
         assert_eq!(w.apply(1, order.clone()), Err(Refused::Routing));
         run(&mut w, 3.0);
@@ -1138,6 +1139,7 @@ mod tests {
         let order = Command::Move {
             organization: 0,
             to: [20.0, 20.0],
+            facing: None,
         };
         assert_eq!(w.check(1, &order), Err(Refused::Exhausted));
     }
@@ -1166,6 +1168,7 @@ mod tests {
         let order = Command::Move {
             organization: 0,
             to: [20.0, 5.0],
+            facing: None,
         };
         w.apply(1, order).unwrap();
         assert_eq!(w.organizations[0].mind, Mind::Steady);

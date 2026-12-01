@@ -181,7 +181,8 @@ pub fn show(
             )
         });
         let (mut over, turned) = pose(ground, at, unit.facing, None, Footing::Ground);
-        over.y = ground.stand_at(Footing::Ground, at) + sortie.height;
+        // Its height is over the water's surface where that's higher.
+        over.y = ground.stand_at(Footing::Water, at) + sortie.height;
         if let Some(e) = plane {
             // Smaller near the ground.
             let size = sim.0.flight_scale(s);

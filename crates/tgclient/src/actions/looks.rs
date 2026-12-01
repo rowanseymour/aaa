@@ -676,7 +676,7 @@ pub(crate) fn look_of<'a>(
         Entry::AirAttack => &looks.air_attack.1,
         Entry::AirRecon => &looks.air_recon.1,
         Entry::Escort => {
-            let on = building.is_some_and(|b| sim.buildings[b].escort);
+            let on = building.is_some_and(|b| sim.buildings[b].airbase.escort);
             &looks.escort(on).1
         }
         Entry::CommandAll => &looks.command_all,
