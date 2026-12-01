@@ -105,7 +105,7 @@ A thing can be in an area when it is an actor that can be targeted (its template
 
 [[topic.rule]]
 id = "in-area-test"
-tags = ["code", "guess"]
+tags = ["code"]
 text = '''
 The test for being in it is looser than the area's outline. A thing is in the area when both hold:
 - its centre is no further from the area's position than the area's `radius` plus the thing's soft radius (the bounding radius of its soft shape, [objects](objects.toml#shapes)); and
@@ -125,7 +125,10 @@ under = "Areas"
 [[topic.rule]]
 id = "entering-area"
 tags = ["code"]
-text = '''A thing enters an area when a check finds it in the area and it isn't on the area's list yet. It's added to the list and an entry is posted for `actor_enters_area`.'''
+text = '''
+A thing enters an area when a check finds it in the area and it isn't on the area's list yet. It's added to the list and an entry is posted for `actor_enters_area`.
+- A quirk to copy: the check only recognises a listed thing whose id hasn't been used before. Ids are handed out in turn and a freed one is used again only once all 65,535 have been given out; a thing given a used-again id is never recognised as listed, so it enters again on every check while it stays in the area.
+'''
 
 [[topic.rule]]
 id = "leaving-area"
@@ -168,7 +171,7 @@ text = '''Most happenings come before the pass: the tick's orders, movement, com
 [[topic.rule]]
 id = "happenings-during-pass"
 tags = ["code"]
-text = '''Something a trigger's effect causes during the pass (a building site made, say) is heard only by triggers later in the list, that same pass. Triggers earlier in the list never hear of it. A thing an effect kills dies after the pass, so its destruction is heard on the next tick.'''
+text = '''Something a trigger's effect causes during the pass (a building site made, or a thing `object_destroyed` destroys, say) is heard only by triggers later in the list, that same pass. Triggers earlier in the list never hear of it.'''
 
 [[topic.rule]]
 id = "events-while-off-lost"
@@ -217,7 +220,7 @@ tags = ["code"]
 text = '''
 `actor_destroys_actor` (`ma_actor` the killer, `ma_actor` the destroyed): a thing died since the last pass. Every death counts, regiments' included (a regiment dies with its last unit). The killer is whatever last damaged the dying thing; a death with no damager (no one ever hit it) has no killer.
 - Destroyed named, killer any (the form the campaigns use): fires if the named thing is now dying or gone and it was killed by something; the event thing is the killer.
-- Both named: fires if the destroyed thing is dying or gone, the named killer still exists, and the killer was that thing or, when it's a regiment, one of its units.
+- Both named: fires if the destroyed thing is dying or gone, the named killer still exists, and the killer was that thing or, when it's a regiment, one of its units. The event thing is the thing credited with the kill (the unit, when it was one of the named regiment's).
 - Killer named, destroyed any: fires if the named thing killed anything; the event thing is the killer itself (not what it killed). Here a regiment doesn't stand for its units: the kill must be credited to exactly that thing.
 - Both any: fires on any death; every killer and every destroyed thing of the tick become event things.
 '''
@@ -239,7 +242,7 @@ text = '''`kingdom_recruits_actor` (`ma_kingdom`, `ma_actor_data`): that side re
 
 [[topic.rule]]
 id = "event-script-heard"
-tags = ["code", "data", "guess"]
+tags = ["code", "data"]
 text = '''
 `event_script_heard` (`ma_script_command`, `mi_script_command`): the player ran that interface command since the last pass, while the map was listening for it.
 - A map listens with `effect_ui_script_listen` (the command, and on or off); the commands listened for are kept with the saved match.
@@ -278,7 +281,7 @@ Kingdoms (`ma_kingdom`):
 - `mi_kingdom_named`: the kingdom of that name in the map (`kingdom_0`, `independent_2`).
 - `mi_kingdom_id`: the kingdom whose thing id is stored.
 - `mi_kingdom_event` and `mi_kingdom_condition`: a kingdom an earlier parameter picked (below).
-- `mi_kingdom_any`, `mi_kingdom_all` and the ally, enemy and team sources aren't read by any of the elements traced here, apart from `kingdom_gains_technology` with `mi_kingdom_all` ([Technologies](#technologies)): they give no kingdom, so the element fails. No shipped map uses them.
+- `mi_kingdom_any`, `mi_kingdom_all` and the ally, enemy and team sources aren't read by any of the elements traced here, apart from `mi_kingdom_all` in `kingdom_gains_technology` ([Technologies](#technologies)) and in `kingdom_display_message` (which then posts to everyone, [messages](messages.toml)): elsewhere they give no kingdom, so the element fails. No shipped map uses them.
 '''
 
 [[topic.rule]]
@@ -360,7 +363,7 @@ intro = '''Kohan II's multiplayer maps use only the first three; the rest are AA
 
 [[topic.rule]]
 id = "kingdom-gains-hero"
-tags = ["code", "guess"]
+tags = ["code"]
 text = '''
 `kingdom_gains_hero` (`ma_kingdom`, `ma_hero`), Kohan II:
 - with `mi_hero_named`, the side gets that hero in its pool, unless it already holds it (then the effect fails);
@@ -370,7 +373,7 @@ text = '''
 
 [[topic.rule]]
 id = "kingdom-loses-hero"
-tags = ["code", "guess"]
+tags = ["code"]
 text = '''
 `kingdom_loses_hero` (`ma_kingdom`, `ma_hero`), Kohan II:
 - with `mi_hero_named`, the hero leaves the side's pool, but only while it's in the pool (available, or dead and healing); a hero leading a company on the map isn't taken and the effect fails;
@@ -399,7 +402,7 @@ text = '''`kingdom_gains_objective` and `objective_complete_for_kingdom`: in [ob
 
 [[topic.rule]]
 id = "global-set-sun-colors"
-tags = ["code", "data", "guess"]
+tags = ["code", "data"]
 text = '''`global_set_sun_colors` (`ma_sun`, `ma_value`): changes the map's lighting to that sun definition (`sun_night`, `sun_dusk`), over the value in seconds (0 at once; AA's maps use 3600 to change slowly through an hour); see [lighting](lighting.toml#changes-during-play).'''
 
 [[topic.rule]]
@@ -415,11 +418,11 @@ text = '''
 [[topic.rule]]
 id = "actor-transfer-control"
 tags = ["code"]
-text = '''`actor_transfer_control_to_kingdom` (`ma_actor`, `ma_kingdom`): the thing changes side to that kingdom, as a capture does.'''
+text = '''`actor_transfer_control_to_kingdom` (`ma_actor`, `ma_kingdom`): the thing changes side to that kingdom, the same change of side a capture makes. Nothing else of a capture comes with it: no capture or loss message, no `actor_captured_by_kingdom` event, no experience for anyone. Fails if either parameter names nothing.'''
 
 [[topic.rule]]
 id = "sai-disabled-multiplayer"
-tags = []
+tags = ["code"]
 text = '''`sai_disabled_for_kingdom` and `sai_disabled_for_actor`: in [Computer control](#computer-control).'''
 
 [[topic]]
@@ -493,7 +496,7 @@ text = '''
 
 [[topic.rule]]
 id = "actor-loses-technology"
-tags = ["code", "guess"]
+tags = ["code"]
 text = '''`actor_loses_technology` (`ma_actor`, `ma_technology`): takes away one of the thing's copies of the property, any but those its side's buildings, start technologies, handicap or general put on it: one given by `actor_gains_technology`, a `LOCAL` research result, one its template lists, or the copy its side's research or trigger grant put on it. So it can strip a side's researched technology from one thing while the side keeps it; the thing goes without until it joins another side that has it. A thing with another copy left keeps the effect. Nothing is posted.'''
 
 [[topic.rule]]
@@ -507,7 +510,7 @@ title = "Variables and switching triggers"
 [[topic.rule]]
 id = "set-variable"
 tags = ["code"]
-text = '''Trigger variables are the TRIGGERS section's named numbers (none in any shipped multiplayer map). `set_variable` (`ma_variable`, `ma_value`) sets one, making it if there's none of that name (a variable needs a name: an empty one fails). `incr_variable` and `decr_variable` add or take away the value from an existing one, and fail if it doesn't exist. A number parameter with `mi_variable` reads one.'''
+text = '''Trigger variables are the TRIGGERS section's named numbers (none in any shipped multiplayer map). `set_variable` (`ma_variable`, `ma_value`) sets one, making it if there's none of that name (a variable needs a name: with an empty one nothing is set). `incr_variable` and `decr_variable` add or take away the value from an existing one, and fail, changing nothing, if it doesn't exist. A number parameter with `mi_variable` reads one; a variable that doesn't exist reads as 0.'''
 
 [[topic.rule]]
 id = "delays"
@@ -584,8 +587,8 @@ text = '''`actor_visible_to_kingdom` (`ma_actor`, `ma_kingdom`): the side can se
 
 [[topic.rule]]
 id = "actor-explored-to-kingdom"
-tags = ["code", "guess"]
-text = '''Kohan II: `actor_explored_to_kingdom` (`ma_actor`, `ma_kingdom`): the ground the thing stands on has been explored by the side (or, the same way, any of its regiment's).'''
+tags = ["code"]
+text = '''Kohan II: `actor_explored_to_kingdom` (`ma_actor`, `ma_kingdom`): the ground the thing stands on has been explored by the side, its allies' exploring shared as sight is, and always true with the fog off ([fog](fog.toml)). A regiment counts as explored when any of its units' ground is; a unit, when its own or its regiment's is.'''
 
 [[topic.rule]]
 id = "difficulty-compare"
@@ -598,7 +601,7 @@ text = '''
 
 [[topic.rule]]
 id = "objective-conditions"
-tags = []
+tags = ["code"]
 text = '''`objective_succeeded` and `objective_failed` (`ma_objective`, `ma_kingdom`): in [objectives](objectives.toml).'''
 
 [[topic.rule]]
@@ -621,11 +624,11 @@ text = '''Every campaign mission's intro is built the same way (Map Init / "Intr
 
 [[topic.rule]]
 id = "cutscene-mode"
-tags = ["code", "game", "data", "guess"]
+tags = ["code", "game", "data"]
 text = '''
 `global_toggle_cutscene_mode` (`ma_boolean`):
 - On: the game speed goes to normal (100%), whatever the player had set, and the speed the player had is remembered; off: that speed is restored. Switching to the state it's already in changes nothing.
-- While on: the player can't change the game speed or pause; computer players don't think (they give no new orders; their things carry on with what they were doing and still fight for themselves); no game events are raised, so no alert lines or event sounds ([game-events](game-events.toml)); visual effects marked `show_in_cutscene = false` (the speed and resupply decals) are hidden; the camera is free of its usual height limits.
+- While on: the player can't change the game speed or pause; computer players don't think (they give no new orders; their things carry on with what they were doing and still fight for themselves); no game events are raised, so no alert lines or event sounds ([game-events](game-events.toml)); visual effects marked `show_in_cutscene = false` (the speed and resupply decals, and the floating city names, `city_name_vfx`) are hidden; the camera is free of its usual height limits.
 - Switching it off also puts the camera back to its default zoom and angle, keeping where it looks.
 - While on, the player's input goes to the cutscene alone: clicks on the map or the interface and every key do nothing, except Esc (skip), Print Screen (screenshot) and Pause, which does nothing because pausing isn't allowed. So the player can't give orders during a cutscene, letterbox or not.
 - Esc skips a scripted cutscene: the game runs at its fastest film speed (`GameSpeedFilmMax`, ×16), and instead of the map the screen shows only "Please wait while advancing cutscene..." (`ui_skipping_cutscene`). Esc again stops skipping and goes back to the remembered speed. Skipping ends when the map switches cutscene mode off, which restores the remembered speed. It only hurries the scene on: even after the match is decided it doesn't end the mission (in every shipped map; the map type that would is never used).
@@ -734,7 +737,7 @@ The panel keeps its layout's left (68), top (420) and width (545, on the 1024 by
 
 [[topic.rule]]
 id = "display-message"
-tags = []
+tags = ["code"]
 text = '''`kingdom_display_message`: in [messages](messages.toml).'''
 
 [[topic.rule]]
@@ -748,16 +751,16 @@ text = '''
 [[topic.rule]]
 id = "game-speed-set"
 tags = ["code", "data"]
-text = '''`game_speed_set` (`ma_value`): sets the game speed to the value times normal (2 = double, 0.5 = half), held within `GameSpeedMin` and `GameSpeedMax` (25% to 400%; while cutscene mode is on, the film limits). A value of 0 or less fails. No shipped map uses it.'''
+text = '''`game_speed_set` (`ma_value`): sets the game speed to the value times normal (2 = double, 0.5 = half), held within `GameSpeedMin` and `GameSpeedMax` (`Game/SVars.tgi`: 25% to 400%). While cutscene mode is on, the top limit is `GameSpeedFilmMax` instead (1600%); the bottom stays 25%. A value of 0 or less fails. No shipped map uses it.'''
 
 [[topic.rule]]
 id = "sun-dimmer"
-tags = []
+tags = ["code"]
 text = '''`global_adjust_sun_dimmer`: in [lighting](lighting.toml#changes-during-play).'''
 
 [[topic.rule]]
 id = "change-weather"
-tags = ["code", "guess"]
+tags = ["code"]
 text = '''`change_weather` (`ma_weather`, `snow_heavy` or `rain_heavy`): switches the map's weather to that one (falling snow or rain); it only changes the look. Always succeeds.'''
 
 [[topic.rule]]
@@ -848,7 +851,7 @@ title = "The camera"
 
 [[topic.rule]]
 id = "camera-per-side"
-tags = ["code", "guess"]
+tags = ["code"]
 text = '''Each of these is for one side (`ma_kingdom`): only the player of that side sees it.'''
 
 [[topic.rule]]
@@ -869,7 +872,7 @@ text = '''`camera_returns_to_default_over_time` (`ma_kingdom`, `ma_location`, `m
 [[topic.rule]]
 id = "camera-failures"
 tags = ["code"]
-text = '''Fails when the side or camera names nothing.'''
+text = '''Fails when the side names nothing, or the camera does (for `camera_returns_to_default_over_time`, the place).'''
 
 [[topic]]
 title = "Pointing things out (the tutorial)"
@@ -892,7 +895,7 @@ text = '''`effect_ui_script_listen` (`ma_script_command`, `ma_boolean`): true st
 [[topic.rule]]
 id = "team-command-flare"
 tags = ["code", "data", "guess"]
-text = '''`team_command_flare_on_position` (`ma_flare_data_location`, `ma_kingdom`, `ma_location`, `ma_value` seconds) and `team_command_flare_on_actor` (`ma_flare_data_actor`, `ma_kingdom`, `ma_actor`, `ma_value`): place a team-command flare (`attack_location_flare`, `defend_actor_flare`; [team commands](team-commands.toml)) for that side as its player would, lasting the seconds (maps use 300 to 10⁹, in effect for good; a negative value takes the flare's own). Computer players of that side's team take it as a request at priority `SAITriggerTeamCommandPriority` (20000), above their own plans; this is how missions point computer allies at a goal.'''
+text = '''`team_command_flare_on_position` (`ma_flare_data_location`, `ma_kingdom`, `ma_location`, `ma_value` seconds) and `team_command_flare_on_actor` (`ma_flare_data_actor`, `ma_kingdom`, `ma_actor`, `ma_value`): place a team-command flare (`attack_location_flare`, `defend_actor_flare`; [team commands](team-commands.toml)) for that side as its player would, lasting the seconds (maps use 300 to 10⁹, in effect for good; a negative value takes the flare's own). They fail when the flare, side, place or thing names nothing, or the flare is of the other kind (one for things given to the place effect, say). Computer players of that side's team take it as a request at priority `SAITriggerTeamCommandPriority` (20000): below a person's team command (`obey_flare_priority`, 99999) and above their own plans; this is how missions point computer allies at a goal.'''
 
 [[topic]]
 title = "Making and removing things"
@@ -920,9 +923,9 @@ text = '''
 The clear spot: up to 65 points are tried, in order, and the first clear one is taken; none clear and the effect fails.
 - First the place itself, then 8 rings, at 1, 2 and on to 8 world units from the place (a ring every half tile), 8 points to a ring. These are exact points, not tile centres.
 - Each ring's first point is straight out from the place in the direction (0, −1); each next one is turned a further 45° the same way, (0, −1) to (−0.71, −0.71) to (−1, 0) and on round, as a summon's are ([special operations](special-ops.toml#where-and-how-it-arrives)).
-- A point is clear by the test of [room to stand](objects.toml#room-to-stand) for the template's own blocking shape there, never grown by padding: the shape's bounding box on the map, every tile it overlaps passable for it (land, or water for a `water_based` thing) and not already blocked by a building or other standing thing, and no `blocking` thing's shape overlapping it. Units and regiments' units count as obstacles.
+- A point is clear by the test of [room to stand](objects.toml#room-to-stand) for the template's own blocking shape there, facing (0, −1), never grown by padding: the shape's bounding box on the map, every tile it overlaps passable for it (land, or water for a `water_based` thing) and not already blocked by a building or other standing thing, and no `blocking` thing's shape overlapping it. Units and regiments' units count as obstacles.
 - The test is the same whatever the template's own flags: unlike room to stand, a thing that isn't `blocking`, or is `ethereal`, still needs such a point. So a sight-giver or objective marker is never made on top of a unit or a building: it goes to the nearest clear point, and one aimed at water lands on the nearest land. They block nothing themselves, so any number can be made at the same point, and units can be made on them.
-- The thing faces (0, −1) when made at the place itself, and otherwise faces away from the place, along the ring's direction to its point.
+- The thing faces (0, −1) wherever it's made, at the place or on a ring.
 '''
 
 [[topic.rule]]
@@ -930,8 +933,8 @@ id = "regiment-spot-search"
 tags = ["code", "data"]
 text = '''
 A regiment is searched for in two steps, never as a whole formation:
-- first the search above, for the regiment's own blocking shape (the `Organization` template's default circle of radius 0.2), giving a point and a facing;
-- then from that point, its leader's own blocking shape is placed as a summoned regiment's leader is ([special operations](special-ops.toml#where-and-how-it-arrives)): the point, else up to 10 rings spaced by the leader's blocking radius (at least a quarter tile), 8 points to a ring, the first along the facing from the first step and each next turned 45° as above. No point for the leader and the effect fails. The regiment stands where its leader is placed, facing the way the first step gave;
+- first the search above, for the regiment's own blocking shape (the `Organization` template's default circle of radius 0.2), giving a point;
+- then from that point, its leader's own blocking shape is placed as a summoned regiment's leader is ([special operations](special-ops.toml#where-and-how-it-arrives)): the point, else up to 10 rings spaced by the leader's blocking radius (at least a quarter tile), 8 points to a ring, the first along (0, −1) and each next turned 45° as above. No point for the leader and the effect fails. The regiment stands where its leader is placed, facing (0, −1);
 - each other unit is then placed on its own, as there: out of a nearby friendly building that recruits its kind, else its place in the formation, else the nearest clear point to it. A unit that finds no room isn't made, and the regiment is made without it.
 '''
 
@@ -967,7 +970,7 @@ Sight-givers, objective markers and `objective_compass`:
 [[topic.rule]]
 id = "actor-create-transported"
 tags = ["code", "data"]
-text = '''`actor_create_transported_named` (`ma_actor_data`, `ma_kingdom`, `ma_location` from, `ma_location` to, `ma_string` name): the template's transport (`transport_actor`; a template with none fails) appears at the first place, at its flying height if it flies, or else on the nearest clear ground, and delivers to the second place as in [deliveries](deliveries.toml#special-operations-and-triggers); a boat lands at the shore point nearest the second place, and fails if there's none. The delivered thing bears the name.'''
+text = '''`actor_create_transported_named` (`ma_actor_data`, `ma_kingdom`, `ma_location` from, `ma_location` to, `ma_string` name): the template's transport (`transport_actor`; a template with none fails) appears at the first place, at its flying height if it flies, or else on the nearest clear ground, failing if there's none, and delivers to the second place as in [deliveries](deliveries.toml#special-operations-and-triggers); a boat lands at the shore point nearest the second place, and fails if there's none. The delivered thing bears the name.'''
 
 [[topic.rule]]
 id = "object-destroyed"
@@ -1002,17 +1005,17 @@ How a trigger's order differs from a person's:
 
 [[topic.rule]]
 id = "unavailable-command-refused"
-tags = []
+tags = ["code"]
 text = '''It's refused, silently, when the thing doesn't offer that command right then: the same set of commands its grid would show ([commands](commands.toml#command-grid)), so a routing or Exhausted regiment refuses them all ([morale](morale.toml#the-players-orders)), a truck at its unpacking spot refuses everything, and a thing with no such command at all (Bombard for a regiment with no artillery, Unpack for anything but a truck or the regiment it leads, Air Attack for anything but an airfield) refuses it. A refused order changes nothing: the thing carries on with what it was doing.'''
 
 [[topic.rule]]
 id = "orders-never-queued"
-tags = []
+tags = ["code"]
 text = '''It's never queued: it replaces whatever the thing was doing and throws its queue away, as an unqueued order of a person's does ([queued orders](commands.toml#queued-orders)).'''
 
 [[topic.rule]]
 id = "orders-no-facing"
-tags = []
+tags = ["code"]
 text = '''It carries no facing, so the thing ends as for a person's order given without one ([commands](commands.toml#targeted-commands), Facing).'''
 
 [[topic.rule]]
@@ -1059,7 +1062,7 @@ text = '''
 [[topic.rule]]
 id = "kill-place"
 tags = ["code"]
-text = '''`kill` at a place (no shipped use) is a person's attack on the ground.'''
+text = '''`kill` at a place (no shipped use) is a plain move there, as a person's Move would be. A regiment that bombards instead of attacking would bombard the place (AA has none). A unit named alone that can bombard (a mortar, say) bombards the place instead of moving.'''
 
 [[topic.rule]]
 id = "guard-command"
@@ -1221,13 +1224,13 @@ id = "lock-holds-back"
 tags = ["code", "guess"]
 text = '''
 What a lock holds back:
-- Queued orders. A locked thing that runs out of orders doesn't go on down its queue ([queued orders](commands.toml#queued-orders)); the queued orders wait, all of them, and once it's unlocked it takes them up in turn as usual, the next time it's idle.
+- Queued orders. A locked thing that runs out of orders doesn't go on down its queue ([queued orders](commands.toml#queued-orders)); the queued orders wait, all of them, and once it's unlocked it takes them up in turn as usual. An idle regiment checks its queue again while it waits, so it starts on them within moments of being unlocked.
 - A unit's answer to being hit: a locked unit doesn't turn on what hit it.
 '''
 
 [[topic.rule]]
 id = "lock-allows-direct-orders"
-tags = ["code", "guess"]
+tags = ["code"]
 text = '''What it doesn't: an order given straight to the thing, not queued, is carried out at once, a person's included. So is a trigger's, which unlocks it first anyway. A locked thing still fires at enemies in its range, and its regiment still engages as usual ([combat](combat.toml#engagement)).'''
 
 [[topic.rule]]
@@ -1262,7 +1265,7 @@ A side or a thing can have computer control switched off. It only matters to a c
 - While its side is off the computer player forgets nothing, and it carries on from where it was once switched back on; a thing switched back on is simply free for it to use again ([computer players](computer-players.toml#switched-off-by-a-trigger)).
 - `sai_change_profile_for_kingdom` exists, but no shipped map uses it.
 - Each fails only when its parameter names nothing.
-- Shipped use: Map Init switches off the enemy side (the tutorial's for good), and a later trigger (a timer, a landing) switches it on.
+- Shipped use: most campaign maps' Map Init switches off one or more computer sides, and some switch off single things (an airfield, an HQ). About half switch some of them back on later (a timer, a landing, the end of the intro, an objective reached); in the rest, the tutorials included, they stay off for good.
 '''
 
 [[topic]]
@@ -1271,7 +1274,7 @@ title = "Resources"
 [[topic.rule]]
 id = "kingdom-gains-primary-resource"
 tags = ["code", "data"]
-text = '''`kingdom_gains_value_primary_resource` (`ma_kingdom`, `ma_value`): adds the value to the side's stockpile of the primary resource (AA's `money`); the campaigns give 1000 or 2500.'''
+text = '''`kingdom_gains_value_primary_resource` (`ma_kingdom`, `ma_value`): adds the value to the side's stockpile of the primary resource (AA's `money`), kept within the stockpile's bounds ([economy](economy.toml#stockpile-bounds)); the campaigns give 1000, 2000 or 2500.'''
 
 [[topic]]
 title = "Objectives and outcome"
@@ -1287,7 +1290,7 @@ title = "Counter"
 [[topic.rule]]
 id = "game-counter"
 tags = ["code", "data"]
-text = '''`game_counter_show` (`ma_value` seconds): shows a countdown from the seconds on screen, starting now; a second one replaces the first. 0 or less fails. `game_counter_hide` takes it away. It's only shown: nothing happens when it reaches 0, so maps pair it with an `activation_time` trigger of the same length (`allies09`: 1200 seconds to defend Bastogne). It counts game time, stops at 0 and stays on screen until hidden, and every player sees it; how it's written is in [interface](interface.toml#the-time-labels). It's kept in a saved game.'''
+text = '''`game_counter_show` (`ma_value` seconds): shows a countdown from the seconds on screen, starting now; a second one replaces the first. 0 or less fails. `game_counter_hide` takes it away. It's only shown: nothing happens when it reaches 0, so maps pair it with an `activation_time` trigger of the same length (`allies08`: 3000 seconds to take Arnhem, after which the objective fails). It counts game time, stops at 0 and stays on screen until hidden, and every player sees it; how it's written is in [interface](interface.toml#the-time-labels). It's kept in a saved game.'''
 
 [[topic]]
 title = "Kohan II's other elements"
@@ -1304,7 +1307,7 @@ text = '''The rest are listed by name, not yet specified.'''
 
 [[topic.rule]]
 id = "unspecified-element-names"
-tags = []
+tags = ["data"]
 text = '''`actor_performs_command_with_actor_data_at_location`, `actor_teleports_to_location`, `fog_restored_in_area`, `global_toggle_fidgets`, `kingdom_actors_in_area_teleport_to_location`, `play_game_music`, `play_music`, `stop_music`, `vfx_on_actor`.'''
 
 [[open]]
