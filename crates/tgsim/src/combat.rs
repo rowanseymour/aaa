@@ -952,17 +952,25 @@ impl World {
         let seconds = match (flight.life > 0.0, speed > 0.0) {
             (true, _) => flight.life,
             (false, true) => distance(self.position(s), aim) / speed,
+            // A bomb from what's standing still takes forever to fall.
+            (false, false) if flight.kind == tgmap::FlightKind::Bomb => f32::INFINITY,
             (false, false) => 0.0,
         };
         let velocity = aimed.thing().map_or([0.0; 2], |t| self.velocity(t));
+        let led = match seconds.is_finite() {
+            true => ahead(aim, velocity, seconds),
+            false => aim,
+        };
         Projectile {
             from: s,
             by,
             weapon: w,
             shot: weapon.clone(),
             target: aimed.thing(),
-            at: self.impact(s, weapon, ahead(aim, velocity, seconds)),
-            lands: self.ticks + (seconds / TICK - 1e-4).ceil().max(0.0) as u64,
+            at: self.impact(s, weapon, led),
+            lands: self
+                .ticks
+                .saturating_add((seconds / TICK - 1e-4).ceil().max(0.0) as u64),
             bombard: self.bombards(s, weapon),
         }
     }
@@ -1701,6 +1709,11 @@ mod tests {
         };
         let fired = w.launch(Target::Unit(0), 1, 0, &bomb, shell, aimed);
         assert_eq!(fired.lands, w.ticks + ticks_in(0.4));
+        // Dropped by what's standing still, a bomb never lands.
+        w.units[0].speed = 0.0;
+        let dropped = w.launch(Target::Unit(0), 1, 0, &bomb, flight, aimed);
+        assert_eq!(dropped.lands, u64::MAX);
+        assert_eq!(dropped.at, [10.0, 20.0]);
     }
 
     #[test]

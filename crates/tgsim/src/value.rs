@@ -112,10 +112,13 @@ pub(crate) fn combat_value(
         };
         let mean_offense = means.offense();
         let offense_factor = mean_offense + (offense - mean_offense) * rules.offense_weight;
-        let taken = (means.attack - defense).max(rules.damage_minimum);
-        let ratio = match health > 0.0 {
-            true => health / taken / means.lifetime(),
-            false => 0.0,
+        // Nothing floors what it takes: defense past the mean attack makes
+        // the ratio negative, and at it unbounded, either worth nothing.
+        let taken = means.attack - defense;
+        let ratio = match (health > 0.0, taken != 0.0) {
+            (false, _) => 0.0,
+            (true, true) => health / taken / means.lifetime(),
+            (true, false) => return 0.0,
         };
         let weight = match range >= rules.ranged_minimum && ratio < 1.0 {
             true => rules.defense_weight_ranged,
@@ -368,6 +371,37 @@ mod tests {
         let mut idle = rifleman(10.0);
         idle.abilities[0].ignored = true;
         assert_eq!(value(&idle, &none), 0.0);
+    }
+
+    #[test]
+    fn defense_at_or_past_the_mean_attack_is_worth_nothing() {
+        let means = CombatMeans {
+            attack: 10.0,
+            defense: 1.0,
+            speed: 2.0,
+            health: 100.0,
+        };
+        let rules = CombatValueRules {
+            damage_minimum: 1.0,
+            ..rules()
+        };
+        let value = |defense: f32| {
+            let profile = CombatProfile {
+                defense,
+                ..rifleman(10.0)
+            };
+            combat_value(
+                &profile,
+                &CombatEffect::default(),
+                &|_| true,
+                &rules,
+                &means,
+            )
+        };
+        // Taking less than the least damage still lasts longer.
+        assert!(value(9.5) > value(9.0));
+        assert_eq!(value(10.0), 0.0);
+        assert_eq!(value(12.0), 0.0);
     }
 
     #[test]
