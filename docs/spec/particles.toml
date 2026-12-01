@@ -12,6 +12,21 @@ tags = ["code"]
 text = '''Birth: while the emitter's on/off keys have it on, particles are born at `birth_rate` per second, itself keyed over the animation: the k-th particle after the emitter switched on is born k / rate seconds after it. Several born within one frame start at their own ages, already moved on by the time since their birth. Nothing is born on a system's first frame, or while it already holds its maximum number of particles.'''
 
 [[topic.rule]]
+id = "births-count-forwards"
+tags = ["code"]
+text = '''
+Births only ever count forwards through the emitter's key time:
+- a frame whose key time is later than the last frame's has the births between the two, within the on/off keys' on spans;
+- a frame whose key time is earlier is taken as the cycle having wrapped round: it has the births from the last frame's time to the end of the on span that time was in, and none from the cycle's start (as for old systems under Emitting).
+So an emitter that plays backwards and forwards doesn't follow its turn: a turn within one frame counts only the net step if that lands later, or the run out to the span's end if it lands earlier, and each frame of the backward run counts again everything from its previous time to the span's end. No stock emitter in either game plays backwards and forwards.
+'''
+
+[[topic.rule]]
+id = "held-emitter"
+tags = ["code", "data"]
+text = '''A frame in which an emitter's key time hasn't moved since the last (a clamped one held at its end, or while the game is paused for one on game time) has no births at all, whatever its on/off keys say. So a clamped emitter emits up to its end and then stops, whether its last key there says on or off; an off key exactly at the end takes away no births before it. Every clamped stock emitter's last key is an off key at its end time, apart from a few in Kohan II's animation clips, which end on.'''
+
+[[topic.rule]]
 id = "starts-empty"
 tags = ["code"]
 text = '''Nothing runs ahead: a system starts empty at the moment its effect is created, including the ambient effects map objects carry from the start (a refinery's chimney smoke), which fill up over their first particles' lifespans after the map loads.'''
@@ -317,7 +332,7 @@ text = '''With "reset" set, every particle is removed each time the controller's
 id = "old-modifier-clock"
 tags = ["code"]
 text = '''
-The system's clock is the controller's: its frequency × the game clock − the time its model was made, both in game-clock seconds since the match began, as for any animation in an effect ([effects](effects.toml#effect-clock)); the controller's saved phase is replaced. So the start offset is counted in the system's own seconds, unscaled, after the game clock is scaled:
+The system's clock is the controller's: its frequency × the game clock − the time its model was made (for one in a map object, the time the object was made: [models](models.toml#thing-model-clock)), both in game-clock seconds since the match began, as for any animation in an effect ([effects](effects.toml#effect-clock)); the controller's saved phase is replaced. So the start offset is counted in the system's own seconds, unscaled, after the game clock is scaled:
 - at frequency 1 (the tank's smoke) the clock is the time since the model was made;
 - at frequency 0.5, 4 s after a model made at game time 0 the clock reads 2 s, but after one made at 300 s it reads 0.5 × 304 − 300 = −148 s.
 Ageing, movement and the modifiers follow that clock continuously, never looping (as in newer systems), so with the doodad's model updated the tank's smoke and the mist carry on for ever. Births follow the same clock wrapped by the cycle, above.
@@ -416,9 +431,9 @@ by = "analysis"
 asked = 2026-11-08
 
 [[open]]
-q = '''Whether a doodad's model (scenery with no animations of its own in its template, like the tropical fish, the burnt-out tank and the lake mist) has its built-in controllers run each frame, so its paths, keyframes and particles play; if so, whether its clock starts when the map loads or when the doodad first comes into view, and whether it keeps running while off-screen.'''
+q = '''What a particle system in a map object's model does when the object comes back on screen after a while off it: whether it makes up the births and ageing it missed, all in its first frame back, or carries on as if no time had passed.'''
 by = "analysis"
-asked = 2026-11-08
+asked = 2026-12-01
 
 [[open]]
 q = '''Mesh emitters: how particles are placed for the edge emission types (2 and 4), which no stock model uses.'''

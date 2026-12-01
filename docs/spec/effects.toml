@@ -266,8 +266,14 @@ Some permanent effects are stopped for the thing by the game, with no `FXC_StopV
 
 [[topic.rule]]
 id = "force-real-time"
-tags = ["code", "guess"]
-text = '''Effects run on game time unless `force_real_time`, which puts them on the wall clock. Game time stops while the game is paused and speeds up with it.'''
+tags = ["code"]
+text = '''
+Effects run on game time unless `force_real_time`, which puts them on the wall clock. Game time stops while the game is paused and speeds up with it; the wall clock does neither, so a real-time effect keeps playing at the same pace while paused and whatever the game speed. For a real-time effect:
+- each animation in its model, particle systems included, reads its speed (as under the effect's clock below, `duration` stretch included) × the wall-clock seconds since the first frame it was drawn, plus the phase saved in the file, which is kept rather than replaced. Unlike a game-time effect, its clock therefore starts at the file's phase whenever it's made, at any speed;
+- its length (a `duration` or its model's length) and a tint's ramps are timed in wall-clock seconds from when it was made: the program's running time then, against the program's running time now.
+
+Kohan II does the same.
+'''
 
 [[topic.rule]]
 id = "effect-clock"
@@ -276,6 +282,8 @@ text = '''
 An effect on game time sets the clock of each animation in its model, particle systems included, to its speed × the game clock − the effect's start time, where both times are game-clock seconds since the match began and the speed is the animation's own (its frequency in the file) times any `duration` stretch. Any phase saved in the file is replaced by this.
 - At speed 1 that's the time since the effect started: it plays from its beginning whenever it's made.
 - At any other speed the start time is taken off after scaling, in the animation's own seconds, so the clock depends on when in the match the effect was made: at speed 0.5 an effect made 300 s in reads 0.5 × 304 − 300 = −148 s four seconds later, not 2 s, and only one made at 0 s would read 2 s. Each animation then treats that time by its own cycle type: a clamped one holds its first key until the time reaches its start, a looping one plays from wherever the time falls in its cycle.
+
+Map objects, buildings and units read their models' animations by the same clock, from when the thing was made ([models](models.toml#thing-model-clock)). Kohan II does the same.
 '''
 
 [[topic.rule]]
