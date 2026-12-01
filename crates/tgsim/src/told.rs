@@ -25,10 +25,11 @@ impl World {
     /// Tells the thing with the map id `thing` to stop and use the
     /// `[PerformerComponent]` ability whose definition is `ability` on the
     /// thing with the id `target`, unless it can't right now: nothing
-    /// moves it closer or waits.
+    /// moves it closer or waits. Nothing happens at all where either id
+    /// names nothing or the thing has no `[PerformerComponent]`.
     pub(crate) fn tell_ability(&mut self, thing: u32, ability: &Id, target: u32) {
         // A lone unit has its organization's id.
-        let fighting = |t: Option<Thing>| match t? {
+        let fighting = |t: Thing| match t {
             Thing::Unit(u) => Some(Target::Unit(u)),
             Thing::Building(b) => Some(Target::Building(b)),
             Thing::Organization(r) if self.lone(r) => {
@@ -37,19 +38,20 @@ impl World {
             Thing::Organization(_) | Thing::Prop(_) => None,
         };
         let refused = |why: &str| log::debug!("{thing} won't use {ability} on {target}: {why}");
-        let (Some(s), Some(t)) = (fighting(self.by_id(thing)), fighting(self.by_id(target))) else {
+        let (Some(by), Some(on)) = (self.by_id(thing), self.by_id(target)) else {
             return refused("no such thing");
         };
-        let Some(fighter) = self.fighter(s) else {
-            return refused("it's gone");
-        };
-        let performed = |w: &tgmap::Weapon| w.performed;
-        if !fighter.weapons.iter().any(performed) {
+        let performer = |s: &Target| self.fighter(*s).is_some_and(|f| f.performer);
+        let Some(s) = fighting(by).filter(performer) else {
             return refused("it performs nothing");
-        }
-        let named = (fighter.weapons.iter())
-            .position(|w| w.performed && w.definition.as_ref() == Some(ability));
+        };
+        let t = fighting(on);
         self.stop_thing(s);
+        let Some(t) = t else {
+            return refused("it can't be a target");
+        };
+        let named = (self.weapons(s).iter())
+            .position(|w| w.performed && w.definition.as_ref() == Some(ability));
         let Some(w) = named else {
             return refused("it hasn't that ability");
         };
@@ -83,7 +85,10 @@ impl World {
         let weapon = &self.fighter(s).ok_or("it's gone")?.weapons[w];
         let has = match s {
             Target::Unit(u) => self.has(u, weapon) && self.unit_may_fire(u),
-            Target::Building(b) => !self.buildings[b].constructing,
+            Target::Building(b) => {
+                !self.buildings[b].constructing
+                    && (weapon.choice.requires.iter()).all(|p| self.building_holds(b, p))
+            }
         };
         let checks = [
             (has, "it may not use it"),
@@ -92,6 +97,7 @@ impl World {
                 self.can_target(s, weapon, t),
                 "it doesn't fire on the target",
             ),
+            (!self.immune_to(s, weapon, t), "the target's immune to it"),
             (self.can_hit(s, weapon, t), "the target's out of range"),
             (
                 self.in_arc(s, weapon, t),
@@ -104,6 +110,20 @@ impl World {
             Some((_, why)) => Err(why),
             None => Ok(()),
         }
+    }
+
+    /// Whether `t` keeps off every effect of `s`'s `weapon`: each gives a
+    /// property of a type `t` is immune to.
+    fn immune_to(&self, s: Target, weapon: &tgmap::Weapon, t: Target) -> bool {
+        let owner = self.owner(s);
+        let kept_off = |hit: &tgmap::WeaponHit| match &hit.does {
+            tgmap::Does::Give { property, .. } => {
+                let kind = self.rules.enchantment_types.get(property);
+                self.keeps_off(owner, kind, t.into())
+            }
+            _ => false,
+        };
+        !weapon.hits.is_empty() && weapon.hits.iter().all(kept_off)
     }
 
     /// Whether the unit at `u` may fire at all: nothing does while its
@@ -151,7 +171,7 @@ impl World {
     }
 
     /// Carries on with each use things have been told to make: turning a
-    /// building's turret to the target, then the one shot. A shot whose
+    /// turret, or a unit without one, to the target, then the one shot. A shot whose
     /// target is gone goes off at once where it last stood.
     pub(crate) fn told_uses(&mut self, hits: &mut Vec<Hit>, launched: &mut Vec<Projectile>) {
         for mut told in std::mem::take(&mut self.told) {
@@ -172,9 +192,12 @@ impl World {
             if there {
                 told.at = self.position(t);
             }
-            if let (Target::Building(b), true) = (s, there)
-                && !self.turn_told(b, w, told.at)
-            {
+            let pointing = match s {
+                _ if !there => true,
+                Target::Unit(u) => self.turn_to_use(u, w, told.at),
+                Target::Building(b) => self.turn_told(b, w, told.at),
+            };
+            if !pointing {
                 self.told.push(told);
                 continue;
             }

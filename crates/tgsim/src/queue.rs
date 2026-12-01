@@ -25,7 +25,7 @@ fn marked(command: &Command) -> Option<Marked> {
         Command::Move { to, .. } => ("move", Aimed::Place(to)),
         Command::Attack { to, .. } => ("kill", Aimed::Place(to)),
         Command::Run { to, .. } => ("retreat", Aimed::Place(to)),
-        Command::Pursue { enemy, .. } => ("kill", Aimed::Thing(Piece::Organization(enemy))),
+        Command::Pursue { enemy, .. } => ("kill", Aimed::Thing(enemy)),
         Command::Guard { to, .. } => ("guard", Aimed::Place(to)),
         Command::GuardPiece { piece, .. } => ("guard", Aimed::Thing(piece)),
         Command::MoveOnto { piece, .. } => ("move", Aimed::Thing(piece)),
@@ -94,7 +94,7 @@ impl World {
         } else if let Some(piece) = organization.follow {
             ("move", Aimed::Thing(piece))
         } else if let Order::Pursue(e) = organization.order {
-            ("kill", Aimed::Thing(Piece::Organization(e)))
+            ("kill", Aimed::Thing(e))
         } else if self.underway(r) {
             let command = match organization.order {
                 Order::Run => "retreat",
@@ -173,10 +173,14 @@ impl World {
     }
 
     /// Whether the regiment at `r` has run out of orders and would take
-    /// the next on its queue: steady and doing nothing, and not exploring.
+    /// the next on its queue: steady and doing nothing, not exploring, and
+    /// not locked by a trigger.
     fn takes_queued(&self, r: usize) -> bool {
         let organization = &self.organizations[r];
-        organization.mind == Mind::Steady && organization.explore.is_none() && self.doing_nothing(r)
+        organization.mind == Mind::Steady
+            && organization.explore.is_none()
+            && !self.locked(organization.id)
+            && self.doing_nothing(r)
     }
 
     /// Whether the group at `g` is done with its order and its regiments
@@ -291,6 +295,20 @@ mod tests {
         assert!(reaches(&mut w, [30.0, 10.0]));
         assert!(w.organizations[0].queue.is_empty());
         assert!(w.marked_orders(0).is_empty());
+    }
+
+    #[test]
+    fn a_locked_regiment_holds_its_queued_orders_until_unlocked() {
+        let mut w = world(Pathing::uniform(40, Domain::Land));
+        w.triggers.locks.things.insert(w.organizations[0].id);
+        w.apply(7, queued(to([10.0, 30.0]))).unwrap();
+        w.apply(7, queued(to([30.0, 30.0]))).unwrap();
+        run(&mut w, 2.0);
+        assert!(!w.underway(0));
+        assert_eq!(w.organizations[0].queue.len(), 2);
+        w.triggers.locks.things.clear();
+        assert!(reaches(&mut w, [10.0, 30.0]));
+        assert!(reaches(&mut w, [30.0, 30.0]));
     }
 
     #[test]

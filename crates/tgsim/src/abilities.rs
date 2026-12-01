@@ -53,10 +53,21 @@ impl World {
             && weapon.choice.requires.iter().all(|p| self.unit_holds(u, p))
     }
 
+    /// Whether building `b` holds property `p`: from its template, its
+    /// side's technologies or what it holds for a time.
+    pub(crate) fn building_holds(&self, b: usize, p: &Id) -> bool {
+        let building = &self.buildings[b];
+        let kind = self.rules.kinds.get(&building.template);
+        let on = self.weighed(crate::Target::Building(b));
+        (kind.is_some_and(|k| k.properties.contains(p)) && self.keeps_own(&on, p))
+            || (self.holds(building.owner, p) && self.keeps_side_copy(building.owner, &on, p))
+            || building.properties.iter().any(|h| &h.property == p)
+    }
+
     /// Whether the unit at `u` holds property `p`: from its template, its
     /// side's technologies, its organization's level or what its
     /// organization holds for a time.
-    fn unit_holds(&self, u: usize, p: &Id) -> bool {
+    pub(crate) fn unit_holds(&self, u: usize, p: &Id) -> bool {
         let unit = &self.units[u];
         let r = unit.organization;
         let organization = &self.organizations[r];
@@ -184,7 +195,7 @@ impl World {
             (true, Some(d), Some((t, target))) => {
                 let shelter = self.shelter(t);
                 let ground = self.protection(t, &shelter);
-                score * (1.0 - resistance(target, &ground, &d.kind))
+                score * resistance(target, &ground, &d.kind)
             }
             _ => score,
         }
@@ -265,13 +276,13 @@ impl World {
         };
         let r = self.units[u].organization;
         let attacked = match (self.organizations[r].order, t) {
-            (Order::Pursue(e), Target::Unit(v)) => self.units[v].organization == e,
+            (Order::Pursue(e), t) => self.piece(t) == e,
             _ => false,
         };
         let armed = !f.weapons.is_empty();
         let aggressive = match t {
-            Target::Unit(v) => self.organizations[self.units[v].organization].aggressive(),
-            Target::Building(_) => true,
+            Target::Unit(v) => self.alone(v) || self.aggressive(self.units[v].organization),
+            Target::Building(_) => false,
         };
         match (attacked, armed) {
             (true, _) if self.rules.attack_target_first => 6,
@@ -279,9 +290,29 @@ impl World {
             (false, true) if aggressive => 5,
             (true, false) => 4,
             (false, true) => 3,
-            (false, false) if f.capturable || f.destructible => 2,
+            (false, false) if self.can_be_taken(t) || !self.has_body(t.into()) => 2,
             (false, false) => 1,
         }
+    }
+
+    /// Whether the unit at `u` stands in no regiment: a map places such a
+    /// unit in an organization of its own template.
+    pub(crate) fn alone(&self, u: usize) -> bool {
+        let unit = &self.units[u];
+        unit.template == self.organizations[unit.organization].template
+    }
+
+    /// Whether `t` is near enough the organization at `r` for its units to
+    /// take on: its soft shape's circle reaches within the organization's
+    /// operational range of the organization's own position, so a member
+    /// chasing far out doesn't take the circle with it.
+    pub(crate) fn within_operational(&self, r: usize, t: Target) -> bool {
+        let organization = &self.organizations[r];
+        let soft = self
+            .fighter(t)
+            .map_or(0.0, |f| crate::bounding_radius(f.soft));
+        let reach = organization.operational_range.max(CONTACT);
+        distance(organization.banner.at, self.position(t)) - soft <= reach
     }
 
     /// Whether `t` is among what the organization at `r` is engaged with,
@@ -294,10 +325,10 @@ impl World {
     /// target while its organization's still engaged with it and it has a
     /// weapon for it, unless it's going after one below the aggressive, or
     /// an enemy that's hit it or that it's run into since it last decided
-    /// rates better; otherwise it picks afresh from the enemies within its
-    /// organization's operational range of its centre, and what its
-    /// organization is engaged with. A unit only picks while its
-    /// organization is engaged, or it's been ordered alone to fight; one
+    /// rates better; otherwise it picks afresh from the enemies
+    /// [within its organization's operational range](World::within_operational).
+    /// A unit only picks while its organization is engaged and has handed
+    /// it a target since it joined the fight, or it's been ordered alone to fight; one
     /// ordered alone after a thing takes on only that, and one bombarding
     /// or heading back to its regiment alone takes on nothing.
     pub(crate) fn decide_attack(&self, u: usize, rng: &mut u64) -> Option<(Target, Pick)> {
@@ -312,22 +343,20 @@ impl World {
         if self.organizations[r].engaged.is_empty() && !fighting {
             return None;
         }
+        // One that's joined the fight since its regiment last handed out
+        // targets, such as a man just landed, waits for the next.
+        if !fighting && unit.handed.is_none() {
+            return None;
+        }
         let ranges = self.ranges(u);
-        let (centre, reach) = (
-            self.centre(r),
-            self.organizations[r].operational_range.max(CONTACT),
-        );
-        let near = |t: Target| self.reach(centre, t) <= reach;
+        let near = |t: Target| self.within_operational(r, t);
         let kept = unit
             .target
             .filter(|&t| self.engaged_with(r, t))
             .and_then(|t| Some((t, self.choose(u, &ranges, t, rng)?)));
         let keeps = kept.filter(|&(t, _)| unit.closing.is_none() || self.tier(u, t) >= 5);
         if let Some((t, pick)) = keeps {
-            let by = unit
-                .struck
-                .filter(|s| s.at >= unit.decided)
-                .and_then(|s| s.from);
+            let by = self.struck_by(u);
             let worth = |(a, p): (Target, Pick)| (p.rating, p.score + self.attacker_bonus(u, a));
             let mut best = (t, pick);
             for a in [by, unit.met].into_iter().flatten() {
@@ -346,11 +375,14 @@ impl World {
         let candidates = self
             .targets()
             .filter(|&t| self.hostile(r, self.piece(t)) && near(t));
+        // The lowest tier is only ever kept, never taken up afresh.
+        let current = |t: Target| {
+            unit.target == Some(t) || unit.handed == Some(self.piece(t)) && self.engaged_with(r, t)
+        };
         let mut best: Option<(Target, Pick, (u8, f32, f32))> = None;
         for t in candidates {
             let tier = self.tier(u, t);
-            // What its organization engages it's handed, whatever its tier.
-            if tier < 2 && !self.engaged_with(r, t) {
+            if tier < 2 && !current(t) {
                 continue;
             }
             let pick = match kept {
@@ -372,6 +404,16 @@ impl World {
         best.map(|(t, pick, _)| (t, pick))
     }
 
+    /// What's hit the unit at `u` since it last chose its target, for it
+    /// to turn on: none while a trigger has it locked.
+    fn struck_by(&self, u: usize) -> Option<Target> {
+        let unit = &self.units[u];
+        if self.locked(unit.id) {
+            return None;
+        }
+        unit.struck.filter(|s| s.at >= unit.decided)?.from
+    }
+
     /// What the unit at `u`, ordered alone after `t`, takes on: `t`,
     /// unless an enemy that's hit it from within its regiment's
     /// operational range, or that it's run into nearer than `t`, rates
@@ -381,15 +423,8 @@ impl World {
         let r = unit.organization;
         let ranges = self.ranges(u);
         let pick = self.choose(u, &ranges, t, rng)?;
-        let (centre, reach) = (
-            self.centre(r),
-            self.organizations[r].operational_range.max(CONTACT),
-        );
         let off = |a: Target| distance(unit.position, self.position(a));
-        let by = (unit.struck)
-            .filter(|s| s.at >= unit.decided)
-            .and_then(|s| s.from)
-            .filter(|&a| self.reach(centre, a) <= reach);
+        let by = (self.struck_by(u)).filter(|&a| self.within_operational(r, a));
         let met = unit.met.filter(|&a| off(a) < off(t));
         let worth = |(a, p): (Target, Pick)| (p.rating, p.score + self.attacker_bonus(u, a));
         let mut best = (t, pick);
@@ -469,7 +504,7 @@ mod tests {
     fn units_run_at_what_their_best_ability_is_for_and_use_it() {
         let mut w = battle(&[1, 2], vec![banzai(), tank()], at_war());
         w.organizations[1].formations[0].aggressive = false;
-        w.organizations[0].engaged = vec![Piece::Organization(1)];
+        engage(&mut w, 0, vec![Piece::Organization(1)]);
         // The rifle could fire now, 1 × 1 + 50 at 0.4 for the tank's
         // resistance, but the charge scores 1 × 1 + 110 to go after it.
         let tank = Target::Unit(1);
@@ -497,7 +532,7 @@ mod tests {
     #[test]
     fn units_use_their_rifle_on_what_their_charge_cant_reach() {
         let mut w = battle(&[1, 2], vec![banzai(), soldier(Vec::new())], at_war());
-        w.organizations[0].engaged = vec![Piece::Organization(1)];
+        engage(&mut w, 0, vec![Piece::Organization(1)]);
         let man = Target::Unit(1);
         let best = w.choose(0, &w.ranges(0), man, &mut 0).unwrap();
         assert_eq!(
@@ -579,7 +614,7 @@ mod tests {
             ],
             at_war(),
         );
-        w.organizations[0].engaged = vec![Piece::Organization(1)];
+        engage(&mut w, 0, vec![Piece::Organization(1)]);
         let man = Target::Unit(1);
         assert_eq!(w.choose(0, &w.ranges(0), man, &mut 0).unwrap().weapon, 1);
         // A higher priority wins even where it scores the same.
@@ -608,12 +643,16 @@ mod tests {
         let mut house = building(20, 2, [16.0, 10.0]);
         house.fighter.destructible = false;
         w.add_buildings(&[house]);
-        w.organizations[0].engaged = vec![Piece::Organization(1)];
+        engage(&mut w, 0, vec![Piece::Organization(1)]);
         w.tick();
         assert_eq!(w.units[0].target, Some(Target::Unit(2)));
         // And sticks with it while it's engaged with it, even once it's
         // no longer aggressive.
-        w.organizations[0].engaged = vec![Piece::Organization(1), Piece::Organization(2)];
+        engage(
+            &mut w,
+            0,
+            vec![Piece::Organization(1), Piece::Organization(2)],
+        );
         w.organizations[2].formations[0].aggressive = false;
         run(&mut w, 1.0);
         assert_eq!(w.units[0].target, Some(Target::Unit(2)));
@@ -626,12 +665,84 @@ mod tests {
         w.units[1].die(w.ticks);
         w.organizations[0].engaged.clear();
         w.organizations[0].formations[0].aggressive = false;
-        w.organizations[0].engaged = vec![Piece::Organization(1)];
+        engage(&mut w, 0, vec![Piece::Organization(1)]);
         run(&mut w, 0.6);
         assert_eq!(w.units[0].target, None);
-        w.organizations[0].engaged = vec![Piece::Building(0)];
+        engage(&mut w, 0, vec![Piece::Building(0)]);
         run(&mut w, 0.6);
         assert_eq!(w.units[0].target, Some(Target::Building(0)));
+    }
+
+    #[test]
+    fn units_look_for_targets_round_their_regiments_own_position() {
+        let mut w = battle(
+            &[1, 2],
+            vec![soldier(vec![rifle(30.0, 10.0)]), soldier(Vec::new())],
+            at_war(),
+        );
+        w.organizations[1].formations[0].aggressive = false;
+        // Its man has chased out to 10,36, its regiment's own position
+        // staying at 2,2; the enemy is 3 from him but 37.9 from that.
+        put_organization(&mut w, 0, [2.0, 2.0]);
+        w.units[0].position = [10.0, 36.0];
+        w.units[1].position = [10.0, 39.0];
+        engage(&mut w, 0, vec![Piece::Organization(1)]);
+        assert!(w.decide_attack(0, &mut 0).is_none());
+        // It counts once its soft shape reaches within the 34.
+        w.units[1].fighter.as_mut().unwrap().soft = tgmap::Shape::Circle { radius: 4.0 };
+        let decided = w.decide_attack(0, &mut 0).map(|(t, _)| t);
+        assert_eq!(decided, Some(Target::Unit(1)));
+    }
+
+    #[test]
+    fn units_joining_a_fight_wait_for_their_regiment_to_hand_out_a_target() {
+        let mut w = battle(
+            &[1, 2],
+            vec![soldier(vec![rifle(12.0, 10.0)]), soldier(Vec::new())],
+            at_war(),
+        );
+        w.organizations[1].formations[0].aggressive = false;
+        // Engaged without its man there to be handed anything, as one
+        // landing after the fight's begun.
+        w.ticks = 1;
+        w.organizations[0].engaged = vec![Piece::Organization(1)];
+        run(&mut w, 0.5);
+        assert_eq!(w.units[0].target, None);
+        // Its regiment hands out a target once a second.
+        run_until(&mut w, 0.6, |w| w.units[0].target == Some(Target::Unit(1)));
+    }
+
+    #[test]
+    fn units_take_on_the_lowest_tier_only_as_their_regiment_hands_it_out() {
+        // Two houses that can be neither captured nor destroyed, the
+        // nearer not the one handed out.
+        let mut w = siege(&[]);
+        let houses = [building(20, 2, [16.0, 10.0]), building(21, 2, [24.0, 10.0])];
+        w.add_buildings(&houses.map(|mut h| {
+            h.fighter.destructible = false;
+            h
+        }));
+        engage(&mut w, 0, vec![Piece::Building(1), Piece::Building(0)]);
+        w.tick();
+        assert_eq!(w.units[0].target, Some(Target::Building(1)));
+    }
+
+    #[test]
+    fn armed_buildings_rank_below_aggressive_enemies() {
+        let mut w = battle(
+            &[1, 2],
+            vec![
+                soldier(vec![rifle(30.0, 1.0)]),
+                soldier(vec![rifle(4.0, 1.0)]),
+            ],
+            at_war(),
+        );
+        let mut pillbox = building(20, 2, [16.0, 10.0]);
+        pillbox.fighter.weapons = vec![rifle(4.0, 1.0)];
+        w.add_buildings(&[pillbox]);
+        engage(&mut w, 0, vec![Piece::Building(0), Piece::Organization(1)]);
+        w.tick();
+        assert_eq!(w.units[0].target, Some(Target::Unit(1)));
     }
 
     #[test]
@@ -648,8 +759,12 @@ mod tests {
         for r in &mut w.organizations[1..] {
             r.formations[0].aggressive = false;
         }
-        w.organizations[0].engaged = vec![Piece::Organization(1), Piece::Organization(2)];
-        w.organizations[2].engaged = vec![Piece::Organization(0)];
+        engage(
+            &mut w,
+            0,
+            vec![Piece::Organization(1), Piece::Organization(2)],
+        );
+        engage(&mut w, 2, vec![Piece::Organization(0)]);
         w.units[0].target = Some(Target::Unit(1));
         w.tick();
         // It fires on the one it had, and is hit by the other.
@@ -657,8 +772,14 @@ mod tests {
         assert_eq!(w.units[0].health, 90.0);
         assert_eq!(w.units[0].target, Some(Target::Unit(1)));
         // Both now rate waiting, but what fires on it gets its 0.5 more.
+        let mut locked = w.clone();
         w.tick();
         assert_eq!(w.units[0].target, Some(Target::Unit(2)));
+        // Locked by a trigger, it doesn't turn.
+        let id = locked.units[0].id;
+        locked.triggers.locks.things.insert(id);
+        locked.tick();
+        assert_eq!(locked.units[0].target, Some(Target::Unit(1)));
     }
 
     #[test]
@@ -671,7 +792,11 @@ mod tests {
         );
         w.units[1].position = [10.0, 35.0];
         w.units[2].position = [10.0, 18.0];
-        w.organizations[0].engaged = vec![Piece::Organization(1), Piece::Organization(2)];
+        engage(
+            &mut w,
+            0,
+            vec![Piece::Organization(1), Piece::Organization(2)],
+        );
         // Going after an aggressive enemy, it keeps after it...
         w.units[0].target = Some(Target::Unit(1));
         w.units[0].closing = Some(12.0);
@@ -750,7 +875,11 @@ mod tests {
             r.formations[0].aggressive = false;
         }
         w.units[2].position = [16.0, 22.0];
-        w.organizations[0].engaged = vec![Piece::Organization(1), Piece::Organization(2)];
+        engage(
+            &mut w,
+            0,
+            vec![Piece::Organization(1), Piece::Organization(2)],
+        );
         let mut ticks = 0;
         while w.units[1].alive() {
             w.tick();

@@ -100,7 +100,9 @@ leaves to a data file's variable. See [saved.rs](../crates/tgclient/src/saved.rs
 ## Campaigns
 
 - **Videos.** Campaign videos aren't shown: each counts as watched the moment it's
-  reached, so the mission after it starts at once.
+  reached, so the mission after it starts at once. A video a trigger plays during a
+  match isn't shown either, and ends as it starts. See `play_cutscene` in
+  [triggers.rs](../crates/tgsim/src/triggers.rs).
 - **The last mission.** Winning a campaign's last mission goes to its debriefing,
   where the original cuts to the credits.
 - **Progress.** Kept beside the options file in a file of this project's own, rather
@@ -150,6 +152,9 @@ talk is our own, so this project and the original can't join each other's matche
 
 - **Console.** A command console, also reachable over a local port, for testing and
   scripting; the original has none. See [its commands](console.md).
+- **Telling a thing to use an ability.** The original's script command for it is a
+  developer's one; here it's the console's `ability`, one of its aids for developing the
+  game. See [its commands](console.md).
 - **Fog of war override.** `--fog` sets how much the fog hides, for testing.
 - **Watching computer players.** `--side 0` gives every side to a computer player,
   for testing them. See [lobby.rs](../crates/tgclient/src/lobby.rs).

@@ -15,14 +15,14 @@ use super::{Aim, Give, ORDERS, Page, Target, UNPACK_FACING};
 /// What an attack aimed at `focus` would strike.
 #[derive(Debug, PartialEq)]
 pub(super) enum Struck {
-    /// The enemy organization, to go after.
-    Enemy(usize),
+    /// The enemy organization or building, to go after.
+    Enemy(tgsim::Piece),
     /// The player's own organization or building, or an ally's, which Attack
     /// refuses.
     Friend(About),
     /// An organization or building that's nobody's enemy, so can't be attacked.
     Neutral(About),
-    /// The ground, or an enemy building on it, to attack-move to.
+    /// The ground, to attack-move to.
     Ground,
 }
 
@@ -38,8 +38,12 @@ pub(super) fn attack_at(sim: &tgsim::World, player: u32, focus: crate::Focus) ->
 fn struck(focus: crate::Focus, toward: Option<tgsim::Relation>) -> Struck {
     match (focus, toward) {
         (crate::Focus::Nothing | crate::Focus::Flare(_), _) => Struck::Ground,
-        (crate::Focus::Organization(e), Some(tgsim::Relation::Enemy)) => Struck::Enemy(e),
-        (crate::Focus::Building(_), Some(tgsim::Relation::Enemy)) => Struck::Ground,
+        (crate::Focus::Organization(e), Some(tgsim::Relation::Enemy)) => {
+            Struck::Enemy(tgsim::Piece::Organization(e))
+        }
+        (crate::Focus::Building(b), Some(tgsim::Relation::Enemy)) => {
+            Struck::Enemy(tgsim::Piece::Building(b))
+        }
         (crate::Focus::Organization(r), Some(tgsim::Relation::Neutral)) => {
             Struck::Neutral(About::Organization(r))
         }
@@ -655,7 +659,7 @@ impl Giving<'_, '_> {
                     crate::commanding::pursue(self.sim, self.orders, self.player, given, e);
                 // An enemy none of them can attack is no target either.
                 if pursuing.is_empty() {
-                    return self.refuse(About::Organization(e), None);
+                    return self.refuse(About::from(e), None);
                 }
                 // Those with nothing to fire go there as they would anywhere.
                 self.send(&rest, point, Aim::Attack);
@@ -741,7 +745,9 @@ mod tests {
     fn attacks_strike_only_enemies() {
         use crate::Focus::{Building, Nothing, Organization};
         use tgsim::Relation::{Ally, Enemy, Itself, Neutral};
-        assert_eq!(struck(Organization(3), Some(Enemy)), Struck::Enemy(3));
+        let enemy = |p| Struck::Enemy(p);
+        let at = tgsim::Piece::Organization(3);
+        assert_eq!(struck(Organization(3), Some(Enemy)), enemy(at));
         for friend in [Itself, Ally] {
             let refused = |about| Struck::Friend(about);
             assert_eq!(
@@ -755,7 +761,8 @@ mod tests {
         }
         let neutral = Struck::Neutral(About::Organization(3));
         assert_eq!(struck(Organization(3), Some(Neutral)), neutral);
-        assert_eq!(struck(Building(3), Some(Enemy)), Struck::Ground);
+        let at = tgsim::Piece::Building(3);
+        assert_eq!(struck(Building(3), Some(Enemy)), enemy(at));
         assert_eq!(struck(Nothing, None), Struck::Ground);
     }
 }

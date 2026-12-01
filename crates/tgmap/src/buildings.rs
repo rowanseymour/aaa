@@ -96,6 +96,34 @@ pub(crate) fn standing(things: &[Thing]) -> impl Iterator<Item = (&Thing, Option
     in_organizations(things).map(|(t, owner, _)| (t, owner))
 }
 
+/// Whether each awake defender's updatable id is one the map's UPDATABLES,
+/// of `count` ids, has room for and no other defender has: a map where
+/// one isn't doesn't load.
+pub(crate) fn check_defenders(things: &[Thing], count: u32) -> Result<(), String> {
+    let mut seen = HashMap::new();
+    for (t, _) in standing(things) {
+        let Some(id) = t.actor().and_then(|a| a.defender()).map(|d| d.id) else {
+            continue;
+        };
+        if id < 0 {
+            continue;
+        }
+        if id as u32 >= count {
+            return Err(format!(
+                "{}: defender updatable {id} isn't below {count}",
+                t.id
+            ));
+        }
+        if let Some(other) = seen.insert(id, t.id) {
+            return Err(format!(
+                "{}: defender updatable {id} is {other}'s too",
+                t.id
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// [`standing`], with the organization each stands in, if any.
 fn in_organizations(
     things: &[Thing],
@@ -108,4 +136,34 @@ fn in_organizations(
             .map(move |m| (m, owner(m).or(within), Some(t)));
         std::iter::once((t, within, None)).chain(members)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use tgck::map::{COMPONENTS, Component, Detail, State, Thing};
+
+    use super::check_defenders;
+    use crate::fixtures::placed;
+
+    /// A building whose defender has updatable `id`.
+    fn defender(thing: u32, id: i32) -> Thing {
+        let mut t = placed(thing, "bunker", 1, None, None);
+        let bit = COMPONENTS.iter().position(|&c| c == "Defender").unwrap() as u32;
+        let data = [1u32.to_le_bytes(), id.to_le_bytes()].concat();
+        if let Detail::Actor(a) = &mut t.detail
+            && let State::Decoded { components, .. } = &mut a.state
+        {
+            components.push(Component::Framed { bit, data });
+        }
+        t
+    }
+
+    #[test]
+    fn a_map_whose_awake_defenders_dont_fit_its_updatables_doesnt_load() {
+        let idle = [defender(1, -1), defender(2, -1)];
+        assert_eq!(check_defenders(&idle, 0), Ok(()));
+        assert_eq!(check_defenders(&[defender(1, 3)], 4), Ok(()));
+        assert!(check_defenders(&[defender(1, 4)], 4).is_err());
+        assert!(check_defenders(&[defender(1, 2), defender(2, 2)], 4).is_err());
+    }
 }

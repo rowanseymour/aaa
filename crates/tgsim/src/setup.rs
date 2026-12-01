@@ -58,6 +58,9 @@ impl World {
             })
             .collect();
         world.triggers = crate::Triggers::new(map.triggers.as_ref());
+        for line in world.triggers.unheard_speech(&world.rules.sounds) {
+            log::error!("the map's triggers play speech {line}, which there's no audio for");
+        }
         world.triggers.names = map.named().map(|(n, id)| (n.to_string(), id)).collect();
         world.triggers.objectives = map.objectives.clone().into();
         world.triggers.areas = map.areas.clone().into();
@@ -277,6 +280,7 @@ impl World {
             rally: None,
             leader: organization.primary,
             primary: organization.primary,
+            slots: organization.slots.clone(),
             hq: organization.hq,
             // Until its first look, so it doesn't start out marked.
             in_supply: true,
@@ -327,6 +331,7 @@ impl World {
             broken_places: Vec::new(),
             chased: None,
             quarry: None,
+            onto_enemy: false,
             follow: None,
             on_flare: None,
             build: None,
@@ -452,10 +457,14 @@ impl World {
             trailer: m.trailer.as_ref().map(|t| Trailer::new(t, [x, y], facing)),
             closing: None,
             unreached: None,
+            short: None,
             shelling: None,
             busy: 0,
             decided: 0,
             met: None,
+            using: None,
+            turrets: Vec::new(),
+            handed: None,
         }
     }
 

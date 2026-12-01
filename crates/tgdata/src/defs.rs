@@ -1020,6 +1020,8 @@ pub struct Flags {
     pub invisible: bool,
     /// It counts as `invulnerable` to target filters.
     pub invulnerable: Option<bool>,
+    /// An area attack can hit it.
+    pub targetable: Option<bool>,
     /// It can belong to a side; one that can't belongs to nobody, whoever
     /// placed or made it.
     pub ownable: Option<bool>,
@@ -1631,6 +1633,9 @@ pub struct SVars {
     pub kill_credit_timeout: Option<f32>,
     /// Added to a target's score for a unit it's attacking.
     pub ability_score_attacker_bonus: Option<f32>,
+    /// What a computer player makes of a team command a trigger gave.
+    #[serde(rename = "SAITriggerTeamCommandPriority")]
+    pub trigger_team_command_priority: Option<f32>,
     /// Whether a regiment's attack target comes before all else its
     /// members could fire on.
     pub kill_target_is_highest_priority: Option<bool>,

@@ -694,6 +694,8 @@ impl World {
         unit.descent = None;
         // What the one before held went with it.
         unit.properties.clear();
+        // Joining a fight already under way, it waits to be handed a target.
+        unit.handed = None;
         unit.awaited = false;
         unit.judged_with = None;
         unit.health = full;
@@ -937,6 +939,7 @@ mod tests {
         let mut centre = city()[0].clone();
         centre.template = "centre".into();
         let mut w = siege(&[centre]);
+        rate(&mut w, "soldier", 10.0);
         // Walking into its zone, not stopping to fight it.
         w.organizations[0].formations[0].aggressive = false;
         w.rules
@@ -965,12 +968,32 @@ mod tests {
         let mut centre = building(30, 1, [15.0, 15.0]);
         centre.zone = Some(15.0);
         let mut w = with_buildings(w, &[centre]);
+        rate(&mut w, "soldier", 10.0);
         // Equal weights.
         assert!(!w.held_firmly(0, 15.0));
         w.units[1].health /= 2.0;
         assert!(w.held_firmly(0, 15.0));
         w.units[0].health /= 4.0;
         assert!(!w.held_firmly(0, 15.0));
+    }
+
+    #[test]
+    fn stronger_occupants_weigh_more() {
+        let rifleman = || soldier(vec![rifle(12.0, 30.0)]);
+        let w = battle(&[1, 2], vec![rifleman(), rifleman()], at_war());
+        let mut centre = building(30, 1, [15.0, 15.0]);
+        centre.zone = Some(15.0);
+        let mut w = with_buildings(w, &[centre]);
+        rate(&mut w, "soldier", 10.0);
+        rate(&mut w, "veteran", 20.0);
+        // The owner's man at full health against an enemy worth more.
+        w.units[1].template = "veteran".into();
+        assert!(!w.held_firmly(0, 15.0));
+        (w.units[0].template, w.units[1].template) = ("veteran".into(), "soldier".into());
+        assert!(w.held_firmly(0, 15.0));
+        // Worth nothing, a thing doesn't count at all.
+        w.rules.combat_profiles.clear();
+        assert!(w.occupants(0, 15.0).is_empty());
     }
 
     #[test]
@@ -1253,7 +1276,7 @@ mod tests {
         let leader = w.organizations[1].leader_unit().unwrap();
         w.units[leader].position[0] += 3.0;
         let at = [5.0, 5.0];
-        w.organizations[1].position = at;
+        put_organization(&mut w, 1, at);
         w.arrive(1, 2);
         let organization = &w.organizations[1];
         let place = tgmap::from_local(at, organization.facing, organization.offset_of(2));
@@ -1263,6 +1286,16 @@ mod tests {
             "{:?}",
             w.units[u].position
         );
+    }
+
+    #[test]
+    fn a_replacement_waits_to_be_handed_a_target() {
+        let mut w = division();
+        let lost = w.organizations[1].units[2];
+        w.units[lost].handed = Some(crate::Piece::Organization(0));
+        w.units[lost].die(0);
+        w.arrive(1, 2);
+        assert_eq!(w.units[w.organizations[1].units[2]].handed, None);
     }
 
     #[test]

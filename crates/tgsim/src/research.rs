@@ -84,6 +84,12 @@ impl World {
         if self.barred(player, &technology) {
             return false;
         }
+        self.push_grant(player, technology, source)
+    }
+
+    /// Adds a grant of `technology` from `source` to `player`'s, whatever
+    /// the map bars. Returns whether the technology is new to the side.
+    fn push_grant(&mut self, player: u32, technology: Id, source: Source) -> bool {
         let new = !self.holds(player, &technology);
         let grants = self.technologies.entry(player).or_default();
         grants.push(Granted { technology, source });
@@ -403,9 +409,18 @@ impl World {
     }
 
     /// Gives `player` a grant of `technology` that a trigger can take away
-    /// again, as `kingdom_gains_technology` does.
+    /// again, as `kingdom_gains_technology` does. The map's restrictions
+    /// bar only technologies, so any other property is given whatever
+    /// they say.
     pub(crate) fn gain_taken_back(&mut self, player: u32, technology: Id) {
-        self.gain_from(player, technology, Source::Given);
+        let barrable = self.rules.properties.get(&technology) != Some(&false);
+        let new = match barrable {
+            true => self.add_grant(player, technology.clone(), Source::Given),
+            false => self.push_grant(player, technology.clone(), Source::Given),
+        };
+        if new {
+            self.notices.push(Notice::Gained { player, technology });
+        }
     }
 
     /// Takes away one of `player`'s grants of `technology` that research or

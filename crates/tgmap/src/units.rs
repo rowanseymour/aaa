@@ -287,6 +287,9 @@ pub struct Organization {
     /// The member whose position is the organization's; without one, the
     /// members' average position is.
     pub primary: Option<usize>,
+    /// The property of the slot each member fills, such as `captain`, in
+    /// the members' order; none where a layout doesn't place them.
+    pub slots: Vec<Id>,
     /// For a packed building, such as a supply truck, what it unpacks into.
     pub unpacks: Option<Unpacks>,
     /// The id of the HQ it's attached to.
@@ -673,12 +676,15 @@ fn organization(
     if members.is_empty() {
         return None;
     }
-    let arranged = places.and_then(|p| Some((p.layout, arrange(&p, members.len())?)));
+    let arranged = places.and_then(|p| {
+        let a = arrange(&p, members.len())?;
+        Some((p.layout, slot_properties(&p), a))
+    });
     // The layout's formations keep their order once arranged.
-    let combat = arranged.as_ref().and_then(|(l, _)| l.combat);
-    let (formations, formation, primary) = match arranged {
-        Some((_, a)) => a,
-        None => (vec![as_placed(&members, facing)], 0, None),
+    let combat = arranged.as_ref().and_then(|(l, _, _)| l.combat);
+    let (slots, (formations, formation, primary)) = match arranged {
+        Some((_, slots, a)) => (slots, a),
+        None => (Vec::new(), (vec![as_placed(&members, facing)], 0, None)),
     };
     Some(Organization {
         id,
@@ -692,6 +698,7 @@ fn organization(
         operational_range: ranges.operational,
         control_range: ranges.control,
         primary,
+        slots,
         unpacks: None,
         hq: None,
         morale: 1.0,
@@ -1033,6 +1040,7 @@ fn one_place(ranges: Ranges) -> Organization {
         operational_range: ranges.operational,
         control_range: ranges.control,
         primary: Some(0),
+        slots: Vec::new(),
         morale: 1.0,
         experience: 0.0,
         efficiency: None,
@@ -1051,6 +1059,19 @@ fn lone(member: Member, owner: u32, facing: [f32; 2], ranges: Ranges) -> Organiz
         members: vec![member],
         ..one_place(ranges)
     }
+}
+
+/// The property of the slot of each place `places` fills, in order.
+fn slot_properties(places: &Places) -> Vec<Id> {
+    let layout = places.layout;
+    let slots = &layout.formations[layout.default].slots;
+    let kinds = slots.iter().enumerate().flat_map(|(i, s)| {
+        let kind = layout.kinds.get(i).cloned().unwrap_or_else(|| Id::from(""));
+        std::iter::repeat_n(kind, s.len())
+    });
+    (kinds.zip(&places.filled))
+        .filter_map(|(k, &f)| f.then_some(k))
+        .collect()
 }
 
 /// The layout's formations for the members filling `places`, the one
@@ -1170,6 +1191,17 @@ mod tests {
         assert_eq!(formations[1].id, "defensive");
         assert_eq!(formations[1].offsets, [[-1.0, 1.0], [1.0, 1.0], [0.0, 0.0]]);
         assert_eq!(formations[0].offsets[0], [-1.0, 2.0]);
+    }
+
+    #[test]
+    fn members_hold_the_property_of_the_slot_they_fill() {
+        let layout = Layout {
+            kinds: ["front", "flank", "captain"].map(Id::from).to_vec(),
+            ..layout()
+        };
+        let slots = ["rifle".to_string(), String::new(), "captain".to_string()];
+        let held = slot_properties(&whole(&layout, &slots));
+        assert_eq!(held, ["front", "front", "captain"].map(Id::from));
     }
 
     #[test]

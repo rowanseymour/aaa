@@ -11,7 +11,8 @@ use crate::triggers::Happening;
 impl World {
     /// Rechecks who is in each area, posting an entry for each thing newly
     /// in one. A thing that leaves is dropped, so it enters again on coming
-    /// back.
+    /// back. One handed the id of a thing that was in and is gone, as a
+    /// truck's building is, takes its place rather than entering.
     pub(crate) fn check_areas(&mut self) {
         let areas = Arc::clone(&self.triggers.areas);
         if areas.is_empty() {
@@ -23,8 +24,14 @@ impl World {
                 .filter(|(_, o)| area.holds(o))
                 .map(|&(t, _)| t)
                 .collect();
+            let was = &self.triggers.inside[i];
+            let handed: Vec<u32> = (was.iter())
+                .filter(|t| !now.contains(t))
+                .map(|&t| self.thing_id(t))
+                .collect();
             for &thing in &now {
-                if !self.triggers.inside[i].contains(&thing) {
+                let was = &self.triggers.inside[i];
+                if !was.contains(&thing) && !handed.contains(&self.thing_id(thing)) {
                     let area = area.id;
                     self.triggers
                         .happened

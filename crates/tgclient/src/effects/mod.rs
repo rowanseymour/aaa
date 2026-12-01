@@ -54,6 +54,8 @@ pub struct Effects {
     landed: Option<u64>,
     /// The tick of the last special operation seen carried out.
     operated: Option<u64>,
+    /// How many of what the triggers have shown have been seen.
+    shown: usize,
     /// How far up an attacker a hit on its target lands, as a share of
     /// the attacker's height.
     aim: f32,
@@ -236,6 +238,7 @@ impl Effects {
             shots: HashMap::new(),
             landed: None,
             operated: None,
+            shown: 0,
             aim: game.aim_heights().straight,
             detail: 1.0,
             night,
@@ -341,6 +344,37 @@ impl Effects {
             .map(|c| c.visuals.clone())
             .unwrap_or_default();
         self.queue(when, &visuals, Source::Operation, None);
+    }
+
+    /// Queues the effect `vfx` a trigger plays on the ground at `landed`,
+    /// turned `degrees` about the vertical, at the sim's `tick`.
+    fn scripted(&mut self, vfx: &Id, landed: [f32; 2], degrees: f32, tick: u64, at: f64) {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let cue = VfxCue {
+            vfx: vfx.clone(),
+            stop: false,
+            at: "SELF".into(),
+            location: None,
+            attached: false,
+            translation: [0.0; 3],
+            // Turned from the way the game's models face, -y.
+            orientation: [sin, -cos, 0.0],
+            duration: None,
+            delay: 0.0,
+            every: 1,
+            terrain: None,
+            targets: tgdata::Targets::default(),
+            stop_on_destructed: false,
+            chain: Vec::new(),
+            chain_immediate: Vec::new(),
+        };
+        let when = When {
+            at,
+            tick,
+            weapon: None,
+            landed: Some(landed),
+        };
+        self.queue(when, &[cue], Source::Operation, None);
     }
 
     /// Queues the commands a thing of `template` has for being created.
@@ -925,6 +959,7 @@ mod tests {
             shots: HashMap::new(),
             landed: None,
             operated: None,
+            shown: 0,
             aim: 0.65,
             detail: 1.0,
             night: false,

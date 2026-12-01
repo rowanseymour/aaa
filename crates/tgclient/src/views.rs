@@ -621,6 +621,9 @@ pub(crate) fn show_units(
                 sounds.cue(&time, unit.template.as_str(), event, unit.position, owner);
             }
         }
+        if let (Some(p), Some(fighter)) = (playing.as_mut(), &unit.fighter) {
+            turn_turrets(p, fighter, &unit.turrets);
+        }
         if let Some(mut playing) = playing.filter(|_| unit.alive()) {
             let speed = sim.0.organizations[unit.organization].speed;
             playing.set_moving(unit.moving().then_some(speed));
@@ -670,6 +673,21 @@ pub(crate) fn show_wrecks(
     }
 }
 
+/// Turns the nodes `fighter`'s weapons name as their turrets to where
+/// `aims` points them, away from where each starts as modelled.
+fn turn_turrets(playing: &mut Playing, fighter: &tgmap::Fighter, aims: &[tgsim::TurretAim]) {
+    for weapon in &fighter.weapons {
+        let (Some(i), Some(node)) = (weapon.aimed_by, &weapon.turret_point) else {
+            continue;
+        };
+        // One not yet turned is at its start.
+        if let Some(turret) = fighter.turrets.get(i) {
+            let yaw = aims.get(i).map_or(0.0, |aim| aim.yaw - turret.start);
+            playing.turn(node.as_str(), yaw);
+        }
+    }
+}
+
 /// How far into its sinking `remains` are, from 0 while they rot to 1 as
 /// they go, a fraction `t` of a tick past `ticks`; `None` once taken off.
 pub(crate) fn sunk(remains: tgsim::Remains, ticks: u64, t: f32) -> Option<f32> {
@@ -704,7 +722,7 @@ pub(crate) fn show_buildings(
     // The sound of a fall is for one seen to fall, not first seen fallen.
     const FRESH: f32 = 3.0;
     let lowered: Vec<Entity> = lowering.iter().map(|l| l.0).collect();
-    for (e, mut view, mut transform, mut visibility, playing) in &mut views {
+    for (e, mut view, mut transform, mut visibility, mut playing) in &mut views {
         // Left as last seen until seen again.
         if fog.building(view.building) != fog::Look::Shown {
             continue;
@@ -761,6 +779,9 @@ pub(crate) fn show_buildings(
         if transform.translation != at {
             transform.translation = at;
         }
+        if let Some(p) = playing.as_mut() {
+            turn_turrets(p, &building.fighter, &building.turrets);
+        }
         if building.shot != view.shot {
             view.shot = building.shot;
             let weapon = building
@@ -770,8 +791,10 @@ pub(crate) fn show_buildings(
                 let to = sim.0.position(target);
                 sounds.shot(&time, &w.sounds, building.position, to, building.owner);
             }
-            if let (Some(mut p), Some(ids)) = (playing, weapon.and_then(|w| w.animation.as_deref()))
-            {
+            if let (Some(p), Some(ids)) = (
+                playing.as_mut(),
+                weapon.and_then(|w| w.animation.as_deref()),
+            ) {
                 p.use_ability(ids);
             }
         }

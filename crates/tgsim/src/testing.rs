@@ -78,6 +78,7 @@ pub(crate) fn organization(
         operational_range: None,
         control_range: None,
         primary: None,
+        slots: Vec::new(),
         morale: 1.0,
         experience: 0.0,
         efficiency: None,
@@ -190,6 +191,7 @@ pub(crate) fn soldier(weapons: Vec<Weapon>) -> Fighter {
         defense: 0.0,
         capturable: false,
         destructible: true,
+        targetable: true,
         resists: HashMap::new(),
         flags: vec![Id::from("infantry")],
         builds: Vec::new(),
@@ -205,6 +207,7 @@ pub(crate) fn soldier(weapons: Vec<Weapon>) -> Fighter {
         soft: Shape::Point,
         target: Shape::Point,
         target_square: false,
+        performer: false,
     }
 }
 
@@ -262,6 +265,7 @@ pub(crate) fn skirmish() -> World {
         at_war(),
     );
     w.units[1].position = [10.0, 30.0];
+    put_organization(&mut w, 1, [10.0, 30.0]);
     let r = &mut w.organizations[0];
     // Only the second takes on what comes near it.
     r.formations[0].aggressive = false;
@@ -272,6 +276,15 @@ pub(crate) fn skirmish() -> World {
     });
     r.combat = Some(1);
     w
+}
+
+/// A bombarding weapon reaching `range`, hitting round where it lands.
+pub(crate) fn mortar(range: f32) -> tgmap::Weapon {
+    tgmap::Weapon {
+        bombard: true,
+        area: 2.0,
+        ..rifle(range, 10.0)
+    }
 }
 
 /// An unarmed building of `owner`'s with 100 health, 6 across and
@@ -519,7 +532,7 @@ pub(crate) fn unpack(organization: usize, at: [f32; 2]) -> Command {
 pub(crate) fn pursue(organization: usize, enemy: usize) -> Command {
     Command::Pursue {
         organization,
-        enemy,
+        enemy: crate::Piece::Organization(enemy),
         unit: None,
     }
 }
@@ -768,6 +781,7 @@ pub(crate) fn rate(w: &mut World, template: &str, damage: f32) {
             ignored: false,
             projectile: false,
             bombard: false,
+            requires: Vec::new(),
         }],
     };
     w.rules.combat_profiles.insert(template.into(), profile);
@@ -792,4 +806,18 @@ pub(crate) fn hit_by(w: &mut World, u: usize, k: usize) {
     w.units[u].struck = struck;
     let r = w.units[u].organization;
     w.organizations[r].struck = struck;
+}
+
+/// Engages the organization at `r` with `enemies` there and then, its
+/// members handed the first as on joining a fight.
+pub(crate) fn engage(w: &mut World, r: usize, enemies: Vec<crate::Piece>) {
+    w.organizations[r].engaged = enemies;
+    w.hand_out_target(r, true);
+}
+
+/// Puts the organization at `r` at `at`, its own position with it, for
+/// one a test moves by hand.
+pub(crate) fn put_organization(w: &mut World, r: usize, at: [f32; 2]) {
+    w.organizations[r].position = at;
+    w.organizations[r].banner = crate::Banner::at(at);
 }

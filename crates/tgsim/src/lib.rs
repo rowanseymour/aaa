@@ -99,7 +99,7 @@ pub use props::Prop;
 pub use queue::{Aimed, Marked};
 pub use remains::Remains;
 pub use research::{Granted, Lacking, Researchable, Source};
-pub use rules::Rules;
+pub use rules::{Body, Rules};
 pub use schedule::{
     Action, CHAT_LONGEST, Channel, Diverged, Given, Pausing, Record, SPEEDS, Schedule, Votes,
 };
@@ -109,7 +109,7 @@ pub use summons::Summoned;
 pub use supply::{Bombarder, Supplying};
 pub use targets::TypeSlots;
 pub use tgmap::{Outcome, Player, Relation, Team};
-pub use triggers::{BannerText, Counter, Speech, SunChange, Switch, Triggers};
+pub use triggers::{BannerText, Counter, Scripted, Shown, Speech, SunChange, Switch, Triggers};
 pub use value::CombatMeans;
 pub use views::{Pace, Slide, View, ViewMove};
 
@@ -355,6 +355,10 @@ pub struct Organization {
     /// The place in `units` of its layout's primary slot, whose member
     /// unpacks it, for a layout that has one.
     pub primary: Option<usize>,
+    /// The property of the slot of each place in `units`, such as
+    /// `captain`, which its member holds; none where its layout doesn't
+    /// say.
+    pub slots: Vec<Id>,
     /// The building it unpacked into, by index into [`World::buildings`].
     pub unpacked_into: Option<usize>,
     /// For one just put out by a building, the building's rally point, to
@@ -390,6 +394,10 @@ pub struct Organization {
     /// While it's pursuing a single unit rather than the whole of the
     /// enemy's regiment, that unit, by index into [`World::units`].
     pub quarry: Option<usize>,
+    /// Whether its pursuit was a move onto the enemy, which it approaches
+    /// as a plain move: in the formation it was put in, only as aggressive
+    /// as that is, and showing as moving.
+    pub onto_enemy: bool,
     /// What it was moved onto, which it keeps near until it's given
     /// another order.
     pub follow: Option<Piece>,
@@ -516,10 +524,12 @@ pub struct Guard {
     pub post: [f32; 2],
     /// The way it faces there: away from what it guards.
     pub facing: [f32; 2],
+    /// Where what it guards stood when the post was last worked out.
+    from: [f32; 2],
     step: Step,
     /// An intruder it found no way to, left alone until its next fight or
     /// its post moves.
-    unreachable: Option<usize>,
+    unreachable: Option<Piece>,
 }
 
 /// How far a guard has got toward its post since it last fought.
@@ -558,6 +568,7 @@ impl Organization {
     pub(crate) fn take_order(&mut self, order: Order) {
         self.order = order;
         self.quarry = None;
+        self.onto_enemy = false;
         self.ordered_speed = None;
         self.follow = None;
         self.on_flare = None;
@@ -578,7 +589,7 @@ impl Organization {
 
     /// Whether it's chasing the enemy it's pursuing, out of formation.
     pub fn chasing(&self) -> bool {
-        matches!(self.order, Order::Pursue(e) if self.chased == Some(e))
+        matches!(self.order, Order::Pursue(Piece::Organization(e)) if self.chased == Some(e))
     }
 
     /// Whether it's resting at the post it guards, which has it stand in
@@ -587,12 +598,13 @@ impl Organization {
         self.engaged.is_empty() && self.guard.is_some_and(|g| g.step == Step::Arrived)
     }
 
-    /// Its zone of control's radius now.
+    /// Its zone of control's radius now: longer guarding, shorter
+    /// Exhausted.
     pub fn control(&self, rules: &tgmap::GuardRules) -> f32 {
-        match self.guarding() {
-            true => self.control_range * rules.control,
-            false => self.control_range,
-        }
+        let guarding = if self.guarding() { rules.control } else { 1.0 };
+        let exhausted = self.mind == morale::Mind::Exhausted || self.spent();
+        let exhausted = if exhausted { rules.exhausted } else { 1.0 };
+        self.control_range * guarding * exhausted
     }
 
     /// Index into `formations` of the one it's in: its combat formation
@@ -600,30 +612,11 @@ impl Organization {
     pub fn current_formation(&self) -> usize {
         let fighting = !self.engaged.is_empty()
             || self.bombard.is_some()
-            || matches!(self.order, Order::Attack | Order::Pursue(_));
+            || self.order == Order::Attack
+            || matches!(self.order, Order::Pursue(_)) && !self.onto_enemy;
         match fighting || self.guarding() {
             true => self.combat.unwrap_or(self.formation),
             false => self.formation,
-        }
-    }
-
-    /// Whether it takes on enemies that come within its control range or
-    /// that it runs into, not only what fires on it: always while engaged,
-    /// attacking or guarding, never while running or routing, else as its
-    /// formation is.
-    pub fn aggressive(&self) -> bool {
-        if self.routing() {
-            return false;
-        }
-        match self.order {
-            Order::Run => false,
-            Order::Attack | Order::Pursue(_) => true,
-            Order::Move => {
-                !self.engaged.is_empty()
-                    || self.bombard.is_some()
-                    || self.guarding()
-                    || self.formations[self.formation].aggressive
-            }
         }
     }
 }
@@ -651,12 +644,11 @@ pub enum Order {
     /// whatever formation it was put in, until it gets there; then back to
     /// [`Order::Move`].
     Attack,
-    /// Going after the enemy organization at this index into
-    /// [`World::organizations`] wherever it goes, engaging it once near enough
-    /// and engaging what it meets on the way as on [`Order::Move`], its
-    /// members firing on that enemy first; until it's gone or can't be
-    /// reached, then standing as on [`Order::Move`].
-    Pursue(usize),
+    /// Going after this enemy organization or building wherever it goes,
+    /// engaging it once near enough and engaging what it meets on the way
+    /// as on [`Order::Move`], its members firing on that enemy first; until
+    /// it's gone or can't be reached, then standing as on [`Order::Move`].
+    Pursue(Piece),
 }
 
 /// A number from 0 up to 1 drawn from `rng`, the same in every copy of a
@@ -801,6 +793,9 @@ pub struct Unit {
     closing: Option<f32>,
     /// When it last found no way to its target while closing in.
     unreached: Option<Unreached>,
+    /// For one ordered alone after a thing, how many plans in a row have
+    /// left it short of reach, and how far short the best of them did.
+    short: Option<(u8, f32)>,
     /// The tick it next decides what to do: once the ability it's using
     /// is over, it's waited a while for one, or it's reacted to its
     /// organization engaging.
@@ -809,6 +804,12 @@ pub struct Unit {
     decided: u64,
     /// The enemy it last ran into on its way since then.
     met: Option<Target>,
+    /// The ability it's started to use, by index into its fighter's
+    /// weapons, and on what, while it turns to it.
+    using: Option<(usize, Target)>,
+    /// Where each of its fighter's turrets points, filled in from their
+    /// start as they're first turned.
+    pub turrets: Vec<TurretAim>,
     /// What it can take and deal; `None` for what can't be hurt.
     pub fighter: Option<Fighter>,
     pub health: f32,
@@ -820,6 +821,9 @@ pub struct Unit {
     fired_ago: Vec<f32>,
     /// What it last fired on.
     pub target: Option<Target>,
+    /// What its regiment last handed it of what it's engaged with; `None`
+    /// for one yet to be handed anything this fight.
+    pub(crate) handed: Option<Piece>,
     /// What its organization last had it bombard, which it goes on
     /// bombarding until it's sent somewhere.
     pub shelling: Option<Bombardment>,
@@ -1200,14 +1204,14 @@ pub enum Command {
         #[serde(default)]
         facing: Option<[f32; 2]>,
     },
-    /// Sends an organization after the enemy organization `enemy`, breaking off
-    /// any engagement, to engage it once near enough; or, given a `unit` of
-    /// `enemy`'s, after that very unit, the attack ending once it's gone.
-    /// Refused for an organization with nothing to fire, or what isn't an
-    /// enemy's.
+    /// Sends an organization after the enemy organization or building
+    /// `enemy`, breaking off any engagement, to engage it once near enough;
+    /// or, given a `unit` of an enemy organization's, after that very unit,
+    /// the attack ending once it's gone. Refused for an organization with
+    /// nothing to fire, or what isn't an enemy's.
     Pursue {
         organization: usize,
-        enemy: usize,
+        enemy: Piece,
         #[serde(default)]
         unit: Option<usize>,
     },
@@ -1496,8 +1500,8 @@ fn in_arc(position: [f32; 2], facing: [f32; 2], turret: &Turret, at: [f32; 2]) -
             .is_none_or(|yaw| wrap(yaw - turret.start).abs() <= turret.sweep / 2.0)
 }
 
-/// Where one of a building's turrets points, in radians from the
-/// building's facing, counter-clockwise seen from above.
+/// Where one of a thing's turrets points, in radians from the thing's
+/// facing, counter-clockwise seen from above.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TurretAim {
     pub yaw: f32,
@@ -1786,10 +1790,10 @@ digest!(Organization {
     unpacked_into, rally, leader, hq, in_supply, replacing, bombarding, bombard, bombarded, properties,
     guard, arriving, terrain_properties, settled, travelling, route_end, route, heading, tries, sent, hand_out, pending, targeted, given_speed, pacer, checked_as, stage, resend_places, turn_to, entrenched, morale, morale_max,
     mind, engaged_before, experience, level, engaging_before, efficiency, struck, broken_places,
-    chased, quarry, follow, on_flare, build, mending, explore, queue,
+    chased, quarry, onto_enemy, follow, on_flare, build, mending, explore, queue,
 } skip {
     // Its template's.
-    formations, unpacks, primary,
+    formations, unpacks, primary, slots,
     // Follows from where it stands.
     terrain,
 });
@@ -1804,6 +1808,7 @@ digest!(Guard {
     of,
     post,
     facing,
+    from,
     step,
     unreachable
 });
@@ -1829,9 +1834,10 @@ digest!(Leg {
 
 digest!(Unit {
     id, template, organization, position, previous, facing, end_facing, path, from, leg, goal,
-    exact, ways, look, speed, pace, detour, straight, stage, sources, with, judged_with, astray, errand, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, busy, decided, met, health,
+    exact, ways, look, speed, pace, detour, straight, stage, sources, with, judged_with, astray, errand, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, short, busy, decided, met, using,
+    turrets, health,
     health_factor,
-    fired_ago, target, shelling, shot, mended_ago, mended, died, death, dying, stance, stance_due,
+    fired_ago, target, handed, shelling, shot, mended_ago, mended, died, death, dying, stance, stance_due,
     stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, descent,
     aloft, landed, properties, airbase,
 } skip {
@@ -2059,7 +2065,7 @@ mod tests {
         let mut w = battle(&[1, 2, 3, 2, 1], rifles(5), at_war());
         // One out of the fight, to be given orders after.
         w.units[4].position = [38.0, 0.0];
-        w.organizations[4].position = [38.0, 0.0];
+        put_organization(&mut w, 4, [38.0, 0.0]);
         let mut w = with_buildings(w, &[building(20, 2, [30.0, 10.0])]);
         let to = [30.0, 30.0];
         move_to(&mut w, 1, 0, to);
@@ -2270,7 +2276,7 @@ mod tests {
         let played = format!("{}\n{}", snapshot(&battle), snapshot(&towing));
         assert_eq!(
             fingerprint(&[&battle, &towing]),
-            0xe4dd_560e_e497_5d33,
+            0x90f8_87ca_12cf_cf1a,
             "{played}"
         );
     }

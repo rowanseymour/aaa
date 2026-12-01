@@ -179,7 +179,8 @@ impl World {
             let bearing = self.bearing(table, |e| &e.requires, owner, template, held, on);
             let state = self.state(r).map(Id::from);
             let fight = self.fight_state(r).map(Id::from);
-            let more = [self.level_property(r).cloned(), state, fight];
+            let spent = self.spent_state(r).map(Id::from);
+            let more = [self.level_property(r).cloned(), state, spent, fight];
             let more = more
                 .into_iter()
                 .flatten()
@@ -195,7 +196,11 @@ impl World {
                 let unit = &self.units[u];
                 let own = unit.fighter.iter().flat_map(|f| f.flags.iter().cloned());
                 let timed = (unit.properties.iter()).filter_map(|h| table.get(&h.property));
+                let stance = self.stance_property(u).into_iter().flat_map(of);
+                let slot = self.slot_property(u).into_iter().flat_map(of);
                 own.chain(timed.flat_map(|e| e.types.iter().cloned()))
+                    .chain(stance)
+                    .chain(slot)
                     .chain(regiment(
                         unit.organization,
                         &unit.template,
@@ -217,6 +222,17 @@ impl World {
                     .collect()
             }
         }
+    }
+
+    /// The property of the slot the unit at `u` fills in its regiment,
+    /// such as `captain`.
+    pub(crate) fn slot_property(&self, u: usize) -> Option<&Id> {
+        let organization = &self.organizations[self.units[u].organization];
+        let place = organization.units.iter().position(|&v| v == u)?;
+        organization
+            .slots
+            .get(place)
+            .filter(|p| !p.as_str().is_empty())
     }
 
     /// Whether `user` can build things of `t`'s kind: a side on its own
@@ -254,8 +270,20 @@ impl World {
         }
     }
 
+    /// Whether `t` could be destroyed (it has health, is destructible and
+    /// isn't invulnerable) or captured now.
+    pub(crate) fn can_be_taken(&self, t: Target) -> bool {
+        let Some(f) = self.fighter(t) else {
+            return false;
+        };
+        let invulnerable =
+            (f.flags.iter()).any(|f| f.as_str().eq_ignore_ascii_case("invulnerable"));
+        let thing = Thing::from(t);
+        (self.has_body(thing) && f.destructible && !invulnerable) || self.capturable_now(thing)
+    }
+
     /// Whether `t` has health: a living unit or a building with some left.
-    fn has_body(&self, t: Thing) -> bool {
+    pub(crate) fn has_body(&self, t: Thing) -> bool {
         match t {
             Thing::Organization(_) | Thing::Prop(_) => false,
             Thing::Unit(u) => self.units[u].fighter.is_some() && self.units[u].alive(),
@@ -264,8 +292,8 @@ impl World {
     }
 
     /// Whether `t` could be captured by damage now: one that can be, with
-    /// health, and neither a city's centre nor one of a standing city's
-    /// buildings.
+    /// health, finished, and neither a city's centre nor one of a standing
+    /// city's buildings.
     fn capturable_now(&self, t: Thing) -> bool {
         match t {
             Thing::Organization(_) | Thing::Prop(_) => false,
@@ -276,7 +304,10 @@ impl World {
             Thing::Building(b) => {
                 let building = &self.buildings[b];
                 let city = building.zone.is_some() || self.city_of(b).is_some();
-                building.health > 0.0 && building.fighter.capturable && !city
+                building.health > 0.0
+                    && building.fighter.capturable
+                    && !building.constructing
+                    && !city
             }
         }
     }
@@ -406,6 +437,46 @@ mod tests {
         assert!(is(&w, Thing::Building(0), "capturable body building enemy"));
         w.buildings[0].health = 0.0;
         assert!(!is(&w, Thing::Building(0), "capturable"));
+        w.buildings[0].health = 50.0;
+        w.buildings[0].constructing = true;
+        assert!(!is(&w, Thing::Building(0), "capturable"));
+    }
+
+    #[test]
+    fn a_member_has_its_slots_types() {
+        let mut w = battle(&[1], vec![soldier(vec![])], at_war());
+        let types = tgmap::PropertyTypes {
+            types: vec![Id::from("commanding_officer")],
+            requires: Vec::new(),
+        };
+        w.rules.property_types.insert(Id::from("captain"), types);
+        assert!(!is(&w, Thing::Unit(0), "commanding_officer"));
+        w.organizations[0].slots = vec![Id::from("captain")];
+        assert!(is(&w, Thing::Unit(0), "commanding_officer"));
+    }
+
+    #[test]
+    fn a_units_stance_gives_it_its_propertys_types() {
+        let mut w = battle(&[1], vec![soldier(vec![])], at_war());
+        let template = w.units[0].template.clone();
+        let prone = tgmap::Stance {
+            ids: Id::from("prone"),
+            health: 1.0,
+            states: Vec::new(),
+            property: Some(Id::from("stance_prone")),
+            look: None,
+        };
+        w.rules.stances.insert(template, vec![prone]);
+        let types = tgmap::PropertyTypes {
+            types: vec![Id::from("lying_down")],
+            requires: Vec::new(),
+        };
+        w.rules
+            .property_types
+            .insert(Id::from("stance_prone"), types);
+        assert!(!is(&w, Thing::Unit(0), "lying_down"));
+        w.units[0].stance = Some(Id::from("prone"));
+        assert!(is(&w, Thing::Unit(0), "lying_down"));
     }
 
     #[test]

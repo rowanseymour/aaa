@@ -64,7 +64,10 @@ pub(super) fn heeded(picture: &Picture, since: u64, priority: f32) -> Vec<Heeded
             on: world.flare_anchor(flare),
             at,
             region: picture.region(at),
-            priority,
+            priority: match flare.scripted {
+                true => world.rules.trigger_flare_priority,
+                false => priority,
+            },
             additive: false,
             own_goal: for_it && world.flare_placed(flare) >= since,
         });

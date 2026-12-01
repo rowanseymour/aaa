@@ -592,7 +592,7 @@ fn pursuits(planner: &Planner, world: &World, player: u32, fighting: &[usize]) -
         {
             let pursue = Command::Pursue {
                 organization: r,
-                enemy: e,
+                enemy: Piece::Organization(e),
                 unit: None,
             };
             if world.check(player, &pursue).is_ok() {
@@ -621,7 +621,7 @@ fn pursuits(planner: &Planner, world: &World, player: u32, fighting: &[usize]) -
         if let Some(enemy) = target {
             let pursue = Command::Pursue {
                 organization: r,
-                enemy,
+                enemy: Piece::Organization(enemy),
                 unit: None,
             };
             if world.check(player, &pursue).is_ok() {
