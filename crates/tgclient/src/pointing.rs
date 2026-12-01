@@ -106,19 +106,18 @@ impl Pointer<'_, '_> {
     }
 }
 
-/// The organization, of those `taking` takes, with the living unit nearest
-/// `point`, if one's within `reach`.
+/// The organization with the living unit nearest `point`, of the units and
+/// organizations `taking` takes, if one's within `reach`.
 pub(crate) fn nearest_organization(
     sim: &World,
     point: [f32; 2],
     reach: f32,
-    taking: impl Fn(usize) -> bool,
+    taking: impl Fn(usize, usize) -> bool,
 ) -> Option<usize> {
     nearest(
-        sim.units
-            .iter()
-            .filter(|u| u.alive() && taking(u.organization))
-            .map(|u| (u.organization, u.position)),
+        (sim.units.iter().enumerate())
+            .filter(|&(i, u)| u.alive() && taking(i, u.organization))
+            .map(|(_, u)| (u.organization, u.position)),
         point,
         reach,
     )

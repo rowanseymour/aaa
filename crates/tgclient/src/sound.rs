@@ -497,7 +497,8 @@ fn play(
             continue;
         }
         let plays = counts.entry(request.audio.clone()).or_default();
-        if plays.len() >= audio.limit as usize {
+        // Nothing to cut while none plays, whatever the limit.
+        if !plays.is_empty() && plays.len() >= audio.limit as usize {
             // The interface's own cut off its oldest, as the game's
             // interface audio template has them do.
             if !audio.control.interrupt && request.owner.is_some() {
@@ -751,6 +752,27 @@ mod tests {
     fn audio_turned_all_the_way_down_isnt_read_or_played() {
         assert_eq!(click_at(0.5, false), (1, true));
         assert_eq!(click_at(0.0, false), (0, false));
+    }
+
+    #[test]
+    fn audio_limited_to_none_still_plays() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, SoundPlugin))
+            .init_resource::<Assets<AudioSource>>()
+            .insert_resource(Volumes::from(tgdata::Volumes {
+                main: 1.0,
+                fx: 1.0,
+                speech: 1.0,
+                music: 1.0,
+            }));
+        let mut audio = click();
+        audio.limit = 0;
+        let audio = HashMap::from([(Id::from("click"), audio)]);
+        let mut sounds = Sounds::of(Arc::new(audio), &["click.wav"]);
+        sounds.interface(app.world().resource::<Time>(), "click");
+        app.insert_resource(sounds).update();
+        let world = app.world_mut();
+        assert_eq!(world.query::<&AudioPlayer>().iter(world).count(), 1);
     }
 
     #[test]

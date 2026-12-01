@@ -449,14 +449,14 @@ pub fn run(program: Program) -> ExitCode {
     // window or driven by the console, neither takes nor changes unless
     // given somewhere else to keep it.
     let testing = windowless || console.is_some() || !scripts.is_empty();
-    let saved = match (saved, testing) {
-        (Some(path), _) => saved::Saved::read(path.into()),
-        (None, true) => saved::Saved::none(),
-        (None, false) => match saved::default_path(program.name) {
-            Some(path) => saved::Saved::read(path),
-            None => saved::Saved::none(),
-        },
+    let options: Option<std::path::PathBuf> = match (saved, testing) {
+        (Some(path), _) => Some(path.into()),
+        (None, true) => None,
+        (None, false) => saved::default_path(program.name),
     };
+    let saved = options
+        .clone()
+        .map_or_else(saved::Saved::none, saved::Saved::read);
     let ui_scale = saved.ui_scale().unwrap_or(1.0);
     // Without a window, the resolution chosen sizes the picture instead.
     let screenshot = windowless.then(|| ShotPlugin {
@@ -580,9 +580,9 @@ pub fn run(program: Program) -> ExitCode {
         .add_observer(control_groups::press)
         .add_message::<messages::Refused>()
         .add_message::<messages::Failed>()
-        .init_resource::<Selected>()
-        .init_resource::<SelectedBuilding>()
-        .init_resource::<SelectedFlare>()
+        .init_per_match::<Selected>()
+        .init_per_match::<SelectedBuilding>()
+        .init_per_match::<SelectedFlare>()
         .init_resource::<control_groups::ControlGroups>()
         .init_resource::<control_groups::Strip>()
         .add_systems(OnEnter(Screen::Match), control_groups::open_strip)
@@ -592,20 +592,20 @@ pub fn run(program: Program) -> ExitCode {
                 .chain()
                 .run_if(in_state(Screen::Match)),
         )
-        .init_resource::<Focus>()
-        .init_resource::<pointing::Placed>()
-        .init_resource::<ghost::Ghost>()
-        .init_resource::<placing::Anchor>()
-        .init_resource::<ghost::Landing>()
+        .init_per_match::<Focus>()
+        .init_per_match::<pointing::Placed>()
+        .init_per_match::<ghost::Ghost>()
+        .init_per_match::<placing::Anchor>()
+        .init_per_match::<ghost::Landing>()
         .init_per_match::<deliveries::Flights>()
         .init_per_match::<flares::Flares>()
         .init_resource::<supply::Border>()
         .init_resource::<idle::Shown>()
         .init_resource::<clock::PauseState>()
         .init_resource::<supply::Outline>()
-        .init_resource::<actions::Page>()
-        .init_resource::<actions::AimedFor>()
-        .init_resource::<formations::Formations>()
+        .init_per_match::<actions::Page>()
+        .init_per_match::<actions::AimedFor>()
+        .init_per_match::<formations::Formations>()
         .insert_resource(Side(side))
         .insert_resource(Nickname(name))
         .insert_resource(set)
@@ -732,7 +732,7 @@ pub fn run(program: Program) -> ExitCode {
                     .run_if(takes_input),
                 minimap::update.after(camera::Controls).after(fog::look),
                 (
-                    actions::act.after(keys::send),
+                    actions::act.after(keys::send).before(carry_out),
                     actions::back_out,
                     actions::fill_slots,
                     actions::sound_slots,
@@ -761,7 +761,7 @@ pub fn run(program: Program) -> ExitCode {
                 (
                     formations::let_go,
                     formations::light,
-                    formations::press.after(keys::send),
+                    formations::press.after(keys::send).before(carry_out),
                     formations::show,
                 )
                     .chain(),
@@ -799,7 +799,7 @@ pub fn run(program: Program) -> ExitCode {
                     special_ops::give,
                 )
                     .chain(),
-                control_groups::recall,
+                control_groups::recall.after(keys::send),
                 control_groups::toggle_strip,
                 choose_formation.run_if(keys_free),
             )
@@ -874,7 +874,8 @@ pub fn run(program: Program) -> ExitCode {
         )
         .add_systems(OnExit(Screen::Match), ui::ImageCache::forget);
     saved.apply(app.world_mut());
-    app.insert_resource(campaigns::Progress::beside(saved.path()))
+    // Beside where the options belong, whether or not they could be read.
+    app.insert_resource(campaigns::Progress::beside(options.as_deref()))
         .insert_resource(saved)
         .add_plugins(saved::SavedPlugin);
     let setup = match &joined {
