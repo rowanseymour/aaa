@@ -945,7 +945,10 @@ fn holding(sim: &World, looks: &Looks, holder: Holder) -> Vec<(Id, Tint)> {
             // It does one thing at a time, so engaging stops its guarding.
             let guards = afield && organization.guarding() && fight != Some(tgmap::ENGAGED);
             let guarding = guards.then(|| Id::from(GUARDING));
-            let mind = sim.state(r).map(Id::from);
+            let mind = [sim.state(r), sim.spent_state(r)]
+                .into_iter()
+                .flatten()
+                .map(Id::from);
             let entrenched = organization.entrenched.iter().flatten().cloned();
             let level = sim.level_property(r).cloned();
             (own(&organization.template).chain(level).map(plain))

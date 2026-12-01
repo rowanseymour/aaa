@@ -8,7 +8,7 @@ use crate::astray::Errand;
 use crate::supply::on_beat;
 use crate::{
     CONTACT, Mind, Order, PURSUIT_DRIFT, Piece, Relation, SECOND, Step, TICK, Target, Unreached,
-    World, heading, squared_distance, within, within_strictly,
+    World, distance, heading, squared_distance, within, within_strictly,
 };
 
 /// How far a unit that found no way to its target has to move for it to
@@ -18,6 +18,10 @@ const UNMOVED: f32 = 0.5;
 /// Ticks after which a unit that found no way to its target looks again,
 /// as the way may have opened.
 const UNREACHED_RETRY: u64 = 5 * SECOND;
+
+/// The plans in a row that leave a unit ordered alone short of its target
+/// before it gives up.
+const SHORT_PLANS: u8 = 3;
 
 impl World {
     /// Ends the engagements whose enemies are gone, then engages organizations
@@ -68,15 +72,15 @@ impl World {
 
     /// Whether the organization at `r` takes on enemies that come within
     /// its control range or that it runs into, not only what fires on it:
-    /// never while routing; always while reforming, attacking, engaged,
-    /// bombarding or guarding; never while building or repairing; else as
+    /// never while routing; always while reforming, Exhausted, attacking,
+    /// engaged, bombarding or guarding; never while building or repairing; else as
     /// its formation is.
     pub fn aggressive(&self, r: usize) -> bool {
         let organization = &self.organizations[r];
         match organization.mind {
             Mind::Routing { .. } => return false,
-            Mind::Reforming { .. } => return true,
-            Mind::Steady | Mind::Exhausted => {}
+            Mind::Reforming { .. } | Mind::Exhausted => return true,
+            Mind::Steady => {}
         }
         if matches!(organization.order, Order::Attack | Order::Pursue(_))
             || !organization.engaged.is_empty()
@@ -340,6 +344,13 @@ impl World {
             {
                 way = vec![goal];
             }
+            // Ordered alone after it, it gives up once there's no way there.
+            if let Some(Errand::Attack(_)) = self.units[u].errand
+                && self.no_way(u, &way, goal, gap, range)
+            {
+                self.end_errand(u);
+                continue;
+            }
             let unit = &mut self.units[u];
             unit.unreached = way.is_empty().then_some(Unreached {
                 target: t,
@@ -351,6 +362,31 @@ impl World {
             unit.take(way, true);
             unit.onto = Some(t);
         }
+    }
+
+    /// Whether `way`, planned for the unit at `u` to `goal` while `gap` from
+    /// it, means there's no way for it to come within `range`: none at all,
+    /// or the third plan in a row to leave it short. A plan that gets it
+    /// further on than the best before doesn't count towards the three.
+    fn no_way(&mut self, u: usize, way: &[[f32; 2]], goal: [f32; 2], gap: f32, range: f32) -> bool {
+        let Some(&end) = way.last() else {
+            return true;
+        };
+        let unit = &mut self.units[u];
+        // Shapes take as much off the gap at the way's end as here.
+        let shapes = distance(unit.position, goal) - gap;
+        let left = distance(end, goal) - shapes;
+        if left <= range {
+            unit.short = None;
+            return false;
+        }
+        let (plans, best) = match unit.short {
+            Some((plans, best)) if left < best => (plans, left),
+            Some((plans, best)) => (plans + 1, best),
+            None => (1, left),
+        };
+        unit.short = Some((plans, best));
+        plans >= SHORT_PLANS
     }
 
     /// Whether the enemy organization `e` an organization is pursuing, or
@@ -1235,6 +1271,24 @@ mod tests {
     }
 
     #[test]
+    fn a_way_leaving_a_unit_short_three_times_running_is_no_way() {
+        let mut w = skirmish();
+        let goal = [20.0, 0.0];
+        w.units[0].position = [0.0, 0.0];
+        // 20 off with nothing taken off by shapes, to come within 2.
+        let short = |w: &mut crate::World, end: [f32; 2]| w.no_way(0, &[end], goal, 20.0, 2.0);
+        assert!(w.no_way(0, &[], goal, 20.0, 2.0));
+        assert!(!short(&mut w, [10.0, 0.0]));
+        assert!(!short(&mut w, [10.0, 0.0]));
+        // Further on than before, it doesn't count.
+        assert!(!short(&mut w, [12.0, 0.0]));
+        assert!(short(&mut w, [12.0, 0.0]));
+        // One that gets it there starts the count again.
+        assert!(!short(&mut w, [19.0, 0.0]));
+        assert!(!short(&mut w, [10.0, 0.0]));
+    }
+
+    #[test]
     fn stopped_organizations_stay_put_after_fighting() {
         let mut w = skirmish();
         move_to(&mut w, 1, 0, [10.0, 50.0]);
@@ -1242,7 +1296,8 @@ mod tests {
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
         let held = w.organizations[0].position;
         w.apply(1, Command::Stop { organization: 0 }).unwrap();
-        assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
+        // It drops the fight, though engaging afresh may start another.
+        assert!(w.organizations[0].engaged.is_empty());
         w.destroy(1);
         run(&mut w, 10.0);
         assert!(w.organizations[0].engaged.is_empty());

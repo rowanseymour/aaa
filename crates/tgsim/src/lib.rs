@@ -99,7 +99,7 @@ pub use props::Prop;
 pub use queue::{Aimed, Marked};
 pub use remains::Remains;
 pub use research::{Granted, Lacking, Researchable, Source};
-pub use rules::Rules;
+pub use rules::{Body, Rules};
 pub use schedule::{
     Action, CHAT_LONGEST, Channel, Diverged, Given, Pausing, Record, SPEEDS, Schedule, Votes,
 };
@@ -109,7 +109,7 @@ pub use summons::Summoned;
 pub use supply::{Bombarder, Supplying};
 pub use targets::TypeSlots;
 pub use tgmap::{Outcome, Player, Relation, Team};
-pub use triggers::{BannerText, Counter, Speech, SunChange, Switch, Triggers};
+pub use triggers::{BannerText, Counter, Scripted, Shown, Speech, SunChange, Switch, Triggers};
 pub use value::CombatMeans;
 pub use views::{Pace, Slide, View, ViewMove};
 
@@ -591,12 +591,13 @@ impl Organization {
         self.engaged.is_empty() && self.guard.is_some_and(|g| g.step == Step::Arrived)
     }
 
-    /// Its zone of control's radius now.
+    /// Its zone of control's radius now: longer guarding, shorter
+    /// Exhausted.
     pub fn control(&self, rules: &tgmap::GuardRules) -> f32 {
-        match self.guarding() {
-            true => self.control_range * rules.control,
-            false => self.control_range,
-        }
+        let guarding = if self.guarding() { rules.control } else { 1.0 };
+        let exhausted = self.mind == morale::Mind::Exhausted || self.spent();
+        let exhausted = if exhausted { rules.exhausted } else { 1.0 };
+        self.control_range * guarding * exhausted
     }
 
     /// Index into `formations` of the one it's in: its combat formation
@@ -785,6 +786,9 @@ pub struct Unit {
     closing: Option<f32>,
     /// When it last found no way to its target while closing in.
     unreached: Option<Unreached>,
+    /// For one ordered alone after a thing, how many plans in a row have
+    /// left it short of reach, and how far short the best of them did.
+    short: Option<(u8, f32)>,
     /// The tick it next decides what to do: once the ability it's using
     /// is over, it's waited a while for one, or it's reacted to its
     /// organization engaging.
@@ -1814,7 +1818,7 @@ digest!(Leg {
 
 digest!(Unit {
     id, template, organization, position, previous, facing, end_facing, path, from, leg, goal,
-    exact, ways, look, speed, pace, detour, straight, stage, sources, with, judged_with, astray, errand, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, busy, decided, met, health,
+    exact, ways, look, speed, pace, detour, straight, stage, sources, with, judged_with, astray, errand, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, short, busy, decided, met, health,
     health_factor,
     fired_ago, target, handed, shelling, shot, mended_ago, mended, died, death, dying, stance, stance_due,
     stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, descent,

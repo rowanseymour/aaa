@@ -1,7 +1,7 @@
 //! How objects stand, move and fight: their bodies, blocking shapes,
 //! weapons and what those can hit.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use crate::strings::localized;
@@ -56,6 +56,9 @@ pub struct Fighter {
     pub capturable: bool,
     /// It's destroyed when its health runs out; otherwise it's disabled.
     pub destructible: bool,
+    /// Its flags have it `targetable`, which what an area attack hits
+    /// must be.
+    pub targetable: bool,
     /// The fraction of each damage type's damage its properties turn
     /// aside, by damage type; negative where they add to it.
     pub resists: HashMap<Id, f32>,
@@ -399,6 +402,35 @@ fn defined_types(files: &[crate::Scoped]) -> Vec<Id> {
         .collect()
 }
 
+impl Fighter {
+    /// The target filters of its abilities and of their effects.
+    fn filters(&self) -> impl Iterator<Item = &Targets> {
+        let weapons = self.weapons.iter().chain(&self.on_death);
+        let weapons = weapons
+            .flat_map(|w| std::iter::once(&w.targets).chain(w.hits.iter().map(|h| &h.targets)));
+        weapons.chain(self.repairs.iter().map(|r| &r.targets))
+    }
+}
+
+/// The names in `fighters`' target filters that aren't among `defined`,
+/// each with the first template by id that names it.
+fn undefined_types<'a>(
+    fighters: &'a HashMap<Id, Fighter>,
+    defined: &[Id],
+) -> BTreeMap<&'a Id, &'a Id> {
+    let mut out: BTreeMap<&Id, &Id> = BTreeMap::new();
+    for (template, f) in fighters {
+        let names = f
+            .filters()
+            .flat_map(|t| t.required.iter().chain(&t.excluded));
+        for name in names.filter(|n| !defined.contains(n)) {
+            let first = out.entry(name).or_insert(template);
+            *first = (*first).min(template);
+        }
+    }
+    out
+}
+
 /// Damage a shot does, of one type.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Damage {
@@ -498,6 +530,9 @@ impl GameData {
                 w.area,
                 shown.volley_area,
             );
+        }
+        for (name, by) in undefined_types(&out, &self.target_types()) {
+            log::warn!("{by}: {name} in its targets isn't a target type");
         }
         out
     }
@@ -666,6 +701,7 @@ pub(crate) fn fighter(
         defense: body.defense.unwrap_or(0.0),
         capturable: body.captureable.unwrap_or(false),
         destructible: body.destructible.unwrap_or(true),
+        targetable: thing.flag(|f| f.targetable) == Some(true),
         notice: (thing.defender_component.as_ref()).map(|d| notice_range(thing, d)),
         soft: soft_shape(thing),
         target: target_shape(thing),
@@ -1183,6 +1219,44 @@ mod tests {
             both.flags,
             [Id::from("invulnerable"), Id::from("constructable")]
         );
+    }
+
+    #[test]
+    fn names_no_target_type_defines_are_found_in_targets() {
+        let gunner = |targets: &str, effect_targets: &str| {
+            read_fighter(&format!(
+                "[Thing]\n{{\n\tIDS = a\n\t[BodyComponent]\n\thealth = 1\n\
+                 \t[PerformerComponent]\n\t{{\n\t\t[Ability]\n\t\t{{\n\
+                 \t\t\t[AbilityDefinition]\n\t\t\t{{\n\t\t\t\trange = 5\n\
+                 \t\t\t\ttargets = {targets}\n\t\t\t\t[Effect]\n\t\t\t\t{{\n\
+                 \t\t\t\t\ttype = MAIN_DAMAGE\n\t\t\t\t\tdamage_type_IDS = ap\n\
+                 \t\t\t\t\tamount = 1\n\t\t\t\t\ttargets = {effect_targets}\n\
+                 \t\t\t\t}}\n\t\t\t}}\n\t\t}}\n\t}}\n}}\n"
+            ))
+        };
+        let fighters = HashMap::from([
+            (Id::from("b"), gunner("+enemy -Air", "infantery")),
+            (Id::from("a"), gunner("!flying", "null")),
+            (Id::from("c"), gunner("enemy", "flying")),
+        ]);
+        let defined = ["enemy", "air"].map(Id::from);
+        let found: Vec<(&str, &str)> = undefined_types(&fighters, &defined)
+            .into_iter()
+            .map(|(name, by)| (name.as_str(), by.as_str()))
+            .collect();
+        assert_eq!(found, [("flying", "a"), ("infantery", "b")]);
+    }
+
+    #[test]
+    fn fighters_are_targetable_only_where_their_flags_say() {
+        let flagged = |flags: &str| {
+            let text =
+                format!("[Thing]\n{{\n\tIDS = a\n\t[BodyComponent]\n\thealth = 1\n{flags}}}\n");
+            read_fighter(&text).targetable
+        };
+        assert!(!flagged(""));
+        assert!(flagged("\t[Flags]\n\ttargetable = true\n"));
+        assert!(!flagged("\t[Flags]\n\ttargetable = false\n"));
     }
 
     #[test]

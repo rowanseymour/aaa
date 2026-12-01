@@ -1,6 +1,7 @@
 //! Particle systems playing: their particles born, moved and dying.
 
-use crate::models::{Animated, MaterialStores, OnScreen};
+use crate::models::{Animated, MaterialStores};
+use crate::screen::OnScreen;
 use crate::space::{bevy_transform, in_world};
 use bevy::math::Affine3A;
 use bevy::prelude::*;
@@ -193,8 +194,6 @@ pub(super) struct State {
     /// Replaces its controllers' own phases, as
     /// [`crate::models::key_time`] takes it.
     phase: Option<f32>,
-    /// Particles owed to the birth rate since the emitter came on.
-    owed: f32,
     played: bool,
     /// Seconds missed while off screen, which its next step takes.
     missed: f32,
@@ -209,7 +208,6 @@ impl State {
         State {
             time: start,
             phase: None,
-            owed: 0.0,
             played: false,
             missed: 0.0,
             particles: Vec::new(),
@@ -259,29 +257,42 @@ impl System {
             p.new = false;
             p.left = None;
         }
-        // Back from off screen, the emitters bear first, and what they bear
-        // goes through the modifiers over the whole step like the rest.
-        if back {
-            for step in &self.steps {
-                if let StepKind::Emit(e) = &step.kind {
-                    self.emit(e, state, space, dt, back);
-                }
-            }
-            for p in &mut state.particles {
-                p.new = false;
-            }
-        }
-        for step in &self.steps {
-            // An emitter switched off still emits: its own keys decide.
-            let on = match (&step.active, &step.kind) {
+        // An emitter switched off still emits: its own keys decide.
+        let ons: Vec<bool> = (self.steps.iter())
+            .map(|step| match (&step.active, &step.kind) {
                 (_, StepKind::Emit(_)) => true,
                 (Some(a), _) => {
                     on_since(&a.keys, a.time(before, phase), a.time(t, phase), a.loops())
                         .unwrap_or(step.on)
                 }
                 (None, _) => step.on,
-            };
-            if !on {
+            })
+            .collect();
+        // What the steps from the i-th on this frame do to particles.
+        let bearing = |i: usize, back: bool| {
+            let ahead = (self.steps.iter().zip(&ons)).skip(i).filter(|(_, on)| **on);
+            let (aged, moved) = ahead.fold((false, false), |(a, m), (step, _)| {
+                (
+                    a || matches!(step.kind, StepKind::Age),
+                    m || matches!(step.kind, StepKind::Move),
+                )
+            });
+            Bearing { back, aged, moved }
+        };
+        // Back from off screen, the emitters bear first, and what they bear
+        // goes through the modifiers over the whole step like the rest.
+        if back {
+            for step in &self.steps {
+                if let StepKind::Emit(e) = &step.kind {
+                    self.emit(e, state, space, before, dt, bearing(0, true));
+                }
+            }
+            for p in &mut state.particles {
+                p.new = false;
+            }
+        }
+        for (i, step) in self.steps.iter().enumerate() {
+            if !ons[i] {
                 continue;
             }
             match &step.kind {
@@ -292,7 +303,9 @@ impl System {
                     state.particles.retain(|p| p.age <= p.life);
                 }
                 StepKind::Emit(_) if back => {}
-                StepKind::Emit(e) => self.emit(e, state, space, dt, back),
+                StepKind::Emit(e) => {
+                    self.emit(e, state, space, before, dt, bearing(i + 1, false));
+                }
                 StepKind::Gravity {
                     anchor,
                     axis,
@@ -412,60 +425,70 @@ impl System {
         state.played = true;
     }
 
-    /// Bears the particles owed over the last `dt` seconds; `back` from off
-    /// screen, only those due over the emitter's keys
-    /// ([particles](../../../../docs/spec/particles.toml#back-on-screen)).
-    fn emit(&self, e: &Emitter, state: &mut State, space: &Space, dt: f32, back: bool) {
+    /// Bears the particles due over a step of `dt` seconds from `before`
+    /// ([particles](../../../../docs/spec/particles.toml#births-count-forwards)).
+    fn emit(
+        &self,
+        e: &Emitter,
+        state: &mut State,
+        space: &Space,
+        before: f32,
+        dt: f32,
+        bearing: Bearing,
+    ) {
+        let Some(k) = &e.keys else { return };
         let (t, phase) = (state.time, state.phase);
-        let (on, rate, ends_on) = match &e.keys {
-            Some(k) => {
-                let kt = k.time(t, phase);
-                let c = &k.controller;
-                let cycle = Cycle {
-                    start: c.start,
-                    stop: c.stop,
-                    loops: k.loops(),
-                };
-                let kb = k.time(t - dt, phase);
-                // In seconds of the system's clock: a share of the frame
-                // going forwards, which keeps a frame that's on throughout
-                // exact, else by the keys' speed.
-                let seconds = |key: f32| match kt > kb && !back {
-                    true => dt * key / (kt - kb),
-                    false => key / c.frequency,
-                };
-                let on = on_during(&k.keys.active, kb, kt, cycle)
-                    .filter(|_| c.frequency > 0.0)
-                    .map(|on| On {
-                        on: seconds(on.on),
-                        since: seconds(on.since),
-                    });
-                let ends_on = bool_at(&k.keys.active, kt).unwrap_or(true);
-                (on, k.keys.birth_rate.sample(kt).unwrap_or(0.0), ends_on)
-            }
-            None => (None, 0.0, false),
-        };
-        if let Some(k) = e.keys.as_ref().filter(|_| e.cycles)
-            && k.wraps(t - dt, t, phase)
-        {
-            if e.reset {
-                state.particles.clear();
-            }
-            // What came due since the cycle started is never born.
-            state.owed = ((k.time(t, phase) - k.controller.start) * rate).fract();
+        let c = &k.controller;
+        let (kb, kt) = (k.time(before, phase), k.time(t, phase));
+        // Those born on the frame it wraps go too.
+        if e.reset && kt < kb {
+            state.particles.clear();
             return;
         }
-        let Some(On { on, since }) = on.filter(|_| rate > 0.0) else {
-            state.owed = 0.0;
-            return;
-        };
         // Nothing is born on a system's first frame.
-        if !state.played {
+        let rate = k.keys.birth_rate.sample(kt).unwrap_or(0.0);
+        if !state.played || c.frequency <= 0.0 || rate <= 0.0 {
             return;
         }
-        state.owed += rate * on;
-        let due = state.owed.floor();
-        state.owed -= due;
+        let cycle = Cycle {
+            start: c.start,
+            stop: c.stop,
+            loops: k.loops(),
+        };
+        // However much longer the frame is than the key time's step, which
+        // every particle born in it is aged by too
+        // ([particles](../../../../docs/spec/particles.toml#new-particle-ages)).
+        let step = match (kt >= kb, cycle.loops) {
+            (true, _) => kt - kb,
+            (false, true) => (cycle.stop - kb) + (kt - cycle.start),
+            (false, false) => kb - kt,
+        };
+        let excess = (dt - step / c.frequency).max(0.0);
+        let Bearing { back, aged, moved } = bearing;
+        let ahead = if aged { dt } else { 0.0 };
+        // Places held by those that outlive this frame's ageing; those born
+        // this frame on screen are already as old as they'll be.
+        let staying = (state.particles.iter())
+            .filter(|p| p.age + if p.new && !back { 0.0 } else { ahead } <= p.life)
+            .count();
+        let room = self.capacity.saturating_sub(staying);
+        // How many of a span's births are due by key time `at`: the k-th is
+        // k / rate after it starts, the tolerance keeping one due exactly at
+        // a key from being lost to rounding.
+        let due = |start: f32, at: f32| ((at - start) * rate + 1e-4).floor();
+        let mut ages = Vec::new();
+        for s in stretches(&k.keys.active, kb, kt, cycle) {
+            let first = due(s.start, s.from) + 1.0;
+            let last = due(s.start, s.to);
+            // The oldest of each, as they're the first to take places.
+            let count = (last - first + 1.0).clamp(0.0, room as f32) as usize;
+            ages.extend((0..count).map(|n| {
+                let born = s.start + (first + n as f32) / rate;
+                ((s.to - born) / c.frequency).max(0.0) + excess
+            }));
+        }
+        ages.sort_by(|a, b| b.total_cmp(a));
+        ages.truncate(room);
         let mut settings = e.settings.clone();
         if let Some(r) = &e.radius {
             settings.radius = r.keys.sample(r.time(t, phase)).unwrap_or(settings.radius);
@@ -473,32 +496,26 @@ impl System {
         if let Some(s) = &e.speed {
             settings.speed = s.keys.sample(s.time(t, phase)).unwrap_or(settings.speed);
         }
-        for k in 0..due as usize {
-            if state.particles.len() >= self.capacity {
-                break;
-            }
-            // The k-th of those owed, last born youngest.
-            let age = (state.owed + (due - 1.0 - k as f32)) / rate + since;
+        for age in ages {
+            // Back from off screen, the modifiers that follow age and move
+            // it over the whole step.
             let mut p = birth(&settings, &e.shape, space, &mut state.rng);
-            p.age = age;
-            p.position += p.velocity * age;
+            p.age = if back && aged { age - dt } else { age };
+            p.position += p.velocity * if back && moved { age - dt } else { age };
             p.id = state.born;
             state.born = state.born.wrapping_add(1);
             state.particles.push(p);
         }
-        if !ends_on {
-            state.owed = 0.0;
-        }
     }
 }
 
-/// How long an emitter was on for over a frame.
-#[derive(Debug, PartialEq)]
-struct On {
-    on: f32,
-    /// From the end of the last time it was on to the frame's end, which
-    /// the youngest of those born then are aged by.
-    since: f32,
+/// When an emitter bears this frame, and what the steps after it do.
+#[derive(Clone, Copy)]
+struct Bearing {
+    /// The first frame back from off screen, before the modifiers.
+    back: bool,
+    aged: bool,
+    moved: bool,
 }
 
 /// Where an emitter's key time runs between, and whether it loops.
@@ -509,46 +526,69 @@ struct Cycle {
     loops: bool,
 }
 
-/// How many key seconds on/off keys are on for over a frame whose key time
-/// went from `before` to `t`, counting only forwards
-/// ([particles](../../../../docs/spec/particles.toml#births-count-forwards)):
-/// a step back is the cycle wrapping round, with the rest of the on span
-/// `before` was in and nothing from the start. `None` if none at all, as
-/// when the key time stood still. Keys that are all missing count as on.
-fn on_during(keys: &BoolKeys, before: f32, t: f32, cycle: Cycle) -> Option<On> {
+/// Part of an on span a frame's births are counted over: those due after
+/// key time `from`, up to `to`.
+#[derive(Debug, PartialEq)]
+struct Stretch {
+    /// When the span started, which its births are timed from.
+    start: f32,
+    from: f32,
+    to: f32,
+}
+
+/// The on spans of on/off keys over a cycle, in order. Keys that are all
+/// missing count as on.
+fn on_spans(keys: &BoolKeys, cycle: Cycle) -> Vec<(f32, f32)> {
     let on_at = |at: f32| bool_at(keys, at).unwrap_or(true);
+    let mut edges = vec![cycle.start];
+    edges
+        .extend((keys.iter().map(|&(at, _)| at)).filter(|&at| at > cycle.start && at < cycle.stop));
+    edges.push(cycle.stop);
+    let mut spans: Vec<(f32, f32)> = Vec::new();
+    for w in edges.windows(2).filter(|w| w[1] > w[0] && on_at(w[0])) {
+        match spans.last_mut() {
+            Some(last) if last.1 == w[0] => last.1 = w[1],
+            _ => spans.push((w[0], w[1])),
+        }
+    }
+    spans
+}
+
+/// What a frame whose key time went from `before` to `t` counts births
+/// over, only ever forwards: a step back is the cycle wrapping round, which
+/// counts just one stretch, the rest of the span `before` was in, else the
+/// next span after it, else the first span up to `t`.
+fn stretches(keys: &BoolKeys, before: f32, t: f32, cycle: Cycle) -> Vec<Stretch> {
+    let spans = on_spans(keys, cycle);
     if t > before {
-        // Where it switches between the two, each change starting a
-        // stretch held to the next.
-        let mut edges = vec![before];
-        edges.extend((keys.iter().map(|&(at, _)| at)).filter(|&at| at > before && at < t));
-        edges.push(t);
-        let stretches: Vec<(f32, f32)> = (edges.windows(2))
-            .filter(|w| on_at(w[0]))
-            .map(|w| (w[0], w[1]))
+        return (spans.iter())
+            .filter(|&&(start, stop)| stop > before && start < t)
+            .map(|&(start, stop)| Stretch {
+                start,
+                from: before.max(start),
+                to: t.min(stop),
+            })
             .collect();
-        let last = stretches.last()?;
-        let on = stretches.iter().map(|s| s.1 - s.0).sum();
-        return Some(On {
-            on,
-            since: t - last.1,
-        });
     }
-    if t == before || !on_at(before) {
-        return None;
+    if t == before {
+        return Vec::new();
     }
-    let off = keys.iter().find(|&&(at, on)| at > before && !on);
-    let end = off.map_or(cycle.stop, |&(at, _)| at).min(cycle.stop);
-    // Looping, the frame carried on past the span to the start and on to
-    // `t`.
-    let since = match cycle.loops {
-        true => (cycle.stop - end) + (t - cycle.start),
-        false => 0.0,
+    let stretch = match spans.iter().find(|&&(_, stop)| stop > before) {
+        Some(&(start, stop)) => Stretch {
+            start,
+            from: before.max(start),
+            to: stop,
+        },
+        None => match spans.first() {
+            Some(&(start, stop)) if t > start => Stretch {
+                start,
+                from: start,
+                to: t.min(stop),
+            },
+            _ => return Vec::new(),
+        },
     };
-    (end > before).then_some(On {
-        on: end - before,
-        since,
-    })
+    vec![stretch]
 }
 
 /// Whether on/off keys are on at key time `t`, or turned on at any point
@@ -824,7 +864,7 @@ impl Rng {
 
 /// Plays every particle system whose model is on screen
 /// ([particles](../../../../docs/spec/particles.toml#back-on-screen)), as
-/// [`crate::models::judge_on_screen`] found this frame. Those off screen
+/// [`crate::screen::judge_on_screen`] found this frame. Those off screen
 /// keep the time they miss for when they're back. Runs once transforms are
 /// propagated, so it sees where the anchors are this frame.
 pub fn play(
@@ -920,7 +960,6 @@ mod tests {
             }),
             radius: None,
             speed: None,
-            cycles: false,
             reset: false,
         }
     }
@@ -969,9 +1008,10 @@ mod tests {
     fn births_follow_the_rate_but_not_on_the_first_frame() {
         let s = system(vec![StepKind::Emit(Box::new(emitter(10.0)))]);
         assert!(play(&s, 0.1, 0.1).particles.is_empty());
-        // Ten a second after the first frame, at whatever frame rate.
+        // Ten a second, those due in the first frame lost: at 10 fps the
+        // one at 0.1 s.
         assert_eq!(play(&s, 1.1, 0.1).particles.len(), 10);
-        assert_eq!(play(&s, 1.1, 0.01).particles.len(), 10);
+        assert_eq!(play(&s, 1.1, 0.01).particles.len(), 11);
     }
 
     /// `system` played for `seconds`, then off screen for `away` seconds,
@@ -1003,11 +1043,9 @@ mod tests {
             ])
         };
         let (before, after) = back_from(&s(100.0), 2.0, 1.5, 0.1);
-        assert!(after.born > before.born);
-        // The youngest born that frame has all the time since it last ran.
-        for p in &after.particles {
-            assert!(p.age >= 1.6 - 1e-4, "aged {}", p.age);
-        }
+        // Its key time ran on while it was away, so it bears all that
+        // time's births, each aged by its place in it.
+        assert_eq!(after.born - before.born, 16);
         for old in &before.particles {
             let now = after.particles.iter().find(|p| p.id == old.id).unwrap();
             assert!((now.age - old.age - 1.6).abs() < 1e-4);
@@ -1015,12 +1053,35 @@ mod tests {
         // And moved over all of it, those born that frame too: from the
         // box's floor, up at 2 a second.
         for p in after.particles.iter().filter(|p| p.id >= before.born) {
-            assert!(p.position.y >= -1.0 + 2.0 * 1.6 - 1e-4);
+            assert!(p.position.y >= -1.0 + 2.0 * p.age - 1e-4, "{p:?}");
         }
-        // Any that lives less than the time away dies at once, the new
-        // ones too.
-        let (_, after) = back_from(&s(1.0), 2.0, 1.5, 0.1);
-        assert!(after.particles.is_empty());
+        // Any that lives less than the time away dies at once, leaving
+        // only those born in its last second.
+        let (before, after) = back_from(&s(1.0), 2.0, 1.5, 0.1);
+        assert!((9..=11).contains(&after.particles.len()));
+        assert!(
+            after
+                .particles
+                .iter()
+                .all(|p| p.id >= before.born && p.age <= 1.0)
+        );
+    }
+
+    #[test]
+    fn back_on_screen_births_are_as_old_without_an_age_step() {
+        let s = system(vec![
+            StepKind::Emit(Box::new(lasting(10.0, 100.0))),
+            StepKind::Move,
+        ]);
+        let (before, after) = back_from(&s, 2.0, 1.5, 0.1);
+        let new: Vec<&Particle> = (after.particles.iter())
+            .filter(|p| p.id >= before.born)
+            .collect();
+        assert_eq!(new.len(), 16);
+        for p in new {
+            assert!((0.0..=1.6).contains(&p.age), "{p:?}");
+            assert!(p.position.y >= -1.0 + 2.0 * p.age - 1e-4, "{p:?}");
+        }
     }
 
     #[test]
@@ -1096,31 +1157,136 @@ mod tests {
     }
 
     #[test]
-    fn on_during_counts_only_forwards() {
+    fn births_count_only_forwards() {
         let open = Cycle {
             start: 0.0,
             stop: 10.0,
             loops: false,
         };
         let keys: BoolKeys = vec![(0.0, false), (1.0, true), (1.5, false)];
-        let on = |before, t, cycle| on_during(&keys, before, t, cycle).map(|o| (o.on, o.since));
-        assert_eq!(on(0.0, 0.5, open), None);
-        assert_eq!(on(0.5, 2.5, open), Some((0.5, 1.0)));
-        assert_eq!(on(1.25, 1.375, open), Some((0.125, 0.0)));
+        let got = |before, t, cycle| -> Vec<(f32, f32, f32)> {
+            (stretches(&keys, before, t, cycle).iter())
+                .map(|s| (s.start, s.from, s.to))
+                .collect()
+        };
+        assert_eq!(got(0.0, 0.5, open), []);
+        assert_eq!(got(0.5, 2.5, open), [(1.0, 1.0, 1.5)]);
+        assert_eq!(got(1.25, 1.375, open), [(1.0, 1.25, 1.375)]);
         // Standing still, as held at its end, bears none even while on.
-        assert_eq!(on(1.2, 1.2, open), None);
-        // A step back is a wrap: the rest of the span it was in, then
-        // nothing from the start.
-        assert_eq!(on(1.25, 1.1, open), Some((0.25, 0.0)));
-        assert_eq!(on(2.0, 1.2, open), None);
-        let keys: BoolKeys = vec![(0.0, false), (8.0, true)];
+        assert_eq!(got(1.2, 1.2, open), []);
+        // A step back is a wrap with one stretch: the rest of the span it
+        // was in, else the next, else the first up to where it lands.
+        assert_eq!(got(1.25, 1.1, open), [(1.0, 1.25, 1.5)]);
+        assert_eq!(got(0.5, 0.2, open), [(1.0, 1.0, 1.5)]);
+        assert_eq!(got(2.0, 1.2, open), [(1.0, 1.0, 1.2)]);
+        assert_eq!(got(2.0, 0.5, open), []);
         let looping = Cycle {
             loops: true,
             ..open
         };
-        let got = on_during(&keys, 9.0, 1.0, looping).unwrap();
-        assert_eq!((got.on, got.since), (1.0, 1.0));
-        assert_eq!(on_during(&Vec::new(), 0.0, 1.0, open).unwrap().on, 1.0);
+        let late: BoolKeys = vec![(0.0, false), (8.0, true)];
+        assert_eq!(
+            stretches(&late, 9.0, 1.0, looping),
+            [Stretch {
+                start: 8.0,
+                from: 9.0,
+                to: 10.0
+            }]
+        );
+        // Going forwards, every span passed.
+        let twice: BoolKeys = vec![(0.0, true), (1.0, false), (2.0, true), (3.0, false)];
+        let passed = stretches(&twice, 0.5, 2.5, open);
+        assert_eq!(passed.len(), 2);
+        assert_eq!(
+            (passed[1].start, passed[1].from, passed[1].to),
+            (2.0, 2.0, 2.5)
+        );
+        assert_eq!(stretches(&Vec::new(), 0.0, 1.0, open)[0].to, 1.0);
+    }
+
+    /// An emitter looping every half second, on for `on` of each cycle,
+    /// at ten a second, its particles living long.
+    fn half_second(on: f32) -> System {
+        let mut e = lasting(10.0, 100.0);
+        if let Some(k) = &mut e.keys {
+            k.controller.flags = 0x08;
+            k.controller.stop = 0.5;
+            k.keys.active = vec![(0.0, true), (on, false)];
+        }
+        system(vec![StepKind::Emit(Box::new(e))])
+    }
+
+    /// The ages of those born over one more frame of `dt`.
+    fn born_over(system: &System, state: &mut State, dt: f32) -> Vec<f32> {
+        let space = Space {
+            anchors: vec![Affine3A::IDENTITY],
+        };
+        let born = state.born;
+        system.step(state, &space, dt);
+        (state.particles.iter())
+            .filter(|p| p.id >= born)
+            .map(|p| p.age)
+            .collect()
+    }
+
+    #[test]
+    fn a_frame_longer_than_a_cycle_bears_only_its_net_step() {
+        let s = half_second(0.5);
+        for fps in [30.0, 60.0, 144.0] {
+            // Into the cycle by 0.15 s or so, then 2.2 s in one frame: it
+            // lands 0.2 s on, passing the births at 0.2 and 0.3 and none of
+            // the four whole cycles between. Each is aged by its place in
+            // the cycle and the 2 s the frame is longer than its step.
+            let mut state = play(&s, 1.15, 1.0 / fps);
+            let kt = (state.time + 2.2) % 0.5;
+            let ages = born_over(&s, &mut state, 2.2);
+            assert_eq!(ages.len(), 2, "at {fps} fps");
+            assert!((ages[0] - (kt - 0.2 + 2.0)).abs() < 1e-3, "{ages:?}");
+            assert!((ages[1] - (kt - 0.3 + 2.0)).abs() < 1e-3, "{ages:?}");
+            // From late in the cycle it lands earlier, a wrap: only the
+            // birth at its end.
+            let mut state = play(&s, 1.45, 1.0 / fps);
+            let ages = born_over(&s, &mut state, 2.2);
+            assert_eq!(ages.len(), 1, "at {fps} fps");
+            assert!((ages[0] - 2.0).abs() < 1e-3, "{ages:?}");
+        }
+        // On for only half of each cycle, the on halves it passed add
+        // nothing either.
+        let s = half_second(0.25);
+        let mut state = play(&s, 1.1, 0.05);
+        assert_eq!(born_over(&s, &mut state, 2.1).len(), 1);
+        let mut state = play(&s, 1.3, 0.05);
+        assert!(born_over(&s, &mut state, 2.1).is_empty());
+    }
+
+    #[test]
+    fn a_long_frame_ages_its_births_past_their_life() {
+        let mut e = lasting(10.0, 1.0);
+        if let Some(k) = &mut e.keys {
+            k.controller.flags = 0x08;
+            k.controller.stop = 0.5;
+            k.keys.active = vec![(0.0, true)];
+        }
+        let s = system(vec![StepKind::Emit(Box::new(e)), StepKind::Age]);
+        let mut state = play(&s, 1.15, 0.05);
+        assert!(born_over(&s, &mut state, 2.2).is_empty());
+        assert!(state.particles.is_empty());
+    }
+
+    #[test]
+    fn places_freed_by_this_frames_ageing_are_taken() {
+        let mut s = system(vec![StepKind::Emit(Box::new(emitter(10.0))), StepKind::Age]);
+        s.capacity = 3;
+        let mut state = play(&s, 1.05, 0.1);
+        let dying = |id| Particle {
+            age: 0.95,
+            life: 1.0,
+            id,
+            ..moving(Vec3::ZERO, Vec3::ZERO)
+        };
+        state.particles = (0..3).map(dying).collect();
+        assert_eq!(born_over(&s, &mut state, 0.1).len(), 1);
+        assert_eq!(state.particles.len(), 1);
     }
 
     #[test]
@@ -1369,39 +1535,41 @@ mod tests {
     #[test]
     fn old_births_start_over_each_cycle() {
         let mut e = emitter(3.75);
-        e.cycles = true;
         if let Some(k) = &mut e.keys {
             // Looping over five seconds, on throughout.
             k.controller.flags = 0x08;
             k.controller.stop = 5.0;
             k.keys.active = vec![(0.0, true), (5.0, false)];
         }
-        let mut s = system(vec![StepKind::Emit(Box::new(e))]);
+        let s = system(vec![StepKind::Emit(Box::new(e))]);
         // Eighteen in the first cycle, the last at 4.8 s; the nineteenth
         // would be due at 5.07 s, but the second cycle starts its count
         // over, so its first is at 5.27 s.
         assert_eq!(play(&s, 5.2, 0.05).born, 18);
         assert_eq!(play(&s, 5.3, 0.05).born, 19);
-        if let StepKind::Emit(e) = &mut s.steps[0].kind {
-            e.cycles = false;
-        }
-        assert_eq!(play(&s, 5.2, 0.05).born, 19);
     }
 
     #[test]
-    fn cycles_wrap_however_long_the_frame() {
-        let mut e = emitter(3.75);
-        if let Some(k) = &mut e.keys {
-            k.controller.flags = 0x08;
-            k.controller.stop = 5.0;
-            assert!(k.wraps(4.9, 5.1, None));
-            // A frame of a whole cycle lands at the same key time.
-            assert!(k.wraps(1.0, 6.0, None));
-            assert!(!k.wraps(1.0, 4.0, None));
-            // Held at the end, it never wraps.
-            k.controller.flags = 0x0c;
-            assert!(!k.wraps(1.0, 6.0, None));
+    fn reset_clears_once_on_each_frame_that_steps_back() {
+        let mut s = half_second(0.5);
+        if let StepKind::Emit(e) = &mut s.steps[0].kind {
+            e.reset = true;
         }
+        // Landing later in the cycle, however many it passed, it keeps
+        // them all.
+        let mut state = play(&s, 0.45, 0.05);
+        let kept = state.particles.len();
+        assert!(kept > 0);
+        let space = Space {
+            anchors: vec![Affine3A::IDENTITY],
+        };
+        s.step(&mut state, &space, 0.5);
+        assert_eq!(state.particles.len(), kept);
+        assert!(born_over(&s, &mut state, 2.0).is_empty());
+        assert_eq!(state.particles.len(), kept);
+        // Landing earlier, they go, those its wrap bears too.
+        born_over(&s, &mut state, 2.2);
+        assert!(state.particles.is_empty());
     }
 
     #[test]

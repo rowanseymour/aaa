@@ -100,7 +100,9 @@ leaves to a data file's variable. See [saved.rs](../crates/tgclient/src/saved.rs
 ## Campaigns
 
 - **Videos.** Campaign videos aren't shown: each counts as watched the moment it's
-  reached, so the mission after it starts at once.
+  reached, so the mission after it starts at once. A video a trigger plays during a
+  match isn't shown either, and ends as it starts. See `play_cutscene` in
+  [triggers.rs](../crates/tgsim/src/triggers.rs).
 - **The last mission.** Winning a campaign's last mission goes to its debriefing,
   where the original cuts to the credits.
 - **Progress.** Kept beside the options file in a file of this project's own, rather

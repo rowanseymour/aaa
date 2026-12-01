@@ -191,6 +191,7 @@ pub(crate) fn soldier(weapons: Vec<Weapon>) -> Fighter {
         defense: 0.0,
         capturable: false,
         destructible: true,
+        targetable: true,
         resists: HashMap::new(),
         flags: vec![Id::from("infantry")],
         builds: Vec::new(),
@@ -770,6 +771,7 @@ pub(crate) fn rate(w: &mut World, template: &str, damage: f32) {
             ignored: false,
             projectile: false,
             bombard: false,
+            requires: Vec::new(),
         }],
     };
     w.rules.combat_profiles.insert(template.into(), profile);

@@ -114,7 +114,7 @@ fn offers<'w>(ego: &Ego, picture: &Picture<'w>) -> Vec<Offer<'w>> {
                 continue;
             }
             let combat_value = (organization.members.iter())
-                .map(|m| world.template_value(&m.template))
+                .map(|m| world.side_template_value(picture.player, &m.template))
                 .sum();
             out.push(Offer {
                 building: b,
@@ -555,7 +555,7 @@ fn construct(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         let mut best: Option<(f32, usize, Id)> = None;
         for &r in &builders {
             for template in world.buildable(r) {
-                let value = world.template_value(&template);
+                let value = world.side_template_value(picture.player, &template);
                 let templates = [&template];
                 let score = liking::worth(&ego, picture, &templates, None, value)
                     + liking::priority(&ego, picture, &templates, false);

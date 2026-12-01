@@ -179,7 +179,8 @@ impl World {
             let bearing = self.bearing(table, |e| &e.requires, owner, template, held, on);
             let state = self.state(r).map(Id::from);
             let fight = self.fight_state(r).map(Id::from);
-            let more = [self.level_property(r).cloned(), state, fight];
+            let spent = self.spent_state(r).map(Id::from);
+            let more = [self.level_property(r).cloned(), state, spent, fight];
             let more = more
                 .into_iter()
                 .flatten()

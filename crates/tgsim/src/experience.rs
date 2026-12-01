@@ -151,6 +151,26 @@ impl World {
         Ok(())
     }
 
+    /// Has `player` carry out the special operation `id` at `at` as a
+    /// trigger does: without paying for it or waiting on its recharge,
+    /// whether or not its side has it. Only one aimed at a place works.
+    pub(crate) fn operate_by_trigger(&mut self, player: u32, id: &Id, at: [f32; 2]) -> bool {
+        match self.rules.operations.get(id) {
+            None | Some(Operation::Reveal { .. }) => return false,
+            Some(_) => {}
+        }
+        if self.operate(player, id, at, None).is_err() {
+            return false;
+        }
+        self.operated.push(Operated {
+            tick: self.ticks,
+            player,
+            operation: id.clone(),
+            at: Some(at),
+        });
+        true
+    }
+
     /// Whether `player`'s minimap has its fog lifted, as Radar Scan does.
     pub fn revealed(&self, player: u32) -> bool {
         self.reveals.contains_key(&player)
@@ -236,8 +256,9 @@ impl World {
 
     /// What the properties the unit at `u` holds add to its fighting: its
     /// template's own, its side's technologies on its kind, those it and
-    /// its organization hold for a time, its organization's level, its
-    /// stance's and those it takes from its organization's entrenchment.
+    /// its organization hold for a time, its organization's level, its own
+    /// as a hero, its stance's and those it takes from its organization's
+    /// entrenchment.
     pub(crate) fn boost(&self, u: usize) -> CombatEffect {
         let unit = &self.units[u];
         let r = unit.organization;
@@ -255,7 +276,11 @@ impl World {
         let held = self
             .timed_on(crate::Target::Unit(u))
             .filter(move |h| reaches(h));
-        let more = [self.level_property(r), self.stance_property(u)];
+        let more = [
+            self.level_property(r),
+            self.hero_level_property(u),
+            self.stance_property(u),
+        ];
         let more = more.into_iter().flatten().chain(self.entrenched_on(u));
         let on = self.weighed(crate::Target::Unit(u));
         self.held_effect(owner, &unit.template, held, &on, more)
@@ -359,6 +384,40 @@ impl World {
                 level,
             });
         }
+        self.gain_hero_experience(r, amount);
+    }
+
+    /// Gives the hero leading the company at `r`, if one does, `amount`
+    /// experience, cut back to its ceiling; raising it a level or more of
+    /// its own where that reaches them.
+    fn gain_hero_experience(&mut self, r: usize, amount: f32) {
+        let Some(pooled) = self.led_by(r) else {
+            return;
+        };
+        let (hero, u) = (pooled.hero.clone(), pooled.unit.expect("it leads"));
+        let mut experience = pooled.experience + amount;
+        if let Some(most) = pooled.experience_max {
+            experience = experience.min(most);
+        }
+        let template = &self.units[u].template;
+        let levels = self.rules.experience_levels.get(template);
+        let level = levels.map(|l| Self::level_for(&l.levels, experience));
+        let owner = self.organizations[r].owner;
+        let pooled = self.pooled_mut(owner, &hero).expect("it leads");
+        pooled.experience = experience;
+        if let Some(level) = level.filter(|&l| l != pooled.level) {
+            pooled.level = level;
+            self.rescale_health(u);
+        }
+    }
+
+    /// The property the level the hero that's the unit at `u` has reached
+    /// gives it, if it's a hero leading a company.
+    fn hero_level_property(&self, u: usize) -> Option<&Id> {
+        let owner = self.organizations[self.units[u].organization].owner;
+        let pooled = (self.heroes(owner).iter()).find(|h| h.unit == Some(u))?;
+        let levels = self.rules.experience_levels.get(&self.units[u].template)?;
+        Some(&levels.levels.get(pooled.level)?.property)
     }
 
     /// What `feat` earns a gainer worth `gainer` against a victim worth
@@ -590,6 +649,19 @@ mod tests {
         // Nor one the side hasn't, nor one for a side with no faction.
         assert_eq!(w.check(1, &operate(2)), Err(Refused::NotYours));
         assert_eq!(w.check(2, &operate(0)), Err(Refused::NotYours));
+    }
+
+    #[test]
+    fn a_trigger_carries_out_an_operation_for_nothing() {
+        let mut w = operating(0.0);
+        let resupply = Id::from("resupply");
+        assert!(w.operate_by_trigger(1, &resupply, [4.0, 4.0]));
+        assert_eq!(w.experience(1), Some(0.0));
+        assert_eq!(w.special_op(1, 0).unwrap().charged(), 1.0);
+        assert_eq!(w.operated.len(), 1);
+        // Even for a side without it, but never one that names nothing.
+        assert!(w.operate_by_trigger(2, &resupply, [4.0, 4.0]));
+        assert!(!w.operate_by_trigger(1, &Id::from("code_breaker"), [4.0, 4.0]));
     }
 
     #[test]

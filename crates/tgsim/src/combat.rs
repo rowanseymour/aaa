@@ -131,21 +131,24 @@ fn falloff(weapon: &Weapon, d: f32) -> f32 {
 /// `[full, area]`: full within `full`, falling evenly to `edge` at `area`.
 pub(crate) fn attenuated([full, area]: [f32; 2], edge: f32, d: f32) -> f32 {
     let full = full.min(area);
-    if d <= full || area <= full {
+    // An edge factor above 1 would have damage grow outwards.
+    if d <= full || area <= full || edge >= 1.0 {
         return 1.0;
     }
     let along = (d - full) / (area - full);
     1.0 + (edge - 1.0) * along
 }
 
-/// The share of damage of `kind` that resistance takes off `target`, with
-/// what the terrain properties it holds, `ground`, add.
+/// What damage of `kind` to `target` is multiplied by for its resistance,
+/// with what the terrain properties it holds, `ground`, add: never so
+/// little that resistance turns it aside altogether.
 pub(crate) fn resistance(target: &Fighter, ground: &[&TerrainEffect], kind: &Id) -> f32 {
     let grounds = ground.iter().flat_map(|e| &e.resists);
-    target.resists.get(kind).copied().unwrap_or(0.0)
+    let resists = target.resists.get(kind).copied().unwrap_or(0.0)
         + (grounds.filter(|(k, _)| k == kind))
             .map(|(_, amount)| amount)
-            .sum::<f32>()
+            .sum::<f32>();
+    (1.0 - resists).max(MULTIPLY_FLOOR)
 }
 
 /// What a hit's main damage gets beyond its weapon's own: from what fired
@@ -200,7 +203,7 @@ pub(crate) fn damage(
     let defense = if blow.vorpal { 0.0 } else { defense.max(0.0) };
     let resist = resistance(target, ground, &d.kind);
     let amount = raised(d.amount, blow.attack);
-    ((blow.efficiency * amount * scale - defense) * (1.0 - resist)).max(1.0)
+    ((blow.efficiency * amount * scale - defense) * resist).max(1.0)
 }
 
 /// Main damage of `amount` with `attack` added: what lowers it takes it no
@@ -212,7 +215,7 @@ fn raised(amount: f32, attack: f32) -> f32 {
 /// Health additive damage `d` takes from `target` standing on `ground`:
 /// only resistance lessens it.
 pub(crate) fn added(d: &Damage, target: &Fighter, ground: &[&TerrainEffect]) -> f32 {
-    d.amount * (1.0 - resistance(target, ground, &d.kind))
+    d.amount * resistance(target, ground, &d.kind)
 }
 
 /// What `effect` does to `f`, standing on `ground`, with `scale` of falloff
@@ -231,6 +234,14 @@ fn effect_does(
         Does::Add(d) => (added(d, f, ground), 0.0, Some(d.kind.clone())),
         Does::Morale(amount) => (0.0, amount * scale, None),
         Does::Give { .. } => (0.0, 0.0, None),
+    }
+}
+
+/// The property `effect` gives what it reaches, and for how many seconds.
+fn given(effect: &WeaponHit) -> Option<(Id, f32)> {
+    match &effect.does {
+        Does::Give { property, seconds } => Some((property.clone(), *seconds)),
+        _ => None,
     }
 }
 
@@ -289,6 +300,13 @@ impl World {
         })
     }
 
+    /// [`World::soft_circles`] of what an area can catch: only things
+    /// whose flags have them `targetable`.
+    pub(crate) fn targetable_circles(&self) -> impl Iterator<Item = (Target, [f32; 2], f32)> {
+        let targetable = |&t: &Target| self.fighter(t).is_some_and(|f| f.targetable);
+        self.soft_circles(self.targets().filter(targetable))
+    }
+
     /// What the properties `t` holds add to its fighting.
     pub(crate) fn effect(&self, t: Target) -> CombatEffect {
         match t {
@@ -298,17 +316,18 @@ impl World {
     }
 
     /// What the properties the building at `b` holds add to its fighting:
-    /// its template's own, its side's technologies on its kind and those
-    /// it holds for a time.
+    /// its template's own, its side's technologies on its kind, those it
+    /// holds for a time and, unpacked from a regiment, the regiment's level.
     pub(crate) fn building_boost(&self, b: usize) -> CombatEffect {
         let building = &self.buildings[b];
         let on = [crate::targets::Thing::Building(b)];
+        let level = building.unpacked_from.and_then(|r| self.level_property(r));
         self.held_effect(
             building.owner,
             &building.template,
             &building.properties,
             &on,
-            [],
+            level,
         )
     }
 
@@ -419,6 +438,14 @@ impl World {
                 [0, 1].map(|i| (u.position[i] - u.previous[i]) / TICK)
             }
             Target::Building(_) => [0.0; 2],
+        }
+    }
+
+    /// How fast a target is going at the moment.
+    fn moving_at(&self, t: Target) -> f32 {
+        match t {
+            Target::Unit(u) => self.units[u].speed,
+            Target::Building(_) => 0.0,
         }
     }
 
@@ -756,9 +783,9 @@ impl World {
 
     /// The projectile `s`, of player `by`, fires with its weapon `w` at
     /// `aimed`: flying for its life if it has one, else from `s` to where it
-    /// aims at its speed, and aimed ahead of a moving target by as far as
-    /// it moves in that time. Heights aren't simulated, so distances are
-    /// across the ground.
+    /// aims at its speed, or a bomb at the speed of what drops it, and
+    /// aimed ahead of a moving target by as far as it moves in that time.
+    /// Heights aren't simulated, so distances are across the ground.
     fn launch(
         &self,
         s: Target,
@@ -769,9 +796,13 @@ impl World {
         aimed: Aimed,
     ) -> Projectile {
         let aim = self.aimed_point(aimed);
-        let seconds = match (flight.life > 0.0, flight.speed > 0.0) {
+        let speed = match flight.kind {
+            tgmap::FlightKind::Bomb => self.moving_at(s),
+            _ => flight.speed,
+        };
+        let seconds = match (flight.life > 0.0, speed > 0.0) {
             (true, _) => flight.life,
-            (false, true) => distance(self.position(s), aim) / flight.speed,
+            (false, true) => distance(self.position(s), aim) / speed,
             (false, false) => 0.0,
         };
         let velocity = aimed.thing().map_or([0.0; 2], |t| self.velocity(t));
@@ -1208,29 +1239,20 @@ impl World {
     /// square beside a rectangle does, else the smaller, or `t` if they're
     /// as big.
     pub(crate) fn gap(&self, s: Target, t: Target) -> Option<f32> {
-        let (from, to) = (self.outline(s), self.outline(t));
-        // A rectangle before a square before the rest, then the bigger.
-        let rank = |of: Target, o: &Obstacle| {
-            let square = self.fighter(of).is_some_and(|f| f.target_square);
-            match o.shape {
-                Shape::Rect { .. } if square => 1,
-                Shape::Rect { .. } => 2,
-                _ => 0,
-            }
-        };
-        let (kept, other) = match (rank(s, &from), rank(t, &to)) {
-            (0, 0) => {
-                let apart = distance(from.position, to.position);
-                return Some(apart - bounding_radius(from.shape) - bounding_radius(to.shape));
-            }
-            (a, b) if a < b => (to, from),
-            (a, b) if a == b && bounding_radius(to.shape) > bounding_radius(from.shape) => {
-                (to, from)
-            }
-            _ => (from, to),
-        };
-        let apart = kept.distance(other.position);
-        (apart > 0.0).then(|| apart - bounding_radius(other.shape))
+        gap_between(self.ranged_outline(s), self.ranged_outline(t))
+    }
+
+    /// As [`gap`](Self::gap), from `s` to the spot `at` on the ground.
+    pub(crate) fn gap_to_spot(&self, s: Target, at: [f32; 2]) -> Option<f32> {
+        let spot = Obstacle::new(at, [0.0, -1.0], Shape::Point);
+        gap_between(self.ranged_outline(s), (spot, false))
+    }
+
+    /// `t`'s [`outline`](Self::outline), and whether its target shape is
+    /// a square.
+    fn ranged_outline(&self, t: Target) -> (Obstacle, bool) {
+        let square = self.fighter(t).is_some_and(|f| f.target_square);
+        (self.outline(t), square)
     }
 
     /// Whether `weapon` fires on what `t` is, wherever it stands.
@@ -1267,6 +1289,7 @@ impl World {
             hits.push(Hit {
                 morale,
                 on_user: true,
+                gives: given(h),
                 ..Hit::strike(from, amount, by, kind)
             });
         }
@@ -1297,7 +1320,7 @@ impl World {
             }
         } else {
             let fits = |target| self.reaches(user, &weapon.targets, target);
-            let things = self.soft_circles(self.targets());
+            let things = self.targetable_circles();
             let caught = caught(at, weapon.area, weapon.max_targets, things, fits);
             reached.extend(caught.into_iter().map(|(t, d)| (t, falloff(weapon, d))));
         }
@@ -1319,15 +1342,11 @@ impl World {
                 }
                 struck = true;
                 let (amount, morale, kind) = effect_does(h, f, &ground, scale, blow);
-                let gives = match &h.does {
-                    Does::Give { property, seconds } => Some((property.clone(), *seconds)),
-                    _ => None,
-                };
                 hits.push(Hit {
                     from: Some(from),
                     bombard,
                     morale,
-                    gives,
+                    gives: given(h),
                     ..Hit::strike(target, amount, by, kind)
                 });
             }
@@ -1341,6 +1360,31 @@ impl World {
             }
         }
     }
+}
+
+/// How far apart two outlines are, edge to edge, each with whether it's a
+/// square; `None` where one stands on the other.
+fn gap_between(
+    (from, from_square): (Obstacle, bool),
+    (to, to_square): (Obstacle, bool),
+) -> Option<f32> {
+    // A rectangle before a square before the rest, then the bigger.
+    let rank = |o: &Obstacle, square: bool| match o.shape {
+        Shape::Rect { .. } if square => 1,
+        Shape::Rect { .. } => 2,
+        _ => 0,
+    };
+    let (kept, other) = match (rank(&from, from_square), rank(&to, to_square)) {
+        (0, 0) => {
+            let apart = distance(from.position, to.position);
+            return Some(apart - bounding_radius(from.shape) - bounding_radius(to.shape));
+        }
+        (a, b) if a < b => (to, from),
+        (a, b) if a == b && bounding_radius(to.shape) > bounding_radius(from.shape) => (to, from),
+        _ => (from, to),
+    };
+    let apart = kept.distance(other.position);
+    (apart > 0.0).then(|| apart - bounding_radius(other.shape))
 }
 
 #[cfg(test)]
@@ -1480,6 +1524,32 @@ mod tests {
         run(&mut w, 0.6);
         assert_eq!(w.units[0].health, 70.0);
         assert_eq!(w.landings.len(), 2);
+    }
+
+    #[test]
+    fn bombs_fall_at_the_speed_of_what_drops_them() {
+        let flight = tgmap::Flight {
+            kind: tgmap::FlightKind::Bomb,
+            speed: 25.0,
+            life: 0.0,
+        };
+        let bomb = Weapon {
+            flight: Some(flight),
+            ..rifle(12.0, 30.0)
+        };
+        let mut w = battle(&[1, 2], vec![soldier(vec![bomb.clone()])], at_war());
+        // 10 to the spot at 5 a second, not the bomb's own 25.
+        w.units[0].speed = 5.0;
+        let aimed = Aimed::Ground([10.0, 20.0]);
+        let dropped = w.launch(Target::Unit(0), 1, 0, &bomb, flight, aimed);
+        assert_eq!(dropped.lands, w.ticks + ticks_in(2.0));
+        // A shell flies at its own speed, whatever its firer's.
+        let shell = tgmap::Flight {
+            kind: tgmap::FlightKind::Lob,
+            ..flight
+        };
+        let fired = w.launch(Target::Unit(0), 1, 0, &bomb, shell, aimed);
+        assert_eq!(fired.lands, w.ticks + ticks_in(0.4));
     }
 
     #[test]
@@ -2103,6 +2173,18 @@ mod tests {
     }
 
     #[test]
+    fn ranges_to_the_ground_run_from_the_firers_edge() {
+        // A house 6 square, a spot 12 from its middle.
+        let mut w = siege(&[building(20, 2, [10.0, 25.0])]);
+        let (s, b) = (Target::Unit(0), Target::Building(0));
+        assert_eq!(w.gap_to_spot(b, [10.0, 37.0]), Some(9.0));
+        assert_eq!(w.gap_to_spot(b, [10.0, 26.0]), None);
+        assert_eq!(w.gap_to_spot(s, [10.0, 22.0]), Some(12.0));
+        w.units[0].fighter.as_mut().unwrap().target = Shape::Circle { radius: 1.5 };
+        assert_eq!(w.gap_to_spot(s, [10.0, 22.0]), Some(10.5));
+    }
+
+    #[test]
     fn area_shots_hit_no_more_than_their_most_the_nearest_first() {
         let shell = Weapon {
             area: 6.0,
@@ -2502,5 +2584,103 @@ mod tests {
         w.strike(&shell, at, Some(t), (s, 1), false, &mut hits);
         let done: Vec<(f32, f32)> = hits.iter().map(|h| (h.amount, h.morale)).collect();
         assert_eq!(done, [(50.0, 0.0), (40.0, 0.0), (0.0, 1.0)]);
+    }
+
+    #[test]
+    fn an_edge_factor_above_one_is_no_falloff() {
+        let shell = Weapon {
+            area: 6.0,
+            full_within: 2.0,
+            edge_damage: 1.5,
+            ..rifle(30.0, 40.0)
+        };
+        assert_eq!(falloff(&shell, 4.0), 1.0);
+        assert_eq!(falloff(&shell, 6.0), 1.0);
+    }
+
+    #[test]
+    fn resistance_always_lets_a_twentieth_through() {
+        let mut tank = soldier(Vec::new());
+        tank.resists = [(Id::from("gunfire"), 0.98), (Id::from("explosive"), 1.2)].into();
+        let main = damage(&of("gunfire", 100.0), &tank, &[], 1.0, Blow::default());
+        assert!((main - 5.0).abs() < 1e-4);
+        assert!((added(&of("explosive", 100.0), &tank, &[]) - 5.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_property_held_more_than_one_way_resists_once() {
+        let mut w = battle(
+            &[1, 2],
+            vec![soldier(Vec::new()), soldier(Vec::new())],
+            at_war(),
+        );
+        let walls = CombatEffect {
+            resists: vec![(Id::from("gunfire"), 0.4)],
+            ..Default::default()
+        };
+        w.rules.combat_effects.insert("walls".into(), walls.clone());
+        w.rules.combat_effects.insert("sandbags".into(), walls);
+        // Its template's own copy is in its fighter already.
+        w.rules.kinds.insert("soldier".into(), kind(&["walls"]));
+        w.units[1].fighter.as_mut().unwrap().resists = [(Id::from("gunfire"), 0.4)].into();
+        let held = |property: &str| crate::Held {
+            property: Id::from(property),
+            until: u64::MAX,
+            by: None,
+        };
+        w.units[1].properties.push(held("walls"));
+        let hit = |w: &World| {
+            let t = Target::Unit(1);
+            let shelter = w.shelter(t);
+            let ground = w.protection(t, &shelter);
+            let f = w.fighter(t).unwrap();
+            damage(&of("gunfire", 100.0), f, &ground, 1.0, Blow::default())
+        };
+        assert!((hit(&w) - 60.0).abs() < 1e-4);
+        // Its regiment's copy too, and a different property adds up.
+        w.organizations[1].properties.push(held("walls"));
+        assert!((hit(&w) - 60.0).abs() < 1e-4);
+        w.units[1].properties.push(held("sandbags"));
+        assert!((hit(&w) - 20.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn area_shots_pass_over_what_isnt_targetable() {
+        let mut shell = rifle(12.0, 40.0);
+        shell.targets = Default::default();
+        shell.area = 4.0;
+        let mut w = battle(
+            &[1, 2, 2],
+            vec![soldier(vec![]), soldier(vec![]), soldier(vec![])],
+            at_war(),
+        );
+        w.units[2].position = [11.0, 20.0];
+        w.units[2].fighter.as_mut().unwrap().targetable = false;
+        let (s, t) = (Target::Unit(0), Target::Unit(1));
+        let mut hits = Vec::new();
+        w.strike(&shell, w.position(t), Some(t), (s, 1), false, &mut hits);
+        let hit: Vec<Target> = hits.iter().map(|h| h.target).collect();
+        assert_eq!(hit, [Target::Unit(1)]);
+    }
+
+    #[test]
+    fn a_property_given_the_user_reaches_it() {
+        let mut charge = rifle(1.0, 20.0);
+        let rush = Does::Give {
+            property: Id::from("rush"),
+            seconds: 5.0,
+        };
+        charge.hits.push(hit("self", true, rush));
+        let (mut w, _) = used(charge.clone(), &["infantry"]);
+        let mut hits = Vec::new();
+        w.use_on_user(&charge, (Target::Unit(0), 1), &mut hits);
+        w.land_all(hits, &mut Vec::new());
+        let holds = |u: usize| {
+            w.units[u]
+                .properties
+                .iter()
+                .any(|h| h.property.as_str() == "rush")
+        };
+        assert!(holds(0) && !holds(1));
     }
 }

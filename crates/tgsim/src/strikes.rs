@@ -141,7 +141,7 @@ impl World {
     /// hit.
     fn blast(&self, player: u32, strike: &Strike, at: [f32; 2], hits: &mut Vec<Hit>) -> Vec<usize> {
         let mut units = Vec::new();
-        let things = self.soft_circles(self.targets());
+        let things = self.targetable_circles();
         let fits = |t| self.strikes(player, &strike.targets, t);
         for (target, d) in caught(at, strike.area, 0, things, fits) {
             let f = self.fighter(target).expect("targets can fight");
@@ -394,6 +394,16 @@ mod tests {
         assert_eq!(afflicted(&w), 0);
         // What it had left of 10 seconds of 15, less its fifth.
         assert!(health - w.units[1].health <= 120.0 && health > w.units[1].health);
+    }
+
+    #[test]
+    fn a_strike_passes_over_what_isnt_targetable() {
+        let mut w = bombing();
+        w.units[1].fighter.as_mut().unwrap().targetable = false;
+        w.apply(1, bomb([10.0, 20.0], None)).unwrap();
+        run(&mut w, 3.1);
+        let health: Vec<f32> = w.units.iter().map(|u| u.health).collect();
+        assert_eq!(health, [750.0, 1000.0, 750.0]);
     }
 
     #[test]
