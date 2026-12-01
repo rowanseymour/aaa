@@ -496,9 +496,12 @@ fn play(
         if heard <= 0.0 {
             continue;
         }
+        // Always at its limit, with no copy to take the place of.
+        if audio.limit == 0 {
+            continue;
+        }
         let plays = counts.entry(request.audio.clone()).or_default();
-        // Nothing to cut while none plays, whatever the limit.
-        if !plays.is_empty() && plays.len() >= audio.limit as usize {
+        if plays.len() >= audio.limit as usize {
             // The interface's own cut off its oldest, as the game's
             // interface audio template has them do.
             if !audio.control.interrupt && request.owner.is_some() {
@@ -755,7 +758,7 @@ mod tests {
     }
 
     #[test]
-    fn audio_limited_to_none_still_plays() {
+    fn audio_limited_to_none_never_plays() {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, SoundPlugin))
             .init_resource::<Assets<AudioSource>>()
@@ -772,7 +775,7 @@ mod tests {
         sounds.interface(app.world().resource::<Time>(), "click");
         app.insert_resource(sounds).update();
         let world = app.world_mut();
-        assert_eq!(world.query::<&AudioPlayer>().iter(world).count(), 1);
+        assert_eq!(world.query::<&AudioPlayer>().iter(world).count(), 0);
     }
 
     #[test]
