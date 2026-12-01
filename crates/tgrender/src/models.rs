@@ -218,6 +218,63 @@ pub(crate) enum Meshes {
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Footprint(pub Vec2);
 
+/// How a model's root is tested for being on screen, which its particle
+/// systems run only while they are
+/// ([models](../../../docs/spec/models.toml#on-screen-test)). Roots without
+/// one, such as temporary effects', always count as on screen.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+#[require(OnScreen)]
+pub enum ScreenTest {
+    /// By a sphere of this radius about its root.
+    Sphere(f32),
+    /// With another root, such as the thing an effect is attached to.
+    As(Entity),
+}
+
+/// Whether a root with a [`ScreenTest`] was on screen this frame.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct OnScreen(pub bool);
+
+impl Default for OnScreen {
+    fn default() -> Self {
+        OnScreen(true)
+    }
+}
+
+/// Tests each root with a [`ScreenTest`] against the view volume of the
+/// match's camera. With no such camera, as in the editor, all are on
+/// screen.
+pub fn judge_on_screen(
+    cameras: Query<(&Camera, &bevy::camera::primitives::Frustum), With<crate::camera::RtsCamera>>,
+    mut roots: Query<(Entity, &ScreenTest, &GlobalTransform, &mut OnScreen)>,
+) {
+    let frustum = cameras.iter().find(|(c, _)| c.is_active).map(|(_, f)| f);
+    let mut followers = Vec::new();
+    for (e, test, global, mut on) in &mut roots {
+        let seen = match (test, frustum) {
+            (ScreenTest::Sphere(radius), Some(f)) => {
+                let sphere = bevy::camera::primitives::Sphere {
+                    center: global.translation().into(),
+                    radius: *radius,
+                };
+                f.intersects_sphere(&sphere, true)
+            }
+            (ScreenTest::As(other), Some(_)) => {
+                followers.push((e, *other));
+                continue;
+            }
+            (_, None) => true,
+        };
+        on.set_if_neq(OnScreen(seen));
+    }
+    for (e, other) in followers {
+        let seen = roots.get(other).map_or(true, |(_, _, _, on)| on.0);
+        if let Ok((_, _, _, mut on)) = roots.get_mut(e) {
+            on.set_if_neq(OnScreen(seen));
+        }
+    }
+}
+
 /// What a model's controllers do to one of its meshes.
 pub struct Animation {
     /// The animated objects above the mesh, or the mesh itself, from the
@@ -738,6 +795,21 @@ impl Models {
         Some([extent.low, extent.high])
     }
 
+    /// How far the model at `path` reaches from its origin; 0 if it can't
+    /// be read or has no meshes.
+    pub fn radius(&mut self, path: &str) -> f32 {
+        let extent = self.measures(path).and_then(|m| m.extent);
+        extent.map_or(0.0, |e| e.furthest)
+    }
+
+    /// How a thing drawn with the model at `path`, at `scale`, is tested
+    /// for being on screen: by the larger of its radius and its height.
+    fn screen_test(&mut self, path: &str, scale: f32) -> ScreenTest {
+        let extent = self.measures(path).and_then(|m| m.extent);
+        let size = extent.map_or(0.0, |e| e.furthest.max(e.height()));
+        ScreenTest::Sphere(size * scale)
+    }
+
     /// How the effect model at `path` plays; `None` if it can't be read or
     /// doesn't animate.
     pub fn effect_timing(&mut self, path: &str) -> Option<EffectTiming> {
@@ -895,7 +967,10 @@ impl Models {
         if !matches!(model.meshes, Meshes::Rig(_)) {
             return None;
         }
-        let root = commands.spawn(root(path, placed(thing, &view))).id();
+        let test = self.screen_test(&path, view.scale * thing.scale);
+        let root = commands
+            .spawn((root(&path, placed(thing, &view)), test))
+            .id();
         let paint = self.owners_paint(Some(owner));
         self.spawn_meshes(commands, assets, root, model, paint, into);
         Some(root)
@@ -972,13 +1047,15 @@ impl Models {
         view: &View,
         moving: Option<&tgdata::Animation>,
     ) -> Option<Entity> {
-        let model = variation(thing, view)?;
-        let model = self.model(assets, model, view, Plays::unit(view, moving))?;
+        let path = variation(thing, view)?;
+        let model = self.model(assets, path, view, Plays::unit(view, moving))?;
         let paint = self.owners_paint(owner);
+        let test = self.screen_test(path, view.scale * thing.scale);
         let mut root = commands.spawn((
             root(thing.template.clone(), placed(thing, view)),
             MapObject(thing.clone()),
             ModelClock::default(),
+            test,
         ));
         if let Some(size) = model.selection {
             root.insert(Footprint(size * view.scale * thing.scale));
@@ -1499,6 +1576,40 @@ fn idle_in(list: &[tgdata::Animation]) -> Option<&tgdata::Animation> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn roots_are_on_screen_while_their_sphere_reaches_the_view() {
+        let mut world = World::new();
+        // Looking down -z at a box 2 across, from 0.1 to 10 away.
+        let clip = bevy::camera::CameraProjection::get_clip_from_view(
+            &bevy::camera::OrthographicProjection {
+                near: 0.1,
+                far: 10.0,
+                ..bevy::camera::OrthographicProjection::default_3d()
+            },
+        );
+        let frustum = bevy::camera::primitives::Frustum(
+            bevy::shape::ViewFrustum::from_clip_from_world(&clip),
+        );
+        world.spawn((
+            Camera::default(),
+            frustum,
+            crate::camera::RtsCamera::new(Vec3::ZERO),
+        ));
+        let at = |x: f32| GlobalTransform::from_translation(Vec3::new(x, 0.0, -5.0));
+        let inside = world.spawn((ScreenTest::Sphere(0.5), at(0.0))).id();
+        let reaching = world.spawn((ScreenTest::Sphere(0.5), at(1.4))).id();
+        let beyond = world.spawn((ScreenTest::Sphere(0.5), at(1.6))).id();
+        let on_it = world.spawn((ScreenTest::As(beyond), at(0.0))).id();
+        let untested = world.spawn(at(5.0)).id();
+        world.run_system_cached(judge_on_screen).unwrap();
+        let on = |e| world.get::<OnScreen>(e).map(|o| o.0);
+        assert_eq!(on(inside), Some(true));
+        assert_eq!(on(reaching), Some(true));
+        assert_eq!(on(beyond), Some(false));
+        assert_eq!(on(on_it), Some(false));
+        assert_eq!(on(untested), None);
+    }
 
     fn linear(keys: &[(f32, f32)]) -> Keys<f32> {
         Keys {

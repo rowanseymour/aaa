@@ -1,6 +1,6 @@
 //! Particle systems playing: their particles born, moved and dying.
 
-use crate::models::{Animated, MaterialStores};
+use crate::models::{Animated, MaterialStores, OnScreen};
 use crate::space::{bevy_transform, in_world};
 use bevy::math::Affine3A;
 use bevy::prelude::*;
@@ -53,7 +53,7 @@ pub(crate) fn spawn(
 #[derive(Component)]
 pub struct Particles {
     pub(super) system: Arc<System>,
-    /// Its model's root, whose meshes say whether it's on screen.
+    /// Its model's root, which says whether it's on screen.
     root: Entity,
     anchors: Vec<Entity>,
     pub(super) state: State,
@@ -257,6 +257,18 @@ impl System {
             p.new = false;
             p.left = None;
         }
+        // Back from off screen, the emitters bear first, and what they bear
+        // goes through the modifiers over the whole step like the rest.
+        if back {
+            for step in &self.steps {
+                if let StepKind::Emit(e) = &step.kind {
+                    self.emit(e, state, space, dt, back);
+                }
+            }
+            for p in &mut state.particles {
+                p.new = false;
+            }
+        }
         for step in &self.steps {
             // An emitter switched off still emits: its own keys decide.
             let on = match (&step.active, &step.kind) {
@@ -277,6 +289,7 @@ impl System {
                     }
                     state.particles.retain(|p| p.age <= p.life);
                 }
+                StepKind::Emit(_) if back => {}
                 StepKind::Emit(e) => self.emit(e, state, space, dt, back),
                 StepKind::Gravity {
                     anchor,
@@ -397,9 +410,8 @@ impl System {
         state.played = true;
     }
 
-    /// Bears the particles owed over the last `dt` seconds. `back` from off
-    /// screen, they're those due over the emitter's keys alone, and each is
-    /// aged by all of `dt` too
+    /// Bears the particles owed over the last `dt` seconds; `back` from off
+    /// screen, only those due over the emitter's keys
     /// ([particles](../../../../docs/spec/particles.toml#back-on-screen)).
     fn emit(&self, e: &Emitter, state: &mut State, space: &Space, dt: f32, back: bool) {
         let (t, phase) = (state.time, state.phase);
@@ -466,11 +478,8 @@ impl System {
             // The k-th of those owed, last born youngest.
             let age = (state.owed + (due - 1.0 - k as f32)) / rate + since;
             let mut p = birth(&settings, &e.shape, space, &mut state.rng);
+            p.age = age;
             p.position += p.velocity * age;
-            p.age = age + if back { dt } else { 0.0 };
-            if p.age > p.life {
-                continue;
-            }
             p.id = state.born;
             state.born = state.born.wrapping_add(1);
             state.particles.push(p);
@@ -811,56 +820,18 @@ impl Rng {
     }
 }
 
-/// What [`play`] reads of a model's entities to tell if it's on screen.
-type ModelPart = (
-    Option<&'static ViewVisibility>,
-    Has<Mesh3d>,
-    Option<&'static Children>,
-);
-
-/// Whether any of the meshes under `root` was in a camera's view last
-/// frame, skipping mesh particles' copies; `None` if it has none.
-fn seen(root: Entity, parts: &Query<ModelPart, Without<MeshCopy>>) -> Option<bool> {
-    let mut meshes = false;
-    let mut next = vec![root];
-    while let Some(e) = next.pop() {
-        let Ok((visibility, mesh, children)) = parts.get(e) else {
-            continue;
-        };
-        if mesh {
-            if visibility.is_some_and(|v| v.get()) {
-                return Some(true);
-            }
-            meshes = true;
-        }
-        next.extend(children.into_iter().flatten());
-    }
-    meshes.then_some(false)
-}
-
 /// Plays every particle system whose model is on screen
-/// ([models](../../../../docs/spec/models.toml#models-off-screen)): one
-/// with meshes while any of them is in view, one without while its anchor
-/// is. Those off screen keep the time they miss for when they're back.
-/// Runs once transforms are propagated, so it sees where the anchors are
-/// this frame, but before what's in view is worked out, so it goes by the
-/// last frame's.
+/// ([particles](../../../../docs/spec/particles.toml#back-on-screen)), as
+/// [`crate::models::judge_on_screen`] found this frame. Those off screen
+/// keep the time they miss for when they're back. Runs once transforms are
+/// propagated, so it sees where the anchors are this frame.
 pub fn play(
     time: Res<Time>,
     real: Res<Time<Real>>,
     mut systems: Query<(&mut Particles, &GlobalTransform), Without<ParticleMesh>>,
     anchors: Query<&GlobalTransform, Without<ParticleMesh>>,
-    parts: Query<ModelPart, Without<MeshCopy>>,
-    cameras: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
+    roots: Query<&OnScreen>,
 ) {
-    let cameras: Vec<_> = cameras.iter().filter(|(c, _)| c.is_active).collect();
-    let in_view = |at: Vec3| {
-        cameras.iter().any(|(c, g)| {
-            c.world_to_ndc(g, at).is_some_and(|ndc| {
-                ndc.x.abs() <= 1.0 && ndc.y.abs() <= 1.0 && (0.0..=1.0).contains(&ndc.z)
-            })
-        })
-    };
     for (mut particles, own) in &mut systems {
         let particles = &mut *particles;
         let dt = match particles.real {
@@ -870,10 +841,7 @@ pub fn play(
         if dt <= 0.0 {
             continue;
         }
-        // With no camera, as in tests, everything plays.
-        let on_screen = cameras.is_empty()
-            || seen(particles.root, &parts).unwrap_or_else(|| in_view(own.translation()));
-        if !on_screen {
+        if roots.get(particles.root).is_ok_and(|on| !on.0) {
             particles.state.missed += dt * particles.rate * particles.system.clock;
             continue;
         }
@@ -1024,7 +992,7 @@ mod tests {
     }
 
     #[test]
-    fn back_on_screen_everything_is_aged_by_the_time_away() {
+    fn back_on_screen_everything_is_aged_and_moved_by_the_time_away() {
         let s = |life| {
             system(vec![
                 StepKind::Age,
@@ -1041,6 +1009,11 @@ mod tests {
         for old in &before.particles {
             let now = after.particles.iter().find(|p| p.id == old.id).unwrap();
             assert!((now.age - old.age - 1.6).abs() < 1e-4);
+        }
+        // And moved over all of it, those born that frame too: from the
+        // box's floor, up at 2 a second.
+        for p in after.particles.iter().filter(|p| p.id >= before.born) {
+            assert!(p.position.y >= -1.0 + 2.0 * 1.6 - 1e-4);
         }
         // Any that lives less than the time away dies at once, the new
         // ones too.
