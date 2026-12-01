@@ -345,7 +345,8 @@ pub(super) fn play(
         if lasts.is_none() {
             let test = match attach {
                 Some((anchor, _)) => ScreenTest::As(anchor),
-                None => ScreenTest::Sphere(drawn.0.radius(path) * transform.scale.x),
+                // Its model's radius as is, whatever size it's drawn.
+                None => ScreenTest::Sphere(drawn.0.radius(path)),
             };
             commands.entity(e).insert(test);
         }

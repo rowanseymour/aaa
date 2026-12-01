@@ -795,19 +795,20 @@ impl Models {
         Some([extent.low, extent.high])
     }
 
-    /// How far the model at `path` reaches from its origin; 0 if it can't
-    /// be read or has no meshes.
+    /// The radius of the model at `path`
+    /// ([models](../../../docs/spec/models.toml#model-radius)); 1 if it
+    /// can't be read.
     pub fn radius(&mut self, path: &str) -> f32 {
-        let extent = self.measures(path).and_then(|m| m.extent);
-        extent.map_or(0.0, |e| e.furthest)
+        self.measures(path).map_or(1.0, |m| m.radius)
     }
 
     /// How a thing drawn with the model at `path`, at `scale`, is tested
     /// for being on screen: by the larger of its radius and its height.
     fn screen_test(&mut self, path: &str, scale: f32) -> ScreenTest {
-        let extent = self.measures(path).and_then(|m| m.extent);
-        let size = extent.map_or(0.0, |e| e.furthest.max(e.height()));
-        ScreenTest::Sphere(size * scale)
+        let measures = self.measures(path);
+        let radius = measures.as_ref().map_or(1.0, |m| m.radius);
+        let height = (measures.and_then(|m| m.extent)).map_or(0.0, |e| e.height());
+        ScreenTest::Sphere(radius.max(height) * scale)
     }
 
     /// How the effect model at `path` plays; `None` if it can't be read or
