@@ -1154,20 +1154,13 @@ impl World {
             if !ready {
                 continue;
             }
-            // One it's been told to use has the turret meanwhile, so
-            // the weapon on it neither aims nor takes a target.
-            if let Target::Building(b) = s
-                && weapon.aimed_by.is_some()
-                && self.told_turret(b) == weapon.aimed_by
-            {
-                continue;
-            }
             v.aimed[w] = self.aim(s, weapon, v.aimed[w]);
             let Some(t) = v.aimed[w] else {
                 continue;
             };
             v.target = Some(t);
-            // A turret must point at its target first.
+            // A turret must point at its target first. A told use on the
+            // same turret pulls it too, neither waiting for the other.
             if let Some(i) = weapon.aimed_by {
                 let turret = &fighter.turrets[i];
                 v.turrets[i].idle = 0.0;

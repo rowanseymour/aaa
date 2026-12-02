@@ -178,12 +178,6 @@ impl World {
         fired_ago.is_infinite() || recharged(fired_ago, self.fire_rate(s), weapon.recharge)
     }
 
-    /// The turret of building `b` a use it's been told to make holds.
-    pub(crate) fn told_turret(&self, b: usize) -> Option<usize> {
-        let told = self.told.iter().find(|x| x.by == Target::Building(b))?;
-        self.buildings[b].fighter.weapons[told.weapon].aimed_by
-    }
-
     /// Carries on with each use things have been told to make: turning a
     /// turret, or a unit without one, to the target, then the one shot,
     /// as [`World::shot_at`] finds it can go off. A turret stops turning
