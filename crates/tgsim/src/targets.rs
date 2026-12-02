@@ -224,6 +224,19 @@ impl World {
         }
     }
 
+    /// The regiment the unit at `u`, standing alone, was ordered to attack
+    /// as a whole, which is never its `target` and which its shots go at
+    /// the position of.
+    pub fn regiment_attacked(&self, u: usize) -> Option<usize> {
+        self.ordered_regiment(self.units[u].organization)
+    }
+
+    /// Whether the regiment `e` as a whole is what `targets` asks for, as
+    /// `s` sees it.
+    pub fn matches_regiment(&self, s: Target, targets: &Targets, e: usize) -> bool {
+        self.reaches(self.user(s), targets, Thing::Organization(e))
+    }
+
     /// The property of the slot the unit at `u` fills in its regiment,
     /// such as `captain`.
     pub(crate) fn slot_property(&self, u: usize) -> Option<&Id> {

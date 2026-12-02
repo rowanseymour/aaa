@@ -77,7 +77,7 @@ struct Play {
     cue: VfxCue,
     source: Source,
     /// What the event was aimed at, if anything.
-    target: Option<Target>,
+    target: Option<Aim>,
     /// The sim tick it happened on.
     tick: u64,
     /// For a projectile, where it landed; for a special operation, its
@@ -101,6 +101,17 @@ enum Source {
     Scenery(Entity),
     /// A special operation, on the ground at its centre.
     Operation,
+}
+
+/// What an event was aimed at.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Aim {
+    Thing(Target),
+    /// A regiment as a whole, by index, at its position as it was aimed
+    /// at.
+    Regiment(usize, [f32; 2]),
+    /// A spot on the ground.
+    Ground([f32; 2]),
 }
 
 /// Something an effect plays on.
@@ -277,7 +288,7 @@ impl Effects {
         self.rng.next()
     }
 
-    fn queue(&mut self, when: When, cues: &[VfxCue], source: Source, target: Option<Target>) {
+    fn queue(&mut self, when: When, cues: &[VfxCue], source: Source, target: Option<Aim>) {
         self.queue_holding(when, cues, source, target, None);
     }
 
@@ -286,7 +297,7 @@ impl Effects {
         when: When,
         cues: &[VfxCue],
         source: Source,
-        target: Option<Target>,
+        target: Option<Aim>,
         holding: Option<&Id>,
     ) {
         for cue in cues {
@@ -313,14 +324,15 @@ impl Effects {
             weapon: Some(landing.weapon),
             landed: Some(landing.at),
         };
-        let target = landing.target;
+        // One fired at no thing was fired at the spot it lands on.
+        let target = Some(landing.target.map_or(Aim::Ground(landing.at), Aim::Thing));
         let landed = (weapon.projectile.as_ref())
             .and_then(|p| self.objects.get(p))
             .map(|o| o.destroyed.clone())
             .unwrap_or_default();
         self.queue(when, &landed, Source::Projectile(landing.from), target);
         // A landing on the ground has no target to play them on.
-        if target.is_none() {
+        if landing.target.is_none() {
             return;
         }
         let per_target = weapon.effects.per_target.clone();
@@ -476,7 +488,7 @@ impl Effects {
         let source = Source::Thing(me);
         for p in now.held.iter().filter(|p| !seen.held.contains(p)) {
             let cues = self.properties.get(p).cloned().unwrap_or_default();
-            self.queue_holding(at, &cues, source, Some(me), Some(p));
+            self.queue_holding(at, &cues, source, Some(Aim::Thing(me)), Some(p));
         }
         for p in seen.held.iter().filter(|p| !now.held.contains(p)) {
             // What hasn't started yet never will.
@@ -489,7 +501,7 @@ impl Effects {
                     ..c.clone()
                 })
                 .collect();
-            self.queue_holding(at, &stops, source, Some(me), Some(p));
+            self.queue_holding(at, &stops, source, Some(Aim::Thing(me)), Some(p));
         }
         seen.held = now.held;
         seen.shot = now.shot;
@@ -1042,7 +1054,7 @@ mod tests {
                 health: 1.0,
                 shot: Some((tick, 0)),
                 weapon: Some(weapon),
-                target: Some(Target::Unit(1)),
+                target: Some(Aim::Thing(Target::Unit(1))),
                 finished: false,
                 site: false,
                 held: Vec::new(),
@@ -1173,8 +1185,13 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let held = Some(radiation.clone());
-        let start = ("sparks".to_string(), false, Some(me), held.clone());
-        let stop = ("sparks".to_string(), true, Some(me), held);
+        let start = (
+            "sparks".to_string(),
+            false,
+            Some(Aim::Thing(me)),
+            held.clone(),
+        );
+        let stop = ("sparks".to_string(), true, Some(Aim::Thing(me)), held);
         assert_eq!(
             witness(&mut effects, vec![radiation.clone()]),
             std::slice::from_ref(&start)
@@ -1251,6 +1268,82 @@ mod tests {
         // A tall ship's on a low jeep, on the jeep's top.
         assert_eq!(hit_height(0.65, Some([0.0, 20.0]), [0.0, 1.5]), 1.5);
         assert!((hit_height(0.5, None, [0.0, 4.0]) - 2.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn target_effects_of_a_shot_at_the_ground_play_only_on_the_ground() {
+        let spot = Aim::Ground([5.0, 6.0]);
+        let on = |at: &str| on_target(at, spot);
+        assert_eq!(on("TARGET_GROUND"), Some(OnTarget::Ground([5.0, 6.0])));
+        assert_eq!(on("TARGET_THING"), None);
+        assert_eq!(on("TARGET_HIT_POSITION"), None);
+    }
+
+    #[test]
+    fn target_effects_of_a_shot_at_a_whole_regiment_play_on_the_ground_at_it() {
+        let regiment = Aim::Regiment(3, [7.0, 8.0]);
+        let on = |at: &str| on_target(at, regiment);
+        assert_eq!(on("TARGET_THING"), Some(OnTarget::Ground([7.0, 8.0])));
+        assert_eq!(on("TARGET_GROUND"), Some(OnTarget::Ground([7.0, 8.0])));
+        assert_eq!(on("TARGET_HIT_POSITION"), None);
+    }
+
+    #[test]
+    fn target_effects_of_a_shot_at_a_thing_play_on_it() {
+        let tank = Target::Unit(2);
+        for at in ["TARGET_THING", "TARGET_GROUND", "TARGET_HIT_POSITION"] {
+            assert_eq!(on_target(at, Aim::Thing(tank)), Some(OnTarget::Thing(tank)));
+        }
+    }
+
+    #[test]
+    fn shots_queue_their_effects_on_what_they_were_aimed_at() {
+        let mut effects = effects(HashMap::new());
+        let mut weapon_effects = tgdata::WeaponEffects::default();
+        weapon_effects.shot.push(cue("impact"));
+        let rifle = gun(weapon_effects.clone(), false);
+        let me = Target::Unit(0);
+        let mut seen = Seen::default();
+        let aims = [
+            Aim::Ground([1.0, 2.0]),
+            Aim::Regiment(1, [3.0, 4.0]),
+            Aim::Thing(Target::Unit(1)),
+        ];
+        for (tick, aim) in aims.into_iter().enumerate() {
+            let now = Now {
+                states: Vec::new(),
+                health: 0.0,
+                shot: Some((tick as u64, 0)),
+                weapon: Some(&rifle),
+                target: Some(aim),
+                finished: false,
+                site: false,
+                held: Vec::new(),
+            };
+            effects.witness(me, "rifleman", &mut seen, now, at(tick as u64));
+        }
+        let targets: Vec<_> = effects.queued.iter().map(|(_, p)| p.target).collect();
+        assert_eq!(targets, aims.map(Some));
+        // A projectile fired at no thing lands on the spot it was fired at.
+        effects.queued.clear();
+        let shell = gun(weapon_effects, true);
+        let landing = Landing {
+            tick: 9,
+            from: me,
+            weapon: 0,
+            target: None,
+            at: [5.0, 6.0],
+        };
+        (effects.objects).insert(
+            Id::from("shell"),
+            ObjectEffects {
+                destroyed: vec![cue("boom")],
+                ..ObjectEffects::default()
+            },
+        );
+        effects.land(&landing, &shell, 9.0);
+        let targets: Vec<_> = effects.queued.iter().map(|(_, p)| p.target).collect();
+        assert_eq!(targets, [Some(Aim::Ground([5.0, 6.0]))]);
     }
 
     #[test]

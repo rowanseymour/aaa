@@ -10,9 +10,9 @@ use tgsim::{Target, World};
 use crate::Sim;
 use crate::views::UnitView;
 
-use super::Effects;
 use super::notice::Seen;
 use super::play::fits;
+use super::{Aim, Effects};
 
 /// A tint a property shows: its effect, its pulse, and whether it runs on
 /// the wall clock rather than game time.
@@ -23,7 +23,7 @@ impl Effects {
     fn tints(&self, sim: &World, me: Target, held: &[Id]) -> Vec<Shown<'_>> {
         (held.iter())
             .flat_map(|p| self.properties.get(p).into_iter().flatten())
-            .filter(|c| !c.stop && fits(sim, &c.targets, Some(me), Some(me)))
+            .filter(|c| !c.stop && fits(sim, &c.targets, Some(me), Some(Aim::Thing(me))))
             .filter_map(|c| {
                 let v = self.vfx.get(&c.vfx)?;
                 Some((&c.vfx, v.tint?, v.real_time))

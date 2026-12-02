@@ -7,9 +7,10 @@ use tgdata::Id;
 use tgmap::Ground;
 use tgrender::models::Models;
 use tgrender::space::{map_point, world};
+use tgsim::Target;
 
 use super::play::{Placed, edge, hit_height};
-use super::{OnThing, Play, Source, Subject};
+use super::{Aim, OnThing, Play, Source, Subject};
 
 /// What placing an effect needs to know.
 pub(super) struct Place<'a, 'b> {
@@ -65,7 +66,12 @@ impl Place<'_, '_> {
             _ => {}
         }
         let subject = match at {
-            "TARGET_THING" | "TARGET_GROUND" | "TARGET_HIT_POSITION" => Subject::Thing((*target)?),
+            "TARGET_THING" | "TARGET_GROUND" | "TARGET_HIT_POSITION" => {
+                match on_target(at, (*target)?)? {
+                    OnTarget::Thing(t) => Subject::Thing(t),
+                    OnTarget::Ground(spot) => return Some((on_ground(spot), None)),
+                }
+            }
             "SOURCE_ABILITY_POSITION" => attacker?,
             _ => own?,
         };
@@ -165,6 +171,26 @@ impl Place<'_, '_> {
         let name = self.bones.get(&Id::from(id)).map_or(id, |n| n);
         let path = models.model_path(thing.thing, thing.packing)?.to_string();
         models.point(&path, name)
+    }
+}
+
+/// Where a command played at the target end of an event goes.
+#[derive(Debug, PartialEq)]
+pub(super) enum OnTarget {
+    Thing(Target),
+    Ground([f32; 2]),
+}
+
+/// Where a command `at` the target end of an event aimed at `target`
+/// goes, if it's made at all
+/// ([effects](../../../../docs/spec/effects.toml#at-spot)).
+pub(super) fn on_target(at: &str, target: Aim) -> Option<OnTarget> {
+    match target {
+        Aim::Thing(t) => Some(OnTarget::Thing(t)),
+        // With no target thing, only the ground's left.
+        Aim::Ground(spot) => (at == "TARGET_GROUND").then_some(OnTarget::Ground(spot)),
+        // A target thing, but with no model to be on or hit the outside of.
+        Aim::Regiment(_, spot) => (at != "TARGET_HIT_POSITION").then_some(OnTarget::Ground(spot)),
     }
 }
 
