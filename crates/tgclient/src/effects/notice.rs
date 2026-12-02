@@ -16,6 +16,8 @@ use super::{Aim, Effects, Scenery, Source};
 #[derive(Component, Default)]
 pub(super) struct Seen {
     pub(super) shot: Option<(u64, usize)>,
+    /// As a unit, the last shot of its defender weapons.
+    pub(super) defended: Option<(u64, usize)>,
     /// A share of its maximum.
     pub(super) health: f32,
     pub(super) states: Vec<&'static str>,
@@ -58,6 +60,18 @@ pub(super) struct Now<'a> {
     /// It's a site still going up.
     pub(super) site: bool,
     pub(super) held: Vec<Id>,
+    /// As a unit, its defender weapons' last shot, kept apart from its own.
+    pub(super) defended: Shot<'a>,
+}
+
+/// A thing's last shot, as [`Now`] has it.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Shot<'a> {
+    pub(super) shot: Option<(u64, usize)>,
+    pub(super) weapon: Option<&'a Weapon>,
+    pub(super) target: Option<Aim>,
+    /// What that shot was applied to as it went off.
+    pub(super) applied: &'a [Target],
 }
 
 /// The state a site is in while it's being worked on.
@@ -243,6 +257,12 @@ pub(super) fn notice(
             finished: false,
             site: false,
             held: held(sim, view.unit),
+            defended: (unit.defender.as_ref()).map_or_else(Shot::default, |d| Shot {
+                shot: d.shot,
+                weapon: d.shot.and_then(|(_, w)| fighter?.weapons.get(w)),
+                target: d.shot_at,
+                applied: &d.applied,
+            }),
         };
         let me = Target::Unit(view.unit);
         see(
@@ -268,6 +288,7 @@ pub(super) fn notice(
             finished: b.unpacking.is_none() && !b.constructing && !b.gone(),
             site: b.constructing && !b.gone(),
             held: building_held(b),
+            defended: Shot::default(),
         };
         let me = Target::Building(view.building);
         see(
@@ -317,6 +338,7 @@ pub(super) fn see(
             // Health a map stores, or that it was raised with, is no change.
             let mut seen = Seen {
                 shot: now.shot,
+                defended: now.defended.shot,
                 health: now.health,
                 ..Seen::default()
             };

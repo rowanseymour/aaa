@@ -419,26 +419,30 @@ impl World {
             || self.building_engaging(r)
     }
 
-    /// Whether a building is firing on the organization at `r`: one of
-    /// its weapons has one of them as its target, not merely noticed. One
-    /// that defends itself fires on while disabled.
+    /// Whether a building, or a unit's defender weapons, are firing on the
+    /// organization at `r`: one of its weapons has one of them as its
+    /// target, not merely noticed. A building that defends itself fires on
+    /// while disabled.
     pub(crate) fn building_engaging(&self, r: usize) -> bool {
+        let at_r = |aimed: &[Option<Target>]| {
+            (aimed.iter().flatten())
+                .any(|&t| matches!(t, Target::Unit(u) if self.units[u].organization == r))
+        };
         (self.buildings.iter()).any(|b| {
-            let aimed = (b.aimed.iter().flatten())
-                .any(|&t| matches!(t, Target::Unit(u) if self.units[u].organization == r));
             let firing = b.standing() || b.fighter.notice.is_some() && !b.gone();
-            firing && aimed
-        })
+            firing && at_r(&b.aimed)
+        }) || (self.units.iter())
+            .any(|u| u.alive() && u.defender.as_ref().is_some_and(|d| at_r(&d.aimed)))
     }
 
     /// Whether a shot `s` fires with `weapon` is bombardment. For what
     /// picks its own shots the order decides, whatever the weapon, and only
     /// while it's shelling: fighting an enemy that came near, it fires as
-    /// in any engagement. A building defending itself or an aircraft on
-    /// its attack run doesn't pick, so there the weapon does.
+    /// in any engagement. A building or unit defending itself or an
+    /// aircraft on its attack run doesn't pick, so there the weapon does.
     pub(crate) fn bombards(&self, s: Target, weapon: &Weapon) -> bool {
         match s {
-            Target::Unit(u) if self.units[u].aloft => weapon.bombard,
+            Target::Unit(u) if self.units[u].aloft || weapon.defends => weapon.bombard,
             Target::Unit(u) => {
                 let organization = &self.organizations[self.units[u].organization];
                 organization.bombarding && organization.engaged.is_empty()

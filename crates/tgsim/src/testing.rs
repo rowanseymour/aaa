@@ -22,6 +22,7 @@ pub(crate) fn member(id: u32, position: [f32; 2], speed: f32) -> tgmap::Member {
         fighter: None,
         health: 1.0,
         lost: None,
+        awake: false,
     }
 }
 
@@ -149,6 +150,7 @@ pub(crate) fn rifle(range: f32, amount: f32) -> Weapon {
     Weapon {
         definition: None,
         performed: false,
+        defends: false,
         range,
         min_range: 0.0,
         recharge: 2.0,

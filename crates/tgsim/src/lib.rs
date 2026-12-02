@@ -400,6 +400,10 @@ pub struct Organization {
     /// while it's still pursuing that enemy, as [`Organization::chasing`]
     /// has it.
     pub chased: Option<usize>,
+    /// Whether the fight it's in drew it off a chase, which then can't
+    /// start again until that fight ends, unless what it chased is the
+    /// target it hands its members.
+    pub chase_held: bool,
     /// While it's pursuing a single unit rather than the whole of the
     /// enemy's regiment, that unit, by index into [`World::units`].
     pub quarry: Option<usize>,
@@ -540,9 +544,9 @@ pub struct Guard {
     /// Where what it guards stood when the post was last worked out.
     from: [f32; 2],
     step: Step,
-    /// An intruder it found no way to, left alone until its next fight or
-    /// its post moves.
-    unreachable: Option<Piece>,
+    /// An intruder it found no way to, and the tick it tries for it again,
+    /// standing meanwhile.
+    unreachable: Option<(Piece, u64)>,
 }
 
 /// How far a guard has got toward its post since it last fought.
@@ -599,8 +603,10 @@ impl Organization {
         self.rally = None;
         self.bombard = None;
         self.bombarding = false;
-        // A new attack starts in formation, even on the enemy it chased.
+        // A new attack starts in formation, even on the enemy it chased,
+        // and a fight it left for the order no longer holds a chase back.
         self.chased = None;
+        self.chase_held = false;
     }
 
     /// Whether it's chasing the enemy it's pursuing, out of formation.
@@ -931,6 +937,29 @@ pub struct Unit {
     pub terrain: TerrainIndex,
     /// For a carrier, its aircraft.
     pub airbase: Airbase,
+    /// For one with a `[DefenderComponent]`, what its defender weapons,
+    /// which fire on their own as a building's do, keep.
+    pub defender: Option<Defender>,
+}
+
+/// What a unit's defender weapons keep, as a building that defends itself
+/// keeps it in its own fields. They share the unit's recharges and turrets.
+#[derive(Clone, Default)]
+pub struct Defender {
+    /// As [`Building::noticed`].
+    pub noticed: Vec<Piece>,
+    /// As [`Building::awake`].
+    pub awake: bool,
+    /// As [`Building::inside`].
+    inside: BTreeMap<Target, Footing>,
+    /// As [`Building::aimed`], indexed as the unit's weapons are.
+    pub aimed: Vec<Option<Target>>,
+    /// As [`Unit::shot`], [`Unit::shot_at`] and [`Unit::applied`], for
+    /// the last of these weapons to fire, kept apart so that it neither
+    /// holds the unit up nor plays its attack.
+    pub shot: Option<(u64, usize)>,
+    pub shot_at: Option<ShotAt>,
+    pub applied: Vec<Target>,
 }
 
 impl Unit {
@@ -1728,6 +1757,7 @@ impl World {
         self.keep_badges();
         self.tend_heroes();
         self.produce();
+        self.set_off_played_deaths();
         self.deliver();
         self.fly_sorties();
         self.rebuild_planes();
@@ -1850,7 +1880,7 @@ digest!(Organization {
     unpacked_into, rally, leader, hq, in_supply, replacing, bombarding, bombard, bombarded, properties,
     guard, arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, pending, targeted, given_speed, pacer, checked_as, stage, resend_places, turn_to, entrenched, morale, morale_max,
     mind, engaged_before, experience, level, engaging_before, efficiency, struck, broken_places,
-    chased, quarry, onto_enemy, follow, on_flare, build, mending, explore, queue,
+    chased, chase_held, quarry, onto_enemy, follow, on_flare, build, mending, explore, queue,
 } skip {
     // Its template's.
     formations, unpacks, primary, slots,
@@ -1901,13 +1931,23 @@ digest!(Unit {
     health_factor,
     fired_ago, target, handed, shelling, shot, shot_at, applied, mended_ago, mended, died, death, dying, stance, stance_due,
     stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, descent,
-    aloft, landed, properties, airbase,
+    aloft, landed, properties, airbase, defender,
 } skip {
     // Its template's.
     speed_max, ethereal,
     domain, shape, fighter,
     // Follows from where it stands.
     terrain,
+});
+
+digest!(Defender {
+    noticed,
+    awake,
+    inside,
+    aimed,
+    shot,
+    shot_at,
+    applied
 });
 
 digest!(Trailer {
@@ -2306,6 +2346,7 @@ mod tests {
         ));
         assert!(differs(|w| w.organizations[0].in_supply ^= true));
         assert!(differs(|w| w.buildings[0].awake ^= true));
+        assert!(differs(|w| w.units[0].defender = Some(Defender::default())));
     }
 
     #[test]

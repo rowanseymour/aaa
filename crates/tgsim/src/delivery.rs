@@ -244,7 +244,7 @@ pub struct Descent {
 
 impl Descent {
     /// One let go `from` up over `start`, coming down at `lands`.
-    fn new(from: f32, start: [f32; 2], lands: [f32; 2]) -> Self {
+    pub(crate) fn new(from: f32, start: [f32; 2], lands: [f32; 2]) -> Self {
         Descent {
             height: from,
             previous: from,
@@ -967,7 +967,8 @@ impl World {
 
     /// Brings down what's been dropped, straight from where it was let
     /// go to where it lands, where it makes for its place in its
-    /// organization, or, killed on the way, its remains start again.
+    /// organization, or, killed on the way, its remains start again, its
+    /// on-death ability going off again.
     fn descend(&mut self) {
         let fallen = self.rules.gravity / GAME_TICKS * TICK;
         let ticks = self.ticks;
@@ -976,15 +977,6 @@ impl World {
             let Some(mut descent) = unit.descent else {
                 continue;
             };
-            // His remains' time starts as his death has played, and
-            // again as he lands, his on-death ability going off at each.
-            let played = unit
-                .died
-                .is_some_and(|d| unit.dying > 0 && d + unit.dying == ticks);
-            if played {
-                self.set_off_death(crate::Target::Unit(u));
-            }
-            let unit = &mut self.units[u];
             if let Some(at) = descent.fall(fallen) {
                 (unit.position, unit.descent) = (at, Some(descent));
                 continue;

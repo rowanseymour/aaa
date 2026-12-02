@@ -461,16 +461,22 @@ id = "sound-position"
 tags = ["code"]
 text = '''
 Where it's heard from, by `at` (`SELF` when not given):
-- `SELF` / `TARGET_THING`: from a unit or building that can attack, the sound goes with the thing as it moves; from any other thing (a projectile, say), at the spot where the thing is as the sound starts. If the thing has gone, at its spot when the event happened.
+- `SELF` / `TARGET_THING`: at the spot where the thing is as the sound starts. If the thing has gone, at its spot when the event happened.
 - `SOURCE_GROUND` and `SOURCE_ABILITY_POSITION`: at the source's spot when the event happened; `TARGET_GROUND` and `TARGET_HIT_POSITION`: at the target's.
 - `MAP_CENTER`: the middle of the map.
+- A sound stays where it started for as long as it plays, even if its thing moves on; only the listener moves, with the camera.
 - The source and target are those of the shot as it went off: the thing that fired and the thing or spot it was aimed at then. Nothing about the firer's orders (an attack order, a regiment it was told to attack) places a sound.
 '''
 
 [[topic.rule]]
 id = "sounds-not-culled"
-tags = ["code", "guess"]
-text = '''Unlike visual effects, a sound command isn't held back by the detail setting, the fog of war or its spot being off screen. How the sound then fades or drops out with distance from the camera isn't settled.'''
+tags = ["code"]
+text = '''Unlike visual effects, a sound command isn't held back by the detail setting, the fog of war or its spot being off screen.'''
+
+[[topic.rule]]
+id = "sound-falloff"
+tags = ["code", "data"]
+text = '''A placed (`WORLD`) sound is heard by the camera: its loudness depends on how far the camera is from the sound's spot, worked out afresh as the camera moves, so a sound gets louder or quieter as the camera moves, never as its thing does. The audio entry's `range` gives the two distances (`Templates/template_audio.tgi`: 4 and 64 by default): the first sets how steeply it falls off, the second is where it's silent.'''
 
 [[topic]]
 title = "Weather"

@@ -103,7 +103,9 @@ impl World {
             ..weapon.clone()
         };
         let has = match s {
-            Target::Unit(u) => self.has(u, weapon) && self.unit_may_fire(u),
+            // Routing or still under its parachute, a unit fires all the
+            // same.
+            Target::Unit(u) => self.has(u, weapon),
             Target::Building(b) => {
                 !self.buildings[b].constructing
                     && (weapon.choice.requires.iter()).all(|p| self.building_holds(b, p))
@@ -143,13 +145,6 @@ impl World {
             _ => false,
         };
         !weapon.hits.is_empty() && weapon.hits.iter().all(kept_off)
-    }
-
-    /// Whether the unit at `u` may fire at all: nothing does while its
-    /// regiment routs or while it's coming down.
-    fn unit_may_fire(&self, u: usize) -> bool {
-        let unit = &self.units[u];
-        !self.organizations[unit.organization].routing() && unit.descent.is_none()
     }
 
     /// The sortie the plane `s` is flying, whose mana pays its weapons.
@@ -199,7 +194,7 @@ impl World {
             let usable = match s {
                 Target::Unit(u) => {
                     let unit = &self.units[u];
-                    unit.alive() && unit.told && self.unit_may_fire(u)
+                    unit.alive() && unit.told
                 }
                 Target::Building(b) => {
                     let state = self.buildings[b].state;

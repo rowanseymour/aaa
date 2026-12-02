@@ -13,7 +13,7 @@ mod play;
 mod tint;
 
 use follow::{fade, follow, show_by_time};
-use notice::{AT_WORK, DEAD, Now, Seen, When, by_state, changes, crossed, notice, on_shot};
+use notice::{AT_WORK, DEAD, Now, Seen, Shot, When, by_state, changes, crossed, notice, on_shot};
 pub(crate) use play::Lowers;
 use play::play;
 use tint::tint_units;
@@ -445,7 +445,45 @@ impl Effects {
                 self.queue(at, &o.constructed, Source::Thing(me), None);
             }
         }
-        if now.shot != seen.shot
+        let own = Shot {
+            shot: now.shot,
+            weapon: now.weapon,
+            target: now.target,
+            applied: now.applied,
+        };
+        self.witness_shot(me, seen.shot, own, at);
+        self.witness_shot(me, seen.defended, now.defended, at);
+        // A property's effects are on what holds it, and go with it.
+        let source = Source::Thing(me);
+        for p in now.held.iter().filter(|p| !seen.held.contains(p)) {
+            let cues = self.properties.get(p).cloned().unwrap_or_default();
+            self.queue_holding(at, &cues, source, Some(Aim::Thing(me)), Some(p));
+        }
+        for p in seen.held.iter().filter(|p| !now.held.contains(p)) {
+            // What hasn't started yet never will.
+            (self.queued).retain(|(_, q)| q.source != source || q.holding.as_ref() != Some(p));
+            let stops: Vec<VfxCue> = (self.properties.get(p).into_iter().flatten())
+                .filter(|c| !c.stop)
+                .map(|c| VfxCue {
+                    stop: true,
+                    delay: 0.0,
+                    ..c.clone()
+                })
+                .collect();
+            self.queue_holding(at, &stops, source, Some(Aim::Thing(me)), Some(p));
+        }
+        seen.held = now.held;
+        seen.shot = now.shot;
+        seen.defended = now.defended.shot;
+        seen.health = now.health;
+        seen.states = now.states;
+        seen.finished |= now.finished;
+    }
+
+    /// Queues the commands of `me`'s shot `now`, if it isn't the one it
+    /// was `seen` to fire last.
+    fn witness_shot(&mut self, me: Target, seen: Option<(u64, usize)>, now: Shot, at: When) {
+        if now.shot != seen
             && let (Some((_, w)), Some(weapon)) = (now.shot, now.weapon)
         {
             let fired = self.shots.entry((me, w)).or_default();
@@ -476,30 +514,6 @@ impl Effects {
             }
             self.queue(at, &ended, Source::Thing(me), now.target);
         }
-        // A property's effects are on what holds it, and go with it.
-        let source = Source::Thing(me);
-        for p in now.held.iter().filter(|p| !seen.held.contains(p)) {
-            let cues = self.properties.get(p).cloned().unwrap_or_default();
-            self.queue_holding(at, &cues, source, Some(Aim::Thing(me)), Some(p));
-        }
-        for p in seen.held.iter().filter(|p| !now.held.contains(p)) {
-            // What hasn't started yet never will.
-            (self.queued).retain(|(_, q)| q.source != source || q.holding.as_ref() != Some(p));
-            let stops: Vec<VfxCue> = (self.properties.get(p).into_iter().flatten())
-                .filter(|c| !c.stop)
-                .map(|c| VfxCue {
-                    stop: true,
-                    delay: 0.0,
-                    ..c.clone()
-                })
-                .collect();
-            self.queue_holding(at, &stops, source, Some(Aim::Thing(me)), Some(p));
-        }
-        seen.held = now.held;
-        seen.shot = now.shot;
-        seen.health = now.health;
-        seen.states = now.states;
-        seen.finished |= now.finished;
     }
 }
 
@@ -705,6 +719,7 @@ mod tests {
                 finished: !site,
                 site,
                 held: Vec::new(),
+                defended: Shot::default(),
             };
             effects.witness(me, "bunker", &mut seen, now, at(tick));
             let queued = std::mem::take(&mut effects.queued);
@@ -1030,6 +1045,7 @@ mod tests {
         Weapon {
             definition: None,
             performed: false,
+            defends: false,
             range: 10.0,
             min_range: 0.0,
             recharge: 1.0,
@@ -1145,6 +1161,45 @@ mod tests {
     }
 
     #[test]
+    fn a_units_defender_shots_play_apart_from_its_own() {
+        // `combat#defender-on-a-unit`
+        let mut effects = effects(HashMap::new());
+        let mut own = tgdata::WeaponEffects::default();
+        own.start.push(cue("muzzle"));
+        let mut flak = tgdata::WeaponEffects::default();
+        flak.start.push(cue("flak"));
+        let (cannon, guns) = (gun(own, false), gun(flak, false));
+        let mut seen = Seen {
+            health: 1.0,
+            ..Seen::default()
+        };
+        for tick in [1, 2] {
+            let now = Now {
+                states: Vec::new(),
+                health: 1.0,
+                shot: Some((1, 0)),
+                weapon: Some(&cannon),
+                target: None,
+                applied: &[],
+                finished: false,
+                site: false,
+                held: Vec::new(),
+                defended: Shot {
+                    shot: Some((tick, 1)),
+                    weapon: Some(&guns),
+                    target: Some(Aim::Thing(Target::Unit(1))),
+                    applied: &[],
+                },
+            };
+            effects.witness(Target::Unit(0), "ship", &mut seen, now, at(tick));
+        }
+        let queued: Vec<String> = (effects.queued.iter())
+            .map(|(_, p)| p.cue.vfx.to_string())
+            .collect();
+        assert_eq!(queued, ["muzzle", "flak", "flak"]);
+    }
+
+    #[test]
     fn shots_queue_attacks_by_frequency_and_projectiles_on_landing() {
         let shell = ObjectEffects {
             destroyed: vec![cue("boom")],
@@ -1175,6 +1230,7 @@ mod tests {
                 finished: false,
                 site: false,
                 held: Vec::new(),
+                defended: Shot::default(),
             };
             effects.witness(me, "tank", seen, now, at(tick));
         };
@@ -1261,6 +1317,7 @@ mod tests {
                 applied: &[],
                 site: false,
                 held: Vec::new(),
+                defended: Shot::default(),
             };
             effects.witness(me, "depot", &mut seen, now, at(0));
         }
@@ -1291,6 +1348,7 @@ mod tests {
                 finished: false,
                 site: false,
                 held,
+                defended: Shot::default(),
             };
             effects.witness(me, "tank", &mut seen, now, at(0));
             (effects.queued.iter())
@@ -1440,6 +1498,7 @@ mod tests {
                 finished: false,
                 site: false,
                 held: Vec::new(),
+                defended: Shot::default(),
             };
             effects.witness(me, "rifleman", &mut seen, now, at(tick as u64));
         }

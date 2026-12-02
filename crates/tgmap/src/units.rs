@@ -400,6 +400,9 @@ pub struct Member {
     /// For one its organization has lost and has yet to replace: the health
     /// its replacement has built up so far.
     pub lost: Option<f32>,
+    /// For one with a `[DefenderComponent]`, whether the map saved its
+    /// defender awake.
+    pub awake: bool,
 }
 
 /// What a member tows, dragged after the point it's coupled to.
@@ -557,6 +560,7 @@ fn member(
     )?;
     if let Some(actor) = thing.actor() {
         member.health = actor.body().map_or(1.0, |b| b.health);
+        member.awake = actor.defender().is_some_and(|d| d.id >= 0);
     }
     Some(member)
 }
@@ -580,6 +584,7 @@ fn raw_member(
         facing,
         health: 1.0,
         lost: None,
+        awake: false,
         speed: body.speed?,
         acceleration: body.acceleration,
         turn_rate: body.turn_rate,
