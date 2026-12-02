@@ -1048,7 +1048,6 @@ impl World {
         let building = &mut self.buildings[b];
         let weapon = building.fighter.weapons[w].clone();
         building.shot = Some((self.ticks, w));
-        building.shot_at = Some(aimed.into());
         building.fired_ago[w] = 0.0;
         let applied = self.shoot(
             Target::Building(b),

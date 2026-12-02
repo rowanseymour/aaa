@@ -152,8 +152,9 @@ pub struct Landing {
     pub tick: u64,
     pub from: Target,
     pub weapon: usize,
-    /// What it landed on: a regiment it was fired at as a whole only while
-    /// some of it's left, else the spot it landed on.
+    /// What it landed on: the thing it was fired at; a regiment it was
+    /// fired at as a whole while some of it's left; else the spot it
+    /// landed on.
     pub target: ShotAt,
     pub at: [f32; 2],
     /// The things its shot was applied to.
