@@ -767,6 +767,15 @@ tags = ["code", "data"]
 text = '''Two weapons naming one turret both turn it toward their own targets, each in turn in their order in the `[DefenderComponent]`, every check: with one target it turns up to twice as fast, with two it is pulled between them. No shipped defender does this; the Normandy artillery bunkers share their turret only between the defending weapon and the bombardment weapon of their `[PerformerComponent]`, which fires only when told to ([Told to use an ability](#told-to-use-an-ability)).'''
 
 [[topic.rule]]
+id = "told-use-shared-defender-turret"
+tags = ["code", "data", "guess"]
+text = '''
+A told use whose weapon shares its turret with one of the thing's `[DefenderComponent]` weapons is handled the same on a unit as on a building. Neither holds the other back: the told use turns the turret toward its target at every step until it points there, then fires; the defending weapon goes on picking targets and, at each of its checks while it's ready to fire (not while recharging), turns the same turret toward its own target, firing once it points there.
+- So while the defending weapon is ready and its target lies the other way, the two pull the turret in opposite directions and the told shot waits. It goes off once the turret gets onto the told target: typically while the defending weapon recharges after a shot, or once it has no target. If the turret sits between the two targets the pulls can cancel out, holding both until the defending weapon's target leaves; how far each check turns it depends on how often the defending weapon checks (Open questions).
+- No shipped unit has such a turret: every battleship's anti-aircraft guns have turrets of their own, apart from those of the guns it can be told to fire. Only the Normandy artillery bunkers share one ([shared-turret](#shared-turret)).
+'''
+
+[[topic.rule]]
 id = "unit-turrets"
 tags = ["code"]
 text = '''Units' turrets (tanks and the like) follow the same rule: the turret turns toward the target and the attack starts once it points at it.'''
@@ -888,6 +897,19 @@ text = '''So a regiment can engage a plane as its target in its own right, and i
 id = "building-air-weapons"
 tags = ["code"]
 text = '''A defending building with an `air` weapon notices a plane as it notices anything ([Defending buildings](#defending-buildings)): when the plane comes into its `control_range` zone, and again at each tile it moves onto inside it. The plane is rank 1 there, an unarmed thing that can be destroyed, so any armed enemy in reach comes first.'''
+
+[[topic.rule]]
+id = "unit-defender-guns-apart"
+tags = ["code", "data"]
+text = '''
+A unit's `[DefenderComponent]` weapons (a battleship's anti-aircraft guns) fire only on their own ([defender-on-a-unit](#defender-on-a-unit)). Everything its regiment and the unit itself decide about weapons looks only at the weapons of its `[PerformerComponent]`, as if the guns weren't there:
+- whether the regiment can engage a thing ([engageable-enemies](#engageable-enemies)). So for a regiment whose only `air` weapons are such guns, an aircraft coming into its zone, hitting it or being run into starts no engagement;
+- which abilities its units choose and fire in a fight ([Choosing an ability](#choosing-an-ability)), and whether a unit answers a hit on its own;
+- whether an attack order on a thing is taken, by the regiment or by the unit ordered alone ([triggers](triggers.toml#member-attacks-thing)): an aircraft counts as a thing none of its units can attack;
+- whether the unit has Attack, and whether all its weapons bombard ([unit-can-bombard](#unit-can-bombard)): the guns give it no Attack, so a battleship, whose `[PerformerComponent]` weapons all bombard, has none.
+
+Two things do count them: its combat value ([Combat value](#combat-value)), and whether it counts as armed when others rank it as a target ([Picking targets](#picking-targets), [Defending buildings](#defending-buildings)). A battleship is armed either way, by its main guns.
+'''
 
 [[topic.rule]]
 id = "operations-hit-planes"
@@ -1086,7 +1108,7 @@ A paratrooper (or any unit with a character) killed while still falling under it
 [[topic.rule]]
 id = "paratrooper-death-animation"
 tags = ["code", "data"]
-text = '''Its death animation starts at once, in the air, chosen from the falling stance's set (Death animations, above): AA's paratroopers' falling set has two `die` animations for any damage, both leaving `length` unset, so 1 second. It's played on the falling model (`AspectFalling`, the figure under the parachute) and holds its last pose when it ends. Its remains' time starts when the animation ends, usually still in the air, and starts over from the beginning when it lands. So it's at least `rot_time` + `sink_time` from touchdown before it's taken off; it could only go in the air if those were shorter than the rest of its fall, which AA's infantry (5 + 3) never are. Its on-death ability, if it had one, fires at each of those two starts; AA's infantry have none.'''
+text = '''Its death animation starts at once, in the air, chosen from the falling stance's set (Death animations, above): AA's paratroopers' falling set has two `die` animations for any damage, both leaving `length` unset, so 1 second. It's played on the falling model (`AspectFalling`, the figure under the parachute) and holds its last pose when it ends. Its remains' time starts when the animation ends, usually still in the air, and starts over from the beginning when it lands. So it's at least `rot_time` + `sink_time` from touchdown before it's taken off; it could only go in the air if those were shorter than the rest of its fall, which AA's infantry (5 + 3) never are. Its on-death ability, if it had one, fires at each of those two starts, in whichever order they come: one whose animation ends after he has landed fires it on landing and again, on the ground, as the animation ends, and his remains' time starts over from that second one. AA's infantry have none.'''
 
 [[topic.rule]]
 id = "paratrooper-lands-dead"
@@ -1206,6 +1228,16 @@ tags = ["code", "data"]
 text = '''Run (retreat) ends every engagement and starts none until the regiment arrives. Running while engaged costs `MoraleRetreatPenalty` morale, 0 in AA ([morale](morale.toml)).'''
 
 [[topic.rule]]
+id = "move-out-of-fight"
+tags = ["code"]
+text = '''
+A Move given while the regiment is engaged ends the engagement at once and the regiment sets off. Nothing shields it on the way: what starts an engagement ([engagement-triggers](#engagement-triggers)) applies while it moves, the enemy it has just left included.
+- That enemy draws it straight back in if it hits the regiment from within `operational_range`, whatever the regiment's formation.
+- If the regiment's formation is aggressive, it's also drawn back when that enemy comes into its control zone again, within `operational_range`: when the enemy steps onto another tile inside the zone, or when the zone, moving with the regiment, comes to cover a tile the enemy stands on ([objects](objects.toml#entering-zone)). An enemy standing still on tiles the zone covered all along brings nothing. In column, only hits draw it back.
+- Once that fight is over the move goes on. Run is the order that leaves without being drawn back ([run-ends-engagement](#run-ends-engagement)).
+'''
+
+[[topic.rule]]
 id = "run-onto-thing"
 tags = ["code"]
 text = '''Run aimed at a thing is carried out as a move onto it ([Resting](#attack-efficiency), [move onto an enemy](#move-onto-enemy)): it follows a regiment or unit, stops short of a building, and onto an enemy it can attack it becomes an attack order.'''
@@ -1292,7 +1324,7 @@ Kohan II's sieges: an attack on something that belongs to an enemy settlement (o
 [[topic.rule]]
 id = "attack-ground"
 tags = ["code", "data"]
-text = '''Attacking the ground: every selected regiment goes to the same clicked point (a move spreads them out around it), in combat formation and aggressive. It engages enemies that come within `control_range`, fire on it or bump into its units, resumes the move after each fight, and stands when it arrives.'''
+text = '''Attacking the ground: every selected regiment goes to the same clicked point (a move spreads them out around it), in combat formation and aggressive. It engages enemies that come within `control_range`, fire on it or bump into its units, resumes the move after each fight, and stands when it arrives. Given while the regiment is fighting, it leaves that fight at once, as a plain Move does ([move-out-of-fight](#move-out-of-fight)), and sets off; being aggressive, it's drawn back in by the enemy it left as that rule has it for an aggressive formation.'''
 
 [[topic]]
 title = "Chasing"
@@ -1479,7 +1511,7 @@ text = '''On a place, it doesn't end by itself while any of its units can still 
 [[topic.rule]]
 id = "bombard-no-path"
 tags = ["code"]
-text = '''It also ends, without a message, when the regiment can't find a way while moving towards the target.'''
+text = '''It also ends, without a message, when the regiment can't find a way while moving towards the target, which it judges as any regiment's move does ([movement](movement.toml#moves-that-cant-be-made)): at once when there's no route, or, when its route only brings it short, from its third try once 5 seconds have passed since it set off. It's over for good: nothing tries again. So a regiment with no unit in reach, a regiment of one unit included, gives the order up this way; the unit's once-a-second retry ([bombard-drive-to-reach](#bombard-drive-to-reach)) comes into play only for a unit driving on its own while another of its regiment already has the target in reach.'''
 
 [[topic.rule]]
 id = "after-bombard"
