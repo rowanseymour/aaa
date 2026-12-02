@@ -729,6 +729,23 @@ mod tests {
     use crate::{CONTACT, Command, Order, Piece, Refused, State, Target, Unit, distance};
 
     #[test]
+    fn regiments_standing_in_a_fight_stay_where_they_stand() {
+        let mut w = battle(
+            &[1, 2],
+            vec![soldier(vec![rifle(12.0, 1.0)]), soldier(Vec::new())],
+            at_war(),
+        );
+        w.organizations[1].formations[0].aggressive = false;
+        w.units[1].position = [10.0, 30.0];
+        put_organization(&mut w, 1, [10.0, 30.0]);
+        engage(&mut w, 0, vec![Piece::Organization(1)]);
+        run(&mut w, 3.0);
+        // Its man goes after the enemy 20 off, its own position staying.
+        assert!(w.units[0].position[1] > 15.0, "{:?}", w.units[0].position);
+        assert!(near(w.organizations[0].banner.at, [10.0, 10.0]));
+    }
+
+    #[test]
     fn moving_organizations_stop_to_fight_what_fires_on_them_then_carry_on() {
         let mut w = skirmish();
         move_to(&mut w, 1, 0, [10.0, 50.0]);
@@ -1246,7 +1263,7 @@ mod tests {
     }
 
     #[test]
-    fn pursuing_organizations_fight_what_fires_on_them_then_carry_on() {
+    fn pursuing_organizations_held_by_what_fires_on_them_still_take_on_their_enemy() {
         let mut w = battle(
             &[1, 2, 2],
             vec![
@@ -1265,18 +1282,15 @@ mod tests {
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
         assert_eq!(w.units[0].target, Some(Target::Unit(2)));
         assert!(w.units[0].moving());
-        // ...until near enough to engage it too, when the next hit draws it
-        // onto what fires on it...
+        // ...within its regiment's operational range of where the regiment
+        // stands, however far its man has to go, out of reach of what
+        // fires on it...
         run(&mut w, 12.0);
-        assert!(!w.units[1].alive() && w.units[2].alive());
-        assert_eq!(w.organizations[0].engaged, [Piece::Organization(2)]);
-        assert_eq!(
-            w.organizations[0].order,
-            Order::Pursue(Piece::Organization(2))
-        );
-        // ...and then back to its own.
-        run(&mut w, 5.0);
-        assert!(!w.units[2].alive());
+        assert!(w.units[1].alive() && !w.units[2].alive());
+        assert!(near(w.organizations[0].banner.at, [10.0, 10.2]));
+        // ...and then back at what fired on it.
+        run(&mut w, 10.0);
+        assert!(!w.units[1].alive());
     }
 
     #[test]

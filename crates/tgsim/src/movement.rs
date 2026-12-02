@@ -943,15 +943,16 @@ impl World {
             true => self.units[l].position,
             false => organization.banner.at,
         };
-        if within(at, there, ARRIVAL_REACH) {
-            self.end_route(r);
-            return;
-        }
-        // Stopped short to fight, which takes the move up again after, or
-        // gone after something of its own.
+        // Stopped to fight, which takes the move up again after, or gone
+        // after something of its own: its members stay on what they're
+        // fighting rather than make for their places, wherever it stands.
         let elsewhere = self.units[l].closing.is_some();
         if organization.resume.is_some() || !organization.engaged.is_empty() || elsewhere {
             self.organizations[r].route_end = None;
+            return;
+        }
+        if within(at, there, ARRIVAL_REACH) {
+            self.end_route(r);
             return;
         }
         // A long way's next stage, once the last is done, is tried afresh,
@@ -1908,10 +1909,12 @@ impl World {
 
     /// Has each organization's own position look where its leader is once
     /// a second, each on its own second, and slide that way at its
-    /// catch-up pace.
+    /// catch-up pace. One standing in a fight doesn't look, so its
+    /// members going after their targets don't take it with them.
     pub(crate) fn keep_banners(&mut self) {
         for r in 0..self.organizations.len() {
-            if crate::supply::on_beat(self.ticks, r) {
+            let fighting = !self.organizations[r].engaged.is_empty();
+            if crate::supply::on_beat(self.ticks, r) && !fighting {
                 let leader = self.pacer_unit(r).map(|l| self.units[l].position);
                 self.organizations[r].banner.aim =
                     leader.unwrap_or_else(|| self.leader_position(r));
