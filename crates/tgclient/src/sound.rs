@@ -157,16 +157,24 @@ struct Place {
     range: f32,
 }
 
+impl Place {
+    fn distance(&self, listener: [f32; 2]) -> f32 {
+        Vec2::from(self.at).distance(Vec2::from(listener))
+    }
+
+    /// Whether it's near enough to `listener` to be heard at all.
+    fn in_earshot(&self, listener: [f32; 2]) -> bool {
+        self.distance(listener) < self.range
+    }
+}
+
 impl Playing {
     /// How loud it's heard with the camera's focus on `listener`, its
     /// category's volume at `set` and sounds ducked to `duck`.
     fn level(&self, listener: Option<[f32; 2]>, set: f32, duck: f32) -> f32 {
         let near = match (self.place, listener) {
             (None, _) => 1.0,
-            (Some(p), Some(l)) => {
-                let distance = Vec2::from(p.at).distance(Vec2::from(l));
-                gain(distance, p.falloff, p.range)
-            }
+            (Some(p), Some(l)) => gain(p.distance(l), p.falloff, p.range),
             (Some(_), None) => 0.0,
         };
         self.loudness * near * set * ducked(self.category, duck)
@@ -542,11 +550,19 @@ fn play(
         }
         let place = match audio.control.world && !audio.world.global {
             true => match (request.at, listener) {
-                (Some(at), Some(_)) => Some(Place {
-                    at,
-                    falloff: audio.falloff,
-                    range: audio.range,
-                }),
+                (Some(at), Some(l)) => {
+                    let place = Place {
+                        at,
+                        falloff: audio.falloff,
+                        range: audio.range,
+                    };
+                    // Out of earshot as it starts, it's never heard however
+                    // the camera moves after, and isn't held to its limit.
+                    if !place.in_earshot(l) {
+                        continue;
+                    }
+                    Some(place)
+                }
                 _ => continue,
             },
             false => None,
@@ -962,6 +978,82 @@ mod tests {
             1.0,
             "it's still heard from where it began"
         );
+    }
+
+    /// An app playing `boom`, a placed sound of `limit` copies at most and
+    /// `global` or not, heard by a camera on (0, 0).
+    fn booming(limit: u32, global: bool) -> (App, Entity) {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, SoundPlugin))
+            .init_resource::<Assets<AudioSource>>()
+            .insert_resource(Volumes::from(tgdata::Volumes {
+                main: 1.0,
+                fx: 1.0,
+                speech: 1.0,
+                music: 1.0,
+            }));
+        let mut boom = click();
+        boom.control.world = true;
+        boom.world.global = global;
+        boom.limit = limit;
+        let audio = HashMap::from([(Id::from("boom"), boom)]);
+        app.insert_resource(Sounds::of(Arc::new(audio), &["click.wav"]));
+        let camera = app.world_mut().spawn(RtsCamera::new(Vec3::ZERO)).id();
+        (app, camera)
+    }
+
+    /// Queues a `boom` at each of `at`, and plays what's due.
+    fn boom(app: &mut App, at: &[[f32; 2]]) {
+        let time = *app.world().resource::<Time>();
+        let mut sounds = app.world_mut().resource_mut::<Sounds>();
+        for at in at {
+            sounds.scripted(&time, &Id::from("boom"), Some(*at));
+        }
+        app.update();
+    }
+
+    /// Where each placed sound playing is heard from.
+    fn booming_at(app: &mut App) -> Vec<[f32; 2]> {
+        let world = app.world_mut();
+        (world.query::<&Playing>().iter(world))
+            .filter_map(|p| Some(p.place?.at))
+            .collect()
+    }
+
+    #[test]
+    fn a_placed_sound_out_of_earshot_as_it_starts_is_never_heard() {
+        let (mut app, camera) = booming(2, false);
+        boom(&mut app, &[[64.0, 0.0], [0.0, 63.5]]);
+        assert_eq!(booming_at(&mut app), [[0.0, 63.5]]);
+        let world = app.world_mut();
+        world.get_mut::<RtsCamera>(camera).unwrap().focus.x = 64.0;
+        app.update();
+        assert_eq!(
+            booming_at(&mut app),
+            [[0.0, 63.5]],
+            "the camera coming near brings nothing"
+        );
+    }
+
+    #[test]
+    fn a_placed_sound_out_of_earshot_isnt_held_to_its_limit() {
+        let (mut app, _) = booming(1, false);
+        boom(&mut app, &[[100.0, 0.0], [1.0, 0.0]]);
+        assert_eq!(booming_at(&mut app), [[1.0, 0.0]], "nor counts towards it");
+        boom(&mut app, &[[100.0, 0.0]]);
+        assert_eq!(
+            booming_at(&mut app),
+            [[1.0, 0.0]],
+            "nor cuts off the copy playing"
+        );
+    }
+
+    #[test]
+    fn a_global_sound_is_heard_however_far() {
+        let (mut app, _) = booming(1, true);
+        boom(&mut app, &[[1000.0, 0.0]]);
+        let world = app.world_mut();
+        assert_eq!(world.query::<&Playing>().iter(world).count(), 1);
     }
 
     #[test]
