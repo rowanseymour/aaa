@@ -162,17 +162,13 @@ impl World {
     /// into. A lone unit meets nothing: it has no engagement, and fights
     /// as [`decide_lone`](World::decide_lone) has it.
     fn meetings(&mut self, fired_on: &[(usize, Target)]) -> Vec<(usize, Piece)> {
-        let mut meetings: Vec<(usize, Piece)> = Vec::new();
-        for &(r, from) in fired_on {
-            if self.lone(r) {
-                continue;
-            }
-            let organization = &self.organizations[r];
-            let reach = organization.operational_range;
-            if within_strictly(organization.banner.at, self.position(from), reach) {
-                meetings.push((r, self.piece(from)));
-            }
-        }
+        // What fired is weighed by its regiment, as
+        // [`join_fights`](World::join_fights) has it: the shooter itself
+        // may stand further off.
+        let mut meetings: Vec<(usize, Piece)> = (fired_on.iter())
+            .filter(|&&(r, _)| !self.lone(r))
+            .map(|&(r, from)| (r, self.piece(from)))
+            .collect();
         let mut run_into = Vec::new();
         for (u, unit) in self.units.iter().enumerate() {
             let r = unit.organization;

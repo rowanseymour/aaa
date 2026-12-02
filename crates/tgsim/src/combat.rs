@@ -3067,11 +3067,19 @@ mod tests {
         w.organizations[1].operational_range = 50.0;
         engage(&mut w, 1, vec![Piece::Organization(0)]);
         w.units[1].position = [10.0, 44.0];
+        put_organization(&mut w, 1, [10.0, 44.0]);
+        let shot_from_44 = w.clone();
         w.tick();
         assert!(w.units[0].health < 100.0);
         assert!(w.organizations[0].engaged.is_empty());
         w.units[1].position = [10.0, 43.9];
         run(&mut w, 2.0);
+        assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
+        // Its regiment's own position near enough is enough, wherever the
+        // man who fired stands.
+        let mut w = shot_from_44;
+        put_organization(&mut w, 1, [10.0, 40.0]);
+        w.tick();
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
     }
 
