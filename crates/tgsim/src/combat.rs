@@ -1305,20 +1305,18 @@ impl World {
         // An aircraft's goes off where it comes down.
         for u in killed {
             if !self.units[u].aloft {
-                self.set_off_death(u);
+                self.set_off_death(Target::Unit(u));
             }
         }
     }
 
-    /// Fires the on-death ability of the unit at `u`, if it has one, where
-    /// it is.
-    pub(crate) fn set_off_death(&mut self, u: usize) {
-        let unit = &self.units[u];
-        let Some(weapon) = unit.fighter.as_ref().and_then(|f| f.on_death.clone()) else {
+    /// Fires the on-death ability of `s`, a unit or building, if it has
+    /// one, where it is.
+    pub(crate) fn set_off_death(&mut self, s: Target) {
+        let Some(weapon) = self.any_fighter(s).and_then(|f| f.on_death.clone()) else {
             return;
         };
-        let (s, at) = (Target::Unit(u), unit.position);
-        let by = self.owner(s);
+        let (at, by) = (self.position(s), self.owner(s));
         let mut hits = Vec::new();
         self.strike(&weapon, at, Some(s), (s, by), false, &mut hits);
         self.land_all(hits, &mut Vec::new());

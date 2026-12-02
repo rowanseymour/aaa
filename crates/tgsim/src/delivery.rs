@@ -705,7 +705,7 @@ impl World {
         self.carry_plane(d);
         let unit = &mut self.units[u];
         (unit.aloft, unit.landed, unit.facing) = (false, Some(ticks), facing);
-        self.set_off_death(u);
+        self.set_off_death(crate::Target::Unit(u));
     }
 
     /// Keeps the delivery at `d`'s aircraft, as a unit, where it flies.

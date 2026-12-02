@@ -32,6 +32,7 @@ impl World {
             self.remove(b, State::Destroyed(ticks));
             let what = Piece::Building(b);
             self.notices.push(Notice::Destroyed { owner, what });
+            self.set_off_death(Target::Building(b));
             // What could have been sold pays its owner as if it had been.
             if self.sells(b) {
                 self.pay_sale(b);
@@ -253,6 +254,24 @@ mod tests {
             what: Piece::Building(1),
         };
         assert_eq!(w.notices.iter().filter(|&n| *n == destroyed).count(), 1);
+    }
+
+    #[test]
+    fn a_destroyed_building_sets_off_its_on_death_ability_where_it_stood() {
+        // Blasting 30 within 20 of it, the rifleman 14 off.
+        let mut blast = rifle(0.0, 30.0);
+        (blast.area, blast.spell) = (20.0, true);
+        let fallen = |destructible: bool| {
+            let mut pillbox = building(20, 2, [10.0, 24.0]);
+            pillbox.fighter.destructible = destructible;
+            pillbox.fighter.on_death = Some(blast.clone());
+            let mut w = siege(&[pillbox]);
+            w.fall(0, None);
+            w.units[0].health
+        };
+        assert_eq!(fallen(true), 70.0);
+        // Only disabled, it isn't dead.
+        assert_eq!(fallen(false), 100.0);
     }
 
     #[test]

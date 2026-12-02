@@ -1729,7 +1729,7 @@ impl World {
         let ticks = self.ticks;
         let unit = &mut self.units[u];
         (unit.aloft, unit.landed) = (false, Some(ticks));
-        self.set_off_death(u);
+        self.set_off_death(crate::Target::Unit(u));
     }
 
     /// Turns the plane at `u` towards `want` by at most `most` radians and
