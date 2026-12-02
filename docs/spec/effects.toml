@@ -496,12 +496,14 @@ Where "the camera" is for sounds, both for dropping one out of earshot and for i
 
 [[topic.rule]]
 id = "sound-stereo"
-tags = ["code", "guess"]
+tags = ["code"]
 text = '''
 How a placed sound is spread between the speakers:
 - The game always uses the sound library's plain software panner (Miles' "Fast 2D Positional Audio"), chosen when the game starts; nothing in the options picks another, and the options have no speaker or surround setting. The output is stereo (`MilesHWChannels` 2 in `UVars.tgi`).
-- That panner places a sound only by its loudness (the falloff above) and how far it leans left or right of the way the listener faces: to the camera's right, it leans to the right speaker. There's nothing for in front against behind, or above against below: a sound behind the listener sounds as one in front at the same angle off to the side, and height counts only through the distance.
-- How strongly a sound straight off to one side leans is the panner's own curve, not the game's; it isn't traced (Open questions).
+- The balance follows the angle between the camera's right and the line from the listener ([listener](#sound-listener)) to the sound, measured in 3D, height included. With that angle running from 0 (straight to the right) to 180° (straight to the left), the right speaker's share is 1 − angle/180° and the left's is angle/180°, a straight line in the angle. A sound straight off to the right plays in the right speaker alone, one straight off to the left in the left alone, and one straight ahead, straight behind, straight above or below, or at the listener's own spot plays half in each.
+- Each speaker plays the sound's loudness (after its falloff) times its share, so the two add up to the full loudness: a centred sound is half as loud in each speaker as a sound straight to one side is in its one speaker.
+- A sound behind the listener is a quarter quieter (times 0.75 on both speakers). Behind means on the far side of the line through the listener across the way it faces, the level look direction, so the camera's tilt doesn't change it. That cut is the only difference between front and back, and there's nothing at all for above against below: height counts only through the distance and the angle.
+- Right is the camera's right as seen on screen: a sound towards the right edge of the view leans to the right speaker.
 - Sounds that aren't placed (speech, interface sounds, music) are always centred: they're played flat at an even balance.
 '''
 
@@ -578,8 +580,3 @@ asked = 2026-11-08
 q = '''Does a pulsing tint start its cycle over when its building scrolls back on screen, or only when it's first made? Scroll a building out of supply off screen and back, watching whether it comes back plain.'''
 by = "implementer"
 asked = 2026-11-10
-
-[[open]]
-q = '''How far does a placed sound straight off to the camera's side lean: wholly into one speaker, or only partly? And is it the correct speaker? The game hands the sound library its own axes with the listener's up pointing down, so a mirrored left and right would only show in the game: a sound to the camera's right should lean right.'''
-by = "analysis"
-asked = 2026-12-02
