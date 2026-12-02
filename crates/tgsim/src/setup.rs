@@ -395,6 +395,7 @@ impl World {
             target: None,
             shot: None,
             shot_at: None,
+            applied: Vec::new(),
             mended: None,
             died: None,
             death: None,
@@ -518,6 +519,8 @@ impl World {
                 besieged: None,
                 struck: None,
                 shot: None,
+                shot_at: None,
+                applied: Vec::new(),
                 state: match health > 0.0 {
                     true => State::Standing,
                     false => State::Disabled,

@@ -742,7 +742,7 @@ impl World {
         let weapon = &self.weapons(s)[w];
         let aimed = match using.target {
             UseOn::Thing(t) => self.shot_at(s, weapon, range, t, using.at),
-            UseOn::Regiment(e) => self.shot_at_regiment(u, weapon, range, e),
+            UseOn::Regiment(e) => self.shot_at_regiment(u, weapon, range, e, using.at),
         };
         let on = |aimed: Aimed| match using.target {
             UseOn::Thing(t) => ShotAt::Thing(t),
@@ -795,23 +795,29 @@ impl World {
     /// Where the unit at `u`'s shot with `weapon`, reaching `range`, at
     /// the regiment `e` aimed at as a whole goes off, tested afresh as it
     /// does: at the regiment's position, while some of it's left to fire
-    /// on there; once its last unit's died, at that spot for a weapon that
-    /// can be fired at the ground, as for any target that's died. `None`
-    /// for a shot that can't go off.
+    /// on there; once its last unit's died, at `from`, where it stood as
+    /// the use started, for a weapon that can be fired at the ground, as
+    /// for any target that's left the map, a regiment having no body to
+    /// leave behind. `None` for a shot that can't go off.
     pub(crate) fn shot_at_regiment(
         &self,
         u: usize,
         weapon: &Weapon,
         range: f32,
         e: usize,
+        from: [f32; 2],
     ) -> Option<Aimed> {
         let s = Target::Unit(u);
-        let at = self.organizations[e].banner.at;
+        let standing = self.survivors(e).next().is_some();
+        let at = match standing {
+            true => self.organizations[e].banner.at,
+            false => from,
+        };
         let gap = self.gap_to_spot(s, at);
         let beyond = gap.is_some_and(|g| g > range);
-        let fires = match self.survivors(e).next() {
-            Some(_) => self.bears_on_regiment(u, weapon, e),
-            None => {
+        let fires = match standing {
+            true => self.bears_on_regiment(u, weapon, e),
+            false => {
                 let too_near = |g: f32| weapon.min_range > 0.0 && g <= weapon.min_range;
                 weapon.aims_at_ground()
                     && !gap.is_some_and(too_near)
@@ -886,7 +892,14 @@ impl World {
         let weapon = &self.weapons(Target::Unit(u))[w];
         let bombard = self.bombards(Target::Unit(u), weapon);
         self.units[u].shot_at = Some(on);
+        let before = launched.len();
         self.fire_as(u, w, aimed, bombard, hits, launched);
+        // Its projectile lands on the regiment, if any of it's left then.
+        if let ShotAt::Regiment(e, _) = on {
+            for p in &mut launched[before..] {
+                p.regiment = Some(e);
+            }
+        }
     }
 
     /// As [`World::fire`], the shot bombardment or not as `bombard` says,
@@ -909,7 +922,8 @@ impl World {
         unit.used_till = unit.busy;
         self.play_once(u, weapon.animation.as_deref());
         self.units[u].fired_in_fight = true;
-        self.shoot(Target::Unit(u), w, &weapon, aimed, bombard, hits, launched);
+        let applied = self.shoot(Target::Unit(u), w, &weapon, aimed, bombard, hits, launched);
+        self.units[u].applied = applied;
     }
 
     /// Has each projectile due to land strike where it lands, and keeps a
@@ -922,13 +936,21 @@ impl World {
         self.flying = flying;
         self.landings.retain(|l| l.tick + LANDINGS_KEPT > ticks);
         for p in landed {
-            self.strike(&p.shot, p.at, p.target, (p.from, p.by), p.bombard, hits);
+            let applied = self.strike(&p.shot, p.at, p.target, (p.from, p.by), p.bombard, hits);
+            let target = match (p.target, p.regiment) {
+                (Some(t), _) => ShotAt::Thing(t),
+                (None, Some(e)) if self.survivors(e).next().is_some() => {
+                    ShotAt::Regiment(e, self.organizations[e].banner.at)
+                }
+                _ => ShotAt::Ground(p.at),
+            };
             self.landings.push(Landing {
                 tick: ticks,
                 from: p.from,
                 weapon: p.weapon,
-                target: p.target,
+                target,
                 at: p.at,
+                applied,
             });
         }
     }
@@ -943,6 +965,8 @@ impl World {
         let fighter = &building.fighter;
         let (mut fired_ago, mut target, mut shot) =
             (building.fired_ago.clone(), building.target, building.shot);
+        let mut applied = None;
+        let mut shot_at = building.shot_at;
         let mut aimed = building.aimed.clone();
         aimed.resize(fighter.weapons.len(), None);
         // Only a weapon that's fired since its shooter last stood still
@@ -995,7 +1019,8 @@ impl World {
             shot = Some((self.ticks, w));
             fired_ago[w] = 0.0;
             let bombard = self.bombards(s, weapon);
-            self.shoot(s, w, weapon, Aimed::Thing(t), bombard, hits, launched);
+            shot_at = Some(ShotAt::Thing(t));
+            applied = Some(self.shoot(s, w, weapon, Aimed::Thing(t), bombard, hits, launched));
         }
         let b = &mut self.buildings[b];
         for (aim, turret) in turrets.iter_mut().zip(&b.fighter.turrets) {
@@ -1004,7 +1029,10 @@ impl World {
             }
         }
         (b.fired_ago, b.target, b.shot, b.turrets) = (fired_ago, target, shot, turrets);
-        b.aimed = aimed;
+        (b.aimed, b.shot_at) = (aimed, shot_at);
+        if let Some(applied) = applied {
+            b.applied = applied;
+        }
     }
 
     /// Has building `b` fire its weapon `w` once at what it's aimed at.
@@ -1020,8 +1048,9 @@ impl World {
         let building = &mut self.buildings[b];
         let weapon = building.fighter.weapons[w].clone();
         building.shot = Some((self.ticks, w));
+        building.shot_at = Some(aimed.into());
         building.fired_ago[w] = 0.0;
-        self.shoot(
+        let applied = self.shoot(
             Target::Building(b),
             w,
             &weapon,
@@ -1030,9 +1059,12 @@ impl World {
             hits,
             launched,
         );
+        self.buildings[b].applied = applied;
     }
 
-    /// What a shot by `s` with its `weapon`, its `w`th, does as it's fired.
+    /// What a shot by `s` with its `weapon`, its `w`th, does as it's fired,
+    /// and the things it's applied to then: none for a projectile, applied
+    /// as it lands.
     #[allow(clippy::too_many_arguments)]
     fn shoot(
         &self,
@@ -1043,14 +1075,17 @@ impl World {
         bombard: bool,
         hits: &mut Vec<Hit>,
         launched: &mut Vec<Projectile>,
-    ) {
+    ) -> Vec<Target> {
         let by = self.owner(s);
         self.use_on_user(weapon, (s, by), hits);
         match weapon.flight {
-            Some(flight) => launched.push(Projectile {
-                bombard,
-                ..self.launch(s, by, w, weapon, flight, aimed)
-            }),
+            Some(flight) => {
+                launched.push(Projectile {
+                    bombard,
+                    ..self.launch(s, by, w, weapon, flight, aimed)
+                });
+                Vec::new()
+            }
             None => {
                 let at = self.impact(s, weapon, self.aimed_point(aimed));
                 self.strike(weapon, at, aimed.thing(), (s, by), bombard, hits)
@@ -1112,6 +1147,7 @@ impl World {
             weapon: w,
             shot: weapon.clone(),
             target: aimed.thing(),
+            regiment: None,
             at: self.impact(s, weapon, led),
             lands: self
                 .ticks
@@ -1603,7 +1639,8 @@ impl World {
     /// or not, landing at `at` and aimed at `t`, or the ground, does to what
     /// it hits: `t`, or for an area shot whatever around `at` the weapon fires on. Each
     /// of its effects that reaches a thing hit is a hit of its own, in the
-    /// order the weapon lists them.
+    /// order the weapon lists them. Gives the things it's applied to: `t`,
+    /// or what the area catches.
     fn strike(
         &self,
         weapon: &Weapon,
@@ -1612,7 +1649,7 @@ impl World {
         (from, by): (Target, u32),
         bombard: bool,
         hits: &mut Vec<Hit>,
-    ) {
+    ) -> Vec<Target> {
         let user = User {
             player: by,
             thing: Some(from),
@@ -1634,7 +1671,7 @@ impl World {
             Some(_) => self.effect(from).extra,
             None => Vec::new(),
         };
-        for (target, scale) in reached {
+        for &(target, scale) in &reached {
             let f = self.fighter(target).expect("targets can fight");
             let shelter = self.shelter(target);
             let ground = self.protection(target, &shelter);
@@ -1663,6 +1700,7 @@ impl World {
                 });
             }
         }
+        reached.into_iter().map(|(t, _)| t).collect()
     }
 }
 
@@ -1823,8 +1861,11 @@ mod tests {
         let landed = &w.landings[0];
         assert_eq!(
             (landed.tick, landed.from, landed.target),
-            (5, Target::Unit(0), Some(Target::Unit(1)))
+            (5, Target::Unit(0), ShotAt::Thing(Target::Unit(1)))
         );
+        assert_eq!(landed.applied, [Target::Unit(1)]);
+        // An instant shot's are noted on its shooter; a projectile's aren't.
+        assert!(w.units[0].applied.is_empty());
         run(&mut w, 0.6);
         assert_eq!(w.units[0].health, 70.0);
         assert_eq!(w.landings.len(), 2);
@@ -2345,6 +2386,7 @@ mod tests {
         w.tick();
         assert_eq!(w.units[1].health, 100.0);
         assert_eq!(w.units[2].health, 60.0);
+        assert_eq!(w.units[0].applied, [Target::Unit(2)]);
         // An enemy near enough for the shell to reach back to what fired it.
         let mut w = battle(
             &[1, 2],
