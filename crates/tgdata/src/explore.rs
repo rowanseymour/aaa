@@ -50,23 +50,21 @@ impl Default for ExploreRules {
 impl GameData {
     pub fn explore_rules(&self) -> ExploreRules {
         let d = ExploreRules::default();
-        let int = |of: fn(&crate::defs::SVars) -> Option<u32>, or| self.svar(of).unwrap_or(or);
-        let fixed = |of: fn(&crate::defs::SVars) -> Option<f32>, or| self.svar(of).unwrap_or(or);
         ExploreRules {
-            around_itself: int(|v| v.explore_num_actor_locations, d.around_itself),
-            around_point: int(|v| v.explore_num_waypoint_locations, d.around_point),
+            around_itself: self.svar_or(|v| v.explore_num_actor_locations, d.around_itself),
+            around_point: self.svar_or(|v| v.explore_num_waypoint_locations, d.around_point),
             radius: [
-                fixed(|v| v.explore_actor_radius_min, d.radius[0]),
-                fixed(|v| v.explore_actor_radius_max, d.radius[1]),
+                self.svar_or(|v| v.explore_actor_radius_min, d.radius[0]),
+                self.svar_or(|v| v.explore_actor_radius_max, d.radius[1]),
             ],
-            into_fog: int(|v| v.explore_waypoint_tiles_into_fog, d.into_fog),
-            itself_value: fixed(|v| v.explore_actor_base_value, d.itself_value),
-            point_value: fixed(|v| v.explore_waypoint_base_value, d.point_value),
-            per_distance: fixed(|v| v.explore_distance_multiplier, d.per_distance),
-            same_way: fixed(|v| v.explore_dot_product_multiplier, d.same_way),
-            finishing: fixed(|v| v.explore_finish_area_bonus, d.finishing),
-            fuzz: fixed(|v| v.explore_fuzzy_factor, d.fuzz),
-            close_enough: fixed(|v| v.explore_inertia_close_enough, d.close_enough),
+            into_fog: self.svar_or(|v| v.explore_waypoint_tiles_into_fog, d.into_fog),
+            itself_value: self.svar_or(|v| v.explore_actor_base_value, d.itself_value),
+            point_value: self.svar_or(|v| v.explore_waypoint_base_value, d.point_value),
+            per_distance: self.svar_or(|v| v.explore_distance_multiplier, d.per_distance),
+            same_way: self.svar_or(|v| v.explore_dot_product_multiplier, d.same_way),
+            finishing: self.svar_or(|v| v.explore_finish_area_bonus, d.finishing),
+            fuzz: self.svar_or(|v| v.explore_fuzzy_factor, d.fuzz),
+            close_enough: self.svar_or(|v| v.explore_inertia_close_enough, d.close_enough),
         }
     }
 }

@@ -215,7 +215,7 @@ struct Gives {
 
 /// The target types a property gives what holds it.
 fn types_of(p: &defs::Property) -> Vec<Id> {
-    crate::supply::listed(p.enabled_target_flags.as_deref())
+    crate::listed(p.enabled_target_flags.as_deref())
 }
 
 /// A layout's formations, each with its positions given to the slots in

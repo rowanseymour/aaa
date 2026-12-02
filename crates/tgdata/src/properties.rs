@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::strings::localized;
-use crate::supply::{is, listed};
 use crate::{GameData, Id, defs, icon_beside};
+use crate::{is, listed};
 
 /// The folder of icons drawn for a wide screen, which a `%s` in an icon's
 /// path stands for.

@@ -54,10 +54,7 @@ mod tests {
     use super::*;
 
     fn component(text: &str) -> defs::FlareComponent {
-        let parsed = tgi::parse(text);
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("FlareComponent").next().unwrap();
-        templates.deserialize(block).unwrap()
+        crate::tests::read(text, "FlareComponent")
     }
 
     #[test]

@@ -1436,6 +1436,18 @@ pub(crate) fn not_null(id: Option<Id>) -> Option<Id> {
     id.filter(|id| named(id.as_str()).is_some())
 }
 
+/// The ids a comma separated list names.
+pub(crate) fn listed(list: Option<&str>) -> Vec<Id> {
+    let ids = list.unwrap_or("").split(',').filter_map(named);
+    ids.map(Id::from).collect()
+}
+
+/// Whether a field names `what`, ignoring case.
+pub(crate) fn is(name: &Option<String>, what: &str) -> bool {
+    name.as_deref()
+        .is_some_and(|n| n.eq_ignore_ascii_case(what))
+}
+
 /// The archive path of an icon a block in `file` names, if it names one.
 pub(crate) fn icon_beside(file: &str, icon: Option<&str>) -> Option<String> {
     let icon = named(icon?.split_whitespace().next()?)?;
@@ -1501,6 +1513,22 @@ mod tests {
             "{}",
             logged[0]
         );
+    }
+
+    /// The first block of `kind` in `text`, read as `T`.
+    pub(crate) fn read<T: serde::de::DeserializeOwned>(text: &str, kind: &str) -> T {
+        let parsed = tgi::parse(text);
+        let templates = tgi::Templates::new([&parsed.root]);
+        let block = parsed.root.blocks_of(kind).next().unwrap();
+        templates.deserialize(block).unwrap()
+    }
+
+    /// Every block of `kind` in `text`, read as `T`.
+    pub(crate) fn read_all<T: serde::de::DeserializeOwned>(text: &str, kind: &str) -> Vec<T> {
+        let parsed = tgi::parse(text);
+        let templates = tgi::Templates::new([&parsed.root]);
+        let blocks = parsed.root.blocks_of(kind);
+        blocks.map(|b| templates.deserialize(b).unwrap()).collect()
     }
 
     /// The warnings `f` logs on this thread, which is its own for each test.
@@ -2142,33 +2170,29 @@ mod tests {
 
     #[test]
     fn settings_read_the_building_padding() {
-        let parsed = tgi::parse("[SVars]\n{\n\tBuildingPaddingMeters = 3\n\tOther = 1\n}\n");
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("SVars").next().unwrap();
-        let svars: defs::SVars = templates.deserialize(block).unwrap();
+        let svars: defs::SVars = crate::tests::read(
+            "[SVars]\n{\n\tBuildingPaddingMeters = 3\n\tOther = 1\n}\n",
+            "SVars",
+        );
         assert_eq!(svars.building_padding_meters, Some(3.0));
     }
 
     #[test]
     fn settings_read_whether_objectives_sort_and_teams_win_together() {
-        let parsed = tgi::parse(
+        let svars: defs::SVars = crate::tests::read(
             "[SVars]\n{\n\tbool SortObjectives = false\n\tflag TeamVictory = false\n}\n",
+            "SVars",
         );
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("SVars").next().unwrap();
-        let svars: defs::SVars = templates.deserialize(block).unwrap();
         assert_eq!(svars.sort_objectives, Some(false));
         assert_eq!(svars.team_victory, Some(false));
     }
 
     #[test]
     fn settings_read_what_alt_right_click_gives() {
-        let parsed = tgi::parse(
+        let uvars: defs::UVars = crate::tests::read(
             "[UVars]\n{\n\tstring HotkeyAltRightClickCommand = retreat\n\tbool SwapRightClickWithAltRightClick = true\n}\n",
+            "UVars",
         );
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("UVars").next().unwrap();
-        let uvars: defs::UVars = templates.deserialize(block).unwrap();
         assert_eq!(
             uvars.hotkey_alt_right_click_command,
             Some(Id::from("retreat"))
@@ -2178,19 +2202,17 @@ mod tests {
 
     #[test]
     fn settings_read_how_high_sounds_are_heard_from() {
-        let parsed = tgi::parse("[UVars]\n{\n\tfloat AudioMicrophoneHeight = 5\n}\n");
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("UVars").next().unwrap();
-        let uvars: defs::UVars = templates.deserialize(block).unwrap();
+        let uvars: defs::UVars = crate::tests::read(
+            "[UVars]\n{\n\tfloat AudioMicrophoneHeight = 5\n}\n",
+            "UVars",
+        );
         assert_eq!(uvars.audio_microphone_height, Some(5.0));
     }
 
     #[test]
     fn settings_read_how_dark_night_is() {
-        let parsed = tgi::parse("[SVars]\n{\n\tSunNightThreshold = 1.6\n}\n");
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("SVars").next().unwrap();
-        let svars: defs::SVars = templates.deserialize(block).unwrap();
+        let svars: defs::SVars =
+            crate::tests::read("[SVars]\n{\n\tSunNightThreshold = 1.6\n}\n", "SVars");
         assert_eq!(svars.sun_night_threshold, Some(1.6));
     }
 

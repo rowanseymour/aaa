@@ -3,8 +3,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::supply::{is, listed};
 use crate::{GameData, Id, Scoped, add_renames, defs, logged, not_null, scoped};
+use crate::{is, listed};
 
 /// What a property a terrain gives does.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -113,26 +113,24 @@ impl GameData {
     pub fn area_rules(&self) -> AreaRules {
         let d = AreaRules::default();
         AreaRules {
-            first_square: (self.svar(|v| v.static_map_starting_square_size))
-                .unwrap_or(d.first_square),
+            first_square: self.svar_or(|v| v.static_map_starting_square_size, d.first_square),
             shrink: [
-                (self.svar(|v| v.static_map_fast_square_reduction_mult)).unwrap_or(d.shrink[0]),
-                (self.svar(|v| v.static_map_fast_square_reduction_div)).unwrap_or(d.shrink[1]),
+                self.svar_or(|v| v.static_map_fast_square_reduction_mult, d.shrink[0]),
+                self.svar_or(|v| v.static_map_fast_square_reduction_div, d.shrink[1]),
             ],
-            widest: (self.svar(|v| v.static_map_max_rectangle_width)).unwrap_or(d.widest),
-            base_width: (self.svar(|v| v.static_map_base_map_width)).unwrap_or(d.base_width),
-            width_power: (self.svar(|v| v.static_map_max_rectangle_width_exp))
-                .unwrap_or(d.width_power),
-            least_tiles: (self.svar(|v| v.static_map_min_region_size)).unwrap_or(d.least_tiles),
-            least_width: (self.svar(|v| v.static_map_min_region_width)).unwrap_or(d.least_width),
-            most_joined: (self.svar(|v| v.static_map_max_region_size_for_expansion))
-                .unwrap_or(d.most_joined),
+            widest: self.svar_or(|v| v.static_map_max_rectangle_width, d.widest),
+            base_width: self.svar_or(|v| v.static_map_base_map_width, d.base_width),
+            width_power: self.svar_or(|v| v.static_map_max_rectangle_width_exp, d.width_power),
+            least_tiles: self.svar_or(|v| v.static_map_min_region_size, d.least_tiles),
+            least_width: self.svar_or(|v| v.static_map_min_region_width, d.least_width),
+            most_joined: self.svar_or(
+                |v| v.static_map_max_region_size_for_expansion,
+                d.most_joined,
+            ),
         }
     }
 
     pub fn terrain_rules(&self) -> TerrainRules {
-        let slowest = self.svar(|v| v.terrain_minimum_move_speed);
-        let areas = self.svar(|v| v.use_region_path_planner);
         let definitions = self.definitions();
         let shared = definitions.properties.iter();
         let effects = shared.map(|(id, p)| (id.clone(), effect(p))).collect();
@@ -144,11 +142,14 @@ impl GameData {
         let free = self
             .templates_where(|t| crate::supply::held(t, &definitions.properties).any(trailblazing));
         TerrainRules {
-            slowest: slowest.unwrap_or(TerrainRules::default().slowest),
+            slowest: self.svar_or(
+                |v| v.terrain_minimum_move_speed,
+                TerrainRules::default().slowest,
+            ),
             effects,
             unlimited,
             free,
-            areas: areas.unwrap_or(true),
+            areas: self.svar_or(|v| v.use_region_path_planner, true),
         }
     }
 }
@@ -404,7 +405,7 @@ mod tests {
 
     #[test]
     fn terrain_properties_cap_speed_and_change_what_hits_do() {
-        let parsed = tgi::parse(
+        let property = crate::tests::read::<defs::Property>(
             "[template Modifier]\n{\n\tstring type\n\tstring attribute\n\tfixed amount\n\
              \tstring damage_type\n}\n\
              [template AddModifier inherit=Modifier]\n{\n\ttype = ADD\n}\n\
@@ -420,10 +421,8 @@ mod tests {
              \t[Modifier template=AddModifier]\n\tattribute = DV\n\tamount = 4\n\
              \t[Modifier template=ResistDamageModifier]\n\tdamage_type = armor_piercing\n\
              \tamount = 0.20\n}\n",
+            "Property",
         );
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("Property").next().unwrap();
-        let property = templates.deserialize::<defs::Property>(block).unwrap();
         assert_eq!(
             effect(&property),
             TerrainEffect {
@@ -437,19 +436,17 @@ mod tests {
 
     #[test]
     fn terrains_take_their_kind_and_noise_from_their_templates() {
-        let parsed = tgi::parse(
+        let kinds: Vec<TerrainKind> = crate::tests::read_all::<defs::Terrain>(
             "[template Terrain]\n{\n\tstring IDS\n\tstring type = LAND\n}\n\
              [template MountainTerrain inherit=Terrain]\n{\n\ttype = MOUNTAIN\n\
              \tfixed noise_min = 1.0\n\tfixed noise_max = 2.0\n}\n\
              [Terrain template=MountainTerrain]\n{\n\tIDS = rock\n\tfixed noise_min = 0.25\n}\n\
              [Terrain template=Terrain]\n{\n\tIDS = grass\n}\n",
-        );
-        let templates = tgi::Templates::new([&parsed.root]);
-        let kinds: Vec<TerrainKind> = parsed
-            .root
-            .blocks_of("Terrain")
-            .map(|b| terrain_kind(&templates.deserialize::<defs::Terrain>(b).unwrap()))
-            .collect();
+            "Terrain",
+        )
+        .iter()
+        .map(terrain_kind)
+        .collect();
         assert_eq!(
             kinds,
             [

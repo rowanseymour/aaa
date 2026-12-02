@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::supply::{is, listed};
 use crate::{Damage, GameData, Id, defs};
+use crate::{is, listed};
 
 /// How much experience the things that earn it gain, by their `SVars`
 /// names less the `Experience` they start with.
@@ -233,16 +233,17 @@ pub(crate) fn combat_effect(p: &defs::Property) -> Option<CombatEffect> {
 impl GameData {
     pub fn experience_gains(&self) -> ExperienceGains {
         let d = ExperienceGains::default();
-        let of = |get: fn(&defs::SVars) -> Option<f32>, or: f32| self.svar(get).unwrap_or(or);
         ExperienceGains {
-            gain_minimum: of(|v| v.experience_gain_minimum, d.gain_minimum),
-            gain_maximum: of(|v| v.experience_gain_maximum, d.gain_maximum),
-            kill_multiplier: of(|v| v.experience_kill_multiplier, d.kill_multiplier),
-            capture_multiplier: of(|v| v.experience_capture_multiplier, d.capture_multiplier),
-            rout_multiplier: of(|v| v.experience_rout_multiplier, d.rout_multiplier),
-            engage_multiplier: of(|v| v.experience_engage_multiplier, d.engage_multiplier),
-            default_value: of(|v| v.experience_default_value, d.default_value),
-            faction_gain_multiplier: of(
+            gain_minimum: self.svar_or(|v| v.experience_gain_minimum, d.gain_minimum),
+            gain_maximum: self.svar_or(|v| v.experience_gain_maximum, d.gain_maximum),
+            kill_multiplier: self.svar_or(|v| v.experience_kill_multiplier, d.kill_multiplier),
+            capture_multiplier: self
+                .svar_or(|v| v.experience_capture_multiplier, d.capture_multiplier),
+            rout_multiplier: self.svar_or(|v| v.experience_rout_multiplier, d.rout_multiplier),
+            engage_multiplier: self
+                .svar_or(|v| v.experience_engage_multiplier, d.engage_multiplier),
+            default_value: self.svar_or(|v| v.experience_default_value, d.default_value),
+            faction_gain_multiplier: self.svar_or(
                 |v| v.experience_faction_gain_multiplier,
                 d.faction_gain_multiplier,
             ),
@@ -324,10 +325,7 @@ mod tests {
     use super::*;
 
     fn component(text: &str) -> defs::ExperienceComponent {
-        let parsed = tgi::parse(text);
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("ExperienceComponent").next().unwrap();
-        templates.deserialize(block).unwrap()
+        crate::tests::read(text, "ExperienceComponent")
     }
 
     #[test]

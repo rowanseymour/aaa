@@ -29,7 +29,7 @@ fn stances(t: &defs::Thing) -> Option<Vec<Stance>> {
         .map(|s| Stance {
             ids: Id::from(s.ids.as_deref().unwrap_or("")),
             health: s.health.unwrap_or(1.0),
-            states: crate::supply::listed(s.actor_state.as_deref()),
+            states: crate::listed(s.actor_state.as_deref()),
             property: s
                 .property_ids
                 .as_deref()
@@ -54,16 +54,14 @@ mod tests {
 
     #[test]
     fn stances_need_every_state_they_name() {
-        let parsed = tgi::parse(
+        let thing: defs::Thing = crate::tests::read(
             "[Thing]\n{\n\t[BodyComponent]\n\t{\n\t}\n\
              \t[Stance]\n\t{\n\t\tids = kneel\n\t\tproperty_ids = infantry_kneel\n\t\taspect_ids = kneel\n\
              \t\thealth = 1.0\n\t\tactor_state = mind_engaged, under_siege\n\t}\n\
              \t[Stance]\n\t{\n\t\tids = prone\n\t\tproperty_ids = NULL\n\t\thealth = 0.5\n\
              \t\tactor_state = NULL\n\t}\n}\n",
+            "Thing",
         );
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("Thing").next().unwrap();
-        let thing: defs::Thing = templates.deserialize(block).unwrap();
         let found = stances(&thing).unwrap();
         assert_eq!(
             found[0].states,

@@ -88,7 +88,7 @@ impl GameData {
     /// The templates whose things every side has explored from the start
     /// when the whole map starts explored.
     pub fn revealed(&self) -> HashSet<Id> {
-        self.templates_where(|t| t.flag(|f| f.revealed) == Some(true))
+        self.templates_where(|t| t.has(|f| f.revealed))
     }
 
     /// The match's fog setting: the world rule's default, the game's own
@@ -109,10 +109,7 @@ mod tests {
     use super::*;
 
     fn thing(body: &str) -> defs::Thing {
-        let parsed = tgi::parse(&format!("[Thing]\n{{\n\tIDS = t\n{body}}}\n"));
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("Thing").next().unwrap();
-        templates.deserialize(block).unwrap()
+        crate::tests::read(&format!("[Thing]\n{{\n\tIDS = t\n{body}}}\n"), "Thing")
     }
 
     #[test]

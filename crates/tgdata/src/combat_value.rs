@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use crate::supply::is;
+use crate::is;
 use crate::{GameData, defs};
 
 /// The settings combat values are worked out by, by their `SVars` names
@@ -91,10 +91,10 @@ fn ability(a: &defs::Ability, animations: &[defs::Animation]) -> Option<CombatAb
         area: d.area,
         played: played + reload,
         recharge: d.recharge_time,
-        ignored: d.flags.iter().any(|f| f.ignore_for_cv),
+        ignored: d.has(|f| f.ignore_for_cv),
         projectile: crate::not_null(d.projectile_ids.clone()).is_some(),
-        bombard: d.flags.iter().any(|f| f.bombard),
-        requires: crate::supply::listed(a.required_properties.as_deref()),
+        bombard: d.has(|f| f.bombard),
+        requires: crate::listed(a.required_properties.as_deref()),
     })
 }
 
@@ -117,21 +117,20 @@ fn profile(t: &defs::Thing) -> Option<CombatProfile> {
 impl GameData {
     pub fn combat_value_rules(&self) -> CombatValueRules {
         let d = CombatValueRules::default();
-        let of = |get: fn(&defs::SVars) -> Option<f32>, or: f32| self.svar(get).unwrap_or(or);
         CombatValueRules {
-            damage_minimum: of(|v| v.combat_damage_minimum, d.damage_minimum),
-            range_power: of(|v| v.combat_value_range_power, d.range_power),
-            area_power: of(|v| v.combat_value_area_power, d.area_power),
-            offense_weight: of(|v| v.combat_value_offense_weight, d.offense_weight),
-            defense_weight: of(|v| v.combat_value_defense_weight, d.defense_weight),
-            defense_weight_ranged: of(
+            damage_minimum: self.svar_or(|v| v.combat_damage_minimum, d.damage_minimum),
+            range_power: self.svar_or(|v| v.combat_value_range_power, d.range_power),
+            area_power: self.svar_or(|v| v.combat_value_area_power, d.area_power),
+            offense_weight: self.svar_or(|v| v.combat_value_offense_weight, d.offense_weight),
+            defense_weight: self.svar_or(|v| v.combat_value_defense_weight, d.defense_weight),
+            defense_weight_ranged: self.svar_or(
                 |v| v.combat_value_defense_weight_ranged,
                 d.defense_weight_ranged,
             ),
-            ranged_minimum: of(|v| v.combat_value_ranged_minimum, d.ranged_minimum),
-            movement_weight: of(|v| v.combat_value_movement_weight, d.movement_weight),
-            movement_default: of(|v| v.combat_value_movement_default, d.movement_default),
-            mean_values_discard_percent: of(
+            ranged_minimum: self.svar_or(|v| v.combat_value_ranged_minimum, d.ranged_minimum),
+            movement_weight: self.svar_or(|v| v.combat_value_movement_weight, d.movement_weight),
+            movement_default: self.svar_or(|v| v.combat_value_movement_default, d.movement_default),
+            mean_values_discard_percent: self.svar_or(
                 |v| v.combat_value_mean_values_discard_percent,
                 d.mean_values_discard_percent,
             ),
@@ -149,10 +148,7 @@ mod tests {
     use super::*;
 
     fn thing(text: &str) -> defs::Thing {
-        let parsed = tgi::parse(text);
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("Thing").next().unwrap();
-        templates.deserialize(block).unwrap()
+        crate::tests::read(text, "Thing")
     }
 
     #[test]

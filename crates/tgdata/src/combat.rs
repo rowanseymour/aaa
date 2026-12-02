@@ -5,10 +5,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::strings::localized;
-use crate::supply::{is, listed};
 use crate::{
     Cue, GameData, Id, WeaponEffects, audio::cues, defs, effects::vfx_cues, named, not_null,
 };
+use crate::{is, listed};
 
 /// How a template's objects take part in movement.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -580,18 +580,13 @@ impl GameData {
     /// How far up their targets projectiles aim.
     pub fn aim_heights(&self) -> AimHeights {
         AimHeights {
-            straight: self
-                .svar(|v| v.projectile_target_height_ratio)
-                .unwrap_or(0.65),
-            arcing: self
-                .svar(|v| v.projectile_arcing_target_height_ratio)
-                .unwrap_or(0.35),
+            straight: self.svar_or(|v| v.projectile_target_height_ratio, 0.65),
+            arcing: self.svar_or(|v| v.projectile_arcing_target_height_ratio, 0.35),
         }
     }
 }
 
 fn body(thing: &defs::Thing) -> Body {
-    let flag = |f: fn(&defs::Flags) -> Option<bool>| thing.flag(f) == Some(true);
     let shape = blocking_shape(thing);
     let mover = thing.mover_component.as_ref();
     let speed = mover.and_then(|m| m.speed_max).filter(|&s| s > 0.0);
@@ -607,12 +602,12 @@ fn body(thing: &defs::Thing) -> Body {
     };
     let hitch = mover.and_then(|m| m.trailer_hitch.as_ref()?.node_offset);
     Body {
-        blocking: flag(|f| f.blocking).then_some(shape),
+        blocking: thing.has(|f| f.blocking).then_some(shape),
         shape,
         soft: soft_shape(thing),
-        water_based: flag(|f| f.water_based),
-        tile_locked: flag(|f| f.tile_locked),
-        ethereal: flag(|f| f.ethereal),
+        water_based: thing.has(|f| f.water_based),
+        tile_locked: thing.has(|f| f.tile_locked),
+        ethereal: thing.has(|f| f.ethereal),
         ownable: thing.flag(|f| f.ownable) != Some(false),
         fixed: speed.is_none()
             && thing.organization_component.is_none()
@@ -626,7 +621,7 @@ fn body(thing: &defs::Thing) -> Body {
 }
 
 pub(crate) fn conform(thing: &defs::Thing) -> Option<Shape> {
-    let conforms = thing.flag(|f| f.conform_to_terrain) == Some(true);
+    let conforms = thing.has(|f| f.conform_to_terrain);
     conforms.then(|| soft_shape(thing))
 }
 
@@ -734,7 +729,7 @@ pub(crate) fn fighter(
         defense: body.defense.unwrap_or(0.0),
         capturable: body.captureable.unwrap_or(false),
         destructible: body.destructible.unwrap_or(true),
-        targetable: thing.flag(|f| f.targetable) == Some(true),
+        targetable: thing.has(|f| f.targetable),
         notice: (thing.defender_component.as_ref()).map(|d| notice_range(thing, d)),
         soft: soft_shape(thing),
         target: target_shape(thing),
@@ -748,17 +743,14 @@ pub(crate) fn fighter(
             }
         }
         for m in &p.modifier {
-            let resist = m
-                .kind
-                .as_deref()
-                .is_some_and(|k| k.eq_ignore_ascii_case("RESIST_DAMAGE"));
+            let resist = is(&m.kind, "RESIST_DAMAGE");
             if let (true, Some(kind), Some(amount)) = (resist, &m.damage_type, m.amount) {
                 *fighter.resists.entry(kind.clone()).or_default() += amount;
             }
         }
     }
     // What it is, whatever it holds.
-    let invulnerable = thing.flag(|f| f.invulnerable) == Some(true);
+    let invulnerable = thing.has(|f| f.invulnerable);
     for (is, flag) in [
         (invulnerable, "invulnerable"),
         (thing.construction_component.is_some(), "constructable"),
@@ -814,10 +806,10 @@ pub(crate) fn fighter(
             full_within: d.attenuation_range_min.unwrap_or(1.0),
             edge_damage: d.attenuation_factor_max.unwrap_or(1.0),
             volley_area: d.volley_area,
-            target_location: d.flags.iter().any(|f| f.target_location),
+            target_location: d.has(|f| f.target_location),
             targets: Targets::of(d.targets.as_deref()),
             hits,
-            centred_on_user: d.flags.iter().any(|f| f.center_on_source),
+            centred_on_user: d.has(|f| f.center_on_source),
             animation: a.animation1.clone().filter(|ids| named(ids).is_some()),
             turret: turret_point.is_some(),
             aimed_by: turret_point.as_ref().and_then(|ids| {
@@ -839,9 +831,9 @@ pub(crate) fn fighter(
             },
             projectile: not_null(d.projectile_ids.clone()),
             flight: None,
-            bombard: d.flags.iter().any(|f| f.bombard),
-            vorpal: d.flags.iter().any(|f| f.vorpal),
-            spell: d.flags.iter().any(|f| f.spell),
+            bombard: d.has(|f| f.bombard),
+            vorpal: d.has(|f| f.vorpal),
+            spell: d.has(|f| f.spell),
             choice,
             shown: WeaponShown {
                 icon: d.icon.as_deref().and_then(crate::ui_path),
@@ -1016,18 +1008,16 @@ mod tests {
 
     #[test]
     fn target_shapes_left_null_are_the_soft_shape() {
-        let parsed = tgi::parse(
+        let shapes: Vec<Shape> = crate::tests::read_all::<defs::Thing>(
             "[Thing]\n{\n\tIDS = tank\n\t[Size]\n\tblocking_shape = CIRCLE\n\
              \tsoft_radius = 2\n\ttarget_shape = null\n\ttarget_radius = 3\n}\n\
              [Thing]\n{\n\tIDS = ship\n\t[Size]\n\tblocking_shape = RECT\n\trect_width = 3\n\
              \trect_height = 5\n\ttarget_shape = CIRCLE\n\ttarget_radius = 4\n}\n",
-        );
-        let templates = tgi::Templates::new([&parsed.root]);
-        let shapes: Vec<Shape> = parsed
-            .root
-            .blocks_of("Thing")
-            .map(|b| target_shape(&templates.deserialize(b).unwrap()))
-            .collect();
+            "Thing",
+        )
+        .iter()
+        .map(target_shape)
+        .collect();
         let circle = |radius| Shape::Circle { radius };
         assert_eq!(shapes, [circle(2.0), circle(4.0)]);
         let square =
@@ -1042,14 +1032,12 @@ mod tests {
 
     #[test]
     fn target_shapes_are_sized_by_their_own_sides() {
-        let parsed = tgi::parse(
+        let ship: defs::Thing = crate::tests::read(
             "[Thing]\n{\n\tIDS = battleship\n\t[Size]\n\tblocking_shape = RECT\n\
              \trect_width = 3\n\trect_height = 5\n\ttarget_shape = RECT\n\
              \ttarget_rect_width = 4\n\ttarget_rect_height = 16\n}\n",
+            "Thing",
         );
-        let templates = tgi::Templates::new([&parsed.root]);
-        let ship = parsed.root.blocks_of("Thing").next().unwrap();
-        let ship: defs::Thing = templates.deserialize(ship).unwrap();
         let rect = |width, height| Shape::Rect { width, height };
         assert_eq!(target_shape(&ship), rect(4.0, 16.0));
         assert_eq!(soft_shape(&ship), rect(3.0, 5.0));
@@ -1057,7 +1045,7 @@ mod tests {
 
     #[test]
     fn soft_shapes_left_null_take_the_blocking_kind() {
-        let parsed = tgi::parse(
+        let bodies: Vec<(Shape, Shape)> = crate::tests::read_all::<defs::Thing>(
             "[Thing]\n{\n\tIDS = hut\n\t[Size]\n\tblocking_shape = RECT\n\trect_width = 3\n\
              \trect_height = 5\n\tsoft_shape = null\n}\n\
              [Thing]\n{\n\tIDS = tree\n\t[Size]\n\tblocking_shape = CIRCLE\n\
@@ -1065,14 +1053,12 @@ mod tests {
              [Thing]\n{\n\tIDS = rock\n\t[Size]\n\tblocking_shape = CIRCLE\n\
              \tsoft_shape = CIRCLE\n\tsoft_radius = 3\n}\n\
              [Thing]\n{\n\tIDS = flag\n\t[Size]\n\tblocking_shape = POINT\n}\n",
-        );
-        let templates = tgi::Templates::new([&parsed.root]);
-        let bodies: Vec<(Shape, Shape)> = parsed
-            .root
-            .blocks_of("Thing")
-            .map(|b| body(&templates.deserialize(b).unwrap()))
-            .map(|b| (b.shape, b.soft))
-            .collect();
+            "Thing",
+        )
+        .iter()
+        .map(body)
+        .map(|b| (b.shape, b.soft))
+        .collect();
         let rect = Shape::Rect {
             width: 3.0,
             height: 5.0,
@@ -1091,10 +1077,7 @@ mod tests {
 
     /// The fighter `text`'s one Thing makes.
     fn read_fighter(text: &str) -> Fighter {
-        let parsed = tgi::parse(text);
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("Thing").next().unwrap();
-        let thing: defs::Thing = templates.deserialize(block).unwrap();
+        let thing: defs::Thing = crate::tests::read(text, "Thing");
         fighter(&thing, &HashMap::new()).unwrap()
     }
 
@@ -1389,7 +1372,7 @@ mod tests {
 
     #[test]
     fn fighters_take_weapons_from_defenders() {
-        let parsed = tgi::parse(
+        let hq = read_fighter(
             "[Thing]\n{\n\tIDS = hq\n\t[BodyComponent]\n\thealth = 3500\n\
              \t[DefenderComponent]\n\t{\n\t\tcontrol_range = 20\n\t\t[Ability]\n\t\t{\n\
              \t\t\tturret_ids = Turret\n\t\t\t[AbilityDefinition]\n\t\t\t{\n\
@@ -1397,10 +1380,6 @@ mod tests {
              \t\t\t\t[Effect]\n\t\t\t\ttype = MAIN_DAMAGE\n\t\t\t\tdamage_type_IDS = pierce\n\
              \t\t\t\tamount = 20\n\t\t\t}\n\t\t}\n\t}\n             \t[PerformerComponent]\n\t{\n\t\t[Turret]\n\t\t{\n\t\t\tturret_ids = Other\n\t\t}\n             \t\t[Turret]\n\t\t{\n\t\t\tturret_ids = Turret\n\t\t\tyaw_rotation_per_sec_degrees = 60\n             \t\t\tyaw_rotation_range_degrees = 70\n\t\t\tyaw_start_degrees = 400\n             \t\t\tcan_reset = false\n\t\t\toffset = 1, -2\n\t\t}\n\t}\n}\n",
         );
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("Thing").next().unwrap();
-        let thing: defs::Thing = templates.deserialize(block).unwrap();
-        let hq = fighter(&thing, &HashMap::new()).unwrap();
         assert_eq!(hq.notice, Some(20.0));
         let gun = &hq.weapons[0];
         assert_eq!((gun.range, gun.recharge), (20.0, 2.0));
@@ -1426,13 +1405,11 @@ mod tests {
 
     #[test]
     fn a_defenders_negative_control_range_is_a_data_error() {
-        let parsed = tgi::parse(
+        let thing: defs::Thing = crate::tests::read(
             "[Thing]\n{\n\tIDS = bunker\n\t[BodyComponent]\n\thealth = 100\n\
              \t[DefenderComponent]\n\t{\n\t\tcontrol_range = -5\n\t}\n}\n",
+            "Thing",
         );
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("Thing").next().unwrap();
-        let thing: defs::Thing = templates.deserialize(block).unwrap();
         let mut bunker = None;
         let logged = crate::tests::warnings(|| bunker = fighter(&thing, &HashMap::new()));
         assert_eq!(logged, ["bunker: defender control_range -5 is negative"]);
@@ -1459,7 +1436,7 @@ mod tests {
 
     #[test]
     fn weapons_are_named_by_their_definitions_and_know_whose_they_are() {
-        let parsed = tgi::parse(
+        let bunker = read_fighter(
             "[Template Shell]
 {
     range = 40
@@ -1505,10 +1482,6 @@ mod tests {
 }
 ",
         );
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("Thing").next().unwrap();
-        let thing: defs::Thing = templates.deserialize(block).unwrap();
-        let bunker = fighter(&thing, &HashMap::new()).unwrap();
         let named: Vec<_> = (bunker.weapons.iter())
             .map(|w| {
                 let id = w.definition.as_ref().map(Id::as_str);
@@ -1526,7 +1499,7 @@ mod tests {
 
     #[test]
     fn weapons_take_how_their_user_chooses_them_from_their_abilities() {
-        let parsed = tgi::parse(
+        let man = read_fighter(
             "[Template Ability]\n{\n\tpriority = 0\n\tmove_bonus = 0\n\tuse_bonus = 0\n}\n\
              [Template Gun inherit=Ability]\n{\n\tpriority = 1\n\twait_weight = 0\n\
              \tmove_bonus = 3\n\tuse_bonus = 50\n}\n\
@@ -1541,10 +1514,6 @@ mod tests {
              \t\t\t\t[Effect]\n\t\t\t\ttype = MAIN_DAMAGE\n\t\t\t\tdamage_type_IDS = armor_piercing\n\
              \t\t\t\tamount = 200\n\t\t\t}\n\t\t}\n\t}\n}\n",
         );
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("Thing").next().unwrap();
-        let thing: defs::Thing = templates.deserialize(block).unwrap();
-        let man = fighter(&thing, &HashMap::new()).unwrap();
         assert!(man.check_resistance);
         assert_eq!(man.bonus.use_now, 2.0);
         let choice = &man.weapons[0].choice;

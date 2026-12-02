@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use crate::{Amounts, GameData, Id, defs, supply::listed};
+use crate::{Amounts, GameData, Id, defs, listed};
 
 /// Who a researched technology goes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,10 +83,12 @@ pub(crate) fn research(
     meeting: &impl Fn(&Id) -> Vec<Id>,
 ) -> Option<Research> {
     let technology = item.property_ids.clone()?;
-    let grant = match item.kind.as_deref() {
-        Some(k) if k.eq_ignore_ascii_case("LOCAL") => Grant::Building,
-        Some(k) if k.eq_ignore_ascii_case("SUPPORT") => Grant::Settlement,
-        _ => Grant::Side,
+    let grant = if crate::is(&item.kind, "LOCAL") {
+        Grant::Building
+    } else if crate::is(&item.kind, "SUPPORT") {
+        Grant::Settlement
+    } else {
+        Grant::Side
     };
     Some(Research {
         technology,

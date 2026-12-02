@@ -720,7 +720,7 @@ mod tests {
 
     #[test]
     fn objects_play_audio_from_their_sound_commands() {
-        let parsed = tgi::parse(
+        let thing: defs::Thing = crate::tests::read(
             "[Template FXC]\n{\n\tstring type\n\tint frequency = 1\n\tfloat delay = 0\n\
              \tstring actor_state = NULL\n}\n\
              [Template FXC_PlaySFX inherit=FXC]\n{\n\ttype = PLAY_SFX\n\tstring audio_ids\n\
@@ -745,10 +745,8 @@ mod tests {
              \t\t\t\tat = target_ground\n\t\t\t\tdelay = 0.5\n\
              \t\t\t}\n\t\t}\n\t}\n\
              \t[BodyComponent]\n\thealth = 100\n}\n",
+            "Thing",
         );
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("Thing").next().unwrap();
-        let thing: defs::Thing = templates.deserialize(block).unwrap();
         let cue = |audio: &str, at: &str, delay| Cue {
             audio: Id::from(audio),
             at: at.to_string(),

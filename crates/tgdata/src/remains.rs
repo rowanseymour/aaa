@@ -66,9 +66,9 @@ pub struct AnimationSet {
 /// order it lists them; none for one without a character. Aircraft
 /// never play a death.
 fn animation_sets(t: &defs::Thing) -> Option<Vec<AnimationSet>> {
-    let flying = t.flag(|f| f.flying) == Some(true);
+    let flying = t.has(|f| f.flying);
     let character = t.character_component.as_ref()?;
-    let kind = |a: &defs::Animation, k: &str| crate::supply::is(&a.kind, k);
+    let kind = |a: &defs::Animation, k: &str| crate::is(&a.kind, k);
     let least = t
         .view
         .as_ref()
@@ -165,7 +165,7 @@ mod tests {
 
     #[test]
     fn each_look_has_its_own_deaths_and_takes_the_rest_of_its_lengths_from_the_plain_set() {
-        let parsed = tgi::parse(
+        let thing: defs::Thing = crate::tests::read(
             "[Thing]\n{\n\t[CharacterComponent]\n\t{\n\
              \t\t[Animation]\n\t\t{\n\t\t\ttype = DIE\n\t\t\tIDS = die1\n\t\t\tlength = 2\n\t\t}\n\
              \t\t[Animation]\n\t\t{\n\t\t\ttype = ABILITY\n\t\t\tIDS = attack1\n\t\t\tlength = 0.5\n\t\t}\n\
@@ -175,10 +175,8 @@ mod tests {
              \t\t[AspectAnimationSet]\n\t\t{\n\t\t\taspect_ids = kneel\n\
              \t\t\t[Animation]\n\t\t\t{\n\t\t\t\ttype = ABILITY\n\t\t\t\tIDS = attack1\n\t\t\t\tlength = 0.8\n\t\t\t}\n\
              \t\t}\n\t}\n}\n",
+            "Thing",
         );
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("Thing").next().unwrap();
-        let thing: defs::Thing = templates.deserialize(block).unwrap();
         let sets = animation_sets(&thing).unwrap();
         assert_eq!(sets.len(), 2);
         assert_eq!((sets[0].look.clone(), sets[0].deaths.len()), (None, 1));

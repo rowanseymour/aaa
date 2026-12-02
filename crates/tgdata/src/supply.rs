@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use crate::combat::soft_shape;
 use crate::strikes::strike;
 use crate::{Damage, GameData, Id, Shape, Strike, Targets, defs};
+use crate::{is, listed};
 
 /// The settings supply runs by.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -188,12 +189,6 @@ fn enchantment(
     })
 }
 
-/// The ids a comma separated list names.
-pub(crate) fn listed(list: Option<&str>) -> Vec<Id> {
-    let ids = list.unwrap_or("").split(',').filter_map(crate::named);
-    ids.map(Id::from).collect()
-}
-
 /// What an operation summons, for one that does: the first thing its
 /// tooltip names, past the likes of smoke marking where it lands.
 fn summon(a: &defs::AbilityDefinition) -> Option<Summon> {
@@ -201,20 +196,15 @@ fn summon(a: &defs::AbilityDefinition) -> Option<Summon> {
         .effect
         .iter()
         .find(|e| is(&e.kind, "SUMMON") && !e.hide_from_tooltip)?;
-    let flag = |f: fn(&defs::AbilityFlags) -> bool| a.flags.iter().any(f);
-    let unique = flag(|f| f.summon_unique).then(|| e.unique_target_flags.clone());
+    let unique = a
+        .has(|f| f.summon_unique)
+        .then(|| e.unique_target_flags.clone());
     Some(Summon {
         template: e.object_ids.clone()?,
-        main_land: flag(|f| f.primary_island_only),
-        one_at_a_time: !flag(|f| f.summon_multiple),
+        main_land: a.has(|f| f.primary_island_only),
+        one_at_a_time: !a.has(|f| f.summon_multiple),
         unique: unique.flatten(),
     })
-}
-
-/// Whether a modifier's field names `what`.
-pub(crate) fn is(name: &Option<String>, what: &str) -> bool {
-    name.as_deref()
-        .is_some_and(|n| n.eq_ignore_ascii_case(what))
 }
 
 fn effect(p: &defs::Property) -> Option<SupplyEffect> {
@@ -237,11 +227,11 @@ fn effect(p: &defs::Property) -> Option<SupplyEffect> {
 
 /// Whether each of `states` that says lets a regiment resupply, the first
 /// for each id.
-fn resupplying(states: impl Iterator<Item = defs::ActorState>) -> HashMap<Id, bool> {
+fn resupplying(states: &[defs::ActorState]) -> HashMap<Id, bool> {
     let mut out = HashMap::new();
     for state in states {
-        if let (Some(id), Some(resupply)) = (state.ids, state.resupply) {
-            out.entry(id).or_insert(resupply);
+        if let (Some(id), Some(resupply)) = (&state.ids, state.resupply) {
+            out.entry(id.clone()).or_insert(resupply);
         }
     }
     out
@@ -271,25 +261,23 @@ pub(crate) fn held<'a>(
 impl GameData {
     pub fn supply_rules(&self) -> SupplyRules {
         let default = SupplyRules::default();
-        let of = |get: fn(&defs::SVars) -> Option<f32>, or: f32| self.svar(get).unwrap_or(or);
         SupplyRules {
-            recharge: of(|v| v.supply_stockpile_recharge_rate, default.recharge),
-            bombard_timeout: of(|v| v.bombard_target_timeout, default.bombard_timeout),
-            multiply_floor: of(
+            recharge: self.svar_or(|v| v.supply_stockpile_recharge_rate, default.recharge),
+            bombard_timeout: self.svar_or(|v| v.bombard_target_timeout, default.bombard_timeout),
+            multiply_floor: self.svar_or(
                 |v| v.modifier_attribute_clamp_multiply,
                 default.multiply_floor,
             ),
-            morale_bonus: of(|v| v.morale_supply_bonus, default.morale_bonus),
-            under_siege: (self.svar(|v| v.supply_provide_under_siege))
-                .unwrap_or(default.under_siege),
-            attach_cost: of(|v| v.hq_attach_cost_percentage, default.attach_cost),
+            morale_bonus: self.svar_or(|v| v.morale_supply_bonus, default.morale_bonus),
+            under_siege: self.svar_or(|v| v.supply_provide_under_siege, default.under_siege),
+            attach_cost: self.svar_or(|v| v.hq_attach_cost_percentage, default.attach_cost),
         }
     }
 
     /// Whether a regiment may resupply while doing each activity, by its
     /// actor state id, as the first of the state files to say so has it.
     pub fn resupplying(&self) -> HashMap<Id, bool> {
-        resupplying(self.actor_states().iter().cloned())
+        resupplying(&self.actor_states())
     }
 
     /// What each property does to supply, for those that do anything to
@@ -430,25 +418,14 @@ mod tests {
     use super::*;
 
     fn definition(text: &str) -> defs::AbilityDefinition {
-        let parsed = tgi::parse(text);
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("AbilityDefinition").next().unwrap();
-        templates.deserialize(block).unwrap()
+        crate::tests::read(text, "AbilityDefinition")
     }
 
     #[test]
     fn properties_last_as_long_as_the_shared_one_they_name_unless_they_say() {
-        let parsed = tgi::parse("[Property]\n{\n\tIDS = haste\n\tduration = 7\n}\n");
-        let templates = tgi::Templates::new([&parsed.root]);
-        let shared: defs::Property =
-            (templates.deserialize(parsed.root.blocks_of("Property").next().unwrap())).unwrap();
+        let given = |text: &str| crate::tests::read::<defs::Property>(text, "Property");
+        let shared = given("[Property]\n{\n\tIDS = haste\n\tduration = 7\n}\n");
         let properties = HashMap::from([(Id::from("haste"), shared)]);
-        let given = |text: &str| {
-            let parsed = tgi::parse(text);
-            let templates = tgi::Templates::new([&parsed.root]);
-            let block = parsed.root.blocks_of("Property").next().unwrap();
-            templates.deserialize::<defs::Property>(block).unwrap()
-        };
         let named = given("[Property]\n{\n\tIDS = haste\n}\n");
         assert_eq!(duration(&named, &properties), 7.0);
         let own = given("[Property]\n{\n\tIDS = haste\n\tduration = 3\n}\n");
@@ -459,16 +436,14 @@ mod tests {
 
     #[test]
     fn activities_say_whether_regiments_resupply_doing_them_the_first_saying_so() {
-        let parsed = tgi::parse(
+        let states: Vec<defs::ActorState> = crate::tests::read_all(
             "[ActorState]\n{\n\tIDS = mind_moving\n\tresupply = true\n}\n\
              [ActorState]\n{\n\tIDS = mind_bombard\n\tresupply = false\n}\n\
              [ActorState]\n{\n\tIDS = mind_bombard\n\tresupply = true\n}\n\
              [ActorState]\n{\n\tIDS = under_siege\n}\n",
+            "ActorState",
         );
-        let templates = tgi::Templates::new([&parsed.root]);
-        let states = (parsed.root.blocks_of("ActorState"))
-            .map(|b| templates.deserialize::<defs::ActorState>(b).unwrap());
-        let found = resupplying(states);
+        let found = resupplying(&states);
         assert_eq!(found.len(), 2);
         assert!(found[&Id::from("mind_moving")]);
         assert!(!found[&Id::from("mind_bombard")]);

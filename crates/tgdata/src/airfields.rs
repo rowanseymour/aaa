@@ -155,7 +155,7 @@ fn airfield(denizens: &defs::DenizenComponent) -> Option<Airfield> {
         .map(|g| {
             let [fewest, most] = g.size.unwrap_or([1.0, 1.0]).map(|n| n.max(0.0) as usize);
             AirGroup {
-                templates: crate::supply::listed(g.actor_ids.as_deref()),
+                templates: crate::listed(g.actor_ids.as_deref()),
                 fewest,
                 most: most.max(fewest),
                 jobs: (g.behavior.iter())
@@ -261,10 +261,7 @@ mod tests {
     use super::*;
 
     fn denizens(text: &str) -> defs::DenizenComponent {
-        let parsed = tgi::parse(text);
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("DenizenComponent").next().unwrap();
-        templates.deserialize(block).unwrap()
+        crate::tests::read(text, "DenizenComponent")
     }
 
     #[test]

@@ -38,17 +38,16 @@ impl Default for GuardRules {
 impl GameData {
     pub fn guard_rules(&self) -> GuardRules {
         let default = GuardRules::default();
-        let bias = self.svar(|v| v.guard_old_target_bias);
         let definitions = self.definitions();
         let control = |property: &str| {
             definitions.properties.get(&Id::from(property)).map(|p| {
-                let ranges = (p.modifier.iter())
-                    .filter(|m| crate::supply::is(&m.attribute, "control_range"));
+                let ranges =
+                    (p.modifier.iter()).filter(|m| crate::is(&m.attribute, "control_range"));
                 1.0 + ranges.filter_map(|m| m.amount).sum::<f32>()
             })
         };
         GuardRules {
-            bias: bias.unwrap_or(default.bias),
+            bias: self.svar_or(|v| v.guard_old_target_bias, default.bias),
             control: control(GUARDING).unwrap_or(default.control),
             exhausted: control(crate::morale::EXHAUSTED).unwrap_or(default.exhausted),
         }

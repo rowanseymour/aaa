@@ -224,18 +224,17 @@ pub struct EconomyEffect {
 
 fn effect(p: &defs::Property) -> Option<EconomyEffect> {
     let mut out = EconomyEffect {
-        requires: crate::supply::listed(p.required_properties.as_deref()),
+        requires: crate::listed(p.required_properties.as_deref()),
         ..EconomyEffect::default()
     };
     for m in &p.modifier {
-        if crate::supply::is(&m.kind, "RESOURCE_PRODUCTION") {
+        if crate::is(&m.kind, "RESOURCE_PRODUCTION") {
             out.production += Amounts::from(m.production.as_ref().unwrap_or(&Default::default()));
         }
-        if crate::supply::is(&m.kind, "MULTIPLY") && crate::supply::is(&m.attribute, "RECRUIT_COST")
-        {
+        if crate::is(&m.kind, "MULTIPLY") && crate::is(&m.attribute, "RECRUIT_COST") {
             out.recruit_cost += m.amount.unwrap_or(0.0);
         }
-        out.no_upkeep |= crate::supply::is(&m.modifier_flag, "NO_UPKEEP");
+        out.no_upkeep |= crate::is(&m.modifier_flag, "NO_UPKEEP");
     }
     let does = out.production.nonzero().next().is_some() || out.recruit_cost != 0.0;
     (does || out.no_upkeep).then_some(out)
@@ -366,7 +365,7 @@ impl GameData {
 
     /// The templates whose buildings can't be turned as they're placed.
     pub fn axis_locked(&self) -> HashSet<Id> {
-        self.templates_where(|t| t.flag(|f| f.axis_locked) == Some(true))
+        self.templates_where(|t| t.has(|f| f.axis_locked))
     }
 
     /// Each template's [`Supply`], for those that give it, by template id.
@@ -445,29 +444,18 @@ impl GameData {
 
     /// The resources' and the tuning settings' bounds on economies.
     pub fn economy_rules(&self) -> EconomyRules {
-        let mut rules = EconomyRules {
-            resources: self.resources().to_vec(),
-            ..EconomyRules::default()
-        };
-        let first = |of: fn(&defs::SVars) -> Option<f32>| self.svar(of);
-        if let Some(v) = first(|s| s.economy_limited_resource_max) {
-            rules.limited_max = v;
-        }
-        if let Some(v) = first(|s| s.economy_stockpile_resource_max) {
-            rules.stockpile_max = v;
-        }
-        if let Some(v) = first(|s| s.sell_factor) {
-            rules.sell_factor = v;
-        }
-        if let Some(v) = self.svar(|s| s.allow_sell_under_siege) {
-            rules.sell_under_siege = v;
-        }
+        let d = EconomyRules::default();
         // The match's setting stands in for the tuning one.
-        let rule = (self.world_rule(crate::STOCKPILE)).and_then(|r| r.default?.parse().ok());
-        if let Some(v) = rule.or_else(|| first(|s| s.resource_stockpile_default)) {
-            rules.stockpile_default = v;
+        let stockpile = (self.world_rule(crate::STOCKPILE)).and_then(|r| r.default?.parse().ok());
+        EconomyRules {
+            resources: self.resources().to_vec(),
+            limited_max: self.svar_or(|s| s.economy_limited_resource_max, d.limited_max),
+            stockpile_max: self.svar_or(|s| s.economy_stockpile_resource_max, d.stockpile_max),
+            sell_factor: self.svar_or(|s| s.sell_factor, d.sell_factor),
+            sell_under_siege: self.svar_or(|s| s.allow_sell_under_siege, d.sell_under_siege),
+            stockpile_default: (stockpile.or_else(|| self.svar(|s| s.resource_stockpile_default)))
+                .unwrap_or(d.stockpile_default),
         }
-        rules
     }
 
     /// The tuning settings, the game's own (such as `SVars_AA.tgi`), which take
@@ -485,6 +473,11 @@ impl GameData {
     /// The first of the tuning settings that `of` finds.
     pub(crate) fn svar<T>(&self, of: impl Fn(&defs::SVars) -> Option<T>) -> Option<T> {
         self.svars().iter().find_map(of)
+    }
+
+    /// The first of the tuning settings that `of` finds, or `or`.
+    pub(crate) fn svar_or<T>(&self, of: impl Fn(&defs::SVars) -> Option<T>, or: T) -> T {
+        self.svar(of).unwrap_or(or)
     }
 
     fn read_svars(&self) -> Vec<defs::SVars> {

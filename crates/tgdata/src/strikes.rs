@@ -2,7 +2,8 @@
 
 use std::collections::HashMap;
 
-use crate::supply::{duration, is};
+use crate::is;
+use crate::supply::duration;
 use crate::{Damage, Flight, GameData, Id, Targets, defs};
 
 /// A special operation that does damage round where it lands, as Carpet
@@ -130,10 +131,7 @@ mod tests {
     use super::*;
 
     fn definition(text: &str) -> defs::AbilityDefinition {
-        let parsed = tgi::parse(text);
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("AbilityDefinition").next().unwrap();
-        templates.deserialize(block).unwrap()
+        crate::tests::read(text, "AbilityDefinition")
     }
 
     #[test]
