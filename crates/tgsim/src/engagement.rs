@@ -31,8 +31,8 @@ impl World {
     /// units run into, and those on [`Order::Pursue`] with their enemy once
     /// near enough. Organizations on [`Order::Run`], or routing, engage
     /// nothing. On its beat an organization breaks off to chase the enemy
-    /// it's pursuing as that slips out of its control zone, and stops once
-    /// it's back in it or out of reach, and an engaged one hands a target
+    /// it's pursuing as that moves out of its control zone, and stops once
+    /// it's back in it, out of reach or halted, and an engaged one hands a target
     /// to its members that aren't fighting.
     pub(crate) fn engage(&mut self, fired_on: &[(usize, Target)]) {
         for r in 0..self.organizations.len() {
@@ -239,10 +239,17 @@ impl World {
 
     /// Whether the enemy organization `e` has pulled out of the control
     /// zone of the organization at `r` while staying within its
-    /// operational range: one to chase.
+    /// operational range, and is on the move: one to chase.
     fn slipped(&self, r: usize, e: usize) -> bool {
         let enemy = Piece::Organization(e);
-        !self.pursued_in_control(r, enemy) && self.within_range(r, enemy)
+        !self.pursued_in_control(r, enemy) && self.within_range(r, enemy) && self.on_the_move(e)
+    }
+
+    /// Whether the organization at `e` is moving, retreating or routing:
+    /// one that stands, fights, or is attacking or chasing isn't.
+    fn on_the_move(&self, e: usize) -> bool {
+        let doing = self.carrying_out(e);
+        matches!(doing, "mind_moving" | "mind_retreating" | "mind_routing")
     }
 
     /// Whether what the organization at `r` goes after in `enemy` is in
@@ -275,7 +282,8 @@ impl World {
 
     /// Looks at how the organization at `r` stands to the enemy `e` it's
     /// pursuing: breaking off a fight to chase it once it's slipped away,
-    /// or ending a chase once it's back in reach or gone too far, else
+    /// or ending a chase once it's back in reach, gone too far or no longer
+    /// on the move, else
     /// turning after it. Only what it was ordered to attack is chased: not
     /// a building, which doesn't get away, nor a guard's intruder.
     fn keep_chasing(&mut self, r: usize, enemy: Piece) {
@@ -997,6 +1005,40 @@ mod tests {
         w.units[1].position = [10.0, 60.0];
         put_organization(&mut w, 1, [10.0, 60.0]);
         // On its beat, with the enemy beyond its operational range.
+        run(&mut w, 1.0);
+        assert!(!w.organizations[0].chasing());
+        assert!(!w.organizations[0].broken());
+        assert_eq!(
+            w.organizations[0].order,
+            Order::Pursue(Piece::Organization(1))
+        );
+        assert!(w.underway(0));
+    }
+
+    #[test]
+    fn an_enemy_standing_out_of_the_control_zone_isnt_chased() {
+        let mut w = skirmish();
+        w.units[1].fighter = Some(soldier(Vec::new()));
+        w.organizations[0].order = Order::Pursue(Piece::Organization(1));
+        w.organizations[0].engaged = vec![Piece::Organization(1)];
+        // Past the control range of 18, within the operational range of
+        // 34, standing.
+        w.units[1].position = [10.0, 40.0];
+        put_organization(&mut w, 1, [10.0, 40.0]);
+        assert_eq!(w.carrying_out(1), "mind_resting");
+        run(&mut w, 1.0);
+        assert!(!w.organizations[0].chasing());
+        assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
+    }
+
+    #[test]
+    fn a_chase_ends_where_the_enemy_stops_and_the_attack_goes_on() {
+        let mut w = skirmish();
+        w.units[1].fighter = Some(soldier(Vec::new()));
+        w.organizations[0].chased = Some(1);
+        w.organizations[0].order = Order::Pursue(Piece::Organization(1));
+        w.units[1].position = [10.0, 40.0];
+        put_organization(&mut w, 1, [10.0, 40.0]);
         run(&mut w, 1.0);
         assert!(!w.organizations[0].chasing());
         assert!(!w.organizations[0].broken());
