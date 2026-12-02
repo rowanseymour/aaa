@@ -255,6 +255,21 @@ pub(crate) struct NicknameSet(pub(crate) bool);
 #[derive(Resource, Clone, Copy, Default)]
 pub(crate) struct Dev(pub(crate) bool);
 
+/// Whether the game's own `DevMode` user setting is on, as the hotkeys
+/// toggle it: off at first.
+#[derive(Resource, Clone, Copy, Default)]
+pub(crate) struct DevMode(pub(crate) bool);
+
+/// What the hotkeys name toggling [`DevMode`].
+pub(crate) const TOGGLE_DEV_MODE: &str = "ToggleUVar DevMode";
+
+/// Turns [`DevMode`] on or off when asked.
+fn toggle_dev_mode(mut intents: MessageReader<intent::Intent>, mut dev_mode: ResMut<DevMode>) {
+    if intent::asked(&mut intents, TOGGLE_DEV_MODE) {
+        dev_mode.0 = !dev_mode.0;
+    }
+}
+
 /// What matches' chances are drawn from, as asked on the command line.
 #[derive(Resource, Clone, Copy)]
 struct Seed(Option<u64>);
@@ -614,6 +629,7 @@ pub fn run(program: Program) -> ExitCode {
         .insert_resource(set)
         .insert_resource(Seed(seed))
         .insert_resource(Dev(dev))
+        .init_resource::<DevMode>()
         .add_plugins((
             ui::UiPlugin,
             confirm::ConfirmPlugin,
@@ -825,6 +841,7 @@ pub fn run(program: Program) -> ExitCode {
                     idle::cycle,
                     messages::cycle,
                     supply::toggle_border,
+                    toggle_dev_mode,
                     fog::cheat,
                     clock::keys,
                 )
@@ -982,6 +999,23 @@ fn title_window(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_dev_mode_hotkey_turns_dev_mode_on_and_off() {
+        let mut app = App::new();
+        app.add_message::<intent::Intent>()
+            .init_resource::<DevMode>()
+            .add_systems(Update, toggle_dev_mode);
+        let toggled = |app: &mut App| {
+            app.world_mut()
+                .write_message(intent::Intent::from(TOGGLE_DEV_MODE));
+            app.update();
+            app.world().resource::<DevMode>().0
+        };
+        assert!(!app.world().resource::<DevMode>().0);
+        assert!(toggled(&mut app));
+        assert!(!toggled(&mut app));
+    }
 
     /// A side a person may play, on no team.
     pub(crate) fn player(id: u32) -> tgmap::Player {

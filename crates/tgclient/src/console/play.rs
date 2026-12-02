@@ -805,6 +805,7 @@ pub(crate) fn repair(world: &mut World, args: &[&str]) -> Reply {
 /// once, as a map's script can. Whether it can is the match's to judge,
 /// as for the script's command, so it's sent whatever the ids name.
 pub(super) fn tell_ability(world: &mut World, args: &[&str]) -> Reply {
+    scripting(world)?;
     let [thing, ability, target] = args else {
         return Err(usage("ability"));
     };
@@ -819,6 +820,23 @@ pub(super) fn tell_ability(world: &mut World, args: &[&str]) -> Reply {
     };
     give(world, player, command)?;
     Ok(String::new())
+}
+
+/// Why a developer's script command can't be given here, if it can't: as
+/// the original's, only with the `DevMode` setting on, and in a match
+/// another machine shares only by a player whose name starts with `%`.
+pub(super) fn scripting(world: &World) -> Result<(), String> {
+    if !world.get_resource::<crate::DevMode>().is_some_and(|d| d.0) {
+        return Err("only with DevMode on".into());
+    }
+    let shared = world
+        .get_resource::<Orders>()
+        .is_some_and(Orders::multiplayer);
+    let name = world.get_resource::<crate::Nickname>();
+    if shared && !name.is_some_and(|n| n.0.starts_with('%')) {
+        return Err("only for a player whose name starts with % in a match others share".into());
+    }
+    Ok(())
 }
 
 /// The organization with object id `id`, by index.
@@ -967,5 +985,22 @@ mod tests {
         );
         assert_eq!(objects(&sim, &["SQUAD"]), all);
         assert_eq!(objects(&sim, &["3"]), "nothing on the map");
+    }
+
+    #[test]
+    fn the_ability_command_needs_dev_mode_and_in_a_shared_match_a_percent_name() {
+        let mut world = World::new();
+        world.insert_resource(crate::Nickname("%Rowan".into()));
+        assert!(scripting(&world).is_err());
+        // The --dev flag isn't what lets it.
+        world.insert_resource(crate::Dev(true));
+        assert!(scripting(&world).is_err());
+        world.insert_resource(crate::DevMode(true));
+        assert_eq!(scripting(&world), Ok(()));
+        let (_host, joined, _) = crate::orders::testing::joined(&[1]);
+        world.insert_resource(joined);
+        assert_eq!(scripting(&world), Ok(()));
+        world.insert_resource(crate::Nickname("Rowan".into()));
+        assert!(scripting(&world).is_err());
     }
 }
