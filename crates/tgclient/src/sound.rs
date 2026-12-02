@@ -170,15 +170,30 @@ impl Spot {
     /// Where `t` is heard from: where it is, up in the air for one there
     /// and on the water for one that floats.
     pub(crate) fn of(sim: &tgsim::World, ground: &tgmap::Ground, t: Target) -> Spot {
-        let [x, y] = sim.position(t);
-        let height = match t {
-            Target::Unit(u) => crate::deliveries::height_aloft(sim, ground, u, 1.0).or_else(|| {
-                let template = &sim.units[u].template;
-                let floats = sim.rules().bodies.get(template).is_some_and(|b| b.water);
-                floats.then(|| ground.float_at([x, y]))
-            }),
-            Target::Building(_) => None,
-        };
+        let at = sim.position(t);
+        match t {
+            Target::Unit(u) => Spot::unit(sim, ground, u, at),
+            Target::Building(_) => Spot::Ground(at),
+        }
+    }
+
+    /// Where the regiment at `r` is heard from: its middle, as high as its
+    /// first survivor is.
+    pub(crate) fn regiment(sim: &tgsim::World, ground: &tgmap::Ground, r: usize) -> Spot {
+        let at = sim.centre(r);
+        match sim.survivors(r).next() {
+            Some(u) => Spot::unit(sim, ground, u, at),
+            None => Spot::Ground(at),
+        }
+    }
+
+    /// `at`, as high as the unit at `u` is heard.
+    fn unit(sim: &tgsim::World, ground: &tgmap::Ground, u: usize, [x, y]: [f32; 2]) -> Spot {
+        let height = crate::deliveries::height_aloft(sim, ground, u, 1.0).or_else(|| {
+            let template = &sim.units[u].template;
+            let floats = sim.rules().bodies.get(template).is_some_and(|b| b.water);
+            floats.then(|| ground.float_at([x, y]))
+        });
         match height {
             Some(height) => Spot::At([x, y, height]),
             None => Spot::Ground([x, y]),
@@ -1079,11 +1094,12 @@ mod tests {
 
     #[test]
     fn what_floats_is_heard_on_the_water() {
-        let ground = tgmap::Ground::from_heights(vec![3.0; 4]);
+        let ground = tgmap::Ground::sea(vec![3.0; 4], 10.0);
         let ship = Target::Unit(0);
         let sim = crate::orders::testing::fresh();
         let [x, y] = sim.position(ship);
         assert_eq!(Spot::of(&sim, &ground, ship), Spot::Ground([x, y]));
+        assert_eq!(Spot::Ground([x, y]).in_world(Some(&ground))[2], -7.0);
         let mut rules = tgsim::Rules::default();
         let body = tgsim::Body {
             shape: tgdata::Shape::Circle { radius: 1.0 },
@@ -1091,7 +1107,8 @@ mod tests {
         };
         rules.bodies.insert(sim.units[0].template.clone(), body);
         let sim = crate::orders::testing::fresh_by(rules);
-        assert_eq!(Spot::of(&sim, &ground, ship), Spot::At([x, y, 3.0]));
+        assert_eq!(Spot::of(&sim, &ground, ship), Spot::At([x, y, 2.5]));
+        assert_eq!(Spot::regiment(&sim, &ground, 0), Spot::At([x, y, 2.5]));
     }
 
     #[test]

@@ -102,7 +102,14 @@ pub fn place(
             Err(e) => debug!("can't build: {e:?}"),
         }
     }
-    crate::commanding::acknowledge(&sim.0, &mut sounds, &time, player, &sent);
+    crate::commanding::acknowledge(
+        &sim.0,
+        Some(&loaded.map.ground),
+        &mut sounds,
+        &time,
+        player,
+        &sent,
+    );
     *page = Page::Orders;
 }
 

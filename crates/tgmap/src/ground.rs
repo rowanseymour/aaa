@@ -132,6 +132,18 @@ impl Ground {
         }
     }
 
+    /// A sea of plain `heights` as [`Ground::from_heights`], its bed
+    /// `depth` under them, for tests and tools.
+    pub fn sea(heights: Vec<f32>, depth: f32) -> Self {
+        let mut ground = Ground::from_heights(heights);
+        let tiles = ground.side - 1;
+        ground.water.fill(true);
+        ground.mountain.fill(-depth);
+        ground.relief = vec![Some(0.0); tiles * tiles];
+        ground.heights.iter_mut().for_each(|h| *h -= depth);
+        ground
+    }
+
     /// Height at a vertex.
     pub fn at(&self, x: usize, y: usize) -> f32 {
         self.heights[y * self.side + x]
@@ -479,6 +491,15 @@ mod tests {
         assert_eq!(ground(-5.0).map_height_at([7.0, 1.0]), 1.0);
         // On the mountain, under the ground drawn there.
         assert_eq!(ground(5.0).map_height_at([3.0, 3.0]), 1.0);
+    }
+
+    #[test]
+    fn a_plain_sea_has_its_bed_under_the_water() {
+        let sea = Ground::sea(vec![2.0; 4], 6.0);
+        assert_eq!(sea.height_at([1.0, 1.0]), -4.0);
+        assert_eq!(sea.at(1, 1), -4.0);
+        assert_eq!(sea.float_at([1.0, 1.0]), 1.5);
+        assert_eq!(sea.map_height_at([1.0, 1.0]), 2.0);
     }
 
     #[test]
