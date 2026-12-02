@@ -128,7 +128,7 @@ impl World {
             Aimed::Ground(at) => {
                 let gap = self.gap_to_spot(Target::Unit(u), at);
                 weapon.aims_at_ground()
-                    && !(weapon.min_range > 0.0 && gap.is_none_or(|g| g <= weapon.min_range))
+                    && !(weapon.min_range > 0.0 && gap.is_some_and(|g| g <= weapon.min_range))
                     && self.in_arc_at(Target::Unit(u), weapon, at)
             }
         }
@@ -793,16 +793,29 @@ mod tests {
     }
 
     #[test]
-    fn a_place_under_the_firer_is_too_near() {
+    fn a_place_under_a_rectangular_firer_is_never_too_near_but_under_a_round_one_is() {
         let mut w = shelling(vec![Weapon {
             min_range: 5.0,
             ..mortar(30.0)
         }]);
+        let under = Shelled::Place([10.0, 11.0]);
         w.units[0].fighter.as_mut().unwrap().target = tgmap::Shape::Rect {
             width: 4.0,
             height: 4.0,
         };
-        assert!(!w.could_bombard(0, Shelled::Place([10.0, 11.0])));
+        assert!(w.could_bombard(0, under));
+        // A shot at the ground where a man died under it goes off too.
+        w.units[1].position = [10.0, 11.0];
+        w.units[1].die(0);
+        let shell = &w.units[0].fighter.as_ref().unwrap().weapons[0];
+        let shot = w.shot_at(Target::Unit(0), shell, 30.0, Target::Unit(1), [0.0; 2]);
+        assert_eq!(shot, Some(Aimed::Ground([10.0, 11.0])));
+        w.units[0].fighter.as_mut().unwrap().target = tgmap::Shape::Circle { radius: 2.0 };
+        assert!(
+            w.gap_to_spot(Target::Unit(0), [10.0, 11.0])
+                .is_some_and(|g| g < 0.0)
+        );
+        assert!(!w.could_bombard(0, under));
     }
 
     #[test]

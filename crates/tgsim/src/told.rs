@@ -66,6 +66,8 @@ impl World {
                     self.hold_flight(u);
                 }
                 let at = self.position(t);
+                // A building's use the stop left alone gives way to this.
+                self.told.retain(|x| x.by != s);
                 self.told.push(Told {
                     by: s,
                     weapon: w,
@@ -76,11 +78,12 @@ impl World {
         }
     }
 
-    /// Stops `s` as a trigger's Stop would: a unit's regiment, and
-    /// anything a building was told to use.
+    /// Stops `s` as a trigger's Stop would: a unit's regiment, and the
+    /// unit's use under way. A building has nothing to stop.
     fn stop_thing(&mut self, s: Target) {
-        self.told.retain(|x| x.by != s);
         if let Target::Unit(u) = s {
+            self.told.retain(|x| x.by != s);
+            self.units[u].drop_use();
             self.stop_by_trigger(self.units[u].organization);
         }
     }

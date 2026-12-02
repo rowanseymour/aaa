@@ -197,7 +197,7 @@ The flight time is fixed when the projectile is launched:
 id = "projectile-aim-point"
 tags = ["code"]
 text = '''
-The aim point is on the target: the point on the edge of its target shape that faces where the projectile set off from, `ProjectileTargetHeightRatio` (0.65, `SVars.tgi`) of its height above where it stands. Its height is its template's `[Size]` `height` times the thing's scale, not its model's: 2 for every AA actor (`template_actor.tgi`) except `chaparral_airfield` (3).
+The aim point is on the target: the point on the edge of its target shape that faces where the projectile set off from, `ProjectileTargetHeightRatio` (0.65, `SVars.tgi`) of its height above where it stands. Its height is its template's `[Size]` `height` times the thing's scale, not its model's: 2 for every AA actor (`template_actor.tgi`) except `chaparral_airfield` (3). A thing the map places takes its scale from the map; one made in play (recruited, built, unpacked, dropped, summoned) gets one drawn at random, evenly between its template's `scale_min` and `scale_max`, from the match's shared random numbers. Every AA unit and building sets the two equal (1 by default; 1.25 for the Normandy bunkers, 0.5 for the beach mine pole), so its scale is fixed.
 - A projectile follows its target. Every tick while the target is still on the map, the aim point is worked out afresh from where the target is then (for a target in the air, simply its position), and moved on by the target's velocity times the flight time left; the projectile is placed on the straight line from where it set off to that point, as far along as the time gone allows. So it lands on the target wherever the target has gone: a shot can't miss. Once the target is off the map, the aim point stays where it last was.
 - At launch only, the aim point is raised by a further `ProjectileTargetHeightRatio` of the target's height for `ANTIGRAV`, or `ProjectileArcingTargetHeightRatio` (0.35) for `LOB` and `BOMB`, and moved on by the target's velocity times the whole flight time. That's the point the flight time is measured to; the first tick replaces it.
 - Aimed at the ground, the aim point is the spot aimed at, raised by the height of the ability's `spawn_position`, and it doesn't move.
@@ -357,9 +357,11 @@ text = '''Candidates: targetable enemies near the regiment's position ([movement
 id = "lone-unit-targets"
 tags = ["code"]
 text = '''
-A unit standing alone, outside any regiment, has no engagement and nothing hands it a target:
-- Its first target is an enemy that hits it, if it has an ability for that enemy: it fights back, going after the attacker as any unit goes after its target. It doesn't while it's walking under a move order. An enemy merely coming near starts nothing, and nor does running into one.
-- Once it has a target it picks only around it: among enemies within twice its distance to that target, measured from the unit. With no target left it picks nothing, and stands until it's hit again.
+A unit standing alone, outside any regiment, has no engagement and nothing hands it a target. It fights one target at a time, and only one it was given:
+- An enemy that hits it, when the unit can move and has an ability for that enemy as it stands: one whose `targets` match, with the enemy outside its `min_range` and, for a weapon on a turret, within the turret's arc (not range: it closes in). It turns on the attacker at once, with no reaction wait ([engage-reaction-time](#engage-reaction-time) is for regiments' fights). It doesn't while it's walking under a move order. While fighting, a hit from another enemy can draw it off as under [early-target-change](#early-target-change).
+- An attack order on an enemy: it takes that enemy as its target at once and goes after it, as above. One that can bombard shells it instead ([Bombard orders](#bombard-orders)); one with no ability for it walks onto it.
+- An enemy merely coming near starts nothing, and nor does running into one.
+- When its target dies or can't be attacked any more, it stops fighting and goes back to what it was doing (standing, or its move); it doesn't pick another. Only a unit that was already fighting with its regiment when it came to stand alone picks afresh, and then only among enemies within twice its distance to its current target, measured from the unit.
 '''
 
 [[topic.rule]]
@@ -583,9 +585,17 @@ text = '''A unit waits for its current attack to finish before choosing again (C
 id = "target-gone-while-turning"
 tags = ["code"]
 text = '''
-Any use, chosen or told, goes ahead once started; it's never dropped part way:
+Any use, chosen or told, goes ahead once started whatever becomes of its target; only the unit setting off or another use cuts it short ([use-cut-short](#use-cut-short)):
 - If the target dies or leaves the map while the turret is still turning, the turret stops turning and the attack goes on at once. A target that only moves out of reach is followed by the turret as usual.
 - When the shot goes off (after the turn and the attack animation's lead-in), it's tested again ([Range and recharge](#range-and-recharge)), with the target where it is then. A target that has died is taken as the ground under its body by an ability with an `area`, a `volley_area` or `target_location`, which fires there; any other fires nothing. A target gone from the map is taken as the ground where it stood when the use started, under the same terms. A target out of reach, out of the arc or no longer matching gets nothing. A shot that doesn't go off leaves the ability charged; the use still plays out, and the unit then decides again.
+'''
+
+[[topic.rule]]
+id = "use-cut-short"
+tags = ["code"]
+text = '''
+A use is dropped the moment the unit starts moving: a move order from its player, its regiment's rout or retreat, any order that sets it walking. What hasn't happened yet doesn't: a shot not yet gone off never goes off and the ability stays charged, and a turret left part way round stays there until it [goes back](#turret-reset). The unit's fight doesn't wait for a use to end before it moves, so this happens as soon as the move begins.
+- Being told to use an ability ([Told to use an ability](#told-to-use-an-ability)) drops a unit's use under way the same way, through the stop that comes first, whether the told use is then taken or refused. Only a unit still playing its landing animation (a paratrooper just down) keeps it. A building's use isn't touched by the stop, so it goes on if the told one is refused, and is replaced if it's taken.
 '''
 
 [[topic]]
@@ -779,7 +789,7 @@ text = '''It goes out as an order, like a person's, so every machine in a match 
 [[topic.rule]]
 id = "stops-first"
 tags = ["code"]
-text = '''Otherwise the thing is first told to stop, as a trigger's Stop does ([triggers](triggers.toml#computer-control)), whatever happens next: even when the definition is one its `[PerformerComponent]` doesn't have.'''
+text = '''Otherwise the thing is first told to stop, as a trigger's Stop does ([triggers](triggers.toml#computer-control)), whatever happens next: even when the definition is one its `[PerformerComponent]` doesn't have. A building has no mind of its own to stop, so the stop leaves a building's use alone. A unit's stop drops any use it had under way ([use-cut-short](#use-cut-short)).'''
 
 [[topic.rule]]
 id = "told-use-conditions"
@@ -1357,7 +1367,7 @@ under = "Bombard orders"
 [[topic.rule]]
 id = "bombard-thing-accepted"
 tags = ["code"]
-text = '''On a thing, it's taken when at least one of the regiment's units has a bombarding ability whose `targets` match the thing, which turns far enough to bear on it (turret arc), and has the thing outside its `min_range` from where the unit stands now, and the thing is alive. So a regiment ordered to shell something inside every such unit's `min_range` refuses: it doesn't back off to fire, whether it can move or not. Distance doesn't otherwise count, except for a regiment that can't move (unpacked) or a unit that can't: then the thing must already be in range as well. A thing in fog is taken as long as it's alive, without looking at the units' abilities, arcs or `min_range`.'''
+text = '''On a thing, it's taken when at least one of the regiment's units has a bombarding ability whose `targets` match the thing, which turns far enough to bear on it (turret arc), and has the thing outside its `min_range` from where the unit stands now, and the thing is alive. So a regiment ordered to shell something inside every such unit's `min_range` refuses: it doesn't back off to fire, whether it can move or not. Distance doesn't otherwise count, except for a regiment that can't move (unpacked) or a unit that can't: then the thing must already be in range as well. A thing in fog is taken as long as it's alive, without looking at the units' abilities, arcs, `min_range` or range, even by a regiment that can't move.'''
 
 [[topic.rule]]
 id = "bombard-place-accepted"
@@ -1655,7 +1665,7 @@ Each of a thing's abilities has a value, using the thing's current damage, range
 - The animation length is the `length` of the `[Animation]` that the ability's `animation1` names among the unit's character animations (its `CharacterComponent`; the stance sets of `template_aspect_animation_set_aa.tgi` must give it the same length): the length the data asks for, not the `.kf` file's own. Unset, it's 1 for an `AttackAnimation` and 1.5 for a `ProjectileAttackAnimation`; the stock overrides are 1.5 for machine-gunners and 3 for mortars and rocket launchers. A thing with no character animations (vehicles, aircraft, ships, buildings) has a length of 0.
 - In AA's data `recharge_time` is the longer for every attack: every attack's `reload_time` is 0, and each unit's recharge outlasts its attack animation (rifles 3, submachine guns and machine guns 2, mortars 9, rocket launchers 6).
 - offense factor = mean offense + (offense − mean offense) × `CombatValueOffenseWeight` (0.5).
-- lifetime ratio = (maximum health ÷ (mean attack − the thing's defense)) ÷ mean lifetime; 0 with no health. Defense factor = 1 + (lifetime ratio − 1) × weight. The weight is `CombatValueDefenseWeightRanged` (0.25) when the ability's range is at least `CombatValueRangedMinimum` (12) and the ratio is below 1, and `CombatValueDefenseWeight` (0.5) otherwise. Nothing floors the attack here (`CombatDamageMinimum` is the offense's floor only): with the mean attack equal to the thing's defense the ratio is unbounded, and below it the ratio is negative, so the defense factor and the value come out negative and the thing's value is 0 ([thing-value](#thing-value)). AA's data never gets there: its highest defense in play is 15, under its mean attack.
+- lifetime ratio = (maximum health ÷ (mean attack − the thing's defense)) ÷ mean lifetime; 0 with no health. Defense factor = 1 + (lifetime ratio − 1) × weight. The weight is `CombatValueDefenseWeightRanged` (0.25) when the ability's range is at least `CombatValueRangedMinimum` (12) and the ratio is below 1, and `CombatValueDefenseWeight` (0.5) otherwise. Nothing floors the attack here (`CombatDamageMinimum` is the offense's floor only). With the mean attack equal to the thing's defense the ratio is infinite, and so are the defense factor, the ability's value and the thing's. Below it the ratio is negative and the defense factor falls below 1 − weight: still positive, so a small value, while the ratio is above 1 − 1 ÷ weight (−1 at weight 0.5, −3 at 0.25), and negative beyond that, which leaves the ability worth less than 0, so it doesn't count towards the thing's value ([thing-value](#thing-value)). The ratio is most negative when the defense is only just above the mean attack. AA's data never gets there: its highest defense in play is 15, under its mean attack.
 - movement factor = 1 + (top speed ÷ mean speed − 1) × `CombatValueMovementWeight` (0.2), or `CombatValueMovementDefault` (1) if that comes out at or below 0. A thing that can't move gets 0.8.
 - value = defense factor × offense factor × movement factor, plus the `performer_cv_bias` of its properties and its own `cv_bias` (0 throughout AA's data). The constants are in `Game/SVars.tgi`.
 '''

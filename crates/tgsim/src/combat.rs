@@ -587,6 +587,10 @@ impl World {
                 self.end_errand(u);
                 return;
             }
+            if self.lone(r) && matches!(self.organizations[r].order, Order::Pursue(_)) {
+                self.call_off_lone_attack(u);
+                return;
+            }
             let unit = &mut self.units[u];
             unit.target = None;
             if self.units[u].shelling.is_some() {
@@ -676,10 +680,8 @@ impl World {
             // It never moves, so where it stood is where it lies.
             Target::Building(b) => self.buildings[b].position,
         };
-        // A spot under the firer is too near, as for bombarding it.
         let gap = self.gap_to_spot(s, at);
-        let outside = gap.is_some_and(|g| g > range)
-            || weapon.min_range > 0.0 && gap.is_none_or(|g| g <= weapon.min_range);
+        let outside = gap.is_some_and(|g| g > range || too_near(g));
         let fires = weapon.aims_at_ground() && !outside && self.in_arc_at(s, weapon, at);
         fires.then_some(Aimed::Ground(at))
     }
@@ -1957,6 +1959,45 @@ mod tests {
         assert_eq!(w.units[0].used_till, w.ticks + ticks_in(1.0) - 1);
         run(&mut w, 3.0);
         assert_eq!(w.units[1].health, 100.0);
+    }
+
+    /// Orders the organization at `r` to run to `to`.
+    fn run_to(w: &mut World, r: usize, to: [f32; 2]) {
+        let order = crate::Command::Run {
+            organization: r,
+            to,
+            facing: None,
+        };
+        w.apply(1, order).unwrap();
+    }
+
+    #[test]
+    fn setting_off_drops_a_use_whose_shot_hasnt_gone_off() {
+        let mut w = turning_to_use(0.0);
+        run_to(&mut w, 0, [30.0, 10.0]);
+        // It sets off at its regiment's next look.
+        run_until(&mut w, 2.0, |w| w.units[0].moving());
+        assert!(w.units[0].using.is_none());
+        // The turret stays where it had got to, and the rifle charged.
+        let yaw = w.units[0].turrets[0].yaw;
+        assert!(yaw != 0.0);
+        run(&mut w, 3.0);
+        assert_eq!(w.units[0].turrets[0].yaw, yaw);
+        assert!(w.units[0].shot.is_none() && w.ready(0, 0));
+        assert_eq!(w.units[1].health, 100.0);
+    }
+
+    #[test]
+    fn setting_off_doesnt_wait_for_a_use_to_play_out() {
+        let mut w = taking_places(None);
+        w.organizations[0].combat = None;
+        let fighter = w.units[0].fighter.as_mut().unwrap();
+        fighter.weapons[0].choice.lasts = 5.0;
+        run_until(&mut w, 1.0, |w| w.units[1].health == 90.0);
+        let at = w.units[0].position;
+        run_to(&mut w, 0, [30.0, 10.0]);
+        // It sets off at its regiment's next look, the use far from over.
+        run_until(&mut w, 2.0, |w| w.units[0].position != at);
     }
 
     /// [`taking_places`], standing, its turret turned to face behind, and

@@ -187,7 +187,18 @@ impl World {
         self.aimed_on_map(&command)?;
         let steering = steered(&command);
         let ordering = ordered(&command);
-        let bombard = matches!(command, Command::Bombard { .. });
+        let bombard = match command {
+            Command::Bombard { .. } => true,
+            Command::Pursue { organization, .. } => self.shells_instead(organization),
+            Command::MoveOnto {
+                organization,
+                piece,
+            } => {
+                self.shells_instead(organization)
+                    && self.may_pursue(player, organization, piece, None).is_ok()
+            }
+            _ => false,
+        };
         // A regiment's order replaces what its members were ordered alone,
         // so it hands them their places as it would any other member.
         if let Some(r) = steering
@@ -463,7 +474,16 @@ impl World {
         {
             return Err(Refused::Unable);
         }
-        Ok(())
+        match self.shells_instead(organization) {
+            true => self.may_bombard(player, organization, Shelled::Thing(enemy)),
+            false => Ok(()),
+        }
+    }
+
+    /// Whether the organization at `r` is a unit standing alone that can
+    /// bombard, which shells what it's ordered to attack.
+    fn shells_instead(&self, r: usize) -> bool {
+        self.lone(r) && self.bombards_at_all(r)
     }
 
     /// Whether some weapon of a member of the organization at `r` is for
@@ -663,11 +683,39 @@ impl World {
         unit: Option<usize>,
         onto_enemy: bool,
     ) {
+        if self.shells_instead(organization) {
+            let target = Shelled::Thing(enemy);
+            if self.organizations[organization].bombard.map(|b| b.target) != Some(target) {
+                self.begin_bombard(organization, target);
+            }
+            return;
+        }
         let r = &mut self.organizations[organization];
         r.take_order(Order::Pursue(enemy));
         (r.quarry, r.onto_enemy) = (unit, onto_enemy);
         r.engaged.clear();
-        self.chase(organization, enemy, true);
+        match self.lone(organization) {
+            true => self.take_on_alone(organization),
+            false => _ = self.chase(organization, enemy, true),
+        }
+    }
+
+    /// Has the unit standing alone at `organization`, just set on what
+    /// it's to attack, stop and take it on at once, going after it itself
+    /// rather than its organization moving or engaging.
+    pub(crate) fn take_on_alone(&mut self, organization: usize) {
+        let here = self.standing_point(organization);
+        let facing = self.organizations[organization].facing;
+        self.drop_route(organization);
+        self.send_now(organization, here, facing);
+        let ticks = self.ticks;
+        for &u in &self.organizations[organization].units {
+            let unit = &mut self.units[u];
+            (unit.target, unit.closing) = (None, None);
+            if unit.used_till <= ticks {
+                unit.busy = ticks;
+            }
+        }
     }
 
     pub(crate) fn advance(

@@ -1548,11 +1548,12 @@ pub enum Target {
 impl World {
     /// Where an organization stands, for stopping it there: where its
     /// formation's anchored while it isn't on its way anywhere, so that
-    /// stopping one already standing doesn't shift it; otherwise its
+    /// stopping one already standing doesn't shift it; otherwise, or for
+    /// a unit on its own, which goes after what it fights by itself, its
     /// members' [`World::centre`].
     pub(crate) fn standing_point(&self, organization: usize) -> [f32; 2] {
         let r = &self.organizations[organization];
-        match r.travelling {
+        match r.travelling || self.lone(organization) {
             true => self.centre(organization),
             false => r.position,
         }

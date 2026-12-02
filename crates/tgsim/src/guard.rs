@@ -147,7 +147,10 @@ impl World {
         organization.order = Order::Pursue(e);
         organization.resume = None;
         organization.guard = guard;
-        self.chase(r, e, true);
+        match self.lone(r) {
+            true => self.take_on_alone(r),
+            false => _ = self.chase(r, e, true),
+        }
     }
 
     /// Calls off a guard's attack on, or bombardment of, its intruder.
@@ -567,5 +570,37 @@ mod tests {
         assert_eq!(w.check(1, &guard(0, Piece::Building(0))), unable);
         w.destroy(2);
         assert_eq!(w.check(1, &guard(0, Piece::Organization(2))), unable);
+    }
+
+    #[test]
+    fn lone_guards_leave_intruders_they_cant_attack() {
+        let mut w = escort();
+        w.organizations[0].template = w.units[0].template.clone();
+        assert!(w.lone(0));
+        // Nothing is ever far enough off for its rifle.
+        w.units[0].fighter.as_mut().unwrap().weapons[0].min_range = 1000.0;
+        run(&mut w, 5.0);
+        w.organizations[2].engaged.push(Piece::Organization(1));
+        run(&mut w, 3.0);
+        let guard = w.organizations[0].guard.unwrap();
+        assert_eq!(guard.unreachable, Some(Piece::Organization(2)));
+        assert!(!matches!(w.organizations[0].order, crate::Order::Pursue(_)));
+    }
+
+    #[test]
+    fn lone_guards_go_after_intruders_themselves() {
+        let mut w = escort();
+        w.organizations[0].template = w.units[0].template.clone();
+        assert!(w.lone(0));
+        run(&mut w, 5.0);
+        w.organizations[2].engaged.push(Piece::Organization(1));
+        run_until(&mut w, 1.0, |w| w.units[0].target.is_some());
+        // It closes in and fires without its attack being called off and
+        // taken up again on the way.
+        while w.units[2].health == 100.0 {
+            assert_eq!(w.units[0].target, Some(crate::Target::Unit(2)));
+            assert!(w.organizations[0].route_end.is_none());
+            w.tick();
+        }
     }
 }
