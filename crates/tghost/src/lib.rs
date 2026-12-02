@@ -301,6 +301,7 @@ pub fn start(game: &GameData, setup: &Setup, mapped: impl FnOnce()) -> Result<St
             .unwrap_or(defaults.trigger_flare_priority),
         attack_target_first: (game.attack_target_first()).unwrap_or(defaults.attack_target_first),
         engage_reaction: game.engage_reaction().unwrap_or(defaults.engage_reaction),
+        candidates_kept: game.candidates_kept().unwrap_or(defaults.candidates_kept),
         ..defaults
     };
     if let Some(ratio) = rule(tgdata::CITY_VICTORY_RATIO).and_then(tgdata::number) {

@@ -1642,9 +1642,13 @@ pub struct SVars {
     /// Whether a regiment's attack target comes before all else its
     /// members could fire on.
     pub kill_target_is_highest_priority: Option<bool>,
-    /// The longest a unit waits, once its regiment engages, before it
-    /// first decides what to do.
+    /// The longest a unit waits, having picked a target while not
+    /// fighting one, before it decides what to do about it.
     pub engage_reaction_time_range: Option<f32>,
+    /// How long a regiment that isn't moving keeps its list of what's
+    /// near enough for its members to take on before looking again.
+    #[serde(rename = "UAICachedORActorListTimeout")]
+    pub cached_actor_list_timeout: Option<f32>,
     /// Attack efficiency a second a regiment's gains while below its
     /// target.
     #[serde(rename = "AttackEfficiencyPointsPerSecondClimbing")]

@@ -399,6 +399,36 @@ impl World {
         unit.template == self.organizations[unit.organization].template
     }
 
+    /// Has the organization at `r` list what's
+    /// [near enough](World::within_operational) for its members to take
+    /// on afresh once its list is [`candidates_kept`](crate::Rules::candidates_kept)
+    /// old, or keep none while it's moving, its members looking round it
+    /// each time instead.
+    pub(crate) fn list_candidates(&mut self, r: usize) {
+        if self.on_the_move(r) {
+            self.organizations[r].candidates = None;
+            return;
+        }
+        let organization = &self.organizations[r];
+        let kept = crate::ticks_in(self.rules.candidates_kept);
+        if (organization.candidates)
+            .as_ref()
+            .is_some_and(|&(at, _)| self.ticks < at + kept)
+        {
+            return;
+        }
+        let near = self.targets().filter(|&t| self.within_operational(r, t));
+        self.organizations[r].candidates = Some((self.ticks, near.collect()));
+    }
+
+    /// Whether the organization at `r`'s own position is moving: along a
+    /// route, or still sliding after its leader.
+    fn on_the_move(&self, r: usize) -> bool {
+        let organization = &self.organizations[r];
+        let banner = &organization.banner;
+        organization.route_end.is_some() || banner.at != banner.aim
+    }
+
     /// Whether `t` is near enough the organization at `r` for its units to
     /// take on: its soft shape's circle reaches within the organization's
     /// operational range of the organization's own position, so a member
@@ -423,8 +453,10 @@ impl World {
     /// weapon for it, unless it's going after one below the aggressive,
     /// it's just used or waited on a weapon that isn't its best, or an
     /// enemy that's hit it, or that it's run into nearer than its target,
-    /// since it last decided rates better; otherwise it picks afresh from the enemies
-    /// [within its organization's operational range](World::within_operational).
+    /// since it last decided rates better; otherwise it picks afresh from
+    /// the enemies [within its organization's operational range](World::within_operational),
+    /// as its organization [last listed them](World::list_candidates)
+    /// while it stands.
     /// A unit only picks while its organization is engaged and has handed
     /// it a target since it joined the fight, or it's been ordered alone to fight; one
     /// standing alone outside any regiment takes on what
@@ -479,9 +511,14 @@ impl World {
             return Some(best);
         }
         let from = unit.position;
-        let candidates = self
-            .targets()
-            .filter(|&t| self.hostile(r, self.piece(t)) && near(t));
+        let listed = (self.organizations[r].candidates.as_ref()).filter(|_| !self.on_the_move(r));
+        let candidates: Vec<Target> = match listed {
+            Some((_, list)) => (list.iter().copied())
+                .filter(|&t| self.fighter(t).is_some())
+                .collect(),
+            None => self.targets().filter(|&t| near(t)).collect(),
+        };
+        let candidates = (candidates.into_iter()).filter(|&t| self.hostile(r, self.piece(t)));
         // The lowest tier is only ever kept, never taken up afresh.
         let current = |t: Target| {
             unit.target == Some(t) || unit.handed == Some(self.piece(t)) && self.engaged_with(r, t)
@@ -977,6 +1014,43 @@ mod tests {
         w.units[1].fighter.as_mut().unwrap().soft = tgdata::Shape::Circle { radius: 4.0 };
         let decided = w.decide_attack(0, &mut 0).map(|(t, _)| t);
         assert_eq!(decided, Some(Target::Unit(1)));
+    }
+
+    #[test]
+    fn standing_regiments_look_round_them_again_only_once_a_second() {
+        let men = || soldier(Vec::new());
+        let mut w = battle(
+            &[1, 2, 2],
+            vec![soldier(vec![rifle(12.0, 10.0)]), men(), men()],
+            at_war(),
+        );
+        for r in &mut w.organizations[1..] {
+            r.formations[0].aggressive = false;
+        }
+        // The second enemy's man starts beyond its operational range of
+        // 34, his regiment's own position within it.
+        w.units[2].position = [10.0, 50.0];
+        engage(
+            &mut w,
+            0,
+            vec![Piece::Organization(1), Piece::Organization(2)],
+        );
+        w.tick();
+        assert_eq!(w.units[0].target, Some(Target::Unit(1)));
+        let listed = |w: &crate::World| w.organizations[0].candidates.as_ref().map(|c| c.0);
+        let first = listed(&w).unwrap();
+        // Its first gone and the second come near, it sees nothing to take
+        // on till its list is a second old.
+        w.units[1].die(w.ticks);
+        w.units[2].position = [10.0, 18.0];
+        run_until(&mut w, 1.5, |w| w.units[0].target == Some(Target::Unit(2)));
+        assert_eq!(listed(&w), Some(first + crate::ticks_in(1.0)));
+        // On the move, it looks afresh every time.
+        w.units[2].die(w.ticks);
+        move_to(&mut w, 1, 0, [30.0, 10.0]);
+        w.plan_pending();
+        run(&mut w, 1.0);
+        assert_eq!(listed(&w), None);
     }
 
     #[test]

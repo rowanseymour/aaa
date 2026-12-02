@@ -646,6 +646,9 @@ impl World {
         // Still on a target it's fighting, a new one doesn't hold it up.
         let was_fighting = (self.units[u].target)
             .is_some_and(|t| self.fighter(t).is_some() && self.engaged_with(r, t));
+        if !self.lone(r) {
+            self.list_candidates(r);
+        }
         let mut rng = self.rng;
         let decided = self.decide_attack(u, &mut rng);
         self.rng = rng;

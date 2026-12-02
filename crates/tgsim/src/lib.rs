@@ -438,6 +438,9 @@ pub struct Organization {
     pub settled: Option<u64>,
     /// Whether it's set off along a route of its own and isn't there yet.
     pub travelling: bool,
+    /// While it isn't moving, what was near enough for its members to
+    /// take on when it last looked, and the tick it looked.
+    pub candidates: Option<(u64, Vec<Target>)>,
     /// While its leader is on its way along a route, where the route
     /// ends, at which the regiment turns and its members make for their
     /// places.
@@ -1843,7 +1846,7 @@ digest!(Organization {
     id, template, number, owner, units, speed, position, banner, facing, formation, combat,
     operational_range, control_range, order, engaged, joined_tiers, resume, unpack_at, unpack_again,
     unpacked_into, rally, leader, hq, in_supply, replacing, bombarding, bombard, bombarded, properties,
-    guard, arriving, terrain_properties, settled, travelling, route_end, route, heading, tries, sent, hand_out, pending, targeted, given_speed, pacer, checked_as, stage, resend_places, turn_to, entrenched, morale, morale_max,
+    guard, arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, pending, targeted, given_speed, pacer, checked_as, stage, resend_places, turn_to, entrenched, morale, morale_max,
     mind, engaged_before, experience, level, engaging_before, efficiency, struck, broken_places,
     chased, quarry, onto_enemy, follow, on_flare, build, mending, explore, queue,
 } skip {

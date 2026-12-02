@@ -135,9 +135,12 @@ pub struct Rules {
     /// Whether an organization's attack target comes before all else its
     /// members could fire on.
     pub attack_target_first: bool,
-    /// The longest a unit waits, once its organization engages, before it
-    /// first decides, in seconds.
+    /// The longest a unit waits, having picked a target while not
+    /// fighting one, before it decides what to do about it, in seconds.
     pub engage_reaction: f32,
+    /// How long an organization that isn't moving keeps its list of what's
+    /// near enough for its members to take on, in seconds.
+    pub candidates_kept: f32,
     /// What each property does to supply, for those that do anything to
     /// it, by its id.
     pub supply_effects: HashMap<Id, tgdata::SupplyEffect>,
@@ -323,6 +326,7 @@ impl Default for Rules {
             trigger_flare_priority: 20000.0,
             attack_target_first: true,
             engage_reaction: 0.3,
+            candidates_kept: 1.0,
             supply_effects: HashMap::new(),
             economy_effects: HashMap::new(),
             enchantment_types: HashMap::new(),
