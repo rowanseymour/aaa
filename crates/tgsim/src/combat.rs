@@ -158,7 +158,9 @@ pub(crate) fn resistance(target: &Fighter, ground: &[&TerrainEffect], kind: &Id)
 pub(crate) struct Blow {
     /// The attack efficiency it's dealt with.
     pub efficiency: f32,
-    /// Added to its main damage.
+    /// `AV_MELEE` or `AV_RANGED`, added to its main damage first.
+    pub reach: f32,
+    /// `AV`, added to its main damage after `reach`.
     pub attack: f32,
     /// Added to its target's defense.
     pub defense: f32,
@@ -170,6 +172,7 @@ impl Default for Blow {
     fn default() -> Self {
         Blow {
             efficiency: 1.0,
+            reach: 0.0,
             attack: 0.0,
             defense: 0.0,
             vorpal: false,
@@ -177,15 +180,26 @@ impl Default for Blow {
     }
 }
 
-/// What `by` adds to the main damage of a weapon `w`, by whether it fires
-/// from afar.
-fn attack_bonus(by: &CombatEffect, w: &Weapon) -> f32 {
+/// What `by` adds to the main damage of a weapon `w`: by whether it fires
+/// from afar, then for every attack.
+fn attack_bonus(by: &CombatEffect, w: &Weapon) -> [f32; 2] {
     let reach = if w.projectile.is_some() {
         by.ranged
     } else {
         by.melee
     };
-    by.attack + reach
+    [reach, by.attack]
+}
+
+/// `base` with `add` added, where what lowers it takes it no lower than 1,
+/// or `base` if that's less.
+pub(crate) fn clamp_add(base: f32, add: f32) -> f32 {
+    (base + add).max(base.min(1.0))
+}
+
+/// A target's `defense` with the `DV` its properties `add`, never below 0.
+pub(crate) fn defended(defense: f32, add: f32) -> f32 {
+    clamp_add(defense, add).max(0.0)
 }
 
 /// Health main damage `d` takes from `target`, scaled by `scale` and
@@ -200,17 +214,21 @@ pub(crate) fn damage(
     scale: f32,
     blow: Blow,
 ) -> f32 {
-    let defense = target.defense + blow.defense + ground.iter().map(|e| e.defense).sum::<f32>();
-    let defense = if blow.vorpal { 0.0 } else { defense.max(0.0) };
+    let add = blow.defense + ground.iter().map(|e| e.defense).sum::<f32>();
+    let defense = if blow.vorpal {
+        0.0
+    } else {
+        defended(target.defense, add)
+    };
     let resist = resistance(target, ground, &d.kind);
-    let amount = raised(d.amount, blow.attack);
+    let amount = raised(d.amount, [blow.reach, blow.attack]);
     ((blow.efficiency * amount * scale - defense) * resist).max(1.0)
 }
 
-/// Main damage of `amount` with `attack` added: what lowers it takes it no
-/// lower than 1, or its own if that's less.
-fn raised(amount: f32, attack: f32) -> f32 {
-    (amount + attack).max(amount.min(1.0)).max(0.0)
+/// Main damage of `amount` with `AV_MELEE` or `AV_RANGED`, `reach`, and
+/// then `AV`, `attack`, added: only `AV` is held up, never below 0.
+pub(crate) fn raised(amount: f32, [reach, attack]: [f32; 2]) -> f32 {
+    clamp_add(amount + reach, attack).max(0.0)
 }
 
 /// Health additive damage `d` takes from `target` standing on `ground`:
@@ -357,13 +375,14 @@ impl World {
     /// without either, gets beyond the weapon's own landing on `to`.
     pub(crate) fn blow(&self, from: Option<Target>, weapon: Option<&Weapon>, to: Target) -> Blow {
         let by = from.map(|f| self.effect(f)).unwrap_or_default();
-        let attack = match weapon {
+        let [reach, attack] = match weapon {
             Some(w) if from.is_some() => attack_bonus(&by, w),
-            _ => 0.0,
+            _ => [0.0; 2],
         };
         let spell = weapon.is_some_and(|w| w.spell);
         Blow {
             efficiency: if spell { 1.0 } else { self.efficiency(from) },
+            reach,
             attack,
             defense: self.effect(to).defense,
             vorpal: weapon.is_some_and(|w| w.vorpal),
@@ -433,7 +452,7 @@ impl World {
             .map(|e| e.defense)
             .sum::<f32>();
         let level = self.effect(t).defense;
-        Some((plain + ground + level, plain))
+        Some((defended(plain, ground + level), plain))
     }
 
     /// The player a target belongs to.
@@ -1927,6 +1946,45 @@ mod tests {
         assert_eq!(hit(feeble), 1.0);
     }
 
+    #[test]
+    fn lowered_defense_and_attack_stop_at_one() {
+        let mut tank = soldier(Vec::new());
+        tank.defense = 6.0;
+        let rifle = main_damage(&rifle(12.0, 12.0));
+        let hit = |tank: &Fighter, blow| damage(&rifle, tank, &[], 1.0, blow);
+        let exposed = Blow {
+            defense: -10.0,
+            ..Default::default()
+        };
+        assert_eq!(hit(&tank, exposed), 11.0);
+        tank.defense = 0.5;
+        assert_eq!(hit(&tank, exposed), 11.5);
+        // `AV_MELEE` or `AV_RANGED` goes in unheld, then `AV` holds at 1.
+        tank.defense = 0.0;
+        let blunted = Blow {
+            efficiency: 3.0,
+            reach: -11.5,
+            attack: -0.2,
+            ..Default::default()
+        };
+        assert_eq!(hit(&tank, blunted), 1.5);
+        let dulled = Blow {
+            reach: 2.0,
+            attack: -20.0,
+            ..Default::default()
+        };
+        assert_eq!(
+            hit(
+                &tank,
+                Blow {
+                    efficiency: 3.0,
+                    ..dulled
+                }
+            ),
+            3.0
+        );
+    }
+
     /// Player 1's rifleman of a regiment hitting at half strength, whose
     /// kind is `sharp`, and player 2's unarmed one 10 off.
     fn sharpshooter(sharp: CombatEffect) -> World {
@@ -1952,10 +2010,11 @@ mod tests {
         let w = sharpshooter(sharp);
         let mut gun = w.units[0].fighter.as_ref().unwrap().weapons[0].clone();
         let blow = |gun: &Weapon| w.blow(Some(Target::Unit(0)), Some(gun), Target::Unit(1));
-        assert_eq!(blow(&gun).attack, 6.0);
+        let raise = |gun: &Weapon| (blow(gun).reach, blow(gun).attack);
+        assert_eq!(raise(&gun), (5.0, 1.0));
         assert_eq!(blow(&gun).efficiency, 0.5);
         gun.projectile = Some(Id::from("bullet"));
-        assert_eq!(blow(&gun).attack, 4.0);
+        assert_eq!(raise(&gun), (3.0, 1.0));
         // A spell hits at full strength; a special operation adds nothing.
         gun.spell = true;
         assert_eq!(blow(&gun).efficiency, 1.0);
