@@ -711,10 +711,12 @@ impl World {
             }
             return;
         }
+        // It leaves any fight as a move does, its target included, which
+        // it engages again once within reach.
+        self.leave_fight(organization);
         let r = &mut self.organizations[organization];
         r.take_order(Order::Pursue(enemy));
         (r.quarry, r.onto_enemy) = (unit, onto_enemy);
-        r.engaged.clear();
         match self.lone(organization) {
             true => self.take_on_alone(organization),
             false => _ = self.chase(organization, enemy, true),
@@ -784,11 +786,11 @@ impl World {
 
     pub(crate) fn order_stop(&mut self, player: u32, organization: usize) -> Result<(), NotYours> {
         self.may_command(player, organization)?;
+        // It leaves any fight it's in as a move does.
+        self.leave_fight(organization);
         let here = self.standing_point(organization);
         let r = &mut self.organizations[organization];
         r.take_order(Order::Move);
-        // It drops any fight it's in; only engaging afresh starts another.
-        r.engaged.clear();
         let facing = r.facing;
         self.send(organization, here, facing);
         Ok(())

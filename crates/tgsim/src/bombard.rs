@@ -284,10 +284,11 @@ impl World {
     /// included, and bombard `target`, as a bombard order it's taken.
     pub(crate) fn begin_bombard(&mut self, r: usize, target: Shelled) {
         let bombardment = self.bombardment(target);
+        // It leaves any fight as a move does.
+        self.leave_fight(r);
         let here = self.standing_point(r);
         let organization = &mut self.organizations[r];
         organization.take_order(Order::Move);
-        organization.engaged.clear();
         organization.bombard = Some(bombardment);
         organization.bombarding = true;
         // Those that can't bombard go to their places and stand.
