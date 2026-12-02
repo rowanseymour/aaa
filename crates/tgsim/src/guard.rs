@@ -70,8 +70,9 @@ impl World {
     }
 
     /// Has each organization keeping a guard that isn't engaged go after the
-    /// nearest intruder, or else to its post, which follows what it
-    /// guards; the guard ends once that's gone.
+    /// nearest intruder, or stand while that's one it can't attack, or else
+    /// go to its post, which follows what it guards; the guard ends once
+    /// that's gone.
     pub(crate) fn keep_guard(&mut self) {
         // Who's engaged with what, looked up once for all that guard things.
         let escorts = |r: &Organization| r.guard.is_some_and(|g| g.of.is_some());
@@ -98,6 +99,9 @@ impl World {
             }
             let after = self.going_after(r);
             match self.intruder(r, guard, after, &engaging) {
+                // Refused the attack, it neither passes over it for another
+                // nor goes back to its post.
+                Some(e) if !self.may_target(r, e, None) => self.hold_guard(r, after),
                 Some(e) if after == Some(e) => {}
                 Some(e) => self.go_after(r, e),
                 None => {
@@ -150,6 +154,26 @@ impl World {
         self.chase(r, e, true);
     }
 
+    /// Has an organization keeping a guard stand where it is, calling off
+    /// what it was `after`.
+    fn hold_guard(&mut self, r: usize, after: Option<Piece>) {
+        if after.is_some() {
+            self.call_off(r);
+        }
+        let Some(guard) = &mut self.organizations[r].guard else {
+            return;
+        };
+        if !matches!(guard.step, Step::Unsent | Step::Sent) {
+            return;
+        }
+        guard.step = Step::Held;
+        if self.underway(r) {
+            let (here, facing) = (self.standing_point(r), self.organizations[r].facing);
+            self.drop_route(r);
+            self.send_now(r, here, facing);
+        }
+    }
+
     /// Calls off a guard's attack on, or bombardment of, its intruder.
     fn call_off(&mut self, r: usize) {
         if self.organizations[r].bombard.is_some() {
@@ -172,6 +196,9 @@ impl World {
         let Some(mut guard) = self.organizations[r].guard else {
             return;
         };
+        if guard.step == Step::Held {
+            guard.step = Step::Unsent;
+        }
         let underway = self.underway(r);
         // Beside a thing, the post is worked out afresh whenever the thing
         // moves, along the line from it to where the guard is now, so the
@@ -216,9 +243,6 @@ impl World {
         engaging: &[(usize, Piece)],
     ) -> Option<Piece> {
         let of = guard.of?;
-        if !self.armed(r) {
-            return None;
-        }
         let fair = |e: Piece| {
             let there = match e {
                 Piece::Organization(o) => !self.destroyed(o),
@@ -567,6 +591,81 @@ mod tests {
         assert_eq!(w.check(1, &guard(0, Piece::Building(0))), unable);
         w.destroy(2);
         assert_eq!(w.check(1, &guard(0, Piece::Organization(2))), unable);
+    }
+
+    /// [`escort`] with a second enemy 10 beyond the first, and the guard's
+    /// rifle firing on no vehicle, which the nearer enemy is.
+    fn escort_past_a_vehicle(guard: Vec<tgmap::Weapon>) -> World {
+        let mut w = battle(
+            &[1, 3, 2, 2],
+            vec![
+                soldier(guard),
+                soldier(Vec::new()),
+                soldier(vec![rifle(6.0, 1.0)]),
+                soldier(vec![rifle(6.0, 1.0)]),
+            ],
+            at_war(),
+        );
+        w.organizations[0].control_range = 4.0;
+        for r in &mut w.organizations[2..] {
+            r.formations[0].aggressive = false;
+        }
+        w.units[2].fighter.as_mut().unwrap().flags = vec!["vehicle".into()];
+        let guard = Command::GuardPiece {
+            organization: 0,
+            piece: Piece::Organization(1),
+        };
+        w.apply(1, guard).unwrap();
+        w
+    }
+
+    /// Has both enemies of [`escort_past_a_vehicle`] engage what's guarded
+    /// while the guard is on its way to its post, and returns where the
+    /// guard stands once it's had time to answer.
+    fn intrude(w: &mut World) -> [f32; 2] {
+        run(w, 0.3);
+        assert!(w.underway(0));
+        w.organizations[2].engaged.push(Piece::Organization(1));
+        w.organizations[3].engaged.push(Piece::Organization(1));
+        run(w, 1.0);
+        assert_eq!(w.organizations[0].order, Order::Move);
+        assert!(!w.underway(0));
+        let at = w.units[0].position;
+        assert!(at[1] < 18.0 - ARRIVAL_REACH);
+        at
+    }
+
+    #[test]
+    fn guards_stand_while_the_nearest_intruder_is_one_they_cant_attack() {
+        let mut rifle = rifle(6.0, 50.0);
+        rifle.targets.excluded.push("vehicle".into());
+        let mut w = escort_past_a_vehicle(vec![rifle]);
+        let at = intrude(&mut w);
+        // It neither passes over it for the other nor goes to its post.
+        run(&mut w, 3.0);
+        assert_eq!(w.organizations[0].order, Order::Move);
+        assert!(within(w.units[0].position, at, 0.1));
+        assert!(!w.organizations[0].guarding());
+        // Once that one's off the list, it goes after the next.
+        w.organizations[2].engaged.clear();
+        run(&mut w, 1.0);
+        assert_eq!(
+            w.organizations[0].order,
+            Order::Pursue(Piece::Organization(3))
+        );
+    }
+
+    #[test]
+    fn unarmed_guards_stand_while_there_are_intruders_then_go_to_their_post() {
+        let mut w = escort_past_a_vehicle(Vec::new());
+        let at = intrude(&mut w);
+        run(&mut w, 3.0);
+        assert!(within(w.units[0].position, at, 0.1));
+        for r in &mut w.organizations[2..] {
+            r.engaged.clear();
+        }
+        run(&mut w, 5.0);
+        assert!(w.organizations[0].guarding());
     }
 
     #[test]

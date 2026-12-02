@@ -542,6 +542,9 @@ enum Step {
     Sent,
     /// As near as it can get.
     Arrived,
+    /// Standing where it is, as the nearest intruder is one it can't
+    /// attack.
+    Held,
 }
 
 impl Organization {

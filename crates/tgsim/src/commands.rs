@@ -489,7 +489,7 @@ impl World {
     /// Whether some weapon of a member of the organization at `r` is for
     /// `enemy`: the `unit` of it, else any of its members, or the
     /// building. Arcs and ranges don't count.
-    fn may_target(&self, r: usize, enemy: Piece, unit: Option<usize>) -> bool {
+    pub(crate) fn may_target(&self, r: usize, enemy: Piece, unit: Option<usize>) -> bool {
         let targets: Vec<Target> = match (enemy, unit) {
             (_, Some(u)) => vec![Target::Unit(u)],
             (Piece::Organization(e), None) => self.survivors(e).map(Target::Unit).collect(),
