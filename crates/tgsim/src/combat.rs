@@ -955,7 +955,20 @@ impl World {
         self.flying = flying;
         self.landings.retain(|l| l.tick + LANDINGS_KEPT > ticks);
         for p in landed {
-            let applied = self.strike(&p.shot, p.at, p.target, (p.from, p.by), p.bombard, hits);
+            let user = User {
+                player: p.by,
+                thing: Some(p.from),
+            };
+            // What's still there but no longer fit to be fired on takes
+            // nothing, nor does anything round it.
+            let unfit = p.target.is_some_and(|t| {
+                self.fighter(t)
+                    .is_some_and(|f| !f.targetable || !self.reaches(user, &p.shot.targets, t))
+            });
+            let applied = match unfit {
+                true => Vec::new(),
+                false => self.strike(&p.shot, p.at, p.target, (p.from, p.by), p.bombard, hits),
+            };
             let target = match (p.target, p.regiment) {
                 (Some(t), _) => ShotAt::Thing(t),
                 (None, Some(e)) if self.survivors(e).next().is_some() => {
@@ -1899,6 +1912,40 @@ mod tests {
         run(&mut w, 0.6);
         assert_eq!(w.units[0].health, 70.0);
         assert_eq!(w.landings.len(), 2);
+    }
+
+    #[test]
+    fn a_projectile_does_nothing_to_what_is_no_longer_fit_to_fire_on() {
+        let mut shell = rifle(12.0, 30.0);
+        shell.flight = Some(tgdata::Flight {
+            kind: tgdata::FlightKind::Straight,
+            speed: 25.0,
+            life: 0.0,
+        });
+        shell.area = 2.0;
+        shell.targets.excluded.push(Id::from("air"));
+        let landed = |unfit: fn(&mut Fighter)| {
+            let mut w = battle(
+                &[1, 2, 2],
+                vec![
+                    soldier(vec![shell.clone()]),
+                    soldier(vec![]),
+                    soldier(vec![]),
+                ],
+                at_war(),
+            );
+            w.units[2].position = [10.5, 20.0];
+            w.tick();
+            w.tick();
+            assert_eq!(w.flying.len(), 1);
+            unfit(w.units[1].fighter.as_mut().unwrap());
+            run(&mut w, 0.5);
+            (w.units[1].health, w.units[2].health)
+        };
+        assert_eq!(landed(|_| {}), (70.0, 70.0));
+        // Neither it nor what's round it is hit.
+        assert_eq!(landed(|f| f.targetable = false), (100.0, 100.0));
+        assert_eq!(landed(|f| f.flags.push(Id::from("air"))), (100.0, 100.0));
     }
 
     #[test]
