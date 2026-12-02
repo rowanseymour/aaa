@@ -1796,7 +1796,7 @@ impl World {
                 self.units[u].id,
                 self.sorties[s].mana
             );
-            self.fire(u, w, aimed, hits, launched);
+            self.fire(u, w, aimed, aimed.into(), hits, launched);
         }
     }
 

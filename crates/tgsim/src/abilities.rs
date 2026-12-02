@@ -1295,6 +1295,21 @@ mod tests {
     }
 
     #[test]
+    fn a_shot_at_a_regiment_is_known_as_one_after_the_order_moves_on() {
+        let mut w = turning_on_regiment();
+        let one_man = crate::Command::Pursue {
+            organization: 0,
+            enemy: Piece::Organization(1),
+            unit: Some(1),
+        };
+        w.apply(1, one_man).unwrap();
+        assert_eq!(w.ordered_regiment(0), None);
+        run_until(&mut w, 3.0, |w| w.units[0].shot.is_some());
+        let at = w.organizations[1].banner.at;
+        assert_eq!(w.units[0].shot_at, Some(crate::ShotAt::Regiment(1, at)));
+    }
+
+    #[test]
     fn a_regiment_moving_out_of_reach_as_the_turret_turns_leaves_the_ability_charged() {
         let mut w = turning_on_regiment();
         w.units[0].fighter.as_mut().unwrap().weapons[0].choice.lasts = 1.0;

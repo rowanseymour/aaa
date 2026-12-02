@@ -235,7 +235,10 @@ impl World {
                 None => {}
             }
             match s {
-                Target::Unit(u) => self.fire_as(u, w, aimed, bombard, hits, launched),
+                Target::Unit(u) => {
+                    self.units[u].shot_at = Some(crate::ShotAt::Thing(t));
+                    self.fire_as(u, w, aimed, bombard, hits, launched)
+                }
                 Target::Building(b) => self.building_fire(b, w, aimed, bombard, hits, launched),
             }
         }

@@ -620,7 +620,7 @@ impl World {
         if !self.turn_to_use(u, w, self.aimed_point(aimed)) {
             return;
         }
-        self.fire(u, w, aimed, hits, launched);
+        self.fire(u, w, aimed, aimed.into(), hits, launched);
     }
 
     /// Ends the organization at `r`'s bombard order, telling its side if

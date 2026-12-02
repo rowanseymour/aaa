@@ -5,7 +5,7 @@
 use bevy::prelude::*;
 use tgdata::{HealthCue, HealthTrigger, Id, VfxCue, Weapon};
 use tgrender::MapObject;
-use tgsim::{AirAim, Bombardment, Job, Landing, Operated, Scripted, Shelled, State, Target, World};
+use tgsim::{Landing, Operated, Scripted, State, Target, World};
 
 use crate::Sim;
 use crate::views::{BuildingView, UnitView};
@@ -82,31 +82,6 @@ fn building_states(b: &tgsim::Building) -> Vec<&'static str> {
         states.push(DEAD);
     }
     states
-}
-
-/// What the unit at `u` fires at: a thing; standing alone, a regiment it
-/// was ordered to attack as a whole; or the place it was ordered to
-/// bombard or its plane to attack.
-pub(super) fn aim(sim: &World, u: usize) -> Option<Aim> {
-    let unit = &sim.units[u];
-    if let Some(t) = unit.target {
-        return Some(Aim::Thing(t));
-    }
-    if let Some(e) = sim.regiment_attacked(u) {
-        return Some(Aim::Regiment(e, sim.organizations[e].banner.at));
-    }
-    let shelled = match unit.shelling {
-        Some(Bombardment {
-            target: Shelled::Place(at),
-            ..
-        }) => Some(at),
-        _ => None,
-    };
-    let flown = || match sim.sorties.iter().find(|s| s.plane == Some(u))?.job {
-        Job::Attack(AirAim::Place(at)) => Some(at),
-        _ => None,
-    };
-    shelled.or_else(flown).map(Aim::Ground)
 }
 
 /// The properties a unit holds while it lives; a regiment's leader plays
@@ -255,7 +230,7 @@ pub(super) fn notice(
             health: share(unit.health, sim.max_health(view.unit)),
             shot: unit.shot,
             weapon: unit.shot.and_then(|(_, w)| fighter?.weapons.get(w)),
-            target: aim(sim, view.unit),
+            target: unit.shot_at,
             finished: false,
             site: false,
             held: held(sim, view.unit),
@@ -359,20 +334,5 @@ mod tests {
         assert_eq!(held(&w, leader), [Id::from("resupplied")]);
         w.organizations[0].leader = None;
         assert!(held(&w, leader).is_empty());
-    }
-
-    #[test]
-    fn units_fire_at_a_thing_before_a_place_they_bombard() {
-        let mut w = crate::orders::testing::fresh();
-        let (u, foe) = (w.organizations[0].units[0], w.organizations[1].units[0]);
-        assert_eq!(aim(&w, u), None);
-        w.units[u].shelling = Some(Bombardment {
-            target: Shelled::Place([3.0, 4.0]),
-            spot: [3.0, 4.0],
-            moving: false,
-        });
-        assert_eq!(aim(&w, u), Some(Aim::Ground([3.0, 4.0])));
-        w.units[u].target = Some(Target::Unit(foe));
-        assert_eq!(aim(&w, u), Some(Aim::Thing(Target::Unit(foe))));
     }
 }

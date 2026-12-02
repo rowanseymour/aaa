@@ -26,7 +26,7 @@ use tgck::map::CELL_SIZE;
 use tgdata::{GameData, Id, ObjectEffects, OperationCues, Vfx, VfxCue, VfxTint, Weapon};
 use tgmap::Map;
 use tgrender::decals::DecalCache;
-use tgsim::{Landing, Operated, Target};
+use tgsim::{Landing, Operated, ShotAt as Aim, Target};
 
 use crate::Screen;
 use crate::random::Random;
@@ -101,17 +101,6 @@ enum Source {
     Scenery(Entity),
     /// A special operation, on the ground at its centre.
     Operation,
-}
-
-/// What an event was aimed at.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Aim {
-    Thing(Target),
-    /// A regiment as a whole, by index, at its position as it was aimed
-    /// at.
-    Regiment(usize, [f32; 2]),
-    /// A spot on the ground.
-    Ground([f32; 2]),
 }
 
 /// Something an effect plays on.

@@ -279,6 +279,27 @@ pub(crate) enum Aimed {
     Ground([f32; 2]),
 }
 
+/// What a unit's shot was aimed at, as its effects see it: what its use
+/// was on, even where that's died by the time the shot goes off.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ShotAt {
+    Thing(Target),
+    /// A regiment aimed at as a whole, by index into
+    /// [`World::organizations`], at its position as the shot went off.
+    Regiment(usize, [f32; 2]),
+    /// A spot on the ground.
+    Ground([f32; 2]),
+}
+
+impl From<Aimed> for ShotAt {
+    fn from(aimed: Aimed) -> ShotAt {
+        match aimed {
+            Aimed::Thing(t) => ShotAt::Thing(t),
+            Aimed::Ground(at) => ShotAt::Ground(at),
+        }
+    }
+}
+
 impl Aimed {
     pub(crate) fn thing(self) -> Option<Target> {
         match self {
@@ -723,8 +744,12 @@ impl World {
             UseOn::Thing(t) => self.shot_at(s, weapon, range, t, using.at),
             UseOn::Regiment(e) => self.shot_at_regiment(u, weapon, range, e),
         };
+        let on = |aimed: Aimed| match using.target {
+            UseOn::Thing(t) => ShotAt::Thing(t),
+            UseOn::Regiment(e) => ShotAt::Regiment(e, self.aimed_point(aimed)),
+        };
         match aimed {
-            Some(aimed) => self.fire(u, w, aimed, hits, launched),
+            Some(aimed) => self.fire(u, w, aimed, on(aimed), hits, launched),
             None => {
                 let weapon = weapon.clone();
                 self.play_out(u, &weapon);
@@ -782,13 +807,14 @@ impl World {
     ) -> Option<Aimed> {
         let s = Target::Unit(u);
         let at = self.organizations[e].banner.at;
-        let beyond = self.gap_to_spot(s, at).is_some_and(|g| g > range);
+        let gap = self.gap_to_spot(s, at);
+        let beyond = gap.is_some_and(|g| g > range);
         let fires = match self.survivors(e).next() {
             Some(_) => self.bears_on_regiment(u, weapon, e),
             None => {
                 let too_near = |g: f32| weapon.min_range > 0.0 && g <= weapon.min_range;
                 weapon.aims_at_ground()
-                    && !self.gap_to_spot(s, at).is_some_and(too_near)
+                    && !gap.is_some_and(too_near)
                     && self.in_arc_at(s, weapon, at)
             }
         };
@@ -846,21 +872,25 @@ impl World {
         yaw.is_none_or(|yaw| aim.turn(&turret, yaw))
     }
 
-    /// Has the unit at `u` use its weapon `w` on what it's aimed at.
+    /// Has the unit at `u` use its weapon `w` on what it's aimed at, the
+    /// shot taken as aimed `on` that.
     pub(crate) fn fire(
         &mut self,
         u: usize,
         w: usize,
         aimed: Aimed,
+        on: ShotAt,
         hits: &mut Vec<Hit>,
         launched: &mut Vec<Projectile>,
     ) {
         let weapon = &self.weapons(Target::Unit(u))[w];
         let bombard = self.bombards(Target::Unit(u), weapon);
+        self.units[u].shot_at = Some(on);
         self.fire_as(u, w, aimed, bombard, hits, launched);
     }
 
-    /// As [`World::fire`], the shot bombardment or not as `bombard` says.
+    /// As [`World::fire`], the shot bombardment or not as `bombard` says,
+    /// and what it's taken as aimed at left to the caller to note.
     pub(crate) fn fire_as(
         &mut self,
         u: usize,

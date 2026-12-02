@@ -269,7 +269,7 @@ impl Unit {
         self.told = false;
         self.turrets.clear();
         self.target = None;
-        self.shot = None;
+        (self.shot, self.shot_at) = (None, None);
         self.fired_ago.fill(f32::INFINITY);
         if let Some(t) = &mut self.trailer {
             t.behind(at, facing);

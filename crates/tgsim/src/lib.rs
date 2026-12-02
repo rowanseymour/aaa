@@ -76,7 +76,7 @@ pub use airfields::{AirAim, Airbase, Berth, Job, Sortie, Stage};
 pub use attach::Hq;
 pub use badges::Badge;
 pub use bombard::{Bombardment, Shelled};
-pub use combat::Struck;
+pub use combat::{ShotAt, Struck};
 pub use computer::{ComputerPlayer, Idle, Planner};
 pub use delivery::{Delivery, Descent};
 pub use economy::{Balance, Change, EconomyEffect, Ledger, Limit, Treasury};
@@ -859,6 +859,9 @@ pub struct Unit {
     pub shelling: Option<Bombardment>,
     /// The tick it last fired on, and the index of the weapon it fired.
     pub shot: Option<(u64, usize)>,
+    /// What its last shot was aimed at, which its orders and `target` may
+    /// have moved on from since.
+    pub shot_at: Option<ShotAt>,
     /// Seconds since each of its fighter's repairs was last used; infinite
     /// for one that hasn't been.
     mended_ago: Vec<f32>,
@@ -1873,7 +1876,7 @@ digest!(Unit {
     exact, ways, look, speed, pace, detour, straight, stage, sources, with, judged_with, astray, errand, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, short, busy, decided, met, using, used_till, told,
     turrets, health,
     health_factor,
-    fired_ago, target, handed, shelling, shot, mended_ago, mended, died, death, dying, stance, stance_due,
+    fired_ago, target, handed, shelling, shot, shot_at, mended_ago, mended, died, death, dying, stance, stance_due,
     stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, descent,
     aloft, landed, properties, airbase,
 } skip {
@@ -1985,6 +1988,16 @@ impl Digest for UseOn {
             // as it always has.
             UseOn::Thing(t) => t.digest(h),
             UseOn::Regiment(r) => (2u8, r).digest(h),
+        }
+    }
+}
+
+impl Digest for ShotAt {
+    fn digest(&self, h: &mut Hasher) {
+        match *self {
+            ShotAt::Thing(t) => (0u8, t).digest(h),
+            ShotAt::Regiment(r, at) => (1u8, (r, at)).digest(h),
+            ShotAt::Ground(at) => (2u8, at).digest(h),
         }
     }
 }

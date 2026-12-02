@@ -394,6 +394,7 @@ impl World {
             fighter,
             target: None,
             shot: None,
+            shot_at: None,
             mended: None,
             died: None,
             death: None,
