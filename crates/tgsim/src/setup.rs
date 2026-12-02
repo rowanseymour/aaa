@@ -387,6 +387,7 @@ impl World {
         let defender = (fighter.as_ref())
             .filter(|f| f.notice.is_some())
             .map(|f| crate::Defender {
+                awake: m.awake,
                 aimed: vec![None; f.weapons.len()],
                 ..Default::default()
             });

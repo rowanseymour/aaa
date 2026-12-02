@@ -3114,6 +3114,25 @@ mod tests {
     }
 
     #[test]
+    fn a_unit_whose_defender_the_map_saved_awake_fires_on_what_the_map_placed() {
+        // `combat#idle-until-woken`
+        let w = battleship(|_| true, &[[10.0, 20.0]]);
+        let mut ship = member(2, [10.0, 10.0], 2.0);
+        (ship.fighter, ship.awake) = (w.units[0].fighter.clone(), true);
+        let mut man = member(4, [10.0, 20.0], 2.0);
+        man.fighter = Some(soldier(Vec::new()));
+        let organizations = [
+            organization(1, "squad", 2, ship),
+            organization(3, "squad", 1, man),
+        ];
+        let water = tgmap::Pathing::uniform(40, tgmap::Domain::Naval);
+        let mut w = World::from_organizations(at_war(), water, &organizations);
+        w.tick();
+        assert!(w.units[0].defender.as_ref().unwrap().awake);
+        assert_eq!(w.units[1].health, 90.0);
+    }
+
+    #[test]
     fn a_unit_never_chooses_its_defenders_weapons_itself() {
         // `combat#defender-component`
         let mut w = battleship(|_| true, &[[10.0, 20.0]]);

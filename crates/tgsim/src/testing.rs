@@ -22,6 +22,7 @@ pub(crate) fn member(id: u32, position: [f32; 2], speed: f32) -> tgmap::Member {
         fighter: None,
         health: 1.0,
         lost: None,
+        awake: false,
     }
 }
 

@@ -1384,6 +1384,7 @@ mod tests {
                 fighter: None,
                 health: 1.0,
                 lost: None,
+                awake: false,
             }],
             formations: vec![Formation {
                 id: "line".into(),
