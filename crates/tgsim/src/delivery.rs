@@ -1352,6 +1352,35 @@ mod tests {
     }
 
     #[test]
+    fn a_regiment_whose_every_man_is_killed_coming_down_leaves_at_once() {
+        let mut w = airfield();
+        w.apply(1, deliver([40.0, 20.0])).unwrap();
+        let released = |w: &World| w.deliveries.first().map_or(0, |d| d.released);
+        let kill = |w: &mut World, u: usize| {
+            let hit = crate::combat::Hit::strike(crate::Target::Unit(u), 1000.0, 2, None);
+            w.land(hit);
+        };
+        while released(&w) < 1 {
+            w.tick();
+        }
+        let r = w.deliveries[0].organization.expect("dropping");
+        let members = w.organizations[r].units.clone();
+        assert!(members.len() > 1);
+        // Those still to be let go are still to come.
+        kill(&mut w, members[0]);
+        assert!(!w.destroyed(r) && w.organization_on_map(r));
+        while released(&w) < members.len() {
+            w.tick();
+        }
+        for &u in &members[1..] {
+            assert!(w.units[u].descent.is_some());
+            kill(&mut w, u);
+        }
+        assert!(w.organizations[r].arriving);
+        assert!(w.destroyed(r) && !w.organization_on_map(r));
+    }
+
+    #[test]
     fn paratroopers_are_out_of_supply_until_the_last_is_let_go() {
         let mut w = airfield();
         (w.rules.supplies).insert(Id::from("house"), crate::testing::supply(100.0, false, 0.0));

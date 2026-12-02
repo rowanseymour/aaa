@@ -1631,10 +1631,12 @@ impl World {
             || self.survivors(organization).any(|u| self.units[u].moving())
     }
 
-    /// Whether an organization has lost every member, which one still being
-    /// dropped hasn't.
+    /// Whether an organization has lost every member, which one with
+    /// members still to be let go from its aircraft hasn't.
     pub fn destroyed(&self, organization: usize) -> bool {
-        !self.organizations[organization].arriving && self.survivors(organization).next().is_none()
+        let r = &self.organizations[organization];
+        let to_come = r.arriving && r.units.iter().any(|&u| self.units[u].awaited);
+        !to_come && self.survivors(organization).next().is_none()
     }
 
     /// The organizations not [destroyed](Self::destroyed), by index.
