@@ -294,15 +294,16 @@ impl World {
     }
 
     /// What `t` adds to its best weapon's score for the unit at `u`: more
-    /// while it's attacking that unit.
+    /// while it's attacking that unit or another of its regiment.
     fn attacker_bonus(&self, u: usize, t: Target) -> f32 {
         let target = match t {
             Target::Unit(v) => self.units[v].target,
             Target::Building(b) => self.buildings[b].target,
         };
-        match target == Some(Target::Unit(u)) {
-            true => self.rules.attacker_bonus,
-            false => 0.0,
+        let r = self.units[u].organization;
+        match target {
+            Some(Target::Unit(v)) if self.units[v].organization == r => self.rules.attacker_bonus,
+            _ => 0.0,
         }
     }
 
@@ -381,8 +382,8 @@ impl World {
     /// What the unit at `u` takes on, and with which weapon. It keeps its
     /// target while its organization's still engaged with it and it has a
     /// weapon for it, unless it's going after one below the aggressive, or
-    /// an enemy that's hit it or that it's run into since it last decided
-    /// rates better; otherwise it picks afresh from the enemies
+    /// an enemy that's hit it, or that it's run into nearer than its
+    /// target, since it last decided rates better; otherwise it picks afresh from the enemies
     /// [within its organization's operational range](World::within_operational).
     /// A unit only picks while its organization is engaged and has handed
     /// it a target since it joined the fight, or it's been ordered alone to fight; one
@@ -419,9 +420,11 @@ impl World {
         let keeps = kept.filter(|&(t, _)| unit.closing.is_none() || self.tier(u, t) >= 5);
         if let Some((t, pick)) = keeps {
             let by = self.struck_by(u);
+            let off = |a: Target| distance(unit.position, self.position(a));
+            let met = unit.met.filter(|&a| off(a) < off(t));
             let worth = |(a, p): (Target, Pick)| (p.rating, p.score + self.attacker_bonus(u, a));
             let mut best = (t, pick);
-            for a in [by, unit.met].into_iter().flatten() {
+            for a in [by, met].into_iter().flatten() {
                 if a == t || !near(a) {
                     continue;
                 }
@@ -988,6 +991,45 @@ mod tests {
         assert_eq!(locked.units[0].target, Some(Target::Unit(1)));
     }
 
+    /// Player 1's pair of riflemen reaching 30 at 9,10 and 11,10, and
+    /// player 2's riflemen in regiments of their own, aggressive, at 10,20
+    /// and 10,30.
+    fn pair_against_two() -> crate::World {
+        let man = |id, at| {
+            let mut m = member(id, at, 2.0);
+            m.fighter = Some(soldier(vec![rifle(30.0, 1.0)]));
+            m
+        };
+        let mut ours = organization(1, "squad", 1, man(2, [9.0, 10.0]));
+        ours.members.push(man(3, [11.0, 10.0]));
+        ours.formations[0].offsets = vec![[-1.0, 0.0], [1.0, 0.0]];
+        let mut near = organization(4, "squad", 2, man(5, [10.0, 20.0]));
+        let mut far = organization(6, "squad", 2, man(7, [10.0, 30.0]));
+        for o in [&mut ours, &mut near, &mut far] {
+            (o.operational_range, o.control_range) = (Some(34.0), Some(18.0));
+            o.formations[0].aggressive = true;
+        }
+        let pathing = tgmap::Pathing::uniform(40, tgmap::Domain::Land);
+        let mut w = crate::World::from_organizations(at_war(), pathing, &[ours, near, far]);
+        w.rules.engage_reaction = 0.0;
+        w
+    }
+
+    #[test]
+    fn units_favour_an_enemy_attacking_one_of_their_regiment() {
+        let mut w = pair_against_two();
+        engage(
+            &mut w,
+            0,
+            vec![Piece::Organization(1), Piece::Organization(2)],
+        );
+        let picked = |w: &crate::World| w.decide_attack(0, &mut 0).map(|(t, _)| t);
+        assert_eq!(picked(&w), Some(Target::Unit(2)));
+        // The further one, shooting at its comrade, gets the 0.5 more.
+        w.units[3].target = Some(Target::Unit(1));
+        assert_eq!(picked(&w), Some(Target::Unit(3)));
+    }
+
     #[test]
     fn units_turn_on_an_enemy_they_run_into_if_it_rates_better() {
         let rifles = || soldier(vec![rifle(4.0, 1.0)]);
@@ -1018,6 +1060,12 @@ mod tests {
             (decided.0, decided.1.rating),
             (Target::Unit(2), Rating::UseNow)
         );
+        // One further off than its target is ignored, though shooting at
+        // it gives it 0.5 more.
+        w.units[1].position = [10.0, 16.0];
+        w.units[2].target = Some(Target::Unit(0));
+        let decided = w.decide_attack(0, &mut 0).unwrap();
+        assert_eq!(decided.0, Target::Unit(1));
     }
 
     #[test]
