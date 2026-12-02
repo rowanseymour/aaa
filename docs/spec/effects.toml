@@ -488,8 +488,10 @@ id = "sound-listener"
 tags = ["code", "data"]
 text = '''
 Where "the camera" is for sounds, both for dropping one out of earshot and for its falloff (the same straight-line distance drives both):
-- The listener is the point on the ground the camera looks at, raised by `AudioMicrophoneHeight` (`UVars.tgi`, 5), not the camera's eye up in the air. So zooming in or out, or tilting, changes nothing; only moving where the camera looks does. It faces the way the camera looks, levelled.
-- The sound's spot is where [sound-position](#sound-position) puts it, height included: a thing's own position, so a sound from a plane in flight is up at the plane, and one from a unit on the ground is at the ground under it.
+- The listener is the point the camera looks at, raised by `AudioMicrophoneHeight` (`UVars.tgi`, 5), not the camera's eye up in the air. So zooming in or out, or tilting, changes nothing; only moving where the camera looks does. It faces the way the camera looks, levelled.
+- That point's height is the height map's alone ([terrain](terrain.toml#ground-height-sum), `height`), with no mountain term: over open water it's half a unit above the water's drawn surface ([terrain](terrain.toml#water-surface)), never the bed, and on mountain ground it can be off the ground drawn there.
+- The sound's spot is where [sound-position](#sound-position) puts it, at the height of the thing it comes from: the thing's own position, as the game holds it at that moment. A sound from a plane in flight is up at the plane; one from a ship (any `water_based` unit: battleships and landing ships, beached ones included) is at its float-or-ground height ([terrain](terrain.toml#float-or-ground)), the water's surface when afloat and the ground where it's beached higher than that; one from any other unit is at the ground under it, the bed if it stands in water.
+- A sound placed at the target (any of the `TARGET_` places) is at the target's own position as the shot went off, height included, even for `TARGET_GROUND`: unlike a visual effect ([ground-spot-height](#ground-spot-height)) it isn't put down on the ground. So a sound played at a plane that's hit is up at the plane, and is quieter at the camera's focus than one on the ground below by that height. No shipped anti-aircraft weapon plays one: their flak bursts (`flak_shot_1`–`3`, at `TARGET_HIT_POSITION`) are visual effects with no sound of their own, and the only sound of the shot is the gun's own (`usa_aa` and the like, at the gun).
 '''
 
 [[topic]]
