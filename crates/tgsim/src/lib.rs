@@ -400,6 +400,10 @@ pub struct Organization {
     /// while it's still pursuing that enemy, as [`Organization::chasing`]
     /// has it.
     pub chased: Option<usize>,
+    /// Whether the fight it's in drew it off a chase, which then can't
+    /// start again until that fight ends, unless what it chased is the
+    /// target it hands its members.
+    pub chase_held: bool,
     /// While it's pursuing a single unit rather than the whole of the
     /// enemy's regiment, that unit, by index into [`World::units`].
     pub quarry: Option<usize>,
@@ -1850,7 +1854,7 @@ digest!(Organization {
     unpacked_into, rally, leader, hq, in_supply, replacing, bombarding, bombard, bombarded, properties,
     guard, arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, pending, targeted, given_speed, pacer, checked_as, stage, resend_places, turn_to, entrenched, morale, morale_max,
     mind, engaged_before, experience, level, engaging_before, efficiency, struck, broken_places,
-    chased, quarry, onto_enemy, follow, on_flare, build, mending, explore, queue,
+    chased, chase_held, quarry, onto_enemy, follow, on_flare, build, mending, explore, queue,
 } skip {
     // Its template's.
     formations, unpacks, primary, slots,

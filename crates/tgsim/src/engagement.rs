@@ -56,19 +56,11 @@ impl World {
         }
     }
 
-    /// Has the organization at `r`, while engaged, hand what it's engaged
-    /// with to each of its members on the ground: to `all`, or only those
-    /// not fighting. Of several, it's the one of highest tier as it
-    /// joined the engagement, the first to join among equals.
+    /// Has the organization at `r`, while engaged, hand what
+    /// [`World::handed`] picks to each of its members on the ground: to
+    /// `all`, or only those not fighting.
     pub(crate) fn hand_out_target(&mut self, r: usize, all: bool) {
-        let organization = &self.organizations[r];
-        let joined = |e: &Piece| {
-            let mut tiers = organization.joined_tiers.iter();
-            tiers.find(|(p, _)| p == e).map_or(0, |&(_, tier)| tier)
-        };
-        // Reversed, as the last of the highest is the one found.
-        let handed = organization.engaged.iter().rev().max_by_key(|e| joined(e));
-        let Some(&handed) = handed else {
+        let Some(handed) = self.handed(r) else {
             return;
         };
         for u in self.survivors(r).collect::<Vec<_>>() {
@@ -77,6 +69,24 @@ impl World {
                 unit.handed = Some(handed);
             }
         }
+    }
+
+    /// What the organization at `r` hands its members, of what it's
+    /// engaged with: the one of highest tier as it joined the engagement,
+    /// the first to join among equals.
+    fn handed(&self, r: usize) -> Option<Piece> {
+        let organization = &self.organizations[r];
+        let joined = |e: &Piece| {
+            let mut tiers = organization.joined_tiers.iter();
+            tiers.find(|(p, _)| p == e).map_or(0, |&(_, tier)| tier)
+        };
+        // Reversed, as the last of the highest is the one found.
+        organization
+            .engaged
+            .iter()
+            .rev()
+            .max_by_key(|e| joined(e))
+            .copied()
     }
 
     /// Whether the organization at `r` takes on enemies that come within
@@ -146,8 +156,10 @@ impl World {
         if !done {
             return;
         }
-        // However the fight ended, the next is handed out afresh.
+        // However the fight ended, the next is handed out afresh, and a
+        // chase it held back may start again.
         self.organizations[r].joined_tiers.clear();
+        self.organizations[r].chase_held = false;
         for &u in &self.organizations[r].units {
             self.units[u].handed = None;
         }
@@ -214,10 +226,13 @@ impl World {
             {
                 continue;
             }
-            let first = organization.engaged.is_empty();
+            let (first, chasing) = (organization.engaged.is_empty(), organization.chasing());
             self.join(r, enemy);
             // A fight ends a chase, the attack order going on beneath it.
             self.organizations[r].chased = None;
+            if chasing {
+                self.organizations[r].chase_held = true;
+            }
             if first {
                 self.hold(r, enemy);
                 self.hand_out_target(r, true);
@@ -296,7 +311,11 @@ impl World {
         if !chasing && !fighting {
             return;
         }
+        // A fight that drew it off the chase holds it there, unless what
+        // it chased is in it as the target it hands out.
+        let held = organization.chase_held && self.handed(r) != Some(enemy);
         match (chasing, self.slipped(r, e)) {
+            (false, true) if held => {}
             (false, true) => self.break_off(r, e),
             (true, true) => _ = self.chase(r, enemy, false),
             (true, false) => {
@@ -1109,6 +1128,75 @@ mod tests {
         run(&mut w, 1.0);
         assert!(!w.organizations[0].chasing());
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
+    }
+
+    /// Player 1's rifleman at 10,10, with a control range of 10, chasing
+    /// player 2's unarmed, tough man as he walks slowly off from 10,30,
+    /// and player 2's tough man at `other`, `armed` with a rifle that
+    /// reaches 25 and does no harm to speak of.
+    fn chase_with_another_enemy(other: [f32; 2], armed: bool) -> crate::World {
+        let tough = |weapons| {
+            let mut fighter = soldier(weapons);
+            fighter.health = 1e6;
+            fighter
+        };
+        let other_weapons = match armed {
+            true => vec![rifle(25.0, 1e-3)],
+            false => Vec::new(),
+        };
+        let mut w = battle(
+            &[1, 2, 2],
+            vec![
+                soldier(vec![rifle(12.0, 1.0)]),
+                tough(Vec::new()),
+                tough(other_weapons),
+            ],
+            at_war(),
+        );
+        for u in [1, 2] {
+            w.units[u].health = 1e6;
+        }
+        w.organizations[0].control_range = 10.0;
+        w.units[1].position = [10.0, 30.0];
+        put_organization(&mut w, 1, [10.0, 30.0]);
+        w.units[2].position = other;
+        put_organization(&mut w, 2, other);
+        w.units[1].speed_max = 0.5;
+        move_to(&mut w, 2, 1, [10.0, 70.0]);
+        w.organizations[0].order = Order::Pursue(Piece::Organization(1));
+        w.organizations[0].chased = Some(1);
+        w
+    }
+
+    #[test]
+    fn a_fight_that_ends_a_chase_holds_it_until_the_fight_is_over() {
+        // The other enemy fires on it from outside its control zone,
+        // drawing it in.
+        let mut w = chase_with_another_enemy([26.0, 10.0], true);
+        run_until(&mut w, 2.0, |w| !w.organizations[0].engaged.is_empty());
+        assert_eq!(w.organizations[0].engaged, [Piece::Organization(2)]);
+        // What it chased is still on the move out of its zone and in its
+        // reach, but it fights on.
+        for _ in 0..crate::ticks_in(4.0) {
+            w.tick();
+            assert!(!w.organizations[0].chasing());
+        }
+        assert!(w.slipped(0, 1));
+        assert_eq!(w.organizations[0].engaged, [Piece::Organization(2)]);
+        // Once the fight's over, the chase starts again.
+        let kill = crate::combat::Hit::strike(crate::Target::Unit(2), 1e7, 1, None);
+        w.land(kill);
+        run_until(&mut w, 2.0, |w| w.organizations[0].chasing());
+    }
+
+    #[test]
+    fn a_fight_that_ends_a_chase_lets_it_start_again_over_what_it_chased() {
+        let mut w = chase_with_another_enemy([60.0, 60.0], false);
+        w.organizations[0].chased = None;
+        w.organizations[0].chase_held = true;
+        // What it chased is the target it hands out.
+        engage(&mut w, 0, vec![Piece::Organization(1)]);
+        run_until(&mut w, 2.0, |w| w.organizations[0].chasing());
     }
 
     #[test]
