@@ -2,7 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use tgmap::{Domain, Id, Map, Pathing, Role, TerrainIndex, Tile};
+use tgdata::Id;
+use tgmap::{Domain, Map, Pathing, Role, TerrainIndex, Tile};
 
 use crate::{
     Building, Fate, Fog, Mind, Order, Organization, Outcome, Rules, Sides, State, Supplying,
@@ -115,7 +116,7 @@ impl World {
         organizations: &[tgmap::Organization],
     ) -> World {
         // Nothing's hidden until the match sets its fog.
-        let fog = Fog::new(pathing.side, tgmap::FogSetting::None);
+        let fog = Fog::new(pathing.side, tgdata::FogSetting::None);
         let fate = |p: &tgmap::Player| Fate {
             outcome: p.outcome,
             default_defeat: p.default_defeat,
@@ -588,7 +589,7 @@ mod tests {
         let mut w = economy();
         w.rules.economies.insert(
             Id::from("start_loc"),
-            tgmap::Economy {
+            tgdata::Economy {
                 production: amounts(&[("building_limit_provided", 20.0)]),
                 ..Default::default()
             },

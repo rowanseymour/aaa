@@ -20,12 +20,12 @@ pub enum Previewed {
     /// Commissioning this organization at the building at this index into
     /// the sim's buildings.
     Commission(usize, Box<Organization>),
-    Research(tgmap::Research),
+    Research(tgdata::Research),
     /// The packed building at this index into the sim's organizations
     /// unpacking.
     Unpack(usize),
     /// Putting up a building of this template.
-    Build(tgmap::Id),
+    Build(tgdata::Id),
 }
 
 /// The same preview: a commission by its template alone, as that's all it
@@ -330,7 +330,7 @@ fn cell_parts(
 mod tests {
     use super::*;
     use crate::ui::{Font, label};
-    use tgmap::ResourceKind;
+    use tgdata::ResourceKind;
     use tgsim::{Ledger, economy::EconomyRules};
 
     fn resources() -> Vec<ResourceKind> {

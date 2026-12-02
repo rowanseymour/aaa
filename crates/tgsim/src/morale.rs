@@ -3,7 +3,7 @@
 
 use std::f32::consts::TAU;
 
-use tgmap::{Id, MoraleEffect};
+use tgdata::{Id, MoraleEffect};
 
 use crate::path;
 use crate::supply::on_beat;
@@ -40,9 +40,9 @@ impl Mind {
     pub fn property(&self) -> Option<&'static str> {
         match self {
             Mind::Steady => None,
-            Mind::Routing { .. } => Some(tgmap::ROUTING),
-            Mind::Reforming { .. } => Some(tgmap::REFORMING),
-            Mind::Exhausted => Some(tgmap::EXHAUSTED),
+            Mind::Routing { .. } => Some(tgdata::ROUTING),
+            Mind::Reforming { .. } => Some(tgdata::REFORMING),
+            Mind::Exhausted => Some(tgdata::EXHAUSTED),
         }
     }
 }
@@ -106,8 +106,8 @@ impl World {
     pub fn state(&self, r: usize) -> Option<&'static str> {
         let organization = &self.organizations[r];
         let mind = organization.mind.property();
-        let chasing = organization.chasing().then_some(tgmap::CHASING);
-        (mind.or(chasing)).or_else(|| self.resting(r).then_some(tgmap::RESTING))
+        let chasing = organization.chasing().then_some(tgdata::CHASING);
+        (mind.or(chasing)).or_else(|| self.resting(r).then_some(tgdata::RESTING))
     }
 
     /// The Exhausted property the organization at `r` holds for being out
@@ -115,7 +115,7 @@ impl World {
     /// routs or fights at 0, say.
     pub fn spent_state(&self, r: usize) -> Option<&'static str> {
         let organization = &self.organizations[r];
-        (organization.spent() && organization.mind != Mind::Exhausted).then_some(tgmap::EXHAUSTED)
+        (organization.spent() && organization.mind != Mind::Exhausted).then_some(tgdata::EXHAUSTED)
     }
 
     /// What the organization at `r` is doing, as the data's actor state id
@@ -971,10 +971,10 @@ mod tests {
     #[test]
     fn weapons_with_morale_loss_take_it_from_each_unit_they_hit() {
         let mut w = standoff();
-        (w.units[1].fighter.as_mut().unwrap().weapons[0].hits).push(tgmap::WeaponHit {
+        (w.units[1].fighter.as_mut().unwrap().weapons[0].hits).push(tgdata::WeaponHit {
             targets: Default::default(),
             on_user: false,
-            does: tgmap::Does::Morale(0.75),
+            does: tgdata::Does::Morale(0.75),
         });
         w.organizations[0].morale_max = 50.0;
         w.organizations[0].morale = 50.0;
@@ -1309,16 +1309,16 @@ mod tests {
         // Fallen to 0 mid-fight, it's steady but Exhausted.
         w.lose_morale(0, 100.0, false);
         assert_eq!(w.organizations[0].mind, Mind::Steady);
-        assert_eq!(w.spent_state(0), Some(tgmap::EXHAUSTED));
+        assert_eq!(w.spent_state(0), Some(tgdata::EXHAUSTED));
         let rules = w.rules.guard_rules;
         assert_eq!(w.organizations[0].control(&rules), 15.0);
         // Routing at 0 too.
         w.rout(0);
-        assert_eq!(w.state(0), Some(tgmap::ROUTING));
-        assert_eq!(w.spent_state(0), Some(tgmap::EXHAUSTED));
+        assert_eq!(w.state(0), Some(tgdata::ROUTING));
+        assert_eq!(w.spent_state(0), Some(tgdata::EXHAUSTED));
         // Once Exhausted, its state gives it and nothing more does.
         w.organizations[0].mind = Mind::Exhausted;
-        assert_eq!(w.state(0), Some(tgmap::EXHAUSTED));
+        assert_eq!(w.state(0), Some(tgdata::EXHAUSTED));
         assert_eq!(w.spent_state(0), None);
         assert_eq!(w.organizations[0].control(&rules), 15.0);
     }
@@ -1418,7 +1418,7 @@ mod tests {
         let mut w = standoff();
         let speed = w.regiment_speed(0);
         let template = w.organizations[0].template.clone();
-        let broken = tgmap::CombatEffect {
+        let broken = tgdata::CombatEffect {
             speed: 0.25,
             ..Default::default()
         };

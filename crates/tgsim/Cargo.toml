@@ -9,6 +9,7 @@ description = "A game's rules: matches played on a map, independent of how they 
 publish = false
 
 [dependencies]
+tgdata = { path = "../tgdata" }
 tgmap = { path = "../tgmap" }
 libm = "0.2.16"
 log = "0.4"

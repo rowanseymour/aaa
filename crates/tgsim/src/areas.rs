@@ -2,7 +2,8 @@
 
 use std::sync::Arc;
 
-use tgmap::{Area, Obstacle, Shape, Tile};
+use tgdata::Shape;
+use tgmap::{Area, Obstacle, Tile};
 
 use crate::World;
 use crate::targets::Thing;

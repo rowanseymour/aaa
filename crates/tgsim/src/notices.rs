@@ -1,6 +1,6 @@
 //! What the match tells its sides as it's played.
 
-use tgmap::Id;
+use tgdata::Id;
 
 use crate::{Pause, Piece, World};
 
@@ -97,7 +97,7 @@ pub enum Notice {
     AirUnaffordable {
         player: u32,
         base: crate::Target,
-        job: tgmap::AirJob,
+        job: tgdata::AirJob,
         cost: f32,
     },
     /// The building of `template` an organization of its was to put up

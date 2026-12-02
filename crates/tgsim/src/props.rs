@@ -2,7 +2,7 @@
 //! sight-givers and objective markers campaigns place and make.
 
 use serde::{Deserialize, Serialize};
-use tgmap::Id;
+use tgdata::Id;
 
 use crate::World;
 

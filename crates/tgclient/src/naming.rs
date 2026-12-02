@@ -69,7 +69,7 @@ pub(crate) fn ask_change(
     nickname: Res<Nickname>,
 ) {
     let question = words.change.clone();
-    let longest = Some(tgserver::NAME_LONGEST);
+    let longest = Some(tghost::NAME_LONGEST);
     ask(
         &mut commands,
         &confirm,
@@ -134,7 +134,7 @@ impl Renaming<'_, '_> {
         let Ok((field, name_box)) = self.boxes.get(of) else {
             return;
         };
-        let Some(name) = tgserver::name(&field.text) else {
+        let Some(name) = tghost::name(&field.text) else {
             return;
         };
         if name_box.lobby
@@ -142,7 +142,7 @@ impl Renaming<'_, '_> {
         {
             let counting = staged.entry.staging().countdown.is_some();
             // Sent all the same, so the host says why it's refused.
-            staged.choose(tgserver::Choice::Name(name.clone()));
+            staged.choose(tghost::Choice::Name(name.clone()));
             if counting {
                 return;
             }

@@ -703,7 +703,8 @@ mod tests {
 
     use crate::testing::*;
 
-    use tgmap::{Domain, Id, Pathing, Tile};
+    use tgdata::Id;
+    use tgmap::{Domain, Pathing, Tile};
 
     use crate::{CONTACT, Command, Order, Piece, Refused, State, Target, Unit, distance};
 
@@ -847,7 +848,7 @@ mod tests {
             at_war(),
         );
         // Too near for its rifle...
-        fn gun(w: &mut crate::World) -> &mut tgmap::Weapon {
+        fn gun(w: &mut crate::World) -> &mut tgdata::Weapon {
             &mut w.units[0].fighter.as_mut().unwrap().weapons[0]
         }
         gun(&mut w).min_range = 12.0;
@@ -856,7 +857,7 @@ mod tests {
         // ...or behind its turret's arc, facing back.
         gun(&mut w).min_range = 0.0;
         gun(&mut w).aimed_by = Some(0);
-        w.units[0].fighter.as_mut().unwrap().turrets = vec![tgmap::Turret {
+        w.units[0].fighter.as_mut().unwrap().turrets = vec![tgdata::Turret {
             turn_rate: 1.0,
             sweep: 90f32.to_radians(),
             start: std::f32::consts::PI,
@@ -968,7 +969,7 @@ mod tests {
         assert!(gap > 18.0 * 0.6 && gap < 34.0, "{gap}");
         assert!(w.organizations[0].engaged.is_empty());
         assert!(w.organizations[0].broken());
-        assert_eq!(w.state(0), Some(tgmap::CHASING));
+        assert_eq!(w.state(0), Some(tgdata::CHASING));
         assert_eq!(w.units[0].target, None);
         assert_eq!(
             w.organizations[0].order,

@@ -1,6 +1,6 @@
 //! Players' orders: whether each may be given, and carrying it out.
 
-use tgmap::Id;
+use tgdata::Id;
 
 use crate::bombard::Shelled;
 use crate::flares::FlareAim;
@@ -131,10 +131,10 @@ impl World {
                 self.may_cancel_construction(player, building)
             }
             Command::AirAttack { base, on, .. } => {
-                self.may_send(player, base, tgmap::AirJob::Offensive, on)
+                self.may_send(player, base, tgdata::AirJob::Offensive, on)
             }
             Command::AirRecon { base, .. } => {
-                self.may_send(player, base, tgmap::AirJob::Recon, None)
+                self.may_send(player, base, tgdata::AirJob::Recon, None)
             }
             Command::Escort { base, .. } => self.may_set_escort(player, base),
             Command::Heard { ref command } => self.may_hear(command),

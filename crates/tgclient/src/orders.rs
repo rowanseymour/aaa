@@ -7,8 +7,8 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use bevy::prelude::*;
-use tgserver::protocol::{Gone, KickVote, Said, Status, Welcome};
-use tgserver::{Client, Event, Host, Link, Local, Setup};
+use tghost::protocol::{Gone, KickVote, Said, Status, Welcome};
+use tghost::{Client, Event, Host, Link, Local, Setup};
 use tgsim::{Action, Command, ComputerPlayer, Outcome, Record, Refused, SPEEDS, World};
 
 /// The most ticks a joined match plays as one falls due: more than one
@@ -63,7 +63,7 @@ pub(crate) struct Orders {
 struct Computers {
     /// Their sides, by player id.
     sides: Vec<u32>,
-    profiles: tgserver::Profiles,
+    profiles: tghost::Profiles,
     /// Each side's, once it's first thought for.
     players: BTreeMap<u32, Box<dyn ComputerPlayer>>,
 }
@@ -108,13 +108,13 @@ impl Orders {
         // early.
         let players = person.filter(|&p| world.sides.player(p).is_some());
         let mut host = Host::new(setup.clone(), world);
-        let (ours, mut theirs) = tgserver::pair();
+        let (ours, mut theirs) = tghost::pair();
         // Whoever runs the host may give any side's orders, and cheat.
         let me = host.admit(ours, players.into_iter().collect(), name);
         let me = me.expect("a host lets in the first to ask");
         host.trust(me);
         // The game set the match up itself.
-        let welcome = tgserver::welcome(&mut theirs);
+        let welcome = tghost::welcome(&mut theirs);
         debug_assert!(matches!(welcome, Ok(Some(_))));
         Orders::of(
             Hosted::Here(Box::new(host)),
@@ -163,7 +163,7 @@ impl Orders {
 
     /// Has the computer players the game runs, and those of a host here
     /// for the sides nobody else plays, play by `profiles`.
-    pub(crate) fn computers_from(&mut self, profiles: tgserver::Profiles) {
+    pub(crate) fn computers_from(&mut self, profiles: tghost::Profiles) {
         match &mut self.host {
             Hosted::Here(host) => host.computers_from(profiles.clone()),
             Hosted::Shared {
@@ -218,7 +218,7 @@ impl Orders {
 
     /// Has the game's client tell the time by `clock`.
     #[cfg(test)]
-    pub(crate) fn clock(&mut self, clock: tgserver::Clock) {
+    pub(crate) fn clock(&mut self, clock: tghost::Clock) {
         self.client.clock(clock);
     }
 
@@ -242,7 +242,7 @@ impl Orders {
     }
 
     /// The game's client's seats, as the host last said.
-    fn my_seats(&self) -> impl Iterator<Item = &tgserver::protocol::Seated> {
+    fn my_seats(&self) -> impl Iterator<Item = &tghost::protocol::Seated> {
         let status = self.status().map(|s| s.seats.iter());
         status.into_iter().flatten().filter(|s| s.client == self.me)
     }
@@ -349,7 +349,7 @@ impl Orders {
     /// Whether the players given the orders of here may ask for `action`
     /// at all, as against just now.
     pub(crate) fn allowed(&self, action: &Action) -> bool {
-        let allowed = |players| tgserver::allows(players, action);
+        let allowed = |players| tghost::allows(players, action);
         let computer = |player| self.computers.sides.contains(player);
         let computer = match action {
             Action::Order { player, .. } | Action::NameComputer { player, .. } => computer(player),
@@ -761,7 +761,7 @@ pub(crate) mod testing {
 
     /// A [`with_hq`] match played by `rules`.
     pub(crate) fn with_hq_by(places: u32, mut rules: tgsim::Rules) -> World {
-        let logistics = |attachments: Option<u32>| tgmap::Logistics {
+        let logistics = |attachments: Option<u32>| tgdata::Logistics {
             supply_used: attachments.is_none(),
             detached: false,
             shortfall_damage: 0.0,
@@ -825,14 +825,14 @@ pub(crate) mod testing {
     /// "Player n" for the first of them or "Watcher" for none: its end of
     /// the link, and what it was let in with.
     pub(crate) fn let_in(host: &mut Host<Local>, players: &[u32]) -> (Local, Welcome) {
-        let (ours, mut theirs) = tgserver::pair();
+        let (ours, mut theirs) = tghost::pair();
         let name = players
             .first()
             .map_or("Watcher".into(), |p| format!("Player {p}"));
-        tgserver::join(&mut theirs, players.to_vec(), name, Default::default()).unwrap();
+        tghost::join(&mut theirs, players.to_vec(), name, Default::default()).unwrap();
         host.greet(ours);
         assert!(matches!(host.seat()[..], [Ok(_)]));
-        let welcome = tgserver::welcome(&mut theirs).unwrap().unwrap();
+        let welcome = tghost::welcome(&mut theirs).unwrap().unwrap();
         (theirs, welcome)
     }
 
@@ -904,9 +904,9 @@ mod tests {
     #[test]
     fn a_joined_game_gives_the_orders_of_the_computer_players_it_runs() {
         let mut host = Host::new(Setup::default(), super::testing::fresh());
-        let (ours, mut theirs) = tgserver::pair();
+        let (ours, mut theirs) = tghost::pair();
         host.admit_running(ours, vec![1], vec![2], "Bob").unwrap();
-        let welcome = tgserver::welcome(&mut theirs).unwrap().unwrap();
+        let welcome = tghost::welcome(&mut theirs).unwrap().unwrap();
         let mut orders = Orders::joined(Box::new(theirs), welcome, "host".into());
         orders.computers.players.insert(2, Box::<Mover>::default());
         let mut world = super::testing::fresh();
@@ -930,11 +930,11 @@ mod tests {
     #[test]
     fn a_joined_game_makes_the_computer_players_it_runs_by_their_profiles() {
         let mut host = Host::new(Setup::default(), super::testing::fresh());
-        let (ours, mut theirs) = tgserver::pair();
+        let (ours, mut theirs) = tghost::pair();
         host.admit_running(ours, vec![1], vec![2], "Bob").unwrap();
-        let welcome = tgserver::welcome(&mut theirs).unwrap().unwrap();
+        let welcome = tghost::welcome(&mut theirs).unwrap().unwrap();
         let mut orders = Orders::joined(Box::new(theirs), welcome, "host".into());
-        orders.computers_from(tgserver::Profiles::default());
+        orders.computers_from(tghost::Profiles::default());
         let mut world = super::testing::fresh();
         host.turn();
         orders.step(&mut world);
@@ -1075,11 +1075,11 @@ mod tests {
     #[test]
     fn a_match_hosted_here_for_others_to_join_is_multiplayer() {
         let mut host: Host<Line> = Host::new(Setup::default(), super::testing::fresh());
-        let (ours, mut theirs) = tgserver::pair();
-        tgserver::join(&mut theirs, vec![1], "Player 1".into(), Default::default()).unwrap();
+        let (ours, mut theirs) = tghost::pair();
+        tghost::join(&mut theirs, vec![1], "Player 1".into(), Default::default()).unwrap();
         host.greet(Box::new(ours));
         assert!(matches!(host.seat()[..], [Ok(_)]));
-        let welcome = tgserver::welcome(&mut theirs).unwrap().unwrap();
+        let welcome = tghost::welcome(&mut theirs).unwrap().unwrap();
         let orders = Orders::sharing(host, Box::new(theirs), welcome);
         assert!(orders.multiplayer());
     }
@@ -1115,9 +1115,9 @@ mod tests {
     fn a_joined_game_hears_who_leaves_and_that_the_host_ended_the_match() {
         let (mut host, mut orders, mut world) = joined(&[1]);
         let (link, _) = super::testing::let_in(&mut host, &[2]);
-        let mut other = tgserver::Client::new(link);
+        let mut other = tghost::Client::new(link);
         let (link, judge) = super::testing::let_in(&mut host, &[]);
-        let mut judge_client = tgserver::Client::new(link);
+        let mut judge_client = tghost::Client::new(link);
         host.trust(judge.client);
         host.turn();
         orders.step(&mut world);
@@ -1145,7 +1145,7 @@ mod tests {
         let (mut host, mut orders, mut world) = joined(&[1]);
         let mut others = [2, 3].map(|p| {
             let (link, _) = super::testing::let_in(&mut host, &[p]);
-            tgserver::Client::new(link)
+            tghost::Client::new(link)
         });
         host.turn();
         orders.step(&mut world);
@@ -1170,14 +1170,14 @@ mod tests {
             unreachable!()
         };
         let (link, _) = super::testing::let_in(host, &[2]);
-        let mut other = tgserver::Client::new(link);
+        let mut other = tghost::Client::new(link);
         let mut ours = super::testing::fresh();
         orders.act(Action::Win(1));
         orders.carry_out(&mut ours);
         assert!(ours.over);
         drop(orders);
         let mut world = super::testing::fresh();
-        assert_eq!(other.advance(&mut world, usize::MAX), Err(tgserver::Lost));
+        assert_eq!(other.advance(&mut world, usize::MAX), Err(tghost::Lost));
         assert!(other.ended());
     }
 
@@ -1188,7 +1188,7 @@ mod tests {
             unreachable!()
         };
         let (link, _) = super::testing::let_in(host, &[2]);
-        let mut other = tgserver::Client::new(link);
+        let mut other = tghost::Client::new(link);
         let mut app = App::new();
         app.add_message::<AppExit>()
             .insert_resource(orders)
@@ -1196,7 +1196,7 @@ mod tests {
         app.world_mut().write_message(AppExit::Success);
         app.update();
         let mut world = super::testing::fresh();
-        assert_eq!(other.advance(&mut world, usize::MAX), Err(tgserver::Lost));
+        assert_eq!(other.advance(&mut world, usize::MAX), Err(tghost::Lost));
         // What runs in the frames before the app stops finds the orders,
         // with nothing more to play.
         let mut orders = app.world_mut().resource_mut::<Orders>();
@@ -1215,10 +1215,10 @@ mod tests {
             unreachable!()
         };
         let (link, _) = super::testing::let_in(host, &[2]);
-        let mut other = tgserver::Client::new(link);
+        let mut other = tghost::Client::new(link);
         drop(orders);
         let mut world = super::testing::fresh();
-        assert_eq!(other.advance(&mut world, usize::MAX), Err(tgserver::Lost));
+        assert_eq!(other.advance(&mut world, usize::MAX), Err(tghost::Lost));
         assert!(!other.ended());
         let left = other.take_left();
         assert_eq!((left[0].client, &left[0].players[..]), (1, &[1][..]));

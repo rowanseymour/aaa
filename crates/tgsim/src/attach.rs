@@ -1,7 +1,7 @@
 //! HQs and the organizations attached to them, which is what lets an
 //! organization be in supply.
 
-use tgmap::{Id, Logistics};
+use tgdata::{Id, Logistics};
 
 use crate::{Refused, World, distance};
 
@@ -253,7 +253,7 @@ mod tests {
 
     use crate::testing::*;
 
-    use tgmap::Id;
+    use tgdata::Id;
 
     use crate::{Command, Notice, Refused};
 
@@ -262,7 +262,7 @@ mod tests {
         let mut w = division();
         let company = raised_company(&mut w, 1);
         recruits(&mut w, "depot", company, 1.0);
-        let economy = tgmap::Economy {
+        let economy = tgdata::Economy {
             cost: amounts(&[("money", 100.0)]),
             ..Default::default()
         };

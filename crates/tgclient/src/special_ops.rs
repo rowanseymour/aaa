@@ -553,7 +553,7 @@ pub(crate) mod tests {
     /// and recharges in 10 seconds.
     pub(crate) fn operating(experience: f32) -> tgsim::World {
         let pathing = tgmap::Pathing::uniform(8, tgmap::Domain::Land);
-        let resupply = tgmap::Operation::Enchant(tgmap::Enchantment {
+        let resupply = tgdata::Operation::Enchant(tgdata::Enchantment {
             targets: Default::default(),
             area: 15.0,
             max_targets: 4,
@@ -634,8 +634,8 @@ pub(crate) mod tests {
     fn a_click_gives_the_operation_on_the_ground_but_not_on_what_it_cant_work_on() {
         let pathing = tgmap::Pathing::uniform(8, tgmap::Domain::Land);
         let mut rules = tgsim::Rules::default();
-        let resupply = tgmap::Operation::Enchant(tgmap::Enchantment {
-            targets: tgmap::Targets {
+        let resupply = tgdata::Operation::Enchant(tgdata::Enchantment {
+            targets: tgdata::Targets {
                 required: vec![Id::from("organization")],
                 excluded: Vec::new(),
             },

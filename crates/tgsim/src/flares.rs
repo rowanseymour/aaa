@@ -2,7 +2,8 @@
 //! attack, defend, build or explore somewhere, or at something.
 
 use serde::{Deserialize, Serialize};
-use tgmap::{Id, Relation};
+use tgdata::Id;
+use tgmap::Relation;
 
 use crate::{Command, Notice, Order, Piece, Refused, Target, World};
 
@@ -437,7 +438,7 @@ mod tests {
     fn sides() -> World {
         let fighters = (0..3).map(|_| soldier(vec![rifle(1.0, 1.0)])).collect();
         let mut w = battle(&[1, 2, 3], fighters, at_war());
-        let flare = |command: &str, on_thing| tgmap::Flare {
+        let flare = |command: &str, on_thing| tgdata::Flare {
             command: command.into(),
             on_thing,
             duration: 180.0,

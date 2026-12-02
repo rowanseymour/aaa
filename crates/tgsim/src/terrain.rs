@@ -1,7 +1,8 @@
 //! What the terrain things stand on does to them: the properties it gives
 //! them and the speed it holds them to.
 
-use tgmap::{Id, TerrainEffect, TerrainIndex, Zone};
+use tgdata::{Id, TerrainEffect};
+use tgmap::{TerrainIndex, Zone};
 
 use crate::{Target, World};
 
@@ -178,13 +179,14 @@ mod tests {
     use crate::testing::*;
     use std::collections::HashMap;
 
-    use tgmap::{Domain, Id, Pathing, TerrainEffect, Tile};
+    use tgdata::{Id, TerrainEffect};
+    use tgmap::{Domain, Pathing, Tile};
 
     use crate::{Held, Target, World};
 
     /// Forest, whose first property is for infantry and whose second for
     /// vehicles, and the rules those properties work by.
-    fn forest() -> (tgmap::TileTerrain, tgmap::TerrainRules) {
+    fn forest() -> (tgmap::TileTerrain, tgdata::TerrainRules) {
         let forest = tgmap::TileTerrain {
             properties: vec![Id::from("forest_infantry"), Id::from("forest_vehicles")],
             mountain: false,
@@ -202,13 +204,13 @@ mod tests {
             resists: vec![(Id::from("gunfire"), -0.2)],
             speed_limit: Some(1.0),
         };
-        let rules = tgmap::TerrainRules {
+        let rules = tgdata::TerrainRules {
             effects: HashMap::from([
                 (Id::from("forest_infantry"), infantry),
                 (Id::from("forest_vehicles"), vehicles),
             ]),
             unlimited: vec![Id::from("trailblazing")],
-            ..tgmap::TerrainRules::default()
+            ..tgdata::TerrainRules::default()
         };
         (forest, rules)
     }

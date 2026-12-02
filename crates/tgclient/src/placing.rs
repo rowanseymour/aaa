@@ -23,7 +23,7 @@ pub(crate) fn placed(
     player: Option<u32>,
     anchor: Option<[f32; 2]>,
     cursor: Option<[f32; 2]>,
-) -> Option<(tgmap::Id, [f32; 2], [f32; 2], bool)> {
+) -> Option<(tgdata::Id, [f32; 2], [f32; 2], bool)> {
     let Page::Placing(i) = page else {
         return None;
     };
@@ -113,7 +113,7 @@ pub fn place(
 fn build_orders(
     sim: &tgsim::World,
     selected: &[usize],
-    template: &tgmap::Id,
+    template: &tgdata::Id,
     (at, facing): ([f32; 2], [f32; 2]),
     size: f32,
 ) -> Vec<tgsim::Command> {
@@ -138,12 +138,12 @@ mod tests {
     fn each_builder_selected_builds_at_its_place_from_the_selections_centre() {
         let mut sim = crate::orders::testing::fresh();
         // The first squad, at 10,10, builds; the second, at 10,20, doesn't.
-        let fighter = tgmap::Fighter {
-            builds: vec![tgmap::Id::from("bunker")],
+        let fighter = tgdata::Fighter {
+            builds: vec![tgdata::Id::from("bunker")],
             ..Default::default()
         };
         sim.units[0].fighter = Some(fighter);
-        let bunker = tgmap::Id::from("bunker");
+        let bunker = tgdata::Id::from("bunker");
         let orders = build_orders(&sim, &[0, 1], &bunker, ([30.0, 30.0], [0.0, -1.0]), 100.0);
         assert_eq!(
             orders,

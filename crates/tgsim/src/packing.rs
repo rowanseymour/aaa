@@ -324,7 +324,8 @@ mod tests {
     use crate::testing::*;
     use std::collections::HashSet;
 
-    use tgmap::{Domain, Id, Obstacle, Shape, Tile};
+    use tgdata::{Id, Shape};
+    use tgmap::{Domain, Obstacle, Tile};
 
     use crate::{Command, LOOK, Notice, Refused, State, World};
 
@@ -692,16 +693,16 @@ mod tests {
     #[test]
     fn an_unpacked_regiments_building_has_its_level() {
         let mut w = headquarters();
-        let level = |n: usize, required: f32| tgmap::Level {
+        let level = |n: usize, required: f32| tgdata::Level {
             required,
             property: Id::from(format!("convoy_level_{n}")),
         };
-        let levels = tgmap::Levels {
+        let levels = tgdata::Levels {
             levels: vec![level(0, 0.0), level(1, 10.0)],
             fake_value: None,
         };
         w.rules.experience_levels.insert("convoy".into(), levels);
-        let veteran = tgmap::CombatEffect {
+        let veteran = tgdata::CombatEffect {
             defense: 3.0,
             health: 0.5,
             ..Default::default()
@@ -825,9 +826,9 @@ mod tests {
         w.buildings[depot].health = full * 0.5;
         assert_eq!(w.order_pack(1, depot), Err(Refused::Unable));
         w.buildings[depot].health = full * 0.8;
-        let research = tgmap::Research {
+        let research = tgdata::Research {
             technology: "tech".into(),
-            grant: tgmap::Grant::Side,
+            grant: tgdata::Grant::Side,
             seconds: 1.0,
             cost: Default::default(),
             structures: Vec::new(),

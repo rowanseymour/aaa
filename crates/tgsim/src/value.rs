@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use tgmap::{CombatAbility, CombatEffect, CombatProfile, CombatValueRules, Id};
+use tgdata::{CombatAbility, CombatEffect, CombatProfile, CombatValueRules, Id};
 
 use crate::{Piece, TICK, Target, World};
 

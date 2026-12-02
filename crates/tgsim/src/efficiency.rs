@@ -1,7 +1,7 @@
 //! Attack efficiency: how hard a regiment hits at the moment, as a share of
 //! full strength, which multiplies its members' main damage.
 
-use tgmap::{CombatEffect, Efficiency, Id};
+use tgdata::{CombatEffect, Efficiency, Id};
 
 use crate::supply::{BEAT, on_beat};
 use crate::value::MULTIPLY_FLOOR;
@@ -133,7 +133,7 @@ mod tests {
     use super::*;
     use crate::testing::*;
 
-    use tgmap::Id;
+    use tgdata::Id;
 
     use crate::Mind;
 
@@ -192,7 +192,7 @@ mod tests {
         };
         w.rules
             .combat_effects
-            .insert(Id::from(tgmap::REFORMING), reforming);
+            .insert(Id::from(tgdata::REFORMING), reforming);
         w.organizations[0].mind = Mind::Reforming { until: 1000 };
         assert_eq!(w.efficiency_target(0), 1.0);
     }
@@ -209,7 +209,7 @@ mod tests {
         };
         w.rules
             .combat_effects
-            .insert(Id::from(tgmap::RESTING), resting);
+            .insert(Id::from(tgdata::RESTING), resting);
         assert!(w.resting(0));
         assert_eq!(w.efficiency_target(0), 1.0);
         // Not while it's on its way somewhere.

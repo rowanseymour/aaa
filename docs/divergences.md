@@ -129,12 +129,12 @@ of the match, and a host decides what the match is given and when. How the machi
 talk is our own, so this project and the original can't join each other's matches.
 
 - **Protocol.** The messages are ours, not the original's. See
-  [protocol.rs](../crates/tgserver/src/protocol.rs).
+  [protocol.rs](../crates/tghost/src/protocol.rs).
 - **Transport.** Machines connect over QUIC, which is encrypted, rather than the
-  original's networking. See [quic.rs](../crates/tgserver/src/quic.rs).
+  original's networking. See [quic.rs](../crates/tgnet/src/quic.rs).
 - **Recorded matches (films).** A match can be recorded and played again, as in the
   original, which calls a recording a film. Ours are kept in a format of our own, and
-  the original's aren't read. See [film.rs](../crates/tgserver/src/film.rs).
+  the original's aren't read. See [film.rs](../crates/tghost/src/film.rs).
 - **No Internet games.** The original found and joined Internet games through an
   online service that no longer runs, and there are no plans to support them.
   The Multiplayer menu keeps its Internet button, greyed out. See
@@ -146,7 +146,7 @@ talk is our own, so this project and the original can't join each other's matche
 - **Pausing.** The host alone decides who may pause and unpause, timing the
   minutes after a vote by its own clock, where the original has each machine time
   them and so can split right at the mark. See
-  [pausing.rs](../crates/tgserver/src/pausing.rs).
+  [pausing.rs](../crates/tghost/src/pausing.rs).
 
 ## Tools
 

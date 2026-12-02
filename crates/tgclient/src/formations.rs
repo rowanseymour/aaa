@@ -6,7 +6,7 @@
 
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use tgmap::Id;
+use tgdata::Id;
 
 use crate::intent::Intent;
 use crate::orders::Orders;

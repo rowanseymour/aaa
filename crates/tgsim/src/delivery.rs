@@ -4,7 +4,8 @@
 
 use std::f32::consts::FRAC_PI_4;
 
-use tgmap::{Airlift, Domain, Id, Obstacle, Shape};
+use tgdata::{Airlift, Id, Shape};
+use tgmap::{Domain, Obstacle};
 
 use crate::{Notice, Refused, Seen, TICK, World, ahead, distance, heading, normalised, within};
 
@@ -532,7 +533,7 @@ impl World {
 
     /// The top speed `owner`'s aircraft flying `airlift` has: its speed
     /// as the side's technologies on its kind change it.
-    fn plane_speed(&self, owner: u32, airlift: &tgmap::Airlift) -> f32 {
+    fn plane_speed(&self, owner: u32, airlift: &tgdata::Airlift) -> f32 {
         let effect = self.held_effect(owner, &airlift.transport, [], &[], []);
         airlift.speed * (1.0 + effect.speed).max(crate::value::MULTIPLY_FLOOR)
     }
@@ -1029,7 +1030,7 @@ crate::hash::digest!(Descent {
 
 #[cfg(test)]
 mod tests {
-    use tgmap::{Fall, Id};
+    use tgdata::{Fall, Id};
 
     use crate::testing::*;
     use crate::{Command, Notice, Refused, World, distance, ticks_in};
@@ -1077,10 +1078,10 @@ mod tests {
         let flown = |superchargers: bool| {
             let mut w = airfield();
             w.rules.kinds.insert("plane".into(), kind(&["aircraft"]));
-            let effect = tgmap::CombatEffect {
+            let effect = tgdata::CombatEffect {
                 speed: 0.25,
                 requires: vec!["aircraft".into()],
-                ..tgmap::CombatEffect::default()
+                ..tgdata::CombatEffect::default()
             };
             w.rules
                 .combat_effects
@@ -1236,14 +1237,14 @@ mod tests {
         w.rules.remains.insert("soldier".into(), [5.0, 3.0]);
         // Dying on the ground standing, and under his parachute as he
         // falls.
-        let die = |ids: &str| tgmap::Death {
+        let die = |ids: &str| tgdata::Death {
             ids: ids.into(),
-            filter: tgmap::ANY_DAMAGE,
+            filter: tgdata::ANY_DAMAGE,
             threshold: 0.0,
             weight: 1.0,
             length: 1.0,
         };
-        let falling = tgmap::Stance {
+        let falling = tgdata::Stance {
             ids: "falling".into(),
             health: 1.0,
             states: vec!["falling".into()],
@@ -1285,7 +1286,7 @@ mod tests {
     fn paratroopers_are_out_of_supply_until_the_last_is_let_go() {
         let mut w = airfield();
         (w.rules.supplies).insert(Id::from("house"), crate::testing::supply(100.0, false, 0.0));
-        let logistics = tgmap::Logistics {
+        let logistics = tgdata::Logistics {
             detached: true,
             ..crate::testing::logistics(None)
         };
@@ -1428,7 +1429,7 @@ mod tests {
         assert_eq!(w.check(1, &deliver([20.0, 20.0])), Err(Refused::NoRoom));
         assert_eq!(w.check(1, &deliver([90.0, 20.0])), Err(Refused::NoRoom));
         assert_eq!(w.check(1, &deliver([40.0, 20.0])), Ok(()));
-        w.set_fog(tgmap::FogSetting::Full);
+        w.set_fog(tgdata::FogSetting::Full);
         assert_eq!(w.check(1, &deliver([70.0, 70.0])), Err(Refused::NoRoom));
         assert!(w.buildings[0].queue.is_empty());
     }

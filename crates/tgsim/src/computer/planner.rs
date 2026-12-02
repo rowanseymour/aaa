@@ -4,8 +4,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use tgmap::Id;
-use tgmap::sai::{Ego, Profile};
+use tgdata::Id;
+use tgdata::sai::{Ego, Profile};
 
 use super::flares::{Heeded, Own, Watch};
 use super::picture::{Known, Picture};

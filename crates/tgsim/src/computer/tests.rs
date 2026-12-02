@@ -1,7 +1,10 @@
 use std::sync::Arc;
 
-use tgmap::sai::{ActorPriority, Ego, Filter, GoalPriority, Profile, RecruitRequest, TechPriority};
-use tgmap::{Id, Region, Regions};
+use tgdata::Id;
+use tgdata::sai::{
+    ActorPriority, Ego, Filter, GoalPriority, Profile, RecruitRequest, TechPriority,
+};
+use tgmap::{Region, Regions};
 
 use super::planner::{Member, Wanted};
 use crate::testing::{self, kind, rate};
@@ -204,9 +207,9 @@ fn its_trucks_drive_off_to_unpack_away_from_the_enemy() {
 #[test]
 fn it_researches_what_its_mood_rates() {
     let mut w = base();
-    let research = |id: &str| tgmap::Research {
+    let research = |id: &str| tgdata::Research {
         technology: Id::from(id),
-        grant: tgmap::Grant::Side,
+        grant: tgdata::Grant::Side,
         seconds: 1.0,
         cost: testing::amounts(&[("money", 50.0)]),
         structures: Vec::new(),
@@ -405,7 +408,7 @@ fn a_goal_takes_a_unit_from_one_ranked_above_that_gains_less_from_it() {
     // Its rifleman is next to no use defending.
     ego.goal_engine.goal_priority.push(GoalPriority {
         goal_ids: Some(Id::from("DEFEND_REGION")),
-        actor_preference: vec![tgmap::sai::ActorPreference {
+        actor_preference: vec![tgdata::sai::ActorPreference {
             actor_ids: Some(Id::from("squad")),
             multiplier: 0.01,
             ..Default::default()
@@ -556,7 +559,7 @@ fn an_air_attack_cut_from_its_orders_doesnt_count_as_sent() {
 /// Player 1's mortarman at 10,10 worth 50, its mortar reaching `range`, and
 /// player 2's house at 10,30, in two halves of the map.
 fn mortar_and_house(range: f32) -> World {
-    let mortar = tgmap::Weapon {
+    let mortar = tgdata::Weapon {
         bombard: true,
         area: 2.0,
         ..testing::rifle(range, 10.0)
@@ -603,7 +606,7 @@ fn it_never_moves_anything_to_bombard() {
 
 #[test]
 fn it_bombards_a_unit_only_while_its_fighting() {
-    let mortar = tgmap::Weapon {
+    let mortar = tgdata::Weapon {
         bombard: true,
         area: 2.0,
         ..testing::rifle(30.0, 10.0)
@@ -657,7 +660,7 @@ fn a_bombard_goal_takes_its_bombarder_from_a_fight_ranked_above() {
 
 /// A mood using operation `id` on enemy buildings, worth `base`.
 fn spies_on_buildings(ego: &mut Ego, id: &str, base: f32) {
-    use tgmap::sai::{ActorRequirements, GeneralPower, Named, PowerLocation, PowerPriority};
+    use tgdata::sai::{ActorRequirements, GeneralPower, Named, PowerLocation, PowerPriority};
     ego.goal_engine.general_powers.power.push(GeneralPower {
         ability_ids: Some(Id::from(id)),
         location: PowerLocation {
@@ -692,7 +695,7 @@ fn general(experience: f32, costs: &[f32]) -> World {
             let id = Id::from(format!("spy{i}").as_str());
             w.rules
                 .operations
-                .insert(id.clone(), tgmap::Operation::Reveal { seconds: 10.0 });
+                .insert(id.clone(), tgdata::Operation::Reveal { seconds: 10.0 });
             crate::SpecialOp::new(id, cost, 60.0)
         })
         .collect();
@@ -733,7 +736,7 @@ fn it_stops_at_the_first_operation_it_cant_afford() {
         .priority
         .economy_generated;
     brings.multiplier = 1.0;
-    brings.resource.push(tgmap::sai::Generated {
+    brings.resource.push(tgdata::sai::Generated {
         ids: Some(Id::from("money")),
         amount: 100.0,
     });
@@ -755,7 +758,7 @@ fn it_never_uses_an_operation_its_mood_doesnt_list() {
 
 #[test]
 fn a_place_is_ruled_out_by_a_factor_below_its_minimum() {
-    use tgmap::sai::{ActorRequirements, GeneralPower, PowerLocation, PowerPriority, Tally};
+    use tgdata::sai::{ActorRequirements, GeneralPower, PowerLocation, PowerPriority, Tally};
     let mut w = general(100.0, &[50.0]);
     rate(&mut w, "soldier", 50.0);
     // Round its own man, weighing its own strength in reach.
@@ -795,13 +798,13 @@ fn a_place_is_ruled_out_by_a_factor_below_its_minimum() {
 
 #[test]
 fn it_drops_a_crate_aimed_by_its_own_man_where_theres_room() {
-    use tgmap::sai::{ActorRequirements, GeneralPower, PowerLocation, PowerPriority};
+    use tgdata::sai::{ActorRequirements, GeneralPower, PowerLocation, PowerPriority};
     let mut w = general(100.0, &[50.0]);
     let crate_ = Id::from("house");
     w.rules
         .drops
         .insert(crate_.clone(), testing::building(9, 1, [0.0, 0.0]));
-    let drop = tgmap::Operation::Drop(crate_.clone());
+    let drop = tgdata::Operation::Drop(crate_.clone());
     w.rules.operations.insert(Id::from("spy0"), drop);
     let mut ego = mood();
     let mut location = PowerLocation {
@@ -824,7 +827,7 @@ fn it_drops_a_crate_aimed_by_its_own_man_where_theres_room() {
             ..Default::default()
         },
     });
-    w.units[0].shape = Some(tgmap::Shape::Circle { radius: 1.0 });
+    w.units[0].shape = Some(tgdata::Shape::Circle { radius: 1.0 });
     let man = w.units[0].position;
     let orders = planner(vec![ego]).think(&w, 1);
     let [Command::Operate { at, .. }] = operations(&orders)[..] else {
@@ -836,7 +839,7 @@ fn it_drops_a_crate_aimed_by_its_own_man_where_theres_room() {
 
 /// `w` with the game's team-command flare templates.
 fn with_flares(mut w: World) -> World {
-    let flare = |command: &str, on_thing| tgmap::Flare {
+    let flare = |command: &str, on_thing| tgdata::Flare {
         command: command.into(),
         on_thing,
         duration: 180.0,
@@ -991,10 +994,10 @@ fn a_computer_player_that_begins_later_makes_no_goal_for_a_unit_flared_before() 
 #[test]
 fn an_explore_flare_draws_its_explorer() {
     let mut w = allies();
-    w.fog.setting = tgmap::FogSetting::Full;
+    w.fog.setting = tgdata::FogSetting::Full;
     w.rules.flares.insert(
         "explore_flare".into(),
-        tgmap::Flare {
+        tgdata::Flare {
             command: "explore".into(),
             on_thing: false,
             duration: 180.0,
@@ -1257,12 +1260,12 @@ fn it_knows_only_enemy_buildings_its_side_has_seen() {
     let w = testing::skirmish();
     let far = w.pathing.size() - 5.0;
     let mut w = testing::with_buildings(w, &[testing::building(50, 2, [far, far])]);
-    let sight = tgmap::Sight {
+    let sight = tgdata::Sight {
         range: 15.0,
         remote: 0.0,
     };
     w.rules.sights.insert(Id::from("squad"), sight);
-    w.set_fog(tgmap::FogSetting::Explored);
+    w.set_fog(tgdata::FogSetting::Explored);
     w.tick();
     assert!(!w.sees_building(1, 0));
     let known = |w: &World, memory: &mut Vec<_>| {

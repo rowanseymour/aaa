@@ -200,8 +200,8 @@ mod tests {
     fn a_game_joined_elsewhere_hears_who_goes_and_what_is_said_while_it_loads() {
         let (mut host, mut orders, _) = orders::testing::joined(&[1]);
         let (link, _) = orders::testing::let_in(&mut host, &[2]);
-        let mut other = tgserver::Client::new(link);
-        let clock = tgserver::Clock::stopped();
+        let mut other = tghost::Client::new(link);
+        let clock = tghost::Clock::stopped();
         host.clock(clock.clone());
         orders.clock(clock.clone());
         let mut app = App::new();

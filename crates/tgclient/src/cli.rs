@@ -83,7 +83,7 @@ pub(crate) struct Options {
     pub(crate) dev: bool,
     /// Where the options chosen are kept, if not where they usually are.
     pub(crate) saved: Option<String>,
-    pub(crate) fog: Option<tgmap::FogSetting>,
+    pub(crate) fog: Option<tgdata::FogSetting>,
     pub(crate) seed: Option<u64>,
     pub(crate) log: Option<String>,
     /// Where the match to play in is hosted, and the players to ask its
@@ -116,7 +116,7 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
     let dev = take_flag(args, "--dev");
     let saved = take_option(args, "--options")?;
     let fog = match take_option(args, "--fog")? {
-        Some(f) => Some(tgmap::FogSetting::named(&f)?),
+        Some(f) => Some(tgdata::FogSetting::named(&f)?),
         None => None,
     };
     let seed = match take_option(args, "--seed")? {
@@ -125,7 +125,7 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
     };
     let log = take_option(args, "--log")?;
     let name = match take_option(args, "--name")? {
-        Some(typed) => Some(tgserver::name(&typed)?),
+        Some(typed) => Some(tghost::name(&typed)?),
         None => None,
     };
     let players = match take_option(args, "--players")? {

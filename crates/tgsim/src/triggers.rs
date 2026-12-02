@@ -6,8 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use tgdata::{Id, Shape};
 use tgmap::triggers::{Element, Parameter, Trigger, Value};
-use tgmap::{Id, Shape};
 
 use crate::scripted::Aim;
 use crate::targets::Thing;
@@ -1724,7 +1724,7 @@ mod tests {
     use crate::testing::{at_war, battle, soldier};
     use crate::testing::{move_to, run};
     use crate::{Notice, Outcome, Pace, View, World};
-    use tgmap::Id;
+    use tgdata::Id;
 
     fn parameter(kind: &str, source: &str, value: Value) -> Parameter {
         Parameter {
@@ -2265,7 +2265,7 @@ mod tests {
             &[],
         );
         for h in ["andyr", "arossa", "cutscene"] {
-            w.gain_hero(1, &tgmap::Id::from(h));
+            w.gain_hero(1, &tgdata::Id::from(h));
         }
         w.tick();
         // The hero for scenarios alone isn't taken at random.
@@ -2292,7 +2292,7 @@ mod tests {
             &[],
         );
         for h in ["andyr", "azura"] {
-            w.gain_hero(1, &tgmap::Id::from(h));
+            w.gain_hero(1, &tgdata::Id::from(h));
         }
         w.pools.get_mut(&1).unwrap()[1].experience_max = Some(10.0);
         w.tick();
@@ -2343,7 +2343,7 @@ mod tests {
             .chain(w.units.iter().map(|u| u.template.clone()))
             .collect();
         for t in templates {
-            w.rules.kinds.insert(t, tgmap::Kind::default());
+            w.rules.kinds.insert(t, tgdata::Kind::default());
         }
         for t in ["radar", "armoured"] {
             w.rules.properties.insert(Id::from(t), true);
@@ -2388,7 +2388,7 @@ mod tests {
         // of fights once.
         let template = w.units[unit].template.clone();
         (w.rules.kinds.get_mut(&template).unwrap().properties).push(Id::from("radar"));
-        let sharp = tgmap::CombatEffect {
+        let sharp = tgdata::CombatEffect {
             attack: 5.0,
             ..Default::default()
         };
@@ -2411,12 +2411,12 @@ mod tests {
             .chain(w.units.iter().map(|u| u.template.clone()))
             .collect();
         for t in templates {
-            w.rules.kinds.insert(t, tgmap::Kind::default());
+            w.rules.kinds.insert(t, tgdata::Kind::default());
         }
         for t in ["radar", "armoured"] {
             w.rules.properties.insert(Id::from(t), true);
         }
-        let sharp = tgmap::CombatEffect {
+        let sharp = tgdata::CombatEffect {
             attack: 5.0,
             ..Default::default()
         };
@@ -3335,7 +3335,7 @@ mod tests {
     fn among(areas: Vec<tgmap::Area>, triggers: Vec<Trigger>, variables: &[(&str, f32)]) -> World {
         let fighters = vec![soldier(vec![]), soldier(vec![])];
         let mut w = with(battle(&[1, 1], fighters, at_war()), triggers, variables);
-        let soft = tgmap::Shape::Circle { radius: 1.0 };
+        let soft = tgdata::Shape::Circle { radius: 1.0 };
         w.triggers.organization_soft = std::sync::Arc::new([("squad".into(), soft)].into());
         w.triggers.inside = vec![Vec::new(); areas.len()];
         w.triggers.areas = areas.into();
@@ -3558,13 +3558,13 @@ mod tests {
         let prop = |ownable, health| tgmap::PropTemplate {
             ownable,
             health,
-            shape: tgmap::Shape::Circle { radius: 0.2 },
+            shape: tgdata::Shape::Circle { radius: 0.2 },
         };
         w.rules.props.insert("eye".into(), prop(true, None));
         w.rules
             .props
             .insert("marker".into(), prop(false, Some(500.0)));
-        w.units[0].shape = Some(tgmap::Shape::Circle { radius: 0.5 });
+        w.units[0].shape = Some(tgdata::Shape::Circle { radius: 0.5 });
         w.tick();
         assert_eq!(w.props.len(), 2);
         let (eye, marker) = (&w.props[0], &w.props[1]);
@@ -3735,7 +3735,7 @@ mod tests {
     #[test]
     fn a_trigger_places_team_command_flares_on_a_place_or_a_thing() {
         let mut w = foes();
-        let flare = |command: &str, on_thing| tgmap::Flare {
+        let flare = |command: &str, on_thing| tgdata::Flare {
             command: command.into(),
             on_thing,
             duration: 180.0,
@@ -3921,7 +3921,7 @@ mod tests {
 
     #[test]
     fn a_trigger_orders_a_bombardment_and_artillery_attacks_what_it_attacks() {
-        let mortar = tgmap::Weapon {
+        let mortar = tgdata::Weapon {
             bombard: true,
             area: 2.0,
             ..crate::testing::rifle(30.0, 10.0)

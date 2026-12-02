@@ -1,6 +1,6 @@
 //! Organizations keeping a post, at a place or beside what they guard.
 
-use tgmap::AirJob;
+use tgdata::AirJob;
 
 use crate::bombard::Ended;
 use crate::{Guard, Order, Organization, Piece, Shelled, Step, Target, World, distance, heading};
@@ -595,7 +595,7 @@ mod tests {
 
     /// [`escort`] with a second enemy 10 beyond the first, and the guard's
     /// rifle firing on no vehicle, which the nearer enemy is.
-    fn escort_past_a_vehicle(guard: Vec<tgmap::Weapon>) -> World {
+    fn escort_past_a_vehicle(guard: Vec<tgdata::Weapon>) -> World {
         let mut w = battle(
             &[1, 3, 2, 2],
             vec![

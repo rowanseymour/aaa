@@ -2,7 +2,8 @@
 //! building's to stand, starting its site, raising the site to a finished
 //! building, mending what's damaged, and calling a site off.
 
-use tgmap::{Domain, Id, Obstacle, Shape};
+use tgdata::{Id, Shape};
+use tgmap::{Domain, Obstacle};
 
 use crate::combat::recharged;
 use crate::economy::money;
@@ -481,7 +482,8 @@ impl World {
 pub(crate) mod tests {
     use crate::testing::*;
 
-    use tgmap::{Id, Repair, Targets, Tile};
+    use tgdata::{Id, Repair, Targets};
+    use tgmap::Tile;
 
     use crate::{Build, Command, Notice, Piece, Refused, State};
 
@@ -506,7 +508,7 @@ pub(crate) mod tests {
     pub(crate) fn engineers() -> crate::World {
         let mut engineer = soldier(Vec::new());
         engineer.builds = vec![Id::from("bunker")];
-        engineer.target = tgmap::Shape::Circle { radius: 1.0 };
+        engineer.target = tgdata::Shape::Circle { radius: 1.0 };
         engineer.repairs = vec![
             ability(
                 &["constructable", "under_construction", "friend"],
@@ -517,12 +519,12 @@ pub(crate) mod tests {
         let mut w = battle(&[1, 2], vec![engineer, soldier(Vec::new())], at_war());
         w.units[1].position = [35.0, 35.0];
         put_organization(&mut w, 1, [35.0, 35.0]);
-        w.rules.economy = tgmap::EconomyRules {
+        w.rules.economy = tgdata::EconomyRules {
             resources: aa_resources(),
             stockpile_max: 99999.0,
             ..Default::default()
         };
-        let bunker = tgmap::Economy {
+        let bunker = tgdata::Economy {
             cost: amounts(&[("money", 100.0)]),
             ..Default::default()
         };
@@ -593,7 +595,7 @@ pub(crate) mod tests {
     fn aiming_keeps_the_padding_clear_of_buildings_and_units() {
         let mut w = with_buildings(engineers(), &[building(9, 1, [20.0, 20.0])]);
         for u in &mut w.units {
-            u.shape = Some(tgmap::Shape::Circle { radius: 0.5 });
+            u.shape = Some(tgdata::Shape::Circle { radius: 0.5 });
         }
         assert!(!fits(&w, [20.0, 20.0]));
         // Its 6 by 6 clears the house's, but not with 2 all round.
@@ -624,7 +626,7 @@ pub(crate) mod tests {
         w.apply(1, build([10.0, 20.0])).unwrap();
         // The builders themselves, here.
         w.units[0].position = [10.0, 18.0];
-        w.units[0].shape = Some(tgmap::Shape::Circle { radius: 0.5 });
+        w.units[0].shape = Some(tgdata::Shape::Circle { radius: 0.5 });
         run(&mut w, 1.0);
         assert!(w.buildings.is_empty());
         assert_eq!(w.organizations[0].build, None::<Build>);
@@ -686,13 +688,13 @@ pub(crate) mod tests {
         let site = w.rules.buildable.get_mut(&Id::from("bunker")).unwrap();
         let room = site.obstacle.as_mut().unwrap();
         (room.shape, room.soft) = (
-            tgmap::Shape::Circle { radius: 2.0 },
-            tgmap::Shape::Circle { radius: 2.1 },
+            tgdata::Shape::Circle { radius: 2.0 },
+            tgdata::Shape::Circle { radius: 2.1 },
         );
-        site.fighter.target = tgmap::Shape::Circle { radius: 2.1 };
+        site.fighter.target = tgdata::Shape::Circle { radius: 2.1 };
         let engineer = &mut w.units[0];
-        engineer.shape = Some(tgmap::Shape::Circle { radius: 0.5 });
-        engineer.fighter.as_mut().unwrap().target = tgmap::Shape::Circle { radius: 0.5 };
+        engineer.shape = Some(tgdata::Shape::Circle { radius: 0.5 });
+        engineer.fighter.as_mut().unwrap().target = tgdata::Shape::Circle { radius: 0.5 };
         // From the north-east, its way ends at the middle of the open
         // tile beside the site, short of the site's own position.
         engineer.position = [11.4, 28.0];
@@ -801,7 +803,7 @@ pub(crate) mod tests {
     fn raising_time(recharge: f32, heal: f32) -> f32 {
         let mut engineer = soldier(Vec::new());
         engineer.builds = vec![Id::from("bunker")];
-        engineer.target = tgmap::Shape::Circle { radius: 1.0 };
+        engineer.target = tgdata::Shape::Circle { radius: 1.0 };
         engineer.repairs = vec![Repair {
             recharge: 0.0,
             lasts: 1.0,
@@ -838,7 +840,7 @@ pub(crate) mod tests {
         w.rules
             .kinds
             .insert(Id::from("engineer"), kind(&["drilled"]));
-        let drilled = tgmap::CombatEffect {
+        let drilled = tgdata::CombatEffect {
             recharge,
             heal,
             ..Default::default()

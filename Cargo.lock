@@ -5905,9 +5905,10 @@ dependencies = [
  "serde",
  "tgck",
  "tgdata",
+ "tghost",
  "tgmap",
+ "tgnet",
  "tgrender",
- "tgserver",
  "tgsim",
  "toml",
  "ttf-parser",
@@ -5936,6 +5937,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tghost"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "postcard",
+ "serde",
+ "tgdata",
+ "tgmap",
+ "tgsim",
+]
+
+[[package]]
 name = "tgi"
 version = "0.2.0"
 dependencies = [
@@ -5949,6 +5962,21 @@ dependencies = [
  "libm",
  "tgck",
  "tgdata",
+]
+
+[[package]]
+name = "tgnet"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "quinn",
+ "rcgen",
+ "rustls",
+ "serde",
+ "socket2",
+ "tgdata",
+ "tghost",
+ "tokio",
 ]
 
 [[package]]
@@ -5968,16 +5996,10 @@ name = "tgserver"
 version = "0.1.0"
 dependencies = [
  "log",
- "postcard",
- "quinn",
- "rcgen",
- "rustls",
- "serde",
- "socket2",
  "tgdata",
- "tgmap",
+ "tghost",
+ "tgnet",
  "tgsim",
- "tokio",
 ]
 
 [[package]]
@@ -5987,6 +6009,7 @@ dependencies = [
  "libm",
  "log",
  "serde",
+ "tgdata",
  "tgmap",
  "toml",
 ]

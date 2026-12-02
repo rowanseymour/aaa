@@ -28,7 +28,7 @@ pub(crate) fn bound(
     slot: usize,
     page: Page,
     (menu, builds, team): (&[Recruit], &[Id], &[TeamCommand]),
-    researches: &[tgmap::Research],
+    researches: &[tgdata::Research],
 ) -> Vec<String> {
     let command = |ids: &str| format!("ActorCommand {ids}");
     let mut names = match entry {
@@ -268,7 +268,7 @@ impl Presser<'_, '_> {
                 let bases = super::air_bases(sim, &self.selected.0, self.chosen.0);
                 let escorts = |&base: &tgsim::Target| {
                     sim.airfield(base)
-                        .is_some_and(|a| a.group(tgmap::AirJob::Escort).is_some())
+                        .is_some_and(|a| a.group(tgdata::AirJob::Escort).is_some())
                 };
                 let bases: Vec<_> = bases.into_iter().filter(escorts).collect();
                 if let Some(&first) = bases.first() {
@@ -326,7 +326,7 @@ impl Presser<'_, '_> {
                         self.refuse_recruit(b, i, tgsim::Refused::Unaffordable);
                         return;
                     }
-                    let template = tgmap::Id::from(recruit.id.as_str());
+                    let template = tgdata::Id::from(recruit.id.as_str());
                     let settlement = sim.settlement_of(b);
                     let command = match settlement {
                         Some(settlement) => tgsim::Command::Recruit {

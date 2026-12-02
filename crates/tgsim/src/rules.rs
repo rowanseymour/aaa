@@ -3,7 +3,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use tgmap::{Id, Packs, Requires};
+use tgdata::{Id, Requires};
+use tgmap::Packs;
 
 /// The game's rules for one match. Each table left empty leaves what it
 /// covers out of play, so a test sets only those it exercises.
@@ -12,29 +13,29 @@ pub struct Rules {
     /// What the match's chances are drawn from: every copy of a match is
     /// given the same one.
     pub seed: u64,
-    pub terrain_rules: tgmap::TerrainRules,
+    pub terrain_rules: tgdata::TerrainRules,
     /// What each building template packs into, for those that can.
     pub packing: HashMap<Id, Packs>,
     /// The buildings a player needs to commission an organization with a member
     /// of each template, by template.
     pub requires: HashMap<Id, Requires>,
     /// Each template's own cost, production and upkeep, by template.
-    pub economies: HashMap<Id, tgmap::Economy>,
+    pub economies: HashMap<Id, tgdata::Economy>,
     /// The building templates whose buildings their owner can sell.
     pub sellable: HashSet<Id>,
-    pub economy: tgmap::EconomyRules,
+    pub economy: tgdata::EconomyRules,
     /// How each template gives supply, for those that do, by template.
-    pub supplies: HashMap<Id, tgmap::Supply>,
+    pub supplies: HashMap<Id, tgdata::Supply>,
     /// The settings supply runs by.
-    pub supply_rules: tgmap::SupplyRules,
-    pub guard_rules: tgmap::GuardRules,
+    pub supply_rules: tgdata::SupplyRules,
+    pub guard_rules: tgdata::GuardRules,
     /// How exploring regiments choose where to head.
-    pub explore_rules: tgmap::ExploreRules,
+    pub explore_rules: tgdata::ExploreRules,
     /// How far around them things that send out units of their own keep
     /// their guard zone, by template.
     pub guard_zones: HashMap<Id, f32>,
     /// Each flare template, by template.
-    pub flares: HashMap<Id, tgmap::Flare>,
+    pub flares: HashMap<Id, tgdata::Flare>,
     /// How many flares a side keeps at once.
     pub most_flares: usize,
     /// Seconds the remains of each template's things lie rotting once
@@ -42,14 +43,14 @@ pub struct Rules {
     pub remains: HashMap<Id, [f32; 2]>,
     /// The stances each template's things take, in the order listed, by
     /// template.
-    pub stances: HashMap<Id, Vec<tgmap::Stance>>,
+    pub stances: HashMap<Id, Vec<tgdata::Stance>>,
     /// The animation sets each template's units play, their own first,
     /// by template.
-    pub animation_sets: HashMap<Id, Vec<tgmap::AnimationSet>>,
+    pub animation_sets: HashMap<Id, Vec<tgdata::AnimationSet>>,
     /// Each kind of damage's number for death animations, by its id.
     pub damage_filters: HashMap<Id, i32>,
     /// The settings morale and routing run by.
-    pub morale_rules: tgmap::MoraleRules,
+    pub morale_rules: tgdata::MoraleRules,
     /// The morale each unit template adds to its organization's maximum,
     /// by template. An organization whose maximum comes to nothing has no
     /// morale: it never loses, regains or routs.
@@ -58,31 +59,31 @@ pub struct Rules {
     pub morale_breakpoints: HashMap<Id, f32>,
     /// What each property does to morale, for those that do anything to
     /// it, by its id.
-    pub morale_effects: HashMap<Id, tgmap::MoraleEffect>,
+    pub morale_effects: HashMap<Id, tgdata::MoraleEffect>,
     /// What entrenching takes and gives.
-    pub entrenchment: tgmap::Entrenchment,
+    pub entrenchment: tgdata::Entrenchment,
     /// The settings combat values are worked out by.
-    pub combat_value_rules: tgmap::CombatValueRules,
+    pub combat_value_rules: tgdata::CombatValueRules,
     /// Each template's figures, which its things' combat values are worked
     /// out from, by template. A template without them is worth nothing.
-    pub combat_profiles: HashMap<Id, tgmap::CombatProfile>,
+    pub combat_profiles: HashMap<Id, tgdata::CombatProfile>,
     /// What combat values are measured against.
     pub combat_means: crate::CombatMeans,
     /// What each property does to its holder's fighting, for those that do
     /// anything to it, by its id.
-    pub combat_effects: HashMap<Id, tgmap::CombatEffect>,
+    pub combat_effects: HashMap<Id, tgdata::CombatEffect>,
     /// The target types each property gives what holds it.
-    pub property_types: HashMap<Id, tgmap::PropertyTypes>,
+    pub property_types: HashMap<Id, tgdata::PropertyTypes>,
     /// What each formation's properties give the regiment in it, by
     /// formation id.
-    pub formation_effects: HashMap<Id, tgmap::CombatEffect>,
+    pub formation_effects: HashMap<Id, tgdata::CombatEffect>,
     /// Where the regiments of a group all in one formation stand, from the
     /// group's centre (x to its right, y ahead) in the group's order, by
     /// that formation's id.
     pub group_formations: HashMap<Id, Vec<[f32; 2]>>,
     /// What each organization template's broken formation's property gives
     /// it while it has no formation, by template.
-    pub broken_effects: HashMap<Id, tgmap::CombatEffect>,
+    pub broken_effects: HashMap<Id, tgdata::CombatEffect>,
     /// The target types each formation's properties give the regiment in
     /// it, by formation id.
     pub formation_types: HashMap<Id, Vec<Id>>,
@@ -117,10 +118,10 @@ pub struct Rules {
     /// later rings are centred.
     pub recruit_search_step: f32,
     /// How much experience organizations earn.
-    pub experience_gains: tgmap::ExperienceGains,
+    pub experience_gains: tgdata::ExperienceGains,
     /// The levels each template's organizations earn with experience, by
     /// template. Those of templates without them earn none.
-    pub experience_levels: HashMap<Id, tgmap::Levels>,
+    pub experience_levels: HashMap<Id, tgdata::Levels>,
     /// Seconds an enemy's damage keeps what it hurt under siege.
     pub siege_seconds: f32,
     /// Seconds after an enemy's last hit on something that the enemy is
@@ -139,10 +140,10 @@ pub struct Rules {
     pub engage_reaction: f32,
     /// What each property does to supply, for those that do anything to
     /// it, by its id.
-    pub supply_effects: HashMap<Id, tgmap::SupplyEffect>,
+    pub supply_effects: HashMap<Id, tgdata::SupplyEffect>,
     /// What each property does to the economy, for those that do anything
     /// to it, by its id.
-    pub economy_effects: HashMap<Id, tgmap::EconomyEffect>,
+    pub economy_effects: HashMap<Id, tgdata::EconomyEffect>,
     /// Each property's enchantment type, for those that have one.
     pub enchantment_types: HashMap<Id, Id>,
     /// The properties a thing's kind needs for each property to be on it,
@@ -166,7 +167,7 @@ pub struct Rules {
     pub vfx: HashSet<Id>,
     /// What each template's things are, by template, for the technologies
     /// and operations that work only on some.
-    pub kinds: HashMap<Id, tgmap::Kind>,
+    pub kinds: HashMap<Id, tgdata::Kind>,
     /// Whether sides' objectives are kept in order of their text.
     pub sort_objectives: bool,
     /// The difficulty levels, easiest first, and the match's, which
@@ -174,7 +175,7 @@ pub struct Rules {
     pub difficulties: Vec<Id>,
     pub difficulty: Option<Id>,
     /// The special operations that bear on supply, by id.
-    pub operations: HashMap<Id, tgmap::Operation>,
+    pub operations: HashMap<Id, tgdata::Operation>,
     /// What those operations drop, by template, each standing anywhere and
     /// owned by nobody.
     pub drops: HashMap<Id, tgmap::Building>,
@@ -191,7 +192,7 @@ pub struct Rules {
     pub decays: HashMap<Id, f32>,
     /// How each organization template stands with supply, by template.
     /// Organizations of those without it are never in or out of supply.
-    pub logistics: HashMap<Id, tgmap::Logistics>,
+    pub logistics: HashMap<Id, tgdata::Logistics>,
     /// The nation each organization template is of, by template.
     pub nations: HashMap<Id, Id>,
     /// How many badges each nation's HQs draw from, by nation.
@@ -210,7 +211,7 @@ pub struct Rules {
     /// those that can attach to it as an HQ.
     pub recruit_lists: HashMap<Id, Vec<Id>>,
     /// Every hero a side could hold, in the order they're defined.
-    pub heroes: Vec<tgmap::Hero>,
+    pub heroes: Vec<tgdata::Hero>,
     /// The group of each faction's templates, by faction id, which tells
     /// which heroes are theirs.
     pub faction_groups: HashMap<Id, Id>,
@@ -219,19 +220,19 @@ pub struct Rules {
     pub raisable: HashMap<Id, tgmap::Organization>,
     /// The aircraft that flies in each organization template that's
     /// delivered, by template.
-    pub airlifts: HashMap<Id, tgmap::Airlift>,
+    pub airlifts: HashMap<Id, tgdata::Airlift>,
     /// What each building with a stock of aircraft keeps and sends out,
     /// by template.
-    pub airfields: HashMap<Id, tgmap::Airfield>,
+    pub airfields: HashMap<Id, tgdata::Airfield>,
     /// How each template that flies flies, by template.
-    pub aircraft: HashMap<Id, tgmap::Aircraft>,
+    pub aircraft: HashMap<Id, tgdata::Aircraft>,
     /// What a building's aircraft are rebuilt and repaired at while it's
     /// under siege, as a share of the usual.
     pub denizen_siege_rate: f32,
     /// How many times as fast a scripted scene plays while it's skipped.
     pub film_speed: f32,
     /// How each template falls when it's dropped, by template.
-    pub falls: HashMap<Id, tgmap::Fall>,
+    pub falls: HashMap<Id, tgdata::Fall>,
     /// World units a second each second that what falls gains.
     pub gravity: f32,
     /// How much of its speed times gravity an aircraft shot down gains in
@@ -242,19 +243,19 @@ pub struct Rules {
     pub recruit_times: HashMap<Id, f32>,
     /// What each template that researches lists, in its menu's order, by
     /// template id.
-    pub research_lists: HashMap<Id, Vec<tgmap::Research>>,
+    pub research_lists: HashMap<Id, Vec<tgdata::Research>>,
     /// The technologies each building template gives its side while the
     /// side holds one, for those that give any.
     pub granted: HashMap<Id, Vec<Id>>,
     /// The experience every side with a faction gains a second.
     pub experience_per_second: f32,
     /// How far each template sees, by template.
-    pub sights: HashMap<Id, tgmap::Sight>,
+    pub sights: HashMap<Id, tgdata::Sight>,
     /// The templates whose things are props.
     pub props: HashMap<Id, tgmap::PropTemplate>,
     /// The blocking shape of each organization template, which it needs
     /// room for where it's made.
-    pub organization_shapes: HashMap<Id, tgmap::Shape>,
+    pub organization_shapes: HashMap<Id, tgdata::Shape>,
     /// The templates whose organizations are numbered, as are the buildings
     /// standing in their organizations.
     pub numbered: HashSet<Id>,
@@ -380,7 +381,7 @@ impl Default for Rules {
 /// or not they block.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Body {
-    pub shape: tgmap::Shape,
+    pub shape: tgdata::Shape,
     /// It floats, so stands on water rather than land.
     pub water: bool,
 }

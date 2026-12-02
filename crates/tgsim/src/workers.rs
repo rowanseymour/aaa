@@ -53,7 +53,7 @@ impl World {
 
 #[cfg(test)]
 mod tests {
-    use tgmap::Id;
+    use tgdata::Id;
 
     use crate::morale::Mind;
     use crate::testing::*;

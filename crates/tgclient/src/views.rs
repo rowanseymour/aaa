@@ -7,7 +7,8 @@ use std::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 use tgck::map::{Detail, Thing};
 use tgdata::Footing;
-use tgmap::{Ground, Shape};
+use tgdata::Shape;
+use tgmap::Ground;
 use tgrender::MapObject;
 use tgrender::camera::{self, RtsCamera};
 use tgrender::models::{ModelAssets, ModelClock, Models, pose};
@@ -39,7 +40,7 @@ pub(crate) struct UnitView {
     /// The last of its repairs shown.
     mended: Option<(u64, usize)>,
     /// The last of its fidgets shown.
-    fidget: Option<(u64, tgmap::Id)>,
+    fidget: Option<(u64, tgdata::Id)>,
     dead: bool,
     moving: bool,
     /// The outline its model tilts on to follow the ground, if it does.
@@ -678,7 +679,7 @@ pub(crate) fn show_wrecks(
 
 /// Turns the nodes `fighter`'s weapons name as their turrets to where
 /// `aims` points them, away from where each starts as modelled.
-fn turn_turrets(playing: &mut Playing, fighter: &tgmap::Fighter, aims: &[tgsim::TurretAim]) {
+fn turn_turrets(playing: &mut Playing, fighter: &tgdata::Fighter, aims: &[tgsim::TurretAim]) {
     for weapon in &fighter.weapons {
         let (Some(i), Some(node)) = (weapon.aimed_by, &weapon.turret_point) else {
             continue;

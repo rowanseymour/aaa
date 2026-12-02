@@ -7,7 +7,8 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use tgdata::GameData;
-use tgserver::{Client, Event, Film, Host, Naming, Setup, quic};
+use tghost::{Client, Event, Film, Host, Naming, Setup};
+use tgnet::quic;
 use tgsim::{Record, Schedule, TICK, World};
 
 const USAGE: &str = "\
@@ -92,7 +93,7 @@ fn asked(mut args: Vec<String>) -> Result<(String, Asked), ()> {
             .map_err(|_| ())?
             .unwrap_or_default();
         let name = (take_option(&mut args, "--name")?)
-            .map(|typed| tgserver::name(&typed).ok_or(()))
+            .map(|typed| tghost::name(&typed).ok_or(()))
             .transpose()?;
         let [dir] = <[String; 1]>::try_from(args).map_err(|_| ())?;
         let at = at.parse().map_err(|_| ())?;
@@ -121,13 +122,13 @@ fn asked(mut args: Vec<String>) -> Result<(String, Asked), ()> {
     let seed = (take_option(&mut args, "--seed")?)
         .map(|n| n.parse().map_err(|_| ()))
         .transpose()?
-        .unwrap_or_else(tgserver::fresh_seed);
+        .unwrap_or_else(tghost::fresh_seed);
     let seconds = match take_option(&mut args, "--seconds")? {
         Some(s) => s.parse().ok().filter(|s| (0.0..=LONGEST).contains(s)),
         None => Some(60.0),
     };
     let fog = (take_option(&mut args, "--fog")?)
-        .map(|f| tgmap::FogSetting::named(&f).ok_or(()))
+        .map(|f| tgdata::FogSetting::named(&f).ok_or(()))
         .transpose()?;
     let rules = fog.map(|f| (tgdata::Id::from(tgdata::FOG_OF_WAR), f.id().to_string()));
     let film = take_option(&mut args, "--film")?;
@@ -156,7 +157,7 @@ const IDLE: Duration = Duration::from_millis(10);
 fn host(
     setup: Setup,
     world: World,
-    profiles: tgserver::Profiles,
+    profiles: tghost::Profiles,
     ticks: u64,
     hosting: Hosting,
     naming: Naming,
@@ -225,7 +226,7 @@ fn run(dir: &str, asked: Asked) -> Result<(World, u64), String> {
             let found = game.find_map(&setup.map);
             let map = found.ok_or_else(|| format!("no map \"{}\"", setup.map))?;
             let setup = Setup { map, ..setup };
-            let started = tgserver::start(&game, &setup, || {})?;
+            let started = tghost::start(&game, &setup, || {})?;
             let ticks = (seconds / TICK).round() as u64;
             let (world, record) = match hosting {
                 Some(hosting) => {
@@ -265,15 +266,15 @@ fn run(dir: &str, asked: Asked) -> Result<(World, u64), String> {
         Asked::Join(at, players, name) => {
             let gone = |_| format!("{at}: the host has gone");
             let mut link = quic::connect(at)?;
-            let name = name.unwrap_or_else(|| tgserver::default_name(&game.strings()));
-            let welcome = tgserver::enter(&mut link, players, name, game.install(), ANSWERED)
+            let name = name.unwrap_or_else(|| tghost::default_name(&game.strings()));
+            let welcome = tghost::enter(&mut link, players, name, game.install(), ANSWERED)
                 .map_err(|e| format!("{at}: not let in: {e:?}"))?;
             eprintln!("joined as client {}", welcome.client);
             let mut client = Client::new(link);
             // Kept in touch with the host while it's set up, which would
             // otherwise take the client for lost.
             let setup = welcome.setup.clone();
-            let starting = std::thread::spawn(move || tgserver::start(&game, &setup, || {}));
+            let starting = std::thread::spawn(move || tghost::start(&game, &setup, || {}));
             while !starting.is_finished() {
                 client.wait().map_err(gone)?;
                 std::thread::sleep(IDLE);
@@ -307,7 +308,7 @@ fn run(dir: &str, asked: Asked) -> Result<(World, u64), String> {
             if steps > (LONGEST / TICK) as u64 {
                 return Err(format!("{path}: {steps} ticks is too long a film"));
             }
-            let mut world = tgserver::start(&game, &film.setup, || {})?.world;
+            let mut world = tghost::start(&game, &film.setup, || {})?.world;
             let replayed = film.record.replay(&mut world);
             replayed.map_err(|d| format!("{path}: plays out another way from step {}", d.step))?;
             Ok((world, film.setup.seed))

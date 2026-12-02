@@ -367,7 +367,8 @@ mod tests {
     use crate::testing::*;
     use crate::{Command, Player, Sides};
     use Outcome::*;
-    use tgmap::{Domain, Id, Pathing};
+    use tgdata::Id;
+    use tgmap::{Domain, Pathing};
 
     /// A team with nothing set about it but its id.
     fn team(id: u32) -> crate::Team {
