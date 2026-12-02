@@ -1382,8 +1382,9 @@ impl World {
     }
 
     /// Sets off the on-death ability of each unit whose death has just
-    /// played, as its remains' time starts. One that came down dead has
-    /// had its start as it landed.
+    /// played, as its remains' time starts. One that came down dead
+    /// before that had a start as it landed too, and its remains start
+    /// over from this one.
     pub(crate) fn set_off_played_deaths(&mut self) {
         let ticks = self.ticks;
         for u in 0..self.units.len() {
@@ -1391,7 +1392,7 @@ impl World {
             let played = unit
                 .died
                 .is_some_and(|d| unit.dying > 0 && d + unit.dying == ticks);
-            if played && !unit.aloft && unit.landed.is_none() {
+            if played && !unit.aloft {
                 self.set_off_death(Target::Unit(u));
             }
         }

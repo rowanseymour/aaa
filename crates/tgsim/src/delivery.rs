@@ -1295,16 +1295,16 @@ mod tests {
         assert!(!w.units[man].moving());
     }
 
-    #[test]
-    fn a_man_killed_coming_down_sets_off_his_on_death_ability_as_his_death_ends_and_as_he_lands() {
+    /// A man coming down, killed under his parachute by a death of
+    /// `length` seconds, with a blast of 10 that reaches the enemy
+    /// wherever he is; and that enemy, and the tick he died on.
+    fn killed_coming_down_with_a_blast(length: f32) -> (World, usize, usize, u64) {
         let mut w = airfield();
         w.apply(1, deliver([40.0, 20.0])).unwrap();
         while w.units.first().is_none_or(|u| u.descent.is_none()) {
             w.tick();
         }
         let man = 0;
-        // A second's death under his parachute, and a blast of 10 that
-        // reaches the enemy wherever he is.
         let falling = tgdata::Stance {
             ids: "falling".into(),
             health: 1.0,
@@ -1319,7 +1319,7 @@ mod tests {
             filter: tgdata::ANY_DAMAGE,
             threshold: 0.0,
             weight: 1.0,
-            length: 1.0,
+            length,
         }]));
         sets[1].look = Some("falling".into());
         w.rules.animation_sets.insert("soldier".into(), sets);
@@ -1336,6 +1336,12 @@ mod tests {
         w.land(kill);
         let died = w.units[man].died.expect("dead");
         assert_eq!(w.units[enemy].health, 100.0);
+        (w, man, enemy, died)
+    }
+
+    #[test]
+    fn a_man_killed_coming_down_sets_off_his_on_death_ability_as_his_death_ends_and_as_he_lands() {
+        let (mut w, man, enemy, died) = killed_coming_down_with_a_blast(1.0);
         let mut healths = Vec::new();
         while w.units[man].descent.is_some() {
             w.tick();
@@ -1352,6 +1358,27 @@ mod tests {
             };
             assert_eq!(health, expected, "{since} ticks after his death");
         }
+    }
+
+    #[test]
+    fn a_man_down_before_his_death_ends_sets_off_his_on_death_ability_again_as_it_does() {
+        // `combat#paratrooper-death-animation`
+        let length = 60.0;
+        let (mut w, man, enemy, died) = killed_coming_down_with_a_blast(length);
+        w.rules.remains.insert("soldier".into(), [5.0, 3.0]);
+        while w.units[man].descent.is_some() {
+            assert_eq!(w.units[enemy].health, 100.0);
+            w.tick();
+        }
+        let played = died + ticks_in(length);
+        assert!(w.units[man].landed.expect("landed") < played);
+        while w.ticks <= played {
+            assert_eq!(w.units[enemy].health, 90.0);
+            w.tick();
+        }
+        assert_eq!(w.units[enemy].health, 80.0);
+        let rot = ticks_in(5.0);
+        assert_eq!(w.unit_remains(man).expect("down").sinking, played + rot);
     }
 
     #[test]
