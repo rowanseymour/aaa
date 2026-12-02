@@ -413,7 +413,7 @@ impl World {
 
     /// The property the level the hero that's the unit at `u` has reached
     /// gives it, if it's a hero leading a company.
-    fn hero_level_property(&self, u: usize) -> Option<&Id> {
+    pub(crate) fn hero_level_property(&self, u: usize) -> Option<&Id> {
         let owner = self.organizations[self.units[u].organization].owner;
         let pooled = (self.heroes(owner).iter()).find(|h| h.unit == Some(u))?;
         let levels = self.rules.experience_levels.get(&self.units[u].template)?;
@@ -858,6 +858,30 @@ pub(crate) mod regiment_tests {
         assert_eq!(w.max_health(0), 200.0);
         assert_eq!(w.units[0].health, 100.0);
         assert_eq!(w.effect(Target::Unit(0)).defense, 4.0);
+    }
+
+    #[test]
+    fn a_level_adds_its_resistance() {
+        let mut w = veterans();
+        let regular = w
+            .rules
+            .combat_effects
+            .get_mut(&Id::from("squad_level_1"))
+            .unwrap();
+        regular.resists = vec![(Id::from("gunfire"), 0.25)];
+        let taken = |w: &World| {
+            let t = Target::Unit(0);
+            let shelter = w.shelter(t);
+            let ground = w.protection(t, &shelter);
+            let bullet = tgdata::Damage {
+                kind: "gunfire".into(),
+                amount: 100.0,
+            };
+            crate::combat::added(&bullet, w.fighter(t).unwrap(), &ground)
+        };
+        assert!((taken(&w) - 100.0).abs() < 1e-4);
+        w.gain_experience(0, 10.0);
+        assert!((taken(&w) - 75.0).abs() < 1e-4);
     }
 
     #[test]
