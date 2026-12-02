@@ -422,6 +422,25 @@ impl World {
         }
     }
 
+    /// Moves the unit at `u`, standing alone, towards the spot `goal` until
+    /// it's within `range` of it, as [`World::close_in`] does towards a
+    /// thing, giving up its attack once there's no way there.
+    pub(crate) fn close_on_spot(&mut self, u: usize, goal: [f32; 2], range: f32) {
+        let unit = &self.units[u];
+        let near = |at: [f32; 2]| {
+            squared_distance(at, goal) <= PURSUIT_DRIFT * squared_distance(unit.position, goal)
+        };
+        if unit.path.first().is_some_and(|&end| near(end)) {
+            return;
+        }
+        let way = self.way(u, goal);
+        let gap = self.gap_to_spot(Target::Unit(u), goal).unwrap_or(0.0);
+        if self.no_way(u, &way, goal, gap, range) {
+            return self.call_off_lone_attack(u);
+        }
+        self.units[u].take(way, false);
+    }
+
     /// Whether `way`, planned for the unit at `u` to `goal` while `gap` from
     /// it, means there's no way for it to come within `range`: none at all,
     /// or the third plan in a row to leave it short. A plan that gets it

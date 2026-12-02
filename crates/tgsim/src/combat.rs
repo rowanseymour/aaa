@@ -6,7 +6,7 @@ use tgdata::{
 };
 use tgmap::{Obstacle, Tile};
 
-use crate::abilities::Rating;
+use crate::abilities::{AtRegiment, Rating};
 use crate::astray::Errand;
 use crate::value::MULTIPLY_FLOOR;
 use crate::{
@@ -574,6 +574,27 @@ impl World {
             self.go_off(u, using, hits, launched);
             return;
         }
+        if let Some(e) = self.ordered_regiment(r) {
+            let mut rng = self.rng;
+            let decided = self.decide_regiment(u, e, &mut rng);
+            self.rng = rng;
+            match decided {
+                AtRegiment::Fire(pick) => {
+                    let unit = &mut self.units[u];
+                    (unit.decided, unit.met) = (self.ticks, None);
+                    return self.attack_regiment(u, e, pick, hits, launched);
+                }
+                // Its way to the regiment isn't a walk that keeps it from
+                // fighting, and the enemy it's drawn off to is its target
+                // now even if it couldn't go after one that hit it.
+                AtRegiment::DrawnOff(a) => {
+                    self.units[u].halt();
+                    self.units[u].target = Some(a);
+                    self.organizations[r].take_order(Order::Move);
+                }
+                AtRegiment::Over => return self.call_off_lone_attack(u),
+            }
+        }
         let mut rng = self.rng;
         let decided = self.decide_attack(u, &mut rng);
         self.rng = rng;
@@ -633,6 +654,36 @@ impl World {
         match self.turn_to_use(u, pick.weapon, at) {
             true => self.go_off(u, using, hits, launched),
             false => self.units[u].using = Some(using),
+        }
+    }
+
+    /// Has the unit at `u`, standing alone, act on `pick` against the
+    /// regiment `e` it was ordered to attack as a whole: close in on the
+    /// regiment's position, wait for its weapon, or fire at that spot.
+    /// A regiment has no health, so only an area shot does anything there,
+    /// to members near the spot.
+    fn attack_regiment(
+        &mut self,
+        u: usize,
+        e: usize,
+        pick: crate::abilities::Pick,
+        hits: &mut Vec<Hit>,
+        launched: &mut Vec<Projectile>,
+    ) {
+        let at = self.organizations[e].banner.at;
+        if pick.rating == Rating::MoveIntoRange {
+            return self.close_on_spot(u, at, pick.range);
+        }
+        if self.units[u].moving() {
+            self.units[u].halt();
+        }
+        if pick.rating == Rating::Wait {
+            let most = ticks_in(WAIT_SECONDS);
+            self.units[u].busy = self.ticks + self.recharged_in(u, pick.weapon, most);
+            return;
+        }
+        if self.turn_to_use(u, pick.weapon, at) {
+            self.fire(u, pick.weapon, Aimed::Ground(at), hits, launched);
         }
     }
 

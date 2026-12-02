@@ -55,8 +55,8 @@ impl World {
                 organization,
                 target,
             } => self.may_bombard(player, organization, target),
+            Command::Guard { organization, .. } => self.may_post(player, organization),
             Command::Move { organization, .. }
-            | Command::Guard { organization, .. }
             | Command::Attack { organization, .. }
             | Command::Stop { organization }
             | Command::Formation { organization, .. } => {
@@ -67,12 +67,15 @@ impl World {
                 enemy,
                 unit,
             } => self.may_pursue(player, organization, enemy, unit),
-            // What can be guarded can be moved onto.
             Command::GuardPiece {
                 organization,
                 piece,
+            } => {
+                self.may_post(player, organization)?;
+                self.may_guard(player, organization, piece)
             }
-            | Command::MoveOnto {
+            // What can be guarded can be moved onto.
+            Command::MoveOnto {
                 organization,
                 piece,
             } => self.may_guard(player, organization, piece),
@@ -488,8 +491,21 @@ impl World {
 
     /// Whether some weapon of a member of the organization at `r` is for
     /// `enemy`: the `unit` of it, else any of its members, or the
-    /// building. Arcs and ranges don't count.
+    /// building; for a unit standing alone that doesn't shell instead, a
+    /// whole regiment itself. Arcs and ranges don't count.
     pub(crate) fn may_target(&self, r: usize, enemy: Piece, unit: Option<usize>) -> bool {
+        if let (Piece::Organization(e), None) = (enemy, unit)
+            && self.lone(r)
+            && !self.lone(e)
+            && !self.shells_instead(r)
+        {
+            let regiment = crate::targets::Thing::Organization(e);
+            return self.survivors(r).any(|u| {
+                let s = Target::Unit(u);
+                let user = self.user(s);
+                (self.weapons(s).iter()).any(|w| self.reaches(user, &w.targets, regiment))
+            });
+        }
         let targets: Vec<Target> = match (enemy, unit) {
             (_, Some(u)) => vec![Target::Unit(u)],
             (Piece::Organization(e), None) => self.survivors(e).map(Target::Unit).collect(),
@@ -773,11 +789,14 @@ impl World {
         Ok(())
     }
 
-    /// Has a unit standing alone, which has no Guard, refuse a guard order
-    /// given it anyway, stopping as for any order it can't carry out.
-    fn stop_for_guard(&mut self, player: u32, organization: usize) -> Result<(), NotYours> {
-        log::debug!("lone organization {organization} refused a guard order, and stops");
-        self.order_stop(player, organization)
+    /// Whether `player` may give `organization` a guard order now: a unit
+    /// standing alone has no Guard.
+    fn may_post(&self, player: u32, organization: usize) -> Result<(), Refused> {
+        self.may_command(player, organization)?;
+        match self.lone(organization) {
+            true => Err(Refused::Unable),
+            false => Ok(()),
+        }
     }
 
     fn order_guard(
@@ -786,11 +805,8 @@ impl World {
         organization: usize,
         target: [f32; 2],
         facing: Option<[f32; 2]>,
-    ) -> Result<(), NotYours> {
-        if self.lone(organization) {
-            return self.stop_for_guard(player, organization);
-        }
-        self.may_command(player, organization)?;
+    ) -> Result<(), Refused> {
+        self.may_post(player, organization)?;
         let kept = self.organizations[organization].guard;
         if kept.is_some_and(|g| g.of.is_none() && g.post == target && facing.is_none()) {
             return Ok(());
@@ -826,9 +842,7 @@ impl World {
         organization: usize,
         piece: Piece,
     ) -> Result<(), Refused> {
-        if self.lone(organization) {
-            return Ok(self.stop_for_guard(player, organization)?);
-        }
+        self.may_post(player, organization)?;
         self.may_guard(player, organization, piece)?;
         if self.organizations[organization].guard.and_then(|g| g.of) == Some(piece) {
             return Ok(());

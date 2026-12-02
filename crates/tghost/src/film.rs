@@ -18,7 +18,7 @@ const MAGIC: &[u8; 4] = b"film";
 /// The layout this build writes, and the only one it reads: a film's steps
 /// only play out the same under the rules it was recorded with, so there's
 /// nothing to gain from reading an older one.
-const VERSION: u16 = 8;
+const VERSION: u16 = 9;
 
 /// A match as it was played.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -147,8 +147,8 @@ mod tests {
         assert_eq!(Film::from_bytes(b"film"), Err(NotFilm::Unrecognised));
         assert_eq!(Film::from_bytes(b"map\0\x01\0"), Err(NotFilm::Unrecognised));
         let mut newer = bytes.clone();
-        newer[4] = 9;
-        assert_eq!(Film::from_bytes(&newer), Err(NotFilm::Version(9)));
+        newer[4] = (VERSION + 1) as u8;
+        assert_eq!(Film::from_bytes(&newer), Err(NotFilm::Version(VERSION + 1)));
         let cut = &bytes[..bytes.len() - 3];
         assert!(matches!(Film::from_bytes(cut), Err(NotFilm::Damaged(_))));
         let longer = [&bytes[..], b"film"].concat();

@@ -290,7 +290,7 @@ tags = ["code", "data"]
 text = '''
 From what it is:
 - `actor` always.
-- `organization` if it's a regiment itself, not one of its members. Regiments are matched like any other thing: special operations' areas reach them as well as their members (hence the `-ORGANIZATION` in nearly every operation's `targets`, and the Resupply operations' `+ORGANIZATION`, [special operations](special-ops.toml#what-an-operation-reaches)). A regiment has no health, so it's never `body` or `capturable`, and damage does nothing to it. A unit's weapon never ends up aimed at a regiment: targets are picked among units and buildings ([Picking targets](#picking-targets)).
+- `organization` if it's a regiment itself, not one of its members. Regiments are matched like any other thing: special operations' areas reach them as well as their members (hence the `-ORGANIZATION` in nearly every operation's `targets`, and the Resupply operations' `+ORGANIZATION`, [special operations](special-ops.toml#what-an-operation-reaches)). A regiment has no health, so it's never `body` or `capturable`, and damage does nothing to it. A unit's weapon ends up aimed at a regiment only when a unit standing alone is ordered to attack one ([lone-unit-targets](#lone-unit-targets)); otherwise targets are picked among units and buildings ([Picking targets](#picking-targets)).
 - `body` if it has health.
 - `capturable` if it has health and could be captured by damage now ([buildings](buildings.toml#capture-by-damage)): its `captureable` is true, it isn't under construction, no property of its has made it not capturable, and it isn't a city centre or a member of a city that still stands. A building that is part of a settlement is capturable when the settlement's own building is. Units count the same way, and their `captureable` is false unless their data says otherwise.
 - `under_construction` from when a building is placed to be built until its construction finishes. Nothing else sets it: a finished building being repaired isn't, and AA has no upgrading of buildings.
@@ -359,7 +359,7 @@ tags = ["code"]
 text = '''
 A unit standing alone, outside any regiment, has no engagement and nothing hands it a target. It fights one target at a time, and only one it was given:
 - An enemy that hits it, when the unit can move and has an ability for that enemy as it stands: one whose `targets` match, with the enemy outside its `min_range` and, for a weapon on a turret, within the turret's arc (not range: it closes in). It turns on the attacker at once, with no reaction wait ([engage-reaction-time](#engage-reaction-time) is for regiments' fights). It doesn't while it's walking under any order: there's no walking ready to fight for a unit on its own. While fighting, a hit from another enemy can draw it off as under [early-target-change](#early-target-change).
-- An attack order on an enemy: it takes that enemy as its target at once and goes after it, as above. One that can bombard shells it instead, the very thing named, even a single unit of a regiment (a unit bombarding on its own aims at what it was given, not at the regiment as [Bombard orders](#bombard-orders) on a regiment describe); one with no ability for it walks onto it.
+- An attack order on an enemy: it takes that enemy as its target at once and goes after it, as above. An order naming a whole regiment makes the regiment itself its target, not one of its members: it closes in on the regiment's position and fires at that. A regiment has no health, so those shots do nothing, apart from area effects catching members near that spot, and the regiment stays its target until it's gone (its last unit dead) or can no longer be attacked; it never moves on to a member. One that can bombard shells it instead, the very thing named, even a single unit of a regiment (a unit bombarding on its own aims at what it was given, not at the regiment as [Bombard orders](#bombard-orders) on a regiment describe); one with no ability for it walks onto it.
 - An enemy merely coming near starts nothing, and nor does running into one.
 - Taking up a fight, from a hit or an order, clears whatever the unit was doing before. So when its target dies or can't be attacked any more it stops fighting and stands where it is; it doesn't pick another, or go back to a move or an earlier target.
 - When it can't find a way to its target, it gives up the fight the same way and stands. One drawn off to a second enemy has forgotten the first, so it doesn't go back to that one either, even if the first was named by an attack order. Only a unit that was already fighting with its regiment when it came to stand alone picks afresh, and then only among enemies within twice its distance to its current target, measured from the unit.
@@ -1505,7 +1505,7 @@ text = '''Nothing else narrows it: infantry, armour, artillery, HQ trucks, ships
 [[topic.rule]]
 id = "guard-regiments-only"
 tags = ["code"]
-text = '''A unit that isn't in a regiment has no Guard. With several things selected the button shows only if every one of them has it. A lone unit given a guard order anyway (by a trigger, say) refuses it and stops, as for any order a thing can't carry out.'''
+text = '''A unit that isn't in a regiment has no Guard. With several things selected the button shows only if every one of them has it. So a guard order to a lone unit, from a player or a trigger, is refused like any order it isn't offered: it changes nothing, and the unit carries on as it was ([triggers](triggers.toml#unavailable-command-refused)). For the trigger, the order still counts as given ([triggers](triggers.toml#who-takes-order)).'''
 
 [[topic]]
 title = "Guarding a place"
@@ -1575,7 +1575,7 @@ id = "guard-break-off"
 tags = ["code"]
 text = '''
 It breaks off as soon as the one it's after is no longer on the list (it stopped engaging the guarded thing, and isn't what the guarded thing is fighting), or is dead or can't be attacked: within 0.6 seconds it picks again, or heads back to its post. Once it has engaged, though, the engagement runs by its own rules until it ends, and only then does the regiment pick again or return.
-- An intruder none of its units can attack is still picked when it's the nearest: the attack is refused, and the regiment stands where it is, neither passing over it for another nor going back to its post, for as long as that intruder stays the nearest on the list.
+- An intruder none of its units can attack is still picked when it's the nearest: the attack is refused, and the regiment stands where it is, neither passing over it for another nor going back to its post, for as long as that intruder stays the nearest on the list. So a guard none of whose units is armed (an HQ truck guarding a regiment, say) stands where it is whenever its guarded thing has intruders, and goes back to trailing its post only once it has none.
 '''
 
 [[topic.rule]]
