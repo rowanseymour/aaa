@@ -1768,6 +1768,10 @@ impl World {
                 *ago += TICK;
             }
             let sortie = &self.sorties[s];
+            // A held plane fires only what it's told to.
+            if sortie.held {
+                continue;
+            }
             let aimed = match (sortie.job, sortie.target) {
                 (Job::Attack(AirAim::Place(at)), _) => Aimed::Ground(at),
                 (_, Some(t)) => Aimed::Thing(t),

@@ -498,6 +498,37 @@ fn a_plane_told_to_use_an_ability_hangs_where_it_is_facing_the_target() {
 }
 
 #[test]
+fn a_held_plane_fires_only_what_its_told_to_not_its_sorties_attacks() {
+    let mut w = crate::airfields::tests::field();
+    // Sent to bomb the ground the house stands on.
+    let attack = Command::AirAttack {
+        base: crate::airfields::tests::BASE,
+        at: [80.0, 50.0],
+        on: None,
+    };
+    w.apply(1, attack).unwrap();
+    run_until(&mut w, 20.0, |w| w.sorties[0].stage == crate::Stage::Out);
+    let u = w.sorties[0].plane.expect("off");
+    let bomb = &mut w.units[u].fighter.as_mut().unwrap().weapons[0];
+    (bomb.definition, bomb.performed, bomb.range) = (Some(Id::from("Bomb")), true, 200.0);
+    w.units[u].fighter.as_mut().unwrap().performer = true;
+    (w.sorties[0].mana, w.buildings[2].health) = (100.0, 1000.0);
+    let (plane, house) = (w.units[u].id, w.buildings[2].id);
+    tell(&mut w, plane, "Bomb", house);
+    w.tick();
+    assert_eq!(w.sorties[0].mana, 95.0);
+    // Facing the spot it was sent to bomb, recharged and paid for, it
+    // still drops nothing more by itself.
+    run(&mut w, 30.0);
+    assert_eq!(w.sorties[0].mana, 95.0);
+    assert_eq!(w.buildings[2].health, 925.0);
+    // But it fires again when told.
+    tell(&mut w, plane, "Bomb", house);
+    w.tick();
+    assert_eq!(w.sorties[0].mana, 90.0);
+}
+
+#[test]
 fn a_units_stop_drops_its_use_under_way_whether_or_not_its_told_one_is_taken() {
     let mut w = performing_skirmish();
     w.units[0].fighter.as_mut().unwrap().weapons[0].choice.lasts = 5.0;
