@@ -538,13 +538,16 @@ impl World {
         let drifted = off > PURSUIT_DRIFT * squared_distance(self.centre(r), there);
         if !b.moving || drifted {
             // A re-aim tries afresh, but the time it has before it may give
-            // up runs from when it last set off, though it's yet to.
-            let set_off = self.set_off_at(r);
+            // up runs from when it last set off, though it's yet to plan
+            // its way: at the order, or moving on after its units stopped
+            // to fire.
+            let set_off = match b.moving {
+                true => self.set_off_at(r),
+                false => Some(self.ticks),
+            };
             self.set_bombard_moving(r, true);
             self.send_along(r, there);
-            if b.moving {
-                self.keep_time(r, set_off);
-            }
+            self.keep_time(r, set_off);
         }
     }
 
@@ -1178,10 +1181,15 @@ mod tests {
     fn a_re_aim_before_the_regiment_has_a_route_keeps_its_time() {
         let mut w = shelling(vec![mortar(10.0)]);
         w.apply(1, bombard(ENEMY)).unwrap();
+        let set_off = w.ticks;
         w.order_bombarders(0);
         assert!(w.organizations[0].pending.is_some(), "planned at its look");
+        w.ticks += 5;
         w.plan_pending();
-        let set_off = w.organizations[0].sent;
+        assert_eq!(
+            w.organizations[0].sent, set_off,
+            "its time runs from the order"
+        );
         // Its route given up while its members are still on their way, and
         // the target off to the side: each re-aim waits for its look.
         w.drop_route(0);

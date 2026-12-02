@@ -25,5 +25,6 @@ ttf-parser = "0.25"
 
 [dev-dependencies]
 # The spatial audio Bevy plays placed sounds through, to check which
-# speaker each leans to.
-rodio = { version = "0.22", default-features = false }
+# speaker each leans to: pinned to Bevy's, so a Bevy that moves on shows as
+# a second rodio in Cargo.lock rather than a test of the wrong one.
+rodio = { version = "=0.22.2", default-features = false }
