@@ -540,17 +540,46 @@ impl Plugin for EffectsPlugin {
     }
 }
 
+/// Queues the audio `weapon`'s per-target commands play for a shot from
+/// `from`, by `owner`, aimed at `aimed`: once for each target its visual
+/// commands are played on, as heard from it.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn per_target_sounds(
+    sounds: &mut crate::sound::Sounds,
+    time: &Time,
+    sim: &tgsim::World,
+    weapon: &Weapon,
+    applied: &[Target],
+    aimed: Option<Aim>,
+    from: [f32; 2],
+    owner: u32,
+) {
+    let cues = &weapon.effects.per_target_sounds;
+    if cues.is_empty() {
+        return;
+    }
+    for on in per_target_on(weapon, applied, aimed) {
+        let to = match on {
+            Some(Aim::Thing(t)) => sim.position(t),
+            Some(Aim::Regiment(_, at) | Aim::Ground(at)) => at,
+            None => from,
+        };
+        sounds.shot(time, cues, from, to, owner);
+    }
+}
+
 /// What a shot of `weapon` aimed at `aimed` plays its per-target commands
-/// on, once each: every thing it was applied to; failing any, an area shot
-/// plays none, and one without an area plays them once on what it was
-/// aimed at, which for a spot on the ground shows only those placed there.
+/// on, once each: every thing it was applied to; failing any, only one
+/// without an area aimed at the ground plays them, once there, which shows
+/// only those placed there.
 fn per_target_on(weapon: &Weapon, applied: &[Target], aimed: Option<Aim>) -> Vec<Option<Aim>> {
     if !applied.is_empty() {
         return applied.iter().map(|&t| Some(Aim::Thing(t))).collect();
     }
-    match weapon.area > 0.0 || weapon.volley_area > 0.0 {
-        true => Vec::new(),
-        false => vec![aimed],
+    let area = weapon.area > 0.0 || weapon.volley_area > 0.0;
+    match aimed {
+        Some(Aim::Ground(_)) if !area => vec![aimed],
+        _ => Vec::new(),
     }
 }
 
@@ -1036,6 +1065,42 @@ mod tests {
     }
 
     #[test]
+    fn per_target_audio_is_heard_from_each_thing_a_shot_is_applied_to() {
+        let sim = crate::orders::testing::fresh();
+        let mut weapon_effects = tgdata::WeaponEffects::default();
+        weapon_effects.per_target_sounds.push(tgdata::Cue {
+            audio: Id::from("thud"),
+            at: "TARGET_THING".into(),
+            delay: 0.0,
+            looping: false,
+            every: 1,
+        });
+        let shot = gun(weapon_effects, false);
+        let heard = |applied: &[Target], aimed: Aim| {
+            let mut sounds = crate::sound::Sounds::of(Arc::default(), &[]);
+            let time = Time::<()>::default();
+            let from = [0.0, 0.0];
+            per_target_sounds(
+                &mut sounds,
+                &time,
+                &sim,
+                &shot,
+                applied,
+                Some(aimed),
+                from,
+                1,
+            );
+            sounds.heard_from()
+        };
+        let (one, two) = (Target::Unit(0), Target::Unit(1));
+        let [at_one, at_two] = [one, two].map(|t| Some(sim.position(t)));
+        assert_eq!(heard(&[one, two], Aim::Thing(one)), [at_one, at_two]);
+        assert_eq!(heard(&[], Aim::Thing(one)), []);
+        let ground = [5.0, 6.0];
+        assert_eq!(heard(&[], Aim::Ground(ground)), [Some(ground)]);
+    }
+
+    #[test]
     fn per_target_effects_play_once_for_each_thing_a_shot_is_applied_to() {
         let mut effects = effects(HashMap::new());
         let mut weapon_effects = tgdata::WeaponEffects::default();
@@ -1069,9 +1134,14 @@ mod tests {
         // One without an area, at the ground, once there.
         let shot = gun(weapon_effects, true);
         assert_eq!(land(&shot, ground, Vec::new()), [Some(ground)]);
-        // At a regiment still standing, once on it.
+        // At a thing or a regiment gone by the time it lands, none.
         let regiment = Aim::Regiment(3, [7.0, 8.0]);
-        assert_eq!(land(&shot, regiment, Vec::new()), [Some(regiment)]);
+        assert_eq!(land(&shot, regiment, Vec::new()), []);
+        assert_eq!(land(&shot, Aim::Thing(one), Vec::new()), []);
+        assert_eq!(
+            land(&shot, Aim::Thing(one), vec![one]),
+            [Some(Aim::Thing(one))]
+        );
     }
 
     #[test]

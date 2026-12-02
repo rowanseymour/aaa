@@ -193,6 +193,9 @@ pub(super) fn notice(
                 };
                 sounds.landed(&time, p, l.at, to, sim.owner(l.from));
             }
+            let (from, owner) = (sim.position(l.from), sim.owner(l.from));
+            let aimed = Some(l.target);
+            super::per_target_sounds(&mut sounds, &time, sim, w, &l.applied, aimed, from, owner);
         }
     }
     if let Some(l) = landings.last() {

@@ -829,6 +829,7 @@ pub(crate) fn fighter(
                 start: vfx_cues(&d.when_start),
                 shot: vfx_cues(&d.when_do),
                 per_target: vfx_cues(&d.when_do_per_target),
+                per_target_sounds: cues(&d.when_do_per_target),
                 end: vfx_cues(&d.when_end),
             },
             projectile: not_null(d.projectile_ids.clone()),

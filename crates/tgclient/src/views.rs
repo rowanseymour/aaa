@@ -583,6 +583,21 @@ pub(crate) fn show_units(
             let to = sim.0.shots_at(tgsim::Target::Unit(view.unit));
             if let (Some(w), Some(to), true) = (weapon, to, seen) {
                 sounds.shot(&time, &w.sounds, unit.position, to, owner);
+                // A projectile's play as it lands.
+                if w.flight.is_none() {
+                    let (applied, aimed) = (&unit.applied, unit.shot_at);
+                    let from = unit.position;
+                    effects::per_target_sounds(
+                        &mut sounds,
+                        &time,
+                        &sim.0,
+                        w,
+                        applied,
+                        aimed,
+                        from,
+                        owner,
+                    );
+                }
             }
             if let (Some(p), Some(ids)) = (
                 playing.as_mut(),
@@ -860,7 +875,22 @@ pub(crate) fn show_buildings(
                 .and_then(|(_, w)| building.fighter.weapons.get(w));
             let to = sim.0.shots_at(tgsim::Target::Building(view.building));
             if let (Some(w), Some(to)) = (weapon, to) {
-                sounds.shot(&time, &w.sounds, building.position, to, building.owner);
+                let (from, owner) = (building.position, building.owner);
+                sounds.shot(&time, &w.sounds, from, to, owner);
+                // A projectile's play as it lands.
+                if w.flight.is_none() {
+                    let (applied, aimed) = (&building.applied, building.shot_at);
+                    effects::per_target_sounds(
+                        &mut sounds,
+                        &time,
+                        &sim.0,
+                        w,
+                        applied,
+                        aimed,
+                        from,
+                        owner,
+                    );
+                }
             }
             if let (Some(p), Some(ids)) = (
                 playing.as_mut(),
