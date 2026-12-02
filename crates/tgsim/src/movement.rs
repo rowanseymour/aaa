@@ -188,6 +188,7 @@ impl Unit {
         // Setting off cuts short what it's using, rather than waiting on it.
         if !path.is_empty() {
             self.drop_use();
+            self.told = false;
         }
         self.goal = path.first().copied();
         self.path = path;
@@ -264,6 +265,7 @@ impl Unit {
         self.met = None;
         self.using = None;
         self.used_till = 0;
+        self.told = false;
         self.turrets.clear();
         self.target = None;
         self.shot = None;

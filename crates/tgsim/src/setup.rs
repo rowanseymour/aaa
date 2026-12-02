@@ -465,6 +465,7 @@ impl World {
             met: None,
             using: None,
             used_till: 0,
+            told: false,
             turrets: Vec::new(),
             handed: None,
         }

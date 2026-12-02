@@ -600,11 +600,18 @@ impl World {
             self.mend(u);
             return;
         };
-        unit.target = Some(t);
+        let taken_up = unit.target.replace(t) != Some(t);
         // What it's taken on instead is attacked under the same order.
         if let Some(Errand::Attack(_)) = unit.errand {
             unit.errand = Some(Errand::Attack(t));
         }
+        if taken_up && self.lone(r) && !self.ordered_to_attack(r, t) {
+            // Standing alone, it forgets what it was doing for the fight,
+            // an earlier target included, so stands once it's over.
+            self.organizations[r].take_order(Order::Move);
+            self.units[u].shelling = None;
+        }
+        let unit = &mut self.units[u];
         if pick.rating == Rating::MoveIntoRange {
             unit.closing = Some(pick.range);
             return;

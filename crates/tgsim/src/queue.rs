@@ -43,7 +43,7 @@ fn shelled(target: Shelled) -> Option<Aimed> {
     match target {
         Shelled::Thing(piece) => Some(Aimed::Thing(piece)),
         Shelled::Place(at) => Some(Aimed::Place(at)),
-        // No regiment's order is on one unit.
+        // No Bombard command is on one unit.
         Shelled::Unit(_) => None,
     }
 }
@@ -86,7 +86,12 @@ impl World {
         } else if let Some((at, _)) = organization.unpack_at {
             ("unpack", Aimed::Place(at))
         } else if let Some(b) = &organization.bombard {
-            ("bombard", shelled(b.target)?)
+            let at = match b.target {
+                // A unit standing alone ordered after one unit shells that.
+                Shelled::Unit(u) => Aimed::Thing(Piece::Organization(self.units[u].organization)),
+                target => shelled(target)?,
+            };
+            ("bombard", at)
         } else if let Some(e) = &organization.explore {
             ("explore", Aimed::Place(e.point))
         } else if let Some(g) = &organization.guard {
@@ -177,9 +182,13 @@ impl World {
     /// not locked by a trigger.
     fn takes_queued(&self, r: usize) -> bool {
         let organization = &self.organizations[r];
+        // A unit standing alone fights with no order, so its fight, like
+        // a regiment's engagement, holds the queue till it's over.
+        let fighting = self.lone(r) && self.units[organization.units[0]].target.is_some();
         organization.mind == Mind::Steady
             && organization.explore.is_none()
             && !self.locked(organization.id)
+            && !fighting
             && self.doing_nothing(r)
     }
 

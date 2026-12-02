@@ -542,6 +542,9 @@ enum Step {
     Sent,
     /// As near as it can get.
     Arrived,
+    /// Standing where it is, as the nearest intruder is one it can't
+    /// attack.
+    Held,
 }
 
 impl Organization {
@@ -823,6 +826,9 @@ pub struct Unit {
     using: Option<Use>,
     /// The tick the use it last made is over, which it stands still till.
     used_till: u64,
+    /// Whether a use it was told to make may still go off: setting off
+    /// drops it, as it drops a use of its own.
+    told: bool,
     /// Where each of its fighter's turrets points, filled in from their
     /// start as they're first turned.
     pub turrets: Vec<TurretAim>,
@@ -1856,7 +1862,7 @@ digest!(Leg {
 
 digest!(Unit {
     id, template, organization, position, previous, facing, end_facing, path, from, leg, goal,
-    exact, ways, look, speed, pace, detour, straight, stage, sources, with, judged_with, astray, errand, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, short, busy, decided, met, using, used_till,
+    exact, ways, look, speed, pace, detour, straight, stage, sources, with, judged_with, astray, errand, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, short, busy, decided, met, using, used_till, told,
     turrets, health,
     health_factor,
     fired_ago, target, handed, shelling, shot, mended_ago, mended, died, death, dying, stance, stance_due,

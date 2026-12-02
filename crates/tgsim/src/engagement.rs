@@ -398,12 +398,12 @@ impl World {
             {
                 way = vec![goal];
             }
-            // Ordered alone after it, it gives up once there's no way there.
-            let lone_attack =
-                self.lone(r) && matches!(self.organizations[r].order, Order::Pursue(_));
-            let alone = lone_attack || matches!(self.units[u].errand, Some(Errand::Attack(_)));
+            // Alone, or ordered alone after it, it gives up once there's
+            // no way there.
+            let lone = self.lone(r);
+            let alone = lone || matches!(self.units[u].errand, Some(Errand::Attack(_)));
             if alone && self.no_way(u, &way, goal, gap, range) {
-                match lone_attack {
+                match lone {
                     true => self.call_off_lone_attack(u),
                     false => self.end_errand(u),
                 }
@@ -468,12 +468,6 @@ impl World {
         (unit.target, unit.closing) = (None, None);
         unit.halt();
         let r = unit.organization;
-        // A guard would only be sent straight back after it.
-        if let Order::Pursue(enemy) = self.organizations[r].order
-            && let Some(guard) = &mut self.organizations[r].guard
-        {
-            guard.unreachable = Some(enemy);
-        }
         self.give_up(r);
     }
 

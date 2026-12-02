@@ -29,7 +29,8 @@ pub enum Shelled {
     /// An organization or building.
     Thing(Piece),
     /// One unit, by index into [`World::units`]: as one of a regiment's
-    /// units ordered alone shells it.
+    /// units ordered alone shells it, or a unit standing alone ordered to
+    /// attack it.
     Unit(usize),
     /// A spot on the ground.
     Place([f32; 2]),
@@ -196,6 +197,17 @@ impl World {
         r: usize,
         target: Shelled,
     ) -> Result<(), Refused> {
+        // One unit is shelled only by a regiment's unit ordered alone, or
+        // by a unit standing alone ordered to attack it.
+        if let Shelled::Unit(_) = target {
+            return Err(Refused::Unable);
+        }
+        self.may_shell(player, r, target)
+    }
+
+    /// Whether `player` may have the organization at `r` shell `target`,
+    /// however it came to: as [`World::may_bombard`], but one unit too.
+    pub(crate) fn may_shell(&self, player: u32, r: usize, target: Shelled) -> Result<(), Refused> {
         self.may_command(player, r)?;
         let alive = match target {
             Shelled::Place(_) => true,
@@ -205,8 +217,7 @@ impl World {
             Shelled::Thing(Piece::Building(b)) => {
                 b < self.buildings.len() && self.fighter(Target::Building(b)).is_some()
             }
-            // Only a regiment's unit ordered alone shells a unit.
-            Shelled::Unit(_) => false,
+            Shelled::Unit(v) => self.units.get(v).is_some_and(|v| v.alive()),
         };
         let taken = match self.fogged(self.organizations[r].owner, target) {
             true => self.bombards_at_all(r),
@@ -226,7 +237,8 @@ impl World {
                 !self.survivors(e).any(|u| self.sees_unit(owner, u))
             }
             Shelled::Thing(Piece::Building(b)) => !self.sees_building(owner, b),
-            Shelled::Place(_) | Shelled::Unit(_) => false,
+            Shelled::Unit(u) => !self.sees_unit(owner, u),
+            Shelled::Place(_) => false,
         }
     }
 
