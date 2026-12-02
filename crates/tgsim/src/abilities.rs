@@ -158,7 +158,11 @@ impl World {
     /// is: `t` matches its targets, is beyond its minimum range and is
     /// within its turret's arc.
     pub(crate) fn bears_on(&self, u: usize, weapon: &Weapon, t: Target) -> bool {
-        let s = Target::Unit(u);
+        self.could_aim(Target::Unit(u), weapon, t)
+    }
+
+    /// [`World::bears_on`] for any `s`, a building included.
+    pub(crate) fn could_aim(&self, s: Target, weapon: &Weapon, t: Target) -> bool {
         let inside = || self.gap(s, t).is_some_and(|g| g <= weapon.min_range);
         self.can_target(s, weapon, t)
             && !(weapon.min_range > 0.0 && inside())

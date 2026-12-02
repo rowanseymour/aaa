@@ -1513,7 +1513,7 @@ impl World {
                     let weapons = &building.fighter.weapons;
                     weapons
                         .iter()
-                        .any(|w| !w.performed && self.can_target(s, w, t) && self.in_arc(s, w, t))
+                        .any(|w| !w.performed && self.could_aim(s, w, t))
                 })
                 .map(|&(t, _)| self.piece(t))
                 .collect();
@@ -2730,6 +2730,26 @@ mod tests {
         assert_eq!(w.buildings[0].noticed, [Piece::Organization(0)]);
         assert!(!w.buildings[0].awake);
         assert_eq!(w.units[0].health, 100.0);
+    }
+
+    #[test]
+    fn defenders_dont_notice_what_stands_inside_their_weapons_min_range() {
+        let mut w = sentry(&["infantry"]);
+        w.buildings[0].fighter.weapons[0].min_range = 10.0;
+        run(&mut w, 1.0);
+        // 2 from its edge, too near for its rifle.
+        w.units[1].position = [10.0, 29.0];
+        run(&mut w, 1.0);
+        assert_eq!(w.buildings[0].noticed, [Piece::Organization(0)]);
+        assert!(!w.buildings[0].awake);
+        // 13 from it, still in its zone.
+        w.units[1].position = [10.0, 40.0];
+        w.tick();
+        assert_eq!(
+            w.buildings[0].noticed,
+            [Piece::Organization(0), Piece::Organization(1)]
+        );
+        assert!(w.buildings[0].awake);
     }
 
     #[test]
