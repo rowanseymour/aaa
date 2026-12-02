@@ -701,7 +701,7 @@ impl World {
     ) {
         if self.shells_instead(organization) {
             let target = shelled(enemy, unit);
-            if self.organizations[organization].bombard.map(|b| b.target) != Some(target) {
+            if !self.repeats_bombard(organization, target) {
                 self.begin_bombard(organization, target);
             }
             return;

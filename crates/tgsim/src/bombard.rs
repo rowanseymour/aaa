@@ -267,14 +267,26 @@ impl World {
         target: Shelled,
     ) -> Result<(), Refused> {
         self.may_bombard(player, r, target)?;
-        if self.organizations[r]
-            .bombard
-            .is_some_and(|b| b.target == target)
-        {
-            return Ok(());
+        if !self.repeats_bombard(r, target) {
+            self.begin_bombard(r, target);
         }
-        self.begin_bombard(r, target);
         Ok(())
+    }
+
+    /// Whether a bombard order on `target` changes nothing for the
+    /// organization at `r`, already shelling that thing out of any fight.
+    /// The same place again starts afresh, and the same order given while
+    /// a fight has interrupted it leaves that fight.
+    pub(crate) fn repeats_bombard(&mut self, r: usize, target: Shelled) -> bool {
+        let organization = &mut self.organizations[r];
+        if organization.bombard.is_none_or(|b| b.target != target) {
+            return false;
+        }
+        if !organization.engaged.is_empty() {
+            organization.engaged.clear();
+            return false;
+        }
+        !matches!(target, Shelled::Place(_))
     }
 
     /// Has the organization at `r` drop what it was doing and bombard
@@ -656,6 +668,25 @@ mod tests {
     use crate::testing::*;
     use crate::{Command, Piece};
 
+    /// As [`shelling`], the mortarman with a rifleman at 20,10 in his
+    /// regiment, who can't bombard.
+    fn shelling_with_rifleman(weapons: Vec<Weapon>) -> World {
+        let man = |id, at, fighter| tgmap::Member {
+            fighter: Some(fighter),
+            ..member(id, at, 2.0)
+        };
+        let mut ours = organization(1, "squad", 1, man(2, [10.0, 10.0], soldier(weapons)));
+        ours.members
+            .push(man(4, [20.0, 10.0], soldier(vec![rifle(5.0, 10.0)])));
+        ours.formations[0].offsets.push([10.0, 0.0]);
+        (ours.operational_range, ours.control_range) = (Some(34.0), Some(18.0));
+        let theirs = organization(5, "squad", 2, man(6, [10.0, 35.0], soldier(Vec::new())));
+        let pathing = tgmap::Pathing::uniform(40, tgmap::Domain::Land);
+        let mut w = World::from_organizations(at_war(), pathing, &[ours, theirs]);
+        w.rules.engage_reaction = 0.0;
+        w
+    }
+
     /// Player 1's mortarman at 10,10, armed with `weapons`, and player 2's
     /// unarmed man at 10,35, beyond the fight either would pick.
     fn shelling(weapons: Vec<Weapon>) -> World {
@@ -691,6 +722,40 @@ mod tests {
         needy.choice.requires = vec![Id::from("howitzers")];
         let mut w = shelling(vec![needy]);
         assert_eq!(w.apply(1, bombard(ENEMY)), Err(Refused::Unable));
+    }
+
+    #[test]
+    fn the_same_thing_again_changes_nothing_but_the_same_place_starts_afresh() {
+        // Given again once settled, its rifleman pushed off his place.
+        let again = |target| {
+            let mut w = shelling_with_rifleman(vec![mortar(30.0)]);
+            w.apply(1, bombard(target)).unwrap();
+            run(&mut w, 4.0);
+            assert!(!w.units[1].moving());
+            w.units[1].position = [30.0, 14.0];
+            w.units[2].position = [14.0, 35.0];
+            w.apply(1, bombard(target)).unwrap();
+            assert!(w.organizations[0].bombarding);
+            w
+        };
+        let w = again(ENEMY);
+        assert!(near(w.organizations[0].bombard.unwrap().spot, [10.0, 35.0]));
+        assert!(!w.units[1].moving());
+        let w = again(Shelled::Place([10.0, 34.0]));
+        assert!(w.units[1].moving());
+    }
+
+    #[test]
+    fn the_same_order_given_in_a_fight_leaves_it() {
+        for target in [ENEMY, Shelled::Place([10.0, 34.0])] {
+            let mut w = shelling_with_rifleman(vec![mortar(30.0)]);
+            w.apply(1, bombard(target)).unwrap();
+            run(&mut w, 1.0);
+            engage(&mut w, 0, vec![Piece::Organization(1)]);
+            w.apply(1, bombard(target)).unwrap();
+            assert!(w.organizations[0].engaged.is_empty());
+            assert_eq!(w.organizations[0].bombard.map(|b| b.target), Some(target));
+        }
     }
 
     #[test]
