@@ -5,7 +5,7 @@
 
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
-use tgserver::{Choice, NotJoined, Refusal, Told};
+use tghost::{Choice, NotJoined, Refusal, Told};
 
 use crate::fields::{Entered, Field, Focused, field};
 use crate::lan::{Hosting, Notice, Staged};
@@ -174,7 +174,7 @@ struct Pick(u32);
 /// The host of a match launched here, waiting for the game's own end to
 /// hear that it has been.
 #[derive(Resource)]
-struct Launched(Box<tgserver::Host<crate::orders::Line>>);
+struct Launched(Box<tghost::Host<crate::orders::Line>>);
 
 /// The map this machine last told the lobby about, and whether it had it.
 #[derive(Resource, Default)]
@@ -328,23 +328,23 @@ fn say(field: &mut Field, mut saying: Saying) {
 /// they weren't, a whisper with none of `guests` picked to hear it.
 fn addressed(
     chatting: &Chatting,
-    guests: &[tgserver::Guest],
+    guests: &[tghost::Guest],
     me: u32,
     words: &str,
     said: &Words,
-) -> Result<(tgserver::Hearers, Option<String>), String> {
-    let picked: Vec<&tgserver::Guest> = (guests.iter())
+) -> Result<(tghost::Hearers, Option<String>), String> {
+    let picked: Vec<&tghost::Guest> = (guests.iter())
         .filter(|g| g.client != me && chatting.picked.contains(&g.client))
         .collect();
     match chatting.to {
-        Talk::All => Ok((tgserver::Hearers::All, None)),
-        Talk::Team => Ok((tgserver::Hearers::Team, None)),
+        Talk::All => Ok((tghost::Hearers::All, None)),
+        Talk::Team => Ok((tghost::Hearers::Team, None)),
         Talk::Whisper if picked.is_empty() => Err(filled(&said.unsent, &[words])),
         Talk::Whisper => {
             let names: Vec<&str> = picked.iter().map(|g| g.name.as_str()).collect();
             let line = filled(&said.whispering, &[&names.join(", "), words]);
             let clients = picked.iter().map(|g| g.client).collect();
-            Ok((tgserver::Hearers::People(clients), Some(line)))
+            Ok((tghost::Hearers::People(clients), Some(line)))
         }
     }
 }
@@ -372,11 +372,11 @@ pub(crate) fn whisper_to(
 
 /// Whether the person at `me`, on side `side`, hears `said`, as the
 /// lobby's team setup puts the sides in teams.
-fn hears(lobby: &Lobby, said: &tgserver::protocol::Said, me: u32, side: Option<u32>) -> bool {
+fn hears(lobby: &Lobby, said: &tghost::protocol::Said, me: u32, side: Option<u32>) -> bool {
     match &said.to {
-        tgserver::Hearers::All => true,
-        tgserver::Hearers::Team => lobby.hears_team(said.from, side),
-        tgserver::Hearers::People(people) => people.contains(&me),
+        tghost::Hearers::All => true,
+        tghost::Hearers::Team => lobby.hears_team(said.from, side),
+        tghost::Hearers::People(people) => people.contains(&me),
     }
 }
 
@@ -540,11 +540,11 @@ fn told_line(told: Told, host: bool, words: &Words) -> String {
 }
 
 /// The line shown for what someone said, as who it was for has it shown.
-fn said_line(said: &tgserver::protocol::Said, words: &Words) -> String {
+fn said_line(said: &tghost::protocol::Said, words: &Words) -> String {
     let format = match said.to {
-        tgserver::Hearers::All => &words.said,
-        tgserver::Hearers::Team => &words.team_said,
-        tgserver::Hearers::People(_) => &words.whispered,
+        tghost::Hearers::All => &words.said,
+        tghost::Hearers::Team => &words.team_said,
+        tghost::Hearers::People(_) => &words.whispered,
     };
     filled(format, &[&said.name, &said.words])
 }
@@ -559,7 +559,7 @@ fn back_to_lan(commands: &mut Commands, next: &mut NextState<Screen>, words: Str
 }
 
 /// Loads the match the host launched, titled as the lobby has it.
-fn enter_match(commands: &mut Commands, lobby: &Lobby, welcome: tgserver::protocol::Welcome) {
+fn enter_match(commands: &mut Commands, lobby: &Lobby, welcome: tghost::protocol::Welcome) {
     let (title, description) = (lobby.setup(welcome.setup.seed)).map_or_else(
         || {
             (
@@ -603,7 +603,7 @@ fn launch_hosted(mut commands: Commands, hosting: Option<ResMut<Hosting>>, lobby
     let Some(mut hosting) = hosting.filter(|h| h.launch && h.lobby.is_some()) else {
         return;
     };
-    let Some((setup, _, _)) = lobby.setup(tgserver::fresh_seed()) else {
+    let Some((setup, _, _)) = lobby.setup(tghost::fresh_seed()) else {
         // Nothing to play: it doesn't launch after all.
         hosting.launch = false;
         if let Some(lobby_host) = hosting.lobby.as_mut() {
@@ -802,7 +802,7 @@ fn show_log(mut commands: Commands, log: Res<Log>, lines: Single<Entity, With<Lo
 pub(crate) fn marks(
     commands: &mut Commands,
     row: Entity,
-    guest: &tgserver::Guest,
+    guest: &tghost::Guest,
     hosting: bool,
     look: &crate::connection::Look,
 ) {
@@ -840,8 +840,8 @@ pub(crate) fn marks(
 mod tests {
     use super::*;
 
-    fn guest(client: u32, name: &str) -> tgserver::Guest {
-        tgserver::Guest {
+    fn guest(client: u32, name: &str) -> tghost::Guest {
+        tghost::Guest {
             client,
             name: name.into(),
             side: None,
@@ -862,7 +862,7 @@ mod tests {
         };
         // Not to the one typing, nor to one who has gone.
         let (to, line) = addressed(&whisper(&[1, 2, 3, 9]), &guests, 1, "hi", &words).unwrap();
-        assert_eq!(to, tgserver::Hearers::People(vec![2, 3]));
+        assert_eq!(to, tghost::Hearers::People(vec![2, 3]));
         assert_eq!(line.as_deref(), Some("Whispering to Bob, Cy: hi"));
         let unsent = addressed(&whisper(&[1]), &guests, 1, "hi", &words);
         assert_eq!(
@@ -875,7 +875,7 @@ mod tests {
         };
         assert_eq!(
             addressed(&team, &guests, 1, "hi", &words),
-            Ok((tgserver::Hearers::Team, None))
+            Ok((tghost::Hearers::Team, None))
         );
     }
 
@@ -911,11 +911,11 @@ mod tests {
     #[test]
     fn what_is_said_reads_as_its_line() {
         let words = Words::default();
-        let said = tgserver::protocol::Said {
+        let said = tghost::protocol::Said {
             from: Some(0),
             name: "Ann".into(),
             words: "hi".into(),
-            to: tgserver::Hearers::People(vec![2]),
+            to: tghost::Hearers::People(vec![2]),
         };
         assert_eq!(said_line(&said, &words), "Ann: hi");
     }

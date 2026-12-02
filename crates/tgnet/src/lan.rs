@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use socket2::{Domain, Protocol, Socket, Type};
 use tgdata::RuleValues;
 
-use crate::protocol::{PROTOCOL, decode, encode};
+use tghost::protocol::{PROTOCOL, decode, encode};
 
 /// The port hosts listen for queries on, as the game's `GameSpyQueryPort`.
 pub const QUERY_PORT: u16 = 8850;

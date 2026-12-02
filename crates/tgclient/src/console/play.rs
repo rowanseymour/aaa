@@ -71,7 +71,7 @@ pub(crate) fn record(world: &mut World, args: &[&str]) -> Reply {
     match args {
         [] => Ok(said),
         [file] => {
-            let film = tgserver::Film {
+            let film = tghost::Film {
                 setup: given.setup().clone(),
                 record: record.clone(),
             };

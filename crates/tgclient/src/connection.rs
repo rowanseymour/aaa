@@ -11,7 +11,7 @@ use bevy::input::keyboard::KeyboardInput;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 use tgdata::PingLook;
-use tgserver::protocol::{Seated, Standing, Status};
+use tghost::protocol::{Seated, Standing, Status};
 
 use crate::loading::LoadingScreen;
 use crate::ui::{self, Font, Ink, SpawnButton};
@@ -783,7 +783,7 @@ fn ask_leave(
 mod tests {
     use bevy::state::app::StatesPlugin;
     use std::time::Duration;
-    use tgserver::{Clock, Host, Local as Linked};
+    use tghost::{Clock, Host, Local as Linked};
 
     use super::*;
     use crate::orders::testing::{fresh, let_in};
@@ -793,10 +793,10 @@ mod tests {
     struct Match {
         app: App,
         host: Host<Linked>,
-        other: tgserver::Client<Linked>,
+        other: tghost::Client<Linked>,
         other_world: tgsim::World,
         /// Clients that only ever keep up, playing these sides.
-        more: Vec<(tgserver::Client<Linked>, tgsim::World)>,
+        more: Vec<(tghost::Client<Linked>, tgsim::World)>,
         clock: Clock,
         /// Whether the match has yet to begin, every copy of it still
         /// being set up.
@@ -811,20 +811,20 @@ mod tests {
         /// As [`Match::new`], with a client more for each of `more`.
         fn with(more: &[u32]) -> Match {
             let clock = Clock::stopped();
-            let mut host = Host::new(tgserver::Setup::default(), fresh());
+            let mut host = Host::new(tghost::Setup::default(), fresh());
             host.clock(clock.clone());
             let (ours, welcome) = let_in(&mut host, &[1]);
             let (theirs, _) = let_in(&mut host, &[2]);
             let more = (more.iter())
                 .map(|&p| {
-                    let mut client = tgserver::Client::new(let_in(&mut host, &[p]).0);
+                    let mut client = tghost::Client::new(let_in(&mut host, &[p]).0);
                     client.clock(clock.clone());
                     (client, fresh())
                 })
                 .collect();
             let mut orders = Orders::joined(Box::new(ours), welcome, "10.0.0.1:4000".into());
             orders.clock(clock.clone());
-            let mut other = tgserver::Client::new(theirs);
+            let mut other = tghost::Client::new(theirs);
             other.clock(clock.clone());
             let mut app = App::new();
             app.add_plugins((

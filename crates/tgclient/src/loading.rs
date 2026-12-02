@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use tgdata::GameData;
+use tghost::protocol::Welcome;
 use tgmap::Recruits;
-use tgserver::protocol::Welcome;
 use tgsim::World;
 
 use crate::orders::Orders;
@@ -21,7 +21,7 @@ use crate::{
 /// The map to play, which [`load`] sets up off the main thread.
 #[derive(Resource)]
 pub(crate) struct Pending {
-    pub(crate) setup: tgserver::Setup,
+    pub(crate) setup: tghost::Setup,
     /// What the loading screen calls it.
     pub(crate) title: String,
     /// What the loading screen says of it.
@@ -46,7 +46,7 @@ pub(crate) enum HostedAt {
     Elsewhere(String),
     /// Here, in the game, to be given its copy of the match once it's set
     /// up.
-    Here(Box<tgserver::Host<orders::Line>>),
+    Here(Box<tghost::Host<orders::Line>>),
 }
 
 /// The loading screen, which stays over the match while it's set up.
@@ -149,7 +149,7 @@ pub(crate) struct Prepared {
     leaders: Leaders,
     computers: lobby::Computers,
     /// What the computer players a host here runs play by.
-    profiles: tgserver::Profiles,
+    profiles: tghost::Profiles,
     effects: effects::Effects,
 }
 
@@ -166,8 +166,8 @@ pub(crate) fn join(
     name: String,
     install: tgdata::Install,
 ) -> Result<(orders::Line, Welcome, HostedAt), String> {
-    let mut link = tgserver::quic::connect(at)?;
-    let welcome = tgserver::enter(&mut link, players, name, install, ANSWERED)
+    let mut link = tgnet::quic::connect(at)?;
+    let welcome = tghost::enter(&mut link, players, name, install, ANSWERED)
         .map_err(|e| format!("{at}: not let in: {e:?}"))?;
     Ok((Box::new(link), welcome, HostedAt::Elsewhere(at.to_string())))
 }
@@ -212,14 +212,14 @@ pub(crate) fn prepare(
         }
     }
     info!("seed {}", setup.seed);
-    let tgserver::Started {
+    let tghost::Started {
         map,
         raising,
         world: sim,
         factions,
         computers,
         profiles,
-    } = tgserver::start(&game, &setup, || reached(Stage::Objects))?;
+    } = tghost::start(&game, &setup, || reached(Stage::Objects))?;
     let person = match (&joined, from_menu) {
         // Its host says who the game plays.
         (Some((players, _)), _) => players.first().copied(),

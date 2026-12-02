@@ -59,7 +59,7 @@ mod tests {
     use std::sync::Arc;
 
     use tgdata::{GameEvent, Id, InterfaceVars};
-    use tgserver::protocol::Said;
+    use tghost::protocol::Said;
     use tgsim::{Channel, Notice, Pausing, Votes, World};
 
     use super::draw::*;
@@ -232,7 +232,7 @@ mod tests {
             from,
             name: "Bob".into(),
             words: "wait".into(),
-            to: tgserver::Hearers::All,
+            to: tghost::Hearers::All,
         };
         let line = said_line(&look, said(Some(1)));
         assert_eq!(line.text, "Bob: wait");

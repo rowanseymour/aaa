@@ -154,7 +154,7 @@ impl Saved {
 
     /// The nickname kept, if it still makes a name.
     pub fn nickname(&self) -> Option<String> {
-        self.chosen.nickname.as_deref().and_then(tgserver::name)
+        self.chosen.nickname.as_deref().and_then(tghost::name)
     }
 
     /// The interface's scale kept, if it's one it may be.

@@ -228,7 +228,7 @@ pub struct Lobby {
     theirs: BTreeMap<u32, String>,
     /// What's chosen for each side: a nation or faction at random, and
     /// the default handicap, where none is.
-    slots: tgserver::Slots,
+    slots: tghost::Slots,
     /// What each world rule is set to, by id.
     rules: RuleValues,
     open: Open,
@@ -250,7 +250,7 @@ impl Lobby {
             person,
             others: Vec::new(),
             theirs: BTreeMap::new(),
-            slots: tgserver::Slots::default(),
+            slots: tghost::Slots::default(),
             open: Open::Nothing,
             // As the map stores them, until the scenario map dialog
             // changes them.
@@ -315,7 +315,7 @@ impl Lobby {
 
     /// Takes what the host of a game between machines says it has come
     /// to, `me` being what the host knows the person here as.
-    pub(crate) fn follow(&mut self, data: &Data, staging: &tgserver::Staging, me: u32) {
+    pub(crate) fn follow(&mut self, data: &Data, staging: &tghost::Staging, me: u32) {
         if self.map != staging.map {
             self.map.clone_from(&staging.map);
             self.brief = Brief::load(&data.0, &staging.map);
@@ -404,7 +404,7 @@ impl Lobby {
     /// What the match is played on and by as the lobby has it, drawing
     /// its chances from `seed`, with what the loading screen says of it;
     /// none without a map to play.
-    pub(crate) fn setup(&self, seed: u64) -> Option<(tgserver::Setup, String, String)> {
+    pub(crate) fn setup(&self, seed: u64) -> Option<(tghost::Setup, String, String)> {
         let brief = self.brief.as_ref().ok()?;
         let playing: Vec<u32> = self.teams().into_iter().flat_map(|(_, t)| t).collect();
         let computers: BTreeMap<u32, Option<Id>> = (playing.iter().copied())
@@ -413,7 +413,7 @@ impl Lobby {
             .collect();
         let open = playing.into_iter().filter(|&p| self.empty(p)).collect();
         let slots = &self.slots;
-        let setup = tgserver::Setup {
+        let setup = tghost::Setup {
             map: self.map.clone(),
             seed,
             teams: self.preset.arrange(&brief.players),
@@ -788,13 +788,13 @@ pub(crate) fn play(
 ) {
     if let Some(mut lobby) = lobby.filter(|l| l.map == map) {
         // Only the rules change, so what's chosen for the sides stays.
-        if !share(staged, tgserver::Choice::Rules(rules.clone())) {
+        if !share(staged, tghost::Choice::Rules(rules.clone())) {
             lobby.rules = rules;
         }
         return;
     }
     let (preset, sides) = opening(data, &map);
-    let choice = tgserver::Choice::Map {
+    let choice = tghost::Choice::Map {
         map: map.clone(),
         preset,
         sides,
@@ -810,7 +810,7 @@ pub(crate) fn play(
 /// Asks the host of a game between machines for `choice`, where the
 /// lobby is one's. Whether it was, and so the lobby waits to hear what
 /// the host made of it rather than making it itself.
-fn share(staged: Option<ResMut<Staged>>, choice: tgserver::Choice) -> bool {
+fn share(staged: Option<ResMut<Staged>>, choice: tghost::Choice) -> bool {
     let Some(mut staged) = staged else {
         return false;
     };
@@ -832,7 +832,7 @@ fn choose_side(
 /// Moves the person to side `person`, or to watch with none.
 fn seat(mut lobby: ResMut<Lobby>, staged: Option<ResMut<Staged>>, person: Option<u32>) {
     lobby.open = Open::Nothing;
-    if !share(staged, tgserver::Choice::Side(person)) {
+    if !share(staged, tghost::Choice::Side(person)) {
         let from = std::mem::replace(&mut lobby.person, person);
         lobby.slots.seat(from, person);
     }
@@ -868,7 +868,7 @@ fn drop_slot(
     }
     match lobby.dropped(from, to, hosting) {
         Some(Moved::Seat(side)) => seat(lobby, staged, Some(side)),
-        Some(Moved::Shift(from, to)) if !share(staged, tgserver::Choice::Shift(from, to)) => {
+        Some(Moved::Shift(from, to)) if !share(staged, tghost::Choice::Shift(from, to)) => {
             lobby.open = Open::Nothing;
             lobby.slots.exchange(from, to);
         }
@@ -894,7 +894,7 @@ fn choose_nation(
 ) {
     if let Ok(NationChoice(player, nation)) = choices.get(activate.entity) {
         lobby.open = Open::Nothing;
-        if share(staged, tgserver::Choice::Nation(*player, nation.clone())) {
+        if share(staged, tghost::Choice::Nation(*player, nation.clone())) {
             return;
         }
         match nation {
@@ -914,7 +914,7 @@ fn choose_faction(
 ) {
     if let Ok(FactionChoice(player, faction)) = choices.get(activate.entity) {
         lobby.open = Open::Nothing;
-        if share(staged, tgserver::Choice::Faction(*player, faction.clone())) {
+        if share(staged, tghost::Choice::Faction(*player, faction.clone())) {
             return;
         }
         match faction {
@@ -932,7 +932,7 @@ fn choose_handicap(
 ) {
     if let Ok(HandicapChoice(player, handicap)) = choices.get(activate.entity) {
         lobby.open = Open::Nothing;
-        let choice = tgserver::Choice::Handicap(*player, Some(handicap.clone()));
+        let choice = tghost::Choice::Handicap(*player, Some(handicap.clone()));
         if share(staged, choice) {
             return;
         }
@@ -953,7 +953,7 @@ fn choose_computer(
     let player = *player;
     lobby.open = Open::Nothing;
     let Holder::Computer(sai) = holder else {
-        if !share(staged, tgserver::Choice::Open(player)) {
+        if !share(staged, tghost::Choice::Open(player)) {
             lobby.slots.empty(player);
         }
         return;
@@ -964,7 +964,7 @@ fn choose_computer(
     let nation = profile.and_then(|s| s.nations.first().cloned());
     let faction = profile.and_then(|s| s.factions.first().cloned());
     if let Some(mut staged) = staged {
-        use tgserver::Choice;
+        use tghost::Choice;
         let choices = [
             Choice::Computer(player, sai.clone()),
             Choice::Nation(player, nation),
@@ -994,7 +994,7 @@ fn choose_preset(
     if let Ok(PresetChoice(preset)) = choices.get(activate.entity) {
         lobby.open = Open::Nothing;
         let sides = lobby.brief.as_ref().map(|b| shared_sides(b, *preset));
-        let choice = tgserver::Choice::Preset {
+        let choice = tghost::Choice::Preset {
             preset: *preset,
             sides: sides.unwrap_or_default(),
         };
@@ -1136,7 +1136,7 @@ struct SlotsView<'a> {
     look: &'a crate::connection::Look,
     sides: Vec<&'a Player>,
     /// The game being staged over the network, and the viewer's client in it.
-    staging: Option<(&'a tgserver::Staging, u32)>,
+    staging: Option<(&'a tghost::Staging, u32)>,
     hosting: bool,
 }
 
@@ -1295,7 +1295,7 @@ fn side_row(commands: &mut Commands, view: &SlotsView, i: usize) {
             Font::Body,
             format!("{side}.kick"),
             move |_: On<Activate>, mut staged: ResMut<Staged>| {
-                staged.choose(tgserver::Choice::Open(id));
+                staged.choose(tghost::Choice::Open(id));
             },
         );
     }
@@ -1454,7 +1454,7 @@ fn rename(commands: &mut Commands, row: Entity, id: &str) {
 }
 
 /// The button in `row` that has the next line typed go to `guest` alone.
-fn whisper(commands: &mut Commands, row: Entity, guest: &tgserver::Guest, id: &str) {
+fn whisper(commands: &mut Commands, row: Entity, guest: &tghost::Guest, id: &str) {
     commands
         .spawn_button(row, "Whisper", Font::Body, id, crate::staging::whisper_to)
         .insert((
@@ -1469,9 +1469,9 @@ fn whisper(commands: &mut Commands, row: Entity, guest: &tgserver::Guest, id: &s
 fn offers(
     commands: &mut Commands,
     row: Entity,
-    staging: &tgserver::Staging,
+    staging: &tghost::Staging,
     me: u32,
-    guest: &tgserver::Guest,
+    guest: &tghost::Guest,
     side: &str,
 ) {
     let them = guest.client;
@@ -1492,13 +1492,13 @@ fn offers(
             "Accept",
             "accept",
             "Accept offer to swap slots",
-            tgserver::Choice::Answer(them, true),
+            tghost::Choice::Answer(them, true),
         ));
         buttons.push((
             "Reject",
             "reject",
             "Reject offer to swap slots",
-            tgserver::Choice::Answer(them, false),
+            tghost::Choice::Answer(them, false),
         ));
     }
     buttons.push(match staging.offers.contains(&(me, them)) {
@@ -1506,13 +1506,13 @@ fn offers(
             "Cancel",
             "cancel",
             "Cancel offer to swap slots",
-            tgserver::Choice::Offer(them, false),
+            tghost::Choice::Offer(them, false),
         ),
         false => (
             "Swap",
             "offer",
             "Offer to swap slots with player",
-            tgserver::Choice::Offer(them, true),
+            tghost::Choice::Offer(them, true),
         ),
     });
     for (words, name, hint, choice) in buttons {
@@ -1965,7 +1965,7 @@ mod tests {
         // The lobby offers the person's side none.
         let chosen = computer_handicaps(&players, Some(12), &chosen);
         assert_eq!(chosen, BTreeMap::from([(10, hard.clone())]));
-        let given: HashMap<u32, Id> = (tgserver::side_handicaps(&players, &chosen, &handicaps.all)
+        let given: HashMap<u32, Id> = (tghost::side_handicaps(&players, &chosen, &handicaps.all)
             .into_iter())
         .filter_map(|(p, h)| Some((p, h.property?)))
         .collect();
@@ -2018,7 +2018,7 @@ mod tests {
         // machine's on 11, and 13 open.
         let lobby = Lobby {
             theirs: BTreeMap::from([(11, "Bob".into())]),
-            slots: tgserver::Slots {
+            slots: tghost::Slots {
                 open: [13].into(),
                 ..Default::default()
             },
@@ -2077,7 +2077,7 @@ mod tests {
             person: Some(12),
             others: Vec::new(),
             theirs: BTreeMap::new(),
-            slots: tgserver::Slots::default(),
+            slots: tghost::Slots::default(),
             rules: Default::default(),
             open: Open::Nothing,
         }
@@ -2086,7 +2086,7 @@ mod tests {
     #[test]
     fn launch_lists_every_side_the_computer_plays_with_its_chosen_profile() {
         let lobby = Lobby {
-            slots: tgserver::Slots {
+            slots: tghost::Slots {
                 computers: BTreeMap::from([
                     (10, Id::from("konev_sai")),
                     (12, Id::from("chuikov_sai")),

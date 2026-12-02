@@ -229,13 +229,14 @@ pub struct Bundle {
     pub tick: bool,
 }
 
-pub(crate) fn encode(message: &impl Serialize) -> Vec<u8> {
+/// `message` as the bytes that cross a link.
+pub fn encode(message: &impl Serialize) -> Vec<u8> {
     // Writing to memory, which nothing a message holds can fail at.
     postcard::to_stdvec(message).expect("a message encodes")
 }
 
 /// The message `bytes` are, if they're all of one.
-pub(crate) fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Option<T> {
+pub fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Option<T> {
     match postcard::take_from_bytes(bytes) {
         Ok((message, [])) => Some(message),
         _ => None,

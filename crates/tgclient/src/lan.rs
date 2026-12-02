@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
-use tgserver::lan::{Advert, Advertiser, Found, Search};
-use tgserver::{Entry, Lobby, NotJoined, Refusal, Staging};
+use tghost::{Entry, Lobby, NotJoined, Refusal, Staging};
+use tgnet::lan::{Advert, Advertiser, Found, Search};
 
 use crate::fields::{Entered, Field, field};
 use crate::messages::filled;
@@ -338,7 +338,7 @@ struct Joining {
 }
 
 enum Step {
-    Connecting(JoinHandle<Result<tgserver::quic::Remote, String>>),
+    Connecting(JoinHandle<Result<tgnet::quic::Remote, String>>),
     Asking(Line),
     /// Taken, to move it on.
     Between,
@@ -349,7 +349,7 @@ enum Step {
 /// answer to searches.
 #[derive(Resource)]
 pub(crate) struct Hosting {
-    listener: tgserver::quic::Listener,
+    listener: tgnet::quic::Listener,
     pub(crate) lobby: Option<Lobby<Line>>,
     advertiser: Option<Advertiser>,
     port: u16,
@@ -398,7 +398,7 @@ pub(crate) struct Staged {
 
 impl Staged {
     /// Asks the host for `choice`.
-    pub(crate) fn choose(&mut self, choice: tgserver::Choice) {
+    pub(crate) fn choose(&mut self, choice: tghost::Choice) {
         // A host that's gone is found so as the lobby next hears from it.
         let _ = self.entry.choose(choice);
     }
@@ -1150,7 +1150,7 @@ fn start_join(
         "lan.joining.cancel",
         cancel_join,
     );
-    let thread = std::thread::spawn(move || tgserver::quic::connect(at));
+    let thread = std::thread::spawn(move || tgnet::quic::connect(at));
     commands.insert_resource(Joining {
         name,
         at,
@@ -1203,7 +1203,7 @@ fn join(
             Ok(Ok(mut link)) => {
                 let password = joining.password.clone();
                 let (name, install) = (nickname.0.clone(), data.0.install());
-                match tgserver::enter_lobby(&mut link, name, password, install) {
+                match tghost::enter_lobby(&mut link, name, password, install) {
                     Ok(()) => joining.step = Step::Asking(Box::new(link)),
                     Err(_) => fail(&mut commands, &joining, words.connect_failed.clone()),
                 }
@@ -1603,10 +1603,10 @@ fn change_settings(
     };
     let password = typed(&fields, FieldOf::Password);
     for choice in [
-        tgserver::Choice::GameName(typed(&fields, FieldOf::Name)),
-        tgserver::Choice::Password(password.clone()),
-        tgserver::Choice::Most(choosing.most),
-        tgserver::Choice::Observers(choosing.observers),
+        tghost::Choice::GameName(typed(&fields, FieldOf::Name)),
+        tghost::Choice::Password(password.clone()),
+        tghost::Choice::Most(choosing.most),
+        tghost::Choice::Observers(choosing.observers),
     ] {
         staged.choose(choice);
     }
@@ -1652,16 +1652,16 @@ fn create(
         observers: made.observers,
         map,
         preset,
-        slots: tgserver::Slots::left_open(&sides),
+        slots: tghost::Slots::left_open(&sides),
         sides,
         ..default()
     };
     let mut lobby: Lobby<Line> = Lobby::new(staging, made.password.clone());
-    lobby.name_by(tgserver::Naming::of(&data.0.strings(), &Default::default()));
+    lobby.name_by(tghost::Naming::of(&data.0.strings(), &Default::default()));
     let install = data.0.install();
     let version = install.version.clone();
     lobby.installed(install);
-    let (ours, theirs) = tgserver::pair();
+    let (ours, theirs) = tghost::pair();
     if lobby
         .admit(Box::new(ours) as Line, &nickname.0, "")
         .is_err()
@@ -1694,10 +1694,10 @@ fn create(
 }
 
 /// Listens for joins on the first free port from [`PORT`].
-fn listen() -> Option<(tgserver::quic::Listener, u16)> {
+fn listen() -> Option<(tgnet::quic::Listener, u16)> {
     (PORT..PORT + PORTS_TRIED).find_map(|port| {
         let at = SocketAddr::from(([0, 0, 0, 0], port));
-        tgserver::quic::listen(at).ok().map(|l| (l, port))
+        tgnet::quic::listen(at).ok().map(|l| (l, port))
     })
 }
 
@@ -1714,7 +1714,7 @@ fn advert(hosting: &Hosting, staging: &Staging) -> Advert {
         most: staging.most as u32,
         locked: staging.locked,
         map: staging.map.clone(),
-        protocol: tgserver::protocol::PROTOCOL,
+        protocol: tghost::protocol::PROTOCOL,
         version: hosting.version.clone(),
         playing: false,
         port: hosting.port,
@@ -1737,7 +1737,7 @@ fn host(mut hosting: ResMut<Hosting>, data: Res<Data>, sim: Option<Res<crate::Si
         let mut link: Line = Box::new(link);
         match hosting.lobby.as_mut() {
             Some(lobby) => lobby.greet(link),
-            None => tgserver::refuse(&mut link, Refusal::Begun),
+            None => tghost::refuse(&mut link, Refusal::Begun),
         }
     }
     if let Some(lobby) = hosting.lobby.as_mut() {
@@ -1844,7 +1844,7 @@ mod tests {
                 most: 8,
                 locked: false,
                 map: "(2v2)Berlin".into(),
-                protocol: tgserver::protocol::PROTOCOL,
+                protocol: tghost::protocol::PROTOCOL,
                 version: "1.0".into(),
                 playing: false,
                 port,
