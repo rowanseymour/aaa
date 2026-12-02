@@ -88,6 +88,12 @@ impl World {
             if guard.of.is_some_and(|of| self.left(of)) {
                 self.call_off(r);
                 self.organizations[r].guard = None;
+                // On its way to the post or not, it rests where it is.
+                if self.organizations[r].engaged.is_empty() && self.underway(r) {
+                    let (here, facing) = (self.standing_point(r), self.organizations[r].facing);
+                    self.drop_route(r);
+                    self.send_now(r, here, facing);
+                }
                 continue;
             }
             if !self.organizations[r].engaged.is_empty() {
@@ -631,6 +637,20 @@ mod tests {
         assert_eq!(w.organizations[0].order, Order::Move);
         assert!(distance(w.units[0].position, w.centre(1)) < 2.0 + ARRIVAL_REACH);
         assert!(w.organizations[0].guarding());
+    }
+
+    #[test]
+    fn guards_stop_where_they_are_once_what_they_guard_is_gone() {
+        let mut w = escort();
+        run(&mut w, 0.5);
+        assert!(w.underway(0));
+        w.destroy(1);
+        w.tick();
+        assert_eq!(w.organizations[0].guard, None);
+        let at = w.units[0].position;
+        run(&mut w, 3.0);
+        assert!(within(w.units[0].position, at, 0.5), "{at:?}");
+        assert!(w.units[0].position[1] < 18.0 - ARRIVAL_REACH);
     }
 
     #[test]
