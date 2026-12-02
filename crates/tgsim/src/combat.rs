@@ -1114,7 +1114,7 @@ impl World {
     /// Where the area of `s`'s `weapon` is centred for a shot landing at
     /// `at`: round `s` where it stands for one centred on its user.
     fn impact(&self, s: Target, weapon: &Weapon, at: [f32; 2]) -> [f32; 2] {
-        match weapon.centred_on_user && weapon.area > 0.0 {
+        match centred_on_user(weapon) {
             true => self.position(s),
             false => at,
         }
@@ -1674,7 +1674,12 @@ impl World {
         };
         let mut reached = Vec::new();
         if weapon.area <= 0.0 {
-            if let Some(t) = t.filter(|&t| self.fighter(t).is_some()) {
+            // Centred on its user, it reaches only what's at the user.
+            let near = |t: Target, f: &Fighter| {
+                let edge = distance(at, self.position(t)) - bounding_radius(f.soft);
+                !centred_on_user(weapon) || edge <= 0.0
+            };
+            if let Some(t) = t.filter(|&t| self.fighter(t).is_some_and(|f| near(t, f))) {
                 reached.push((t, 1.0));
             }
         } else {
@@ -1722,7 +1727,14 @@ impl World {
     }
 }
 
+/// Whether `weapon`'s area is round its user rather than where it lands:
+/// only one that has an area or can be aimed at the ground can be.
+fn centred_on_user(weapon: &Weapon) -> bool {
+    weapon.centred_on_user && weapon.aims_at_ground()
+}
+
 /// How far apart two outlines are, edge to edge, each with whether it's a
+
 /// square; `None` where one stands on the other.
 fn gap_between(
     (from, from_square): (Obstacle, bool),
@@ -3230,6 +3242,28 @@ mod tests {
         w.strike(&charge, at, Some(t), (s, 1), false, &mut hits);
         let hit: Vec<Target> = hits.iter().map(|h| h.target).collect();
         assert_eq!(hit, [Target::Unit(2)]);
+    }
+
+    #[test]
+    fn a_ground_aimed_shot_centred_on_its_user_reaches_only_what_is_at_it() {
+        let mut charge = rifle(12.0, 50.0);
+        charge.target_location = true;
+        charge.centred_on_user = true;
+        let mut w = battle(&[1, 2], vec![soldier(vec![]), soldier(vec![])], at_war());
+        let (s, t) = (Target::Unit(0), Target::Unit(1));
+        let hit = |w: &World, charge: &Weapon| {
+            let mut hits = Vec::new();
+            let at = w.impact(s, charge, w.position(t));
+            w.strike(charge, at, Some(t), (s, 1), false, &mut hits);
+            hits.len()
+        };
+        assert_eq!(hit(&w, &charge), 0);
+        w.units[1].position = w.units[0].position;
+        assert_eq!(hit(&w, &charge), 1);
+        // Without an area or the ground to aim at, the flag does nothing.
+        w.units[1].position = [30.0, 10.0];
+        charge.target_location = false;
+        assert_eq!(hit(&w, &charge), 1);
     }
 
     #[test]
