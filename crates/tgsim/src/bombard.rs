@@ -460,7 +460,9 @@ impl World {
     }
 
     /// Whether the unit at `u` has a bombarding weapon for `b`'s target,
-    /// wherever it is: for a place, one it can turn to bear on it.
+    /// wherever it is: for a place, one that bears on it as the unit faces
+    /// now and has it outside its `min_range`. Out of range it can drive
+    /// closer, but it never backs off.
     fn unit_can_shell(&self, u: usize, b: Bombardment) -> bool {
         let s = Target::Unit(u);
         let shells = |can: &dyn Fn(&Weapon) -> bool| {
@@ -470,7 +472,7 @@ impl World {
             Some(Aimed::Thing(t)) => {
                 self.fighter(t).is_some() && shells(&|w| self.can_target(s, w, t))
             }
-            Some(Aimed::Ground(at)) => shells(&|w| w.aims_at_ground() && self.in_arc_at(s, w, at)),
+            Some(aimed @ Aimed::Ground(_)) => shells(&|w| self.bears(u, w, aimed)),
             None => false,
         }
     }
@@ -1092,6 +1094,23 @@ mod tests {
         run(&mut w, 1.5);
         assert!(w.organizations[0].bombard.is_none());
         assert!(!w.units[1].moving());
+    }
+
+    #[test]
+    fn shelling_a_place_ends_once_its_inside_every_least_range() {
+        // 20 off, beyond its reach of 15: too far still counts as able, as
+        // it can drive closer.
+        let mut w = shelling(vec![Weapon {
+            min_range: 10.0,
+            ..mortar(15.0)
+        }]);
+        w.apply(1, bombard(Shelled::Place([10.0, 30.0]))).unwrap();
+        run(&mut w, 1.5);
+        assert!(w.organizations[0].bombarding);
+        assert!(w.units[0].position[1] > 10.5);
+        w.units[0].position = [10.0, 25.0];
+        run(&mut w, 1.5);
+        assert!(w.organizations[0].bombard.is_none());
     }
 
     #[test]
