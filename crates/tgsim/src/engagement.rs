@@ -82,8 +82,9 @@ impl World {
     /// Whether the organization at `r` takes on enemies that come within
     /// its control range or that it runs into, not only what fires on it:
     /// never while routing; always while reforming, Exhausted, attacking,
-    /// chasing, engaged, bombarding or guarding; never while building or repairing; else as
-    /// its formation is.
+    /// chasing, engaged, bombarding or guarding; never while building or
+    /// repairing, on its way to the work included; else as its formation
+    /// is.
     pub fn aggressive(&self, r: usize) -> bool {
         let organization = &self.organizations[r];
         match organization.mind {
@@ -99,14 +100,15 @@ impl World {
             _ => false,
         };
         if attacking
+            || organization.chasing()
             || !organization.engaged.is_empty()
             || organization.bombard.is_some()
             || organization.guarding()
         {
             return true;
         }
-        let mending = organization.mending.is_some() && !self.underway(r);
-        !mending && organization.formations[organization.formation].aggressive
+        let working = organization.mending.is_some() || organization.build.is_some();
+        !working && organization.formations[organization.formation].aggressive
     }
 
     /// Has the organization at `r` give up or keep chasing what it pursues,
@@ -1432,6 +1434,25 @@ mod tests {
         w.organizations[1].order = Order::Move;
         w.organizations[1].mending = Some(Piece::Building(0));
         assert!(!w.aggressive(1));
+        // Walking to the work counts too, a building to put up included.
+        move_to(&mut w, 2, 1, [10.0, 38.0]);
+        w.plan_pending();
+        w.organizations[1].mending = Some(Piece::Building(0));
+        assert!(w.underway(1) && !w.aggressive(1));
+        w.organizations[1].mending = None;
+        assert!(w.aggressive(1));
+        w.organizations[1].build = Some(crate::Build {
+            template: "house".into(),
+            at: [10.0, 38.0],
+            facing: [0.0, 1.0],
+        });
+        assert!(!w.aggressive(1));
+        // Chasing after an enemy it was moved onto, always, its formation
+        // whatever it is.
+        w.organizations[0].mind = crate::Mind::Steady;
+        let r = &mut w.organizations[0];
+        (r.order, r.onto_enemy, r.chased) = (Order::Pursue(Piece::Organization(1)), true, Some(1));
+        assert!(w.aggressive(0));
     }
 
     #[test]
