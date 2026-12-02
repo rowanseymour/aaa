@@ -41,6 +41,20 @@ impl Flights {
     pub(crate) fn lies_fallen(&self, u: usize) -> bool {
         self.fallen.contains_key(&u) || matches!(self.falling.get(&u), Some(Some(_)))
     }
+
+    /// The model the unit at `u` is drawn as instead of its own, if it's
+    /// one: the aircraft it flies as, or what it falls or lies fallen on.
+    pub(crate) fn model_of(&self, sim: &tgsim::World, u: usize) -> Option<Entity> {
+        let planes = |by: &HashMap<usize, Option<Entity>>, of: &dyn Fn(usize) -> bool| {
+            by.iter().find(|&(&i, _)| of(i)).and_then(|(_, e)| *e)
+        };
+        let flying = |d: usize| sim.deliveries.get(d).is_some_and(|d| d.plane == Some(u));
+        let sortie = |s: usize| sim.sorties.get(s).is_some_and(|s| s.plane == Some(u));
+        (self.falling.get(&u).copied().flatten())
+            .or_else(|| self.fallen.get(&u).map(|&(e, _)| e))
+            .or_else(|| planes(&self.planes, &flying))
+            .or_else(|| planes(&self.sorties, &sortie))
+    }
 }
 
 /// Draws each aircraft where it flies, until it leaves the map, and each
@@ -299,4 +313,25 @@ fn falling_height(ground: &tgmap::Ground, descent: &Descent, base: f32, t: f32) 
     let lands = ground.stand_at(Footing::Ground, descent.lands());
     let let_go = base + descent.dropped_from();
     lands + (let_go - lands) * descent.left(t)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_unit_drawn_as_another_model_is_found_as_it() {
+        let sim = crate::orders::testing::fresh();
+        let mut world = World::new();
+        let [falling, fallen] = [(); 2].map(|_| world.spawn_empty().id());
+        let mut flights = Flights::default();
+        assert_eq!(flights.model_of(&sim, 0), None);
+        flights.falling.insert(0, Some(falling));
+        flights.fallen.insert(1, (fallen, 0.0));
+        assert_eq!(flights.model_of(&sim, 0), Some(falling));
+        assert_eq!(flights.model_of(&sim, 1), Some(fallen));
+        // One with no model to fall as is drawn as its own.
+        flights.falling.insert(0, None);
+        assert_eq!(flights.model_of(&sim, 0), None);
+    }
 }
