@@ -90,17 +90,18 @@ impl World {
     }
 
     /// Whether the organization at `r` is a lone unit whose weapons, at
-    /// least one, are all bombarding ones, which leaves it no Attack. A
-    /// regiment keeps Attack whatever its members have.
+    /// least one, are all bombarding ones, which leaves it no Attack; its
+    /// defender's don't count. A regiment keeps Attack whatever its
+    /// members have.
     pub fn only_bombards(&self, r: usize) -> bool {
         if !self.lone(r) {
             return false;
         }
-        let fighters = self
+        let mut armed = self
             .survivors(r)
-            .filter_map(|u| self.units[u].fighter.as_ref());
-        let mut armed = fighters.filter(|f| !f.weapons.is_empty()).peekable();
-        armed.peek().is_some() && armed.all(|f| f.weapons.iter().all(|w| w.bombard))
+            .filter(|&u| self.wielded(u).next().is_some())
+            .peekable();
+        armed.peek().is_some() && armed.all(|u| self.wielded(u).all(|w| w.bombard))
     }
 
     /// What the unit at `u` shells for `b`: of an organization, whichever

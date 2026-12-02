@@ -396,6 +396,12 @@ impl World {
         self.any_fighter(t).map_or(&[], |f| &f.weapons)
     }
 
+    /// The unit at `u`'s weapons that it and its regiment decide about:
+    /// all but its defender's, which fire only on their own.
+    pub(crate) fn wielded(&self, u: usize) -> impl Iterator<Item = &Weapon> {
+        (self.weapons(Target::Unit(u)).iter()).filter(|w| !w.defends)
+    }
+
     /// The main damage of `t`'s weapon `i` as it stands now, with what
     /// `t`'s properties add to each hit, and the weapon's own.
     pub fn attack(&self, t: Target, i: usize) -> Option<(f32, f32)> {
@@ -3140,6 +3146,64 @@ mod tests {
         run(&mut w, 3.0);
         assert!(!w.units[0].defender.as_ref().unwrap().awake);
         assert_eq!((w.units[0].shot, w.units[1].health), (None, 100.0));
+    }
+
+    #[test]
+    fn a_regiment_engages_nothing_its_defenders_weapons_alone_are_for() {
+        // `combat#unit-defender-guns-apart`: neither what comes into its
+        // zone nor what hits it.
+        let mut w = battleship(|_| true, &[[10.0, 20.0]]);
+        w.organizations[0].formations[0].aggressive = true;
+        run(&mut w, 1.0);
+        assert!(w.organizations[0].engaged.is_empty());
+        w.units[1].fighter = Some(soldier(vec![rifle(20.0, 10.0)]));
+        w.units[1].fired_ago = vec![f32::INFINITY];
+        run(&mut w, 2.0);
+        assert!(w.units[0].health < 100.0);
+        assert!(w.organizations[0].engaged.is_empty());
+    }
+
+    #[test]
+    fn a_regiment_engages_nothing_it_runs_into_with_its_defenders_weapons_alone() {
+        // `combat#unit-defender-guns-apart`: with no zone to come into.
+        let mut w = battleship(|_| true, &[[10.0, 12.0]]);
+        w.organizations[0].formations[0].aggressive = true;
+        w.organizations[0].control_range = 0.0;
+        w.order_move(2, 0, [10.0, 30.0], None).unwrap();
+        w.plan_pending();
+        run_until(&mut w, 5.0, |w| w.units[0].position[1] > 12.0);
+        assert!(w.units[0].position[1] > 12.0);
+        assert!(w.organizations[0].engaged.is_empty());
+    }
+
+    #[test]
+    fn attack_orders_go_by_the_weapons_a_unit_uses_itself() {
+        // `combat#unit-defender-guns-apart`: an enemy only the guns are
+        // for can't be attacked, by the regiment or its unit alone.
+        let mut w = battleship(|_| true, &[[10.0, 20.0]]);
+        assert_eq!(
+            w.order_pursue(2, 0, Piece::Organization(1), None),
+            Err(crate::Refused::Unable)
+        );
+        assert!(!w.attack_alone(0, Target::Unit(1)));
+        // Yet it's armed for what ranks it as a target.
+        assert_eq!(w.defended_rank(Target::Unit(0)), 2);
+    }
+
+    #[test]
+    fn a_lone_unit_whose_own_weapons_all_bombard_has_no_attack() {
+        // `combat#unit-defender-guns-apart`: a battleship's guns give it
+        // none.
+        let w = battleship(|_| true, &[]);
+        let mut ship = w.units[0].fighter.clone().unwrap();
+        ship.weapons.insert(0, mortar(40.0));
+        let mut m = member(2, [10.0, 10.0], 2.0);
+        m.fighter = Some(ship);
+        let organizations = [organization(1, "soldier", 2, m)];
+        let water = tgmap::Pathing::uniform(40, tgmap::Domain::Naval);
+        let w = World::from_organizations(at_war(), water, &organizations);
+        assert!(w.lone(0));
+        assert!(w.only_bombards(0));
     }
 
     #[test]

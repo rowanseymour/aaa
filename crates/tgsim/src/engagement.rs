@@ -187,13 +187,14 @@ impl World {
             if !unit.alive() || !unit.moving() || !self.aggressive(r) || self.lone(r) {
                 continue;
             }
-            let weapons = self.weapons(Target::Unit(u));
             let met = self.units.iter().enumerate().find(|&(v, other)| {
                 v != u
                     && other.alive()
                     && within(unit.position, other.position, CONTACT)
                     && self.hostile(unit.organization, Piece::Organization(other.organization))
-                    && weapons.iter().any(|w| self.bears_on(u, w, Target::Unit(v)))
+                    && self
+                        .wielded(u)
+                        .any(|w| self.bears_on(u, w, Target::Unit(v)))
             });
             if let Some((v, other)) = met {
                 meetings.push((unit.organization, Piece::Organization(other.organization)));
@@ -576,8 +577,7 @@ impl World {
 
     /// Whether any of the organization at `r`'s members has a weapon for `t`.
     fn fires_on(&self, r: usize, t: Target) -> bool {
-        (self.survivors(r))
-            .any(|u| (self.weapons(Target::Unit(u)).iter()).any(|w| self.bears_on(u, w, t)))
+        (self.survivors(r)).any(|u| self.wielded(u).any(|w| self.bears_on(u, w, t)))
     }
 
     /// Whether the organization at `r` can engage `enemy`: something of it
