@@ -22,3 +22,8 @@ serde = { version = "1", features = ["derive"] }
 toml = "1"
 directories = "6"
 ttf-parser = "0.25"
+
+[dev-dependencies]
+# The spatial audio Bevy plays placed sounds through, to check which
+# speaker each leans to.
+rodio = { version = "0.22", default-features = false }

@@ -710,6 +710,10 @@ pub struct Pending {
     /// turn to it once there.
     pub facing: [f32; 2],
     pub ordered: bool,
+    /// The tick the move it carries on from set off, for one that keeps
+    /// that move's time before it may give up; else that time runs from
+    /// when it's planned.
+    pub since: Option<u64>,
 }
 
 /// The leg of its path a unit is driving, to its next waypoint.
@@ -1897,7 +1901,8 @@ digest!(Organization {
 digest!(Pending {
     to,
     facing,
-    ordered
+    ordered,
+    since
 });
 
 digest!(Guard {

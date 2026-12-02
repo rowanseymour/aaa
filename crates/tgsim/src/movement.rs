@@ -548,6 +548,7 @@ impl World {
                 to,
                 facing,
                 ordered,
+                since: None,
             });
             return;
         }
@@ -560,6 +561,36 @@ impl World {
     pub(crate) fn send_now(&mut self, organization: usize, target: [f32; 2], facing: [f32; 2]) {
         if !self.flown(organization) {
             self.start_off(organization, target, facing, true);
+        }
+    }
+
+    /// Plans the move `p` the organization at `r` was given while standing.
+    fn plan_given(&mut self, r: usize, p: crate::Pending) {
+        self.start_off(r, p.to, p.facing, p.ordered);
+        if let Some(since) = p.since {
+            self.organizations[r].sent = since;
+        }
+    }
+
+    /// Has the organization at `r`'s move, planned or yet to be, keep the
+    /// time it has before it may give up from `since`, when the move it
+    /// carries on from set off; with none, from when it's planned.
+    pub(crate) fn keep_time(&mut self, r: usize, since: Option<u64>) {
+        let organization = &mut self.organizations[r];
+        match &mut organization.pending {
+            Some(p) => p.since = since,
+            None => organization.sent = since.unwrap_or(self.ticks),
+        }
+    }
+
+    /// When the organization at `r`'s move set off, as its time before it
+    /// may give up runs from; none for one yet to be planned that keeps no
+    /// earlier move's time.
+    pub(crate) fn set_off_at(&self, r: usize) -> Option<u64> {
+        let organization = &self.organizations[r];
+        match organization.pending {
+            Some(p) => p.since,
+            None => Some(organization.sent),
         }
     }
 
@@ -861,7 +892,7 @@ impl World {
                 continue;
             }
             if let Some(p) = self.organizations[r].pending {
-                self.start_off(r, p.to, p.facing, p.ordered);
+                self.plan_given(r, p);
                 continue;
             }
             if self.organizations[r].route_end.is_none() {
@@ -1942,7 +1973,7 @@ impl World {
     pub(crate) fn plan_pending(&mut self) {
         for r in 0..self.organizations.len() {
             if let Some(p) = self.organizations[r].pending {
-                self.start_off(r, p.to, p.facing, p.ordered);
+                self.plan_given(r, p);
             }
         }
     }
