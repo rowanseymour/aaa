@@ -4,8 +4,9 @@
 use std::collections::BTreeMap;
 use std::f32::consts::FRAC_PI_4;
 
+use tgdata::{Id, Shape};
 use tgmap::pathing::CELL_SIZE;
-use tgmap::{Id, Obstacle, Shape, Tile};
+use tgmap::{Obstacle, Tile};
 
 use crate::value::MULTIPLY_FLOOR;
 
@@ -442,8 +443,8 @@ impl World {
     pub fn fight_state(&self, r: usize) -> Option<&'static str> {
         let organization = &self.organizations[r];
         match organization.engaged.is_empty() {
-            false => Some(tgmap::ENGAGED),
-            true => organization.targeted.then_some(tgmap::TARGETED),
+            false => Some(tgdata::ENGAGED),
+            true => organization.targeted.then_some(tgdata::TARGETED),
         }
     }
 
@@ -1954,7 +1955,8 @@ mod tests {
 
     use crate::testing::*;
 
-    use tgmap::{Domain, Obstacle, Pathing, Shape, Tile};
+    use tgdata::Shape;
+    use tgmap::{Domain, Obstacle, Pathing, Tile};
 
     use crate::{
         ARRIVAL_REACH, Command, EXACT_REACH, Sides, Unit, World, distance, heading, path, within,
@@ -1997,9 +1999,9 @@ mod tests {
     #[test]
     fn units_start_as_hurt_as_the_map_has_them() {
         let mut m = member(2, [10.0, 10.0], 2.0);
-        m.fighter = Some(tgmap::Fighter {
+        m.fighter = Some(tgdata::Fighter {
             health: 200.0,
-            ..tgmap::Fighter::default()
+            ..tgdata::Fighter::default()
         });
         m.health = 0.25;
         let mut organization = organization(2, "soldier", 7, m);
@@ -2013,8 +2015,8 @@ mod tests {
         assert_eq!(w.units[0].health, 50.0);
     }
 
-    fn speeding(amount: f32) -> tgmap::CombatEffect {
-        tgmap::CombatEffect {
+    fn speeding(amount: f32) -> tgdata::CombatEffect {
+        tgdata::CombatEffect {
             speed: amount,
             ..Default::default()
         }
@@ -2036,10 +2038,10 @@ mod tests {
         // the other's.
         w.rules
             .combat_effects
-            .insert(tgmap::ENGAGED.into(), speeding(0.25));
+            .insert(tgdata::ENGAGED.into(), speeding(0.25));
         w.rules
             .combat_effects
-            .insert(tgmap::TARGETED.into(), speeding(-0.1));
+            .insert(tgdata::TARGETED.into(), speeding(-0.1));
         w.organizations[1]
             .engaged
             .push(crate::Piece::Organization(0));
@@ -2070,7 +2072,7 @@ mod tests {
         engines.requires = vec!["tank".into()];
         w.rules.combat_effects.insert("engines".into(), engines);
         w.rules.kinds.insert("tank".into(), kind(&["tank"]));
-        w.grant(1, tgmap::Id::from("engines"));
+        w.grant(1, tgdata::Id::from("engines"));
         assert_eq!(w.regiment_speed(0), 2.0);
         // Once the slowest is gone the rest go at their own.
         w.units[0].die(0);
@@ -2124,7 +2126,7 @@ mod tests {
     #[test]
     fn units_turn_faster_as_their_top_speed_rises() {
         let mut w = vehicle(0.0, 1.0, None);
-        let faster = tgmap::CombatEffect {
+        let faster = tgdata::CombatEffect {
             speed: 1.0,
             ..Default::default()
         };
@@ -2788,7 +2790,7 @@ mod tests {
             vec![soldier(Vec::new()), soldier(Vec::new())],
             at_war(),
         );
-        (w.rules.combat_effects).insert(tgmap::TARGETED.into(), speeding(-0.1));
+        (w.rules.combat_effects).insert(tgdata::TARGETED.into(), speeding(-0.1));
         while w.ticks % crate::SECOND != 1 {
             w.tick();
         }

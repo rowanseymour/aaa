@@ -872,7 +872,7 @@ impl World {
         let given = self.shared_formation(organizations).and_then(|id| {
             self.rules
                 .group_formations
-                .get(&tgmap::Id::from(id.as_str()))
+                .get(&tgdata::Id::from(id.as_str()))
         });
         let centre = self.group_centre(organizations);
         let standing = |r: usize| {

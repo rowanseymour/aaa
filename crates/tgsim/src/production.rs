@@ -115,7 +115,7 @@ impl World {
     /// 240° clockwise, each ring as far out as the building's radius and
     /// the unit's together. Each comes with the way the unit would face
     /// there: the building's at its position, away from it on the rings.
-    fn lone_spots(&self, b: usize, shape: Option<tgmap::Shape>) -> Vec<([f32; 2], [f32; 2])> {
+    fn lone_spots(&self, b: usize, shape: Option<tgdata::Shape>) -> Vec<([f32; 2], [f32; 2])> {
         let building = &self.buildings[b];
         let (at, facing) = (building.position, building.facing);
         let reach = building.radius() + shape.map_or(0.0, bounding_radius);
@@ -260,7 +260,7 @@ mod tests {
 
     use crate::testing::*;
 
-    use tgmap::{Id, Requires};
+    use tgdata::{Id, Requires};
 
     use crate::{Command, Notice, Refused, State, World};
 
@@ -327,8 +327,8 @@ mod tests {
         w.scenery.push(tgmap::Obstacle {
             position: [20.0, 20.0],
             facing: [0.0, -1.0],
-            shape: tgmap::Shape::Circle { radius: 12.0 },
-            soft: tgmap::Shape::Circle { radius: 12.0 },
+            shape: tgdata::Shape::Circle { radius: 12.0 },
+            soft: tgdata::Shape::Circle { radius: 12.0 },
         });
     }
 

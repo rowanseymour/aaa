@@ -2,10 +2,8 @@
 
 use std::collections::HashMap;
 
-use tgmap::{
-    DeployPoints, Domain, Fighter, Id, Obstacle, Packs, Pathing, Shape, SupplyEffect, Unpacks,
-    Weapon,
-};
+use tgdata::{DeployPoints, Fighter, Id, Shape, SupplyEffect, Weapon};
+use tgmap::{Domain, Obstacle, Packs, Pathing, Unpacks};
 
 use crate::{Command, Notice, Player, Relation, Sides, TICK, World, distance};
 
@@ -29,10 +27,10 @@ pub(crate) fn member(id: u32, position: [f32; 2], speed: f32) -> tgmap::Member {
 
 /// The animations a template plays: its own set alone, dying one of
 /// `deaths`.
-pub fn plays(deaths: Vec<tgmap::Death>) -> Vec<tgmap::AnimationSet> {
-    vec![tgmap::AnimationSet {
+pub fn plays(deaths: Vec<tgdata::Death>) -> Vec<tgdata::AnimationSet> {
+    vec![tgdata::AnimationSet {
         deaths,
-        ..tgmap::AnimationSet::default()
+        ..tgdata::AnimationSet::default()
     }]
 }
 
@@ -139,7 +137,7 @@ pub(crate) fn vehicle(acceleration: f32, turn_rate: f32, trailer: Option<tgmap::
 }
 
 /// The main damage `weapon` does.
-pub(crate) fn main_damage(weapon: &Weapon) -> tgmap::Damage {
+pub(crate) fn main_damage(weapon: &Weapon) -> tgdata::Damage {
     weapon
         .main_damage()
         .next()
@@ -161,11 +159,11 @@ pub(crate) fn rifle(range: f32, amount: f32) -> Weapon {
         edge_damage: 1.0,
         volley_area: 0.0,
         target_location: false,
-        targets: tgmap::Targets {
+        targets: tgdata::Targets {
             required: vec![Id::from("enemy")],
             excluded: vec![Id::from("tank")],
         },
-        hits: vec![tgmap::WeaponHit::main(tgmap::Damage {
+        hits: vec![tgdata::WeaponHit::main(tgdata::Damage {
             kind: Id::from("gunfire"),
             amount,
         })],
@@ -281,8 +279,8 @@ pub(crate) fn skirmish() -> World {
 }
 
 /// A bombarding weapon reaching `range`, hitting round where it lands.
-pub(crate) fn mortar(range: f32) -> tgmap::Weapon {
-    tgmap::Weapon {
+pub(crate) fn mortar(range: f32) -> tgdata::Weapon {
+    tgdata::Weapon {
         bombard: true,
         area: 2.0,
         ..rifle(range, 10.0)
@@ -548,8 +546,8 @@ pub(crate) fn group(orders: Vec<Command>) -> Command {
 }
 
 /// A plane like the game's, flying in what it's given for.
-pub(crate) fn airlift() -> tgmap::Airlift {
-    tgmap::Airlift {
+pub(crate) fn airlift() -> tgdata::Airlift {
+    tgdata::Airlift {
         transport: "plane".into(),
         speed: 7.0,
         turn_radius: 18.0,
@@ -570,8 +568,8 @@ pub(crate) fn packs() -> Packs {
     }
 }
 
-pub(crate) fn amounts(of: &[(&str, f32)]) -> tgmap::Amounts {
-    let mut a = tgmap::Amounts::default();
+pub(crate) fn amounts(of: &[(&str, f32)]) -> tgdata::Amounts {
+    let mut a = tgdata::Amounts::default();
     for &(kind, amount) in of {
         a.set(kind, amount);
     }
@@ -580,8 +578,8 @@ pub(crate) fn amounts(of: &[(&str, f32)]) -> tgmap::Amounts {
 
 /// AA's resources: money bought with, ammo and oil kept up, and the
 /// organization and building limits.
-pub(crate) fn aa_resources() -> Vec<tgmap::ResourceKind> {
-    use tgmap::ResourceKind as R;
+pub(crate) fn aa_resources() -> Vec<tgdata::ResourceKind> {
+    use tgdata::ResourceKind as R;
     let free = || amounts(&[("money", 0.0)]);
     vec![
         R::stockpiled("money"),
@@ -600,7 +598,7 @@ pub(crate) fn aa_resources() -> Vec<tgmap::ResourceKind> {
 /// holding 500.
 pub(crate) fn economy() -> World {
     let mut w = headquarters();
-    let economy = |cost, production, upkeep| tgmap::Economy {
+    let economy = |cost, production, upkeep| tgdata::Economy {
         cost: amounts(cost),
         production: amounts(production),
         upkeep: amounts(upkeep),
@@ -640,7 +638,7 @@ pub(crate) fn economy() -> World {
             &[("building_limit_consumed", 1.0)],
         ),
     );
-    w.rules.economy = tgmap::EconomyRules {
+    w.rules.economy = tgdata::EconomyRules {
         resources: aa_resources(),
         limited_max: 20.0,
         stockpile_max: 99999.0,
@@ -668,7 +666,7 @@ pub(crate) fn raised_company(w: &mut World, owner: u32) -> tgmap::Organization {
     organization.unpacks = None;
     organization.primary = None;
     organization.formations[0].offsets = vec![[0.0, 0.0]; 3];
-    let economy = |upkeep| tgmap::Economy {
+    let economy = |upkeep| tgdata::Economy {
         upkeep: amounts(upkeep),
         ..Default::default()
     };
@@ -682,16 +680,16 @@ pub(crate) fn raised_company(w: &mut World, owner: u32) -> tgmap::Organization {
     organization
 }
 
-pub(crate) fn supply(range: f32, relay: bool, stockpile_max: f32) -> tgmap::Supply {
-    tgmap::Supply {
+pub(crate) fn supply(range: f32, relay: bool, stockpile_max: f32) -> tgdata::Supply {
+    tgdata::Supply {
         range,
         relay,
         stockpile_max,
     }
 }
 
-pub(crate) fn logistics(attachments: Option<u32>) -> tgmap::Logistics {
-    tgmap::Logistics {
+pub(crate) fn logistics(attachments: Option<u32>) -> tgdata::Logistics {
+    tgdata::Logistics {
         supply_used: attachments.is_none(),
         detached: false,
         shortfall_damage: 0.01,
@@ -753,10 +751,10 @@ pub(crate) fn effect(range: f32, resupply: f32, supplied: bool, requires: &[&str
     }
 }
 
-pub(crate) fn kind(properties: &[&str]) -> tgmap::Kind {
-    tgmap::Kind {
+pub(crate) fn kind(properties: &[&str]) -> tgdata::Kind {
+    tgdata::Kind {
         properties: properties.iter().map(|&p| Id::from(p)).collect(),
-        ..tgmap::Kind::default()
+        ..tgdata::Kind::default()
     }
 }
 
@@ -770,11 +768,11 @@ pub(crate) fn rate(w: &mut World, template: &str, damage: f32) {
         speed: 2.0,
         health: 100.0,
     };
-    let profile = tgmap::CombatProfile {
+    let profile = tgdata::CombatProfile {
         health: 100.0,
         defense: 0.0,
         speed: Some(2.0),
-        abilities: vec![tgmap::CombatAbility {
+        abilities: vec![tgdata::CombatAbility {
             damage,
             range: 12.0,
             area: 0.0,
@@ -795,7 +793,7 @@ pub(crate) fn struck(by: u32, from: Option<crate::Target>, at: u64) -> crate::St
         from,
         by,
         at,
-        filter: tgmap::ANY_DAMAGE,
+        filter: tgdata::ANY_DAMAGE,
         damage: 1.0,
     }
 }

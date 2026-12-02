@@ -2,7 +2,7 @@
 //! special operations; and the experience its organizations earn, and the
 //! levels it raises them to.
 
-use tgmap::{CombatEffect, Id, Operation};
+use tgdata::{CombatEffect, Id, Operation};
 
 use crate::supply::on_beat;
 use crate::value::MULTIPLY_FLOOR;
@@ -209,7 +209,7 @@ enum Feat {
 impl World {
     /// The levels the organization at `r` can earn, if it earns
     /// experience at all.
-    fn levels(&self, r: usize) -> Option<&[tgmap::Level]> {
+    fn levels(&self, r: usize) -> Option<&[tgdata::Level]> {
         let template = &self.organizations[r].template;
         let levels = self.rules.experience_levels.get(template)?;
         Some(&levels.levels)
@@ -334,7 +334,7 @@ impl World {
     }
 
     /// The level `experience` reaches among `levels`.
-    fn level_for(levels: &[tgmap::Level], experience: f32) -> usize {
+    fn level_for(levels: &[tgdata::Level], experience: f32) -> usize {
         let reached = levels.iter().take_while(|l| l.required <= experience);
         reached.count().saturating_sub(1)
     }
@@ -608,8 +608,8 @@ mod tests {
     /// seconds to recharge, and an operation the match can't carry out.
     fn operating(experience: f32) -> World {
         let mut w = world();
-        let resupply = tgmap::Operation::Enchant(tgmap::Enchantment {
-            targets: tgmap::Targets::default(),
+        let resupply = tgdata::Operation::Enchant(tgdata::Enchantment {
+            targets: tgdata::Targets::default(),
             area: 15.0,
             max_targets: 4,
             property: Id::from("property_resupply"),
@@ -706,7 +706,7 @@ mod tests {
     #[test]
     fn radar_scan_lifts_the_minimap_fog_until_the_look_after_its_time() {
         let mut w = world();
-        let reveal = tgmap::Operation::Reveal { seconds: 10.0 };
+        let reveal = tgdata::Operation::Reveal { seconds: 10.0 };
         w.rules.operations.insert(Id::from("radar_scan"), reveal);
         let ops = vec![SpecialOp::new(Id::from("radar_scan"), 0.0, 300.0)];
         w.lead(1, 0.0, None, ops);
@@ -726,7 +726,7 @@ mod tests {
 pub(crate) mod regiment_tests {
     use super::*;
     use crate::testing::*;
-    use tgmap::{Level, Levels, MoraleEffect};
+    use tgdata::{Level, Levels, MoraleEffect};
 
     /// Player 1's and player 2's riflemen 10 apart, in each other's range
     /// and too weak to kill each other for a long while, each in a squad
@@ -1122,7 +1122,7 @@ pub(crate) mod regiment_tests {
             let weapon = &mut unit.fighter.as_mut().unwrap().weapons[0];
             let mut d = crate::testing::main_damage(weapon);
             d.amount = 0.0;
-            weapon.hits = vec![tgmap::WeaponHit::main(d)];
+            weapon.hits = vec![tgdata::WeaponHit::main(d)];
         }
         run(&mut w, 1.0);
         assert!(!w.organizations[0].engaged.is_empty());

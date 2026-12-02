@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use tgmap::Id;
+use tgdata::Id;
 
 use crate::targets::Thing;
 use crate::{Piece, World, ticks_in};

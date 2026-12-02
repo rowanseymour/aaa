@@ -4,7 +4,8 @@
 
 use std::collections::HashMap;
 
-use tgmap::{Id, Relation};
+use tgdata::Id;
+use tgmap::Relation;
 
 use crate::{Piece, State, Target, World};
 

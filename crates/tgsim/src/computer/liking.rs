@@ -1,8 +1,8 @@
 //! How much a computer player's mood likes things: their worth, its
 //! `[ActorPriority]` for them and goals' preferences for units.
 
-use tgmap::Id;
-use tgmap::sai::{ActorPreference, ActorPriority, Ego};
+use tgdata::Id;
+use tgdata::sai::{ActorPreference, ActorPriority, Ego};
 
 use super::picture::Picture;
 use crate::{Piece, World};

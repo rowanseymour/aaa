@@ -113,7 +113,8 @@ mod tests {
 
     use crate::testing::*;
 
-    use tgmap::{Domain, Id, Tile};
+    use tgdata::Id;
+    use tgmap::{Domain, Tile};
 
     use crate::{Command, Notice, Piece, Refused, State, World};
 

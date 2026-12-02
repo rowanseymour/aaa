@@ -3,7 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use tgmap::{FogSetting, Id, Relation, Tile};
+use tgdata::{FogSetting, Id};
+use tgmap::{Relation, Tile};
 
 use crate::{Piece, State, World, distance};
 
@@ -249,7 +250,7 @@ impl World {
             .unwrap_or(Seen::Unexplored)
     }
 
-    fn sight_of(&self, template: &Id) -> Option<&tgmap::Sight> {
+    fn sight_of(&self, template: &Id) -> Option<&tgdata::Sight> {
         self.rules.sights.get(template)
     }
 
@@ -428,20 +429,21 @@ mod tests {
     use super::*;
     use crate::testing::*;
 
-    use tgmap::{Domain, Fighter, Pathing};
+    use tgdata::Fighter;
+    use tgmap::{Domain, Pathing};
 
     /// Two unarmed soldiers, [`sighted`] 6 round and 3 remotely.
-    fn pair(fog: tgmap::FogSetting) -> World {
+    fn pair(fog: tgdata::FogSetting) -> World {
         sighted(vec![soldier(vec![]), soldier(vec![])], 6.0, 3.0, fog)
     }
 
     /// Players 1 and 2 at war, as `battle` has them, seeing `range` round
     /// themselves and showing those fighting them `remote` round them.
-    fn sighted(fighters: Vec<Fighter>, range: f32, remote: f32, fog: tgmap::FogSetting) -> World {
+    fn sighted(fighters: Vec<Fighter>, range: f32, remote: f32, fog: tgdata::FogSetting) -> World {
         let mut w = battle(&[1, 2], fighters, at_war());
         w.rules
             .sights
-            .insert(Id::from("squad"), tgmap::Sight { range, remote });
+            .insert(Id::from("squad"), tgdata::Sight { range, remote });
         w.set_fog(fog);
         w
     }
@@ -462,7 +464,7 @@ mod tests {
 
     #[test]
     fn sides_and_their_allies_see_round_their_things_and_remember_it() {
-        let mut w = pair(tgmap::FogSetting::Full);
+        let mut w = pair(tgdata::FogSetting::Full);
         put(&mut w, 1, [70.0, 70.0]);
         w.tick();
         // Tile centres within 6.5 of the centre of the tile under it.
@@ -486,10 +488,10 @@ mod tests {
 
     #[test]
     fn the_setting_decides_what_starts_explored_or_is_never_hidden() {
-        let w = pair(tgmap::FogSetting::Explored);
+        let w = pair(tgdata::FogSetting::Explored);
         assert_eq!(w.seen(1, [10.0, 10.0]), Seen::Visible);
         assert_eq!(w.seen(1, [70.0, 70.0]), Seen::Explored);
-        let w = pair(tgmap::FogSetting::None);
+        let w = pair(tgdata::FogSetting::None);
         assert_eq!(w.seen(2, [70.0, 70.0]), Seen::Visible);
         assert!(w.sees_unit(2, 0));
     }
@@ -505,7 +507,7 @@ mod tests {
             ],
             2.0,
             3.0,
-            tgmap::FogSetting::Full,
+            tgdata::FogSetting::Full,
         );
         assert!(!w.sees_unit(2, 0));
         w.tick();

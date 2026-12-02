@@ -3,7 +3,7 @@
 
 use bevy::image::CompressedImageFormatSupport;
 use bevy::prelude::*;
-use tgmap::Shape;
+use tgdata::Shape;
 use tgrender::MapObject;
 use tgrender::camera::RtsCamera;
 use tgrender::models::Footprint;

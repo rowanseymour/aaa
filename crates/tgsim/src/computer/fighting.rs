@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use tgmap::sai::Ego;
+use tgdata::sai::Ego;
 
 use super::flares::{Asks, Heeded, mend_on, strongest};
 use super::liking;
@@ -188,7 +188,7 @@ fn defend(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
 /// things there are worth.
 fn defend_priority(
     picture: &Picture,
-    d: &tgmap::sai::DefendPriority,
+    d: &tgdata::sai::DefendPriority,
     seen_units: &[bool],
     region: usize,
     worth: f32,
@@ -420,7 +420,7 @@ fn recover_order(planner: &mut Planner, picture: &Picture, r: usize) -> Option<C
 /// about.
 fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let world = picture.world;
-    if world.fog.setting == tgmap::FogSetting::None {
+    if world.fog.setting == tgdata::FogSetting::None {
         return Vec::new();
     }
     let kind = planner.ego().goal_engine.exploration.deep_goals.clone();

@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use tgmap::Id;
+use tgdata::Id;
 
 use crate::{NotYours, Notice, Refused, World};
 
@@ -140,7 +140,8 @@ impl World {
 pub(crate) mod tests {
     use crate::testing::*;
 
-    use tgmap::{Id, Obstacle, Requires, Shape};
+    use tgdata::{Id, Requires, Shape};
+    use tgmap::Obstacle;
 
     use crate::{Command, Notice, Refused, World, distance};
 
@@ -171,7 +172,7 @@ pub(crate) mod tests {
         ];
         company.primary = Some(2);
         company.formations[0].offsets = vec![[-1.5, 1.0], [1.5, 1.0], [0.0, 0.0]];
-        let economy = |cost, upkeep| tgmap::Economy {
+        let economy = |cost, upkeep| tgdata::Economy {
             cost: amounts(cost),
             upkeep: amounts(upkeep),
             ..Default::default()
@@ -183,7 +184,7 @@ pub(crate) mod tests {
         );
         let pikeman = economy(&[("money", 8.0)], &[]);
         rules.economies.insert(Id::from("pikeman"), pikeman);
-        let provides = tgmap::Economy {
+        let provides = tgdata::Economy {
             production: amounts(&[("unit_limit_provided", 2.0)]),
             ..Default::default()
         };
@@ -191,7 +192,7 @@ pub(crate) mod tests {
         for t in ["pikeman", "captain"] {
             rules.resupply_rates.insert(Id::from(t), 0.1);
         }
-        rules.economy = tgmap::EconomyRules {
+        rules.economy = tgdata::EconomyRules {
             resources: aa_resources(),
             limited_max: 20.0,
             stockpile_max: 99999.0,
@@ -379,7 +380,7 @@ pub(crate) mod tests {
         let mut w = village();
         (w.rules.supplies).insert(Id::from("village"), supply(30.0, false, 0.0));
         // A company needs no HQ to be in supply.
-        let detached = tgmap::Logistics {
+        let detached = tgdata::Logistics {
             detached: true,
             ..logistics(None)
         };

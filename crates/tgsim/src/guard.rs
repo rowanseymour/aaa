@@ -1,6 +1,6 @@
 //! Organizations keeping a post, at a place or beside what they guard.
 
-use tgmap::AirJob;
+use tgdata::AirJob;
 
 use crate::bombard::Ended;
 use crate::{Guard, Order, Organization, Piece, Shelled, Step, Target, World, distance, heading};

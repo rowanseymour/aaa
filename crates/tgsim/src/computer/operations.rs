@@ -3,8 +3,9 @@
 
 use std::collections::HashMap;
 
-use tgmap::sai::{ActorRequirements, GeneralPower, Tally};
-use tgmap::{Id, Operation, Relation};
+use tgdata::sai::{ActorRequirements, GeneralPower, Tally};
+use tgdata::{Id, Operation};
+use tgmap::Relation;
 
 use super::air::fighting;
 use super::liking;

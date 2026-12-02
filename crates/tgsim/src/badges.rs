@@ -1,7 +1,7 @@
 //! The badge each HQ's division wears, drawn with the match's own chances
 //! so every copy of a match gives the same ones: [supply](../../../docs/spec/supply.toml#hq-badge).
 
-use tgmap::Id;
+use tgdata::Id;
 
 use crate::World;
 use crate::hash::digest;

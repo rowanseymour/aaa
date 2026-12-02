@@ -2,7 +2,7 @@
 //! health and states they meet, which gives them its property while it's
 //! held.
 
-use tgmap::{AnimationSet, Id};
+use tgdata::{AnimationSet, Id};
 
 use crate::{Piece, Target, World, ticks_in};
 
@@ -124,7 +124,7 @@ impl World {
             true => unit.health / full,
             false => return None,
         };
-        let applies = |s: &&tgmap::Stance| {
+        let applies = |s: &&tgdata::Stance| {
             share <= s.health && s.states.iter().all(|n| self.in_state(u, n.as_str()))
         };
         stances.iter().rfind(applies).map(|s| s.ids.clone())
@@ -284,7 +284,7 @@ impl World {
     }
 
     /// The stance of `template` that goes by `ids`.
-    fn stance(&self, template: &Id, ids: &Id) -> Option<&tgmap::Stance> {
+    fn stance(&self, template: &Id, ids: &Id) -> Option<&tgdata::Stance> {
         let stances = self.rules.stances.get(template)?;
         stances.iter().find(|s| &s.ids == ids)
     }
@@ -305,7 +305,7 @@ mod tests {
     use crate::testing::*;
     use crate::{SECOND, TICK, Target};
 
-    use tgmap::{AnimationSet, CombatEffect, Death, Id, Stance};
+    use tgdata::{AnimationSet, CombatEffect, Death, Id, Stance};
 
     /// A soldier of player 1's that kneels while fighting back under fire,
     /// and goes prone at half health or less, slowed as AA's are. Its

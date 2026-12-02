@@ -127,7 +127,7 @@ fn asked(mut args: Vec<String>) -> Result<(String, Asked), ()> {
         None => Some(60.0),
     };
     let fog = (take_option(&mut args, "--fog")?)
-        .map(|f| tgmap::FogSetting::named(&f).ok_or(()))
+        .map(|f| tgdata::FogSetting::named(&f).ok_or(()))
         .transpose()?;
     let rules = fog.map(|f| (tgdata::Id::from(tgdata::FOG_OF_WAR), f.id().to_string()));
     let film = take_option(&mut args, "--film")?;

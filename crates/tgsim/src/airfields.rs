@@ -6,7 +6,8 @@
 
 use std::f32::consts::FRAC_PI_4;
 
-use tgmap::{AirJob, Id, Shape, Tile, Weapon};
+use tgdata::{AirJob, Id, Shape, Weapon};
+use tgmap::Tile;
 
 use crate::abilities::Rating;
 use crate::combat::Aimed;
@@ -374,7 +375,7 @@ impl Strip {
 
 impl World {
     /// What `base` keeps and sends out, if it has a stock of aircraft.
-    pub fn airfield(&self, base: Target) -> Option<&tgmap::Airfield> {
+    pub fn airfield(&self, base: Target) -> Option<&tgdata::Airfield> {
         let template = match base {
             Target::Building(b) => &self.buildings.get(b)?.template,
             Target::Unit(u) => &self.units.get(u)?.template,
@@ -795,8 +796,8 @@ impl World {
     }
 
     /// How planes of `template` are on the ground.
-    fn taxi(&self, template: &Id) -> tgmap::Aircraft {
-        (self.rules.aircraft.get(template).copied()).unwrap_or(tgmap::Aircraft {
+    fn taxi(&self, template: &Id) -> tgdata::Aircraft {
+        (self.rules.aircraft.get(template).copied()).unwrap_or(tgdata::Aircraft {
             height: 0.0,
             taxi_height: 0.0,
             taxi_speed: 1.0,
@@ -2038,7 +2039,8 @@ pub(crate) mod tests {
     use super::*;
     use crate::testing::*;
     use crate::{Command, Pathing};
-    use tgmap::{AirGroup, Aircraft, Airfield, Domain, Landing, Runway};
+    use tgdata::{AirGroup, Aircraft, Airfield, Landing, Runway};
+    use tgmap::Domain;
 
     /// The airfield's index in [`World::buildings`].
     pub(crate) const FIELD: usize = 1;

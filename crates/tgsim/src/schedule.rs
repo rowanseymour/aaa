@@ -3,7 +3,7 @@
 //! steps plays out the same way.
 
 use serde::{Deserialize, Serialize};
-use tgmap::Id;
+use tgdata::Id;
 
 use crate::{Command, Refused, SECOND, World};
 

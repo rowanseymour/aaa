@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use tgmap::{Grant, Id, Research};
+use tgdata::{Grant, Id, Research};
 
 use crate::properties::KEPT;
 use crate::{Building, Held, Notice, Piece, Refused, World};
@@ -469,7 +469,7 @@ mod tests {
 
     use crate::testing::*;
 
-    use tgmap::Id;
+    use tgdata::Id;
 
     use super::Source;
     use crate::{Command, Notice, Refused, Researchable, State, World};
@@ -478,9 +478,9 @@ mod tests {
     /// money, the second needing the first and a depot.
     fn laboratory() -> World {
         let mut w = economy();
-        let item = |technology: &str, money| tgmap::Research {
+        let item = |technology: &str, money| tgdata::Research {
             technology: Id::from(technology),
-            grant: tgmap::Grant::Side,
+            grant: tgdata::Grant::Side,
             seconds: 1.0,
             cost: amounts(&[("money", money)]),
             structures: Vec::new(),
@@ -667,7 +667,7 @@ mod tests {
         let mut w = laboratory();
         w.buildings[0].deploy = None;
         let list = w.rules.research_lists.get_mut(&Id::from("house")).unwrap();
-        list[0].grant = tgmap::Grant::Building;
+        list[0].grant = tgdata::Grant::Building;
         w.apply(1, research("tech_heavy")).unwrap();
         run(&mut w, 1.0);
         // The building has it, which is enough for what needs it there, but
@@ -708,7 +708,7 @@ mod tests {
     fn research_for_a_settlement_goes_nowhere_and_can_be_had_again() {
         let mut w = laboratory();
         let list = w.rules.research_lists.get_mut(&Id::from("house")).unwrap();
-        list[0].grant = tgmap::Grant::Settlement;
+        list[0].grant = tgdata::Grant::Settlement;
         let heavy = list[0].clone();
         w.apply(1, research("tech_heavy")).unwrap();
         assert_eq!(w.researchable(1, 0, &heavy), Researchable::Taken);

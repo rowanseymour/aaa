@@ -1,7 +1,7 @@
 //! Each side's pool of heroes: those it holds, off the map until they
 //! join a company as its captain.
 
-use tgmap::Id;
+use tgdata::Id;
 
 use crate::{Left, NotYours, Notice, Refused, TICK, World};
 
@@ -75,7 +75,7 @@ impl World {
     pub(crate) fn gain_random_hero(&mut self, player: u32) -> bool {
         let faction = self.sides.player(player).and_then(|p| p.faction.as_deref());
         let group = faction.and_then(|f| self.rules.faction_groups.get(&Id::from(f)));
-        let fits = |h: &&tgmap::Hero| match (group, &h.group) {
+        let fits = |h: &&tgdata::Hero| match (group, &h.group) {
             (Some(g), Some(h)) => g == h,
             _ => true,
         };
@@ -395,7 +395,8 @@ fn pick(chance: f32, from: &[Id]) -> Option<Id> {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use tgmap::{Domain, Hero, Id, Pathing};
+    use tgdata::{Hero, Id};
+    use tgmap::{Domain, Pathing};
 
     use super::pick;
     use crate::testing::at_war;
@@ -476,7 +477,7 @@ pub(crate) mod tests {
         let mut w = crate::companies::tests::village();
         let supply = crate::testing::supply(30.0, false, 0.0);
         (w.rules.supplies).insert(Id::from("village"), supply);
-        let detached = tgmap::Logistics {
+        let detached = tgdata::Logistics {
             detached: true,
             ..crate::testing::logistics(None)
         };
@@ -544,9 +545,9 @@ pub(crate) mod tests {
     #[test]
     fn a_hero_gains_what_its_company_does_up_to_its_ceiling_reaching_its_own_levels() {
         let mut w = led();
-        let levels = |of: &str, at: &[f32]| tgmap::Levels {
+        let levels = |of: &str, at: &[f32]| tgdata::Levels {
             levels: (at.iter().enumerate())
-                .map(|(n, &required)| tgmap::Level {
+                .map(|(n, &required)| tgdata::Level {
                     required,
                     property: Id::from(format!("{of}_level_{n}")),
                 })
@@ -557,7 +558,7 @@ pub(crate) mod tests {
         (w.rules.experience_levels).insert(Id::from("company_pikeman"), company);
         let hero = levels("andyr", &[0.0, 30.0, 60.0]);
         (w.rules.experience_levels).insert(Id::from("andyr"), hero);
-        let heroic = tgmap::CombatEffect {
+        let heroic = tgdata::CombatEffect {
             attack: 5.0,
             ..Default::default()
         };

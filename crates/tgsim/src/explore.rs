@@ -3,8 +3,9 @@
 
 use std::f32::consts::TAU;
 
+use tgdata::FogSetting;
+use tgmap::Tile;
 use tgmap::pathing::CELL_SIZE;
-use tgmap::{FogSetting, Tile};
 
 use crate::{Refused, Seen, World, distance, dot, heading, within};
 
@@ -351,7 +352,8 @@ impl World {
 
 #[cfg(test)]
 mod tests {
-    use tgmap::{Domain, FogSetting, Id, Pathing, Tile};
+    use tgdata::{FogSetting, Id};
+    use tgmap::{Domain, Pathing, Tile};
 
     use crate::testing::*;
     use crate::{Command, Refused, Seen, World};
@@ -360,7 +362,7 @@ mod tests {
     /// that sees 6 around it, under `fog`.
     fn explorer(fog: FogSetting) -> World {
         let mut w = world(Pathing::uniform(40, Domain::Land));
-        let sight = tgmap::Sight {
+        let sight = tgdata::Sight {
             range: 6.0,
             remote: 0.0,
         };

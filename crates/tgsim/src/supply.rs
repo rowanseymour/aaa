@@ -4,7 +4,8 @@
 
 use std::collections::BTreeMap;
 
-use tgmap::{Id, Operation, Supply, SupplyEffect, Tile, Weapon, Zone};
+use tgdata::{Id, Operation, Supply, SupplyEffect, Weapon};
+use tgmap::{Tile, Zone};
 
 use crate::delivery::Cargo;
 use crate::targets::Thing;
@@ -765,7 +766,8 @@ mod tests {
 
     use crate::testing::*;
 
-    use tgmap::{DeployPoints, Domain, Id, Pathing, Shape, Weapon};
+    use tgdata::{DeployPoints, Id, Shape, Weapon};
+    use tgmap::{Domain, Pathing};
 
     use crate::{
         Command, Ledger, Notice, Organization, Pause, Piece, Refused, Relation, State, Supplying,
@@ -798,7 +800,7 @@ mod tests {
         c.renumber(80);
         c.place([26.0, 28.0], [0.0, 1.0]);
         w.add_organization(&c);
-        let kind = tgmap::Kind {
+        let kind = tgdata::Kind {
             properties: Vec::new(),
             flags: vec![Id::from("org_infantry")],
             soft: Shape::Circle { radius: 1.0 },
@@ -807,8 +809,8 @@ mod tests {
         w.rules
             .supply_effects
             .insert(Id::from("resupplied"), effect(0.0, 0.25, true, &[]));
-        let operation = tgmap::Operation::Enchant(tgmap::Enchantment {
-            targets: tgmap::Targets {
+        let operation = tgdata::Operation::Enchant(tgdata::Enchantment {
+            targets: tgdata::Targets {
                 required: ["FRIEND", "ORGANIZATION", "ORG_INFANTRY"]
                     .map(Id::from)
                     .to_vec(),
@@ -898,9 +900,9 @@ mod tests {
     #[test]
     fn buildings_that_need_supply_but_give_none_go_by_their_ground() {
         let mut w = chain();
-        let economy = tgmap::Economy {
+        let economy = tgdata::Economy {
             supply_required: true,
-            ..tgmap::Economy::default()
+            ..tgdata::Economy::default()
         };
         w.rules.economies.insert(Id::from("works"), economy);
         let works = |id, at| building_of("works", id, 1, at);
@@ -1008,7 +1010,7 @@ mod tests {
         w.rules
             .supplies
             .insert(Id::from("depot"), supply(20.0, true, 2.0));
-        let room = tgmap::Economy {
+        let room = tgdata::Economy {
             production: amounts(&[("building_limit_provided", 20.0)]),
             ..Default::default()
         };
@@ -1731,11 +1733,11 @@ mod tests {
             .insert(Id::from("provisions"), supply(10.0, false, 0.0));
         w.rules.decays.insert(Id::from("provisions"), 10.0);
         let drop = Id::from("drop");
-        let dropped = tgmap::Operation::Drop(Id::from("provisions"));
+        let dropped = tgdata::Operation::Drop(Id::from("provisions"));
         w.rules.operations.insert(drop.clone(), dropped);
         w.rules.operations.insert(
             Id::from("airlift"),
-            tgmap::Operation::Drop(Id::from("tank")),
+            tgdata::Operation::Drop(Id::from("tank")),
         );
         assert_eq!(
             w.operate(1, &Id::from("airlift"), [64.0, 64.0], None),
@@ -1789,11 +1791,11 @@ mod tests {
             .supplies
             .insert(Id::from("provisions"), supply(10.0, false, 0.0));
         let drop = Id::from("drop");
-        let dropped = tgmap::Operation::Drop(Id::from("provisions"));
+        let dropped = tgdata::Operation::Drop(Id::from("provisions"));
         w.rules.operations.insert(drop.clone(), dropped);
         w.rules.airlifts.insert(Id::from("provisions"), airlift());
         // Its drag cancels any lead, so it comes straight down.
-        let fall = tgmap::Fall {
+        let fall = tgdata::Fall {
             height: 2.0,
             drag: 10.0,
         };

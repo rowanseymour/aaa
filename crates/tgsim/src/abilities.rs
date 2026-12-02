@@ -1,6 +1,6 @@
 //! Units choosing what to fight and which of their abilities to use on it.
 
-use tgmap::{Id, Ratings, Weapon};
+use tgdata::{Id, Ratings, Weapon};
 
 use crate::astray::Errand;
 use crate::combat::recharged;
@@ -524,7 +524,7 @@ impl World {
 
 #[cfg(test)]
 mod tests {
-    use tgmap::{Choice, Id, Ratings, Weapon};
+    use tgdata::{Choice, Id, Ratings, Weapon};
 
     use crate::testing::*;
     use crate::{Piece, Target};
@@ -547,7 +547,7 @@ mod tests {
 
     /// The banzai infantryman of the combat spec's worked example: a rifle,
     /// and a charge only at vehicles that does far more.
-    fn banzai() -> tgmap::Fighter {
+    fn banzai() -> tgdata::Fighter {
         let gun = Weapon {
             recharge: 3.0,
             choice: choice(1.0, [1.0, 1.0, 0.0], [3.0, 50.0, 50.0]),
@@ -555,11 +555,11 @@ mod tests {
         };
         let mut charge = Weapon {
             recharge: 50.0,
-            targets: tgmap::Targets {
+            targets: tgdata::Targets {
                 required: vec![Id::from("enemy"), Id::from("vehicle")],
                 excluded: Vec::new(),
             },
-            hits: vec![tgmap::WeaponHit::main(tgmap::Damage {
+            hits: vec![tgdata::WeaponHit::main(tgdata::Damage {
                 kind: Id::from("armor_piercing"),
                 amount: 200.0,
             })],
@@ -572,7 +572,7 @@ mod tests {
         man
     }
 
-    fn tank() -> tgmap::Fighter {
+    fn tank() -> tgdata::Fighter {
         let mut tank = soldier(Vec::new());
         tank.health = 1000.0;
         tank.flags = vec![Id::from("vehicle")];
@@ -769,7 +769,7 @@ mod tests {
         engage(&mut w, 0, vec![Piece::Organization(1)]);
         assert!(w.decide_attack(0, &mut 0).is_none());
         // It counts once its soft shape reaches within the 34.
-        w.units[1].fighter.as_mut().unwrap().soft = tgmap::Shape::Circle { radius: 4.0 };
+        w.units[1].fighter.as_mut().unwrap().soft = tgdata::Shape::Circle { radius: 4.0 };
         let decided = w.decide_attack(0, &mut 0).map(|(t, _)| t);
         assert_eq!(decided, Some(Target::Unit(1)));
     }
@@ -980,7 +980,7 @@ mod tests {
     /// Player 1's rifleman reaching 30 standing alone at 10,10, and player
     /// 2's soldiers, as `fighters` have them, 10 apart to his north, none
     /// aggressive.
-    fn lone_rifleman(fighters: Vec<tgmap::Fighter>) -> crate::World {
+    fn lone_rifleman(fighters: Vec<tgdata::Fighter>) -> crate::World {
         let mut owners = vec![1];
         owners.extend(fighters.iter().map(|_| 2));
         let mut all = vec![soldier(vec![rifle(30.0, 10.0)])];

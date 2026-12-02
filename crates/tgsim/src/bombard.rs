@@ -6,7 +6,7 @@
 //! driving towards it.
 
 use serde::{Deserialize, Serialize};
-use tgmap::Weapon;
+use tgdata::Weapon;
 
 use crate::astray::Errand;
 use crate::combat::{Aimed, Hit};
@@ -638,7 +638,7 @@ impl World {
 
 #[cfg(test)]
 mod tests {
-    use tgmap::{FogSetting, Id, Weapon};
+    use tgdata::{FogSetting, Id, Weapon};
 
     use super::*;
     use crate::testing::*;
@@ -720,7 +720,7 @@ mod tests {
         assert_eq!(w.apply(1, bombard(house)), Err(Refused::Unable));
         w.rules.sights.insert(
             Id::from("squad"),
-            tgmap::Sight {
+            tgdata::Sight {
                 range: 5.0,
                 remote: 0.0,
             },
@@ -776,7 +776,7 @@ mod tests {
         }]);
         let place = Shelled::Place([10.0, 16.0]);
         assert!(w.could_bombard(0, place));
-        w.units[0].fighter.as_mut().unwrap().target = tgmap::Shape::Circle { radius: 2.0 };
+        w.units[0].fighter.as_mut().unwrap().target = tgdata::Shape::Circle { radius: 2.0 };
         assert!(!w.could_bombard(0, place));
     }
 
@@ -787,7 +787,7 @@ mod tests {
         w.units[0].speed_max = 0.0;
         assert!(!w.could_bombard(0, ENEMY));
         for u in [0, 1] {
-            w.units[u].fighter.as_mut().unwrap().target = tgmap::Shape::Circle { radius: 2.0 };
+            w.units[u].fighter.as_mut().unwrap().target = tgdata::Shape::Circle { radius: 2.0 };
         }
         assert!(w.could_bombard(0, ENEMY));
     }
@@ -799,7 +799,7 @@ mod tests {
             ..mortar(30.0)
         }]);
         let under = Shelled::Place([10.0, 11.0]);
-        w.units[0].fighter.as_mut().unwrap().target = tgmap::Shape::Rect {
+        w.units[0].fighter.as_mut().unwrap().target = tgdata::Shape::Rect {
             width: 4.0,
             height: 4.0,
         };
@@ -810,7 +810,7 @@ mod tests {
         let shell = &w.units[0].fighter.as_ref().unwrap().weapons[0];
         let shot = w.shot_at(Target::Unit(0), shell, 30.0, Target::Unit(1), [0.0; 2]);
         assert_eq!(shot, Some(Aimed::Ground([10.0, 11.0])));
-        w.units[0].fighter.as_mut().unwrap().target = tgmap::Shape::Circle { radius: 2.0 };
+        w.units[0].fighter.as_mut().unwrap().target = tgdata::Shape::Circle { radius: 2.0 };
         assert!(
             w.gap_to_spot(Target::Unit(0), [10.0, 11.0])
                 .is_some_and(|g| g < 0.0)
@@ -865,7 +865,7 @@ mod tests {
     fn shelling_turns_to_the_target_first_as_any_attack() {
         // Shelling a place to its north, then turned to face east before
         // its next shot.
-        let turned_away = |weapon: Weapon, turrets: Vec<tgmap::Turret>| {
+        let turned_away = |weapon: Weapon, turrets: Vec<tgdata::Turret>| {
             let mut w = shelling(vec![weapon]);
             w.units[0].fighter.as_mut().unwrap().turrets = turrets;
             w.apply(1, bombard(Shelled::Place([10.0, 30.0]))).unwrap();
@@ -882,7 +882,7 @@ mod tests {
         let w = turned_away(mortar(30.0), Vec::new());
         assert!(near(w.units[0].facing, [0.0, 1.0]));
         // With one, the turret comes round to it and the unit doesn't.
-        let turret = tgmap::Turret {
+        let turret = tgdata::Turret {
             turn_rate: std::f32::consts::FRAC_PI_2,
             sweep: std::f32::consts::TAU,
             start: 0.0,
@@ -902,10 +902,10 @@ mod tests {
     #[test]
     fn only_shelling_that_does_damage_is_bombardment() {
         let mut w = shelling(vec![Weapon {
-            hits: vec![tgmap::WeaponHit {
-                targets: tgmap::Targets::default(),
+            hits: vec![tgdata::WeaponHit {
+                targets: tgdata::Targets::default(),
                 on_user: false,
-                does: tgmap::Does::Morale(2.0),
+                does: tgdata::Does::Morale(2.0),
             }],
             ..mortar(30.0)
         }]);
@@ -1041,7 +1041,7 @@ mod tests {
         let mut w = shelling(vec![mortar(30.0)]);
         w.rules.sights.insert(
             Id::from("squad"),
-            tgmap::Sight {
+            tgdata::Sight {
                 range: 40.0,
                 remote: 0.0,
             },
@@ -1052,7 +1052,7 @@ mod tests {
         assert!(w.organizations[0].bombarding);
         w.rules.sights.insert(
             Id::from("squad"),
-            tgmap::Sight {
+            tgdata::Sight {
                 range: 5.0,
                 remote: 0.0,
             },
@@ -1073,7 +1073,7 @@ mod tests {
         let mut w = with_buildings(w, &[building(9, 2, [30.0, 30.0])]);
         w.rules.sights.insert(
             Id::from("squad"),
-            tgmap::Sight {
+            tgdata::Sight {
                 range: 5.0,
                 remote: 0.0,
             },
@@ -1093,7 +1093,7 @@ mod tests {
     fn a_regiment_gone_without_dying_is_shelled_where_it_was_till_seen() {
         let mut w = shelling(vec![mortar(30.0)]);
         let sight = |w: &mut World, range| {
-            let sight = tgmap::Sight { range, remote: 0.0 };
+            let sight = tgdata::Sight { range, remote: 0.0 };
             w.rules.sights.insert(Id::from("squad"), sight);
         };
         sight(&mut w, 40.0);

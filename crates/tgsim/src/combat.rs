@@ -1,10 +1,10 @@
 //! Weapons: what they fire on, turrets, projectiles and the damage they
 //! do.
 
-use tgmap::{
-    CombatEffect, Damage, Does, Fighter, Id, Obstacle, Shape, TerrainEffect, Tile, Turret, Weapon,
-    WeaponHit,
+use tgdata::{
+    CombatEffect, Damage, Does, Fighter, Id, Shape, TerrainEffect, Turret, Weapon, WeaponHit,
 };
+use tgmap::{Obstacle, Tile};
 
 use crate::abilities::Rating;
 use crate::astray::Errand;
@@ -48,7 +48,7 @@ pub struct Struck {
     pub by: u32,
     /// The tick it landed on.
     pub at: u64,
-    /// Its main damage's [`tgmap::Death::filter`].
+    /// Its main damage's [`tgdata::Death::filter`].
     pub filter: i32,
     /// The health it took.
     pub damage: f32,
@@ -947,19 +947,19 @@ impl World {
         by: u32,
         w: usize,
         weapon: &Weapon,
-        flight: tgmap::Flight,
+        flight: tgdata::Flight,
         aimed: Aimed,
     ) -> Projectile {
         let aim = self.aimed_point(aimed);
         let speed = match flight.kind {
-            tgmap::FlightKind::Bomb => self.moving_at(s),
+            tgdata::FlightKind::Bomb => self.moving_at(s),
             _ => flight.speed,
         };
         let seconds = match (flight.life > 0.0, speed > 0.0) {
             (true, _) => flight.life,
             (false, true) => distance(self.position(s), aim) / speed,
             // A bomb from what's standing still takes forever to fall.
-            (false, false) if flight.kind == tgmap::FlightKind::Bomb => f32::INFINITY,
+            (false, false) if flight.kind == tgdata::FlightKind::Bomb => f32::INFINITY,
             (false, false) => 0.0,
         };
         let velocity = aimed.thing().map_or([0.0; 2], |t| self.velocity(t));
@@ -1087,7 +1087,7 @@ impl World {
             at: ticks,
             filter: (hit.kind.as_ref())
                 .and_then(|k| filters.get(k).copied())
-                .unwrap_or(tgmap::ANY_DAMAGE),
+                .unwrap_or(tgdata::ANY_DAMAGE),
             damage: hit.amount,
         };
         match hit.target {
@@ -1427,7 +1427,7 @@ impl World {
 
     /// Whether what `t` is has the target types `targets` asks for, as
     /// `s` sees it, alive or not.
-    pub fn matches(&self, s: Target, targets: &tgmap::Targets, t: Target) -> bool {
+    pub fn matches(&self, s: Target, targets: &tgdata::Targets, t: Target) -> bool {
         self.fighter(t).is_some() && self.reaches(self.user(s), targets, t)
     }
 
@@ -1560,7 +1560,7 @@ mod tests {
     use std::f32::consts::{PI, TAU};
 
     use crate::{NotYours, Piece, Target, World};
-    use tgmap::CombatEffect;
+    use tgdata::CombatEffect;
 
     /// A player 2 pillbox at (10, 24), noticing within 20, whose rifle
     /// can't hit aircraft, and unarmed soldiers of two of player 1's
@@ -1636,7 +1636,7 @@ mod tests {
             at_war(),
         );
         let zeal = CombatEffect {
-            extra: vec![tgmap::Damage {
+            extra: vec![tgdata::Damage {
                 kind: Id::from("armor_piercing"),
                 amount: 5.0,
             }],
@@ -1659,8 +1659,8 @@ mod tests {
     fn projectiles_hit_when_their_flight_ends() {
         // 10 apart at 25 a second takes 0.4s; a life overrides the speed.
         let gun = |life| Weapon {
-            flight: Some(tgmap::Flight {
-                kind: tgmap::FlightKind::Straight,
+            flight: Some(tgdata::Flight {
+                kind: tgdata::FlightKind::Straight,
                 speed: 25.0,
                 life,
             }),
@@ -1693,8 +1693,8 @@ mod tests {
 
     #[test]
     fn bombs_fall_at_the_speed_of_what_drops_them() {
-        let flight = tgmap::Flight {
-            kind: tgmap::FlightKind::Bomb,
+        let flight = tgdata::Flight {
+            kind: tgdata::FlightKind::Bomb,
             speed: 25.0,
             life: 0.0,
         };
@@ -1709,8 +1709,8 @@ mod tests {
         let dropped = w.launch(Target::Unit(0), 1, 0, &bomb, flight, aimed);
         assert_eq!(dropped.lands, w.ticks + ticks_in(2.0));
         // A shell flies at its own speed, whatever its firer's.
-        let shell = tgmap::Flight {
-            kind: tgmap::FlightKind::Lob,
+        let shell = tgdata::Flight {
+            kind: tgdata::FlightKind::Lob,
             ..flight
         };
         let fired = w.launch(Target::Unit(0), 1, 0, &bomb, shell, aimed);
@@ -2829,7 +2829,7 @@ mod tests {
     }
 
     fn hit(targets: &str, on_user: bool, does: Does) -> WeaponHit {
-        let targets = tgmap::Targets {
+        let targets = tgdata::Targets {
             required: (targets.split(' ').filter(|t| !t.is_empty()).map(Id::from)).collect(),
             excluded: Vec::new(),
         };
@@ -2912,16 +2912,16 @@ mod tests {
         w.rules.damage_filters.insert("gunfire".into(), 4);
         // Its death is picked by the gunfire, not the pierce that killed.
         let deaths = vec![
-            tgmap::Death {
+            tgdata::Death {
                 ids: "shot".into(),
                 filter: 4,
                 threshold: 100.0,
                 weight: 1.0,
                 length: 1.0,
             },
-            tgmap::Death {
+            tgdata::Death {
                 ids: "pierced".into(),
-                filter: tgmap::ANY_DAMAGE,
+                filter: tgdata::ANY_DAMAGE,
                 threshold: 0.0,
                 weight: 1.0,
                 length: 1.0,

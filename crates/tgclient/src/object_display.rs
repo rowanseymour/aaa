@@ -943,7 +943,7 @@ fn holding(sim: &World, looks: &Looks, holder: Holder) -> Vec<(Id, Tint)> {
             };
             let fight = sim.fight_state(r);
             // It does one thing at a time, so engaging stops its guarding.
-            let guards = afield && organization.guarding() && fight != Some(tgmap::ENGAGED);
+            let guards = afield && organization.guarding() && fight != Some(tgdata::ENGAGED);
             let guarding = guards.then(|| Id::from(GUARDING));
             let mind = [sim.state(r), sim.spent_state(r)]
                 .into_iter()
@@ -984,7 +984,7 @@ fn holding(sim: &World, looks: &Looks, holder: Holder) -> Vec<(Id, Tint)> {
                 .into_iter()
                 .filter(|(p, _)| !kept.contains(p) && sim.unit_may_hold(u, p));
             let engaged =
-                (sim.unit_states(u).contains(&UNIT_ENGAGED)).then(|| Id::from(tgmap::ENGAGED));
+                (sim.unit_states(u).contains(&UNIT_ENGAGED)).then(|| Id::from(tgdata::ENGAGED));
             let stance = sim.stance_property(u).cloned();
             // An ability's by how its holder's side stands towards the
             // side that used it.

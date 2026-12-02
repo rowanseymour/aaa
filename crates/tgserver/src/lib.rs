@@ -24,8 +24,9 @@ use std::hash::{BuildHasher, RandomState};
 
 use log::{debug, warn};
 use serde::{Deserialize, Serialize};
+use tgdata::FogSetting;
 use tgdata::{Faction, GameData, Handicap, Id, Nation, RuleValues, Sai};
-use tgmap::{FogSetting, Map, Player, Recruits};
+use tgmap::{Map, Player, Recruits};
 use tgsim::World;
 
 pub use client::{Client, NotJoined, enter, join, welcome};
@@ -131,7 +132,7 @@ pub fn start(game: &GameData, setup: &Setup, mapped: impl FnOnce()) -> Result<St
     let airlifts = game.airlifts();
     // Only summons of regiments and units can be carried out.
     operations.retain(|id, o| match o {
-        tgmap::Operation::Summon(s) => {
+        tgdata::Operation::Summon(s) => {
             let kept = raisable.contains_key(&s.template);
             if !kept {
                 debug!("can't carry out {id}: can't summon {}", s.template);
@@ -141,11 +142,11 @@ pub fn start(game: &GameData, setup: &Setup, mapped: impl FnOnce()) -> Result<St
         _ => true,
     });
     let dropped = operations.values().filter_map(|o| match o {
-        tgmap::Operation::Drop(template) => Some(template),
-        tgmap::Operation::Enchant(_)
-        | tgmap::Operation::Reveal { .. }
-        | tgmap::Operation::Strike(_)
-        | tgmap::Operation::Summon(_) => None,
+        tgdata::Operation::Drop(template) => Some(template),
+        tgdata::Operation::Enchant(_)
+        | tgdata::Operation::Reveal { .. }
+        | tgdata::Operation::Strike(_)
+        | tgdata::Operation::Summon(_) => None,
     });
     let drops = (dropped.filter_map(|t| Some((t.clone(), raising.building(t)?)))).collect();
     // What anything raised lists to build.

@@ -1,7 +1,7 @@
 //! Things told to use one of their abilities on another, once, as
 //! [`Command::Ability`](crate::Command::Ability) tells them.
 
-use tgmap::Id;
+use tgdata::Id;
 
 use crate::combat::Hit;
 use crate::combat::recharged;
@@ -124,10 +124,10 @@ impl World {
 
     /// Whether `t` keeps off every effect of `s`'s `weapon`: each gives a
     /// property of a type `t` is immune to.
-    fn immune_to(&self, s: Target, weapon: &tgmap::Weapon, t: Target) -> bool {
+    fn immune_to(&self, s: Target, weapon: &tgdata::Weapon, t: Target) -> bool {
         let owner = self.owner(s);
-        let kept_off = |hit: &tgmap::WeaponHit| match &hit.does {
-            tgmap::Does::Give { property, .. } => {
+        let kept_off = |hit: &tgdata::WeaponHit| match &hit.does {
+            tgdata::Does::Give { property, .. } => {
                 let kind = self.rules.enchantment_types.get(property);
                 self.keeps_off(owner, kind, t.into())
             }
@@ -153,7 +153,7 @@ impl World {
 
     /// Whether `s` can pay for a use of `weapon`: only a plane on a sortie
     /// pays, from the sortie's mana.
-    fn can_pay(&self, s: Target, weapon: &tgmap::Weapon) -> bool {
+    fn can_pay(&self, s: Target, weapon: &tgdata::Weapon) -> bool {
         self.sortie_of(s)
             .is_none_or(|x| self.sorties[x].mana >= weapon.mana_cost)
     }
@@ -247,7 +247,7 @@ impl World {
         yaw.is_none_or(|yaw| aim.turn(&turret, yaw))
     }
 
-    fn weapon_of(&self, s: Target, w: usize) -> &tgmap::Weapon {
+    fn weapon_of(&self, s: Target, w: usize) -> &tgdata::Weapon {
         match s {
             Target::Unit(u) => {
                 &self.units[u]

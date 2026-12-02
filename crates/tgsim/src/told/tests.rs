@@ -1,6 +1,6 @@
 use crate::testing::*;
 
-use tgmap::{Id, Turret, Weapon};
+use tgdata::{Id, Turret, Weapon};
 
 use crate::{Command, State, World};
 
@@ -267,7 +267,7 @@ fn a_use_is_refused_on_what_is_immune_to_it_or_lacking_what_it_requires() {
     w.rules
         .enchantment_types
         .insert(Id::from("scared"), Id::from("fear"));
-    let brave = tgmap::CombatEffect {
+    let brave = tgdata::CombatEffect {
         immune: vec![Some(Id::from("fear"))],
         ..Default::default()
     };
@@ -277,10 +277,10 @@ fn a_use_is_refused_on_what_is_immune_to_it_or_lacking_what_it_requires() {
         until: u64::MAX,
         by: None,
     });
-    w.buildings[0].fighter.weapons[0].hits = vec![tgmap::WeaponHit {
+    w.buildings[0].fighter.weapons[0].hits = vec![tgdata::WeaponHit {
         targets: Default::default(),
         on_user: false,
-        does: tgmap::Does::Give {
+        does: tgdata::Does::Give {
             property: Id::from("scared"),
             seconds: 10.0,
         },

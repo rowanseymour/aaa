@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use tgdata::GameData;
-use tgmap::Id;
+use tgdata::Id;
 
 use crate::{Loaded, Sim};
 

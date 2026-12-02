@@ -3,7 +3,7 @@
 //! itself as the match goes and nobody else knows of.
 
 use super::picture::Picture;
-use tgmap::sai::InternalFlares;
+use tgdata::sai::InternalFlares;
 
 use crate::{Piece, State, World, ticks_in};
 

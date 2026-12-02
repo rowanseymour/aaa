@@ -204,8 +204,8 @@ mod tests {
         let mut bunker = building(20, 2, [10.0, 20.0]);
         bunker.fighter.capturable = true;
         let mut w = siege(&[bunker]);
-        let levels = tgmap::Levels {
-            levels: vec![tgmap::Level {
+        let levels = tgdata::Levels {
+            levels: vec![tgdata::Level {
                 required: 0.0,
                 property: "squad_level_0".into(),
             }],
@@ -216,7 +216,7 @@ mod tests {
         w.rules.experience_gains.engage_multiplier = 0.0;
         rate(&mut w, "soldier", 10.0);
         rate(&mut w, "house", 10.0);
-        let mut fixed = w.rules.combat_profiles[&tgmap::Id::from("house")].clone();
+        let mut fixed = w.rules.combat_profiles[&tgdata::Id::from("house")].clone();
         fixed.speed = None;
         w.rules.combat_profiles.insert("house".into(), fixed);
         run(&mut w, 30.0);

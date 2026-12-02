@@ -1,7 +1,7 @@
 //! Special operations that give what they reach a property for a time,
 //! and what those properties do to the units holding them while they last.
 
-use tgmap::{CombatEffect, Enchantment, Id};
+use tgdata::{CombatEffect, Enchantment, Id};
 
 use crate::combat::{Hit, caught, damage, resistance};
 use crate::strikes::Incoming;
@@ -239,7 +239,7 @@ impl World {
         };
         let shelter = self.shelter(t);
         let ground = self.protection(t, &shelter);
-        let hurt = |d: &tgmap::Damage| d.amount * resistance(f, &ground, &d.kind);
+        let hurt = |d: &tgdata::Damage| d.amount * resistance(f, &ground, &d.kind);
         let amount = hurt(first) + periodic.map(hurt).sum::<f32>();
         if amount <= 0.0 {
             return;
@@ -274,7 +274,7 @@ fn target_of(t: Thing) -> Option<Target> {
 mod tests {
     use crate::testing::*;
     use crate::{Piece, Refused, Target, World};
-    use tgmap::{CombatEffect, Damage, Enchantment, Id, Operation, Targets};
+    use tgdata::{CombatEffect, Damage, Enchantment, Id, Operation, Targets};
 
     fn targets(required: &[&str], excluded: &[&str]) -> Targets {
         Targets {

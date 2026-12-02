@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use tgmap::{Id, Targets};
+use tgdata::{Id, Targets};
 
 use crate::{Relation, Target, World};
 
@@ -370,14 +370,14 @@ mod tests {
     #[test]
     fn what_a_regiment_holds_its_members_count_as_too() {
         let mut w = battle(&[1, 2], vec![soldier(vec![]), soldier(vec![])], at_war());
-        let types = |t: &str| tgmap::PropertyTypes {
+        let types = |t: &str| tgdata::PropertyTypes {
             types: vec![Id::from(t)],
             requires: Vec::new(),
         };
         let rules = &mut w.rules;
         rules
             .property_types
-            .insert(tgmap::ROUTING.into(), types("routing"));
+            .insert(tgdata::ROUTING.into(), types("routing"));
         rules
             .property_types
             .insert("sabotage".into(), types("sabotaged"));
@@ -396,7 +396,7 @@ mod tests {
     #[test]
     fn what_a_regiment_keeps_from_its_members_is_its_own() {
         let mut w = battle(&[1, 2], vec![soldier(vec![]), soldier(vec![])], at_war());
-        let stocked = tgmap::PropertyTypes {
+        let stocked = tgdata::PropertyTypes {
             types: vec![Id::from("stocked")],
             requires: Vec::new(),
         };
@@ -445,7 +445,7 @@ mod tests {
     #[test]
     fn a_member_has_its_slots_types() {
         let mut w = battle(&[1], vec![soldier(vec![])], at_war());
-        let types = tgmap::PropertyTypes {
+        let types = tgdata::PropertyTypes {
             types: vec![Id::from("commanding_officer")],
             requires: Vec::new(),
         };
@@ -459,7 +459,7 @@ mod tests {
     fn a_units_stance_gives_it_its_propertys_types() {
         let mut w = battle(&[1], vec![soldier(vec![])], at_war());
         let template = w.units[0].template.clone();
-        let prone = tgmap::Stance {
+        let prone = tgdata::Stance {
             ids: Id::from("prone"),
             health: 1.0,
             states: Vec::new(),
@@ -467,7 +467,7 @@ mod tests {
             look: None,
         };
         w.rules.stances.insert(template, vec![prone]);
-        let types = tgmap::PropertyTypes {
+        let types = tgdata::PropertyTypes {
             types: vec![Id::from("lying_down")],
             requires: Vec::new(),
         };
@@ -492,11 +492,11 @@ mod tests {
     fn a_building_in_a_regiment_has_what_the_regiment_hands_down() {
         let w = battle(&[1], vec![soldier(vec![])], at_war());
         let mut w = with_buildings(w, &[building(9, 1, [30.0, 10.0])]);
-        let types = tgmap::PropertyTypes {
+        let types = tgdata::PropertyTypes {
             types: vec![Id::from("routing")],
             requires: Vec::new(),
         };
-        w.rules.property_types.insert(tgmap::ROUTING.into(), types);
+        w.rules.property_types.insert(tgdata::ROUTING.into(), types);
         w.organizations[0].mind = Mind::Routing {
             to: None,
             until: 0,
