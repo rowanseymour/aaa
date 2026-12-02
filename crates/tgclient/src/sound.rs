@@ -6,7 +6,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use bevy::audio::{AudioSinkPlayback, SpatialScale, Volume};
+use std::f32::consts::PI;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use bevy::audio::{AddAudioSource, ChannelCount, Decodable, Sample, SampleRate, Source, Volume};
 use bevy::prelude::*;
 use tgdata::{Audio, AudioCategory, AudioWho, Cue, GameData, Id, ObjectAudio, SoundSwitches};
 use tgrender::camera::RtsCamera;
@@ -245,22 +248,100 @@ fn listener(
     })
 }
 
-/// How far apart the default ears of Bevy's spatial audio are, which
-/// placed sounds play through only to be leaned left or right.
-const EAR_GAP: f32 = 4.0;
-/// Scales the ears and where a sound is put between them so near together
-/// that the spatial audio's own fall off with distance never comes in:
-/// [`gain`] sets how loud a sound is.
-const PAN_SCALE: f32 = 0.2;
-/// How loud the spatial audio plays a sound between its ears in each
-/// speaker, made up for so one straight ahead is as loud as one not placed.
-const PAN_CENTRE: f32 = 0.75;
+/// How much quieter a placed sound is behind the listener.
+const BEHIND: f32 = 0.75;
 
-/// Where to put a sound between the spatial audio's ears to lean it by
-/// `lean`. It plays a sound nearer one ear the louder in the other speaker,
-/// so that's the side it goes.
-fn between_ears(lean: f32) -> Transform {
-    Transform::from_xyz(-lean * EAR_GAP / 2.0, 0.0, 0.0)
+/// How much of a placed sound each speaker plays, left then right, shared
+/// between a play's sink and the ECS so turning the camera moves a sound
+/// already playing.
+#[derive(Default)]
+pub(crate) struct Shares([AtomicU32; 2]);
+
+impl Shares {
+    fn new(shares: [f32; 2]) -> Arc<Shares> {
+        let s = Arc::new(Shares::default());
+        s.set(shares);
+        s
+    }
+
+    fn get(&self) -> [f32; 2] {
+        self.0
+            .each_ref()
+            .map(|s| f32::from_bits(s.load(Ordering::Relaxed)))
+    }
+
+    fn set(&self, shares: [f32; 2]) {
+        for (s, v) in self.0.iter().zip(shares) {
+            s.store(v.to_bits(), Ordering::Relaxed);
+        }
+    }
+}
+
+/// A placed sound's file, played in stereo at its [`Shares`].
+#[derive(Asset, TypePath)]
+pub(crate) struct Panned {
+    source: AudioSource,
+    shares: Arc<Shares>,
+}
+
+impl Decodable for Panned {
+    type Decoder = Panning<<AudioSource as Decodable>::Decoder>;
+
+    fn decoder(&self) -> Self::Decoder {
+        Panning {
+            input: self.source.decoder(),
+            shares: self.shares.clone(),
+            frame: [0.0; 2],
+            next: 2,
+        }
+    }
+}
+
+/// A sound made mono, each speaker playing its share of it.
+pub(crate) struct Panning<I> {
+    input: I,
+    shares: Arc<Shares>,
+    frame: [Sample; 2],
+    /// Which of `frame`'s speakers is next, 2 once both are played.
+    next: usize,
+}
+
+impl<I: Source> Iterator for Panning<I> {
+    type Item = Sample;
+
+    fn next(&mut self) -> Option<Sample> {
+        if self.next == 2 {
+            let channels = self.input.channels().get();
+            let mut sum = 0.0;
+            for _ in 0..channels {
+                sum += self.input.next()?;
+            }
+            let mono = sum / Sample::from(channels);
+            self.frame = self.shares.get().map(|s| mono * s);
+            self.next = 0;
+        }
+        self.next += 1;
+        Some(self.frame[self.next - 1])
+    }
+}
+
+impl<I: Source> Source for Panning<I> {
+    fn current_span_len(&self) -> Option<usize> {
+        let channels = usize::from(self.input.channels().get());
+        (self.input.current_span_len()).map(|n| n / channels * 2)
+    }
+
+    fn channels(&self) -> ChannelCount {
+        ChannelCount::new(2).unwrap()
+    }
+
+    fn sample_rate(&self) -> SampleRate {
+        self.input.sample_rate()
+    }
+
+    fn total_duration(&self) -> Option<std::time::Duration> {
+        self.input.total_duration()
+    }
 }
 
 /// Where a placed sound stays for as long as it plays, and how its
@@ -282,13 +363,21 @@ impl Place {
         self.distance(ear) < self.range
     }
 
-    /// How far it leans into the right speaker for `ear`, from -1 wholly
-    /// left to 1 wholly right, by which way it lies on the ground: in front
-    /// or behind, above or below, it leans the same.
-    fn lean(&self, ear: Ear) -> f32 {
-        let off = Vec2::new(self.at[0] - ear.at[0], self.at[1] - ear.at[1]);
-        off.try_normalize()
-            .map_or(0.0, |off| off.dot(Vec2::from(ear.right)))
+    /// How much of it the left and right speakers play for `ear`: by the
+    /// angle from the ear's right to it, height included, and a quarter
+    /// less for one behind.
+    fn shares(&self, ear: Ear) -> [f32; 2] {
+        let off = Vec3::from(self.at) - Vec3::from(ear.at);
+        let Some(off) = off.try_normalize() else {
+            return [0.5; 2];
+        };
+        let [x, y] = ear.right;
+        let angle = off.dot(Vec3::new(x, y, 0.0)).clamp(-1.0, 1.0).acos();
+        let right = 1.0 - angle / PI;
+        // The way it faces, a quarter turn left of its right.
+        let behind = off.truncate().dot(Vec2::new(-y, x)) < 0.0;
+        let cut = if behind { BEHIND } else { 1.0 };
+        [(1.0 - right) * cut, right * cut]
     }
 }
 
@@ -304,13 +393,8 @@ impl Playing {
         self.loudness * near * set * ducked(self.category, duck)
     }
 
-    /// The volume its sink plays at for its level: louder for a placed
-    /// one, which the spatial audio quietens.
     fn volume(&self) -> Volume {
-        Volume::Linear(match self.place {
-            Some(_) => self.level / PAN_CENTRE,
-            None => self.level,
-        })
+        Volume::Linear(self.level)
     }
 }
 
@@ -618,6 +702,15 @@ pub struct SoundPlugin;
 
 impl Plugin for SoundPlugin {
     fn build(&self, app: &mut App) {
+        // Without the audio plugin nothing's heard, but plays are still
+        // kept track of.
+        if app.is_plugin_added::<bevy::audio::AudioPlugin>() {
+            app.add_audio_source::<Panned>();
+        } else if app.is_plugin_added::<AssetPlugin>() {
+            app.init_asset::<Panned>();
+        } else {
+            app.init_resource::<Assets<Panned>>();
+        }
         app.add_message::<tgrender::portrait::Greeted>()
             .add_systems(
                 Update,
@@ -656,6 +749,7 @@ fn play(
     loaded: Option<Res<Loaded>>,
     data: Option<Res<Data>>,
     mut assets: ResMut<Assets<AudioSource>>,
+    mut panned: ResMut<Assets<Panned>>,
     sim: Option<Res<Sim>>,
     local: Option<Res<Local>>,
     volumes: Res<Volumes>,
@@ -769,17 +863,23 @@ fn play(
         }
         .with_volume(play.volume())
         .with_speed(speed);
-        // Placed sounds lean left or right; the rest play centred.
-        let lean = play.place.zip(listener).map(|(p, l)| p.lean(l));
-        let mut e = commands.spawn((AudioPlayer::new(source), play));
-        match lean {
-            Some(lean) => e.insert((
-                settings
-                    .with_spatial(true)
-                    .with_spatial_scale(SpatialScale::new(PAN_SCALE)),
-                between_ears(lean),
-            )),
-            None => e.insert(settings),
+        // Placed sounds are spread between the speakers; the rest play
+        // centred.
+        let shares = play
+            .place
+            .zip(listener)
+            .map(|(p, l)| Shares::new(p.shares(l)));
+        let mut e = commands.spawn((settings, play));
+        match (shares, assets.get(&source)) {
+            (Some(shares), Some(file)) => {
+                let source = file.clone();
+                let file = panned.add(Panned {
+                    source,
+                    shares: shares.clone(),
+                });
+                e.insert((AudioPlayer(file), Spread(shares)))
+            }
+            _ => e.insert(AudioPlayer::new(source)),
         };
         let e = e.id();
         if audio.control.cause_fade {
@@ -799,14 +899,9 @@ fn ducked(category: AudioCategory, duck: f32) -> f32 {
     }
 }
 
-/// A play, its sink, and where it's put between the spatial audio's ears
-/// for a placed one.
-type Heard = (
-    &'static mut Playing,
-    Option<&'static mut AudioSink>,
-    Option<&'static mut SpatialAudioSink>,
-    Option<&'static mut Transform>,
-);
+/// How a placed sound playing is spread between the speakers.
+#[derive(Component)]
+struct Spread(Arc<Shares>);
 
 /// Keeps what's playing as loud as the [`Volumes`] and ducking say, and
 /// each placed sound as loud as the camera's distance from it says, as
@@ -817,13 +912,13 @@ fn follow_volumes(
     sounds: Option<Res<Sounds>>,
     loaded: Option<Res<Loaded>>,
     cameras: Query<&RtsCamera>,
-    mut playing: Query<Heard>,
+    mut playing: Query<(&mut Playing, Option<&mut AudioSink>, Option<&Spread>)>,
 ) {
     let duck = music.map_or(1.0, |m| m.duck());
     let ground = loaded.as_deref().map(|l| &l.map.ground);
     let microphone = sounds.map_or(0.0, |s| s.microphone);
     let listener = listener(cameras.single().ok(), ground, microphone);
-    for (mut p, sink, spatial, at) in &mut playing {
+    for (mut p, sink, spread) in &mut playing {
         let level = p.level(listener, volumes.of(p.category), duck);
         let changed = level != p.level;
         p.level = level;
@@ -833,14 +928,9 @@ fn follow_volumes(
         {
             sink.set_volume(p.volume());
         }
-        if let Some(mut sink) = spatial
-            && (changed || sink.is_added())
-        {
-            sink.set_volume(p.volume());
-        }
         // Turning the camera turns which way it leans.
-        if let (Some(place), Some(ear), Some(mut at)) = (p.place, listener, at) {
-            at.set_if_neq(between_ears(place.lean(ear)));
+        if let (Some(place), Some(ear), Some(spread)) = (p.place, listener, spread) {
+            spread.0.set(place.shares(ear));
         }
     }
 }
@@ -856,17 +946,9 @@ pub(crate) fn hush_speech(mut commands: Commands, playing: Query<(Entity, &Playi
 
 /// Holds speech still while the match is paused, to go on from where it
 /// was.
-fn pause_speech(
-    orders: Option<Res<Orders>>,
-    playing: Query<(&Playing, AnyOf<(&AudioSink, &SpatialAudioSink)>)>,
-) {
+fn pause_speech(orders: Option<Res<Orders>>, playing: Query<(&Playing, &AudioSink)>) {
     let paused = orders.is_some_and(|o| o.paused());
-    for (p, sinks) in &playing {
-        let sink: &dyn AudioSinkPlayback = match sinks {
-            (Some(sink), _) => sink,
-            (_, Some(sink)) => sink,
-            (None, None) => continue,
-        };
+    for (p, sink) in &playing {
         if p.category != AudioCategory::Speech || sink.is_paused() == paused {
             continue;
         }
@@ -1306,81 +1388,108 @@ mod tests {
     }
 
     #[test]
-    fn a_placed_sound_leans_by_which_side_of_the_camera_it_is() {
+    fn a_placed_sound_is_spread_by_its_angle_from_the_cameras_right() {
         let ear = Ear {
             at: [0.0, 0.0, 5.0],
             right: [1.0, 0.0],
         };
-        let lean = |at| {
+        let shares = |[x, y, z]: [f32; 3]| {
             let place = Place {
-                at,
+                at: [x, y, z + 5.0],
                 falloff: 4.0,
                 range: 64.0,
             };
-            place.lean(ear)
+            place.shares(ear).map(|s| (s * 1e4).round() / 1e4)
         };
-        assert_eq!(lean([10.0, 0.0, 0.0]), 1.0);
-        assert_eq!(lean([-10.0, 0.0, 0.0]), -1.0);
-        assert_eq!(lean([0.0, 10.0, 0.0]), 0.0, "in front, centred");
+        assert_eq!(shares([10.0, 0.0, 0.0]), [0.0, 1.0], "right alone");
+        assert_eq!(shares([-10.0, 0.0, 0.0]), [1.0, 0.0], "left alone");
+        assert_eq!(shares([0.0, 10.0, 0.0]), [0.5, 0.5], "ahead, centred");
+        assert_eq!(shares([10.0, 10.0, 0.0]), [0.25, 0.75], "by the angle");
+        assert_eq!(shares([0.0, 0.0, 10.0]), [0.5, 0.5], "overhead");
+        assert_eq!(shares([0.0, 0.0, 0.0]), [0.5, 0.5], "where it listens");
+        assert_eq!(shares([10.0, 0.0, 10.0]), [0.25, 0.75], "height counts");
         assert_eq!(
-            lean([3.0, 4.0, 0.0]),
-            lean([3.0, -4.0, 0.0]),
-            "behind as in front"
+            shares([10.0, -10.0, 0.0]),
+            [0.25 * BEHIND, 0.75 * BEHIND],
+            "a quarter quieter behind"
         );
-        assert_eq!(
-            lean([3.0, 4.0, 0.0]),
-            lean([3.0, 4.0, 40.0]),
-            "however high"
-        );
-        assert_eq!(lean([0.0, 0.0, 40.0]), 0.0, "overhead, centred");
+        assert_eq!(shares([0.0, -10.0, 0.0]), [0.5 * BEHIND; 2]);
     }
 
-    /// How loud the spatial audio plays a sound leaned by `lean` in the
-    /// left and right speakers.
-    fn speakers(lean: f32) -> [f32; 2] {
-        use bevy::audio::Source as _;
-        let ears = SpatialScale::new(PAN_SCALE).0 * EAR_GAP / 2.0;
-        let at = between_ears(lean).translation * SpatialScale::new(PAN_SCALE).0;
-        let one = std::num::NonZero::new(1).unwrap();
-        let rate = std::num::NonZero::new(44100).unwrap();
-        let tone = rodio::buffer::SamplesBuffer::new(one, rate, vec![1.0; 2]);
-        let mut both = rodio::source::Spatial::new(
-            tone,
-            at.into(),
-            (-ears * Vec3::X).into(),
-            (ears * Vec3::X).into(),
-        );
-        assert_eq!(both.channels().get(), 2);
-        [both.next().unwrap(), both.next().unwrap()]
+    /// A sound of `frame` over and over, `left` samples more of it.
+    struct Tone {
+        frame: Vec<f32>,
+        left: usize,
+    }
+
+    impl Iterator for Tone {
+        type Item = f32;
+
+        fn next(&mut self) -> Option<f32> {
+            self.left = self.left.checked_sub(1)?;
+            Some(self.frame[self.frame.len() - 1 - self.left % self.frame.len()])
+        }
+    }
+
+    impl Source for Tone {
+        fn current_span_len(&self) -> Option<usize> {
+            None
+        }
+
+        fn channels(&self) -> ChannelCount {
+            ChannelCount::new(self.frame.len() as u16).unwrap()
+        }
+
+        fn sample_rate(&self) -> SampleRate {
+            SampleRate::new(44100).unwrap()
+        }
+
+        fn total_duration(&self) -> Option<std::time::Duration> {
+            None
+        }
     }
 
     #[test]
-    fn a_sound_leaning_right_is_louder_in_the_right_speaker() {
-        assert_eq!(speakers(0.0), [PAN_CENTRE; 2], "untouched by distance");
-        let [left, right] = speakers(1.0);
-        assert!(right > left);
-        assert_eq!(speakers(-1.0), [right, left]);
-        let [left, right] = speakers(0.5);
-        assert!(right > left && right < speakers(1.0)[1]);
+    fn each_speaker_plays_its_share_of_the_sound_made_mono() {
+        let shares = Shares::new([0.25, 0.75]);
+        let stereo = Tone {
+            frame: vec![1.0, 0.0],
+            left: 4,
+        };
+        let panning = Panning {
+            input: stereo,
+            shares: shares.clone(),
+            frame: [0.0; 2],
+            next: 2,
+        };
+        assert_eq!(panning.channels().get(), 2);
+        let mut panning = panning;
+        assert_eq!(panning.next(), Some(0.125));
+        assert_eq!(panning.next(), Some(0.375));
+        shares.set([1.0, 0.0]);
+        let rest: Vec<_> = panning.collect();
+        assert_eq!(rest, [0.5, 0.0], "following its shares as they change");
     }
 
     #[test]
     fn turning_the_camera_turns_which_way_a_sound_leans() {
         let (mut app, camera) = booming(1, false);
         boom(&mut app, &[[10.0, 0.0]]);
-        let lean = |app: &mut App| {
+        let shares = |app: &mut App| {
             let world = app.world_mut();
-            let (at, settings) = (world.query::<(&Transform, &PlaybackSettings)>())
-                .single(world)
-                .unwrap();
-            assert!(settings.spatial);
-            -at.translation.x / (EAR_GAP / 2.0)
+            let spread = world.query::<&Spread>().single(world).unwrap();
+            spread.0.get().map(|s| (s * 1e4).round() / 1e4)
         };
-        assert!((lean(&mut app) - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-5);
+        // The camera faces north-east-ish, so east is ahead and to its right.
+        let [left, right] = shares(&mut app);
+        assert!(right > left && left > 0.0);
         let world = app.world_mut();
         world.get_mut::<RtsCamera>(camera).unwrap().yaw = 0.0;
         app.update();
-        assert_eq!(lean(&mut app), 1.0);
+        // Straight to its right on the ground, 5 below the microphone.
+        let right = 1.0 - (5.0f32 / 10.0).atan() / PI;
+        let right = (right * 1e4).round() / 1e4;
+        assert_eq!(shares(&mut app), [1.0 - right, right]);
     }
 
     #[test]
