@@ -358,10 +358,11 @@ id = "lone-unit-targets"
 tags = ["code"]
 text = '''
 A unit standing alone, outside any regiment, has no engagement and nothing hands it a target. It fights one target at a time, and only one it was given:
-- An enemy that hits it, when the unit can move and has an ability for that enemy as it stands: one whose `targets` match, with the enemy outside its `min_range` and, for a weapon on a turret, within the turret's arc (not range: it closes in). It turns on the attacker at once, with no reaction wait ([engage-reaction-time](#engage-reaction-time) is for regiments' fights). It doesn't while it's walking under a move order. While fighting, a hit from another enemy can draw it off as under [early-target-change](#early-target-change).
-- An attack order on an enemy: it takes that enemy as its target at once and goes after it, as above. One that can bombard shells it instead ([Bombard orders](#bombard-orders)); one with no ability for it walks onto it.
+- An enemy that hits it, when the unit can move and has an ability for that enemy as it stands: one whose `targets` match, with the enemy outside its `min_range` and, for a weapon on a turret, within the turret's arc (not range: it closes in). It turns on the attacker at once, with no reaction wait ([engage-reaction-time](#engage-reaction-time) is for regiments' fights). It doesn't while it's walking under any order: there's no walking ready to fight for a unit on its own. While fighting, a hit from another enemy can draw it off as under [early-target-change](#early-target-change).
+- An attack order on an enemy: it takes that enemy as its target at once and goes after it, as above. One that can bombard shells it instead, the very thing named, even a single unit of a regiment (a unit bombarding on its own aims at what it was given, not at the regiment as [Bombard orders](#bombard-orders) on a regiment describe); one with no ability for it walks onto it.
 - An enemy merely coming near starts nothing, and nor does running into one.
-- When its target dies or can't be attacked any more, it stops fighting and goes back to what it was doing (standing, or its move); it doesn't pick another. Only a unit that was already fighting with its regiment when it came to stand alone picks afresh, and then only among enemies within twice its distance to its current target, measured from the unit.
+- Taking up a fight, from a hit or an order, clears whatever the unit was doing before. So when its target dies or can't be attacked any more it stops fighting and stands where it is; it doesn't pick another, or go back to a move or an earlier target.
+- When it can't find a way to its target, it gives up the fight the same way and stands. One drawn off to a second enemy has forgotten the first, so it doesn't go back to that one either, even if the first was named by an attack order. Only a unit that was already fighting with its regiment when it came to stand alone picks afresh, and then only among enemies within twice its distance to its current target, measured from the unit.
 '''
 
 [[topic.rule]]
@@ -595,6 +596,7 @@ id = "use-cut-short"
 tags = ["code"]
 text = '''
 A use is dropped the moment the unit starts moving: a move order from its player, its regiment's rout or retreat, any order that sets it walking. What hasn't happened yet doesn't: a shot not yet gone off never goes off and the ability stays charged, and a turret left part way round stays there until it [goes back](#turret-reset). The unit's fight doesn't wait for a use to end before it moves, so this happens as soon as the move begins.
+- A told use is no exception: one whose shot hasn't gone off yet (its turret still turning, say) is dropped when the unit sets off, and the shot never goes off. The stop that comes before it can itself set a regiment's member walking, back to its place or out of another's way, soon after; that walk drops the told use like any other.
 - Being told to use an ability ([Told to use an ability](#told-to-use-an-ability)) drops a unit's use under way the same way, through the stop that comes first, whether the told use is then taken or refused. Only a unit still playing its landing animation (a paratrooper just down) keeps it. A building's use isn't touched by the stop, so it goes on if the told one is refused, and is replaced if it's taken.
 '''
 
@@ -1503,7 +1505,7 @@ text = '''Nothing else narrows it: infantry, armour, artillery, HQ trucks, ships
 [[topic.rule]]
 id = "guard-regiments-only"
 tags = ["code"]
-text = '''A unit that isn't in a regiment has no Guard. With several things selected the button shows only if every one of them has it.'''
+text = '''A unit that isn't in a regiment has no Guard. With several things selected the button shows only if every one of them has it. A lone unit given a guard order anyway (by a trigger, say) refuses it and stops, as for any order a thing can't carry out.'''
 
 [[topic]]
 title = "Guarding a place"
@@ -1571,7 +1573,10 @@ text = '''A regiment that can shell the intruder bombards it; any other attacks 
 [[topic.rule]]
 id = "guard-break-off"
 tags = ["code"]
-text = '''It breaks off as soon as the one it's after is no longer on the list (it stopped engaging the guarded thing, and isn't what the guarded thing is fighting), or is dead or can't be attacked: within 0.6 seconds it picks again, or heads back to its post. Once it has engaged, though, the engagement runs by its own rules until it ends, and only then does the regiment pick again or return.'''
+text = '''
+It breaks off as soon as the one it's after is no longer on the list (it stopped engaging the guarded thing, and isn't what the guarded thing is fighting), or is dead or can't be attacked: within 0.6 seconds it picks again, or heads back to its post. Once it has engaged, though, the engagement runs by its own rules until it ends, and only then does the regiment pick again or return.
+- An intruder none of its units can attack is still picked when it's the nearest: the attack is refused, and the regiment stands where it is, neither passing over it for another nor going back to its post, for as long as that intruder stays the nearest on the list.
+'''
 
 [[topic.rule]]
 id = "guard-no-proximity"
