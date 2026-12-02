@@ -108,8 +108,7 @@ pub fn show(
                 .is_none_or(|b| sim.0.buildings[b].descent.is_none())
     };
     for (d, delivery) in sim.0.deliveries.iter().enumerate().skip(flights.over) {
-        // Level over where it's bound, whatever it crosses.
-        let level = ground.stand_at(Footing::Ground, delivery.target) + delivery.height;
+        let level = cruising_height(ground, delivery);
         // Down, its unit's remains are drawn instead.
         if delivery.left.is_some() || delivery.down.is_some() {
             take_down(&mut commands, &mut flights.planes, d);
@@ -250,15 +249,7 @@ pub fn show(
             )
         });
         let (mut over, turned) = pose(ground, at, unit.facing, None, Footing::Ground);
-        // Flying, it's over the water's surface where that's higher.
-        let surface = ground.stand_at(Footing::Water, at);
-        over.y = match sortie.stage {
-            // Falling, its height is its own, over the simulation's
-            // tile-by-tile ground, which is shifted to the drawn ground so
-            // it doesn't jump as it's hit.
-            tgsim::Stage::Falling => sortie.height + surface - sim.0.pathing.float_height(at),
-            _ => surface + sortie.height,
-        };
+        over.y = sortie_height(&sim.0, ground, sortie, at);
         let turned = nose_down(unit.facing, sim.0.sortie_dive(s)) * turned;
         if let Some(e) = plane {
             // Smaller near the ground.
@@ -304,6 +295,55 @@ fn take_down(
     let e = drawn.remove(&key).flatten()?;
     commands.entity(e).despawn();
     Some(e)
+}
+
+/// How high the unit at `u` is while it's in the air, a fraction `t` of a
+/// tick on: as the aircraft it flies as, or falling under its parachute;
+/// `None` for one on the ground.
+pub(crate) fn height_aloft(
+    sim: &tgsim::World,
+    ground: &tgmap::Ground,
+    u: usize,
+    t: f32,
+) -> Option<f32> {
+    let unit = &sim.units[u];
+    let flying = |s: &&tgsim::Sortie| s.plane == Some(u) && !s.stage.over();
+    if let Some(sortie) = sim.sorties.iter().find(flying) {
+        return Some(sortie_height(sim, ground, sortie, unit.drawn_at(t)));
+    }
+    let bringing = |d: &&tgsim::Delivery| d.plane == Some(u) && d.left.is_none();
+    if let Some(d) = sim.deliveries.iter().find(bringing).filter(|_| unit.aloft) {
+        return Some(cruising_height(ground, d));
+    }
+    let descent = unit.descent?;
+    let dropped = |d: &&tgsim::Delivery| d.organization == Some(unit.organization);
+    let delivery = sim.deliveries.iter().find(dropped)?;
+    let base = ground.stand_at(Footing::Ground, delivery.target);
+    Some(falling_height(ground, &descent, base, t))
+}
+
+/// How high a delivery's aircraft flies: level over where it's bound,
+/// whatever it crosses.
+fn cruising_height(ground: &tgmap::Ground, delivery: &tgsim::Delivery) -> f32 {
+    ground.stand_at(Footing::Ground, delivery.target) + delivery.height
+}
+
+/// How high an airfield's plane out flies at `at`: over the water's
+/// surface where that's higher.
+fn sortie_height(
+    sim: &tgsim::World,
+    ground: &tgmap::Ground,
+    sortie: &tgsim::Sortie,
+    at: [f32; 2],
+) -> f32 {
+    let surface = ground.stand_at(Footing::Water, at);
+    match sortie.stage {
+        // Falling, its height is its own, over the simulation's
+        // tile-by-tile ground, which is shifted to the drawn ground so it
+        // doesn't jump as it's hit.
+        tgsim::Stage::Falling => sortie.height + surface - sim.pathing.float_height(at),
+        _ => surface + sortie.height,
+    }
 }
 
 /// How high what's dropped is drawn, a fraction `t` of a tick on: from where

@@ -7,8 +7,9 @@ use tgdata::{HealthCue, HealthTrigger, Id, VfxCue, Weapon};
 use tgrender::MapObject;
 use tgsim::{Landing, Operated, Scripted, State, Target, World};
 
-use crate::Sim;
+use crate::sound::Spot;
 use crate::views::{BuildingView, UnitView};
+use crate::{Loaded, Sim};
 
 use super::{Aim, Effects, Scenery, Source};
 
@@ -181,6 +182,7 @@ pub(super) fn on_shot(every: u32, before: u32) -> bool {
 pub(super) fn notice(
     mut commands: Commands,
     sim: Res<Sim>,
+    loaded: Res<Loaded>,
     time: Res<Time>,
     mut effects: ResMut<Effects>,
     mut sounds: ResMut<crate::sound::Sounds>,
@@ -189,6 +191,7 @@ pub(super) fn notice(
     scenery: Query<(Entity, &MapObject), NewScenery>,
 ) {
     let sim = &sim.0;
+    let ground = &loaded.map.ground;
     let at = When {
         at: time.elapsed_secs_f64(),
         tick: sim.ticks,
@@ -201,15 +204,23 @@ pub(super) fn notice(
         if let Some(w) = fighter(sim, l.from).and_then(|f| f.weapons.get(l.weapon)) {
             effects.land(l, w, at.at);
             if let Some(p) = &w.projectile {
-                let to = match l.target {
-                    Aim::Thing(t) => sim.position(t),
-                    Aim::Regiment(_, at) | Aim::Ground(at) => at,
-                };
+                let to = Spot::aimed(sim, ground, l.target);
                 sounds.landed(&time, p, l.at, to, sim.owner(l.from));
             }
-            let (from, owner) = (sim.position(l.from), sim.owner(l.from));
+            let (from, owner) = (Spot::of(sim, ground, l.from), sim.owner(l.from));
             let aimed = Some(l.target);
-            super::per_target_sounds(&mut sounds, &time, sim, w, &l.applied, aimed, from, owner);
+            let applied = &l.applied;
+            super::per_target_sounds(
+                &mut sounds,
+                &time,
+                sim,
+                ground,
+                w,
+                applied,
+                aimed,
+                from,
+                owner,
+            );
         }
     }
     if let Some(l) = landings.last() {

@@ -1766,6 +1766,8 @@ pub struct UVars {
     pub audio_main_volume: Option<f32>,
     pub audio_speech_volume: Option<f32>,
     pub audio_music_volume: Option<f32>,
+    /// How far above the ground the camera looks at sounds are heard.
+    pub audio_microphone_height: Option<f32>,
     /// Whether the options' Unit Acknowledgement and Chat Notification
     /// start on.
     pub unit_acknowledgement: Option<bool>,

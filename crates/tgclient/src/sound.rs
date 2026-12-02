@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use tgdata::{Audio, AudioCategory, AudioWho, Cue, GameData, Id, ObjectAudio, SoundSwitches};
 use tgrender::camera::RtsCamera;
 use tgrender::space::map_point;
-use tgsim::Relation;
+use tgsim::{Relation, ShotAt, Target};
 
 use crate::music::Music;
 use crate::random::Random;
@@ -33,6 +33,8 @@ pub struct Sounds {
     /// The middle of the match's map, where its `MAP_CENTER` cues are
     /// heard from.
     centre: Option<[f32; 2]>,
+    /// How far over the ground the camera looks at sounds are heard.
+    microphone: f32,
     rng: Random,
     /// Which sounds the options have on.
     pub switches: SoundSwitches,
@@ -41,7 +43,7 @@ pub struct Sounds {
 struct Request {
     audio: Id,
     /// Where in the world it plays, for audio heard from a place.
-    at: Option<[f32; 2]>,
+    at: Option<Spot>,
     /// The player whose object set it off; none for the interface's.
     owner: Option<u32>,
 }
@@ -148,30 +150,90 @@ pub(crate) struct Playing {
     level: f32,
 }
 
+/// Where in the world a sound is heard from.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Spot {
+    /// On the ground there, however high that is.
+    Ground([f32; 2]),
+    /// There, at that height: up in the air for what flies.
+    At([f32; 3]),
+}
+
+impl From<[f32; 2]> for Spot {
+    fn from(at: [f32; 2]) -> Spot {
+        Spot::Ground(at)
+    }
+}
+
+impl Spot {
+    /// Where `t` is heard from: where it is, up in the air for one there.
+    pub(crate) fn of(sim: &tgsim::World, ground: &tgmap::Ground, t: Target) -> Spot {
+        let [x, y] = sim.position(t);
+        let aloft = match t {
+            Target::Unit(u) => crate::deliveries::height_aloft(sim, ground, u, 1.0),
+            Target::Building(_) => None,
+        };
+        match aloft {
+            Some(height) => Spot::At([x, y, height]),
+            None => Spot::Ground([x, y]),
+        }
+    }
+
+    /// Where a shot aimed at `aimed` is heard landing: on what it was
+    /// aimed at, or on the spot.
+    pub(crate) fn aimed(sim: &tgsim::World, ground: &tgmap::Ground, aimed: ShotAt) -> Spot {
+        match aimed {
+            ShotAt::Thing(t) => Spot::of(sim, ground, t),
+            ShotAt::Regiment(_, at) | ShotAt::Ground(at) => Spot::Ground(at),
+        }
+    }
+
+    /// Its three coordinates, on `ground` for one on the ground.
+    fn in_world(self, ground: Option<&tgmap::Ground>) -> [f32; 3] {
+        match self {
+            Spot::Ground([x, y]) => [x, y, ground.map_or(0.0, |g| g.height_at([x, y]))],
+            Spot::At(at) => at,
+        }
+    }
+}
+
+/// Where sounds are heard: over the ground where the camera looks, by
+/// `microphone`, wherever its eye is.
+fn listener(
+    camera: Option<&RtsCamera>,
+    ground: Option<&tgmap::Ground>,
+    microphone: f32,
+) -> Option<[f32; 3]> {
+    let focus = camera?.focus;
+    let [x, y] = map_point(focus);
+    let under = ground.map_or(focus.y, |g| g.height_at([x, y]));
+    Some([x, y, under + microphone])
+}
+
 /// Where a placed sound stays for as long as it plays, and how its
 /// loudness falls off with the camera's distance from there.
 #[derive(Clone, Copy)]
 struct Place {
-    at: [f32; 2],
+    at: [f32; 3],
     falloff: f32,
     range: f32,
 }
 
 impl Place {
-    fn distance(&self, listener: [f32; 2]) -> f32 {
-        Vec2::from(self.at).distance(Vec2::from(listener))
+    fn distance(&self, listener: [f32; 3]) -> f32 {
+        Vec3::from(self.at).distance(Vec3::from(listener))
     }
 
     /// Whether it's near enough to `listener` to be heard at all.
-    fn in_earshot(&self, listener: [f32; 2]) -> bool {
+    fn in_earshot(&self, listener: [f32; 3]) -> bool {
         self.distance(listener) < self.range
     }
 }
 
 impl Playing {
-    /// How loud it's heard with the camera's focus on `listener`, its
-    /// category's volume at `set` and sounds ducked to `duck`.
-    fn level(&self, listener: Option<[f32; 2]>, set: f32, duck: f32) -> f32 {
+    /// How loud it's heard by a `listener`, its category's volume at `set`
+    /// and sounds ducked to `duck`.
+    fn level(&self, listener: Option<[f32; 3]>, set: f32, duck: f32) -> f32 {
         let near = match (self.place, listener) {
             (None, _) => 1.0,
             (Some(p), Some(l)) => gain(p.distance(l), p.falloff, p.range),
@@ -201,6 +263,7 @@ impl Sounds {
             next: HashMap::new(),
             queued: Vec::new(),
             centre: None,
+            microphone: game.audio_microphone_height(),
             rng: Random::of_launch(),
             switches: game.sound_switches(),
         }
@@ -220,6 +283,7 @@ impl Sounds {
             next: HashMap::new(),
             queued: Vec::new(),
             centre: None,
+            microphone: 5.0,
             rng: Random::of_launch(),
             switches: SoundSwitches {
                 replies: true,
@@ -230,7 +294,7 @@ impl Sounds {
 
     /// Where each queued cue is heard from.
     #[cfg(test)]
-    pub(crate) fn heard_from(&self) -> Vec<Option<[f32; 2]>> {
+    pub(crate) fn heard_from(&self) -> Vec<Option<Spot>> {
         self.queued.iter().map(|(_, r)| r.at).collect()
     }
 
@@ -249,9 +313,10 @@ impl Sounds {
         time: &Time,
         template: &str,
         event: fn(&ObjectAudio) -> &Vec<Cue>,
-        at: [f32; 2],
+        at: impl Into<Spot>,
         owner: u32,
     ) {
+        let at = at.into();
         let cues = match self.objects.get(&Id::from(template)) {
             Some(o) => event(o).clone(),
             None => return,
@@ -266,7 +331,7 @@ impl Sounds {
         time: &Time,
         template: &str,
         event: fn(&ObjectAudio) -> &Vec<Cue>,
-        at: [f32; 2],
+        at: impl Into<Spot>,
         owner: u32,
     ) {
         if self.switches.replies {
@@ -304,7 +369,14 @@ impl Sounds {
     /// Queues the cues of `owner`'s projectile of a template landing at
     /// `at`, on a target at `to`: each where it says, the projectile's own
     /// where it landed.
-    pub fn landed(&mut self, time: &Time, template: &Id, at: [f32; 2], to: [f32; 2], owner: u32) {
+    pub fn landed(
+        &mut self,
+        time: &Time,
+        template: &Id,
+        at: impl Into<Spot>,
+        to: impl Into<Spot>,
+        owner: u32,
+    ) {
         let cues = match self.objects.get(template) {
             Some(o) => o.destroyed.clone(),
             None => return,
@@ -313,7 +385,15 @@ impl Sounds {
     }
 
     /// Queues the cues of a shot from `from` at `to`, each where it says.
-    pub fn shot(&mut self, time: &Time, cues: &[Cue], from: [f32; 2], to: [f32; 2], owner: u32) {
+    pub fn shot(
+        &mut self,
+        time: &Time,
+        cues: &[Cue],
+        from: impl Into<Spot>,
+        to: impl Into<Spot>,
+        owner: u32,
+    ) {
+        let (from, to) = (from.into(), to.into());
         let at = |c: &Cue| match c.at.starts_with("TARGET") {
             true => to,
             false => from,
@@ -329,13 +409,7 @@ impl Sounds {
 
     /// Queues cues set off by `owner`'s object, each played where `at` says;
     /// those that play only some of the times they're set off may not.
-    fn play(
-        &mut self,
-        time: &Time,
-        cues: &[Cue],
-        at: impl Fn(&Cue) -> Option<[f32; 2]>,
-        owner: u32,
-    ) {
+    fn play(&mut self, time: &Time, cues: &[Cue], at: impl Fn(&Cue) -> Option<Spot>, owner: u32) {
         for cue in cues {
             if self.random() * cue.every as f32 >= 1.0 {
                 continue;
@@ -343,7 +417,7 @@ impl Sounds {
             let request = Request {
                 audio: cue.audio.clone(),
                 at: match cue.at.as_str() {
-                    "MAP_CENTER" => self.centre,
+                    "MAP_CENTER" => self.centre.map(Spot::Ground),
                     _ => at(cue),
                 },
                 owner: Some(owner),
@@ -368,7 +442,7 @@ impl Sounds {
     pub fn scripted(&mut self, time: &Time, audio: &Id, at: Option<[f32; 2]>) {
         let request = Request {
             audio: audio.clone(),
-            at,
+            at: at.map(Spot::Ground),
             owner: None,
         };
         self.queued.push((time.elapsed_secs_f64(), request));
@@ -527,7 +601,8 @@ fn play(
     if due.is_empty() {
         return;
     }
-    let listener = cameras.single().ok().map(|c| map_point(c.focus));
+    let ground = loaded.as_deref().map(|l| &l.map.ground);
+    let listener = listener(cameras.single().ok(), ground, sounds.microphone);
     let mut counts: HashMap<Id, Vec<(f64, Entity)>> = HashMap::new();
     for (e, p) in &playing {
         counts
@@ -552,7 +627,7 @@ fn play(
             true => match (request.at, listener) {
                 (Some(at), Some(l)) => {
                     let place = Place {
-                        at,
+                        at: at.in_world(ground),
                         falloff: audio.falloff,
                         range: audio.range,
                     };
@@ -652,11 +727,15 @@ fn ducked(category: AudioCategory, duck: f32) -> f32 {
 fn follow_volumes(
     volumes: Res<Volumes>,
     music: Option<Res<Music>>,
+    sounds: Option<Res<Sounds>>,
+    loaded: Option<Res<Loaded>>,
     cameras: Query<&RtsCamera>,
     mut playing: Query<(&mut Playing, Option<&mut AudioSink>)>,
 ) {
     let duck = music.map_or(1.0, |m| m.duck());
-    let listener = cameras.single().ok().map(|c| map_point(c.focus));
+    let ground = loaded.as_deref().map(|l| &l.map.ground);
+    let microphone = sounds.map_or(0.0, |s| s.microphone);
+    let listener = listener(cameras.single().ok(), ground, microphone);
     for (mut p, sink) in &mut playing {
         let level = p.level(listener, volumes.of(p.category), duck);
         let changed = level != p.level;
@@ -880,11 +959,16 @@ mod tests {
         let mut sounds = Sounds::of(Arc::default(), &[]);
         sounds.centre = Some([64.0, 64.0]);
         let time = Time::<()>::default();
-        sounds.shot(&time, &cues, [1.0, 2.0], [3.0, 4.0], 1);
+        let plane = Spot::At([1.0, 2.0, 30.0]);
+        sounds.shot(&time, &cues, plane, [3.0, 4.0], 1);
         let heard = sounds.heard_from();
         assert_eq!(
             heard,
-            [Some([1.0, 2.0]), Some([3.0, 4.0]), Some([64.0, 64.0])]
+            [
+                Some(plane),
+                Some(Spot::Ground([3.0, 4.0])),
+                Some(Spot::Ground([64.0, 64.0]))
+            ]
         );
     }
 
@@ -970,14 +1054,32 @@ mod tests {
             let world = app.world_mut();
             world.query::<&Playing>().single(world).unwrap().level
         };
-        assert_eq!(level(&mut app, 0.0), 1.0);
-        assert_eq!(level(&mut app, 10.0), gain(10.0, 4.0, 64.0));
+        // Heard from over the ground, as far up as the microphone.
+        let near = gain(5.0, 4.0, 64.0);
+        assert_eq!(level(&mut app, 0.0), near);
+        assert_eq!(level(&mut app, 12.0), gain(13.0, 4.0, 64.0));
         assert_eq!(level(&mut app, 64.0), 0.0);
         assert_eq!(
             level(&mut app, 0.0),
-            1.0,
+            near,
             "it's still heard from where it began"
         );
+        let world = app.world_mut();
+        let mut cam = world.get_mut::<RtsCamera>(camera).unwrap();
+        (cam.distance, cam.pitch) = (cam.distance * 2.0, cam.pitch / 2.0);
+        assert_eq!(level(&mut app, 0.0), near, "nor zooming or tilting");
+    }
+
+    #[test]
+    fn sounds_are_heard_over_the_ground_the_camera_looks_at() {
+        let ground = tgmap::Ground::from_heights(vec![10.0; 4]);
+        let mut camera = RtsCamera::new(Vec3::new(1.0, 0.0, -2.0));
+        camera.distance *= 2.0;
+        let heard = |c: &RtsCamera| listener(Some(c), Some(&ground), 5.0);
+        assert_eq!(heard(&camera), Some([1.0, 2.0, 15.0]));
+        camera.pitch /= 2.0;
+        assert_eq!(heard(&camera), Some([1.0, 2.0, 15.0]));
+        assert_eq!(listener(None, Some(&ground), 5.0), None);
     }
 
     /// An app playing `boom`, a placed sound of `limit` copies at most and
@@ -1012,12 +1114,33 @@ mod tests {
         app.update();
     }
 
-    /// Where each placed sound playing is heard from.
+    /// Where each placed sound playing is heard from, across the ground.
     fn booming_at(app: &mut App) -> Vec<[f32; 2]> {
         let world = app.world_mut();
         (world.query::<&Playing>().iter(world))
-            .filter_map(|p| Some(p.place?.at))
+            .filter_map(|p| p.place.map(|p| [p.at[0], p.at[1]]))
             .collect()
+    }
+
+    #[test]
+    fn a_placed_sound_is_out_of_earshot_by_its_distance_up_too() {
+        let (mut app, _) = booming(3, false);
+        // 63.9 across, but 5 down to it from the microphone.
+        boom(&mut app, &[[63.9, 0.0], [0.0, 63.0]]);
+        assert_eq!(booming_at(&mut app), [[0.0, 63.0]]);
+        let now = app.world().resource::<Time>().elapsed_secs_f64();
+        let mut sounds = app.world_mut().resource_mut::<Sounds>();
+        // Planes nearly overhead, one higher up than the range.
+        for at in [[1.0, 1.0, 70.0], [2.0, 2.0, 40.0]] {
+            let request = Request {
+                audio: Id::from("boom"),
+                at: Some(Spot::At(at)),
+                owner: None,
+            };
+            sounds.queued.push((now, request));
+        }
+        app.update();
+        assert_eq!(booming_at(&mut app), [[0.0, 63.0], [2.0, 2.0]]);
     }
 
     #[test]

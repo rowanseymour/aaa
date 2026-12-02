@@ -562,10 +562,11 @@ pub(crate) fn per_target_sounds(
     sounds: &mut crate::sound::Sounds,
     time: &Time,
     sim: &tgsim::World,
+    ground: &tgmap::Ground,
     weapon: &Weapon,
     applied: &[Target],
     aimed: Option<Aim>,
-    from: [f32; 2],
+    from: crate::sound::Spot,
     owner: u32,
 ) {
     let cues = &weapon.effects.per_target_sounds;
@@ -574,8 +575,7 @@ pub(crate) fn per_target_sounds(
     }
     for on in per_target_on(weapon, applied, aimed) {
         let to = match on {
-            Some(Aim::Thing(t)) => sim.position(t),
-            Some(Aim::Regiment(_, at) | Aim::Ground(at)) => at,
+            Some(on) => crate::sound::Spot::aimed(sim, ground, on),
             None => from,
         };
         sounds.shot(time, cues, from, to, owner);
@@ -614,6 +614,7 @@ mod tests {
     use super::play::*;
     use super::tint::*;
     use super::*;
+    use crate::sound::Spot;
     use crate::ui::visible;
 
     fn cue(vfx: &str) -> VfxCue {
@@ -1092,14 +1093,16 @@ mod tests {
             every: 1,
         });
         let shot = gun(weapon_effects, false);
+        let ground = tgmap::Ground::from_heights(vec![0.0; 4]);
         let heard = |applied: &[Target], aimed: Aim| {
             let mut sounds = crate::sound::Sounds::of(Arc::default(), &[]);
             let time = Time::<()>::default();
-            let from = [0.0, 0.0];
+            let from = [0.0, 0.0].into();
             per_target_sounds(
                 &mut sounds,
                 &time,
                 &sim,
+                &ground,
                 &shot,
                 applied,
                 Some(aimed),
@@ -1109,11 +1112,11 @@ mod tests {
             sounds.heard_from()
         };
         let (one, two) = (Target::Unit(0), Target::Unit(1));
-        let [at_one, at_two] = [one, two].map(|t| Some(sim.position(t)));
+        let [at_one, at_two] = [one, two].map(|t| Some(Spot::Ground(sim.position(t))));
         assert_eq!(heard(&[one, two], Aim::Thing(one)), [at_one, at_two]);
         assert_eq!(heard(&[], Aim::Thing(one)), []);
-        let ground = [5.0, 6.0];
-        assert_eq!(heard(&[], Aim::Ground(ground)), [Some(ground)]);
+        let spot = [5.0, 6.0];
+        assert_eq!(heard(&[], Aim::Ground(spot)), [Some(Spot::Ground(spot))]);
     }
 
     #[test]

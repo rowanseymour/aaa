@@ -81,6 +81,10 @@ pub struct MusicSettings {
 /// the game's own options show it.
 const FX_VOLUME: f32 = 0.8;
 
+/// Where sounds are heard from, over the ground, for data that leaves it
+/// out: where AA's and K2's both put it.
+const MICROPHONE_HEIGHT: f32 = 5.0;
+
 /// How loud the options have audio play, each from 0 for silent to 1 for
 /// full.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -260,6 +264,12 @@ impl GameData {
             speech: var(|v| v.audio_speech_volume, 0.95),
             music: var(|v| v.audio_music_volume, 0.7),
         }
+    }
+
+    /// How far above the ground the camera looks at sounds are heard.
+    pub fn audio_microphone_height(&self) -> f32 {
+        self.uvar(|v| v.audio_microphone_height)
+            .unwrap_or(MICROPHONE_HEIGHT)
     }
 
     /// The options' sound switches, as they start.
