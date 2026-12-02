@@ -11,7 +11,7 @@ use crate::astray::Errand;
 use crate::value::MULTIPLY_FLOOR;
 use crate::{
     Footing, LANDINGS_KEPT, Landing, Order, Piece, Projectile, Relation, State, TICK, Target,
-    TurretAim, Use, UseOn, World, ahead, bounding_radius, distance, supply, targets::User,
+    TurretAim, Use, UseOn, World, ahead, bounding_radius, distance, heading, supply, targets::User,
     ticks_in, wrap,
 };
 
@@ -534,6 +534,8 @@ impl World {
             }
         }
         self.told_uses(&mut hits, &mut launched);
+        // What's just fired keeps the aim it was launched with till next.
+        self.follow_targets();
         self.flying.extend(launched);
         self.land_projectiles(&mut hits);
         self.land_strikes(&mut hits);
@@ -945,6 +947,38 @@ impl World {
         self.units[u].applied = applied;
     }
 
+    /// Moves where each projectile flying at a thing lands to where that
+    /// thing is now, led by how far it goes in the flight time left. One
+    /// whose target has gone keeps where it last aimed.
+    fn follow_targets(&mut self) {
+        let mut flying = std::mem::take(&mut self.flying);
+        for p in &mut flying {
+            let Some(t) = p.target.filter(|&t| self.fighter(t).is_some()) else {
+                continue;
+            };
+            if centred_on_user(&p.shot) {
+                continue;
+            }
+            let left = p.lands.saturating_sub(self.ticks) as f32 * TICK;
+            p.at = ahead(self.aim_on(t, p.set_off), self.velocity(t), left);
+        }
+        self.flying = flying;
+    }
+
+    /// Where a projectile setting off from `from` aims on `t` where it is:
+    /// the edge of its target shape facing `from`, or for one in the air,
+    /// where it is.
+    fn aim_on(&self, t: Target, from: [f32; 2]) -> [f32; 2] {
+        let at = self.position(t);
+        let aloft = matches!(t, Target::Unit(u) if self.units[u].in_air());
+        let radius = match self.any_fighter(t).map(|f| f.target) {
+            Some(Shape::Circle { radius }) if !aloft => radius,
+            // Where on a rectangle's edge it falls isn't settled.
+            _ => 0.0,
+        };
+        heading(at, from).map_or(at, |way| ahead(at, way, radius))
+    }
+
     /// Has each projectile due to land strike where it lands, and keeps a
     /// note of its landing.
     fn land_projectiles(&mut self, hits: &mut Vec<Hit>) {
@@ -1155,14 +1189,18 @@ impl World {
         flight: tgdata::Flight,
         aimed: Aimed,
     ) -> Projectile {
-        let aim = self.aimed_point(aimed);
+        let set_off = self.position(s);
+        let aim = match aimed {
+            Aimed::Thing(t) => self.aim_on(t, set_off),
+            Aimed::Ground(at) => at,
+        };
         let speed = match flight.kind {
             tgdata::FlightKind::Bomb => self.moving_at(s),
             _ => flight.speed,
         };
         let seconds = match (flight.life > 0.0, speed > 0.0) {
             (true, _) => flight.life,
-            (false, true) => distance(self.position(s), aim) / speed,
+            (false, true) => distance(set_off, aim) / speed,
             // A bomb from what's standing still takes forever to fall.
             (false, false) if flight.kind == tgdata::FlightKind::Bomb => f32::INFINITY,
             (false, false) => 0.0,
@@ -1179,6 +1217,7 @@ impl World {
             shot: weapon.clone(),
             target: aimed.thing(),
             regiment: None,
+            set_off,
             at: self.impact(s, weapon, led),
             lands: self
                 .ticks
@@ -1747,7 +1786,6 @@ fn centred_on_user(weapon: &Weapon) -> bool {
 }
 
 /// How far apart two outlines are, edge to edge, each with whether it's a
-
 /// square; `None` where one stands on the other.
 fn gap_between(
     (from, from_square): (Obstacle, bool),
@@ -1946,6 +1984,38 @@ mod tests {
         // Neither it nor what's round it is hit.
         assert_eq!(landed(|f| f.targetable = false), (100.0, 100.0));
         assert_eq!(landed(|f| f.flags.push(Id::from("air"))), (100.0, 100.0));
+    }
+
+    #[test]
+    fn a_projectile_aims_at_the_near_edge_and_follows_its_target() {
+        let mut shell = rifle(12.0, 30.0);
+        let flight = tgdata::Flight {
+            kind: tgdata::FlightKind::Straight,
+            speed: 4.0,
+            life: 0.0,
+        };
+        shell.flight = Some(flight);
+        shell.area = 2.5;
+        let mut w = battle(
+            &[1, 2, 2],
+            vec![soldier(vec![]), soldier(vec![]), soldier(vec![])],
+            at_war(),
+        );
+        w.units[1].fighter.as_mut().unwrap().target = Shape::Circle { radius: 2.0 };
+        w.units[2].position = [10.0, 18.0];
+        let t = Target::Unit(1);
+        // 10 off less its radius, at 4 a second.
+        let fired = w.launch(Target::Unit(0), 1, 0, &shell, flight, Aimed::Thing(t));
+        assert_eq!(fired.at, [10.0, 18.0]);
+        assert_eq!(fired.lands, w.ticks + ticks_in(2.0));
+        w.flying.push(fired);
+        // It goes where the target's gone, not where it was aimed.
+        w.units[1].position = [10.0, 30.0];
+        w.units[1].previous = [10.0, 30.0];
+        run(&mut w, 2.1);
+        assert!(w.flying.is_empty());
+        assert_eq!((w.units[1].health, w.units[2].health), (70.0, 100.0));
+        assert_eq!(w.landings[0].at, [10.0, 28.0]);
     }
 
     #[test]

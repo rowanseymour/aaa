@@ -138,6 +138,8 @@ pub struct Projectile {
     pub target: Option<Target>,
     /// The regiment it was fired at as a whole, if it was.
     pub regiment: Option<usize>,
+    /// Where it set off from.
+    pub set_off: [f32; 2],
     /// Where it lands.
     pub at: [f32; 2],
     /// The tick it lands on.
@@ -1939,7 +1941,7 @@ digest!(told::Told {
     at
 });
 
-digest!(Projectile { from, by, weapon, target, regiment, at, lands, bombard } skip {
+digest!(Projectile { from, by, weapon, target, regiment, set_off, at, lands, bombard } skip {
     // Its firer's template's.
     shot,
 });
