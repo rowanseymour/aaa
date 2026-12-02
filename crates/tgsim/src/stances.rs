@@ -71,17 +71,18 @@ impl World {
         unit.target.is_some() || self.ordered_regiment(unit.organization).is_some()
     }
 
-    /// Where the unit at `u`'s shots go: at its target, or, standing
-    /// alone, at the position of a regiment it was ordered to attack as a
-    /// whole.
-    pub fn shots_at(&self, u: usize) -> Option<[f32; 2]> {
-        let unit = &self.units[u];
-        match unit.target {
-            Some(t) => Some(self.position(t)),
-            None => {
-                (self.ordered_regiment(unit.organization)).map(|e| self.organizations[e].banner.at)
-            }
-        }
+    /// Where `s`'s last shot was aimed as it went off, whatever its orders
+    /// since: at the thing, or the spot, a regiment aimed at as a whole
+    /// counting as where it was then.
+    pub fn shots_at(&self, s: Target) -> Option<[f32; 2]> {
+        let shot_at = match s {
+            Target::Unit(u) => self.units[u].shot_at,
+            Target::Building(b) => self.buildings[b].shot_at,
+        };
+        Some(match shot_at? {
+            crate::ShotAt::Thing(t) => self.position(t),
+            crate::ShotAt::Regiment(_, at) | crate::ShotAt::Ground(at) => at,
+        })
     }
 
     /// What the unit at `u` is doing on its own account, as the data's

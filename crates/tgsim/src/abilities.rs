@@ -1237,7 +1237,10 @@ mod tests {
         run_until(&mut w, 10.0, |w| w.units[0].fired_ago[0] < 1.0);
         run(&mut w, 1.0);
         assert!(w.unit_engaged(0) && w.units[0].fired_in_fight);
-        assert_eq!(w.shots_at(0), Some(w.organizations[1].banner.at));
+        assert_eq!(
+            w.shots_at(Target::Unit(0)),
+            Some(w.organizations[1].banner.at)
+        );
     }
 
     /// [`lone_against_regiment`] with a 2 m grenade reaching 40 on a
@@ -1295,6 +1298,55 @@ mod tests {
     }
 
     #[test]
+    fn a_regiment_wiped_out_as_the_turret_turns_is_shot_where_it_stood_as_the_use_started() {
+        let fire = |area: f32| {
+            let mut w = turning_on_regiment();
+            w.units[0].fighter.as_mut().unwrap().weapons[0].area = area;
+            let started = w.units[0].using.unwrap().at;
+            run(&mut w, 0.5);
+            shift_regiment(&mut w, [30.0, 30.0], [10.0, 40.0]);
+            w.kill(1);
+            w.kill(2);
+            run_until(&mut w, 3.0, |w| w.units[0].using.is_none());
+            (w.units[0].shot_at, started)
+        };
+        let (shot_at, started) = fire(2.0);
+        assert_eq!(shot_at, Some(crate::ShotAt::Regiment(1, started)));
+        // One that can't be fired at the ground fires nothing.
+        assert_eq!(fire(0.0).0, None);
+    }
+
+    #[test]
+    fn projectiles_fired_at_a_regiment_land_on_it_only_while_some_of_it_is_left() {
+        let land = |wiped: bool| {
+            let shell = Weapon {
+                flight: Some(tgdata::Flight {
+                    kind: tgdata::FlightKind::Straight,
+                    speed: 5.0,
+                    life: 0.0,
+                }),
+                area: 2.0,
+                ..rifle(40.0, 10.0)
+            };
+            let mut w = lone_against_regiment(shell);
+            w.apply(1, pursue(0, 1)).unwrap();
+            run_until(&mut w, 5.0, |w| !w.flying.is_empty());
+            assert_eq!(w.flying[0].regiment, Some(1));
+            if wiped {
+                w.kill(1);
+                w.kill(2);
+            }
+            run_until(&mut w, 10.0, |w| !w.landings.is_empty());
+            (w.landings[0].clone(), w.organizations[1].banner.at)
+        };
+        // On the regiment where it is as the projectile lands.
+        let (landed, banner) = land(false);
+        assert_eq!(landed.target, crate::ShotAt::Regiment(1, banner));
+        let (landed, _) = land(true);
+        assert_eq!(landed.target, crate::ShotAt::Ground(landed.at));
+    }
+
+    #[test]
     fn a_shot_at_a_regiment_is_known_as_one_after_the_order_moves_on() {
         let mut w = turning_on_regiment();
         let one_man = crate::Command::Pursue {
@@ -1307,6 +1359,8 @@ mod tests {
         run_until(&mut w, 3.0, |w| w.units[0].shot.is_some());
         let at = w.organizations[1].banner.at;
         assert_eq!(w.units[0].shot_at, Some(crate::ShotAt::Regiment(1, at)));
+        // Its sound goes there, not to the man it's now ordered at.
+        assert_eq!(w.shots_at(Target::Unit(0)), Some(at));
     }
 
     #[test]

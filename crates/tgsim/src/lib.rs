@@ -136,6 +136,8 @@ pub struct Projectile {
     shot: Weapon,
     /// What it was fired at; none for a spot on the ground.
     pub target: Option<Target>,
+    /// The regiment it was fired at as a whole, if it was.
+    pub regiment: Option<usize>,
     /// Where it lands.
     pub at: [f32; 2],
     /// The tick it lands on.
@@ -150,9 +152,13 @@ pub struct Landing {
     pub tick: u64,
     pub from: Target,
     pub weapon: usize,
-    /// What it was fired at; none for a spot on the ground.
-    pub target: Option<Target>,
+    /// What it landed on: the thing it was fired at; a regiment it was
+    /// fired at as a whole while some of it's left; else the spot it
+    /// landed on.
+    pub target: ShotAt,
     pub at: [f32; 2],
+    /// The things its shot was applied to.
+    pub applied: Vec<Target>,
 }
 
 /// The share of its health a building taken over by force is left with.
@@ -862,6 +868,9 @@ pub struct Unit {
     /// What its last shot was aimed at, which its orders and `target` may
     /// have moved on from since.
     pub shot_at: Option<ShotAt>,
+    /// The things its last shot was applied to as it went off: none for a
+    /// projectile, applied as it lands ([`Landing::applied`]).
+    pub applied: Vec<Target>,
     /// Seconds since each of its fighter's repairs was last used; infinite
     /// for one that hasn't been.
     mended_ago: Vec<f32>,
@@ -1021,6 +1030,9 @@ pub struct Building {
     pub turrets: Vec<TurretAim>,
     /// The tick it last fired on, and the index of the weapon it fired.
     pub shot: Option<(u64, usize)>,
+    /// As [`Unit::shot_at`] and [`Unit::applied`], for that shot.
+    pub shot_at: Option<ShotAt>,
+    pub applied: Vec<Target>,
     pub state: State,
     /// The ticks it began and finishes unpacking on, for one that
     /// unpacked from a truck during the match.
@@ -1876,7 +1888,7 @@ digest!(Unit {
     exact, ways, look, speed, pace, detour, straight, stage, sources, with, judged_with, astray, errand, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, short, busy, decided, met, using, used_till, told,
     turrets, health,
     health_factor,
-    fired_ago, target, handed, shelling, shot, shot_at, mended_ago, mended, died, death, dying, stance, stance_due,
+    fired_ago, target, handed, shelling, shot, shot_at, applied, mended_ago, mended, died, death, dying, stance, stance_due,
     stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, descent,
     aloft, landed, properties, airbase,
 } skip {
@@ -1900,7 +1912,7 @@ digest!(Trailer {
 digest!(Building {
     id, template, number, owner, position, facing, health, health_factor, fired_ago, target, aimed,
     noticed, awake,
-    inside, besieged, struck, turrets, shot, state, unpacking, packing, queue, progress, paused, rally,
+    inside, besieged, struck, turrets, shot, shot_at, applied, state, unpacking, packing, queue, progress, paused, rally,
     captured, unpacked_from, zone, members, supply, properties, created, constructing,
     airbase, descent, landed, pictured,
 } skip {
@@ -1926,7 +1938,7 @@ digest!(told::Told {
     at
 });
 
-digest!(Projectile { from, by, weapon, target, at, lands, bombard } skip {
+digest!(Projectile { from, by, weapon, target, regiment, at, lands, bombard } skip {
     // Its firer's template's.
     shot,
 });
@@ -1936,7 +1948,8 @@ digest!(Landing {
     from,
     weapon,
     target,
-    at
+    at,
+    applied
 });
 
 digest!(tgmap::Settlement {

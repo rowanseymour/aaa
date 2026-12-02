@@ -44,6 +44,16 @@ The events and when they happen:
 '''
 
 [[topic.rule]]
+id = "per-target-events"
+tags = ["code"]
+text = '''
+`WhenDoPerTarget` plays once for each thing the shot is applied to, as that thing's effects are applied, with that thing as the target:
+- An `area` or `volley_area` shot plays it once per thing the area catches that matches the ability's `targets`, and never for the spot itself: a shot at the ground that catches nothing plays none.
+- A shot aimed at the ground with no area (`target_location`) plays it once, with no target thing, so only its ground-placed commands appear (at-spot, below).
+- A projectile's shot is applied as it lands ([combat](combat.toml#projectile-damage-on-landing)), and plays these the same way then.
+'''
+
+[[topic.rule]]
 id = "construction-effects"
 tags = ["code", "game"]
 text = '''In stock data, then: a constructed building (bunker and the like) shows scaffolding (`bunker_construction`) and dust (`building_pack`) while it's built, and `bunker_deconstruction` once construction is over; a packable building starts `building_pack` (attached, at `base`) as it starts to pack or unpack, so the dust rises centred on the building, on every packable building, packing and unpacking, as it does round a GBR supply depot that unpacks, and it ends when the packing or unpacking does (How long, below); buildings collapse with `building_destruction` or `building_destruction_small` at their feet; vehicles burst into debris at 0 health; infantry have no death effect beyond their animation.'''
@@ -122,7 +132,7 @@ text = '''
 - `TARGET_HIT_POSITION`: a point on the target's outside, on the side facing the attacker (below).
 - `SOURCE_ABILITY_POSITION`: the attacker's firing point, where its projectiles start (below). No stock command uses it.
 - `MAP_CENTER`: the middle of the map, on the ground.
-- When an ability's target is a spot on the ground (a bombardment of a place, a shot at the ground), there's no target thing: `TARGET_GROUND` effects play at the spot, while `TARGET_THING` and `TARGET_HIT_POSITION` ones aren't made at all. A regiment aimed at as a whole ([combat](combat.toml#lone-unit-targets)) is a target thing with no model: `TARGET_THING` and `TARGET_GROUND` effects play on the ground at the regiment's position, and `TARGET_HIT_POSITION` ones aren't made.
+- When an ability's target is a spot on the ground (a bombardment of a place, a shot at the ground), there's no target thing: `TARGET_GROUND` effects play at the spot, while `TARGET_THING` and `TARGET_HIT_POSITION` ones aren't made at all. A regiment aimed at as a whole ([combat](combat.toml#lone-unit-targets)) is a target thing with no model: `TARGET_THING` and `TARGET_GROUND` effects play on the ground at the regiment's position, and `TARGET_HIT_POSITION` ones aren't made. That holds as much for a projectile's landing as for an instant shot: a projectile aimed at a regiment that still stands as it lands has the regiment as its target; one whose regiment is gone by then lands on the ground ([combat](combat.toml#projectile-damage-on-landing)).
 '''
 
 [[topic.rule]]
@@ -454,6 +464,7 @@ Where it's heard from, by `at` (`SELF` when not given):
 - `SELF` / `TARGET_THING`: from a unit or building that can attack, the sound goes with the thing as it moves; from any other thing (a projectile, say), at the spot where the thing is as the sound starts. If the thing has gone, at its spot when the event happened.
 - `SOURCE_GROUND` and `SOURCE_ABILITY_POSITION`: at the source's spot when the event happened; `TARGET_GROUND` and `TARGET_HIT_POSITION`: at the target's.
 - `MAP_CENTER`: the middle of the map.
+- The source and target are those of the shot as it went off: the thing that fired and the thing or spot it was aimed at then. Nothing about the firer's orders (an attack order, a regiment it was told to attack) places a sound.
 '''
 
 [[topic.rule]]

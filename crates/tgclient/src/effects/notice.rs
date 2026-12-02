@@ -51,6 +51,8 @@ pub(super) struct Now<'a> {
     pub(super) shot: Option<(u64, usize)>,
     pub(super) weapon: Option<&'a Weapon>,
     pub(super) target: Option<Aim>,
+    /// What that shot was applied to as it went off.
+    pub(super) applied: &'a [Target],
     /// It's a building that's done going up and is still there.
     pub(super) finished: bool,
     /// It's a site still going up.
@@ -185,7 +187,10 @@ pub(super) fn notice(
         if let Some(w) = fighter(sim, l.from).and_then(|f| f.weapons.get(l.weapon)) {
             effects.land(l, w, at.at);
             if let Some(p) = &w.projectile {
-                let to = l.target.map_or(l.at, |t| sim.position(t));
+                let to = match l.target {
+                    Aim::Thing(t) => sim.position(t),
+                    Aim::Regiment(_, at) | Aim::Ground(at) => at,
+                };
                 sounds.landed(&time, p, l.at, to, sim.owner(l.from));
             }
         }
@@ -231,6 +236,7 @@ pub(super) fn notice(
             shot: unit.shot,
             weapon: unit.shot.and_then(|(_, w)| fighter?.weapons.get(w)),
             target: unit.shot_at,
+            applied: &unit.applied,
             finished: false,
             site: false,
             held: held(sim, view.unit),
@@ -254,7 +260,8 @@ pub(super) fn notice(
             health: share(b.health, b.max_health()),
             shot: b.shot,
             weapon: b.shot.and_then(|(_, w)| b.fighter.weapons.get(w)),
-            target: b.target.map(Aim::Thing),
+            target: b.shot_at,
+            applied: &b.applied,
             finished: b.unpacking.is_none() && !b.constructing && !b.gone(),
             site: b.constructing && !b.gone(),
             held: building_held(b),

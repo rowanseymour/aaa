@@ -575,7 +575,8 @@ pub(crate) fn show_units(
             let weapon = unit
                 .shot
                 .and_then(|(_, w)| unit.fighter.as_ref()?.weapons.get(w));
-            if let (Some(w), Some(to), true) = (weapon, sim.0.shots_at(view.unit), seen) {
+            let to = sim.0.shots_at(tgsim::Target::Unit(view.unit));
+            if let (Some(w), Some(to), true) = (weapon, to, seen) {
                 sounds.shot(&time, &w.sounds, unit.position, to, owner);
             }
             if let (Some(p), Some(ids)) = (
@@ -791,8 +792,8 @@ pub(crate) fn show_buildings(
             let weapon = building
                 .shot
                 .and_then(|(_, w)| building.fighter.weapons.get(w));
-            if let (Some(w), Some(target)) = (weapon, building.target) {
-                let to = sim.0.position(target);
+            let to = sim.0.shots_at(tgsim::Target::Building(view.building));
+            if let (Some(w), Some(to)) = (weapon, to) {
                 sounds.shot(&time, &w.sounds, building.position, to, building.owner);
             }
             if let (Some(p), Some(ids)) = (

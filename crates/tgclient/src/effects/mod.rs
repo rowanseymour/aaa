@@ -313,23 +313,20 @@ impl Effects {
             weapon: Some(landing.weapon),
             landed: Some(landing.at),
         };
-        // One fired at no thing was fired at the spot it lands on.
-        let target = Some(landing.target.map_or(Aim::Ground(landing.at), Aim::Thing));
+        let target = Some(landing.target);
         let landed = (weapon.projectile.as_ref())
             .and_then(|p| self.objects.get(p))
             .map(|o| o.destroyed.clone())
             .unwrap_or_default();
         self.queue(when, &landed, Source::Projectile(landing.from), target);
-        // A landing on the ground has no target to play them on.
-        if landing.target.is_none() {
-            return;
-        }
         let per_target = weapon.effects.per_target.clone();
         let when = When {
             landed: None,
             ..when
         };
-        self.queue(when, &per_target, Source::Thing(landing.from), target);
+        for on in per_target_on(weapon, &landing.applied, target) {
+            self.queue(when, &per_target, Source::Thing(landing.from), on);
+        }
     }
 
     /// Queues what plays as a special operation is used, on the ground at
@@ -455,23 +452,29 @@ impl Effects {
             let n = *fired;
             *fired += 1;
             let e = &weapon.effects;
-            // A projectile's targets are hit as it lands.
-            let per_target = match weapon.flight {
-                Some(_) => None,
-                None => Some(&e.per_target),
+            let this_shot = |cues: &[&Vec<VfxCue>]| -> Vec<VfxCue> {
+                (cues.iter().copied().flatten())
+                    .filter(|c| on_shot(c.every, n))
+                    .cloned()
+                    .collect()
             };
-            let attack: Vec<VfxCue> = [Some(&e.start), Some(&e.shot), per_target, Some(&e.end)]
-                .into_iter()
-                .flatten()
-                .flatten()
-                .filter(|c| on_shot(c.every, n))
-                .cloned()
-                .collect();
+            let (fired, per_target, ended) = (
+                this_shot(&[&e.start, &e.shot]),
+                this_shot(&[&e.per_target]),
+                this_shot(&[&e.end]),
+            );
             let at = When {
                 weapon: Some(w),
                 ..at
             };
-            self.queue(at, &attack, Source::Thing(me), now.target);
+            self.queue(at, &fired, Source::Thing(me), now.target);
+            // A projectile's are played as it lands.
+            if weapon.flight.is_none() {
+                for on in per_target_on(weapon, now.applied, now.target) {
+                    self.queue(at, &per_target, Source::Thing(me), on);
+                }
+            }
+            self.queue(at, &ended, Source::Thing(me), now.target);
         }
         // A property's effects are on what holds it, and go with it.
         let source = Source::Thing(me);
@@ -534,6 +537,20 @@ impl Plugin for EffectsPlugin {
                 .run_if(in_state(Screen::Match))
                 .run_if(resource_exists::<Effects>),
         );
+    }
+}
+
+/// What a shot of `weapon` aimed at `aimed` plays its per-target commands
+/// on, once each: every thing it was applied to; failing any, an area shot
+/// plays none, and one without an area plays them once on what it was
+/// aimed at, which for a spot on the ground shows only those placed there.
+fn per_target_on(weapon: &Weapon, applied: &[Target], aimed: Option<Aim>) -> Vec<Option<Aim>> {
+    if !applied.is_empty() {
+        return applied.iter().map(|&t| Some(Aim::Thing(t))).collect();
+    }
+    match weapon.area > 0.0 || weapon.volley_area > 0.0 {
+        true => Vec::new(),
+        false => vec![aimed],
     }
 }
 
@@ -655,6 +672,7 @@ mod tests {
                 shot: None,
                 weapon: None,
                 target: None,
+                applied: &[],
                 finished: !site,
                 site,
                 held: Vec::new(),
@@ -1018,6 +1036,45 @@ mod tests {
     }
 
     #[test]
+    fn per_target_effects_play_once_for_each_thing_a_shot_is_applied_to() {
+        let mut effects = effects(HashMap::new());
+        let mut weapon_effects = tgdata::WeaponEffects::default();
+        weapon_effects.per_target.push(cue("spark"));
+        let shell = Weapon {
+            area: 4.0,
+            ..gun(weapon_effects.clone(), true)
+        };
+        let me = Target::Unit(0);
+        let (one, two) = (Target::Unit(1), Target::Unit(2));
+        let mut land = |weapon: &Weapon, target, applied: Vec<Target>| {
+            effects.queued.clear();
+            let landing = Landing {
+                tick: 9,
+                from: me,
+                weapon: 0,
+                target,
+                at: [5.0, 6.0],
+                applied,
+            };
+            effects.land(&landing, weapon, 9.0);
+            (effects.queued.iter())
+                .map(|(_, p)| p.target)
+                .collect::<Vec<_>>()
+        };
+        let ground = Aim::Ground([5.0, 6.0]);
+        // An area shot on each thing it catches, never on the spot.
+        let things = [Some(Aim::Thing(one)), Some(Aim::Thing(two))];
+        assert_eq!(land(&shell, ground, vec![one, two]), things);
+        assert_eq!(land(&shell, ground, Vec::new()), []);
+        // One without an area, at the ground, once there.
+        let shot = gun(weapon_effects, true);
+        assert_eq!(land(&shot, ground, Vec::new()), [Some(ground)]);
+        // At a regiment still standing, once on it.
+        let regiment = Aim::Regiment(3, [7.0, 8.0]);
+        assert_eq!(land(&shot, regiment, Vec::new()), [Some(regiment)]);
+    }
+
+    #[test]
     fn shots_queue_attacks_by_frequency_and_projectiles_on_landing() {
         let shell = ObjectEffects {
             destroyed: vec![cue("boom")],
@@ -1044,6 +1101,7 @@ mod tests {
                 shot: Some((tick, 0)),
                 weapon: Some(weapon),
                 target: Some(Aim::Thing(Target::Unit(1))),
+                applied: &[Target::Unit(1)],
                 finished: false,
                 site: false,
                 held: Vec::new(),
@@ -1084,8 +1142,9 @@ mod tests {
             tick: 9,
             from: me,
             weapon: 0,
-            target: Some(Target::Unit(1)),
+            target: Aim::Thing(Target::Unit(1)),
             at: [5.0, 6.0],
+            applied: vec![Target::Unit(1)],
         };
         effects.land(&landing, &shelled, 9.0);
         let landed: Vec<_> = (effects.queued[1..].iter())
@@ -1129,6 +1188,7 @@ mod tests {
                 shot: None,
                 weapon: None,
                 target: None,
+                applied: &[],
                 site: false,
                 held: Vec::new(),
             };
@@ -1157,6 +1217,7 @@ mod tests {
                 shot: None,
                 weapon: None,
                 target: None,
+                applied: &[],
                 finished: false,
                 site: false,
                 held,
@@ -1305,6 +1366,7 @@ mod tests {
                 shot: Some((tick as u64, 0)),
                 weapon: Some(&rifle),
                 target: Some(aim),
+                applied: &[],
                 finished: false,
                 site: false,
                 held: Vec::new(),
@@ -1320,8 +1382,9 @@ mod tests {
             tick: 9,
             from: me,
             weapon: 0,
-            target: None,
+            target: Aim::Ground([5.0, 6.0]),
             at: [5.0, 6.0],
+            applied: Vec::new(),
         };
         (effects.objects).insert(
             Id::from("shell"),
