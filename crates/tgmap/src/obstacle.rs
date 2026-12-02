@@ -49,6 +49,20 @@ impl Obstacle {
         }
     }
 
+    /// The point of a rectangle, as turned, nearest `point`: `point` itself
+    /// when within it. Any other shape is taken as its middle.
+    pub fn nearest(&self, point: [f32; 2]) -> [f32; 2] {
+        let Shape::Rect { width, height } = self.shape else {
+            return self.position;
+        };
+        let [across, along] = crate::to_local(self.position, self.facing, point);
+        let local = [
+            across.clamp(-width / 2.0, width / 2.0),
+            along.clamp(-height / 2.0, height / 2.0),
+        ];
+        crate::from_local(self.position, self.facing, local)
+    }
+
     /// Whether it and `other` are in each other's way, by the pair of
     /// shapes they are: "Shapes overlapping" in `docs/spec/objects.toml`.
     pub fn overlaps(&self, other: &Obstacle) -> bool {

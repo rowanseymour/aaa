@@ -983,13 +983,24 @@ impl World {
     /// where it is.
     fn aim_on(&self, t: Target, from: [f32; 2]) -> [f32; 2] {
         let at = self.position(t);
-        let aloft = matches!(t, Target::Unit(u) if self.units[u].in_air());
-        let radius = match self.any_fighter(t).map(|f| f.target) {
-            Some(Shape::Circle { radius }) if !aloft => radius,
-            // Where on a rectangle's edge it falls isn't settled.
-            _ => 0.0,
+        if matches!(t, Target::Unit(u) if self.units[u].in_air()) {
+            return at;
+        }
+        let Some(way) = heading(at, from) else {
+            return at;
         };
-        heading(at, from).map_or(at, |way| ahead(at, way, radius))
+        let Some(f) = self.any_fighter(t) else {
+            return at;
+        };
+        match f.target {
+            Shape::Circle { radius } => ahead(at, way, radius),
+            // Near, but not quite, where the line from `from` crosses the
+            // outline: out by the soft radius, then pulled back onto it.
+            Shape::Rect { .. } => self
+                .outline(t)
+                .nearest(ahead(at, way, bounding_radius(f.soft))),
+            Shape::Point => at,
+        }
     }
 
     /// Has each projectile due to land strike where it lands, and keeps a
@@ -2035,6 +2046,25 @@ mod tests {
         assert!(w.flying.is_empty());
         assert_eq!((w.units[1].health, w.units[2].health), (70.0, 100.0));
         assert_eq!(w.landings[0].at, [10.0, 28.0]);
+    }
+
+    #[test]
+    fn a_projectile_aims_at_a_rectangle_out_by_its_soft_radius_pulled_onto_it() {
+        // A house 6 square, its soft square 7, so its soft radius 7/√2.
+        let mut w = siege(&[building(20, 2, [10.0, 25.0])]);
+        let t = Target::Building(0);
+        let out = 3.5 * std::f32::consts::SQRT_2;
+        let near = |a: [f32; 2], b: [f32; 2]| distance(a, b) < 1e-4;
+        // From 10 across and 20 up: out along that line to x 10 + out/√5,
+        // then down onto the top edge. Neither the corner nearest the
+        // shooter (13, 28) nor where the line crosses the edge (11.5, 28).
+        let aimed = w.aim_on(t, [20.0, 45.0]);
+        assert!(near(aimed, [10.0 + out / 5f32.sqrt(), 28.0]), "{aimed:?}");
+        // Turned 45°, straight up reaches past the corner, so takes it.
+        let s = std::f32::consts::FRAC_1_SQRT_2;
+        w.buildings[0].facing = [s, s];
+        let aimed = w.aim_on(t, [10.0, 45.0]);
+        assert!(near(aimed, [10.0, 25.0 + 3.0 * 2f32.sqrt()]), "{aimed:?}");
     }
 
     #[test]
