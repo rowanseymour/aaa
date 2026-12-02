@@ -667,7 +667,7 @@ impl World {
     ) -> Result<(), NotYours> {
         self.may_command(player, organization)?;
         // It leaves any fight to go, showing as moving, so it can be chased.
-        self.organizations[organization].engaged.clear();
+        self.leave_fight(organization);
         self.advance(player, organization, target, Order::Move, None, facing)
     }
 
@@ -677,6 +677,9 @@ impl World {
         organization: usize,
         target: [f32; 2],
     ) -> Result<(), NotYours> {
+        self.may_command(player, organization)?;
+        // It leaves any fight to go, as a move does.
+        self.leave_fight(organization);
         self.advance(player, organization, target, Order::Attack, None, None)
     }
 

@@ -334,6 +334,7 @@ impl World {
             broken_places: Vec::new(),
             chased: None,
             chase_held: false,
+            left_behind: Vec::new(),
             quarry: None,
             onto_enemy: false,
             follow: None,
