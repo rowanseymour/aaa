@@ -283,7 +283,7 @@ pub(crate) fn setup(
         objects: HashMap::new(),
     });
     commands.insert_resource(Drawn(models));
-    sounds.load_objects(game);
+    sounds.load_objects(game, &map.ground);
 }
 
 /// Spawns the model of the sim's `building`, placed as `thing`; `None` if it
