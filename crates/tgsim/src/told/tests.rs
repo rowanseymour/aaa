@@ -183,6 +183,25 @@ fn the_shot_is_bombardment_as_its_ability_is_flagged() {
 }
 
 #[test]
+fn a_units_range_bonuses_reach_what_its_told_to_fire_on() {
+    // 30 off, beyond the rifle's bare 25 but not the 35 it bombards to.
+    let mut w = performing_skirmish();
+    w.units[1].position = [10.0, 40.0];
+    w.units[0].fighter.as_mut().unwrap().weapons[0].bombard = true;
+    let longer = tgdata::CombatEffect {
+        bombard_range: 10.0,
+        ..Default::default()
+    };
+    w.rules.combat_effects.insert(Id::from("longer"), longer);
+    tell(&mut w, 2, "Rifle", 4);
+    assert!(w.told.is_empty());
+    w.grant(1, Id::from("longer"));
+    tell(&mut w, 2, "Rifle", 4);
+    run(&mut w, 2.0);
+    assert_eq!(w.units[1].health, 50.0);
+}
+
+#[test]
 fn a_unit_can_be_told_and_is_stopped_first() {
     let mut w = performing_skirmish();
     let to = [30.0, 10.0];
