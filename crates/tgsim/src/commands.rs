@@ -690,17 +690,21 @@ impl World {
             }
             return;
         }
-        let here = self.standing_point(organization);
         let r = &mut self.organizations[organization];
         r.take_order(Order::Pursue(enemy));
         (r.quarry, r.onto_enemy) = (unit, onto_enemy);
         r.engaged.clear();
-        if !self.lone(organization) {
-            self.chase(organization, enemy, true);
-            return;
+        match self.lone(organization) {
+            true => self.take_on_alone(organization),
+            false => _ = self.chase(organization, enemy, true),
         }
-        // A unit on its own stops and takes it on at once, going after it
-        // itself, without its organization moving or engaging.
+    }
+
+    /// Has the unit standing alone at `organization`, just set on what
+    /// it's to attack, stop and take it on at once, going after it itself
+    /// rather than its organization moving or engaging.
+    pub(crate) fn take_on_alone(&mut self, organization: usize) {
+        let here = self.standing_point(organization);
         let facing = self.organizations[organization].facing;
         self.drop_route(organization);
         self.send_now(organization, here, facing);
