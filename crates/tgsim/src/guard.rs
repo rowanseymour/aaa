@@ -97,7 +97,9 @@ impl World {
             match self.intruder(r, guard, after, &engaging) {
                 // Refused the attack, it neither passes over it for another
                 // nor goes back to its post.
-                Some(e) if !self.may_target(r, e, None) => self.hold_guard(r, after),
+                Some(e) if !self.hostile(r, e) || !self.may_target(r, e, None) => {
+                    self.hold_guard(r, after)
+                }
                 Some(e) if after == Some(e) => {}
                 Some(e) => self.go_after(r, e),
                 None => {
@@ -228,9 +230,9 @@ impl World {
         }
     }
 
-    /// The enemy a guard goes after: the nearest of the organizations
-    /// `engaging` what it guards or, with none, of the intruders what it
-    /// guards has noticed if it sends out defenders, or else of what it's
+    /// The intruder a guard goes after, enemy or not: the nearest of the
+    /// intruders what it guards has noticed if it sends out defenders, or
+    /// else of the organizations `engaging` it or, with none, of what it's
     /// engaged with first or fires on. The one it's `after` already counts
     /// as nearer, so the guard doesn't flit between two much the same way
     /// off.
@@ -247,20 +249,22 @@ impl World {
                 Piece::Organization(o) => !self.destroyed(o),
                 Piece::Building(b) => self.buildings[b].standing(),
             };
-            guard.unreachable != Some(e) && there && self.hostile(r, e)
+            guard.unreachable != Some(e) && there
         };
-        let mut found: Vec<Piece> = (engaging.iter())
-            .filter(|&&(e, with)| with == of && fair(Piece::Organization(e)))
-            .map(|&(e, _)| Piece::Organization(e))
-            .collect();
-        if found.is_empty() {
-            match self.defending_base(of) {
-                Some(base) => found.extend(self.airbase(base).intruders.iter().copied()),
-                None => found.extend(match of {
-                    Piece::Organization(g) => self.organizations[g].engaged.first().copied(),
-                    Piece::Building(b) => self.buildings[b].target.map(|t| self.piece(t)),
-                }),
-            }
+        let base = self.defending_base(of);
+        let mut found: Vec<Piece> = match base {
+            Some(base) => self.airbase(base).intruders.clone(),
+            None => (engaging.iter())
+                .filter(|&&(_, with)| with == of)
+                .map(|&(e, _)| Piece::Organization(e))
+                .collect(),
+        };
+        found.retain(|&e| fair(e));
+        if found.is_empty() && base.is_none() {
+            found.extend(match of {
+                Piece::Organization(g) => self.organizations[g].engaged.first().copied(),
+                Piece::Building(b) => self.buildings[b].target.map(|t| self.piece(t)),
+            });
             found.retain(|&e| fair(e));
         }
         let here = self.centre(r);
@@ -556,8 +560,10 @@ mod tests {
             piece: Piece::Building(0),
         };
         w.apply(1, guard).unwrap();
-        // What the airfield fires on doesn't count; what it noticed does.
+        // Neither what the airfield fires on nor who engages it counts;
+        // what it noticed does.
         w.buildings[0].target = Some(crate::Target::Unit(2));
+        w.organizations[2].engaged.push(Piece::Building(0));
         w.keep_guard();
         assert_eq!(w.organizations[0].order, Order::Move);
         w.buildings[0].airbase.intruders = vec![Piece::Organization(2)];
@@ -625,6 +631,31 @@ mod tests {
         assert_eq!(w.organizations[0].order, Order::Move);
         assert!(distance(w.units[0].position, w.centre(1)) < 2.0 + ARRIVAL_REACH);
         assert!(w.organizations[0].guarding());
+    }
+
+    #[test]
+    fn guards_stand_while_the_nearest_intruder_isnt_their_enemy() {
+        let mut w = escort();
+        // Its rifle could fire on the ally, but it's no enemy to attack.
+        let mut anything = rifle(6.0, 50.0);
+        anything.targets.required.clear();
+        w.units[0].fighter = Some(soldier(vec![anything]));
+        // Guarding the enemy, which the ally is fighting.
+        let guard = Command::GuardPiece {
+            organization: 0,
+            piece: Piece::Organization(2),
+        };
+        w.apply(1, guard).unwrap();
+        run(&mut w, 0.3);
+        assert!(w.underway(0));
+        w.organizations[1].engaged.push(Piece::Organization(2));
+        run(&mut w, 1.0);
+        assert_eq!(w.organizations[0].order, Order::Move);
+        assert!(!w.underway(0));
+        let at = w.units[0].position;
+        run(&mut w, 3.0);
+        assert!(within(w.units[0].position, at, 0.1));
+        assert!(!w.organizations[0].guarding());
     }
 
     #[test]
