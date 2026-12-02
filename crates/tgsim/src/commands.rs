@@ -475,7 +475,7 @@ impl World {
             return Err(Refused::Unable);
         }
         match self.shells_instead(organization) {
-            true => self.may_bombard(player, organization, Shelled::Thing(enemy)),
+            true => self.may_shell(player, organization, shelled(enemy, unit)),
             false => Ok(()),
         }
     }
@@ -684,7 +684,7 @@ impl World {
         onto_enemy: bool,
     ) {
         if self.shells_instead(organization) {
-            let target = Shelled::Thing(enemy);
+            let target = shelled(enemy, unit);
             if self.organizations[organization].bombard.map(|b| b.target) != Some(target) {
                 self.begin_bombard(organization, target);
             }
@@ -943,6 +943,12 @@ pub(crate) fn ordered(command: &Command) -> Option<usize> {
         | Command::DetachHero { organization } => Some(organization),
         _ => steered(command),
     }
+}
+
+/// What a unit standing alone ordered to attack `enemy`, or its `unit`,
+/// shells: the very thing named, not the regiment.
+fn shelled(enemy: Piece, unit: Option<usize>) -> Shelled {
+    unit.map_or(Shelled::Thing(enemy), Shelled::Unit)
 }
 
 #[cfg(test)]

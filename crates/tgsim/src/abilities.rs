@@ -434,7 +434,7 @@ impl World {
     /// only a target it's given, one at a time. That's what it's fighting
     /// while it still has a weapon for it, else what it was ordered to
     /// attack; and with neither, an enemy that's hit it, unless it can't
-    /// go after it or it's walking under a move order. An enemy that hits
+    /// go after it or it's walking under any order. An enemy that hits
     /// it while it fights draws it off if it rates better. Walking, it
     /// fights nothing.
     fn decide_lone(&self, u: usize, rng: &mut u64) -> Option<(Target, Pick)> {
@@ -461,6 +461,17 @@ impl World {
             .and_then(&mut pick)
             .filter(|&a| worth(a) > worth(fighting));
         Some(drawn.unwrap_or(fighting))
+    }
+
+    /// Whether `t` is what the organization at `r` was ordered to attack:
+    /// the one unit it was sent after, or any part of the enemy.
+    pub(crate) fn ordered_to_attack(&self, r: usize, t: Target) -> bool {
+        let organization = &self.organizations[r];
+        match (organization.order, organization.quarry) {
+            (Order::Pursue(_), Some(q)) => t == Target::Unit(q),
+            (Order::Pursue(e), None) => self.piece(t) == e,
+            _ => false,
+        }
     }
 
     /// What of `enemy`, which it was ordered to attack, the unit at `u`
@@ -1095,5 +1106,75 @@ mod tests {
         w.apply(1, pursue(0, 1)).unwrap();
         assert!(w.organizations[0].bombard.is_some());
         assert_eq!(w.organizations[0].order, crate::Order::Move);
+    }
+
+    #[test]
+    fn lone_units_that_can_bombard_shell_the_very_unit_theyre_ordered_to_attack() {
+        let mut w = lone_rifleman(vec![soldier(Vec::new())]);
+        let fighter = w.units[0].fighter.as_mut().unwrap();
+        fighter.weapons.push(crate::testing::mortar(30.0));
+        let attack = crate::Command::Pursue {
+            organization: 0,
+            enemy: Piece::Organization(1),
+            unit: Some(1),
+        };
+        w.apply(1, attack).unwrap();
+        let shelled = w.organizations[0].bombard.map(|b| b.target);
+        assert_eq!(shelled, Some(crate::Shelled::Unit(1)));
+    }
+
+    #[test]
+    fn lone_units_drawn_off_their_ordered_target_forget_it() {
+        let armed = || soldier(vec![rifle(1.0, 1.0)]);
+        let mut w = lone_rifleman(vec![soldier(Vec::new()), armed()]);
+        w.units[1].health = 1000.0;
+        w.apply(1, pursue(0, 1)).unwrap();
+        w.tick();
+        assert_eq!(w.units[0].target, Some(Target::Unit(1)));
+        w.units[2].target = Some(Target::Unit(0));
+        hit_by(&mut w, 0, 2);
+        run_until(&mut w, 3.0, |w| w.units[0].target == Some(Target::Unit(2)));
+        assert_eq!(w.organizations[0].order, crate::Order::Move);
+        let ticks = w.ticks;
+        w.units[2].die(ticks);
+        let health = w.units[1].health;
+        run(&mut w, 5.0);
+        assert_eq!(w.units[0].target, None);
+        assert_eq!(w.units[1].health, health);
+    }
+
+    #[test]
+    fn lone_units_with_no_way_to_what_hit_them_give_up_and_stand() {
+        let mut w = lone_rifleman(vec![soldier(Vec::new())]);
+        w.units[0].fighter = Some(soldier(vec![rifle(4.0, 10.0)]));
+        // A wall right across the map between them.
+        let row = tgmap::Tile::at([0.0, 15.0]).y;
+        for x in 0..w.pathing.side as i32 {
+            w.pathing.set_blocked(tgmap::Tile::new(x, row));
+        }
+        hit_by(&mut w, 0, 1);
+        w.tick();
+        assert_eq!(w.units[0].target, Some(Target::Unit(1)));
+        run(&mut w, 3.0);
+        assert_eq!(w.units[0].target, None);
+        assert_eq!(w.units[0].closing, None);
+        assert!(!w.units[0].moving());
+        assert_eq!(w.units[1].health, 100.0);
+    }
+
+    #[test]
+    fn lone_units_walking_under_an_attack_order_dont_fight_back() {
+        let mut w = lone_rifleman(vec![soldier(Vec::new())]);
+        let attack = crate::Command::Attack {
+            organization: 0,
+            to: [30.0, 10.0],
+        };
+        w.apply(1, attack).unwrap();
+        run(&mut w, 0.5);
+        assert!(w.units[0].moving());
+        hit_by(&mut w, 0, 1);
+        run(&mut w, 1.0);
+        assert_eq!(w.units[0].target, None);
+        assert_eq!(w.units[1].health, 100.0);
     }
 }
