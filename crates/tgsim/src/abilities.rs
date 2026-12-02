@@ -405,7 +405,7 @@ impl World {
     /// old, or keep none while it's moving, its members looking round it
     /// each time instead.
     pub(crate) fn list_candidates(&mut self, r: usize) {
-        if self.on_the_move(r) {
+        if self.position_moving(r) {
             self.organizations[r].candidates = None;
             return;
         }
@@ -423,7 +423,7 @@ impl World {
 
     /// Whether the organization at `r`'s own position is moving: along a
     /// route, or still sliding after its leader.
-    fn on_the_move(&self, r: usize) -> bool {
+    fn position_moving(&self, r: usize) -> bool {
         let organization = &self.organizations[r];
         let banner = &organization.banner;
         organization.route_end.is_some() || banner.at != banner.aim
@@ -511,7 +511,8 @@ impl World {
             return Some(best);
         }
         let from = unit.position;
-        let listed = (self.organizations[r].candidates.as_ref()).filter(|_| !self.on_the_move(r));
+        let listed =
+            (self.organizations[r].candidates.as_ref()).filter(|_| !self.position_moving(r));
         let candidates: Vec<Target> = match listed {
             Some((_, list)) => (list.iter().copied())
                 .filter(|&t| self.fighter(t).is_some())
