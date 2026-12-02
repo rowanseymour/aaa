@@ -98,6 +98,10 @@ impl World {
     /// recharged.
     fn may_use_told(&self, s: Target, w: usize, t: Target) -> Result<(), &'static str> {
         let weapon = &self.fighter(s).ok_or("it's gone")?.weapons[w];
+        let reach = tgdata::Weapon {
+            range: self.told_range(s, w),
+            ..weapon.clone()
+        };
         let has = match s {
             Target::Unit(u) => self.has(u, weapon) && self.unit_may_fire(u),
             Target::Building(b) => {
@@ -113,7 +117,7 @@ impl World {
                 "it doesn't fire on the target",
             ),
             (!self.immune_to(s, weapon, t), "the target's immune to it"),
-            (self.can_hit(s, weapon, t), "the target's out of range"),
+            (self.can_hit(s, &reach, t), "the target's out of range"),
             (
                 self.in_arc(s, weapon, t),
                 "the target's out of its turret's arc",
@@ -216,11 +220,8 @@ impl World {
                 self.told.push(told);
                 continue;
             }
+            let range = self.told_range(s, w);
             let weapon = self.weapon_of(s, w);
-            let range = match s {
-                Target::Unit(u) => self.ranges(u)[w],
-                Target::Building(_) => weapon.range,
-            };
             let Some(aimed) = self.shot_at(s, weapon, range, t, told.at) else {
                 if let Target::Unit(u) = s {
                     let weapon = weapon.clone();
@@ -259,6 +260,14 @@ impl World {
         let aim = &mut self.buildings[b].turrets[i];
         aim.idle = 0.0;
         yaw.is_none_or(|yaw| aim.turn(&turret, yaw))
+    }
+
+    /// How far `s`'s weapon `w` reaches, lengthened as any of its shots'.
+    fn told_range(&self, s: Target, w: usize) -> f32 {
+        match s {
+            Target::Unit(u) => self.ranges(u)[w],
+            Target::Building(_) => self.weapon_of(s, w).range,
+        }
     }
 
     fn weapon_of(&self, s: Target, w: usize) -> &tgdata::Weapon {

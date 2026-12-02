@@ -136,27 +136,23 @@ impl World {
     }
 
     /// The unit at `u`'s weapons it can shell `aimed` with, by index, and
-    /// whether each is in reach of it: edge to edge, within its range. A
+    /// whether each is in reach of it: centre to centre, within its range.
+    /// The shot's own edge-to-edge test then always passes, the gap between
+    /// two shapes being never more than between their centres. A
     /// regiment's in reach where its own position is, or what's aimed at.
     fn shelling_weapons(&self, u: usize, aimed: Aimed, b: Bombardment) -> Vec<(usize, bool)> {
         let Some(fighter) = &self.units[u].fighter else {
             return Vec::new();
         };
         let ranges = self.ranges(u);
-        let mut gap = match aimed {
-            Aimed::Thing(t) => self.gap(Target::Unit(u), t),
-            Aimed::Ground(at) => self.gap_to_spot(Target::Unit(u), at),
-        };
+        let from = self.units[u].position;
+        let mut apart = distance(from, self.aimed_point(aimed));
         if let Shelled::Thing(Piece::Organization(e)) = b.target {
-            // `None` is on top of it, so nearer than any gap.
-            let at = self.organizations[e].banner.at;
-            gap = gap
-                .zip(self.gap_to_spot(Target::Unit(u), at))
-                .map(|(a, g)| a.min(g));
+            apart = apart.min(distance(from, self.organizations[e].banner.at));
         }
         (fighter.weapons.iter().enumerate())
             .filter(|(_, w)| self.shells_with(u, w) && self.bears(u, w, aimed))
-            .map(|(w, _)| (w, gap.is_none_or(|g| g <= ranges[w])))
+            .map(|(w, _)| (w, apart <= ranges[w]))
             .collect()
     }
 
@@ -267,14 +263,26 @@ impl World {
         target: Shelled,
     ) -> Result<(), Refused> {
         self.may_bombard(player, r, target)?;
-        if self.organizations[r]
-            .bombard
-            .is_some_and(|b| b.target == target)
-        {
-            return Ok(());
+        if !self.repeats_bombard(r, target) {
+            self.begin_bombard(r, target);
         }
-        self.begin_bombard(r, target);
         Ok(())
+    }
+
+    /// Whether a bombard order on `target` changes nothing for the
+    /// organization at `r`, already shelling that thing out of any fight.
+    /// The same place again starts afresh, and the same order given while
+    /// a fight has interrupted it leaves that fight.
+    pub(crate) fn repeats_bombard(&mut self, r: usize, target: Shelled) -> bool {
+        let organization = &mut self.organizations[r];
+        if organization.bombard.is_none_or(|b| b.target != target) {
+            return false;
+        }
+        if !organization.engaged.is_empty() {
+            organization.engaged.clear();
+            return false;
+        }
+        !matches!(target, Shelled::Place(_))
     }
 
     /// Has the organization at `r` drop what it was doing and bombard
@@ -392,7 +400,7 @@ impl World {
     ) -> Result<Bombardment, Ended> {
         let at_spot = self.bombardment(Shelled::Place(b.spot));
         match b.target {
-            Shelled::Place(_) => return Ok(b),
+            Shelled::Place(_) => {}
             Shelled::Unit(v) => {
                 if !self.units[v].alive() {
                     return Err(Ended::Done);
@@ -452,14 +460,19 @@ impl World {
     }
 
     /// Whether the unit at `u` has a bombarding weapon for `b`'s target,
-    /// wherever it is.
+    /// wherever it is: for a place, one it can turn to bear on it.
     fn unit_can_shell(&self, u: usize, b: Bombardment) -> bool {
-        let Some(Aimed::Thing(t)) = self.shell_aim(u, b) else {
-            return true;
-        };
         let s = Target::Unit(u);
-        self.fighter(t).is_some()
-            && (self.weapons(s).iter()).any(|w| self.shells_with(u, w) && self.can_target(s, w, t))
+        let shells = |can: &dyn Fn(&Weapon) -> bool| {
+            (self.weapons(s).iter()).any(|w| self.shells_with(u, w) && can(w))
+        };
+        match self.shell_aim(u, b) {
+            Some(Aimed::Thing(t)) => {
+                self.fighter(t).is_some() && shells(&|w| self.can_target(s, w, t))
+            }
+            Some(Aimed::Ground(at)) => shells(&|w| w.aims_at_ground() && self.in_arc_at(s, w, at)),
+            None => false,
+        }
     }
 
     /// Hands what to shell to each member of the organization at `r` that
@@ -493,10 +506,7 @@ impl World {
                 continue;
             }
             self.units[u].shelling = Some(now);
-            if !self.close_on(u, now) {
-                // Finding no way there ends it, without a word.
-                return self.end_bombard(r, Ended::Done);
-            }
+            self.close_on(u, now);
         }
     }
 
@@ -538,32 +548,30 @@ impl World {
     }
 
     /// Sends the unit at `u`, if `b` is out of its reach, towards `b`'s
-    /// spot; one that can't move gives the order up instead. False if it
-    /// finds no way there.
-    fn close_on(&mut self, u: usize, b: Bombardment) -> bool {
+    /// spot; one that can't move gives the order up instead. One that
+    /// finds no way there stays where it is, the order going on for the
+    /// rest.
+    fn close_on(&mut self, u: usize, b: Bombardment) {
         let unit = &self.units[u];
         let weapons = (self.shell_aim(u, b)).map_or(Vec::new(), |a| self.shelling_weapons(u, a, b));
         let near = weapons.iter().any(|&(_, n)| n);
         if weapons.is_empty() || (unit.speed_max <= 0.0 && !near) {
             self.units[u].shelling = None;
-            return true;
-        }
-        if near {
-            return true;
+            return;
         }
         // One on its way is left to get there; one stopped short is sent
         // on again.
-        if unit.moving() || within(unit.position, b.spot, ARRIVAL_REACH) {
-            return true;
-        }
-        if self.no_route(u, b.spot) {
-            return false;
+        if near
+            || unit.moving()
+            || within(unit.position, b.spot, ARRIVAL_REACH)
+            || self.no_route(u, b.spot)
+        {
+            return;
         }
         let way = self.way(u, b.spot);
         let unit = &mut self.units[u];
         unit.take(way, false);
         unit.shelling = Some(b);
-        true
     }
 
     /// Has the unit at `u`, given something to shell, fire its best
@@ -656,6 +664,25 @@ mod tests {
     use crate::testing::*;
     use crate::{Command, Piece};
 
+    /// As [`shelling`], the mortarman with a rifleman at 20,10 in his
+    /// regiment, who can't bombard.
+    fn shelling_with_rifleman(weapons: Vec<Weapon>) -> World {
+        let man = |id, at, fighter| tgmap::Member {
+            fighter: Some(fighter),
+            ..member(id, at, 2.0)
+        };
+        let mut ours = organization(1, "squad", 1, man(2, [10.0, 10.0], soldier(weapons)));
+        ours.members
+            .push(man(4, [20.0, 10.0], soldier(vec![rifle(5.0, 10.0)])));
+        ours.formations[0].offsets.push([10.0, 0.0]);
+        (ours.operational_range, ours.control_range) = (Some(34.0), Some(18.0));
+        let theirs = organization(5, "squad", 2, man(6, [10.0, 35.0], soldier(Vec::new())));
+        let pathing = tgmap::Pathing::uniform(40, tgmap::Domain::Land);
+        let mut w = World::from_organizations(at_war(), pathing, &[ours, theirs]);
+        w.rules.engage_reaction = 0.0;
+        w
+    }
+
     /// Player 1's mortarman at 10,10, armed with `weapons`, and player 2's
     /// unarmed man at 10,35, beyond the fight either would pick.
     fn shelling(weapons: Vec<Weapon>) -> World {
@@ -691,6 +718,40 @@ mod tests {
         needy.choice.requires = vec![Id::from("howitzers")];
         let mut w = shelling(vec![needy]);
         assert_eq!(w.apply(1, bombard(ENEMY)), Err(Refused::Unable));
+    }
+
+    #[test]
+    fn the_same_thing_again_changes_nothing_but_the_same_place_starts_afresh() {
+        // Given again once settled, its rifleman pushed off his place.
+        let again = |target| {
+            let mut w = shelling_with_rifleman(vec![mortar(30.0)]);
+            w.apply(1, bombard(target)).unwrap();
+            run(&mut w, 4.0);
+            assert!(!w.units[1].moving());
+            w.units[1].position = [30.0, 14.0];
+            w.units[2].position = [14.0, 35.0];
+            w.apply(1, bombard(target)).unwrap();
+            assert!(w.organizations[0].bombarding);
+            w
+        };
+        let w = again(ENEMY);
+        assert!(near(w.organizations[0].bombard.unwrap().spot, [10.0, 35.0]));
+        assert!(!w.units[1].moving());
+        let w = again(Shelled::Place([10.0, 34.0]));
+        assert!(w.units[1].moving());
+    }
+
+    #[test]
+    fn the_same_order_given_in_a_fight_leaves_it() {
+        for target in [ENEMY, Shelled::Place([10.0, 34.0])] {
+            let mut w = shelling_with_rifleman(vec![mortar(30.0)]);
+            w.apply(1, bombard(target)).unwrap();
+            run(&mut w, 1.0);
+            engage(&mut w, 0, vec![Piece::Organization(1)]);
+            w.apply(1, bombard(target)).unwrap();
+            assert!(w.organizations[0].engaged.is_empty());
+            assert_eq!(w.organizations[0].bombard.map(|b| b.target), Some(target));
+        }
     }
 
     #[test]
@@ -793,15 +854,21 @@ mod tests {
     }
 
     #[test]
-    fn reach_is_edge_to_edge() {
-        // 25 between middles, 21 between edges, so in reach only by its edge.
+    fn reach_is_centre_to_centre_whatever_the_shapes() {
+        // 25 between middles, 21 between edges, so out of reach.
         let mut w = shelling(vec![mortar(22.0)]);
-        w.units[0].speed_max = 0.0;
-        assert!(!w.could_bombard(0, ENEMY));
         for u in [0, 1] {
             w.units[u].fighter.as_mut().unwrap().target = tgdata::Shape::Circle { radius: 2.0 };
         }
-        assert!(w.could_bombard(0, ENEMY));
+        w.units[0].speed_max = 0.0;
+        assert!(!w.could_bombard(0, ENEMY));
+        // One that can move drives in till its middle is in reach.
+        w.units[0].speed_max = 2.0;
+        w.organizations[0].control_range = 4.0;
+        w.apply(1, bombard(ENEMY)).unwrap();
+        run_until(&mut w, 10.0, |w| w.units[0].shot.is_some());
+        let apart = distance(w.units[0].position, w.units[1].position);
+        assert!((21.0..=22.0).contains(&apart), "{apart}");
     }
 
     #[test]
@@ -1015,6 +1082,35 @@ mod tests {
         w.units[1].position = [30.0, 35.0];
         run(&mut w, 5.0);
         assert!(w.organizations[0].bombarding);
+    }
+
+    #[test]
+    fn shelling_a_place_ends_once_none_can() {
+        let mut w = shelling_with_rifleman(vec![mortar(30.0)]);
+        w.apply(1, bombard(Shelled::Place([10.0, 34.0]))).unwrap();
+        run(&mut w, 1.0);
+        w.units[0].die(w.ticks);
+        run(&mut w, 1.5);
+        assert!(w.organizations[0].bombard.is_none());
+        assert!(!w.units[1].moving());
+    }
+
+    #[test]
+    fn a_member_with_no_way_to_its_target_leaves_the_rest_shelling() {
+        // The rifleman's place holds a mortar too short to reach, with a
+        // channel right across the map between him and the enemy.
+        let mut w = shelling_with_rifleman(vec![mortar(30.0)]);
+        w.units[1].fighter.as_mut().unwrap().weapons = vec![mortar(5.0)];
+        for x in 0..w.pathing.side as i32 {
+            w.pathing.set(tgmap::Tile::new(x, 12), tgmap::Domain::Naval);
+        }
+        w.rules.terrain_rules.areas = true;
+        assert!(w.no_route(1, [10.0, 35.0]));
+        w.apply(1, bombard(ENEMY)).unwrap();
+        run(&mut w, 3.0);
+        assert!(w.organizations[0].bombarding);
+        assert!(w.units[2].health < 100.0);
+        assert!(!w.units[1].moving());
     }
 
     #[test]

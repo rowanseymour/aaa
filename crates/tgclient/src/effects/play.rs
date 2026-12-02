@@ -109,6 +109,7 @@ pub(super) fn play(
     playing: Query<(Entity, &Effect, Has<Fading>)>,
     (blocks, screens): (Option<Res<Blocks>>, Query<&OnScreen>),
     fog: Res<crate::fog::Fog>,
+    flights: Res<crate::deliveries::Flights>,
 ) {
     let now = time.elapsed_secs_f64();
     let due = crate::sound::take_due(&mut effects.queued, now);
@@ -121,7 +122,10 @@ pub(super) fn play(
     for (e, v, footprint) in &units {
         let unit = &sim.units[v.unit];
         let shape = unit.shape.unwrap_or_else(|| rect(footprint));
-        views.insert(Target::Unit(v.unit), (e, e, None, shape));
+        // In the air, or fallen from it, it's drawn as another model, which
+        // is what its effects then play on.
+        let drawn = flights.model_of(sim, v.unit).unwrap_or(e);
+        views.insert(Target::Unit(v.unit), (drawn, drawn, None, shape));
     }
     for (e, v, footprint) in &buildings {
         // While it packs or unpacks it's drawn as its packing model, which

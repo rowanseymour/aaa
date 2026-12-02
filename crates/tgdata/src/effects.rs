@@ -198,8 +198,9 @@ pub struct WeaponEffects {
     /// As a shot begins, e.g. a tank gun's muzzle flash.
     pub start: Vec<VfxCue>,
     pub shot: Vec<VfxCue>,
-    /// For each target a shot lands on.
+    /// For each target a shot lands on, and the audio it plays then.
     pub per_target: Vec<VfxCue>,
+    pub per_target_sounds: Vec<crate::Cue>,
     pub end: Vec<VfxCue>,
 }
 

@@ -204,6 +204,11 @@ impl Delivery {
         self.plunge.map_or(0.0, |p| p.dive())
     }
 
+    /// How high over the ground its aircraft comes to rest.
+    pub(crate) fn taxi_height(&self) -> f32 {
+        self.airlift.taxi_height
+    }
+
     /// Where it is `t` of the way from the last tick to this one.
     pub fn drawn_at(&self, t: f32) -> [f32; 2] {
         crate::lerp(self.previous, self.position, t)
@@ -705,7 +710,7 @@ impl World {
         self.carry_plane(d);
         let unit = &mut self.units[u];
         (unit.aloft, unit.landed, unit.facing) = (false, Some(ticks), facing);
-        self.set_off_death(u);
+        self.set_off_death(crate::Target::Unit(u));
     }
 
     /// Keeps the delivery at `d`'s aircraft, as a unit, where it flies.
@@ -971,6 +976,15 @@ impl World {
             let Some(mut descent) = unit.descent else {
                 continue;
             };
+            // His remains' time starts as his death has played, and
+            // again as he lands, his on-death ability going off at each.
+            let played = unit
+                .died
+                .is_some_and(|d| unit.dying > 0 && d + unit.dying == ticks);
+            if played {
+                self.set_off_death(crate::Target::Unit(u));
+            }
+            let unit = &mut self.units[u];
             if let Some(at) = descent.fall(fallen) {
                 (unit.position, unit.descent) = (at, Some(descent));
                 continue;
@@ -981,6 +995,7 @@ impl World {
             unit.descent = None;
             if unit.died.is_some() {
                 unit.landed = Some(ticks);
+                self.set_off_death(crate::Target::Unit(u));
                 continue;
             }
             // Down, it makes for its place in its organization's formation.
@@ -1172,6 +1187,12 @@ mod tests {
         assert!((3.0..5.0).contains(&seconds), "{seconds}s");
         let landed = w.units[u].landed.expect("down");
         assert_eq!(w.unit_remains(u).expect("down").sinking, landed);
+        let (taxi, dive) = w.crashed(u).expect("down");
+        assert_eq!(
+            (taxi, dive),
+            (w.deliveries[0].airlift.taxi_height, w.deliveries[0].dive())
+        );
+        assert!(dive > 0.0);
         assert!(!w.units[u].in_air() && w.unit_states(u) == ["dead"]);
         // A spell, its full 150 kills the one there outright.
         assert!(!w.units[near].alive() && w.units[far].health == 100.0);
@@ -1280,6 +1301,94 @@ mod tests {
         let rot = ticks_in(5.0);
         assert_eq!(w.unit_remains(man).expect("down").sinking, landed + rot);
         assert!(!w.units[man].moving());
+    }
+
+    #[test]
+    fn a_man_killed_coming_down_sets_off_his_on_death_ability_as_his_death_ends_and_as_he_lands() {
+        let mut w = airfield();
+        w.apply(1, deliver([40.0, 20.0])).unwrap();
+        while w.units.first().is_none_or(|u| u.descent.is_none()) {
+            w.tick();
+        }
+        let man = 0;
+        // A second's death under his parachute, and a blast of 10 that
+        // reaches the enemy wherever he is.
+        let falling = tgdata::Stance {
+            ids: "falling".into(),
+            health: 1.0,
+            states: vec!["falling".into()],
+            property: None,
+            look: Some("falling".into()),
+        };
+        w.rules.stances.insert("soldier".into(), vec![falling]);
+        let mut sets = plays(Vec::new());
+        sets.extend(plays(vec![tgdata::Death {
+            ids: "die_falling".into(),
+            filter: tgdata::ANY_DAMAGE,
+            threshold: 0.0,
+            weight: 1.0,
+            length: 1.0,
+        }]));
+        sets[1].look = Some("falling".into());
+        w.rules.animation_sets.insert("soldier".into(), sets);
+        let mut blast = rifle(0.0, 10.0);
+        (blast.area, blast.spell) = (100.0, true);
+        let mut fighter = soldier(Vec::new());
+        fighter.on_death = Some(blast);
+        w.units[man].fighter = Some(fighter);
+        let enemy = w
+            .raise(&Id::from("truck"), 2, [30.0, 20.0], [0.0, 1.0])
+            .unwrap();
+        let enemy = w.organizations[enemy].units[0];
+        let kill = crate::combat::Hit::strike(crate::Target::Unit(man), 1000.0, 2, None);
+        w.land(kill);
+        let died = w.units[man].died.expect("dead");
+        assert_eq!(w.units[enemy].health, 100.0);
+        let mut healths = Vec::new();
+        while w.units[man].descent.is_some() {
+            w.tick();
+            healths.push((w.ticks - 1 - died, w.units[enemy].health));
+        }
+        let played = ticks_in(1.0);
+        let landed = w.units[man].landed.expect("landed");
+        assert!(landed > died + played);
+        for (since, health) in healths {
+            let expected = match since {
+                s if s < played => 100.0,
+                s if s < landed - died => 90.0,
+                _ => 80.0,
+            };
+            assert_eq!(health, expected, "{since} ticks after his death");
+        }
+    }
+
+    #[test]
+    fn a_regiment_whose_every_man_is_killed_coming_down_leaves_at_once() {
+        let mut w = airfield();
+        w.apply(1, deliver([40.0, 20.0])).unwrap();
+        let released = |w: &World| w.deliveries.first().map_or(0, |d| d.released);
+        let kill = |w: &mut World, u: usize| {
+            let hit = crate::combat::Hit::strike(crate::Target::Unit(u), 1000.0, 2, None);
+            w.land(hit);
+        };
+        while released(&w) < 1 {
+            w.tick();
+        }
+        let r = w.deliveries[0].organization.expect("dropping");
+        let members = w.organizations[r].units.clone();
+        assert!(members.len() > 1);
+        // Those still to be let go are still to come.
+        kill(&mut w, members[0]);
+        assert!(!w.destroyed(r) && w.organization_on_map(r));
+        while released(&w) < members.len() {
+            w.tick();
+        }
+        for &u in &members[1..] {
+            assert!(w.units[u].descent.is_some());
+            kill(&mut w, u);
+        }
+        assert!(w.organizations[r].arriving);
+        assert!(w.destroyed(r) && !w.organization_on_map(r));
     }
 
     #[test]

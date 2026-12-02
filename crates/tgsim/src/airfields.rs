@@ -1729,7 +1729,7 @@ impl World {
         let ticks = self.ticks;
         let unit = &mut self.units[u];
         (unit.aloft, unit.landed) = (false, Some(ticks));
-        self.set_off_death(u);
+        self.set_off_death(crate::Target::Unit(u));
     }
 
     /// Turns the plane at `u` towards `want` by at most `most` radians and
@@ -1768,6 +1768,10 @@ impl World {
                 *ago += TICK;
             }
             let sortie = &self.sorties[s];
+            // A held plane fires only what it's told to.
+            if sortie.held {
+                continue;
+            }
             let aimed = match (sortie.job, sortie.target) {
                 (Job::Attack(AirAim::Place(at)), _) => Aimed::Ground(at),
                 (_, Some(t)) => Aimed::Thing(t),
@@ -1891,6 +1895,23 @@ impl World {
     /// sinks for each unit it goes along the ground: 0 while it flies.
     pub fn sortie_dive(&self, s: usize) -> f32 {
         self.sorties[s].plunge.map_or(0.0, |p| p.dive())
+    }
+
+    /// How the aircraft at `u` lies, shot down and come to rest: its taxi
+    /// height over the ground and how steeply it was diving as it hit, as
+    /// [`World::sortie_dive`] puts it; `None` for one that hasn't come
+    /// down so.
+    pub fn crashed(&self, u: usize) -> Option<(f32, f32)> {
+        let unit = &self.units[u];
+        unit.died.and(unit.landed)?;
+        let down = |x: &&Sortie| x.plane == Some(u) && matches!(x.stage, Stage::Down(_));
+        if let Some(x) = self.sorties.iter().find(down) {
+            let dive = x.plunge.map_or(0.0, |p| p.dive());
+            return Some((self.taxi(&x.template).taxi_height, dive));
+        }
+        let down = |d: &&crate::Delivery| d.plane == Some(u) && d.down.is_some();
+        let d = self.deliveries.iter().find(down)?;
+        Some((d.taxi_height(), d.dive()))
     }
 
     /// What sortie `s`'s plane is drawn at, of its size: smaller near the
@@ -2396,8 +2417,11 @@ pub(crate) mod tests {
         run_until(&mut w, 10.0, |w| {
             matches!(w.sorties[0].stage, Stage::Down(_))
         });
-        // Its taxi height, 1, over the bed.
+        // Its taxi height, 1, over the bed, lying as it dived.
         assert_eq!(w.sorties[0].height, -3.0);
+        let (taxi, dive) = w.crashed(u).expect("down");
+        assert_eq!((taxi, dive), (1.0, w.sortie_dive(0)));
+        assert!(dive > 0.0);
     }
 
     #[test]

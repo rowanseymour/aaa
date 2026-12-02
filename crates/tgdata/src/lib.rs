@@ -1077,6 +1077,11 @@ impl GameData {
         self.svar(|v| v.engage_reaction_time_range)
     }
 
+    /// `UAICachedORActorListTimeout`, in seconds.
+    pub fn candidates_kept(&self) -> Option<f32> {
+        self.svar(|v| v.cached_actor_list_timeout)
+    }
+
     /// How far around them city centres hold sway, by template id, including
     /// the ids the game has since renamed.
     pub fn city_zones(&self) -> HashMap<Id, f32> {

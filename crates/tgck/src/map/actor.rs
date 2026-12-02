@@ -850,6 +850,21 @@ impl Skip {
     }
 }
 
+/// The updatable a component kept as bytes holds, as [`Skip`] reads it.
+fn framed_updatable(bit: u32, data: &[u8]) -> Option<Updatable> {
+    let mut cur = Cursor::new(data);
+    let versioned = |cur: &mut Cursor, from: u32| {
+        let v = cur.u32().ok()?;
+        (v >= from).then(|| Updatable::parse(cur).ok()).flatten()
+    };
+    match COMPONENTS[bit as usize] {
+        "Supply" => versioned(&mut cur, 1),
+        "Structure" => versioned(&mut cur, 6),
+        "Experience" | "Transport" => None,
+        _ => Updatable::parse(&mut cur).ok(),
+    }
+}
+
 fn skip_strings(cur: &mut Cursor) -> Result<()> {
     (0..cur.u32()?).try_for_each(|_| cur.string().map(drop))
 }
@@ -1403,6 +1418,26 @@ impl Actor {
             Component::City(c) => Some(c),
             _ => None,
         })
+    }
+
+    /// Each of its components' places among the world's updatable objects,
+    /// with the component's bit in [`COMPONENTS`]; one with none is left
+    /// out.
+    pub fn updatables(&self) -> Vec<(u32, i32)> {
+        let Some(components) = self.decoded() else {
+            return Vec::new();
+        };
+        let held = components.iter().map(|c| match c {
+            Component::Construction(c) => (CONSTRUCTION, Some(c.updatable)),
+            Component::Body(b) => (BODY, b.updatable),
+            Component::Mover(m) => (MOVER, Some(m.updatable)),
+            Component::Properties(p) => (PROPERTIES, Some(p.updatable)),
+            Component::Organization(o) => (ORGANIZATION, Some(o.updatable)),
+            Component::Element(e) => (ELEMENT, e.updatable),
+            Component::City(c) => (CITY, Some(c.updatable)),
+            Component::Framed { bit, data } => (*bit, framed_updatable(*bit, data)),
+        });
+        held.filter_map(|(bit, u)| Some((bit, u?.id))).collect()
     }
 
     /// Its defender's place among the world's updatable objects, if its

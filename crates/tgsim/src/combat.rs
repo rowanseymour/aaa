@@ -11,7 +11,7 @@ use crate::astray::Errand;
 use crate::value::MULTIPLY_FLOOR;
 use crate::{
     Footing, LANDINGS_KEPT, Landing, Order, Piece, Projectile, Relation, State, TICK, Target,
-    TurretAim, Use, UseOn, World, ahead, bounding_radius, distance, supply, targets::User,
+    TurretAim, Use, UseOn, World, ahead, bounding_radius, distance, heading, supply, targets::User,
     ticks_in, wrap,
 };
 
@@ -158,7 +158,9 @@ pub(crate) fn resistance(target: &Fighter, ground: &[&TerrainEffect], kind: &Id)
 pub(crate) struct Blow {
     /// The attack efficiency it's dealt with.
     pub efficiency: f32,
-    /// Added to its main damage.
+    /// `AV_MELEE` or `AV_RANGED`, added to its main damage first.
+    pub reach: f32,
+    /// `AV`, added to its main damage after `reach`.
     pub attack: f32,
     /// Added to its target's defense.
     pub defense: f32,
@@ -170,6 +172,7 @@ impl Default for Blow {
     fn default() -> Self {
         Blow {
             efficiency: 1.0,
+            reach: 0.0,
             attack: 0.0,
             defense: 0.0,
             vorpal: false,
@@ -177,15 +180,26 @@ impl Default for Blow {
     }
 }
 
-/// What `by` adds to the main damage of a weapon `w`, by whether it fires
-/// from afar.
-fn attack_bonus(by: &CombatEffect, w: &Weapon) -> f32 {
+/// What `by` adds to the main damage of a weapon `w`: by whether it fires
+/// from afar, then for every attack.
+fn attack_bonus(by: &CombatEffect, w: &Weapon) -> [f32; 2] {
     let reach = if w.projectile.is_some() {
         by.ranged
     } else {
         by.melee
     };
-    by.attack + reach
+    [reach, by.attack]
+}
+
+/// `base` with `add` added, where what lowers it takes it no lower than 1,
+/// or `base` if that's less.
+pub(crate) fn clamp_add(base: f32, add: f32) -> f32 {
+    (base + add).max(base.min(1.0))
+}
+
+/// A target's `defense` with the `DV` its properties `add`, never below 0.
+pub(crate) fn defended(defense: f32, add: f32) -> f32 {
+    clamp_add(defense, add).max(0.0)
 }
 
 /// Health main damage `d` takes from `target`, scaled by `scale` and
@@ -200,17 +214,21 @@ pub(crate) fn damage(
     scale: f32,
     blow: Blow,
 ) -> f32 {
-    let defense = target.defense + blow.defense + ground.iter().map(|e| e.defense).sum::<f32>();
-    let defense = if blow.vorpal { 0.0 } else { defense.max(0.0) };
+    let add = blow.defense + ground.iter().map(|e| e.defense).sum::<f32>();
+    let defense = if blow.vorpal {
+        0.0
+    } else {
+        defended(target.defense, add)
+    };
     let resist = resistance(target, ground, &d.kind);
-    let amount = raised(d.amount, blow.attack);
+    let amount = raised(d.amount, [blow.reach, blow.attack]);
     ((blow.efficiency * amount * scale - defense) * resist).max(1.0)
 }
 
-/// Main damage of `amount` with `attack` added: what lowers it takes it no
-/// lower than 1, or its own if that's less.
-fn raised(amount: f32, attack: f32) -> f32 {
-    (amount + attack).max(amount.min(1.0)).max(0.0)
+/// Main damage of `amount` with `AV_MELEE` or `AV_RANGED`, `reach`, and
+/// then `AV`, `attack`, added: only `AV` is held up, never below 0.
+pub(crate) fn raised(amount: f32, [reach, attack]: [f32; 2]) -> f32 {
+    clamp_add(amount + reach, attack).max(0.0)
 }
 
 /// Health additive damage `d` takes from `target` standing on `ground`:
@@ -357,13 +375,14 @@ impl World {
     /// without either, gets beyond the weapon's own landing on `to`.
     pub(crate) fn blow(&self, from: Option<Target>, weapon: Option<&Weapon>, to: Target) -> Blow {
         let by = from.map(|f| self.effect(f)).unwrap_or_default();
-        let attack = match weapon {
+        let [reach, attack] = match weapon {
             Some(w) if from.is_some() => attack_bonus(&by, w),
-            _ => 0.0,
+            _ => [0.0; 2],
         };
         let spell = weapon.is_some_and(|w| w.spell);
         Blow {
             efficiency: if spell { 1.0 } else { self.efficiency(from) },
+            reach,
             attack,
             defense: self.effect(to).defense,
             vorpal: weapon.is_some_and(|w| w.vorpal),
@@ -433,7 +452,7 @@ impl World {
             .map(|e| e.defense)
             .sum::<f32>();
         let level = self.effect(t).defense;
-        Some((plain + ground + level, plain))
+        Some((defended(plain, ground + level), plain))
     }
 
     /// The player a target belongs to.
@@ -515,6 +534,8 @@ impl World {
             }
         }
         self.told_uses(&mut hits, &mut launched);
+        // What's just fired keeps the aim it was launched with till next.
+        self.follow_targets();
         self.flying.extend(launched);
         self.land_projectiles(&mut hits);
         self.land_strikes(&mut hits);
@@ -622,12 +643,18 @@ impl World {
                 AtRegiment::Over => return self.call_off_lone_attack(u),
             }
         }
+        // Still on a target it's fighting, a new one doesn't hold it up.
+        let was_fighting = (self.units[u].target)
+            .is_some_and(|t| self.fighter(t).is_some() && self.engaged_with(r, t));
+        if !self.lone(r) {
+            self.list_candidates(r);
+        }
         let mut rng = self.rng;
         let decided = self.decide_attack(u, &mut rng);
         self.rng = rng;
         let unit = &mut self.units[u];
         unit.decided = self.ticks;
-        unit.met = None;
+        (unit.met, unit.afresh) = (None, false);
         let Some((t, pick)) = decided else {
             // Ordered alone after a thing it no longer has a weapon for,
             // its order's over.
@@ -659,6 +686,9 @@ impl World {
             self.organizations[r].take_order(Order::Move);
             self.units[u].shelling = None;
         }
+        if taken_up && !was_fighting && !self.lone(r) && self.react(u) {
+            return;
+        }
         let unit = &mut self.units[u];
         if pick.rating == Rating::MoveIntoRange {
             unit.closing = Some(pick.range);
@@ -670,6 +700,7 @@ impl World {
         if pick.rating == Rating::Wait {
             let most = ticks_in(WAIT_SECONDS);
             self.units[u].busy = self.ticks + self.recharged_in(u, pick.weapon, most);
+            self.units[u].afresh = self.afresh_after_wait(u, pick.weapon);
             return;
         }
         let using = Use {
@@ -677,6 +708,7 @@ impl World {
             target: UseOn::Thing(t),
             at: self.position(t),
         };
+        self.units[u].afresh = self.afresh_after_use(u, pick.weapon, t);
         self.start_use(u, using, hits, launched);
     }
 
@@ -926,6 +958,40 @@ impl World {
         self.units[u].applied = applied;
     }
 
+    /// Moves where each projectile flying at a thing lands to where that
+    /// thing is now, led by how far it goes in the flight time left. One
+    /// whose target has gone keeps where it last aimed.
+    fn follow_targets(&mut self) {
+        let mut flying = std::mem::take(&mut self.flying);
+        for p in &mut flying {
+            let Some(t) = p.target.filter(|&t| self.fighter(t).is_some()) else {
+                continue;
+            };
+            // One that never lands, a bomb from what stands still, has no
+            // flight time left to lead by.
+            if centred_on_user(&p.shot) || p.lands == u64::MAX {
+                continue;
+            }
+            let left = p.lands.saturating_sub(self.ticks) as f32 * TICK;
+            p.at = ahead(self.aim_on(t, p.set_off), self.velocity(t), left);
+        }
+        self.flying = flying;
+    }
+
+    /// Where a projectile setting off from `from` aims on `t` where it is:
+    /// the edge of its target shape facing `from`, or for one in the air,
+    /// where it is.
+    fn aim_on(&self, t: Target, from: [f32; 2]) -> [f32; 2] {
+        let at = self.position(t);
+        let aloft = matches!(t, Target::Unit(u) if self.units[u].in_air());
+        let radius = match self.any_fighter(t).map(|f| f.target) {
+            Some(Shape::Circle { radius }) if !aloft => radius,
+            // Where on a rectangle's edge it falls isn't settled.
+            _ => 0.0,
+        };
+        heading(at, from).map_or(at, |way| ahead(at, way, radius))
+    }
+
     /// Has each projectile due to land strike where it lands, and keeps a
     /// note of its landing.
     fn land_projectiles(&mut self, hits: &mut Vec<Hit>) {
@@ -936,7 +1002,20 @@ impl World {
         self.flying = flying;
         self.landings.retain(|l| l.tick + LANDINGS_KEPT > ticks);
         for p in landed {
-            let applied = self.strike(&p.shot, p.at, p.target, (p.from, p.by), p.bombard, hits);
+            let user = User {
+                player: p.by,
+                thing: Some(p.from),
+            };
+            // What's still there but no longer fit to be fired on takes
+            // nothing, nor does anything round it.
+            let unfit = p.target.is_some_and(|t| {
+                self.fighter(t)
+                    .is_some_and(|f| !f.targetable || !self.reaches(user, &p.shot.targets, t))
+            });
+            let applied = match unfit {
+                true => Vec::new(),
+                false => self.strike(&p.shot, p.at, p.target, (p.from, p.by), p.bombard, hits),
+            };
             let target = match (p.target, p.regiment) {
                 (Some(t), _) => ShotAt::Thing(t),
                 (None, Some(e)) if self.survivors(e).next().is_some() => {
@@ -1095,7 +1174,7 @@ impl World {
     /// Where the area of `s`'s `weapon` is centred for a shot landing at
     /// `at`: round `s` where it stands for one centred on its user.
     fn impact(&self, s: Target, weapon: &Weapon, at: [f32; 2]) -> [f32; 2] {
-        match weapon.centred_on_user && weapon.area > 0.0 {
+        match centred_on_user(weapon) {
             true => self.position(s),
             false => at,
         }
@@ -1123,14 +1202,18 @@ impl World {
         flight: tgdata::Flight,
         aimed: Aimed,
     ) -> Projectile {
-        let aim = self.aimed_point(aimed);
+        let set_off = self.position(s);
+        let aim = match aimed {
+            Aimed::Thing(t) => self.aim_on(t, set_off),
+            Aimed::Ground(at) => at,
+        };
         let speed = match flight.kind {
             tgdata::FlightKind::Bomb => self.moving_at(s),
             _ => flight.speed,
         };
         let seconds = match (flight.life > 0.0, speed > 0.0) {
             (true, _) => flight.life,
-            (false, true) => distance(self.position(s), aim) / speed,
+            (false, true) => distance(set_off, aim) / speed,
             // A bomb from what's standing still takes forever to fall.
             (false, false) if flight.kind == tgdata::FlightKind::Bomb => f32::INFINITY,
             (false, false) => 0.0,
@@ -1147,6 +1230,7 @@ impl World {
             shot: weapon.clone(),
             target: aimed.thing(),
             regiment: None,
+            set_off,
             at: self.impact(s, weapon, led),
             lands: self
                 .ticks
@@ -1220,23 +1304,29 @@ impl World {
         if let Some((u, ..)) = dying {
             self.bury(u, &mut killed);
         }
-        // An aircraft's goes off where it comes down.
+        // An aircraft's goes off where it comes down. One under his
+        // parachute's goes off as his death has played, here only for a
+        // death that plays in no time, and again as he lands.
         for u in killed {
-            if !self.units[u].aloft {
-                self.set_off_death(u);
+            let unit = &self.units[u];
+            let now = match (unit.aloft, unit.descent) {
+                (true, _) => false,
+                (false, Some(_)) => unit.dying == 0,
+                (false, None) => true,
+            };
+            if now {
+                self.set_off_death(Target::Unit(u));
             }
         }
     }
 
-    /// Fires the on-death ability of the unit at `u`, if it has one, where
-    /// it is.
-    pub(crate) fn set_off_death(&mut self, u: usize) {
-        let unit = &self.units[u];
-        let Some(weapon) = unit.fighter.as_ref().and_then(|f| f.on_death.clone()) else {
+    /// Fires the on-death ability of `s`, a unit or building, if it has
+    /// one, where it is.
+    pub(crate) fn set_off_death(&mut self, s: Target) {
+        let Some(weapon) = self.any_fighter(s).and_then(|f| f.on_death.clone()) else {
             return;
         };
-        let (s, at) = (Target::Unit(u), unit.position);
-        let by = self.owner(s);
+        let (at, by) = (self.position(s), self.owner(s));
         let mut hits = Vec::new();
         self.strike(&weapon, at, Some(s), (s, by), false, &mut hits);
         self.land_all(hits, &mut Vec::new());
@@ -1442,7 +1532,7 @@ impl World {
                     let weapons = &building.fighter.weapons;
                     weapons
                         .iter()
-                        .any(|w| !w.performed && self.can_target(s, w, t) && self.in_arc(s, w, t))
+                        .any(|w| !w.performed && self.could_aim(s, w, t))
                 })
                 .map(|&(t, _)| self.piece(t))
                 .collect();
@@ -1655,7 +1745,12 @@ impl World {
         };
         let mut reached = Vec::new();
         if weapon.area <= 0.0 {
-            if let Some(t) = t.filter(|&t| self.fighter(t).is_some()) {
+            // Centred on its user, it reaches only what's at the user.
+            let near = |t: Target, f: &Fighter| {
+                let edge = distance(at, self.position(t)) - bounding_radius(f.soft);
+                !centred_on_user(weapon) || edge <= 0.0
+            };
+            if let Some(t) = t.filter(|&t| self.fighter(t).is_some_and(|f| near(t, f))) {
                 reached.push((t, 1.0));
             }
         } else {
@@ -1701,6 +1796,12 @@ impl World {
         }
         reached.into_iter().map(|(t, _)| t).collect()
     }
+}
+
+/// Whether `weapon`'s area is round its user rather than where it lands:
+/// only one that has an area or can be aimed at the ground can be.
+fn centred_on_user(weapon: &Weapon) -> bool {
+    weapon.centred_on_user && weapon.aims_at_ground()
 }
 
 /// How far apart two outlines are, edge to edge, each with whether it's a
@@ -1871,6 +1972,72 @@ mod tests {
     }
 
     #[test]
+    fn a_projectile_does_nothing_to_what_is_no_longer_fit_to_fire_on() {
+        let mut shell = rifle(12.0, 30.0);
+        shell.flight = Some(tgdata::Flight {
+            kind: tgdata::FlightKind::Straight,
+            speed: 25.0,
+            life: 0.0,
+        });
+        shell.area = 2.0;
+        shell.targets.excluded.push(Id::from("air"));
+        let landed = |unfit: fn(&mut Fighter)| {
+            let mut w = battle(
+                &[1, 2, 2],
+                vec![
+                    soldier(vec![shell.clone()]),
+                    soldier(vec![]),
+                    soldier(vec![]),
+                ],
+                at_war(),
+            );
+            w.units[2].position = [10.5, 20.0];
+            w.tick();
+            w.tick();
+            assert_eq!(w.flying.len(), 1);
+            unfit(w.units[1].fighter.as_mut().unwrap());
+            run(&mut w, 0.5);
+            (w.units[1].health, w.units[2].health)
+        };
+        assert_eq!(landed(|_| {}), (70.0, 70.0));
+        // Neither it nor what's round it is hit.
+        assert_eq!(landed(|f| f.targetable = false), (100.0, 100.0));
+        assert_eq!(landed(|f| f.flags.push(Id::from("air"))), (100.0, 100.0));
+    }
+
+    #[test]
+    fn a_projectile_aims_at_the_near_edge_and_follows_its_target() {
+        let mut shell = rifle(12.0, 30.0);
+        let flight = tgdata::Flight {
+            kind: tgdata::FlightKind::Straight,
+            speed: 4.0,
+            life: 0.0,
+        };
+        shell.flight = Some(flight);
+        shell.area = 2.5;
+        let mut w = battle(
+            &[1, 2, 2],
+            vec![soldier(vec![]), soldier(vec![]), soldier(vec![])],
+            at_war(),
+        );
+        w.units[1].fighter.as_mut().unwrap().target = Shape::Circle { radius: 2.0 };
+        w.units[2].position = [10.0, 18.0];
+        let t = Target::Unit(1);
+        // 10 off less its radius, at 4 a second.
+        let fired = w.launch(Target::Unit(0), 1, 0, &shell, flight, Aimed::Thing(t));
+        assert_eq!(fired.at, [10.0, 18.0]);
+        assert_eq!(fired.lands, w.ticks + ticks_in(2.0));
+        w.flying.push(fired);
+        // It goes where the target's gone, not where it was aimed.
+        w.units[1].position = [10.0, 30.0];
+        w.units[1].previous = [10.0, 30.0];
+        run(&mut w, 2.1);
+        assert!(w.flying.is_empty());
+        assert_eq!((w.units[1].health, w.units[2].health), (70.0, 100.0));
+        assert_eq!(w.landings[0].at, [10.0, 28.0]);
+    }
+
+    #[test]
     fn bombs_fall_at_the_speed_of_what_drops_them() {
         let flight = tgdata::Flight {
             kind: tgdata::FlightKind::Bomb,
@@ -1899,6 +2066,17 @@ mod tests {
         let dropped = w.launch(Target::Unit(0), 1, 0, &bomb, flight, aimed);
         assert_eq!(dropped.lands, u64::MAX);
         assert_eq!(dropped.at, [10.0, 20.0]);
+        // Nor is it led after a target on the move.
+        let soldiers = vec![soldier(vec![bomb.clone()]), soldier(Vec::new())];
+        let mut w = battle(&[1, 2], soldiers, at_war());
+        w.units[0].speed = 0.0;
+        let on = Aimed::Thing(Target::Unit(1));
+        let dropped = w.launch(Target::Unit(0), 1, 0, &bomb, flight, on);
+        let before = dropped.at;
+        w.units[1].previous = [w.units[1].position[0] - 1.0, w.units[1].position[1]];
+        w.flying.push(dropped);
+        w.follow_targets();
+        assert_eq!(w.flying[0].at, before);
     }
 
     #[test]
@@ -1927,6 +2105,45 @@ mod tests {
         assert_eq!(hit(feeble), 1.0);
     }
 
+    #[test]
+    fn lowered_defense_and_attack_stop_at_one() {
+        let mut tank = soldier(Vec::new());
+        tank.defense = 6.0;
+        let rifle = main_damage(&rifle(12.0, 12.0));
+        let hit = |tank: &Fighter, blow| damage(&rifle, tank, &[], 1.0, blow);
+        let exposed = Blow {
+            defense: -10.0,
+            ..Default::default()
+        };
+        assert_eq!(hit(&tank, exposed), 11.0);
+        tank.defense = 0.5;
+        assert_eq!(hit(&tank, exposed), 11.5);
+        // `AV_MELEE` or `AV_RANGED` goes in unheld, then `AV` holds at 1.
+        tank.defense = 0.0;
+        let blunted = Blow {
+            efficiency: 3.0,
+            reach: -11.5,
+            attack: -0.2,
+            ..Default::default()
+        };
+        assert_eq!(hit(&tank, blunted), 1.5);
+        let dulled = Blow {
+            reach: 2.0,
+            attack: -20.0,
+            ..Default::default()
+        };
+        assert_eq!(
+            hit(
+                &tank,
+                Blow {
+                    efficiency: 3.0,
+                    ..dulled
+                }
+            ),
+            3.0
+        );
+    }
+
     /// Player 1's rifleman of a regiment hitting at half strength, whose
     /// kind is `sharp`, and player 2's unarmed one 10 off.
     fn sharpshooter(sharp: CombatEffect) -> World {
@@ -1952,10 +2169,11 @@ mod tests {
         let w = sharpshooter(sharp);
         let mut gun = w.units[0].fighter.as_ref().unwrap().weapons[0].clone();
         let blow = |gun: &Weapon| w.blow(Some(Target::Unit(0)), Some(gun), Target::Unit(1));
-        assert_eq!(blow(&gun).attack, 6.0);
+        let raise = |gun: &Weapon| (blow(gun).reach, blow(gun).attack);
+        assert_eq!(raise(&gun), (5.0, 1.0));
         assert_eq!(blow(&gun).efficiency, 0.5);
         gun.projectile = Some(Id::from("bullet"));
-        assert_eq!(blow(&gun).attack, 4.0);
+        assert_eq!(raise(&gun), (3.0, 1.0));
         // A spell hits at full strength; a special operation adds nothing.
         gun.spell = true;
         assert_eq!(blow(&gun).efficiency, 1.0);
@@ -2545,6 +2763,26 @@ mod tests {
     }
 
     #[test]
+    fn defenders_dont_notice_what_stands_inside_their_weapons_min_range() {
+        let mut w = sentry(&["infantry"]);
+        w.buildings[0].fighter.weapons[0].min_range = 10.0;
+        run(&mut w, 1.0);
+        // 2 from its edge, too near for its rifle.
+        w.units[1].position = [10.0, 29.0];
+        run(&mut w, 1.0);
+        assert_eq!(w.buildings[0].noticed, [Piece::Organization(0)]);
+        assert!(!w.buildings[0].awake);
+        // 13 from it, still in its zone.
+        w.units[1].position = [10.0, 40.0];
+        w.tick();
+        assert_eq!(
+            w.buildings[0].noticed,
+            [Piece::Organization(0), Piece::Organization(1)]
+        );
+        assert!(w.buildings[0].awake);
+    }
+
+    #[test]
     fn defenders_rank_a_unit_in_no_regiment_by_its_arms_alone() {
         let mut w = siege(&[]);
         let r = owned_truck(&mut w, 2, [10.0, 30.0]);
@@ -2848,11 +3086,19 @@ mod tests {
         w.organizations[1].operational_range = 50.0;
         engage(&mut w, 1, vec![Piece::Organization(0)]);
         w.units[1].position = [10.0, 44.0];
+        put_organization(&mut w, 1, [10.0, 44.0]);
+        let shot_from_44 = w.clone();
         w.tick();
         assert!(w.units[0].health < 100.0);
         assert!(w.organizations[0].engaged.is_empty());
         w.units[1].position = [10.0, 43.9];
         run(&mut w, 2.0);
+        assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
+        // Its regiment's own position near enough is enough, wherever the
+        // man who fired stands.
+        let mut w = shot_from_44;
+        put_organization(&mut w, 1, [10.0, 40.0]);
+        w.tick();
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
     }
 
@@ -3171,6 +3417,28 @@ mod tests {
         w.strike(&charge, at, Some(t), (s, 1), false, &mut hits);
         let hit: Vec<Target> = hits.iter().map(|h| h.target).collect();
         assert_eq!(hit, [Target::Unit(2)]);
+    }
+
+    #[test]
+    fn a_ground_aimed_shot_centred_on_its_user_reaches_only_what_is_at_it() {
+        let mut charge = rifle(12.0, 50.0);
+        charge.target_location = true;
+        charge.centred_on_user = true;
+        let mut w = battle(&[1, 2], vec![soldier(vec![]), soldier(vec![])], at_war());
+        let (s, t) = (Target::Unit(0), Target::Unit(1));
+        let hit = |w: &World, charge: &Weapon| {
+            let mut hits = Vec::new();
+            let at = w.impact(s, charge, w.position(t));
+            w.strike(charge, at, Some(t), (s, 1), false, &mut hits);
+            hits.len()
+        };
+        assert_eq!(hit(&w, &charge), 0);
+        w.units[1].position = w.units[0].position;
+        assert_eq!(hit(&w, &charge), 1);
+        // Without an area or the ground to aim at, the flag does nothing.
+        w.units[1].position = [30.0, 10.0];
+        charge.target_location = false;
+        assert_eq!(hit(&w, &charge), 1);
     }
 
     #[test]

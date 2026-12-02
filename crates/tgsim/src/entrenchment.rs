@@ -177,6 +177,30 @@ mod tests {
     }
 
     #[test]
+    fn an_entrenched_member_resists_what_its_entrenchment_resists() {
+        let mut w = trench();
+        let dug_in = w
+            .rules
+            .combat_effects
+            .get_mut(&Id::from("foot_dug_in"))
+            .unwrap();
+        dug_in.resists = vec![(Id::from("explosive"), 0.4)];
+        let taken = |w: &crate::World| {
+            let t = crate::Target::Unit(0);
+            let shelter = w.shelter(t);
+            let ground = w.protection(t, &shelter);
+            let shell = tgdata::Damage {
+                kind: "explosive".into(),
+                amount: 100.0,
+            };
+            crate::combat::added(&shell, w.fighter(t).unwrap(), &ground)
+        };
+        assert!((taken(&w) - 100.0).abs() < 1e-4);
+        run(&mut w, 30.0 + TICK);
+        assert!((taken(&w) - 60.0).abs() < 1e-4);
+    }
+
+    #[test]
     fn a_regiment_holds_what_any_member_qualifies_for_and_each_member_its_own() {
         let mut w = trench();
         w.units[0].template = "jeep".into();

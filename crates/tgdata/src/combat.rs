@@ -129,7 +129,8 @@ pub struct Weapon {
     pub performed: bool,
     pub range: f32,
     pub min_range: f32,
-    /// Seconds between shots.
+    /// Seconds between shots: its `recharge_time`, or a use's
+    /// [`Choice::lasts`] if longer.
     pub recharge: f32,
     /// The mana each shot takes from its fighter's [`Fighter::mana`].
     pub mana_cost: f32,
@@ -201,7 +202,7 @@ pub struct WeaponShown {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Repair {
     pub range: f32,
-    /// Seconds between uses.
+    /// Seconds between uses, as for [`Weapon::recharge`].
     pub recharge: f32,
     /// The health each use adds, before its user's properties add to it.
     pub amount: f32,
@@ -795,12 +796,13 @@ pub(crate) fn fighter(
         let damages = (hits.iter()).any(|h| matches!(h.does, Does::Main(_) | Does::Add(_)));
         let range = range.filter(|_| damages)?;
         let turret_point = not_null(a.turret_ids.as_deref().map(Id::from));
+        let choice = choice(a, animations);
         Some(Weapon {
             definition: not_null(d.template.clone().or_else(|| d.ids.clone())),
             performed: false,
             range,
             min_range: d.min_range,
-            recharge: d.recharge_time,
+            recharge: d.recharge_time.max(choice.lasts),
             mana_cost: d.mana_cost,
             area: d.area,
             max_targets: d.max_targets.unwrap_or(0),
@@ -827,6 +829,7 @@ pub(crate) fn fighter(
                 start: vfx_cues(&d.when_start),
                 shot: vfx_cues(&d.when_do),
                 per_target: vfx_cues(&d.when_do_per_target),
+                per_target_sounds: cues(&d.when_do_per_target),
                 end: vfx_cues(&d.when_end),
             },
             projectile: not_null(d.projectile_ids.clone()),
@@ -834,7 +837,7 @@ pub(crate) fn fighter(
             bombard: d.flags.iter().any(|f| f.bombard),
             vorpal: d.flags.iter().any(|f| f.vorpal),
             spell: d.flags.iter().any(|f| f.spell),
-            choice: choice(a, animations),
+            choice,
             shown: WeaponShown {
                 icon: d.icon.as_deref().and_then(crate::ui_path),
                 name_key: d.name.clone(),
@@ -848,14 +851,15 @@ pub(crate) fn fighter(
         let heals = d.effect.iter().filter(|e| is(&e.kind, "HEAL"));
         let heal: Option<f32> = heals.map(|e| e.amount.unwrap_or(0.0)).reduce(|a, b| a + b);
         if let (Some(amount), Some(range)) = (heal, d.range) {
+            let lasts = choice(a, animations).lasts;
             fighter.repairs.push(Repair {
                 range,
-                recharge: d.recharge_time,
+                recharge: d.recharge_time.max(lasts),
                 amount,
                 targets: Targets::of(d.targets.as_deref()),
                 animation: (a.animation1.clone()).filter(|ids| named(ids).is_some()),
                 sounds: cues(&d.when_do),
-                lasts: choice(a, animations).lasts,
+                lasts,
             });
             continue;
         }
@@ -1549,6 +1553,8 @@ mod tests {
         );
         assert_eq!(choice.levels, [Some(1), None]);
         assert_eq!(choice.lasts, 1.25);
+        // It can't recharge before a use is over.
+        assert_eq!(man.weapons[0].recharge, 1.25);
     }
 
     #[test]

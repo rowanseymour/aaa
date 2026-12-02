@@ -30,6 +30,9 @@ pub struct Sounds {
     next: HashMap<Id, usize>,
     /// Cues waiting to play, with when.
     queued: Vec<(f64, Request)>,
+    /// The middle of the match's map, where its `MAP_CENTER` cues are
+    /// heard from.
+    centre: Option<[f32; 2]>,
     rng: Random,
     /// Which sounds the options have on.
     pub switches: SoundSwitches,
@@ -159,6 +162,7 @@ impl Sounds {
             read,
             next: HashMap::new(),
             queued: Vec::new(),
+            centre: None,
             rng: Random::of_launch(),
             switches: game.sound_switches(),
         }
@@ -177,6 +181,7 @@ impl Sounds {
                 .collect(),
             next: HashMap::new(),
             queued: Vec::new(),
+            centre: None,
             rng: Random::of_launch(),
             switches: SoundSwitches {
                 replies: true,
@@ -185,8 +190,16 @@ impl Sounds {
         }
     }
 
-    /// Reads the audio object templates play.
-    pub fn load_objects(&mut self, game: &GameData) {
+    /// Where each queued cue is heard from.
+    #[cfg(test)]
+    pub(crate) fn heard_from(&self) -> Vec<Option<[f32; 2]>> {
+        self.queued.iter().map(|(_, r)| r.at).collect()
+    }
+
+    /// Reads the audio object templates play, on the map `ground` is of.
+    pub fn load_objects(&mut self, game: &GameData, ground: &tgmap::Ground) {
+        let middle = ground.size() / 2.0;
+        self.centre = Some([middle, middle]);
         self.objects = game.object_audio();
         debug!("audio played by {} object templates", self.objects.len());
     }
@@ -291,7 +304,10 @@ impl Sounds {
             }
             let request = Request {
                 audio: cue.audio.clone(),
-                at: at(cue),
+                at: match cue.at.as_str() {
+                    "MAP_CENTER" => self.centre,
+                    _ => at(cue),
+                },
                 owner: Some(owner),
             };
             let due = time.elapsed_secs_f64() + f64::from(cue.delay);
@@ -792,6 +808,27 @@ mod tests {
     #[test]
     fn muted_audio_isnt_read_or_played() {
         assert_eq!(click_at(0.5, true), (0, false));
+    }
+
+    #[test]
+    fn a_shots_cues_are_heard_from_where_they_say() {
+        let cue = |at: &str| Cue {
+            audio: Id::from(at),
+            at: at.into(),
+            delay: 0.0,
+            looping: false,
+            every: 1,
+        };
+        let cues = ["SELF", "TARGET_GROUND", "MAP_CENTER"].map(cue);
+        let mut sounds = Sounds::of(Arc::default(), &[]);
+        sounds.centre = Some([64.0, 64.0]);
+        let time = Time::<()>::default();
+        sounds.shot(&time, &cues, [1.0, 2.0], [3.0, 4.0], 1);
+        let heard = sounds.heard_from();
+        assert_eq!(
+            heard,
+            [Some([1.0, 2.0]), Some([3.0, 4.0]), Some([64.0, 64.0])]
+        );
     }
 
     #[test]

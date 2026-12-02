@@ -460,7 +460,7 @@ impl World {
             if !beat && organization.checked_as == Some(doing) {
                 continue;
             }
-            let targeted = organization.engaged.is_empty() && self.engagers(r).next().is_some();
+            let targeted = organization.engaged.is_empty() && self.engaged_by_enemy(r);
             let organization = &mut self.organizations[r];
             (organization.targeted, organization.checked_as) = (targeted, Some(doing));
         }
@@ -943,15 +943,16 @@ impl World {
             true => self.units[l].position,
             false => organization.banner.at,
         };
-        if within(at, there, ARRIVAL_REACH) {
-            self.end_route(r);
-            return;
-        }
-        // Stopped short to fight, which takes the move up again after, or
-        // gone after something of its own.
+        // Stopped to fight, which takes the move up again after, or gone
+        // after something of its own: its members stay on what they're
+        // fighting rather than make for their places, wherever it stands.
         let elsewhere = self.units[l].closing.is_some();
         if organization.resume.is_some() || !organization.engaged.is_empty() || elsewhere {
             self.organizations[r].route_end = None;
+            return;
+        }
+        if within(at, there, ARRIVAL_REACH) {
+            self.end_route(r);
             return;
         }
         // A long way's next stage, once the last is done, is tried afresh,
@@ -1908,10 +1909,12 @@ impl World {
 
     /// Has each organization's own position look where its leader is once
     /// a second, each on its own second, and slide that way at its
-    /// catch-up pace.
+    /// catch-up pace. One standing in a fight doesn't look, so its
+    /// members going after their targets don't take it with them.
     pub(crate) fn keep_banners(&mut self) {
         for r in 0..self.organizations.len() {
-            if crate::supply::on_beat(self.ticks, r) {
+            let fighting = !self.organizations[r].engaged.is_empty();
+            if crate::supply::on_beat(self.ticks, r) && !fighting {
                 let leader = self.pacer_unit(r).map(|l| self.units[l].position);
                 self.organizations[r].banner.aim =
                     leader.unwrap_or_else(|| self.leader_position(r));
@@ -2802,6 +2805,23 @@ mod tests {
         w.tick();
         assert_eq!(w.regiment_speed(0), 2.0);
         run(&mut w, 1.0);
+        assert!((w.regiment_speed(0) - 1.8).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_regiment_a_building_fires_on_is_targeted_and_in_a_fight() {
+        let mut pillbox = building(20, 2, [16.0, 10.0]);
+        pillbox.fighter.weapons = vec![rifle(12.0, 1.0)];
+        let mut w = with_buildings(
+            battle(&[1], vec![soldier(Vec::new())], at_war()),
+            &[pillbox],
+        );
+        (w.rules.combat_effects).insert(tgdata::TARGETED.into(), speeding(-0.1));
+        assert!(!w.fighting(0));
+        w.buildings[0].aimed = vec![Some(crate::Target::Unit(0))];
+        assert!(w.fighting(0));
+        run(&mut w, 1.0);
+        assert_eq!(w.fight_state(0), Some(tgdata::TARGETED));
         assert!((w.regiment_speed(0) - 1.8).abs() < 1e-5);
     }
 

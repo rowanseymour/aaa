@@ -302,6 +302,7 @@ impl World {
             // Counting from when it's made.
             settled: Some(self.ticks),
             travelling: false,
+            candidates: None,
             route_end: None,
             route: Vec::new(),
             heading: None,
@@ -466,6 +467,7 @@ impl World {
             busy: 0,
             decided: 0,
             met: None,
+            afresh: false,
             using: None,
             used_till: 0,
             told: false,

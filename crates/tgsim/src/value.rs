@@ -79,7 +79,7 @@ pub(crate) fn combat_value(
     means: &CombatMeans,
 ) -> f32 {
     let health = profile.health * (1.0 + boost.health).max(MULTIPLY_FLOOR);
-    let defense = (profile.defense + boost.defense).max(0.0);
+    let defense = crate::combat::defended(profile.defense, boost.defense);
     let movement = match profile.speed {
         None => FIXED_MOVEMENT,
         Some(speed) => {
@@ -102,7 +102,7 @@ pub(crate) fn combat_value(
                 } else {
                     boost.melee
                 };
-                let damage = a.damage + boost.attack + reach;
+                let damage = crate::combat::raised(a.damage, [reach, boost.attack]);
                 let damage = (damage - means.defense).max(rules.damage_minimum);
                 damage / cycle.max(TICK)
                     * libm::powf(range.max(0.0), rules.range_power)
@@ -418,6 +418,30 @@ mod tests {
         // positive defense factor.
         let far = value(1010.0);
         assert!(far > 0.0 && far < value(9.0), "{far}");
+    }
+
+    #[test]
+    fn lowered_defense_counts_no_lower_than_one() {
+        let means = CombatMeans {
+            attack: 10.0,
+            defense: 1.0,
+            speed: 2.0,
+            health: 100.0,
+        };
+        let rules = rules();
+        let value = |defense: f32, dv: f32| {
+            let profile = CombatProfile {
+                defense,
+                ..rifleman(10.0)
+            };
+            let boost = CombatEffect {
+                defense: dv,
+                ..Default::default()
+            };
+            combat_value(&profile, &boost, &|_| true, &rules, &means)
+        };
+        assert_eq!(value(4.0, -10.0), value(1.0, 0.0));
+        assert_eq!(value(0.5, -10.0), value(0.5, 0.0));
     }
 
     #[test]

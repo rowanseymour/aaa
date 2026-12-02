@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use tgck::map::Thing;
+use tgck::map::{COMPONENTS, Thing};
 use tgdata::{Body, DeployPoints, Fighter, Id, Ranges};
 
 use crate::obstacle::Obstacle;
@@ -97,9 +97,19 @@ pub(crate) fn standing(things: &[Thing]) -> impl Iterator<Item = (&Thing, Option
 }
 
 /// Whether each awake defender's updatable id is one the map's UPDATABLES,
-/// of `count` ids, has room for and no other defender has: a map where
+/// of `count` ids, has room for and no other component has: a map where
 /// one isn't doesn't load.
 pub(crate) fn check_defenders(things: &[Thing], count: u32) -> Result<(), String> {
+    let defender = COMPONENTS.iter().position(|&c| c == "Defender");
+    let mut others = HashMap::new();
+    for (t, _) in standing(things) {
+        let held = t.actor().map(|a| a.updatables()).unwrap_or_default();
+        for (bit, id) in held {
+            if id >= 0 && Some(bit as usize) != defender {
+                others.insert(id, (t.id, COMPONENTS[bit as usize]));
+            }
+        }
+    }
     let mut seen = HashMap::new();
     for (t, _) in standing(things) {
         let Some(id) = t.actor().and_then(|a| a.defender()).map(|d| d.id) else {
@@ -117,6 +127,12 @@ pub(crate) fn check_defenders(things: &[Thing], count: u32) -> Result<(), String
         if let Some(other) = seen.insert(id, t.id) {
             return Err(format!(
                 "{}: defender updatable {id} is {other}'s too",
+                t.id
+            ));
+        }
+        if let Some((other, component)) = others.get(&id) {
+            return Err(format!(
+                "{}: defender updatable {id} is {other}'s {component} too",
                 t.id
             ));
         }
@@ -147,8 +163,13 @@ mod tests {
 
     /// A building whose defender has updatable `id`.
     fn defender(thing: u32, id: i32) -> Thing {
+        holding(thing, "Defender", id)
+    }
+
+    /// A building whose `component` has updatable `id`.
+    fn holding(thing: u32, component: &str, id: i32) -> Thing {
         let mut t = placed(thing, "bunker", 1, None, None);
-        let bit = COMPONENTS.iter().position(|&c| c == "Defender").unwrap() as u32;
+        let bit = COMPONENTS.iter().position(|&c| c == component).unwrap() as u32;
         let data = [1u32.to_le_bytes(), id.to_le_bytes()].concat();
         if let Detail::Actor(a) = &mut t.detail
             && let State::Decoded { components, .. } = &mut a.state
@@ -165,5 +186,11 @@ mod tests {
         assert_eq!(check_defenders(&[defender(1, 3)], 4), Ok(()));
         assert!(check_defenders(&[defender(1, 4)], 4).is_err());
         assert!(check_defenders(&[defender(1, 2), defender(2, 2)], 4).is_err());
+        // Nor another kind of component's.
+        assert!(check_defenders(&[defender(1, 2), holding(2, "HQ", 2)], 4).is_err());
+        assert_eq!(
+            check_defenders(&[defender(1, 2), holding(2, "HQ", 3)], 4),
+            Ok(())
+        );
     }
 }

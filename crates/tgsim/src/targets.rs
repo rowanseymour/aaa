@@ -155,6 +155,25 @@ impl World {
         })
     }
 
+    /// The types a thing of `template`, weighed as `on`, has of what it
+    /// is and the properties its template lists: `flags`, as read with
+    /// them, but for those of the properties triggers have taken away.
+    fn template_types(&self, template: &Id, flags: &[Id], on: &[Thing]) -> Vec<Id> {
+        let kind = self.rules.kinds.get(template);
+        let listed = kind.into_iter().flat_map(|k| &k.properties);
+        let kept = |p: &&Id| self.keeps_own(on, p);
+        if self.lost.is_empty() || listed.clone().all(|p| kept(&p)) {
+            return flags.to_vec();
+        }
+        let of_properties = kind.map_or(&[][..], |k| &k.flags[..]);
+        let innate = flags.iter().filter(|f| !of_properties.contains(f));
+        let table = &self.rules.property_types;
+        let given = (listed.filter(kept))
+            .filter_map(|p| table.get(p))
+            .flat_map(|e| &e.types);
+        innate.chain(given).cloned().collect()
+    }
+
     /// The types the properties `t` holds give it: its template's own,
     /// and what its regiment, if it's one or in one, holds and hands down
     /// to its members, its formation and its state in a fight included.
@@ -175,7 +194,8 @@ impl World {
                 true => self.handed_down(r).collect(),
             };
             let kind = self.rules.kinds.get(&organization.template);
-            let own = kind.into_iter().flat_map(|k| k.flags.iter().cloned());
+            let flags = kind.map_or(&[][..], |k| &k.flags[..]);
+            let own = self.template_types(&organization.template, flags, &[Thing::Organization(r)]);
             let bearing = self.bearing(table, |e| &e.requires, owner, template, held, on);
             let state = self.state(r).map(Id::from);
             let fight = self.fight_state(r).map(Id::from);
@@ -185,7 +205,8 @@ impl World {
                 .into_iter()
                 .flatten()
                 .flat_map(|p| of(&p).collect::<Vec<_>>());
-            own.chain(bearing.flat_map(|e| e.types.iter().cloned()))
+            own.into_iter()
+                .chain(bearing.flat_map(|e| e.types.iter().cloned()))
                 .chain(self.formation_types(r).iter().cloned())
                 .chain(more)
                 .collect::<Vec<_>>()
@@ -194,11 +215,14 @@ impl World {
             Thing::Organization(r) => regiment(r, &self.organizations[r].template, &[t], false),
             Thing::Unit(u) => {
                 let unit = &self.units[u];
-                let own = unit.fighter.iter().flat_map(|f| f.flags.iter().cloned());
+                let flags = unit.fighter.as_ref().map_or(&[][..], |f| &f.flags[..]);
+                let weighed = self.weighed(Target::Unit(u));
+                let own = self.template_types(&unit.template, flags, &weighed);
                 let timed = (unit.properties.iter()).filter_map(|h| table.get(&h.property));
                 let stance = self.stance_property(u).into_iter().flat_map(of);
                 let slot = self.slot_property(u).into_iter().flat_map(of);
-                own.chain(timed.flat_map(|e| e.types.iter().cloned()))
+                own.into_iter()
+                    .chain(timed.flat_map(|e| e.types.iter().cloned()))
                     .chain(stance)
                     .chain(slot)
                     .chain(regiment(
@@ -216,7 +240,9 @@ impl World {
                 let handed = self
                     .regiment_of(t)
                     .map(|r| regiment(r, &building.template, &[t], true));
-                (building.fighter.flags.iter().cloned())
+                let on = [Thing::Building(b)];
+                (self.template_types(&building.template, &building.fighter.flags, &on))
+                    .into_iter()
                     .chain(bearing.flat_map(|e| e.types.iter().cloned()))
                     .chain(handed.into_iter().flatten())
                     .collect()
@@ -371,6 +397,30 @@ mod tests {
         assert!(!is(&w, Thing::Organization(0), "body"));
         w.units[2].die(0);
         assert!(!is(&w, Thing::Unit(2), "body"));
+    }
+
+    #[test]
+    fn a_property_a_trigger_takes_from_a_thing_takes_its_types_with_it() {
+        let mut w = battle(&[1, 2], vec![soldier(vec![]), soldier(vec![])], at_war());
+        let mut infantry = kind(&["property_infantry_unit"]);
+        infantry.flags = vec![Id::from("infantry")];
+        w.rules.kinds.insert("soldier".into(), infantry);
+        let types = tgdata::PropertyTypes {
+            types: vec![Id::from("infantry")],
+            requires: Vec::new(),
+        };
+        (w.rules.property_types).insert("property_infantry_unit".into(), types);
+        w.units[1]
+            .fighter
+            .as_mut()
+            .unwrap()
+            .flags
+            .push(Id::from("invulnerable"));
+        assert!(is(&w, Thing::Unit(1), "infantry invulnerable"));
+        assert!(w.lose_own(Thing::Unit(1), &"property_infantry_unit".into()));
+        // What it is, not what the property gave, stays.
+        assert!(!is(&w, Thing::Unit(1), "infantry"));
+        assert!(is(&w, Thing::Unit(1), "invulnerable"));
     }
 
     #[test]

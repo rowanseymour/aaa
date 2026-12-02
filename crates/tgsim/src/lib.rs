@@ -138,6 +138,8 @@ pub struct Projectile {
     pub target: Option<Target>,
     /// The regiment it was fired at as a whole, if it was.
     pub regiment: Option<usize>,
+    /// Where it set off from.
+    pub set_off: [f32; 2],
     /// Where it lands.
     pub at: [f32; 2],
     /// The tick it lands on.
@@ -436,6 +438,9 @@ pub struct Organization {
     pub settled: Option<u64>,
     /// Whether it's set off along a route of its own and isn't there yet.
     pub travelling: bool,
+    /// While it isn't moving, what was near enough for its members to
+    /// take on when it last looked, and the tick it looked.
+    pub candidates: Option<(u64, Vec<Target>)>,
     /// While its leader is on its way along a route, where the route
     /// ends, at which the regiment turns and its members make for their
     /// places.
@@ -529,8 +534,9 @@ pub struct Guard {
     pub of: Option<Piece>,
     /// Where it rests: the place, or a point beside what it guards.
     pub post: [f32; 2],
-    /// The way it faces there: away from what it guards.
-    pub facing: [f32; 2],
+    /// The way it turns to there: away from what it guards, or as
+    /// ordered; without one it faces the way it got there, as after a move.
+    pub facing: Option<[f32; 2]>,
     /// Where what it guards stood when the post was last worked out.
     from: [f32; 2],
     step: Step,
@@ -836,6 +842,9 @@ pub struct Unit {
     decided: u64,
     /// The enemy it last ran into on its way since then.
     met: Option<Target>,
+    /// Whether it picks its target afresh when it next decides, having
+    /// used or waited on an ability that isn't its best.
+    afresh: bool,
     /// The use it's started, while it turns to the target.
     using: Option<Use>,
     /// The tick the use it last made is over, which it stands still till.
@@ -1622,10 +1631,12 @@ impl World {
             || self.survivors(organization).any(|u| self.units[u].moving())
     }
 
-    /// Whether an organization has lost every member, which one still being
-    /// dropped hasn't.
+    /// Whether an organization has lost every member, which one with
+    /// members still to be let go from its aircraft hasn't.
     pub fn destroyed(&self, organization: usize) -> bool {
-        !self.organizations[organization].arriving && self.survivors(organization).next().is_none()
+        let r = &self.organizations[organization];
+        let to_come = r.arriving && r.units.iter().any(|&u| self.units[u].awaited);
+        !to_come && self.survivors(organization).next().is_none()
     }
 
     /// The organizations not [destroyed](Self::destroyed), by index.
@@ -1837,7 +1848,7 @@ digest!(Organization {
     id, template, number, owner, units, speed, position, banner, facing, formation, combat,
     operational_range, control_range, order, engaged, joined_tiers, resume, unpack_at, unpack_again,
     unpacked_into, rally, leader, hq, in_supply, replacing, bombarding, bombard, bombarded, properties,
-    guard, arriving, terrain_properties, settled, travelling, route_end, route, heading, tries, sent, hand_out, pending, targeted, given_speed, pacer, checked_as, stage, resend_places, turn_to, entrenched, morale, morale_max,
+    guard, arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, pending, targeted, given_speed, pacer, checked_as, stage, resend_places, turn_to, entrenched, morale, morale_max,
     mind, engaged_before, experience, level, engaging_before, efficiency, struck, broken_places,
     chased, quarry, onto_enemy, follow, on_flare, build, mending, explore, queue,
 } skip {
@@ -1885,7 +1896,7 @@ digest!(Leg {
 
 digest!(Unit {
     id, template, organization, position, previous, facing, end_facing, path, from, leg, goal,
-    exact, ways, look, speed, pace, detour, straight, stage, sources, with, judged_with, astray, errand, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, short, busy, decided, met, using, used_till, told,
+    exact, ways, look, speed, pace, detour, straight, stage, sources, with, judged_with, astray, errand, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, short, busy, decided, met, afresh, using, used_till, told,
     turrets, health,
     health_factor,
     fired_ago, target, handed, shelling, shot, shot_at, applied, mended_ago, mended, died, death, dying, stance, stance_due,
@@ -1938,7 +1949,7 @@ digest!(told::Told {
     at
 });
 
-digest!(Projectile { from, by, weapon, target, regiment, at, lands, bombard } skip {
+digest!(Projectile { from, by, weapon, target, regiment, set_off, at, lands, bombard } skip {
     // Its firer's template's.
     shot,
 });

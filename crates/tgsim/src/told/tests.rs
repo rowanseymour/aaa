@@ -183,6 +183,25 @@ fn the_shot_is_bombardment_as_its_ability_is_flagged() {
 }
 
 #[test]
+fn a_units_range_bonuses_reach_what_its_told_to_fire_on() {
+    // 30 off, beyond the rifle's bare 25 but not the 35 it bombards to.
+    let mut w = performing_skirmish();
+    w.units[1].position = [10.0, 40.0];
+    w.units[0].fighter.as_mut().unwrap().weapons[0].bombard = true;
+    let longer = tgdata::CombatEffect {
+        bombard_range: 10.0,
+        ..Default::default()
+    };
+    w.rules.combat_effects.insert(Id::from("longer"), longer);
+    tell(&mut w, 2, "Rifle", 4);
+    assert!(w.told.is_empty());
+    w.grant(1, Id::from("longer"));
+    tell(&mut w, 2, "Rifle", 4);
+    run(&mut w, 2.0);
+    assert_eq!(w.units[1].health, 50.0);
+}
+
+#[test]
 fn a_unit_can_be_told_and_is_stopped_first() {
     let mut w = performing_skirmish();
     let to = [30.0, 10.0];
@@ -476,6 +495,37 @@ fn a_plane_told_to_use_an_ability_hangs_where_it_is_facing_the_target() {
     w.land(hit);
     w.tick();
     assert_eq!(w.sorties[0].stage, crate::Stage::Falling);
+}
+
+#[test]
+fn a_held_plane_fires_only_what_its_told_to_not_its_sorties_attacks() {
+    let mut w = crate::airfields::tests::field();
+    // Sent to bomb the ground the house stands on.
+    let attack = Command::AirAttack {
+        base: crate::airfields::tests::BASE,
+        at: [80.0, 50.0],
+        on: None,
+    };
+    w.apply(1, attack).unwrap();
+    run_until(&mut w, 20.0, |w| w.sorties[0].stage == crate::Stage::Out);
+    let u = w.sorties[0].plane.expect("off");
+    let bomb = &mut w.units[u].fighter.as_mut().unwrap().weapons[0];
+    (bomb.definition, bomb.performed, bomb.range) = (Some(Id::from("Bomb")), true, 200.0);
+    w.units[u].fighter.as_mut().unwrap().performer = true;
+    (w.sorties[0].mana, w.buildings[2].health) = (100.0, 1000.0);
+    let (plane, house) = (w.units[u].id, w.buildings[2].id);
+    tell(&mut w, plane, "Bomb", house);
+    w.tick();
+    assert_eq!(w.sorties[0].mana, 95.0);
+    // Facing the spot it was sent to bomb, recharged and paid for, it
+    // still drops nothing more by itself.
+    run(&mut w, 30.0);
+    assert_eq!(w.sorties[0].mana, 95.0);
+    assert_eq!(w.buildings[2].health, 925.0);
+    // But it fires again when told.
+    tell(&mut w, plane, "Bomb", house);
+    w.tick();
+    assert_eq!(w.sorties[0].mana, 90.0);
 }
 
 #[test]

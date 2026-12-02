@@ -115,6 +115,12 @@ mod tests {
             facing: None,
         };
         w.apply(1, away).unwrap();
+        // It shows as moving as soon as what it's near does, before it
+        // sets off itself.
+        run_until(&mut w, 2.0, |w| w.units[1].moving());
+        assert!(!w.underway(0));
+        assert_eq!(w.state(0), None);
+        assert_eq!(w.activity(0), "mind_moving");
         run(&mut w, 40.0);
         let gap = distance(w.centre(0), w.centre(1));
         assert!(w.centre(0)[1] > 60.0 && gap <= 10.8, "{gap}");

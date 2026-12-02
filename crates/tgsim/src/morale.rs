@@ -80,9 +80,23 @@ impl World {
     }
 
     /// Whether the organization at `r` is resting: idle with nothing else
-    /// to do, neither guarding, bombarding nor still arriving.
+    /// to do, neither guarding, bombarding, building, repairing, still
+    /// arriving nor keeping up with what it was moved onto as that moves.
     pub fn resting(&self, r: usize) -> bool {
-        self.at_rest(r) && !self.underway(r)
+        self.at_rest(r)
+            && !self.underway(r)
+            && self.organizations[r].mending.is_none()
+            && !self.company_moving(r)
+    }
+
+    /// Whether what the organization at `r` was moved onto is moving,
+    /// which it shows as moving with, whether or not it's set off after
+    /// it yet.
+    fn company_moving(&self, r: usize) -> bool {
+        match self.organizations[r].follow {
+            Some(Piece::Organization(e)) => self.survivors(e).any(|u| self.units[u].moving()),
+            _ => false,
+        }
     }
 
     /// Whether the organization at `r` is, as a whole, resting, whatever
@@ -146,11 +160,13 @@ impl World {
             _ if organization.bombard.is_some_and(|b| b.moving) => "mind_moving",
             _ if organization.bombarding => "mind_bombard",
             _ if organization.explore.is_some() => "mind_exploring",
-            _ if self.underway(r) || organization.unpack_at.is_some() => match organization.order {
-                Order::Run => "mind_retreating",
-                Order::Attack => "mind_attacking",
-                Order::Move | Order::Pursue(_) => "mind_moving",
-            },
+            _ if self.underway(r) || organization.unpack_at.is_some() || self.company_moving(r) => {
+                match organization.order {
+                    Order::Run => "mind_retreating",
+                    Order::Attack => "mind_attacking",
+                    Order::Move | Order::Pursue(_) => "mind_moving",
+                }
+            }
             _ => match mending {
                 Some(Piece::Building(b)) if self.buildings[b].constructing => "mind_building",
                 Some(_) => "mind_repairing",
@@ -253,9 +269,10 @@ impl World {
         self.morale_effects(r).any(|e| e.berserk)
     }
 
-    /// Whether an enemy organization is engaging the one at `r`.
+    /// Whether an enemy organization, or a building firing on it, is
+    /// engaging the one at `r`.
     pub(crate) fn engaged_by_enemy(&self, r: usize) -> bool {
-        self.engagers(r).next().is_some()
+        self.engagers(r).next().is_some() || self.building_engaging(r)
     }
 
     /// The enemy organizations engaging the one at `r`.

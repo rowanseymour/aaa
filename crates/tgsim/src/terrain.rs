@@ -91,7 +91,8 @@ impl World {
         out
     }
 
-    /// What the properties `t` holds for a time or by its stance, and its
+    /// What the properties `t` holds for a time, by its stance, from its
+    /// organization's level and entrenchment or its own as a hero, and its
     /// side's technologies on its kind, add to its resistance, past its
     /// template's own, which its fighter has already. A property held
     /// more than one way counts once.
@@ -100,11 +101,27 @@ impl World {
         let (owner, template) = self.owner_and_template(t.into()).expect("not a prop");
         let (held, on) = (self.timed_on(t), self.weighed(t));
         let mut ids = self.bearing_ids(effects, |e| &e.requires, owner, template, held, &on, false);
-        if let Target::Unit(u) = t
-            && let Some(p) = self.stance_property(u)
-            && !ids.contains(&p)
-        {
-            ids.push(p);
+        let more: Vec<&Id> = match t {
+            Target::Unit(u) => {
+                let r = self.units[u].organization;
+                let one = [
+                    self.level_property(r),
+                    self.hero_level_property(u),
+                    self.stance_property(u),
+                ];
+                (one.into_iter().flatten())
+                    .chain(self.entrenched_on(u))
+                    .collect()
+            }
+            Target::Building(b) => (self.buildings[b].unpacked_from)
+                .and_then(|r| self.level_property(r))
+                .into_iter()
+                .collect(),
+        };
+        for p in more {
+            if !ids.contains(&p) {
+                ids.push(p);
+            }
         }
         let own = self
             .rules
