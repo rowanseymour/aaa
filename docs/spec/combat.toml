@@ -800,7 +800,7 @@ text = '''
 Then the use is refused, silently, unless all of these hold right now:
 - the thing's `[PerformerComponent]` has that ability and may use it (any `required_properties` and experience limits met, as in [Choosing an ability](#choosing-an-ability));
 - the target matches the ability's `targets` as seen from the thing's side (the bunker's are `+enemy, -air, -mine`, so only an enemy that isn't an aircraft or a mine) and isn't immune to it;
-- it's within the ability's `range` and outside its `min_range`, edge to edge ([Range and recharge](#range-and-recharge)), and, for a weapon on a turret, within the turret's arc ([Turrets](#turrets); the bunker's arc is 70°);
+- it's within the ability's `range` and outside its `min_range`, edge to edge ([Range and recharge](#range-and-recharge)), the range lengthened by the thing's `PROJECTILE_ABILITY_RANGE` and `BOMBARD_ABILITY_RANGE` modifiers as for any of its shots, and, for a weapon on a turret, within the turret's arc ([Turrets](#turrets); the bunker's arc is 70°);
 - the side can pay any cost, and the ability is recharged (the bunker's takes 16 seconds after each shot). Nothing moves the thing closer or waits: out of range, out of the arc or still recharging, the command is simply lost.
 '''
 
@@ -865,7 +865,7 @@ Any weapon whose `targets` takes `air`. In AA's data those are the anti-aircraft
 [[topic.rule]]
 id = "regiment-engages-plane"
 tags = ["code"]
-text = '''A regiment with such a unit notices and engages a plane by the ordinary rules of [Engagement](#engagement). If it's aggressive, the plane coming into its `control_range` zone starts the engagement, provided the plane is within `operational_range` (centre to centre, on the map) and some unit could aim at it. The plane is also engaged when it's the regiment's attack target. Being hit never starts one, since a plane never attacks.'''
+text = '''A regiment with such a unit notices and engages a plane by the ordinary rules of [Engagement](#engagement). If it's aggressive, the plane coming into its `control_range` zone starts the engagement, provided the plane is within `operational_range` (centre to centre, on the map) and some unit could aim at it. The plane is also engaged when it's the regiment's attack target. A bomb or other hit from a plane on an air attack starts one as any enemy's hit within `operational_range` does (centre to centre, on the map: height plays no part); a delivery plane never attacks, so its run never does.'''
 
 [[topic.rule]]
 id = "plane-target-tier"
