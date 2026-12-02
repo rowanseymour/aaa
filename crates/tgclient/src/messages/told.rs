@@ -2,7 +2,7 @@
 //! what's said, and the sim's notices.
 
 use bevy::prelude::*;
-use tgserver::protocol::Said;
+use tghost::protocol::Said;
 use tgsim::{Channel, Notice, Pause, Pausing, Piece, Relation, Seen, Standing, Votes, World};
 
 use crate::actions::{self, Aim, fill};

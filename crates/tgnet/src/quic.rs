@@ -24,7 +24,7 @@ use tokio::sync::Semaphore;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::task::JoinHandle;
 
-use crate::{Link, Lost};
+use tghost::{Link, Lost};
 
 /// What both ends say they speak as they connect.
 const SPEAKS: &[u8] = b"match";

@@ -570,7 +570,7 @@ pub(crate) fn play(world: &mut World, campaign: usize, mission: usize, replay: b
             .local
             .or_else(|| crate::lobby::default_person(&brief.players, crate::Side(None)));
         let seed = world.resource::<Seed>().get();
-        let setup = tgserver::Setup {
+        let setup = tghost::Setup {
             map: found,
             seed,
             computers: crate::lobby::computer_sides(&brief.players, person),

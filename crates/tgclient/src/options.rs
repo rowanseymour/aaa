@@ -664,7 +664,7 @@ fn show_body(
             let nickname_box = (
                 NicknameBox(nickname.0.clone()),
                 field(
-                    Field::new(&nickname.0, tgserver::NAME_LONGEST),
+                    Field::new(&nickname.0, tghost::NAME_LONGEST),
                     px(LIST_WIDTH),
                 ),
                 Card,
@@ -1202,7 +1202,7 @@ fn type_nickname(
     mut set: ResMut<NicknameSet>,
 ) {
     for (field, NicknameBox(before)) in &boxes {
-        let typed = tgserver::name(&field.text);
+        let typed = tghost::name(&field.text);
         // Not just for being put up with the name it has.
         if typed.is_some() && field.text != *before {
             set.set_if_neq(NicknameSet(true));

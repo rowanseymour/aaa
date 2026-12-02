@@ -6,14 +6,12 @@ mod clock;
 mod computers;
 mod film;
 mod host;
-pub mod lan;
 mod link;
 mod lobby;
 mod names;
 mod pausing;
 pub mod presets;
 pub mod protocol;
-pub mod quic;
 mod slots;
 #[cfg(test)]
 mod testing;

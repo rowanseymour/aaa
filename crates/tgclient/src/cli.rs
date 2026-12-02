@@ -125,7 +125,7 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
     };
     let log = take_option(args, "--log")?;
     let name = match take_option(args, "--name")? {
-        Some(typed) => Some(tgserver::name(&typed)?),
+        Some(typed) => Some(tghost::name(&typed)?),
         None => None,
     };
     let players = match take_option(args, "--players")? {

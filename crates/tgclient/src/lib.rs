@@ -88,7 +88,7 @@ mod random;
 mod ticking;
 mod ui_scale;
 mod views;
-use tgserver::presets;
+use tghost::presets;
 mod resource_bar;
 mod saved;
 mod scenario;
@@ -262,7 +262,7 @@ struct Seed(Option<u64>);
 impl Seed {
     /// The one asked for, else one no match has had.
     fn get(self) -> u64 {
-        self.0.unwrap_or_else(tgserver::fresh_seed)
+        self.0.unwrap_or_else(tghost::fresh_seed)
     }
 }
 
@@ -470,7 +470,7 @@ pub fn run(program: Program) -> ExitCode {
     let set = NicknameSet(name.is_some() || saved.nickname().is_some());
     let name = name
         .or_else(|| saved.nickname())
-        .unwrap_or_else(|| tgserver::default_name(&game.strings()));
+        .unwrap_or_else(|| tghost::default_name(&game.strings()));
     let joining = joining.map(|(at, players)| join(at, players, name.clone(), game.install()));
     let joined = match joining.transpose() {
         Ok(j) => j,
@@ -891,7 +891,7 @@ pub fn run(program: Program) -> ExitCode {
         .add_plugins(saved::SavedPlugin);
     let setup = match &joined {
         Some((_, welcome, _)) => Some(welcome.setup.clone()),
-        None => map.map(|name| tgserver::Setup {
+        None => map.map(|name| tghost::Setup {
             map: name,
             seed: Seed(seed).get(),
             rules: (fog.map(|f| (tgdata::Id::from(tgdata::FOG_OF_WAR), f.id().to_string())))
