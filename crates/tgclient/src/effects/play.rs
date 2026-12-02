@@ -19,7 +19,9 @@ use crate::{Drawn, Loaded, Screen, Sim};
 use super::follow::{Fading, fade_in, opacity};
 use super::notice::{RAISE, fighter};
 use super::place::{Place, upright};
-use super::{Effect, Effects, Follow, NightOnly, NotInFilm, Source, Stopped, Subject, Tied, tie};
+use super::{
+    Aim, Effect, Effects, Follow, NightOnly, NotInFilm, Source, Stopped, Subject, Tied, tie,
+};
 
 /// On an effect that sinks a building's view, the view, for as long as the
 /// effect lasts.
@@ -446,10 +448,11 @@ pub(super) fn hit_height(ratio: f32, attacker: Option<[f32; 2]>, target: [f32; 2
 
 /// Whether a command naming `targets` plays when `by` sets it off on `on`:
 /// any does that names no flags.
-pub(super) fn fits(sim: &World, targets: &Targets, by: Option<Target>, on: Option<Target>) -> bool {
+pub(super) fn fits(sim: &World, targets: &Targets, by: Option<Target>, on: Option<Aim>) -> bool {
     match (by, on) {
         _ if targets.required.is_empty() && targets.excluded.is_empty() => true,
-        (Some(by), Some(on)) => sim.matches(by, targets, on),
+        (Some(by), Some(Aim::Thing(on))) => sim.matches(by, targets, on),
+        (Some(by), Some(Aim::Regiment(e, _))) => sim.matches_regiment(by, targets, e),
         _ => false,
     }
 }

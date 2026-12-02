@@ -224,6 +224,12 @@ impl World {
         }
     }
 
+    /// Whether the regiment `e` as a whole is what `targets` asks for, as
+    /// `s` sees it.
+    pub fn matches_regiment(&self, s: Target, targets: &Targets, e: usize) -> bool {
+        self.reaches(self.user(s), targets, Thing::Organization(e))
+    }
+
     /// The property of the slot the unit at `u` fills in its regiment,
     /// such as `captain`.
     pub(crate) fn slot_property(&self, u: usize) -> Option<&Id> {

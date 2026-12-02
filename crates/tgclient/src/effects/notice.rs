@@ -10,7 +10,7 @@ use tgsim::{Landing, Operated, Scripted, State, Target, World};
 use crate::Sim;
 use crate::views::{BuildingView, UnitView};
 
-use super::{Effects, Scenery, Source};
+use super::{Aim, Effects, Scenery, Source};
 
 /// What a view's thing was last seen doing, to notice the events of.
 #[derive(Component, Default)]
@@ -50,7 +50,7 @@ pub(super) struct Now<'a> {
     pub(super) health: f32,
     pub(super) shot: Option<(u64, usize)>,
     pub(super) weapon: Option<&'a Weapon>,
-    pub(super) target: Option<Target>,
+    pub(super) target: Option<Aim>,
     /// It's a building that's done going up and is still there.
     pub(super) finished: bool,
     /// It's a site still going up.
@@ -230,7 +230,7 @@ pub(super) fn notice(
             health: share(unit.health, sim.max_health(view.unit)),
             shot: unit.shot,
             weapon: unit.shot.and_then(|(_, w)| fighter?.weapons.get(w)),
-            target: unit.target,
+            target: unit.shot_at,
             finished: false,
             site: false,
             held: held(sim, view.unit),
@@ -254,7 +254,7 @@ pub(super) fn notice(
             health: share(b.health, b.max_health()),
             shot: b.shot,
             weapon: b.shot.and_then(|(_, w)| b.fighter.weapons.get(w)),
-            target: b.target,
+            target: b.target.map(Aim::Thing),
             finished: b.unpacking.is_none() && !b.constructing && !b.gone(),
             site: b.constructing && !b.gone(),
             held: building_held(b),

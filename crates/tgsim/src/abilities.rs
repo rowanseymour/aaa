@@ -1240,6 +1240,106 @@ mod tests {
         assert_eq!(w.shots_at(0), Some(w.organizations[1].banner.at));
     }
 
+    /// [`lone_against_regiment`] with a 2 m grenade reaching 40 on a
+    /// turret turning 90° a second from pointing behind, a tick into
+    /// turning toward the regiment it was ordered to attack.
+    fn turning_on_regiment() -> crate::World {
+        let grenade = Weapon {
+            aimed_by: Some(0),
+            area: 2.0,
+            ..rifle(40.0, 10.0)
+        };
+        let mut w = lone_against_regiment(grenade);
+        let fighter = w.units[0].fighter.as_mut().unwrap();
+        fighter.turrets = vec![tgdata::Turret {
+            turn_rate: 90f32.to_radians(),
+            sweep: std::f32::consts::TAU,
+            start: std::f32::consts::PI,
+            reset: None,
+            offset: [0.0; 2],
+        }];
+        w.apply(1, pursue(0, 1)).unwrap();
+        w.tick();
+        let on = crate::Use {
+            weapon: 0,
+            target: crate::UseOn::Regiment(1),
+            at: w.organizations[1].banner.at,
+        };
+        assert_eq!(w.units[0].using, Some(on));
+        w
+    }
+
+    /// Moves player 2's regiment to `to`, its leader there and its other
+    /// man at `other`.
+    fn shift_regiment(w: &mut crate::World, to: [f32; 2], other: [f32; 2]) {
+        (w.units[1].position, w.units[2].position) = (to, other);
+        put_organization(w, 1, to);
+    }
+
+    #[test]
+    fn lone_units_turning_on_a_regiment_follow_it_and_fire_where_it_is_then() {
+        let mut w = turning_on_regiment();
+        run(&mut w, 0.5);
+        shift_regiment(&mut w, [30.0, 30.0], [10.0, 40.0]);
+        let yaw = w.units[0].turrets[0].yaw;
+        w.tick();
+        // Still the same use, the turret turning on.
+        assert!(w.units[0].using.is_some_and(|u| u.weapon == 0));
+        assert_ne!(w.units[0].turrets[0].yaw, yaw);
+        run_until(&mut w, 3.0, |w| w.units[0].shot.is_some());
+        assert!(w.units[0].using.is_none());
+        // It went off where the regiment had got to, catching the man
+        // there and not the one left where it stood.
+        assert!(w.units[1].health < 100.0);
+        assert_eq!(w.units[2].health, 100.0);
+    }
+
+    #[test]
+    fn a_shot_at_a_regiment_is_known_as_one_after_the_order_moves_on() {
+        let mut w = turning_on_regiment();
+        let one_man = crate::Command::Pursue {
+            organization: 0,
+            enemy: Piece::Organization(1),
+            unit: Some(1),
+        };
+        w.apply(1, one_man).unwrap();
+        assert_eq!(w.ordered_regiment(0), None);
+        run_until(&mut w, 3.0, |w| w.units[0].shot.is_some());
+        let at = w.organizations[1].banner.at;
+        assert_eq!(w.units[0].shot_at, Some(crate::ShotAt::Regiment(1, at)));
+    }
+
+    #[test]
+    fn a_regiment_moving_out_of_reach_as_the_turret_turns_leaves_the_ability_charged() {
+        let mut w = turning_on_regiment();
+        w.units[0].fighter.as_mut().unwrap().weapons[0].choice.lasts = 1.0;
+        run(&mut w, 0.5);
+        shift_regiment(&mut w, [10.0, 60.0], [16.0, 60.0]);
+        run_until(&mut w, 3.0, |w| w.units[0].using.is_none());
+        // The shot didn't go off, but the use plays out.
+        assert!(w.units[0].shot.is_none() && w.ready(0, 0));
+        assert_eq!(w.units[0].used_till, w.ticks + crate::ticks_in(1.0) - 1);
+        assert_eq!((w.units[1].health, w.units[2].health), (100.0, 100.0));
+    }
+
+    #[test]
+    fn setting_off_drops_a_use_aimed_at_a_regiment() {
+        let mut w = turning_on_regiment();
+        let order = crate::Command::Run {
+            organization: 0,
+            to: [30.0, 10.0],
+            facing: None,
+        };
+        w.apply(1, order).unwrap();
+        run_until(&mut w, 2.0, |w| w.units[0].moving());
+        assert!(w.units[0].using.is_none());
+        let yaw = w.units[0].turrets[0].yaw;
+        run(&mut w, 3.0);
+        // The turret stays where it had got to, and the grenade charged.
+        assert_eq!(w.units[0].turrets[0].yaw, yaw);
+        assert!(w.units[0].shot.is_none() && w.ready(0, 0));
+    }
+
     #[test]
     fn lone_units_with_nothing_for_a_regiment_itself_refuse_to_attack_it() {
         let mut rifle = rifle(20.0, 10.0);
