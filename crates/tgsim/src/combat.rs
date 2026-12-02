@@ -643,6 +643,9 @@ impl World {
                 AtRegiment::Over => return self.call_off_lone_attack(u),
             }
         }
+        // Still on a target it's fighting, a new one doesn't hold it up.
+        let was_fighting = (self.units[u].target)
+            .is_some_and(|t| self.fighter(t).is_some() && self.engaged_with(r, t));
         let mut rng = self.rng;
         let decided = self.decide_attack(u, &mut rng);
         self.rng = rng;
@@ -679,6 +682,9 @@ impl World {
             // an earlier target included, so stands once it's over.
             self.organizations[r].take_order(Order::Move);
             self.units[u].shelling = None;
+        }
+        if taken_up && !was_fighting && !self.lone(r) && self.react(u) {
+            return;
         }
         let unit = &mut self.units[u];
         if pick.rating == Rating::MoveIntoRange {

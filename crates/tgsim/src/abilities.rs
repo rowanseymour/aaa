@@ -375,7 +375,7 @@ impl World {
 
     /// Whether `t` is among what the organization at `r` is engaged with,
     /// itself or by its organization.
-    fn engaged_with(&self, r: usize, t: Target) -> bool {
+    pub(crate) fn engaged_with(&self, r: usize, t: Target) -> bool {
         self.organizations[r].engaged.contains(&self.piece(t))
     }
 
@@ -1090,6 +1090,48 @@ mod tests {
         assert_eq!(first_shot(w.clone(), 0.0), 2);
         let ticks = first_shot(w, 10.0);
         assert!((3..=102).contains(&ticks), "{ticks}");
+    }
+
+    #[test]
+    fn units_wait_a_moment_for_their_next_target_but_not_to_change_one() {
+        let mut w = battle(
+            &[1, 2, 2],
+            vec![
+                soldier(vec![rifle(12.0, 10.0)]),
+                soldier(Vec::new()),
+                soldier(Vec::new()),
+            ],
+            at_war(),
+        );
+        for r in &mut w.organizations[1..] {
+            r.formations[0].aggressive = false;
+        }
+        w.rules.engage_reaction = 10.0;
+        engage(
+            &mut w,
+            0,
+            vec![Piece::Organization(1), Piece::Organization(2)],
+        );
+        let ready = |w: &mut crate::World| {
+            (w.units[0].busy, w.units[0].fired_ago[0]) = (0, f32::INFINITY);
+        };
+        w.units[2].position = [10.0, 18.0];
+        // Done with one target, it waits before taking on the next.
+        let mut done = w.clone();
+        done.units[0].target = Some(Target::Unit(1));
+        done.units[1].die(done.ticks);
+        ready(&mut done);
+        done.tick();
+        assert_eq!(done.units[0].target, Some(Target::Unit(2)));
+        assert_eq!(done.units[2].health, 100.0);
+        assert!(done.units[0].busy > done.ticks);
+        // Drawn off one it's going after, it fires on the other at once.
+        w.units[1].position = [10.0, 35.0];
+        (w.units[0].target, w.units[0].closing) = (Some(Target::Unit(1)), Some(12.0));
+        ready(&mut w);
+        w.tick();
+        assert_eq!(w.units[0].target, Some(Target::Unit(2)));
+        assert_eq!(w.units[2].health, 90.0);
     }
 
     #[test]

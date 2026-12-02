@@ -222,7 +222,6 @@ impl World {
             self.organizations[r].chased = None;
             if first {
                 self.hold(r, enemy);
-                self.react(r);
                 self.hand_out_target(r, true);
             }
         }
@@ -535,7 +534,6 @@ impl World {
         if in_control && within(self.organizations[r].banner.at, there, reach) {
             self.join(r, enemy);
             self.hold(r, enemy);
-            self.react(r);
             self.hand_out_target(r, true);
             return;
         }
@@ -673,20 +671,26 @@ impl World {
         self.send_now(r, here, facing);
     }
 
-    /// Gives each member of an organization that's just engaged a moment of
-    /// its own, up to its
+    /// Gives the unit at `u`, which has just picked a target while not
+    /// fighting one, a moment of its own, up to its
     /// [`engage_reaction`](crate::Rules::engage_reaction), before it
-    /// first decides what to do.
-    fn react(&mut self, r: usize) {
+    /// decides what to do about it, standing meanwhile. Returns whether
+    /// it waits at all.
+    pub(crate) fn react(&mut self, u: usize) -> bool {
         let longest = self.rules.engage_reaction / TICK;
         if longest <= 0.0 {
-            return;
+            return false;
         }
-        for u in self.survivors(r).collect::<Vec<_>>() {
-            let pause = (self.chance() * longest).round() as u64;
-            let unit = &mut self.units[u];
-            unit.busy = unit.busy.max(self.ticks + pause);
+        let pause = (self.chance() * longest).round() as u64;
+        if pause == 0 {
+            return false;
         }
+        let unit = &mut self.units[u];
+        unit.busy = unit.busy.max(self.ticks + pause);
+        if unit.closing.take().is_some() {
+            unit.halt();
+        }
+        true
     }
 
     /// Sends an organization that's no longer engaged on its way again, in the
