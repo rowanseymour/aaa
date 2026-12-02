@@ -1204,6 +1204,15 @@ mod tests {
     }
 
     #[test]
+    fn an_order_given_mid_fight_lets_a_held_chase_go() {
+        let mut w = chase_with_another_enemy([26.0, 10.0], true);
+        run_until(&mut w, 2.0, |w| !w.organizations[0].engaged.is_empty());
+        assert!(w.organizations[0].chase_held);
+        w.apply(1, pursue(0, 1)).unwrap();
+        assert!(!w.organizations[0].chase_held);
+    }
+
+    #[test]
     fn a_fight_that_ends_a_chase_lets_it_start_again_over_what_it_chased() {
         let mut w = chase_with_another_enemy([60.0, 60.0], false);
         w.organizations[0].chased = None;

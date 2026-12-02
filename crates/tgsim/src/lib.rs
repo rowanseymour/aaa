@@ -603,8 +603,10 @@ impl Organization {
         self.rally = None;
         self.bombard = None;
         self.bombarding = false;
-        // A new attack starts in formation, even on the enemy it chased.
+        // A new attack starts in formation, even on the enemy it chased,
+        // and a fight it left for the order no longer holds a chase back.
         self.chased = None;
+        self.chase_held = false;
     }
 
     /// Whether it's chasing the enemy it's pursuing, out of formation.
