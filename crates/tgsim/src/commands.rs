@@ -773,6 +773,13 @@ impl World {
         Ok(())
     }
 
+    /// Has a unit standing alone, which has no Guard, refuse a guard order
+    /// given it anyway, stopping as for any order it can't carry out.
+    fn stop_for_guard(&mut self, player: u32, organization: usize) -> Result<(), NotYours> {
+        log::debug!("lone organization {organization} refused a guard order, and stops");
+        self.order_stop(player, organization)
+    }
+
     fn order_guard(
         &mut self,
         player: u32,
@@ -780,6 +787,9 @@ impl World {
         target: [f32; 2],
         facing: Option<[f32; 2]>,
     ) -> Result<(), NotYours> {
+        if self.lone(organization) {
+            return self.stop_for_guard(player, organization);
+        }
         self.may_command(player, organization)?;
         let kept = self.organizations[organization].guard;
         if kept.is_some_and(|g| g.of.is_none() && g.post == target && facing.is_none()) {
@@ -816,6 +826,9 @@ impl World {
         organization: usize,
         piece: Piece,
     ) -> Result<(), Refused> {
+        if self.lone(organization) {
+            return Ok(self.stop_for_guard(player, organization)?);
+        }
         self.may_guard(player, organization, piece)?;
         if self.organizations[organization].guard.and_then(|g| g.of) == Some(piece) {
             return Ok(());
