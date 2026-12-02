@@ -151,6 +151,12 @@ impl Ground {
         relief.map_or(base, |r| base + self.sample(&self.mountain, at) + r)
     }
 
+    /// The height map's own height at a world position, without the
+    /// mountains': over water, half a unit above its surface.
+    pub fn map_height_at(&self, at: [f32; 2]) -> f32 {
+        self.sample(&self.base, at)
+    }
+
     /// The height a floating thing keeps at a world position: on the water,
     /// which lies half a unit under the height map, where that's above the
     /// ground.
@@ -455,6 +461,24 @@ mod tests {
         // Away from water, and where the bed rises above it, on the ground.
         assert_eq!(sea.float_at([7.0, 7.0]), 1.0);
         assert_eq!(ground(5.0).float_at([7.0, 1.0]), 6.0);
+    }
+
+    #[test]
+    fn the_height_maps_own_height_leaves_out_the_mountains() {
+        let (terrain, variations) = terrain(4);
+        let ground = |mountain| {
+            Ground::new(
+                &height_map(5, 1.0),
+                &height_map(5, mountain),
+                &terrain,
+                &variations,
+            )
+            .unwrap()
+        };
+        // Over the sea, half a unit above the water, not on the bed.
+        assert_eq!(ground(-5.0).map_height_at([7.0, 1.0]), 1.0);
+        // On the mountain, under the ground drawn there.
+        assert_eq!(ground(5.0).map_height_at([3.0, 3.0]), 1.0);
     }
 
     #[test]
