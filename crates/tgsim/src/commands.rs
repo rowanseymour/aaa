@@ -666,6 +666,9 @@ impl World {
         target: [f32; 2],
         facing: Option<[f32; 2]>,
     ) -> Result<(), NotYours> {
+        self.may_command(player, organization)?;
+        // It leaves any fight to go, showing as moving, so it can be chased.
+        self.organizations[organization].engaged.clear();
         self.advance(player, organization, target, Order::Move, None, facing)
     }
 

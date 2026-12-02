@@ -774,17 +774,33 @@ mod tests {
         assert!(w.units[0].health < 100.0);
         let stopped = w.units[0].position;
         assert!(stopped[1] < 20.0, "{stopped:?}");
-        // Orders to move only take effect once it's done.
-        move_to(&mut w, 1, 0, [30.0, 20.0]);
-        run(&mut w, 0.5);
-        assert!(near(w.units[0].position, stopped));
-        assert!(near(w.units[0].facing, [0.0, 1.0]));
-        run(&mut w, 2.0);
+        run(&mut w, 2.5);
         assert!(!w.units[1].alive());
         assert!(w.organizations[0].engaged.is_empty());
         assert_eq!(w.organizations[0].current_formation(), 0);
-        run(&mut w, 15.0);
-        assert!(near(w.units[0].position, [30.0, 20.0]));
+        run(&mut w, 25.0);
+        assert!(near(w.units[0].position, [10.0, 50.0]));
+    }
+
+    #[test]
+    fn organizations_told_to_move_mid_fight_leave_it_and_show_as_moving() {
+        let mut w = skirmish();
+        // Unarmed, so it never draws it back in.
+        w.units[1].fighter = Some(soldier(Vec::new()));
+        w.units[1].position = [10.0, 20.0];
+        put_organization(&mut w, 1, [10.0, 20.0]);
+        engage(&mut w, 0, vec![Piece::Organization(1)]);
+        run(&mut w, 1.0);
+        assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
+        let stood = w.units[0].position;
+        move_to(&mut w, 1, 0, [30.0, 10.0]);
+        assert!(w.organizations[0].engaged.is_empty());
+        run(&mut w, 0.5);
+        assert!(w.organizations[0].engaged.is_empty());
+        assert_eq!(w.carrying_out(0), "mind_moving");
+        assert!(w.on_the_move(0));
+        assert!(w.units[0].moving());
+        assert!(w.units[0].position[0] > stood[0]);
     }
 
     #[test]
