@@ -642,16 +642,15 @@ fn follow_volumes(
     let duck = music.map_or(1.0, |m| m.duck());
     let listener = cameras.single().ok().map(|c| map_point(c.focus));
     for (mut p, sink) in &mut playing {
-        // Till it has a sink it plays at the level it was started at.
-        let Some(mut sink) = sink else {
-            continue;
-        };
         let level = p.level(listener, volumes.of(p.category), duck);
-        if level == p.level {
-            continue;
-        }
+        let changed = level != p.level;
         p.level = level;
-        sink.set_volume(Volume::Linear(level));
+        // A sink made since started at the level it was queued at.
+        if let Some(mut sink) = sink
+            && (changed || sink.is_added())
+        {
+            sink.set_volume(Volume::Linear(level));
+        }
     }
 }
 
