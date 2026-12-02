@@ -50,6 +50,11 @@ impl World {
             return refused("it performs nothing");
         };
         let t = fighting(on);
+        // Before the stop, so that a walk back to its place that the stop
+        // sets off on drops the use as any setting off does.
+        if let Target::Unit(u) = s {
+            self.units[u].told = true;
+        }
         self.stop_thing(s);
         let Some(t) = t else {
             return refused("it can't be a target");
@@ -188,7 +193,10 @@ impl World {
         for told in std::mem::take(&mut self.told) {
             let (s, w, t) = (told.by, told.weapon, told.target);
             let usable = match s {
-                Target::Unit(u) => self.units[u].alive() && self.unit_may_fire(u),
+                Target::Unit(u) => {
+                    let unit = &self.units[u];
+                    unit.alive() && unit.told && self.unit_may_fire(u)
+                }
                 Target::Building(b) => {
                     let state = self.buildings[b].state;
                     state == State::Standing || state == State::Disabled

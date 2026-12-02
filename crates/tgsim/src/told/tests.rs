@@ -504,3 +504,49 @@ fn a_buildings_use_goes_on_past_a_refused_one_and_gives_way_to_a_taken_one() {
     assert_eq!(w.told.len(), 1);
     assert_eq!(w.told[0].target, crate::Target::Building(1));
 }
+
+/// [`performing_skirmish`] with the rifle on a turret facing behind, 2
+/// seconds' turning from the target.
+fn turreted_skirmish() -> World {
+    let mut w = performing_skirmish();
+    let fighter = w.units[0].fighter.as_mut().unwrap();
+    fighter.weapons[0].aimed_by = Some(0);
+    fighter.turrets = vec![Turret {
+        turn_rate: 90f32.to_radians(),
+        sweep: 360f32.to_radians(),
+        start: 180f32.to_radians(),
+        reset: None,
+        offset: [0.0; 2],
+    }];
+    w
+}
+
+#[test]
+fn a_told_use_is_dropped_when_the_unit_sets_off_before_its_shot() {
+    let told = |walked: bool| {
+        let mut w = turreted_skirmish();
+        tell(&mut w, 2, "Rifle", 4);
+        w.tick();
+        assert_eq!(w.told.len(), 1);
+        if walked {
+            move_to(&mut w, 1, 0, [30.0, 10.0]);
+        }
+        run(&mut w, 3.0);
+        assert!(w.told.is_empty());
+        w.units[1].health
+    };
+    assert_eq!(told(false), 50.0);
+    assert_eq!(told(true), 100.0);
+}
+
+#[test]
+fn the_walk_back_to_its_place_after_the_stop_drops_a_told_use() {
+    let mut w = turreted_skirmish();
+    // Out of its place in the regiment, though still in the rifle's reach.
+    w.units[0].position = [14.0, 10.0];
+    tell(&mut w, 2, "Rifle", 4);
+    assert_eq!(w.told.len(), 1);
+    run(&mut w, 3.0);
+    assert!(w.told.is_empty());
+    assert_eq!(w.units[1].health, 100.0);
+}
