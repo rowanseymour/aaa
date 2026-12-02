@@ -468,6 +468,12 @@ impl World {
         (unit.target, unit.closing) = (None, None);
         unit.halt();
         let r = unit.organization;
+        // A guard would only be sent straight back after it.
+        if let Order::Pursue(enemy) = self.organizations[r].order
+            && let Some(guard) = &mut self.organizations[r].guard
+        {
+            guard.unreachable = Some(enemy);
+        }
         self.give_up(r);
     }
 

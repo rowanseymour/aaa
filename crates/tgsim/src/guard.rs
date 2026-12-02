@@ -573,6 +573,21 @@ mod tests {
     }
 
     #[test]
+    fn lone_guards_leave_intruders_they_cant_attack() {
+        let mut w = escort();
+        w.organizations[0].template = w.units[0].template.clone();
+        assert!(w.lone(0));
+        // Nothing is ever far enough off for its rifle.
+        w.units[0].fighter.as_mut().unwrap().weapons[0].min_range = 1000.0;
+        run(&mut w, 5.0);
+        w.organizations[2].engaged.push(Piece::Organization(1));
+        run(&mut w, 3.0);
+        let guard = w.organizations[0].guard.unwrap();
+        assert_eq!(guard.unreachable, Some(Piece::Organization(2)));
+        assert!(!matches!(w.organizations[0].order, crate::Order::Pursue(_)));
+    }
+
+    #[test]
     fn lone_guards_go_after_intruders_themselves() {
         let mut w = escort();
         w.organizations[0].template = w.units[0].template.clone();

@@ -139,9 +139,10 @@ pub(crate) fn combat_value(
 
 /// What an infinite combat value counts for wherever values are summed,
 /// scaled, divided or set against each other: still above any real one,
-/// but leaving room to add many up, and making no NaN of infinity less
-/// infinity, infinity over infinity or nothing times infinity.
-pub(crate) const VALUE_MOST: f32 = 1e30;
+/// but leaving room to add many up or multiply two, and making no NaN of
+/// infinity less infinity, infinity over infinity or nothing times
+/// infinity.
+pub(crate) const VALUE_MOST: f32 = 1e15;
 
 /// The least a multiplier leaves of what it multiplies.
 pub(crate) const MULTIPLY_FLOOR: f32 = 0.05;
