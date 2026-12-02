@@ -41,6 +41,9 @@ impl World {
         let meetings = self.meetings(fired_on);
         self.join_fights(meetings);
         for r in 0..self.organizations.len() {
+            self.look_behind(r);
+        }
+        for r in 0..self.organizations.len() {
             let organization = &self.organizations[r];
             // A unit on its own goes after what it's attacking itself.
             if let Order::Pursue(e) = organization.order
@@ -187,13 +190,14 @@ impl World {
             if !unit.alive() || !unit.moving() || !self.aggressive(r) || self.lone(r) {
                 continue;
             }
-            let weapons = self.weapons(Target::Unit(u));
             let met = self.units.iter().enumerate().find(|&(v, other)| {
                 v != u
                     && other.alive()
                     && within(unit.position, other.position, CONTACT)
                     && self.hostile(unit.organization, Piece::Organization(other.organization))
-                    && weapons.iter().any(|w| self.bears_on(u, w, Target::Unit(v)))
+                    && self
+                        .wielded(u)
+                        .any(|w| self.bears_on(u, w, Target::Unit(v)))
             });
             if let Some((v, other)) = met {
                 meetings.push((unit.organization, Piece::Organization(other.organization)));
@@ -576,8 +580,7 @@ impl World {
 
     /// Whether any of the organization at `r`'s members has a weapon for `t`.
     fn fires_on(&self, r: usize, t: Target) -> bool {
-        (self.survivors(r))
-            .any(|u| (self.weapons(Target::Unit(u)).iter()).any(|w| self.bears_on(u, w, t)))
+        (self.survivors(r)).any(|u| self.wielded(u).any(|w| self.bears_on(u, w, t)))
     }
 
     /// Whether the organization at `r` can engage `enemy`: something of it
@@ -590,22 +593,84 @@ impl World {
     }
 
     /// The enemies with something within an organization's control range that
-    /// its members can fire on.
+    /// its members can fire on, but for what it left a fight with that's
+    /// not come in again.
     fn in_control(&self, r: usize) -> Vec<Piece> {
         let zone = self.control_zone(r);
         let fires_on = |t: Target| self.fires_on(r, t);
+        let left_behind = &self.organizations[r].left_behind;
+        let came_in = |t: Target| match left_behind.iter().find(|(l, _)| *l == t) {
+            Some((_, was)) => self.zone_tiles(&zone, t).iter().any(|t| !was.contains(t)),
+            None => self.in_zone(&zone, t),
+        };
         let mut found = Vec::new();
         for t in self.targets() {
             let enemy = self.piece(t);
-            if !found.contains(&enemy)
-                && self.in_zone(&zone, t)
-                && self.hostile(r, enemy)
-                && fires_on(t)
-            {
+            if !found.contains(&enemy) && came_in(t) && self.hostile(r, enemy) && fires_on(t) {
                 found.push(enemy);
             }
         }
         found
+    }
+
+    /// Has the organization at `r` leave the fight it's in for an order,
+    /// to be drawn back in only as [`Organization::left_behind`] has it.
+    pub(crate) fn leave_fight(&mut self, r: usize) {
+        let engaged = std::mem::take(&mut self.organizations[r].engaged);
+        let zone = self.control_zone(r);
+        for enemy in engaged {
+            for t in self.piece_targets(enemy) {
+                let tiles = self.zone_tiles(&zone, t);
+                let left_behind = &mut self.organizations[r].left_behind;
+                left_behind.retain(|(l, _)| *l != t);
+                if !tiles.is_empty() {
+                    left_behind.push((t, tiles));
+                }
+            }
+        }
+    }
+
+    /// Notes where each thing the organization at `r` left a fight with
+    /// stands in its control zone now, forgetting it once it's engaged
+    /// again, gone or out of the zone, as it can only come in afresh.
+    fn look_behind(&mut self, r: usize) {
+        if self.organizations[r].left_behind.is_empty() {
+            return;
+        }
+        let zone = self.control_zone(r);
+        let mut left_behind = std::mem::take(&mut self.organizations[r].left_behind);
+        let engaged = &self.organizations[r].engaged;
+        left_behind.retain_mut(|(t, tiles)| {
+            if self.fighter(*t).is_none() || engaged.contains(&self.piece(*t)) {
+                return false;
+            }
+            *tiles = self.zone_tiles(&zone, *t);
+            !tiles.is_empty()
+        });
+        self.organizations[r].left_behind = left_behind;
+    }
+
+    /// The things that make up `enemy`, as targets.
+    fn piece_targets(&self, enemy: Piece) -> Vec<Target> {
+        match enemy {
+            Piece::Organization(e) => self.survivors(e).map(Target::Unit).collect(),
+            Piece::Building(b) => vec![Target::Building(b)],
+        }
+    }
+
+    /// The tiles of `zone` under `t`, as [`World::in_zone`] counts them.
+    fn zone_tiles(&self, zone: &Zone, t: Target) -> Vec<Tile> {
+        let blocking = match t {
+            Target::Building(b) => self.buildings[b].obstacle.as_ref(),
+            Target::Unit(_) => None,
+        };
+        match blocking {
+            Some(o) => zone.under(o).collect(),
+            None => {
+                let tile = Tile::at(self.position(t));
+                zone.has(tile).then_some(tile).into_iter().collect()
+            }
+        }
     }
 
     /// The tiles within an organization's control range of its own
@@ -799,6 +864,103 @@ mod tests {
         assert!(w.on_the_move(0));
         assert!(w.units[0].moving());
         assert!(w.units[0].position[0] > stood[0]);
+    }
+
+    /// [`skirmish`], its regiment aggressive and engaged with the enemy,
+    /// unarmed so it never fires to draw it in, standing 10 off.
+    fn left_fight() -> crate::World {
+        let mut w = skirmish();
+        w.organizations[0].formations[0].aggressive = true;
+        w.units[1].fighter = Some(soldier(Vec::new()));
+        w.units[1].position = [10.0, 20.0];
+        put_organization(&mut w, 1, [10.0, 20.0]);
+        engage(&mut w, 0, vec![Piece::Organization(1)]);
+        run(&mut w, 0.5);
+        assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
+        // Unharmed, so it's still there to come in again.
+        w.units[1].fighter.as_mut().unwrap().health = 1e6;
+        w.units[1].health = 1e6;
+        w
+    }
+
+    #[test]
+    fn an_enemy_standing_where_it_was_doesnt_draw_back_an_aggressive_move() {
+        let mut w = left_fight();
+        // Moved along with it in its control zone all the way.
+        move_to(&mut w, 1, 0, [20.0, 10.0]);
+        assert!(w.organizations[0].engaged.is_empty());
+        run(&mut w, 8.0);
+        assert!(w.organizations[0].engaged.is_empty());
+        assert!(near(w.units[0].position, [20.0, 10.0]));
+    }
+
+    #[test]
+    fn an_enemy_stepping_inside_the_zone_draws_back_an_aggressive_move() {
+        let mut w = left_fight();
+        move_to(&mut w, 1, 0, [20.0, 10.0]);
+        run(&mut w, 0.5);
+        assert!(w.organizations[0].engaged.is_empty());
+        // Onto the next tile over, inside the zone still.
+        w.units[1].position = [12.5, 20.0];
+        run(&mut w, 0.1);
+        assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
+        // Once that fight's over the move goes on.
+        w.units[1].health = 1.0;
+        run(&mut w, 8.0);
+        assert!(!w.units[1].alive());
+        assert!(near(w.units[0].position, [20.0, 10.0]));
+    }
+
+    #[test]
+    fn a_zone_coming_to_cover_an_enemy_draws_back_an_aggressive_move() {
+        let mut w = left_fight();
+        w.units[1].position = [10.0, 26.0];
+        put_organization(&mut w, 1, [10.0, 26.0]);
+        // Off out of reach of it, then back.
+        move_to(&mut w, 1, 0, [10.0, 0.5]);
+        run(&mut w, 6.0);
+        assert!(w.organizations[0].engaged.is_empty());
+        move_to(&mut w, 1, 0, [10.0, 12.0]);
+        run_until(&mut w, 8.0, |w| !w.organizations[0].engaged.is_empty());
+        assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
+    }
+
+    #[test]
+    fn a_column_moved_out_of_a_fight_is_drawn_back_only_by_hits() {
+        let mut w = left_fight();
+        w.organizations[0].formations[0].aggressive = false;
+        move_to(&mut w, 1, 0, [20.0, 10.0]);
+        run(&mut w, 0.5);
+        w.units[1].position = [12.5, 20.0];
+        run(&mut w, 0.5);
+        assert!(w.organizations[0].engaged.is_empty());
+        // Armed, the enemy fires on it as it goes.
+        w.units[1].fighter.as_mut().unwrap().weapons = vec![rifle(12.0, 1.0)];
+        engage(&mut w, 1, vec![Piece::Organization(0)]);
+        run_until(&mut w, 3.0, |w| !w.organizations[0].engaged.is_empty());
+        assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
+    }
+
+    #[test]
+    fn an_attack_given_mid_fight_leaves_it_and_is_drawn_back_as_aggressive() {
+        let mut w = left_fight();
+        // Not aggressive in itself: the attack makes it so.
+        w.organizations[0].formations[1].aggressive = false;
+        let attack = Command::Attack {
+            organization: 0,
+            to: [20.0, 10.0],
+        };
+        w.apply(1, attack).unwrap();
+        assert!(w.organizations[0].engaged.is_empty());
+        run_until(&mut w, 1.5, |w| w.units[0].moving());
+        assert!(w.organizations[0].engaged.is_empty());
+        assert!(w.units[0].moving());
+        w.units[1].position = [12.5, 20.0];
+        run(&mut w, 0.1);
+        assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
+        w.units[1].health = 1.0;
+        run(&mut w, 8.0);
+        assert!(near(w.units[0].position, [20.0, 10.0]));
     }
 
     #[test]

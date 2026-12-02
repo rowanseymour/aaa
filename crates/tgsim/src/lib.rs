@@ -404,6 +404,12 @@ pub struct Organization {
     /// start again until that fight ends, unless what it chased is the
     /// target it hands its members.
     pub chase_held: bool,
+    /// Each thing of the enemies it left a fight with for an order, with
+    /// the tiles under it that its control zone covered at its last look.
+    /// Only coming into the zone again, onto another tile or by the zone
+    /// newly covering one, has it take that thing on as being within its
+    /// control range; standing where it was all along doesn't.
+    pub left_behind: Vec<(Target, Vec<Tile>)>,
     /// While it's pursuing a single unit rather than the whole of the
     /// enemy's regiment, that unit, by index into [`World::units`].
     pub quarry: Option<usize>,
@@ -1880,7 +1886,7 @@ digest!(Organization {
     unpacked_into, rally, leader, hq, in_supply, replacing, bombarding, bombard, bombarded, properties,
     guard, arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, pending, targeted, given_speed, pacer, checked_as, stage, resend_places, turn_to, entrenched, morale, morale_max,
     mind, engaged_before, experience, level, engaging_before, efficiency, struck, broken_places,
-    chased, chase_held, quarry, onto_enemy, follow, on_flare, build, mending, explore, queue,
+    chased, chase_held, left_behind, quarry, onto_enemy, follow, on_flare, build, mending, explore, queue,
 } skip {
     // Its template's.
     formations, unpacks, primary, slots,

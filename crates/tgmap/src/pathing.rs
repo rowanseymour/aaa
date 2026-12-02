@@ -92,7 +92,13 @@ impl Zone {
     /// Whether something that blocks tiles is in it: by any tile under its
     /// soft shape's box.
     pub fn meets(&self, o: &Obstacle) -> bool {
-        spanned(o.bounds(o.soft)).any(|tile| self.has(tile))
+        self.under(o).next().is_some()
+    }
+
+    /// The tiles of it under something that blocks tiles, as
+    /// [`Zone::meets`] counts them.
+    pub fn under<'a>(&'a self, o: &Obstacle) -> impl Iterator<Item = Tile> + 'a {
+        spanned(o.bounds(o.soft)).filter(|&tile| self.has(tile))
     }
 }
 

@@ -148,7 +148,7 @@ impl World {
     pub(crate) fn attack_alone(&mut self, u: usize, t: Target) -> bool {
         let r = self.units[u].organization;
         let s = Target::Unit(u);
-        let armed = (self.weapons(s).iter()).any(|w| self.can_target(s, w, t));
+        let armed = self.wielded(u).any(|w| self.can_target(s, w, t));
         if !armed || self.fighter(t).is_none() || !self.hostile(r, self.piece(t)) {
             return false;
         }

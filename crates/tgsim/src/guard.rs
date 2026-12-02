@@ -566,7 +566,8 @@ mod tests {
         w.tick();
         assert!(w.organizations[0].bombard.is_some());
         run(&mut w, 15.0);
-        let tries = trying(&mut w, 5.0, |w| w.organizations[0].bombard.is_some());
+        // Each go lasts till its move gives up, 5 seconds at least.
+        let tries = trying(&mut w, 20.0, |w| w.organizations[0].bombard.is_some());
         assert!(tries >= 3, "{tries}");
         // Once it's no longer fighting what's guarded, back beside it, on
         // the side that left it.

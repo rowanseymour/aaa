@@ -442,14 +442,43 @@ fn a_paratrooper_under_his_parachute_fires_and_carries_on_falling() {
 }
 
 #[test]
-fn a_turret_told_to_turn_leaves_its_other_weapons_without_a_target() {
-    // Its gun reaches the soldier, but the shell has the turret.
+fn a_told_use_and_a_defending_weapon_on_its_turret_both_turn_it() {
+    // `combat#told-use-shared-defender-turret`: its gun, reaching the
+    // soldier too, turns the turret alongside the shell, so it gets round
+    // in half the time and both fire.
     let mut w = bunker(90.0, 360.0, false);
     let gun = &mut w.buildings[0].fighter.weapons[1];
-    (gun.range, gun.aimed_by) = (30.0, Some(0));
+    (gun.range, gun.aimed_by, gun.recharge) = (30.0, Some(0), 100.0);
     tell(&mut w, 20, "Shell", 2);
-    w.tick();
-    assert_eq!(w.buildings[0].target, None);
+    run(&mut w, 0.6);
+    assert_eq!(health(&w), 89.0);
+    assert!(w.told.is_empty());
+}
+
+#[test]
+fn a_told_use_and_a_units_defending_weapon_on_its_turret_both_turn_it() {
+    // `combat#told-use-shared-defender-turret`: as on a building.
+    let mut w = turreted_skirmish();
+    let gun = Weapon {
+        defends: true,
+        aimed_by: Some(0),
+        recharge: 100.0,
+        ..rifle(30.0, 1.0)
+    };
+    let fighter = w.units[0].fighter.as_mut().unwrap();
+    fighter.weapons.push(gun);
+    fighter.notice = Some(30.0);
+    w.units[0].fired_ago.push(f32::INFINITY);
+    w.units[0].defender = Some(crate::Defender {
+        noticed: vec![crate::Piece::Organization(1)],
+        awake: true,
+        aimed: vec![None; 2],
+        ..Default::default()
+    });
+    tell(&mut w, 2, "Rifle", 4);
+    run(&mut w, 1.1);
+    assert_eq!(w.units[1].health, 49.0);
+    assert!(w.told.is_empty());
 }
 
 #[test]

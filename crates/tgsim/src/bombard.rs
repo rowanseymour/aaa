@@ -90,17 +90,18 @@ impl World {
     }
 
     /// Whether the organization at `r` is a lone unit whose weapons, at
-    /// least one, are all bombarding ones, which leaves it no Attack. A
-    /// regiment keeps Attack whatever its members have.
+    /// least one, are all bombarding ones, which leaves it no Attack; its
+    /// defender's don't count. A regiment keeps Attack whatever its
+    /// members have.
     pub fn only_bombards(&self, r: usize) -> bool {
         if !self.lone(r) {
             return false;
         }
-        let fighters = self
+        let mut armed = self
             .survivors(r)
-            .filter_map(|u| self.units[u].fighter.as_ref());
-        let mut armed = fighters.filter(|f| !f.weapons.is_empty()).peekable();
-        armed.peek().is_some() && armed.all(|f| f.weapons.iter().all(|w| w.bombard))
+            .filter(|&u| self.wielded(u).next().is_some())
+            .peekable();
+        armed.peek().is_some() && armed.all(|u| self.wielded(u).all(|w| w.bombard))
     }
 
     /// What the unit at `u` shells for `b`: of an organization, whichever
@@ -510,7 +511,10 @@ impl World {
     /// members no orders meanwhile; or ends the order where it's got there
     /// with still none in reach.
     fn bombard_from_nearer(&mut self, r: usize, b: Bombardment, now: Bombardment) {
-        if b.moving && !self.underway(r) {
+        // A regiment closed in stands still while it tries again, till its
+        // move gives up.
+        let trying = self.organizations[r].route_end.is_some() || self.underway(r);
+        if b.moving && !trying {
             if let Shelled::Thing(p) = b.target {
                 self.found_no_way(r, p);
             }
@@ -1081,6 +1085,57 @@ mod tests {
         run(&mut w, 15.0);
         assert!(!w.organizations[0].bombarding);
         assert_eq!(w.units[1].health, 100.0);
+    }
+
+    #[test]
+    fn a_regiment_with_no_route_gives_up_for_good_without_word() {
+        // A lone mortarman with a channel right across the map between him
+        // and the enemy.
+        let mut w = shelling(vec![mortar(10.0)]);
+        for x in 0..w.pathing.side as i32 {
+            w.pathing.set(tgmap::Tile::new(x, 12), tgmap::Domain::Naval);
+        }
+        w.rules.terrain_rules.areas = true;
+        w.organizations[0].control_range = 4.0;
+        w.notices.clear();
+        w.apply(1, bombard(ENEMY)).unwrap();
+        run(&mut w, 1.5);
+        assert!(w.organizations[0].bombard.is_none());
+        assert!(
+            w.notices
+                .iter()
+                .all(|n| !matches!(n, Notice::BombardTargetLost { .. }))
+        );
+        // Nothing tries again once there's a way.
+        for x in 0..w.pathing.side as i32 {
+            w.pathing.set(tgmap::Tile::new(x, 12), tgmap::Domain::Land);
+        }
+        run(&mut w, 3.0);
+        assert!(!w.units[0].moving());
+        assert!(near(w.units[0].position, [10.0, 10.0]));
+    }
+
+    #[test]
+    fn a_regiment_brought_short_gives_up_only_once_five_seconds_have_passed() {
+        // A wall right across the map just ahead, so it's stopped short at
+        // once and tries again and again.
+        let mut w = shelling(vec![mortar(10.0)]);
+        let open = w.pathing.clone();
+        for x in 0..w.pathing.side as i32 {
+            w.pathing.set_blocked(tgmap::Tile::new(x, 6));
+        }
+        w.organizations[0].control_range = 4.0;
+        w.apply(1, bombard(ENEMY)).unwrap();
+        run(&mut w, 4.5);
+        assert!(w.organizations[0].bombarding);
+        assert!(w.organizations[0].tries >= 3);
+        run(&mut w, 2.0);
+        assert!(w.organizations[0].bombard.is_none());
+        // Over for good, once the way's open too.
+        w.pathing = open;
+        let at = w.units[0].position;
+        run(&mut w, 3.0);
+        assert!(near(w.units[0].position, at));
     }
 
     #[test]

@@ -478,6 +478,11 @@ id = "sound-falloff"
 tags = ["code", "data"]
 text = '''A placed (`WORLD`) sound is heard by the camera: its loudness depends on how far the camera is from the sound's spot, worked out afresh as the camera moves, so a sound gets louder or quieter as the camera moves, never as its thing does. The audio entry's `range` gives the two distances (`Templates/template_audio.tgi`: 4 and 64 by default): the first sets how steeply it falls off, the second is where it's silent.'''
 
+[[topic.rule]]
+id = "sound-out-of-earshot"
+tags = ["code", "data"]
+text = '''Whether a placed sound is heard at all is decided once, as it starts: if the camera is then at or beyond the entry's second `range` distance from its spot (straight-line distance, height included), the sound is dropped. It never plays, so the camera coming within range later, while it would still have been playing, brings nothing, and it never counts towards its entry's `simultaneous_limit` ([sounds](sounds.toml#simultaneous-limit-any)): distance is tested before the limit. An entry with `GLOBAL` in its `world_flags` skips the test; no shipped entry sets it.'''
+
 [[topic]]
 title = "Weather"
 intro = '''A map has at most one weather at a time, a `[Weather]` entry of `Weather/*.tgi` (`Templates/template_weather.tgi` documents the fields): AA's are `rain_light`, `rain_heavy`, `snow_light` and `snow_heavy`. It's only something to see.'''

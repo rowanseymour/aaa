@@ -850,7 +850,7 @@ fn bombard_reaches(picture: &Picture) -> HashMap<usize, f32> {
                     let fighter = world.units[u].fighter.as_ref()?;
                     let ranges = world.ranges(u);
                     let longest = (fighter.weapons.iter().zip(ranges))
-                        .filter(|(w, _)| w.bombard)
+                        .filter(|(w, _)| w.bombard && !w.defends)
                         .map(|(_, range)| range)
                         .fold(0.0, f32::max);
                     Some(longest + crate::distance(centre, world.units[u].position))
