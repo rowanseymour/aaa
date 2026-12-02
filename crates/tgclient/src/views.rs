@@ -3,6 +3,7 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::f32::consts::{PI, TAU};
 
 use bevy::prelude::*;
 use tgck::map::{Detail, Thing};
@@ -48,6 +49,7 @@ pub(crate) struct UnitView {
     pub(crate) footing: Footing,
     /// How far its remains sink.
     depth: f32,
+    turrets: TurretYaws,
 }
 
 /// Draws the trailer one of the sim's units tows.
@@ -117,6 +119,7 @@ fn spawn_unit_view(
         conform: models.conform(&thing.template),
         footing: models.footing(&thing.template),
         depth,
+        turrets: TurretYaws::default(),
     });
     true
 }
@@ -161,6 +164,7 @@ pub(crate) struct BuildingView {
     destroyed: bool,
     /// How far its remains sink.
     depth: f32,
+    turrets: TurretYaws,
     /// The model it plays while it packs or unpacks, shown in its place,
     /// and whether it's unpacking.
     pub(crate) packing: Option<(Entity, bool)>,
@@ -303,6 +307,7 @@ fn spawn_building_view(
         shot: None,
         destroyed: false,
         depth,
+        turrets: TurretYaws::default(),
         packing: None,
     });
     Some(e)
@@ -627,7 +632,7 @@ pub(crate) fn show_units(
             }
         }
         if let (Some(p), Some(fighter)) = (playing.as_mut(), &unit.fighter) {
-            turn_turrets(p, fighter, &unit.turrets);
+            turn_turrets(p, fighter, &unit.turrets, &mut view.turrets, sim.0.ticks, t);
         }
         if let Some(mut playing) = playing.filter(|_| unit.alive()) {
             let speed = sim.0.organizations[unit.organization].speed;
@@ -679,17 +684,60 @@ pub(crate) fn show_wrecks(
 }
 
 /// Turns the nodes `fighter`'s weapons name as their turrets to where
-/// `aims` points them, away from where each starts as modelled.
-fn turn_turrets(playing: &mut Playing, fighter: &tgdata::Fighter, aims: &[tgsim::TurretAim]) {
+/// `aims` points them at `ticks` from the thing's facing, which each is
+/// modelled pointing along, blended from the tick before by `t`.
+fn turn_turrets(
+    playing: &mut Playing,
+    fighter: &tgdata::Fighter,
+    aims: &[tgsim::TurretAim],
+    drawn: &mut TurretYaws,
+    ticks: u64,
+    t: f32,
+) {
+    // One not yet turned is at its start.
+    let yaws = (fighter.turrets.iter().enumerate())
+        .map(|(i, turret)| aims.get(i).map_or(turret.start, |aim| aim.yaw));
+    drawn.update(ticks, yaws.collect());
     for weapon in &fighter.weapons {
         let (Some(i), Some(node)) = (weapon.aimed_by, &weapon.turret_point) else {
             continue;
         };
-        // One not yet turned is at its start.
-        if let Some(turret) = fighter.turrets.get(i) {
-            let yaw = aims.get(i).map_or(0.0, |aim| aim.yaw - turret.start);
+        if let Some(yaw) = drawn.at(i, t) {
             playing.turn(node.as_str(), yaw);
         }
+    }
+}
+
+/// A thing's turrets' directions over the last two ticks it was drawn
+/// in, to be blended between as its other movement is.
+#[derive(Default)]
+struct TurretYaws {
+    tick: Option<u64>,
+    was: Vec<f32>,
+    now: Vec<f32>,
+}
+
+impl TurretYaws {
+    /// Takes `yaws` as the directions at `ticks`, once a tick.
+    fn update(&mut self, ticks: u64, yaws: Vec<f32>) {
+        if self.tick == Some(ticks) {
+            return;
+        }
+        // First drawn, it was where it is.
+        let was = match self.tick {
+            Some(_) => std::mem::take(&mut self.now),
+            None => yaws.clone(),
+        };
+        (self.was, self.now, self.tick) = (was, yaws, Some(ticks));
+    }
+
+    /// Turret `i`'s direction a fraction `t` of the way from the tick
+    /// before to the last, the shorter way round.
+    fn at(&self, i: usize, t: f32) -> Option<f32> {
+        let now = *self.now.get(i)?;
+        let was = self.was.get(i).copied().unwrap_or(now);
+        let turn = (now - was + PI).rem_euclid(TAU) - PI;
+        Some(was + turn * t)
     }
 }
 
@@ -785,7 +833,16 @@ pub(crate) fn show_buildings(
             transform.translation = at;
         }
         if let Some(p) = playing.as_mut() {
-            turn_turrets(p, &building.fighter, &building.turrets);
+            let t = fixed.overstep_fraction();
+            let drawn = &mut view.turrets;
+            turn_turrets(
+                p,
+                &building.fighter,
+                &building.turrets,
+                drawn,
+                sim.0.ticks,
+                t,
+            );
         }
         if building.shot != view.shot {
             view.shot = building.shot;
@@ -803,5 +860,33 @@ pub(crate) fn show_buildings(
                 p.use_ability(ids);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turrets_are_drawn_blended_between_their_last_two_ticks_the_short_way_round() {
+        let mut drawn = TurretYaws::default();
+        let at = |drawn: &TurretYaws, t: f32, yaw: f32| {
+            let at = drawn.at(0, t).unwrap();
+            assert!((at - yaw).abs() < 1e-5, "{at} at {t}, not {yaw}");
+        };
+        // First drawn where it is, its start included.
+        drawn.update(5, vec![1.0]);
+        at(&drawn, 0.5, 1.0);
+        assert_eq!(drawn.at(1, 0.5), None);
+        // Drawn again within the tick, nothing changes.
+        drawn.update(5, vec![9.0]);
+        at(&drawn, 0.5, 1.0);
+        drawn.update(6, vec![2.0]);
+        at(&drawn, 0.0, 1.0);
+        at(&drawn, 0.5, 1.5);
+        at(&drawn, 1.0, 2.0);
+        // Across the half turn, through it rather than round the rest.
+        drawn.update(7, vec![-PI + 0.1]);
+        at(&drawn, 0.5, 2.0 + (PI - 1.9) / 2.0);
     }
 }
