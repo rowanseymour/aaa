@@ -271,35 +271,28 @@ impl World {
 
     /// Whether a bombard order on `target` changes nothing for the
     /// organization at `r`, already shelling that thing out of any fight.
-    /// The same place again starts afresh, and the same order given while
-    /// a fight has interrupted it leaves that fight.
-    pub(crate) fn repeats_bombard(&mut self, r: usize, target: Shelled) -> bool {
-        let organization = &mut self.organizations[r];
-        if organization.bombard.is_none_or(|b| b.target != target) {
-            return false;
-        }
-        if !organization.engaged.is_empty() {
-            organization.engaged.clear();
-            return false;
-        }
-        !matches!(target, Shelled::Place(_))
+    /// The same place again starts afresh.
+    pub(crate) fn repeats_bombard(&self, r: usize, target: Shelled) -> bool {
+        let organization = &self.organizations[r];
+        organization.bombard.is_some_and(|b| b.target == target)
+            && organization.engaged.is_empty()
+            && !matches!(target, Shelled::Place(_))
     }
 
-    /// Has the organization at `r` drop what it was doing and bombard
-    /// `target`, as a bombard order it's taken.
+    /// Has the organization at `r` drop what it was doing, any fight
+    /// included, and bombard `target`, as a bombard order it's taken.
     pub(crate) fn begin_bombard(&mut self, r: usize, target: Shelled) {
         let bombardment = self.bombardment(target);
         let here = self.standing_point(r);
         let organization = &mut self.organizations[r];
         organization.take_order(Order::Move);
+        organization.engaged.clear();
         organization.bombard = Some(bombardment);
         organization.bombarding = true;
         // Those that can't bombard go to their places and stand.
-        if organization.engaged.is_empty() {
-            let facing = organization.facing;
-            self.send(r, here, facing);
-            self.order_bombarders(r);
-        }
+        let facing = organization.facing;
+        self.send(r, here, facing);
+        self.order_bombarders(r);
     }
 
     /// Has each organization carrying out a bombard order, and not caught
@@ -752,6 +745,23 @@ mod tests {
             w.apply(1, bombard(target)).unwrap();
             assert!(w.organizations[0].engaged.is_empty());
             assert_eq!(w.organizations[0].bombard.map(|b| b.target), Some(target));
+        }
+    }
+
+    #[test]
+    fn any_bombard_order_given_in_a_fight_leaves_it() {
+        // A first one, and one on a new target.
+        for first in [true, false] {
+            let mut w = shelling_with_rifleman(vec![mortar(30.0)]);
+            if !first {
+                w.apply(1, bombard(Shelled::Place([30.0, 30.0]))).unwrap();
+                run(&mut w, 1.0);
+            }
+            engage(&mut w, 0, vec![Piece::Organization(1)]);
+            w.apply(1, bombard(ENEMY)).unwrap();
+            assert!(w.organizations[0].engaged.is_empty());
+            assert_eq!(w.organizations[0].bombard.map(|b| b.target), Some(ENEMY));
+            assert!(w.units[0].shelling.is_some());
         }
     }
 
