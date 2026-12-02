@@ -525,7 +525,14 @@ impl World {
         }
         let reach = self.reach_of(r);
         let in_control = self.pursued_in_control(r, enemy);
-        if in_control && within(self.centre(r), self.pursued_at(r, enemy), reach) {
+        // Both regiments' own positions, trailing on the march, not where
+        // their members stand.
+        let there = match (self.organizations[r].quarry, enemy) {
+            (Some(u), _) => self.units[u].position,
+            (None, Piece::Organization(e)) => self.organizations[e].banner.at,
+            (None, Piece::Building(b)) => self.buildings[b].position,
+        };
+        if in_control && within(self.organizations[r].banner.at, there, reach) {
             self.join(r, enemy);
             self.hold(r, enemy);
             self.react(r);
@@ -1092,12 +1099,13 @@ mod tests {
         // Its rifle can't bear on it this near, so it never draws it in.
         w.units[0].fighter.as_mut().unwrap().weapons[0].min_range = 25.0;
         w.apply(1, pursue(0, 1)).unwrap();
-        // Within 0.6 of its control range of 18, from 19.2, after 4.6s.
-        run(&mut w, 4.0);
+        // Within 0.6 of its control range of 18, by its own position
+        // trailing its man, from 19.4 after 5.4s, with him at 20.6.
+        run(&mut w, 5.0);
         assert!(w.organizations[0].engaged.is_empty());
-        run(&mut w, 1.0);
+        run(&mut w, 0.5);
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
-        assert!((18.5..20.5).contains(&w.units[0].position[1]));
+        assert!((20.0..21.0).contains(&w.units[0].position[1]));
     }
 
     #[test]
@@ -1113,12 +1121,13 @@ mod tests {
         w.apply(1, attack).unwrap();
         assert_eq!(w.organizations[0].order, Order::Pursue(Piece::Building(0)));
         assert_eq!(w.activity(0), "mind_attacking");
-        // Within 0.6 of its control range of 18 of the centre, from 19.2.
-        run(&mut w, 4.0);
+        // Within 0.6 of its control range of 18 of the centre, by its own
+        // position, from 19.4.
+        run(&mut w, 5.0);
         assert!(w.organizations[0].engaged.is_empty());
-        run(&mut w, 1.0);
+        run(&mut w, 0.5);
         assert_eq!(w.organizations[0].engaged, [Piece::Building(0)]);
-        assert!((18.5..20.5).contains(&w.units[0].position[1]));
+        assert!((20.0..21.0).contains(&w.units[0].position[1]));
         // Gone, the attack's over.
         w.buildings[0].state = State::Destroyed(w.ticks);
         run(&mut w, 1.0);
@@ -1142,7 +1151,7 @@ mod tests {
         assert_eq!(w.organizations[0].current_formation(), 0);
         assert!(!w.aggressive(0));
         assert_eq!(w.activity(0), "mind_moving");
-        run(&mut w, 5.0);
+        run(&mut w, 6.0);
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
         // An enemy building too; with nothing to fire, it's only a move.
         let mut w = siege(&[building(20, 2, [10.0, 30.0])]);
