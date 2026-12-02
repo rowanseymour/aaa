@@ -11,7 +11,8 @@ use crate::astray::Errand;
 use crate::value::MULTIPLY_FLOOR;
 use crate::{
     Footing, LANDINGS_KEPT, Landing, Order, Piece, Projectile, Relation, State, TICK, Target,
-    TurretAim, Use, World, ahead, bounding_radius, distance, supply, targets::User, ticks_in, wrap,
+    TurretAim, Use, UseOn, World, ahead, bounding_radius, distance, supply, targets::User,
+    ticks_in, wrap,
 };
 
 /// The most seconds a unit waiting to use an ability goes before deciding
@@ -566,8 +567,13 @@ impl World {
         // the turret follows one still there, and stops for one that's
         // not.
         if let Some(using) = self.units[u].using {
-            let t = using.target;
-            if self.fighter(t).is_some() && !self.turn_to_use(u, using.weapon, self.position(t)) {
+            let follows = match using.target {
+                UseOn::Thing(t) => self.fighter(t).is_some().then(|| self.position(t)),
+                UseOn::Regiment(e) => {
+                    (self.survivors(e).next().is_some()).then(|| self.organizations[e].banner.at)
+                }
+            };
+            if follows.is_some_and(|at| !self.turn_to_use(u, using.weapon, at)) {
                 return;
             }
             self.units[u].using = None;
@@ -645,13 +651,24 @@ impl World {
             self.units[u].busy = self.ticks + self.recharged_in(u, pick.weapon, most);
             return;
         }
-        let at = self.position(t);
         let using = Use {
             weapon: pick.weapon,
-            target: t,
-            at,
+            target: UseOn::Thing(t),
+            at: self.position(t),
         };
-        match self.turn_to_use(u, pick.weapon, at) {
+        self.start_use(u, using, hits, launched);
+    }
+
+    /// Has the unit at `u` start `using`: turn toward its target, and
+    /// make the shot at once if it's already pointing there.
+    fn start_use(
+        &mut self,
+        u: usize,
+        using: Use,
+        hits: &mut Vec<Hit>,
+        launched: &mut Vec<Projectile>,
+    ) {
+        match self.turn_to_use(u, using.weapon, using.at) {
             true => self.go_off(u, using, hits, launched),
             false => self.units[u].using = Some(using),
         }
@@ -659,9 +676,8 @@ impl World {
 
     /// Has the unit at `u`, standing alone, act on `pick` against the
     /// regiment `e` it was ordered to attack as a whole: close in on the
-    /// regiment's position, wait for its weapon, or fire at that spot.
-    /// A regiment has no health, so only an area shot does anything there,
-    /// to members near the spot.
+    /// regiment's position, wait for its weapon, or start a use on the
+    /// regiment, seen through as any use is.
     fn attack_regiment(
         &mut self,
         u: usize,
@@ -682,9 +698,12 @@ impl World {
             self.units[u].busy = self.ticks + self.recharged_in(u, pick.weapon, most);
             return;
         }
-        if self.turn_to_use(u, pick.weapon, at) {
-            self.fire(u, pick.weapon, Aimed::Ground(at), hits, launched);
-        }
+        let using = Use {
+            weapon: pick.weapon,
+            target: UseOn::Regiment(e),
+            at,
+        };
+        self.start_use(u, using, hits, launched);
     }
 
     /// Has the unit at `u` make the shot of `using` once it's turned, if
@@ -700,7 +719,11 @@ impl World {
         let (s, w) = (Target::Unit(u), using.weapon);
         let range = self.ranges(u)[w];
         let weapon = &self.weapons(s)[w];
-        match self.shot_at(s, weapon, range, using.target, using.at) {
+        let aimed = match using.target {
+            UseOn::Thing(t) => self.shot_at(s, weapon, range, t, using.at),
+            UseOn::Regiment(e) => self.shot_at_regiment(u, weapon, range, e),
+        };
+        match aimed {
             Some(aimed) => self.fire(u, w, aimed, hits, launched),
             None => {
                 let weapon = weapon.clone();
@@ -742,6 +765,34 @@ impl World {
         let outside = gap.is_some_and(|g| g > range || too_near(g));
         let fires = weapon.aims_at_ground() && !outside && self.in_arc_at(s, weapon, at);
         fires.then_some(Aimed::Ground(at))
+    }
+
+    /// Where the unit at `u`'s shot with `weapon`, reaching `range`, at
+    /// the regiment `e` aimed at as a whole goes off, tested afresh as it
+    /// does: at the regiment's position, while some of it's left to fire
+    /// on there; once its last unit's died, at that spot for a weapon that
+    /// can be fired at the ground, as for any target that's died. `None`
+    /// for a shot that can't go off.
+    pub(crate) fn shot_at_regiment(
+        &self,
+        u: usize,
+        weapon: &Weapon,
+        range: f32,
+        e: usize,
+    ) -> Option<Aimed> {
+        let s = Target::Unit(u);
+        let at = self.organizations[e].banner.at;
+        let beyond = self.gap_to_spot(s, at).is_some_and(|g| g > range);
+        let fires = match self.survivors(e).next() {
+            Some(_) => self.bears_on_regiment(u, weapon, e),
+            None => {
+                let too_near = |g: f32| weapon.min_range > 0.0 && g <= weapon.min_range;
+                weapon.aims_at_ground()
+                    && !self.gap_to_spot(s, at).is_some_and(too_near)
+                    && self.in_arc_at(s, weapon, at)
+            }
+        };
+        (fires && !beyond).then_some(Aimed::Ground(at))
     }
 
     /// Has the unit at `u` play out a use of `weapon` whose shot didn't go

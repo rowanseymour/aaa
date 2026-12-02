@@ -705,10 +705,20 @@ struct Leg {
 struct Use {
     /// By index into its fighter's weapons.
     weapon: usize,
-    target: Target,
+    target: UseOn,
     /// Where the target stood as the use started, where the shot goes
     /// should the target leave the map meanwhile.
     at: [f32; 2],
+}
+
+/// What a [`Use`] is aimed at.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum UseOn {
+    Thing(Target),
+    /// A regiment a unit standing alone was ordered to attack as a whole,
+    /// by index into [`World::organizations`]: a thing with no health or
+    /// shape, aimed at where its position is.
+    Regiment(usize),
 }
 
 /// When a unit closing in last found no way to its target.
@@ -1964,6 +1974,17 @@ impl Digest for crate::targets::Thing {
             Thing::Unit(u) => (1u8, u).digest(h),
             Thing::Building(b) => (2u8, b).digest(h),
             Thing::Prop(p) => (3u8, p).digest(h),
+        }
+    }
+}
+
+impl Digest for UseOn {
+    fn digest(&self, h: &mut Hasher) {
+        match *self {
+            // Tagged past a thing's own tags, so a use on a thing hashes
+            // as it always has.
+            UseOn::Thing(t) => t.digest(h),
+            UseOn::Regiment(r) => (2u8, r).digest(h),
         }
     }
 }
