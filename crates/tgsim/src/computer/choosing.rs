@@ -750,7 +750,7 @@ fn shelled(target: Piece, at: [f32; 2], seen: bool) -> Shelled {
 fn linked_goals(
     goals: &[Goal],
     steps: &[Option<Vec<Option<u32>>>],
-    combat: &tgmap::sai::Combat,
+    combat: &tgdata::sai::Combat,
 ) -> Vec<Vec<usize>> {
     let n = goals.len();
     (0..n)
@@ -773,7 +773,7 @@ fn linked_goals(
 }
 
 /// What each of `all` brings to a goal.
-fn member_facts(picture: &Picture, combat: &tgmap::sai::Combat, all: &[Member]) -> Vec<Facts> {
+fn member_facts(picture: &Picture, combat: &tgdata::sai::Combat, all: &[Member]) -> Vec<Facts> {
     let world = picture.world;
     (all.iter())
         .map(|&m| match m {

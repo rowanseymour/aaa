@@ -107,7 +107,7 @@ mod tests {
         let gap = distance(w.centre(0), w.centre(1));
         assert!(gap <= 10.8 && gap > 5.0, "{gap}");
         assert!(!w.underway(0));
-        assert_eq!(w.state(0), Some(tgmap::RESTING));
+        assert_eq!(w.state(0), Some(tgdata::RESTING));
         assert_eq!(w.organizations[0].follow, Some(Piece::Organization(1)));
         let away = Command::Move {
             organization: 1,

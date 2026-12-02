@@ -3,8 +3,8 @@
 
 use std::collections::HashMap;
 
-use tgmap::Id;
-use tgmap::sai::{Ego, RecruitRequest};
+use tgdata::Id;
+use tgdata::sai::{Ego, RecruitRequest};
 
 use super::flares::{Asks, strongest};
 use super::liking;
@@ -437,11 +437,11 @@ fn unpack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
 
 /// How far apart the points tried for a building of `shape` are: its
 /// radius, or its smaller half-side, and at least a tile.
-fn placement_step(shape: &tgmap::Shape) -> f32 {
+fn placement_step(shape: &tgdata::Shape) -> f32 {
     let size = match *shape {
-        tgmap::Shape::Circle { radius } => radius,
-        tgmap::Shape::Rect { width, height } => width.min(height) / 2.0,
-        tgmap::Shape::Point => 0.0,
+        tgdata::Shape::Circle { radius } => radius,
+        tgdata::Shape::Rect { width, height } => width.min(height) / 2.0,
+        tgdata::Shape::Point => 0.0,
     };
     size.max(tgmap::pathing::CELL_SIZE)
 }
@@ -584,7 +584,7 @@ fn construct(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             .map(|(_, at)| *at);
         let shape = (world.rules.buildable.get(&template))
             .and_then(|b| b.obstacle.as_ref())
-            .map_or(tgmap::Shape::Point, |o| o.shape);
+            .map_or(tgdata::Shape::Point, |o| o.shape);
         let step = placement_step(&shape) + world.rules.building_padding;
         let Some(at) = kept.or_else(|| find_spot(planner, world, region, step, fits)) else {
             continue;

@@ -4,9 +4,9 @@
 use std::collections::BTreeMap;
 use std::ops::AddAssign;
 
-use tgmap::Id;
+use tgdata::Id;
 
-pub use tgmap::{Amounts, Economy, EconomyEffect, EconomyRules};
+pub use tgdata::{Amounts, Economy, EconomyEffect, EconomyRules};
 
 use crate::properties::Held;
 use crate::targets::Thing;
@@ -106,7 +106,7 @@ pub enum Change<'a> {
     /// Commissioning an organization as it's raised, at the building at
     /// this index.
     Commission(usize, &'a tgmap::Organization),
-    Research(&'a tgmap::Research),
+    Research(&'a tgdata::Research),
     /// A packed building, by index into [`World::organizations`], unpacking.
     Unpack(usize),
     /// Putting up a building of this template.
@@ -488,7 +488,7 @@ impl World {
     }
 
     /// What researching `item` costs, in the one resource stockpiled.
-    pub fn research_cost(&self, item: &tgmap::Research) -> f32 {
+    pub fn research_cost(&self, item: &tgdata::Research) -> f32 {
         item.cost.get(money(&self.rules.economy))
     }
 
@@ -557,7 +557,7 @@ mod tests {
 
     use crate::testing::*;
 
-    use tgmap::Id;
+    use tgdata::Id;
 
     use crate::{Change, Command, EconomyEffect, Limit, Notice, Pause, Refused, State, World};
 
@@ -831,7 +831,7 @@ mod tests {
         let mut w = economy();
         w.rules.economies.insert(
             Id::from("start_loc"),
-            tgmap::Economy {
+            tgdata::Economy {
                 production: amounts(&[("building_limit_provided", 20.0)]),
                 ..Default::default()
             },

@@ -616,7 +616,7 @@ mod tests {
         let mut w = odds();
         for u in &mut w.units {
             let weapons = &mut u.fighter.as_mut().unwrap().weapons;
-            weapons[0].targets.required = vec![tgmap::Id::from("vehicle")];
+            weapons[0].targets.required = vec![tgdata::Id::from("vehicle")];
         }
         assert!(w.order_by_trigger(Thing::Organization(0), "kill", Aim::On(Thing::Unit(2))));
         assert_eq!(w.organizations[0].order, Order::Move);
@@ -626,7 +626,7 @@ mod tests {
     /// Player 1's pair of men with `weapons` at 9,10 and 11,10, the first
     /// leading, with a control zone 6 across, and player 2's unarmed pair
     /// at 5,30 and 25,30.
-    fn sortie(weapons: Vec<tgmap::Weapon>) -> World {
+    fn sortie(weapons: Vec<tgdata::Weapon>) -> World {
         let man = |id, at, weapons| {
             let mut m = member(id, at, 2.0);
             m.fighter = Some(soldier(weapons));

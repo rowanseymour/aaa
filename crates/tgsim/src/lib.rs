@@ -69,10 +69,8 @@ mod workers;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::f32::consts::{PI, TAU};
 
-use tgmap::{
-    DeployPoints, Domain, Fighter, Id, Obstacle, Pathing, Shape, TerrainIndex, Tile, Turret,
-    Unpacks, Weapon,
-};
+use tgdata::{DeployPoints, Fighter, Id, Shape, Turret, Weapon};
+use tgmap::{Domain, Obstacle, Pathing, TerrainIndex, Tile, Unpacks};
 
 pub use airfields::{AirAim, Airbase, Berth, Job, Sortie, Stage};
 pub use attach::Hq;
@@ -606,7 +604,7 @@ impl Organization {
 
     /// Its zone of control's radius now: longer guarding, shorter
     /// Exhausted.
-    pub fn control(&self, rules: &tgmap::GuardRules) -> f32 {
+    pub fn control(&self, rules: &tgdata::GuardRules) -> f32 {
         let guarding = if self.guarding() { rules.control } else { 1.0 };
         let exhausted = self.mind == morale::Mind::Exhausted || self.spent();
         let exhausted = if exhausted { rules.exhausted } else { 1.0 };
@@ -1103,7 +1101,7 @@ pub enum Work {
     /// An organization, standing anywhere: it's placed and given ids once it's
     /// done.
     Raise(Box<tgmap::Organization>),
-    Research(tgmap::Research),
+    Research(tgdata::Research),
 }
 
 impl Commission {
@@ -2244,7 +2242,7 @@ mod tests {
             |w| w.treasuries.entry(1).or_default().stockpile += 1.0
         ));
         assert!(differs(|w| w.grant(1, Id::from("radar"))));
-        assert!(differs(|w| w.set_fog(tgmap::FogSetting::Full)));
+        assert!(differs(|w| w.set_fog(tgdata::FogSetting::Full)));
         assert!(differs(
             |w| w.fates.get_mut(&1).unwrap().default_defeat ^= true
         ));

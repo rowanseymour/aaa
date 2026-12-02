@@ -468,7 +468,7 @@ pub(crate) fn told(
                 "Insufficient funds for %s. Requires %s.",
             );
             let job = match job {
-                tgmap::AirJob::Recon => look.said("denizen_air_recon", "Air Recon"),
+                tgdata::AirJob::Recon => look.said("denizen_air_recon", "Air Recon"),
                 _ => look.said("denizen_air_attack", "Air Attack"),
             };
             let text = fill(&said, &[&job, &cost.ceil().to_string()]);

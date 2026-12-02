@@ -3,7 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use tgmap::{Id, Tile};
+use tgdata::Id;
+use tgmap::Tile;
 
 use crate::World;
 

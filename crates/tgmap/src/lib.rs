@@ -34,18 +34,6 @@ pub use tgck::map::Relation;
 pub mod triggers {
     pub use tgck::map::{Element, Parameter, Trigger, Triggers, Value};
 }
-pub use tgdata::sai;
-pub use tgdata::{
-    ANY_DAMAGE, Affliction, AirGroup, AirJob, Aircraft, Airfield, Airlift, Amounts, AnimationSet,
-    BLEEDING, CHASING, Choice, CombatAbility, CombatEffect, CombatProfile, CombatValueRules,
-    Damage, Death, DeployPoints, Does, ENGAGED, ENTRENCHED, EXHAUSTED, Economy, EconomyEffect,
-    EconomyRules, Efficiency, Enchantment, Entrenchment, EntrenchmentRate, ExperienceGains,
-    ExploreRules, Fall, Fighter, Flare, Flight, FlightKind, FogSetting, Grant, GuardRules, Hero,
-    Id, Kind, Landing, Level, Levels, Logistics, Lookout, MoraleEffect, MoraleRules, Operation,
-    PropertyTypes, REFORMING, RESTING, ROUTING, Ratings, Repair, Requires, Research, ResourceKind,
-    RoutRules, Runway, Shape, Sight, Stance, Strike, Summon, Supply, SupplyEffect, SupplyRules,
-    TARGETED, Targets, TerrainEffect, TerrainRules, Turret, Weapon, WeaponHit,
-};
 pub use tile::Tile;
 pub use tile_terrains::{TerrainIndex, TileTerrain, TileTerrains};
 pub use triggers::Triggers;
@@ -58,7 +46,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use tgck::map::{Rule, RuleValue, Sun, Terrain, Thing, Value};
-use tgdata::{GameData, Nation, RuleKind, RuleValues};
+use tgdata::{GameData, Id, Nation, RuleKind, RuleValues, Shape};
 
 pub struct Map {
     /// The file name without its extension, e.g. `(2v2)Berlin`.
@@ -992,6 +980,7 @@ fn default_stockpile(players: &mut [Player], amount: f32) {
 mod tests {
     use super::*;
     use crate::fixtures::{placed, stored_organization};
+    use tgdata::Fighter;
 
     #[test]
     fn scenery_is_clearable_unless_it_blocks_is_an_actor_or_a_trigger_names_it() {

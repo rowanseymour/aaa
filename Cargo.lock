@@ -5987,6 +5987,7 @@ dependencies = [
  "libm",
  "log",
  "serde",
+ "tgdata",
  "tgmap",
  "toml",
 ]

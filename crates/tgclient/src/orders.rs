@@ -761,7 +761,7 @@ pub(crate) mod testing {
 
     /// A [`with_hq`] match played by `rules`.
     pub(crate) fn with_hq_by(places: u32, mut rules: tgsim::Rules) -> World {
-        let logistics = |attachments: Option<u32>| tgmap::Logistics {
+        let logistics = |attachments: Option<u32>| tgdata::Logistics {
             supply_used: attachments.is_none(),
             detached: false,
             shortfall_damage: 0.0,

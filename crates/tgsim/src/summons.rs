@@ -4,8 +4,9 @@
 use std::f32::consts::TAU;
 
 use serde::{Deserialize, Serialize};
+use tgdata::{Id, Shape, Summon};
 use tgmap::pathing::CELL_SIZE;
-use tgmap::{Domain, Id, Obstacle, Shape, Summon, Tile};
+use tgmap::{Domain, Obstacle, Tile};
 
 use crate::delivery::{Cargo, spot};
 use crate::{Notice, Piece, Refused, World, bounding_radius};
@@ -388,7 +389,8 @@ crate::hash::digest!(Summoned {
 
 #[cfg(test)]
 mod tests {
-    use tgmap::{Domain, Operation, Pathing, Shape};
+    use tgdata::{Operation, Shape};
+    use tgmap::{Domain, Pathing};
 
     use super::*;
     use crate::testing::{airlift, building, building_of, kind, truck, with_buildings};
@@ -463,7 +465,7 @@ mod tests {
     #[test]
     fn a_regiments_members_come_out_of_a_building_near_that_recruits_them() {
         let mut factory = building_of("factory", 9, 1, [AT[0], AT[1] + 20.0]);
-        factory.deploy = Some(tgmap::DeployPoints {
+        factory.deploy = Some(tgdata::DeployPoints {
             creation: [0.0, 4.0],
             deployment: [0.0, 8.0],
         });
@@ -547,7 +549,7 @@ mod tests {
     #[test]
     fn a_unique_summon_waits_while_its_side_owns_the_like() {
         let mut w = summoning(false, Some("provides_corps"));
-        let corps = tgmap::Kind {
+        let corps = tgdata::Kind {
             flags: vec![Id::from("provides_corps")],
             ..kind(&[])
         };

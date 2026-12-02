@@ -9,7 +9,7 @@ use tgrender::space::map_point;
 use crate::actions::Aim;
 use crate::lobby::Lineup;
 use crate::{Loaded, Local, Orders, Raising, Selected, SelectedBuilding, Sim};
-use tgmap::Id;
+use tgdata::Id;
 use tgsim::Action;
 
 use super::Console;
@@ -767,7 +767,7 @@ pub(crate) fn build(world: &mut World, args: &[&str]) -> Reply {
     let at = map_place(world, x, y)?;
     let sim = &world.resource::<Sim>().0;
     let (organization, owner) = owned_organization(sim, id)?;
-    let template = tgmap::Id::from(*template);
+    let template = tgdata::Id::from(*template);
     // As aiming does: the order itself doesn't test the place.
     if !sim.room_to_build(owner, &template, at, facing) {
         return Err(format!("no room for {template} there"));

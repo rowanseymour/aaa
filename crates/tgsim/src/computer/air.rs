@@ -1,7 +1,7 @@
 //! Air attack goals: one on each enemy thing it knows of, carried out by
 //! an airfield's attack group.
 
-use tgmap::AirJob;
+use tgdata::AirJob;
 
 use super::fighting::piece_worth;
 use super::flares::attack_on;

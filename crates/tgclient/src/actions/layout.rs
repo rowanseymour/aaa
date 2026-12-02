@@ -450,7 +450,7 @@ fn deploys(sim: &tgsim::World, b: usize) -> bool {
 }
 
 /// Whether the building at `b` sends planes out on `job`.
-fn airfield(sim: &tgsim::World, b: usize, job: tgmap::AirJob) -> bool {
+fn airfield(sim: &tgsim::World, b: usize, job: tgdata::AirJob) -> bool {
     sim.airfield(tgsim::Target::Building(b))
         .is_some_and(|a| a.group(job).is_some())
 }
@@ -484,7 +484,7 @@ pub(crate) fn escorted(sim: &tgsim::World, selected: &[usize]) -> Option<bool> {
     (carriers(sim, selected).into_iter())
         .find(|&c| {
             sim.airfield(c)
-                .is_some_and(|a| a.group(tgmap::AirJob::Escort).is_some())
+                .is_some_and(|a| a.group(tgdata::AirJob::Escort).is_some())
         })
         .map(|c| sim.airbase(c).escort)
 }
@@ -637,13 +637,13 @@ pub(crate) fn contents(
                 site: looks.site.filter(|_| sim.buildings[b].constructing),
                 air_attack: (looks.air_attack.0).filter(|_| {
                     deploys
-                        && sim.planes_ready(tgsim::Target::Building(b), tgmap::AirJob::Offensive)
+                        && sim.planes_ready(tgsim::Target::Building(b), tgdata::AirJob::Offensive)
                 }),
                 air_recon: (looks.air_recon.0).filter(|_| {
-                    deploys && sim.planes_ready(tgsim::Target::Building(b), tgmap::AirJob::Recon)
+                    deploys && sim.planes_ready(tgsim::Target::Building(b), tgdata::AirJob::Recon)
                 }),
                 escort: (looks.escort(sim.buildings[b].airbase.escort).0)
-                    .filter(|_| deploys && airfield(sim, b, tgmap::AirJob::Escort)),
+                    .filter(|_| deploys && airfield(sim, b, tgdata::AirJob::Escort)),
             }
         }),
         building.is_none().then(|| {
@@ -653,8 +653,8 @@ pub(crate) fn contents(
             let [attack, recon, escort] = looks.has.air_alone.map(|a| !a || selected.len() == 1);
             AirButtons {
                 air_attack: (looks.air_attack.0)
-                    .filter(|_| attack && ready(tgmap::AirJob::Offensive)),
-                air_recon: (looks.air_recon.0).filter(|_| recon && ready(tgmap::AirJob::Recon)),
+                    .filter(|_| attack && ready(tgdata::AirJob::Offensive)),
+                air_recon: (looks.air_recon.0).filter(|_| recon && ready(tgdata::AirJob::Recon)),
                 escort: (escorted(sim, selected).filter(|_| escort))
                     .and_then(|on| looks.escort(on).0),
             }

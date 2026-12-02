@@ -1,8 +1,9 @@
 //! Things the map's triggers make in play, and the names they give them.
 
+use tgdata::{Id, Shape};
+use tgmap::Domain;
 use tgmap::pathing::CELL_SIZE;
 use tgmap::triggers::{Parameter, Value};
-use tgmap::{Domain, Id, Shape};
 
 use crate::summons::{FACING, rings};
 use crate::{Prop, World, heading};
@@ -125,7 +126,8 @@ pub(crate) fn location(p: Option<&Parameter>) -> Option<[f32; 2]> {
 
 #[cfg(test)]
 mod tests {
-    use tgmap::{Domain, Id, Shape, Tile};
+    use tgdata::{Id, Shape};
+    use tgmap::{Domain, Tile};
 
     use crate::testing::*;
 

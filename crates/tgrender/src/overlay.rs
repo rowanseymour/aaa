@@ -9,8 +9,9 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use nif::{Nif, Object};
 use tgck::map::CELL_SIZE;
+use tgdata::Shape;
 use tgdata::{BannerDecal, GameData, Id};
-use tgmap::{Division, Ground, Shape, from_local};
+use tgmap::{Division, Ground, from_local};
 
 use crate::loader::embedded_image;
 use crate::space::{heading, in_world, world};

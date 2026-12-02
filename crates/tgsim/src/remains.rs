@@ -1,7 +1,7 @@
 //! What's still on the map: the dead and destroyed until their remains are
 //! taken off.
 
-use tgmap::{ANY_DAMAGE, BLEEDING, Death, Id};
+use tgdata::{ANY_DAMAGE, BLEEDING, Death, Id};
 
 use crate::{Left, State, World, ticks_in};
 
@@ -169,7 +169,7 @@ impl World {
 mod tests {
     use crate::testing::*;
     use crate::{Left, SECOND, State};
-    use tgmap::{ANY_DAMAGE, Death, Id};
+    use tgdata::{ANY_DAMAGE, Death, Id};
 
     fn death(filter: i32, threshold: f32, length: f32) -> Death {
         Death {
@@ -251,11 +251,11 @@ mod tests {
         let mut w = with_buildings(battle(&[1, 2], vec![soldier(vec![])], at_war()), &[house]);
         w.rules.remains.insert("house".into(), [0.5, 0.5]);
         let sight = |w: &mut crate::World, range| {
-            let sight = tgmap::Sight { range, remote: 0.0 };
+            let sight = tgdata::Sight { range, remote: 0.0 };
             w.rules.sights.insert(Id::from("squad"), sight);
         };
         sight(&mut w, 40.0);
-        w.set_fog(tgmap::FogSetting::Full);
+        w.set_fog(tgdata::FogSetting::Full);
         w.tick();
         sight(&mut w, 5.0);
         w.tick();

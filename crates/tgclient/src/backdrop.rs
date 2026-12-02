@@ -14,7 +14,8 @@ use std::thread::JoinHandle;
 use bevy::prelude::*;
 use tgck::map::Thing;
 use tgdata::Footing;
-use tgmap::{Ground, Map, Recruits, Role, Shape};
+use tgdata::Shape;
+use tgmap::{Ground, Map, Recruits, Role};
 use tgrender::camera::{self, RtsCamera};
 use tgrender::models::{Models, pose};
 use tgrender::space::map_point;
@@ -288,7 +289,7 @@ fn arrive(
         .map_or(0, |p| p.id);
     let view = look.backdrop.as_ref();
     let speeds = game.speeds();
-    let speed = |template: &str| speeds.get(&tgmap::Id::from(template)).copied();
+    let speed = |template: &str| speeds.get(&tgdata::Id::from(template)).copied();
     if let Some(troops) = view.and_then(|v| v.troops.as_deref()) {
         match speed(troops) {
             Some(speed) => spawn_troops(
@@ -304,7 +305,7 @@ fn arrive(
         }
     }
     if let Some(regiment) = view.and_then(|v| v.regiment.as_deref()) {
-        let speed = |t: &tgmap::Id| speeds.get(t).copied();
+        let speed = |t: &tgdata::Id| speeds.get(t).copied();
         spawn_regiment(
             &mut commands,
             &mut models,
@@ -319,7 +320,7 @@ fn arrive(
     if let Some(plane) = view.and_then(|v| v.plane.as_deref()) {
         let flies = game
             .aircraft()
-            .get(&tgmap::Id::from(plane))
+            .get(&tgdata::Id::from(plane))
             .map(|a| a.height);
         match speed(plane).zip(flies) {
             Some((speed, height)) => {
@@ -400,9 +401,9 @@ fn spawn_regiment(
     stage: &Stage,
     regiment: &str,
     owner: u32,
-    speed: impl Fn(&tgmap::Id) -> Option<f32>,
+    speed: impl Fn(&tgdata::Id) -> Option<f32>,
 ) {
-    let id = tgmap::Id::from(regiment);
+    let id = tgdata::Id::from(regiment);
     let Some(component) = game.organization_components().remove(&id) else {
         return warn!("menu backdrop: {regiment} isn't an organization");
     };
@@ -412,7 +413,7 @@ fn spawn_regiment(
     else {
         return warn!("menu backdrop: {regiment} has no formation");
     };
-    let members: Vec<(&tgmap::Id, [f32; 2])> = (component.slots.iter())
+    let members: Vec<(&tgdata::Id, [f32; 2])> = (component.slots.iter())
         .zip(&formation.slots)
         .filter_map(|(template, places)| Some((template.as_ref()?, places)))
         .flat_map(|(template, places)| places.iter().map(move |&at| (template, at)))

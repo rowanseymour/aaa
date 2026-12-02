@@ -143,7 +143,7 @@ pub fn look(mut fog: ResMut<Fog>, sim: Res<Sim>, local: Res<Local>) {
     fog.taken = Some((sim.ticks, fog.lifted));
     let fog = &mut *fog;
     let player = local.0.filter(|_| !fog.lifted);
-    let hidden = player.filter(|_| sim.fog.setting != tgmap::FogSetting::None);
+    let hidden = player.filter(|_| sim.fog.setting != tgdata::FogSetting::None);
     let Some(p) = hidden else {
         fog.tiles.clear();
         fog.units.clear();
@@ -259,7 +259,7 @@ mod tests {
         let mut rules = tgsim::Rules::default();
         rules.remains.insert("hq".into(), [1.0, 1.0]);
         let mut world = crate::orders::testing::with_hq_by(1, rules);
-        world.set_fog(tgmap::FogSetting::Explored);
+        world.set_fog(tgdata::FogSetting::Explored);
         world.ticks = 1000;
         if let Some(ago) = ago {
             world.buildings[0].state = State::Destroyed(world.ticks - ago);

@@ -1,7 +1,7 @@
 //! Special operations that do damage round where they land, what they
 //! leave on what they hit, and the ground they show their user meanwhile.
 
-use tgmap::{Id, Operation, Strike};
+use tgdata::{Id, Operation, Strike};
 
 use crate::combat::{Hit, added, attenuated, caught, damage};
 use crate::targets::{Thing, User};
@@ -64,13 +64,13 @@ impl World {
 
     /// Whether `player`'s strike on `targets` can be given on, and hits,
     /// what `t` is.
-    pub(crate) fn strikes(&self, player: u32, targets: &tgmap::Targets, t: Target) -> bool {
+    pub(crate) fn strikes(&self, player: u32, targets: &tgdata::Targets, t: Target) -> bool {
         self.fighter(t).is_some() && self.reaches(User::side(player), targets, t)
     }
 
     /// Whether `player`'s strike on `targets` can be given on `on`: on any
     /// member of an organization it hits.
-    pub(crate) fn strikes_piece(&self, player: u32, targets: &tgmap::Targets, on: Piece) -> bool {
+    pub(crate) fn strikes_piece(&self, player: u32, targets: &tgdata::Targets, on: Piece) -> bool {
         match on {
             Piece::Organization(r) => (self.organizations[r].units.iter())
                 .any(|&u| self.strikes(player, targets, Target::Unit(u))),
@@ -189,7 +189,7 @@ mod tests {
     use super::*;
     use crate::testing::*;
 
-    use tgmap::{Damage, Fighter, Lookout, Targets};
+    use tgdata::{Damage, Fighter, Lookout, Targets};
 
     use crate::{Command, SpecialOp};
 
@@ -314,7 +314,7 @@ mod tests {
     #[test]
     fn a_strike_with_no_flight_lands_as_its_used_and_its_sight_shows_meanwhile() {
         let mut w = bombing();
-        w.set_fog(tgmap::FogSetting::Full);
+        w.set_fog(tgdata::FogSetting::Full);
         let far = [30.0, 60.0];
         assert_ne!(w.seen(1, far), crate::Seen::Visible);
         if let Some(Operation::Strike(s)) = w.rules.operations.get_mut(&Id::from("bomb")) {
@@ -361,13 +361,13 @@ mod tests {
     fn radiation_hurts_each_unit_hit_each_second_for_its_time_and_isnt_renewed() {
         let mut w = bombing();
         if let Some(Operation::Strike(s)) = w.rules.operations.get_mut(&Id::from("bomb")) {
-            s.affliction = Some(tgmap::Affliction {
+            s.affliction = Some(tgdata::Affliction {
                 property: Id::from("radiation"),
                 seconds: 10.0,
                 kind: None,
             });
         }
-        let radiation = tgmap::CombatEffect {
+        let radiation = tgdata::CombatEffect {
             periodic: vec![Damage {
                 kind: Id::from("flame"),
                 amount: 15.0,

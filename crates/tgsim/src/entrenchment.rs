@@ -2,7 +2,7 @@
 //! holding the entrenched state's properties, and handing each member those
 //! it qualifies for, until it next sets off along a route.
 
-use tgmap::Id;
+use tgdata::Id;
 
 use crate::morale::Mind;
 use crate::supply::on_beat;
@@ -127,7 +127,7 @@ mod tests {
     use crate::testing::*;
     use crate::{Command, Piece, TICK};
 
-    use tgmap::{CombatEffect, EntrenchmentRate, Id, MoraleEffect};
+    use tgdata::{CombatEffect, EntrenchmentRate, Id, MoraleEffect};
 
     /// Player 1's soldier at 10,10, in a squad that entrenches after 30
     /// seconds: foot soldiers dig in for 4 DV, vehicles for 2, and either
