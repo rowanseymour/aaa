@@ -138,9 +138,39 @@ pub(crate) struct Playing {
     /// When it started, to know which of an audio's plays is oldest.
     started: f64,
     category: AudioCategory,
-    /// How loud it plays before the [`Volumes`], which can change while it
+    /// How loud it plays before the [`Volumes`] and, for one heard from a
+    /// place, the camera's distance from it, which can change while it
     /// does.
     loudness: f32,
+    /// Where it's heard from, for one placed on the map.
+    place: Option<Place>,
+    /// How loud it was last set to play.
+    level: f32,
+}
+
+/// Where a placed sound stays for as long as it plays, and how its
+/// loudness falls off with the camera's distance from there.
+#[derive(Clone, Copy)]
+struct Place {
+    at: [f32; 2],
+    falloff: f32,
+    range: f32,
+}
+
+impl Playing {
+    /// How loud it's heard with the camera's focus on `listener`, its
+    /// category's volume at `set` and sounds ducked to `duck`.
+    fn level(&self, listener: Option<[f32; 2]>, set: f32, duck: f32) -> f32 {
+        let near = match (self.place, listener) {
+            (None, _) => 1.0,
+            (Some(p), Some(l)) => {
+                let distance = Vec2::from(p.at).distance(Vec2::from(l));
+                gain(distance, p.falloff, p.range)
+            }
+            (Some(_), None) => 0.0,
+        };
+        self.loudness * near * set * ducked(self.category, duck)
+    }
 }
 
 impl Sounds {
@@ -510,17 +540,28 @@ fn play(
         if !hears(audio.who, relation) {
             continue;
         }
-        let mut volume = audio.volume * (1.0 + sounds.between([audio.volume_adjust, 0.0]));
-        if audio.control.world && !audio.world.global {
-            let (Some(at), Some(listener)) = (request.at, listener) else {
-                continue;
-            };
-            let distance = Vec2::from(at).distance(Vec2::from(listener));
-            volume *= gain(distance, audio.falloff, audio.range);
-        }
+        let place = match audio.control.world && !audio.world.global {
+            true => match (request.at, listener) {
+                (Some(at), Some(_)) => Some(Place {
+                    at,
+                    falloff: audio.falloff,
+                    range: audio.range,
+                }),
+                _ => continue,
+            },
+            false => None,
+        };
+        let mut play = Playing {
+            audio: request.audio.clone(),
+            started: now,
+            category: audio.category,
+            loudness: audio.volume * (1.0 + sounds.between([audio.volume_adjust, 0.0])),
+            place,
+            level: 0.0,
+        };
         // Nothing heard isn't played, so not read or decoded either.
-        let heard = volume * volumes.set_for(audio.category) * ducked(audio.category, duck);
-        if heard <= 0.0 {
+        play.level = play.level(listener, volumes.set_for(audio.category), duck);
+        if play.level <= 0.0 {
             continue;
         }
         // Always at its limit, with no copy to take the place of.
@@ -543,7 +584,7 @@ fn play(
         };
         let game = game_data(loaded.as_deref(), data.as_deref());
         let speed = 1.0 + sounds.between(audio.pitch_adjust);
-        debug!("{}: {file} at {volume:.2}", request.audio);
+        debug!("{}: {file} at {:.2}", request.audio, play.level);
         if volumes.is_muted() {
             continue;
         }
@@ -567,14 +608,9 @@ fn play(
                     paused: paused && audio.category == AudioCategory::Speech,
                     ..PlaybackSettings::DESPAWN
                 }
-                .with_volume(Volume::Linear(heard))
+                .with_volume(Volume::Linear(play.level))
                 .with_speed(speed),
-                Playing {
-                    audio: request.audio.clone(),
-                    started: now,
-                    category: audio.category,
-                    loudness: volume,
-                },
+                play,
             ))
             .id();
         if audio.control.cause_fade {
@@ -594,22 +630,26 @@ fn ducked(category: AudioCategory, duck: f32) -> f32 {
     }
 }
 
-/// Keeps what's playing as loud as the [`Volumes`] and ducking say, as
+/// Keeps what's playing as loud as the [`Volumes`] and ducking say, and
+/// each placed sound as loud as the camera's distance from it says, as
 /// they change.
 fn follow_volumes(
     volumes: Res<Volumes>,
     music: Option<Res<Music>>,
-    mut was: bevy::prelude::Local<Option<f32>>,
-    mut playing: Query<(&Playing, &mut AudioSink)>,
+    cameras: Query<&RtsCamera>,
+    mut playing: Query<(&mut Playing, Option<&mut AudioSink>)>,
 ) {
     let duck = music.map_or(1.0, |m| m.duck());
-    if !volumes.is_changed() && *was == Some(duck) {
-        return;
-    }
-    *was = Some(duck);
-    for (p, mut sink) in &mut playing {
-        let level = p.loudness * volumes.of(p.category) * ducked(p.category, duck);
-        sink.set_volume(Volume::Linear(level));
+    let listener = cameras.single().ok().map(|c| map_point(c.focus));
+    for (mut p, sink) in &mut playing {
+        let level = p.level(listener, volumes.of(p.category), duck);
+        if level == p.level {
+            continue;
+        }
+        p.level = level;
+        if let Some(mut sink) = sink {
+            sink.set_volume(Volume::Linear(level));
+        }
     }
 }
 
@@ -882,6 +922,45 @@ mod tests {
             .map(|(_, r)| (&r.audio, r.owner))
             .collect();
         assert_eq!(queued, [(&Id::from("patton_select"), Some(1))]);
+    }
+
+    #[test]
+    fn a_placed_sound_grows_quieter_as_the_camera_moves_off() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, SoundPlugin))
+            .init_resource::<Assets<AudioSource>>()
+            .insert_resource(Volumes::from(tgdata::Volumes {
+                main: 1.0,
+                fx: 1.0,
+                speech: 1.0,
+                music: 1.0,
+            }));
+        let mut boom = click();
+        boom.control.world = true;
+        let audio = HashMap::from([(Id::from("boom"), boom)]);
+        let mut sounds = Sounds::of(Arc::new(audio), &["click.wav"]);
+        sounds.scripted(
+            app.world().resource::<Time>(),
+            &Id::from("boom"),
+            Some([0.0, 0.0]),
+        );
+        let camera = app.world_mut().spawn(RtsCamera::new(Vec3::ZERO)).id();
+        app.insert_resource(sounds).update();
+        let level = |app: &mut App, x: f32| {
+            let world = app.world_mut();
+            world.get_mut::<RtsCamera>(camera).unwrap().focus.x = x;
+            app.update();
+            let world = app.world_mut();
+            world.query::<&Playing>().single(world).unwrap().level
+        };
+        assert_eq!(level(&mut app, 0.0), 1.0);
+        assert_eq!(level(&mut app, 10.0), gain(10.0, 4.0, 64.0));
+        assert_eq!(level(&mut app, 64.0), 0.0);
+        assert_eq!(
+            level(&mut app, 0.0),
+            1.0,
+            "it's still heard from where it began"
+        );
     }
 
     #[test]
