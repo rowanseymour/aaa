@@ -1302,9 +1302,17 @@ impl World {
         if let Some((u, ..)) = dying {
             self.bury(u, &mut killed);
         }
-        // An aircraft's goes off where it comes down.
+        // An aircraft's goes off where it comes down. One under his
+        // parachute's goes off as his death has played, here only for a
+        // death that plays in no time, and again as he lands.
         for u in killed {
-            if !self.units[u].aloft {
+            let unit = &self.units[u];
+            let now = match (unit.aloft, unit.descent) {
+                (true, _) => false,
+                (false, Some(_)) => unit.dying == 0,
+                (false, None) => true,
+            };
+            if now {
                 self.set_off_death(Target::Unit(u));
             }
         }
