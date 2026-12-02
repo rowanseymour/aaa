@@ -197,7 +197,7 @@ The flight time is fixed when the projectile is launched:
 id = "projectile-aim-point"
 tags = ["code"]
 text = '''
-The aim point is on the target: the point on the edge of its target shape that faces where the projectile set off from, `ProjectileTargetHeightRatio` (0.65, `SVars.tgi`) of its height above where it stands. Its height is its template's `[Size]` `height` times the thing's scale, not its model's: 2 for every AA actor (`template_actor.tgi`) except `chaparral_airfield` (3). A thing the map places takes its scale from the map; one made in play (recruited, built, unpacked, dropped, summoned) gets one drawn at random, evenly between its template's `scale_min` and `scale_max`, from the match's shared random numbers. Every AA unit and building sets the two equal (1 by default; 1.25 for the Normandy bunkers, 0.5 for the beach mine pole), so its scale is fixed.
+The aim point is on the target: the point on the edge of its target shape that faces where the projectile set off from (for a `RECT` or `SQUARE` shape, take the point the target's soft radius out from its centre toward where the projectile set off, then the nearest point of the rectangle to that, as turned: neither the outline point nearest the shooter nor where the line to the centre crosses the outline, though near them), `ProjectileTargetHeightRatio` (0.65, `SVars.tgi`) of its height above where it stands. Its height is its template's `[Size]` `height` times the thing's scale, not its model's: 2 for every AA actor (`template_actor.tgi`) except `chaparral_airfield` (3). A thing the map places takes its scale from the map; one made in play (recruited, built, unpacked, dropped, summoned) gets one drawn at random, evenly between its template's `scale_min` and `scale_max`, from the match's shared random numbers. Every AA unit and building sets the two equal (1 by default; 1.25 for the Normandy bunkers, 0.5 for the beach mine pole), so its scale is fixed.
 - A projectile follows its target. Every tick while the target is still on the map, the aim point is worked out afresh from where the target is then (for a target in the air, simply its position), and moved on by the target's velocity times the flight time left; the projectile is placed on the straight line from where it set off to that point, as far along as the time gone allows. So it lands on the target wherever the target has gone: a shot can't miss. Once the target is off the map, the aim point stays where it last was.
 - At launch only, the aim point is raised by a further `ProjectileTargetHeightRatio` of the target's height for `ANTIGRAV`, or `ProjectileArcingTargetHeightRatio` (0.35) for `LOB` and `BOMB`, and moved on by the target's velocity times the whole flight time. That's the point the flight time is measured to; the first tick replaces it.
 - Aimed at the ground, the aim point is the spot aimed at, raised by the height of the ability's `spawn_position`, and it doesn't move.
@@ -446,7 +446,7 @@ Exceptions, where it can change target sooner:
 - while it is moving into range of a target below tier 5, it picks afresh every time it decides, so there a nearer or better enemy does take its attention;
 - when an enemy hits it while it's attacking something else, it rates its abilities against the attacker and against its target and switches if the attacker comes out better: a better rating (use now, then wait, then move), or the same rating and a higher score (the attacker's 0.5 bonus counts). Tiers aren't compared, so this can draw a unit off its regiment's attack target. A hit from an enemy beyond its regiment's `operational_range` is ignored;
 - a moving unit that runs into an enemy (Engagement, below) nearer to it than its target compares it with its target in the same way; one farther away than its target is ignored;
-- a unit whose abilities differ picks afresh after using one that isn't its best. Take each ability's best score as the highest of its use, wait and move scores (`priority` × weight + bonus + the performer's bonus, before the resistance multiplier; Choosing an ability, below). Once it has started an ability, it picks afresh at its next decision if that ability's "wait" score against the target is below the best score of any of its other abilities. Each time it waits, it picks afresh if the waiting ability's best score is below that of another of its abilities, or if it's waiting only on an enchantment. So an American rifleman (rifle: best 51, wait 50; grenade: best 76, wait 1) picks afresh after every shot and every wait. Picking afresh can pick the same target again (as above).
+- a unit whose abilities differ picks afresh after using one that isn't its best. Take each ability's best score as the highest of its use, wait and move scores (`priority` × weight + bonus + the performer's bonus, before the resistance multiplier; Choosing an ability, below). Once it has started an ability, it picks afresh at its next decision if that ability's "wait" score against the target is below the best score of any of its other abilities; that wait score is the one the target is scored with ([target-score](#target-score)), with the resistance multiplier for a unit whose `check_damage_resistance` is set, while the other abilities' best scores leave it out. Each time it waits, it picks afresh if the waiting ability's best score is below that of another of its abilities, or if it's waiting only on an enchantment: the ability is held back only because its target already holds the enchantment it would give (or, for a `heal` ability, the target is at full health). So an American rifleman (rifle: best 51, wait 50; grenade: best 76, wait 1) picks afresh after every shot and every wait. Picking afresh can pick the same target again (as above).
 '''
 
 [[topic]]
@@ -607,6 +607,17 @@ title = "Defending buildings"
 id = "defender-component"
 tags = ["code", "data"]
 text = '''Things whose template has a `[DefenderComponent]` fire on their own: Corps and Division HQs, bunkers, every side's battleship (a unit, whose anti-aircraft guns, `+enemy, +air`, are defender weapons) and a few map-specific things (beach mines, the minefield and beach bunkers, search lights, a ship). Those weapons don't use the unit rules above for choosing targets.'''
+
+[[topic.rule]]
+id = "defender-on-a-unit"
+tags = ["code", "data"]
+text = '''
+A unit's defender weapons, the battleships' anti-aircraft guns, follow the same rules as a building's, with the unit moving:
+- Its zone moves with it: each time the ship steps onto another tile, the zone is laid afresh around its new spot, and whatever the zone takes in that it didn't cover before comes into it then (as [control-range](#control-range) has it). So an aircraft is noticed when the ship comes near it as well as when it moves near the ship, and anything in the zone is tried again each time it steps onto another tile.
+- The zone spreads only over tiles like the ship's own, so a ship's zone covers water and stops at the shore: aircraft over land beside it aren't noticed.
+- It starts idle until woken, as a building does ([idle-until-woken](#idle-until-woken)): a ship placed by the map stays idle until something is noticed after loading; one recruited in play wakes the first time it notices anything.
+- Its guns fire whatever the ship and its regiment are doing: moving, or fighting something else, as for a building ([building-state-ignored](#building-state-ignored)). Firing them doesn't stop the ship.
+'''
 
 [[topic.rule]]
 id = "independent-weapons"
@@ -802,6 +813,7 @@ Then the use is refused, silently, unless all of these hold right now:
 - the target matches the ability's `targets` as seen from the thing's side (the bunker's are `+enemy, -air, -mine`, so only an enemy that isn't an aircraft or a mine) and isn't immune to it;
 - it's within the ability's `range` and outside its `min_range`, edge to edge ([Range and recharge](#range-and-recharge)), the range lengthened by the thing's `PROJECTILE_ABILITY_RANGE` and `BOMBARD_ABILITY_RANGE` modifiers as for any of its shots, and, for a weapon on a turret, within the turret's arc ([Turrets](#turrets); the bunker's arc is 70°);
 - the side can pay any cost, and the ability is recharged (the bunker's takes 16 seconds after each shot). Nothing moves the thing closer or waits: out of range, out of the arc or still recharging, the command is simply lost.
+- Nothing about the thing's own state refuses it: a unit of a routing regiment, or a paratrooper still under his parachute, fires if these hold (the paratrooper carries on falling meanwhile). A routing unit's use is dropped, as any is, once its rout sets it walking again ([use-cut-short](#use-cut-short)).
 '''
 
 [[topic.rule]]
@@ -941,7 +953,7 @@ text = '''A destructible unit or building dies at health 0 or below; one that is
 [[topic.rule]]
 id = "death-ability-and-remains"
 tags = ["code"]
-text = '''On death it fires its on-death ability and its remains stay on the map for a while, rotting for `rot_time` and then sinking for `sink_time` (seconds, from its `[BodyComponent]`), before they are taken off.'''
+text = '''On death it fires its on-death ability, and its remains stay on the map for a while, rotting for `rot_time` and then sinking for `sink_time` (seconds, from its `[BodyComponent]`), before they are taken off. The ability goes off as the remains' time starts (below): for a unit with a death animation, as the animation ends, not as it's killed.'''
 
 [[topic.rule]]
 id = "remains-timer-start"
@@ -1299,7 +1311,7 @@ text = '''Only the regiment's attack target is chased: the unit, building or reg
 [[topic.rule]]
 id = "chase-start"
 tags = ["code"]
-text = '''When it starts: while the regiment is engaged, it checks about once a second whether its attack target, or the regiment that target belongs to, is still within `operational_range` (centre to centre, as for [Engagement](#engagement)) but no longer inside the regiment's control zone (`control_range`), and is on the move: moving, retreating or routing (one that stands, fights, or is itself attacking or chasing something isn't chased). If so, it breaks off the whole engagement and chases, even if other enemies were still in the fight. It also chases when the engagement runs out of targets with the attack target in that position.'''
+text = '''When it starts: while the regiment is engaged, it checks about once a second whether its attack target, or the regiment that target belongs to, is still within `operational_range` (centre to centre, as for [Engagement](#engagement)) but no longer inside the regiment's control zone (`control_range`), and is on the move: moving, retreating or routing (one that stands, fights, or is itself attacking or chasing something isn't chased). It's what the target regiment is shown doing at that moment that counts: one reforming after a rout isn't on the move, and one told to move away in the middle of a fight leaves the fight and shows as moving, so it is. If so, it breaks off the whole engagement and chases, even if other enemies were still in the fight. It also chases when the engagement runs out of targets with the attack target in that position.'''
 
 [[topic.rule]]
 id = "chase-movement"
@@ -1317,7 +1329,7 @@ tags = ["code"]
 text = '''
 Its units don't fire while it chases:
 - On breaking off, every unit drops the target it was fighting and takes its place in the moving regiment; none is handed a target, and none picks one, the chased target included.
-- The regiment is aggressive, so a unit whose next step runs into an enemy it can attack starts a fight, and an enemy coming into its control zone, or one hitting it from within `operational_range`, draws the regiment into a new engagement (Engagement, above). Any of these ends the chase: the engagement takes its place, and the attack order goes on underneath it as usual.
+- The regiment is aggressive, so a unit whose next step runs into an enemy it can attack starts a fight, and an enemy coming into its control zone, or one hitting it from within `operational_range`, draws the regiment into a new engagement (Engagement, above). Any of these ends the chase: the engagement takes its place, and the attack order goes on underneath it as usual. A chase can't start again while that fight goes on unless the attack target itself is in it and is the target the regiment hands its units (as [regiment-handed-target](#regiment-handed-target) picks it); otherwise it can start again once that fight ends, if the target is still within `operational_range`, outside the control zone and on the move.
 '''
 
 [[topic.rule]]
@@ -1369,7 +1381,7 @@ under = "Bombard orders"
 [[topic.rule]]
 id = "bombard-thing-accepted"
 tags = ["code"]
-text = '''On a thing, it's taken when at least one of the regiment's units has a bombarding ability whose `targets` match the thing, which turns far enough to bear on it (turret arc), and has the thing outside its `min_range` from where the unit stands now, and the thing is alive. So a regiment ordered to shell something inside every such unit's `min_range` refuses: it doesn't back off to fire, whether it can move or not. Distance doesn't otherwise count, except for a regiment that can't move (unpacked) or a unit that can't: then the thing must already be in range as well. A thing in fog is taken as long as it's alive, without looking at the units' abilities, arcs, `min_range` or range, even by a regiment that can't move.'''
+text = '''On a thing, it's taken when at least one of the regiment's units has a bombarding ability whose `targets` match the thing, which turns far enough to bear on it (turret arc), and has the thing outside its `min_range` from where the unit stands now, and the thing is alive. So a regiment ordered to shell something inside every such unit's `min_range` refuses: it doesn't back off to fire, whether it can move or not. Distance doesn't otherwise count, except for a regiment that can't move (unpacked) or a unit that can't: then the thing must already be in range as well, by the same centre-to-centre reach as while bombarding ([bombard-reach](#bombard-reach)), from where each unit stands. A thing in fog is taken as long as it's alive, without looking at the units' abilities, arcs, `min_range` or range, even by a regiment that can't move.'''
 
 [[topic.rule]]
 id = "bombard-place-accepted"
@@ -1384,7 +1396,7 @@ text = '''A regiment that refuses it carries on as it was; nothing is posted, ap
 [[topic.rule]]
 id = "repeat-bombard-order"
 tags = ["code"]
-text = '''Giving the same thing again changes nothing while the regiment is bombarding it. The same place again starts the order afresh, which looks the same, except that the regiment's units that can't bombard are sent back to their places in the formation. Either one, given while a fight has interrupted the bombardment, is taken as a new order, and the regiment leaves that engagement.'''
+text = '''Giving the same thing again changes nothing while the regiment is bombarding it. The same place again starts the order afresh, which looks the same, except that the regiment's units that can't bombard are sent back to their places in the formation. Either one, given while a fight has interrupted the bombardment, is taken as a new order, and the regiment leaves that engagement. So is any bombard order the regiment takes while it's fighting, on a new target or a first one: it leaves the fight at once and starts bombarding, though as a bombarding regiment is aggressive it may be drawn into a fresh engagement straight afterwards ([bombarding-state](#bombarding-state)).'''
 
 [[topic.rule]]
 id = "bombard-remembered-spot"
@@ -1403,7 +1415,7 @@ text = '''About once a second the regiment checks whether any of its units has t
 [[topic.rule]]
 id = "bombard-drive-to-reach"
 tags = ["code"]
-text = '''Each bombarding unit, when the target is beyond its reach, drives towards it: to where the thing stood when that unit was told to bombard it, or to the place, and fires once it's in reach. A unit that can't move and is out of reach gives the order up.'''
+text = '''Each bombarding unit, when the target is beyond its reach, drives towards it: to where the thing stood when that unit was told to bombard it, or to the place, and fires once it's in reach. A unit that can't move and is out of reach gives the order up. A unit that finds no way to that spot gives its part up and stands; the regiment's next order to it, a second later, sets it trying again, so it tries once a second for as long as the order lasts.'''
 
 [[topic.rule]]
 id = "bombard-reach"
@@ -1462,7 +1474,7 @@ text = '''A thing that doesn't move (a building) and is out of sight, or a thing
 [[topic.rule]]
 id = "bombard-place-end"
 tags = ["code"]
-text = '''On a place, it doesn't end by itself while any of its units can still shell the point: it goes on until another order. It ends only if none of them can any more (none is left that can bombard, or none can turn to bear on it).'''
+text = '''On a place, it doesn't end by itself while any of its units can still shell the point: it goes on until another order. It ends only if none of them can any more (none is left that can bombard, or none can turn to bear on it). Being too far counts as being able to (the unit can drive closer); having the point inside its `min_range` counts as not. Bearing on it means the point is within the turret's arc as the unit faces now: no unit turns its hull to bring a turret round, so a unit whose arc misses the point counts as unable while it faces that way.'''
 
 [[topic.rule]]
 id = "bombard-no-path"
@@ -1486,7 +1498,7 @@ text = '''The order takes either a point on the ground or a thing. Carrying it o
 [[topic.rule]]
 id = "repeat-guard-order"
 tags = ["code"]
-text = '''Giving the same guard order again (same thing, or same point while already guarding a point) changes nothing while the regiment is at its guard, except that a repeated point order brings its own facing. Given while a fight has interrupted the guard, it's taken as a new order, and the regiment leaves that engagement and goes back to its post.'''
+text = '''Giving the same guard order again (same thing, or same point while already guarding a point) changes nothing while the regiment is at its guard, except that a repeated point order brings its own facing. Given while a fight has interrupted the guard, it's taken as a new order, and the regiment leaves that engagement and goes back to its post. Closing in on an intruder isn't such a fight: until the regiment has engaged it, the same order again changes nothing and it carries on after the intruder.'''
 
 [[topic]]
 title = "Who can guard"
@@ -1576,6 +1588,7 @@ tags = ["code"]
 text = '''
 It breaks off as soon as the one it's after is no longer on the list (it stopped engaging the guarded thing, and isn't what the guarded thing is fighting), or is dead or can't be attacked: within 0.6 seconds it picks again, or heads back to its post. Once it has engaged, though, the engagement runs by its own rules until it ends, and only then does the regiment pick again or return.
 - An intruder none of its units can attack is still picked when it's the nearest: the attack is refused, and the regiment stands where it is, neither passing over it for another nor going back to its post, for as long as that intruder stays the nearest on the list. So a guard none of whose units is armed (an HQ truck guarding a regiment, say) stands where it is whenever its guarded thing has intruders, and goes back to trailing its post only once it has none.
+- An intruder it can't find a way to is treated the same way: while it's the nearest, the regiment tries for it again about every 0.6 seconds, getting nowhere, and neither passes over it nor goes back to its post.
 '''
 
 [[topic.rule]]
@@ -1665,7 +1678,7 @@ id = "ability-value"
 tags = ["code", "data"]
 text = '''
 Each of a thing's abilities has a value, using the thing's current damage, range, attack timing, defense, health and speed (so modifiers count):
-- offense = max(damage − mean defense, `CombatDamageMinimum`) ÷ cycle × range ^ `CombatValueRangePower` (0.15) × (1 + `area` ÷ 2) ^ `CombatValueAreaPower` (1); 0 for an ability with no base damage. The cycle is the longer of the attack's animation length plus `reload_time`, and its `recharge_time`.
+- offense = max(damage − mean defense, `CombatDamageMinimum`) ÷ cycle × range ^ `CombatValueRangePower` (0.15) × (1 + `area` ÷ 2) ^ `CombatValueAreaPower` (1); 0 for an ability with no base damage. The cycle is the longer of the attack's animation length plus `reload_time`, and its recharge as the thing's `RECHARGE_TIME` multiplier leaves it ([recharge-time](#recharge-time)). So however much the multiplier speeds it up, the value never counts more than one attack per animation plus `reload_time`, as it can actually fire.
 - range is the ability's `range` plus the `PROJECTILE_ABILITY_RANGE` modifiers on the thing when the ability fires a projectile, and the `BOMBARD_ABILITY_RANGE` ones when it's a `BOMBARD` ability; nothing else lengthens it here. An ability with range 0 has offense 0, as one with no base damage does.
 - The animation length is the `length` of the `[Animation]` that the ability's `animation1` names among the unit's character animations (its `CharacterComponent`; the stance sets of `template_aspect_animation_set_aa.tgi` must give it the same length): the length the data asks for, not the `.kf` file's own. Unset, it's 1 for an `AttackAnimation` and 1.5 for a `ProjectileAttackAnimation`; the stock overrides are 1.5 for machine-gunners and 3 for mortars and rocket launchers. A thing with no character animations (vehicles, aircraft, ships, buildings) has a length of 0.
 - In AA's data `recharge_time` is the longer for every attack: every attack's `reload_time` is 0, and each unit's recharge outlasts its attack animation (rifles 3, submachine guns and machine guns 2, mortars 9, rocket launchers 6).
