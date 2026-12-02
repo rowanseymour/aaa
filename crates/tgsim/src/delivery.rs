@@ -244,7 +244,7 @@ pub struct Descent {
 
 impl Descent {
     /// One let go `from` up over `start`, coming down at `lands`.
-    fn new(from: f32, start: [f32; 2], lands: [f32; 2]) -> Self {
+    pub(crate) fn new(from: f32, start: [f32; 2], lands: [f32; 2]) -> Self {
         Descent {
             height: from,
             previous: from,

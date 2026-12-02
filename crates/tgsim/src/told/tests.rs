@@ -405,19 +405,40 @@ fn a_building_not_yet_woken_recharges_what_its_told_to_use() {
 }
 
 #[test]
-fn a_unit_that_cant_fire_now_isnt_told_to() {
-    let told = |routing: bool| {
-        let mut w = performing_skirmish();
-        if routing {
-            w.organizations[0].morale = 0.0;
-            w.rout(0);
-        }
-        tell(&mut w, 2, "Rifle", 4);
-        run(&mut w, 1.0);
-        w.units[1].health
+fn a_unit_of_a_routing_regiment_fires_until_its_rout_sets_it_walking() {
+    // Routing, but standing for now, with nowhere yet to run to.
+    let mut w = performing_skirmish();
+    let later = w.ticks + crate::ticks_in(100.0);
+    w.organizations[0].mind = crate::Mind::Routing {
+        to: None,
+        until: later,
+        retry: later,
     };
-    assert_eq!(told(false), 50.0);
-    assert_eq!(told(true), 100.0);
+    tell(&mut w, 2, "Rifle", 4);
+    run(&mut w, 1.0);
+    assert_eq!(w.units[1].health, 50.0);
+    // Its turret still turning as the rout sets it off, the use is gone.
+    let mut w = turreted_skirmish();
+    tell(&mut w, 2, "Rifle", 4);
+    w.tick();
+    assert_eq!(w.told.len(), 1);
+    w.organizations[0].morale = 0.0;
+    w.rout(0);
+    run(&mut w, 3.0);
+    assert!(w.told.is_empty());
+    assert_eq!(w.units[1].health, 100.0);
+}
+
+#[test]
+fn a_paratrooper_under_his_parachute_fires_and_carries_on_falling() {
+    let mut w = performing_skirmish();
+    let at = w.units[0].position;
+    w.units[0].descent = Some(crate::Descent::new(1000.0, at, at));
+    tell(&mut w, 2, "Rifle", 4);
+    run(&mut w, 1.0);
+    assert_eq!(w.units[1].health, 50.0);
+    let descent = w.units[0].descent.expect("still falling");
+    assert!(descent.height < 1000.0);
 }
 
 #[test]
