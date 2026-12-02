@@ -1139,6 +1139,13 @@ mod tests {
         assert!(w.organizations[0].bombarding);
         assert!(w.units[2].health < 100.0);
         assert!(!w.units[1].moving());
+        // It tries again each second the order lasts, so sets off once
+        // there's a way.
+        for x in 0..w.pathing.side as i32 {
+            w.pathing.set(tgmap::Tile::new(x, 12), tgmap::Domain::Land);
+        }
+        run_until(&mut w, 1.1, |w| w.units[1].moving());
+        assert!(w.units[1].moving());
     }
 
     #[test]
