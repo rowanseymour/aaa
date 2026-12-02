@@ -155,7 +155,8 @@ pub(crate) struct Playing {
 pub enum Spot {
     /// On the ground there, however high that is.
     Ground([f32; 2]),
-    /// There, at that height: up in the air for what flies.
+    /// There, at that height: up in the air for what flies, or on the
+    /// water for what floats.
     At([f32; 3]),
 }
 
@@ -166,14 +167,34 @@ impl From<[f32; 2]> for Spot {
 }
 
 impl Spot {
-    /// Where `t` is heard from: where it is, up in the air for one there.
+    /// Where `t` is heard from: where it is, up in the air for one there
+    /// and on the water for one that floats.
     pub(crate) fn of(sim: &tgsim::World, ground: &tgmap::Ground, t: Target) -> Spot {
-        let [x, y] = sim.position(t);
-        let aloft = match t {
-            Target::Unit(u) => crate::deliveries::height_aloft(sim, ground, u, 1.0),
-            Target::Building(_) => None,
-        };
-        match aloft {
+        let at = sim.position(t);
+        match t {
+            Target::Unit(u) => Spot::unit(sim, ground, u, at),
+            Target::Building(_) => Spot::Ground(at),
+        }
+    }
+
+    /// Where the regiment at `r` is heard from: its middle, as high as its
+    /// first survivor is.
+    pub(crate) fn regiment(sim: &tgsim::World, ground: &tgmap::Ground, r: usize) -> Spot {
+        let at = sim.centre(r);
+        match sim.survivors(r).next() {
+            Some(u) => Spot::unit(sim, ground, u, at),
+            None => Spot::Ground(at),
+        }
+    }
+
+    /// `at`, as high as the unit at `u` is heard.
+    fn unit(sim: &tgsim::World, ground: &tgmap::Ground, u: usize, [x, y]: [f32; 2]) -> Spot {
+        let height = crate::deliveries::height_aloft(sim, ground, u, 1.0).or_else(|| {
+            let template = &sim.units[u].template;
+            let floats = sim.rules().bodies.get(template).is_some_and(|b| b.water);
+            floats.then(|| ground.float_at([x, y]))
+        });
+        match height {
             Some(height) => Spot::At([x, y, height]),
             None => Spot::Ground([x, y]),
         }
@@ -197,8 +218,9 @@ impl Spot {
     }
 }
 
-/// Where sounds are heard: over the ground where the camera looks, by
-/// `microphone`, wherever its eye is.
+/// Where sounds are heard: `microphone` over the height map where the
+/// camera looks, wherever its eye is. Mountains don't raise it, and water
+/// doesn't sink it to the bed.
 fn listener(
     camera: Option<&RtsCamera>,
     ground: Option<&tgmap::Ground>,
@@ -206,7 +228,7 @@ fn listener(
 ) -> Option<[f32; 3]> {
     let focus = camera?.focus;
     let [x, y] = map_point(focus);
-    let under = ground.map_or(focus.y, |g| g.height_at([x, y]));
+    let under = ground.map_or(focus.y, |g| g.map_height_at([x, y]));
     Some([x, y, under + microphone])
 }
 
@@ -1068,6 +1090,25 @@ mod tests {
         let mut cam = world.get_mut::<RtsCamera>(camera).unwrap();
         (cam.distance, cam.pitch) = (cam.distance * 2.0, cam.pitch / 2.0);
         assert_eq!(level(&mut app, 0.0), near, "nor zooming or tilting");
+    }
+
+    #[test]
+    fn what_floats_is_heard_on_the_water() {
+        let ground = tgmap::Ground::sea(vec![3.0; 4], 10.0);
+        let ship = Target::Unit(0);
+        let sim = crate::orders::testing::fresh();
+        let [x, y] = sim.position(ship);
+        assert_eq!(Spot::of(&sim, &ground, ship), Spot::Ground([x, y]));
+        assert_eq!(Spot::Ground([x, y]).in_world(Some(&ground))[2], -7.0);
+        let mut rules = tgsim::Rules::default();
+        let body = tgsim::Body {
+            shape: tgdata::Shape::Circle { radius: 1.0 },
+            water: true,
+        };
+        rules.bodies.insert(sim.units[0].template.clone(), body);
+        let sim = crate::orders::testing::fresh_by(rules);
+        assert_eq!(Spot::of(&sim, &ground, ship), Spot::At([x, y, 2.5]));
+        assert_eq!(Spot::regiment(&sim, &ground, 0), Spot::At([x, y, 2.5]));
     }
 
     #[test]

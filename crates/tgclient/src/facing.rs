@@ -80,7 +80,14 @@ pub(crate) fn let_go(
     };
     let to = pointer.at(&loaded.map.ground).and_then(Pointing::ground);
     let facing = to.and_then(|to| dragged(drag.at, to));
-    crate::commanding::acknowledge(&sim.0, &mut sounds, &time, player, &drag.given);
+    crate::commanding::acknowledge(
+        &sim.0,
+        Some(&loaded.map.ground),
+        &mut sounds,
+        &time,
+        player,
+        &drag.given,
+    );
     orders.queue(crate::commanding::queuing(&keys));
     groups.gather(&mut orders, player, &drag.given);
     crate::commanding::send(

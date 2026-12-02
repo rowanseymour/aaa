@@ -15,7 +15,7 @@ use tgrender::camera::{self, RtsCamera};
 use tgrender::models::{ModelAssets, ModelClock, Models, pose};
 use tgrender::space::world;
 use tgrender::{MapAssets, Playing};
-use tgsim::{State, TICK};
+use tgsim::{State, TICK, Target};
 
 use crate::{Drawn, Loaded, Local, Screen, Sim, effects, fog, sound, ui};
 
@@ -535,6 +535,8 @@ pub(crate) fn show_units(
         }
         // Neither seen nor heard in the fog.
         let seen = fog.shows_unit(view.unit);
+        let me = Target::Unit(view.unit);
+        let heard_at = || sound::Spot::of(&sim.0, &loaded.map.ground, me);
         // A truck that packed back up from its building is seen again, as
         // is a member that's arrived or been replaced.
         if unit.alive() {
@@ -557,7 +559,7 @@ pub(crate) fn show_units(
                     &time,
                     unit.template.as_str(),
                     |a| &a.destroyed,
-                    unit.position,
+                    heard_at(),
                     owner,
                 );
             }
@@ -586,11 +588,11 @@ pub(crate) fn show_units(
             let ground = &loaded.map.ground;
             let to = (unit.shot_at).map(|a| sound::Spot::aimed(&sim.0, ground, a));
             if let (Some(w), Some(to), true) = (weapon, to, seen) {
-                sounds.shot(&time, &w.sounds, unit.position, to, owner);
+                sounds.shot(&time, &w.sounds, heard_at(), to, owner);
                 // A projectile's play as it lands.
                 if w.flight.is_none() {
                     let (applied, aimed) = (&unit.applied, unit.shot_at);
-                    let from = unit.position.into();
+                    let from = heard_at();
                     effects::per_target_sounds(
                         &mut sounds,
                         &time,
@@ -620,10 +622,10 @@ pub(crate) fn show_units(
             let ground = &loaded.map.ground;
             let to = (d.shot_at).map(|a| sound::Spot::aimed(&sim.0, ground, a));
             if let (Some(w), Some(to), true) = (weapon, to, seen) {
-                sounds.shot(&time, &w.sounds, unit.position, to, owner);
+                sounds.shot(&time, &w.sounds, heard_at(), to, owner);
                 // A projectile's play as it lands.
                 if w.flight.is_none() {
-                    let from = unit.position.into();
+                    let from = heard_at();
                     effects::per_target_sounds(
                         &mut sounds,
                         &time,
@@ -651,7 +653,7 @@ pub(crate) fn show_units(
                 .and_then(|(_, i)| unit.fighter.as_ref()?.repairs.get(i));
             if let (Some(r), Some(target), true) = (repair, unit.target, seen) {
                 let to = sound::Spot::of(&sim.0, &loaded.map.ground, target);
-                sounds.shot(&time, &r.sounds, unit.position, to, owner);
+                sounds.shot(&time, &r.sounds, heard_at(), to, owner);
             }
             if let (Some(p), Some(ids)) = (
                 playing.as_mut(),
@@ -684,7 +686,7 @@ pub(crate) fn show_units(
                 false => |a| &a.stop_moving,
             };
             if seen {
-                sounds.cue(&time, unit.template.as_str(), event, unit.position, owner);
+                sounds.cue(&time, unit.template.as_str(), event, heard_at(), owner);
             }
         }
         if let (Some(p), Some(fighter)) = (playing.as_mut(), &unit.fighter) {

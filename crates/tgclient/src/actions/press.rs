@@ -85,6 +85,8 @@ pub struct Presser<'w, 's> {
     looks: Res<'w, Looks>,
     local: Res<'w, Local>,
     sim: Res<'w, Sim>,
+    /// For where the regiments answering are heard from.
+    loaded: Option<Res<'w, crate::Loaded>>,
     orders: ResMut<'w, Orders>,
     groups: ResMut<'w, ControlGroups>,
     page: ResMut<'w, Page>,
@@ -120,7 +122,15 @@ impl Presser<'_, '_> {
             Some(CardOrder::Rout) => {
                 let rout = tgsim::Command::Rout { organization: r };
                 if self.orders.give(sim, player, rout).is_ok() {
-                    crate::commanding::acknowledge(sim, &mut self.sounds, &self.time, player, &[r]);
+                    let ground = self.loaded.as_ref().map(|l| &l.map.ground);
+                    crate::commanding::acknowledge(
+                        sim,
+                        ground,
+                        &mut self.sounds,
+                        &self.time,
+                        player,
+                        &[r],
+                    );
                 }
             }
             None => {}
@@ -142,8 +152,10 @@ impl Presser<'_, '_> {
                 }
                 Some(Give::Stop) => {
                     let selected = &self.selected.0;
+                    let ground = self.loaded.as_ref().map(|l| &l.map.ground);
                     crate::commanding::acknowledge(
                         sim,
+                        ground,
                         &mut self.sounds,
                         &self.time,
                         player,
@@ -173,8 +185,10 @@ impl Presser<'_, '_> {
                     // An order refused outright gets no reply.
                     if given {
                         let selected = &self.selected.0;
+                        let ground = self.loaded.as_ref().map(|l| &l.map.ground);
                         crate::commanding::acknowledge(
                             sim,
+                            ground,
                             &mut self.sounds,
                             &self.time,
                             player,

@@ -23,6 +23,7 @@ pub(crate) fn selection_sounds(
     sim: Res<Sim>,
     local: Res<Local>,
     time: Res<Time>,
+    loaded: Option<Res<Loaded>>,
     mut sounds: ResMut<sound::Sounds>,
     mut before: bevy::prelude::Local<Vec<usize>>,
 ) {
@@ -32,7 +33,8 @@ pub(crate) fn selection_sounds(
     let fresh = selected.0.iter().find(|r| !before.contains(r));
     if let Some(&r) = fresh.filter(|&&r| Some(sim.0.organizations[r].owner) == local.0) {
         let organization = &sim.0.organizations[r];
-        let at = sim.0.centre(r);
+        let ground = loaded.as_ref().map(|l| &l.map.ground);
+        let at = regiment_heard_at(&sim.0, ground, r);
         sounds.reply(
             &time,
             organization.template.as_str(),
@@ -300,7 +302,14 @@ pub(crate) fn command(
         });
         return;
     }
-    acknowledge(&sim.0, &mut sounds, &time, player, &selected.0);
+    acknowledge(
+        &sim.0,
+        Some(&loaded.map.ground),
+        &mut sounds,
+        &time,
+        player,
+        &selected.0,
+    );
     orders.queue(queuing(&keys));
     groups.gather(&mut orders, player, &selected.0);
     let (moving, point) = onto(
@@ -409,9 +418,19 @@ pub(crate) fn give_each(
     (organizations.iter()).partition(|&&r| orders.give(sim, player, command(r)).is_ok())
 }
 
+/// Where the regiment at `r` answers from: on the map's `ground` where
+/// there is one.
+fn regiment_heard_at(sim: &World, ground: Option<&tgmap::Ground>, r: usize) -> sound::Spot {
+    match ground {
+        Some(ground) => sound::Spot::regiment(sim, ground, r),
+        None => sim.centre(r).into(),
+    }
+}
+
 /// Plays the first of the organizations answering an order.
 pub(crate) fn acknowledge(
     sim: &World,
+    ground: Option<&tgmap::Ground>,
     sounds: &mut sound::Sounds,
     time: &Time,
     player: u32,
@@ -423,7 +442,7 @@ pub(crate) fn acknowledge(
             time,
             template.as_str(),
             |a| &a.commanded,
-            sim.centre(first),
+            regiment_heard_at(sim, ground, first),
             player,
         );
     }

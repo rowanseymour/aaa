@@ -237,6 +237,7 @@ pub fn aim(
         log: log.as_deref(),
         menus: &menus,
         looks: &looks,
+        ground: &loaded.map.ground,
         size: loaded.map.ground.size(),
     };
     let aimed = match *page {
@@ -390,6 +391,7 @@ pub fn narrowed_right_click(
         log: log.as_deref(),
         menus: &menus,
         looks: &looks,
+        ground: &loaded.map.ground,
         size: loaded.map.ground.size(),
     };
     giving.orders.queue(crate::commanding::queuing(&keys));
@@ -473,6 +475,7 @@ struct Giving<'a, 'w> {
     log: Option<&'a crate::messages::MessageLog>,
     menus: &'a Looks,
     looks: &'a crate::waypoints::Looks,
+    ground: &'a tgmap::Ground,
     /// How far across the map is.
     size: f32,
 }
@@ -490,7 +493,14 @@ impl Giving<'_, '_> {
 
     fn acknowledge(&mut self, given: &[usize]) {
         let (sim, player) = (self.sim, self.player);
-        crate::commanding::acknowledge(sim, self.sounds, self.time, player, given);
+        crate::commanding::acknowledge(
+            sim,
+            Some(self.ground),
+            self.sounds,
+            self.time,
+            player,
+            given,
+        );
     }
 
     /// Gives each of `given` the command `command` makes for it, answering
