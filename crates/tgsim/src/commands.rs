@@ -55,8 +55,8 @@ impl World {
                 organization,
                 target,
             } => self.may_bombard(player, organization, target),
+            Command::Guard { organization, .. } => self.may_post(player, organization),
             Command::Move { organization, .. }
-            | Command::Guard { organization, .. }
             | Command::Attack { organization, .. }
             | Command::Stop { organization }
             | Command::Formation { organization, .. } => {
@@ -67,12 +67,15 @@ impl World {
                 enemy,
                 unit,
             } => self.may_pursue(player, organization, enemy, unit),
-            // What can be guarded can be moved onto.
             Command::GuardPiece {
                 organization,
                 piece,
+            } => {
+                self.may_post(player, organization)?;
+                self.may_guard(player, organization, piece)
             }
-            | Command::MoveOnto {
+            // What can be guarded can be moved onto.
+            Command::MoveOnto {
                 organization,
                 piece,
             } => self.may_guard(player, organization, piece),
@@ -773,11 +776,14 @@ impl World {
         Ok(())
     }
 
-    /// Has a unit standing alone, which has no Guard, refuse a guard order
-    /// given it anyway, stopping as for any order it can't carry out.
-    fn stop_for_guard(&mut self, player: u32, organization: usize) -> Result<(), NotYours> {
-        log::debug!("lone organization {organization} refused a guard order, and stops");
-        self.order_stop(player, organization)
+    /// Whether `player` may give `organization` a guard order now: a unit
+    /// standing alone has no Guard.
+    fn may_post(&self, player: u32, organization: usize) -> Result<(), Refused> {
+        self.may_command(player, organization)?;
+        match self.lone(organization) {
+            true => Err(Refused::Unable),
+            false => Ok(()),
+        }
     }
 
     fn order_guard(
@@ -786,11 +792,8 @@ impl World {
         organization: usize,
         target: [f32; 2],
         facing: Option<[f32; 2]>,
-    ) -> Result<(), NotYours> {
-        if self.lone(organization) {
-            return self.stop_for_guard(player, organization);
-        }
-        self.may_command(player, organization)?;
+    ) -> Result<(), Refused> {
+        self.may_post(player, organization)?;
         let kept = self.organizations[organization].guard;
         if kept.is_some_and(|g| g.of.is_none() && g.post == target && facing.is_none()) {
             return Ok(());
@@ -826,9 +829,7 @@ impl World {
         organization: usize,
         piece: Piece,
     ) -> Result<(), Refused> {
-        if self.lone(organization) {
-            return Ok(self.stop_for_guard(player, organization)?);
-        }
+        self.may_post(player, organization)?;
         self.may_guard(player, organization, piece)?;
         if self.organizations[organization].guard.and_then(|g| g.of) == Some(piece) {
             return Ok(());

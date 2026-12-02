@@ -669,30 +669,46 @@ mod tests {
     }
 
     #[test]
-    fn lone_units_refuse_a_guard_order_and_stop() {
-        for piece in [false, true] {
+    fn lone_units_refuse_a_guard_order_and_carry_on() {
+        use crate::scripted::Aim;
+        use crate::targets::Thing;
+        for (piece, trigger) in [(false, false), (true, false), (false, true), (true, true)] {
             let mut w = escort();
             w.organizations[0].template = w.units[0].template.clone();
             assert!(w.lone(0));
             move_to(&mut w, 1, 0, [30.0, 10.0]);
             run(&mut w, 1.0);
             assert!(w.units[0].moving());
-            let guard = match piece {
-                true => Command::GuardPiece {
-                    organization: 0,
-                    piece: Piece::Organization(2),
-                },
-                false => Command::Guard {
-                    organization: 0,
-                    to: [10.0, 30.0],
-                    facing: None,
-                },
-            };
-            w.apply(1, guard).unwrap();
+            match (piece, trigger) {
+                (true, false) => {
+                    let guard = Command::GuardPiece {
+                        organization: 0,
+                        piece: Piece::Organization(2),
+                    };
+                    assert_eq!(w.apply(1, guard), Err(crate::Refused::Unable));
+                }
+                (false, false) => {
+                    let guard = Command::Guard {
+                        organization: 0,
+                        to: [10.0, 30.0],
+                        facing: None,
+                    };
+                    assert_eq!(w.apply(1, guard), Err(crate::Refused::Unable));
+                }
+                (true, true) => {
+                    let on = Aim::On(Thing::Organization(2));
+                    assert!(!w.order_by_trigger(Thing::Organization(0), "guard", on));
+                }
+                (false, true) => {
+                    let at = Aim::At([10.0, 30.0]);
+                    assert!(!w.order_by_trigger(Thing::Organization(0), "guard", at));
+                }
+            }
             assert_eq!(w.organizations[0].guard, None);
-            run(&mut w, 2.0);
-            assert!(!w.units[0].moving());
-            assert!(w.units[0].position[0] < 30.0 - crate::ARRIVAL_REACH);
+            run(&mut w, 20.0);
+            assert!(
+                crate::distance(w.units[0].position, [30.0, 10.0]) < 2.0 * crate::ARRIVAL_REACH
+            );
         }
     }
 }
