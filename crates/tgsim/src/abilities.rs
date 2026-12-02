@@ -39,6 +39,18 @@ pub(crate) struct Pick {
     pub score: f32,
 }
 
+/// What a unit standing alone does about the regiment it was ordered to
+/// attack as a whole.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum AtRegiment {
+    /// Goes after its position with this weapon, waits for it, or fires.
+    Fire(Pick),
+    /// Takes on an enemy that hit it instead, forgetting the regiment.
+    DrawnOff,
+    /// Has no weapon for it any more, and gives it up.
+    Over,
+}
+
 impl World {
     /// Whether the unit at `u` has `weapon` to use: it holds all the
     /// properties it needs, its regiment's level is within its limits,
@@ -216,6 +228,26 @@ impl World {
         t: Target,
         rng: &mut u64,
     ) -> Option<Pick> {
+        let rate = |w: usize, range: f32| self.rate(u, w, range, t);
+        self.choose_by(
+            u,
+            ranges,
+            rate,
+            |w, rating| self.score(u, w, rating, t),
+            rng,
+        )
+    }
+
+    /// As [`World::choose`], each weapon by index, reaching the range it's
+    /// given, rated by `rate` and scored by `score`.
+    fn choose_by(
+        &self,
+        u: usize,
+        ranges: &[f32],
+        rate: impl Fn(usize, f32) -> Option<Rating>,
+        score: impl Fn(usize, Rating) -> f32,
+        rng: &mut u64,
+    ) -> Option<Pick> {
         use std::cmp::Ordering::{Equal, Greater, Less};
         let fighter = self.units[u].fighter.as_ref()?;
         let mut best: Option<Pick> = None;
@@ -224,14 +256,14 @@ impl World {
                 continue;
             }
             let range = ranges[w];
-            let Some(rating) = self.rate(u, w, range, t) else {
+            let Some(rating) = rate(w, range) else {
                 continue;
             };
             let pick = Pick {
                 weapon: w,
                 range,
                 rating,
-                score: self.score(u, w, rating, t),
+                score: score(w, rating),
             };
             let Some(was) = best else {
                 best = Some(pick);
@@ -469,15 +501,90 @@ impl World {
         let organization = &self.organizations[r];
         match (organization.order, organization.quarry) {
             (Order::Pursue(_), Some(q)) => t == Target::Unit(q),
+            (Order::Pursue(_), None) if self.ordered_regiment(r).is_some() => false,
             (Order::Pursue(e), None) => self.piece(t) == e,
             _ => false,
         }
     }
 
+    /// The regiment the organization at `r`, a unit standing alone, was
+    /// ordered to attack as a whole, which is then its target itself
+    /// rather than any of its members. A unit standing alone named by its
+    /// organization is named itself.
+    pub(crate) fn ordered_regiment(&self, r: usize) -> Option<usize> {
+        let organization = &self.organizations[r];
+        match (organization.order, organization.quarry) {
+            (Order::Pursue(crate::Piece::Organization(e)), None)
+                if self.lone(r) && !self.lone(e) =>
+            {
+                Some(e)
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether the unit at `u` could fire `weapon` at the regiment `e`'s
+    /// position, however far it is: the regiment itself matches its
+    /// targets, the spot is beyond its minimum range and within its
+    /// turret's arc.
+    pub(crate) fn bears_on_regiment(&self, u: usize, weapon: &Weapon, e: usize) -> bool {
+        let s = Target::Unit(u);
+        let at = self.organizations[e].banner.at;
+        let inside = || {
+            self.gap_to_spot(s, at)
+                .is_some_and(|g| g <= weapon.min_range)
+        };
+        let regiment = crate::targets::Thing::Organization(e);
+        self.reaches(self.user(s), &weapon.targets, regiment)
+            && !(weapon.min_range > 0.0 && inside())
+            && self.in_arc_at(s, weapon, at)
+    }
+
+    /// What the unit at `u`, standing alone and ordered to attack the
+    /// regiment `e` as a whole, does about it: fires at the regiment's
+    /// position with the weapon picked, unless an enemy that's hit it
+    /// rates better and draws it off; or, with no weapon for the
+    /// regiment any more, gives it up.
+    pub(crate) fn decide_regiment(&self, u: usize, e: usize, rng: &mut u64) -> AtRegiment {
+        let unit = &self.units[u];
+        let r = unit.organization;
+        let ranges = self.ranges(u);
+        let at = self.organizations[e].banner.at;
+        let rate = |w: usize, range: f32| {
+            let weapon = unit.fighter.as_ref()?.weapons.get(w)?;
+            if !self.bears_on_regiment(u, weapon, e) {
+                return None;
+            }
+            if (self.gap_to_spot(Target::Unit(u), at)).is_some_and(|g| g > range) {
+                return self.can_close(u).then_some(Rating::MoveIntoRange);
+            }
+            Some(match self.ready(u, w) {
+                true => Rating::UseNow,
+                false => Rating::Wait,
+            })
+        };
+        let score = |w: usize, rating: Rating| self.score_at(u, w, rating, None);
+        let Some(pick) = self.choose_by(u, &ranges, rate, score, rng) else {
+            return AtRegiment::Over;
+        };
+        let enemy = |t: Target| self.fighter(t).is_some() && self.hostile(r, self.piece(t));
+        let by = (self.struck_by(u)).filter(|&a| enemy(a) && self.within_operational(r, a));
+        let drawn = by
+            .and_then(|a| Some((a, self.choose(u, &ranges, a, rng)?)))
+            .is_some_and(|(a, p)| {
+                (p.rating, p.score + self.attacker_bonus(u, a)) > (pick.rating, pick.score)
+            });
+        match drawn {
+            true => AtRegiment::DrawnOff,
+            false => AtRegiment::Fire(pick),
+        }
+    }
+
     /// What of `enemy`, which it was ordered to attack, the unit at `u`
     /// standing alone takes as its target with the weapon `pick` finds:
-    /// the one unit it was sent after, or the nearest member it has a
-    /// weapon for, or the building.
+    /// the one unit it was sent after, the unit standing alone named by
+    /// its organization, or the building. A whole regiment is no thing
+    /// to take: it's [fought as itself](World::decide_regiment).
     fn ordered_target(
         &self,
         u: usize,
@@ -489,7 +596,10 @@ impl World {
         let targets: Vec<Target> = match (enemy, quarry) {
             (crate::Piece::Building(b), _) => vec![Target::Building(b)],
             (_, Some(q)) => vec![Target::Unit(q)],
-            (crate::Piece::Organization(e), None) => self.survivors(e).map(Target::Unit).collect(),
+            (crate::Piece::Organization(e), None) if self.lone(e) => {
+                self.survivors(e).map(Target::Unit).collect()
+            }
+            (crate::Piece::Organization(_), None) => Vec::new(),
         };
         let off = |t: &(Target, Pick)| distance(from, self.position(t.0));
         (targets.into_iter().filter_map(pick)).min_by(|a, b| off(a).total_cmp(&off(b)))
@@ -1005,6 +1115,113 @@ mod tests {
         w
     }
 
+    /// Player 1's lone unit attacking the unit at `v` itself.
+    fn attack_unit(v: usize) -> crate::Command {
+        crate::Command::Pursue {
+            organization: 0,
+            enemy: Piece::Organization(v),
+            unit: Some(v),
+        }
+    }
+
+    /// Player 1's unit standing alone at 10,10 armed with `weapon`, and
+    /// player 2's regiment of two unarmed men at 4,40 and 16,40 around its
+    /// position at 10,40, out of reach of a weapon reaching 20.
+    fn lone_against_regiment(weapon: Weapon) -> crate::World {
+        let mut lone = member(2, [10.0, 10.0], 2.0);
+        lone.fighter = Some(soldier(vec![weapon]));
+        let mut one = organization(1, "soldier", 1, lone);
+        let man = |id, at| {
+            let mut m = member(id, at, 2.0);
+            m.fighter = Some(soldier(Vec::new()));
+            m
+        };
+        let mut two = organization(3, "squad", 2, man(4, [4.0, 40.0]));
+        two.members.push(man(5, [16.0, 40.0]));
+        two.formations[0].offsets = vec![[-6.0, 0.0], [6.0, 0.0]];
+        for o in [&mut one, &mut two] {
+            (o.operational_range, o.control_range) = (Some(34.0), Some(18.0));
+        }
+        let pathing = tgmap::Pathing::uniform(40, tgmap::Domain::Land);
+        let mut w = crate::World::from_organizations(at_war(), pathing, &[one, two]);
+        assert!(w.lone(0) && !w.lone(1));
+        put_organization(&mut w, 1, [10.0, 40.0]);
+        w
+    }
+
+    #[test]
+    fn lone_units_ordered_at_a_whole_regiment_fire_at_its_position() {
+        let mut w = lone_against_regiment(rifle(20.0, 10.0));
+        w.apply(1, pursue(0, 1)).unwrap();
+        run(&mut w, 10.0);
+        // It closed in and fired, but at the regiment, not either man.
+        assert!(w.units[0].fired_ago[0] < 10.0);
+        assert!(crate::distance(w.units[0].position, [10.0, 40.0]) <= 21.0);
+        assert_eq!(w.units[0].target, None);
+        assert_eq!(
+            w.organizations[0].order,
+            crate::Order::Pursue(Piece::Organization(1))
+        );
+        assert_eq!((w.units[1].health, w.units[2].health), (100.0, 100.0));
+    }
+
+    #[test]
+    fn area_shots_at_a_regiment_catch_its_members_near_the_spot() {
+        let grenade = Weapon {
+            area: 7.0,
+            ..rifle(20.0, 10.0)
+        };
+        let mut w = lone_against_regiment(grenade);
+        w.units[2].position = [30.0, 40.0];
+        w.apply(1, pursue(0, 1)).unwrap();
+        run(&mut w, 10.0);
+        assert!(w.units[1].health < 100.0);
+        assert_eq!(w.units[2].health, 100.0);
+    }
+
+    #[test]
+    fn lone_units_keep_after_a_regiment_till_its_last_unit_dies() {
+        let mut w = lone_against_regiment(rifle(20.0, 10.0));
+        w.apply(1, pursue(0, 1)).unwrap();
+        run(&mut w, 3.0);
+        let ticks = w.ticks;
+        w.units[1].die(ticks);
+        run(&mut w, 3.0);
+        // It never moves on to the one left.
+        assert_eq!(w.units[0].target, None);
+        assert_eq!(
+            w.organizations[0].order,
+            crate::Order::Pursue(Piece::Organization(1))
+        );
+        w.units[2].die(ticks);
+        run(&mut w, 3.0);
+        assert_eq!(w.organizations[0].order, crate::Order::Move);
+        assert!(!w.units[0].moving());
+    }
+
+    #[test]
+    fn lone_units_closing_on_a_regiment_are_drawn_off_by_a_hit_that_rates_better() {
+        let mut w = lone_against_regiment(rifle(20.0, 10.0));
+        w.apply(1, pursue(0, 1)).unwrap();
+        run(&mut w, 0.5);
+        assert!(w.units[0].moving());
+        w.units[2].fighter = Some(soldier(vec![rifle(1.0, 1.0)]));
+        w.units[2].target = Some(Target::Unit(0));
+        hit_by(&mut w, 0, 2);
+        run_until(&mut w, 1.0, |w| w.units[0].target == Some(Target::Unit(2)));
+        assert_eq!(w.organizations[0].order, crate::Order::Move);
+    }
+
+    #[test]
+    fn lone_units_with_nothing_for_a_regiment_itself_refuse_to_attack_it() {
+        let mut rifle = rifle(20.0, 10.0);
+        rifle.targets.excluded.push(Id::from("organization"));
+        let mut w = lone_against_regiment(rifle);
+        assert_eq!(w.apply(1, pursue(0, 1)), Err(crate::Refused::Unable));
+        // Its men it can still attack.
+        w.apply(1, attack_unit(1)).unwrap();
+    }
+
     #[test]
     fn lone_units_fight_back_only_once_hit() {
         let mut w = lone_rifleman(vec![soldier(Vec::new())]);
@@ -1074,7 +1291,7 @@ mod tests {
         let mut w = lone_rifleman(vec![soldier(Vec::new())]);
         // A reaction wait would hold a regiment back for up to 10 s.
         w.rules.engage_reaction = 10.0;
-        w.apply(1, pursue(0, 1)).unwrap();
+        w.apply(1, attack_unit(1)).unwrap();
         w.tick();
         assert_eq!(w.units[0].target, Some(Target::Unit(1)));
         assert_eq!(w.units[1].health, 90.0);
@@ -1088,7 +1305,7 @@ mod tests {
         w.units[1].position = [10.0, 45.0];
         put_organization(&mut w, 1, [10.0, 45.0]);
         w.units[1].health = 10.0;
-        w.apply(1, pursue(0, 1)).unwrap();
+        w.apply(1, attack_unit(1)).unwrap();
         w.tick();
         assert_eq!(w.units[0].target, Some(Target::Unit(1)));
         assert!(w.units[0].closing.is_some());
@@ -1158,7 +1375,7 @@ mod tests {
         w.units[1].position = [10.0, 70.0];
         put_organization(&mut w, 1, [10.0, 70.0]);
         w.units[2].health = 1000.0;
-        w.apply(1, pursue(0, 1)).unwrap();
+        w.apply(1, attack_unit(1)).unwrap();
         let then = crate::Command::Move {
             organization: 0,
             to: [40.0, 10.0],
@@ -1186,7 +1403,7 @@ mod tests {
         let armed = || soldier(vec![rifle(1.0, 1.0)]);
         let mut w = lone_rifleman(vec![soldier(Vec::new()), armed()]);
         w.units[1].health = 1000.0;
-        w.apply(1, pursue(0, 1)).unwrap();
+        w.apply(1, attack_unit(1)).unwrap();
         w.tick();
         assert_eq!(w.units[0].target, Some(Target::Unit(1)));
         w.units[2].target = Some(Target::Unit(0));
