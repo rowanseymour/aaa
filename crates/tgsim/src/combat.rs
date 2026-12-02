@@ -651,7 +651,7 @@ impl World {
         self.rng = rng;
         let unit = &mut self.units[u];
         unit.decided = self.ticks;
-        unit.met = None;
+        (unit.met, unit.afresh) = (None, false);
         let Some((t, pick)) = decided else {
             // Ordered alone after a thing it no longer has a weapon for,
             // its order's over.
@@ -697,6 +697,7 @@ impl World {
         if pick.rating == Rating::Wait {
             let most = ticks_in(WAIT_SECONDS);
             self.units[u].busy = self.ticks + self.recharged_in(u, pick.weapon, most);
+            self.units[u].afresh = self.afresh_after_wait(u, pick.weapon);
             return;
         }
         let using = Use {
@@ -704,6 +705,7 @@ impl World {
             target: UseOn::Thing(t),
             at: self.position(t),
         };
+        self.units[u].afresh = self.afresh_after_use(u, pick.weapon, t);
         self.start_use(u, using, hits, launched);
     }
 

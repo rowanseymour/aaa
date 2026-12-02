@@ -466,6 +466,7 @@ impl World {
             busy: 0,
             decided: 0,
             met: None,
+            afresh: false,
             using: None,
             used_till: 0,
             told: false,

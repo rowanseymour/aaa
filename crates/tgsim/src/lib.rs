@@ -839,6 +839,9 @@ pub struct Unit {
     decided: u64,
     /// The enemy it last ran into on its way since then.
     met: Option<Target>,
+    /// Whether it picks its target afresh when it next decides, having
+    /// used or waited on an ability that isn't its best.
+    afresh: bool,
     /// The use it's started, while it turns to the target.
     using: Option<Use>,
     /// The tick the use it last made is over, which it stands still till.
@@ -1888,7 +1891,7 @@ digest!(Leg {
 
 digest!(Unit {
     id, template, organization, position, previous, facing, end_facing, path, from, leg, goal,
-    exact, ways, look, speed, pace, detour, straight, stage, sources, with, judged_with, astray, errand, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, short, busy, decided, met, using, used_till, told,
+    exact, ways, look, speed, pace, detour, straight, stage, sources, with, judged_with, astray, errand, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, short, busy, decided, met, afresh, using, used_till, told,
     turrets, health,
     health_factor,
     fired_ago, target, handed, shelling, shot, shot_at, applied, mended_ago, mended, died, death, dying, stance, stance_due,

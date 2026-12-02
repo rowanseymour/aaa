@@ -293,6 +293,45 @@ impl World {
         best
     }
 
+    /// The most the unit at `u`'s weapon `w` can score, however it rates,
+    /// before any resistance comes into it.
+    fn best_score(&self, u: usize, w: usize) -> f32 {
+        let Some(fighter) = &self.units[u].fighter else {
+            return 0.0;
+        };
+        let choice = &fighter.weapons[w].choice;
+        [Rating::MoveIntoRange, Rating::UseNow, Rating::Wait]
+            .into_iter()
+            .map(|r| {
+                choice.priority * r.of(&choice.weight) + r.of(&choice.bonus) + r.of(&fighter.bonus)
+            })
+            .fold(f32::NEG_INFINITY, f32::max)
+    }
+
+    /// Whether any of the unit at `u`'s weapons it has but `w` can score
+    /// more than `score`.
+    fn bettered(&self, u: usize, w: usize, score: f32) -> bool {
+        let Some(fighter) = &self.units[u].fighter else {
+            return false;
+        };
+        (fighter.weapons.iter().enumerate())
+            .any(|(v, weapon)| v != w && self.has(u, weapon) && self.best_score(u, v) > score)
+    }
+
+    /// Whether the unit at `u`, having started its weapon `w` on `t`, picks
+    /// its target afresh at its next decision: waiting with `w` on `t`
+    /// would score less than another of its weapons can.
+    pub(crate) fn afresh_after_use(&self, u: usize, w: usize, t: Target) -> bool {
+        self.bettered(u, w, self.score(u, w, Rating::Wait, t))
+    }
+
+    /// Whether the unit at `u`, waiting on its weapon `w`, picks its target
+    /// afresh at its next decision: another of its weapons can score more
+    /// than `w` can.
+    pub(crate) fn afresh_after_wait(&self, u: usize, w: usize) -> bool {
+        self.bettered(u, w, self.best_score(u, w))
+    }
+
     /// What `t` adds to its best weapon's score for the unit at `u`: more
     /// while it's attacking that unit or another of its regiment.
     fn attacker_bonus(&self, u: usize, t: Target) -> f32 {
@@ -381,9 +420,10 @@ impl World {
 
     /// What the unit at `u` takes on, and with which weapon. It keeps its
     /// target while its organization's still engaged with it and it has a
-    /// weapon for it, unless it's going after one below the aggressive, or
-    /// an enemy that's hit it, or that it's run into nearer than its
-    /// target, since it last decided rates better; otherwise it picks afresh from the enemies
+    /// weapon for it, unless it's going after one below the aggressive,
+    /// it's just used or waited on a weapon that isn't its best, or an
+    /// enemy that's hit it, or that it's run into nearer than its target,
+    /// since it last decided rates better; otherwise it picks afresh from the enemies
     /// [within its organization's operational range](World::within_operational).
     /// A unit only picks while its organization is engaged and has handed
     /// it a target since it joined the fight, or it's been ordered alone to fight; one
@@ -417,7 +457,9 @@ impl World {
             .target
             .filter(|&t| self.engaged_with(r, t))
             .and_then(|t| Some((t, self.choose(u, &ranges, t, rng)?)));
-        let keeps = kept.filter(|&(t, _)| unit.closing.is_none() || self.tier(u, t) >= 5);
+        let keeps = kept
+            .filter(|&(t, _)| unit.closing.is_none() || self.tier(u, t) >= 5)
+            .filter(|_| !unit.afresh);
         if let Some((t, pick)) = keeps {
             let by = self.struck_by(u);
             let off = |a: Target| distance(unit.position, self.position(a));
@@ -753,6 +795,40 @@ mod tests {
         // Recharging it waits, 1 × 0 + 50.
         let best = w.choose(0, &w.ranges(0), man, &mut 0).unwrap();
         assert_eq!((best.rating, best.score), (Rating::Wait, 50.0));
+    }
+
+    #[test]
+    fn units_look_again_after_using_an_ability_that_isnt_their_best() {
+        // Two unarmed men in the rifle's reach, the one it's on the further.
+        let men = || soldier(Vec::new());
+        let mut w = battle(&[1, 2, 2], vec![banzai(), men(), men()], at_war());
+        for r in &mut w.organizations[1..] {
+            r.formations[0].aggressive = false;
+        }
+        w.units[2].position = [14.0, 20.0];
+        engage(
+            &mut w,
+            0,
+            vec![Piece::Organization(2), Piece::Organization(1)],
+        );
+        w.units[0].target = Some(Target::Unit(2));
+        let mut rifle_only = w.clone();
+        rifle_only.units[0]
+            .fighter
+            .as_mut()
+            .unwrap()
+            .weapons
+            .truncate(1);
+        w.tick();
+        assert_eq!(w.units[0].target, Some(Target::Unit(2)));
+        assert!(w.units[2].health < 100.0);
+        // Waiting on the rifle, 50, scores below the charge's best, 111,
+        // so it looks round again and takes the nearer.
+        run(&mut w, 1.0);
+        assert_eq!(w.units[0].target, Some(Target::Unit(1)));
+        // With the rifle alone it keeps on the one it had.
+        run(&mut rifle_only, 1.0);
+        assert_eq!(rifle_only.units[0].target, Some(Target::Unit(2)));
     }
 
     #[test]
