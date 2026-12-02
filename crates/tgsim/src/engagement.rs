@@ -555,9 +555,7 @@ impl World {
             return;
         }
         if !self.chase(r, enemy, false) && !self.underway(r) {
-            if let Some(guard) = &mut self.organizations[r].guard {
-                guard.unreachable = Some(enemy);
-            }
+            self.found_no_way(r, enemy);
             self.give_up(r);
         }
     }

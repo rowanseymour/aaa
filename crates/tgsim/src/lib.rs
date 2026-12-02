@@ -544,9 +544,9 @@ pub struct Guard {
     /// Where what it guards stood when the post was last worked out.
     from: [f32; 2],
     step: Step,
-    /// An intruder it found no way to, left alone until its next fight or
-    /// its post moves.
-    unreachable: Option<Piece>,
+    /// An intruder it found no way to, and the tick it tries for it again,
+    /// standing meanwhile.
+    unreachable: Option<(Piece, u64)>,
 }
 
 /// How far a guard has got toward its post since it last fought.

@@ -3,7 +3,13 @@
 use tgdata::AirJob;
 
 use crate::bombard::Ended;
-use crate::{Guard, Order, Organization, Piece, Shelled, Step, Target, World, distance, heading};
+use crate::{
+    Guard, Order, Organization, Piece, Shelled, Step, Target, World, distance, heading, ticks_in,
+};
+
+/// Seconds a guard stands before trying again for an intruder it found no
+/// way to.
+const RETRY: f32 = 0.6;
 
 impl World {
     /// Has an organization guard `of` from `post`, leaving any fight it's in
@@ -66,7 +72,8 @@ impl World {
     }
 
     /// Has each organization keeping a guard that isn't engaged go after the
-    /// nearest intruder, or stand while that's one it can't attack, or else
+    /// nearest intruder, or stand while that's one it can't attack or is
+    /// waiting to try for again, or else
     /// go to its post, which follows what it guards; the guard ends once
     /// that's gone.
     pub(crate) fn keep_guard(&mut self) {
@@ -100,10 +107,15 @@ impl World {
                 continue;
             }
             let after = self.going_after(r);
+            let waiting = |e| {
+                guard
+                    .unreachable
+                    .is_some_and(|(u, at)| u == e && self.ticks < at)
+            };
             match self.intruder(r, guard, after, &engaging) {
-                // Refused the attack, it neither passes over it for another
-                // nor goes back to its post.
-                Some(e) if !self.hostile(r, e) || !self.may_target(r, e, None) => {
+                // Refused the attack, or with no way to it, it neither passes
+                // over it for another nor goes back to its post.
+                Some(e) if !self.hostile(r, e) || !self.may_target(r, e, None) || waiting(e) => {
                     self.hold_guard(r, after)
                 }
                 Some(e) if after == Some(e) => {}
@@ -175,6 +187,15 @@ impl World {
             let (here, facing) = (self.standing_point(r), self.organizations[r].facing);
             self.drop_route(r);
             self.send_now(r, here, facing);
+        }
+    }
+
+    /// Has an organization keeping a guard, which found no way to the
+    /// intruder `e`, try for it again in a while.
+    pub(crate) fn found_no_way(&mut self, r: usize, e: Piece) {
+        let again = self.ticks + ticks_in(RETRY);
+        if let Some(guard) = &mut self.organizations[r].guard {
+            guard.unreachable = Some((e, again));
         }
     }
 
@@ -250,12 +271,9 @@ impl World {
         engaging: &[(usize, Piece)],
     ) -> Option<Piece> {
         let of = guard.of?;
-        let fair = |e: Piece| {
-            let there = match e {
-                Piece::Organization(o) => !self.destroyed(o),
-                Piece::Building(b) => self.buildings[b].standing(),
-            };
-            guard.unreachable != Some(e) && there
+        let fair = |e: Piece| match e {
+            Piece::Organization(o) => !self.destroyed(o),
+            Piece::Building(b) => self.buildings[b].standing(),
         };
         let base = self.defending_base(of);
         let mut found: Vec<Piece> = match base {
@@ -534,7 +552,7 @@ mod tests {
     }
 
     #[test]
-    fn guards_leave_intruders_they_cant_get_to_shell() {
+    fn guards_keep_trying_to_shell_intruders_they_cant_get_to() {
         let mut w = escort();
         w.units[0].fighter = Some(soldier(vec![mortar(5.0)]));
         // Unarmed, so it never draws the guard into a fight.
@@ -548,12 +566,34 @@ mod tests {
         w.tick();
         assert!(w.organizations[0].bombard.is_some());
         run(&mut w, 15.0);
-        // It gave up, and stays at its post while the intruder fights on.
-        assert!(w.organizations[2].engaged.contains(&Piece::Organization(1)));
+        let tries = trying(&mut w, 5.0, |w| w.organizations[0].bombard.is_some());
+        assert!(tries >= 3, "{tries}");
+        // Once it's no longer fighting what's guarded, back beside it, on
+        // the side that left it.
+        w.organizations[2].engaged.clear();
+        w.organizations[1].engaged.clear();
+        run(&mut w, 5.0);
         assert_eq!(w.organizations[0].bombard, None);
+        assert!(distance(w.units[0].position, w.centre(1)) < 2.0 + ARRIVAL_REACH);
         assert!(w.organizations[0].guarding());
-        run(&mut w, 3.0);
-        assert!(w.organizations[0].guarding());
+    }
+
+    /// Runs `w` for `seconds` with the guard of [`escort`] kept where it
+    /// stands and off its post, and returns how often it set out after its
+    /// intruder afresh, as `after` has it.
+    fn trying(w: &mut World, seconds: f32, after: fn(&World) -> bool) -> usize {
+        let at = w.units[0].position;
+        let mut tries = 0;
+        let mut was = after(w);
+        for _ in 0..(seconds / crate::TICK) as usize {
+            w.tick();
+            let now = after(w);
+            tries += usize::from(now && !was);
+            was = now;
+            assert!(within(w.units[0].position, at, 0.5), "{at:?}");
+            assert!(!w.organizations[0].guarding());
+        }
+        tries
     }
 
     #[test]
@@ -614,8 +654,10 @@ mod tests {
     }
 
     #[test]
-    fn guards_leave_intruders_they_cant_reach_and_keep_their_post() {
+    fn guards_keep_trying_for_intruders_they_cant_reach() {
         let mut w = escort();
+        // Unarmed, so it never draws the guard into a fight.
+        w.units[2].fighter = Some(soldier(Vec::new()));
         run(&mut w, 5.0);
         for x in 0..40 {
             w.pathing.set_blocked(Tile::new(x, 12));
@@ -626,14 +668,17 @@ mod tests {
             w.organizations[0].order,
             Order::Pursue(Piece::Organization(2))
         );
-        // As far as it can get by 3s, then back, each move planned at the
-        // next look.
-        run(&mut w, 6.5);
-        assert_eq!(w.organizations[0].order, Order::Move);
-        assert!(w.organizations[2].engaged.contains(&Piece::Organization(1)));
-        // Back beside it, on the side that left it.
-        run(&mut w, 5.0);
-        assert!(w.organizations[2].engaged.contains(&Piece::Organization(1)));
+        // As far as it can get by 3s, where it stays, trying again about
+        // every 0.6s rather than going back to its post.
+        run(&mut w, 4.0);
+        let pursuing =
+            |w: &World| w.organizations[0].order == Order::Pursue(Piece::Organization(2));
+        let tries = trying(&mut w, 5.0, pursuing);
+        assert!((5..=9).contains(&tries), "{tries}");
+        assert!(w.units[0].position[1] > 22.0);
+        // Once it's no longer fighting what's guarded, back to the post.
+        w.organizations[2].engaged.clear();
+        run(&mut w, 6.0);
         assert_eq!(w.organizations[0].order, Order::Move);
         assert!(distance(w.units[0].position, w.centre(1)) < 2.0 + ARRIVAL_REACH);
         assert!(w.organizations[0].guarding());
