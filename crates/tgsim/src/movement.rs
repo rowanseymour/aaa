@@ -460,7 +460,7 @@ impl World {
             if !beat && organization.checked_as == Some(doing) {
                 continue;
             }
-            let targeted = organization.engaged.is_empty() && self.engagers(r).next().is_some();
+            let targeted = organization.engaged.is_empty() && self.engaged_by_enemy(r);
             let organization = &mut self.organizations[r];
             (organization.targeted, organization.checked_as) = (targeted, Some(doing));
         }
@@ -2805,6 +2805,23 @@ mod tests {
         w.tick();
         assert_eq!(w.regiment_speed(0), 2.0);
         run(&mut w, 1.0);
+        assert!((w.regiment_speed(0) - 1.8).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_regiment_a_building_fires_on_is_targeted_and_in_a_fight() {
+        let mut pillbox = building(20, 2, [16.0, 10.0]);
+        pillbox.fighter.weapons = vec![rifle(12.0, 1.0)];
+        let mut w = with_buildings(
+            battle(&[1], vec![soldier(Vec::new())], at_war()),
+            &[pillbox],
+        );
+        (w.rules.combat_effects).insert(tgdata::TARGETED.into(), speeding(-0.1));
+        assert!(!w.fighting(0));
+        w.buildings[0].aimed = vec![Some(crate::Target::Unit(0))];
+        assert!(w.fighting(0));
+        run(&mut w, 1.0);
+        assert_eq!(w.fight_state(0), Some(tgdata::TARGETED));
         assert!((w.regiment_speed(0) - 1.8).abs() < 1e-5);
     }
 

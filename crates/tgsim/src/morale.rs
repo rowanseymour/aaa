@@ -253,9 +253,10 @@ impl World {
         self.morale_effects(r).any(|e| e.berserk)
     }
 
-    /// Whether an enemy organization is engaging the one at `r`.
+    /// Whether an enemy organization, or a building firing on it, is
+    /// engaging the one at `r`.
     pub(crate) fn engaged_by_enemy(&self, r: usize) -> bool {
-        self.engagers(r).next().is_some()
+        self.engagers(r).next().is_some() || self.building_engaging(r)
     }
 
     /// The enemy organizations engaging the one at `r`.

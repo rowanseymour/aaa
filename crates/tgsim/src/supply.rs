@@ -416,15 +416,19 @@ impl World {
         let them = Piece::Organization(r);
         (0..self.organizations.len())
             .any(|e| self.organizations[e].engaged.contains(&them) && !self.destroyed(e))
-            || (self.buildings.iter()).any(|b| {
-                // A building counts only while one of its weapons has one
-                // of them as its target, not for having noticed them. One
-                // that defends itself fires on while disabled.
-                let aimed = (b.aimed.iter().flatten())
-                    .any(|&t| matches!(t, Target::Unit(u) if self.units[u].organization == r));
-                let firing = b.standing() || b.fighter.notice.is_some() && !b.gone();
-                firing && aimed
-            })
+            || self.building_engaging(r)
+    }
+
+    /// Whether a building is firing on the organization at `r`: one of
+    /// its weapons has one of them as its target, not merely noticed. One
+    /// that defends itself fires on while disabled.
+    pub(crate) fn building_engaging(&self, r: usize) -> bool {
+        (self.buildings.iter()).any(|b| {
+            let aimed = (b.aimed.iter().flatten())
+                .any(|&t| matches!(t, Target::Unit(u) if self.units[u].organization == r));
+            let firing = b.standing() || b.fighter.notice.is_some() && !b.gone();
+            firing && aimed
+        })
     }
 
     /// Whether a shot `s` fires with `weapon` is bombardment. For what
