@@ -82,7 +82,7 @@ impl World {
     /// Whether the organization at `r` takes on enemies that come within
     /// its control range or that it runs into, not only what fires on it:
     /// never while routing; always while reforming, Exhausted, attacking,
-    /// engaged, bombarding or guarding; never while building or repairing; else as
+    /// chasing, engaged, bombarding or guarding; never while building or repairing; else as
     /// its formation is.
     pub fn aggressive(&self, r: usize) -> bool {
         let organization = &self.organizations[r];
@@ -91,10 +91,11 @@ impl World {
             Mind::Reforming { .. } | Mind::Exhausted => return true,
             Mind::Steady => {}
         }
-        // A move onto an enemy is an attack approached as a move.
+        // A move onto an enemy is an attack approached as a move, but
+        // chasing is chasing however it came about.
         let attacking = match organization.order {
             Order::Attack => true,
-            Order::Pursue(_) => !organization.onto_enemy,
+            Order::Pursue(_) => !organization.onto_enemy || organization.chasing(),
             _ => false,
         };
         if attacking
@@ -1151,6 +1152,21 @@ mod tests {
         w.apply(1, onto(Piece::Building(0))).unwrap();
         assert_eq!(w.organizations[0].order, Order::Move);
         assert_eq!(w.organizations[0].follow, Some(Piece::Building(0)));
+    }
+
+    #[test]
+    fn a_chase_from_a_move_onto_an_enemy_is_aggressive() {
+        let mut w = skirmish();
+        w.units[1].fighter = Some(soldier(Vec::new()));
+        let onto = Command::MoveOnto {
+            organization: 0,
+            piece: Piece::Organization(1),
+        };
+        w.apply(1, onto).unwrap();
+        assert!(!w.aggressive(0));
+        w.organizations[0].chased = Some(1);
+        assert!(w.organizations[0].chasing());
+        assert!(w.aggressive(0));
     }
 
     #[test]
