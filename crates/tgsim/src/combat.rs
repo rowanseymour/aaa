@@ -1383,8 +1383,10 @@ impl World {
 
     /// Sets off the on-death ability of each unit whose death has just
     /// played, as its remains' time starts. One that came down dead
-    /// before that had a start as it landed too, and its remains start
-    /// over from this one.
+    /// under his parachute before that had a start as he landed too, even
+    /// on this very tick, and his remains start over from this one. An
+    /// aircraft's goes off only as it hits the ground, whatever death the
+    /// data gave it.
     pub(crate) fn set_off_played_deaths(&mut self) {
         let ticks = self.ticks;
         for u in 0..self.units.len() {
@@ -1392,7 +1394,7 @@ impl World {
             let played = unit
                 .died
                 .is_some_and(|d| unit.dying > 0 && d + unit.dying == ticks);
-            if played && !unit.aloft {
+            if played && !unit.aloft && self.crashed(u).is_none() {
                 self.set_off_death(Target::Unit(u));
             }
         }
