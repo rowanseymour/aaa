@@ -136,27 +136,23 @@ impl World {
     }
 
     /// The unit at `u`'s weapons it can shell `aimed` with, by index, and
-    /// whether each is in reach of it: edge to edge, within its range. A
+    /// whether each is in reach of it: centre to centre, within its range.
+    /// The shot's own edge-to-edge test then always passes, the gap between
+    /// two shapes being never more than between their centres. A
     /// regiment's in reach where its own position is, or what's aimed at.
     fn shelling_weapons(&self, u: usize, aimed: Aimed, b: Bombardment) -> Vec<(usize, bool)> {
         let Some(fighter) = &self.units[u].fighter else {
             return Vec::new();
         };
         let ranges = self.ranges(u);
-        let mut gap = match aimed {
-            Aimed::Thing(t) => self.gap(Target::Unit(u), t),
-            Aimed::Ground(at) => self.gap_to_spot(Target::Unit(u), at),
-        };
+        let from = self.units[u].position;
+        let mut apart = distance(from, self.aimed_point(aimed));
         if let Shelled::Thing(Piece::Organization(e)) = b.target {
-            // `None` is on top of it, so nearer than any gap.
-            let at = self.organizations[e].banner.at;
-            gap = gap
-                .zip(self.gap_to_spot(Target::Unit(u), at))
-                .map(|(a, g)| a.min(g));
+            apart = apart.min(distance(from, self.organizations[e].banner.at));
         }
         (fighter.weapons.iter().enumerate())
             .filter(|(_, w)| self.shells_with(u, w) && self.bears(u, w, aimed))
-            .map(|(w, _)| (w, gap.is_none_or(|g| g <= ranges[w])))
+            .map(|(w, _)| (w, apart <= ranges[w]))
             .collect()
     }
 
@@ -858,15 +854,21 @@ mod tests {
     }
 
     #[test]
-    fn reach_is_edge_to_edge() {
-        // 25 between middles, 21 between edges, so in reach only by its edge.
+    fn reach_is_centre_to_centre_whatever_the_shapes() {
+        // 25 between middles, 21 between edges, so out of reach.
         let mut w = shelling(vec![mortar(22.0)]);
-        w.units[0].speed_max = 0.0;
-        assert!(!w.could_bombard(0, ENEMY));
         for u in [0, 1] {
             w.units[u].fighter.as_mut().unwrap().target = tgdata::Shape::Circle { radius: 2.0 };
         }
-        assert!(w.could_bombard(0, ENEMY));
+        w.units[0].speed_max = 0.0;
+        assert!(!w.could_bombard(0, ENEMY));
+        // One that can move drives in till its middle is in reach.
+        w.units[0].speed_max = 2.0;
+        w.organizations[0].control_range = 4.0;
+        w.apply(1, bombard(ENEMY)).unwrap();
+        run_until(&mut w, 10.0, |w| w.units[0].shot.is_some());
+        let apart = distance(w.units[0].position, w.units[1].position);
+        assert!((21.0..=22.0).contains(&apart), "{apart}");
     }
 
     #[test]
