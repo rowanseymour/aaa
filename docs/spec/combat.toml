@@ -975,7 +975,7 @@ text = '''A destructible unit or building dies at health 0 or below; one that is
 [[topic.rule]]
 id = "death-ability-and-remains"
 tags = ["code"]
-text = '''On death it fires its on-death ability, and its remains stay on the map for a while, rotting for `rot_time` and then sinking for `sink_time` (seconds, from its `[BodyComponent]`), before they are taken off. The ability goes off as the remains' time starts (below): for a unit with a death animation, as the animation ends, not as it's killed.'''
+text = '''On death it fires its on-death ability, and its remains stay on the map for a while, rotting for `rot_time` and then sinking for `sink_time` (seconds, from its `[BodyComponent]`), before they are taken off. The ability goes off as the remains' time starts (below): for a unit with a death animation, as the animation ends, not as it's killed. It goes off once, except for a man killed under his parachute ([paratrooper-death-animation](#paratrooper-death-animation)): an aircraft has no death animation and fires it only on impact ([Dying in the air](#dying-in-the-air)), and any other unit dies on the ground and fires it as its animation ends.'''
 
 [[topic.rule]]
 id = "remains-timer-start"
@@ -1108,7 +1108,7 @@ A paratrooper (or any unit with a character) killed while still falling under it
 [[topic.rule]]
 id = "paratrooper-death-animation"
 tags = ["code", "data"]
-text = '''Its death animation starts at once, in the air, chosen from the falling stance's set (Death animations, above): AA's paratroopers' falling set has two `die` animations for any damage, both leaving `length` unset, so 1 second. It's played on the falling model (`AspectFalling`, the figure under the parachute) and holds its last pose when it ends. Its remains' time starts when the animation ends, usually still in the air, and starts over from the beginning when it lands. So it's at least `rot_time` + `sink_time` from touchdown before it's taken off; it could only go in the air if those were shorter than the rest of its fall, which AA's infantry (5 + 3) never are. Its on-death ability, if it had one, fires at each of those two starts, in whichever order they come: one whose animation ends after he has landed fires it on landing and again, on the ground, as the animation ends, and his remains' time starts over from that second one. AA's infantry have none.'''
+text = '''Its death animation starts at once, in the air, chosen from the falling stance's set (Death animations, above): AA's paratroopers' falling set has two `die` animations for any damage, both leaving `length` unset, so 1 second. It's played on the falling model (`AspectFalling`, the figure under the parachute) and holds its last pose when it ends. Its remains' time starts when the animation ends, usually still in the air, and starts over from the beginning when it lands. So it's at least `rot_time` + `sink_time` from touchdown before it's taken off; it could only go in the air if those were shorter than the rest of its fall, which AA's infantry (5 + 3) never are. Its on-death ability, if it had one, fires at each of those two starts, in whichever order they come, and twice even when he lands on the very step his animation ends: one whose animation ends after he has landed fires it on landing and again, on the ground, as the animation ends, and his remains' time starts over from that second one. AA's infantry have none.'''
 
 [[topic.rule]]
 id = "paratrooper-lands-dead"
@@ -1231,10 +1231,11 @@ text = '''Run (retreat) ends every engagement and starts none until the regiment
 id = "move-out-of-fight"
 tags = ["code"]
 text = '''
-A Move given while the regiment is engaged ends the engagement at once and the regiment sets off. Nothing shields it on the way: what starts an engagement ([engagement-triggers](#engagement-triggers)) applies while it moves, the enemy it has just left included.
+A Move, a Stop, an attack order (on a thing or on the ground) or a bombard order given while the regiment is engaged ends the engagement at once, even one naming the very enemy it was fighting; the regiment then carries out the new order. Nothing looks again at enemies already in its zone: what starts an engagement ([engagement-triggers](#engagement-triggers)) applies afresh, the enemy it has just left included.
 - That enemy draws it straight back in if it hits the regiment from within `operational_range`, whatever the regiment's formation.
-- If the regiment's formation is aggressive, it's also drawn back when that enemy comes into its control zone again, within `operational_range`: when the enemy steps onto another tile inside the zone, or when the zone, moving with the regiment, comes to cover a tile the enemy stands on ([objects](objects.toml#entering-zone)). An enemy standing still on tiles the zone covered all along brings nothing. In column, only hits draw it back.
-- Once that fight is over the move goes on. Run is the order that leaves without being drawn back ([run-ends-engagement](#run-ends-engagement)).
+- If the regiment is aggressive, it's also drawn back when that enemy comes into its control zone again, within `operational_range`: when the enemy steps onto another tile inside the zone, or when the zone, moving with the regiment, comes to cover a tile the enemy stands on ([objects](objects.toml#entering-zone)). An enemy standing still on tiles the zone covered all along brings nothing, so a regiment told to Stop, which doesn't move, is drawn back only by a hit or by that enemy moving. A Move and a Stop keep the formation's aggressiveness (in column, only hits draw it back); an attack or bombard order makes it aggressive ([formation-aggressiveness](#formation-aggressiveness), [bombarding-state](#bombarding-state)), and the attack order's own target draws it in whatever its formation.
+- An attack on a thing also engages its target once it's within the order's reach ([attack-thing](#attack-thing)), so an attack on the enemy it was fighting, close by, engages it again as soon as the order is carried out.
+- Once a new fight is over the order goes on. Run is the order that leaves without being drawn back ([run-ends-engagement](#run-ends-engagement)).
 '''
 
 [[topic.rule]]
@@ -1511,7 +1512,7 @@ text = '''On a place, it doesn't end by itself while any of its units can still 
 [[topic.rule]]
 id = "bombard-no-path"
 tags = ["code"]
-text = '''It also ends, without a message, when the regiment can't find a way while moving towards the target, which it judges as any regiment's move does ([movement](movement.toml#moves-that-cant-be-made)): at once when there's no route, or, when its route only brings it short, from its third try once 5 seconds have passed since it set off. It's over for good: nothing tries again. So a regiment with no unit in reach, a regiment of one unit included, gives the order up this way; the unit's once-a-second retry ([bombard-drive-to-reach](#bombard-drive-to-reach)) comes into play only for a unit driving on its own while another of its regiment already has the target in reach.'''
+text = '''It also ends, without a message, when the regiment can't find a way while moving towards the target, which it judges as any regiment's move does ([movement](movement.toml#moves-that-cant-be-made)): at once when there's no route, or, when its route only brings it short, from its third try in a row once 5 seconds have passed since it set off. When it follows a target that moves, each time it re-aims at the target's new position (the drift test of [attack-thing](#attack-thing)) the count of tries starts over, but the 5 seconds don't: they run from when it last set off, at the order or when it moves on again after its units have stopped to fire. It's over for good: nothing tries again. So a regiment with no unit in reach, a regiment of one unit included, gives the order up this way; the unit's once-a-second retry ([bombard-drive-to-reach](#bombard-drive-to-reach)) comes into play only for a unit driving on its own while another of its regiment already has the target in reach.'''
 
 [[topic.rule]]
 id = "after-bombard"

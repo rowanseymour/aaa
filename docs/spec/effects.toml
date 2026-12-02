@@ -483,6 +483,15 @@ id = "sound-out-of-earshot"
 tags = ["code", "data"]
 text = '''Whether a placed sound is heard at all is decided once, as it starts: if the camera is then at or beyond the entry's second `range` distance from its spot (straight-line distance, height included), the sound is dropped. It never plays, so the camera coming within range later, while it would still have been playing, brings nothing, and it never counts towards its entry's `simultaneous_limit` ([sounds](sounds.toml#simultaneous-limit-any)): distance is tested before the limit. An entry with `GLOBAL` in its `world_flags` skips the test; no shipped entry sets it.'''
 
+[[topic.rule]]
+id = "sound-listener"
+tags = ["code", "data"]
+text = '''
+Where "the camera" is for sounds, both for dropping one out of earshot and for its falloff (the same straight-line distance drives both):
+- The listener is the point on the ground the camera looks at, raised by `AudioMicrophoneHeight` (`UVars.tgi`, 5), not the camera's eye up in the air. So zooming in or out, or tilting, changes nothing; only moving where the camera looks does. It faces the way the camera looks, levelled.
+- The sound's spot is where [sound-position](#sound-position) puts it, height included: a thing's own position, so a sound from a plane in flight is up at the plane, and one from a unit on the ground is at the ground under it.
+'''
+
 [[topic]]
 title = "Weather"
 intro = '''A map has at most one weather at a time, a `[Weather]` entry of `Weather/*.tgi` (`Templates/template_weather.tgi` documents the fields): AA's are `rain_light`, `rain_heavy`, `snow_light` and `snow_heavy`. It's only something to see.'''

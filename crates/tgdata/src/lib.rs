@@ -2177,6 +2177,15 @@ mod tests {
     }
 
     #[test]
+    fn settings_read_how_high_sounds_are_heard_from() {
+        let parsed = tgi::parse("[UVars]\n{\n\tfloat AudioMicrophoneHeight = 5\n}\n");
+        let templates = tgi::Templates::new([&parsed.root]);
+        let block = parsed.root.blocks_of("UVars").next().unwrap();
+        let uvars: defs::UVars = templates.deserialize(block).unwrap();
+        assert_eq!(uvars.audio_microphone_height, Some(5.0));
+    }
+
+    #[test]
     fn settings_read_how_dark_night_is() {
         let parsed = tgi::parse("[SVars]\n{\n\tSunNightThreshold = 1.6\n}\n");
         let templates = tgi::Templates::new([&parsed.root]);

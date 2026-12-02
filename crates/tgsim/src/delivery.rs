@@ -1191,6 +1191,37 @@ mod tests {
     }
 
     #[test]
+    fn a_plane_whose_death_outlasts_its_fall_sets_off_its_on_death_ability_only_as_it_hits() {
+        // `combat#death-ability-and-remains`
+        let mut w = airfield_with_plane();
+        w.apply(1, deliver([40.0, 20.0])).unwrap();
+        while w.deliveries.is_empty() || w.deliveries[0].ramp.speed() < 6.0 {
+            w.tick();
+        }
+        let u = w.deliveries[0].plane.expect("a plane");
+        let enemy = w
+            .raise(&Id::from("truck"), 2, [1.0, 1.0], [0.0, 1.0])
+            .unwrap();
+        let enemy = w.organizations[enemy].units[0];
+        w.units[enemy].health = 1000.0;
+        let kill = crate::combat::Hit::strike(crate::Target::Unit(u), 1000.0, 2, None);
+        w.land(kill);
+        let died = w.units[u].died.expect("dead");
+        // A death the data gave it, longer than its fall.
+        w.units[u].dying = ticks_in(10.0);
+        while w.deliveries[0].down.is_none() {
+            w.units[enemy].position = w.deliveries[0].position;
+            w.tick();
+        }
+        assert!(w.ticks < died + w.units[u].dying);
+        assert_eq!(w.units[enemy].health, 850.0);
+        while w.ticks <= died + w.units[u].dying {
+            w.tick();
+        }
+        assert_eq!(w.units[enemy].health, 850.0);
+    }
+
+    #[test]
     fn only_what_can_hit_air_engages_and_shoots_at_a_plane_flying_over() {
         let mut w = airfield_with_plane();
         // Gunners of player 2's beside its way in, one with a rifle that
@@ -1379,6 +1410,27 @@ mod tests {
         assert_eq!(w.units[enemy].health, 80.0);
         let rot = ticks_in(5.0);
         assert_eq!(w.unit_remains(man).expect("down").sinking, played + rot);
+    }
+
+    #[test]
+    fn a_man_down_on_the_tick_his_death_ends_sets_off_his_on_death_ability_twice() {
+        // `combat#paratrooper-death-animation`
+        let length = 60.0;
+        let landed = {
+            let (mut w, man, ..) = killed_coming_down_with_a_blast(length);
+            while w.units[man].descent.is_some() {
+                w.tick();
+            }
+            w.units[man].landed.expect("landed")
+        };
+        let (mut w, man, enemy, died) = killed_coming_down_with_a_blast(length);
+        w.units[man].dying = landed - died;
+        while w.units[man].descent.is_some() {
+            assert_eq!(w.units[enemy].health, 100.0);
+            w.tick();
+        }
+        assert_eq!(w.units[man].landed, Some(landed));
+        assert_eq!(w.units[enemy].health, 80.0);
     }
 
     #[test]

@@ -583,17 +583,19 @@ pub(crate) fn show_units(
             let weapon = unit
                 .shot
                 .and_then(|(_, w)| unit.fighter.as_ref()?.weapons.get(w));
-            let to = sim.0.shots_at(tgsim::Target::Unit(view.unit));
+            let ground = &loaded.map.ground;
+            let to = (unit.shot_at).map(|a| sound::Spot::aimed(&sim.0, ground, a));
             if let (Some(w), Some(to), true) = (weapon, to, seen) {
                 sounds.shot(&time, &w.sounds, unit.position, to, owner);
                 // A projectile's play as it lands.
                 if w.flight.is_none() {
                     let (applied, aimed) = (&unit.applied, unit.shot_at);
-                    let from = unit.position;
+                    let from = unit.position.into();
                     effects::per_target_sounds(
                         &mut sounds,
                         &time,
                         &sim.0,
+                        ground,
                         w,
                         applied,
                         aimed,
@@ -615,16 +617,18 @@ pub(crate) fn show_units(
         if let Some(d) = defender.filter(|d| d.shot != view.defended) {
             view.defended = d.shot;
             let weapon = (d.shot).and_then(|(_, w)| unit.fighter.as_ref()?.weapons.get(w));
-            let to = sim.0.defender_shots_at(view.unit);
+            let ground = &loaded.map.ground;
+            let to = (d.shot_at).map(|a| sound::Spot::aimed(&sim.0, ground, a));
             if let (Some(w), Some(to), true) = (weapon, to, seen) {
                 sounds.shot(&time, &w.sounds, unit.position, to, owner);
                 // A projectile's play as it lands.
                 if w.flight.is_none() {
-                    let from = unit.position;
+                    let from = unit.position.into();
                     effects::per_target_sounds(
                         &mut sounds,
                         &time,
                         &sim.0,
+                        ground,
                         w,
                         &d.applied,
                         d.shot_at,
@@ -646,7 +650,7 @@ pub(crate) fn show_units(
                 .mended
                 .and_then(|(_, i)| unit.fighter.as_ref()?.repairs.get(i));
             if let (Some(r), Some(target), true) = (repair, unit.target, seen) {
-                let to = sim.0.position(target);
+                let to = sound::Spot::of(&sim.0, &loaded.map.ground, target);
                 sounds.shot(&time, &r.sounds, unit.position, to, owner);
             }
             if let (Some(p), Some(ids)) = (
@@ -901,7 +905,8 @@ pub(crate) fn show_buildings(
             let weapon = building
                 .shot
                 .and_then(|(_, w)| building.fighter.weapons.get(w));
-            let to = sim.0.shots_at(tgsim::Target::Building(view.building));
+            let ground = &loaded.map.ground;
+            let to = (building.shot_at).map(|a| sound::Spot::aimed(&sim.0, ground, a));
             if let (Some(w), Some(to)) = (weapon, to) {
                 let (from, owner) = (building.position, building.owner);
                 sounds.shot(&time, &w.sounds, from, to, owner);
@@ -912,10 +917,11 @@ pub(crate) fn show_buildings(
                         &mut sounds,
                         &time,
                         &sim.0,
+                        ground,
                         w,
                         applied,
                         aimed,
-                        from,
+                        from.into(),
                         owner,
                     );
                 }
