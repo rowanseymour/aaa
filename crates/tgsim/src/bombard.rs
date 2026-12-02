@@ -535,8 +535,14 @@ impl World {
         let off = squared_distance(headed, there);
         let drifted = off > PURSUIT_DRIFT * squared_distance(self.centre(r), there);
         if !b.moving || drifted {
+            // A re-aim tries afresh, but the time it has before it may give
+            // up runs from when it last set off.
+            let set_off = self.organizations[r].sent;
             self.set_bombard_moving(r, true);
             self.send_along(r, there);
+            if b.moving {
+                self.organizations[r].sent = set_off;
+            }
         }
     }
 
@@ -1137,6 +1143,33 @@ mod tests {
         let at = w.units[0].position;
         run(&mut w, 3.0);
         assert!(near(w.units[0].position, at));
+    }
+
+    #[test]
+    fn a_regiment_re_aimed_tries_afresh_but_its_time_runs_from_setting_off() {
+        // Closed in where it stands, so it tries again and again, and given
+        // longer than its tries take before it may give up.
+        let mut w = shelling(vec![mortar(10.0)]);
+        for x in 3..=7 {
+            for y in 3..=7 {
+                if (x, y) != (5, 5) {
+                    w.pathing.set_blocked(tgmap::Tile::new(x, y));
+                }
+            }
+        }
+        w.rules.move_fail_seconds = 10.0;
+        w.organizations[0].control_range = 4.0;
+        w.apply(1, bombard(ENEMY)).unwrap();
+        run(&mut w, 6.0);
+        assert!(w.organizations[0].tries >= 3);
+        // Off to the side, far enough for it to turn after it.
+        w.units[1].position = [25.0, 35.0];
+        put_organization(&mut w, 1, [25.0, 35.0]);
+        run(&mut w, 4.5);
+        // Past its time, but it's not tried three times since.
+        assert!(w.organizations[0].bombard.is_some_and(|b| b.moving));
+        run(&mut w, 3.0);
+        assert!(w.organizations[0].bombard.is_none());
     }
 
     #[test]
