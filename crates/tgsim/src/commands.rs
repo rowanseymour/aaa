@@ -807,13 +807,12 @@ impl World {
         facing: Option<[f32; 2]>,
     ) -> Result<(), Refused> {
         self.may_post(player, organization)?;
-        let kept = self.organizations[organization].guard;
+        let r = &self.organizations[organization];
+        let kept = r.guard.filter(|_| r.engaged.is_empty());
         if kept.is_some_and(|g| g.of.is_none() && g.post == target && facing.is_none()) {
             return Ok(());
         }
-        let from = self.organizations[organization].position;
-        let facing = facing.and_then(normalised).or(heading(from, target));
-        self.post(organization, None, target, facing);
+        self.post(organization, None, target, facing.and_then(normalised));
         Ok(())
     }
 
@@ -844,7 +843,8 @@ impl World {
     ) -> Result<(), Refused> {
         self.may_post(player, organization)?;
         self.may_guard(player, organization, piece)?;
-        if self.organizations[organization].guard.and_then(|g| g.of) == Some(piece) {
+        let r = &self.organizations[organization];
+        if r.engaged.is_empty() && r.guard.and_then(|g| g.of) == Some(piece) {
             return Ok(());
         }
         let (post, facing) = self.beside(organization, piece);

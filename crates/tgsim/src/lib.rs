@@ -529,8 +529,9 @@ pub struct Guard {
     pub of: Option<Piece>,
     /// Where it rests: the place, or a point beside what it guards.
     pub post: [f32; 2],
-    /// The way it faces there: away from what it guards.
-    pub facing: [f32; 2],
+    /// The way it turns to there: away from what it guards, or as
+    /// ordered; without one it faces the way it got there, as after a move.
+    pub facing: Option<[f32; 2]>,
     /// Where what it guards stood when the post was last worked out.
     from: [f32; 2],
     step: Step,

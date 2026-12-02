@@ -6,8 +6,8 @@ use crate::bombard::Ended;
 use crate::{Guard, Order, Organization, Piece, Shelled, Step, Target, World, distance, heading};
 
 impl World {
-    /// Has an organization guard `of` from `post`, setting off there unless
-    /// it's engaged.
+    /// Has an organization guard `of` from `post`, leaving any fight it's in
+    /// to set off there.
     pub(crate) fn post(
         &mut self,
         organization: usize,
@@ -17,8 +17,8 @@ impl World {
     ) {
         let from = of.map_or(post, |of| self.middle(of));
         let r = &mut self.organizations[organization];
-        let facing = facing.unwrap_or(r.facing);
         r.take_order(Order::Move);
+        r.engaged.clear();
         r.guard = Some(Guard {
             of,
             post,
@@ -27,11 +27,7 @@ impl World {
             step: Step::Unsent,
             unreachable: None,
         });
-        match r.engaged.is_empty() {
-            true => self.go_to_post(organization),
-            // Where it's headed once done, as for a move.
-            false => r.resume = Some((post, facing)),
-        }
+        self.go_to_post(organization);
     }
 
     /// The post of an organization guarding `piece`, and the way it faces
@@ -210,14 +206,17 @@ impl World {
                 if guard.step != Step::Unsent && post != guard.post {
                     (guard.step, guard.unreachable) = (Step::Unsent, None);
                 }
-                (guard.post, guard.facing, guard.from) = (post, facing, there);
+                (guard.post, guard.facing, guard.from) = (post, Some(facing), there);
             }
         }
         let before = self.organizations[r].current_formation();
         if guard.step == Step::Unsent {
             guard.step = Step::Sent;
             self.organizations[r].guard = Some(guard);
-            self.send(r, guard.post, guard.facing);
+            match guard.facing {
+                Some(facing) => self.send(r, guard.post, facing),
+                None => self.send_along(r, guard.post),
+            }
             return;
         }
         if guard.step == Step::Sent && !underway {
@@ -333,10 +332,78 @@ mod tests {
             facing,
         };
         w.apply(1, guard(Some([-3.0, 0.0]))).unwrap();
-        assert_eq!(w.organizations[0].guard.unwrap().facing, [-1.0, 0.0]);
+        assert_eq!(w.organizations[0].guard.unwrap().facing, Some([-1.0, 0.0]));
         // Given the same post again, it turns to the new facing.
         w.apply(1, guard(Some([0.0, 2.0]))).unwrap();
-        assert_eq!(w.organizations[0].guard.unwrap().facing, [0.0, 1.0]);
+        assert_eq!(w.organizations[0].guard.unwrap().facing, Some([0.0, 1.0]));
+    }
+
+    #[test]
+    fn a_guard_given_without_a_facing_ends_facing_as_a_move_would() {
+        // A wall from y 20 to 22 the route bends round at its east end.
+        let facing_after = |command: fn([f32; 2]) -> Command| {
+            let mut w = battle(&[1], vec![soldier(Vec::new())], at_war());
+            for x in 0..15 {
+                w.pathing.set_blocked(Tile::new(x, 10));
+            }
+            w.apply(1, command([10.0, 30.0])).unwrap();
+            run(&mut w, 30.0);
+            assert!(within(w.units[0].position, [10.0, 30.0], ARRIVAL_REACH));
+            w.units[0].facing
+        };
+        let guarded = facing_after(|to| Command::Guard {
+            organization: 0,
+            to,
+            facing: None,
+        });
+        let moved = facing_after(|to| Command::Move {
+            organization: 0,
+            to,
+            facing: None,
+        });
+        assert!(near(guarded, moved), "{guarded:?} {moved:?}");
+        // Not the straight line from where it set off.
+        assert!(!near(guarded, [0.0, 1.0]));
+    }
+
+    #[test]
+    fn guard_orders_given_mid_fight_leave_it_for_the_post() {
+        let mut w = skirmish();
+        w.units[1].fighter = Some(soldier(Vec::new()));
+        let guard = |to| Command::Guard {
+            organization: 0,
+            to,
+            facing: None,
+        };
+        w.apply(1, guard([10.0, 12.0])).unwrap();
+        run(&mut w, 1.5);
+        assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
+        // The same order again is taken afresh.
+        w.apply(1, guard([10.0, 12.0])).unwrap();
+        assert!(w.organizations[0].engaged.is_empty());
+        assert_eq!(w.organizations[0].guard.unwrap().post, [10.0, 12.0]);
+        run(&mut w, 1.0);
+        assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
+        // Another post, it sets off for at once.
+        w.apply(1, guard([4.0, 4.0])).unwrap();
+        assert!(w.organizations[0].engaged.is_empty());
+        run(&mut w, 2.0);
+        assert!(w.organizations[0].engaged.is_empty());
+        assert!(w.units[0].position[1] < 11.5);
+    }
+
+    #[test]
+    fn guard_orders_on_a_thing_given_mid_fight_leave_it_for_the_post() {
+        let mut w = escort();
+        run(&mut w, 5.0);
+        engage(&mut w, 0, vec![Piece::Organization(2)]);
+        let guard = Command::GuardPiece {
+            organization: 0,
+            piece: Piece::Organization(1),
+        };
+        w.apply(1, guard).unwrap();
+        assert!(w.organizations[0].engaged.is_empty());
+        assert!(w.organizations[0].guard.is_some());
     }
 
     #[test]
