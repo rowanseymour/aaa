@@ -620,6 +620,15 @@ pub(crate) fn show_units(
             view.conform,
             view.footing,
         );
+        // Shot down from the air, it lies as it hit: its taxi height over
+        // the ground, under any water, and nosed down as it dived.
+        if let Some((taxi, dive)) = sim.0.crashed(view.unit) {
+            let ground = &loaded.map.ground;
+            let at = unit.drawn_at(t);
+            let (over, turned) = pose(ground, at, unit.facing, None, Footing::Ground);
+            transform.translation = over + Vec3::Y * taxi;
+            transform.rotation = crate::deliveries::nose_down(unit.facing, dive) * turned;
+        }
         transform.translation.y -= view.depth * sunk.unwrap_or(1.0);
         if unit.alive() && unit.moving() != view.moving {
             view.moving = unit.moving();

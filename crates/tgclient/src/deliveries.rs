@@ -261,7 +261,7 @@ pub fn show(
 /// `dive`, how far it sinks for each unit it goes along the ground:
 /// turning the way it's heading back about this axis takes it down towards
 /// the ground.
-fn nose_down(facing: [f32; 2], dive: f32) -> Quat {
+pub(crate) fn nose_down(facing: [f32; 2], dive: f32) -> Quat {
     let [fx, fy] = facing;
     let axis = tgrender::space::world(fx, fy, 0.0).cross(Vec3::Y);
     Quat::from_axis_angle(axis.normalize_or_zero(), -dive.atan())

@@ -1897,6 +1897,23 @@ impl World {
         self.sorties[s].plunge.map_or(0.0, |p| p.dive())
     }
 
+    /// How the aircraft at `u` lies, shot down and come to rest: its taxi
+    /// height over the ground and how steeply it was diving as it hit, as
+    /// [`World::sortie_dive`] puts it; `None` for one that hasn't come
+    /// down so.
+    pub fn crashed(&self, u: usize) -> Option<(f32, f32)> {
+        let unit = &self.units[u];
+        unit.died.and(unit.landed)?;
+        let down = |x: &&Sortie| x.plane == Some(u) && matches!(x.stage, Stage::Down(_));
+        if let Some(x) = self.sorties.iter().find(down) {
+            let dive = x.plunge.map_or(0.0, |p| p.dive());
+            return Some((self.taxi(&x.template).taxi_height, dive));
+        }
+        let down = |d: &&crate::Delivery| d.plane == Some(u) && d.down.is_some();
+        let d = self.deliveries.iter().find(down)?;
+        Some((d.taxi_height(), d.dive()))
+    }
+
     /// What sortie `s`'s plane is drawn at, of its size: smaller near the
     /// ground while it's waiting, taking off, landing or on a run in.
     pub fn flight_scale(&self, s: usize) -> f32 {
@@ -2400,8 +2417,11 @@ pub(crate) mod tests {
         run_until(&mut w, 10.0, |w| {
             matches!(w.sorties[0].stage, Stage::Down(_))
         });
-        // Its taxi height, 1, over the bed.
+        // Its taxi height, 1, over the bed, lying as it dived.
         assert_eq!(w.sorties[0].height, -3.0);
+        let (taxi, dive) = w.crashed(u).expect("down");
+        assert_eq!((taxi, dive), (1.0, w.sortie_dive(0)));
+        assert!(dive > 0.0);
     }
 
     #[test]

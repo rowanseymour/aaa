@@ -204,6 +204,11 @@ impl Delivery {
         self.plunge.map_or(0.0, |p| p.dive())
     }
 
+    /// How high over the ground its aircraft comes to rest.
+    pub(crate) fn taxi_height(&self) -> f32 {
+        self.airlift.taxi_height
+    }
+
     /// Where it is `t` of the way from the last tick to this one.
     pub fn drawn_at(&self, t: f32) -> [f32; 2] {
         crate::lerp(self.previous, self.position, t)
@@ -1182,6 +1187,12 @@ mod tests {
         assert!((3.0..5.0).contains(&seconds), "{seconds}s");
         let landed = w.units[u].landed.expect("down");
         assert_eq!(w.unit_remains(u).expect("down").sinking, landed);
+        let (taxi, dive) = w.crashed(u).expect("down");
+        assert_eq!(
+            (taxi, dive),
+            (w.deliveries[0].airlift.taxi_height, w.deliveries[0].dive())
+        );
+        assert!(dive > 0.0);
         assert!(!w.units[u].in_air() && w.unit_states(u) == ["dead"]);
         // A spell, its full 150 kills the one there outright.
         assert!(!w.units[near].alive() && w.units[far].health == 100.0);
