@@ -57,10 +57,31 @@ impl World {
             return is(FALLING) && unit.in_air();
         }
         let bombarding = self.organizations[unit.organization].bombarding;
-        let attacking = unit.target.is_some() && !bombarding && self.mending_with(u).is_none();
+        let attacking = self.has_target(u) && !bombarding && self.mending_with(u).is_none();
         (is(FALLING) && unit.descent.is_some())
             || (is(ENGAGED) && unit.alive() && attacking)
             || (is(UNDER_SIEGE) && unit.besieged.is_some())
+    }
+
+    /// Whether the unit at `u` is attacking a target of its own: a thing,
+    /// or, standing alone, a regiment it was ordered to attack as a whole,
+    /// which is never its `target`.
+    fn has_target(&self, u: usize) -> bool {
+        let unit = &self.units[u];
+        unit.target.is_some() || self.ordered_regiment(unit.organization).is_some()
+    }
+
+    /// Where the unit at `u`'s shots go: at its target, or, standing
+    /// alone, at the position of a regiment it was ordered to attack as a
+    /// whole.
+    pub fn shots_at(&self, u: usize) -> Option<[f32; 2]> {
+        let unit = &self.units[u];
+        match unit.target {
+            Some(t) => Some(self.position(t)),
+            None => {
+                (self.ordered_regiment(unit.organization)).map(|e| self.organizations[e].banner.at)
+            }
+        }
     }
 
     /// What the unit at `u` is doing on its own account, as the data's
@@ -219,8 +240,7 @@ impl World {
     pub(crate) fn keep_idling(&mut self) {
         for u in 0..self.units.len() {
             let unit = &self.units[u];
-            let in_fight =
-                unit.target.is_some() || self.organizations[unit.organization].bombarding;
+            let in_fight = self.has_target(u) || self.organizations[unit.organization].bombarding;
             if !in_fight {
                 self.units[u].fired_in_fight = false;
             }

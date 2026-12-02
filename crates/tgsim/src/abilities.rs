@@ -45,8 +45,8 @@ pub(crate) struct Pick {
 pub(crate) enum AtRegiment {
     /// Goes after its position with this weapon, waits for it, or fires.
     Fire(Pick),
-    /// Takes on an enemy that hit it instead, forgetting the regiment.
-    DrawnOff,
+    /// Takes on this enemy that hit it instead, forgetting the regiment.
+    DrawnOff(Target),
     /// Has no weapon for it any more, and gives it up.
     Over,
 }
@@ -496,7 +496,8 @@ impl World {
     }
 
     /// Whether `t` is what the organization at `r` was ordered to attack:
-    /// the one unit it was sent after, or any part of the enemy.
+    /// the one unit it was sent after, or any part of the enemy, but for a
+    /// regiment a unit standing alone was ordered to attack as a whole.
     pub(crate) fn ordered_to_attack(&self, r: usize, t: Target) -> bool {
         let organization = &self.organizations[r];
         match (organization.order, organization.quarry) {
@@ -571,12 +572,12 @@ impl World {
         let by = (self.struck_by(u)).filter(|&a| enemy(a) && self.within_operational(r, a));
         let drawn = by
             .and_then(|a| Some((a, self.choose(u, &ranges, a, rng)?)))
-            .is_some_and(|(a, p)| {
+            .filter(|&(a, p)| {
                 (p.rating, p.score + self.attacker_bonus(u, a)) > (pick.rating, pick.score)
             });
         match drawn {
-            true => AtRegiment::DrawnOff,
-            false => AtRegiment::Fire(pick),
+            Some((a, _)) => AtRegiment::DrawnOff(a),
+            None => AtRegiment::Fire(pick),
         }
     }
 
@@ -1210,6 +1211,33 @@ mod tests {
         hit_by(&mut w, 0, 2);
         run_until(&mut w, 1.0, |w| w.units[0].target == Some(Target::Unit(2)));
         assert_eq!(w.organizations[0].order, crate::Order::Move);
+    }
+
+    #[test]
+    fn lone_units_that_cant_move_ordered_at_a_regiment_are_drawn_off_too() {
+        let mut w = lone_against_regiment(rifle(40.0, 10.0));
+        w.units[0].speed_max = 0.0;
+        w.apply(1, pursue(0, 1)).unwrap();
+        w.units[2].fighter = Some(soldier(vec![rifle(40.0, 1.0)]));
+        w.units[2].target = Some(Target::Unit(0));
+        hit_by(&mut w, 0, 2);
+        w.tick();
+        assert_eq!(w.units[0].target, Some(Target::Unit(2)));
+        assert_eq!(w.organizations[0].order, crate::Order::Move);
+        assert_eq!(w.units[2].health, 90.0);
+    }
+
+    #[test]
+    fn lone_units_after_a_regiment_are_engaged_and_dont_fidget_between_shots() {
+        let mut w = lone_against_regiment(rifle(20.0, 10.0));
+        w.apply(1, pursue(0, 1)).unwrap();
+        // Closing in counts, as it does on a thing.
+        run(&mut w, 0.5);
+        assert!(w.units[0].moving() && w.unit_engaged(0));
+        run_until(&mut w, 10.0, |w| w.units[0].fired_ago[0] < 1.0);
+        run(&mut w, 1.0);
+        assert!(w.unit_engaged(0) && w.units[0].fired_in_fight);
+        assert_eq!(w.shots_at(0), Some(w.organizations[1].banner.at));
     }
 
     #[test]

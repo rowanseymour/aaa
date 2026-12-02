@@ -585,8 +585,13 @@ impl World {
                     return self.attack_regiment(u, e, pick, hits, launched);
                 }
                 // Its way to the regiment isn't a walk that keeps it from
-                // fighting.
-                AtRegiment::DrawnOff => self.units[u].halt(),
+                // fighting, and the enemy it's drawn off to is its target
+                // now even if it couldn't go after one that hit it.
+                AtRegiment::DrawnOff(a) => {
+                    self.units[u].halt();
+                    self.units[u].target = Some(a);
+                    self.organizations[r].take_order(Order::Move);
+                }
                 AtRegiment::Over => return self.call_off_lone_attack(u),
             }
         }

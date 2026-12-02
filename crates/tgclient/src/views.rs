@@ -574,8 +574,7 @@ pub(crate) fn show_units(
             let weapon = unit
                 .shot
                 .and_then(|(_, w)| unit.fighter.as_ref()?.weapons.get(w));
-            if let (Some(w), Some(target), true) = (weapon, unit.target, seen) {
-                let to = sim.0.position(target);
+            if let (Some(w), Some(to), true) = (weapon, sim.0.shots_at(view.unit), seen) {
                 sounds.shot(&time, &w.sounds, unit.position, to, owner);
             }
             if let (Some(p), Some(ids)) = (
