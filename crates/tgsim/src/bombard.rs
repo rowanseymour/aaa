@@ -531,18 +531,23 @@ impl World {
             Shelled::Unit(v) => self.units[v].position,
             Shelled::Thing(Piece::Building(_)) | Shelled::Place(_) => now.spot,
         };
-        let headed = self.organizations[r].position;
+        // Where it's headed, whether it's planned its way there yet or not.
+        let organization = &self.organizations[r];
+        let headed = organization.pending.map_or(organization.position, |p| p.to);
         let off = squared_distance(headed, there);
         let drifted = off > PURSUIT_DRIFT * squared_distance(self.centre(r), there);
         if !b.moving || drifted {
             // A re-aim tries afresh, but the time it has before it may give
-            // up runs from when it last set off.
-            let set_off = self.organizations[r].sent;
+            // up runs from when it last set off, though it's yet to plan
+            // its way: at the order, or moving on after its units stopped
+            // to fire.
+            let set_off = match b.moving {
+                true => self.set_off_at(r),
+                false => Some(self.ticks),
+            };
             self.set_bombard_moving(r, true);
             self.send_along(r, there);
-            if b.moving {
-                self.organizations[r].sent = set_off;
-            }
+            self.keep_time(r, set_off);
         }
     }
 
@@ -1170,6 +1175,35 @@ mod tests {
         assert!(w.organizations[0].bombard.is_some_and(|b| b.moving));
         run(&mut w, 3.0);
         assert!(w.organizations[0].bombard.is_none());
+    }
+
+    #[test]
+    fn a_re_aim_before_the_regiment_has_a_route_keeps_its_time() {
+        let mut w = shelling(vec![mortar(10.0)]);
+        w.apply(1, bombard(ENEMY)).unwrap();
+        let set_off = w.ticks;
+        w.order_bombarders(0);
+        assert!(w.organizations[0].pending.is_some(), "planned at its look");
+        w.ticks += 5;
+        w.plan_pending();
+        assert_eq!(
+            w.organizations[0].sent, set_off,
+            "its time runs from the order"
+        );
+        // Its route given up while its members are still on their way, and
+        // the target off to the side: each re-aim waits for its look.
+        w.drop_route(0);
+        for (x, later) in [(25.0, 30), (-5.0, 60)] {
+            w.ticks += later;
+            w.units[1].position = [x, 35.0];
+            put_organization(&mut w, 1, [x, 35.0]);
+            w.order_bombarders(0);
+            let pending = w.organizations[0].pending;
+            assert_eq!(pending.map(|p| p.to), Some([x, 35.0]));
+        }
+        w.plan_pending();
+        assert_eq!(w.organizations[0].sent, set_off);
+        assert_eq!(w.organizations[0].tries, 1, "though its tries start over");
     }
 
     #[test]

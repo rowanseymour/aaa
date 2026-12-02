@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use bevy::audio::Volume;
+use bevy::audio::{AudioSinkPlayback, SpatialScale, Volume};
 use bevy::prelude::*;
 use tgdata::{Audio, AudioCategory, AudioWho, Cue, GameData, Id, ObjectAudio, SoundSwitches};
 use tgrender::camera::RtsCamera;
@@ -218,18 +218,49 @@ impl Spot {
     }
 }
 
+/// Where sounds are heard from, and which way is to its right.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Ear {
+    at: [f32; 3],
+    /// On the ground, of length 1.
+    right: [f32; 2],
+}
+
 /// Where sounds are heard: `microphone` over the height map where the
-/// camera looks, wherever its eye is. Mountains don't raise it, and water
-/// doesn't sink it to the bed.
+/// camera looks, wherever its eye is, with the camera's right. Mountains
+/// don't raise it, and water doesn't sink it to the bed.
 fn listener(
     camera: Option<&RtsCamera>,
     ground: Option<&tgmap::Ground>,
     microphone: f32,
-) -> Option<[f32; 3]> {
-    let focus = camera?.focus;
+) -> Option<Ear> {
+    let camera = camera?;
+    let focus = camera.focus;
     let [x, y] = map_point(focus);
     let under = ground.map_or(focus.y, |g| g.map_height_at([x, y]));
-    Some([x, y, under + microphone])
+    let right = Vec2::from(map_point(*camera.transform().right())).normalize_or(Vec2::X);
+    Some(Ear {
+        at: [x, y, under + microphone],
+        right: right.into(),
+    })
+}
+
+/// How far apart the default ears of Bevy's spatial audio are, which
+/// placed sounds play through only to be leaned left or right.
+const EAR_GAP: f32 = 4.0;
+/// Scales the ears and where a sound is put between them so near together
+/// that the spatial audio's own fall off with distance never comes in:
+/// [`gain`] sets how loud a sound is.
+const PAN_SCALE: f32 = 0.2;
+/// How loud the spatial audio plays a sound between its ears in each
+/// speaker, made up for so one straight ahead is as loud as one not placed.
+const PAN_CENTRE: f32 = 0.75;
+
+/// Where to put a sound between the spatial audio's ears to lean it by
+/// `lean`. It plays a sound nearer one ear the louder in the other speaker,
+/// so that's the side it goes.
+fn between_ears(lean: f32) -> Transform {
+    Transform::from_xyz(-lean * EAR_GAP / 2.0, 0.0, 0.0)
 }
 
 /// Where a placed sound stays for as long as it plays, and how its
@@ -242,26 +273,44 @@ struct Place {
 }
 
 impl Place {
-    fn distance(&self, listener: [f32; 3]) -> f32 {
-        Vec3::from(self.at).distance(Vec3::from(listener))
+    fn distance(&self, ear: Ear) -> f32 {
+        Vec3::from(self.at).distance(Vec3::from(ear.at))
     }
 
-    /// Whether it's near enough to `listener` to be heard at all.
-    fn in_earshot(&self, listener: [f32; 3]) -> bool {
-        self.distance(listener) < self.range
+    /// Whether it's near enough to `ear` to be heard at all.
+    fn in_earshot(&self, ear: Ear) -> bool {
+        self.distance(ear) < self.range
+    }
+
+    /// How far it leans into the right speaker for `ear`, from -1 wholly
+    /// left to 1 wholly right, by which way it lies on the ground: in front
+    /// or behind, above or below, it leans the same.
+    fn lean(&self, ear: Ear) -> f32 {
+        let off = Vec2::new(self.at[0] - ear.at[0], self.at[1] - ear.at[1]);
+        off.try_normalize()
+            .map_or(0.0, |off| off.dot(Vec2::from(ear.right)))
     }
 }
 
 impl Playing {
     /// How loud it's heard by a `listener`, its category's volume at `set`
     /// and sounds ducked to `duck`.
-    fn level(&self, listener: Option<[f32; 3]>, set: f32, duck: f32) -> f32 {
+    fn level(&self, listener: Option<Ear>, set: f32, duck: f32) -> f32 {
         let near = match (self.place, listener) {
             (None, _) => 1.0,
             (Some(p), Some(l)) => gain(p.distance(l), p.falloff, p.range),
             (Some(_), None) => 0.0,
         };
         self.loudness * near * set * ducked(self.category, duck)
+    }
+
+    /// The volume its sink plays at for its level: louder for a placed
+    /// one, which the spatial audio quietens.
+    fn volume(&self) -> Volume {
+        Volume::Linear(match self.place {
+            Some(_) => self.level / PAN_CENTRE,
+            None => self.level,
+        })
     }
 }
 
@@ -713,19 +762,26 @@ fn play(
                 }
             }
         }
-        let e = commands
-            .spawn((
-                AudioPlayer::new(source),
-                PlaybackSettings {
-                    // Speech waits out a pause from its start.
-                    paused: paused && audio.category == AudioCategory::Speech,
-                    ..PlaybackSettings::DESPAWN
-                }
-                .with_volume(Volume::Linear(play.level))
-                .with_speed(speed),
-                play,
-            ))
-            .id();
+        let settings = PlaybackSettings {
+            // Speech waits out a pause from its start.
+            paused: paused && audio.category == AudioCategory::Speech,
+            ..PlaybackSettings::DESPAWN
+        }
+        .with_volume(play.volume())
+        .with_speed(speed);
+        // Placed sounds lean left or right; the rest play centred.
+        let lean = play.place.zip(listener).map(|(p, l)| p.lean(l));
+        let mut e = commands.spawn((AudioPlayer::new(source), play));
+        match lean {
+            Some(lean) => e.insert((
+                settings
+                    .with_spatial(true)
+                    .with_spatial_scale(SpatialScale::new(PAN_SCALE)),
+                between_ears(lean),
+            )),
+            None => e.insert(settings),
+        };
+        let e = e.id();
         if audio.control.cause_fade {
             commands.entity(e).insert(Fades);
         }
@@ -743,6 +799,15 @@ fn ducked(category: AudioCategory, duck: f32) -> f32 {
     }
 }
 
+/// A play, its sink, and where it's put between the spatial audio's ears
+/// for a placed one.
+type Heard = (
+    &'static mut Playing,
+    Option<&'static mut AudioSink>,
+    Option<&'static mut SpatialAudioSink>,
+    Option<&'static mut Transform>,
+);
+
 /// Keeps what's playing as loud as the [`Volumes`] and ducking say, and
 /// each placed sound as loud as the camera's distance from it says, as
 /// they change.
@@ -752,13 +817,13 @@ fn follow_volumes(
     sounds: Option<Res<Sounds>>,
     loaded: Option<Res<Loaded>>,
     cameras: Query<&RtsCamera>,
-    mut playing: Query<(&mut Playing, Option<&mut AudioSink>)>,
+    mut playing: Query<Heard>,
 ) {
     let duck = music.map_or(1.0, |m| m.duck());
     let ground = loaded.as_deref().map(|l| &l.map.ground);
     let microphone = sounds.map_or(0.0, |s| s.microphone);
     let listener = listener(cameras.single().ok(), ground, microphone);
-    for (mut p, sink) in &mut playing {
+    for (mut p, sink, spatial, at) in &mut playing {
         let level = p.level(listener, volumes.of(p.category), duck);
         let changed = level != p.level;
         p.level = level;
@@ -766,7 +831,16 @@ fn follow_volumes(
         if let Some(mut sink) = sink
             && (changed || sink.is_added())
         {
-            sink.set_volume(Volume::Linear(level));
+            sink.set_volume(p.volume());
+        }
+        if let Some(mut sink) = spatial
+            && (changed || sink.is_added())
+        {
+            sink.set_volume(p.volume());
+        }
+        // Turning the camera turns which way it leans.
+        if let (Some(place), Some(ear), Some(mut at)) = (p.place, listener, at) {
+            at.set_if_neq(between_ears(place.lean(ear)));
         }
     }
 }
@@ -782,9 +856,17 @@ pub(crate) fn hush_speech(mut commands: Commands, playing: Query<(Entity, &Playi
 
 /// Holds speech still while the match is paused, to go on from where it
 /// was.
-fn pause_speech(orders: Option<Res<Orders>>, playing: Query<(&Playing, &AudioSink)>) {
+fn pause_speech(
+    orders: Option<Res<Orders>>,
+    playing: Query<(&Playing, AnyOf<(&AudioSink, &SpatialAudioSink)>)>,
+) {
     let paused = orders.is_some_and(|o| o.paused());
-    for (p, sink) in &playing {
+    for (p, sinks) in &playing {
+        let sink: &dyn AudioSinkPlayback = match sinks {
+            (Some(sink), _) => sink,
+            (_, Some(sink)) => sink,
+            (None, None) => continue,
+        };
         if p.category != AudioCategory::Speech || sink.is_paused() == paused {
             continue;
         }
@@ -1117,9 +1199,12 @@ mod tests {
         let mut camera = RtsCamera::new(Vec3::new(1.0, 0.0, -2.0));
         camera.distance *= 2.0;
         let heard = |c: &RtsCamera| listener(Some(c), Some(&ground), 5.0);
-        assert_eq!(heard(&camera), Some([1.0, 2.0, 15.0]));
+        let at = |c: &RtsCamera| heard(c).map(|e| e.at);
+        assert_eq!(at(&camera), Some([1.0, 2.0, 15.0]));
         camera.pitch /= 2.0;
-        assert_eq!(heard(&camera), Some([1.0, 2.0, 15.0]));
+        assert_eq!(at(&camera), Some([1.0, 2.0, 15.0]));
+        camera.yaw = 0.0;
+        assert_eq!(heard(&camera).unwrap().right, [1.0, 0.0]);
         assert_eq!(listener(None, Some(&ground), 5.0), None);
     }
 
@@ -1218,6 +1303,84 @@ mod tests {
         boom(&mut app, &[[1000.0, 0.0]]);
         let world = app.world_mut();
         assert_eq!(world.query::<&Playing>().iter(world).count(), 1);
+    }
+
+    #[test]
+    fn a_placed_sound_leans_by_which_side_of_the_camera_it_is() {
+        let ear = Ear {
+            at: [0.0, 0.0, 5.0],
+            right: [1.0, 0.0],
+        };
+        let lean = |at| {
+            let place = Place {
+                at,
+                falloff: 4.0,
+                range: 64.0,
+            };
+            place.lean(ear)
+        };
+        assert_eq!(lean([10.0, 0.0, 0.0]), 1.0);
+        assert_eq!(lean([-10.0, 0.0, 0.0]), -1.0);
+        assert_eq!(lean([0.0, 10.0, 0.0]), 0.0, "in front, centred");
+        assert_eq!(
+            lean([3.0, 4.0, 0.0]),
+            lean([3.0, -4.0, 0.0]),
+            "behind as in front"
+        );
+        assert_eq!(
+            lean([3.0, 4.0, 0.0]),
+            lean([3.0, 4.0, 40.0]),
+            "however high"
+        );
+        assert_eq!(lean([0.0, 0.0, 40.0]), 0.0, "overhead, centred");
+    }
+
+    /// How loud the spatial audio plays a sound leaned by `lean` in the
+    /// left and right speakers.
+    fn speakers(lean: f32) -> [f32; 2] {
+        use bevy::audio::Source as _;
+        let ears = SpatialScale::new(PAN_SCALE).0 * EAR_GAP / 2.0;
+        let at = between_ears(lean).translation * SpatialScale::new(PAN_SCALE).0;
+        let one = std::num::NonZero::new(1).unwrap();
+        let rate = std::num::NonZero::new(44100).unwrap();
+        let tone = rodio::buffer::SamplesBuffer::new(one, rate, vec![1.0; 2]);
+        let mut both = rodio::source::Spatial::new(
+            tone,
+            at.into(),
+            (-ears * Vec3::X).into(),
+            (ears * Vec3::X).into(),
+        );
+        assert_eq!(both.channels().get(), 2);
+        [both.next().unwrap(), both.next().unwrap()]
+    }
+
+    #[test]
+    fn a_sound_leaning_right_is_louder_in_the_right_speaker() {
+        assert_eq!(speakers(0.0), [PAN_CENTRE; 2], "untouched by distance");
+        let [left, right] = speakers(1.0);
+        assert!(right > left);
+        assert_eq!(speakers(-1.0), [right, left]);
+        let [left, right] = speakers(0.5);
+        assert!(right > left && right < speakers(1.0)[1]);
+    }
+
+    #[test]
+    fn turning_the_camera_turns_which_way_a_sound_leans() {
+        let (mut app, camera) = booming(1, false);
+        boom(&mut app, &[[10.0, 0.0]]);
+        let lean = |app: &mut App| {
+            let world = app.world_mut();
+            let (at, settings) = (world.query::<(&Transform, &PlaybackSettings)>())
+                .single(world)
+                .unwrap();
+            assert!(settings.spatial);
+            -at.translation.x / (EAR_GAP / 2.0)
+        };
+        assert!((lean(&mut app) - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-5);
+        let world = app.world_mut();
+        world.get_mut::<RtsCamera>(camera).unwrap().yaw = 0.0;
+        app.update();
+        assert_eq!(lean(&mut app), 1.0);
     }
 
     #[test]

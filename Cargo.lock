@@ -5902,6 +5902,7 @@ dependencies = [
  "bevy",
  "directories",
  "raw-window-handle",
+ "rodio",
  "serde",
  "tgck",
  "tgdata",

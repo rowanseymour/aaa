@@ -494,6 +494,17 @@ Where "the camera" is for sounds, both for dropping one out of earshot and for i
 - A sound placed at the target (any of the `TARGET_` places) is at the target's own position as the shot went off, height included, even for `TARGET_GROUND`: unlike a visual effect ([ground-spot-height](#ground-spot-height)) it isn't put down on the ground. So a sound played at a plane that's hit is up at the plane, and is quieter at the camera's focus than one on the ground below by that height. No shipped anti-aircraft weapon plays one: their flak bursts (`flak_shot_1`–`3`, at `TARGET_HIT_POSITION`) are visual effects with no sound of their own, and the only sound of the shot is the gun's own (`usa_aa` and the like, at the gun).
 '''
 
+[[topic.rule]]
+id = "sound-stereo"
+tags = ["code", "guess"]
+text = '''
+How a placed sound is spread between the speakers:
+- The game always uses the sound library's plain software panner (Miles' "Fast 2D Positional Audio"), chosen when the game starts; nothing in the options picks another, and the options have no speaker or surround setting. The output is stereo (`MilesHWChannels` 2 in `UVars.tgi`).
+- That panner places a sound only by its loudness (the falloff above) and how far it leans left or right of the way the listener faces: to the camera's right, it leans to the right speaker. There's nothing for in front against behind, or above against below: a sound behind the listener sounds as one in front at the same angle off to the side, and height counts only through the distance.
+- How strongly a sound straight off to one side leans is the panner's own curve, not the game's; it isn't traced (Open questions).
+- Sounds that aren't placed (speech, interface sounds, music) are always centred: they're played flat at an even balance.
+'''
+
 [[topic]]
 title = "Weather"
 intro = '''A map has at most one weather at a time, a `[Weather]` entry of `Weather/*.tgi` (`Templates/template_weather.tgi` documents the fields): AA's are `rain_light`, `rain_heavy`, `snow_light` and `snow_heavy`. It's only something to see.'''
@@ -567,3 +578,8 @@ asked = 2026-11-08
 q = '''Does a pulsing tint start its cycle over when its building scrolls back on screen, or only when it's first made? Scroll a building out of supply off screen and back, watching whether it comes back plain.'''
 by = "implementer"
 asked = 2026-11-10
+
+[[open]]
+q = '''How far does a placed sound straight off to the camera's side lean: wholly into one speaker, or only partly? And is it the correct speaker? The game hands the sound library its own axes with the listener's up pointing down, so a mirrored left and right would only show in the game: a sound to the camera's right should lean right.'''
+by = "analysis"
+asked = 2026-12-02
