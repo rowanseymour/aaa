@@ -127,6 +127,10 @@ pub struct Weapon {
     /// It's one of its fighter's `[PerformerComponent]` abilities, which a
     /// building never chooses to use itself.
     pub performed: bool,
+    /// It's one of its fighter's `[DefenderComponent]` abilities, which
+    /// fire on their own at what it notices, even on a unit, and which a
+    /// unit never chooses to use.
+    pub defends: bool,
     pub range: f32,
     pub min_range: f32,
     /// Seconds between shots: its `recharge_time`, or a use's
@@ -800,6 +804,7 @@ pub(crate) fn fighter(
         Some(Weapon {
             definition: not_null(d.template.clone().or_else(|| d.ids.clone())),
             performed: false,
+            defends: false,
             range,
             min_range: d.min_range,
             recharge: d.recharge_time.max(choice.lasts),
@@ -867,6 +872,7 @@ pub(crate) fn fighter(
         if let Some(weapon) = weapon_of(a, d, d.range) {
             fighter.weapons.push(Weapon {
                 performed,
+                defends: !performed,
                 ..weapon
             });
         }
@@ -1504,11 +1510,17 @@ mod tests {
         let thing: defs::Thing = templates.deserialize(block).unwrap();
         let bunker = fighter(&thing, &HashMap::new()).unwrap();
         let named: Vec<_> = (bunker.weapons.iter())
-            .map(|w| (w.definition.as_ref().map(Id::as_str), w.performed, w.range))
+            .map(|w| {
+                let id = w.definition.as_ref().map(Id::as_str);
+                (id, w.performed, w.defends, w.range)
+            })
             .collect();
         assert_eq!(
             named,
-            [(Some("Shell"), true, 50.0), (Some("gun"), false, 25.0)]
+            [
+                (Some("Shell"), true, false, 50.0),
+                (Some("gun"), false, true, 25.0)
+            ]
         );
     }
 

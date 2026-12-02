@@ -149,6 +149,7 @@ pub(crate) fn rifle(range: f32, amount: f32) -> Weapon {
     Weapon {
         definition: None,
         performed: false,
+        defends: false,
         range,
         min_range: 0.0,
         recharge: 2.0,

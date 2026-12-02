@@ -384,7 +384,14 @@ impl World {
             false => Domain::Naval,
         };
         let fighter = m.fighter.clone();
+        let defender = (fighter.as_ref())
+            .filter(|f| f.notice.is_some())
+            .map(|f| crate::Defender {
+                aimed: vec![None; f.weapons.len()],
+                ..Default::default()
+            });
         Unit {
+            defender,
             health: fighter.as_ref().map_or(0.0, |f| f.health * m.health),
             health_factor: 1.0,
             fired_ago: fighter

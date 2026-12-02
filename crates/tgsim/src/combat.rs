@@ -1,6 +1,8 @@
 //! Weapons: what they fire on, turrets, projectiles and the damage they
 //! do.
 
+use std::collections::BTreeMap;
+
 use tgdata::{
     CombatEffect, Damage, Does, Fighter, Id, Shape, TerrainEffect, Turret, Weapon, WeaponHit,
 };
@@ -573,6 +575,7 @@ impl World {
             aim.idle += TICK;
         }
         self.act_now(u, hits, launched);
+        self.unit_volley(u, hits, launched);
         let unit = &mut self.units[u];
         let turrets = unit.fighter.as_ref().map_or(&[][..], |f| &f.turrets[..]);
         for (aim, turret) in unit.turrets.iter_mut().zip(turrets) {
@@ -899,12 +902,7 @@ impl World {
         };
         let turret = fighter.turrets[i].clone();
         let yaw = crate::yaw_to(unit.position, unit.facing, &turret, at);
-        while let Some(t) = fighter.turrets.get(unit.turrets.len()) {
-            unit.turrets.push(TurretAim {
-                yaw: wrap(t.start),
-                idle: 0.0,
-            });
-        }
+        fill_turrets(&mut unit.turrets, &fighter.turrets);
         let aim = &mut unit.turrets[i];
         aim.idle = 0.0;
         yaw.is_none_or(|yaw| aim.turn(&turret, yaw))
@@ -1048,80 +1046,138 @@ impl World {
     /// Has building `b` fire every weapon that's ready at what it can hit,
     /// turning its turrets to their targets first.
     fn building_volley(&mut self, b: usize, hits: &mut Vec<Hit>, launched: &mut Vec<Projectile>) {
-        let s = Target::Building(b);
-        // Nothing aiming reads turrets' yaw, so it's left out meanwhile.
-        let mut turrets = std::mem::take(&mut self.buildings[b].turrets);
-        let building = &self.buildings[b];
-        let fighter = &building.fighter;
-        let (mut fired_ago, mut target, mut shot) =
-            (building.fired_ago.clone(), building.target, building.shot);
-        let mut applied = None;
-        let mut shot_at = building.shot_at;
-        let mut aimed = building.aimed.clone();
-        aimed.resize(fighter.weapons.len(), None);
+        let building = &mut self.buildings[b];
+        let mut v = Volley {
+            // Nothing aiming reads turrets' yaw, so it's left out meanwhile.
+            turrets: std::mem::take(&mut building.turrets),
+            fired_ago: building.fired_ago.clone(),
+            aimed: building.aimed.clone(),
+            target: building.target,
+            shot: building.shot,
+            shot_at: building.shot_at,
+            applied: None,
+        };
+        for ago in &mut v.fired_ago {
+            *ago += TICK;
+        }
+        for aim in &mut v.turrets {
+            aim.idle += TICK;
+        }
+        self.volley(Target::Building(b), &mut v, hits, launched);
+        let b = &mut self.buildings[b];
+        for (aim, turret) in v.turrets.iter_mut().zip(&b.fighter.turrets) {
+            if turret.reset.is_some_and(|r| aim.idle > r) {
+                aim.turn(turret, turret.start);
+            }
+        }
+        (b.fired_ago, b.target, b.shot, b.turrets) = (v.fired_ago, v.target, v.shot, v.turrets);
+        (b.aimed, b.shot_at) = (v.aimed, v.shot_at);
+        if let Some(applied) = v.applied {
+            b.applied = applied;
+        }
+    }
+
+    /// Has the unit at `u`, if its defender weapons are awake, fire them as
+    /// a building that defends itself does, whatever it and its regiment
+    /// are doing: they neither stop it nor hold up its own abilities.
+    fn unit_volley(&mut self, u: usize, hits: &mut Vec<Hit>, launched: &mut Vec<Projectile>) {
+        let unit = &mut self.units[u];
+        let (Some(defender), Some(fighter)) = (&unit.defender, &unit.fighter) else {
+            return;
+        };
+        if !defender.awake {
+            return;
+        }
+        fill_turrets(&mut unit.turrets, &fighter.turrets);
+        let mut v = Volley {
+            turrets: std::mem::take(&mut unit.turrets),
+            // Its weapons recharge as it acts.
+            fired_ago: unit.fired_ago.clone(),
+            aimed: defender.aimed.clone(),
+            target: None,
+            shot: defender.shot,
+            shot_at: defender.shot_at,
+            applied: None,
+        };
+        self.volley(Target::Unit(u), &mut v, hits, launched);
+        let unit = &mut self.units[u];
+        (unit.turrets, unit.fired_ago) = (v.turrets, v.fired_ago);
+        let Some(defender) = &mut unit.defender else {
+            return;
+        };
+        (defender.aimed, defender.shot, defender.shot_at) = (v.aimed, v.shot, v.shot_at);
+        if let Some(applied) = v.applied {
+            defender.applied = applied;
+        }
+    }
+
+    /// Has `s` fire each weapon it fires on its own that's ready at what it
+    /// can hit, turning its turrets to their targets first, with what of
+    /// `s` it reads and changes in `v`.
+    fn volley(
+        &self,
+        s: Target,
+        v: &mut Volley,
+        hits: &mut Vec<Hit>,
+        launched: &mut Vec<Projectile>,
+    ) {
+        let Some(fighter) = self.any_fighter(s) else {
+            return;
+        };
+        let (position, facing) = (self.position(s), self.facing(s));
+        v.aimed.resize(fighter.weapons.len(), None);
         // Only a weapon that's fired since its shooter last stood still
         // needs the rate: one that hasn't is ready at any.
         let mut rate = None;
-        for aim in &mut turrets {
-            aim.idle += TICK;
-        }
         for (w, weapon) in fighter.weapons.iter().enumerate() {
-            // The rate is read as the time is checked, so a change to it
-            // shortens or lengthens a recharge under way.
-            fired_ago[w] += TICK;
             // A weapon drops what's left its reach.
-            if aimed[w].is_some_and(|t| self.fighter(t).is_none() || !self.can_hit(s, weapon, t)) {
-                aimed[w] = None;
+            if (v.aimed[w])
+                .is_some_and(|t| self.fighter(t).is_none() || !self.can_hit(s, weapon, t))
+            {
+                v.aimed[w] = None;
             }
-            // A building only uses its performer's abilities when told.
-            if weapon.performed {
+            if !defends_with(s, weapon) {
                 continue;
             }
-            let ready = fired_ago[w].is_infinite() || {
+            // The rate is read as the time is checked, so a change to it
+            // shortens or lengthens a recharge under way.
+            let ready = v.fired_ago[w].is_infinite() || {
                 let rate = *rate.get_or_insert_with(|| self.fire_rate(s));
-                recharged(fired_ago[w], rate, weapon.recharge)
+                recharged(v.fired_ago[w], rate, weapon.recharge)
             };
             if !ready {
                 continue;
             }
             // One it's been told to use has the turret meanwhile, so
             // the weapon on it neither aims nor takes a target.
-            if weapon.aimed_by.is_some() && self.told_turret(b) == weapon.aimed_by {
+            if let Target::Building(b) = s
+                && weapon.aimed_by.is_some()
+                && self.told_turret(b) == weapon.aimed_by
+            {
                 continue;
             }
-            aimed[w] = self.aim(s, weapon, aimed[w]);
-            let Some(t) = aimed[w] else {
+            v.aimed[w] = self.aim(s, weapon, v.aimed[w]);
+            let Some(t) = v.aimed[w] else {
                 continue;
             };
-            target = Some(t);
+            v.target = Some(t);
             // A turret must point at its target first.
             if let Some(i) = weapon.aimed_by {
                 let turret = &fighter.turrets[i];
-                turrets[i].idle = 0.0;
-                let pointing = match building.yaw_to(turret, self.position(t)) {
-                    Some(yaw) => turrets[i].turn(turret, yaw),
+                v.turrets[i].idle = 0.0;
+                let pointing = match crate::yaw_to(position, facing, turret, self.position(t)) {
+                    Some(yaw) => v.turrets[i].turn(turret, yaw),
                     None => true,
                 };
                 if !pointing {
                     continue;
                 }
             }
-            shot = Some((self.ticks, w));
-            fired_ago[w] = 0.0;
+            v.shot = Some((self.ticks, w));
+            v.fired_ago[w] = 0.0;
             let bombard = self.bombards(s, weapon);
-            shot_at = Some(ShotAt::Thing(t));
-            applied = Some(self.shoot(s, w, weapon, Aimed::Thing(t), bombard, hits, launched));
-        }
-        let b = &mut self.buildings[b];
-        for (aim, turret) in turrets.iter_mut().zip(&b.fighter.turrets) {
-            if turret.reset.is_some_and(|r| aim.idle > r) {
-                aim.turn(turret, turret.start);
-            }
-        }
-        (b.fired_ago, b.target, b.shot, b.turrets) = (fired_ago, target, shot, turrets);
-        (b.aimed, b.shot_at) = (aimed, shot_at);
-        if let Some(applied) = applied {
-            b.applied = applied;
+            v.shot_at = Some(ShotAt::Thing(t));
+            v.applied = Some(self.shoot(s, w, weapon, Aimed::Thing(t), bombard, hits, launched));
         }
     }
 
@@ -1486,10 +1542,8 @@ impl World {
     /// A unit whose organization is pursuing an enemy fires on that enemy
     /// first whenever it can.
     fn aim(&self, s: Target, weapon: &Weapon, last: Option<Target>) -> Option<Target> {
-        if let Target::Building(b) = s
-            && self.buildings[b].fighter.notice.is_some()
-        {
-            return self.defend(b, weapon, last);
+        if self.noticed(s).is_some() {
+            return self.defend(s, weapon, last);
         }
         let from = self.position(s);
         let quarry = match s {
@@ -1525,11 +1579,13 @@ impl World {
         }
     }
 
-    /// Has each building that defends itself notice, for good, what comes
-    /// into its zone that one of its weapons could aim at then: a unit's
-    /// whole organization. Stepping onto another of the zone's tiles, or
-    /// changing sides there, is coming in again. Noticing anything once the
-    /// map has loaded wakes it; the first look stands for the map loading.
+    /// Has each building or unit that defends itself notice, for good, what
+    /// comes into its zone that one of its defender weapons could aim at
+    /// then: a unit's whole organization. Stepping onto another of the
+    /// zone's tiles, or changing sides there, is coming in again, and so is
+    /// a unit's zone, laid again round it as it moves, coming to cover the
+    /// tile something's on. Noticing anything once the map has loaded wakes
+    /// it; the first look stands for the map loading.
     pub(crate) fn notice(&mut self) {
         for b in 0..self.buildings.len() {
             let building = &self.buildings[b];
@@ -1541,33 +1597,84 @@ impl World {
                 self.buildings[b].inside.clear();
                 continue;
             }
-            let s = Target::Building(b);
-            let zone = self.pathing.zone(building.position, near);
-            let inside: Vec<(Target, Footing)> = self
-                .targets()
-                .filter(|&t| self.in_zone(&zone, t))
-                .map(|t| (t, (Tile::at(self.position(t)), self.owner(t))))
-                .collect();
-            let seen: Vec<Piece> = (inside.iter())
-                .filter(|(t, at)| building.inside.get(t) != Some(at))
-                .filter(|&&(t, _)| {
-                    let weapons = &building.fighter.weapons;
-                    weapons
-                        .iter()
-                        .any(|w| !w.performed && self.could_aim(s, w, t))
-                })
-                .map(|&(t, _)| self.piece(t))
-                .collect();
+            let (inside, seen) = self.look_round(Target::Building(b), near, &building.inside);
             let building = &mut self.buildings[b];
-            building.inside = inside.into_iter().collect();
-            building.awake |= self.loaded && !seen.is_empty();
-            for e in seen {
-                if !building.noticed.contains(&e) {
-                    building.noticed.push(e);
-                }
+            building.inside = inside;
+            take_notice(
+                &mut building.noticed,
+                &mut building.awake,
+                self.loaded,
+                seen,
+            );
+        }
+        for u in 0..self.units.len() {
+            let unit = &self.units[u];
+            let near = unit.fighter.as_ref().and_then(|f| f.notice);
+            let (Some(defender), Some(near)) = (&unit.defender, near) else {
+                continue;
+            };
+            if !unit.alive() {
+                continue;
             }
+            let (inside, seen) = self.look_round(Target::Unit(u), near, &defender.inside);
+            let Some(defender) = &mut self.units[u].defender else {
+                continue;
+            };
+            defender.inside = inside;
+            take_notice(
+                &mut defender.noticed,
+                &mut defender.awake,
+                self.loaded,
+                seen,
+            );
         }
         self.loaded = true;
+    }
+
+    /// What's in the zone of radius `near` round `s` where it stands, by
+    /// the tile each is on and whose it is, and of what's come into it
+    /// since it held `was`, what one of `s`'s defender weapons could aim
+    /// at, by piece.
+    fn look_round(
+        &self,
+        s: Target,
+        near: f32,
+        was: &BTreeMap<Target, Footing>,
+    ) -> (BTreeMap<Target, Footing>, Vec<Piece>) {
+        let zone = self.pathing.zone(self.position(s), near);
+        let inside: Vec<(Target, Footing)> = self
+            .targets()
+            .filter(|&t| self.in_zone(&zone, t))
+            .map(|t| (t, (Tile::at(self.position(t)), self.owner(t))))
+            .collect();
+        let weapons = self.weapons(s);
+        let seen: Vec<Piece> = (inside.iter())
+            .filter(|(t, at)| was.get(t) != Some(at))
+            .filter(|&&(t, _)| {
+                (weapons.iter()).any(|w| defends_with(s, w) && self.could_aim(s, w, t))
+            })
+            .map(|&(t, _)| self.piece(t))
+            .collect();
+        (inside.into_iter().collect(), seen)
+    }
+
+    /// What `s` has noticed, if it defends itself.
+    pub(crate) fn noticed(&self, s: Target) -> Option<&[Piece]> {
+        match s {
+            Target::Building(b) => {
+                let building = &self.buildings[b];
+                (building.fighter.notice.is_some()).then_some(&building.noticed[..])
+            }
+            Target::Unit(u) => (self.units[u].defender.as_ref()).map(|d| &d.noticed[..]),
+        }
+    }
+
+    /// The way a target faces, a unit vector.
+    pub(crate) fn facing(&self, t: Target) -> [f32; 2] {
+        match t {
+            Target::Unit(u) => self.units[u].facing,
+            Target::Building(b) => self.buildings[b].facing,
+        }
     }
 
     /// The organization or building a target is, or is in.
@@ -1578,13 +1685,12 @@ impl World {
         }
     }
 
-    /// What a building that defends itself fires a weapon on: of what it's
+    /// What a building or unit that defends itself fires a weapon on: of what it's
     /// noticed and the weapon can hit, its last target while that's worth
     /// keeping, else the best ranked, nearest first.
-    fn defend(&self, b: usize, weapon: &Weapon, last: Option<Target>) -> Option<Target> {
-        let s = Target::Building(b);
-        let from = self.buildings[b].position;
-        let noticed = &self.buildings[b].noticed;
+    fn defend(&self, s: Target, weapon: &Weapon, last: Option<Target>) -> Option<Target> {
+        let from = self.position(s);
+        let noticed = self.noticed(s).unwrap_or_default();
         let valid = |t: Target| {
             noticed.contains(&self.piece(t))
                 && self.can_hit(s, weapon, t)
@@ -1822,6 +1928,50 @@ impl World {
 
 /// Whether `weapon`'s area is round its user rather than where it lands:
 /// only one that has an area or can be aimed at the ground can be.
+/// Adds `seen` to `noticed`, leaving out what's on it already, waking what
+/// noticed it if the map's `loaded`.
+fn take_notice(noticed: &mut Vec<Piece>, awake: &mut bool, loaded: bool, seen: Vec<Piece>) {
+    *awake |= loaded && !seen.is_empty();
+    for e in seen {
+        if !noticed.contains(&e) {
+            noticed.push(e);
+        }
+    }
+}
+
+/// Adds an aim for each of `turrets` that `aims` has none for yet,
+/// pointing where it starts.
+fn fill_turrets(aims: &mut Vec<TurretAim>, turrets: &[Turret]) {
+    while let Some(t) = turrets.get(aims.len()) {
+        aims.push(TurretAim {
+            yaw: wrap(t.start),
+            idle: 0.0,
+        });
+    }
+}
+
+/// What a volley reads and changes of what fires it, taken out of it
+/// meanwhile.
+struct Volley {
+    turrets: Vec<TurretAim>,
+    fired_ago: Vec<f32>,
+    aimed: Vec<Option<Target>>,
+    target: Option<Target>,
+    shot: Option<(u64, usize)>,
+    shot_at: Option<ShotAt>,
+    /// What its last shot this tick was applied to, if it fired.
+    applied: Option<Vec<Target>>,
+}
+
+/// Whether `s` fires `weapon` on its own, at what comes near: a building
+/// any but the abilities it's told to use, a unit only its defender's.
+pub(crate) fn defends_with(s: Target, weapon: &Weapon) -> bool {
+    match s {
+        Target::Building(_) => !weapon.performed,
+        Target::Unit(_) => weapon.defends,
+    }
+}
+
 fn centred_on_user(weapon: &Weapon) -> bool {
     weapon.centred_on_user && weapon.aims_at_ground()
 }
@@ -2896,6 +3046,122 @@ mod tests {
         w.buildings[1].constructing = false;
         run(&mut w, 2.0);
         assert!(w.buildings[1].health < 100.0);
+    }
+
+    /// Player 2's ship at (10, 10), on water where `water` says a tile is,
+    /// whose one weapon, reaching 20, is its defender's, noticing within
+    /// 15; and unarmed soldiers of player 1's, one for each of `soldiers`,
+    /// standing there.
+    fn battleship(water: impl Fn(Tile) -> bool, soldiers: &[[f32; 2]]) -> World {
+        let gun = Weapon {
+            defends: true,
+            ..rifle(20.0, 10.0)
+        };
+        let mut ship = soldier(vec![gun]);
+        ship.notice = Some(15.0);
+        let mut owners = vec![2];
+        let mut fighters = vec![ship];
+        for _ in soldiers {
+            owners.push(1);
+            fighters.push(soldier(Vec::new()));
+        }
+        let mut w = battle(&owners, fighters, at_war());
+        for (u, &at) in soldiers.iter().enumerate() {
+            w.units[u + 1].position = at;
+        }
+        let side = w.pathing.side as i32;
+        for y in 0..side {
+            for x in 0..side {
+                if water(Tile::new(x, y)) {
+                    w.pathing.set(Tile::new(x, y), tgmap::Domain::Naval);
+                }
+            }
+        }
+        w.units[0].domain = tgmap::Domain::Naval;
+        // It's to go where it's sent, not after what it meets.
+        w.organizations[0].formations[0].aggressive = false;
+        w
+    }
+
+    #[test]
+    fn a_units_defender_weapons_fire_on_their_own_and_dont_stop_it() {
+        // `combat#defender-on-a-unit`
+        let mut w = battleship(|_| true, &[[10.0, 20.0]]);
+        run(&mut w, 1.0);
+        // What the map placed in its zone is noticed but left alone, and
+        // its own choice of ability passes its defender's by.
+        let defender = |w: &World| w.units[0].defender.clone().unwrap();
+        assert_eq!(defender(&w).noticed, [Piece::Organization(1)]);
+        assert!(!defender(&w).awake);
+        assert_eq!(w.units[1].health, 100.0);
+        w.order_move(2, 0, [30.0, 10.0], None).unwrap();
+        w.plan_pending();
+        // Its zone laid again round it as it moves doesn't bring in what
+        // stood in it already.
+        run(&mut w, 1.0);
+        assert!(!defender(&w).awake);
+        w.units[1].position = [10.0, 22.0];
+        w.tick();
+        assert!(defender(&w).awake);
+        assert_eq!(w.units[1].health, 90.0);
+        assert_eq!(defender(&w).shot.map(|(_, i)| i), Some(0));
+        assert!(w.building_engaging(1));
+        let at = w.units[0].position;
+        run(&mut w, 2.0);
+        assert_eq!(w.units[1].health, 80.0);
+        assert!(w.units[0].position[0] > at[0] + 1.0);
+        assert_eq!((w.units[0].shot, w.units[0].target), (None, None));
+    }
+
+    #[test]
+    fn a_unit_never_chooses_its_defenders_weapons_itself() {
+        // `combat#defender-component`
+        let mut w = battleship(|_| true, &[[10.0, 20.0]]);
+        w.organizations[0].formations[0].aggressive = true;
+        run(&mut w, 3.0);
+        assert!(!w.units[0].defender.as_ref().unwrap().awake);
+        assert_eq!((w.units[0].shot, w.units[1].health), (None, 100.0));
+    }
+
+    #[test]
+    fn a_units_defender_weapons_bombard_only_as_their_ability_says() {
+        // `combat#defender-on-a-unit`: as a building's, whatever its
+        // regiment's doing.
+        let mut w = battleship(|_| true, &[]);
+        w.organizations[0].bombarding = true;
+        let gun = w.weapons(Target::Unit(0))[0].clone();
+        assert!(!w.bombards(Target::Unit(0), &gun));
+        let shell = Weapon {
+            bombard: true,
+            ..gun.clone()
+        };
+        assert!(w.bombards(Target::Unit(0), &shell));
+        let own = Weapon {
+            defends: false,
+            ..gun
+        };
+        assert!(w.bombards(Target::Unit(0), &own));
+    }
+
+    #[test]
+    fn a_units_defender_zone_moves_with_it_and_stops_at_the_shore() {
+        // `combat#defender-on-a-unit`: the first soldier is on land beside
+        // the water, the second on the water out of the zone.
+        let water = |t: Tile| t.x < 10;
+        let mut w = battleship(water, &[[24.0, 10.0], [10.0, 50.0]]);
+        run(&mut w, 1.0);
+        w.units[1].position = [24.0, 12.0];
+        run(&mut w, 1.0);
+        let defender = |w: &World| w.units[0].defender.clone().unwrap();
+        assert!(defender(&w).noticed.is_empty());
+        // Coming near the second, it notices it, which wakes it.
+        w.order_move(2, 0, [10.0, 40.0], None).unwrap();
+        w.plan_pending();
+        run_until(&mut w, 20.0, |w| !defender(w).noticed.is_empty());
+        assert_eq!(defender(&w).noticed, [Piece::Organization(2)]);
+        assert!(defender(&w).awake);
+        run_until(&mut w, 1.0, |w| w.units[2].health < 100.0);
+        assert_eq!(w.units[1].health, 100.0);
     }
 
     #[test]

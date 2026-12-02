@@ -935,6 +935,29 @@ pub struct Unit {
     pub terrain: TerrainIndex,
     /// For a carrier, its aircraft.
     pub airbase: Airbase,
+    /// For one with a `[DefenderComponent]`, what its defender weapons,
+    /// which fire on their own as a building's do, keep.
+    pub defender: Option<Defender>,
+}
+
+/// What a unit's defender weapons keep, as a building that defends itself
+/// keeps it in its own fields. They share the unit's recharges and turrets.
+#[derive(Clone, Default)]
+pub struct Defender {
+    /// As [`Building::noticed`].
+    pub noticed: Vec<Piece>,
+    /// As [`Building::awake`].
+    pub awake: bool,
+    /// As [`Building::inside`].
+    inside: BTreeMap<Target, Footing>,
+    /// As [`Building::aimed`], indexed as the unit's weapons are.
+    pub aimed: Vec<Option<Target>>,
+    /// As [`Unit::shot`], [`Unit::shot_at`] and [`Unit::applied`], for
+    /// the last of these weapons to fire, kept apart so that it neither
+    /// holds the unit up nor plays its attack.
+    pub shot: Option<(u64, usize)>,
+    pub shot_at: Option<ShotAt>,
+    pub applied: Vec<Target>,
 }
 
 impl Unit {
@@ -1906,13 +1929,23 @@ digest!(Unit {
     health_factor,
     fired_ago, target, handed, shelling, shot, shot_at, applied, mended_ago, mended, died, death, dying, stance, stance_due,
     stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, descent,
-    aloft, landed, properties, airbase,
+    aloft, landed, properties, airbase, defender,
 } skip {
     // Its template's.
     speed_max, ethereal,
     domain, shape, fighter,
     // Follows from where it stands.
     terrain,
+});
+
+digest!(Defender {
+    noticed,
+    awake,
+    inside,
+    aimed,
+    shot,
+    shot_at,
+    applied
 });
 
 digest!(Trailer {
@@ -2311,6 +2344,7 @@ mod tests {
         ));
         assert!(differs(|w| w.organizations[0].in_supply ^= true));
         assert!(differs(|w| w.buildings[0].awake ^= true));
+        assert!(differs(|w| w.units[0].defender = Some(Defender::default())));
     }
 
     #[test]

@@ -1030,6 +1030,7 @@ mod tests {
         Weapon {
             definition: None,
             performed: false,
+            defends: false,
             range: 10.0,
             min_range: 0.0,
             recharge: 1.0,
