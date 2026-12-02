@@ -38,6 +38,8 @@ pub(crate) struct UnitView {
     pub(crate) unit: usize,
     /// The last of its shots shown.
     shot: Option<(u64, usize)>,
+    /// The last of its defender weapons' shots shown.
+    defended: Option<(u64, usize)>,
     /// The last of its repairs shown.
     mended: Option<(u64, usize)>,
     /// The last of its fidgets shown.
@@ -112,6 +114,7 @@ fn spawn_unit_view(
     commands.entity(e).insert(UnitView {
         unit,
         shot: None,
+        defended: None,
         mended: None,
         fidget: None,
         dead: false,
@@ -604,6 +607,31 @@ pub(crate) fn show_units(
                 weapon.and_then(|w| w.animation.as_deref()),
             ) {
                 p.use_ability(ids);
+            }
+        }
+        // Its defender weapons sound as a building's do, and play no
+        // attack of its own.
+        let defender = unit.defender.as_ref();
+        if let Some(d) = defender.filter(|d| d.shot != view.defended) {
+            view.defended = d.shot;
+            let weapon = (d.shot).and_then(|(_, w)| unit.fighter.as_ref()?.weapons.get(w));
+            let to = sim.0.defender_shots_at(view.unit);
+            if let (Some(w), Some(to), true) = (weapon, to, seen) {
+                sounds.shot(&time, &w.sounds, unit.position, to, owner);
+                // A projectile's play as it lands.
+                if w.flight.is_none() {
+                    let from = unit.position;
+                    effects::per_target_sounds(
+                        &mut sounds,
+                        &time,
+                        &sim.0,
+                        w,
+                        &d.applied,
+                        d.shot_at,
+                        from,
+                        owner,
+                    );
+                }
             }
         }
         if unit.fidget != view.fidget {
