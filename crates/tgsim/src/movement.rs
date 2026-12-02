@@ -265,6 +265,7 @@ impl Unit {
         self.met = None;
         self.using = None;
         self.used_till = 0;
+        self.told = false;
         self.turrets.clear();
         self.target = None;
         self.shot = None;

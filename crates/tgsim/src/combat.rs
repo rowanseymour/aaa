@@ -609,6 +609,7 @@ impl World {
             // Standing alone, it forgets what it was doing for the fight,
             // an earlier target included, so stands once it's over.
             self.organizations[r].take_order(Order::Move);
+            self.units[u].shelling = None;
         }
         let unit = &mut self.units[u];
         if pick.rating == Rating::MoveIntoRange {

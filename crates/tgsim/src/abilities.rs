@@ -1121,6 +1121,64 @@ mod tests {
         w.apply(1, attack).unwrap();
         let shelled = w.organizations[0].bombard.map(|b| b.target);
         assert_eq!(shelled, Some(crate::Shelled::Unit(1)));
+        let marked = w.marked_orders(0);
+        let at = crate::queue::Aimed::Thing(Piece::Organization(1));
+        assert_eq!(marked.iter().map(|m| m.at).collect::<Vec<_>>(), [at]);
+    }
+
+    #[test]
+    fn lone_units_drawn_off_their_shelling_stand_once_the_fight_is_over() {
+        let mut w = lone_rifleman(vec![soldier(Vec::new())]);
+        let fighter = w.units[0].fighter.as_mut().unwrap();
+        fighter.weapons.push(crate::testing::mortar(40.0));
+        let bombard = crate::Command::Bombard {
+            organization: 0,
+            target: crate::Shelled::Place([10.0, 40.0]),
+        };
+        w.apply(1, bombard).unwrap();
+        run(&mut w, 2.0);
+        assert!(w.units[0].shelling.is_some());
+        w.units[1].health = 1000.0;
+        hit_by(&mut w, 0, 1);
+        run(&mut w, 1.0);
+        assert_eq!(w.units[0].target, Some(Target::Unit(1)));
+        let ticks = w.ticks;
+        w.units[1].die(ticks);
+        run(&mut w, 5.0);
+        assert_eq!(w.organizations[0].bombard, None);
+        assert_eq!(w.units[0].shelling, None);
+    }
+
+    #[test]
+    fn lone_units_drawn_off_take_their_queued_orders_once_the_fight_is_over() {
+        let armed = || soldier(vec![rifle(1.0, 1.0)]);
+        let mut w = lone_rifleman(vec![soldier(Vec::new()), armed()]);
+        // Beyond its rifle's reach, so the nearer one that hits it rates
+        // better.
+        w.units[1].position = [10.0, 70.0];
+        put_organization(&mut w, 1, [10.0, 70.0]);
+        w.units[2].health = 1000.0;
+        w.apply(1, pursue(0, 1)).unwrap();
+        let then = crate::Command::Move {
+            organization: 0,
+            to: [40.0, 10.0],
+            facing: None,
+        };
+        let queued = crate::Command::Queued {
+            command: Box::new(then),
+        };
+        w.apply(1, queued).unwrap();
+        w.tick();
+        hit_by(&mut w, 0, 2);
+        run(&mut w, 1.0);
+        assert_eq!(w.units[0].target, Some(Target::Unit(2)));
+        assert!(!w.units[0].moving());
+        assert_eq!(w.organizations[0].queue.len(), 1);
+        let ticks = w.ticks;
+        w.units[2].die(ticks);
+        run(&mut w, 1.0);
+        assert!(w.organizations[0].queue.is_empty());
+        assert!(w.units[0].moving());
     }
 
     #[test]

@@ -29,7 +29,8 @@ pub enum Shelled {
     /// An organization or building.
     Thing(Piece),
     /// One unit, by index into [`World::units`]: as one of a regiment's
-    /// units ordered alone shells it.
+    /// units ordered alone shells it, or a unit standing alone ordered to
+    /// attack it.
     Unit(usize),
     /// A spot on the ground.
     Place([f32; 2]),
