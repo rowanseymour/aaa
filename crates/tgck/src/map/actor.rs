@@ -1421,7 +1421,8 @@ impl Actor {
     }
 
     /// Each of its components' places among the world's updatable objects,
-    /// with the component's bit in [`COMPONENTS`]; -1 for one with none.
+    /// with the component's bit in [`COMPONENTS`]; one with none is left
+    /// out.
     pub fn updatables(&self) -> Vec<(u32, i32)> {
         let Some(components) = self.decoded() else {
             return Vec::new();

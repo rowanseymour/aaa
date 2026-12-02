@@ -96,7 +96,7 @@ impl World {
         // chasing is chasing however it came about.
         let attacking = match organization.order {
             Order::Attack => true,
-            Order::Pursue(_) => !organization.onto_enemy || organization.chasing(),
+            Order::Pursue(_) => !organization.onto_enemy,
             _ => false,
         };
         if attacking

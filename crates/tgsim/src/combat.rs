@@ -967,7 +967,9 @@ impl World {
             let Some(t) = p.target.filter(|&t| self.fighter(t).is_some()) else {
                 continue;
             };
-            if centred_on_user(&p.shot) {
+            // One that never lands, a bomb from what stands still, has no
+            // flight time left to lead by.
+            if centred_on_user(&p.shot) || p.lands == u64::MAX {
                 continue;
             }
             let left = p.lands.saturating_sub(self.ticks) as f32 * TICK;
@@ -2064,6 +2066,17 @@ mod tests {
         let dropped = w.launch(Target::Unit(0), 1, 0, &bomb, flight, aimed);
         assert_eq!(dropped.lands, u64::MAX);
         assert_eq!(dropped.at, [10.0, 20.0]);
+        // Nor is it led after a target on the move.
+        let soldiers = vec![soldier(vec![bomb.clone()]), soldier(Vec::new())];
+        let mut w = battle(&[1, 2], soldiers, at_war());
+        w.units[0].speed = 0.0;
+        let on = Aimed::Thing(Target::Unit(1));
+        let dropped = w.launch(Target::Unit(0), 1, 0, &bomb, flight, on);
+        let before = dropped.at;
+        w.units[1].previous = [w.units[1].position[0] - 1.0, w.units[1].position[1]];
+        w.flying.push(dropped);
+        w.follow_targets();
+        assert_eq!(w.flying[0].at, before);
     }
 
     #[test]
