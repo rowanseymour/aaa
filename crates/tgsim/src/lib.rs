@@ -1732,6 +1732,7 @@ impl World {
         self.keep_badges();
         self.tend_heroes();
         self.produce();
+        self.set_off_played_deaths();
         self.deliver();
         self.fly_sorties();
         self.rebuild_planes();

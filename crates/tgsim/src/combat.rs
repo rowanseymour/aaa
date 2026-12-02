@@ -1315,17 +1315,28 @@ impl World {
         if let Some((u, ..)) = dying {
             self.bury(u, &mut killed);
         }
-        // An aircraft's goes off where it comes down. One under his
-        // parachute's goes off as his death has played, here only for a
-        // death that plays in no time, and again as he lands.
+        // An aircraft's goes off where it comes down. Anything else's goes
+        // off as its death has played, here only for a death that plays
+        // in no time; one under his parachute's again as he lands.
         for u in killed {
             let unit = &self.units[u];
-            let now = match (unit.aloft, unit.descent) {
-                (true, _) => false,
-                (false, Some(_)) => unit.dying == 0,
-                (false, None) => true,
-            };
-            if now {
+            if !unit.aloft && unit.dying == 0 {
+                self.set_off_death(Target::Unit(u));
+            }
+        }
+    }
+
+    /// Sets off the on-death ability of each unit whose death has just
+    /// played, as its remains' time starts. One that came down dead has
+    /// had its start as it landed.
+    pub(crate) fn set_off_played_deaths(&mut self) {
+        let ticks = self.ticks;
+        for u in 0..self.units.len() {
+            let unit = &self.units[u];
+            let played = unit
+                .died
+                .is_some_and(|d| unit.dying > 0 && d + unit.dying == ticks);
+            if played && !unit.aloft && unit.landed.is_none() {
                 self.set_off_death(Target::Unit(u));
             }
         }
@@ -1888,6 +1899,44 @@ mod tests {
         // Already woken, as if saved so, since the soldier starts in reach.
         w.buildings[0].awake = true;
         w
+    }
+
+    #[test]
+    fn a_units_on_death_ability_goes_off_as_its_death_has_played() {
+        let killed = |length: f32| {
+            let mut w = battle(&[1, 2], vec![soldier(vec![]), soldier(vec![])], at_war());
+            let death = tgdata::Death {
+                ids: "die".into(),
+                filter: tgdata::ANY_DAMAGE,
+                threshold: 0.0,
+                weight: 1.0,
+                length,
+            };
+            w.rules
+                .animation_sets
+                .insert("soldier".into(), plays(vec![death]));
+            // A blast of 10 that reaches the enemy.
+            let mut blast = rifle(0.0, 10.0);
+            (blast.area, blast.spell) = (100.0, true);
+            w.units[0].fighter.as_mut().unwrap().on_death = Some(blast);
+            w.land(Hit::strike(Target::Unit(0), 1000.0, 2, None));
+            let mut healths = vec![w.units[1].health];
+            for _ in 0..ticks_in(2.0) {
+                w.tick();
+                healths.push(w.units[1].health);
+            }
+            healths
+        };
+        // With no death to play, it goes off as the unit is killed.
+        assert!(killed(0.0).iter().all(|&h| h == 90.0));
+        // A second's death, and it goes off as that ends, once.
+        let healths = killed(1.0);
+        let played = ticks_in(1.0) as usize;
+        assert!(healths[..played].iter().all(|&h| h == 100.0), "{healths:?}");
+        assert!(
+            healths[played + 1..].iter().all(|&h| h == 90.0),
+            "{healths:?}"
+        );
     }
 
     #[test]
