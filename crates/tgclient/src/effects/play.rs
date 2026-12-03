@@ -295,6 +295,7 @@ pub(super) fn play(
                 anchor: attach.map(|(anchor, _)| anchor),
                 building,
                 in_films: vfx.in_cutscenes,
+                names: text.format.is_some(),
             };
             commands.spawn(super::text::made(text.clone(), building, standing));
             continue;

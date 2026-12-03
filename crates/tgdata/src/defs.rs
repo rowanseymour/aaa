@@ -1886,6 +1886,9 @@ pub struct UVars {
     pub chat_sound: Option<bool>,
     /// Whether the options' Elapsed Game Time starts on.
     pub view_show_elapsed_game_time: Option<bool>,
+    /// Whether the options' Names, for the names effects put over things,
+    /// starts on.
+    pub view_show_vfx_object_name: Option<bool>,
     /// Whether the strip of control groups starts open.
     pub ui_group_floater_is_open: Option<bool>,
 }
@@ -1903,6 +1906,8 @@ pub struct HotkeyConfiguration {
 /// The settings for how the game looks.
 #[derive(Debug, Clone, Deserialize)]
 pub struct AVars {
+    /// Whether the options offer to show or hide names over things.
+    pub options_dialog_show_vfx_names_toggle: Option<bool>,
     /// Which of the in-match interface's optional parts it has.
     pub ui_use_side_panel: Option<bool>,
     pub ui_use_economic_impact: Option<bool>,

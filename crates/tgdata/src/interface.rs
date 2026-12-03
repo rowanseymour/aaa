@@ -321,6 +321,17 @@ impl GameData {
             .unwrap_or(false)
     }
 
+    /// Whether names over things are shown as the options start.
+    pub fn shows_object_names(&self) -> bool {
+        self.uvar(|v| v.view_show_vfx_object_name).unwrap_or(true)
+    }
+
+    /// Whether the options offer to show or hide names over things.
+    pub fn offers_object_names(&self) -> bool {
+        self.avar(|v| v.options_dialog_show_vfx_names_toggle)
+            .unwrap_or(false)
+    }
+
     /// Whether the strip of control groups is open as the first match
     /// starts.
     pub fn group_strip_open(&self) -> bool {

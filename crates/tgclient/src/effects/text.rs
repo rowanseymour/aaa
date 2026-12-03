@@ -18,6 +18,10 @@ const FONT_HEIGHT: f32 = 768.0;
 /// Seconds of game time a permanent one takes to rise.
 const PERMANENT_RISE: f32 = 1.0;
 
+/// Whether names over things show, as chosen in the options.
+#[derive(Resource, Clone, Copy, PartialEq, Debug)]
+pub(crate) struct ObjectNames(pub bool);
+
 /// A text effect, until it's lettered: what it says, and on what.
 #[derive(Component)]
 pub(super) struct Unlettered {
@@ -45,6 +49,8 @@ pub(super) struct Standing {
     /// The building it names, which it goes with.
     pub building: Option<usize>,
     pub in_films: bool,
+    /// It names its thing, which the options can hide.
+    pub names: bool,
 }
 
 /// Its font's size on a window [`FONT_HEIGHT`] high, in pixels.
@@ -139,6 +145,7 @@ pub(super) fn stand(
     mut commands: Commands,
     sim: Res<Sim>,
     effects: Res<Effects>,
+    names: Res<ObjectNames>,
     time: Res<Time>,
     ui: Res<UiScale>,
     cameras: Query<(&Camera, &Transform), With<RtsCamera>>,
@@ -164,10 +171,11 @@ pub(super) fn stand(
             .anchor
             .is_none_or(|a| anchors.get(a).is_ok_and(|v| v.get()));
         let filmed = text.in_films || !effects.film;
+        let named = names.0 || !text.names;
         let up = risen(text.rise, now - text.made, text.rising);
         let at = text.from + Vec3::Y * up;
         let on_view = camera.world_to_viewport(&global, at).ok();
-        let Some(p) = on_view.filter(|_| drawn && filmed) else {
+        let Some(p) = on_view.filter(|_| drawn && filmed && named) else {
             visibility.set_if_neq(visible(false));
             continue;
         };
