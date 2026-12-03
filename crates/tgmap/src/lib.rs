@@ -209,8 +209,7 @@ impl Map {
                 snap(member, bodies);
             }
         }
-        let mut pathing = Pathing::new(&terrain, &variations);
-        pathing.set_area_rules(game.area_rules());
+        let mut pathing = Pathing::new(&terrain, &variations, game.area_rules());
         pathing.set_heights(|at| ground.height_at(at));
         pathing.set_float_heights(|at| ground.float_at(at));
         let tile_terrains = TileTerrains::new(&terrain, &variations);
