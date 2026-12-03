@@ -436,7 +436,7 @@ impl World {
             Target::Unit(u) if self.units[u].aloft || weapon.defends => weapon.bombard,
             Target::Unit(u) => {
                 let organization = &self.organizations[self.units[u].organization];
-                organization.bombarding && organization.engaged.is_empty()
+                organization.task.bombarding && organization.engaged.is_empty()
             }
             Target::Building(b) => weapon.bombard && self.buildings[b].fighter.notice.is_some(),
         }
@@ -448,7 +448,11 @@ impl World {
     /// have fired again too.
     pub(crate) fn bombard_hold(&self, from: Target, recharge: f32) -> f32 {
         let ordered = match from {
-            Target::Unit(u) => self.organizations[self.units[u].organization].bombarding,
+            Target::Unit(u) => {
+                self.organizations[self.units[u].organization]
+                    .task
+                    .bombarding
+            }
             Target::Building(_) => false,
         };
         let timeout = self.rules.supply_rules.bombard_timeout;
@@ -1105,13 +1109,13 @@ mod tests {
         w.apply(1, Command::Attach { organization: 1 }).unwrap();
         let a = w.organizations[1].units[0];
         w.units[a].health = 20.0;
-        w.organizations[1].bombarding = true;
+        w.organizations[1].task.bombarding = true;
         assert_eq!(w.activity(1), "mind_bombard");
         run(&mut w, 2.0);
         assert!(w.organizations[1].in_supply);
         assert_eq!(w.units[a].health, 20.0);
         // On its way to attack it may.
-        w.organizations[1].bombarding = false;
+        w.organizations[1].task.bombarding = false;
         let to = w.organizations[1].position;
         let attack = Command::Attack {
             organization: 1,
@@ -1173,8 +1177,8 @@ mod tests {
         let b = &w.buildings[0];
         let out = deploy_point(b.position, b.facing, [-6.0, 0.0]);
         assert!(near(w.units[lost].position, b.position));
-        assert_eq!(w.units[lost].path.last(), Some(&out));
-        assert!(w.units[lost].path.len() > 1);
+        assert_eq!(w.units[lost].course.path.last(), Some(&out));
+        assert!(w.units[lost].course.path.len() > 1);
         // A new thing, not the dead one.
         assert_ne!(w.units[lost].id, id);
     }
@@ -1405,10 +1409,10 @@ mod tests {
         run(&mut w, 1.0);
         assert!(w.organizations[1].in_supply && w.organizations[1].bombarded.is_empty());
         // What the shelled organization is doing plays no part.
-        w.organizations[1].bombarding = true;
+        w.organizations[1].task.bombarding = true;
         w.shell(1, gun, 4.0);
         assert_eq!(w.organizations[1].bombarded[0].length, 10);
-        w.organizations[1].bombarding = false;
+        w.organizations[1].task.bombarding = false;
         run(&mut w, 2.0);
         // One carrying out a bombard order when its first hit lands waits
         // out the weapon's recharge too, from each hit, and the shelled
@@ -1417,10 +1421,10 @@ mod tests {
         let mortar = Target::Unit(w.organizations[2].units[0]);
         let a = w.organizations[1].units[0];
         w.units[a].health = 10.0;
-        w.organizations[2].bombarding = true;
+        w.organizations[2].task.bombarding = true;
         w.shell(1, mortar, 4.0);
         run(&mut w, 3.0);
-        w.organizations[2].bombarding = false;
+        w.organizations[2].task.bombarding = false;
         w.shell(1, mortar, 4.0);
         assert_eq!(w.organizations[1].bombarded[0].length, 50);
         run(&mut w, 4.0);
@@ -1482,7 +1486,7 @@ mod tests {
         w.units[member].position = [home[0] + 0.5, home[1]];
         w.units[member].take(vec![home], true);
         w.units[member].judged_with = Some(false);
-        while !w.units[member].path.is_empty() {
+        while !w.units[member].course.path.is_empty() {
             assert!(!w.judged_with(member));
             w.tick();
         }

@@ -252,7 +252,7 @@ impl World {
                         let unit = &mut self.units[u];
                         unit.errand = None;
                         unit.halt();
-                    } else if !self.units[u].moving() && self.units[u].goal.is_none() {
+                    } else if !self.units[u].moving() && self.units[u].course.goal.is_none() {
                         self.head_back(u);
                     }
                 }
@@ -280,6 +280,6 @@ impl World {
         };
         let facing = self.organizations[r].facing;
         self.take_place(u, place, facing, true);
-        self.units[u].returning = self.units[u].goal.is_some();
+        self.units[u].returning = self.units[u].course.goal.is_some();
     }
 }

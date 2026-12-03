@@ -79,24 +79,24 @@ impl World {
     /// it's aimed anywhere.
     fn current_marked(&self, r: usize) -> Option<Marked> {
         let organization = &self.organizations[r];
-        let (command, at) = if let Some(piece) = organization.mending {
+        let (command, at) = if let Some(piece) = organization.task.mending {
             ("repair", Aimed::Thing(piece))
-        } else if let Some(build) = &organization.build {
+        } else if let Some(build) = &organization.task.build {
             ("construct", Aimed::Place(build.at))
-        } else if let Some((at, _)) = organization.unpack_at {
+        } else if let Some((at, _)) = organization.task.unpack_at {
             ("unpack", Aimed::Place(at))
-        } else if let Some(b) = &organization.bombard {
+        } else if let Some(b) = &organization.task.bombard {
             let at = match b.target {
                 // A unit standing alone ordered after one unit shells that.
                 Shelled::Unit(u) => Aimed::Thing(Piece::Organization(self.units[u].organization)),
                 target => shelled(target)?,
             };
             ("bombard", at)
-        } else if let Some(e) = &organization.explore {
+        } else if let Some(e) = &organization.task.explore {
             ("explore", Aimed::Place(e.point))
-        } else if let Some(g) = &organization.guard {
+        } else if let Some(g) = &organization.task.guard {
             ("guard", g.of.map_or(Aimed::Place(g.post), Aimed::Thing))
-        } else if let Some(piece) = organization.follow {
+        } else if let Some(piece) = organization.task.follow {
             ("move", Aimed::Thing(piece))
         } else if let Order::Pursue(e) = organization.order {
             ("kill", Aimed::Thing(e))
@@ -186,7 +186,7 @@ impl World {
         // a regiment's engagement, holds the queue till it's over.
         let fighting = self.lone(r) && self.units[organization.units[0]].target.is_some();
         organization.mind == Mind::Steady
-            && organization.explore.is_none()
+            && organization.task.explore.is_none()
             && !self.locked(organization.id)
             && !fighting
             && self.doing_nothing(r)

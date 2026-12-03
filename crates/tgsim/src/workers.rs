@@ -37,13 +37,13 @@ impl World {
             && organization.order == Order::Move
             && organization.engaged.is_empty()
             && !organization.chasing()
-            && organization.guard.is_none()
-            && organization.follow.is_none()
-            && organization.build.is_none()
-            && organization.mending.is_none()
-            && organization.unpack_at.is_none()
+            && organization.task.guard.is_none()
+            && organization.task.follow.is_none()
+            && organization.task.build.is_none()
+            && organization.task.mending.is_none()
+            && organization.task.unpack_at.is_none()
             && organization.unpacked_into.is_none()
-            && !organization.bombarding
+            && !organization.task.bombarding
             && !organization.arriving
             && !organization.travelling
             && !self.underway(r)

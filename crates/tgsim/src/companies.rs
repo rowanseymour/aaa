@@ -271,7 +271,7 @@ pub(crate) mod tests {
         };
         w.apply(1, rally([30.0, 30.0])).unwrap();
         w.apply(1, recruit("company_pikeman")).unwrap();
-        assert_eq!(w.organizations[0].rally, Some([30.0, 30.0]));
+        assert_eq!(w.organizations[0].task.rally, Some([30.0, 30.0]));
         let r = &w.organizations[0];
         let captain = r.leader_unit().unwrap();
         let before = distance(w.units[captain].position, [30.0, 30.0]);

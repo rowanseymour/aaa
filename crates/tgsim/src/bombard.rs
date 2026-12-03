@@ -275,7 +275,10 @@ impl World {
     /// The same place again starts afresh.
     pub(crate) fn repeats_bombard(&self, r: usize, target: Shelled) -> bool {
         let organization = &self.organizations[r];
-        organization.bombard.is_some_and(|b| b.target == target)
+        organization
+            .task
+            .bombard
+            .is_some_and(|b| b.target == target)
             && organization.engaged.is_empty()
             && !matches!(target, Shelled::Place(_))
     }
@@ -289,8 +292,8 @@ impl World {
         let here = self.standing_point(r);
         let organization = &mut self.organizations[r];
         organization.take_order(Order::Move);
-        organization.bombard = Some(bombardment);
-        organization.bombarding = true;
+        organization.task.bombard = Some(bombardment);
+        organization.task.bombarding = true;
         // Those that can't bombard go to their places and stand.
         let facing = organization.facing;
         self.send(r, here, facing);
@@ -303,7 +306,7 @@ impl World {
         let every = ticks_in(REORDER);
         for r in 0..self.organizations.len() {
             let organization = &self.organizations[r];
-            if organization.bombard.is_none()
+            if organization.task.bombard.is_none()
                 || !organization.engaged.is_empty()
                 || !(self.ticks + r as u64).is_multiple_of(every)
             {
@@ -476,7 +479,7 @@ impl World {
     /// can bombard, sending those out of reach towards it, or ends the
     /// order.
     fn order_bombarders(&mut self, r: usize) {
-        let Some(b) = self.organizations[r].bombard else {
+        let Some(b) = self.organizations[r].task.bombard else {
             return;
         };
         let now = match self.shelled_now(r, b) {
@@ -533,7 +536,10 @@ impl World {
         };
         // Where it's headed, whether it's planned its way there yet or not.
         let organization = &self.organizations[r];
-        let headed = organization.pending.map_or(organization.position, |p| p.to);
+        let headed = organization
+            .task
+            .pending
+            .map_or(organization.position, |p| p.to);
         if !b.moving || drifted(headed, there, self.centre(r)) {
             // A re-aim tries afresh, but the time it has before it may give
             // up runs from when it last set off, though it's yet to plan
@@ -550,7 +556,7 @@ impl World {
     }
 
     fn set_bombard_moving(&mut self, r: usize, moving: bool) {
-        if let Some(b) = &mut self.organizations[r].bombard {
+        if let Some(b) = &mut self.organizations[r].task.bombard {
             b.moving = moving;
         }
     }
@@ -644,8 +650,8 @@ impl World {
     /// a place goes on till it's sent somewhere.
     pub(crate) fn end_bombard(&mut self, r: usize, why: Ended) {
         let organization = &mut self.organizations[r];
-        organization.bombard = None;
-        organization.bombarding = false;
+        organization.task.bombard = None;
+        organization.task.bombarding = false;
         if let Ended::LostInFog = why {
             self.notices.push(Notice::BombardTargetLost {
                 player: organization.owner,
@@ -739,11 +745,14 @@ mod tests {
             w.units[1].position = [30.0, 14.0];
             w.units[2].position = [14.0, 35.0];
             w.apply(1, bombard(target)).unwrap();
-            assert!(w.organizations[0].bombarding);
+            assert!(w.organizations[0].task.bombarding);
             w
         };
         let w = again(ENEMY);
-        assert!(near(w.organizations[0].bombard.unwrap().spot, [10.0, 35.0]));
+        assert!(near(
+            w.organizations[0].task.bombard.unwrap().spot,
+            [10.0, 35.0]
+        ));
         assert!(!w.units[1].moving());
         let w = again(Shelled::Place([10.0, 34.0]));
         assert!(w.units[1].moving());
@@ -758,7 +767,10 @@ mod tests {
             engage(&mut w, 0, vec![Piece::Organization(1)]);
             w.apply(1, bombard(target)).unwrap();
             assert!(w.organizations[0].engaged.is_empty());
-            assert_eq!(w.organizations[0].bombard.map(|b| b.target), Some(target));
+            assert_eq!(
+                w.organizations[0].task.bombard.map(|b| b.target),
+                Some(target)
+            );
         }
     }
 
@@ -774,7 +786,10 @@ mod tests {
             engage(&mut w, 0, vec![Piece::Organization(1)]);
             w.apply(1, bombard(ENEMY)).unwrap();
             assert!(w.organizations[0].engaged.is_empty());
-            assert_eq!(w.organizations[0].bombard.map(|b| b.target), Some(ENEMY));
+            assert_eq!(
+                w.organizations[0].task.bombard.map(|b| b.target),
+                Some(ENEMY)
+            );
             assert!(w.units[0].shelling.is_some());
         }
     }
@@ -954,7 +969,7 @@ mod tests {
         let mut w = shelling(vec![mortar(30.0)]);
         w.organizations[0].formations[0].aggressive = false;
         w.apply(1, bombard(ENEMY)).unwrap();
-        assert!(w.organizations[0].bombarding);
+        assert!(w.organizations[0].task.bombarding);
         assert!(w.aggressive(0));
         run(&mut w, 1.0);
         assert!(near(w.units[0].position, [10.0, 10.0]));
@@ -1035,7 +1050,7 @@ mod tests {
         }
         let health = w.units[1].health;
         run(&mut w, 3.0);
-        assert!(w.organizations[0].bombarding && w.units[1].health < health);
+        assert!(w.organizations[0].task.bombarding && w.units[1].health < health);
         assert!(w.organizations[1].bombarded.is_empty());
     }
 
@@ -1045,20 +1060,20 @@ mod tests {
         // Too short a control range to take the enemy on as it nears.
         w.organizations[0].control_range = 4.0;
         w.apply(1, bombard(ENEMY)).unwrap();
-        let spot = w.organizations[0].bombard.unwrap().spot;
+        let spot = w.organizations[0].task.bombard.unwrap().spot;
         assert!(near(spot, [10.0, 35.0]));
         // The target moving off doesn't move the spot, but the regiment
         // follows it, giving its members no orders.
         w.units[1].position = [20.0, 35.0];
         run(&mut w, 1.0);
-        assert!(near(w.organizations[0].bombard.unwrap().spot, spot));
-        assert!(w.organizations[0].bombard.unwrap().moving);
+        assert!(near(w.organizations[0].task.bombard.unwrap().spot, spot));
+        assert!(w.organizations[0].task.bombard.unwrap().moving);
         assert!(w.units[0].shelling.is_none());
         assert_eq!(w.activity(0), "mind_moving");
         assert!(w.units[0].position[1] > 10.5);
         run(&mut w, 8.0);
         // Once in reach it stops and shells.
-        assert!(!w.organizations[0].bombard.unwrap().moving);
+        assert!(!w.organizations[0].task.bombard.unwrap().moving);
         assert!(w.units[1].health < 100.0);
         assert!(!w.units[0].moving());
         assert_eq!(w.activity(0), "mind_bombard");
@@ -1091,9 +1106,9 @@ mod tests {
         w.organizations[0].control_range = 4.0;
         w.apply(1, bombard(ENEMY)).unwrap();
         run(&mut w, 1.0);
-        assert!(w.organizations[0].bombarding);
+        assert!(w.organizations[0].task.bombarding);
         run(&mut w, 15.0);
-        assert!(!w.organizations[0].bombarding);
+        assert!(!w.organizations[0].task.bombarding);
         assert_eq!(w.units[1].health, 100.0);
     }
 
@@ -1110,7 +1125,7 @@ mod tests {
         w.notices.clear();
         w.apply(1, bombard(ENEMY)).unwrap();
         run(&mut w, 1.5);
-        assert!(w.organizations[0].bombard.is_none());
+        assert!(w.organizations[0].task.bombard.is_none());
         assert!(
             w.notices
                 .iter()
@@ -1137,10 +1152,10 @@ mod tests {
         w.organizations[0].control_range = 4.0;
         w.apply(1, bombard(ENEMY)).unwrap();
         run(&mut w, 4.5);
-        assert!(w.organizations[0].bombarding);
+        assert!(w.organizations[0].task.bombarding);
         assert!(w.organizations[0].tries >= 3);
         run(&mut w, 2.0);
-        assert!(w.organizations[0].bombard.is_none());
+        assert!(w.organizations[0].task.bombard.is_none());
         // Over for good, once the way's open too.
         w.pathing = open;
         let at = w.units[0].position;
@@ -1170,9 +1185,9 @@ mod tests {
         put_organization(&mut w, 1, [25.0, 35.0]);
         run(&mut w, 4.5);
         // Past its time, but it's not tried three times since.
-        assert!(w.organizations[0].bombard.is_some_and(|b| b.moving));
+        assert!(w.organizations[0].task.bombard.is_some_and(|b| b.moving));
         run(&mut w, 3.0);
-        assert!(w.organizations[0].bombard.is_none());
+        assert!(w.organizations[0].task.bombard.is_none());
     }
 
     #[test]
@@ -1181,7 +1196,10 @@ mod tests {
         w.apply(1, bombard(ENEMY)).unwrap();
         let set_off = w.ticks;
         w.order_bombarders(0);
-        assert!(w.organizations[0].pending.is_some(), "planned at its look");
+        assert!(
+            w.organizations[0].task.pending.is_some(),
+            "planned at its look"
+        );
         w.ticks += 5;
         w.plan_pending();
         assert_eq!(
@@ -1196,7 +1214,7 @@ mod tests {
             w.units[1].position = [x, 35.0];
             put_organization(&mut w, 1, [x, 35.0]);
             w.order_bombarders(0);
-            let pending = w.organizations[0].pending;
+            let pending = w.organizations[0].task.pending;
             assert_eq!(pending.map(|p| p.to), Some([x, 35.0]));
         }
         w.plan_pending();
@@ -1213,7 +1231,7 @@ mod tests {
         // It never ends by itself.
         w.units[1].position = [30.0, 35.0];
         run(&mut w, 5.0);
-        assert!(w.organizations[0].bombarding);
+        assert!(w.organizations[0].task.bombarding);
     }
 
     #[test]
@@ -1223,7 +1241,7 @@ mod tests {
         run(&mut w, 1.0);
         w.units[0].die(w.ticks);
         run(&mut w, 1.5);
-        assert!(w.organizations[0].bombard.is_none());
+        assert!(w.organizations[0].task.bombard.is_none());
         assert!(!w.units[1].moving());
     }
 
@@ -1237,11 +1255,11 @@ mod tests {
         }]);
         w.apply(1, bombard(Shelled::Place([10.0, 30.0]))).unwrap();
         run(&mut w, 1.5);
-        assert!(w.organizations[0].bombarding);
+        assert!(w.organizations[0].task.bombarding);
         assert!(w.units[0].position[1] > 10.5);
         w.units[0].position = [10.0, 25.0];
         run(&mut w, 1.5);
-        assert!(w.organizations[0].bombard.is_none());
+        assert!(w.organizations[0].task.bombard.is_none());
     }
 
     #[test]
@@ -1257,7 +1275,7 @@ mod tests {
         assert!(w.no_route(1, [10.0, 35.0]));
         w.apply(1, bombard(ENEMY)).unwrap();
         run(&mut w, 3.0);
-        assert!(w.organizations[0].bombarding);
+        assert!(w.organizations[0].task.bombarding);
         assert!(w.units[2].health < 100.0);
         assert!(!w.units[1].moving());
         // It tries again each second the order lasts, so sets off once
@@ -1276,15 +1294,15 @@ mod tests {
         w.units[1].health = 1.0;
         run(&mut w, 3.0);
         assert!(!w.units[1].alive());
-        assert!(w.organizations[0].bombard.is_none());
-        assert!(!w.organizations[0].bombarding);
+        assert!(w.organizations[0].task.bombard.is_none());
+        assert!(!w.organizations[0].task.bombarding);
 
         let mut w = shelling(vec![mortar(30.0)]);
         w.apply(1, bombard(ENEMY)).unwrap();
         run(&mut w, 0.5);
         let stop = Command::Stop { organization: 0 };
         w.apply(1, stop).unwrap();
-        assert!(!w.organizations[0].bombarding);
+        assert!(!w.organizations[0].task.bombarding);
         assert!(w.units[0].shelling.is_none());
     }
 
@@ -1313,7 +1331,7 @@ mod tests {
         w.set_fog(FogSetting::Full);
         w.apply(1, bombard(ENEMY)).unwrap();
         run(&mut w, 1.0);
-        assert!(w.organizations[0].bombarding);
+        assert!(w.organizations[0].task.bombarding);
         w.rules.sights.insert(
             Id::from("squad"),
             tgdata::Sight {
@@ -1323,7 +1341,7 @@ mod tests {
         );
         w.notices.clear();
         run(&mut w, 1.5);
-        assert!(!w.organizations[0].bombarding);
+        assert!(!w.organizations[0].task.bombarding);
         let lost = Notice::BombardTargetLost {
             player: 1,
             organization: 0,
@@ -1347,7 +1365,7 @@ mod tests {
         // A thing in fog is taken.
         w.apply(1, bombard(house)).unwrap();
         run(&mut w, 1.0);
-        assert!(w.organizations[0].bombarding);
+        assert!(w.organizations[0].task.bombarding);
         let shelling = w.units[0].shelling.unwrap();
         assert_eq!(shelling.target, Shelled::Place([30.0, 30.0]));
         assert!(w.buildings[0].health < w.buildings[0].fighter.health);
@@ -1364,13 +1382,13 @@ mod tests {
         w.set_fog(FogSetting::Full);
         w.apply(1, bombard(ENEMY)).unwrap();
         run(&mut w, 1.0);
-        assert!(w.organizations[0].bombarding);
+        assert!(w.organizations[0].task.bombarding);
         // It disbands as its spot goes out of sight.
         sight(&mut w, 5.0);
         w.tick();
         w.units[1].left = Some(Left::Disbanded(w.ticks));
         run(&mut w, 1.5);
-        assert!(w.organizations[0].bombarding);
+        assert!(w.organizations[0].task.bombarding);
         assert_eq!(
             w.units[0].shelling.map(|s| s.target),
             Some(Shelled::Place([10.0, 35.0]))
@@ -1378,6 +1396,6 @@ mod tests {
         // Once the spot's seen, the order's over.
         sight(&mut w, 40.0);
         run(&mut w, 1.5);
-        assert!(!w.organizations[0].bombarding);
+        assert!(!w.organizations[0].task.bombarding);
     }
 }

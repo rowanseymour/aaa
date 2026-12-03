@@ -36,14 +36,14 @@ impl World {
     /// is gone; a fight comes first.
     pub(crate) fn keep_company(&mut self) {
         for r in 0..self.organizations.len() {
-            let Some(piece) = self.organizations[r].follow else {
+            let Some(piece) = self.organizations[r].task.follow else {
                 continue;
             };
             if self.destroyed(r) {
                 continue;
             }
             if self.left(piece) {
-                self.organizations[r].follow = None;
+                self.organizations[r].task.follow = None;
                 continue;
             }
             if !self.organizations[r].engaged.is_empty() {
@@ -60,7 +60,7 @@ impl World {
                     self.send(r, here, facing);
                 }
                 if matches!(piece, Piece::Building(_)) {
-                    self.organizations[r].follow = None;
+                    self.organizations[r].task.follow = None;
                 }
                 continue;
             }
@@ -107,7 +107,7 @@ mod tests {
         assert!(gap <= 10.8 && gap > 5.0, "{gap}");
         assert!(!w.underway(0));
         assert_eq!(w.state(0), Some(tgdata::RESTING));
-        assert_eq!(w.organizations[0].follow, Some(Piece::Organization(1)));
+        assert_eq!(w.organizations[0].task.follow, Some(Piece::Organization(1)));
         let away = Command::Move {
             organization: 1,
             to: [10.0, 75.0],
@@ -127,7 +127,7 @@ mod tests {
         // A new order ends it.
         let stop = Command::Stop { organization: 0 };
         w.apply(1, stop).unwrap();
-        assert_eq!(w.organizations[0].follow, None);
+        assert_eq!(w.organizations[0].task.follow, None);
     }
 
     #[test]
@@ -163,7 +163,7 @@ mod tests {
         run(&mut w, 30.0);
         let gap = distance(w.centre(0), [10.0, 50.0]);
         assert!(gap <= 10.8 && gap > 5.0, "{gap}");
-        assert_eq!(w.organizations[0].follow, None);
+        assert_eq!(w.organizations[0].task.follow, None);
         assert!(w.resting(0));
     }
 

@@ -1419,7 +1419,7 @@ impl World {
                 }
                 let organization = &mut self.organizations[r];
                 organization.engaged.clear();
-                organization.guard = None;
+                organization.task.guard = None;
                 organization.units.clone()
             }
             Thing::Building(b) => {
@@ -3684,14 +3684,14 @@ mod tests {
             w.organizations[0].order,
             crate::Order::Pursue(crate::Piece::Organization(1))
         );
-        assert_eq!(w.organizations[0].quarry, None);
+        assert_eq!(w.organizations[0].task.quarry, None);
         // Named by one of its units, the enemy is that unit itself.
         assert!(w.carry_out(&kill(1, 4)).is_some());
         assert_eq!(
             w.organizations[0].order,
             crate::Order::Pursue(crate::Piece::Organization(1))
         );
-        assert_eq!(w.organizations[0].quarry, Some(1));
+        assert_eq!(w.organizations[0].task.quarry, Some(1));
         // Any side's thing takes a trigger's orders.
         assert!(w.carry_out(&kill(3, 1)).is_some());
         assert_eq!(
@@ -3703,7 +3703,7 @@ mod tests {
         w.organizations[1].owner = 1;
         assert!(w.carry_out(&kill(3, 1)).is_some());
         assert_eq!(w.organizations[1].order, crate::Order::Move);
-        assert!(w.organizations[1].follow.is_some());
+        assert!(w.organizations[1].task.follow.is_some());
         // Given to nothing, or on nothing, it fails.
         assert!(w.carry_out(&kill(99, 1)).is_none());
         assert!(w.carry_out(&kill(1, 99)).is_none());
@@ -3721,10 +3721,10 @@ mod tests {
         assert!(w.carry_out(&at("kill")).is_some());
         assert_eq!(w.organizations[1].order, crate::Order::Attack);
         assert!(w.carry_out(&at("guard")).is_some());
-        assert!(w.organizations[1].guard.is_some());
+        assert!(w.organizations[1].task.guard.is_some());
         assert!(w.carry_out(&at("move")).is_some());
         assert_eq!(w.organizations[1].order, crate::Order::Move);
-        assert!(w.organizations[1].guard.is_none());
+        assert!(w.organizations[1].task.guard.is_none());
         // One it doesn't offer it refuses, carrying on as it was, though
         // the order's been given.
         assert!(w.carry_out(&at("unpack")).is_some());
@@ -3931,7 +3931,7 @@ mod tests {
         w.organizations[1].formations[0].aggressive = false;
         w.units[1].position = [10.0, 35.0];
         crate::testing::put_organization(&mut w, 1, [10.0, 35.0]);
-        let shelled = |w: &World| w.organizations[0].bombard.map(|b| b.target);
+        let shelled = |w: &World| w.organizations[0].task.bombard.map(|b| b.target);
         let at = element(
             "actor_performs_command_at_location",
             vec![actor_id(1), order("bombard"), place([20.0, 20.0])],
@@ -3962,7 +3962,7 @@ mod tests {
             vec![actor_id(3), order("bombard"), actor_id(1)],
         );
         assert!(w.carry_out(&bombard).is_some());
-        assert_eq!(w.organizations[1].bombard, None);
+        assert_eq!(w.organizations[1].task.bombard, None);
     }
 
     #[test]
