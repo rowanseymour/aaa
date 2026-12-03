@@ -136,8 +136,10 @@ pub struct Pathing {
 impl Pathing {
     /// Tiles whose terrain isn't among `variations` count as water or land
     /// by [`undefined_is_water`]; tiles the map marks closed are open to
-    /// neither.
-    pub fn new(terrain: &Terrain, variations: &HashMap<Id, Variation>) -> Self {
+    /// neither. Long moves have no areas to plan over until
+    /// [`Pathing::set_regions`] gives them some, cut by `rules` where the
+    /// map stores none.
+    pub fn new(terrain: &Terrain, variations: &HashMap<Id, Variation>, rules: AreaRules) -> Self {
         let tiles: Vec<u8> = tile_variations(terrain, variations)
             .map(|(t, v)| match v {
                 _ if t.flags & CLOSED_TILE != 0 => 0,
@@ -146,7 +148,7 @@ impl Pathing {
                 None => LAND,
             })
             .collect();
-        Pathing::of_tiles(terrain.side, tiles)
+        Pathing::uncut(terrain.side, tiles, rules)
     }
 
     /// A map of one kind of tile, for tests and tools.
@@ -157,18 +159,23 @@ impl Pathing {
     /// A map of the row-major tile bits `tiles`, land 1 and water 2, with
     /// nothing on it.
     pub(crate) fn of_tiles(side: usize, tiles: Vec<u8>) -> Self {
-        let mut pathing = Pathing {
+        let mut pathing = Pathing::uncut(side, tiles, AreaRules::default());
+        pathing.redraw();
+        pathing
+    }
+
+    /// As [`Pathing::of_tiles`], with no areas to plan over yet.
+    fn uncut(side: usize, tiles: Vec<u8>, area_rules: AreaRules) -> Self {
+        Pathing {
             side,
             areas: Arc::new(areas(side, &tiles)),
             path_areas: Arc::default(),
-            area_rules: AreaRules::default(),
+            area_rules,
             blockers: vec![0; tiles.len()],
             tiles,
             heights: None,
             floats: None,
-        };
-        pathing.redraw();
-        pathing
+        }
     }
 
     /// Takes the ground's height in the middle of each tile from `height`.
@@ -232,12 +239,6 @@ impl Pathing {
             self.areas = Arc::new(areas(self.side, &self.tiles));
             self.redraw();
         }
-    }
-
-    /// Draws the areas moves are planned over by `rules`.
-    pub fn set_area_rules(&mut self, rules: AreaRules) {
-        self.area_rules = rules;
-        self.redraw();
     }
 
     /// Cuts the areas moves are planned over afresh, from the tiles alone.
@@ -627,7 +628,7 @@ mod tests {
         };
         let grass = crate::fixtures::variation(tgdata::TerrainKind::Land);
         let variations = HashMap::from([(Id::from("grass"), grass)]);
-        let p = Pathing::new(&terrain, &variations);
+        let p = Pathing::new(&terrain, &variations, AreaRules::default());
         let at = |x, y| {
             (
                 p.passable(Tile::new(x, y), Domain::Land),
@@ -659,7 +660,7 @@ mod tests {
         };
         let grass = crate::fixtures::variation(tgdata::TerrainKind::Land);
         let variations = HashMap::from([(Id::from("grass"), grass)]);
-        let p = Pathing::new(&terrain, &variations);
+        let p = Pathing::new(&terrain, &variations, AreaRules::default());
         assert!(!p.crossable(Tile::new(0, 0), Domain::Land));
         assert!(!p.crossable(Tile::new(0, 0), Domain::Naval));
         assert!(p.crossable(Tile::new(1, 0), Domain::Land));
