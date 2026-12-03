@@ -358,7 +358,26 @@ Each `[Turret]` of a `PerformerComponent`, and each `[Effect]` of an ability def
   - `SUMMON`: `targets`, `hide_from_tooltip`, `object_ids`, `dynamic_campaign_object_ids`, `property_ids`, `controllable`, `unique_target_flags`;
   - `CAPTURE`, `DESCRIBE_ECONOMY`: `targets`, `hide_from_tooltip`;
   - `STEAL_RESOURCES`: `[ResourcesAmount]` only (it reads no `targets` or `hide_from_tooltip`);
-  - `ENCHANTMENT`: `targets`, `hide_from_tooltip`, then the `[EnchantmentProperty]` section: its `ids`, `name`, `description`, each `[Modifier]` (its `type` first), `enabled_target_flags`, `performer_cv_bias`, `icon`, `action_button_icon`, `required_properties`, its event lists (`WhenAdded`, `WhenRemoved`), `pass_down_recruit`, `pass_down_denizen`, `pass_down_members`, `is_role_property`, `role_glyph`, `is_technology`, `duration`, `enchantment_type`.
+  - `ENCHANTMENT`: `targets`, `hide_from_tooltip`, then the `[EnchantmentProperty]` section: its `ids`, `name`, `description`, each `[Modifier]` ([below](#modifier-field-order)), `enabled_target_flags`, `performer_cv_bias`, `icon`, `action_button_icon`, `required_properties`, its event lists (`WhenAdded`, `WhenRemoved`), `pass_down_recruit`, `pass_down_denizen`, `pass_down_members`, `is_role_property`, `role_glyph`, `is_technology`, `duration`, `enchantment_type`.
+'''
+
+[[topic.rule]]
+id = "modifier-field-order"
+tags = ["code"]
+text = '''
+Each `[Modifier]` of a property reads `type` first, then by type:
+- `FLAG`: `modifier_flag`;
+- `ADD`: `amount`, `attribute`, `repair`;
+- `MULTIPLY`: `amount`, `attribute`;
+- `ENCHANTMENT_IMMUNITY`: `enchantment_type`;
+- `ABILITY_EFFECT`: `ability_type`, then its `[Effect]`, read as an ability definition's [effect](#turret-and-effect-field-order) is;
+- `RESIST_DAMAGE`: `amount`, `damage_type`;
+- `PERIODIC_DAMAGE`: `damage_type`, `amount`;
+- `PERIODIC_HEAL`: `amount`;
+- `REVERSE_ABILITY`: `ability_definition`;
+- `RESOURCE_PRODUCTION`: `[Production]`, one amount for each resource in the order the resources are defined.
+
+The checks across a modifier's fields (an `ADD` of 0, a `MULTIPLY` out of range, `repair` on an attribute that isn't ability healing) come after its fields are read.
 '''
 
 [[topic]]
@@ -474,7 +493,7 @@ tags = ["guess"]
 text = '''The three characters `\`, `&` and `.` are game settings, not fixed; these are the stock ones, as the shipped data uses them.'''
 
 [[open]]
-q = '''In what order do the other kinds of definition (visual effects, cutscenes, cameras, dynamic doodads, and the kinds that aren't things) read their fields, and what a property's modifiers read after their `type`? It decides which fields a refused block keeps.'''
+q = '''In what order do the other kinds of definition (visual effects, cutscenes, cameras, dynamic doodads, and the kinds that aren't things) read their fields? It decides which fields a refused block keeps.'''
 by = "analysis"
 asked = 2026-12-03
 
