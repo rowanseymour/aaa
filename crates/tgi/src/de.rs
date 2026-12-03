@@ -47,6 +47,9 @@ use crate::{Block, Field, Item, Templates, parse_bool};
 pub struct Error {
     pub line: Option<usize>,
     pub message: String,
+    /// Whether it's a field the type requires that the block doesn't
+    /// have, rather than a value that doesn't read.
+    pub missing: bool,
 }
 
 impl fmt::Display for Error {
@@ -65,6 +68,14 @@ impl de::Error for Error {
         Error {
             line: None,
             message: msg.to_string(),
+            missing: false,
+        }
+    }
+
+    fn missing_field(field: &'static str) -> Self {
+        Error {
+            missing: true,
+            ..Self::custom(format_args!("missing field `{field}`"))
         }
     }
 }
@@ -74,6 +85,7 @@ impl Error {
         Error {
             line: Some(line),
             message,
+            missing: false,
         }
     }
 

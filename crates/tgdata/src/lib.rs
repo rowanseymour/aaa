@@ -318,9 +318,11 @@ impl Scoped<'_> {
 }
 
 /// Defining an id again is an error that ends the reading of its file
-/// there, the definitions before it kept: the files that do, by lower-case
-/// path, each as far as it's read. Templates aren't definitions, so a file
-/// keeps all of its own while it keeps any definitions. A block refused
+/// there, the definitions before it kept, and so is a block that doesn't
+/// read, though that one keeps its id and stays: the files that do, by
+/// lower-case path, each as far as it's read. Templates aren't
+/// definitions, so a file keeps all of its own while it keeps any
+/// definitions. A block refused
 /// before its id is read claims none: a thing of no category the data
 /// defines, or a kind told apart by `name` without one.
 fn cut_short<P: Borrow<tgi::Parsed>>(files: &[(String, P)]) -> HashMap<String, Arc<tgi::Parsed>> {
@@ -374,30 +376,44 @@ fn cut_short<P: Borrow<tgi::Parsed>>(files: &[(String, P)]) -> HashMap<String, A
                         scope.file,
                         block.line
                     );
-                    let mut root = scope.root.clone();
-                    let rest = root.items.split_off(i);
-                    let templates = rest.into_iter().filter(|item| {
-                        matches!(item, tgi::Item::Block(b)
-                            if b.kind().is_some_and(|k| k.eq_ignore_ascii_case("Template")))
-                    });
-                    root.items.extend(templates);
-                    // With no definitions kept, its templates serve none,
-                    // and kept alone they'd pass for a templates-only file
-                    // whose templates every later file sees.
-                    if tgi::Templates::shared_by(&root) {
-                        root.items.clear();
-                    }
-                    let parsed = tgi::Parsed {
-                        root,
-                        warnings: Vec::new(),
-                    };
-                    out.insert(scope.file.to_ascii_lowercase(), Arc::new(parsed));
+                    out.insert(scope.file.to_ascii_lowercase(), cut(scope.root, i));
                     break;
                 }
+            }
+            // Its id is taken either way, and the block itself stays.
+            if let Some(e) = reads::refusal(block, &scope.templates) {
+                log::warn!(
+                    "{}, the rest of the file skipped",
+                    warning(scope.file, block, &e)
+                );
+                out.insert(scope.file.to_ascii_lowercase(), cut(scope.root, i + 1));
+                break;
             }
         }
     }
     out
+}
+
+/// A file's `root` read as far as its item `at`, the templates after it
+/// kept.
+fn cut(root: &tgi::Block, at: usize) -> Arc<tgi::Parsed> {
+    let mut root = root.clone();
+    let rest = root.items.split_off(at);
+    let templates = rest.into_iter().filter(|item| {
+        matches!(item, tgi::Item::Block(b)
+            if b.kind().is_some_and(|k| k.eq_ignore_ascii_case("Template")))
+    });
+    root.items.extend(templates);
+    // With no definitions kept, its templates serve none, and kept alone
+    // they'd pass for a templates-only file whose templates every later
+    // file sees.
+    if tgi::Templates::shared_by(&root) {
+        root.items.clear();
+    }
+    Arc::new(tgi::Parsed {
+        root,
+        warnings: Vec::new(),
+    })
 }
 
 /// A thing's `category`, its own or the nearest template's.
@@ -410,8 +426,8 @@ fn category<'a>(templates: &tgi::Templates<'a>, block: &'a tgi::Block) -> Option
 }
 
 /// What a block read as, or `None` with a warning: a block that doesn't
-/// read is left out, as the game leaves it out, but is most likely a type
-/// here that doesn't match the data.
+/// read is left out, though the game keeps what it read of it before the
+/// error, and is most likely a type here that doesn't match the data.
 pub(crate) fn logged<T>(file: &str, block: &tgi::Block, read: Result<T, tgi::Error>) -> Option<T> {
     read.map_err(|e| log::warn!("{}", warning(file, block, &e)))
         .ok()
@@ -2573,6 +2589,65 @@ mod tests {
                 vec!["Thing a", "Thing b", "KingdomColor blue"],
             ]
         );
+    }
+
+    #[test]
+    fn a_block_that_doesnt_read_ends_its_file_but_keeps_its_id() {
+        let logged = warnings(|| {
+            let read = read_ids(&[
+                (
+                    "a.tgi",
+                    "[Terrain]\nids = grass\nbase_priority = high\n[Terrain]\nids = sand\n",
+                ),
+                (
+                    "b.tgi",
+                    "[Terrain]\nids = mud\n[Terrain]\nids = GRASS\nbase_priority = 2\n[Terrain]\nids = rock\n",
+                ),
+            ]);
+            // The refused block stays where it is, and its id is taken.
+            assert_eq!(read, [vec!["Terrain grass"], vec!["Terrain mud"]]);
+        });
+        assert_eq!(logged.len(), 2, "{logged:?}");
+        assert!(
+            logged[0].starts_with("a.tgi:3: Terrain block doesn't read: ")
+                && logged[0].ends_with(", the rest of the file skipped"),
+            "{}",
+            logged[0]
+        );
+        assert_eq!(
+            logged[1],
+            "b.tgi:3: Terrain GRASS defined again, the rest of the file skipped"
+        );
+    }
+
+    #[test]
+    fn text_where_a_number_is_expected_refuses_its_block() {
+        for field in [
+            // Not the number the text starts with.
+            "base_priority = 200 }",
+            "noise_min = 0.5 }",
+            "land = true }",
+            "terrain_color = 0.4, 0.6, dark",
+        ] {
+            let text = format!("[Terrain]\nids = grass\n{field}\n[Terrain]\nids = sand\n");
+            warnings(|| {
+                assert_eq!(
+                    read_ids(&[("a.tgi", &text)]),
+                    [vec!["Terrain grass"]],
+                    "{field}"
+                );
+            });
+        }
+    }
+
+    #[test]
+    fn a_bad_value_in_a_templated_block_refuses_it() {
+        let read = read_ids(&[(
+            "a.tgi",
+            "[Template base]\nbase_priority = 1\n[Terrain template=base]\nids = grass\n\
+             [Terrain template=base]\nids = sand\nbase_priority = high\n[Terrain]\nids = mud\n",
+        )]);
+        assert_eq!(read, [vec!["Template ", "Terrain grass", "Terrain sand"]]);
     }
 
     #[test]

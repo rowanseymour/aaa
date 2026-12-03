@@ -14,16 +14,22 @@ use crate::defs;
 /// Counts what reading a block as one type reads of it.
 type Counter = fn(&mut tgi::Coverage, &tgi::Block, Option<&tgi::Templates>);
 
+/// Reads a block as one type for whether it reads, throwing away what it
+/// read.
+type Checker = fn(&tgi::Block, Option<&tgi::Templates>) -> Result<(), tgi::Error>;
+
 /// A type a block kind is read as.
 struct Read {
     ty: TypeId,
     count: Counter,
+    check: Checker,
 }
 
 fn read<T: DeserializeOwned + 'static>() -> Read {
     Read {
         ty: TypeId::of::<T>(),
         count: |c, block, templates| drop(c.read::<T>(block, templates)),
+        check: |block, templates| decode::<T>(block, templates).map(drop),
     }
 }
 
@@ -126,6 +132,16 @@ pub(crate) fn decode<T: DeserializeOwned + 'static>(
 fn reads(block: &tgi::Block) -> &'static [Read] {
     let kind = block.kind().unwrap_or("").to_ascii_lowercase();
     READS.get(kind.as_str()).map_or(&[], Vec::as_slice)
+}
+
+/// Why the game refuses `block`, resolved against `templates`: the first
+/// value that doesn't read as the types its kind is read as. A field a type
+/// requires that the block leaves out isn't one, since which fields the
+/// game requires isn't known.
+pub(crate) fn refusal(block: &tgi::Block, templates: &tgi::Templates) -> Option<tgi::Error> {
+    (reads(block).iter())
+        .filter_map(|r| (r.check)(block, Some(templates)).err())
+        .find(|e| !e.missing)
 }
 
 /// Counts into `coverage` what the definitions read of `block`, or every
