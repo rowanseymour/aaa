@@ -1255,6 +1255,12 @@ impl GameData {
         self.svar(|v| v.building_padding_meters)
     }
 
+    /// The steepest the ground round a levelled building is left, in
+    /// metres up per metre across.
+    pub fn elevation_slope_max(&self) -> f32 {
+        self.svar_or(|v| v.elevation_slope_max, 0.5)
+    }
+
     /// The templates whose things each side numbers.
     pub fn numbered(&self) -> HashSet<Id> {
         self.templates_where(|t| t.numbered == Some(true))

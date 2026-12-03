@@ -32,6 +32,7 @@ pub(crate) fn variation(kind: TerrainKind) -> Variation {
         kind,
         group: None,
         properties: Vec::new(),
+        max_slope: 0.0,
     }
 }
 

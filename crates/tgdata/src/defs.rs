@@ -1122,6 +1122,8 @@ pub struct Flags {
     pub flying: Option<bool>,
     /// It stands on the half-tile grid.
     pub tile_locked: Option<bool>,
+    /// A static blocking thing levels the ground under it as it arrives.
+    pub flatten_terrain: Option<bool>,
     /// It faces the default way when it's built, however it was aimed.
     pub axis_locked: Option<bool>,
     /// A random map turns it a random way.
@@ -1667,6 +1669,9 @@ pub struct SVars {
     /// The experience a side with a faction gains each second.
     pub experience_faction_gain_periodic: Option<f32>,
     pub building_padding_meters: Option<f32>,
+    /// The steepest ground is eased to round what levels it, in metres up
+    /// per metre across.
+    pub elevation_slope_max: Option<f32>,
     /// Seconds a site or upgrade's health changing keeps it at work.
     pub active_construction_timeout: Option<f32>,
     /// Whether a side's objectives are kept in order of their text.

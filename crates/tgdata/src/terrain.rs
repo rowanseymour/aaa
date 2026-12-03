@@ -180,6 +180,9 @@ pub struct Variation {
     /// The properties it gives those standing on it, as its terrain
     /// lists them.
     pub properties: Vec<Id>,
+    /// Its terrain's steepest sides, in metres up per metre across; 0 for
+    /// none of its own.
+    pub max_slope: f32,
 }
 
 /// What a terrain is, which decides how the ground stands on it.
@@ -291,6 +294,7 @@ impl GameData {
                             kind,
                             group: not_null(terrain.terrain_group.clone()),
                             properties: properties.clone(),
+                            max_slope: terrain.max_slope.unwrap_or(0.0),
                         },
                     );
                 }

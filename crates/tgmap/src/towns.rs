@@ -4,10 +4,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use tgck::map::{Terrain, Thing};
+use tgck::map::{HeightMap, Terrain, Thing};
 use tgdata::{BaseTerrain, Body, GameData, Id, Placing, Town, TownObject, Variation};
 
 use crate::generator::{Numbers, pick_aspect};
+use crate::levelling::{Easing, Grid};
 use crate::{Bodies, Domain, Ground, Obstacle, Pathing, Tile, buildings, pathing};
 
 /// How deep layouts may nest, against data whose layouts create
@@ -43,7 +44,10 @@ pub(crate) struct Arrivals<'a> {
     pub towns: &'a Towns,
     pub bodies: &'a Bodies,
     pub variations: &'a HashMap<Id, Variation>,
-    pub ground: &'a Ground,
+    /// Kept to the height map as buildings level it.
+    pub ground: &'a mut Ground,
+    pub heights: &'a mut HeightMap,
+    pub easing: Easing,
     /// Kept to the ground's kinds as it's painted, for what arrives later.
     pub pathing: &'a mut Pathing,
     pub terrain: &'a mut Terrain,
@@ -60,8 +64,10 @@ pub(crate) struct Arrivals<'a> {
     pub names: HashMap<u32, String>,
     /// The buildings each centre's town gave its city, by centre.
     pub members: HashMap<u32, Vec<u32>>,
-    /// Whether any ground was painted.
-    pub painted: bool,
+    /// Whether any ground was painted or levelled.
+    pub changed: bool,
+    /// The height the town arriving levels its buildings to: its centre's.
+    pub level: f32,
 }
 
 impl Arrivals<'_> {
@@ -102,6 +108,7 @@ impl Arrivals<'_> {
             return;
         };
         let owner = owner.unwrap_or(0);
+        self.level = self.ground.height_at(at);
         if let Some(body) = self.bodies.get(&template) {
             self.settle(&template, body, at, facing);
         }
@@ -198,7 +205,7 @@ impl Arrivals<'_> {
             if ownable { owner } else { 0 },
             position,
             facing,
-            self.ground,
+            &*self.ground,
             body.water_based,
         );
         thing.placement.variation = aspect.map_or(-1, |a| a as i32);
@@ -238,13 +245,17 @@ impl Arrivals<'_> {
         self.pathing.room_for(&padded, domain, &self.blockers)
     }
 
-    /// What a static blocking thing does as it arrives before play: clears
-    /// the scenery under it and paints its base terrain.
+    /// What a static blocking thing does as it arrives before play: levels
+    /// the ground under it, clears the scenery there and paints its base
+    /// terrain.
     fn settle(&mut self, template: &Id, body: &Body, at: [f32; 2], facing: [f32; 2]) {
         let Some(shape) = body.blocking.filter(|_| body.fixed) else {
             return;
         };
         let footprint = Obstacle::new(at, facing, shape);
+        if body.flatten {
+            self.flatten(&footprint);
+        }
         let bodies = self.bodies;
         let kept = &self.kept;
         let scenery = [tgck::map::SCENERY, tgck::map::REACTIVE_SCENERY];
@@ -269,6 +280,24 @@ impl Arrivals<'_> {
             let area = Obstacle::new(at, facing, shape.padded(base.padding / 2.0));
             self.paint(&area, &base.variation);
         }
+    }
+
+    /// Levels the ground under `footprint` to the arriving town's level.
+    fn flatten(&mut self, footprint: &Obstacle) {
+        let slopes: Vec<f32> = crate::tile_terrains::tile_variations(self.terrain, self.variations)
+            .map(|(_, v)| v.map_or(0.0, |v| v.max_slope))
+            .collect();
+        let grid = Grid {
+            heights: &self.heights.heights,
+            water: &self.heights.layer,
+            side: self.heights.side,
+        };
+        let moved = grid.levelled(footprint, self.level, self.easing, |t| slopes[t]);
+        for &(v, h) in &moved {
+            self.heights.heights[v] = h;
+            self.ground.set_base(v, h);
+        }
+        self.changed |= !moved.is_empty();
     }
 
     /// Paints `variation` on the tiles whose centres lie within `area`.
@@ -309,7 +338,7 @@ impl Arrivals<'_> {
                 }
                 self.terrain.tiles[i].terrain = index;
                 self.pathing.set(tile, domain);
-                self.painted = true;
+                self.changed = true;
             }
         }
     }
@@ -395,6 +424,121 @@ mod tests {
             &object([16.0, -8.0], [1.0, 0.0]),
         );
         assert_eq!(laid, ([84.0, 108.0], [1.0, 0.0]));
+    }
+
+    /// What arriving `template` at 20,20 on ground sloping up along x does
+    /// to the height map, and the ground's height there before.
+    fn arriving(template: &str) -> (Vec<f32>, f32) {
+        use tgdata::{Shape, TerrainKind};
+        let tiles = 20;
+        let side = tiles + 1;
+        let height_map = |heights: Vec<f32>| HeightMap {
+            version: 1,
+            min: -10.0,
+            max: 14.0,
+            default: 0.0,
+            resolution_bits: tgck::map::RESOLUTION_BITS,
+            side,
+            heights,
+            layer: vec![0; side * side],
+        };
+        let sloped = (0..side * side).map(|v| (v % side) as f32 * 0.25).collect();
+        let mut heights = height_map(sloped);
+        let mountain = height_map(vec![0.0; side * side]);
+        let mut terrain = Terrain {
+            version: 7,
+            resolution_bits: tgck::map::RESOLUTION_BITS,
+            biome: String::new(),
+            names: vec!["grass".into()],
+            side: tiles,
+            tiles: vec![crate::fixtures::tile(0, 0); tiles * tiles],
+            ai_map: None,
+            shore_mesh: None,
+        };
+        let variations = HashMap::from([(
+            Id::from("grass"),
+            crate::fixtures::variation(TerrainKind::Land),
+        )]);
+        let mut ground = Ground::new(&heights, &mountain, &terrain, &variations).unwrap();
+        let before = ground.height_at([20.0, 20.0]);
+        let mut pathing = Pathing::new(&terrain, &variations, Default::default());
+        let square = Shape::Rect {
+            width: 4.0,
+            height: 4.0,
+        };
+        let body = |flatten| Body {
+            blocking: Some(square),
+            shape: square,
+            soft: square,
+            fixed: true,
+            flatten,
+            ..Body::default()
+        };
+        let bodies = HashMap::from([
+            (Id::from("hut"), body(true)),
+            (Id::from("tent"), body(false)),
+        ]);
+        let mut thing = crate::fixtures::placed(1, template, 0, None, None);
+        thing.head.position = [20.0, 20.0, 0.0];
+        let mut things = vec![thing];
+        let towns = Towns {
+            towns: HashMap::new(),
+            name_lists: HashMap::new(),
+            structures: HashSet::new(),
+            base: HashMap::new(),
+            placings: HashMap::new(),
+            padding: 2.0,
+        };
+        let mut next = 2;
+        let mut arrivals = Arrivals {
+            towns: &towns,
+            bodies: &bodies,
+            variations: &variations,
+            ground: &mut ground,
+            heights: &mut heights,
+            easing: Easing {
+                slope: 0.5,
+                elevations: [-10.0, 14.0],
+            },
+            pathing: &mut pathing,
+            terrain: &mut terrain,
+            things: &mut things,
+            next: &mut next,
+            blockers: Vec::new(),
+            kept: HashSet::new(),
+            taken: HashMap::new(),
+            names: HashMap::new(),
+            members: HashMap::new(),
+            changed: false,
+            level: 0.0,
+        };
+        arrivals.arrive(1, true, &mut Numbers::seeded(1));
+        assert_eq!(arrivals.changed, template == "hut");
+        // What it reads of the ground keeps up with the height map.
+        assert_eq!(
+            arrivals.ground.height_at([20.0, 20.0]),
+            heights.heights[10 * side + 10]
+        );
+        (heights.heights, before)
+    }
+
+    #[test]
+    fn an_arriving_building_levels_the_ground_under_it_to_where_it_stands() {
+        let (heights, before) = arriving("hut");
+        let side = 21;
+        // Under it, from 18 to 22 m: the high-x edge isn't lowered.
+        for j in 9..=11 {
+            assert_eq!(heights[j * side + 10], before);
+            assert_eq!(heights[j * side + 11], before);
+        }
+        // Far off, as it was.
+        assert_eq!(heights[10 * side], 0.0);
+    }
+
+    #[test]
+    fn a_building_that_doesnt_flatten_leaves_the_ground_alone() {
+        let (heights, _) = arriving("tent");
+        assert_eq!(heights[10 * 21 + 11], 11.0 * 0.25);
     }
 
     #[test]

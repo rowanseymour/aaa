@@ -24,6 +24,8 @@ pub struct Body {
     pub water_based: bool,
     /// It stands on the half-tile grid.
     pub tile_locked: bool,
+    /// Whether it levels the ground under it, where it's static and blocks.
+    pub flatten: bool,
     /// Nothing gets in its way, so it can stand anywhere on the map.
     pub ethereal: bool,
     /// It can belong to a side.
@@ -612,6 +614,8 @@ fn body(thing: &defs::Thing) -> Body {
         soft: soft_shape(thing),
         water_based: thing.has(|f| f.water_based),
         tile_locked: thing.has(|f| f.tile_locked),
+        // The base template's default.
+        flatten: thing.flag(|f| f.flatten_terrain) != Some(false),
         ethereal: thing.has(|f| f.ethereal),
         ownable: thing.flag(|f| f.ownable) != Some(false),
         fixed: speed.is_none()

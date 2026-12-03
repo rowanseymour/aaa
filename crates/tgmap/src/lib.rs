@@ -9,6 +9,7 @@ mod cutting;
 mod fixtures;
 pub mod generator;
 mod ground;
+mod levelling;
 mod nearest;
 mod obstacle;
 mod outline;
@@ -246,7 +247,7 @@ impl Map {
     ) -> Result<Map, String> {
         let Parts {
             title,
-            heights: hm,
+            heights: mut hm,
             mountain,
             terrain,
             mut things,
@@ -333,7 +334,12 @@ impl Map {
                 towns: &towns,
                 bodies,
                 variations: &variations,
-                ground: &ground,
+                ground: &mut ground,
+                heights: &mut hm,
+                easing: levelling::Easing {
+                    slope: game.elevation_slope_max(),
+                    elevations: game.elevations(),
+                },
                 pathing: &mut pathing,
                 terrain: &mut terrain,
                 things: &mut things,
@@ -343,7 +349,8 @@ impl Map {
                 taken: HashMap::new(),
                 names: HashMap::new(),
                 members: HashMap::new(),
-                painted: false,
+                changed: false,
+                level: 0.0,
             };
             for id in created(arrivals.things, &replaced) {
                 let standing = !crowded.contains(&id) && !off_map.contains(&id);
@@ -355,7 +362,7 @@ impl Map {
             for (id, name) in arrivals.names {
                 strings.insert(&format!("name_{id}"), name);
             }
-            if arrivals.painted {
+            if arrivals.changed {
                 ground = Ground::new(&hm, &mountain, &terrain, &variations)?;
                 (pathing, tile_terrains, regions) = pathing_of(&terrain, &ground);
             }
