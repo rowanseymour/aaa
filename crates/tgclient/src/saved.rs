@@ -14,6 +14,7 @@ use bevy::window::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::effects::ObjectNames;
 use crate::hud::Hud;
 use crate::lan::Made;
 use crate::options::{
@@ -44,6 +45,7 @@ pub struct Chosen {
     pub hotkeys: Option<String>,
     pub supply_border: Option<bool>,
     pub elapsed_game_time: Option<bool>,
+    pub object_names: Option<bool>,
     pub display: Option<Display>,
     /// The window's size while windowed.
     pub resolution: Option<[u32; 2]>,
@@ -189,6 +191,9 @@ impl Saved {
         }
         if let Some(on) = chosen.elapsed_game_time {
             world.insert_resource(Elapsed(on));
+        }
+        if let Some(on) = chosen.object_names {
+            world.insert_resource(ObjectNames(on));
         }
         if let Some(aa) = chosen.anti_aliasing {
             world.insert_resource(aa);
@@ -383,6 +388,7 @@ struct Now<'w, 's> {
     options: Res<'w, Options>,
     border: Res<'w, Border>,
     elapsed: Res<'w, Elapsed>,
+    names: Res<'w, ObjectNames>,
     anti_aliasing: Res<'w, AntiAliasing>,
     ui_scale: Res<'w, UiScaleSetting>,
     hud: Res<'w, Hud>,
@@ -411,6 +417,7 @@ impl Now<'_, '_> {
             || self.options.is_changed()
             || self.border.is_changed()
             || self.elapsed.is_changed()
+            || self.names.is_changed()
             || self.anti_aliasing.is_changed()
             || self.ui_scale.is_changed()
             || self.hud.is_changed()
@@ -444,6 +451,7 @@ impl Now<'_, '_> {
             hotkeys: self.options.hotkeys().map(|c| c.id.as_str().to_string()),
             supply_border: Some(self.border.0),
             elapsed_game_time: Some(self.elapsed.0),
+            object_names: Some(self.names.0),
             display,
             resolution,
             position,
@@ -524,6 +532,7 @@ mod tests {
             ui_scale: Some(1.25),
             hud: Some(Hud::Original),
             subtitles: Some(false),
+            object_names: Some(false),
             volume: Levels {
                 music: Some(0.25),
                 ..default()

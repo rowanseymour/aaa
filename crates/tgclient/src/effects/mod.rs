@@ -17,6 +17,7 @@ use follow::{fade, follow, show_by_time};
 use notice::{AT_WORK, DEAD, Now, Seen, Shot, When, by_state, changes, crossed, notice, on_shot};
 pub(crate) use play::Lowers;
 use play::play;
+pub(crate) use text::ObjectNames;
 use tint::tint_units;
 
 use std::collections::HashMap;

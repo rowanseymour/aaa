@@ -921,6 +921,7 @@ pub fn run(program: Program) -> ExitCode {
         .insert_resource(StageWords::of(&strings))
         .insert_resource(options::Options::new(&game))
         .insert_resource(times::Elapsed(game.shows_elapsed_game_time()))
+        .insert_resource(effects::ObjectNames(game.shows_object_names()))
         .insert_resource(sound::Sounds::new(&game, &ui::CLICKS))
         .insert_resource(music::Music::new(&game))
         .insert_resource(volumes)

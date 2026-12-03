@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use tgdata::{GameData, HotkeyConfiguration, Id, SoundSwitches};
 use tgrender::camera::RtsCamera;
 
+use crate::effects::ObjectNames;
 use crate::fields::{Entered, Field, Focused, field};
 use crate::hud::Hud;
 use crate::sound::{Channel, Sounds, Volumes};
@@ -34,6 +35,7 @@ use bevy::ecs::component::Mutable;
 const HOTKEYS: &str = "options_dialog_Child_text_6";
 const BORDER: &str = "options_dialog_Child_text_15";
 const ELAPSED: &str = "options_dialog_Child_text_16";
+const NAMES: &str = "options_dialog_Child_text_17";
 const RESOLUTION: &str = "options_dialog_Child_text_18";
 const GAME_TAB: &str = "options_dialog_ShowGameplayButton_Tooltip";
 const VIDEO_TAB: &str = "options_dialog_ShowVideoButton_Tooltip";
@@ -69,6 +71,9 @@ pub struct Options {
     /// elapsed game time.
     border_label: String,
     elapsed_label: String,
+    /// What the game calls the choice to show names over things, where
+    /// it offers one.
+    names_label: Option<String>,
     /// What the game calls the choice of the window's size.
     resolution_label: String,
     /// What the choices of [`Display`], [`AntiAliasing`], the interface's
@@ -105,6 +110,9 @@ impl Options {
         let configurations = game.hotkey_configurations(&strings);
         let named = game.default_hotkey_configuration();
         let mut options = Options::of(configurations, named, &strings);
+        if !game.offers_object_names() {
+            options.names_label = None;
+        }
         if let Some(label) = game.nickname_label() {
             options.nickname_label = label;
         }
@@ -133,6 +141,7 @@ impl Options {
             nickname_label: "Nickname".into(),
             border_label: said(BORDER, "Supply Border"),
             elapsed_label: said(ELAPSED, "Elapsed Game Time"),
+            names_label: Some(said(NAMES, "Names")),
             resolution_label: said(RESOLUTION, "Resolution"),
             display_label: "Window".into(),
             anti_aliasing_label: "Anti-aliasing".into(),
@@ -449,6 +458,10 @@ struct BorderToggle;
 #[derive(Component)]
 struct ElapsedToggle;
 
+/// The button that shows or hides names over things.
+#[derive(Component)]
+struct NamesToggle;
+
 /// The sizes offered for the window, of those the screen has room for
 /// with its frame.
 const RESOLUTIONS: [(u32, u32); 9] = [
@@ -509,6 +522,7 @@ impl Plugin for OptionsPlugin {
                     mark_chosen,
                     show_border,
                     show_elapsed,
+                    show_names,
                     type_nickname,
                     show_volumes,
                     show_sound_switches,
@@ -690,6 +704,16 @@ fn show_body(
                     called("options.elapsed-game-time"),
                 ))
                 .observe(|_: On<Activate>, mut shown: ResMut<Elapsed>| shown.0 = !shown.0);
+            if options.names_label.is_some() {
+                commands
+                    .spawn((
+                        NamesToggle,
+                        ChildOf(extras),
+                        switched(),
+                        called("options.names"),
+                    ))
+                    .observe(|_: On<Activate>, mut shown: ResMut<ObjectNames>| shown.0 = !shown.0);
+            }
         }
         Tab::Video => {
             let basic = section(&mut commands, body, &options.basic_title);
@@ -1254,6 +1278,23 @@ fn show_elapsed(
     }
 }
 
+/// Says whether names over things are showing.
+fn show_names(
+    options: Res<Options>,
+    names: Res<ObjectNames>,
+    toggles: Query<(&Children, Ref<NamesToggle>)>,
+    mut texts: Query<&mut Text>,
+) {
+    let Some(label) = &options.names_label else {
+        return;
+    };
+    for (children, added) in &toggles {
+        if names.is_changed() || added.is_added() {
+            say_switched(children, &mut texts, label, names.0);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use bevy::state::app::StatesPlugin;
@@ -1302,6 +1343,7 @@ mod tests {
         .insert_resource(Sounds::of(Default::default(), &[]))
         .init_resource::<Border>()
         .insert_resource(Elapsed(false))
+        .insert_resource(ObjectNames(true))
         .insert_resource(UiScaleSetting(1.0))
         .init_resource::<Hud>()
         .add_message::<WindowResized>();
@@ -1589,5 +1631,12 @@ mod tests {
         let mut app = app();
         activate::<ElapsedToggle>(&mut app, |_| true);
         assert!(app.world().resource::<Elapsed>().0);
+    }
+
+    #[test]
+    fn the_names_toggle_hides_names_over_things() {
+        let mut app = app();
+        activate::<NamesToggle>(&mut app, |_| true);
+        assert!(!app.world().resource::<ObjectNames>().0);
     }
 }
