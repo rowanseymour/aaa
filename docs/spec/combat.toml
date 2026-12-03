@@ -1296,6 +1296,11 @@ tags = ["code", "data"]
 text = '''A move order onto an enemy it can attack becomes an attack order, though its approach keeps the formation and aggressiveness of a plain move ([above](#formation-aggressiveness)). (A regiment that bombards instead of attacking makes it a bombard order, [Bombard orders](#bombard-orders); AA has none.)'''
 
 [[topic.rule]]
+id = "attack-thing-it-cannot-hit"
+tags = ["code"]
+text = '''An attack order on a thing that none of the regiment's units has an ability for (another selected regiment's being enough for the click, [commands](commands.toml#attack-target-test)), or that a queued attack meets after the regiment has lost every unit that had one, is carried out as a move onto that thing ([movement](movement.toml#thing-orders-unspread)): the regiment heads for it and follows it, without attacking. The same goes for a thing that is no longer an enemy. With Group Behavior it does the same as part of the group ([movement](movement.toml#group-thing-orders)).'''
+
+[[topic.rule]]
 id = "attack-target-top-tier"
 tags = ["code"]
 text = '''The target stays the top-tier target for every unit in the regiment, even while other engagements interrupt the attack. When those end the regiment heads for the target again.'''

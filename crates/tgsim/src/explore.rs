@@ -64,13 +64,7 @@ impl World {
     /// Has an organization explore around `point`, heading first for the
     /// nearest spot to it where it could stand; or, one its group's leader
     /// explores for, for where the leader's headed.
-    pub(crate) fn order_explore(
-        &mut self,
-        player: u32,
-        organization: usize,
-        point: [f32; 2],
-    ) -> Result<(), Refused> {
-        self.may_explore(player, organization)?;
+    pub(crate) fn order_explore(&mut self, organization: usize, point: [f32; 2]) {
         let size = self.pathing.size();
         let point = point.map(|c| c.clamp(1.0, size.next_down()));
         let leader = self.led(organization);
@@ -95,7 +89,6 @@ impl World {
             // It chooses once done fighting.
             (_, false) => {}
         }
-        Ok(())
     }
 
     /// Has each exploring organization that's done with where it was

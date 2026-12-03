@@ -218,7 +218,9 @@ impl World {
                 self.organizations[r].task.rally = None;
             } else if !self.underway(r) {
                 let owner = self.organizations[r].owner;
-                let _ = self.order_move(owner, r, at, None);
+                if self.commands(owner, r) {
+                    self.order_move(r, at, None);
+                }
             }
         }
     }

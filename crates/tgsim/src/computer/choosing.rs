@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use super::picture::Picture;
+use super::picture::{Picture, combat_value};
 use super::planner::{Goal, Key, Member, Planner, STILL_HEADED, Work};
 use super::{air, liking, route};
 use crate::{Command, Piece, Shelled};
@@ -785,7 +785,7 @@ fn member_facts(picture: &Picture, combat: &tgdata::sai::Combat, all: &[Member])
                     false => 1.0,
                 };
                 Facts {
-                    strength: world.full_value(r) * share,
+                    strength: combat_value(world, Piece::Organization(r)) * share,
                     builder,
                     region: picture.region_of(r),
                 }
@@ -892,6 +892,6 @@ fn bombard_fit(
         seconds,
         value,
         multiplier,
-        combat: world.full_value(r),
+        combat: combat_value(world, Piece::Organization(r)),
     }
 }

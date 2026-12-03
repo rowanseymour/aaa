@@ -196,7 +196,19 @@ impl World {
     /// however it came to: as [`World::may_bombard`], but one unit too.
     pub(crate) fn may_shell(&self, player: u32, r: usize, target: Shelled) -> Result<(), Refused> {
         self.may_command(player, r)?;
-        let alive = match target {
+        let taken = match self.fogged(self.organizations[r].owner, target) {
+            true => self.bombards_at_all(r),
+            false => self.could_bombard(r, target),
+        };
+        match !self.shelled_gone(target) && taken {
+            true => Ok(()),
+            false => Err(Refused::Unable),
+        }
+    }
+
+    /// Whether `target` is no longer there to shell.
+    pub(crate) fn shelled_gone(&self, target: Shelled) -> bool {
+        !match target {
             Shelled::Place(_) => true,
             Shelled::Thing(Piece::Organization(e)) => {
                 e < self.organizations.len() && !self.destroyed(e)
@@ -205,14 +217,6 @@ impl World {
                 b < self.buildings.len() && self.fighter(Target::Building(b)).is_some()
             }
             Shelled::Unit(v) => self.units.get(v).is_some_and(|v| v.alive()),
-        };
-        let taken = match self.fogged(self.organizations[r].owner, target) {
-            true => self.bombards_at_all(r),
-            false => self.could_bombard(r, target),
-        };
-        match alive && taken {
-            true => Ok(()),
-            false => Err(Refused::Unable),
         }
     }
 
@@ -247,17 +251,10 @@ impl World {
         }
     }
 
-    pub(crate) fn order_bombard(
-        &mut self,
-        player: u32,
-        r: usize,
-        target: Shelled,
-    ) -> Result<(), Refused> {
-        self.may_bombard(player, r, target)?;
+    pub(crate) fn order_bombard(&mut self, r: usize, target: Shelled) {
         if !self.repeats_bombard(r, target) {
             self.begin_bombard(r, target);
         }
-        Ok(())
     }
 
     /// Whether a bombard order on `target` changes nothing for the

@@ -79,6 +79,11 @@ tags = ["code"]
 text = '''An unpack order (Unpack, `unpack`) sends a truck, or the regiment it leads (a Division HQ's `regiment_<nation>_hq_*`), to a spot to unpack there. It goes in two stages.'''
 
 [[topic.rule]]
+id = "unpack-aim"
+tags = ["code", "guess"]
+text = '''Unpack is aimed with the same placement preview as Build ([construction](construction.toml#placement-click)), for the building the truck unpacks into: a spot without room is refused at the click and nothing is ordered. Room taken up after the order is given only shows at the spot, as "Cannot unpack" (below).'''
+
+[[topic.rule]]
 id = "unpack-on-the-way"
 tags = ["code"]
 text = '''

@@ -7,7 +7,7 @@ use tgdata::sai::Ego;
 
 use super::flares::{Asks, Heeded, mend_on, strongest};
 use super::liking;
-use super::picture::{Picture, combat_value, health_share, morale_share, present};
+use super::picture::{Picture, combat_value, counted, health_share, morale_share, ours};
 use super::planner::{Goal, Key, Planner, STILL_HEADED, Wanted, Work};
 use crate::{Command, Order, Piece, Seen, World};
 
@@ -54,12 +54,21 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     out
 }
 
-/// What a thing is worth attacking, or defending.
+/// What a thing is worth attacking, or defending: its worth as its own
+/// side reckons it, and how much the mood likes its kind.
 pub(super) fn piece_worth(ego: &Ego, picture: &Picture, piece: Piece) -> f32 {
-    let value = combat_value(picture.world, piece);
+    let world = picture.world;
+    let value = combat_value(world, piece);
     let templates = picture.templates(piece);
-    liking::worth(ego, picture, &templates, picture.unpacks(piece), value)
-        + liking::priority(ego, picture, &templates, true)
+    let balance = picture.balance_of(world.piece_owner(piece));
+    liking::worth(
+        ego,
+        world,
+        &balance,
+        &templates,
+        picture.unpacks(piece),
+        value,
+    ) + liking::priority(ego, picture, &templates, true)
 }
 
 /// How much strength a fight in `region` wants, by the mood's curve for
@@ -507,7 +516,7 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
 /// setting units on enemies near the fights they were sent to.
 pub(super) fn react(planner: &mut Planner, world: &World, player: u32) -> Vec<Command> {
     let mut fighting: Vec<usize> = (planner.serving_organizations())
-        .filter(|&r| owned(world, player, r))
+        .filter(|&r| ours(world, player, r))
         .collect();
     fighting.sort_unstable();
     let mut orders = retreats(planner, world, player, &fighting);
@@ -516,7 +525,7 @@ pub(super) fn react(planner: &mut Planner, world: &World, player: u32) -> Vec<Co
     let critical = ego.goal_engine.recover.critical_morale;
     let most_health = ego.reactive_ai.unit_retreat_max_health;
     planner.fighting.retreating.retain(|&r| {
-        if !owned(world, player, r) {
+        if !ours(world, player, r) {
             return false;
         }
         morale_share(world, r) <= critical || health_share(world, r) < most_health
@@ -534,14 +543,9 @@ fn fight_region(world: &World, key: &Key) -> Option<usize> {
     }
 }
 
-/// Whether `player` has the organization at `r` on the map to order.
-fn owned(world: &World, player: u32, r: usize) -> bool {
-    world.organizations[r].owner == player && present(world, r) && world.computer_may_order(r)
-}
-
 /// Whether the organization at `r` is an enemy of `player`'s on the map.
 fn enemy(world: &World, player: u32, r: usize) -> bool {
-    present(world, r)
+    counted(world, r)
         && world.sides.relation(player, world.organizations[r].owner) == tgmap::Relation::Enemy
 }
 
@@ -559,7 +563,7 @@ fn retreats(planner: &mut Planner, world: &World, player: u32, fighting: &[usize
             continue;
         }
         let theirs: f32 = (o.engaged.iter()).map(|&p| combat_value(world, p)).sum();
-        let ours = world.full_value(r);
+        let ours = combat_value(world, Piece::Organization(r));
         if theirs > 0.0
             && ours / theirs < reacting.unit_retreat_cv_ratio
             && planner.chance() < reacting.unit_retreat_probability

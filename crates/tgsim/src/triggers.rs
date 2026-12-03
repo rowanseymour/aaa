@@ -3410,7 +3410,15 @@ mod tests {
         // The truck enters, and its organization.
         w.tick();
         assert_eq!(count(&w, "any"), 2.0);
-        w.order_unpack(1, r, [40.0, 40.0], [0.0, -1.0]).unwrap();
+        w.apply(
+            1,
+            crate::Command::Unpack {
+                organization: r,
+                at: [40.0, 40.0],
+                facing: [0.0, -1.0],
+            },
+        )
+        .unwrap();
         run(&mut w, 12.0);
         let depot = w.buildings.len() - 1;
         assert_eq!(w.buildings[depot].id, 9);

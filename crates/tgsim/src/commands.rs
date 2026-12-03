@@ -177,17 +177,31 @@ impl World {
         self.notices.extend(left);
     }
 
-    /// Carries out `command` for `player`; one to a regiment that isn't
-    /// its group's own takes it out of its group.
+    /// Carries out `command` for `player`, if [`World::check`] lets it
+    /// be given; one to a regiment that isn't its group's own takes it
+    /// out of its group.
     pub(crate) fn give_order(
         &mut self,
         player: u32,
         command: Command,
         grouped: bool,
     ) -> Result<(), Refused> {
-        self.playable(player)?;
-        self.heeded(&command)?;
-        self.aimed_on_map(&command)?;
+        self.check(player, &command)?;
+        self.try_order(player, command, grouped)
+    }
+
+    /// Carries out `command` for `player`, given or only tried, unless
+    /// what it names is gone. Whether it may be given isn't asked again:
+    /// that's [`World::check`]'s.
+    pub(crate) fn try_order(
+        &mut self,
+        player: u32,
+        command: Command,
+        grouped: bool,
+    ) -> Result<(), Refused> {
+        if self.named_gone(&command) {
+            return Err(Refused::Unable);
+        }
         let steering = steered(&command);
         let ordering = ordered(&command);
         let bombard = match command {
@@ -198,15 +212,13 @@ impl World {
                 piece,
             } => {
                 self.shells_instead(organization)
-                    && self.may_pursue(player, organization, piece, None).is_ok()
+                    && self.attacks_as_ordered(organization, piece, None)
             }
             _ => false,
         };
         // A regiment's order replaces what its members were ordered alone,
         // so it hands them their places as it would any other member.
-        if let Some(r) = steering
-            && self.check(player, &command).is_ok()
-        {
+        if let Some(r) = steering {
             self.call_back(r);
         }
         match command {
@@ -214,13 +226,13 @@ impl World {
                 organization,
                 to,
                 facing,
-            } => self.order_move(player, organization, to, facing)?,
-            Command::Attack { organization, to } => self.order_attack(player, organization, to)?,
+            } => self.order_move(organization, to, facing),
+            Command::Attack { organization, to } => self.order_attack(organization, to),
             Command::Run {
                 organization,
                 to,
                 facing,
-            } => self.order_run(player, organization, to, facing)?,
+            } => self.order_run(organization, to, facing),
             Command::Rout { organization } => {
                 self.may_rout(player, organization)?;
                 self.rout(organization);
@@ -229,34 +241,32 @@ impl World {
                 organization,
                 enemy,
                 unit,
-            } => self.order_pursue(player, organization, enemy, unit)?,
-            Command::Stop { organization } => self.order_stop(player, organization)?,
+            } => self.order_pursue(organization, enemy, unit),
+            Command::Stop { organization } => self.order_stop(organization),
             Command::Bombard {
                 organization,
                 target,
-            } => self.order_bombard(player, organization, target)?,
+            } => self.order_bombard(organization, target),
             Command::Guard {
                 organization,
                 to,
                 facing,
-            } => self.order_guard(player, organization, to, facing)?,
-            Command::Explore { organization, to } => {
-                self.order_explore(player, organization, to)?
-            }
+            } => self.order_guard(organization, to, facing),
+            Command::Explore { organization, to } => self.order_explore(organization, to),
             Command::GuardPiece {
                 organization,
                 piece,
-            } => self.order_guard_piece(player, organization, piece)?,
+            } => self.order_guard_piece(organization, piece),
             Command::MoveOnto {
                 organization,
                 piece,
-            } => self.order_move_onto(player, organization, piece)?,
+            } => self.order_move_onto(organization, piece),
             Command::Unpack {
                 organization,
                 at,
                 facing,
             } => {
-                self.order_unpack(player, organization, at, facing)?;
+                self.order_unpack(organization, at, facing)?;
             }
             Command::Formation {
                 organization,
@@ -322,11 +332,11 @@ impl World {
                 template,
                 at,
                 facing,
-            } => self.order_build(player, organization, template, at, facing)?,
+            } => self.order_build(organization, template, at, facing),
             Command::Repair {
                 organization,
                 piece,
-            } => self.order_repair(player, organization, piece)?,
+            } => self.order_repair(organization, piece),
             Command::CancelConstruction { building } => {
                 self.cancel_construction(player, building)?
             }
@@ -349,7 +359,7 @@ impl World {
                 flare,
             } => {
                 let on = self.on_flare(player, organization, flare, &command)?;
-                self.give_order(player, on, grouped)?;
+                self.try_order(player, on, grouped)?;
                 self.organizations[organization].task.on_flare = Some(flare);
             }
             Command::Ability {
@@ -452,6 +462,17 @@ impl World {
         unit: Option<usize>,
     ) -> Result<(), Refused> {
         self.may_command(player, organization)?;
+        if self.quarry_gone(enemy, unit) || !self.attacks(organization, enemy, unit) {
+            return Err(Refused::Unable);
+        }
+        match self.shells_instead(organization) {
+            true => self.may_shell(player, organization, shelled(enemy, unit)),
+            false => Ok(()),
+        }
+    }
+
+    /// Whether `enemy`, or its `unit`, is no longer there to attack.
+    fn quarry_gone(&self, enemy: Piece, unit: Option<usize>) -> bool {
         let member = |u: usize| {
             (self.units.get(u))
                 .is_some_and(|v| Piece::Organization(v.organization) == enemy && v.alive())
@@ -460,18 +481,30 @@ impl World {
             Piece::Organization(e) => e < self.organizations.len() && !self.destroyed(e),
             Piece::Building(b) => (self.buildings.get(b)).is_some_and(|b| b.standing()),
         };
-        if !self.armed(organization)
-            || self.only_bombards(organization)
-            || !there
-            || !self.hostile(organization, enemy)
-            || unit.is_some_and(|u| !member(u))
-            || !self.may_target(organization, enemy, unit)
-        {
-            return Err(Refused::Unable);
-        }
-        match self.shells_instead(organization) {
-            true => self.may_shell(player, organization, shelled(enemy, unit)),
-            false => Ok(()),
+        !there || unit.is_some_and(|u| !member(u))
+    }
+
+    /// Whether the organization at `r` can attack `enemy`, or its `unit`,
+    /// there to be attacked: it's armed, not only for bombarding, `enemy`
+    /// is its enemy and one of its weapons is for it.
+    fn attacks(&self, r: usize, enemy: Piece, unit: Option<usize>) -> bool {
+        self.armed(r)
+            && !self.only_bombards(r)
+            && self.hostile(r, enemy)
+            && self.may_target(r, enemy, unit)
+    }
+
+    /// Whether what `command` names is gone, which is all that keeps an
+    /// order that may be given from being carried out.
+    fn named_gone(&self, command: &Command) -> bool {
+        let gone = |piece: Piece| !self.piece_exists(piece) || self.left(piece);
+        match *command {
+            Command::Pursue { enemy, unit, .. } => self.quarry_gone(enemy, unit),
+            Command::MoveOnto { piece, .. }
+            | Command::GuardPiece { piece, .. }
+            | Command::Repair { piece, .. } => gone(piece),
+            Command::Bombard { target, .. } => self.shelled_gone(target),
+            _ => false,
         }
     }
 
@@ -651,41 +684,29 @@ impl World {
 
     pub(crate) fn order_move(
         &mut self,
-        player: u32,
         organization: usize,
         target: [f32; 2],
         facing: Option<[f32; 2]>,
-    ) -> Result<(), NotYours> {
-        self.may_command(player, organization)?;
+    ) {
         // It leaves any fight to go, showing as moving, so it can be chased.
         self.leave_fight(organization);
         self.advance(organization, target, Order::Move, None, facing);
-        Ok(())
     }
 
-    fn order_attack(
-        &mut self,
-        player: u32,
-        organization: usize,
-        target: [f32; 2],
-    ) -> Result<(), NotYours> {
-        self.may_command(player, organization)?;
+    fn order_attack(&mut self, organization: usize, target: [f32; 2]) {
         // It leaves any fight to go, as a move does.
         self.leave_fight(organization);
         self.advance(organization, target, Order::Attack, None, None);
-        Ok(())
     }
 
-    pub(crate) fn order_pursue(
-        &mut self,
-        player: u32,
-        organization: usize,
-        enemy: Piece,
-        unit: Option<usize>,
-    ) -> Result<(), Refused> {
-        self.may_pursue(player, organization, enemy, unit)?;
-        self.begin_pursuit(organization, enemy, unit, false);
-        Ok(())
+    /// Sends an organization after `enemy`, or its `unit`; onto one it
+    /// has nothing to attack with, or that's no enemy of its, it moves
+    /// instead.
+    fn order_pursue(&mut self, organization: usize, enemy: Piece, unit: Option<usize>) {
+        match self.attacks_as_ordered(organization, enemy, unit) {
+            true => self.begin_pursuit(organization, enemy, unit, false),
+            false => self.follow(organization, enemy),
+        }
     }
 
     /// Sends an organization after `enemy`, or its `unit`, approached as a
@@ -758,14 +779,7 @@ impl World {
         }
     }
 
-    fn order_run(
-        &mut self,
-        player: u32,
-        organization: usize,
-        target: [f32; 2],
-        facing: Option<[f32; 2]>,
-    ) -> Result<(), Refused> {
-        self.may_run(player, organization)?;
+    fn order_run(&mut self, organization: usize, target: [f32; 2], facing: Option<[f32; 2]>) {
         self.flee(organization);
         let r = &mut self.organizations[organization];
         r.take_order(Order::Run);
@@ -774,11 +788,9 @@ impl World {
             Some(facing) => self.send(organization, target, facing),
             None => self.send_along(organization, target),
         }
-        Ok(())
     }
 
-    pub(crate) fn order_stop(&mut self, player: u32, organization: usize) -> Result<(), NotYours> {
-        self.may_command(player, organization)?;
+    pub(crate) fn order_stop(&mut self, organization: usize) {
         // It leaves any fight it's in as a move does.
         self.leave_fight(organization);
         let here = self.standing_point(organization);
@@ -786,7 +798,6 @@ impl World {
         r.take_order(Order::Move);
         let facing = r.facing;
         self.send(organization, here, facing);
-        Ok(())
     }
 
     /// Whether `player` may give `organization` a guard order now: a unit
@@ -799,67 +810,58 @@ impl World {
         }
     }
 
-    fn order_guard(
-        &mut self,
-        player: u32,
-        organization: usize,
-        target: [f32; 2],
-        facing: Option<[f32; 2]>,
-    ) -> Result<(), Refused> {
-        self.may_post(player, organization)?;
+    fn order_guard(&mut self, organization: usize, target: [f32; 2], facing: Option<[f32; 2]>) {
         let r = &self.organizations[organization];
         let kept = r.task.guard.filter(|_| r.engaged.is_empty());
         if kept.is_some_and(|g| g.of.is_none() && g.post == target && facing.is_none()) {
-            return Ok(());
+            return;
         }
         self.post(organization, None, target, facing.and_then(normalised));
-        Ok(())
     }
 
-    fn order_move_onto(
-        &mut self,
-        player: u32,
-        organization: usize,
-        piece: Piece,
-    ) -> Result<(), Refused> {
-        self.may_guard(player, organization, piece)?;
+    fn order_move_onto(&mut self, organization: usize, piece: Piece) {
         // Onto an enemy it can attack, it's an attack, though approached
         // as a move.
-        if self.may_pursue(player, organization, piece, None).is_ok() {
-            self.begin_pursuit(organization, piece, None, true);
-            return Ok(());
+        match self.attacks_as_ordered(organization, piece, None) {
+            true => self.begin_pursuit(organization, piece, None, true),
+            false => self.follow(organization, piece),
         }
+    }
+
+    /// Whether the organization at `r` attacks `enemy`, or its `unit`,
+    /// when ordered to: one it can attack, and shell if it shells instead.
+    fn attacks_as_ordered(&self, r: usize, enemy: Piece, unit: Option<usize>) -> bool {
+        let owner = self.organizations[r].owner;
+        self.attacks(r, enemy, unit)
+            && (!self.shells_instead(r) || self.may_shell(owner, r, shelled(enemy, unit)).is_ok())
+    }
+
+    /// Has an organization head for `piece` and follow it.
+    fn follow(&mut self, organization: usize, piece: Piece) {
         let (to, _) = self.near(organization, piece);
         self.advance(organization, to, Order::Move, None, None);
         self.organizations[organization].task.follow = Some(piece);
-        Ok(())
     }
 
-    fn order_guard_piece(
-        &mut self,
-        player: u32,
-        organization: usize,
-        piece: Piece,
-    ) -> Result<(), Refused> {
-        self.may_post(player, organization)?;
-        self.may_guard(player, organization, piece)?;
+    fn order_guard_piece(&mut self, organization: usize, piece: Piece) {
         let r = &self.organizations[organization];
         if r.engaged.is_empty() && r.task.guard.and_then(|g| g.of) == Some(piece) {
-            return Ok(());
+            return;
         }
         let (post, facing) = self.beside(organization, piece);
         self.post(organization, Some(piece), post, Some(facing));
-        Ok(())
     }
 
+    /// Sends a truck to unpack at `at`, the site it'll unpack on, if it's
+    /// one; whether there's room there is found once it arrives.
     pub(crate) fn order_unpack(
         &mut self,
-        player: u32,
         organization: usize,
         at: [f32; 2],
         facing: [f32; 2],
     ) -> Result<[f32; 2], Refused> {
-        let offset = self.may_unpack(player, organization, at, facing)?;
+        let unpacks = self.organizations[organization].unpacks.as_ref();
+        let offset = unpacks.ok_or(Refused::Unable)?.offset;
         let at = unpack_site(at);
         let stop = [at[0] + offset[0], at[1] + offset[1]];
         let unpack_at = Some((at, unpack_facing(facing)));
@@ -1044,7 +1046,17 @@ mod tests {
     #[test]
     fn organizations_only_take_orders_from_their_owner() {
         let mut w = world(Pathing::uniform(20, Domain::Land));
-        assert_eq!(w.order_move(8, 0, [10.0, 20.0], None), Err(NotYours));
+        assert_eq!(
+            w.apply(
+                8,
+                crate::Command::Move {
+                    organization: 0,
+                    to: [10.0, 20.0],
+                    facing: None
+                }
+            ),
+            Err(crate::Refused::NotYours)
+        );
         assert_eq!(w.set_formation(8, 0, 1), Err(NotYours));
         run(&mut w, 5.0);
         assert!(near(w.units[0].position, [9.0, 10.0]));

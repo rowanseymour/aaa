@@ -98,7 +98,8 @@ pub(super) fn most_per_think(ego: &Ego, world: &World, templates: &[&Id]) -> u32
 /// side needs it, and its strength, scaled.
 pub(super) fn worth(
     ego: &Ego,
-    picture: &Picture,
+    world: &World,
+    balance: &crate::Balance,
     templates: &[&Id],
     unpacks: Option<&Id>,
     combat_value: f32,
@@ -106,29 +107,12 @@ pub(super) fn worth(
     let own: Vec<&Id> = (templates.iter().copied())
         .filter(|t| Some(*t) != unpacks)
         .collect();
-    let balance = &picture.balance;
-    let mut economic = economic(ego, picture.world, balance, &own);
+    let mut economic = economic(ego, world, balance, &own);
     // A packed building counts what it unpacks into, if that's worth more.
     if let Some(building) = unpacks {
-        economic = economic.max(self::economic(ego, picture.world, balance, &[building]));
+        economic = economic.max(self::economic(ego, world, balance, &[building]));
     }
     scaled(ego, economic, combat_value)
-}
-
-/// A thing of `template`'s worth to a side whose economy stands at
-/// `balance`.
-pub(super) fn worth_to(
-    ego: &Ego,
-    world: &World,
-    balance: &crate::Balance,
-    template: &Id,
-    combat_value: f32,
-) -> f32 {
-    scaled(
-        ego,
-        economic(ego, world, balance, &[template]),
-        combat_value,
-    )
 }
 
 /// A thing's `economic` worth and its strength together, scaled.
