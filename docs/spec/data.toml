@@ -155,6 +155,11 @@ The list section itself, as the template writes it, is the template's section fo
 '''
 
 [[topic.rule]]
+id = "list-entry-or-section"
+tags = ["code", "data"]
+text = '''Whether a section is an entry of a list is settled where it's written, by the block it's written in. It is one when that block's own template (from `Template=`, with all that template inherits) marks a section of that name `list`, or, for a block naming no template, when the section its enclosing template has under the block's name does (with what that section took from its own template). It is also one when the block already holds a list section or entry of that name. Anywhere else it is a plain section, whatever other templates mark `list`: so AA's `AbilityEffectModifier` has a plain `[Effect Template=Effect]` while ability definitions have `[list Effect]`, and a modifier under it writing `[Effect Template=AddDamageEffect]` fills in that one section as a [nested section](#nested-section-templates) does, so the modifier has a single effect, with `type = ADD_DAMAGE`. Entries a block takes from its templates stay entries, as settled where they were written. A unit portrait's `[View] { [AspectNormal] { [Animation Template=ObjectAnimationIdle] ... } }` names no template on `[AspectNormal]`, but the portrait template's own `[AspectNormal Template=Aspect]` brings `Aspect`'s `[list Animation]`, so its animations are entries.'''
+
+[[topic.rule]]
 id = "repeated-section"
 tags = ["code"]
 text = '''Writing a section more than once where the template has that section but doesn't mark it `list` is a load error.'''
@@ -226,7 +231,7 @@ text = '''A field the game reads as a number (whole or with a fraction), true/fa
 id = "text-into-template-number"
 tags = ["code"]
 text = '''
-In a block that uses a template, the [kind](#value-kinds) of value the template holds for a field changes how the block's value for that field is taken. The template's value counts whether the template writes it or inherits it ([templates](#templates)), from its own templates or, in a nested section, from the enclosing template's section ([a list section's](#list-sections) included). A template's line that names its type makes its value that type (`float x = 2`), and does so with no value after it too (`string ids`, `localized name`): `string` is unquoted text, `localized` quoted text. A field declared with no value that a block leaves unset has no value, and the game reading it refuses the block.
+In a block that uses a template, the [kind](#value-kinds) of value the template holds for a field changes how the block's value for that field is taken. The template's value counts whether the template writes it or inherits it ([templates](#templates)), from its own templates or, in a nested section, from the enclosing template's section ([a list section's](#list-sections) included). A template's line that names its type makes its value that type (`float x = 2`), and does so with no value after it too (`string ids`, `localized name`): `string` is unquoted text, `localized` quoted text. A field declared with no value that a block leaves unset has no value, and the game reading it refuses the block; one the game never reads refuses nothing.
 - Template holds a number with a fraction or a fixed-point number: a whole number in the block becomes that kind (`7` where the template has `0.5` is 7). Text is a load error that [rejects the whole file](#rejected-file-defines-nothing).
 - Template holds true/false: `1` and `0` are taken as true and false. Text, or any other whole number, rejects the whole file.
 - Template holds quoted text: unquoted `null`, in any case, is empty quoted text; other unquoted text rejects the whole file; a whole number is taken as quoted text (`name = 5` is the display text `5`).
