@@ -144,6 +144,18 @@ impl Ground {
         ground
     }
 
+    /// Sets the height map at vertex `v`, one that isn't water's, to `h`.
+    pub(crate) fn set_base(&mut self, v: usize, h: f32) {
+        let side = self.side;
+        self.base[v] = h;
+        let at = [(v % side) as f32 * CELL_SIZE, (v / side) as f32 * CELL_SIZE];
+        self.heights[v] = self.height_at(at);
+        // Land beside water takes its surface from the water, which stays.
+        if !neighbours(side, v).any(|n| self.water[n]) {
+            self.surface[v] = h;
+        }
+    }
+
     /// Height at a vertex.
     pub fn at(&self, x: usize, y: usize) -> f32 {
         self.heights[y * self.side + x]
