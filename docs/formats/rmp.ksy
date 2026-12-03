@@ -567,8 +567,8 @@ types:
         value: 'version >= 7 ? flags_v7 : flags_old'
         doc: |
           Bits 0-3; the game recomputes bits 4-6 from the terrain's group.
-          Bit 0 closes the tile to land and water movers alike, whatever
-          its terrain.
+          Bit 0 marks the tile closed (`docs/spec/terrain.toml`, rule
+          `closed-tile-flag`).
   ai_map:
     doc: |
       The map cut into rectangular blocks of tiles, grouped into regions
