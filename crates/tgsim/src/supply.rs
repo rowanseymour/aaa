@@ -10,7 +10,7 @@ use tgmap::{Tile, Zone};
 use crate::targets::Thing;
 use crate::{
     Building, Held, Piece, Relation, State, Target, World, deploy_point, distance, on_beat,
-    ticks_in,
+    ticks_in, within_strictly,
 };
 
 /// Something that has bombarded an organization lately.
@@ -623,7 +623,11 @@ impl World {
                 && b.deploy.is_some()
                 && self.shares_supply(organization.owner, b.owner)
                 && list.is_some_and(|l| l.contains(&organization.template))
-                && distance(at, b.position) < organization.control(&self.rules.guard_rules)
+                && within_strictly(
+                    at,
+                    b.position,
+                    organization.control(&self.rules.guard_rules),
+                )
         };
         (self.buildings.iter().filter(recruits))
             .min_by(|a, b| distance(at, a.position).total_cmp(&distance(at, b.position)))

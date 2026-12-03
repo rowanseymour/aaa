@@ -231,7 +231,7 @@ fn defend_priority(
         picture.seen_units[u]
             && unit.alive()
             && picture.enemy_of(world.organizations[unit.organization].owner)
-            && crate::distance(unit.position, centre) <= d.enemy_forces_threat_distance
+            && crate::within(unit.position, centre, d.enemy_forces_threat_distance)
     });
     if threatened {
         priority *= d.enemy_forces_bonus;
@@ -424,7 +424,7 @@ fn recover_order(planner: &mut Planner, picture: &Picture, r: usize) -> Option<C
     match chosen {
         Some(to) => {
             planner.fighting.recovering_at.insert(r, to);
-            let headed = crate::distance(world.destination(r), to) <= STILL_HEADED;
+            let headed = crate::within(world.destination(r), to, STILL_HEADED);
             (!headed || fought).then_some(Command::Run {
                 organization: r,
                 to,

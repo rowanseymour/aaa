@@ -15,7 +15,7 @@ use crate::delivery::Plunge;
 use crate::targets::User;
 use crate::{
     Left, Notice, Piece, Refused, Relation, State, TICK, Target, World, ahead, distance, dot,
-    rotated, ticks_in, turn_between,
+    rotated, ticks_in, turn_between, within, within_strictly,
 };
 
 /// How far short of its target a plane starts its run in, as a share of
@@ -901,7 +901,7 @@ impl World {
             let (way, raised) = (strip.hangar_way, strip.hangar_height);
             legs.push(ground(strip.taxied(), way, raised, taxi.taxi_speed));
         }
-        if distance(strip.hangar, strip.start) > 1e-4 {
+        if !within(strip.hangar, strip.start, 1e-4) {
             legs.push(ground(
                 strip.start,
                 strip.way,
@@ -1272,7 +1272,7 @@ impl World {
             .iter()
             .find(|o| o.plane == Some(lead))
             .map_or(speed, |o| o.speed);
-        if distance(at, slot) <= HOLD {
+        if within(at, slot, HOLD) {
             let step = distance(at, slot).min(speed * TICK);
             let way = crate::heading(at, slot).unwrap_or(lead_facing);
             let held = ahead(
@@ -1359,7 +1359,7 @@ impl World {
         {
             return false;
         }
-        let near = |t: Target| distance(at, self.position(t)) < range;
+        let near = |t: Target| within_strictly(at, self.position(t), range);
         match piece {
             Piece::Building(x) => {
                 let t = Target::Building(x);
@@ -1540,7 +1540,11 @@ impl World {
             Some(Shape::Rect { width, height }) => (width * width + height * height).sqrt() / 2.0,
             Some(Shape::Point) | None => 0.0,
         };
-        let close = distance(self.units[u].position, approach.to) <= 2.0 * self.units[u].speed_max;
+        let close = within(
+            self.units[u].position,
+            approach.to,
+            2.0 * self.units[u].speed_max,
+        );
         moved > reach || close && moved > 0.0
     }
 

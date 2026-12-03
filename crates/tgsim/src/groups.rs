@@ -655,7 +655,7 @@ impl World {
         let centre = self.group_centre(&g.organizations);
         let reach = self.zone_radius(&g.organizations);
         let inside: Vec<(usize, bool)> = (g.organizations.iter())
-            .map(|&r| (r, distance(self.centre(r), centre) <= reach))
+            .map(|&r| (r, within(self.centre(r), centre, reach)))
             .collect();
         for (r, inside) in inside {
             self.organizations[r].taking_part = inside;

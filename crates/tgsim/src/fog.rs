@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use tgdata::{FogSetting, Id};
 use tgmap::{Relation, Tile};
 
-use crate::{Piece, State, World, distance};
+use crate::{Piece, State, World, within};
 
 /// How a tile stands for a side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -270,7 +270,7 @@ impl World {
         if organization.units.len() < 2 || organization.leader_unit() == Some(u) || control <= 0.0 {
             return false;
         }
-        distance(self.units[u].position, from) > control
+        !within(self.units[u].position, from, control)
     }
 
     /// Lays each side's sight afresh from what its things see now.

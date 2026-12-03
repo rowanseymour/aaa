@@ -9,7 +9,7 @@ use crate::on_beat;
 use crate::path;
 use crate::{
     Notice, Order, Piece, Refused, Target, World, bearing, displacement, distance, dot, normalised,
-    ticks_in,
+    ticks_in, within_strictly,
 };
 
 /// Seconds a routing organization with nowhere to run waits before it
@@ -545,12 +545,12 @@ impl World {
         score -= moved * rules.factor_moved_dist;
         let controlled = from.enemies.iter().any(|&e| {
             let reach = self.organizations[e].control(&self.rules.guard_rules);
-            distance(self.centre(e), point) < reach
+            within_strictly(self.centre(e), point, reach)
         });
         if controlled {
             score -= rules.penalty_enemy_zoc;
         }
-        if (from.guarded.iter()).any(|&(at, range)| distance(at, point) < range) {
+        if (from.guarded.iter()).any(|&(at, range)| within_strictly(at, point, range)) {
             score -= rules.penalty_enemy_zog;
         }
         if self.supplied(from.owner, point) {
