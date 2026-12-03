@@ -106,11 +106,11 @@ impl World {
             game_time_end: cur.f32()?,
             game_time_per_tick: cur.f32()?,
             next_player_id: cur.u32()?,
-            next_camera_id: (version >= 4).then(|| cur.u32()).transpose()?,
-            next_area_id: (version >= 4).then(|| cur.u32()).transpose()?,
-            next_structure_queue_item_id: (version >= 27).then(|| cur.u32()).transpose()?,
-            map_status: (version >= 5).then(|| cur.u32()).transpose()?,
-            mission_state: (version >= 7).then(|| cur.u32()).transpose()?,
+            next_camera_id: cur.optional(version >= 4, Cursor::u32)?,
+            next_area_id: cur.optional(version >= 4, Cursor::u32)?,
+            next_structure_queue_item_id: cur.optional(version >= 27, Cursor::u32)?,
+            map_status: cur.optional(version >= 5, Cursor::u32)?,
+            mission_state: cur.optional(version >= 7, Cursor::u32)?,
         };
         cur.finish("GWORLD")?;
         Ok(world)
@@ -194,7 +194,7 @@ impl Team {
             display_name: cur.string()?,
             kingdom_relations: cur.u32s()?,
             team_relations: cur.u32s()?,
-            restriction_group: (version >= 1).then(|| cur.string()).transpose()?,
+            restriction_group: cur.optional(version >= 1, Cursor::string)?,
         })
     }
 
@@ -378,12 +378,10 @@ impl Kingdom {
         let mut thing = Thing::parse_placement(head, cur)?;
         thing.detail = Detail::Actor(Actor::parse(cur, world_version)?);
 
-        let updatable = (world_version >= UPDATABLE_WORLD_VERSION)
-            .then(|| {
-                cur.expect("kingdom updatable version", 1)?;
-                cur.i32()
-            })
-            .transpose()?;
+        let updatable = cur.optional(world_version >= UPDATABLE_WORLD_VERSION, |cur| {
+            cur.expect("kingdom updatable version", 1)?;
+            cur.i32()
+        })?;
         let versions = Self::MIN_VERSION..=Self::MAX_VERSION;
         let version = cur.version("kingdom", versions)?;
         let v = version;
@@ -400,26 +398,21 @@ impl Kingdom {
         cur.expect("recruits version", 1)?;
         cur.expect("recruit count", 0)?;
         let current_recruit = cur.i32()?;
-        let faction = cur
-            .bool("faction flag")?
-            .then(|| Faction::parse(cur))
-            .transpose()?;
+        let has_faction = cur.bool("faction flag")?;
+        let faction = cur.optional(has_faction, Faction::parse)?;
         let nation = cur.string()?;
         let objectives = cur.pairs(Cursor::u32)?;
         let outcome = cur.u32()?;
-        let start_technologies = (v >= 14).then(|| cur.strings()).transpose()?;
+        let start_technologies = cur.optional(v >= 14, Cursor::strings)?;
         let properties = cur.list(|cur| Property::parse(cur, 0))?;
         let required = cur.bool("required")?;
         let playable = cur.bool("playable")?;
         let ai_profile = cur.string()?;
         let restriction_group = cur.string()?;
-        let stats = (independent == 0)
-            .then(|| KingdomStats::parse(cur))
-            .transpose()?;
+        let stats = cur.optional(independent == 0, KingdomStats::parse)?;
         let saved_groups = cur.list(SavedGroup::parse)?;
-        let flag = |cur: &mut Cursor, from: u32, what: &str| {
-            (v >= from).then(|| cur.bool(what)).transpose()
-        };
+        let flag =
+            |cur: &mut Cursor, from: u32, what: &str| cur.optional(v >= from, |cur| cur.bool(what));
         Ok(Kingdom {
             thing,
             updatable,
@@ -446,12 +439,12 @@ impl Kingdom {
             restriction_group,
             stats,
             saved_groups,
-            instance_numbers: (v >= 15).then(|| cur.pairs(Cursor::u32)).transpose()?,
-            used_badges: (v >= 16).then(|| cur.u32s()).transpose()?,
+            instance_numbers: cur.optional(v >= 15, |cur| cur.pairs(Cursor::u32))?,
+            used_badges: cur.optional(v >= 16, Cursor::u32s)?,
             default_victory_condition: flag(cur, 17, "default victory condition")?,
             resigned: flag(cur, 18, "resigned")?,
             city_ratio_victory: flag(cur, 19, "city ratio victory")?,
-            bonus_stockpile: (v >= 20).then(|| cur.pairs(Cursor::f32)).transpose()?,
+            bonus_stockpile: cur.optional(v >= 20, |cur| cur.pairs(Cursor::f32))?,
         })
     }
 
@@ -707,7 +700,7 @@ impl Ability {
             last_used: cur.f32()?,
             unused1: cur.u32()?,
             usable: cur.u8()?,
-            active_targets: (version >= 1).then(|| cur.u32s()).transpose()?,
+            active_targets: cur.optional(version >= 1, Cursor::u32s)?,
         })
     }
 

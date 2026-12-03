@@ -55,6 +55,64 @@ pub const CELL_SIZE: f32 = (1 << RESOLUTION_BITS) as f32;
 /// The `resolution_bits` of maps whose grid is [`CELL_SIZE`] apart.
 pub const RESOLUTION_BITS: u32 = 1;
 
+/// Declares [`SectionName`] from each section's variant and name, so a
+/// section is named in one place.
+macro_rules! section_names {
+    ($($variant:ident = $name:literal,)*) => {
+        /// A section of a map, as [`MapFile`] decodes it.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        enum SectionName {
+            $($variant,)*
+        }
+
+        impl SectionName {
+            const ALL: &[SectionName] = &[$(SectionName::$variant,)*];
+
+            fn name(self) -> &'static str {
+                match self {
+                    $(SectionName::$variant => $name,)*
+                }
+            }
+        }
+    };
+}
+
+section_names! {
+    Map = "MAP",
+    MapHeader = "MAP_HEADER",
+    World = "GWORLD",
+    Rules = "RULES",
+    Terrain = "TERRAIN",
+    HeightMap = "HEIGHT_MAP",
+    MountainHeightMap = "MOUNTAIN_HEIGHT_MAP",
+    Ids = "IDMGR",
+    RestrictionGroups = "RESTRICTION_GROUPS",
+    Teams = "TEAMS",
+    Objectives = "OBJECTIVES",
+    Kingdoms = "KINGDOMS",
+    Things = "DYNAMIC_THINGS",
+    ThingsIndex = "DYNAMIC_THINGS_INDEX",
+    UsedRequiredObjects = "USED_REQUIRED_OBJECTS",
+    UsedRequiredObjectsIndex = "USED_REQUIRED_OBJECTS_INDEX",
+    Triggers = "TRIGGERS",
+    DenizenGroups = "DENIZEN_GROUPS",
+    Sun = "SUN",
+    Updatables = "UPDATABLES",
+    MiscData = "MISC_DATA",
+    Strings = "MAPSTRINGS",
+}
+
+impl SectionName {
+    /// The section `name` is, ignoring ASCII case as the container's lookups
+    /// do.
+    fn of(name: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|s| s.name().eq_ignore_ascii_case(name))
+    }
+}
+
 pub struct Map<R> {
     container: Container<R>,
     /// [`Map::world_version`] once read, so the accessors that need it
@@ -71,7 +129,7 @@ impl Map<BufReader<File>> {
 impl<R: Read + Seek> Map<R> {
     pub fn new(reader: R) -> Result<Self> {
         let container = Container::new(reader)?;
-        container.require("MAP_HEADER")?;
+        container.require(SectionName::MapHeader.name())?;
         Ok(Map {
             container,
             world_version: None,
@@ -86,8 +144,12 @@ impl<R: Read + Seek> Map<R> {
         self.container.read_section(section)
     }
 
+    fn read(&mut self, section: SectionName) -> Result<Vec<u8>> {
+        self.container.read_named(section.name())
+    }
+
     pub fn height_map(&mut self) -> Result<HeightMap> {
-        HeightMap::parse(&self.container.read_named("HEIGHT_MAP")?)
+        HeightMap::parse(&self.read(SectionName::HeightMap)?)
     }
 
     pub fn mountain_height_map(&mut self) -> Result<HeightMap> {
@@ -101,7 +163,7 @@ impl<R: Read + Seek> Map<R> {
 
     fn mountain_section(&mut self) -> Result<(HeightMap, Option<bool>)> {
         let world_version = self.world_version()?;
-        let data = self.container.read_named("MOUNTAIN_HEIGHT_MAP")?;
+        let data = self.read(SectionName::MountainHeightMap)?;
         let (data, cutscene_mode) = match data.split_last() {
             Some((&flag, rest)) if world_version >= CUTSCENE_WORLD_VERSION => {
                 (rest, Some(Cursor::new(&[flag]).bool("cutscene mode")?))
@@ -112,30 +174,39 @@ impl<R: Read + Seek> Map<R> {
     }
 
     pub fn terrain(&mut self) -> Result<Terrain> {
-        Terrain::parse(&self.container.read_named("TERRAIN")?)
+        Terrain::parse(&self.read(SectionName::Terrain)?)
     }
 
     pub fn things(&mut self) -> Result<Vec<Thing>> {
         let world_version = self.world_version()?;
-        let index = self.container.read_named("DYNAMIC_THINGS_INDEX")?;
-        let data = self.container.read_named("DYNAMIC_THINGS")?;
-        parse_things("DYNAMIC_THINGS", &index, &data, world_version)
+        let index = self.read(SectionName::ThingsIndex)?;
+        let data = self.read(SectionName::Things)?;
+        parse_things(SectionName::Things.name(), &index, &data, world_version)
     }
 
     /// None if the map is older than the sections.
     pub fn used_required_objects(&mut self) -> Result<Option<Vec<Thing>>> {
         // Either without the other is an error, which reading both reports.
-        let pair = ["USED_REQUIRED_OBJECTS", "USED_REQUIRED_OBJECTS_INDEX"];
+        let pair = [
+            SectionName::UsedRequiredObjects,
+            SectionName::UsedRequiredObjectsIndex,
+        ];
         if pair
             .iter()
-            .all(|name| self.container.section(name).is_none())
+            .all(|s| self.container.section(s.name()).is_none())
         {
             return Ok(None);
         }
         let world_version = self.world_version()?;
-        let index = self.container.read_named("USED_REQUIRED_OBJECTS_INDEX")?;
-        let data = self.container.read_named("USED_REQUIRED_OBJECTS")?;
-        parse_things("USED_REQUIRED_OBJECTS", &index, &data, world_version).map(Some)
+        let index = self.read(SectionName::UsedRequiredObjectsIndex)?;
+        let data = self.read(SectionName::UsedRequiredObjects)?;
+        parse_things(
+            SectionName::UsedRequiredObjects.name(),
+            &index,
+            &data,
+            world_version,
+        )
+        .map(Some)
     }
 
     /// The world version, which decides the layout of some sections;
@@ -144,76 +215,76 @@ impl<R: Read + Seek> Map<R> {
         if let Some(version) = self.world_version {
             return Ok(version);
         }
-        let version = Cursor::new(&self.container.read_named("GWORLD")?).u32()?;
+        let version = Cursor::new(&self.read(SectionName::World)?).u32()?;
         let version = crate::check_version("world", version, 0..=World::MAX_VERSION)?;
         self.world_version = Some(version);
         Ok(version)
     }
 
     pub fn world(&mut self) -> Result<World> {
-        World::parse(&self.container.read_named("GWORLD")?)
+        World::parse(&self.read(SectionName::World)?)
     }
 
     pub fn ids(&mut self) -> Result<IdManager> {
-        IdManager::parse(&self.container.read_named("IDMGR")?)
+        IdManager::parse(&self.read(SectionName::Ids)?)
     }
 
     pub fn updatables(&mut self) -> Result<Updatables> {
         let world_version = self.world_version()?;
-        Updatables::parse(&self.container.read_named("UPDATABLES")?, world_version)
+        Updatables::parse(&self.read(SectionName::Updatables)?, world_version)
     }
 
     pub fn restriction_groups(&mut self) -> Result<RestrictionGroups> {
-        RestrictionGroups::parse(&self.container.read_named("RESTRICTION_GROUPS")?)
+        RestrictionGroups::parse(&self.read(SectionName::RestrictionGroups)?)
     }
 
     pub fn rules(&mut self) -> Result<WorldRules> {
-        WorldRules::parse(&self.container.read_named("RULES")?)
+        WorldRules::parse(&self.read(SectionName::Rules)?)
     }
 
     pub fn misc_data(&mut self) -> Result<MiscData> {
         let world_version = self.world_version()?;
-        MiscData::parse(&self.container.read_named("MISC_DATA")?, world_version)
+        MiscData::parse(&self.read(SectionName::MiscData)?, world_version)
     }
 
     /// The map resource's data version (MAP).
     pub fn data_version(&mut self) -> Result<u32> {
-        misc::parse_data_version(&self.container.read_named("MAP")?)
+        misc::parse_data_version(&self.read(SectionName::Map)?)
     }
 
     /// Checks the map saves no denizen groups, whose layout isn't decoded.
     pub fn denizen_groups(&mut self) -> Result<()> {
-        misc::parse_denizen_groups(&self.container.read_named("DENIZEN_GROUPS")?)
+        misc::parse_denizen_groups(&self.read(SectionName::DenizenGroups)?)
     }
 
     pub fn teams(&mut self) -> Result<Vec<Option<Team>>> {
-        players::parse_teams(&self.container.read_named("TEAMS")?)
+        players::parse_teams(&self.read(SectionName::Teams)?)
     }
 
     pub fn kingdoms(&mut self) -> Result<Kingdoms> {
         let world_version = self.world_version()?;
-        Kingdoms::parse(&self.container.read_named("KINGDOMS")?, world_version)
+        Kingdoms::parse(&self.read(SectionName::Kingdoms)?, world_version)
     }
 
     pub fn header(&mut self) -> Result<MapHeader> {
-        MapHeader::parse(&self.container.read_named("MAP_HEADER")?)
+        MapHeader::parse(&self.read(SectionName::MapHeader)?)
     }
 
     pub fn objectives(&mut self) -> Result<Objectives> {
-        Objectives::parse(&self.container.read_named("OBJECTIVES")?)
+        Objectives::parse(&self.read(SectionName::Objectives)?)
     }
 
     pub fn triggers(&mut self) -> Result<Triggers> {
-        Triggers::parse(&self.container.read_named("TRIGGERS")?)
+        Triggers::parse(&self.read(SectionName::Triggers)?)
     }
 
     pub fn sun(&mut self) -> Result<Sun> {
-        Sun::parse(&self.container.read_named("SUN")?)
+        Sun::parse(&self.read(SectionName::Sun)?)
     }
 
     /// The MAPSTRINGS section's bytes.
     pub fn string_table(&mut self) -> Result<Vec<u8>> {
-        self.container.read_named("MAPSTRINGS")
+        self.read(SectionName::Strings)
     }
 
     /// The map's string table as text.
@@ -428,10 +499,8 @@ impl Terrain {
                 names.len()
             )));
         }
-        let ai_map = (version >= 2).then(|| AiMap::parse(&mut cur)).transpose()?;
-        let shore_mesh = (version >= 6)
-            .then(|| ShoreMesh::parse(&mut cur))
-            .transpose()?;
+        let ai_map = cur.optional(version >= 2, AiMap::parse)?;
+        let shore_mesh = cur.optional(version >= 6, ShoreMesh::parse)?;
         cur.finish("TERRAIN")?;
         Ok(Terrain {
             version,
@@ -551,9 +620,9 @@ impl Sun {
             target_dimmer: cur.f32()?,
             dimmer_fade_time: cur.f32()?,
             last_update_time: cur.f32()?,
-            overlays: (version >= 1)
-                .then(|| Result::<_>::Ok([Overlay::parse(cur)?, Overlay::parse(cur)?]))
-                .transpose()?,
+            overlays: cur.optional(version >= 1, |cur| {
+                Ok([Overlay::parse(cur)?, Overlay::parse(cur)?])
+            })?,
         };
         cur.finish("SUN")?;
         Ok(sun)
@@ -719,14 +788,17 @@ fn parse_things(name: &str, index: &[u8], data: &[u8], world_version: u32) -> Re
 pub fn write_things(things: &[Thing]) -> Result<(Vec<u8>, Vec<u8>)> {
     let mut index = Writer::default();
     index.u32(0);
-    index.u32(things.len() as u32);
+    index.count("things", things.len())?;
     let mut data = Writer::default();
     data.u32(0);
     data.u32(THINGS_VERSION);
     for thing in things {
         let start = data.0.len();
         thing.write(&mut data, ReadAs::Listed)?;
-        index.u32((data.0.len() - start) as u32);
+        let size = data.0.len() - start;
+        let size = u32::try_from(size)
+            .map_err(|_| Error::Unwritable(format!("thing {} of {size} bytes", thing.id)))?;
+        index.u32(size);
     }
     Ok((index.0, data.0))
 }

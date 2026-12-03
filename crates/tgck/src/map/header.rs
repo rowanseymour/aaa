@@ -129,7 +129,7 @@ impl MapHeader {
             checksum: cur.u32()?,
             name: cur.string()?,
             description: cur.string()?,
-            size: (version >= 7).then(|| cur.f32s()).transpose()?,
+            size: cur.optional(version >= 7, Cursor::f32s)?,
             build: cur.f32()?,
             version_number: cur.u32()?,
             app_version: cur.string()?,
@@ -138,7 +138,7 @@ impl MapHeader {
             unused: cur.u8()?,
             path: cur.string()?,
             campaign: cur.string()?,
-            campaign_mission: (version >= 6).then(|| cur.i32()).transpose()?,
+            campaign_mission: cur.optional(version >= 6, Cursor::i32)?,
             saved: cur.u64()?,
             players: {
                 let mut players = Vec::new();
@@ -147,9 +147,7 @@ impl MapHeader {
                         ai: cur.bool("player ai")?,
                         kingdom: cur.string()?,
                         name: cur.string()?,
-                        local: (version >= 5)
-                            .then(|| cur.bool("player local"))
-                            .transpose()?,
+                        local: cur.optional(version >= 5, |cur| cur.bool("player local"))?,
                     });
                 }
                 players
@@ -318,7 +316,7 @@ impl KingdomSetup {
             color: cur.string()?,
             handicap: cur.string()?,
             display_name: cur.string()?,
-            color_markup: (version >= 12).then(|| cur.string()).transpose()?,
+            color_markup: cur.optional(version >= 12, Cursor::string)?,
             ai: cur.string()?,
             required: cur.bool("required")?,
             playable: cur.bool("playable")?,
@@ -329,9 +327,7 @@ impl KingdomSetup {
             actors: cur.strings()?,
             removed: cur.bool("removed")?,
             ai_controlled: cur.bool("ai controlled")?,
-            resources: (version >= 13)
-                .then(|| cur.pairs(Cursor::f32))
-                .transpose()?,
+            resources: cur.optional(version >= 13, |cur| cur.pairs(Cursor::f32))?,
         })
     }
 

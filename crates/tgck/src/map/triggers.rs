@@ -158,10 +158,8 @@ impl Triggers {
             next_id,
             triggers,
             variables,
-            legacy: (version == 4)
-                .then(|| Ok::<_, Error>((cur.string()?, cur.u32()?)))
-                .transpose()?,
-            unused_strings: (version >= 5).then(|| cur.strings()).transpose()?,
+            legacy: cur.optional(version == 4, |cur| Ok((cur.string()?, cur.u32()?)))?,
+            unused_strings: cur.optional(version >= 5, Cursor::strings)?,
         };
         cur.finish("TRIGGERS")?;
         Ok(triggers)

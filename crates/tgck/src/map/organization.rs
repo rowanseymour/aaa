@@ -138,8 +138,8 @@ impl Organization {
         let leader = cur.i32()?;
         let morale = cur.f32()?;
         let formation = cur.i32()?;
-        let desired_formation = (v >= 3).then(|| cur.i32()).transpose()?;
-        let old = (v == 0).then(|| cur.u32()).transpose()?;
+        let desired_formation = cur.optional(v >= 3, Cursor::i32)?;
+        let old = cur.optional(v == 0, Cursor::u32)?;
         for p in &mut positions {
             p.offset = cur.f32s()?;
         }
@@ -148,21 +148,19 @@ impl Organization {
                 p.replenished = Some(cur.f32()?);
             }
         }
-        let fighting = (v >= 4)
-            .then(|| -> Result<_> {
-                Ok(Fighting {
-                    efficiency: cur.f32()?,
-                    formation_aggressive: cur.u8()?,
-                    aggressive: cur.u8()?,
-                    damage: Damage::parse(cur, world)?,
-                })
+        let fighting = cur.optional(v >= 4, |cur| {
+            Ok(Fighting {
+                efficiency: cur.f32()?,
+                formation_aggressive: cur.u8()?,
+                aggressive: cur.u8()?,
+                damage: Damage::parse(cur, world)?,
             })
-            .transpose()?;
-        let level = (v >= 5).then(|| cur.f32()).transpose()?;
-        let time = (v >= 6).then(|| cur.f32()).transpose()?;
-        let position = (v >= 8).then(|| cur.f32s()).transpose()?;
-        let hq = (v >= 9).then(|| cur.u32()).transpose()?;
-        let transport = (v >= 10).then(|| cur.u32()).transpose()?;
+        })?;
+        let level = cur.optional(v >= 5, Cursor::f32)?;
+        let time = cur.optional(v >= 6, Cursor::f32)?;
+        let position = cur.optional(v >= 8, Cursor::f32s)?;
+        let hq = cur.optional(v >= 9, Cursor::u32)?;
+        let transport = cur.optional(v >= 10, Cursor::u32)?;
         Ok(Organization {
             updatable,
             version: v,
@@ -301,11 +299,9 @@ impl ElementState {
         let v = cur.version("element", 0..=3)?;
         Ok(ElementState {
             version: v,
-            updatable: (v >= 1).then(|| Updatable::parse(cur)).transpose()?,
-            old: (v <= 1).then(|| cur.u8()).transpose()?,
-            damages: (v >= 3)
-                .then(|| (0..cur.u32()?).map(|_| Damage::parse(cur, world)).collect())
-                .transpose()?,
+            updatable: cur.optional(v >= 1, Updatable::parse)?,
+            old: cur.optional(v <= 1, Cursor::u8)?,
+            damages: cur.optional(v >= 3, |cur| cur.list(|cur| Damage::parse(cur, world)))?,
         })
     }
 

@@ -507,7 +507,7 @@ impl City {
         Ok(City {
             updatable,
             version,
-            buildings: (version >= 1).then(|| cur.u32s()).transpose()?,
+            buildings: cur.optional(version >= 1, Cursor::u32s)?,
         })
     }
 
@@ -526,11 +526,11 @@ impl Body {
         let version = cur.version("body", 0..=4)?;
         Ok(Body {
             version,
-            updatable: (version >= 2).then(|| Updatable::parse(cur)).transpose()?,
-            death_time: (version >= 1).then(|| cur.f32()).transpose()?,
+            updatable: cur.optional(version >= 2, Updatable::parse)?,
+            death_time: cur.optional(version >= 1, Cursor::f32)?,
             health: cur.f32()?,
-            sink_time: (version >= 3).then(|| cur.f32()).transpose()?,
-            last_damage_time: (version >= 4).then(|| cur.f32()).transpose()?,
+            sink_time: cur.optional(version >= 3, Cursor::f32)?,
+            last_damage_time: cur.optional(version >= 4, Cursor::f32)?,
         })
     }
 
@@ -564,28 +564,24 @@ impl Mover {
             destination: cur.f32s()?,
             speed: cur.f32()?,
             target_speed: cur.f32()?,
-            max_speed: (v >= 8).then(|| cur.f32()).transpose()?,
-            old: (v < 4).then(|| cur.f32s()).transpose()?,
+            max_speed: cur.optional(v >= 8, Cursor::f32)?,
+            old: cur.optional(v < 4, Cursor::f32s)?,
             follow: cur.u32()?,
             follow_distance: cur.f32()?,
-            old_flag: (1..7).contains(&v).then(|| cur.u8()).transpose()?,
-            turn_instantly: (v >= 2).then(|| cur.u8()).transpose()?,
-            target_facing: (v >= 3).then(|| cur.f32s()).transpose()?,
-            speed_scale: (v >= 3).then(|| cur.f32()).transpose()?,
-            falling: (v >= 5)
-                .then(|| Result::<_>::Ok((cur.u8()?, cur.f32()?)))
-                .transpose()?,
-            fall: (v >= 6)
-                .then(|| {
-                    Result::<_>::Ok(MoverFall {
-                        turns: cur.u8()?,
-                        direction: cur.f32s()?,
-                        has_landing: cur.u8()?,
-                        landing: cur.f32s()?,
-                        landing_offset: cur.f32s()?,
-                    })
+            old_flag: cur.optional((1..7).contains(&v), Cursor::u8)?,
+            turn_instantly: cur.optional(v >= 2, Cursor::u8)?,
+            target_facing: cur.optional(v >= 3, Cursor::f32s)?,
+            speed_scale: cur.optional(v >= 3, Cursor::f32)?,
+            falling: cur.optional(v >= 5, |cur| Ok((cur.u8()?, cur.f32()?)))?,
+            fall: cur.optional(v >= 6, |cur| {
+                Ok(MoverFall {
+                    turns: cur.u8()?,
+                    direction: cur.f32s()?,
+                    has_landing: cur.u8()?,
+                    landing: cur.f32s()?,
+                    landing_offset: cur.f32s()?,
                 })
-                .transpose()?,
+            })?,
         })
     }
 
@@ -676,16 +672,14 @@ impl Property {
             class,
             version,
             gained_at: cur.f32()?,
-            source: (version >= 1).then(|| cur.u32()).transpose()?,
+            source: cur.optional(version >= 1, Cursor::u32)?,
             id: cur.string()?,
-            duplicate: (version >= 2).then(|| cur.u8()).transpose()?,
-            from_actor: (version >= 2).then(|| cur.u32()).transpose()?,
-            extra: (class == 1 && version >= 3)
-                .then(|| {
-                    cur.expect("property extra version", 0)?;
-                    cur.u32()
-                })
-                .transpose()?,
+            duplicate: cur.optional(version >= 2, Cursor::u8)?,
+            from_actor: cur.optional(version >= 2, Cursor::u32)?,
+            extra: cur.optional(class == 1 && version >= 3, |cur| {
+                cur.expect("property extra version", 0)?;
+                cur.u32()
+            })?,
         })
     }
 
@@ -724,34 +718,26 @@ impl Trailer {
     fn parse(cur: &mut Cursor, v: u32) -> Result<Self> {
         Ok(Trailer {
             main_component: cur.i32()?,
-            required_object: (v >= 2).then(|| cur.u32()).transpose()?,
-            old_stance: (3..12).contains(&v).then(|| cur.u32()).transpose()?,
-            saved_group: (v >= 4)
-                .then(|| {
-                    cur.bool("saved group flag")?
-                        .then(|| cur.string())
-                        .transpose()
+            required_object: cur.optional(v >= 2, Cursor::u32)?,
+            old_stance: cur.optional((3..12).contains(&v), Cursor::u32)?,
+            saved_group: cur.optional(v >= 4, |cur| {
+                let set = cur.bool("saved group flag")?;
+                cur.optional(set, Cursor::string)
+            })?,
+            group: cur.optional(v >= 5, |cur| {
+                let set = cur.bool("group flag")?;
+                cur.optional(set, Cursor::u32)
+            })?,
+            map_string: cur.optional(v >= 6, Cursor::string)?,
+            towing: cur.optional(v >= 8, |cur| Ok([cur.u32()?, cur.u32()?]))?,
+            number: cur.optional(v >= 10, Cursor::u32)?,
+            lists: cur.optional(v >= 11, |cur| {
+                Ok(TrailerLists {
+                    lists: [cur.u32s()?, cur.u32s()?, cur.u32s()?],
+                    recent_attacks: cur.list(|c| Ok([c.u32()?, c.u32()?, c.u32()?]))?,
                 })
-                .transpose()?,
-            group: (v >= 5)
-                .then(|| cur.bool("group flag")?.then(|| cur.u32()).transpose())
-                .transpose()?,
-            map_string: (v >= 6).then(|| cur.string()).transpose()?,
-            towing: (v >= 8)
-                .then(|| Result::<_>::Ok([cur.u32()?, cur.u32()?]))
-                .transpose()?,
-            number: (v >= 10).then(|| cur.u32()).transpose()?,
-            lists: (v >= 11)
-                .then(|| {
-                    let lists = [cur.u32s()?, cur.u32s()?, cur.u32s()?];
-                    let recent_attacks = cur.list(|c| Ok([c.u32()?, c.u32()?, c.u32()?]))?;
-                    Result::<_>::Ok(TrailerLists {
-                        lists,
-                        recent_attacks,
-                    })
-                })
-                .transpose()?,
-            num_deploying: (v >= 13).then(|| cur.u32()).transpose()?,
+            })?,
+            num_deploying: cur.optional(v >= 13, Cursor::u32)?,
         })
     }
 
@@ -1311,9 +1297,22 @@ impl Actor {
         }
     }
 
+    /// The first decoded component `pick` matches.
+    fn component<'a, T>(&'a self, pick: impl FnMut(&'a Component) -> Option<T>) -> Option<T> {
+        self.decoded()?.iter().find_map(pick)
+    }
+
+    /// A component kept as bytes, by its bit in [`COMPONENTS`], to read.
+    fn framed(&self, bit: u32) -> Option<Cursor<'_>> {
+        self.component(|c| match c {
+            Component::Framed { bit: b, data } if *b == bit => Some(Cursor::new(data)),
+            _ => None,
+        })
+    }
+
     /// The herd or regiment this actor is, if its record holds one.
     pub fn organization(&self) -> Option<&Organization> {
-        self.decoded()?.iter().find_map(|c| match c {
+        self.component(|c| match c {
             Component::Organization(o) => Some(o),
             _ => None,
         })
@@ -1330,27 +1329,25 @@ impl Actor {
         })
     }
 
+    /// An HQ's state up to its places: its version and badge.
+    fn hq(&self) -> Option<(Cursor<'_>, u32, i32)> {
+        let mut cur = self.framed(HQ)?;
+        Updatable::parse(&mut cur).ok()?;
+        let version = cur.u32().ok()?;
+        let badge = cur.i32().ok()?;
+        Some((cur, version, badge))
+    }
+
     /// Which of its nation's division badges this HQ's regiments wear, if
     /// it's an HQ; -1 for none.
     pub fn hq_badge(&self) -> Option<i32> {
-        let data = self.decoded()?.iter().find_map(|c| match c {
-            Component::Framed { bit: HQ, data } => Some(data),
-            _ => None,
-        })?;
-        let mut cur = Cursor::new(data);
-        Updatable::parse(&mut cur).ok()?;
-        let _version = cur.u32().ok()?;
-        cur.i32().ok()
+        self.hq().map(|(_, _, badge)| badge)
     }
 
     /// A relay's stockpile as a share of its template's most, if its record
     /// holds one.
     pub fn supply_stockpile(&self) -> Option<f32> {
-        let data = self.decoded()?.iter().find_map(|c| match c {
-            Component::Framed { bit: SUPPLY, data } => Some(data),
-            _ => None,
-        })?;
-        let mut cur = Cursor::new(data);
+        let mut cur = self.framed(SUPPLY)?;
         let version = cur.u32().ok()?;
         if version < 2 {
             return None;
@@ -1363,14 +1360,7 @@ impl Actor {
     /// place order. Places a transport or the recruit queue holds, and
     /// empty ones, aren't among them.
     pub fn hq_organizations(&self) -> Option<Vec<u32>> {
-        let data = self.decoded()?.iter().find_map(|c| match c {
-            Component::Framed { bit: HQ, data } => Some(data),
-            _ => None,
-        })?;
-        let mut cur = Cursor::new(data);
-        Updatable::parse(&mut cur).ok()?;
-        let version = cur.u32().ok()?;
-        cur.i32().ok()?;
+        let (mut cur, version, _) = self.hq()?;
         let mut out = Vec::new();
         // Earlier versions say nothing of what a place holds.
         if version < 3 {
@@ -1393,20 +1383,13 @@ impl Actor {
     /// The experience it's earned, if its record holds an experience
     /// component.
     pub fn experience(&self) -> Option<f32> {
-        let data = self.decoded()?.iter().find_map(|c| match c {
-            Component::Framed {
-                bit: EXPERIENCE,
-                data,
-            } => Some(data),
-            _ => None,
-        })?;
-        let mut cur = Cursor::new(data);
+        let mut cur = self.framed(EXPERIENCE)?;
         let _version = cur.u32().ok()?;
         cur.f32().ok()
     }
 
     pub fn body(&self) -> Option<&Body> {
-        self.decoded()?.iter().find_map(|c| match c {
+        self.component(|c| match c {
             Component::Body(b) => Some(b),
             _ => None,
         })
@@ -1414,7 +1397,7 @@ impl Actor {
 
     /// The city this actor is the centre of, if its record holds one.
     pub fn city(&self) -> Option<&City> {
-        self.decoded()?.iter().find_map(|c| match c {
+        self.component(|c| match c {
             Component::City(c) => Some(c),
             _ => None,
         })
@@ -1443,13 +1426,7 @@ impl Actor {
     /// Its defender's place among the world's updatable objects, if its
     /// record holds a defender: -1 while it's idle.
     pub fn defender(&self) -> Option<Updatable> {
-        self.decoded()?.iter().find_map(|c| match c {
-            Component::Framed {
-                bit: DEFENDER,
-                data,
-            } => Updatable::parse(&mut Cursor::new(data)).ok(),
-            _ => None,
-        })
+        Updatable::parse(&mut self.framed(DEFENDER)?).ok()
     }
 }
 
