@@ -223,12 +223,43 @@ text = '''In the editor, placing a static blocking thing clears the scenery unde
 
 [[topic]]
 title = "Ground under a building"
-intro = '''What a building does to the ground beneath it when it arrives on the map, at the same moments it [clears scenery](#scenery-under-a-building): when it comes into being in play or at match start, not as a map or saved game loads.'''
+intro = '''What a building does to the ground beneath it when it arrives on the map, at the same moments it [clears scenery](#scenery-under-a-building): when it comes into being in play or at match start, not as a map or saved game loads, whose `HEIGHT_MAP` already holds whatever levelling the editor did. All three happen together once the building has been placed: the ground is levelled first, then scenery cleared, then base terrain painted.'''
 
 [[topic.rule]]
 id = "ground-levelled"
 tags = ["code"]
-text = '''A static blocking thing with `flatten_terrain` (true in the base `Thing` template and in `AABuilding`, so every AA building) levels the ground under its blocking shape, at its position and facing, to one height: the ground's height at its own position, or, for a building of a town, its city centre's height ([buildings](buildings.toml#towns-from-layouts)), so a whole town stands level with its centre. The ground round the shape is eased to meet it.'''
+text = '''A static blocking thing with `flatten_terrain` (true in the base `Thing` template and in `AABuilding`, so every AA building) levels the ground under its blocking shape, at its position and facing, to one height: the ground's height at its own position, or, for a building of a town, its city centre's height ([buildings](buildings.toml#towns-from-layouts)), so a whole town stands level with its centre. It's levelled again whenever it is put somewhere else (as when moved in the editor).'''
+
+[[topic.rule]]
+id = "levelled-vertices"
+tags = ["code"]
+text = '''
+The levelling writes `HEIGHT_MAP` vertices ([terrain](terrain.toml#height-map-grid)):
+- every vertex inside the blocking shape is set to the level;
+- a vertex outside it but within 2√2 (2.83, one vertex diagonal) of its nearest edge moves part way, to `h + (level − h) × (1 − d / 2.83)`, `d` that distance. Only vertices within the shape's bounding box count: its position ± its bounding radius (a circle's radius, a square's or rectangle's half diagonal) in x and y, widened out to the vertex grid on each side.
+
+A vertex whose change would be 0.0001 or less is left alone.
+'''
+
+[[topic.rule]]
+id = "levelled-ground-eased"
+tags = ["code", "data"]
+text = '''Then the ground round those vertices is eased so it nowhere rises or falls more steeply than `ElevationSlopeMax` (SVars, 0.5 m per metre) from them. Working outward ring by ring, starting from the vertices just written: each vertex looks at its eight neighbours (2 apart straight, 2.83 diagonally), and a neighbour more than slope × distance above or below it is moved to exactly that far above or below; each vertex so moved is in the next ring and does the same in turn, until nothing more needs moving. A neighbour already moved in an earlier ring is never moved again by a later one; one in the same or a later ring is moved again if it is still too steep. From the second ring on, a vertex whose tile has a terrain with a nonzero `max_slope` (mountain and water terrains) uses that slope instead. So the eased skirt reaches about 2 m out for every metre the ground differed from the level, and lies over anything there, including another building's levelled ground. Heights are clamped to `ElevationMin`…`ElevationMax` as they're written.'''
+
+[[topic.rule]]
+id = "levelled-slope-constant"
+tags = ["guess"]
+text = '''The easing slope is the same at every distance from the building.'''
+
+[[topic.rule]]
+id = "levelling-spares-water"
+tags = ["code"]
+text = '''Water vertices (the corners of water tiles, marked by `HEIGHT_MAP`'s per-vertex water byte; see also [random-maps](random-maps.toml#water-areas-locked)) are never moved. If the levelling or the easing would move any of them, the building levels nothing at all: the ground stays exactly as it was. It still stands there, clears scenery and paints its base terrain. A water vertex already at the height it would be given doesn't count.'''
+
+[[topic.rule]]
+id = "levelling-one-ground"
+tags = ["code"]
+text = '''Levelling changes `HEIGHT_MAP` itself, the one ground everything reads: things' heights, the [placement rule](terrain.toml), water depth and shores all see the levelled ground. `MOUNTAIN_HEIGHT_MAP` is untouched, so where it [counts](terrain.toml#mountain-map-reach) it is still added on top of the level (which was itself read with it), and such ground isn't left flat.'''
 
 [[topic.rule]]
 id = "base-terrain-painted"
@@ -362,6 +393,6 @@ by = "analysis"
 asked = 2026-11-09
 
 [[open]]
-q = '''How far out and how steeply is the ground round a levelled building eased, and is the levelling skipped where the footprint reaches a water tile's corner?'''
+q = '''Is the ground eased round a levelled building gentler close to the building than further out, and the same from one placement to the next? Watching buildings placed on slopes in the editor would settle it.'''
 by = "analysis"
 asked = 2026-12-03
