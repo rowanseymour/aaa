@@ -198,7 +198,8 @@ fn brace_after_section_fields_continues_section() {
         p.warnings,
         [Warning {
             line: 5,
-            message: "'{' after the section's fields; continuing the section".into()
+            message: "'{' after the section's fields; continuing the section".into(),
+            rejects: false,
         }]
     );
     let thing = first(&p.root);
@@ -567,6 +568,8 @@ fn block_comments_start_anywhere_but_in_line_comments() {
         (4, Some("2"))
     );
     assert_eq!(warnings(text), ["2: name value missing its closing quote"]);
+    assert!(parse(text).rejected());
+    assert!(!parse("[A]\nx = 1 /* open\n").rejected());
 }
 
 #[test]

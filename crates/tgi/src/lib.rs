@@ -98,6 +98,8 @@ pub struct Warning {
     /// Line, numbered as [`Block::line`].
     pub line: usize,
     pub message: String,
+    /// The game rejects the whole file for it, rather than reading past it.
+    pub rejects: bool,
 }
 
 /// A parsed document.
@@ -105,6 +107,14 @@ pub struct Warning {
 pub struct Parsed {
     pub root: Block,
     pub warnings: Vec<Warning>,
+}
+
+impl Parsed {
+    /// Whether the game rejects the whole file, for one of its
+    /// [`Warning`]s.
+    pub fn rejected(&self) -> bool {
+        self.warnings.iter().any(|w| w.rejects)
+    }
 }
 
 impl Block {
@@ -222,6 +232,7 @@ fn strip_block_comments(text: &str, warnings: &mut Vec<Warning>) -> String {
                     warnings.push(Warning {
                         line,
                         message: "unterminated /* comment".into(),
+                        rejects: false,
                     });
                     rest.len()
                 }
@@ -268,7 +279,14 @@ impl Parser {
         self.warnings.push(Warning {
             line,
             message: message.into(),
+            rejects: false,
         });
+    }
+
+    /// Warns of a problem for which the game rejects the whole file.
+    fn reject(&mut self, line: usize, message: impl Into<String>) {
+        self.warn(line, message);
+        self.warnings.last_mut().unwrap().rejects = true;
     }
 
     fn top(&mut self) -> &mut Frame {
@@ -432,7 +450,7 @@ impl Parser {
             }
             v => {
                 if v.is_some_and(|v| v.starts_with('"')) {
-                    self.warn(line, format!("{key} value missing its closing quote"));
+                    self.reject(line, format!("{key} value missing its closing quote"));
                 }
                 (v.map(str::to_string), false)
             }
