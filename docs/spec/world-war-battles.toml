@@ -105,7 +105,7 @@ text = '''The defending slot, and the first attacking slot (that of the first at
 [[topic.rule]]
 id = "same-link-attackers"
 tags = ["code"]
-text = '''When an army of a second attacking side comes over the same link as the first attacking army, AA merges the first attacking slot into itself, which removes it as the match starts: that side, with every unit in its slot (those the other attacking slots brought included), is gone before play, and its player, or the computer, only watches. No attacker is left, so the defenders face nobody. The match goes on until it is left, unless the defending side has nothing that keeps a side alive, when it loses at once ([outcome](outcome.toml)) and the match ends with no winner. Either way it [counts as a match with no winner](#no-winner): the first attacking army's player sees the attackers lose, a defending player sees the attackers win and take the territory, and a match with the player in neither side is quick-resolved.'''
+text = '''A second attacking side's army that comes over the same link as the first attacking army joins the first attacking side like any other attacker ([who plays](#who-plays)). AA instead merges the first attacking slot into itself, which removes it as the match starts: that side, with every attacking unit, is gone before play, the defenders face nobody, and the battle is settled as a [match with no winner](#no-winner). Build the merge as for any other attacker instead.'''
 
 [[topic.rule]]
 id = "forces"
