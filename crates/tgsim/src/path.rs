@@ -4,11 +4,15 @@
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
-use tgmap::pathing::CELL_SIZE;
+use tgmap::pathing::{CELL_SIZE, DIAGONAL};
 use tgmap::{Domain, Pathing, Tile};
 
 /// The most tile steps a way takes, a diagonal one counting as one.
 pub const MOST_STEPS: u32 = 254;
+
+/// What a diagonal counts for in a tile's nearness to where a way it can't
+/// finish is going: the movement spec's 1.414, not [`DIAGONAL`].
+const NEARNESS_DIAGONAL: f32 = 1.414;
 
 /// A way found across the tiles.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -83,7 +87,7 @@ fn search(pathing: &Pathing, domain: Domain, start: Tile, to: [f32; 2]) -> (Vec<
     };
     let estimate = |t: Tile| {
         let (dx, dy) = ((t.x - goal.x).abs() as f32, (t.y - goal.y).abs() as f32);
-        dx.max(dy) + (std::f32::consts::SQRT_2 - 1.0) * dx.min(dy)
+        dx.min(dy) * DIAGONAL + (dx.max(dy) - dx.min(dy))
     };
     let n = side * side;
     let mut cost = vec![f32::INFINITY; n];
@@ -99,7 +103,7 @@ fn search(pathing: &Pathing, domain: Domain, start: Tile, to: [f32; 2]) -> (Vec<
     let nearness = |t: Tile| {
         let c = t.centre();
         let (dx, dy) = ((c[0] - to[0]).abs(), (c[1] - to[1]).abs());
-        dx.min(dy) * 1.414 + (dx.max(dy) - dx.min(dy))
+        dx.min(dy) * NEARNESS_DIAGONAL + (dx.max(dy) - dx.min(dy))
     };
     let mut nearest = (nearness(start), s);
     while let Some(Open { tile: i, .. }) = open.pop() {
@@ -128,11 +132,7 @@ fn search(pathing: &Pathing, domain: Domain, start: Tile, to: [f32; 2]) -> (Vec<
             {
                 continue;
             }
-            let step = if diagonal {
-                std::f32::consts::SQRT_2
-            } else {
-                1.0
-            };
+            let step = if diagonal { DIAGONAL } else { 1.0 };
             let c = cost[i] + step;
             if c < cost[j] && steps[i] >= MOST_STEPS {
                 // One step further than a way goes: it settles for what
