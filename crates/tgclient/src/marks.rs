@@ -9,7 +9,7 @@ use tgrender::camera::RtsCamera;
 use tgrender::models::Footprint;
 use tgrender::overlay::{self, BUILDING_HEALTH_BAR, HEALTH_BAR, Mark, OverlayImages, SQUARE_INSET};
 use tgrender::space::world;
-use tgsim::{Relation, World};
+use tgsim::{Moved, Relation, World};
 
 use crate::ui_scale::{OnMap, overlaps_view, place_on_map, within_view};
 use crate::views::{BuildingView, UnitView};

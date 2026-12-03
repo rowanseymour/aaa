@@ -15,7 +15,7 @@ use tgrender::camera::{self, RtsCamera};
 use tgrender::models::{ModelAssets, ModelClock, Models, pose};
 use tgrender::space::world;
 use tgrender::{MapAssets, Playing};
-use tgsim::{State, TICK, Target};
+use tgsim::{Moved, State, TICK, Target};
 
 use crate::{Drawn, Loaded, Local, Screen, Sim, effects, fog, sound, ui};
 

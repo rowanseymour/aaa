@@ -8,7 +8,8 @@ use tgdata::{Airlift, Id, Shape};
 use tgmap::{Domain, Obstacle};
 
 use crate::{
-    Notice, Refused, Seen, TICK, World, ahead, distance, heading, normalised, rotated, within,
+    Moved, Notice, Refused, Seen, TICK, World, ahead, distance, heading, normalised, rotated,
+    within,
 };
 
 /// The game's own ticks a second, which what falls comes down by: each
@@ -254,11 +255,6 @@ impl Delivery {
         self.airlift.taxi_height
     }
 
-    /// Where it is `t` of the way from the last tick to this one.
-    pub fn drawn_at(&self, t: f32) -> [f32; 2] {
-        crate::lerp(self.previous, self.position, t)
-    }
-
     /// How far short of where the tick has it its next drop was due, at
     /// its mark or once it had held the next as long as it will; `None`
     /// for one not due.
@@ -272,6 +268,12 @@ impl Delivery {
             (a, b) => a.or(b),
         };
         past.filter(|_| self.released < members)
+    }
+}
+
+impl Moved for Delivery {
+    fn moved(&self) -> ([f32; 2], [f32; 2]) {
+        (self.previous, self.position)
     }
 }
 

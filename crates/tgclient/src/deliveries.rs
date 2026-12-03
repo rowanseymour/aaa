@@ -9,7 +9,7 @@ use tgck::map::Thing;
 use tgdata::Footing;
 use tgrender::models::{ModelAssets, Models, pose};
 use tgrender::{MapAssets, Playing};
-use tgsim::{Descent, Seen, TICK};
+use tgsim::{Descent, Moved, Seen, TICK};
 
 use crate::views::thing_at;
 use crate::{Drawn, Loaded, Local, Screen, Sim, fog};

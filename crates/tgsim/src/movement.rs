@@ -63,6 +63,19 @@ const DETOUR_CATCHING_UP: f32 = 4.0;
 /// on back towards its leader's.
 const PULL_BACK: f32 = 0.5;
 
+/// Something a tick moves, drawn between where it was and where it is.
+pub trait Moved {
+    /// Where it was a tick ago, and where it is.
+    fn moved(&self) -> ([f32; 2], [f32; 2]);
+
+    /// Where to draw it a fraction `t` of the way through the tick that
+    /// moved it.
+    fn drawn_at(&self, t: f32) -> [f32; 2] {
+        let (from, to) = self.moved();
+        crate::lerp(from, to, t)
+    }
+}
+
 impl Trailer {
     pub(crate) fn new(trailer: &tgmap::Trailer, position: [f32; 2], facing: [f32; 2]) -> Trailer {
         let (position, facing) = match trailer.placed {
@@ -108,10 +121,11 @@ impl Trailer {
             t.follow(self.position, self.facing);
         }
     }
+}
 
-    /// Where to draw it, as [`Unit::drawn_at`].
-    pub fn drawn_at(&self, t: f32) -> [f32; 2] {
-        crate::lerp(self.previous, self.position, t)
+impl Moved for Trailer {
+    fn moved(&self) -> ([f32; 2], [f32; 2]) {
+        (self.previous, self.position)
     }
 }
 
@@ -390,11 +404,11 @@ impl Unit {
         self.look = self.look.saturating_sub(1);
         self.look == 0
     }
+}
 
-    /// Where to draw it a fraction `t` of the way through the tick that
-    /// moved it from [`Unit::previous`] to [`Unit::position`].
-    pub fn drawn_at(&self, t: f32) -> [f32; 2] {
-        crate::lerp(self.previous, self.position, t)
+impl Moved for Unit {
+    fn moved(&self) -> ([f32; 2], [f32; 2]) {
+        (self.previous, self.position)
     }
 }
 
