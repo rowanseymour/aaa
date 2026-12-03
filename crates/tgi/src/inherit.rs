@@ -119,20 +119,44 @@ impl<'a> Templates<'a> {
 
     /// The lower-case names of the templates a block inherits from, nearest
     /// first, as far as the chain goes: to a missing template or one already
-    /// visited.
+    /// visited. A block [resolved whole](Templates::resolve_deep) counts the
+    /// templates it was built from.
     pub fn lineage(&self, block: &Block) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         let mut at = block;
-        while let Some(name) = template(at).map(str::to_ascii_lowercase)
+        while let Some(name) = built_from(at).map(str::to_ascii_lowercase)
             && !out.contains(&name)
         {
+            let parent = self.get(&name);
             out.push(name);
-            match self.parent(at) {
+            match parent {
                 Some(parent) => at = parent,
                 None => break,
             }
         }
         out
+    }
+
+    /// The block with everything it and every section in it inherits
+    /// merged in, the template each named kept only as what it was built
+    /// from, so that reading it again merges nothing more in but still
+    /// knows the name. Or why the game refuses it, as
+    /// [`Templates::try_resolve`] says.
+    pub fn resolve_deep(&self, block: &Block) -> Result<Block, String> {
+        let mut out = match self.parent(block) {
+            Some(_) => self.try_resolve(block)?,
+            None => block.clone(),
+        };
+        if let Some(name) = template(block) {
+            out.resolved_from = Some(name.to_string());
+        }
+        out.header.attrs.retain(|(k, _)| !is_template_attr(k));
+        for item in &mut out.items {
+            if let Item::Block(b) = item {
+                *b = self.resolve_deep(b)?;
+            }
+        }
+        Ok(out)
     }
 
     /// The block with everything it inherits merged in. The chain stops at a
