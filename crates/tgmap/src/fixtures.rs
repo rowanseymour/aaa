@@ -98,9 +98,11 @@ pub(crate) fn placed(
             facing: [0.0, 1.0, 0.0],
             flags: 0,
         },
-        scale: 1.0,
-        variation: -1,
-        seen_by: 0,
+        placement: tgck::map::Placement {
+            scale: 1.0,
+            variation: -1,
+            seen_by: 0,
+        },
         detail: Detail::Actor(Actor {
             version: 14,
             kingdom,

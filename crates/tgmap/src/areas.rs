@@ -192,9 +192,11 @@ mod tests {
                 facing: [0.0, -2.0, 0.0],
                 flags: 0,
             },
-            scale: 1.0,
-            variation: -1,
-            seen_by: 0,
+            placement: tgck::map::Placement {
+                scale: 1.0,
+                variation: -1,
+                seen_by: 0,
+            },
             detail: Detail::Area(tgck::map::Area {
                 version: 1,
                 id: None,

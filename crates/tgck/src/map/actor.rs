@@ -13,7 +13,7 @@ use crate::{Cursor, Error, Result, Writer};
 #[derive(Debug, Clone, PartialEq)]
 pub struct Actor {
     pub version: u32,
-    /// The owning [`Kingdom`](super::Kingdom)'s [`Thing::id`](super::Thing::id).
+    /// The owning [`Kingdom`](super::Kingdom)'s [`Head::id`](super::Head::id).
     pub kingdom: u32,
     pub states: u64,
     /// A bit per entry of [`COMPONENTS`].
@@ -1287,7 +1287,7 @@ fn skip_organization_mind(cur: &mut Cursor) -> Result<()> {
 }
 
 impl Actor {
-    /// The [`Thing::id`](super::Thing::id) of the trailer it tows, if it
+    /// The [`Head::id`](super::Head::id) of the trailer it tows, if it
     /// tows one.
     pub fn towed(&self) -> Option<u32> {
         match &self.state {
@@ -1724,12 +1724,14 @@ mod tests {
                 facing: [0.0, -1.0, 0.0],
                 flags: 0,
             },
-            scale: 1.0,
-            variation: -1,
-            seen_by: 0,
+            placement: super::super::Placement {
+                scale: 1.0,
+                variation: -1,
+                seen_by: 0,
+            },
             detail: Detail::Actor(actor(1 | 1 << 3, vec![body(), mover()])),
         }
-        .write(&mut w, super::super::ReadAs::Actor(super::super::ACTOR))
+        .write(&mut w, super::super::ReadAs::Member)
         .unwrap();
         w.0
     }

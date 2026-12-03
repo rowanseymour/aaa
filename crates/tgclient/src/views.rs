@@ -355,9 +355,11 @@ pub(crate) fn thing_at(
             facing: [fx, fy, 0.0],
             flags: 0,
         },
-        scale: 1.0,
-        variation: -1,
-        seen_by: 0,
+        placement: tgck::map::Placement {
+            scale: 1.0,
+            variation: -1,
+            seen_by: 0,
+        },
         detail: Detail::None,
     }
 }

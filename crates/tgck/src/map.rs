@@ -678,27 +678,33 @@ impl Overlay {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Thing {
     pub head: Head,
-    pub scale: f32,
-    pub variation: i32,
-    pub seen_by: u16,
+    pub placement: Placement,
     pub detail: Detail,
 }
 
-/// The [`Thing::class`] of plain scenery, such as rocks and street lights,
+/// A `placement` of `rmp.ksy`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Placement {
+    pub scale: f32,
+    pub variation: i32,
+    pub seen_by: u16,
+}
+
+/// The [`Head::class`] of plain scenery, such as rocks and street lights,
 /// whose record has no detail.
 pub const SCENERY: u32 = 2;
-/// The [`Thing::class`] of actors: units, buildings, herds, roads and other
+/// The [`Head::class`] of actors: units, buildings, herds, roads and other
 /// things made of components.
 pub const ACTOR: u32 = 3;
-/// The [`Thing::class`] of kingdoms.
+/// The [`Head::class`] of kingdoms.
 pub const KINGDOM: u32 = 4;
-/// The [`Thing::class`] of teams.
+/// The [`Head::class`] of teams.
 pub const TEAM: u32 = 5;
-/// The [`Thing::class`] of areas.
+/// The [`Head::class`] of areas.
 pub const AREA: u32 = 6;
-/// The [`Thing::class`] of cameras.
+/// The [`Head::class`] of cameras.
 pub const CAMERA: u32 = 7;
-/// The [`Thing::class`] of scenery that stirs or topples as units pass.
+/// The [`Head::class`] of scenery that stirs or topples as units pass.
 pub const REACTIVE_SCENERY: u32 = 9;
 
 /// The class-specific rest of a [`Thing`]'s record.
@@ -807,6 +813,31 @@ pub struct Head {
     pub flags: u32,
 }
 
+impl Placement {
+    pub(super) fn parse(rec: &mut Cursor) -> Result<Self> {
+        rec.expect("placement version", PLACEMENT_VERSION)?;
+        let scale = rec.f32()?;
+        let variation = rec.i32()?;
+        rec.expect("placement's actor", 0)?;
+        let seen_by = rec.u16()?;
+        rec.expect("remembered views", 0)?;
+        Ok(Placement {
+            scale,
+            variation,
+            seen_by,
+        })
+    }
+
+    pub(super) fn write(&self, w: &mut Writer) {
+        w.u32(PLACEMENT_VERSION);
+        w.f32(self.scale);
+        w.i32(self.variation);
+        w.u32(0);
+        w.u16(self.seen_by);
+        w.u32(0);
+    }
+}
+
 impl Head {
     fn parse(rec: &mut Cursor) -> Result<Self> {
         let template = rec.string()?;
@@ -864,23 +895,9 @@ impl Thing {
 
     /// The fields every class has, leaving the detail empty.
     fn parse_shared(rec: &mut Cursor) -> Result<Self> {
-        let head = Head::parse(rec)?;
-        Self::parse_placement(head, rec)
-    }
-
-    /// The fields after the head, leaving the detail empty.
-    fn parse_placement(head: Head, rec: &mut Cursor) -> Result<Self> {
-        rec.expect("placement version", PLACEMENT_VERSION)?;
-        let scale = rec.f32()?;
-        let variation = rec.i32()?;
-        rec.expect("placement's actor", 0)?;
-        let seen_by = rec.u16()?;
-        rec.expect("remembered views", 0)?;
         Ok(Thing {
-            head,
-            scale,
-            variation,
-            seen_by,
+            head: Head::parse(rec)?,
+            placement: Placement::parse(rec)?,
             detail: Detail::Raw(Vec::new()),
         })
     }
@@ -890,7 +907,7 @@ impl Thing {
     fn write(&self, w: &mut Writer, read_as: ReadAs) -> Result<()> {
         let fits = match read_as {
             ReadAs::Listed => self.detail.fits(self.head.class),
-            ReadAs::Actor(class) => self.head.class == class && self.actor().is_some(),
+            ReadAs::Member => self.head.class == ACTOR && self.actor().is_some(),
         };
         if !fits {
             return Err(Error::Unwritable(format!(
@@ -899,12 +916,7 @@ impl Thing {
             )));
         }
         self.head.write(w)?;
-        w.u32(PLACEMENT_VERSION);
-        w.f32(self.scale);
-        w.i32(self.variation);
-        w.u32(0);
-        w.u16(self.seen_by);
-        w.u32(0);
+        self.placement.write(w);
         self.detail.write(w)
     }
 
@@ -1098,9 +1110,8 @@ impl Camera {
 pub(super) enum ReadAs {
     /// A thing list's record, whose class picks its detail.
     Listed,
-    /// An actor of the one class its place holds, such as an
-    /// organization's member.
-    Actor(u32),
+    /// An organization's member, which must be an actor.
+    Member,
 }
 
 #[cfg(test)]
@@ -1319,7 +1330,7 @@ mod tests {
             ),
             ("start_loc", 7, [10.0, 20.0, 2.0])
         );
-        assert_eq!((t[0].scale, t[0].variation), (1.0, -1));
+        assert_eq!((t[0].placement.scale, t[0].placement.variation), (1.0, -1));
         let Detail::Actor(actor) = &t[0].detail else {
             panic!("{:?}", t[0].detail)
         };

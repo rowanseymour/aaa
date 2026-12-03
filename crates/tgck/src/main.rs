@@ -317,7 +317,7 @@ fn print_kingdoms<R: Read + Seek>(m: &mut Map<R>) -> Res {
         outln!(
             "  kingdom {} (id {}): {}",
             kingdom.name,
-            kingdom.thing.head.id,
+            kingdom.head.id,
             about.join(", ")
         );
     }

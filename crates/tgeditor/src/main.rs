@@ -414,10 +414,10 @@ fn show_inspected(
                     row("class", thing.head.class.to_string());
                     row("position", format!("{:.2?}", thing.head.position));
                     row("facing", format!("{:.3?}", thing.head.facing));
-                    row("scale", thing.scale.to_string());
-                    row("variation", thing.variation.to_string());
+                    row("scale", thing.placement.scale.to_string());
+                    row("variation", thing.placement.variation.to_string());
                     row("flags", format!("{:#010x}", thing.head.flags));
-                    row("seen by", format!("{:#06x}", thing.seen_by));
+                    row("seen by", format!("{:#06x}", thing.placement.seen_by));
                 });
             egui::CollapsingHeader::new("detail").show(ui, |ui| {
                 egui::ScrollArea::vertical()

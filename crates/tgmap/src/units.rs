@@ -160,7 +160,7 @@ pub(crate) fn players_and_teams(
             let bonus = k.bonus_stockpile.as_deref().map_or(0.0, money);
             let team_group = team.and_then(|t| teams[t].restriction_group.as_deref());
             Player {
-                id: k.thing.head.id,
+                id: k.head.id,
                 name: k.name.clone(),
                 color: k.color.clone(),
                 rgb: colors

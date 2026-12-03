@@ -56,7 +56,7 @@ pub fn pose(
 /// The archive path of the one of its view's models a thing is drawn with:
 /// things with no variation set pick one by id, so neighbours differ.
 fn variation<'v>(thing: &Thing, view: &'v View) -> Option<&'v str> {
-    let pick = usize::try_from(thing.variation).unwrap_or(thing.head.id as usize);
+    let pick = usize::try_from(thing.placement.variation).unwrap_or(thing.head.id as usize);
     let models = &view.models;
     (!models.is_empty()).then(|| models[pick % models.len()].as_str())
 }
@@ -75,7 +75,7 @@ fn placed(thing: &Thing, view: &View) -> Transform {
     // ground, the seabed or the waterline.
     Transform::from_translation(in_world(thing.head.position))
         .with_rotation(facing_turn([fx, fy]))
-        .with_scale(Vec3::splat(view.scale * thing.scale))
+        .with_scale(Vec3::splat(view.scale * thing.placement.scale))
 }
 
 /// Draws one of a model's meshes in `material` instead of what it was
@@ -750,7 +750,7 @@ impl Models {
         if let Some([across, along]) = view.ground_size.filter(|_| !building) {
             return across.hypot(along);
         }
-        let scale = view.scale * thing.scale;
+        let scale = view.scale * thing.placement.scale;
         let Some(path) = self.model_path(thing, None).map(str::to_string) else {
             return 0.0;
         };
@@ -941,7 +941,7 @@ impl Models {
         if !matches!(model.meshes, Meshes::Rig(_)) {
             return None;
         }
-        let test = self.screen_test(&path, view.scale * thing.scale);
+        let test = self.screen_test(&path, view.scale * thing.placement.scale);
         let root = commands
             .spawn((root(&path, placed(thing, &view)), test))
             .id();
@@ -1024,7 +1024,7 @@ impl Models {
         let path = variation(thing, view)?;
         let model = self.model(assets, path, view, Plays::unit(view, moving))?;
         let paint = self.owners_paint(owner);
-        let test = self.screen_test(path, view.scale * thing.scale);
+        let test = self.screen_test(path, view.scale * thing.placement.scale);
         let mut root = commands.spawn((
             root(thing.head.template.clone(), placed(thing, view)),
             MapObject(thing.clone()),
@@ -1032,7 +1032,7 @@ impl Models {
             test,
         ));
         if let Some(size) = model.selection {
-            root.insert(Footprint(size * view.scale * thing.scale));
+            root.insert(Footprint(size * view.scale * thing.placement.scale));
         }
         // Clips of its own spread over a minute by the golden ratio, so any
         // run of ids lands well apart.

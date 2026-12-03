@@ -3,7 +3,7 @@
 //!
 //! [`rmp.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/rmp.ksy
 
-use super::{Actor, Detail, Head, KINGDOM, Property, ReadAs, TEAM, Thing};
+use super::{Actor, Head, KINGDOM, Placement, Property, TEAM};
 use crate::{Cursor, Error, Result, Writer};
 
 /// The GWORLD section, the `gworld` of `rmp.ksy`.
@@ -219,8 +219,9 @@ pub struct Kingdoms {
 /// A present `kingdom` of `rmp.ksy`, less its index.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Kingdom {
-    /// The shared fields; the detail is the kingdom's [`Actor`].
-    pub thing: Thing,
+    pub head: Head,
+    pub placement: Placement,
+    pub actor: Actor,
     /// The `updatable_id`.
     pub updatable: Option<i32>,
     pub version: u32,
@@ -369,8 +370,8 @@ impl Kingdom {
 
     fn parse(cur: &mut Cursor, world_version: u32, index: u32) -> Result<Self> {
         let head = parse_head(cur, KINGDOM)?;
-        let mut thing = Thing::parse_placement(head, cur)?;
-        thing.detail = Detail::Actor(Actor::parse(cur, world_version)?);
+        let placement = Placement::parse(cur)?;
+        let actor = Actor::parse(cur, world_version)?;
 
         let updatable = cur.optional(world_version >= UPDATABLE_WORLD_VERSION, |cur| {
             cur.expect("kingdom updatable version", 1)?;
@@ -408,7 +409,9 @@ impl Kingdom {
         let flag =
             |cur: &mut Cursor, from: u32, what: &str| cur.optional(v >= from, |cur| cur.bool(what));
         Ok(Kingdom {
-            thing,
+            head,
+            placement,
+            actor,
             updatable,
             version,
             major_index,
@@ -444,7 +447,15 @@ impl Kingdom {
 
     fn write(&self, w: &mut Writer, world_version: u32, index: u32) -> Result<()> {
         let v = self.version;
-        self.thing.write(w, ReadAs::Actor(KINGDOM))?;
+        if self.head.class != KINGDOM {
+            return Err(Error::Unwritable(format!(
+                "kingdom {index} of class {}",
+                self.head.class
+            )));
+        }
+        self.head.write(w)?;
+        self.placement.write(w);
+        self.actor.write(w)?;
         let has_updatable = world_version >= UPDATABLE_WORLD_VERSION;
         w.optional(
             has_updatable,
@@ -1005,10 +1016,7 @@ pub(super) mod tests {
         let present: Vec<_> = kingdoms.kingdoms.iter().map(Option::is_some).collect();
         assert_eq!(present, [true, false, false, true]);
         let first = kingdoms.kingdoms[0].as_ref().unwrap();
-        assert_eq!(
-            (first.name.as_str(), first.thing.head.id),
-            ("kingdom_0", 100)
-        );
+        assert_eq!((first.name.as_str(), first.head.id), ("kingdom_0", 100));
         assert_eq!((first.team, first.updatable), (30, Some(0)));
         assert_eq!(first.resources, [("money".to_string(), 500.0)]);
         let faction = first.faction.as_ref().unwrap();
@@ -1052,12 +1060,9 @@ pub(super) mod tests {
             "updatable ids need world 22"
         );
 
-        // A kingdom reads back only as an actor of its own class.
+        // A kingdom reads back only with its own class.
         let mut wrong = kingdoms.clone();
-        wrong.kingdoms[0].as_mut().unwrap().thing.detail = Detail::None;
-        assert!(matches!(wrong.to_bytes(28), Err(Error::Unwritable(_))));
-        let mut wrong = kingdoms.clone();
-        wrong.kingdoms[0].as_mut().unwrap().thing.head.class = super::super::ACTOR;
+        wrong.kingdoms[0].as_mut().unwrap().head.class = super::super::ACTOR;
         assert!(matches!(wrong.to_bytes(28), Err(Error::Unwritable(_))));
     }
 }

@@ -4,7 +4,7 @@
 //! [`rmp.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/rmp.ksy
 
 use super::actor::Updatable;
-use super::{ACTOR, ReadAs, Thing};
+use super::{ReadAs, Thing};
 use crate::{Cursor, Error, Result, Writer};
 
 /// The Organization component, the `organization` of `rmp.ksy`.
@@ -201,7 +201,7 @@ impl Organization {
         for p in &self.positions {
             w.i32(p.index);
             if p.index >= 0 {
-                members.next().unwrap().write(w, ReadAs::Actor(ACTOR))?;
+                members.next().unwrap().write(w, ReadAs::Member)?;
             }
         }
         for p in &self.positions {
