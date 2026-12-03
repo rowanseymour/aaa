@@ -463,7 +463,7 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             (kind.base_priority - kind.repeat_penalty * n as f32).max(kind.min_priority) + flare;
         let before = planner.fighting.exploring.get(&n).copied();
         let mut candidates: Vec<usize> = (0..EXPLORE_CANDIDATES)
-            .map(|_| island[planner.index(island.len())])
+            .map(|_| *crate::pick(&island, planner.chance()).expect("not empty"))
             .collect();
         candidates.extend(before);
         candidates.extend(&flared);
