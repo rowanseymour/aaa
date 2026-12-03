@@ -224,7 +224,7 @@ pub fn hide_scenery(
         return;
     }
     for (object, mut visibility) in &mut things {
-        let [x, y, _] = object.0.position;
+        let [x, y, _] = object.0.head.position;
         let shown = match fog.at([x, y]) {
             Seen::Unexplored => Visibility::Hidden,
             _ => Visibility::Inherited,

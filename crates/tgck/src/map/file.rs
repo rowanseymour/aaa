@@ -308,7 +308,7 @@ mod tests {
         let sections = sections();
         let bytes = file(&sections);
         let map = Map::new(io::Cursor::new(&bytes)).unwrap().load().unwrap();
-        assert_eq!(map.things[0].template, "rock");
+        assert_eq!(map.things[0].head.template, "rock");
         assert_eq!(map.cutscene_mode, Some(false));
         assert_eq!(map.to_bytes().unwrap(), bytes, "laid out as read");
     }
@@ -317,11 +317,11 @@ mod tests {
     fn writes_edits() {
         let bytes = file(&sections());
         let mut map = Map::new(io::Cursor::new(&bytes)).unwrap().load().unwrap();
-        map.things[0].position = [7.0, 8.0, 0.0];
+        map.things[0].head.position = [7.0, 8.0, 0.0];
         map.strings = "[strings]\nname_5 = \"Rock\"\n".into();
         let saved = map.to_bytes().unwrap();
         let again = Map::new(io::Cursor::new(&saved)).unwrap().load().unwrap();
-        assert_eq!(again.things[0].position, [7.0, 8.0, 0.0]);
+        assert_eq!(again.things[0].head.position, [7.0, 8.0, 0.0]);
         assert_eq!(again.strings, map.strings);
         assert_eq!(again.to_bytes().unwrap(), saved);
     }

@@ -1005,7 +1005,10 @@ pub(super) mod tests {
         let present: Vec<_> = kingdoms.kingdoms.iter().map(Option::is_some).collect();
         assert_eq!(present, [true, false, false, true]);
         let first = kingdoms.kingdoms[0].as_ref().unwrap();
-        assert_eq!((first.name.as_str(), first.thing.id), ("kingdom_0", 100));
+        assert_eq!(
+            (first.name.as_str(), first.thing.head.id),
+            ("kingdom_0", 100)
+        );
         assert_eq!((first.team, first.updatable), (30, Some(0)));
         assert_eq!(first.resources, [("money".to_string(), 500.0)]);
         let faction = first.faction.as_ref().unwrap();
@@ -1054,7 +1057,7 @@ pub(super) mod tests {
         wrong.kingdoms[0].as_mut().unwrap().thing.detail = Detail::None;
         assert!(matches!(wrong.to_bytes(28), Err(Error::Unwritable(_))));
         let mut wrong = kingdoms.clone();
-        wrong.kingdoms[0].as_mut().unwrap().thing.class = super::super::ACTOR;
+        wrong.kingdoms[0].as_mut().unwrap().thing.head.class = super::super::ACTOR;
         assert!(matches!(wrong.to_bytes(28), Err(Error::Unwritable(_))));
     }
 }

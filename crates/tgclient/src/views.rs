@@ -88,7 +88,7 @@ fn spawn_unit_view(
         let towed = thing_at(
             ground,
             footing,
-            thing.id,
+            thing.head.id,
             t.template.as_str(),
             t.position,
             t.facing,
@@ -119,8 +119,8 @@ fn spawn_unit_view(
         fidget: None,
         dead: false,
         moving: false,
-        conform: models.conform(&thing.template),
-        footing: models.footing(&thing.template),
+        conform: models.conform(&thing.head.template),
+        footing: models.footing(&thing.head.template),
         depth,
         turrets: TurretYaws::default(),
     });
@@ -187,10 +187,10 @@ pub(crate) fn setup(
     // it packs.
     let leave_out: HashSet<u32> = (map.roles())
         .filter(|(_, role)| *role != tgmap::Role::Other)
-        .map(|(t, _)| t.id)
+        .map(|(t, _)| t.head.id)
         .collect();
     let mut models = tgrender::spawn_map(&mut commands, &mut assets, game, map, false, |t| {
-        leave_out.contains(&t.id)
+        leave_out.contains(&t.head.id)
     });
     // Only the match's camera is judged block by block: the editor's
     // can look past the horizon, and the menu's backdrop is another map.
@@ -200,7 +200,7 @@ pub(crate) fn setup(
     // Units are drawn as the map stores them, with its variations and
     // scales; members an organization has lost aren't stored, so stand on the
     // ground.
-    let stored: HashMap<u32, &Thing> = map.standing().map(|t| (t.id, t)).collect();
+    let stored: HashMap<u32, &Thing> = map.standing().map(|t| (t.head.id, t)).collect();
     let members = map.organizations.iter().flat_map(|r| &r.members);
     let mut missing = 0;
     for (i, m) in members.enumerate() {
@@ -262,8 +262,9 @@ pub(crate) fn setup(
     };
     let start = || {
         let mut things = map.things.iter();
-        let start = things.find(|t| t.template == "start_loc" && tgmap::owner(t).is_some_and(own));
-        start.map(|t| [t.position[0], t.position[1]])
+        let start =
+            things.find(|t| t.head.template == "start_loc" && tgmap::owner(t).is_some_and(own));
+        start.map(|t| [t.head.position[0], t.head.position[1]])
     };
     let cam = match organization.or_else(building).or_else(start) {
         Some([x, y]) => RtsCamera::new(world(x, y, map.ground.height_at([x, y]))),
@@ -302,7 +303,7 @@ fn spawn_building_view(
 ) -> Option<Entity> {
     let e = models.spawn_object(commands, assets, thing, owner)?;
     commands.entity(e).insert(clock);
-    let [x, y, z] = thing.position;
+    let [x, y, z] = thing.head.position;
     let depth = models.remains_depth(thing, true);
     commands.entity(e).insert(BuildingView {
         building,
@@ -345,13 +346,15 @@ pub(crate) fn thing_at(
     [fx, fy]: [f32; 2],
 ) -> Thing {
     Thing {
-        template: template.to_string(),
-        class: tgck::map::ACTOR,
-        id,
-        name: String::new(),
-        position: [x, y, ground.stand_at(footing, [x, y])],
-        facing: [fx, fy, 0.0],
-        flags: 0,
+        head: tgck::map::Head {
+            template: template.to_string(),
+            class: tgck::map::ACTOR,
+            id,
+            name: String::new(),
+            position: [x, y, ground.stand_at(footing, [x, y])],
+            facing: [fx, fy, 0.0],
+            flags: 0,
+        },
         scale: 1.0,
         variation: -1,
         seen_by: 0,
@@ -439,7 +442,7 @@ pub(crate) fn clear_scenery(
 ) {
     let viewed = &mut *viewed;
     for (e, object) in &added {
-        viewed.objects.insert(object.0.id, e);
+        viewed.objects.insert(object.0.head.id, e);
     }
     for id in &sim.0.cleared[viewed.cleared..] {
         if let Some(e) = viewed.objects.remove(id) {

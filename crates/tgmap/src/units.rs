@@ -160,7 +160,7 @@ pub(crate) fn players_and_teams(
             let bonus = k.bonus_stockpile.as_deref().map_or(0.0, money);
             let team_group = team.and_then(|t| teams[t].restriction_group.as_deref());
             Player {
-                id: k.thing.id,
+                id: k.thing.head.id,
                 name: k.name.clone(),
                 color: k.color.clone(),
                 rgb: colors
@@ -236,7 +236,7 @@ fn by_index(slots: &[bool], stored: &[u32]) -> Vec<Relation> {
 
 /// The way a placed object faces.
 pub(crate) fn facing(thing: &Thing) -> [f32; 2] {
-    match thing.facing {
+    match thing.head.facing {
         // Objects never turned face their model's -y.
         [0.0, 0.0, _] => UNTURNED,
         [fx, fy, _] => [fx, fy],
@@ -246,7 +246,7 @@ pub(crate) fn facing(thing: &Thing) -> [f32; 2] {
 /// The way a placed object faces, made unit length; one never turned faces
 /// its model's -y.
 pub(crate) fn unit_facing(thing: &Thing) -> [f32; 2] {
-    let [fx, fy, _] = thing.facing;
+    let [fx, fy, _] = thing.head.facing;
     let length = libm::hypotf(fx, fy);
     match length > 0.0 {
         true => [fx / length, fy / length],
@@ -256,7 +256,7 @@ pub(crate) fn unit_facing(thing: &Thing) -> [f32; 2] {
 
 /// Where a placed object stands, leaving out its height.
 pub(crate) fn ground_position(thing: &Thing) -> [f32; 2] {
-    let [x, y, _] = thing.position;
+    let [x, y, _] = thing.head.position;
     [x, y]
 }
 
@@ -484,7 +484,7 @@ pub(crate) fn organizations(
     ranges: &HashMap<Id, Ranges>,
     spare: &mut std::ops::RangeFrom<u32>,
 ) -> Vec<Organization> {
-    let by_id: HashMap<u32, &Thing> = things.iter().map(|t| (t.id, t)).collect();
+    let by_id: HashMap<u32, &Thing> = things.iter().map(|t| (t.head.id, t)).collect();
     // Trailers move but go with what tows them.
     let towed: HashSet<u32> = (things.iter().flat_map(Thing::members))
         .chain(things)
@@ -496,7 +496,7 @@ pub(crate) fn organizations(
         let mut towed = m.towed().and_then(|id| by_id.get(&id));
         let mut trailer = member.trailer.as_mut();
         while let (Some(t), Some(thing)) = (trailer, towed) {
-            t.placed = Some((thing.id, ground_position(thing), facing(thing)));
+            t.placed = Some((thing.head.id, ground_position(thing), facing(thing)));
             towed = thing.towed().and_then(|id| by_id.get(&id));
             trailer = t.trailer.as_deref_mut();
         }
@@ -508,7 +508,7 @@ pub(crate) fn organizations(
         .iter()
         .flat_map(|hq| {
             let listed = hq.hq_organizations().unwrap_or_default();
-            listed.into_iter().map(move |r| (r, hq.id))
+            listed.into_iter().map(move |r| (r, hq.head.id))
         })
         .collect();
     things
@@ -516,10 +516,15 @@ pub(crate) fn organizations(
         .filter_map(|t| {
             let owner = owner(t)?;
             let Some(stored) = t.organization() else {
-                if towed.contains(&t.id) {
+                if towed.contains(&t.head.id) {
                     return None;
                 }
-                return Some(lone(placed(t)?, owner, unit_facing(t), ranges(&t.template)));
+                return Some(lone(
+                    placed(t)?,
+                    owner,
+                    unit_facing(t),
+                    ranges(&t.head.template),
+                ));
             };
             let standing = stored
                 .members
@@ -528,7 +533,7 @@ pub(crate) fn organizations(
                 .collect::<Option<Vec<_>>>()?;
             let facing = unit_facing(t);
             let layout = layouts.get(&Id::from(stored.layout.as_str()));
-            let among = centre(&standing).unwrap_or([t.position[0], t.position[1]]);
+            let among = centre(&standing).unwrap_or([t.head.position[0], t.head.position[1]]);
             // With the members it's lost, where the record says what they
             // were, so that they can be replaced.
             let mut lost = |p: &tgck::map::Position| {
@@ -541,10 +546,17 @@ pub(crate) fn organizations(
             };
             let (members, held) = with_lost(stored, standing, &mut lost);
             let places = layout.map(|l| stored_places(l, stored, &held));
-            let ranges = ranges(&t.template);
-            let mut organization =
-                organization(t.id, &t.template, owner, facing, members, places, ranges)?;
-            organization.hq = attached.get(&t.id).copied();
+            let ranges = ranges(&t.head.template);
+            let mut organization = organization(
+                t.head.id,
+                &t.head.template,
+                owner,
+                facing,
+                members,
+                places,
+                ranges,
+            )?;
+            organization.hq = attached.get(&t.head.id).copied();
             organization.morale = stored.morale;
             organization.experience = t.experience().unwrap_or(0.0);
             organization.efficiency = stored.fighting.as_ref().map(|f| f.efficiency);
@@ -567,8 +579,8 @@ pub struct Division {
 fn member(thing: &Thing, bodies: &Bodies, fighters: &HashMap<Id, Fighter>) -> Option<Member> {
     let position = ground_position(thing);
     let member = raw_member(
-        thing.id,
-        &thing.template,
+        thing.head.id,
+        &thing.head.template,
         position,
         facing(thing),
         bodies,
@@ -1027,8 +1039,8 @@ impl Recruits {
 /// stands where it's put.
 pub(crate) fn emptied(t: &Thing, owner: u32, ranges: Ranges) -> Organization {
     Organization {
-        id: t.id,
-        template: Id::from(t.template.as_str()),
+        id: t.head.id,
+        template: Id::from(t.head.template.as_str()),
         owner,
         facing: unit_facing(t),
         members: Vec::new(),
@@ -1373,7 +1385,7 @@ mod tests {
     #[test]
     fn organizations_face_the_way_the_map_has_them_at_unit_length() {
         let mut truck = crate::fixtures::placed(1, "truck", 2, None, None);
-        truck.facing = [0.0, -0.5, 0.0];
+        truck.head.facing = [0.0, -0.5, 0.0];
         let moves = Body {
             speed: Some(3.0),
             ..Body::default()

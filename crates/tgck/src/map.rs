@@ -677,14 +677,7 @@ impl Overlay {
 /// A `thing` record of `rmp.ksy`: its head, placement and detail.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Thing {
-    pub template: String,
-    /// Decides the [`Detail`].
-    pub class: u32,
-    pub id: u32,
-    pub name: String,
-    pub position: [f32; 3],
-    pub facing: [f32; 3],
-    pub flags: u32,
+    pub head: Head,
     pub scale: f32,
     pub variation: i32,
     pub seen_by: u16,
@@ -795,7 +788,7 @@ pub fn write_things(things: &[Thing]) -> Result<(Vec<u8>, Vec<u8>)> {
         thing.write(&mut data, ReadAs::Listed)?;
         let size = data.0.len() - start;
         let size = u32::try_from(size)
-            .map_err(|_| Error::Unwritable(format!("thing {} of {size} bytes", thing.id)))?;
+            .map_err(|_| Error::Unwritable(format!("thing {} of {size} bytes", thing.head.id)))?;
         index.u32(size);
     }
     Ok((index.0, data.0))
@@ -805,6 +798,7 @@ pub fn write_things(things: &[Thing]) -> Result<(Vec<u8>, Vec<u8>)> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Head {
     pub template: String,
+    /// Decides a [`Thing`]'s [`Detail`].
     pub class: u32,
     pub id: u32,
     pub name: String,
@@ -850,7 +844,7 @@ impl Thing {
     fn parse(record: &[u8], world_version: u32) -> Result<Self> {
         let mut rec = Cursor::new(record);
         let mut thing = Thing::parse_shared(&mut rec)?;
-        thing.detail = Detail::parse(thing.class, rec.rest(), world_version)?;
+        thing.detail = Detail::parse(thing.head.class, rec.rest(), world_version)?;
         Ok(thing)
     }
 
@@ -858,8 +852,11 @@ impl Thing {
     /// can be told where they end.
     fn parse_member(rec: &mut Cursor, world_version: u32, depth: u32) -> Result<Self> {
         let mut thing = Thing::parse_shared(rec)?;
-        if thing.class != ACTOR {
-            return Err(Error::Corrupt(format!("member of class {}", thing.class)));
+        if thing.head.class != ACTOR {
+            return Err(Error::Corrupt(format!(
+                "member of class {}",
+                thing.head.class
+            )));
         }
         thing.detail = Detail::Actor(Actor::parse_nested(rec, world_version, depth)?);
         Ok(thing)
@@ -873,15 +870,6 @@ impl Thing {
 
     /// The fields after the head, leaving the detail empty.
     fn parse_placement(head: Head, rec: &mut Cursor) -> Result<Self> {
-        let Head {
-            template,
-            class,
-            id,
-            name,
-            position,
-            facing,
-            flags,
-        } = head;
         rec.expect("placement version", PLACEMENT_VERSION)?;
         let scale = rec.f32()?;
         let variation = rec.i32()?;
@@ -889,13 +877,7 @@ impl Thing {
         let seen_by = rec.u16()?;
         rec.expect("remembered views", 0)?;
         Ok(Thing {
-            template,
-            class,
-            id,
-            name,
-            position,
-            facing,
-            flags,
+            head,
             scale,
             variation,
             seen_by,
@@ -907,25 +889,16 @@ impl Thing {
     /// whatever reads it decides from the class what the detail is.
     fn write(&self, w: &mut Writer, read_as: ReadAs) -> Result<()> {
         let fits = match read_as {
-            ReadAs::Listed => self.detail.fits(self.class),
-            ReadAs::Actor(class) => self.class == class && self.actor().is_some(),
+            ReadAs::Listed => self.detail.fits(self.head.class),
+            ReadAs::Actor(class) => self.head.class == class && self.actor().is_some(),
         };
         if !fits {
             return Err(Error::Unwritable(format!(
                 "thing {} of class {} with a detail it isn't read with",
-                self.id, self.class
+                self.head.id, self.head.class
             )));
         }
-        Head {
-            template: self.template.clone(),
-            class: self.class,
-            id: self.id,
-            name: self.name.clone(),
-            position: self.position,
-            facing: self.facing,
-            flags: self.flags,
-        }
-        .write(w)?;
+        self.head.write(w)?;
         w.u32(PLACEMENT_VERSION);
         w.f32(self.scale);
         w.i32(self.variation);
@@ -1339,7 +1312,11 @@ mod tests {
         let t = map.things().unwrap();
         assert_eq!(t.len(), 2);
         assert_eq!(
-            (t[0].template.as_str(), t[0].id, t[0].position),
+            (
+                t[0].head.template.as_str(),
+                t[0].head.id,
+                t[0].head.position
+            ),
             ("start_loc", 7, [10.0, 20.0, 2.0])
         );
         assert_eq!((t[0].scale, t[0].variation), (1.0, -1));
@@ -1365,7 +1342,7 @@ mod tests {
         // Saved as they are, they'd read back as something else.
         for (i, class) in [(0, SCENERY), (1, ACTOR), (1, 99)] {
             let mut t = t.clone();
-            t[i].class = class;
+            t[i].head.class = class;
             assert!(matches!(write_things(&t), Err(Error::Unwritable(_))));
         }
     }

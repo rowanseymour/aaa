@@ -1715,13 +1715,15 @@ mod tests {
     fn member(id: u32) -> Vec<u8> {
         let mut w = Writer::default();
         Thing {
-            template: "sheep_ewe".into(),
-            class: super::super::ACTOR,
-            id,
-            name: String::new(),
-            position: [1.0, 2.0, 3.0],
-            facing: [0.0, -1.0, 0.0],
-            flags: 0,
+            head: super::super::Head {
+                template: "sheep_ewe".into(),
+                class: super::super::ACTOR,
+                id,
+                name: String::new(),
+                position: [1.0, 2.0, 3.0],
+                facing: [0.0, -1.0, 0.0],
+                flags: 0,
+            },
             scale: 1.0,
             variation: -1,
             seen_by: 0,
@@ -1834,7 +1836,7 @@ mod tests {
         let org = parsed.organization().unwrap();
         assert_eq!(org.layout, "herd_ambient_large");
         assert_eq!(org.slots, ["sheep_ewe", ""]);
-        let ids: Vec<_> = org.members.iter().map(|m| m.id).collect();
+        let ids: Vec<_> = org.members.iter().map(|m| m.head.id).collect();
         assert_eq!(ids, [11, 12]);
         let Detail::Actor(sheep) = &org.members[0].detail else {
             panic!("{:?}", org.members[0].detail)
@@ -1863,7 +1865,7 @@ mod tests {
         });
         for (class, detail) in [(super::super::AREA, area), (99, Detail::Raw(Vec::new()))] {
             let mut wrong = org.clone();
-            (wrong.members[0].class, wrong.members[0].detail) = (class, detail);
+            (wrong.members[0].head.class, wrong.members[0].detail) = (class, detail);
             let err = wrong.write(&mut Writer::default());
             assert!(matches!(err, Err(Error::Unwritable(_))), "{err:?}");
         }

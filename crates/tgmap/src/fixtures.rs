@@ -89,13 +89,15 @@ pub(crate) fn placed(
         .into_iter()
         .collect();
     Thing {
-        template: template.into(),
-        class: tgck::map::ACTOR,
-        id,
-        name: String::new(),
-        position: [id as f32, 0.0, 0.0],
-        facing: [0.0, 1.0, 0.0],
-        flags: 0,
+        head: tgck::map::Head {
+            template: template.into(),
+            class: tgck::map::ACTOR,
+            id,
+            name: String::new(),
+            position: [id as f32, 0.0, 0.0],
+            facing: [0.0, 1.0, 0.0],
+            flags: 0,
+        },
         scale: 1.0,
         variation: -1,
         seen_by: 0,
@@ -119,7 +121,7 @@ pub(crate) fn stored_organization(layout: &str, members: Vec<Thing>) -> tgck::ma
         updatable: Updatable { version: 1, id: 0 },
         version: 10,
         layout: layout.into(),
-        slots: members.iter().map(|m| m.template.clone()).collect(),
+        slots: members.iter().map(|m| m.head.template.clone()).collect(),
         positions: (0..members.len() as i32)
             .map(|index| Position {
                 index,

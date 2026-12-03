@@ -144,7 +144,7 @@ pub(super) fn play(
             Subject::Thing(t) => t,
             Subject::Scenery(e) => {
                 let (transform, object, footprint) = things.get(e).ok()?;
-                let [x, y, _] = object.0.facing;
+                let [x, y, _] = object.0.head.facing;
                 return Some(Placed {
                     anchor: e,
                     root: *transform,
