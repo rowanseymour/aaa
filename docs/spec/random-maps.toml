@@ -771,6 +771,11 @@ tags = ["code"]
 text = '''Then, for every static, blocking actor on the map, any scenery or object overlapping its footprint that doesn't block and isn't used by a trigger is removed.'''
 
 [[topic.rule]]
+id = "scenery-left-under-objects"
+tags = ["code", "data"]
+text = '''Scattering never looks at what is already on a tile, so scenery can land under any group object. Only the clearing above takes it away again, so it stays under things that aren't static blocking actors: a doodad group's objects, actors that move (herds, units) and actors that don't block. It also stays under a static blocking actor when it blocks itself, but in AA nothing that blocks is ever scattered: the only blocking scenery, the desert pyramids, has a placement weight of 0.'''
+
+[[topic.rule]]
 id = "random-map-heroes-link"
 tags = ["code"]
 text = '''Heroes are handed out last ([companies](companies.toml#random-map-heroes)); in AA none are.'''
@@ -787,10 +792,5 @@ asked = 2026-12-02
 
 [[open]]
 q = '''Whether the generator's arithmetic is single or double precision throughout: the rules give the precision where it was read, but the game may run the FPU at reduced precision, which would change results in the last bits.'''
-by = "analysis"
-asked = 2026-12-02
-
-[[open]]
-q = '''Whether scattered blocking scenery can be left under a group's objects (only scenery under static blocking actors is cleared); needs a look in the game.'''
 by = "analysis"
 asked = 2026-12-02
