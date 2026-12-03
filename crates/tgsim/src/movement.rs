@@ -1373,11 +1373,11 @@ impl World {
     }
 
     /// Where the unit at `u` sent to `to` heads now: where it
-    /// [routes](Self::routed) to or, where that's over areas it can't see
+    /// [aims](Self::aimed_at) or, where that's over areas it can't see
     /// across, the next stage's area and the spot it aims at in it. None
     /// where there's no route.
     fn headed_for(&self, u: usize, to: [f32; 2]) -> Option<([f32; 2], Option<u32>)> {
-        let to = self.routed(u, to)?;
+        let to = self.aimed_at(u, to)?;
         match self.area_stage(u, to)? {
             Some((area, at)) => Some((at, Some(area))),
             None => Some((to, None)),
@@ -1389,8 +1389,10 @@ impl World {
     /// line can't reach over its kind of ground, passing over areas with a
     /// thing on their centre, and the spot it aims at there; none where
     /// it can head straight for `to`. None at all where there's no route:
-    /// the chain is cut short in its own area, or there's no spot to aim
-    /// at.
+    /// no chain of its own kind of area leads there, the chain is cut
+    /// short in its own area, or there's no spot to aim at. One standing
+    /// on ground closed to it has no area to judge by, and an ethereal one
+    /// none to keep to.
     fn area_stage(&self, u: usize, to: [f32; 2]) -> Option<Option<(u32, [f32; 2])>> {
         let unit = &self.units[u];
         let (from, domain) = (unit.position, unit.domain);
@@ -1400,9 +1402,7 @@ impl World {
         if !over_areas || path::open(&self.pathing, domain, from, to) {
             return Some(None);
         }
-        let Some(chain) = self.pathing.chain(from, to) else {
-            return Some(None);
-        };
+        let chain = self.pathing.chain(from, to)?;
         if chain.cut && chain.areas.len() < 2 {
             return None;
         }
@@ -1506,28 +1506,10 @@ impl World {
     }
 
     /// Whether the unit at `u` finds no route to `to`, so doesn't set off:
-    /// it has nowhere to [route](Self::routed) to, or its way there is cut
+    /// it has nowhere to [head](Self::headed_for) for, or its way there is cut
     /// short where it stands.
     pub(crate) fn no_route(&self, u: usize, to: [f32; 2]) -> bool {
         (self.headed_for(u, to)).is_none_or(|(to, _)| self.way_found(u, to).is_none())
-    }
-
-    /// Where the unit at `u` sent to `to` routes to: where it
-    /// [aims](Self::aimed_at), unless there's no spot to aim at or, where
-    /// the rules divide the map into areas, none of its own kind of ground
-    /// joins it to that spot and a straight line there crosses some closed
-    /// to it. One standing on ground closed to it has no area to judge by,
-    /// and an ethereal one none to keep to.
-    fn routed(&self, u: usize, to: [f32; 2]) -> Option<[f32; 2]> {
-        let aimed = self.aimed_at(u, to)?;
-        let unit = &self.units[u];
-        let (from, domain) = (unit.position, unit.domain);
-        let cut_off = self.rules.terrain_rules.areas
-            && !unit.ethereal
-            && self.pathing.crossable(Tile::at(from), domain)
-            && !self.pathing.joined(domain, from, aimed)
-            && !path::open(&self.pathing, domain, from, aimed);
-        (!cut_off).then_some(aimed)
     }
 
     /// What the member at `u` of the organization at `r`, heading for its
@@ -3243,6 +3225,68 @@ mod tests {
         assert!(w.no_route(0, [30.0, 10.0]));
         w.units[0].ethereal = true;
         assert!(!w.no_route(0, [30.0, 10.0]));
+    }
+
+    /// Water across rows 8 to 11, with an island beyond, on a map divided
+    /// into areas.
+    fn island_beyond_water() -> World {
+        let mut pathing = lake(20, 8);
+        for x in 0..20 {
+            for y in 12..20 {
+                pathing.set(Tile::new(x, y), Domain::Land);
+            }
+        }
+        let mut w = world(pathing);
+        w.rules.terrain_rules.areas = true;
+        w
+    }
+
+    #[test]
+    fn a_regiment_sent_onto_another_island_fails_at_once() {
+        let mut w = island_beyond_water();
+        let before: Vec<[f32; 2]> = w.units.iter().map(|u| u.position).collect();
+        assert!(w.no_route(0, [10.0, 30.0]));
+        move_to(&mut w, 7, 0, [10.0, 30.0]);
+        w.plan_pending();
+        let r = &w.organizations[0];
+        assert!(!r.travelling && r.route_end.is_none());
+        run(&mut w, 1.0);
+        let after: Vec<[f32; 2]> = w.units.iter().map(|u| u.position).collect();
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn a_regiment_sent_into_the_water_between_heads_for_the_near_shore() {
+        let mut w = island_beyond_water();
+        assert!(!w.no_route(0, [10.0, 20.0]));
+        move_to(&mut w, 7, 0, [10.0, 20.0]);
+        w.plan_pending();
+        assert!(w.organizations[0].travelling);
+        run(&mut w, 2.0);
+        let leader = &w.units[0];
+        assert!(leader.position[1] > 10.0 && leader.position[1] < 16.0);
+    }
+
+    #[test]
+    fn a_move_with_no_chain_but_an_open_line_still_sets_off() {
+        // Shallows all the way across, open to land units and ships: its
+        // terrain makes it water, so no chain of land areas leads over it.
+        let mut pathing = Pathing::uniform(20, Domain::Land);
+        let mut terrains = tgmap::TileTerrains::uniform(20, Default::default());
+        let shallows = tgmap::TileTerrain {
+            water: true,
+            ..Default::default()
+        };
+        for y in 0..20 {
+            pathing.open_to_both(Tile::new(8, y));
+            terrains.set(Tile::new(8, y), shallows.clone());
+        }
+        pathing.set_regions(&tgmap::Regions::cut(&pathing, &terrains));
+        let mut w = world(pathing);
+        w.rules.terrain_rules.areas = true;
+        let (from, to) = (w.units[0].position, [30.0, 10.0]);
+        assert!(w.pathing.chain(from, to).is_none());
+        assert!(!w.no_route(0, to));
     }
 
     #[test]

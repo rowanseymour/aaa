@@ -124,10 +124,10 @@ impl Layout {
 /// `element` is one.
 fn strip(element: &ViewElement) -> Option<(String, String)> {
     let directional = element.kind.as_deref() == Some("DECAL_TILED_DIRECTIONAL");
-    let across = (element.value("direction")).is_none_or(|d| d.starts_with("horizont"));
+    let across = (element.fields.value("direction")).is_none_or(|d| d.starts_with("horizont"));
     (directional && across).then_some((
-        element.image("ends_texture")?,
-        element.image("center_texture")?,
+        element.fields.image("ends_texture")?,
+        element.fields.image("center_texture")?,
     ))
 }
 
@@ -210,13 +210,14 @@ pub struct Shaded {
 
 impl Shaded {
     pub(super) fn of(element: &ViewElement) -> Self {
-        let number = |key| element.number::<f32>(key);
+        let number = |key| element.fields.number::<f32>(key);
         Shaded {
-            start: element.colour_of("start_color").unwrap_or([1.0; 3]),
-            mid: element.colour_of("mid_color").unwrap_or([0.5; 3]),
-            end: element.colour_of("end_color").unwrap_or([0.0; 3]),
+            start: element.fields.colour("start_color").unwrap_or([1.0; 3]),
+            mid: element.fields.colour("mid_color").unwrap_or([0.5; 3]),
+            end: element.fields.colour("end_color").unwrap_or([0.0; 3]),
             mid_at: number("mid_percentage").unwrap_or(0.5),
             across: element
+                .fields
                 .value("horizontal")
                 .is_none_or(|h| !h.eq_ignore_ascii_case("false")),
         }
@@ -344,6 +345,7 @@ impl Painter<'_> {
                     _ => (Justify::Left, JustifyContent::FlexStart),
                 };
                 let wraps = element
+                    .fields
                     .value("multiline")
                     .is_some_and(|m| m.eq_ignore_ascii_case("true"));
                 let lines = match wraps {
@@ -729,9 +731,9 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
         let Some(widget) = values.child("AttackValues") else {
             return;
         };
-        let most = values.number("max_widgets_values");
+        let most = values.fields.number("max_widgets_values");
         let most = most.unwrap_or(shown::MOST_WEAPONS).min(shown::MOST_WEAPONS);
-        let apart = values.number("display_values_separation");
+        let apart = values.fields.number("display_values_separation");
         let apart: f32 = apart.unwrap_or(0.0);
         let within = values.bounds(self.area);
         let row = widget.bounds(within).height() + apart;
@@ -768,7 +770,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
         let Some(panel) = self.display.child("QueuePanel") else {
             return;
         };
-        let number = |key: &str| panel.number::<usize>(key);
+        let number = |key: &str| panel.fields.number::<usize>(key);
         let most = number("max_queue_widgets").unwrap_or(shown::MAX_QUEUED);
         let across = number("max_queue_widgets_horizontal").unwrap_or(3).max(1);
         let at = panel.bounds(self.area);
@@ -828,7 +830,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
         let Some(card) = panel.child("CompanyUnit") else {
             return;
         };
-        let number = |key: &str| panel.number::<f32>(key);
+        let number = |key: &str| panel.fields.number::<f32>(key);
         let gap = Vec2::new(
             number("horizontal_unit_separation").unwrap_or(2.0),
             number("vertical_unit_separation").unwrap_or(2.0),
@@ -965,6 +967,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
     fn cards(&mut self, rs: &[usize]) {
         let offset = self
             .display
+            .fields
             .number::<f32>("mini_display_offset")
             .unwrap_or(0.0);
         // Each card after the last, whatever its kind and so its width.
@@ -1079,6 +1082,7 @@ impl<'a, 'w> Draw<'a, 'w> {
             return;
         };
         let separation = panel
+            .fields
             .number::<f32>("property_separation")
             .unwrap_or(1.0)
             .min(2.0);
@@ -1378,7 +1382,7 @@ impl<'a, 'w> Draw<'a, 'w> {
             return;
         };
         let plate = panel.child("HealthBarBorder");
-        let number = |key: &str| panel.number::<f32>(key);
+        let number = |key: &str| panel.fields.number::<f32>(key);
         let gap = number("bar_separation").unwrap_or(5.0);
         let border = Vec2::new(
             number("horizontal_border_separation").unwrap_or(3.0),
@@ -1630,11 +1634,11 @@ mod tests {
             justify: None,
             tiles: None,
             children: Vec::new(),
-            fields: vec![
+            fields: tgdata::widgets::Fields(vec![
                 ("ends_texture".into(), "/UI/%s/Game/Ends.tga".into()),
                 ("center_texture".into(), "/UI/%s/Game/Center.tga".into()),
                 ("direction".into(), direction.into()),
-            ],
+            ]),
         };
         assert_eq!(
             super::strip(&strip("horizontal")),
