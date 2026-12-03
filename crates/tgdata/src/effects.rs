@@ -585,7 +585,7 @@ mod tests {
 
     #[test]
     fn projected_textures_of_their_own_size_are_decals() {
-        let parsed = tgi::parse(
+        let vfxs: Vec<defs::Vfx> = crate::tests::read_all(
             "[Template VFX]\n{\n\tcategory = VFX\n\tflag permanent\n\tfloat attached_scale = 0\n}\n\
              [Template VFXProjectedTexture inherit=VFX]\n{\n\tcategory = VFXPROJECTEDTEXTURE\n\
              \tpermanent = true\n\tstring texture\n\tfloat texture_size\n\
@@ -600,13 +600,10 @@ mod tests {
              \tattached_scale = 1.5\n}\n\
              [Thing Inherit=VFXProjectedTexture]\n{\n\tIDS = oval\n\ttexture = Oval.dds\n\
              \ttexture_size = 2\n\tflag oval_shape = true\n}\n",
+            "Thing",
         );
-        let templates = tgi::Templates::new([&parsed.root]);
-        let mut blocks = parsed.root.blocks_of("Thing");
-        let mut read = |texture: &str| {
-            let v = templates.deserialize(blocks.next().unwrap()).unwrap();
-            vfx(v, None, Some(texture.to_string()))
-        };
+        let mut vfxs = vfxs.into_iter();
+        let mut read = |texture: &str| vfx(vfxs.next().unwrap(), None, Some(texture.to_string()));
         let scorch = read("Effects/Scorch.dds");
         assert!(scorch.random_orientation && !scorch.permanent);
         assert_eq!(scorch.duration, Some(15.0));

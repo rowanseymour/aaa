@@ -998,18 +998,15 @@ mod tests {
 
     #[test]
     fn vehicles_conform_by_their_soft_shape() {
-        let parsed = tgi::parse(
+        let things: Vec<defs::Thing> = crate::tests::read_all(
             "[Template Vehicle]\n{\n\t[Flags]\n\tconform_to_terrain = true\n\
              \t[Size]\n\t{\n\t\tblocking_shape = CIRCLE\n\t\tblocking_radius = 0.7\n\
              \t\tsoft_shape = RECT\n\t\trect_width = 1.5\n\t\trect_height = 2.5\n\t}\n}\n\
              [Thing Template=Vehicle]\n{\n\tIDS = tank\n}\n\
              [Thing]\n{\n\tIDS = soldier\n\t[Size]\n\tsoft_shape = CIRCLE\n}\n",
+            "Thing",
         );
-        let templates = tgi::Templates::new([&parsed.root]);
-        let conform = |i| {
-            let block = parsed.root.blocks_of("Thing").nth(i).unwrap();
-            conform(&templates.deserialize(block).unwrap())
-        };
+        let conform = |i: usize| conform(&things[i]);
         let footprint = Shape::Rect {
             width: 1.5,
             height: 2.5,
@@ -1032,14 +1029,11 @@ mod tests {
         .collect();
         let circle = |radius| Shape::Circle { radius };
         assert_eq!(shapes, [circle(2.0), circle(4.0)]);
-        let square =
-            tgi::parse("[Thing]\n{\n\tIDS = hut\n\t[Size]\n\tblocking_shape = SQUARE\n}\n");
-        let templates = tgi::Templates::new([&square.root]);
-        let hut = square.root.blocks_of("Thing").next().unwrap();
-        assert_eq!(
-            target_kind(&templates.deserialize(hut).unwrap()),
-            Some("SQUARE")
+        let hut: defs::Thing = crate::tests::read(
+            "[Thing]\n{\n\tIDS = hut\n\t[Size]\n\tblocking_shape = SQUARE\n}\n",
+            "Thing",
         );
+        assert_eq!(target_kind(&hut), Some("SQUARE"));
     }
 
     #[test]
@@ -1552,8 +1546,7 @@ mod tests {
 
     #[test]
     fn fighters_take_resistance_and_flags_from_properties() {
-        let parsed = tgi::parse(
-            "[Template Property]\n{\n\t[list Modifier]\n}\n\
+        let text = "[Template Property]\n{\n\t[list Modifier]\n}\n\
              [Template Resist]\n{\n\ttype = RESIST_DAMAGE\n}\n\
              [Template Gunfire]\n{\n\ttype = MAIN_DAMAGE\n\tdamage_type_IDS = gunfire\n}\n\
              [Property Template=Property]\n{\n\tIDS = vehicle\n\tenabled_target_flags = vehicle\n\
@@ -1566,17 +1559,11 @@ mod tests {
              \t[PerformerComponent]\n\t{\n\t\t[Ability]\n\t\t{\n\t\t\tanimation1 = attack1\n\
              \t\t\tturret_ids = turret\n\t\t\t[AbilityDefinition]\n\t\t\t{\n\t\t\t\tability_type = attack\n\t\t\t\trange = 12\n\
              \t\t\t\trecharge_time = 3\n\t\t\t\ttargets = +enemy, -air\n\
-             \t\t\t\t[Effect Template=Gunfire]\n\t\t\t\tamount = 12\n\t\t\t}\n\t\t}\n\t}\n}\n",
-        );
-        let templates = tgi::Templates::new([&parsed.root]);
-        let properties = parsed
-            .root
-            .blocks_of("Property")
-            .filter_map(|b| templates.deserialize::<defs::Property>(b).ok())
+             \t\t\t\t[Effect Template=Gunfire]\n\t\t\t\tamount = 12\n\t\t\t}\n\t\t}\n\t}\n}\n";
+        let properties = (crate::tests::read_all::<defs::Property>(text, "Property").into_iter())
             .filter_map(|p| Some((p.ids.clone()?, p)))
             .collect();
-        let block = parsed.root.blocks_of("Thing").next().unwrap();
-        let thing: defs::Thing = templates.deserialize(block).unwrap();
+        let thing: defs::Thing = crate::tests::read(text, "Thing");
         let tank = fighter(&thing, &properties).unwrap();
         assert_eq!((tank.health, tank.defense), (400.0, 6.0));
         assert!((tank.resists[&Id::from("gunfire")] - 0.6).abs() < 1e-6);
