@@ -231,7 +231,7 @@ impl World {
 
     /// As [`World::sees_building`], for the side sharing sight with
     /// `allies`.
-    fn sees_building_with(&self, allies: &[u32], b: usize) -> bool {
+    pub(crate) fn sees_building_with(&self, allies: &[u32], b: usize) -> bool {
         let building = &self.buildings[b];
         if self.fog.setting == FogSetting::None || allies.contains(&building.owner) {
             return true;

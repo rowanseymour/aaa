@@ -1,13 +1,12 @@
 //! A computer player that plays by a profile: it keeps goals, weighs
 //! them each time it plans, and carries out those that come out best.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use tgdata::Id;
 use tgdata::sai::{Ego, Profile};
 
-use super::flares::{Heeded, Own, Watch};
 use super::picture::{Known, Picture};
 use super::{ComputerPlayer, air, bombarding, choosing, economy, fighting, flares, operations};
 use crate::{Command, Piece, SECOND, World};
@@ -154,39 +153,21 @@ pub struct Planner {
     planned: u32,
     /// The tick it first thought.
     since: Option<u64>,
-    /// The flares it heeds this think.
-    pub(super) flares: Vec<Heeded>,
-    /// The flares it placed for itself, and what it last saw of the match
-    /// to tell when to place more.
-    pub(super) own: Vec<Own>,
-    watch: Watch,
     /// The random amount each goal carried out last think had.
     carried: HashMap<Key, f32>,
     /// The random amount each goal weighed this think has.
     pending: HashMap<Key, f32>,
     /// The goal each unit served last think.
-    pub(super) serving: HashMap<Member, Key>,
-    /// The tick until which each thing it sent an air attack at isn't
-    /// attacked from the air again.
-    pub(super) struck: HashMap<Piece, u64>,
-    /// The order its general's operations are weighed in, by id, and where
-    /// in it to draw again at the next think.
-    pub(super) operations: Vec<Id>,
-    pub(super) redraw_from: Option<usize>,
-    /// The tick its side last saw enough of each region.
-    pub(super) explored: Vec<u64>,
+    serving: HashMap<Member, Key>,
     /// The enemy things it saw.
-    memory: Vec<Known>,
-    /// The region each truck was last sent to unpack in.
-    pub(super) unpacking: HashMap<usize, usize>,
-    /// Where each organization it's sent to recover is headed.
-    pub(super) recovering_at: HashMap<usize, [f32; 2]>,
-    /// The building each region's construct goal settled on, and where.
-    pub(super) sites: HashMap<usize, (Id, [f32; 2])>,
-    /// The region each explore goal last chose.
-    pub(super) exploring: HashMap<u32, usize>,
-    /// The organizations it's pulled back from a losing fight.
-    pub(super) retreating: HashSet<usize>,
+    known: Vec<Known>,
+    /// What each kind of goal keeps from think to think, which only its
+    /// own module changes.
+    pub(super) flares: flares::Flares,
+    pub(super) economy: economy::Memory,
+    pub(super) fighting: fighting::Memory,
+    pub(super) air: air::Memory,
+    pub(super) operations: operations::Memory,
     warned: bool,
 }
 
@@ -204,40 +185,41 @@ impl Planner {
             stagger: stagger.clamp(0.0, 1.0),
             planned: 0,
             since: None,
-            flares: Vec::new(),
-            own: Vec::new(),
-            watch: Watch::default(),
             carried: HashMap::new(),
             pending: HashMap::new(),
             serving: HashMap::new(),
-            struck: HashMap::new(),
-            operations: Vec::new(),
-            redraw_from: None,
-            explored: Vec::new(),
-            memory: Vec::new(),
-            unpacking: HashMap::new(),
-            recovering_at: HashMap::new(),
-            sites: HashMap::new(),
-            exploring: HashMap::new(),
-            retreating: HashSet::new(),
+            known: Vec::new(),
+            flares: Default::default(),
+            economy: Default::default(),
+            fighting: Default::default(),
+            air: Default::default(),
+            operations: Default::default(),
             warned: false,
         }
     }
 
-    /// The goal the organization at `r` served last think.
-    pub(super) fn serving_of(&self, r: usize) -> Option<&Key> {
-        self.serving.get(&Member::Organization(r))
+    /// The goal `m` served last think.
+    pub(super) fn served(&self, m: Member) -> Option<&Key> {
+        self.serving.get(&m)
     }
 
-    /// The region the fight a goal of `key` is about is in.
-    pub(super) fn fight_region(world: &World, key: &Key) -> Option<usize> {
-        match *key {
-            Key::Attack(g) | Key::Defend(g) => Some(g),
-            Key::AttackThing(piece) | Key::DefendThing(piece) => {
-                world.regions.at(world.middle(piece))
-            }
-            _ => None,
-        }
+    /// The goal the organization at `r` served last think.
+    pub(super) fn serving_of(&self, r: usize) -> Option<&Key> {
+        self.served(Member::Organization(r))
+    }
+
+    /// The organizations that served a goal last think, in no order.
+    pub(super) fn serving_organizations(&self) -> impl Iterator<Item = usize> + '_ {
+        self.serving.keys().filter_map(|m| match *m {
+            Member::Organization(r) => Some(r),
+            Member::AttackGroup(_) => None,
+        })
+    }
+
+    /// Has `m` serve `key`, as though it had last think.
+    #[cfg(test)]
+    pub(super) fn serve(&mut self, m: Member, key: Key) {
+        self.serving.insert(m, key);
     }
 
     /// Whether goal `key` was carried out at its last planning think.
@@ -340,16 +322,12 @@ impl Planner {
 
     /// One planning think's orders.
     fn plan(&mut self, world: &World, player: u32) -> Vec<Command> {
-        let mut memory = std::mem::take(&mut self.memory);
-        let picture = Picture::new(world, player, &mut memory);
-        self.memory = memory;
+        let picture = Picture::new(world, player, &mut self.known);
         self.choose_mood(&picture);
         let since = self.since.unwrap_or(world.ticks);
         let obey = self.ego().goal_engine.team_commands.obey_flare_priority;
-        self.flares = flares::heeded(&picture, since, obey);
-        self.flares.extend(flares::heeded_own(&picture, &self.own));
-        self.retreating
-            .retain(|&r| picture.organizations.contains(&r));
+        self.flares.heed(&picture, since, obey);
+        self.fighting.keep_retreating(&picture.organizations);
         log::debug!(
             "{player}: plans in {:?}, with {:.0} and {:.0} a minute",
             self.mood(),
@@ -416,13 +394,13 @@ impl Planner {
         self.serving = chosen.serving;
         // What's cut from the orders given wasn't sent.
         let given = self.profile.max_ge_commands;
-        let until = air::struck_until(self, picture.world);
         let struck = chosen.struck.into_iter().filter(|&(_, n)| n <= given);
-        self.struck.extend(struck.map(|(p, _)| (p, until)));
+        let ego = self.held_ego();
+        (self.air).sent(&ego, picture.world.ticks, struck.map(|(p, _)| p));
         for region in chosen.blocked {
             let flare = self.way_blocked(picture, region);
             log::debug!("{}: way blocked at region {region}", picture.player);
-            flares::place(&mut self.own, flare, picture.world.ticks);
+            self.flares.place(flare, picture.world.ticks);
         }
         chosen.orders
     }
@@ -444,7 +422,7 @@ impl Planner {
         flares::Own {
             asks: flares::Asks::Attack,
             on: None,
-            at: world.regions.regions[region].centre,
+            at: picture.centre(region),
             priority,
             additive: false,
             ends: world.ticks + crate::ticks_in(n.occluded_target_flare_duration),
@@ -471,15 +449,7 @@ impl ComputerPlayer for Planner {
         let numbers = ego
             .map(|e| e.goal_engine.internal_flares.clone())
             .unwrap_or_default();
-        for flare in self.watch.look(world, player, &numbers) {
-            log::debug!(
-                "{player}: flares {:?} on {:?} at {:?}",
-                flare.asks,
-                flare.on,
-                flare.at
-            );
-            flares::place(&mut self.own, flare, world.ticks);
-        }
+        self.flares.watch(world, player, &numbers);
         // Switched off, it forgets nothing, and carries on once it's back.
         let off = !world.computer_may_play(player);
         if off || self.profile.moods.is_empty() || world.regions.regions.is_empty() {

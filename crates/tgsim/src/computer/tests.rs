@@ -431,7 +431,7 @@ fn a_unit_stays_on_its_attack_when_one_nearby_is_ranked_higher() {
     rated_halves(&mut w);
     let goals = |w: &World| vec![fight(0, true, 1000.0, w), fight(1, true, 500.0, w)];
     let mut p = planner(vec![mood()]);
-    p.serving.insert(Member::Organization(0), Key::Attack(1));
+    p.serve(Member::Organization(0), Key::Attack(1));
     // It's locked on to its own.
     assert_eq!(
         shared_out(&p, &w, goals(&w)).get(&Member::Organization(0)),
@@ -444,7 +444,7 @@ fn a_unit_stays_on_its_attack_when_one_nearby_is_ranked_higher() {
         ego.goal_engine.combat.linked_region_distance = linked;
         ego.goal_engine.combat.attack_commit_distance = 0;
         let mut p = planner(vec![ego]);
-        p.serving.insert(Member::Organization(0), Key::Attack(1));
+        p.serve(Member::Organization(0), Key::Attack(1));
         assert_eq!(
             shared_out(&p, &w, goals(&w)).get(&Member::Organization(0)),
             Some(&goes)
@@ -552,7 +552,7 @@ fn an_air_attack_cut_from_its_orders_doesnt_count_as_sent() {
     w.ticks += 30 * SECOND;
     // With room again, it sends it at the next think.
     let mut q = Planner::new(Arc::new(profile(100)), 1, 0.0);
-    std::mem::swap(&mut p.struck, &mut q.struck);
+    std::mem::swap(&mut p.air, &mut q.air);
     assert_eq!(air_attacks(&q.think(&w, 1)).len(), 1);
 }
 
@@ -1011,13 +1011,13 @@ fn an_explore_flare_draws_its_explorer() {
     // Without it, the unexplored half draws it.
     let mut p = planner(vec![ego.clone()]);
     p.think(&w, 1);
-    assert_eq!(p.exploring.get(&0), Some(&1));
+    assert_eq!(p.fighting.exploring(0), Some(1));
     let here = w.centre(0);
     w.apply(3, flare("team_explore", None, crate::FlareAim::Place(here)))
         .unwrap();
     let mut p = planner(vec![ego]);
     p.think(&w, 1);
-    assert_eq!(p.exploring.get(&0), Some(&0));
+    assert_eq!(p.fighting.exploring(0), Some(0));
 }
 
 #[test]
@@ -1244,7 +1244,7 @@ fn an_enemy_building_on_the_way_keeps_a_unit_off_an_attack_and_is_flared() {
     assert!(!orders.contains(&attack(&w)), "{orders:?}");
     let centre = w.regions.regions[1].centre;
     assert_eq!(
-        (p.own.iter())
+        (p.flares.own().iter())
             .map(|f| (f.asks, f.on, f.at, f.additive))
             .collect::<Vec<_>>(),
         [(super::flares::Asks::Attack, None, centre, false)]

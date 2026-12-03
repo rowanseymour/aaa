@@ -6,7 +6,7 @@ use super::picture::Picture;
 use tgdata::CommandId;
 use tgdata::sai::InternalFlares;
 
-use crate::{Piece, State, World, ticks_in};
+use crate::{Piece, World, ticks_in};
 
 /// What a flare asks for, by the order its template gives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,6 +35,59 @@ pub(super) struct Heeded {
     /// Whether it makes a goal on its thing: only one placed for this side
     /// by another, since the computer player began, or its own.
     pub own_goal: bool,
+}
+
+/// The flares a computer player heeds, and those it placed for itself,
+/// which it keeps from think to think.
+#[derive(Debug, Default)]
+pub(super) struct Flares {
+    /// Those it heeds this think.
+    heeded: Vec<Heeded>,
+    /// Those it placed for itself, and what it last saw of the match to
+    /// tell when to place more.
+    own: Vec<Own>,
+    watch: Watch,
+}
+
+impl Flares {
+    /// Those it heeds this think.
+    pub fn heeded(&self) -> &[Heeded] {
+        &self.heeded
+    }
+
+    /// Those it placed for itself.
+    #[cfg(test)]
+    pub fn own(&self) -> &[Own] {
+        &self.own
+    }
+
+    /// Takes up the flares side `picture.player` heeds this think, by a
+    /// computer player that began at tick `since`, others' at `priority`,
+    /// and its own.
+    pub fn heed(&mut self, picture: &Picture, since: u64, priority: f32) {
+        self.heeded = heeded(picture, since, priority);
+        self.heeded.extend(heeded_own(picture, &self.own));
+    }
+
+    /// Places the flares side `player`, in a mood flaring as `numbers`
+    /// say, places for itself for what's happened in `world` since it
+    /// last looked.
+    pub fn watch(&mut self, world: &World, player: u32, numbers: &InternalFlares) {
+        for flare in self.watch.look(world, player, numbers) {
+            log::debug!(
+                "{player}: flares {:?} on {:?} at {:?}",
+                flare.asks,
+                flare.on,
+                flare.at
+            );
+            place(&mut self.own, flare, world.ticks);
+        }
+    }
+
+    /// Adds `new` to its own flares, as [`place`] does.
+    pub fn place(&mut self, new: Own, now: u64) {
+        place(&mut self.own, new, now);
+    }
 }
 
 /// The flares side `picture.player` heeds, by a computer player that
@@ -116,7 +169,7 @@ pub(super) struct Own {
 /// What a computer player last saw of the match, to tell what's happened
 /// since.
 #[derive(Debug, Default)]
-pub(super) struct Watch {
+struct Watch {
     /// The tick it last looked, once it has.
     looked: Option<u64>,
     buildings: Vec<BuildingSeen>,
@@ -137,7 +190,7 @@ impl Watch {
     /// The flares side `player`, in a mood flaring as `numbers` say,
     /// places for itself for what's happened in `world` since it last
     /// looked.
-    pub fn look(&mut self, world: &World, player: u32, numbers: &InternalFlares) -> Vec<Own> {
+    fn look(&mut self, world: &World, player: u32, numbers: &InternalFlares) -> Vec<Own> {
         let n = numbers;
         let now = world.ticks;
         let ally = |side: u32| world.sides.relation(player, side) == tgmap::Relation::Ally;
@@ -157,7 +210,7 @@ impl Watch {
                     continue;
                 };
                 let piece = Piece::Building(b);
-                let stands = building.state == State::Standing;
+                let stands = building.standing();
                 if owner == player && building.owner != player && stands {
                     let retake = (
                         n.counter_attack_captured_actor_flare_duration,
@@ -238,7 +291,7 @@ impl Watch {
             .map(|b| BuildingSeen {
                 owner: b.owner,
                 site: b.constructing,
-                stood: b.state == State::Standing,
+                stood: b.standing(),
             })
             .collect();
         self.organizations = (0..world.organizations.len())
@@ -262,7 +315,7 @@ fn fell(world: &World, e: usize) -> [f32; 2] {
 /// those that aren't: it takes out those whose time is up and those it
 /// outlasts at no less priority, and isn't added if one outlasts it at
 /// no less priority.
-pub(super) fn place(own: &mut Vec<Own>, new: Own, now: u64) {
+fn place(own: &mut Vec<Own>, new: Own, now: u64) {
     if new.additive {
         own.push(new);
         return;
@@ -286,7 +339,7 @@ pub(super) fn place(own: &mut Vec<Own>, new: Own, now: u64) {
 }
 
 /// Its own flares as it heeds them, all of them, their time up or not.
-pub(super) fn heeded_own(picture: &Picture, own: &[Own]) -> Vec<Heeded> {
+fn heeded_own(picture: &Picture, own: &[Own]) -> Vec<Heeded> {
     let world = picture.world;
     (own.iter())
         .map(|f| {

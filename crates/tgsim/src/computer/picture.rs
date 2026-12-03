@@ -7,7 +7,8 @@ use std::collections::HashMap;
 use tgdata::Id;
 use tgmap::Relation;
 
-use crate::{Piece, State, Target, World};
+use crate::targets::Thing;
+use crate::{Piece, Target, World};
 
 /// How far a unit's strength is felt, in seconds of travel at its speed.
 const INFLUENCE_SECONDS: f32 = 45.0;
@@ -75,20 +76,15 @@ impl<'w> Picture<'w> {
     pub fn new(world: &'w World, player: u32, memory: &mut Vec<Known>) -> Picture<'w> {
         let organizations: Vec<usize> = (0..world.organizations.len())
             .filter(|&r| {
-                let o = &world.organizations[r];
-                o.owner == player
-                    && !o.arriving
-                    && !world.destroyed(r)
-                    && o.unpacked_into.is_none()
+                world.organizations[r].owner == player
+                    && fielded(world, r)
                     && world.computer_may_order(r)
             })
             .collect();
         let buildings: Vec<usize> = (0..world.buildings.len())
             .filter(|&b| {
                 let building = &world.buildings[b];
-                building.owner == player
-                    && building.state == State::Standing
-                    && world.computer_may_use(b)
+                building.owner == player && building.standing() && world.computer_may_use(b)
             })
             .collect();
         let regions = world.regions.regions.len();
@@ -127,13 +123,13 @@ impl<'w> Picture<'w> {
     fn weigh(&mut self) {
         let world = self.world;
         for r in 0..world.organizations.len() {
-            let o = &world.organizations[r];
-            if o.arriving || o.unpacked_into.is_some() || world.destroyed(r) {
+            if !fielded(world, r) {
                 continue;
             }
+            let o = &world.organizations[r];
             let (friend, enemy) = (self.friend_of(o.owner), self.enemy_of(o.owner));
             let value = world.full_value(r);
-            let region = world.regions.at(world.centre(r));
+            let region = self.region_of(r);
             let (Some(region), true, true) = (region, friend || enemy, value > 0.0) else {
                 continue;
             };
@@ -151,7 +147,7 @@ impl<'w> Picture<'w> {
         }
         for b in 0..world.buildings.len() {
             let building = &world.buildings[b];
-            if building.state != State::Standing {
+            if !building.standing() {
                 continue;
             }
             let (friend, enemy) = (
@@ -212,14 +208,10 @@ impl<'w> Picture<'w> {
         let world = self.world;
         let mut now = Vec::new();
         for r in 0..world.organizations.len() {
-            let o = &world.organizations[r];
-            if o.arriving || o.unpacked_into.is_some() || !self.enemy_of(o.owner) {
+            if !fielded(world, r) || !self.enemy_of(world.organizations[r].owner) {
                 continue;
             }
-            if world.destroyed(r) {
-                continue;
-            }
-            if world.survivors(r).any(|u| self.seen_units[u]) {
+            if self.sees(r) {
                 now.push(Known {
                     piece: Piece::Organization(r),
                     at: world.centre(r),
@@ -227,14 +219,15 @@ impl<'w> Picture<'w> {
                 });
             }
         }
+        let sharing = world.sharing_sight(self.player);
         for b in 0..world.buildings.len() {
             let building = &world.buildings[b];
-            if building.state != State::Standing || !self.enemy_of(building.owner) {
+            if !building.standing() || !self.enemy_of(building.owner) {
                 continue;
             }
             // One seen before is remembered below, as its side's map has
             // it.
-            if world.sees_building(self.player, b) {
+            if world.sees_building_with(&sharing, b) {
                 now.push(Known {
                     piece: Piece::Building(b),
                     at: building.position,
@@ -265,7 +258,7 @@ impl<'w> Picture<'w> {
             }
             Piece::Building(b) => {
                 let building = &world.buildings[b];
-                building.state == State::Standing && self.enemy_of(building.owner)
+                building.standing() && self.enemy_of(building.owner)
             }
         }
     }
@@ -282,6 +275,16 @@ impl<'w> Picture<'w> {
     /// The region `at` is in.
     pub fn region(&self, at: [f32; 2]) -> Option<usize> {
         self.world.regions.at(at)
+    }
+
+    /// The region the organization at `r` is in, by its centre.
+    pub fn region_of(&self, r: usize) -> Option<usize> {
+        self.region(self.world.centre(r))
+    }
+
+    /// The centre of region `region`.
+    pub fn centre(&self, region: usize) -> [f32; 2] {
+        self.world.regions.regions[region].centre
     }
 
     /// The templates a piece is made of, whose properties are its own: an
@@ -330,6 +333,11 @@ impl<'w> Picture<'w> {
         morale_share(self.world, r)
     }
 
+    /// Whether the side sees any of the organization at `r`'s survivors.
+    pub fn sees(&self, r: usize) -> bool {
+        self.world.survivors(r).any(|u| self.seen_units[u])
+    }
+
     /// The side's net money a minute.
     pub fn money_rate(&self) -> f32 {
         let money = crate::economy::money(&self.world.rules.economy);
@@ -364,11 +372,27 @@ pub(super) fn health_share(world: &World, r: usize) -> f32 {
 /// The organization at `r`'s share of its morale left, for one that has
 /// any.
 pub(super) fn morale_share(world: &World, r: usize) -> f32 {
-    let o = &world.organizations[r];
-    if o.morale_max > 0.0 {
-        o.morale / o.morale_max
-    } else {
-        1.0
+    (world.morale_share(Thing::Organization(r))).unwrap_or(1.0)
+}
+
+/// Whether the organization at `r` is on the map: arrived and not
+/// destroyed.
+pub(super) fn present(world: &World, r: usize) -> bool {
+    !world.organizations[r].arriving && !world.destroyed(r)
+}
+
+/// Whether the organization at `r` is on the map as itself, not unpacked
+/// into a building: what a side's strength is reckoned from.
+pub(super) fn fielded(world: &World, r: usize) -> bool {
+    present(world, r) && world.organizations[r].unpacked_into.is_none()
+}
+
+/// A thing's combat value as a computer player weighs it: an
+/// organization's full value, a building's as a target.
+pub(super) fn combat_value(world: &World, piece: Piece) -> f32 {
+    match piece {
+        Piece::Organization(r) => world.full_value(r),
+        Piece::Building(b) => world.target_value(Target::Building(b)),
     }
 }
 

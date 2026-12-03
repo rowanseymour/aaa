@@ -754,7 +754,7 @@ impl World {
     }
 
     /// The share of its most morale a regiment has; none for anything else.
-    fn morale_share(&self, t: Thing) -> Option<f32> {
+    pub(crate) fn morale_share(&self, t: Thing) -> Option<f32> {
         let Thing::Organization(r) = t else {
             return None;
         };

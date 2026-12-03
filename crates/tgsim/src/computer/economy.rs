@@ -23,6 +23,15 @@ const PATCH_WIDTH: f32 = 12.0;
 const BASE_MAP_SIDE: f32 = 64.0;
 const PATCH_WIDTH_EXPONENT: f32 = 1.0 / 3.0;
 
+/// Where its economy goals last settled on, kept from think to think.
+#[derive(Debug, Default)]
+pub(super) struct Memory {
+    /// The region each truck was last sent to unpack in.
+    unpacking: HashMap<usize, usize>,
+    /// The building each region's construct goal settled on, and where.
+    sites: HashMap<usize, (Id, [f32; 2])>,
+}
+
 pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let mut out = recruit(planner, picture);
     out.extend(research(planner, picture));
@@ -75,18 +84,12 @@ impl Offer<'_> {
     }
 }
 
-/// What its recruiting buildings offer, as a person would see it: each
-/// standing, not busy and with room in its queue for another of its items.
+/// What its recruiting buildings that could queue something now offer.
 fn offers<'w>(ego: &Ego, picture: &Picture<'w>) -> Vec<Offer<'w>> {
     let world = picture.world;
-    let most = ego.goal_engine.build_queue_max_items.max(1) as usize;
     let mut out = Vec::new();
-    for &b in &picture.buildings {
-        let building = &world.buildings[b];
-        if building.busy() || building.queue.len() >= most {
-            continue;
-        }
-        let Some(list) = world.rules.recruit_lists.get(&building.template) else {
+    for b in queueing(ego, picture) {
+        let Some(list) = world.rules.recruit_lists.get(&world.buildings[b].template) else {
             continue;
         };
         for template in list {
@@ -127,6 +130,17 @@ fn offers<'w>(ego: &Ego, picture: &Picture<'w>) -> Vec<Offer<'w>> {
         }
     }
     out
+}
+
+/// Its buildings that could queue something now, as a person would see
+/// them: not busy, and with room in their queues for another item.
+fn queueing<'a>(ego: &Ego, picture: &'a Picture) -> impl Iterator<Item = usize> + 'a {
+    let world = picture.world;
+    let most = ego.goal_engine.build_queue_max_items.max(1) as usize;
+    (picture.buildings.iter().copied()).filter(move |&b| {
+        let building = &world.buildings[b];
+        !building.busy() && building.queue.len() < most
+    })
 }
 
 /// What it's asking a recruit for.
@@ -310,13 +324,8 @@ fn candidate(
 fn research(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let ego = planner.ego();
     let world = picture.world;
-    let most = ego.goal_engine.build_queue_max_items.max(1) as usize;
     let mut out: Vec<Goal> = Vec::new();
-    for &b in &picture.buildings {
-        let building = &world.buildings[b];
-        if building.busy() || building.queue.len() >= most {
-            continue;
-        }
+    for b in queueing(ego, picture) {
         for item in world.research_list(b) {
             if world.researchable(picture.player, b, item) != Researchable::Ready {
                 continue;
@@ -376,7 +385,7 @@ fn unpack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                 candidates.push(on_island[i]);
             }
         }
-        let before = planner.unpacking.get(&r).copied();
+        let before = planner.economy.unpacking.get(&r).copied();
         candidates.extend(before.filter(|b| !candidates.contains(b)));
         let template = &unpacks.building.template;
         let needs_supply = world.economy_of(template).supply_required;
@@ -415,7 +424,7 @@ fn unpack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         let Some((priority, region, at)) = best else {
             continue;
         };
-        planner.unpacking.insert(r, region);
+        planner.economy.unpacking.insert(r, region);
         let order = Command::Unpack {
             organization: r,
             at,
@@ -568,7 +577,7 @@ fn construct(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             continue;
         };
         // Build flares on places in the region raise whichever it builds.
-        let flared = (planner.flares.iter())
+        let flared = (planner.flares.heeded().iter())
             .filter(|f| f.asks == Asks::Build && f.on.is_none() && f.region == Some(region));
         priority += strongest(flared);
         let facing = tgmap::UNPACKED_FACING;
@@ -579,7 +588,7 @@ fn construct(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                 && world.room_to_build(picture.player, &template, at, facing)
         };
         // A spot settled on before is kept while there's still room there.
-        let kept = (planner.sites.get(&region))
+        let kept = (planner.economy.sites.get(&region))
             .filter(|(t, at)| *t == template && fits(*at))
             .map(|(_, at)| *at);
         let shape = (world.rules.buildable.get(&template))
@@ -589,7 +598,7 @@ fn construct(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         let Some(at) = kept.or_else(|| find_spot(planner, world, region, step, fits)) else {
             continue;
         };
-        planner.sites.insert(region, (template.clone(), at));
+        planner.economy.sites.insert(region, (template.clone(), at));
         out.push(Goal {
             key: Key::Construct(region),
             kind: "CONSTRUCT",
