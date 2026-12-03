@@ -241,7 +241,7 @@ impl<'a> Templates<'a> {
     /// Notes in `merging` a `child` naming a template outside the line of the
     /// one `inherited` is built from, where both templates exist.
     fn check_line(&self, inherited: &Block, child: &Block, merging: &mut Merging) {
-        let Some(named) = template(inherited).or(inherited.resolved_from.as_deref()) else {
+        let Some(named) = built_from(inherited) else {
             return;
         };
         let Some(own) = template(child) else {
@@ -319,8 +319,7 @@ fn find_lists(block: &Block, lists: &mut HashSet<String>) {
 /// Whether `child` names a template other than the one `inherited` does or
 /// was built from.
 fn retemplates(inherited: &Block, child: &Block) -> bool {
-    let named = template(inherited).or(inherited.resolved_from.as_deref());
-    match (named, template(child)) {
+    match (built_from(inherited), template(child)) {
         (_, None) => false,
         (Some(a), Some(b)) => !a.eq_ignore_ascii_case(b),
         (None, Some(_)) => true,
@@ -331,10 +330,17 @@ pub(crate) fn template(block: &Block) -> Option<&str> {
     block.attr("Template").or_else(|| block.attr("Inherit"))
 }
 
-/// The templates an inherited block and the child block over it name.
+/// The template a block names, or, once merging has dropped that name, the
+/// one it was built from.
+pub(crate) fn built_from(block: &Block) -> Option<&str> {
+    template(block).or(block.resolved_from.as_deref())
+}
+
+/// The templates an inherited block was built from and the child block over
+/// it names.
 fn pair(inherited: &Block, child: &Block) -> (String, String) {
-    let name = |b| template(b).unwrap_or("").to_ascii_lowercase();
-    (name(inherited), name(child))
+    let name = |t: Option<&str>| t.unwrap_or("").to_ascii_lowercase();
+    (name(built_from(inherited)), name(template(child)))
 }
 
 /// Sets each of `over` in `attrs`, replacing one with the same key.

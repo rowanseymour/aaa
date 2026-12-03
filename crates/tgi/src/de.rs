@@ -358,7 +358,7 @@ impl<'a> Node<'a> {
         };
         // The template it names, before resolving drops the name.
         let named = (fields.is_some_and(|f| f.contains(&TEMPLATE_FIELD)))
-            .then(|| crate::inherit::template(block).or(block.resolved_from.as_deref()))
+            .then(|| crate::inherit::built_from(block))
             .flatten()
             .map(|name| Field {
                 ty: None,

@@ -471,6 +471,48 @@ fn template_cycle_through_nested_block() {
 }
 
 #[test]
+fn merges_built_from_different_templates_are_no_cycle() {
+    // Mid re-templates Outer to P and Inner to Q. Thing then re-templates
+    // Outer, and Inner within it, both to X: two merges onto blocks built
+    // from different templates, so X's fields override Q's in each.
+    let files = ok("
+[Template Base]
+{
+[Outer Template=P0]
+{
+[Inner Template=Q0]
+}
+}
+[Template Mid Template=Base]
+{
+[Outer Template=P]
+{
+[Inner Template=Q]
+}
+}
+[Template Q]
+{
+v = q
+}
+[Template X]
+{
+v = x
+}
+[Thing Template=Mid]
+{
+[Outer Template=X]
+{
+[Inner Template=X]
+}
+}
+");
+    let templates = Templates::new([&files]);
+    let thing = templates.resolve(first_of(&files, "Thing"));
+    let inner = templates.resolve(first_of(first_of(&thing, "Outer"), "Inner"));
+    assert_eq!(inner.value("v"), Some("x"));
+}
+
+#[test]
 fn slot_declarations_are_kept_apart() {
     let schema = ok("
 [template Base]
