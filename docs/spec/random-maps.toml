@@ -1,0 +1,227 @@
+subject = "Random maps"
+summary = '''How a random map is made from a random map setup (`RandomMap/rmc_*.tgi`, built on `Templates/template_rmc*.tgi`): the settings and the Random Map dialog, the random numbers, the order of generation, map sizes and scaling, and the sides. The same setup, size, values, sides and seed give the same map on every machine. Terrain painting, heights, start locations and object placement are still being written up (see Open questions).'''
+games = '''traced in AA; Kohan II runs the same generator code.'''
+
+[[topic]]
+title = "Random numbers"
+intro = '''Everything the generator decides at random comes from the match's random numbers, so the same seed and settings give the same map on every machine.'''
+
+[[topic.rule]]
+id = "match-random-numbers"
+tags = ["code"]
+text = '''The match's random numbers come from a 32-bit state. Each draw computes p = state × 1103515245 + 12345 in 64-bit arithmetic (state taken as unsigned), sets the state to the low 32 bits of p and returns bits 16 to 47 of p as an unsigned 32-bit number. A pick among n things is the draw mod n; a fraction is the draw × 2⁻³² (so 0 ≤ u < 1).'''
+
+[[topic.rule.example]]
+given = { state = 2387219108 }
+then = { draw = 127743504, state = 907024397 }
+note = "the state seed 1 gives"
+
+[[topic.rule]]
+id = "seeding"
+tags = ["code"]
+text = '''Seeding with s sets the state to ((s << 16) | s) xor 2387284645 (hexadecimal 8E4B12A5), kept to 32 bits; a result of 0 becomes 2387284645. The world is seeded with the match's seed when it is created, before any side is set up.'''
+
+[[topic.rule.example]]
+given = { seed = 0 }
+then = { state = 2387284645 }
+
+[[topic.rule]]
+id = "seed-source"
+tags = ["code"]
+text = '''The seed is the match's seed as [multiplayer](multiplayer.toml#starting-the-match) fixes it at launch, the same in single-player: unless one was fixed beforehand, it is a draw from the session's own generator (seeded from the clock, its state shared with every machine as it joins) taken mod 4294967295.'''
+
+[[topic.rule]]
+id = "draws-before-generation"
+tags = ["code"]
+text = '''Before the map is generated the same numbers settle each side's open choices, side by side, every side of the setup included (even one about to leave because nobody holds it): first its colour, if it has none (drawn without replacement from the game's colours in their data order: draw mod how many are left, refilled with all of them once empty; colours other sides already hold are not taken out first); then its nation, if it has none (draw mod the number of nations, in load order, repeated until the nation is `selectable`); then its general, if it has none and its nation has some (only its selectable generals count; with just one there is no draw). Nothing else draws before the sun.'''
+
+[[topic.rule]]
+id = "draws-side-order"
+tags = ["guess"]
+text = '''The sides take their turns in the setup's order, as its `[Kingdom]` entries are written, majors and minors together.'''
+
+[[topic]]
+title = "Order of generation"
+
+[[topic.rule]]
+id = "generation-order"
+tags = ["code"]
+text = '''
+From the world's creation to a playable map, in this order:
+1. The world is created at the chosen size and seeded, the world rules applied, the setup's sides and teams created and their open choices drawn (above).
+2. The sun is picked from the setup's `sun` list as [lighting](lighting.toml#random-maps) says (a draw mod the list's length, when it isn't empty); then the weather from its `weather` list the same way (`NONE`, in any case, is an entry meaning no weather).
+3. The terrain is painted (status "Generating Map", then each terrain's name).
+4. Each `TerrainNoise` is applied to the heights, in the setup's order.
+5. Placement (below), tried up to `RMGNumPlacementRetries` times.
+6. The shorelines are rebuilt around the water (status "Beautify").
+7. Each tile's own scenery is scattered by its terrain's `doodad_frequency`, then scenery that blocks what was placed is cleared (status "Objects").
+8. Heroes are given out.
+9. The map is checked as the editor checks a map before saving it (status "Verifying Map").
+
+Nothing in the generator lays roads, bridges or cliffs.
+'''
+
+[[topic.rule]]
+id = "brush-order"
+tags = ["code", "data"]
+text = '''The terrain entries are painted one after another in the order the setup writes them, `[TerrainBlob]` and `[TerrainStreak]` entries interleaved as written (France paints a grass blob, then a dry grass streak, then a dry grass blob, and so on), not all blobs and then all streaks.'''
+
+[[topic.rule]]
+id = "placement-order"
+tags = ["code"]
+text = '''
+Placement, in order:
+1. Start locations for the sides (status "Start Locations").
+2. The groups to place are listed: the actor groups in setup order, leaving out one whose `difficulty_level` doesn't apply or whose owning side or `search_relative_kingdom_ids` side isn't in the match, then every doodad group.
+3. Every group's required objects (status "Required Objects").
+4. Any forces the match's settings give a side directly (the metagame's), placed near its start.
+5. A side still without a start location gets one, as on any map ([match start](match-start.toml)).
+6. The groups' other objects, group by group (status: the group's name).
+'''
+
+[[topic.rule]]
+id = "difficulty-applies"
+tags = ["code"]
+text = '''An actor group's `difficulty_level` applies when it is `null` or when the match's difficulty level (the world rule) comes no later than it in the game's list of levels.'''
+
+[[topic.rule]]
+id = "placement-retry"
+tags = ["code"]
+text = '''If placing the start locations or the required objects fails, every thing placed so far is removed and placement starts again from its step 1, the random numbers carrying on where they were and the terrain and heights kept. After `RMGNumPlacementRetries` tries (3 in `SVars.tgi`) the attempt fails. A failure anywhere else (the metagame's forces, the other objects, heroes) fails the attempt at once.'''
+
+[[topic.rule]]
+id = "attempt-retry"
+tags = ["code"]
+text = '''A failed attempt throws the world away and starts again from step 1 of the generation order with a new seed: the raw 32-bit state the random numbers had reached when it failed, seeded as above. After `RMGNumRetries` attempts (3) generation gives up and the match doesn't start: loading ends with "Random map creation failed, please try again." (`load_error_random_map_failed`). Every machine generates the same map from the same seed, so in multiplayer all fail alike.'''
+
+[[topic.rule]]
+id = "settings-must-match"
+tags = ["code"]
+text = '''Generation fails at once if the settings don't fit the setup: the same terrain entries, doodad groups and actor groups, by name, in the same order.'''
+
+[[topic]]
+title = "Map sizes and scaling"
+
+[[topic.rule]]
+id = "map-sizes"
+tags = ["code", "data"]
+text = '''A setup's map sizes are its `[MapSize]` entries, offered in that order as "W x H" (each truncated to a whole number); the first is the default. A setup must list at least one. AA's custom-game setups offer 320 to 640 metres square in steps of 64, recommending 2–4 sides at 320 and 384, 4–6 at 448 and 512, and 6–8 at 576 and 640.'''
+
+[[topic.rule]]
+id = "area-scale"
+tags = ["code"]
+text = '''A group's scale is 1 when its `area_factor` is 0; otherwise r^`area_factor`, where r = the chosen map width ÷ the setup's `reference_size`, in single precision (`reference_size` is 320 in AA's setups). So an `area_factor` of 1 scales with the width, 2 with the area.'''
+
+[[topic.rule.example]]
+given = { width = 448, reference_size = 320, area_factor = 1.75 }
+then = { scale = 1.8019 }
+
+[[topic.rule]]
+id = "group-counts"
+tags = ["code"]
+text = '''A group aims to place scale × its value objects, truncated to a whole number, and needs at least scale × `objects_min`, also truncated. Its value is the group's setting (below). Nothing else in a setup is scaled by `area_factor`: terrain shares and sizes are not.'''
+
+[[topic]]
+title = "Settings"
+
+[[topic.rule]]
+id = "settings-content"
+tags = ["code"]
+text = '''A random map's settings are the setup, the map size, one value for each terrain entry (in setup order), one for each doodad group and each actor group, the hero count, and the world rules. They are what the host sends with the random map, so every machine generates from the same values.'''
+
+[[topic.rule]]
+id = "settings-remembered"
+tags = ["code"]
+text = '''Each setup's last settings are remembered in the player's preferences and offered again. The first time, or when the setup has changed since, every value is the middle of its range and the hero count is `random_heroes_min` + (`random_heroes_max` − `random_heroes_min`) ÷ 2, rounded down; the size is the first.'''
+
+[[topic.rule]]
+id = "slider-values-on-ok"
+tags = ["code"]
+text = '''
+When the dialog is confirmed each value is settled:
+- A terrain entry whose terrain has an `override_same` entry takes min + (max − min) × f of its own range, where f is where the overriding value sits in the overriding entry's range. Every entry of that terrain follows it, shown or not, the overriding entry included.
+- Otherwise an entry or group that is shown and not `locked` takes its slider's value. One hidden (`show_ui = false`) or `locked` takes min + (max − min) × u, u a fraction from the confirming machine's own random numbers (not the match's), so these values are part of the settings sent, not of the seed.
+- Group values (not terrain ones) then have 0.0001 added, so a slider showing a whole number gives that count.
+- An actor group whose `difficulty_level` doesn't apply always draws.
+'''
+
+[[topic.rule]]
+id = "override-same-limits"
+tags = ["code", "data"]
+text = '''A terrain may have only one `override_same` entry, and that entry can't be hidden; either is a data error, as is a terrain not in the setup's `biome`. In AA's setups each terrain's first blob is its shown, overriding slider, and its other blobs and streaks follow it.'''
+
+[[topic.rule]]
+id = "max-percent-defaults"
+tags = ["code", "data"]
+text = '''A setup's `max_percent_water` or `max_percent_mountain` above 1 is a data error; a negative value (the default) means the game constants `RMCMaxPercentWater` and `RMCMaxPercentMountain` (0.15 each in `SVars.tgi`).'''
+
+[[topic]]
+title = "Sides"
+
+[[topic.rule]]
+id = "setup-sides"
+tags = ["code", "data"]
+text = '''A setup's `[Kingdom]` entries are the random map's sides and its `[Team]` entries its teams, offered in the lobby as a map's are ([multiplayer](multiplayer.toml#slots)): a `RMCKingdomMajor` that is `playable` is a lobby slot, one neither held nor `required` leaves at launch, and a `required` one nobody holds gets a computer player (`SAI_default_ids` if set). `RMCKingdomMinor` sides are independent and always present. A setup may hold at most `KingdomsMax` sides (8).'''
+
+[[topic.rule]]
+id = "setup-side-fields"
+tags = ["code", "data"]
+text = '''A side's `nation`, `faction`, `color` and `team` fix that choice when set; left `null` the lobby offers it, and one still unset at launch is drawn (Random numbers). A `required` side must have a colour. `[Relation]` entries set how it stands toward the named sides. `[Stockpile]` replaces its starting money, each `[Technology]` is a starting technology, and each `[Hero]` names a hero it starts with, `null` meaning one drawn at random; heroes must be actors and technologies technologies, neither repeated.'''
+
+[[topic.rule]]
+id = "aa-sides"
+tags = ["data"]
+text = '''AA's custom-game setups have eight playable sides, Side 1–8, coloured blue, red, green, black, cyan, brown, yellow and pink, with no nation or general fixed, four teams, and three independent sides with no colour: herds and independents (neutral to the players) and an enemy (hostile). Their only world rule is the difficulty level, `MEDIUM`, hidden. They give no heroes.'''
+
+[[topic]]
+title = "The Random Map dialog"
+
+[[topic.rule]]
+id = "types-list"
+tags = ["code", "data"]
+text = '''Types lists every setup whose `list_in_staging` is true, by `name`, in load order (AA: Alaska, France, Germany, India, North Africa, Philippines, Southern Europe, Ukraine; the metagame's `mg_rmc_*` setups are hidden). It opens on the setup chosen last, else the first.'''
+
+[[topic.rule]]
+id = "size-dropdown"
+tags = ["code"]
+text = '''Map Size lists the setup's sizes (Map sizes and scaling) and opens on the remembered size if the setup offers it, else the first.'''
+
+[[topic.rule]]
+id = "terrain-sliders"
+tags = ["code", "game"]
+text = '''Terrain shows one slider per terrain entry with `show_ui`, in setup order, labelled with the terrain's display name, spanning its `range`, greyed when `locked`. The step is 0.1 when the range spans 1 or less, else 1. No number is shown.'''
+
+[[topic.rule]]
+id = "object-sliders"
+tags = ["code"]
+text = '''Doodad groups and then actor groups with `show_ui` get sliders too, labelled with the group's `name`, spanning their `range` times the group's scale for the chosen size, and showing the value as a whole number. The step is chosen as for terrain, then shrunk so a whole number of steps fills the span. Changing the size rescales them, keeping each slider's position. AA's setups show none.'''
+
+[[topic.rule]]
+id = "heroes-dropdown"
+tags = ["code", "data"]
+text = '''A Heroes dropdown (labelled with the `[Heroes]` `name`) lists `random_heroes_min` to `random_heroes_max` when its `show_ui` is set; AA's setups hide it, so their hero count is 0.'''
+
+[[topic.rule]]
+id = "world-rules-panel"
+tags = ["code"]
+text = '''World Rules starts from the setup's `[Rules]` defaults; a rule with `show_ui = false` is not shown.'''
+
+[[topic.rule]]
+id = "description-pane"
+tags = ["code", "game"]
+text = '''Description shows the setup's name, Size as "WxH", Sides as "min-max Recommended" for the chosen size (a single number when the two are equal), each playable side with its colour, then the setup's `description`.'''
+
+[[open]]
+q = '''Terrain painting (shares, blobs, streaks, micro-blobs, fill, variations), heights and noise, start locations, required objects, actor and doodad groups and heroes: being traced, to follow in this spec.'''
+by = "analysis"
+asked = 2026-12-02
+
+[[open]]
+q = '''The order the sides take their turns in the draws before generation is a guess (setup order).'''
+by = "analysis"
+asked = 2026-12-02
+
+[[open]]
+q = '''Where the dialog's terrain sliders show their minus and plus end labels (not in the screenshot).'''
+by = "analysis"
+asked = 2026-12-02
