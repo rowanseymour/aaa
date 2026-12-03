@@ -1672,17 +1672,38 @@ mod tests {
         let mut w = skirmish();
         w.organizations[1].owner = 1;
         assert_eq!(
-            w.order_pursue(1, 0, Piece::Organization(1), None),
+            w.apply(
+                1,
+                crate::Command::Pursue {
+                    organization: 0,
+                    enemy: Piece::Organization(1),
+                    unit: None
+                }
+            ),
             Err(Refused::Unable)
         );
         let mut w = skirmish();
         w.units[0].fighter = Some(soldier(Vec::new()));
         assert_eq!(
-            w.order_pursue(1, 0, Piece::Organization(1), None),
+            w.apply(
+                1,
+                crate::Command::Pursue {
+                    organization: 0,
+                    enemy: Piece::Organization(1),
+                    unit: None
+                }
+            ),
             Err(Refused::Unable)
         );
         assert_eq!(
-            w.order_pursue(2, 0, Piece::Organization(1), None),
+            w.apply(
+                2,
+                crate::Command::Pursue {
+                    organization: 0,
+                    enemy: Piece::Organization(1),
+                    unit: None
+                }
+            ),
             Err(Refused::NotYours)
         );
     }
@@ -1693,7 +1714,14 @@ mod tests {
         // Its rifle isn't for tanks, wherever they stand.
         w.units[1].fighter_mut().flags = vec![Id::from("tank")];
         assert_eq!(
-            w.order_pursue(1, 0, Piece::Organization(1), None),
+            w.apply(
+                1,
+                crate::Command::Pursue {
+                    organization: 0,
+                    enemy: Piece::Organization(1),
+                    unit: None
+                }
+            ),
             Err(Refused::Unable)
         );
         // Moved onto, it's only followed.
@@ -1867,7 +1895,10 @@ mod tests {
         assert!(near(w.units[0].position, [9.0, 12.0]));
         assert!(near(w.units[1].position, [11.0, 12.0]));
         assert!(!w.units.iter().any(Unit::moving));
-        assert!(w.order_stop(1, 0).is_err());
+        assert!(
+            w.apply(1, crate::Command::Stop { organization: 0 })
+                .is_err()
+        );
     }
 
     #[test]

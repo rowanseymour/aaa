@@ -370,22 +370,60 @@ mod tests {
         let r = placed_truck(&mut w, |_| {});
         // Over the HQ, too close beside it, and over the map's edge.
         assert_eq!(
-            w.order_unpack(1, r, [22.0, 22.0], NORTH),
+            w.apply(
+                1,
+                crate::Command::Unpack {
+                    organization: r,
+                    at: [22.0, 22.0],
+                    facing: NORTH
+                }
+            ),
             Err(Refused::NoRoom)
         );
         assert_eq!(
-            w.order_unpack(1, r, [28.0, 20.0], NORTH),
+            w.apply(
+                1,
+                crate::Command::Unpack {
+                    organization: r,
+                    at: [28.0, 20.0],
+                    facing: NORTH
+                }
+            ),
             Err(Refused::NoRoom)
         );
         assert_eq!(
-            w.order_unpack(1, r, [78.0, 30.0], NORTH),
+            w.apply(
+                1,
+                crate::Command::Unpack {
+                    organization: r,
+                    at: [78.0, 30.0],
+                    facing: NORTH
+                }
+            ),
             Err(Refused::NoRoom)
         );
         assert_eq!(
-            w.order_unpack(2, r, [30.0, 40.0], NORTH),
+            w.apply(
+                2,
+                crate::Command::Unpack {
+                    organization: r,
+                    at: [30.0, 40.0],
+                    facing: NORTH
+                }
+            ),
             Err(Refused::NotYours)
         );
-        assert_eq!(w.order_unpack(1, r, [30.2, 39.6], NORTH), Ok([30.0, 40.0]));
+        assert_eq!(
+            w.apply(
+                1,
+                crate::Command::Unpack {
+                    organization: r,
+                    at: [30.2, 39.6],
+                    facing: NORTH
+                }
+            ),
+            Ok(())
+        );
         run(&mut w, 3.0);
         assert!(w.units[0].alive());
         assert_eq!(w.buildings.len(), 1);
@@ -420,7 +458,14 @@ mod tests {
         assert!(w.units[0].position[1] < 25.0);
         // A person's order there is refused at once.
         assert_eq!(
-            w.order_unpack(1, r, [28.0, 20.0], NORTH),
+            w.apply(
+                1,
+                crate::Command::Unpack {
+                    organization: r,
+                    at: [28.0, 20.0],
+                    facing: NORTH
+                }
+            ),
             Err(Refused::NoRoom)
         );
     }
@@ -445,7 +490,15 @@ mod tests {
         ];
         let r = placed_truck(&mut w, |_| {});
         // The trees don't stand in its way.
-        w.order_unpack(1, r, [30.0, 40.0], NORTH).unwrap();
+        w.apply(
+            1,
+            crate::Command::Unpack {
+                organization: r,
+                at: [30.0, 40.0],
+                facing: NORTH,
+            },
+        )
+        .unwrap();
         run(&mut w, 2.0);
         assert!(w.cleared.is_empty());
         run(&mut w, 2.0);
@@ -463,7 +516,15 @@ mod tests {
                 // Round a radius of 3, as the game's trucks turn.
                 t.members[0].turn_rate = 1.0;
             });
-            w.order_unpack(1, r, at, NORTH).unwrap();
+            w.apply(
+                1,
+                crate::Command::Unpack {
+                    organization: r,
+                    at,
+                    facing: NORTH,
+                },
+            )
+            .unwrap();
             run(&mut w, 20.0);
             assert_eq!(w.buildings.len(), 1, "{at:?}: {:?}", w.units[0].position);
             // Where it stopped, within a tenth of where it was sent.
@@ -485,7 +546,15 @@ mod tests {
                 t.template = "regiment_hq".into();
             }
         });
-        w.order_unpack(1, r, [30.0, 40.0], NORTH).unwrap();
+        w.apply(
+            1,
+            crate::Command::Unpack {
+                organization: r,
+                at: [30.0, 40.0],
+                facing: NORTH,
+            },
+        )
+        .unwrap();
         w.add_buildings(&[building(40, 1, [30.0, 40.0])]);
         (w, r)
     }
@@ -544,7 +613,15 @@ mod tests {
         }
         w.rules.terrain_rules.areas = true;
         let r = placed_truck(&mut w, |t| t.template = "regiment_hq".into());
-        w.order_unpack(1, r, [30.0, 40.0], NORTH).unwrap();
+        w.apply(
+            1,
+            crate::Command::Unpack {
+                organization: r,
+                at: [30.0, 40.0],
+                facing: NORTH,
+            },
+        )
+        .unwrap();
         run(&mut w, 2.0);
         assert!(w.organizations[r].task.unpack_at.is_none());
         assert_eq!(w.buildings.len(), 1);
@@ -570,7 +647,15 @@ mod tests {
         let r = placed_truck(&mut w, |t| {
             (t.template, t.primary) = ("regiment_hq".into(), None);
         });
-        w.order_unpack(1, r, [30.0, 34.0], NORTH).unwrap();
+        w.apply(
+            1,
+            crate::Command::Unpack {
+                organization: r,
+                at: [30.0, 34.0],
+                facing: NORTH,
+            },
+        )
+        .unwrap();
         let mut asked = false;
         while w.organizations[r].task.unpack_at.is_some() {
             w.tick();
@@ -618,12 +703,26 @@ mod tests {
         // Long side north to south it would reach the map's edge; east to
         // west it fits.
         assert_eq!(
-            w.order_unpack(1, r, [30.0, 70.0], NORTH),
+            w.apply(
+                1,
+                crate::Command::Unpack {
+                    organization: r,
+                    at: [30.0, 70.0],
+                    facing: NORTH
+                }
+            ),
             Err(Refused::NoRoom)
         );
         assert_eq!(
-            w.order_unpack(1, r, [30.0, 70.0], [2.0, 0.0]),
-            Ok([30.0, 70.0])
+            w.apply(
+                1,
+                crate::Command::Unpack {
+                    organization: r,
+                    at: [30.0, 70.0],
+                    facing: [2.0, 0.0]
+                }
+            ),
+            Ok(())
         );
         run(&mut w, 5.0);
         let depot = &w.buildings[1];

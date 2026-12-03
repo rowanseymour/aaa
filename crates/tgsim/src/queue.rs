@@ -126,12 +126,15 @@ impl World {
         }
     }
 
-    /// Carries out [`Command::Queued`] for `player`.
+    /// Carries out [`Command::Queued`] for `player`, once checked: what
+    /// each regiment it's to may be given goes on its queue, or its
+    /// group's.
     pub(crate) fn order_queued(&mut self, player: u32, command: Command) -> Result<(), Refused> {
         match command {
             Command::Queued { .. } => Err(Refused::Unable),
             Command::Group { orders, .. } => match self.group_ordered(player, &orders) {
                 Some(id) => {
+                    let orders = self.given_to_group(player, orders);
                     let g = self.groups.iter().position(|g| g.id == id).expect("found");
                     match self.group_free(g) && self.groups[g].queue.is_empty() {
                         true => self.take_up_queued(id, orders),
@@ -143,7 +146,9 @@ impl World {
                 }
                 None => {
                     let done: Vec<_> = (orders.into_iter())
-                        .map(|o| self.order_queued(player, o))
+                        .map(|o| {
+                            self.give_order(player, Command::Queued { command: o.into() }, false)
+                        })
                         .collect();
                     match done.iter().any(Result::is_ok) {
                         true => Ok(()),
@@ -152,18 +157,20 @@ impl World {
                 }
             },
             command => match queued_for(&command) {
-                // One not `player`'s, or not there at all, is refused below.
-                Some(r)
-                    if self.commands(player, r)
-                        && (!self.takes_queued(r) || !self.organizations[r].queue.is_empty()) =>
-                {
-                    self.may_steer(r)?;
+                Some(r) if !self.takes_queued(r) || !self.organizations[r].queue.is_empty() => {
                     self.organizations[r].queue.push(command);
                     Ok(())
                 }
-                _ => self.give_order(player, command, false),
+                _ => self.try_order(player, command, false),
             },
         }
+    }
+
+    /// Those of `orders` to a group's regiments that `player` may give.
+    fn given_to_group(&self, player: u32, orders: Vec<Command>) -> Vec<Command> {
+        (orders.into_iter())
+            .filter(|o| self.check(player, o).is_ok())
+            .collect()
     }
 
     /// The group `orders` are to, if they're to every regiment of one of
@@ -183,14 +190,15 @@ impl World {
     }
 
     /// Whether the regiment at `r` has run out of orders and would take
-    /// the next on its queue: steady and doing nothing, not exploring, and
-    /// not locked by a trigger.
+    /// the next on its queue: still there to order, steady and doing
+    /// nothing, not exploring, and not locked by a trigger.
     fn takes_queued(&self, r: usize) -> bool {
         let organization = &self.organizations[r];
         // A unit standing alone fights with no order, so its fight, like
         // a regiment's engagement, holds the queue till it's over.
         let fighting = self.lone(r) && self.units[organization.units[0]].target.is_some();
-        organization.mind == Mind::Steady
+        self.commands(organization.owner, r)
+            && organization.mind == Mind::Steady
             && organization.task.explore.is_none()
             && !self.locked(organization.id)
             && !fighting
@@ -206,7 +214,8 @@ impl World {
 
     /// Has each regiment that's run out of orders take those it has
     /// queued, in the order given, carrying out the first it can and
-    /// dropping any before it that it can't.
+    /// dropping any before it that it can't. Each is only tried: whether
+    /// it could be given now isn't asked.
     pub(crate) fn take_queued(&mut self) {
         self.take_group_queued();
         for r in 0..self.organizations.len() {
@@ -217,7 +226,7 @@ impl World {
             let owner = self.organizations[r].owner;
             while !queue.is_empty() {
                 let next = queue.remove(0);
-                if self.give_order(owner, next, false).is_ok() {
+                if self.try_order(owner, next, false).is_ok() {
                     break;
                 }
             }
@@ -262,7 +271,7 @@ mod tests {
     use tgmap::{Domain, Pathing};
 
     use crate::testing::*;
-    use crate::{Command, World, distance};
+    use crate::{Command, Piece, World, distance};
 
     fn to(at: [f32; 2]) -> Command {
         Command::Move {
@@ -369,26 +378,78 @@ mod tests {
     }
 
     #[test]
-    fn a_queued_order_it_cant_carry_out_is_dropped_for_the_next() {
+    fn a_queued_order_is_checked_as_given_and_a_refused_one_goes_into_no_queue() {
         let mut w = world(Pathing::uniform(40, Domain::Land));
         w.apply(7, to([10.0, 30.0])).unwrap();
-        // The squad doesn't explore.
+        // The squad doesn't explore, queued or not.
         let explore = Command::Explore {
             organization: 0,
             to: [30.0, 30.0],
         };
         assert!(w.apply(7, explore.clone()).is_err());
-        w.apply(7, queued(explore)).unwrap();
-        w.apply(7, queued(to([30.0, 10.0]))).unwrap();
-        assert!(reaches(&mut w, [10.0, 30.0]));
-        assert!(reaches(&mut w, [30.0, 10.0]));
-        // A group's orders to regiments that aren't one group are queued
-        // each for its own regiment.
+        assert!(w.check(7, &queued(explore.clone())).is_err());
+        assert!(w.apply(7, queued(explore.clone())).is_err());
+        assert!(w.organizations[0].queue.is_empty());
+        // Nor is it queued from a group's orders, which go each to its own
+        // regiment's queue when they aren't one group.
         let queued_group = |orders| queued(group(orders));
+        assert!(w.apply(7, queued_group(vec![explore.clone()])).is_err());
         assert!(w.check(7, &queued(queued(to([1.0, 1.0])))).is_err());
-        w.apply(7, to([10.0, 30.0])).unwrap();
-        w.apply(7, queued_group(vec![to([30.0, 30.0])])).unwrap();
+        w.apply(7, queued_group(vec![explore, to([30.0, 30.0])]))
+            .unwrap();
         assert_eq!(w.organizations[0].queue, [to([30.0, 30.0])]);
+    }
+
+    #[test]
+    fn a_queued_order_whose_target_is_gone_by_its_turn_is_dropped_alone() {
+        let mut w = battle(&[1, 1], vec![soldier(vec![]), soldier(vec![])], at_war());
+        let to = |at| Command::Move {
+            organization: 0,
+            to: at,
+            facing: None,
+        };
+        let onto = Command::MoveOnto {
+            organization: 0,
+            piece: Piece::Organization(1),
+        };
+        w.apply(1, to([30.0, 10.0])).unwrap();
+        w.apply(1, queued(onto)).unwrap();
+        w.apply(1, queued(to([30.0, 30.0]))).unwrap();
+        w.units[1].died = Some(w.ticks);
+        assert!(reaches(&mut w, [30.0, 10.0]));
+        assert!(reaches(&mut w, [30.0, 30.0]));
+        assert!(w.organizations[0].queue.is_empty());
+    }
+
+    #[test]
+    fn a_destroyed_regiment_takes_none_of_its_queued_orders() {
+        let mut w = world(Pathing::uniform(40, Domain::Land));
+        w.apply(7, to([10.0, 30.0])).unwrap();
+        w.apply(7, queued(to([30.0, 30.0]))).unwrap();
+        for &u in &w.organizations[0].units.clone() {
+            w.units[u].died = Some(w.ticks);
+        }
+        run(&mut w, 2.0);
+        assert_eq!(w.organizations[0].queue, [to([30.0, 30.0])]);
+    }
+
+    #[test]
+    fn a_queued_attack_it_can_no_longer_make_is_carried_out_as_a_move_onto() {
+        let mut w = skirmish();
+        let pursue = Command::Pursue {
+            organization: 0,
+            enemy: Piece::Organization(1),
+            unit: None,
+        };
+        w.apply(1, to([30.0, 10.0])).unwrap();
+        w.apply(1, queued(pursue)).unwrap();
+        // It loses its weapons before the attack's turn comes.
+        w.units[0].fighter = Some(soldier(Vec::new()));
+        run_until(&mut w, 30.0, |w| w.organizations[0].queue.is_empty());
+        let r = &w.organizations[0];
+        assert!(r.queue.is_empty());
+        assert_eq!(r.task.follow, Some(Piece::Organization(1)));
+        assert_eq!(r.order, crate::Order::Move);
     }
 
     #[test]

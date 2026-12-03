@@ -2045,7 +2045,7 @@ mod tests {
 
     use std::f32::consts::{PI, TAU};
 
-    use crate::{NotYours, Piece, Target, World};
+    use crate::{Piece, Target, World};
     use tgdata::CombatEffect;
 
     /// A player 2 pillbox at (10, 24), noticing within 20, whose rifle
@@ -2149,7 +2149,17 @@ mod tests {
         assert_eq!(w.units[0].health, 20.0);
         assert!(w.destroyed(1) && !w.destroyed(0));
         assert_eq!(w.units[0].target, None);
-        assert_eq!(w.order_move(2, 1, [0.0, 0.0], None), Err(NotYours));
+        assert_eq!(
+            w.apply(
+                2,
+                crate::Command::Move {
+                    organization: 1,
+                    to: [0.0, 0.0],
+                    facing: None
+                }
+            ),
+            Err(crate::Refused::NotYours)
+        );
     }
 
     #[test]
@@ -3131,7 +3141,15 @@ mod tests {
         assert_eq!(defender(&w).noticed, [Piece::Organization(1)]);
         assert!(!defender(&w).awake);
         assert_eq!(w.units[1].health, 100.0);
-        w.order_move(2, 0, [30.0, 10.0], None).unwrap();
+        w.apply(
+            2,
+            crate::Command::Move {
+                organization: 0,
+                to: [30.0, 10.0],
+                facing: None,
+            },
+        )
+        .unwrap();
         w.plan_pending();
         // Its zone laid again round it as it moves doesn't bring in what
         // stood in it already.
@@ -3200,7 +3218,15 @@ mod tests {
         let mut w = battleship(|_| true, &[[10.0, 12.0]]);
         w.organizations[0].formations[0].aggressive = true;
         w.organizations[0].control_range = 0.0;
-        w.order_move(2, 0, [10.0, 30.0], None).unwrap();
+        w.apply(
+            2,
+            crate::Command::Move {
+                organization: 0,
+                to: [10.0, 30.0],
+                facing: None,
+            },
+        )
+        .unwrap();
         w.plan_pending();
         run_until(&mut w, 5.0, |w| w.units[0].position[1] > 12.0);
         assert!(w.units[0].position[1] > 12.0);
@@ -3213,7 +3239,14 @@ mod tests {
         // for can't be attacked, by the regiment or its unit alone.
         let mut w = battleship(|_| true, &[[10.0, 20.0]]);
         assert_eq!(
-            w.order_pursue(2, 0, Piece::Organization(1), None),
+            w.apply(
+                2,
+                crate::Command::Pursue {
+                    organization: 0,
+                    enemy: Piece::Organization(1),
+                    unit: None
+                }
+            ),
             Err(crate::Refused::Unable)
         );
         assert!(!w.attack_alone(0, Target::Unit(1)));
@@ -3269,7 +3302,15 @@ mod tests {
         let defender = |w: &World| w.units[0].defender.clone().unwrap();
         assert!(defender(&w).noticed.is_empty());
         // Coming near the second, it notices it, which wakes it.
-        w.order_move(2, 0, [10.0, 40.0], None).unwrap();
+        w.apply(
+            2,
+            crate::Command::Move {
+                organization: 0,
+                to: [10.0, 40.0],
+                facing: None,
+            },
+        )
+        .unwrap();
         w.plan_pending();
         run_until(&mut w, 20.0, |w| !defender(w).noticed.is_empty());
         assert_eq!(defender(&w).noticed, [Piece::Organization(2)]);

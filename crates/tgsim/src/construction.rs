@@ -59,13 +59,11 @@ impl World {
 
     pub(crate) fn order_build(
         &mut self,
-        player: u32,
         organization: usize,
         template: Id,
         at: [f32; 2],
         facing: [f32; 2],
-    ) -> Result<(), Refused> {
-        self.may_build(player, organization, &template)?;
+    ) {
         self.advance(organization, at, Order::Move, None, None);
         let facing = self.build_facing(&template, facing);
         self.organizations[organization].task.build = Some(Build {
@@ -73,7 +71,6 @@ impl World {
             at,
             facing,
         });
-        Ok(())
     }
 
     /// Whether the unit at `u` can use one of its repairs on `t` now, as
@@ -132,17 +129,10 @@ impl World {
         }
     }
 
-    pub(crate) fn order_repair(
-        &mut self,
-        player: u32,
-        organization: usize,
-        piece: Piece,
-    ) -> Result<(), Refused> {
-        self.may_repair(player, organization, piece)?;
+    pub(crate) fn order_repair(&mut self, organization: usize, piece: Piece) {
         let (to, _) = self.near(organization, piece);
         self.advance(organization, to, Order::Move, None, None);
         self.organizations[organization].task.mending = Some(piece);
-        Ok(())
     }
 
     pub(crate) fn may_cancel_construction(

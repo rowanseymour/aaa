@@ -183,7 +183,7 @@ impl World {
             fight: None,
             times_all,
         });
-        let (done, refused) = self.take_up(id, orders);
+        let (done, refused) = self.take_up(id, orders, false);
         // What didn't take its order isn't the group's.
         for r in refused {
             if self.organizations[r].group == Some(id) {
@@ -208,8 +208,14 @@ impl World {
 
     /// Has the group `id` take up `orders` as its order: facing its point,
     /// its places worked out afresh, each regiment sent for its place round
-    /// the point. Returns whether any took it, and those that refused.
-    fn take_up(&mut self, id: u32, orders: Vec<Command>) -> (Result<(), Refused>, Vec<usize>) {
+    /// the point, or only `tried` for one it had queued. Returns whether
+    /// any took it, and those that refused.
+    fn take_up(
+        &mut self,
+        id: u32,
+        orders: Vec<Command>,
+        tried: bool,
+    ) -> (Result<(), Refused>, Vec<usize>) {
         let player = self.group(id).owner;
         let heading_for = self.heading_for(player, &orders);
         let members = self.group(id).organizations.clone();
@@ -234,7 +240,11 @@ impl World {
                 self.set_aim(id, r, aim);
             }
             let given = self.aimed_order(&order, aim);
-            match self.give_order(player, given, true) {
+            let took = match tried {
+                true => self.try_order(player, given, true),
+                false => self.give_order(player, given, true),
+            };
+            match took {
                 Ok(()) => {
                     done = Ok(());
                     taken.push(order);
@@ -256,7 +266,7 @@ impl World {
 
     /// Has the group `id` take up `orders` it had queued.
     pub(crate) fn take_up_queued(&mut self, id: u32, orders: Vec<Command>) -> Result<(), Refused> {
-        self.take_up(id, orders).0
+        self.take_up(id, orders, true).0
     }
 
     pub(crate) fn group(&self, id: u32) -> &Group {
