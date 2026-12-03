@@ -2,7 +2,10 @@
 
 use crate::delivery::spot;
 use crate::summons::rings_round;
-use crate::{Commission, Notice, Work, World, bounding_radius, deploy_point, distance, heading};
+use crate::{
+    Commission, Notice, Work, World, at_angle, bearing, bounding_radius, deploy_point, distance,
+    heading,
+};
 
 /// How far apart the rings round where a regiment or company comes out
 /// are, in world units: the game's search goes out roughly a unit at a
@@ -120,14 +123,8 @@ impl World {
         let (at, facing) = (building.position, building.facing);
         let reach = building.radius() + shape.map_or(0.0, bounding_radius);
         let step = self.rules.recruit_search_step;
-        let along = libm::atan2f(facing[1], facing[0]);
-        let off = |turn: f32| {
-            let angle = along - turn.to_radians();
-            [
-                at[0] + step * libm::cosf(angle),
-                at[1] + step * libm::sinf(angle),
-            ]
-        };
+        let along = bearing(facing);
+        let off = |turn: f32| at_angle(at, along - turn.to_radians(), step);
         let centres = [at, off(0.0), off(120.0), off(240.0)];
         let rings = centres
             .into_iter()

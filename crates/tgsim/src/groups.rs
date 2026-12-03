@@ -5,7 +5,7 @@ use tgmap::Tile;
 use tgmap::pathing::CELL_SIZE;
 
 use crate::{BEAT, on_beat};
-use crate::{Command, Refused, World, distance, within};
+use crate::{Command, Refused, World, distance, onto_map, within};
 use crate::{Piece, Shelled};
 
 /// The least radius of a group's zone, which the regiments taking part in
@@ -382,14 +382,8 @@ impl World {
         let at = [point[0] + dx, point[1] + dy];
         let reach = self.zone_radius(&g.organizations);
         let size = self.pathing.size();
-        let on_map = |[x, y]: [f32; 2]| {
-            [
-                x.clamp(0.0, size.next_down()),
-                y.clamp(0.0, size.next_down()),
-            ]
-        };
         if within(at, point, reach) {
-            return Some(on_map(at));
+            return Some(onto_map(at, size));
         }
         let length = distance(at, point);
         let step = CELL_SIZE / 2.0;
@@ -400,7 +394,7 @@ impl World {
             })
             .find(|&c| within(c, point, reach))
             .unwrap_or(point);
-        Some(on_map(pulled))
+        Some(onto_map(pulled, size))
     }
 
     /// Works out the group `id`'s places afresh, as it faces.
@@ -661,7 +655,7 @@ impl World {
         let centre = self.group_centre(&g.organizations);
         let reach = self.zone_radius(&g.organizations);
         let inside: Vec<(usize, bool)> = (g.organizations.iter())
-            .map(|&r| (r, distance(self.centre(r), centre) <= reach))
+            .map(|&r| (r, within(self.centre(r), centre, reach)))
             .collect();
         for (r, inside) in inside {
             self.organizations[r].taking_part = inside;

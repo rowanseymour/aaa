@@ -371,12 +371,12 @@ pub(crate) fn rings_round(
     step: f32,
     rings: u32,
 ) -> impl Iterator<Item = [f32; 2]> {
-    let start = libm::atan2f(facing[1], facing[0]);
+    let start = crate::bearing(facing);
     (1..=rings).flat_map(move |ring| {
         (0..RING).map(move |i| {
             let angle = start - TAU * i as f32 / RING as f32;
             let r = ring as f32 * step;
-            [at[0] + r * libm::cosf(angle), at[1] + r * libm::sinf(angle)]
+            crate::at_angle(at, angle, r)
         })
     })
 }

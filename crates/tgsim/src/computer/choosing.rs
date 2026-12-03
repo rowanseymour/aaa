@@ -540,7 +540,7 @@ impl<'a> Board<'a> {
             Work::Force { to, attack, .. } => {
                 for (m, r) in organizations(&self.members[g]) {
                     let again = self.planner.served(m) == Some(&goal.key)
-                        && crate::distance(world.destination(r), *to) <= STILL_HEADED;
+                        && crate::within(world.destination(r), *to, STILL_HEADED);
                     if again {
                         continue;
                     }
@@ -560,7 +560,7 @@ impl<'a> Board<'a> {
             Work::Explore { to } => {
                 for (m, r) in organizations(&self.members[g]) {
                     let again = self.planner.served(m) == Some(&goal.key)
-                        && crate::distance(world.destination(r), *to) <= STILL_HEADED * 4.0;
+                        && crate::within(world.destination(r), *to, STILL_HEADED * 4.0);
                     if !again {
                         given.push(Command::Explore {
                             organization: r,
@@ -876,8 +876,7 @@ fn bombard_fit(
         return Fit::default();
     };
     let world = picture.world;
-    let near =
-        (reaches.get(&r)).is_some_and(|&reach| crate::distance(world.centre(r), at) <= reach);
+    let near = (reaches.get(&r)).is_some_and(|&reach| crate::within(world.centre(r), at, reach));
     let serves = near && !planner.fighting.retreating(r) && world.bombards_from_here(r, target);
     if !serves {
         return Fit::default();

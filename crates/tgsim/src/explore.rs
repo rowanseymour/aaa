@@ -223,10 +223,7 @@ impl World {
             let way = self.chance() * TAU;
             let [near, far] = rules.radius;
             let reach = near + self.chance() * (far - near);
-            let at = [
-                here[0] + libm::cosf(way) * reach,
-                here[1] + libm::sinf(way) * reach,
-            ];
+            let at = crate::at_angle(here, way, reach);
             places.push((at, rules.itself_value));
         }
         for _ in 0..rules.around_point {

@@ -477,10 +477,7 @@ fn find_spot(
             for i in 0..points {
                 let a = angle + i as f32 / points as f32 * std::f32::consts::TAU;
                 let radius = k as f32 * step;
-                let at = [
-                    centre[0] + radius * libm::cosf(a),
-                    centre[1] + radius * libm::sinf(a),
-                ];
+                let at = crate::at_angle(centre, a, radius);
                 if world.regions.at(at) == Some(region) && fits(at) {
                     return Some(at);
                 }

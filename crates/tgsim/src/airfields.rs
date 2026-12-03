@@ -6,7 +6,7 @@
 
 use std::f32::consts::FRAC_PI_4;
 
-use tgdata::{AirJob, Id, Shape, Weapon};
+use tgdata::{AirJob, Id, Weapon};
 use tgmap::Tile;
 
 use crate::abilities::Rating;
@@ -14,8 +14,8 @@ use crate::combat::Aimed;
 use crate::delivery::Plunge;
 use crate::targets::User;
 use crate::{
-    Left, Notice, Piece, Refused, Relation, State, TICK, Target, World, ahead, distance, dot,
-    ticks_in,
+    Left, Notice, Piece, Refused, Relation, State, TICK, Target, World, ahead, bounding_radius,
+    distance, dot, rotated, ticks_in, turn_between, within, within_strictly,
 };
 
 /// How far short of its target a plane starts its run in, as a share of
@@ -901,7 +901,7 @@ impl World {
             let (way, raised) = (strip.hangar_way, strip.hangar_height);
             legs.push(ground(strip.taxied(), way, raised, taxi.taxi_speed));
         }
-        if distance(strip.hangar, strip.start) > 1e-4 {
+        if !within(strip.hangar, strip.start, 1e-4) {
             legs.push(ground(
                 strip.start,
                 strip.way,
@@ -1183,10 +1183,7 @@ impl World {
         let done = flown == Some(true);
         let height = self.sorties[s].height;
         let straight = |seconds: f32, height| {
-            let to = [
-                at[0] + facing[0] * speed * seconds,
-                at[1] + facing[1] * speed * seconds,
-            ];
+            let to = ahead(at, facing.map(|f| f * speed), seconds);
             plan(to, Some(facing), height)
         };
         let sortie = &mut self.sorties[s];
@@ -1275,13 +1272,14 @@ impl World {
             .iter()
             .find(|o| o.plane == Some(lead))
             .map_or(speed, |o| o.speed);
-        if distance(at, slot) <= HOLD {
+        if within(at, slot, HOLD) {
             let step = distance(at, slot).min(speed * TICK);
             let way = crate::heading(at, slot).unwrap_or(lead_facing);
-            let held = [
-                at[0] + way[0] * step + lead_facing[0] * lead_speed * TICK,
-                at[1] + way[1] * step + lead_facing[1] * lead_speed * TICK,
-            ];
+            let held = ahead(
+                ahead(at, way, step),
+                lead_facing.map(|f| f * lead_speed),
+                TICK,
+            );
             let held = self.pathing.inside(held);
             let unit = &mut self.units[u];
             (unit.previous, unit.position, unit.facing) = (at, held, lead_facing);
@@ -1361,7 +1359,7 @@ impl World {
         {
             return false;
         }
-        let near = |t: Target| distance(at, self.position(t)) < range;
+        let near = |t: Target| within_strictly(at, self.position(t), range);
         match piece {
             Piece::Building(x) => {
                 let t = Target::Building(x);
@@ -1537,12 +1535,12 @@ impl World {
         };
         let home = sortie.airfield;
         let moved = distance(from, self.base_place(home).0);
-        let reach = match self.fighter(home).map(|f| f.soft) {
-            Some(Shape::Circle { radius }) => radius,
-            Some(Shape::Rect { width, height }) => (width * width + height * height).sqrt() / 2.0,
-            Some(Shape::Point) | None => 0.0,
-        };
-        let close = distance(self.units[u].position, approach.to) <= 2.0 * self.units[u].speed_max;
+        let reach = self.fighter(home).map_or(0.0, |f| bounding_radius(f.soft));
+        let close = within(
+            self.units[u].position,
+            approach.to,
+            2.0 * self.units[u].speed_max,
+        );
         moved > reach || close && moved > 0.0
     }
 
@@ -1732,14 +1730,10 @@ impl World {
     /// flies it on at `speed`.
     fn steer(&mut self, u: usize, want: [f32; 2], most: f32, speed: f32) {
         let unit = &mut self.units[u];
-        let turn = angle(unit.facing, want).clamp(-most, most);
+        let turn = turn_between(unit.facing, want).clamp(-most, most);
         unit.facing = rotated(unit.facing, turn);
         unit.previous = unit.position;
-        let [fx, fy] = unit.facing;
-        let on = [
-            unit.position[0] + fx * speed * TICK,
-            unit.position[1] + fy * speed * TICK,
-        ];
+        let on = ahead(unit.position, unit.facing.map(|f| f * speed), TICK);
         unit.position = self.pathing.inside(on);
         unit.speed = speed;
     }
@@ -1932,18 +1926,6 @@ fn against(w: [f32; 2]) -> [f32; 2] {
     [-w[0], -w[1]]
 }
 
-/// The angle from `from` to `to`, counter-clockwise positive.
-fn angle(from: [f32; 2], to: [f32; 2]) -> f32 {
-    let cross = from[0] * to[1] - from[1] * to[0];
-    libm::atan2f(cross, dot(from, to))
-}
-
-/// `v` turned `by` radians counter-clockwise.
-fn rotated(v: [f32; 2], by: f32) -> [f32; 2] {
-    let (sin, cos) = (libm::sinf(by), libm::cosf(by));
-    [v[0] * cos - v[1] * sin, v[0] * sin + v[1] * cos]
-}
-
 crate::hash::digest!(Berth {
     template,
     health,
@@ -2012,7 +1994,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::testing::*;
     use crate::{Command, Pathing};
-    use tgdata::{AirGroup, Aircraft, Airfield, Landing, Runway};
+    use tgdata::{AirGroup, Aircraft, Airfield, Landing, Runway, Shape};
     use tgmap::Domain;
 
     /// The airfield's index in [`World::buildings`].

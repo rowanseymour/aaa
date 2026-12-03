@@ -310,10 +310,7 @@ impl Weighing<'_> {
                     for _ in 0..location.placement.num_candidates {
                         let angle = self.planner.chance() * std::f32::consts::TAU;
                         let off = self.planner.chance() * location.placement.radius;
-                        let spot = [
-                            here[0] + libm::cosf(angle) * off,
-                            here[1] + libm::sinf(angle) * off,
-                        ];
+                        let spot = crate::at_angle(here, angle, off);
                         let spot = match operation {
                             Some(Operation::Summon(summon)) => world.summon_spot(summon, spot),
                             Some(Operation::Drop(template)) => world.drop_spot(template, spot),
@@ -424,9 +421,8 @@ impl Weighing<'_> {
             Some(t) => vec![t],
             None => {
                 let world = self.world();
-                let reach = area * area;
                 (self.things.iter().copied())
-                    .filter(|&t| crate::squared_distance(world.position(t), at) <= reach)
+                    .filter(|&t| crate::within(world.position(t), at, area))
                     .filter(|&t| {
                         let owner = world.owner(t);
                         let relation = world.sides.relation(player, owner);
