@@ -4,7 +4,6 @@
 
 use tgmap::Zone;
 
-use crate::hash::{Digest, Hasher};
 use crate::{ARRIVAL_REACH, Bombardment, Order, TICK, Target, World, within};
 
 /// A move of its own that a regiment's member was ordered on.
@@ -37,16 +36,7 @@ pub(crate) enum Errand {
     Rejoin,
 }
 
-impl Digest for Errand {
-    fn digest(&self, h: &mut Hasher) {
-        match *self {
-            Errand::Attack(t) => (0u8, t).digest(h),
-            Errand::Fight => 1u8.digest(h),
-            Errand::Bombard(b) => (2u8, b).digest(h),
-            Errand::Rejoin => 3u8.digest(h),
-        }
-    }
-}
+crate::hash::digest_enum!(Errand { Attack(t), Fight, Bombard(b), Rejoin });
 
 impl World {
     /// Sends the unit at `u`, a regiment's member, to `to` on its own, out
@@ -180,8 +170,7 @@ impl World {
     /// Sends the unit at `u` to its place in its regiment's formation.
     fn send_to_place(&mut self, u: usize) {
         let r = self.units[u].organization;
-        let place = self.formation_places(r).into_iter().find(|&(v, _)| v == u);
-        if let Some((_, place)) = place {
+        if let Some(place) = self.formation_place(r, u) {
             let facing = self.organizations[r].facing;
             let exact = false;
             self.take_place(u, place, facing, exact);
@@ -273,8 +262,7 @@ impl World {
             unit.with = None;
             return;
         }
-        let place = self.formation_places(r).into_iter().find(|&(v, _)| v == u);
-        let Some((_, place)) = place else {
+        let Some(place) = self.formation_place(r, u) else {
             self.units[u].halt();
             return;
         };

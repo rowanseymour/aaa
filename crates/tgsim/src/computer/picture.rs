@@ -61,6 +61,8 @@ pub(super) struct Picture<'w> {
     pub owned: Vec<f32>,
     /// Where the side's economy stands.
     pub balance: crate::Balance,
+    /// Which units the side sees, by index into [`World::units`].
+    pub seen_units: Vec<bool>,
     /// Region-to-region travel, worked out as it's asked for, and that over
     /// land alone.
     travel: std::cell::RefCell<HashMap<usize, std::rc::Rc<Vec<f32>>>>,
@@ -103,6 +105,7 @@ impl<'w> Picture<'w> {
             enemy_border: vec![0.0; regions],
             owned: vec![0.0; regions],
             balance: world.balance(player),
+            seen_units: world.sees_units(player),
             travel: Default::default(),
             land: Default::default(),
         };
@@ -207,7 +210,6 @@ impl<'w> Picture<'w> {
     /// what it knows from it.
     fn know(&mut self, memory: &mut Vec<Known>) {
         let world = self.world;
-        let seen_units = world.sees_units(self.player);
         let mut now = Vec::new();
         for r in 0..world.organizations.len() {
             let o = &world.organizations[r];
@@ -217,7 +219,7 @@ impl<'w> Picture<'w> {
             if world.destroyed(r) {
                 continue;
             }
-            if world.survivors(r).any(|u| seen_units[u]) {
+            if world.survivors(r).any(|u| self.seen_units[u]) {
                 now.push(Known {
                     piece: Piece::Organization(r),
                     at: world.centre(r),

@@ -1,0 +1,113 @@
+//! Special operations: carrying out what one does, and where a click
+//! gives it.
+
+use tgdata::{Id, Operation};
+
+use crate::delivery::Cargo;
+use crate::{Piece, Refused, World, ticks_in};
+
+impl World {
+    /// Carries out the special operation `operation` for `player`, aimed
+    /// at `at`, or given on `on` there. What using one takes is left to
+    /// whoever asks.
+    pub fn operate(
+        &mut self,
+        player: u32,
+        operation: &Id,
+        at: [f32; 2],
+        on: Option<Piece>,
+    ) -> Result<(), Refused> {
+        match self.rules.operations.get(operation).cloned() {
+            Some(Operation::Enchant(e)) => self.enchant(player, operation, &e, at, on)?,
+            Some(Operation::Drop(template)) => {
+                let mut dropped = self
+                    .rules
+                    .drops
+                    .get(&template)
+                    .cloned()
+                    .ok_or(Refused::Unable)?;
+                // With no room, all it took is spent and nothing comes.
+                let Some(to) = self.drop_spot(&template, at) else {
+                    self.notices
+                        .push(crate::Notice::SummonFailed { player, template });
+                    return Ok(());
+                };
+                dropped.id = self.take_ids(1);
+                dropped.owner = player;
+                dropped.facing = crate::summons::FACING;
+                if self.rules.airlifts.contains_key(&template) {
+                    self.fly_in(player, Cargo::Building(Box::new(dropped)), to);
+                } else {
+                    // Put down at once, for one nothing flies.
+                    self.set_down(&mut dropped, to, crate::summons::FACING);
+                    let b = self.buildings.len();
+                    self.add_buildings(&[dropped]);
+                    // Its zone waits for its own beat.
+                    self.buildings[b].supply.judged = true;
+                }
+            }
+            Some(Operation::Reveal { seconds }) => {
+                let until = self.ticks + ticks_in(seconds);
+                self.reveals.insert(player, until);
+            }
+            Some(Operation::Strike(strike)) => {
+                let on = on.filter(|&on| self.piece_exists(on));
+                if on.is_some_and(|on| !self.strikes_piece(player, &strike.targets, on)) {
+                    return Err(Refused::Unable);
+                }
+                self.launch_strike(player, operation, &strike, at, on);
+            }
+            Some(Operation::Summon(summon)) => self.summon(player, operation, &summon, at)?,
+            None => return Err(Refused::Unable),
+        }
+        Ok(())
+    }
+
+    /// Where a crate of `template` dropped at `at` is sent: the clear
+    /// spot nearest it with room for the crate, if there's one.
+    pub(crate) fn drop_spot(&self, template: &Id, at: [f32; 2]) -> Option<[f32; 2]> {
+        let dropped = self.rules.drops.get(template)?;
+        let shape = dropped.obstacle.as_ref().map(|o| o.shape);
+        let (facing, blocking) = (crate::summons::FACING, self.blocking());
+        let spots = crate::summons::rings(at, facing, 1.0, crate::summons::RINGS);
+        self.first_clear(spots, facing, shape, &blocking)
+    }
+
+    /// Where a click gives `player`'s faction's `i`th operation, if
+    /// anywhere: on `on`, what's under the cursor, when the operation works
+    /// on it, else at `at` on the ground for one that's aimed at a place.
+    /// A click on something it doesn't work on gives nothing.
+    pub fn operation_aim(
+        &self,
+        player: u32,
+        i: usize,
+        on: Option<Piece>,
+        at: [f32; 2],
+    ) -> Option<[f32; 2]> {
+        let op = self.special_op(player, i)?;
+        match (self.rules.operations.get(&op.id)?, on) {
+            (Operation::Enchant(e), Some(Piece::Organization(r))) => {
+                let fits =
+                    !self.destroyed(r) && self.enchantable(player, e, Piece::Organization(r));
+                fits.then(|| self.leader_position(r))
+            }
+            (Operation::Enchant(e), Some(Piece::Building(b))) => {
+                let fits = self.enchantable(player, e, Piece::Building(b));
+                fits.then(|| self.buildings[b].position)
+            }
+            (Operation::Enchant(e), None) => (e.area > 0.0).then_some(at),
+            (Operation::Strike(s), Some(on)) => {
+                let fits = self.strikes_piece(player, &s.targets, on);
+                fits.then(|| match on {
+                    Piece::Organization(r) => self.leader_position(r),
+                    Piece::Building(b) => self.buildings[b].position,
+                })
+            }
+            (Operation::Strike(_), None) => Some(at),
+            (Operation::Drop(_), None) => Some(at),
+            // Wherever it's clicked, a summon goes to the ground there.
+            (Operation::Summon(_), _) => Some(at),
+            (Operation::Reveal { .. }, _) | (_, Some(_)) => None,
+        }
+    }
+}

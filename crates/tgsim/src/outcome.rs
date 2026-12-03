@@ -37,13 +37,13 @@ impl World {
     /// Has a side win the match, as a map's triggers can; nothing for one
     /// whose outcome is decided.
     pub fn win(&mut self, player: u32) {
-        self.decide(player, true, true);
+        self.decide_spreading(player, true);
     }
 
     /// Has a side lose the match, as a map's triggers can; nothing for one
     /// whose outcome is decided.
     pub fn lose(&mut self, player: u32) {
-        self.decide(player, false, true);
+        self.decide_spreading(player, false);
     }
 
     /// Whether a side has resigned.
@@ -119,7 +119,7 @@ impl World {
         if let Some(fate) = self.fates.get_mut(&player) {
             fate.resigned = true;
         }
-        self.decide(player, false, true);
+        self.decide_spreading(player, false);
     }
 
     /// Has what resigned sides still have go, once a second: each
@@ -280,15 +280,26 @@ impl World {
         (members.count() > 1).then_some(team)
     }
 
-    /// Decides the outcome of a side still playing, telling of it if the
-    /// side stands alone, and if `spreads` settling what it means for the
-    /// rest. An independent side's outcome is nobody else's.
-    fn decide(&mut self, player: u32, won: bool, spreads: bool) {
-        let Some(fate) = self.fates.get_mut(&player) else {
+    /// As [`World::decide`], then settling what it means for the rest. An
+    /// independent side's outcome is nobody else's.
+    fn decide_spreading(&mut self, player: u32, won: bool) {
+        if !self.decide(player, won) || !self.contends(player) {
             return;
+        }
+        match won {
+            true => self.spread_win(player),
+            false => self.spread_loss(player),
+        }
+    }
+
+    /// Decides the outcome of a side still playing, telling of it if the
+    /// side stands alone. Returns whether it was still playing.
+    fn decide(&mut self, player: u32, won: bool) -> bool {
+        let Some(fate) = self.fates.get_mut(&player) else {
+            return false;
         };
         if fate.outcome != Outcome::Playing {
-            return;
+            return false;
         }
         fate.outcome = if won { Outcome::Won } else { Outcome::Lost };
         let resigned = fate.resigned;
@@ -301,11 +312,7 @@ impl World {
                 false => {}
             }
         }
-        match won {
-            _ if !spreads || !self.contends(player) => {}
-            true => self.spread_win(player),
-            false => self.spread_loss(player),
-        }
+        true
     }
 
     /// Ends the match on a side's win: its team wins with it where teams
@@ -318,7 +325,7 @@ impl World {
         }
         for other in self.contenders() {
             let with = team.is_some() && self.team(other) == team;
-            self.decide(other, with, false);
+            self.decide(other, with);
         }
     }
 
@@ -341,12 +348,12 @@ impl World {
             return;
         }
         if let Some(&first) = left.first() {
-            self.decide(first, true, false);
+            self.decide(first, true);
             if let Some(team) = self.shared_team(first) {
                 self.notices.push(Notice::TeamVictorious { team });
             }
             for &mate in &left[1..] {
-                self.decide(mate, true, false);
+                self.decide(mate, true);
             }
         }
         self.over = true;

@@ -2278,7 +2278,7 @@ impl Teller<'_> {
             return Vec::new();
         };
         let mut lines = vec![self.name(&delivery.template)];
-        let dropping = || Some(&sim.organizations[delivery.organization?].template);
+        let dropping = || Some(&sim.organizations[delivery.organization()?].template);
         if let Some(cargo) = delivery.cargo().or_else(dropping) {
             lines.push(self.row("ui_tooltip_item_title_transport_cargo", self.name(cargo)));
         }

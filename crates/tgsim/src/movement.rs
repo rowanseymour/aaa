@@ -1229,6 +1229,19 @@ impl World {
         self.places_at(organization, at, self.regiment_facing(organization))
     }
 
+    /// Where the member `u` has its place, as [`World::formation_places`]
+    /// has it, without working out every other member's.
+    pub(crate) fn formation_place(&self, organization: usize, u: usize) -> Option<[f32; 2]> {
+        let r = &self.organizations[organization];
+        let slot = r.slot_of(u)?;
+        let at = self.regiment_position(organization);
+        match self.unorganized(organization) {
+            true => (r.broken_places.get(slot)).map(|&[dx, dy]| [at[0] + dx, at[1] + dy]),
+            false => (r.offsets().get(slot))
+                .map(|&o| tgmap::from_local(at, self.regiment_facing(organization), o)),
+        }
+    }
+
     /// Where each of an organization's members has its place once it's
     /// where it's sent, facing the way it will there.
     pub(crate) fn destination_places(&self, organization: usize) -> Vec<(usize, [f32; 2])> {

@@ -377,10 +377,10 @@ impl World {
                     self.units[u].closing = None;
                     continue;
                 }
-                let place = self.formation_places(r).into_iter().find(|&(v, _)| v == u);
+                let place = self.formation_place(r, u);
                 let facing = self.regiment_facing(r);
                 match place {
-                    Some((_, place)) => self.take_place(u, place, facing, false),
+                    Some(place) => self.take_place(u, place, facing, false),
                     None => self.units[u].closing = None,
                 }
                 continue;
@@ -865,7 +865,7 @@ mod tests {
         run(&mut w, 0.5);
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
         // Unharmed, so it's still there to come in again.
-        w.units[1].fighter.as_mut().unwrap().health = 1e6;
+        w.units[1].fighter_mut().health = 1e6;
         w.units[1].health = 1e6;
         w
     }
@@ -922,7 +922,7 @@ mod tests {
         run(&mut w, 0.5);
         assert!(w.organizations[0].engaged.is_empty());
         // Armed, the enemy fires on it as it goes.
-        w.units[1].fighter.as_mut().unwrap().weapons = vec![rifle(12.0, 1.0)];
+        w.units[1].fighter_mut().weapons = vec![rifle(12.0, 1.0)];
         engage(&mut w, 1, vec![Piece::Organization(0)]);
         run_until(&mut w, 3.0, |w| !w.organizations[0].engaged.is_empty());
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
@@ -974,7 +974,7 @@ mod tests {
             at_war(),
         );
         w.units[1].health = 1e6;
-        w.units[1].fighter.as_mut().unwrap().health = 1e6;
+        w.units[1].fighter_mut().health = 1e6;
         // Off to the side, out of its control range.
         w.units[2].position = [30.0, 10.0];
         put_organization(&mut w, 2, [30.0, 10.0]);
@@ -1008,7 +1008,7 @@ mod tests {
     #[test]
     fn a_bombard_order_given_mid_fight_leaves_it() {
         let mut w = left_fight();
-        let fighter = w.units[0].fighter.as_mut().unwrap();
+        let fighter = w.units[0].fighter_mut();
         fighter.weapons.push(mortar(30.0));
         let bombard = Command::Bombard {
             organization: 0,
@@ -1125,7 +1125,7 @@ mod tests {
         put_organization(&mut w, 1, [10.0, 16.0]);
         // Its rifle can't hurt tanks, so neither being fired on by one nor
         // its coming near starts anything.
-        w.units[1].fighter.as_mut().unwrap().flags = vec![Id::from("tank")];
+        w.units[1].fighter_mut().flags = vec![Id::from("tank")];
         w.organizations[0].formations[0].aggressive = true;
         run(&mut w, 3.0);
         assert!(w.units[0].health < 100.0);
@@ -1141,7 +1141,7 @@ mod tests {
         );
         // Too near for its rifle...
         fn gun(w: &mut crate::World) -> &mut tgdata::Weapon {
-            &mut w.units[0].fighter.as_mut().unwrap().weapons[0]
+            &mut w.units[0].fighter_mut().weapons[0]
         }
         gun(&mut w).min_range = 12.0;
         run(&mut w, 1.0);
@@ -1149,7 +1149,7 @@ mod tests {
         // ...or behind its turret's arc, facing back.
         gun(&mut w).min_range = 0.0;
         gun(&mut w).aimed_by = Some(0);
-        w.units[0].fighter.as_mut().unwrap().turrets = vec![tgdata::Turret {
+        w.units[0].fighter_mut().turrets = vec![tgdata::Turret {
             turn_rate: 1.0,
             sweep: 90f32.to_radians(),
             start: std::f32::consts::PI,
@@ -1158,7 +1158,7 @@ mod tests {
         }];
         run(&mut w, 1.0);
         assert!(w.organizations[0].engaged.is_empty());
-        w.units[0].fighter.as_mut().unwrap().turrets[0].start = 0.0;
+        w.units[0].fighter_mut().turrets[0].start = 0.0;
         run(&mut w, 1.0);
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
     }
@@ -1451,7 +1451,7 @@ mod tests {
         let mut w = skirmish();
         w.units[1].fighter = Some(soldier(Vec::new()));
         // Its rifle can't bear on it this near, so it never draws it in.
-        w.units[0].fighter.as_mut().unwrap().weapons[0].min_range = 25.0;
+        w.units[0].fighter_mut().weapons[0].min_range = 25.0;
         w.apply(1, pursue(0, 1)).unwrap();
         // Within 0.6 of its control range of 18, by its own position
         // trailing its man, from 19.4 after 5.4s, with him at 20.6.
@@ -1466,7 +1466,7 @@ mod tests {
     fn organizations_attack_buildings_measured_to_their_centre() {
         let mut w = siege(&[building(20, 2, [10.0, 30.0])]);
         // Its rifle can't bear on it this near, so it never draws it in.
-        w.units[0].fighter.as_mut().unwrap().weapons[0].min_range = 25.0;
+        w.units[0].fighter_mut().weapons[0].min_range = 25.0;
         let attack = Command::Pursue {
             organization: 0,
             enemy: Piece::Building(0),
@@ -1691,7 +1691,7 @@ mod tests {
     fn organizations_attack_only_what_a_weapon_of_theirs_is_for() {
         let mut w = skirmish();
         // Its rifle isn't for tanks, wherever they stand.
-        w.units[1].fighter.as_mut().unwrap().flags = vec![Id::from("tank")];
+        w.units[1].fighter_mut().flags = vec![Id::from("tank")];
         assert_eq!(
             w.order_pursue(1, 0, Piece::Organization(1), None),
             Err(Refused::Unable)
@@ -1738,17 +1738,14 @@ mod tests {
         let back = w.units[0].clone();
         w.units.push(back);
         w.organizations[0].units.push(2);
-        let gun = &mut w.units[0].fighter.as_mut().unwrap().weapons[0];
+        let gun = &mut w.units[0].fighter_mut().weapons[0];
         gun.targets.required.push(Id::from("vehicle"));
         w.units[0].position = [10.0, 19.0];
         w.units[0].take(vec![[10.0, 30.0]], false);
         let ran_into =
             |w: &mut crate::World| w.meetings(&[]).contains(&(0, Piece::Organization(1)));
         assert!(!ran_into(&mut w));
-        w.units[0].fighter.as_mut().unwrap().weapons[0]
-            .targets
-            .required
-            .pop();
+        w.units[0].fighter_mut().weapons[0].targets.required.pop();
         assert!(ran_into(&mut w));
     }
 

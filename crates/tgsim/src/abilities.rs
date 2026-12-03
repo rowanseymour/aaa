@@ -878,7 +878,7 @@ mod tests {
         );
         let man = Target::Unit(1);
         fn gun(w: &mut crate::World) -> &mut Weapon {
-            &mut w.units[0].fighter.as_mut().unwrap().weapons[0]
+            &mut w.units[0].fighter_mut().weapons[0]
         }
         assert!(w.choose(0, &w.ranges(0), man, &mut 0).is_some());
         gun(&mut w).choice.requires = vec![Id::from("tech_napalm")];
@@ -941,12 +941,12 @@ mod tests {
         let man = Target::Unit(1);
         assert_eq!(w.choose(0, &w.ranges(0), man, &mut 0).unwrap().weapon, 1);
         // A higher priority wins even where it scores the same.
-        let gun = &mut w.units[0].fighter.as_mut().unwrap().weapons[0];
+        let gun = &mut w.units[0].fighter_mut().weapons[0];
         gun.choice = choice(1.0, [1.0, 0.0, 1.0], [0.0; 3]);
         assert_eq!(w.choose(0, &w.ranges(0), man, &mut 0).unwrap().weapon, 0);
         // Of those to go after it with, the longer range.
         w.units[1].position = [10.0, 26.0];
-        let gun = &mut w.units[0].fighter.as_mut().unwrap().weapons[0];
+        let gun = &mut w.units[0].fighter_mut().weapons[0];
         gun.choice = choice(0.0, [1.0; 3], [0.0; 3]);
         let best = w.choose(0, &w.ranges(0), man, &mut 0).unwrap();
         assert_eq!((best.weapon, best.rating), (0, Rating::MoveIntoRange));
@@ -1012,7 +1012,7 @@ mod tests {
         engage(&mut w, 0, vec![Piece::Organization(1)]);
         assert!(w.decide_attack(0, &mut 0).is_none());
         // It counts once its soft shape reaches within the 34.
-        w.units[1].fighter.as_mut().unwrap().soft = tgdata::Shape::Circle { radius: 4.0 };
+        w.units[1].fighter_mut().soft = tgdata::Shape::Circle { radius: 4.0 };
         let decided = w.decide_attack(0, &mut 0).map(|(t, _)| t);
         assert_eq!(decided, Some(Target::Unit(1)));
     }
@@ -1498,7 +1498,7 @@ mod tests {
             ..rifle(40.0, 10.0)
         };
         let mut w = lone_against_regiment(grenade);
-        let fighter = w.units[0].fighter.as_mut().unwrap();
+        let fighter = w.units[0].fighter_mut();
         fighter.turrets = vec![tgdata::Turret {
             turn_rate: 90f32.to_radians(),
             sweep: std::f32::consts::TAU,
@@ -1546,7 +1546,7 @@ mod tests {
     fn a_regiment_wiped_out_as_the_turret_turns_is_shot_where_it_stood_as_the_use_started() {
         let fire = |area: f32| {
             let mut w = turning_on_regiment();
-            w.units[0].fighter.as_mut().unwrap().weapons[0].area = area;
+            w.units[0].fighter_mut().weapons[0].area = area;
             let started = w.units[0].using.unwrap().at;
             run(&mut w, 0.5);
             shift_regiment(&mut w, [30.0, 30.0], [10.0, 40.0]);
@@ -1611,7 +1611,7 @@ mod tests {
     #[test]
     fn a_regiment_moving_out_of_reach_as_the_turret_turns_leaves_the_ability_charged() {
         let mut w = turning_on_regiment();
-        w.units[0].fighter.as_mut().unwrap().weapons[0].choice.lasts = 1.0;
+        w.units[0].fighter_mut().weapons[0].choice.lasts = 1.0;
         run(&mut w, 0.5);
         shift_regiment(&mut w, [10.0, 60.0], [16.0, 60.0]);
         run_until(&mut w, 3.0, |w| w.units[0].using.is_none());
@@ -1745,7 +1745,7 @@ mod tests {
     #[test]
     fn lone_units_that_can_bombard_shell_what_theyre_ordered_to_attack() {
         let mut w = lone_rifleman(vec![soldier(Vec::new())]);
-        let fighter = w.units[0].fighter.as_mut().unwrap();
+        let fighter = w.units[0].fighter_mut();
         fighter.weapons.push(crate::testing::mortar(30.0));
         w.apply(1, pursue(0, 1)).unwrap();
         assert!(w.organizations[0].task.bombard.is_some());
@@ -1755,7 +1755,7 @@ mod tests {
     #[test]
     fn lone_units_that_can_bombard_shell_the_very_unit_theyre_ordered_to_attack() {
         let mut w = lone_rifleman(vec![soldier(Vec::new())]);
-        let fighter = w.units[0].fighter.as_mut().unwrap();
+        let fighter = w.units[0].fighter_mut();
         fighter.weapons.push(crate::testing::mortar(30.0));
         let attack = crate::Command::Pursue {
             organization: 0,
@@ -1773,7 +1773,7 @@ mod tests {
     #[test]
     fn lone_units_drawn_off_their_shelling_stand_once_the_fight_is_over() {
         let mut w = lone_rifleman(vec![soldier(Vec::new())]);
-        let fighter = w.units[0].fighter.as_mut().unwrap();
+        let fighter = w.units[0].fighter_mut();
         fighter.weapons.push(crate::testing::mortar(40.0));
         let bombard = crate::Command::Bombard {
             organization: 0,

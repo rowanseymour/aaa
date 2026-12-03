@@ -48,8 +48,8 @@ fn performing_skirmish() -> World {
     let mut w = skirmish();
     w.units[1].position = [10.0, 32.0];
     w.units[1].fighter = Some(soldier(Vec::new()));
-    w.units[0].fighter.as_mut().unwrap().performer = true;
-    let rifle = &mut w.units[0].fighter.as_mut().unwrap().weapons[0];
+    w.units[0].fighter_mut().performer = true;
+    let rifle = &mut w.units[0].fighter_mut().weapons[0];
     (rifle.definition, rifle.performed, rifle.range) = (Some(Id::from("Rifle")), true, 25.0);
     w
 }
@@ -187,7 +187,7 @@ fn a_units_range_bonuses_reach_what_its_told_to_fire_on() {
     // 30 off, beyond the rifle's bare 25 but not the 35 it bombards to.
     let mut w = performing_skirmish();
     w.units[1].position = [10.0, 40.0];
-    w.units[0].fighter.as_mut().unwrap().weapons[0].bombard = true;
+    w.units[0].fighter_mut().weapons[0].bombard = true;
     let longer = tgdata::CombatEffect {
         bombard_range: 10.0,
         ..Default::default()
@@ -226,7 +226,7 @@ fn a_unit_is_stopped_whatever_it_is_told_to_use_on_whatever() {
     let to = [30.0, 10.0];
     let stopped = |ability: &str, target: u32, performer: bool| {
         let mut w = performing_skirmish();
-        w.units[0].fighter.as_mut().unwrap().performer = performer;
+        w.units[0].fighter_mut().performer = performer;
         move_to(&mut w, 1, 0, to);
         run(&mut w, 1.0);
         tell(&mut w, 2, ability, target);
@@ -272,7 +272,7 @@ fn what_is_outside_any_regiment_is_held_to_no_experience_limits() {
         if alone {
             w.organizations[0].template = w.units[0].template.clone();
         }
-        let rifle = &mut w.units[0].fighter.as_mut().unwrap().weapons[0];
+        let rifle = &mut w.units[0].fighter_mut().weapons[0];
         rifle.choice.levels = [Some(1), None];
         tell(&mut w, 2, "Rifle", 4);
         run(&mut w, 1.0);
@@ -322,7 +322,7 @@ fn a_use_is_refused_on_what_is_immune_to_it_or_lacking_what_it_requires() {
 #[test]
 fn a_told_unit_turns_its_turret_to_the_target_before_the_shot() {
     let mut w = performing_skirmish();
-    let fighter = w.units[0].fighter.as_mut().unwrap();
+    let fighter = w.units[0].fighter_mut();
     fighter.weapons[0].aimed_by = Some(0);
     // Facing behind, 2 seconds from the target.
     fighter.turrets = vec![Turret {
@@ -346,7 +346,7 @@ fn a_told_unit_decides_nothing_else_while_its_turret_turns() {
     // An armed enemy in its reach, which it would take on by itself.
     w.units[1].position = [10.0, 20.0];
     w.units[1].fighter = Some(soldier(vec![rifle(12.0, 1.0)]));
-    let fighter = w.units[0].fighter.as_mut().unwrap();
+    let fighter = w.units[0].fighter_mut();
     fighter.weapons[0].aimed_by = Some(0);
     fighter.turrets = vec![Turret {
         turn_rate: 90f32.to_radians(),
@@ -465,7 +465,7 @@ fn a_told_use_and_a_units_defending_weapon_on_its_turret_both_turn_it() {
         recharge: 100.0,
         ..rifle(30.0, 1.0)
     };
-    let fighter = w.units[0].fighter.as_mut().unwrap();
+    let fighter = w.units[0].fighter_mut();
     fighter.weapons.push(gun);
     fighter.notice = Some(30.0);
     w.units[0].fired_ago.push(f32::INFINITY);
@@ -493,9 +493,9 @@ fn a_plane_pays_for_what_its_told_to_use_from_its_sortie() {
     w.apply(1, attack).unwrap();
     w.tick();
     let u = w.sorties[0].plane.expect("off");
-    let bomb = &mut w.units[u].fighter.as_mut().unwrap().weapons[0];
+    let bomb = &mut w.units[u].fighter_mut().weapons[0];
     (bomb.definition, bomb.performed) = (Some(Id::from("Bomb")), true);
-    w.units[u].fighter.as_mut().unwrap().performer = true;
+    w.units[u].fighter_mut().performer = true;
     let (plane, house) = (w.units[u].id, w.buildings[2].id);
     let whole = w.buildings[2].health;
     let told = |w: &mut World, mana: f32| {
@@ -523,9 +523,9 @@ fn a_plane_told_to_use_an_ability_hangs_where_it_is_facing_the_target() {
     w.apply(1, attack).unwrap();
     run_until(&mut w, 20.0, |w| w.sorties[0].stage == crate::Stage::Out);
     let u = w.sorties[0].plane.expect("off");
-    let bomb = &mut w.units[u].fighter.as_mut().unwrap().weapons[0];
+    let bomb = &mut w.units[u].fighter_mut().weapons[0];
     (bomb.definition, bomb.performed, bomb.range) = (Some(Id::from("Bomb")), true, 200.0);
-    w.units[u].fighter.as_mut().unwrap().performer = true;
+    w.units[u].fighter_mut().performer = true;
     w.sorties[0].mana = 100.0;
     let (plane, house) = (w.units[u].id, w.buildings[2].id);
     tell(&mut w, plane, "Bomb", house);
@@ -559,9 +559,9 @@ fn a_held_plane_fires_only_what_its_told_to_not_its_sorties_attacks() {
     w.apply(1, attack).unwrap();
     run_until(&mut w, 20.0, |w| w.sorties[0].stage == crate::Stage::Out);
     let u = w.sorties[0].plane.expect("off");
-    let bomb = &mut w.units[u].fighter.as_mut().unwrap().weapons[0];
+    let bomb = &mut w.units[u].fighter_mut().weapons[0];
     (bomb.definition, bomb.performed, bomb.range) = (Some(Id::from("Bomb")), true, 200.0);
-    w.units[u].fighter.as_mut().unwrap().performer = true;
+    w.units[u].fighter_mut().performer = true;
     (w.sorties[0].mana, w.buildings[2].health) = (100.0, 1000.0);
     let (plane, house) = (w.units[u].id, w.buildings[2].id);
     tell(&mut w, plane, "Bomb", house);
@@ -581,7 +581,7 @@ fn a_held_plane_fires_only_what_its_told_to_not_its_sorties_attacks() {
 #[test]
 fn a_units_stop_drops_its_use_under_way_whether_or_not_its_told_one_is_taken() {
     let mut w = performing_skirmish();
-    w.units[0].fighter.as_mut().unwrap().weapons[0].choice.lasts = 5.0;
+    w.units[0].fighter_mut().weapons[0].choice.lasts = 5.0;
     tell(&mut w, 2, "Rifle", 4);
     w.tick();
     assert!(w.units[0].used_till > w.ticks);
@@ -612,7 +612,7 @@ fn a_buildings_use_goes_on_past_a_refused_one_and_gives_way_to_a_taken_one() {
 /// seconds' turning from the target.
 fn turreted_skirmish() -> World {
     let mut w = performing_skirmish();
-    let fighter = w.units[0].fighter.as_mut().unwrap();
+    let fighter = w.units[0].fighter_mut();
     fighter.weapons[0].aimed_by = Some(0);
     fighter.turrets = vec![Turret {
         turn_rate: 90f32.to_radians(),

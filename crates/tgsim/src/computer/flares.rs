@@ -118,10 +118,18 @@ pub(super) struct Own {
 pub(super) struct Watch {
     /// The tick it last looked, once it has.
     looked: Option<u64>,
-    /// Each building's owner, whether it was a site, and whether it stood.
-    buildings: Vec<(u32, bool, bool)>,
+    buildings: Vec<BuildingSeen>,
     /// Whether each organization was still in the match.
     organizations: Vec<bool>,
+}
+
+/// What a computer player last saw of a building.
+#[derive(Debug, Clone, Copy)]
+struct BuildingSeen {
+    owner: u32,
+    /// Whether it was a site still going up.
+    site: bool,
+    stood: bool,
 }
 
 impl Watch {
@@ -144,7 +152,7 @@ impl Watch {
         let mut out = Vec::new();
         if let Some(looked) = self.looked {
             for (b, building) in world.buildings.iter().enumerate() {
-                let Some(&(owner, site, stood)) = self.buildings.get(b) else {
+                let Some(&BuildingSeen { owner, site, stood }) = self.buildings.get(b) else {
                     continue;
                 };
                 let piece = Piece::Building(b);
@@ -226,7 +234,11 @@ impl Watch {
         }
         self.looked = Some(now);
         self.buildings = (world.buildings.iter())
-            .map(|b| (b.owner, b.constructing, b.state == State::Standing))
+            .map(|b| BuildingSeen {
+                owner: b.owner,
+                site: b.constructing,
+                stood: b.state == State::Standing,
+            })
             .collect();
         self.organizations = (0..world.organizations.len())
             .map(|r| !world.destroyed(r))

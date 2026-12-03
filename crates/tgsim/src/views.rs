@@ -46,18 +46,8 @@ pub enum Pace {
     RealTime,
 }
 
-/// Only ever holds what triggers gave, whose debug form is exact.
-impl crate::hash::Digest for View {
-    fn digest(&self, h: &mut crate::hash::Hasher) {
-        format!("{self:?}").digest(h);
-    }
-}
-
-impl crate::hash::Digest for Pace {
-    fn digest(&self, h: &mut crate::hash::Hasher) {
-        format!("{self:?}").digest(h);
-    }
-}
+crate::hash::digest_enum!(View { Camera(id), Default(at) });
+crate::hash::digest_fieldless!(Pace);
 
 impl World {
     /// Has a side's view move, saying whether the side and camera name

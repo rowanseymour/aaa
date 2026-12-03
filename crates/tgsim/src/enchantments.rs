@@ -373,7 +373,7 @@ mod tests {
     #[test]
     fn enchantments_pass_over_what_isnt_targetable() {
         let mut w = enchanted();
-        w.units[1].fighter.as_mut().unwrap().targetable = false;
+        w.units[1].fighter_mut().targetable = false;
         w.operate(1, &Id::from("courage"), [10.0, 12.0], None)
             .unwrap();
         assert!(holds(&w, 0, "courage") && !holds(&w, 1, "courage"));
@@ -489,7 +489,7 @@ mod tests {
     fn on_a_mixed_regiment_only_the_members_it_works_on_count() {
         let mut w = enchanted();
         // The second soldier is a tank in the first's regiment.
-        w.units[1].fighter.as_mut().unwrap().flags = vec![Id::from("tank")];
+        w.units[1].fighter_mut().flags = vec![Id::from("tank")];
         w.units[1].organization = 0;
         w.organizations[0].units.push(1);
         w.organizations[1].units.clear();

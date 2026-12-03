@@ -226,26 +226,33 @@ impl World {
     /// Whether `player` sees the building at `b`: its own and its allies'
     /// always, others' while any ground under it is seen.
     pub fn sees_building(&self, player: u32, b: usize) -> bool {
+        self.sees_building_with(&self.sharing_sight(player), b)
+    }
+
+    /// As [`World::sees_building`], for the side sharing sight with
+    /// `allies`.
+    fn sees_building_with(&self, allies: &[u32], b: usize) -> bool {
         let building = &self.buildings[b];
-        if self.fog.setting == FogSetting::None
-            || self.sharing_sight(player).contains(&building.owner)
-        {
+        if self.fog.setting == FogSetting::None || allies.contains(&building.owner) {
             return true;
         }
-        self.building_seen(player, b) == Seen::Visible
+        self.building_seen_with(allies, b) == Seen::Visible
     }
 
     /// How the best-seen tile under the building at `b` stands for
     /// `player`.
     pub fn building_seen(&self, player: u32, b: usize) -> Seen {
+        self.building_seen_with(&self.sharing_sight(player), b)
+    }
+
+    fn building_seen_with(&self, allies: &[u32], b: usize) -> Seen {
         let building = &self.buildings[b];
-        let allies = self.sharing_sight(player);
         let tiles: Vec<Tile> = match &building.obstacle {
             Some(o) => o.footprint().collect(),
             None => vec![Tile::at(building.position)],
         };
         let seen = tiles.into_iter().filter_map(|t| t.index(self.fog.side));
-        seen.map(|i| self.fog.seen_by(&allies, i))
+        seen.map(|i| self.fog.seen_by(allies, i))
             .max()
             .unwrap_or(Seen::Unexplored)
     }
@@ -343,15 +350,18 @@ impl World {
     /// Has each side that sees a building take a picture of it standing,
     /// or drop the one it had of it gone or dead.
     fn keep_pictures(&mut self) {
-        let players: Vec<u32> = self.sides.players.iter().map(|p| p.id).collect();
+        let players: Vec<(u32, Vec<u32>)> = (self.sides.players.iter())
+            .map(|p| (p.id, self.sharing_sight(p.id)))
+            .collect();
         for b in 0..self.buildings.len() {
             let building = &self.buildings[b];
             let standing = matches!(building.state, State::Standing | State::Disabled);
             if !standing && building.pictured.is_empty() {
                 continue;
             }
-            let seeing: Vec<u32> = (players.iter().copied())
-                .filter(|&p| self.sees_building(p, b))
+            let seeing: Vec<u32> = (players.iter())
+                .filter(|(_, allies)| self.sees_building_with(allies, b))
+                .map(|&(p, _)| p)
                 .collect();
             let pictured = &mut self.buildings[b].pictured;
             for p in seeing {

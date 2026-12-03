@@ -102,9 +102,9 @@ pub fn show(
     };
     let done = |d: &tgsim::Delivery| {
         (d.left.is_some() || d.down.is_some())
-            && d.organization
+            && d.organization()
                 .is_none_or(|r| !sim.0.organizations[r].arriving)
-            && d.building
+            && d.building()
                 .is_none_or(|b| sim.0.buildings[b].descent.is_none())
     };
     for (d, delivery) in sim.0.deliveries.iter().enumerate().skip(flights.over) {
@@ -131,7 +131,7 @@ pub fn show(
                 place(e, over, turned, seen(delivery.owner, at), 1.0);
             }
         }
-        if let Some(b) = delivery.building {
+        if let Some(b) = delivery.building() {
             let building = &sim.0.buildings[b];
             // Destroyed or not, it comes down.
             let Some(descent) = building.descent else {
@@ -155,7 +155,7 @@ pub fn show(
                 place(e, over, turned, seen(delivery.owner, at), 1.0);
             }
         }
-        let Some(r) = delivery.organization else {
+        let Some(r) = delivery.organization() else {
             continue;
         };
         for &u in &sim.0.organizations[r].units {
@@ -316,7 +316,7 @@ pub(crate) fn height_aloft(
         return Some(cruising_height(ground, d));
     }
     let descent = unit.descent?;
-    let dropped = |d: &&tgsim::Delivery| d.organization == Some(unit.organization);
+    let dropped = |d: &&tgsim::Delivery| d.organization() == Some(unit.organization);
     let delivery = sim.deliveries.iter().find(dropped)?;
     let base = ground.stand_at(Footing::Ground, delivery.target);
     Some(falling_height(ground, &descent, base, t))

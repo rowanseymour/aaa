@@ -570,7 +570,7 @@ pub(crate) fn told(
         } if ours(player) => {
             let delivery = &sim.deliveries[delivery];
             let dropped = delivery
-                .organization
+                .organization()
                 .map(|r| &sim.organizations[r].template);
             let name = delivery.cargo().or(dropped).map(|t| look.name(t.as_str()));
             let place = Place {
