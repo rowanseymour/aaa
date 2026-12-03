@@ -1287,3 +1287,57 @@ fn it_knows_only_enemy_buildings_its_side_has_seen() {
     assert!(!w.sees_building(1, 0));
     assert!(known(&w, &mut memory));
 }
+
+/// Player 1's rifleman and player 2's, both in the left half, as player
+/// 1's computer player pictures the match.
+fn pictured(change: impl Fn(&mut World)) -> (Vec<f32>, Vec<f32>, Vec<f32>, Vec<f32>) {
+    let rifle = || testing::soldier(vec![testing::rifle(12.0, 10.0)]);
+    let mut w = testing::battle(&[1, 2], vec![rifle(), rifle()], testing::at_war());
+    rated_halves(&mut w);
+    change(&mut w);
+    let p = super::picture::Picture::new(&w, 1, &mut Vec::new());
+    (p.friendly, p.enemy, p.friendly_static, p.enemy_static)
+}
+
+#[test]
+fn things_switched_off_still_count_towards_their_sides_strength() {
+    let (friendly, enemy, ..) = pictured(|_| {});
+    assert!(friendly[0] > 0.0 && enemy[0] > 0.0);
+    let off = pictured(|w| {
+        let ids = [w.organizations[0].id, w.organizations[1].id];
+        w.triggers.computer.off_for_things.extend(ids);
+        w.triggers.computer.off_for_sides.insert(2);
+    });
+    assert_eq!((off.0, off.1), (friendly, enemy));
+}
+
+#[test]
+fn a_regiment_with_a_member_that_cant_move_counts_as_static_strength() {
+    let (friendly, _, friendly_static, _) = pictured(|w| w.units[0].speed_max = 0.0);
+    assert_eq!(friendly[0], 0.0);
+    assert!(friendly_static[0] > 0.0);
+    let (_, enemy, _, enemy_static) = pictured(|w| w.units[1].speed_max = 0.0);
+    assert_eq!(enemy[0], 0.0);
+    assert!(enemy_static[0] > 0.0);
+}
+
+#[test]
+fn an_enemy_regiment_that_cant_move_blocks_the_way_as_a_building_does() {
+    let blocks = |fixed: bool| {
+        let rifle = || testing::soldier(vec![testing::rifle(12.0, 10.0)]);
+        let mut w = testing::battle(&[1, 2], vec![rifle(), rifle()], testing::at_war());
+        rated_halves(&mut w);
+        if fixed {
+            w.units[1].speed_max = 0.0;
+        }
+        let mut memory = vec![super::picture::Known {
+            piece: crate::Piece::Organization(1),
+            at: w.centre(1),
+            seen: false,
+        }];
+        let picture = super::picture::Picture::new(&w, 1, &mut memory);
+        super::route::blocking(&picture)[0]
+    };
+    assert!(!blocks(false));
+    assert!(blocks(true));
+}

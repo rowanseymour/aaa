@@ -75,11 +75,7 @@ impl<'w> Picture<'w> {
     /// before, which this brings up to date.
     pub fn new(world: &'w World, player: u32, memory: &mut Vec<Known>) -> Picture<'w> {
         let organizations: Vec<usize> = (0..world.organizations.len())
-            .filter(|&r| {
-                world.organizations[r].owner == player
-                    && fielded(world, r)
-                    && world.computer_may_order(r)
-            })
+            .filter(|&r| ours(world, player, r))
             .collect();
         let buildings: Vec<usize> = (0..world.buildings.len())
             .filter(|&b| {
@@ -123,18 +119,23 @@ impl<'w> Picture<'w> {
     fn weigh(&mut self) {
         let world = self.world;
         for r in 0..world.organizations.len() {
-            if !fielded(world, r) {
+            if !counted(world, r) {
                 continue;
             }
             let o = &world.organizations[r];
             let (friend, enemy) = (self.friend_of(o.owner), self.enemy_of(o.owner));
-            let value = world.full_value(r);
+            let value = combat_value(world, Piece::Organization(r));
             let region = self.region_of(r);
             let (Some(region), true, true) = (region, friend || enemy, value > 0.0) else {
                 continue;
             };
-            let reach = o.speed.min(SPEED_CAP) * INFLUENCE_SECONDS;
             let travel = self.land_travel(region);
+            if fixed(world, r) {
+                let owner = o.owner;
+                self.spread_static(owner, &travel, value, o.control_range);
+                continue;
+            }
+            let reach = o.speed.min(SPEED_CAP) * INFLUENCE_SECONDS;
             let into = if friend {
                 &mut self.friendly
             } else {
@@ -150,43 +151,36 @@ impl<'w> Picture<'w> {
             if !building.standing() {
                 continue;
             }
-            let (friend, enemy) = (
-                self.friend_of(building.owner),
-                self.enemy_of(building.owner),
-            );
-            let value = world.target_value(Target::Building(b));
+            let owner = building.owner;
+            let value = combat_value(world, Piece::Building(b));
             let region = world.regions.at(building.position);
-            let (Some(region), true, true) = (region, friend || enemy, value > 0.0) else {
+            let sided = self.friend_of(owner) || self.enemy_of(owner);
+            let (Some(region), true, true) = (region, sided, value > 0.0) else {
                 continue;
             };
             let range = (world.rules.guard_zones.get(&building.template))
                 .copied()
                 .unwrap_or(0.0);
             let travel = self.land_travel(region);
-            let into = if friend {
-                &mut self.friendly_static
-            } else {
-                &mut self.enemy_static
-            };
-            spread(into, &travel, value, range, range * BUILDING_FUDGE);
-            if building.owner == self.player {
-                spread(
-                    &mut self.owned,
-                    &travel,
-                    value,
-                    range,
-                    range * BUILDING_FUDGE,
-                );
-            }
-            if enemy {
-                spread(
-                    &mut self.enemy_border,
-                    &travel,
-                    value,
-                    BORDER_REACH,
-                    BORDER_REACH,
-                );
-            }
+            self.spread_static(owner, &travel, value, range);
+        }
+    }
+
+    /// Spreads `value` of static strength, of `owner`'s, reaching `range`
+    /// out over regions as far as `travel` has them.
+    fn spread_static(&mut self, owner: u32, travel: &[f32], value: f32, range: f32) {
+        let weighed = range * BUILDING_FUDGE;
+        let into = match self.friend_of(owner) {
+            true => &mut self.friendly_static,
+            false => &mut self.enemy_static,
+        };
+        spread(into, travel, value, range, weighed);
+        if owner == self.player {
+            spread(&mut self.owned, travel, value, range, weighed);
+        }
+        if self.enemy_of(owner) {
+            let border = &mut self.enemy_border;
+            spread(border, travel, value, BORDER_REACH, BORDER_REACH);
         }
     }
 
@@ -208,7 +202,7 @@ impl<'w> Picture<'w> {
         let world = self.world;
         let mut now = Vec::new();
         for r in 0..world.organizations.len() {
-            if !fielded(world, r) || !self.enemy_of(world.organizations[r].owner) {
+            if !counted(world, r) || !self.enemy_of(world.organizations[r].owner) {
                 continue;
             }
             if self.sees(r) {
@@ -375,16 +369,24 @@ pub(super) fn morale_share(world: &World, r: usize) -> f32 {
     (world.morale_share(Thing::Organization(r))).unwrap_or(1.0)
 }
 
-/// Whether the organization at `r` is on the map: arrived and not
-/// destroyed.
-pub(super) fn present(world: &World, r: usize) -> bool {
+/// Whether the organization at `r` counts in its own right, towards its
+/// side's strength and as a thing to fight: on the map, arrived and not
+/// destroyed, whether or not computer control is on for it. One unpacked
+/// counts as its building does, the building now its member.
+pub(super) fn counted(world: &World, r: usize) -> bool {
     !world.organizations[r].arriving && !world.destroyed(r)
 }
 
-/// Whether the organization at `r` is on the map as itself, not unpacked
-/// into a building: what a side's strength is reckoned from.
-pub(super) fn fielded(world: &World, r: usize) -> bool {
-    present(world, r) && world.organizations[r].unpacked_into.is_none()
+/// Whether `player`'s computer player has the organization at `r` to
+/// give goals and orders to.
+pub(super) fn ours(world: &World, player: u32, r: usize) -> bool {
+    world.organizations[r].owner == player && counted(world, r) && world.computer_may_order(r)
+}
+
+/// Whether the organization at `r` stands as a building does: one of its
+/// members can't move, or it's unpacking.
+pub(super) fn fixed(world: &World, r: usize) -> bool {
+    world.unpacking(r) || world.survivors(r).any(|u| world.units[u].speed_max <= 0.0)
 }
 
 /// A thing's combat value as a computer player weighs it: an
