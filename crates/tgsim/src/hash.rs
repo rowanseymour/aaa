@@ -57,6 +57,30 @@ macro_rules! digest {
 }
 pub(crate) use digest;
 
+/// Has an enum go into the hash as its variant's place in the list given,
+/// then that variant's fields in order. Every variant is listed, with its
+/// fields named.
+macro_rules! digest_enum {
+    ($ty:ty { $($variant:ident $(( $($field:ident),* ))? $({ $($named:ident),* })?),* $(,)? }) => {
+        impl $crate::hash::Digest for $ty {
+            #[allow(unused_assignments)]
+            fn digest(&self, h: &mut $crate::hash::Hasher) {
+                let mut tag = 0u8;
+                $(
+                    if let Self::$variant $(( $($field),* ))? $({ $($named),* })? = self {
+                        $crate::hash::Digest::digest(&tag, h);
+                        $($($crate::hash::Digest::digest($field, h);)*)?
+                        $($($crate::hash::Digest::digest($named, h);)*)?
+                        return;
+                    }
+                    tag += 1;
+                )*
+            }
+        }
+    };
+}
+pub(crate) use digest_enum;
+
 /// Digests fieldless enums by their discriminants.
 macro_rules! digest_fieldless {
     ($($ty:ty),* $(,)?) => {$(

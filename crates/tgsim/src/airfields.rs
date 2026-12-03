@@ -1999,53 +1999,13 @@ crate::hash::digest!(Path {
     speed
 });
 
-impl crate::hash::Digest for Job {
-    fn digest(&self, h: &mut crate::hash::Hasher) {
-        match *self {
-            Job::Attack(aim) => (0u8, aim).digest(h),
-            Job::Escort { after } => (1u8, after).digest(h),
-            Job::Recon(at) => (2u8, at).digest(h),
-            Job::Defend { on } => (3u8, on).digest(h),
-        }
-    }
-}
+crate::hash::digest_enum!(Job { Attack(aim), Escort { after }, Recon(at), Defend { on } });
 
-impl crate::hash::Digest for AirAim {
-    fn digest(&self, h: &mut crate::hash::Hasher) {
-        match *self {
-            AirAim::Thing(piece) => (0u8, piece).digest(h),
-            AirAim::Place(at) => (1u8, at).digest(h),
-        }
-    }
-}
+crate::hash::digest_enum!(AirAim { Thing(piece), Place(at) });
 
-impl crate::hash::Digest for Stage {
-    fn digest(&self, h: &mut crate::hash::Hasher) {
-        match *self {
-            Stage::Waiting => 0u8.digest(h),
-            Stage::Out => 1u8.digest(h),
-            Stage::Home => 2u8.digest(h),
-            Stage::Landed(t) => (3u8, t).digest(h),
-            Stage::Falling => 4u8.digest(h),
-            Stage::Down(t) => (5u8, t).digest(h),
-            Stage::Lost(t) => (6u8, t).digest(h),
-            Stage::TakingOff => 7u8.digest(h),
-        }
-    }
-}
+crate::hash::digest_enum!(Stage { Waiting, Out, Home, Landed(t), Falling, Down(t), Lost(t), TakingOff });
 
-impl crate::hash::Digest for Leg {
-    fn digest(&self, h: &mut crate::hash::Hasher) {
-        match *self {
-            Leg::Start => 0u8.digest(h),
-            Leg::Approach(p) => (1u8, p).digest(h),
-            Leg::Run(p) => (2u8, p).digest(h),
-            Leg::ClimbOut(p) => (3u8, p).digest(h),
-            Leg::ClimbOn(p) => (4u8, p).digest(h),
-            Leg::Turn(p) => (5u8, p).digest(h),
-        }
-    }
-}
+crate::hash::digest_enum!(Leg { Start, Approach(p), Run(p), ClimbOut(p), ClimbOn(p), Turn(p) });
 
 #[cfg(test)]
 pub(crate) mod tests {

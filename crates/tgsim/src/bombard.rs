@@ -10,7 +10,7 @@ use tgdata::Weapon;
 
 use crate::astray::Errand;
 use crate::combat::{Aimed, Fired};
-use crate::hash::{Digest, Hasher, digest};
+use crate::hash::digest;
 use crate::{
     ARRIVAL_REACH, Left, Notice, Order, Piece, Refused, Seen, State, Target, World, distance,
     drifted, ticks_in, within,
@@ -48,15 +48,7 @@ pub struct Bombardment {
     pub moving: bool,
 }
 
-impl Digest for Shelled {
-    fn digest(&self, h: &mut Hasher) {
-        match *self {
-            Shelled::Thing(p) => (0u8, p).digest(h),
-            Shelled::Place(at) => (1u8, at).digest(h),
-            Shelled::Unit(u) => (2u8, u).digest(h),
-        }
-    }
-}
+crate::hash::digest_enum!(Shelled { Thing(p), Place(at), Unit(u) });
 
 digest!(Bombardment {
     target,

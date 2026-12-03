@@ -822,16 +822,7 @@ fn angle_between(a: [f32; 2], b: [f32; 2]) -> f32 {
     }
 }
 
-impl crate::hash::Digest for Mind {
-    fn digest(&self, h: &mut crate::hash::Hasher) {
-        match *self {
-            Mind::Steady => 0u8.digest(h),
-            Mind::Routing { to, until, retry } => (1u8, (to, (until, retry))).digest(h),
-            Mind::Reforming { until } => (2u8, until).digest(h),
-            Mind::Exhausted => 3u8.digest(h),
-        }
-    }
-}
+crate::hash::digest_enum!(Mind { Steady, Routing { to, until, retry }, Reforming { until }, Exhausted });
 
 #[cfg(test)]
 mod tests {

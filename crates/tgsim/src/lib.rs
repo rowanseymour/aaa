@@ -2122,36 +2122,11 @@ crate::hash::digest_fieldless!(Step, Outcome);
 
 digest!(Granted { technology, source });
 
-impl Digest for Source {
-    fn digest(&self, h: &mut Hasher) {
-        match *self {
-            Source::Kept => 0u8.digest(h),
-            Source::Given => 1u8.digest(h),
-            Source::Building(b) => (2u8, b).digest(h),
-        }
-    }
-}
+crate::hash::digest_enum!(Source { Kept, Given, Building(b) });
 
-impl Digest for Piece {
-    fn digest(&self, h: &mut Hasher) {
-        match *self {
-            Piece::Organization(r) => (0u8, r).digest(h),
-            Piece::Building(b) => (1u8, b).digest(h),
-        }
-    }
-}
+crate::hash::digest_enum!(Piece { Organization(r), Building(b) });
 
-impl Digest for crate::targets::Thing {
-    fn digest(&self, h: &mut Hasher) {
-        use crate::targets::Thing;
-        match *self {
-            Thing::Organization(r) => (0u8, r).digest(h),
-            Thing::Unit(u) => (1u8, u).digest(h),
-            Thing::Building(b) => (2u8, b).digest(h),
-            Thing::Prop(p) => (3u8, p).digest(h),
-        }
-    }
-}
+crate::hash::digest_enum!(crate::targets::Thing { Organization(r), Unit(u), Building(b), Prop(p) });
 
 impl Digest for UseOn {
     fn digest(&self, h: &mut Hasher) {
@@ -2164,57 +2139,15 @@ impl Digest for UseOn {
     }
 }
 
-impl Digest for ShotAt {
-    fn digest(&self, h: &mut Hasher) {
-        match *self {
-            ShotAt::Thing(t) => (0u8, t).digest(h),
-            ShotAt::Regiment(r, at) => (1u8, (r, at)).digest(h),
-            ShotAt::Ground(at) => (2u8, at).digest(h),
-        }
-    }
-}
+crate::hash::digest_enum!(ShotAt { Thing(t), Regiment(r, at), Ground(at) });
 
-impl Digest for Target {
-    fn digest(&self, h: &mut Hasher) {
-        match *self {
-            Target::Unit(u) => (0u8, u).digest(h),
-            Target::Building(b) => (1u8, b).digest(h),
-        }
-    }
-}
+crate::hash::digest_enum!(Target { Unit(u), Building(b) });
 
-impl Digest for Order {
-    fn digest(&self, h: &mut Hasher) {
-        match *self {
-            Order::Move => 0u8.digest(h),
-            Order::Run => 1u8.digest(h),
-            Order::Attack => 2u8.digest(h),
-            Order::Pursue(r) => (3u8, r).digest(h),
-        }
-    }
-}
+crate::hash::digest_enum!(Order { Move, Run, Attack, Pursue(r) });
 
-impl Digest for Left {
-    fn digest(&self, h: &mut Hasher) {
-        match *self {
-            Left::Unpacked(tick) => (0u8, tick).digest(h),
-            Left::Disbanded(tick) => (1u8, tick).digest(h),
-            Left::Replaced(tick) => (2u8, tick).digest(h),
-        }
-    }
-}
+crate::hash::digest_enum!(Left { Unpacked(tick), Disbanded(tick), Replaced(tick) });
 
-impl Digest for State {
-    fn digest(&self, h: &mut Hasher) {
-        match *self {
-            State::Standing => 0u8.digest(h),
-            State::Disabled => 1u8.digest(h),
-            State::Destroyed(tick) => (2u8, tick).digest(h),
-            State::Packed(tick, r) => (3u8, (tick, r)).digest(h),
-            State::Sold(tick) => (4u8, tick).digest(h),
-        }
-    }
-}
+crate::hash::digest_enum!(State { Standing, Disabled, Destroyed(tick), Packed(tick, r), Sold(tick) });
 
 impl Digest for Work {
     /// By what it's for: the rest is that template's or technology's.
