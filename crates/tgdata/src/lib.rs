@@ -70,7 +70,7 @@ pub use economy::{
     Amounts, Economy, EconomyEffect, EconomyRules, Logistics, ResourceKind, ResourceRole, Supply,
 };
 pub use effects::{
-    Decal, HealthCue, HealthTrigger, ObjectEffects, Vfx, VfxCue, VfxTint, WeaponEffects,
+    Decal, HealthCue, HealthTrigger, ObjectEffects, Vfx, VfxCue, VfxText, VfxTint, WeaponEffects,
 };
 pub use entrenchment::{ENTRENCHED, Entrenchment, EntrenchmentRate};
 pub use experience::{CombatEffect, Efficiency, ExperienceGains, Level, Levels, level_property};

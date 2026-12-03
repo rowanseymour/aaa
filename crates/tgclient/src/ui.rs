@@ -1053,6 +1053,8 @@ pub mod layer {
     /// Part of a screen raised over the rest of it, as the lobby's presets
     /// are for their list to open over the sides.
     pub const RAISED: i32 = 5;
+    /// Names standing in the world, such as cities', under the banners.
+    pub const NAMES: i32 = 8;
     /// Banners over the map; among themselves the nearer over the farther.
     pub const BANNERS: i32 = 10;
     /// Health bars over the map, over its banners.

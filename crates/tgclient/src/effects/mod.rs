@@ -10,6 +10,7 @@ mod follow;
 mod notice;
 mod place;
 mod play;
+mod text;
 mod tint;
 
 use follow::{fade, follow, show_by_time};
@@ -536,6 +537,8 @@ impl Plugin for EffectsPlugin {
                 follow_film,
                 notice,
                 play,
+                text::letter,
+                text::stand,
                 follow,
                 show_by_time,
                 fade,
@@ -872,6 +875,7 @@ mod tests {
             gyroscope: true,
             tint: None,
             decal: None,
+            text: None,
         }
     }
 
