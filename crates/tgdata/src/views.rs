@@ -660,9 +660,9 @@ mod tests {
              \t\t\t[Animation Template=ObjectAnimationSelected]\n\t\t\t{\n\t\t\t\tids = talk1\n\
              \t\t\t\tlength = 2\n\t\t\t\tkf = /Shared/Talk.kf\n\t\t\t}\n\t\t}\n\t}\n}\n\
              [Thing Template=Object]\n{\n\tids = officer\n\t[View]\n\t{\n\
-             \t\tportrait_ids = officer_portrait\n\t\t[AspectNormal]\n\t\t{\n\
+             \t\tresource_prefix = Officer\n\t\tportrait_ids = officer_portrait\n\t\t[AspectNormal]\n\t\t{\n\
              \t\t\tground_size = 4,6.5\n\t\t}\n\t}\n}\n\
-             [Thing Template=HQ]\n{\n\tids = corps_hq\n}\n",
+             [Thing Template=HQ]\n{\n\tids = corps_hq\n\t[View]\n\t{\n\t\tresource_prefix = HQ\n\t}\n}\n",
             "Thing",
         );
         let [portrait, officer, hq] = &things[..] else {

@@ -211,7 +211,7 @@ impl<'a> Templates<'a> {
             resolved_from: block.resolved_from.clone(),
         };
         for b in chain.iter().rev() {
-            self.merge(&mut out.items, &b.items, false, merging);
+            self.merge(&mut out.items, &b.items, false, None, merging);
         }
         out
     }
@@ -226,11 +226,23 @@ impl<'a> Templates<'a> {
     /// `[View Template=X]` where B holds `[View Template=A]`). A pair already
     /// being merged is merged as plain blocks instead, which ends the cycle;
     /// a template met again under a different pair is fine and common.
-    fn merge(&self, into: &mut Vec<Item>, items: &[Item], shared: bool, merging: &mut Merging) {
+    ///
+    /// `brought` is the template the section `into` belongs to brings
+    /// without having been resolved into it yet, whose list sections make
+    /// entries of the same kind lists too.
+    fn merge(
+        &self,
+        into: &mut Vec<Item>,
+        items: &[Item],
+        shared: bool,
+        brought: Option<&str>,
+        merging: &mut Merging,
+    ) {
         // Only inherited items are overridden, so a block may repeat a key.
         let inherited = into.len();
         for item in items {
-            let existing = match self.is_list(item) {
+            let list = self.is_list(item, &into[..inherited], brought);
+            let existing = match list {
                 true => None,
                 false => into[..inherited].iter().position(|e| overrides(item, e)),
             };
@@ -238,8 +250,18 @@ impl<'a> Templates<'a> {
             {
                 continue;
             }
+            // A section of this kind declared alongside, whose template the
+            // inherited one takes when it names none.
+            let declared = match item {
+                Item::Block(b) if existing.is_some() => {
+                    slot_template(&into[..inherited], b).map(str::to_string)
+                }
+                _ => None,
+            };
             match (existing.map(|i| &mut into[i]), item) {
-                (Some(Item::Block(e)), Item::Block(b)) => self.merge_block(e, b, shared, merging),
+                (Some(Item::Block(e)), Item::Block(b)) => {
+                    self.merge_block(e, b, shared, declared.as_deref(), merging)
+                }
                 (Some(Item::Field(e)), Item::Field(f)) => match taken_over(e, f) {
                     Ok(f) => *e = f,
                     Err(why) => {
@@ -248,7 +270,7 @@ impl<'a> Templates<'a> {
                     }
                 },
                 (Some(e), _) => *e = item.clone(),
-                (None, Item::Block(b)) if self.is_list(item) => {
+                (None, Item::Block(b)) if list => {
                     let entry = Item::Block(self.entry_of(into, b, shared, merging));
                     // Compared as filled in, which is how a shared one was
                     // added before.
@@ -263,7 +285,14 @@ impl<'a> Templates<'a> {
 
     /// Merges the block `b` over the inherited `e`, as a nested section
     /// takes the enclosing template's section of the same kind.
-    fn merge_block(&self, e: &mut Block, b: &Block, shared: bool, merging: &mut Merging) {
+    fn merge_block(
+        &self,
+        e: &mut Block,
+        b: &Block,
+        shared: bool,
+        declared: Option<&str>,
+        merging: &mut Merging,
+    ) {
         if retemplates(e, b) && !merging.active.contains(&pair(e, b)) {
             self.check_line(e, b, merging);
             merging.active.push(pair(e, b));
@@ -272,7 +301,7 @@ impl<'a> Templates<'a> {
                 None => e.clone(),
             };
             let child = self.resolve_in(b, merging);
-            self.merge(&mut merged.items, &child.items, true, merging);
+            self.merge(&mut merged.items, &child.items, true, None, merging);
             merging.active.pop();
             // The inherited block's other attributes stay, under the
             // child's.
@@ -289,6 +318,9 @@ impl<'a> Templates<'a> {
         // A pair already being merged, whose child's template is left to
         // resolve in turn, over what's merged in so far.
         let cycle = retemplates(e, b);
+        // The template the inherited section brings, for which of the
+        // child's sections are lists.
+        let brought = built_from(e).or(declared).map(str::to_string);
         e.header.words = b.header.words.clone();
         set_attrs(&mut e.header.attrs, &b.header.attrs);
         if cycle {
@@ -299,7 +331,7 @@ impl<'a> Templates<'a> {
         }
         e.braced = b.braced;
         e.line = b.line;
-        self.merge(&mut e.items, &b.items, shared, merging);
+        self.merge(&mut e.items, &b.items, shared, brought.as_deref(), merging);
     }
 
     /// A list's entry `b`, filled in from the list's section among `items`
@@ -315,7 +347,7 @@ impl<'a> Templates<'a> {
             return b.clone();
         };
         let mut entry = section.clone();
-        self.merge_block(&mut entry, b, shared, merging);
+        self.merge_block(&mut entry, b, shared, None, merging);
         entry
     }
 
@@ -343,15 +375,40 @@ impl<'a> Templates<'a> {
         });
     }
 
-    /// Whether `item` is a block of a kind declared as a list, which never
-    /// takes the place of an inherited block.
-    fn is_list(&self, item: &Item) -> bool {
-        match item {
-            Item::Block(b) => self
-                .lists
-                .contains(&b.kind().unwrap_or("").to_ascii_lowercase()),
-            Item::Field(_) => false,
+    /// Whether `item` is an entry of a list, which never takes the place of
+    /// an inherited block, where the block it's written in holds the
+    /// `inherited` items and is brought the template `brought`
+    /// (`docs/spec/data.toml#list-entry-or-section`): where that block has a
+    /// list section of its kind, or no section of its kind to fill in.
+    fn is_list(&self, item: &Item, inherited: &[Item], brought: Option<&str>) -> bool {
+        let Item::Block(b) = item else {
+            return false;
+        };
+        let kind = b.kind().unwrap_or("");
+        if !self.lists.contains(&kind.to_ascii_lowercase()) {
+            return false;
         }
+        let blocks = || {
+            inherited.iter().filter_map(|i| match i {
+                Item::Block(b) => Some(b),
+                Item::Field(_) => None,
+            })
+        };
+        if blocks().any(|s| declares_list(s, kind)) {
+            return true;
+        }
+        let plain = |s: &Block| {
+            s.slot().is_none() && s.kind().is_some_and(|k| k.eq_ignore_ascii_case(kind))
+        };
+        if !blocks().any(plain) {
+            return true;
+        }
+        // Only now, as it's rare: whether the template the section brings
+        // has the list.
+        brought.and_then(|t| self.get(t)).is_some_and(|t| {
+            let resolved = self.resolve(t);
+            resolved.blocks().any(|s| declares_list(s, kind))
+        })
     }
 }
 
@@ -431,6 +488,27 @@ fn overrides(item: &Item, existing: &Item) -> bool {
 fn templates_of(root: &Block) -> impl Iterator<Item = (String, &Block)> {
     root.blocks_of("Template")
         .filter_map(|b| Some((b.name()?.to_ascii_lowercase(), b)))
+}
+
+/// The template of the section among `items` declaring `b`'s kind, as
+/// `[optional MoverComponent Template=MoverComponent]` does.
+fn slot_template<'b>(items: &'b [Item], b: &Block) -> Option<&'b str> {
+    let kind = b.kind()?;
+    items.iter().find_map(|i| match i {
+        Item::Block(s) if s.slot().is_some_and(|k| k.eq_ignore_ascii_case(kind)) => template(s),
+        _ => None,
+    })
+}
+
+/// Whether `block` is a section declaring `kind` a list, as
+/// `[list Effect]` or `[optional list Action]` do.
+fn declares_list(block: &Block, kind: &str) -> bool {
+    let words = &block.header.words;
+    words
+        .iter()
+        .position(|w| w.eq_ignore_ascii_case("list"))
+        .and_then(|i| words.get(i + 1))
+        .is_some_and(|k| k.eq_ignore_ascii_case(kind))
 }
 
 /// Adds the lower-case kinds `block` declares as lists, at any depth. Not

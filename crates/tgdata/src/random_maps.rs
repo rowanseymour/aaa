@@ -932,6 +932,7 @@ mod tests {
     #[test]
     fn setups_take_what_their_templates_give_with_brushes_in_written_order() {
         let text = "[RMC template=AARMC]\n{\n\tIDS = rmc_france\n\tname = \"#france\"\n\
+                    \tdescription = \"\"\n\
                     \tbiome = temperate_grassland\n\
                     \t[TerrainBlob Template=GrassBlob]\n\
                     \t[TerrainStreak Template=MountainStreak]\n\

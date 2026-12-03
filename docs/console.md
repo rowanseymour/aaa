@@ -66,6 +66,7 @@ How lines are written, and how scripts and a port feed them in, is in [the conso
 | `uiscale [scale]` | draws the interface that many times as big, 0.5 to 2, though smaller if the window's too narrow for it; without, says how big it's asked to be and is |  |  |
 | `uitint [r g b [r g b]]` | shades the interface's backgrounds, borders and text from a dark colour toward a light one, each part 0 to 1; without, says them |  |  |
 | `resolution [width height]` | resizes the window; without, says its size |  |  |
+| `worldwar [status \| territories [side] \| armies [territory] \| move army territory \| buy army\|tech id \| upgrade army [division \| all] \| endturn \| select [territory \| army] \| shop]` | plays World War II's map as its player: says how it stands, lists territories or armies, orders an army, buys, upgrades, ends the turn, selects on the map or opens the shop |  |  |
 
 ## Developer Only
 

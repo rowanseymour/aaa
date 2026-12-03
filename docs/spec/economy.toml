@@ -309,11 +309,11 @@ title = "Starting money"
 
 [[topic.rule]]
 id = "starting-money-order"
-tags = ["code", "guess"]
+tags = ["code"]
 text = '''
 At the start of a match each side's money is set as follows, in order:
 - A side whose map entry uses the default stockpile (the default for a new side) starts at `ResourceStockpileDefault`, kept within 0 and `EconomyStockpileResourceMax`. A side that doesn't keeps the money stored for it in the map.
-- Then any stockpile bonus the match setup gives the side is added. Only the World War campaign gives one: `StockpileBonus`, or `WaterStockpileBonus`, probably when attacking from water.
+- Then any stockpile bonus the match setup gives the side is added. Only the World War II campaign's battles give one ([World War II battles](world-war-battles.toml#starting-money)).
 - Then the side's handicap's `ExtraResources` are added. No stock handicap has any.
 '''
 

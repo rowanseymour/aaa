@@ -105,6 +105,7 @@ mod technologies;
 mod times;
 mod ui;
 mod waypoints;
+mod world_war;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -201,6 +202,8 @@ enum Screen {
     Match,
     Debriefing,
     Campaign,
+    WorldWar,
+    WorldMap,
 }
 
 /// Adding resources that last a match.
@@ -692,6 +695,7 @@ pub fn run(program: Program) -> ExitCode {
             times::TimesPlugin,
             politics::PoliticsPlugin,
             campaigns::CampaignsPlugin,
+            world_war::WorldWarPlugin,
             heard::HeardPlugin,
         ))
         .add_systems(OnEnter(Screen::MainMenu), console::start_scripts)

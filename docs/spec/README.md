@@ -87,7 +87,11 @@ A new spec goes under the heading it fits.
   [computer players](computer-players.toml) (how the AI plays: profiles,
   moods, goals and what it knows),
   [campaigns](campaigns.toml) (the campaign screen, mission order,
-  debriefing and progress).
+  debriefing and progress), [World War II campaign](world-war.toml) (the
+  campaign map: territories, turns, armies, buying),
+  [World War II battles](world-war-battles.toml) (its battles, quick
+  resolve and the matches that play them), [World War II computer
+  player](world-war-ai.toml).
 - **Interface**: [interface](interface.toml) (the in-match screen's
   layout, scaling and skins), [selection](selection.toml),
   [commands](commands.toml), [team commands](team-commands.toml) (the ally

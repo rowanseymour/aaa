@@ -65,7 +65,7 @@ The kinds that matter in a match, with their stock icons:
 | `BUDDY_MESSAGE` | `IconChat.png` | `UIMessageFilterBuddy` |
 | `TUTORIAL` | `IconGenericEvent.png` | `UIMessageFilterTutorial` |
 
-The `METAGAME_*` kinds belong to the World War II campaign map, not to battles.
+The `METAGAME_*` kinds belong to the World War II campaign map, not to battles ([World War II campaign](world-war.toml#messages)).
 '''
 
 [[topic.rule]]

@@ -15,6 +15,7 @@ usage:
   tgdata messages <game dir>          the kinds of message, then the game events and the lines they post
   tgdata resources <game dir>         the resources, with what each is for and what a shortfall of it costs, and the resource bar's cells
   tgdata campaigns <game dir>         the campaigns and their missions, in the order they're played
+  tgdata world-war <game dir>         the World War II campaigns, their sides and what each starts with, then the map's territories
   tgdata factions <game dir>          each nation's factions, their computer players and their special operations as tooltips show them
   tgdata random-maps <game dir>       the random map setups, with their sizes, terrain brushes and sides
   tgdata profile  <game dir> <id>     a computer player profile and its moods, as the game reads them
@@ -62,6 +63,7 @@ fn main() -> ExitCode {
         ["effects", dir, filter] => effects(dir, filter),
         ["messages", dir] => messages(dir),
         ["campaigns", dir] => campaigns(dir),
+        ["world-war", dir] => world_war(dir),
         ["factions", dir] => factions(dir),
         ["random-maps", dir] => random_maps(dir),
         ["profile", dir, id] => profile(dir, id),
@@ -329,6 +331,77 @@ fn campaigns(dir: &str) -> Res {
             };
             let last = if m.last { ", last" } else { "" };
             outln!("  {:?}: {kind} {path}{missing}{pictures}{last}", m.name);
+        }
+    }
+    Ok(())
+}
+
+fn world_war(dir: &str) -> Res {
+    let game = GameData::open(dir.as_ref())?;
+    let armies = game.metagame_armies();
+    let divisions = game.metagame_divisions();
+    let named = |id: &Id| {
+        armies
+            .get(id)
+            .map_or(format!("{id} (missing)"), |a| a.name.clone())
+    };
+    for c in game.dynamic_campaigns() {
+        outln!(
+            "{} {:?}, played by {}, on {}, from {}/{}",
+            c.id,
+            c.name,
+            c.player,
+            c.map,
+            c.month,
+            c.year
+        );
+        for k in &c.kingdoms {
+            let capital = k.capital.as_ref().map_or("none", Id::as_str);
+            outln!(
+                "  {} {:?}: capital {capital}, {} money, wins with {} capitals",
+                k.id,
+                k.name,
+                k.starting_money,
+                k.capital_captures
+            );
+            for t in &k.territories {
+                let armies: Vec<String> = t.armies.iter().map(named).collect();
+                let back = t
+                    .liberates_to
+                    .as_ref()
+                    .map_or(String::new(), |l| format!(" (liberates to {l})"));
+                outln!("    {}{back}: {}", t.id, armies.join(", "));
+            }
+            let sold: Vec<String> = (k.shop.armies.iter().chain(&k.shop.divisions))
+                .map(|(id, cost)| match divisions.get(id) {
+                    Some(d) => format!("{} {cost}", d.name),
+                    None => format!("{} {cost}", named(id)),
+                })
+                .collect();
+            outln!(
+                "    shop: {}, {} technologies",
+                sold.join(", "),
+                k.shop.technologies.len()
+            );
+        }
+        for t in &c.teams {
+            let sides: Vec<&str> = t.kingdoms.iter().map(Id::as_str).collect();
+            outln!("  team {} {:?}: {}", t.id, t.name, sides.join(", "));
+        }
+    }
+    for m in game.metagame_maps().values() {
+        outln!("map {} {:?} {:?}", m.id, m.name, m.size);
+        for t in &m.territories {
+            let links: Vec<&str> = t.links.iter().map(|l| l.territory.as_str()).collect();
+            outln!(
+                "  {} {:?} {:?} {:?}, {} production: {}",
+                t.id,
+                t.name,
+                t.kind,
+                t.location,
+                t.production,
+                links.join(", ")
+            );
         }
     }
     Ok(())

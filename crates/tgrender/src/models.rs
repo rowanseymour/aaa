@@ -718,6 +718,12 @@ impl Models {
         }
     }
 
+    /// Paints what's owned by `owner` in `rgb`, for owners that aren't a
+    /// match's players.
+    pub fn set_colour(&mut self, owner: u32, rgb: [f32; 3]) {
+        self.colours.insert(owner, rgb);
+    }
+
     /// The view a template's things are drawn with, if it has one.
     pub(crate) fn view(&self, template: &str) -> Option<&View> {
         self.views.get(&Id::from(template))?.as_ref()

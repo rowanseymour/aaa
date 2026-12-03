@@ -1,0 +1,190 @@
+subject = "World War II battles"
+summary = '''Battles of the [World War II campaign](world-war.toml): when one is fought, who is in it, resolving it without playing (the odds), setting up the match that plays it (map, sides, forces, money, technologies), and what its result does on the world map.'''
+games = '''AA only. Traced in AA's code and data; nothing here has been watched in the running game.'''
+
+[[topic]]
+title = "Who fights"
+
+[[topic.rule]]
+id = "attackers-and-defenders"
+tags = ["code"]
+text = '''In a territory, the attackers are the armies whose side its owner counts as an enemy; the defenders are its owner's armies and its allies'. All the attackers fight together, whichever sides and territories they came from, and so do all the defenders. An unowned territory has no defenders. In AA every side is the ally or the enemy of every other, so every army in an owned territory is one or the other.'''
+
+[[topic.rule]]
+id = "pending-battle"
+tags = ["code"]
+text = '''A battle is pending in a territory that has attackers and defenders and defending strength above 0 ([strength](world-war.toml#strength)). There is at most one at a time ([one battle per turn](world-war.toml#one-battle-per-turn)); should there be more, the first territory in the map's list is the one meant.'''
+
+[[topic.rule]]
+id = "undefended-territory"
+tags = ["code"]
+text = '''A territory with attackers and no defending strength isn't fought over: when play passes to the next side it is settled as if the attackers had won ([Result](#attacker-wins)), with its message. This doesn't count as the side's battle for the turn.'''
+
+[[topic.rule]]
+id = "leading-defender"
+tags = ["code"]
+text = '''One defending side leads the defence, taking the battle map's defending slot with its colour and nation: each defending side scores 1 for each of its armies in the territory, the owner 0.5 more, and the highest score leads; a tie goes to the side earlier in the campaign's order.'''
+
+[[topic]]
+title = "Starting a battle"
+
+[[topic.rule]]
+id = "starting-battle"
+tags = ["code", "data"]
+text = '''While a battle is pending, the side whose turn it is starts it (Start Battle; a computer side does so itself). The battle dialog (`metagame_start_battle.tgi`) shows the contested territory, the attacking and defending armies, and the attackers' and defenders' chances in percent ([Quick resolve](#quick-odds)). For a battle the player isn't in, with Quick Resolve AI Battles on, the dialog isn't shown: the battle is quick-resolved at once.'''
+
+[[topic.rule]]
+id = "battle-dialog-buttons"
+tags = ["code"]
+text = '''
+The dialog's buttons:
+- RTS Battle, if the player's side is the one whose turn it is or the [leading defender](#leading-defender): play the battle as a match.
+- Watch, otherwise: the same match, the player watching.
+- Quick Resolve: settle it by the odds.
+- Cancel, on the player's own turn only: close the dialog. The battle stays pending, and the turn can't end until it's fought or its attackers are pulled back out.
+Starting a battle whose territory no longer has any defending armies settles it at once as an attackers' win.
+'''
+
+[[topic]]
+title = "Quick resolve"
+
+[[topic.rule]]
+id = "quick-odds"
+tags = ["code", "data"]
+text = '''
+The attackers' chance of winning is worked out from strength ([World War II campaign](world-war.toml#strength)):
+- D = the defenders' summed strength + the technology bonus of the [leading defender](#leading-defender);
+- A = the attackers' summed strength + a technology bonus;
+- a side's technology bonus is the summed shop cost of the technologies it owns × 0.01 × `MetaGameQuickBattleTechnologyBonus` (SVars, 0.05: 0.05 for a technology costing 100); one not in its shop counts 0;
+- the chance is `MetaGameQuickBattleAttackWinProbability` (0.47) − D + A, kept within 0 and 1; it is 0 when A is 0 and 1 when D is 0.
+The attackers' technology bonus is that of the side of the last attacking army in the territory's list, whichever side that is.
+'''
+
+[[topic.rule.example]]
+given = { attackers = "armour 0.19, infantry 0.05", defenders = "capital 0, defensive 0.25, defensive 0.25", technologies = "none" }
+then = { chance = 0.21 }
+
+[[topic.rule.example]]
+given = { attackers = "infantry 0.05; attacking side owns technologies costing 25, 50 and 100", defenders = "infantry 0.05" }
+then = { chance = 0.5575 }
+
+[[topic.rule]]
+id = "quick-roll"
+tags = ["code"]
+text = '''A quick resolve draws a fraction u from the campaign's random numbers; the attackers win if u is below their chance.'''
+
+[[topic.rule]]
+id = "campaign-random-numbers"
+tags = ["code"]
+text = '''The campaign's random numbers (quick resolves, the computer player's choices, scripted events, the `random` destroy behaviour) are a generator of their own, the same kind as a match's ([random maps](random-maps.toml#match-random-numbers)). A new campaign starts it at the same state every time, 2387284645 (as a match seeded with 0), with no clock; it is kept in the save and never reseeded. So the same play from a new campaign gives the same results.'''
+
+[[topic.rule]]
+id = "quick-when"
+tags = ["code"]
+text = '''A battle is quick-resolved when Quick Resolve is pressed, when Quick Resolve AI Battles settles a battle the player isn't in, and when a match ends without a winner while the player was only watching ([Result](#no-winner)).'''
+
+[[topic]]
+title = "The match"
+intro = '''Playing or watching a battle launches a match on a random map, set up from the campaign and left when the match is over. The campaign waits meanwhile ([saving](world-war.toml#kept-through-battles)).'''
+
+[[topic.rule]]
+id = "battle-map"
+tags = ["code", "data"]
+text = '''The map is generated from the contested territory's `rmc_ids` setup (`MetaGame/RandomMap/mg_rmc_<territory>.tgi`, on the `AAMGRMC` template, not offered on the Random Map screen) as any random map is ([random maps](random-maps.toml)), from a seed drawn as for any match ([random maps](random-maps.toml#seed-source)), not from the campaign's numbers, at the setup's first map size, with every setting at its default. The template's difficulty rule is `EASY` (hidden), and nothing else sets it; it changes nothing, since no battle map's groups depend on difficulty and the computer player ignores it ([computer players](computer-players.toml#difficulty-no-effect)).'''
+
+[[topic.rule]]
+id = "sides-and-slots"
+tags = ["code", "data"]
+text = '''The battle map's sides are a defending slot (the territory's `rmc_defender_ids`, `kingdom_defender`) and attacking slots (`kingdom_attacker_1` to `_7`), on two teams. The defenders take the defending slot. Each attacking army takes the slot its territory's `[Link]` names (`rmc_attacker_ids`) for the territory it entered from, so the map's start positions match the directions of attack. Slots nobody takes are left out of the match.'''
+
+[[topic.rule]]
+id = "who-plays"
+tags = ["code"]
+text = '''The defending slot, and the first attacking slot (that of the first attacking army in the territory's list), get their campaign side's colour and nation. Every other attacking slot is merged into the first when the match starts: there is one attacking side, and the other slots' start positions and units are its own (but see [same-link attackers](#same-link-attackers)). The player plays their side's slot with the general chosen for the campaign; a player whose side isn't in the battle, or whose attacking army isn't the first, watches (even though the dialog offered RTS Battle). Every other slot is played by the computer with a profile drawn as for a lobby slot left on "Random" ([multiplayer](multiplayer.toml#choosing-a-profile-at-launch)), after drawing a general for it at random; the campaign side's `sai_ids` isn't used.'''
+
+[[topic.rule]]
+id = "same-link-attackers"
+tags = ["code"]
+text = '''A second attacking side's army that comes over the same link as the first attacking army joins the first attacking side like any other attacker ([who plays](#who-plays)). AA instead merges the first attacking slot into itself, which removes it as the match starts: that side, with every attacking unit, is gone before play, the defenders face nobody, and the battle is settled as a [match with no winner](#no-winner). Build the merge as for any other attacker instead.'''
+
+[[topic.rule]]
+id = "forces"
+tags = ["code", "data"]
+text = '''
+Each side's armies bring their units to the match: for each army, the unit its `rts_actor_ids` names (none in AA), and for each kind of division among that side's armies in a slot, once, the unit the division's `rts_actor_ids` names; on a water slot (one whose battle-map entry has `type = water`) the `rts_water_actor_ids` instead. In AA that is, per slot:
+- on land, one `<nation>_corps_dynamic` Corps HQ (from the infantry division; the other divisions bring no unit);
+- on water, one `<nation>_battleship_dynamic` and, with any air division, one `<nation>_carrier`.
+These are placed near the slot's start like the map's own groups ([random maps](random-maps.toml#placement-order), step 4): each spot weighted towards the start location (`starting_location_weight` 100) and 8 from the others (`intraproximity_min` and `_desired`), 90 tries, a unit with no spot left out without a word. The defenders also get whatever the battle map gives its defending slot (most give it bunkers).
+'''
+
+[[topic.rule]]
+id = "technologies"
+tags = ["code", "data"]
+text = '''Each side starts the match with the technologies its campaign side owns (for the attackers, the first attacking army's side only) and those of every division of its armies in the battle (each once): in AA the infantry division gives `infhqproduction`, mobile `mechhqproduction`, armour `mechhqproduction` and `armorhqproduction`, air `air_support`.'''
+
+[[topic.rule]]
+id = "starting-money"
+tags = ["code", "data"]
+text = '''A side starts the match with the default starting money (`ResourceStockpileDefault`, 500: [economy](economy.toml#starting-money-order)) plus a bonus: the `StockpileBonus` of each of its armies in the battle and of each campaign side on its slots, or the `WaterStockpileBonus` for those on a water slot. The whole bonus goes to the side once. AA's sides have no bonus of their own; the armies' are listed in [World War II campaign](world-war.toml#army-stock-values).'''
+
+[[topic.rule.example]]
+given = { defenders = "capital, two defensive armies, on land" }
+then = { money = 1025 }
+
+[[topic.rule.example]]
+given = { attackers = "infantry and armour armies, on water" }
+then = { money = 980 }
+
+[[topic.rule]]
+id = "match-victory"
+tags = ["code"]
+text = '''The match is won and lost as any match is ([outcome](outcome.toml)). Only which side won crosses back to the campaign: nothing that happened in it (units lost or left, experience, money) changes the armies on the map.'''
+
+[[topic]]
+title = "Result"
+
+[[topic.rule]]
+id = "match-result"
+tags = ["code"]
+text = '''Leaving the match shows its scoring screen as for any match; leaving that goes back to the campaign map, where the battle is settled. The attackers have won if the side that won the match wasn't the defending slot.'''
+
+[[topic.rule]]
+id = "no-winner"
+tags = ["code"]
+text = '''A match left with no winner (quit or resigned) counts against the player: if they were attacking, the attackers lose; if their side owns the territory, the attackers win; if they were only watching, it is quick-resolved.'''
+
+[[topic.rule]]
+id = "after-battle"
+tags = ["code"]
+text = '''Settling a battle, however it was decided, posts its line and game events ([messages](world-war.toml#message-lines)), applies the result (below), counts the battle for the attacking side if there were defenders, marks every attacking army as having fought this turn, and checks whether the campaign is won ([victory](world-war.toml#victory)).'''
+
+[[topic.rule]]
+id = "defender-wins"
+tags = ["code", "data"]
+text = '''If the defenders win, the campaign's `attacking_destroy_behavior` destroys attackers, and the rest go back to the territories they came from.'''
+
+[[topic.rule]]
+id = "attacker-wins"
+tags = ["code", "data"]
+text = '''
+If the attackers win, in order:
+1. The territory's new owner is the side of the first attacking army, unless the territory [liberates](world-war.toml#liberation) to that side or one of its allies.
+2. Capitals in it (`capturable`) become the new owner's.
+3. Defending armies that can't move are destroyed.
+4. If none were, the campaign's `defending_destroy_behavior` destroys defenders (`all` destroys them all either way).
+5. The defenders left retreat to the linked territory, owned by a side that isn't the old owner's enemy, with the most defending strength (the first in link order on a tie; unowned territories don't count). With none, they are destroyed.
+6. The territory changes hands. The attackers stay in it.
+'''
+
+[[topic.rule]]
+id = "destroy-behaviour"
+tags = ["code", "data"]
+text = '''
+`attacking_destroy_behavior` and `defending_destroy_behavior` pick which of the losing armies are destroyed (AA's campaigns: `weakest` both):
+- `none`: none (they're destroyed only if they have nowhere to retreat);
+- `first`: the losing side's first army in the territory's list;
+- `weakest` / `strongest`: the one with the least / most [strength](world-war.toml#strength), the later one on a tie;
+- `least_expensive` / `most_expensive`: by the summed shop cost of its divisions, the later one on a tie;
+- `random`: one drawn from the campaign's random numbers;
+- `all`: all of them.
+'''

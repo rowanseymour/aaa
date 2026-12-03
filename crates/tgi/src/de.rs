@@ -372,9 +372,8 @@ impl<'a> Node<'a> {
         }
     }
 
-    /// Whether the node read as a scalar is a typed declaration without a
-    /// value.
-    fn is_declaration(&self) -> bool {
+    /// The field read as a scalar, if it has no value.
+    fn valueless(&self) -> Option<&'a Field> {
         let field = match self {
             Node::Field(f) => Some(*f),
             Node::Group(items, _) => match items[0] {
@@ -383,7 +382,7 @@ impl<'a> Node<'a> {
             },
             Node::Block(..) => None,
         };
-        field.is_some_and(|f| f.value.is_none())
+        field.filter(|f| f.value.is_none())
     }
 
     /// A field's value, for parsing into a scalar.
@@ -616,10 +615,18 @@ impl<'de> de::Deserializer<'de> for Node<'_> {
         self.deserialize_bytes(visitor)
     }
 
-    /// Present, since a missing key never reaches the deserializer; a typed
-    /// declaration without a value is `None`.
+    /// Present, since a missing key never reaches the deserializer. A line
+    /// naming a type but no value, left unset, refuses its block when read
+    /// (`docs/spec/data.toml#text-into-template-number`); a bare key is
+    /// `None`.
     fn deserialize_option<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
-        if self.is_declaration() {
+        if let Some(f) = self.valueless() {
+            if let Some(ty) = &f.ty {
+                return Err(Error::new(
+                    f.line,
+                    format!("{ty} {} is declared but given no value", f.key),
+                ));
+            }
             self.first();
             return visitor.visit_none();
         }
@@ -1182,8 +1189,25 @@ mod tests {
             v: Option<Vec<i32>>,
             w: Option<i32>,
         }
-        let t: T = from_block(&first("[T]\nint v\nint v = 3\nint v = 4\nint w\n")).unwrap();
+        let t: T = from_block(&first("[T]\nint v\nint v = 3\nint v = 4\nw\n")).unwrap();
         assert_eq!((t.v, t.w), (Some(vec![3, 4]), None));
+    }
+
+    #[test]
+    fn a_declared_key_left_unset_refuses_its_block_when_read() {
+        #[derive(Debug, Deserialize)]
+        struct T {
+            #[allow(dead_code)]
+            w: Option<i32>,
+        }
+        let read = |text: &str| from_block::<T>(&first(text)).map_err(|e| e.line);
+        assert_eq!(read("[T]\nint w\n").unwrap_err(), Some(2));
+        // Unless set, there or by a block over the template declaring it.
+        assert!(read("[T]\nint w\nw = 3\n").is_ok());
+        let parsed = parse("[Template B]\n{\nstring ids\n}\n[T Template=B]\n{\n}\n");
+        let templates = Templates::new([&parsed.root]);
+        let block = parsed.root.blocks().find(|b| b.name().is_none()).unwrap();
+        assert!(templates.deserialize::<Named>(block).is_err());
     }
 
     #[derive(Debug, Deserialize)]
@@ -1248,7 +1272,11 @@ mod tests {
     #[test]
     fn a_localized_template_line_makes_null_and_numbers_display_text() {
         let template = "[Template Base]\n{\nlocalized name = null\nstring ids\n}\n";
-        let read = |v: &str| named(&format!("{template}[T Template=Base]\n{{\n{v}\n}}"));
+        let read = |v: &str| {
+            named(&format!(
+                "{template}[T Template=Base]\n{{\nids = t\n{v}\n}}"
+            ))
+        };
         assert_eq!(read("name = null").unwrap().0.as_deref(), Some(""));
         assert_eq!(read("name = 5").unwrap().0.as_deref(), Some("5"));
         // The template's own `null` is empty display text too.
