@@ -90,7 +90,12 @@ text = '''The error ends the reading of the file holding the second definition: 
 [[topic.rule]]
 id = "refused-block-keeps-id"
 tags = ["code"]
-text = '''A block refused for what its fields hold (a value of the wrong type, a required field missing, a reference to something undefined) still defines its id, whatever the kind: the refusal ends its file ([above](#duplicate-ends-file)), but the id stays taken, so a later definition of it, in any file, is a duplicate, refused and ending its own file. The refused block isn't removed: its id keeps the definition as far as it was read before the error.'''
+text = '''A block refused for what its fields hold (a value of the wrong type, a required field missing, a reference to something undefined) still defines its id, whatever the kind: the refusal ends its file ([above](#duplicate-ends-file)), but the id stays taken, so a later definition of it, in any file, is a duplicate, refused and ending its own file. The refused block isn't removed either: looking its id up finds it like any other definition, with nothing marking it refused. It holds the fields the game had read when the error came. The game reads each kind's fields in an order of its own, not the order the block writes them, and a field the block takes from its template is read just like one it writes; the fields not yet read keep the values a new definition of that kind starts with.'''
+
+[[topic.rule]]
+id = "error-anywhere-refuses-block"
+tags = ["code"]
+text = '''An error anywhere inside a block, in a section nested at any depth (an `[Ability]` inside a `[Thing]`) as much as in its own fields, refuses the whole top-level block in the same way, ending its file. Nothing inside a block is refused on its own.'''
 
 [[topic.rule]]
 id = "refused-before-id"
@@ -211,20 +216,54 @@ text = '''An unquoted value with a space or tab inside it is plain text, never a
 [[topic.rule]]
 id = "text-where-number-expected"
 tags = ["code"]
-text = '''A field the game reads as a number (whole or with a fraction), true/false or a list of numbers, whose value is text, gets no value from it: not the number the text starts with, and not 0. It's a load error that refuses the block ([refused-block-keeps-id](#refused-block-keeps-id)), so `health = 200 }` refuses its block and skips the rest of its file.'''
+text = '''A field the game reads as a number (whole or with a fraction), true/false or a list of numbers, whose value is text, gets no value from it: not the number the text starts with, and not 0. It's a load error that refuses the block ([refused-block-keeps-id](#refused-block-keeps-id)), so `health = 200 }` refuses its block and skips the rest of its file. Text here is any unquoted value that isn't a number, true/false or a list ([value kinds](#value-kinds)): `abc`, `200 }`, `1e5`. Quoted text is refused the same way, even `"200"`. The error comes only when the game reads the field as one of those: text in a field it never reads for that kind of block, or reads as text, does no harm.'''
 
 [[topic.rule]]
 id = "text-into-template-number"
 tags = ["code"]
-text = '''In a block that uses a template, a field the template holds expects the kind of value the template gave it. When that's a number with a fraction or true/false, text is refused as the file is read, which [rejects the whole file](#rejected-file-defines-nothing). A whole number there takes the text and fails later, refusing the block as [above](#text-where-number-expected).'''
+text = '''
+In a block that uses a template, the [kind](#value-kinds) of value the template holds for a field changes how the block's value for that field is taken. The template's value counts whether the template writes it or inherits it ([templates](#templates)), from its own templates or, in a nested section, from the enclosing template's section, and a template's line that names its type (`float x = 2`) makes its value that type.
+- Template holds a number with a fraction or a fixed-point number: a whole number in the block becomes that kind (`7` where the template has `0.5` is 7). Text is a load error that [rejects the whole file](#rejected-file-defines-nothing).
+- Template holds true/false: `1` and `0` are taken as true and false. Text, or any other whole number, rejects the whole file.
+- Template holds quoted text: unquoted text other than `null` rejects the whole file; a whole number is taken as quoted text.
+- Template holds unquoted text: a number, whole or with a fraction, is taken as text, so reading it as a number refuses the block ([above](#text-where-number-expected)).
+- In the block, a line naming a type other than the template value's rejects the whole file.
+- Everything else is taken as written, as in a block with no template: text where the template holds a whole number or a list stays text and refuses the block only when read as a number, and true/false, quoted text and lists are kept as they are (`true` where the template has `0.5` is true/false, refused when read as a number).
+'''
 
 [[topic]]
 title = "Values"
 
 [[topic.rule]]
-id = "field-type-decides"
+id = "value-kinds"
 tags = ["code"]
-text = '''A field is read by the type the game expects for it, not by how the value looks.'''
+text = '''
+How a value is written decides its kind, whatever field it's for:
+- whole number: digits, with an optional leading `-` or `+` and an optional `%` or `d` at the end: `2`, `-5`, `80%`, `1`, `0`;
+- number with a fraction: one with a `.`, or ending in `f`: `2.0`, `.5`, `0.8%`, `2f`;
+- fixed-point number: one ending in `k`: `2k`, `0.5k`;
+- true/false: `true` or `false`, in any case (`1` and `0` are whole numbers);
+- list: two or three numbers separated by commas, spaces allowed: `1, 2` or `1, 2, 3`;
+- quoted text ([quoted values](#quoted-values));
+- text: anything else, a would-be number with a space or tab inside it included ([spaced-value-is-text](#spaced-value-is-text)).
+
+A line that names its type (`float x = 2`) gives the value that type instead, or is a load error rejecting the file when the value can't be one.
+'''
+
+[[topic.rule]]
+id = "reading-across-kinds"
+tags = ["code"]
+text = '''
+The game reads each field as the kind it expects for it. When the value is another kind:
+- a whole number read as a number with a fraction or as fixed-point is that number, and read as true/false is true unless it's 0;
+- true/false read as a whole number is the wrong way round: `true` gives 0 and `false` gives 1;
+- a number with a fraction read as a whole number or as fixed-point, true/false read as a number with a fraction, as fixed-point or as a list, a single value read as a list, and text or quoted text read as anything but text, are each a load error that refuses the block ([refused-block-keeps-id](#refused-block-keeps-id)).
+'''
+
+[[topic.rule]]
+id = "fixed-point-fields"
+tags = ["data", "guess"]
+text = '''Every field the game reads as fixed-point has a line naming it `fixed` in the shipped templates (`fixed weight = 1.0`, the random map templates' `fuzzy_factor`), which is what lets `fuzzy_factor = 0.1` in a block load.'''
 
 [[topic.rule]]
 id = "fraction-numbers"
@@ -349,7 +388,12 @@ tags = ["guess"]
 text = '''The three characters `\`, `&` and `.` are game settings, not fixed; these are the stock ones, as the shipped data uses them.'''
 
 [[open]]
-q = '''What does the game do with a refused block's half-read definition in play: is a unit defined by one placeable and usable, and with which values for the fields it never read?'''
+q = '''In what order does each kind of definition read its fields? It decides which fields a refused block keeps.'''
+by = "analysis"
+asked = 2026-12-03
+
+[[open]]
+q = '''What does a refused block's half-read definition do in play: can a unit defined by one be placed and recruited, and does it work?'''
 by = "analysis"
 asked = 2026-11-26
 
