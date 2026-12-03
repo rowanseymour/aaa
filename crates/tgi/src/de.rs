@@ -47,6 +47,9 @@ use crate::{Block, Field, Item, Templates, parse_bool};
 pub struct Error {
     pub line: Option<usize>,
     pub message: String,
+    /// Whether it's a field the type requires that the block doesn't
+    /// have, rather than a value that doesn't read.
+    pub missing: bool,
 }
 
 impl fmt::Display for Error {
@@ -65,6 +68,14 @@ impl de::Error for Error {
         Error {
             line: None,
             message: msg.to_string(),
+            missing: false,
+        }
+    }
+
+    fn missing_field(field: &'static str) -> Self {
+        Error {
+            missing: true,
+            ..Self::custom(format_args!("missing field `{field}`"))
         }
     }
 }
@@ -74,6 +85,7 @@ impl Error {
         Error {
             line: Some(line),
             message,
+            missing: false,
         }
     }
 
@@ -335,8 +347,24 @@ impl<'a> Node<'a> {
     }
 
     fn parse<T>(self, expected: &str, read: fn(&str) -> Option<T>) -> Result<T, Error> {
-        let (text, line) = self.text(expected)?;
+        let (text, line) = self.unquoted(expected)?;
         read_scalar(text, expected, read).map_err(|e| e.at(line))
+    }
+
+    /// A field's value, for parsing into anything but text, which quoted
+    /// text never is.
+    fn unquoted(self, expected: &str) -> Result<(&'a str, usize), Error> {
+        let node = self.first();
+        if let Node::Field(f) = &node
+            && f.quoted
+        {
+            let text = f.value.as_deref().unwrap_or("");
+            return Err(Error::new(
+                f.line,
+                format!("expected {expected}, found quoted text {text:?}"),
+            ));
+        }
+        node.text(expected)
     }
 
     /// Visits a block's items as a map, keyed by the matching name in
@@ -531,7 +559,7 @@ impl<'de> de::Deserializer<'de> for Node<'_> {
 
     /// A comma separated list, e.g. `0.451, 0.604, 0.294`.
     fn deserialize_tuple<V: Visitor<'de>>(self, len: usize, visitor: V) -> Result<V::Value, Error> {
-        let (text, line) = self.text("a list")?;
+        let (text, line) = self.unquoted("a list")?;
         let parts: Vec<&str> = text.split(',').map(str::trim).collect();
         if parts.len() != len {
             return Err(Error::new(
@@ -672,8 +700,9 @@ fn float<T: Fraction>(text: &str) -> Option<T> {
         Some(n) if n.ends_with(|c: char| c.is_ascii_digit() || c == '.') => n,
         _ => text,
     };
-    // Rust reads `inf`, `infinity` and `nan`; the game reads them as 0.
-    if text.contains(|c: char| c.is_ascii_alphabetic() && !matches!(c, 'e' | 'E')) {
+    // Rust reads `inf`, `infinity`, `nan` and exponents like `1e5`, which
+    // the game takes for text.
+    if text.contains(|c: char| c.is_ascii_alphabetic()) {
         return None;
     }
     let n: T = whole(text).or_else(|| {

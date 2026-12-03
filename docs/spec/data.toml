@@ -90,7 +90,12 @@ text = '''The error ends the reading of the file holding the second definition: 
 [[topic.rule]]
 id = "refused-block-keeps-id"
 tags = ["code"]
-text = '''A block refused for what its fields hold (a value of the wrong type, a required field missing, a reference to something undefined) still defines its id, whatever the kind: the refusal ends its file ([above](#duplicate-ends-file)), but the id stays taken, so a later definition of it, in any file, is a duplicate, refused and ending its own file. The refused block isn't removed: its id keeps the definition as far as it was read before the error.'''
+text = '''A block refused for what its fields hold (a value of the wrong type, a required field missing, a reference to something undefined) still defines its id, whatever the kind: the refusal ends its file ([above](#duplicate-ends-file)), but the id stays taken, so a later definition of it, in any file, is a duplicate, refused and ending its own file. The refused block isn't removed either: looking its id up finds it like any other definition, with nothing marking it refused. It holds the fields the game had read when the error came. The game reads each kind's fields in an order of its own, not the order the block writes them ([field order of things](#field-order-of-things)), and a field the block takes from its template is read just like one it writes; the fields not yet read keep the values a new definition of that kind starts with.'''
+
+[[topic.rule]]
+id = "error-anywhere-refuses-block"
+tags = ["code"]
+text = '''An error anywhere inside a block, in a section nested at any depth (an `[Ability]` inside a `[Thing]`) as much as in its own fields, refuses the whole top-level block in the same way, ending its file. Nothing inside a block is refused on its own.'''
 
 [[topic.rule]]
 id = "refused-before-id"
@@ -211,20 +216,62 @@ text = '''An unquoted value with a space or tab inside it is plain text, never a
 [[topic.rule]]
 id = "text-where-number-expected"
 tags = ["code"]
-text = '''A field the game reads as a number (whole or with a fraction), true/false or a list of numbers, whose value is text, gets no value from it: not the number the text starts with, and not 0. It's a load error that refuses the block ([refused-block-keeps-id](#refused-block-keeps-id)), so `health = 200 }` refuses its block and skips the rest of its file.'''
+text = '''A field the game reads as a number (whole or with a fraction), true/false or a list of numbers, whose value is text, gets no value from it: not the number the text starts with, and not 0. It's a load error that refuses the block ([refused-block-keeps-id](#refused-block-keeps-id)), so `health = 200 }` refuses its block and skips the rest of its file. Text here is any unquoted value that isn't a number, true/false or a list ([value kinds](#value-kinds)): `abc`, `200 }`, `1e5`. Quoted text is refused the same way, even `"200"`. The error comes only when the game reads the field as one of those: text in a field it never reads for that kind of block, or reads as text, does no harm.'''
 
 [[topic.rule]]
 id = "text-into-template-number"
 tags = ["code"]
-text = '''In a block that uses a template, a field the template holds expects the kind of value the template gave it. When that's a number with a fraction or true/false, text is refused as the file is read, which [rejects the whole file](#rejected-file-defines-nothing). A whole number there takes the text and fails later, refusing the block as [above](#text-where-number-expected).'''
+text = '''
+In a block that uses a template, the [kind](#value-kinds) of value the template holds for a field changes how the block's value for that field is taken. The template's value counts whether the template writes it or inherits it ([templates](#templates)), from its own templates or, in a nested section, from the enclosing template's section, and a template's line that names its type (`float x = 2`) makes its value that type.
+- Template holds a number with a fraction or a fixed-point number: a whole number in the block becomes that kind (`7` where the template has `0.5` is 7). Text is a load error that [rejects the whole file](#rejected-file-defines-nothing).
+- Template holds true/false: `1` and `0` are taken as true and false. Text, or any other whole number, rejects the whole file.
+- Template holds quoted text: unquoted text other than `null` rejects the whole file; a whole number is taken as quoted text.
+- Template holds unquoted text: a number, whole or with a fraction, is taken as text, so reading it as a number refuses the block ([above](#text-where-number-expected)).
+- In the block, a line naming a type other than the template value's rejects the whole file.
+- Everything else is taken as written, as in a block with no template: text where the template holds a whole number or a list stays text and refuses the block only when read as a number, and true/false, quoted text and lists are kept as they are (`true` where the template has `0.5` is true/false, refused when read as a number).
+'''
 
 [[topic]]
 title = "Values"
 
 [[topic.rule]]
-id = "field-type-decides"
+id = "value-kinds"
 tags = ["code"]
-text = '''A field is read by the type the game expects for it, not by how the value looks.'''
+text = '''
+How a value is written decides its kind, whatever field it's for:
+- whole number: digits, with an optional leading `-` or `+` and an optional `%` or `d` at the end: `2`, `-5`, `80%`, `1`, `0`;
+- number with a fraction: one with a `.`, or ending in `f`: `2.0`, `.5`, `0.8%`, `2f`;
+- fixed-point number: one ending in `k`: `2k`, `0.5k`;
+- true/false: `true` or `false`, in any case (`1` and `0` are whole numbers);
+- list: two or three numbers separated by commas, spaces allowed: `1, 2` or `1, 2, 3`;
+- quoted text ([quoted values](#quoted-values));
+- text: anything else, a would-be number with a space or tab inside it included ([spaced-value-is-text](#spaced-value-is-text)).
+
+A line that names its type (`float x = 2`) gives the value that type instead, or is a load error rejecting the file when the value can't be one.
+'''
+
+[[topic.rule]]
+id = "reading-across-kinds"
+tags = ["code"]
+text = '''
+The game reads each field as the kind it expects for it. When the value is another kind:
+- a whole number read as a number with a fraction or as fixed-point is that number, and read as true/false is true unless it's 0;
+- true/false read as a whole number is the wrong way round: `true` gives 0 and `false` gives 1;
+- true/false read as plain text is the text `true` or `false`;
+- a number with a fraction read as a whole number or as fixed-point, true/false read as a number with a fraction, as fixed-point or as a list, a single value read as a list, a number read as text of either kind, plain text read as anything but plain text, and quoted text read as anything but display text, are each a load error that refuses the block ([refused-block-keeps-id](#refused-block-keeps-id)).
+
+The game reads text fields in one of two ways: as display text, the names and descriptions shown to the player (`name`, `description`, `editor_name`), which must be quoted and may name a string table key with `#`; or as plain text, every other text field (ids, bone names, `location`), which must be unquoted.
+'''
+
+[[topic.rule]]
+id = "string-fields"
+tags = ["code", "data"]
+text = '''A line typed `string` holds plain text: whatever unquoted value follows `=`, a word, a number or true/false, is kept as written (`string x = 5` is the text `5`), except `null` in any case, which is empty text. Quoted text on a `string` line is a load error that [rejects the whole file](#rejected-file-defines-nothing). A block whose template holds plain text in a field, from a `string` line or written unquoted, takes unquoted values and numbers there as plain text too ([text-into-template-number](#text-into-template-number)), while quoted text stays quoted and refuses the block when the game reads the field. So the shipped effect template's `string location = null` takes the unit files' `location = rhand`, and `location = "rhand"` would refuse the unit.'''
+
+[[topic.rule]]
+id = "fixed-point-fields"
+tags = ["data", "guess"]
+text = '''Every field the game reads as fixed-point has a line naming it `fixed` in the shipped templates (`fixed weight = 1.0`, the random map templates' `fuzzy_factor`), which is what lets `fuzzy_factor = 0.1` in a block load.'''
 
 [[topic.rule]]
 id = "fraction-numbers"
@@ -235,6 +282,271 @@ text = '''Numbers with a fraction: the number as written, divided by 100 when th
 id = "whole-numbers-percent"
 tags = ["code"]
 text = '''Whole numbers ignore a `%`.'''
+
+[[topic]]
+title = "Field order of things"
+intro = '''The order in which `Thing`, `Unit`, `Projectile` and `VFX` blocks of the categories below, and blocks of every other kind, have their fields read, which decides what a [refused block keeps](#refused-block-keeps-id).'''
+
+[[topic.rule]]
+id = "thing-field-sets"
+tags = ["code"]
+text = '''
+After `ids` and `category`, a thing's block is read in up to three parts, in this order, by its category (the visual effect categories are [read differently](#visual-effect-field-order)):
+- the base part alone: `THING`, `TEAM`;
+- the base and object parts: `OBJECT`, `PORTRAIT`, `AREA`, `METAGAME_TERRITORY`, `RANDOM_OBJECT`;
+- the base, object and actor parts: `ACTOR`, `UNIT`, `BUILDING`, `SETTLEMENT`, `PROJECTILE`, `ORGANIZATION`, `KINGDOM`, `START_LOC`, `WALL`, `PLACEHOLDER`, `MARKER`, `SPECIAL`, `GROUP`, `STRUCTURE`, `TRAILER`, `METAGAME_ACTOR`, `RANDOM_ACTOR`.
+
+A field is read only where its part gets to it: a section's fields only when the block has the section, a shape's measurements only for the shape it names. A section the block has more than once is read in the order the block has them, inherited entries first ([list sections](#list-sections)). Stances, abilities, turrets and ability effects are read [as below](#ability-and-stance-field-order) where their section comes.
+'''
+
+[[topic.rule]]
+id = "thing-field-order"
+tags = ["code"]
+text = '''
+The parts read their fields in this order:
+- base: `name`, then the `[Flags]` flags `ethereal`, `revealed`, `tributable`, `blocking`, `corpse_blocking`, `invulnerable`, `flying`, `water_based`, `flatten_terrain`, `targetable`, `random_orientation`, `tile_locked`, `axis_locked`, `invisible`, `radar`, `ownable`, `conform_to_terrain`, `allow_alpha_blend`.
+- object: `needs_space_for_settlement_zone`, `description`; `[Size]`'s `height`, `scale_min`, `scale_max`, `blocking_shape` and its measurements (`blocking_radius`, or `square_size`, or `rect_height` and `rect_width`), `soft_shape` and its, `target_shape` and its (`target_radius`, `target_square_size`, `target_rect_height`, `target_rect_width`); `[View]`'s `resource_prefix`, each `[TextureSearchPath]`'s `path`, `disable_unit_fog`, `unique`, `minimap_icon`, `aspects_as_variations`, `[AspectNormal]`, each `[Aspect]`, `shadow_type`, `shadow_texture`, `icon`, `banner_ids`, `banner_icon`, `use_faction_banner`, `z_offset`, `radar_factor`, `selected_vfx`, `focused_vfx`, `portrait_ids`, `idle_loops_min`, `idle_loops_max`; the event lists (`WhenCreated`, `WhenConstructed`); `[Swivel]`'s `swivel_node_ids`, `swivel_inertia`, `spring_constant`, `swivel_mass`, `wind_sway`, `recoil`, `impact_sway`, `movement_inertia`, `sway_speed`, `sway_strength`, `align_with_wind`; `vfx_attached_scale_size`; `[Placement]`'s `placement_group_IDS`, `placement_category`; `[BaseTerrain]`, `padding`, `default_variation_IDS`, `default_connecting_variation_IDS`; each `[RandomObject]`'s `random_object_ids` and `weight`.
+- actor: `editor_name`, `recruitable`, `transport_actor`, `fall_drag`, `name_list_ids`, `numbered`, `show_faction_portrait`, `blocking_while_dying`, `hide_if_missing_properties`, `starting_location_priority`; each `[Stance]`; the `WhenEnter` and `WhenLeave` lists; then each component the block has, in this order:
+  - `DetectionComponent`: `detection_range`, `remote_detection_range`;
+  - `PropertiesComponent`: each `Property`;
+  - `CharacterComponent`: `animation_blend_time`, `Animation`, each `AspectAnimationSet`;
+  - `PerformerComponent`: `attack_height`, `mana_max`, `mana_regeneration`, `move_bonus`, `use_bonus`, `wait_bonus`, `cv_bias`, `check_damage_resistance`, each `Turret`, each `Ability`;
+  - `DefenderComponent`: `control_range`, each `Ability`;
+  - `MoverComponent`: `speed_max`, `collision_impulse`, `acceleration`, `turn_radius`, `turn_type`, `tire_circumference`, each `Tire`, each `TrackInfo`, `trailer_actor`, `TrailerHitch`;
+  - `BodyComponent`: `defense`, `captureable`, `destructible`, `health`, `rot_time`, `sink_time`, `unit_shortfall_damage_rate`, `defense_icon`, `OnDeathAbility`, its event lists, `health_bar_vfx_ids`;
+  - `ProjectileComponent`: `projectile_speed`, `projectile_type`, `projectile_spread`, `projectile_life`;
+  - `EconomyComponent`: `supply_required`, `Cost`, `Upkeep`, `Production`;
+  - `ElementComponent`: `resupply_rate`, `morale_value`, `group_priority`, `primary_minimum_health`, `primary_time_to_death`, `required_structures`, `required_properties`, `denizen_type`, `random_hero`, `SupportProperty`;
+  - `AircraftComponent`: `taxi_scale`, `taxi_height`, `taxi_speed`, `operational_height`, `bank_factor`;
+  - `TransportComponent`: `deployment_delay`;
+  - `OrganizationComponent`: `supply_used`, `shortfall_damage_rate`, `company_group_priority`, `morale_breakpoint`, `control_range`, `operational_range`, `layout_IDS`, `entrenchment_time`, `rampages`, `rampage_wait_chance`, `rampage_points_to_try`, `rampage_direction`, `rampage_distance`, `rampage_max_detached_ratio`, `rampage_aggressive`, `recruit_time`, `recruit_full`, `in_supply_detached`, each `Slot`;
+  - `DenizenComponent`: `guard_range`, `guard_operational_range`, each `Organization`, each `DenizenGroup`, each `Inventory`, `Runway`, `DeploymentInfo`, `AirAttackCost`, `AirReconCost`;
+  - `SupplyComponent`: `supply_range`, `is_relay`, `stockpile_max`;
+  - `WallComponent`: `gate`, `can_gate_close`;
+  - `StructureComponent`: `SupportProperty`, `TechnologyProperty`;
+  - `ConstructionComponent`: `finished_node_name`, `construction_node_name_prefix`, each `Upgrade`, `can_sell`, `can_raze`, `cannot_upgrade_description`;
+  - `RecruitComponent`: each `RecruitActor`;
+  - `ExperienceComponent`: `fake_cv_value`, each `ExperienceLevel`;
+  - `BuilderComponent`: each `BuildActor`;
+  - `LairComponent`: `spawn_max`, `event_time`, `event_chance`, `marauder_chance`, `spawn_distance`, `spawn_ids`, `reward`;
+  - `FlareComponent`: `default_duration`, `actor_offset`, `all_ally_color`, `command`, `target_actor`, `target_location`;
+  - `MetaGameComponent`, then `PortalComponent` (`DeploymentData`);
+  - `CityComponent`: each `Layout`, `zone_radius`;
+  - `HQComponent`: `max_attachments`;
+  - `MobileDeploymentComponent`: `unpack_to_actor_ids`, `pack_health_min`, `packing_length`, `unpacking_length`, `packed_position_offset`, `packed_orientation`;
+  - `ResearchComponent`: each `ResearchItem`;
+
+  and last each `[RandomActor]`'s `random_actor_ids` and `weight`.
+
+A check that spans fields (`scale_max` below `scale_min`, an object with no `[Aspect]`, an unknown banner) refuses the block where it's made, after the fields it checks.
+'''
+
+[[topic.rule]]
+id = "ability-and-stance-field-order"
+tags = ["code"]
+text = '''
+Inside a thing, each `[Stance]`, `[Ability]` (and `[OnDeathAbility]`) and inline `[AbilityDefinition]` is read in this order, where its section comes in the [thing's order](#thing-field-order):
+- stance: `ids` (a second stance of the same `ids` in one thing is a load error), `aspect_ids`, `property_ids`, `health`, `actor_state`.
+- ability: `reload_time`, `priority`, `move_weight`, `use_weight`, `wait_weight`, `move_bonus`, `use_bonus`, `wait_bonus`, `spawn_position`, `spawn_bone_ids`, `idle_animation`, `animation1`, `animation2` and so on; then its definition: the `[AbilityDefinition]` section when it has one, read whole (below), or else `ability_IDS`; then `turret_ids`, `required_properties`, `required_experience_min`, `required_experience_max`, `fuzzy_range`, `[Cost]`, `cost_faction_experience`.
+- ability definition: `ids` (when it's empty, one is made from the thing's id and whether the definition's `BOMBARD` flag is set), then `name`, `description`, `min_range`, `recharge_time`, `range`, `targets`, `icon`, `ability_type`, `area`, `mana_cost`, `impact_impulse`, `recoil_impulse`, `volley_area`, `max_targets`, `attenuation_range_min`, `attenuation_factor_max`, `impulse_area`, the `[Flags]` flags `VORPAL`, `SPELL`, `ENCHANTMENT`, `BOMBARD`, `CENTER_ON_SOURCE`, `TARGET_LOCATION`, `HEAL`, `IGNORE_FOR_CV`, `SUMMON_MULTIPLE`, `SUMMON_UNIQUE`, `PRIMARY_ISLAND_ONLY`, `projectile_ids`, each `[Effect]` ([below](#turret-and-effect-field-order)), `target_location_vfx`.
+
+The inline definition is registered under its id before its fields are read, so like any [refused block](#refused-block-keeps-id) it keeps its id and what it had read when an error in it refuses the thing.
+'''
+
+[[topic.rule]]
+id = "turret-and-effect-field-order"
+tags = ["code"]
+text = '''
+Each `[Turret]` of a `PerformerComponent`, and each `[Effect]` of an ability definition, is read in this order:
+- turret: `turret_ids` (a second turret of the same `turret_ids` in one thing is a load error), `yaw_rotation_per_sec_degrees`, `pitch_rotation_per_sec_degrees`, `yaw_rotation_range_degrees`, `pitch_rotation_range_start_degrees`, `pitch_rotation_range_end_degrees`, `yaw_start_degrees`, `pitch_start_degrees`, `offset`, `reset_time`, `can_reset`, `can_preaim`. Each angle's range is checked as it's read.
+- effect: `type` first, then by type:
+  - `MAIN_DAMAGE`, `ADD_DAMAGE`: `targets`, `hide_from_tooltip`, `amount`, `damage_type_IDS`;
+  - `HEAL`: `targets`, `hide_from_tooltip`, `amount`, `heal_type`;
+  - `MORALE_GAIN`, `MORALE_LOSS`: `targets`, `hide_from_tooltip`, `amount`;
+  - `SUMMON`: `targets`, `hide_from_tooltip`, `object_ids`, `dynamic_campaign_object_ids`, `property_ids`, `controllable`, `unique_target_flags`;
+  - `CAPTURE`, `DESCRIBE_ECONOMY`: `targets`, `hide_from_tooltip`;
+  - `STEAL_RESOURCES`: `[ResourcesAmount]` only (it reads no `targets` or `hide_from_tooltip`);
+  - `ENCHANTMENT`: `targets`, `hide_from_tooltip`, then the `[EnchantmentProperty]` section: its `ids`, `name`, `description`, each `[Modifier]` ([below](#modifier-field-order)), `enabled_target_flags`, `performer_cv_bias`, `icon`, `action_button_icon`, `required_properties`, its event lists (`WhenAdded`, `WhenRemoved`), `pass_down_recruit`, `pass_down_denizen`, `pass_down_members`, `is_role_property`, `role_glyph`, `is_technology`, `duration`, `enchantment_type`.
+'''
+
+[[topic.rule]]
+id = "modifier-field-order"
+tags = ["code"]
+text = '''
+Each `[Modifier]` of a property reads `type` first, then by type:
+- `FLAG`: `modifier_flag`;
+- `ADD`: `amount`, `attribute`, `repair`;
+- `MULTIPLY`: `amount`, `attribute`;
+- `ENCHANTMENT_IMMUNITY`: `enchantment_type`;
+- `ABILITY_EFFECT`: `ability_type`, then its `[Effect]`, read as an ability definition's [effect](#turret-and-effect-field-order) is;
+- `RESIST_DAMAGE`: `amount`, `damage_type`;
+- `PERIODIC_DAMAGE`: `damage_type`, `amount`;
+- `PERIODIC_HEAL`: `amount`;
+- `REVERSE_ABILITY`: `ability_definition`;
+- `RESOURCE_PRODUCTION`: `[Production]`, one amount for each resource in the order the resources are defined.
+
+The checks across a modifier's fields (an `ADD` of 0, a `MULTIPLY` out of range, `repair` on an attribute that isn't ability healing) come after its fields are read.
+'''
+
+[[topic.rule]]
+id = "visual-effect-field-order"
+tags = ["code"]
+text = '''
+A block of a visual effect category reads, after `ids` and `category`, the [base part](#thing-field-order) (`name`, `[Flags]`), then the fields every visual effect has: `permanent`, `duration`, `critical`, `attached_scale`, `never_discard_temporary`, `flash_period`, `floating_ui_vfx`, `cutscene`, `nightonly`, `constant_screen_size`, `show_in_cutscene`, `force_real_time`. A `model` in a block of a category other than `VFXMODEL`, `VFXSTATUSBAR` or `VFXARROW`, or a `texture` outside `VFXPROJECTEDTEXTURE`, refuses the block here. Then by category, where "the model" is `model`, each `[TextureSearchPath]`'s `path`, `gyroscope`:
+- `VFXMODEL`: the model;
+- `VFXLIGHT`: `intensity`, `ambient`, `diffuse`, `specular`, `constant_attenuation`, `linear_attenuation`, `quadratic_attenuation`, `visual_radius`;
+- `VFXMATERIALMODIFIER`: `component`, then for `alpha` the field `alpha`; for `tint` `color`, `priority`, `enhance_duration`, `fade_duration`, `repeating`, `lirp`, `tint_max`; for `emit` `color`, `priority`;
+- `VFXCONSTRUCTIONRAISEMODIFIER`: `apply_shaking`, `shaking_frequency`, `shaking_strength`, `shaking_falloff`, `apply_swaying`, `swaying_strength`, `swaying_maxangle`, `swaying_falloff`;
+- `VFXPROJECTEDTEXTURE`: `texture`, `decal_fade_time`, `oval_shape`, `texture_size`, `attached_shape`, `random_orientation`, `additive`, `rotate_degrees_per_sec`, `color`, `respect_lighting`, `decal_type`;
+- `VFXTEXT`: `color`, `text`, `rise_to_height`, `font_IDS`; `VFXOBJECTNAME` the same, then `format`;
+- `VFXSTATUSBAR`: the model, `display_value`;
+- `VFXTRACER`: `color`, `speed`, `length`, `spread`, `match_orientation`;
+- `VFXARROW`: the model, `move_duration`, `required_update_duration`, `arrow_start`, `arrow_end`, `repeating`, `arrow_type`, `arc_height`, `arrow_middle`, then the extrusion;
+- `VFXEXTRUSION`: the extrusion;
+- `VFXLIGHTNING`: `bolts_to_throw`, `voltage_to_meters`, `[MainBolt]`, each `[OptionalBolt]`, each bolt reading `segment_count_per_m`, `lifetime_s`, `split_pcg`, `split_length`, `split_voltage_pcg`, `voltage`, `jitter_amount`, `fadeout_s`, `width_to_length_ratio`, `delta_sigma`, `source_bone`, `texture`;
+- `VFXWIREFRAMEMODIFIER`, `VFXCONSTRUCTIONMODIFIER`, `VFXNATIONBANNER`: nothing more.
+
+The extrusion is the `[Extrusion]` section: `start_delay`, `segment_lifetime`, `segment_fadetime`, `two_sided`, each `[ExtrusionPoint]`'s `extrusion_root`, `node_color` and `node_alpha`, then each `[Connectivity]`'s `point_a` and `point_b`.
+'''
+
+[[topic.rule]]
+id = "other-thing-field-order"
+tags = ["code"]
+text = '''
+Three more categories read the [base and object parts](#thing-field-order) and then fields of their own:
+- `CUTSCENE`: `camera_name`, `duration_s`, the `WhenDoAtTime` lists. A cutscene none of whose aspects has a model is then refused.
+- `CAMERA`: `camera_vfx_ids`, `camera_distance`.
+- `DYNAMIC_DOODAD`: each `[Component]`, in the block's order, then refused if it had none. A component reads `type` (`BREAKABLE` or `DISTURBABLE`), its `Action` lists, `update_time`, then by type:
+  - `BREAKABLE`: `break_impulse`, `toppled`, `topple_duration`, `bounce_duration`, `bounce_percentage`, the `ToppleAction` lists, `regrow`, `regrow_sink_duration`, `regrow_dead_duration`, `regrow_grow_duration`, `trampled_aspect_ids`;
+  - `DISTURBABLE`: `affect_radius`, `recharge_time_min`, `recharge_time_max`.
+
+A component's checks on how those fields go together (a positive duration where toppling or regrowing needs one, say) come after all its fields, so a component refused by one has been read whole. A doodad keeps one component of each type: a later one of the same type replaces the earlier.
+'''
+
+[[topic.rule]]
+id = "other-kind-field-order"
+tags = ["code"]
+text = '''
+Blocks of the kinds that aren't things read `ids` first, which claims the id, then `name`, then fields of their own in this order. A check on what a field holds comes right after that field; a check that compares fields comes after the last of them.
+- `name` alone: `AbilityType`, `DifficultyLevel`, `EquipmentType`, `GameType`, `PlacementGroup`, `Set`, `TargetType`, `TerrainGroup`, `ThingCategory`.
+- `AbilityDefinition`: as an [inline definition](#ability-and-stance-field-order) is, from `name` on.
+- `ActorCommand`: `icon`, `tooltip`, `description_disabled`, `cursor_ids`, `cursor_invalid_ids`, `command_vfx_ids_actor`, `command_vfx_ids_location`, `non_group_command`, `apply_group_offset`, `aggressive_command`, `can_hot_command_actor`, `can_hot_command_location`, `high_importance`, `preferred_position`.
+- `ActorState`: `priority`, `type`, `resupply`, `morale_replenish`, `entrenchable`, `remove_from_group`, `formation_required`, `behavior_required`, each `[Property]`'s `property_IDS`.
+- `Audio`: `category`, `priority`, `control_flags`, `world_flags`, `who_flags`, `range`, `simultaneous_limit`, `volume`, `delay_ms`, `pitch_adjust`, `volume_adjust`, `fade_time_s`, `ignore_rate`, `leadin`, `files`, `fallout`, `ldf_length`, `[Subtitle]`'s `duration`, `text`, `portrait_ids`.
+- `Banner`: `resource_prefix`, `model`, `skin`, each `[Plane]`'s `function`, `flashing`, `name` and `[Decal]` (each `[Texture]`'s `texture`).
+- `Biome`: `texture_subfolder_name`, `[CloudInfo]` (refused if missing: `cloud_texture`, `cloud_scale`, `cloud_movement_direction`, `cloud_max_wiggle`, `cloud_max_delta_wiggle_per_sec`, `cloud_min_velocity`, `cloud_max_velocity`, `cloud_max_delta_velocity_per_sec`), `[NoiseData]` (the `terrain_noise_` fields), each `[Terrain]`'s `terrain_IDS`, each `[TransitionSet]`'s `set_IDS`, each `[Transition]`'s `terrain1_ids`, `terrain2_ids`, `variation_ids`, `detail_texture`, `detail_repetition`, `macro_texture`, `macro_repetition`, each `[WaterInfo]` (`terrain_ids`, each `[DepthInfo]`'s `depth`, `color`, `alpha`; a second water info for one terrain is refused).
+- `Bone`: `bone_name`.
+- `Campaign`: `dependent_campaign_ids`, `complete_color`, `incomplete_color`, `preview_texture`, `complete_texture`, `incomplete_texture`, each `[Mission]`'s `name`, `debriefing_success`, `debriefing_failure`, `is_final_mission`, `cinematic_intro`, `cinematic_outro`, `mission_type`, `cinematic`, `map`, `preview_texture`, `loading_texture_left`, `loading_texture_right`.
+- `ConnectionType`: `bandwidth`, `maxplayers`.
+- `Credits`: each `[CreditNode]`: `type`, then for `TEXT` `label_ids`, `text`, `leading`; for `DECAL` `texture`; for `NIF` `nif`, `camera`. Any other type is refused.
+- `Cursor`: `is_looping`, `loop_length_ms`, `hotspot_offset`, `frame_filename`.
+- `DamageType`: `color`, `glyph`, `damage_filter`.
+- `DenizenType`: `description`, `icon`, `show_on_ui`.
+- `Description`: `category`, `description`, `range`.
+- `EnchantmentType`: `description`.
+- `Equipment`: `model`, `skin`.
+- `Faction`: `public`, `placement_group_IDS`, `icon_texture_ids`, `video_resource_ids`, each `[Ability]` (read as a [thing's](#ability-and-stance-field-order) is), `properties`, `portrait_ids`, `experience_max`, `description`, `staging_name`, `banner_ids`.
+- `Font`: `size`, each `[CharacterSet]`'s `ids`, `font`, `backup_font`, `backup_font_size`, `use_backup_font_when_smaller_than`, `antialias`, `bold`, `italic`, `outline`, `shadow`, `shadow_opacity`, `shadow_brightness`.
+- `Formation`: `organized`, `herding`, `aggressive`, `icon`, `group_formation_ids`, `[Property]` (read as a `Property` block is, from `name` to its effect lists, without `is_technology`).
+- `GameEvent`: `display_when_loading`, `global`, `filter`, `message_filter`, `message_type`, the `AdditionalFX` list.
+- `Glyph` reads no `name`: `index`, `use_own_color`, `display_name`, then is refused if another glyph has its `index`.
+- `GraphicsPreset`: every other line of the block, in the block's order, each as a setting.
+- `GroupFormation`: each `[Position]`'s `offset`.
+- `Handicap`: `property_ids`, `[ExtraResources]` (an amount for each resource, named by its id, 0 for one it has no line for; refused if no resource is defined yet; without the section every amount is 0), `description`.
+- `HotkeyConfigurationData`: `hotkey_file_location`.
+- `KingdomColor`: `color`.
+- `MessageType`: `icon`, `filter`, `color`, `message_sound`.
+- `Minimap` reads no `name`, and a second `Minimap` block is refused before any of its fields: `waypoint_icon`, `rallypoint_icon`, `min_icon_radius`, `object_point_size`, `color_white`, `color_object_border`, `color_owned_selected`, `color_owned_static`, `color_owned_mobile`, `color_enemy_static`, `color_enemy_mobile`, `color_allied_static`, `color_allied_mobile`, `color_neutral_static`, `color_neutral_mobile`, `color_under_siege`, `color_requires_supply`, `priority_multiplier_icon`, `priority_multiplier_selected`, `priority_multiplier_enemy`, `priority_multiplier_owned`, `priority_multiplier_friendly`, `priority_multiplier_static`.
+- `NameList`: each `[Name]`'s `name`.
+- `Nation`: `game_music`, `placement_group_IDS`, each `[Placeholder]`'s `placeholder_ids` and `thing_ids`, `depot_name`, `resource_prefix`, `stats_icon`, `loading_texture_left`, `loading_texture_right`, `flag_icon`, `[NationBanner]`'s `model_name` and `placeholder_faction_texture_name`, `factions`, `description`, each `[Badge]`'s `badge_texture`, `selectable`.
+- `OrganizationLayout`: each `[Slot]`'s `property_IDS`, `name`, `required`, `locked`, `number`, `morale_line`, `primary`; each `[Formation]`, `[BrokenProperty]`, `default_formation_ids`, `combat_formation_IDS`, `retreat_formation_IDS`.
+- `PlayerRank`: `glyph_name`, `rank_name_ids`, `rank_value`.
+- `Property`: `description`, each `[Modifier]` (read [as above](#modifier-field-order)), `enabled_target_flags`, `performer_cv_bias`, `icon`, `action_button_icon`, `required_properties`, `pass_down_recruit`, `pass_down_denizen`, `pass_down_members`, `is_role_property`, `role_glyph`, its effect lists (`WhenAdded`, `WhenRemoved`, `WhenResearched`), then `is_technology`.
+- `Resolution`: `filtering_type`.
+- `Resource`: `type`, `limited_by`, `[PurchaseCost]` (an amount for each resource already defined, named by its id), `icon`, `description`.
+- `ScoringPanel` (a second is refused after its `name`): `default_tab`, each `[Tab]`'s `tab_ids`.
+- `ScoringTab`: `default_graphed_stat`, each `[Statistic]`'s `stat_ids`.
+- `SettlementLayout`: each `[Position]`'s `pos`.
+- `Statistic`: `display_type`, `stat_type`, `resource_ids`, each `[Statistic]`'s `stat_ids` and `factor`.
+- `Sun`: `diffuse`, `ambient`, `specular`.
+- `TeamCommand`: `icon`, `tooltip`, `cursor_ids`, `preferred_position`.
+- `Terrain`: `random_selection`, `doodad_frequency`, `primary_doodad_frequency`, `type`, `terrain_group`; for a land terrain `terrain_color`, `max_slope`, `paint_slope`, `paint_max_step`, for water `max_depth`, `color`, `anim_textures_path_prefix`, `anim_fps`, `water_doodad_IDS`, `water_doodad_offset_perpendicular`, `water_doodad_offset_parallel`, `max_slope`, `paint_slope`, `paint_max_step`; then `noise_min`, `noise_max`, `base_priority`, each `[Property]`'s `property_ids`, each `[Variation]` (read as a `Variation` block is, from `ids` on).
+- `TransitionSet`: `path_prefix`.
+- `TriggerElement`: `format_string`, `help_string`.
+- `Variation`: `texture`, `texture_width`, `texture_height`, `weight`, `random_variation`, `terrain_color`.
+- `WallSet`: `wall_segment_ids`, `wall_corner_ids`, `gate_ids`.
+- `Weather`: `resource`, `density`, `fall_height`, `fall_angle_range`, `fall_speed`, `wind_affect_percentage`.
+- `WorldRule`: `description`, `type`, `always_editable`, `never_editable`, `default`, `slider_min`, `slider_max`, `use_slider`, `step_size`, `editbox_max_value`, `true_name`, `false_name`, then for an `enum` rule `enumeration`, `enum_specified` and each `[EnumValue]`'s `ids` and `name`.
+
+The computer player's kinds and random map settings are [read below](#ai-and-random-map-field-order).
+'''
+
+[[topic.rule]]
+id = "ai-and-random-map-field-order"
+tags = ["code"]
+text = '''
+After `ids` and `name`:
+- `SAI`: `difficulty_level`, `public`, `command_max_delay`, `command_max_total_delay`, `max_ge_commands`, `max_rai_commands`, `initial_ego`, `ego_fuzziness`, each `[Ego]`'s `IDS`, each `[Nation]`'s `IDS`, each `[Faction]`'s `IDS`.
+- `Ego`: [read below](#ego-field-order).
+- `SettlementTemplate`: `[Filters]` (`instances_max`, each `[Item]`'s `stat`, `min`, `max`), `[Links]`'s `next_template`, `[Priority]`'s `priority`, `fuzziness`, `inertia`, `repeat_penalty`, `mismatch_structure_cost_mult`, `match_structure_cost_mult`, `enemy_influence_mult`, `[Recruiting]`'s `recruiting_preference`, each `[TechPriority]`'s `tech` and `priority`, each `[Build]`'s `IDS`, `build_next_item_priority`, `build_later_item_priority`, `build_next_item_precursor_priority`, `build_later_item_precursor_priority`, `destroy_mismatch_priority`, `upgrade_settlement_priority`; then it's refused if it has no `[Build]`.
+- `CompanyTemplate`: `organization_IDS`, `[Filters]` (as above), `[Priority]`'s `desired_ratio` and `fuzziness`, each `[Slot]`'s `IDS` and `priority`.
+- `RMC`: [read below](#random-map-field-order).
+'''
+
+[[topic.rule]]
+id = "ego-field-order"
+tags = ["code"]
+text = '''
+An `Ego` reads, after `ids` and `name`, `priority`, then these sections in this order, each one's fields in the order shown:
+- `[Filters]`: `instances_max`, each `[Item]`'s `stat`, `min`, `max`.
+- `[MapAnalysis]`: `cv_influence_exponent`, `cv_influence_max_travel_time`, `border_influence_range`.
+- `[GoalEngine]`, whose sections come in this order:
+  - `[GeneralSettings]`: `think_frequency`, `reaction_time`, `fuzziness`, `goal_inertia`, `immediate_think_on_build_max_settlements`, `immediate_think_on_build_max_time`.
+  - each `[GoalPriority]`: `goal_IDS` (a goal given twice is refused), `bonus`, `multiplier`, `minimum`, `fuzziness`, `inertia`, each `[ActorPreference]`'s `property_IDS`, `actor_IDS`, `value`, `count_value_once_per_company`, `multiplier`, `count_multiplier_once_per_goal`, `count_multiplier_once_per_company`.
+  - `[ResourceManagement]`: `saving_time_limit`, `settlement_reserved_resources_amt`, `settlement_reserved_resources_time`, `settlement_reserved_resources_max_settlements`, `stockpilable_short_need`, `stockpilable_enough_need`, `stockpilable_plenty_value`, `stockpilable_plenty_need`, `other_short_need`, `other_enough_need`, `other_plenty_value`, `other_plenty_need`, each `[ResourceNeed]`'s `resource_IDS`, `short_need`, `enough_need`, `plenty_value`, `plenty_need`.
+  - each `[EconomicExcess]`: `quantity`, `bonus`.
+  - `[ActorValue]`: `scaling_mult`, each `[ComponentValue]`'s `component_IDS`, `value`, `new_construction_only`, then `enemy_influence_mult`, `influence_exponent`, `min_influence_factor`, `military_cv_mult`, `distance_mult_max`, `distance_mult_min`, `military_value_scaling_mult`, `military_value_influence_ratio_min`, `military_value_influence_ratio_max`, `military_value_influence_ratio_exponent`, `military_value_radius_mult`, `military_value_marker_value`, `military_value_enemy_traffic_value`, `military_value_bottleneck_value`.
+  - `[OffensiveCV]`: `cv_advantage_target`, `cv_advantage_max`, `cv_exponent_under_target`, `cv_max_mult_over_target`, `min_cv_to_assign`, `no_primary_supply_bonus`.
+  - `[DefensiveCV]`: the same first five, then `count_static_cv`.
+  - `[DefendConstructGoalCV]`: `disable_construct_goal_defense`.
+  - `[Unpacking]`: `adjacent_region_depth`, `num_random_regions`, `base_priority`, `enemy_static_influence_mult`, `enemy_dynamic_influence_mult`, `max_friendly_building_bonus`, `max_friendly_building_bonus_per_building`, `max_distance`, `distance_exponent`, `travel_distance_mult`, `travel_distance_exponent`, `fuzzy_factor`, `inertia`.
+  - `[Packing]`: `pack_out_of_supply_priority`.
+  - `[TravelTime]`: `max_travel_time`, `travel_time_exponent`.
+  - each `[ActorPriority]`: `property_IDS`, `actor_IDS`, `count_all_property_actors`, `value`, `repeat_penalty`, `max_recruited_per_think`, `one_time_bonus`; then the goal engine's own `default_max_recruited_per_think`, `build_queue_max_items`.
+  - `[Combat]`: `[DefendPriority]` (`economic_value_exponent`, `economic_value_multiplier`, `enemy_influence_exponent`, `enemy_influence_multiplier`, `friendly_border_influence_exponent`, `friendly_border_influence_multiplier`, `enemy_border_influence_exponent`, `enemy_border_influence_multiplier`, `enemy_forces_threat_distance`, `enemy_forces_bonus`, `capture_risk_ratio`, `capture_risk_bonus`), `[Teamwork]` (`defend_friendly_kingdom_actor_multiplier`, `attack_allied_influence_cv_multiplier`, `attack_allied_influence_cv_can_exceed_max`, `defend_allied_influence_cv_multiplier`, `defend_allied_influence_cv_can_exceed_max`), `congruency_min_multiplier`, `congruency_power`, `static_defensive_cv_mult`, `max_defense_depth`, `attack_commit_distance`, `linked_region_distance`, `penalty_to_builder_cv`, `[WallStrength]` (each `[SettlementLevel]`'s `level`, `value`), `[CombinedArmsGeneral]` and then `[CombinedArmsWalls]` (each `base_multiplier`, then each `[Element]`'s `property`, `max_percent`, `max_multiplier`), `[AirAttacks]` (`engaged_bonus`, `target_damage_floor`, `target_damage_ceiling`, `target_damage_bonus`, `support_ground_attack_bonus`, `no_bonus_penalty`, `absolute_min_health`, `absolute_min_health_engaged_mult`, `absolute_min_health_unengaged_mult`, `extra_planes_multiplier_max`, `extra_planes_multiplier_per_plane`, `resupplying_mult`, `min_time_between_attacks`), `[Bombardement]` (`unengaged_target_multiplier`, `balancing_constant`).
+  - `[Exploration]`: `kingdom_center_count_settlement_bldgs`, `kingdom_center_min_time_owned`, then `[CloseGoals]`, `[DeepGoals]` and `[AirReconGoals]`, each reading `num_goals`, `base_priority`, `repeat_penalty`, `min_priority`, `percent_to_count_region_explored`, `move_rate_mult`, `move_rate_exp`, `sight_mult`, `sight_exp`, `subtract_cv`, `cv_mult`, `cv_exp`, `unit_inertia`, `intuition_probability`, `intuition_distance`, `intuition_count_mines`, `intuition_count_settlement_spots`, `intuition_count_settlements`, `intuition_count_other_buildings`, `num_random_candidates`, `black_fog_priority`, `grey_fog_priority`, `fog_search_depth`, `current_region_bonus`, `actor_region_bonus`, `building_region_bonus`, `flare_region_bonus`, `intuition_region_bonus`, `intuition_region_exponent`, `random_candidate_bonus`, then for each of kingdom centre, last region and actor the `consider_distance_to_` flag and its `_distance_cap`, `_distance_max`, `_distance_exp`, `_distance_ceil`, `_distance_floor`, `_distance_prefer_close` (`kingdom_center_`, `last_region_`, `actor_`), then `use_time_since_last_scouted`, `time_since_last_scouted_max`, `time_since_last_scouted_exp`, `fuzzy_factor`.
+  - `[Construction]`: `construct_max_multiplier`, `construct_in_progress_bonus`, `construct_city_defense_max_bonus`, `construct_city_defense_exponent`, `construct_supply_defense_bonus`, `construct_in_supply_only`, `construct_in_all_regions`, `construct_to_defend_research`, `construct_to_defend_recruiters`, `construct_to_defend_cities`.
+  - `[Recover]`: `base_priority_hp`, `exponent_hp`, `max_hp`, `base_priority_morale`, `exponent_morale`, `max_morale`, `critical_morale`.
+  - `[Recruiting]`: `max_goals_per_think`, `num_military_goals`, `recruit_settlers_when_all_camped`, `recruit_settlers_when_all_settled`, `core_cv_multiplier`, `core_cv_ratio_multiplier`, `support_cv_multiplier`, `support_cv_ratio_multiplier`, each `[RecruitPreference]` (`unit_ids`, each `[Match]`'s `unit_ids` and `priority`), `economic_value_multiplier`, `decreased_income_penalty`, `insufficient_income_level`, `insufficient_income_penalty`, `matching_builder_bonus`, `mismatching_builder_penalty`, `empty_slot_value`, `candidate_fuzziness`, `base_value`, `building_bonus`, each `[SpecificBuildingBonus]`'s `building_ids` and `bonus`, `location_fuzziness`, `replace_company_cv_mult`, the `recruit_by_air_` fields (`min_ratio`, `max_ratio`, `ratio_under_one_multiplier`, `ratio_over_one_multiplier`, `ratio_under_one_exponent`, `ratio_over_one_exponent`, `fuzziness`, `target_search_depth`, `target_search_min_ratio`, `target_search_max_ratio`, `target_search_ratio_multiplier`, `target_search_fuzziness`), `non_combat_landing_min_influence`, `non_combat_landing_high_risk_multiplier`, `landing_location_influence_multiplier`, `landing_location_influence_ceiling`, `landing_location_influence_floor`, `landing_location_friendly_buildings_distance_modifier`, each `[SpecificRecruitRequest]`'s `recruit_ids`, `property_IDS`, `number_to_request`, `base_priority`, `economic_value_multiplier`, `repeat_penalty`, `one_time_bonus`, `hq_type_not_available_bonus`.
+  - `[Attach]`: `attach_when_engaged`, `cv_multiplier`.
+  - `[Destroy]`: `base_priority`, `fuzzy_factor`, `min_stockpilable_income`, `min_stockpile`, `min_seconds_solvency`, `economic_value_mult`, `sale_base_value`, `sale_price_multiplier`, `sale_cv_mult`, `sale_resource_income_min`, `sale_resource_income_mult`, `sale_resource_income_max`, the `denial_sale_` and then `denial_raze_` fields (`min_cv_advantage`, `max_time_owned`, `max_priority`, `exponent`, `cv_mult`), `se_base_probability`, `se_influence_mult`, `se_exponent`, `se_influence_floor`, `se_influence_ceiling`.
+  - `[Heroes]`: `base_priority`, `organization_cv_mult`, `hero_cv_multiplier`, `wait_for_out_of_supply_mult`, `move_hero_mult`.
+  - `[Research]`: `base_priority`, each `[TechPriority]`'s `tech` and `priority`.
+  - `[Give]`: the `resource_without_request_` fields (`base_priority`, `my_stockpile_mult`, `their_stockpile_mult`, `my_income_mult`, `their_income_mult`, `give_amount_base_mult`, `give_amount_fuzzy_factor`), `resource_with_request_base_priority`, `resource_with_request_amount_mult`, then the `actor_` fields (`base_priority`, `my_stockpile_mult`, `their_stockpile_mult`, `my_income_mult`, `their_income_mult`, `my_building_count_mult`, `their_building_count_mult`, `building_value_mult`).
+  - `[GeneralPowers]`: each `[Power]` (`ability_ids`, a power given twice being refused; `[Location]`'s `type`, `[Placement]`'s `radius` and `num_candidates`, `[GeneralRequirements]`'s `no_friendly_actors`, `no_enemy_actors`, `no_owned_actors`, `requires_supply`, `[ActorRequirements]`; `[Priority]`'s `base`, `minimum`, `fuzzy_factor`, then `[CV]` and `[ActorValue]` (`minimum`, `multiplier`, `maximum`, `consider_friendly`, `consider_enemy`, `consider_owned`, each `[Category]`), `[EnemyInfluence]` (`minimum`, `multiplier`, `maximum`, `exponent`), `[InfluenceRatio]` (`minimum`, `multiplier`, `maximum`, `count_owned_only`, `exponent_over_one`, `exponent_under_one`), `[TimeSinceExplored]` (`minimum`, `multiplier`, `maximum`), `[EconomyGenerated]` (`minimum`, `multiplier`, each `[Resource]`'s `ids` and `amount`); `[Followup]`'s `attack_flare_priority`, `attack_flare_duration`). Actor requirements, here and in each `[Category]`, read `max_percent_health`, `must_be_engaged`, `must_not_be_engaged`, `must_be_friendly`, `must_be_enemy`, `must_be_owned`, each `[RequiredProperty]`'s `ids` and `multiplier`.
+  - `[TeamCommands]`: `obey_flare_priority`.
+  - `[InternalFlares]`: `defend_attacked_target_flare_duration`, `defend_attacked_target_flare_priority`, `attack_region_on_organization_defeated_flare_duration`, `attack_region_on_organization_defeated_flare_priority`, `attack_region_on_organization_defeated_flare_is_additive`, `occluded_target_search_depth`, `occluded_target_flare_duration`, `occluded_target_flare_priority_mult`, then `_flare_duration` and `_flare_priority` for `counter_attack_captured_actor`, `defend_new_structure`, `defend_new_settlement`, `defend_captured_structure`, `defend_captured_settlement` in turn, `attack_bombarder_flare_duration`, `attack_bombarder_flare_default_priority`, each `[AttackBombarderGoalPriority]`'s `goal` and `priority`.
+- `[ReactiveAI]`: `think_frequency`, `reaction_time`, `unit_retreat_max_health`, `unit_retreat_depth`, `unit_retreat_cv_ratio`, `unit_retreat_probability`, `unit_retreat_cycles_til_reconsider`, `attack_distance`, `min_attack_advantage`, `max_attack_advantage`, `threatened_region_influence_ratio`, `stopped_formation`, `[DefaultFormation]`, each `[GoalFormation]` (`goal_IDS` first), each formation section reading `unthreatened_formation`, `threatened_formation`, `combat_formation`.
+- `[Learning]`: `learning_factor`, the `recruit_` fields (`exponent`, `floor`, `ceiling`, `duration`, `scale_over_duration`), the `cv_` fields (`exponent`, `ceiling`, `duration`, `scale_over_duration`), `defend_multiplier`, the `defend_` fields (`exponent`, `ceiling`, `duration`, `scale_over_duration`), `defend_depth`.
+- each `[SettlementTemplate]`'s `IDS`, each `[CompanyTemplate]`'s `IDS`.
+
+A check on a value's range comes right after the value.
+'''
+
+[[topic.rule]]
+id = "random-map-field-order"
+tags = ["code"]
+text = '''
+An `RMC` reads, after `ids` and `name`:
+1. `list_in_staging`, `description`, `reference_size`, `biome`, `sun`, `weather`, `max_percent_water`, `max_percent_mountain`, `balanced_kingdoms`, `team_desired_distance`, each `[MapSize]`'s `width`, `height`, `recommended_kingdoms_min`, `recommended_kingdoms_max`.
+2. `[Rules]`: `game_type`, each `[Rule]`'s `IDS` and `default`.
+3. Each `[TerrainBlob]`, then each `[TerrainStreak]`. Both start with the slider fields `range`, `area_factor`, `show_ui`, `locked`, then `terrain_ids`, `brush_type`, `paint_first_variation_only`, `attachto`, `attach_range`, `override_same`. A blob goes on with `blob_size`, `consistency`, `proximity`, `fuzzy_factor`, `dir_bias`, `dir_bias_factor`, `[MicroBlobs]` (`ratio_range`, `blob_size`, `consistency`, `proximity`, `fuzzy_factor`, `affect_height`); a streak with `streaks_min`, `streaks_max`, `width_range`, `length_range`, `angle_range`. The checks on a terrain's biome and slider come after all of them.
+4. Each `[TerrainNoise]`: the nine `terrain_noise_` fields, in the order a biome's `[NoiseData]` has them.
+5. Each `[Kingdom]`: `independent`, then `IDS`, `name`, `team`, `nation`, `faction`, `color`, `type`; a kingdom that isn't independent goes on with `playable`, `required`, `sai_default_ids`, `starting_pos`, `[Stockpile]`, each `[Hero]`'s `ids`, each `[Technology]`'s `ids`. After every kingdom, the count is checked against `KingdomsMax`, then each kingdom's `[Relation]`s are read: `kingdom_ids`, `relation`.
+6. Each `[ActorGroup]`, then each `[DoodadGroup]`: `ids`, the slider fields, `name`, `objects_min`, `balanced_placement`, `search_relative_group_ids`, `search_relative_kingdom_ids`, `search_radius`, each `[RequiredObject]`'s `object_ids`, `position`, `distance_max`, each `[Object]`'s `object_ids` and `weight`, `intraproximity_min`, `intraproximity_desired`, `starting_location_weight`, each `[GroupRestriction]`'s `group_ids`, `proximity_min`, `proximity_desired`. An actor group goes on with `kingdom_ids`, `apply_to_all_major_kingdoms`, `difficulty_level`, `properties`.
+7. Each `[Team]`'s `IDS` and `name`.
+8. `[Heroes]`: `random_heroes_min`, `random_heroes_max`, `show_ui`, `name`.
+'''
 
 [[topic]]
 title = "Sounds on animations"
@@ -349,7 +661,7 @@ tags = ["guess"]
 text = '''The three characters `\`, `&` and `.` are game settings, not fixed; these are the stock ones, as the shipped data uses them.'''
 
 [[open]]
-q = '''What does the game do with a refused block's half-read definition in play: is a unit defined by one placeable and usable, and with which values for the fields it never read?'''
+q = '''What does a refused block's half-read definition do in play: can a unit defined by one be placed and recruited, and does it work?'''
 by = "analysis"
 asked = 2026-11-26
 
