@@ -16,9 +16,8 @@ pub enum ValueKind {
 
 impl ValueKind {
     /// The kind a line naming `ty` gives its value, if it's a type the
-    /// data files name. `string` is unquoted text: shipped templates hold
-    /// `string location = NULL` and the blocks using them write unquoted
-    /// names there, which the game loads.
+    /// data files name. `string` is unquoted text
+    /// (`docs/spec/data.toml#string-fields`).
     pub fn of_type(ty: &str) -> Option<Self> {
         let kinds = [
             ("int", Self::Whole),

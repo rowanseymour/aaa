@@ -647,3 +647,28 @@ fn a_blocks_lineage_is_the_templates_it_inherits_from_nearest_first() {
     assert_eq!(lineage(2), ["missing"]);
     assert!(lineage(3).is_empty());
 }
+
+#[test]
+fn a_typed_line_its_value_cant_be_rejects_the_file() {
+    for line in [
+        "int x = abc",
+        "float x = 200 }",
+        "bool x = \"true\"",
+        "string x = \"rhand\"",
+    ] {
+        assert!(parse(&format!("[A]\n{line}\n")).rejected(), "{line}");
+    }
+    for line in [
+        "int x = 2",
+        "float x = 4",
+        "fixed x = 1.0",
+        "bool x = true",
+        "string x = rhand",
+        "string x = 5",
+        "string x = NULL",
+        // Not a type the game names.
+        "vector x = abc",
+    ] {
+        assert!(!parse(&format!("[A]\n{line}\n")).rejected(), "{line}");
+    }
+}
