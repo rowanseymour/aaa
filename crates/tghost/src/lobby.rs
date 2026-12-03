@@ -40,6 +40,8 @@ pub struct Staging {
     pub observers: bool,
     /// The map to play, by its name in the game's data.
     pub map: String,
+    /// The random map played in place of `map`, made as the match starts.
+    pub random: Option<tgmap::RandomMap>,
     /// The sides of the map a person may take, by player id.
     pub sides: Vec<u32>,
     /// How the map's sides are put in teams.
@@ -168,6 +170,10 @@ impl Staging {
             Choice::Map { .. } | Choice::Rules(_) | Choice::Preset { .. } | Choice::Launch(_) => {
                 guest.host
             }
+            Choice::Random(random, _) => {
+                let setup = |r: &Option<tgmap::RandomMap>| r.as_ref().map(|r| r.setup.clone());
+                guest.host && random.is_some() && setup(random) == setup(&self.random)
+            }
             Choice::GameName(typed) | Choice::Password(typed) => guest.host && settable(typed),
             Choice::Most(most) => guest.host && *most > 0,
             Choice::Observers(_) => guest.host,
@@ -242,11 +248,13 @@ impl Staging {
         match choice {
             Choice::Map {
                 map,
+                random,
                 preset,
                 sides,
                 rules,
             } => {
                 self.map = map;
+                self.random = random;
                 self.rules = rules;
                 // What was chosen for the old map's sides means nothing on
                 // the new one's, and each machine has yet to say whether it
@@ -265,6 +273,10 @@ impl Staging {
                 }
             }
             Choice::Rules(rules) => self.rules = rules,
+            Choice::Random(random, rules) => {
+                self.random = random;
+                self.rules = rules;
+            }
             Choice::GameName(name) => self.name = name,
             // What it is stays with whoever runs the host.
             Choice::Password(password) => self.locked = !password.is_empty(),
@@ -348,11 +360,13 @@ impl Staging {
 /// A change to what a game being set up has chosen, asked of its host.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Choice {
-    /// Play `map`, its sides in teams as `preset` has them, `sides` being
+    /// Play `map`, or a random map, its sides in teams as `preset` has them, `sides` being
     /// those a person may take, under the world `rules` changed from
     /// their defaults.
     Map {
         map: String,
+        /// The random map played in place of `map`.
+        random: Option<tgmap::RandomMap>,
         preset: Preset,
         sides: Vec<u32>,
         rules: RuleValues,
@@ -360,6 +374,10 @@ pub enum Choice {
     /// Play the map under these world rules changed from their defaults,
     /// keeping all else that's chosen.
     Rules(RuleValues),
+    /// Play this random map, of the same type as the one chosen, under
+    /// these world rules, keeping what's chosen for its sides, which are
+    /// the same.
+    Random(Option<tgmap::RandomMap>, RuleValues),
     /// Put the sides in teams as `preset` has them, `sides` being those a
     /// person may then take.
     Preset {
@@ -1388,6 +1406,7 @@ mod tests {
         // A new map's sides are chosen afresh.
         let map = Choice::Map {
             map: "hills".into(),
+            random: None,
             preset: Preset::Custom,
             sides: vec![1, 2],
             rules: night(),
@@ -1415,6 +1434,48 @@ mod tests {
         let staging = bob.staging();
         assert_eq!(staging.slots.nations, [(2, Id::from("usa"))].into());
         assert_eq!(staging.rules, dusk);
+        // A random map reaches everyone as the host settled it.
+        let random = tgmap::RandomMap {
+            setup: Id::from("rmc_france"),
+            size: [384.0, 384.0],
+            terrain: vec![1.5, 2.0],
+            groups: Default::default(),
+        };
+        host.choose(Choice::Map {
+            map: "France".into(),
+            random: Some(random.clone()),
+            preset: Preset::Custom,
+            sides: vec![1, 2],
+            rules: RuleValues::new(),
+        })
+        .unwrap();
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        assert_eq!(bob.staging().random, Some(random.clone()));
+        // Another of the same type keeps what's chosen for its sides.
+        host.choose(Choice::Computer(2, None)).unwrap();
+        host.choose(Choice::Nation(2, Some(Id::from("usa"))))
+            .unwrap();
+        let resized = tgmap::RandomMap {
+            size: [448.0, 448.0],
+            ..random.clone()
+        };
+        host.choose(Choice::Random(Some(resized.clone()), dusk.clone()))
+            .unwrap();
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        let staging = bob.staging();
+        assert_eq!(staging.random, Some(resized));
+        assert_eq!(staging.rules, dusk);
+        assert_eq!(staging.slots.nations, [(2, Id::from("usa"))].into());
+        // One of another type has to come as a new map.
+        let other = tgmap::RandomMap {
+            setup: Id::from("rmc_india"),
+            ..random
+        };
+        assert!(
+            !lobby
+                .staging()
+                .allows(1, &Choice::Random(Some(other), dusk))
+        );
     }
 
     #[test]
@@ -1522,6 +1583,7 @@ mod tests {
         // A new map has to be had afresh, but for by the host.
         let map = Choice::Map {
             map: "hills".into(),
+            random: None,
             preset: Preset::Custom,
             sides: vec![1, 2],
             rules: RuleValues::new(),

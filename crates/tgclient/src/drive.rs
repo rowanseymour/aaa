@@ -120,6 +120,25 @@ pub fn right_click(world: &mut World, id: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Moves the slider with id `id` to `share` of the way along, as dragging
+/// its thumb there would.
+pub fn slide(world: &mut World, id: &str, share: f32) -> Result<(), String> {
+    let (slider, _) = reachable(world, id)?;
+    if world.get::<bevy::ui_widgets::Slider>(slider).is_none() {
+        return Err(format!("{id:?} isn't a slider"));
+    }
+    if world.get::<bevy::ui::InteractionDisabled>(slider).is_some() {
+        return Err(format!("slider {id:?} is disabled"));
+    }
+    world.trigger(bevy::ui_widgets::ValueChange {
+        source: slider,
+        value: share.clamp(0.0, 1.0),
+        is_final: true,
+    });
+    world.flush();
+    Ok(())
+}
+
 /// Drags the part of the interface with id `from` and drops it on the
 /// one with id `to`, as the mouse would.
 pub fn drag(world: &mut World, from: &str, to: &str) -> Result<(), String> {

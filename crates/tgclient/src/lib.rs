@@ -85,6 +85,7 @@ mod placing;
 mod pointing;
 mod politics;
 mod random;
+mod random_map;
 mod ticking;
 mod ui_scale;
 mod views;
@@ -688,6 +689,7 @@ pub fn run(program: Program) -> ExitCode {
             chat::ChatPlugin,
         ))
         .add_plugins((
+            random_map::RandomMapPlugin,
             fields::FieldsPlugin,
             lan::LanPlugin,
             staging::StagingPlugin,
@@ -922,6 +924,7 @@ pub fn run(program: Program) -> ExitCode {
         .insert_resource(lan::Words::of(&strings))
         .insert_resource(naming::Words::of(&strings))
         .insert_resource(staging::Words::of(&strings))
+        .insert_resource(random_map::Words::of(&strings))
         .insert_resource(StageWords::of(&strings))
         .insert_resource(options::Options::new(&game))
         .insert_resource(times::Elapsed(game.shows_elapsed_game_time()))

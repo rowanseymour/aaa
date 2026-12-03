@@ -22,11 +22,57 @@ use crate::{Data, Screen, Side, confirm};
 pub(crate) struct Picking {
     map: String,
     brief: Result<Brief, String>,
+}
+
+/// The world rules a dialog sets, on the dialog: this one's, or the
+/// random map dialog's.
+#[derive(Component)]
+pub(crate) struct RuleChoices {
     /// What the world rules are set to, those typed in aside, which are
-    /// read on Load.
-    rules: RuleValues,
+    /// read as the dialog is confirmed.
+    pub(crate) values: RuleValues,
+    /// The rules not offered.
+    pub(crate) fixed: Vec<Id>,
     /// The world rule whose list of choices is open.
-    open: Option<Id>,
+    pub(crate) open: Option<Id>,
+    /// What the buttons' ids start with, e.g. `scenario`.
+    pub(crate) prefix: &'static str,
+    /// What the rules are laid out for, such as the map: they're laid out
+    /// afresh only once it changes.
+    pub(crate) laid_out_for: String,
+    /// How many rules a line of the panel holds.
+    pub(crate) per_line: u16,
+}
+
+impl RuleChoices {
+    /// The rules as they're set, with what's typed in `typed`, less those
+    /// not offered.
+    pub(crate) fn settled(
+        &self,
+        world_rules: &WorldRules,
+        typed: &Query<(&RuleField, &Field)>,
+    ) -> RuleValues {
+        let mut rules = self.values.clone();
+        for (RuleField(id), field) in typed {
+            let Some(rule) = world_rules.0.iter().find(|r| r.id == *id) else {
+                continue;
+            };
+            let max = match rule.kind {
+                RuleKind::Typed { max } => max,
+                _ => u32::MAX,
+            };
+            // Left empty, it's left as the map has it.
+            match tgdata::number(&field.text) {
+                Some(n) => rules.insert(id.clone(), n.min(max).to_string()),
+                None => rules.remove(id),
+            };
+        }
+        // What the map fixes is played as it has it.
+        for id in &self.fixed {
+            rules.remove(id);
+        }
+        rules
+    }
 }
 
 /// The world rules the dialog offers, in the order the data has them.
@@ -56,7 +102,7 @@ struct ChoiceCell(Id);
 
 /// The box a world rule's number is typed in, by the rule's id.
 #[derive(Component)]
-struct RuleField(Id);
+pub(crate) struct RuleField(Id);
 
 /// The slider a world rule's number is set on, by the rule's id.
 #[derive(Component)]
@@ -76,7 +122,7 @@ struct Details;
 
 /// Where the world rules are set.
 #[derive(Component)]
-struct Rules;
+pub(crate) struct Rules;
 
 pub struct ScenarioPlugin;
 
@@ -88,9 +134,9 @@ impl Plugin for ScenarioPlugin {
                 Update,
                 (
                     show_details,
-                    show_rules,
-                    show_choices,
-                    show_slid,
+                    // Laid out afresh before what's in it is shown, so it
+                    // isn't shown in what's gone.
+                    (show_rules, show_choices, show_slid).chain(),
                     mark_picked,
                 )
                     .run_if(in_state(Screen::Lobby)),
@@ -104,7 +150,8 @@ fn read_rules(mut commands: Commands, data: Res<Data>, rules: Option<Res<WorldRu
     }
 }
 
-/// Puts the dialog up over the lobby, at the lobby's map and rules.
+/// Puts the dialog up over the lobby, at the lobby's map and rules, or
+/// at the first map where the lobby's is a random map.
 pub(crate) fn open(
     _: On<Activate>,
     mut commands: Commands,
@@ -112,6 +159,7 @@ pub(crate) fn open(
     lobby: Option<Res<Lobby>>,
     words: Res<confirm::Words>,
 ) {
+    let lobby = lobby.filter(|l| l.random().is_none());
     let map = match &lobby {
         Some(l) => l.map().to_string(),
         None => lobby::first_scenario(&data).unwrap_or_default(),
@@ -122,17 +170,23 @@ pub(crate) fn open(
         (None, Ok(b)) => b.rules.values.clone(),
         (None, Err(_)) => RuleValues::new(),
     };
+    let fixed = (brief.as_ref()).map_or_else(|_| Vec::new(), |b| b.rules.fixed.clone());
+    let choices = RuleChoices {
+        values: rules,
+        fixed,
+        open: None,
+        prefix: "scenario",
+        laid_out_for: map.clone(),
+        // Two to a line, as the game has them.
+        per_line: 2,
+    };
     let root = commands
         .spawn((
             confirm::Question,
             DespawnOnExit(Screen::Lobby),
             ui::scrim(layer::DIALOG),
-            Picking {
-                brief,
-                map,
-                rules,
-                open: None,
-            },
+            Picking { brief, map },
+            choices,
         ))
         .id();
     let dialog = commands
@@ -224,21 +278,13 @@ pub(crate) fn open(
             },
         ),
     ));
-    commands.spawn((
-        ChildOf(dialog),
-        Rules,
-        ui::panel(
-            Surface::Panel,
-            Node {
-                flex_wrap: FlexWrap::Wrap,
-                padding: UiRect::all(px(12)),
-                row_gap: px(8),
-                ..default()
-            },
-        ),
-        // Its lists open over the buttons under it.
-        GlobalZIndex(layer::DIALOG + 1),
-    ));
+    let node = Node {
+        flex_wrap: FlexWrap::Wrap,
+        padding: UiRect::all(px(12)),
+        row_gap: px(8),
+        ..default()
+    };
+    commands.spawn((ChildOf(dialog), rules_panel(node)));
     let buttons = commands
         .spawn((
             ChildOf(dialog),
@@ -262,37 +308,53 @@ pub(crate) fn open(
 fn pick_map(
     activate: On<Activate>,
     picks: Query<&MapPick>,
-    mut picking: Single<&mut Picking>,
+    mut picking: Single<(&mut Picking, &mut RuleChoices)>,
     data: Res<Data>,
 ) {
     if let Ok(MapPick(name)) = picks.get(activate.entity) {
+        let (picking, choices) = &mut *picking;
         picking.brief = Brief::load(&data.0, name);
         picking.map.clone_from(name);
-        picking.open = None;
         // The rules start again from what this map stores.
-        picking.rules = (picking.brief.as_ref())
-            .map(|b| b.rules.values.clone())
-            .unwrap_or_default();
+        let brief = picking.brief.as_ref().ok();
+        choices.values = brief.map(|b| b.rules.values.clone()).unwrap_or_default();
+        choices.fixed = brief.map(|b| b.rules.fixed.clone()).unwrap_or_default();
+        choices.open = None;
+        choices.laid_out_for.clone_from(name);
     }
+}
+
+/// The panel a dialog's world rules are laid out in, as `node` places it.
+pub(crate) fn rules_panel(node: Node) -> impl Bundle {
+    (
+        Rules,
+        ui::panel(Surface::Panel, node),
+        // Its lists open over what's under it.
+        GlobalZIndex(layer::DIALOG + 1),
+    )
 }
 
 fn open_choices(
     activate: On<Activate>,
     openers: Query<&RuleOpener>,
-    mut picking: Single<&mut Picking>,
+    mut choices: Single<&mut RuleChoices>,
 ) {
     if let Ok(RuleOpener(rule)) = openers.get(activate.entity) {
-        picking.open = match picking.open.as_ref() == Some(rule) {
+        choices.open = match choices.open.as_ref() == Some(rule) {
             true => None,
             false => Some(rule.clone()),
         };
     }
 }
 
-fn pick_choice(activate: On<Activate>, picks: Query<&RulePick>, mut picking: Single<&mut Picking>) {
+fn pick_choice(
+    activate: On<Activate>,
+    picks: Query<&RulePick>,
+    mut choices: Single<&mut RuleChoices>,
+) {
     if let Ok(RulePick(rule, choice)) = picks.get(activate.entity) {
-        picking.rules.insert(rule.clone(), choice.clone());
-        picking.open = None;
+        choices.values.insert(rule.clone(), choice.clone());
+        choices.open = None;
     }
 }
 
@@ -300,40 +362,20 @@ fn pick_choice(activate: On<Activate>, picks: Query<&RulePick>, mut picking: Sin
 fn load(
     _: On<Activate>,
     mut commands: Commands,
-    picking: Single<(Entity, &Picking)>,
+    picking: Single<(Entity, &Picking, &RuleChoices)>,
     (data, asked): (Res<Data>, Res<Side>),
     lobby: Option<ResMut<Lobby>>,
     staged: Option<ResMut<Staged>>,
     (world_rules, typed): (Res<WorldRules>, Query<(&RuleField, &Field)>),
 ) {
-    let (root, picking) = *picking;
-    let mut rules = picking.rules.clone();
-    for (RuleField(id), field) in &typed {
-        let Some(rule) = world_rules.0.iter().find(|r| r.id == *id) else {
-            continue;
-        };
-        let max = match rule.kind {
-            RuleKind::Typed { max } => max,
-            _ => u32::MAX,
-        };
-        // Left empty, it's left as the map has it.
-        match tgdata::number(&field.text) {
-            Some(n) => rules.insert(id.clone(), n.min(max).to_string()),
-            None => rules.remove(id),
-        };
-    }
-    // What the map fixes is played as it has it.
-    if let Ok(brief) = &picking.brief {
-        for id in &brief.rules.fixed {
-            rules.remove(id);
-        }
-    }
+    let (root, picking, choices) = *picking;
+    let rules = choices.settled(&world_rules, &typed);
     lobby::play(
         &mut commands,
         &data,
         (*asked, lobby),
         staged,
-        picking.map.clone(),
+        (picking.map.clone(), None),
         rules,
     );
     commands.entity(root).despawn();
@@ -429,13 +471,17 @@ fn show_details(
 
 /// A world rule's row in `panel`: its name, and what sets it, at what
 /// `values` set it to.
-fn rule_row(commands: &mut Commands, panel: Entity, rule: &LobbyRule, values: &RuleValues) {
+fn rule_row(
+    commands: &mut Commands,
+    panel: Entity,
+    rule: &LobbyRule,
+    (values, prefix, per_line): (&RuleValues, &str, u16),
+) {
     let row = commands
         .spawn((
             ChildOf(panel),
             Node {
-                // Two to a line, as the game has them.
-                width: percent(50),
+                width: percent(100.0 / f32::from(per_line.max(1))),
                 column_gap: px(16),
                 align_items: AlignItems::Center,
                 ..default()
@@ -449,7 +495,7 @@ fn rule_row(commands: &mut Commands, panel: Entity, rule: &LobbyRule, values: &R
             )],
         ))
         .id();
-    let id = format!("scenario.{}", slug(rule.id.as_str()));
+    let id = format!("{prefix}.{}", slug(rule.id.as_str()));
     let value = rule.value(values);
     match rule.kind {
         RuleKind::Choice(_) => {
@@ -500,7 +546,7 @@ fn slide(
     mut commands: Commands,
     sliders: Query<&RuleSlider>,
     world_rules: Res<WorldRules>,
-    mut picking: Single<&mut Picking>,
+    mut choices: Single<&mut RuleChoices>,
 ) {
     let Ok(RuleSlider(id)) = sliders.get(change.source) else {
         return;
@@ -519,42 +565,46 @@ fn slide(
         _ => (at - min) as f32 / span as f32,
     };
     commands.entity(change.source).insert(SliderValue(share));
-    picking.rules.insert(id.clone(), at.to_string());
+    choices.values.insert(id.clone(), at.to_string());
 }
 
-/// Lays out the world rules for the map picked, each as it's set, but for
-/// those the map fixes. Laid out afresh only when a map's picked, so as
-/// not to take a slider or a box from under the person using it.
+/// Lays out a dialog's world rules, each as it's set, but for those not
+/// offered. Laid out afresh only when what they're for changes, so as not
+/// to take a slider or a box from under the person using it.
 fn show_rules(
     mut commands: Commands,
-    picking: Single<(Entity, &Picking), Changed<Picking>>,
+    choices: Single<(Entity, &RuleChoices), Changed<RuleChoices>>,
     panel: Single<Entity, With<Rules>>,
     world_rules: Res<WorldRules>,
     mut shown: Local<Option<(Entity, String)>>,
 ) {
-    let (dialog, picking) = *picking;
-    let now = Some((dialog, picking.map.clone()));
+    let (dialog, choices) = *choices;
+    let now = Some((dialog, choices.laid_out_for.clone()));
     if *shown == now {
         return;
     }
     *shown = now;
     let panel = *panel;
     commands.entity(panel).despawn_children();
-    let fixed = (picking.brief.as_ref()).map_or(&[][..], |b| &b.rules.fixed[..]);
-    for rule in world_rules.0.iter().filter(|r| !fixed.contains(&r.id)) {
-        rule_row(&mut commands, panel, rule, &picking.rules);
+    let offered = world_rules
+        .0
+        .iter()
+        .filter(|r| !choices.fixed.contains(&r.id));
+    for rule in offered {
+        let at = (&choices.values, choices.prefix, choices.per_line);
+        rule_row(&mut commands, panel, rule, at);
     }
 }
 
 /// Says what each world rule on a slider is set to.
 fn show_slid(
-    picking: Single<&Picking, Changed<Picking>>,
+    choices: Single<&RuleChoices, Changed<RuleChoices>>,
     world_rules: Res<WorldRules>,
     mut values: Query<(&SlidValue, &mut Text)>,
 ) {
     for (SlidValue(id), mut text) in &mut values {
         if let Some(rule) = world_rules.0.iter().find(|r| r.id == *id) {
-            text.0 = rule.shown(&picking.rules);
+            text.0 = rule.shown(&choices.values);
         }
     }
 }
@@ -563,35 +613,35 @@ fn show_slid(
 /// that's open.
 fn show_choices(
     mut commands: Commands,
-    picking: Single<Ref<Picking>>,
+    choices: Single<Ref<RuleChoices>>,
     cells: Query<(Entity, Ref<ChoiceCell>)>,
     world_rules: Res<WorldRules>,
 ) {
     for (cell, chosen) in &cells {
-        if !picking.is_changed() && !chosen.is_added() {
+        if !choices.is_changed() && !chosen.is_added() {
             continue;
         }
         let ChoiceCell(id) = &*chosen;
         let Some(rule) = world_rules.0.iter().find(|r| r.id == *id) else {
             continue;
         };
-        let RuleKind::Choice(choices) = &rule.kind else {
+        let RuleKind::Choice(offered) = &rule.kind else {
             continue;
         };
         commands.entity(cell).despawn_children();
-        let choices = choices.iter().map(|c| {
+        let picks = offered.iter().map(|c| {
             let pick = RulePick(rule.id.clone(), c.id.to_string());
             (slug(c.id.as_str()), pick, c.name.clone())
         });
         let list = Dropdown {
-            id: format!("scenario.{}", slug(rule.id.as_str())),
+            id: format!("{}.{}", choices.prefix, slug(rule.id.as_str())),
             row: cell,
             width: px(200),
-            label: rule.shown(&picking.rules).into(),
-            open: picking.open.as_ref() == Some(&rule.id),
+            label: rule.shown(&choices.values).into(),
+            open: choices.open.as_ref() == Some(&rule.id),
         };
         let opener = RuleOpener(rule.id.clone());
-        list.spawn(&mut commands, opener, open_choices, choices, pick_choice);
+        list.spawn(&mut commands, opener, open_choices, picks, pick_choice);
     }
 }
 

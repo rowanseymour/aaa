@@ -9,7 +9,7 @@ use bevy::picking::events::PointerDragDrop;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 use tgdata::{Faction, Handicap, Id, Nation, RuleValues, Sai};
-use tgmap::{Brief, Player};
+use tgmap::{Brief, Player, RandomMap};
 
 use crate::lan::Staged;
 use crate::loading::Pending;
@@ -215,8 +215,10 @@ enum Open {
 /// What the lobby has chosen.
 #[derive(Resource)]
 pub struct Lobby {
-    /// The map's archive path.
+    /// The map's archive path, or a random map's name.
     map: String,
+    /// The random map played in place of a map from its archive.
+    random: Option<RandomMap>,
     brief: Result<Brief, String>,
     preset: Preset,
     /// The player the person plays; none to watch.
@@ -235,8 +237,8 @@ pub struct Lobby {
 }
 
 impl Lobby {
-    fn new(data: &Data, map: String, asked: Side) -> Lobby {
-        let brief = Brief::load(&data.0, &map);
+    fn new(data: &Data, map: String, random: Option<RandomMap>, asked: Side) -> Lobby {
+        let brief = brief(&data.0, &map, random.as_ref());
         let (preset, person) = match &brief {
             Ok(b) => (
                 Preset::made_for(&b.players),
@@ -246,6 +248,7 @@ impl Lobby {
         };
         let mut lobby = Lobby {
             map,
+            random,
             preset,
             person,
             others: Vec::new(),
@@ -263,9 +266,14 @@ impl Lobby {
         lobby
     }
 
-    /// The map's archive path.
+    /// The map's archive path, or a random map's name.
     pub(crate) fn map(&self) -> &str {
         &self.map
+    }
+
+    /// The random map played, if it's one.
+    pub(crate) fn random(&self) -> Option<&RandomMap> {
+        self.random.as_ref()
     }
 
     /// What each world rule is set to, by id.
@@ -316,9 +324,10 @@ impl Lobby {
     /// Takes what the host of a game between machines says it has come
     /// to, `me` being what the host knows the person here as.
     pub(crate) fn follow(&mut self, data: &Data, staging: &tghost::Staging, me: u32) {
-        if self.map != staging.map {
+        if self.map != staging.map || self.random != staging.random {
             self.map.clone_from(&staging.map);
-            self.brief = Brief::load(&data.0, &staging.map);
+            self.random.clone_from(&staging.random);
+            self.brief = brief(&data.0, &staging.map, staging.random.as_ref());
         }
         self.preset = staging.preset;
         self.rules.clone_from(&staging.rules);
@@ -423,7 +432,7 @@ impl Lobby {
             computers,
             open,
             rules: self.rules.clone(),
-            random: None,
+            random: self.random.clone(),
         };
         Some((setup, brief.name.clone(), brief.description.clone()))
     }
@@ -594,7 +603,8 @@ fn enter(
 ) {
     if let Some(staged) = staged {
         let staging = staged.entry.staging();
-        let mut lobby = Lobby::new(&data, staging.map.clone(), Side(None));
+        let random = staging.random.clone();
+        let mut lobby = Lobby::new(&data, staging.map.clone(), random, Side(None));
         lobby.follow(&data, staging, staged.entry.me());
         commands.insert_resource(lobby);
         return;
@@ -606,7 +616,7 @@ fn enter(
     let Some(map) = scenarios(&data).into_iter().next() else {
         return;
     };
-    commands.insert_resource(Lobby::new(&data, map, *asked));
+    commands.insert_resource(Lobby::new(&data, map, None, *asked));
 }
 
 /// The first map a custom game offers, by archive path.
@@ -614,10 +624,25 @@ pub(crate) fn first_scenario(data: &Data) -> Option<String> {
     scenarios(data).into_iter().next()
 }
 
-/// How a game played on `map` starts out: its sides in teams as the map
-/// has them, and those a person may take.
-pub(crate) fn opening(data: &Data, map: &str) -> (Preset, Vec<u32>) {
-    let Ok(brief) = Brief::load(&data.0, map) else {
+/// What the lobby shows of `map`, or of `random` in its place, at the
+/// size chosen for it.
+pub(crate) fn brief(
+    game: &tgdata::GameData,
+    map: &str,
+    random: Option<&RandomMap>,
+) -> Result<Brief, String> {
+    let Some(random) = random else {
+        return Brief::load(game, map);
+    };
+    let mut brief = Brief::random(game, &random.setup)?;
+    brief.size = Some(random.size);
+    Ok(brief)
+}
+
+/// How a game played on `map`, or `random` in its place, starts out: its
+/// sides in teams as the map has them, and those a person may take.
+pub(crate) fn opening(data: &Data, map: &str, random: Option<&RandomMap>) -> (Preset, Vec<u32>) {
+    let Ok(brief) = brief(&data.0, map, random) else {
         return (Preset::Custom, Vec::new());
     };
     let preset = Preset::made_for(&brief.players);
@@ -635,9 +660,10 @@ fn shared_sides(brief: &Brief, preset: Preset) -> Vec<u32> {
         .collect()
 }
 
-/// Whether this machine has `map`, to play it.
-pub(crate) fn has_map(data: &Data, map: &str) -> bool {
-    Brief::load(&data.0, map).is_ok()
+/// Whether this machine has `map`, or the setup of `random` in its place,
+/// to play it.
+pub(crate) fn has_map(data: &Data, map: &str, random: Option<&RandomMap>) -> bool {
+    brief(&data.0, map, random).is_ok()
 }
 
 /// The maps a custom game is played on, by archive path: those in the maps
@@ -653,7 +679,11 @@ pub(crate) fn scenarios(data: &Data) -> Vec<String> {
 
 /// Lays out the lobby as the game does: the preset over the sides on the
 /// left, the map and the buttons on the right.
-fn spawn(mut commands: Commands, staged: Option<Res<Staged>>) {
+fn spawn(
+    mut commands: Commands,
+    staged: Option<Res<Staged>>,
+    words: Res<crate::random_map::Words>,
+) {
     commands.spawn((Camera2d, DespawnOnExit(Screen::Lobby)));
     let root = commands
         .spawn((
@@ -738,6 +768,13 @@ fn spawn(mut commands: Commands, staged: Option<Res<Staged>>) {
     if hosting {
         commands.spawn_button(
             right,
+            words.button(),
+            Font::Large,
+            "lobby.random",
+            crate::random_map::open,
+        );
+        commands.spawn_button(
+            right,
             "Scenario Map",
             Font::Large,
             "lobby.scenario",
@@ -777,32 +814,48 @@ fn ask_exit(
     );
 }
 
-/// Plays `map` under the world rules' choices in `rules`, as the scenario
-/// map dialog loads it: what was chosen for another map's sides goes.
+/// Plays `map`, or `random` in its place, under the world rules' choices
+/// in `rules`, as the scenario and random map dialogs load them: what was
+/// chosen for another map's sides goes.
 pub(crate) fn play(
     commands: &mut Commands,
     data: &Data,
     (asked, lobby): (Side, Option<ResMut<Lobby>>),
     staged: Option<ResMut<Staged>>,
-    map: String,
+    (map, random): (String, Option<RandomMap>),
     rules: RuleValues,
 ) {
-    if let Some(mut lobby) = lobby.filter(|l| l.map == map) {
-        // Only the rules change, so what's chosen for the sides stays.
-        if !share(staged, tghost::Choice::Rules(rules.clone())) {
-            lobby.rules = rules;
+    if let Some(mut lobby) = lobby {
+        let setup = |r: Option<&RandomMap>| r.map(|r| r.setup.clone());
+        if lobby.map == map && lobby.random == random {
+            // Only the rules change, so what's chosen for the sides stays.
+            if !share(staged, tghost::Choice::Rules(rules.clone())) {
+                lobby.rules = rules;
+            }
+            return;
         }
-        return;
+        if random.is_some() && setup(lobby.random()) == setup(random.as_ref()) {
+            // The same type has the same sides, so what's chosen for them
+            // stays.
+            let choice = tghost::Choice::Random(random.clone(), rules.clone());
+            if !share(staged, choice) {
+                lobby.brief = brief(&data.0, &map, random.as_ref());
+                lobby.random = random;
+                lobby.rules = rules;
+            }
+            return;
+        }
     }
-    let (preset, sides) = opening(data, &map);
+    let (preset, sides) = opening(data, &map, random.as_ref());
     let choice = tghost::Choice::Map {
         map: map.clone(),
+        random: random.clone(),
         preset,
         sides,
         rules: rules.clone(),
     };
     if !share(staged, choice) {
-        let mut lobby = Lobby::new(data, map, asked);
+        let mut lobby = Lobby::new(data, map, random, asked);
         lobby.rules = rules;
         commands.insert_resource(lobby);
     }
@@ -1751,6 +1804,10 @@ fn show_about(
     gem: Res<crate::ui::Gem>,
     about: Single<Entity, With<About>>,
     rules: Option<Res<crate::scenario::WorldRules>>,
+    (setups, words): (
+        Option<Res<crate::random_map::Setups>>,
+        Res<crate::random_map::Words>,
+    ),
 ) {
     let about = *about;
     commands.entity(about).despawn_children();
@@ -1764,6 +1821,11 @@ fn show_about(
     commands.spawn((ChildOf(about), text(brief.name.clone(), Font::Large)));
     if let Some([w, h]) = brief.size {
         commands.spawn((ChildOf(about), text(format!("{w}x{h}"), Font::Body)));
+    }
+    let recommended = (lobby.random.as_ref()).and_then(|r| setups?.recommended(r));
+    if let Some(sides) = recommended {
+        let said = words.recommended(sides);
+        commands.spawn((ChildOf(about), text(said, Font::Body)));
     }
     if brief.sides().next().is_none() {
         commands.spawn((
@@ -2065,6 +2127,7 @@ mod tests {
     fn field_lobby() -> Lobby {
         Lobby {
             map: "field".into(),
+            random: None,
             brief: Ok(Brief {
                 name: "Field".into(),
                 description: String::new(),

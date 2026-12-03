@@ -357,11 +357,16 @@ pub(crate) struct Hosting {
     /// as.
     version: String,
     language: String,
-    /// What's advertised of the map chosen, by its name in the game's data.
-    map: Option<(String, MapFacts)>,
+    /// What's advertised of the map chosen, by its name in the game's data
+    /// and the random map played in its place, if any.
+    map: Option<(MapChoice, MapFacts)>,
     /// Whether its lobby has counted down to launch.
     pub(crate) launch: bool,
 }
+
+/// A map by its name in the game's data, and the random map played in its
+/// place, if any.
+type MapChoice = (String, Option<tgmap::RandomMap>);
 
 /// What a host advertises of its map.
 #[derive(Default)]
@@ -373,8 +378,8 @@ struct MapFacts {
 }
 
 impl MapFacts {
-    fn of(data: &tgdata::GameData, map: &str) -> MapFacts {
-        match tgmap::Brief::load(data, map) {
+    fn of(data: &tgdata::GameData, (map, random): &MapChoice) -> MapFacts {
+        match crate::lobby::brief(data, map, random.as_ref()) {
             Ok(brief) => MapFacts {
                 size: brief.size.map(|s| s.map(|n| n.round() as u32)),
                 players: brief.players,
@@ -1645,7 +1650,7 @@ fn create(
         return;
     };
     let map = crate::lobby::first_scenario(&data).unwrap_or_default();
-    let (preset, sides) = crate::lobby::opening(&data, &map);
+    let (preset, sides) = crate::lobby::opening(&data, &map, None);
     let staging = Staging {
         name,
         most: made.most,
@@ -1672,7 +1677,8 @@ fn create(
         Ok(Ok(entry)) => entry,
         _ => return,
     };
-    let map = lobby.staging().map.clone();
+    let staging = lobby.staging();
+    let map = (staging.map.clone(), staging.random.clone());
     let facts = MapFacts::of(&data.0, &map);
     let mut hosting = Hosting {
         listener,
@@ -1749,9 +1755,11 @@ fn host(mut hosting: ResMut<Hosting>, data: Res<Data>, sim: Option<Res<crate::Si
     }
     match &hosting.lobby {
         Some(lobby) => {
-            let map = &lobby.staging().map;
-            if hosting.map.as_ref().is_none_or(|(had, _)| had != map) {
-                hosting.map = Some((map.clone(), MapFacts::of(&data.0, map)));
+            let staging = lobby.staging();
+            let map = (staging.map.clone(), staging.random.clone());
+            if hosting.map.as_ref().is_none_or(|(had, _)| *had != map) {
+                let facts = MapFacts::of(&data.0, &map);
+                hosting.map = Some((map, facts));
             }
             let advert = advert(hosting, lobby.staging());
             if let Some(advertiser) = hosting.advertiser.as_mut() {

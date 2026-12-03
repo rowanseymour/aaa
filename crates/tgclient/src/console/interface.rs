@@ -79,6 +79,19 @@ pub(crate) fn drag(world: &mut World, args: &[&str]) -> Reply {
     Ok(String::new())
 }
 
+pub(crate) fn slide(world: &mut World, args: &[&str]) -> Reply {
+    let [id, share] = args else {
+        return Err(usage("slide"));
+    };
+    let share: f32 = share.parse().map_err(|_| usage("slide"))?;
+    if !(0.0..=1.0).contains(&share) {
+        return Err(usage("slide"));
+    }
+    crate::drive::slide(world, id, share)?;
+    world.resource_mut::<Console>().settling = SETTLE_FRAMES;
+    Ok(String::new())
+}
+
 pub(crate) fn hover(world: &mut World, args: &[&str]) -> Reply {
     let id = match args {
         [] => None,
