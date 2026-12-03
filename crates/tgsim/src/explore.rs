@@ -75,12 +75,15 @@ impl World {
         let point = point.map(|c| c.clamp(1.0, size.next_down()));
         let leader = self.led(organization);
         let first = match leader {
-            Some(leader) => self.organizations[leader].explore.and_then(|e| e.heading),
+            Some(leader) => self.organizations[leader]
+                .task
+                .explore
+                .and_then(|e| e.heading),
             None => self.standing_spot(organization, point, STANDING),
         };
         let r = &mut self.organizations[organization];
         r.take_order(crate::Order::Move);
-        r.explore = Some(Explore {
+        r.task.explore = Some(Explore {
             point,
             heading: first,
             fought: false,
@@ -103,14 +106,14 @@ impl World {
     pub(crate) fn keep_exploring(&mut self) {
         let close = self.rules.explore_rules.close_enough;
         for r in 0..self.organizations.len() {
-            let Some(explore) = self.organizations[r].explore else {
+            let Some(explore) = self.organizations[r].task.explore else {
                 continue;
             };
             if self.destroyed(r) || self.organizations[r].arriving {
                 continue;
             }
             if !self.organizations[r].engaged.is_empty() {
-                if let Some(e) = &mut self.organizations[r].explore {
+                if let Some(e) = &mut self.organizations[r].task.explore {
                     e.fought = true;
                 }
                 continue;
@@ -138,14 +141,14 @@ impl World {
         let id = self.organizations[r].group?;
         let group = self.find_group(id)?;
         let &leader = group.organizations.first()?;
-        (leader != r && self.organizations[leader].explore.is_some()).then_some(leader)
+        (leader != r && self.organizations[leader].task.explore.is_some()).then_some(leader)
     }
 
     /// Sends the organization at `r`, done fighting, on for `to`, where it
     /// was headed before.
     fn head_on(&mut self, r: usize, to: [f32; 2]) {
-        self.organizations[r].resume = None;
-        if let Some(e) = &mut self.organizations[r].explore {
+        self.organizations[r].task.resume = None;
+        if let Some(e) = &mut self.organizations[r].task.explore {
             e.fought = false;
         }
         self.send_along(r, to);
@@ -154,9 +157,12 @@ impl World {
     /// Sends the organization at `r`, done fighting, where its group's
     /// `leader` is headed, rather than on to where it was going before.
     fn rejoin(&mut self, r: usize, leader: usize) {
-        let to = self.organizations[leader].explore.and_then(|e| e.heading);
-        self.organizations[r].resume = None;
-        if let Some(e) = &mut self.organizations[r].explore {
+        let to = self.organizations[leader]
+            .task
+            .explore
+            .and_then(|e| e.heading);
+        self.organizations[r].task.resume = None;
+        if let Some(e) = &mut self.organizations[r].task.explore {
             e.fought = false;
             e.heading = to;
         }
@@ -168,7 +174,7 @@ impl World {
     /// Has the organization at `r` choose where to explore next and head
     /// there, with any of its group it leads; with nowhere, it stands.
     fn explore_on(&mut self, r: usize) {
-        let Some(explore) = self.organizations[r].explore else {
+        let Some(explore) = self.organizations[r].task.explore else {
             return;
         };
         let next = self.next_to_explore(r, explore);
@@ -177,8 +183,8 @@ impl World {
             fought: false,
             ..explore
         };
-        self.organizations[r].explore = Some(e);
-        self.organizations[r].resume = None;
+        self.organizations[r].task.explore = Some(e);
+        self.organizations[r].task.resume = None;
         if let Some(to) = next {
             self.send_along(r, to);
         }
@@ -187,7 +193,7 @@ impl World {
             .collect();
         for o in followers {
             if self.organizations[o].engaged.is_empty() {
-                if let Some(e) = &mut self.organizations[o].explore {
+                if let Some(e) = &mut self.organizations[o].task.explore {
                     e.heading = next;
                 }
                 match next {
@@ -202,7 +208,7 @@ impl World {
     fn stand_exploring(&mut self, r: usize) {
         let here = self.standing_point(r);
         let facing = self.organizations[r].facing;
-        self.organizations[r].resume = None;
+        self.organizations[r].task.resume = None;
         self.send(r, here, facing);
     }
 
@@ -396,11 +402,11 @@ mod tests {
         let mut w = explorer(FogSetting::Full);
         explore(&mut w, 0, [30.0, 30.0]).unwrap();
         assert_eq!(
-            w.organizations[0].explore.unwrap().heading,
+            w.organizations[0].task.explore.unwrap().heading,
             Some([30.0, 30.0])
         );
         run(&mut w, 15.0);
-        let heading = w.organizations[0].explore.unwrap().heading;
+        let heading = w.organizations[0].task.explore.unwrap().heading;
         assert!(heading.is_some_and(|h| h != [30.0, 30.0]), "{heading:?}");
         let explored = |w: &World| {
             (w.view(7).iter())
@@ -410,7 +416,7 @@ mod tests {
         let before = explored(&w);
         run(&mut w, 60.0);
         assert!(explored(&w) > before);
-        assert!(w.organizations[0].explore.is_some());
+        assert!(w.organizations[0].task.explore.is_some());
         assert_eq!(w.activity(0), "mind_exploring");
     }
 
@@ -420,7 +426,7 @@ mod tests {
         explore(&mut w, 0, [30.0, 30.0]).unwrap();
         run(&mut w, 15.0);
         for _ in 0..20 {
-            let e = w.organizations[0].explore.unwrap();
+            let e = w.organizations[0].task.explore.unwrap();
             let next = w.next_to_explore(0, e).unwrap();
             assert_eq!(w.seen_with(&[7], next), Seen::Unexplored);
         }
@@ -437,7 +443,7 @@ mod tests {
             }
         }
         explore(&mut w, 0, point).unwrap();
-        let heading = w.organizations[0].explore.unwrap().heading;
+        let heading = w.organizations[0].task.explore.unwrap().heading;
         assert!(heading.is_some_and(|h| h != point), "{heading:?}");
     }
 
@@ -456,7 +462,7 @@ mod tests {
         let mut w = explorer(FogSetting::Full);
         sea_from(&mut w, 30.0);
         explore(&mut w, 0, [31.0, 31.0]).unwrap();
-        let [x, y] = w.organizations[0].explore.unwrap().heading.unwrap();
+        let [x, y] = w.organizations[0].task.explore.unwrap().heading.unwrap();
         assert!((29.9..30.0).contains(&x) && y == 31.0, "{x},{y}");
     }
 
@@ -466,7 +472,7 @@ mod tests {
         sea_from(&mut w, 31.0);
         explore(&mut w, 0, [20.0, 20.0]).unwrap();
         for _ in 0..50 {
-            let e = w.organizations[0].explore.unwrap();
+            let e = w.organizations[0].task.explore.unwrap();
             let Some(next) = w.next_to_explore(0, e) else {
                 continue;
             };
@@ -479,19 +485,19 @@ mod tests {
         let mut w = explorer(FogSetting::Full);
         explore(&mut w, 0, [60.0, 60.0]).unwrap();
         run(&mut w, 1.0);
-        let e = w.organizations[0].explore.as_mut().unwrap();
+        let e = w.organizations[0].task.explore.as_mut().unwrap();
         e.fought = true;
         w.keep_exploring();
-        let e = w.organizations[0].explore.unwrap();
+        let e = w.organizations[0].task.explore.unwrap();
         assert_eq!(e.heading, Some([60.0, 60.0]));
         assert!(!e.fought && w.underway(0));
         // Done fighting within reach of it, it chooses anew.
         let here = w.centre(0);
-        let e = w.organizations[0].explore.as_mut().unwrap();
+        let e = w.organizations[0].task.explore.as_mut().unwrap();
         e.fought = true;
         e.heading = Some(here);
         w.keep_exploring();
-        let heading = w.organizations[0].explore.unwrap().heading;
+        let heading = w.organizations[0].task.explore.unwrap().heading;
         assert_ne!(heading, Some(here));
     }
 
@@ -499,7 +505,7 @@ mod tests {
     fn standing_with_nowhere_to_go_isnt_resting() {
         let mut w = explorer(FogSetting::Full);
         assert!(w.resting(0));
-        w.organizations[0].explore = Some(super::Explore {
+        w.organizations[0].task.explore = Some(super::Explore {
             point: [10.0, 10.0],
             heading: None,
             fought: false,
@@ -514,7 +520,7 @@ mod tests {
         explore(&mut w, 0, [30.0, 30.0]).unwrap();
         let stop = Command::Stop { organization: 0 };
         w.apply(7, stop).unwrap();
-        assert_eq!(w.organizations[0].explore, None);
+        assert_eq!(w.organizations[0].task.explore, None);
         assert_ne!(w.activity(0), "mind_exploring");
     }
 
@@ -534,7 +540,7 @@ mod tests {
             .to_vec();
         w.apply(7, group(orders)).unwrap();
         run(&mut w, 20.0);
-        let heading = |r: usize| w.organizations[r].explore.unwrap().heading;
+        let heading = |r: usize| w.organizations[r].task.explore.unwrap().heading;
         assert!(heading(0).is_some());
         assert_eq!(heading(1), heading(0));
     }
@@ -553,7 +559,7 @@ mod tests {
         // The leader can't stand near its point, so chooses at once; the
         // other's point is in the sea too.
         explore_together(&mut w, [[60.0, 30.0], [70.0, 30.0]]);
-        let heading = |r: usize| w.organizations[r].explore.unwrap().heading;
+        let heading = |r: usize| w.organizations[r].task.explore.unwrap().heading;
         assert!(heading(0).is_some());
         assert_eq!(heading(1), heading(0));
         assert!(w.underway(1));
@@ -567,14 +573,14 @@ mod tests {
         w.rules.explore_rules.around_itself = 0;
         w.rules.explore_rules.around_point = 0;
         let here = w.centre(0);
-        w.organizations[0].explore.as_mut().unwrap().heading = Some(here);
+        w.organizations[0].task.explore.as_mut().unwrap().heading = Some(here);
         w.keep_exploring();
-        assert_eq!(w.organizations[1].explore.unwrap().heading, None);
+        assert_eq!(w.organizations[1].task.explore.unwrap().heading, None);
         run(&mut w, 2.0);
         let at = w.centre(1);
         run(&mut w, 3.0);
         assert!(crate::distance(w.centre(1), at) < 0.5);
-        assert!(w.organizations[1].explore.is_some());
+        assert!(w.organizations[1].task.explore.is_some());
     }
 
     #[test]

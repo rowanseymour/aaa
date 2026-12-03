@@ -16,6 +16,7 @@ use crate::obstacle::Obstacle;
 use crate::path_areas::{Chain, PathAreas};
 use crate::tile::{Tile, UNGROUPED, groups};
 use crate::tile_terrains::tile_variations;
+use crate::{Regions, TileTerrains};
 
 /// What a mover travels on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +27,9 @@ pub enum Domain {
 
 const LAND: u8 = 1;
 const NAVAL: u8 = 2;
+
+/// The bit of a stored tile's flags that closes it to every mover.
+const CLOSED_TILE: u8 = 1;
 
 /// How far short of a box's high edges the tiles it spans stop, so that an
 /// edge lying on a tile's edge doesn't take in the tile beyond.
@@ -131,16 +135,20 @@ pub struct Pathing {
 
 impl Pathing {
     /// Tiles whose terrain isn't among `variations` count as water or land
-    /// by [`undefined_is_water`].
-    pub fn new(terrain: &Terrain, variations: &HashMap<Id, Variation>) -> Self {
+    /// by [`undefined_is_water`]; tiles the map marks closed are open to
+    /// neither. Long moves have no areas to plan over until
+    /// [`Pathing::set_regions`] gives them some, cut by `rules` where the
+    /// map stores none.
+    pub fn new(terrain: &Terrain, variations: &HashMap<Id, Variation>, rules: AreaRules) -> Self {
         let tiles: Vec<u8> = tile_variations(terrain, variations)
             .map(|(t, v)| match v {
+                _ if t.flags & CLOSED_TILE != 0 => 0,
                 Some(v) => (u8::from(v.land) * LAND) | (u8::from(v.naval) * NAVAL),
                 None if undefined_is_water(t) => NAVAL,
                 None => LAND,
             })
             .collect();
-        Pathing::of_tiles(terrain.side, tiles)
+        Pathing::uncut(terrain.side, tiles, rules)
     }
 
     /// A map of one kind of tile, for tests and tools.
@@ -148,13 +156,20 @@ impl Pathing {
         Pathing::of_tiles(side, vec![bits(domain); side * side])
     }
 
-    /// A map of the row-major tile bits `tiles`, with nothing on it.
-    fn of_tiles(side: usize, tiles: Vec<u8>) -> Self {
-        let area_rules = AreaRules::default();
+    /// A map of the row-major tile bits `tiles`, land 1 and water 2, with
+    /// nothing on it.
+    pub(crate) fn of_tiles(side: usize, tiles: Vec<u8>) -> Self {
+        let mut pathing = Pathing::uncut(side, tiles, AreaRules::default());
+        pathing.redraw();
+        pathing
+    }
+
+    /// As [`Pathing::of_tiles`], with no areas to plan over yet.
+    fn uncut(side: usize, tiles: Vec<u8>, area_rules: AreaRules) -> Self {
         Pathing {
             side,
             areas: Arc::new(areas(side, &tiles)),
-            path_areas: Arc::new(PathAreas::draw(side, &tiles, &area_rules)),
+            path_areas: Arc::default(),
             area_rules,
             blockers: vec![0; tiles.len()],
             tiles,
@@ -213,9 +228,8 @@ impl Pathing {
         self.set_bits(tile, 0);
     }
 
-    /// Opens one tile to land units and ships alike, for tests.
-    #[cfg(test)]
-    pub(crate) fn open_to_both(&mut self, tile: Tile) {
+    /// Opens one tile to land units and ships alike, for tests and tools.
+    pub fn open_to_both(&mut self, tile: Tile) {
         self.set_bits(tile, LAND | NAVAL);
     }
 
@@ -227,15 +241,15 @@ impl Pathing {
         }
     }
 
-    /// Draws the areas moves are planned over by `rules`.
-    pub fn set_area_rules(&mut self, rules: AreaRules) {
-        self.area_rules = rules;
-        self.redraw();
+    /// Cuts the areas moves are planned over afresh, from the tiles alone.
+    fn redraw(&mut self) {
+        let regions = Regions::cut(self, &TileTerrains::default());
+        self.set_regions(&regions);
     }
 
-    /// Draws the areas moves are planned over afresh.
-    fn redraw(&mut self) {
-        self.path_areas = Arc::new(PathAreas::draw(self.side, &self.tiles, &self.area_rules));
+    /// Plans moves over `regions`, such as those a map stores.
+    pub fn set_regions(&mut self, regions: &Regions) {
+        self.path_areas = Arc::new(PathAreas::of(regions));
     }
 
     pub(crate) fn area_rules(&self) -> &AreaRules {
@@ -247,10 +261,10 @@ impl Pathing {
         &self.path_areas
     }
 
-    /// The chain of areas a mover on `domain` takes from `from` to `to`,
-    /// as [`PathAreas::chain`] has it.
-    pub fn chain(&self, domain: Domain, from: [f32; 2], to: [f32; 2]) -> Option<Chain> {
-        self.path_areas.chain(bits(domain), from, to)
+    /// The chain of areas a mover takes from `from` to `to`, as
+    /// [`PathAreas::chain`] has it.
+    pub fn chain(&self, from: [f32; 2], to: [f32; 2]) -> Option<Chain> {
+        self.path_areas.chain(from, to)
     }
 
     /// Whether a mover on `domain` could get from the tile under `from`
@@ -614,7 +628,7 @@ mod tests {
         };
         let grass = crate::fixtures::variation(tgdata::TerrainKind::Land);
         let variations = HashMap::from([(Id::from("grass"), grass)]);
-        let p = Pathing::new(&terrain, &variations);
+        let p = Pathing::new(&terrain, &variations, AreaRules::default());
         let at = |x, y| {
             (
                 p.passable(Tile::new(x, y), Domain::Land),
@@ -625,6 +639,31 @@ mod tests {
         assert_eq!(at(1, 0), (true, false));
         assert_eq!(at(0, 1), (false, true));
         assert_eq!(at(1, 1), (true, false));
+    }
+
+    #[test]
+    fn tiles_the_map_closes_are_open_to_nothing() {
+        use crate::fixtures::tile;
+        let closed = tgck::map::Tile {
+            flags: CLOSED_TILE,
+            ..tile(0, 0)
+        };
+        let terrain = Terrain {
+            version: 7,
+            resolution_bits: 0,
+            biome: String::new(),
+            names: vec!["grass".into()],
+            side: 2,
+            tiles: vec![closed, tile(0, 0), tile(0, 0), tile(0, 0)],
+            ai_map: None,
+            shore_mesh: None,
+        };
+        let grass = crate::fixtures::variation(tgdata::TerrainKind::Land);
+        let variations = HashMap::from([(Id::from("grass"), grass)]);
+        let p = Pathing::new(&terrain, &variations, AreaRules::default());
+        assert!(!p.crossable(Tile::new(0, 0), Domain::Land));
+        assert!(!p.crossable(Tile::new(0, 0), Domain::Naval));
+        assert!(p.crossable(Tile::new(1, 0), Domain::Land));
     }
 
     #[test]

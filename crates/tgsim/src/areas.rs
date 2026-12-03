@@ -86,12 +86,7 @@ impl World {
                 )
             }
         };
-        Some(Obstacle {
-            position,
-            facing,
-            shape: soft,
-            soft,
-        })
+        Some(Obstacle::new(position, facing, soft))
     }
 
     /// The area triggers name by this id, by index into

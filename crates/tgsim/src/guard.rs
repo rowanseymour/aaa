@@ -25,7 +25,7 @@ impl World {
         let r = &mut self.organizations[organization];
         r.take_order(Order::Move);
         r.engaged.clear();
-        r.guard = Some(Guard {
+        r.task.guard = Some(Guard {
             of,
             post,
             facing,
@@ -78,7 +78,7 @@ impl World {
     /// that's gone.
     pub(crate) fn keep_guard(&mut self) {
         // Who's engaged with what, looked up once for all that guard things.
-        let escorts = |r: &Organization| r.guard.is_some_and(|g| g.of.is_some());
+        let escorts = |r: &Organization| r.task.guard.is_some_and(|g| g.of.is_some());
         let engaging: Vec<(usize, Piece)> = match self.organizations.iter().any(escorts) {
             true => (self.organizations.iter().enumerate())
                 .flat_map(|(e, r)| r.engaged.iter().map(move |&with| (e, with)))
@@ -86,7 +86,7 @@ impl World {
             false => Vec::new(),
         };
         for r in 0..self.organizations.len() {
-            let Some(guard) = self.organizations[r].guard else {
+            let Some(guard) = self.organizations[r].task.guard else {
                 continue;
             };
             if self.destroyed(r) {
@@ -94,7 +94,7 @@ impl World {
             }
             if guard.of.is_some_and(|of| self.left(of)) {
                 self.call_off(r);
-                self.organizations[r].guard = None;
+                self.organizations[r].task.guard = None;
                 // On its way to the post or not, it rests where it is.
                 if self.organizations[r].engaged.is_empty() && self.underway(r) {
                     let (here, facing) = (self.standing_point(r), self.organizations[r].facing);
@@ -134,7 +134,7 @@ impl World {
     /// it's pursuing or bombarding.
     fn going_after(&self, r: usize) -> Option<Piece> {
         let organization = &self.organizations[r];
-        match (organization.order, organization.bombard) {
+        match (organization.order, organization.task.bombard) {
             (Order::Pursue(e), _) => Some(e),
             (_, Some(b)) => match b.target {
                 Shelled::Thing(e) => Some(e),
@@ -147,7 +147,7 @@ impl World {
     /// Has an organization keeping a guard go after the intruder `e`:
     /// bombarding it if it can shell it, else attacking it.
     fn go_after(&mut self, r: usize, e: Piece) {
-        let Some(guard) = self.organizations[r].guard else {
+        let Some(guard) = self.organizations[r].task.guard else {
             return;
         };
         let guard = Some(Guard {
@@ -157,16 +157,16 @@ impl World {
         let shelled = Shelled::Thing(e);
         if self.could_bombard(r, shelled) {
             self.begin_bombard(r, shelled);
-            self.organizations[r].guard = guard;
+            self.organizations[r].task.guard = guard;
             return;
         }
-        if self.organizations[r].bombard.is_some() {
+        if self.organizations[r].task.bombard.is_some() {
             self.end_bombard(r, Ended::Done);
         }
         let organization = &mut self.organizations[r];
         organization.order = Order::Pursue(e);
-        organization.resume = None;
-        organization.guard = guard;
+        organization.task.resume = None;
+        organization.task.guard = guard;
         self.chase(r, e, true);
     }
 
@@ -176,7 +176,7 @@ impl World {
         if after.is_some() {
             self.call_off(r);
         }
-        let Some(guard) = &mut self.organizations[r].guard else {
+        let Some(guard) = &mut self.organizations[r].task.guard else {
             return;
         };
         if !matches!(guard.step, Step::Unsent | Step::Sent) {
@@ -194,20 +194,20 @@ impl World {
     /// intruder `e`, try for it again in a while.
     pub(crate) fn found_no_way(&mut self, r: usize, e: Piece) {
         let again = self.ticks + ticks_in(RETRY);
-        if let Some(guard) = &mut self.organizations[r].guard {
+        if let Some(guard) = &mut self.organizations[r].task.guard {
             guard.unreachable = Some((e, again));
         }
     }
 
     /// Calls off a guard's attack on, or bombardment of, its intruder.
     fn call_off(&mut self, r: usize) {
-        if self.organizations[r].bombard.is_some() {
+        if self.organizations[r].task.bombard.is_some() {
             self.end_bombard(r, Ended::Done);
         }
         match self.organizations[r].order {
             Order::Pursue(_) => self.give_up(r),
             _ => {
-                if let Some(guard) = &mut self.organizations[r].guard {
+                if let Some(guard) = &mut self.organizations[r].task.guard {
                     guard.step = Step::Unsent;
                 }
             }
@@ -218,7 +218,7 @@ impl World {
     /// since it last fought or the post has moved, and has it rest once
     /// it's got as near as it can.
     fn go_to_post(&mut self, r: usize) {
-        let Some(mut guard) = self.organizations[r].guard else {
+        let Some(mut guard) = self.organizations[r].task.guard else {
             return;
         };
         if guard.step == Step::Held {
@@ -241,7 +241,7 @@ impl World {
         let before = self.organizations[r].current_formation();
         if guard.step == Step::Unsent {
             guard.step = Step::Sent;
-            self.organizations[r].guard = Some(guard);
+            self.organizations[r].task.guard = Some(guard);
             match guard.facing {
                 Some(facing) => self.send(r, guard.post, facing),
                 None => self.send_along(r, guard.post),
@@ -251,7 +251,7 @@ impl World {
         if guard.step == Step::Sent && !underway {
             guard.step = Step::Arrived;
         }
-        self.organizations[r].guard = Some(guard);
+        self.organizations[r].task.guard = Some(guard);
         if self.organizations[r].current_formation() != before {
             self.take_places(r);
         }
@@ -309,10 +309,7 @@ impl World {
         let defends = |base: Target| {
             (self.airfield(base)).is_some_and(|a| a.group(AirJob::Defensive).is_some())
         };
-        match piece {
-            Piece::Building(b) => Some(Target::Building(b)).filter(|&t| defends(t)),
-            Piece::Organization(g) => (self.survivors(g).map(Target::Unit)).find(|&t| defends(t)),
-        }
+        self.targets_of(piece).find(|&t| defends(t))
     }
 }
 
@@ -360,10 +357,16 @@ mod tests {
             facing,
         };
         w.apply(1, guard(Some([-3.0, 0.0]))).unwrap();
-        assert_eq!(w.organizations[0].guard.unwrap().facing, Some([-1.0, 0.0]));
+        assert_eq!(
+            w.organizations[0].task.guard.unwrap().facing,
+            Some([-1.0, 0.0])
+        );
         // Given the same post again, it turns to the new facing.
         w.apply(1, guard(Some([0.0, 2.0]))).unwrap();
-        assert_eq!(w.organizations[0].guard.unwrap().facing, Some([0.0, 1.0]));
+        assert_eq!(
+            w.organizations[0].task.guard.unwrap().facing,
+            Some([0.0, 1.0])
+        );
     }
 
     #[test]
@@ -409,7 +412,7 @@ mod tests {
         // The same order again is taken afresh.
         w.apply(1, guard([10.0, 12.0])).unwrap();
         assert!(w.organizations[0].engaged.is_empty());
-        assert_eq!(w.organizations[0].guard.unwrap().post, [10.0, 12.0]);
+        assert_eq!(w.organizations[0].task.guard.unwrap().post, [10.0, 12.0]);
         run(&mut w, 1.0);
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
         // Another post, it sets off for at once.
@@ -431,7 +434,7 @@ mod tests {
         };
         w.apply(1, guard).unwrap();
         assert!(w.organizations[0].engaged.is_empty());
-        assert!(w.organizations[0].guard.is_some());
+        assert!(w.organizations[0].task.guard.is_some());
     }
 
     #[test]
@@ -468,7 +471,7 @@ mod tests {
         w.apply(1, guard).unwrap();
         assert!(w.organizations[0].guarding());
         w.apply(1, Command::Stop { organization: 0 }).unwrap();
-        assert_eq!(w.organizations[0].guard, None);
+        assert_eq!(w.organizations[0].task.guard, None);
         assert_eq!(w.organizations[0].current_formation(), 0);
     }
 
@@ -523,7 +526,7 @@ mod tests {
         move_to(&mut w, 2, 2, [10.0, 45.0]);
         for _ in 0..(6.0 / crate::TICK) as usize {
             w.tick();
-            assert_eq!(w.organizations[0].chased, None);
+            assert_eq!(w.organizations[0].task.chased, None);
         }
         assert!(distance(w.centre(0), w.centre(2)) > 4.0);
         assert!(!w.organizations[0].broken());
@@ -537,15 +540,15 @@ mod tests {
         w.organizations[2].engaged.push(Piece::Organization(1));
         w.tick();
         let shelling = Some(Shelled::Thing(Piece::Organization(2)));
-        assert_eq!(w.organizations[0].bombard.map(|b| b.target), shelling);
+        assert_eq!(w.organizations[0].task.bombard.map(|b| b.target), shelling);
         assert_eq!(w.organizations[0].order, Order::Move);
         assert_eq!(w.activity(0), "mind_bombard");
-        assert!(w.organizations[0].guard.is_some());
+        assert!(w.organizations[0].task.guard.is_some());
         // Once it's no longer fighting what's guarded, back to the post.
         w.organizations[2].engaged.clear();
         w.organizations[1].engaged.clear();
         w.tick();
-        assert_eq!(w.organizations[0].bombard, None);
+        assert_eq!(w.organizations[0].task.bombard, None);
         run(&mut w, 5.0);
         assert!(within(w.units[0].position, [10.0, 18.0], ARRIVAL_REACH));
         assert!(w.organizations[0].guarding());
@@ -564,17 +567,17 @@ mod tests {
         }
         w.organizations[2].engaged.push(Piece::Organization(1));
         w.tick();
-        assert!(w.organizations[0].bombard.is_some());
+        assert!(w.organizations[0].task.bombard.is_some());
         run(&mut w, 15.0);
         // Each go lasts till its move gives up, 5 seconds at least.
-        let tries = trying(&mut w, 20.0, |w| w.organizations[0].bombard.is_some());
+        let tries = trying(&mut w, 20.0, |w| w.organizations[0].task.bombard.is_some());
         assert!(tries >= 3, "{tries}");
         // Once it's no longer fighting what's guarded, back beside it, on
         // the side that left it.
         w.organizations[2].engaged.clear();
         w.organizations[1].engaged.clear();
         run(&mut w, 5.0);
-        assert_eq!(w.organizations[0].bombard, None);
+        assert_eq!(w.organizations[0].task.bombard, None);
         assert!(distance(w.units[0].position, w.centre(1)) < 2.0 + ARRIVAL_REACH);
         assert!(w.organizations[0].guarding());
     }
@@ -640,7 +643,7 @@ mod tests {
             Order::Pursue(Piece::Organization(2))
         );
         assert_eq!(
-            w.organizations[0].guard.unwrap().of,
+            w.organizations[0].task.guard.unwrap().of,
             Some(Piece::Organization(1))
         );
         run(&mut w, 10.0);
@@ -651,7 +654,7 @@ mod tests {
         assert!(w.organizations[0].guarding());
         w.destroy(1);
         w.tick();
-        assert_eq!(w.organizations[0].guard, None);
+        assert_eq!(w.organizations[0].task.guard, None);
     }
 
     #[test]
@@ -692,7 +695,7 @@ mod tests {
         assert!(w.underway(0));
         w.destroy(1);
         w.tick();
-        assert_eq!(w.organizations[0].guard, None);
+        assert_eq!(w.organizations[0].task.guard, None);
         let at = w.units[0].position;
         run(&mut w, 3.0);
         assert!(within(w.units[0].position, at, 0.5), "{at:?}");
@@ -734,10 +737,10 @@ mod tests {
             piece: Piece::Building(0),
         };
         w.apply(1, guard.clone()).unwrap();
-        assert_eq!(w.organizations[0].guard.unwrap().post[1], 0.0);
+        assert_eq!(w.organizations[0].task.guard.unwrap().post[1], 0.0);
         w.buildings[0].state = State::Disabled;
         w.tick();
-        assert!(w.organizations[0].guard.is_some());
+        assert!(w.organizations[0].task.guard.is_some());
         assert!(w.check(1, &guard).is_ok());
     }
 
@@ -868,7 +871,7 @@ mod tests {
                     assert!(!w.order_by_trigger(Thing::Organization(0), "guard", at));
                 }
             }
-            assert_eq!(w.organizations[0].guard, None);
+            assert_eq!(w.organizations[0].task.guard, None);
             run(&mut w, 20.0);
             assert!(
                 crate::distance(w.units[0].position, [30.0, 10.0]) < 2.0 * crate::ARRIVAL_REACH

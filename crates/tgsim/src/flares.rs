@@ -247,16 +247,17 @@ impl World {
     /// that have gone.
     fn end_orders_on_gone_flares(&mut self) {
         for r in 0..self.organizations.len() {
-            let Some(id) = self.organizations[r].on_flare else {
+            let Some(id) = self.organizations[r].task.on_flare else {
                 continue;
             };
             if self.flare(id).is_some() {
                 continue;
             }
             let organization = &self.organizations[r];
-            let under_way =
-                organization.follow.is_some() || organization.guard.is_some() || self.underway(r);
-            self.organizations[r].on_flare = None;
+            let under_way = organization.task.follow.is_some()
+                || organization.task.guard.is_some()
+                || self.underway(r);
+            self.organizations[r].task.on_flare = None;
             if !under_way || self.destroyed(r) {
                 continue;
             }
@@ -565,12 +566,12 @@ mod tests {
         w.apply(1, onto).unwrap();
         let r = &w.organizations[0];
         assert_eq!(
-            (r.follow, r.on_flare),
+            (r.task.follow, r.task.on_flare),
             (Some(Piece::Organization(2)), Some(id))
         );
         w.apply(1, Command::CancelFlare { flare: id }).unwrap();
         let r = &w.organizations[0];
-        assert_eq!((r.follow, r.on_flare), (None, None));
+        assert_eq!((r.task.follow, r.task.on_flare), (None, None));
     }
 
     #[test]
@@ -589,10 +590,10 @@ mod tests {
             flare: id,
         };
         w.apply(1, guard).unwrap();
-        assert!(w.organizations[0].guard.is_some());
+        assert!(w.organizations[0].task.guard.is_some());
         run(&mut w, 1.5);
         assert!(w.flares.is_empty());
-        assert_eq!(w.organizations[0].guard, None);
+        assert_eq!(w.organizations[0].task.guard, None);
     }
 
     #[test]

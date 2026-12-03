@@ -260,7 +260,7 @@ impl World {
     /// such as `captain`.
     pub(crate) fn slot_property(&self, u: usize) -> Option<&Id> {
         let organization = &self.organizations[self.units[u].organization];
-        let place = organization.units.iter().position(|&v| v == u)?;
+        let place = organization.slot_of(u)?;
         organization
             .slots
             .get(place)

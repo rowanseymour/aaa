@@ -14,6 +14,10 @@ use crate::targets::Thing;
 use crate::views::{self, Pace, View};
 use crate::{Notice, Piece, Refused, SECOND, Standing, State, TICK, World, ticks_in};
 
+mod elements;
+
+use elements::{Condition, Effect, Event, Kinds};
+
 /// Where a trigger stands in the match.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Switch {
@@ -29,6 +33,8 @@ crate::hash::digest!(Switch { active, activated });
 pub struct Triggers {
     /// As the map has them, in its order.
     pub(crate) list: Arc<[Trigger]>,
+    /// The kinds of each of `list`'s elements.
+    kinds: Arc<[Kinds]>,
     /// One for each of `list`.
     pub switches: Vec<Switch>,
     pub variables: BTreeMap<String, f32>,
@@ -220,21 +226,18 @@ impl Triggers {
             active: t.active,
             activated: ticks_in(t.activation_time.max(0.0)),
         };
-        for trigger in &t.triggers {
-            let elements = (trigger.events.iter())
-                .chain(&trigger.conditions)
-                .chain(&trigger.effects);
-            for e in elements.filter(|e| !HANDLED.contains(&e.name.as_str())) {
-                log::debug!("trigger {}: {} isn't carried out", trigger.name, e.name);
-            }
-        }
+        let kinds: Vec<Kinds> = t.triggers.iter().map(Kinds::of).collect();
         Triggers {
+            watches_selection: (kinds.iter()).flat_map(|k| &k.conditions).any(|c| {
+                matches!(
+                    c,
+                    Some(Condition::ActorSelectedByKingdom | Condition::ActorDataSelectedByKingdom)
+                )
+            }),
             list: t.triggers.clone().into(),
+            kinds: kinds.into(),
             switches: t.triggers.iter().map(switch).collect(),
             variables: t.variables.iter().cloned().collect(),
-            watches_selection: (t.triggers.iter())
-                .flat_map(|t| &t.conditions)
-                .any(|c| SELECTION.contains(&c.name.as_str())),
             ..Triggers::default()
         }
     }
@@ -245,7 +248,7 @@ impl Triggers {
     pub(crate) fn unheard_speech(&self, sounds: &HashSet<Id>) -> Vec<String> {
         let speech = (self.list.iter())
             .flat_map(|t| &t.effects)
-            .filter(|e| e.name == "play_speech");
+            .filter(|e| Effect::parse(&e.name) == Some(Effect::PlaySpeech));
         let lines = speech.filter_map(|e| name(e.parameters.first()));
         lines
             .filter(|l| !l.is_empty() && !sounds.contains(&Id::from(*l)))
@@ -279,111 +282,6 @@ impl crate::hash::Digest for Triggers {
         self.locks.digest(h);
     }
 }
-
-/// The conditions that test what a player has selected.
-const SELECTION: &[&str] = &[
-    "actor_selected_by_kingdom",
-    "actor_data_selected_by_kingdom",
-];
-
-/// The events, conditions and effects carried out.
-const HANDLED: &[&str] = &[
-    "actor_enters_area",
-    "actor_inside_area",
-    "event_script_heard",
-    "effect_ui_script_listen",
-    "actor_selected_by_kingdom",
-    "actor_data_selected_by_kingdom",
-    "actor_captured_by_kingdom",
-    "actor_destroys_actor",
-    "kingdom_begins_construction_on_actor",
-    "kingdom_finishes_construction_on_actor",
-    "kingdom_recruits_actor",
-    "actor_is_dead",
-    "actor_owned_by_kingdom",
-    "actor_is_type_actor_data",
-    "actor_comparison_life",
-    "actor_comparison_morale",
-    "actor_has_state",
-    "actor_does_not_have_state",
-    "actor_visible_to_kingdom",
-    "difficulty_compare_difficulty",
-    "objective_succeeded",
-    "objective_failed",
-    "kingdom_default_lose",
-    "kingdom_has_no_settlements",
-    "kingdom_mission_lost",
-    "kingdom_enable_default_victory_condition",
-    "kingdom_gains_value_primary_resource",
-    "kingdom_gains_objective",
-    "kingdom_loses_objective",
-    "objective_complete_for_kingdom",
-    "objective_failed_for_kingdom",
-    "objective_incomplete_for_kingdom",
-    "object_destroyed",
-    "object_removed",
-    "actor_create_named",
-    "unit_create_named",
-    "organization_create_named",
-    "building_create_named",
-    "actor_create_transported_named",
-    "team_command_flare_on_position",
-    "team_command_flare_on_actor",
-    "ability_used_by_kingdom_from_location_at_location",
-    "cutscene_complete",
-    "play_cutscene",
-    "play_sound",
-    "play_sound_at_location",
-    "vfx_at_location",
-    "vfx_at_location_with_rotation",
-    "flash_actor",
-    "flash_ui_button",
-    "actor_performs_animation",
-    "change_weather",
-    "kingdom_display_message",
-    "actor_transfer_control_to_kingdom",
-    "true",
-    "activation_time",
-    "value_compare_value",
-    "kingdom_has_compare_value_primary_resource",
-    "kingdom_has_technology",
-    "kingdom_gains_technology",
-    "kingdom_loses_technology",
-    "actor_gains_technology",
-    "actor_loses_technology",
-    "kingdom_gains_hero",
-    "kingdom_loses_hero",
-    "actor_set_experience_max",
-    "kingdom_mission_won",
-    "set_variable",
-    "incr_variable",
-    "decr_variable",
-    "trigger_active",
-    "trigger_deactive",
-    "actor_modify_morale",
-    "actor_gains_experience",
-    "global_set_sun_colors",
-    "game_counter_show",
-    "game_counter_hide",
-    "camera_pans_to_camera_over_time",
-    "camera_pans_to_camera_over_time_in_realtime",
-    "camera_returns_to_default_over_time",
-    "global_toggle_letterbox",
-    "global_toggle_screenfade",
-    "global_toggle_cutscene_mode",
-    "play_speech",
-    "display_banner_text_fade",
-    "actor_moves_to_location",
-    "actor_performs_command_on_actor",
-    "actor_performs_command_at_location",
-    "kingdom_actors_in_area_move_to_location",
-    "sai_disabled_for_kingdom",
-    "sai_enabled_for_kingdom",
-    "sai_disabled_for_actor",
-    "sai_enabled_for_actor",
-    "actors_lock",
-    "actors_unlock",
-];
 
 /// How two numbers are compared, by the game's numbering.
 fn compare(how: u32, a: f32, b: f32) -> bool {
@@ -449,11 +347,14 @@ impl World {
     fn test(&mut self, t: usize, deaths: &[Death]) {
         let list = Arc::clone(&self.triggers.list);
         let trigger = &list[t];
+        let kinds = Arc::clone(&self.triggers.kinds);
+        let kinds = &kinds[t];
         let mut runs = vec![None];
         if !trigger.events.is_empty() {
             // Every event is heard, to gather all their things.
             let heard: Vec<_> = (trigger.events.iter())
-                .map(|e| self.heard(e, deaths))
+                .zip(&kinds.events)
+                .map(|(e, k)| k.and_then(|k| self.heard(k, e, deaths)))
                 .collect();
             if heard.iter().all(Option::is_none) {
                 return;
@@ -467,10 +368,9 @@ impl World {
         for thing in runs {
             self.triggers.event_thing = thing;
             self.triggers.condition_thing = None;
-            let held = trigger
-                .conditions
-                .iter()
-                .map(|c| self.condition_holds(t, c));
+            let held = (trigger.conditions.iter())
+                .zip(&kinds.conditions)
+                .map(|(c, k)| k.is_some_and(|k| self.condition_holds(t, k, c)));
             let ahead = match trigger.all_conditions {
                 // Every condition is tested, for the things they pick.
                 true => held.fold(true, |all, h| all & h),
@@ -480,8 +380,10 @@ impl World {
                 continue;
             }
             // Effects that fail do nothing, and the rest still run.
-            for effect in &trigger.effects {
-                self.carry_out(effect);
+            for (effect, k) in trigger.effects.iter().zip(&kinds.effects) {
+                if let Some(k) = k {
+                    self.carry_out(*k, effect);
+                }
             }
             log::debug!("trigger {} ran", trigger.name);
             ran = true;
@@ -536,10 +438,10 @@ impl World {
 
     /// Whether the event `e` happened since the last pass and, if so, the
     /// things it was run for.
-    fn heard(&mut self, e: &Element, deaths: &[Death]) -> Option<Vec<Thing>> {
+    fn heard(&mut self, event: Event, e: &Element, deaths: &[Death]) -> Option<Vec<Thing>> {
         let p = &e.parameters;
-        match e.name.as_str() {
-            "actor_captured_by_kingdom" => {
+        match event {
+            Event::ActorCapturedByKingdom => {
                 // Only a thing named outright.
                 let named = (p.first())
                     .is_some_and(|p| matches!(p.source.as_str(), "mi_actor_id" | "mi_actor_named"));
@@ -555,8 +457,8 @@ impl World {
                 });
                 (latest == Some(k)).then(|| vec![Thing::Building(b)])
             }
-            "actor_destroys_actor" => self.destroys(p, deaths),
-            "actor_enters_area" => {
+            Event::ActorDestroysActor => self.destroys(p, deaths),
+            Event::ActorEntersArea => {
                 let id = int(p.get(1))?;
                 let any = any_actor(p.first());
                 let named = if any {
@@ -573,30 +475,29 @@ impl World {
                     .collect();
                 (!things.is_empty()).then_some(things)
             }
-            "cutscene_complete" => {
+            Event::CutsceneComplete => {
                 let video = name(p.first())?;
                 let ended = |h: &Happening| matches!(h, Happening::CutsceneEnded { video: v } if v.eq_ignore_ascii_case(video));
                 self.triggers.happened.iter().any(ended).then(Vec::new)
             }
-            "event_script_heard" => {
+            Event::EventScriptHeard => {
                 let command = name(p.first())?.to_lowercase();
                 let heard =
                     |h: &Happening| matches!(h, Happening::Heard { command: c } if *c == command);
                 self.triggers.happened.iter().any(heard).then(Vec::new)
             }
-            "kingdom_begins_construction_on_actor" => self.made(p, |h| match h {
+            Event::KingdomBeginsConstructionOnActor => self.made(p, |h| match h {
                 Happening::Begun { player, template } => Some((*player, template)),
                 _ => None,
             }),
-            "kingdom_finishes_construction_on_actor" => self.made(p, |h| match h {
+            Event::KingdomFinishesConstructionOnActor => self.made(p, |h| match h {
                 Happening::Finished { player, template } => Some((*player, template)),
                 _ => None,
             }),
-            "kingdom_recruits_actor" => self.made(p, |h| match h {
+            Event::KingdomRecruitsActor => self.made(p, |h| match h {
                 Happening::Recruited { player, template } => Some((*player, template)),
                 _ => None,
             }),
-            _ => None,
         }
     }
 
@@ -650,13 +551,13 @@ impl World {
     }
 
     /// Whether the condition `c` of the trigger at `t` holds.
-    fn condition_holds(&mut self, t: usize, c: &Element) -> bool {
+    fn condition_holds(&mut self, t: usize, condition: Condition, c: &Element) -> bool {
         let p = &c.parameters;
         let thing = |w: &mut World| w.pick_thing(p.first());
         let kingdom = |w: &mut World, i: usize| w.pick_kingdom(p.get(i), Role::Condition);
-        match c.name.as_str() {
-            "true" => true,
-            "activation_time" => {
+        match condition {
+            Condition::True => true,
+            Condition::ActivationTime => {
                 let since = self
                     .ticks
                     .saturating_sub(self.triggers.switches[t].activated);
@@ -664,15 +565,15 @@ impl World {
                 self.number(p.get(1))
                     .is_some_and(|v| compare(comparison(p.first()), since, v))
             }
-            "value_compare_value" => match (self.number(p.first()), self.number(p.get(2))) {
+            Condition::ValueCompareValue => match (self.number(p.first()), self.number(p.get(2))) {
                 (Some(a), Some(b)) => compare(comparison(p.get(1)), a, b),
                 _ => false,
             },
-            "kingdom_has_technology" => match (kingdom(self, 0), technology(p.get(1))) {
+            Condition::KingdomHasTechnology => match (kingdom(self, 0), technology(p.get(1))) {
                 (Some(k), Some(t)) => self.holds(k, &t),
                 _ => false,
             },
-            "kingdom_has_compare_value_primary_resource" => {
+            Condition::KingdomHasCompareValuePrimaryResource => {
                 match (kingdom(self, 0), self.number(p.get(2))) {
                     (Some(k), Some(v)) => {
                         compare(comparison(p.get(1)), self.stockpile(k).round(), v)
@@ -681,17 +582,17 @@ impl World {
                 }
             }
             // Naming nothing counts as dead.
-            "actor_is_dead" => thing(self).is_none_or(|t| self.dying(t)),
-            "actor_owned_by_kingdom" => match (thing(self), kingdom(self, 1)) {
+            Condition::ActorIsDead => thing(self).is_none_or(|t| self.dying(t)),
+            Condition::ActorOwnedByKingdom => match (thing(self), kingdom(self, 1)) {
                 (Some(t), Some(k)) => self.thing_owner(t) == Some(k),
                 _ => false,
             },
-            "actor_is_type_actor_data" => match (thing(self), template(p.get(1))) {
+            Condition::ActorIsTypeActorData => match (thing(self), template(p.get(1))) {
                 (Some(t), Some(Some(template))) => self.template_of(t) == &template,
                 _ => false,
             },
-            "actor_comparison_life" | "actor_comparison_morale" => {
-                let life = c.name == "actor_comparison_life";
+            Condition::ActorComparisonLife | Condition::ActorComparisonMorale => {
+                let life = condition == Condition::ActorComparisonLife;
                 let Some(t) = thing(self) else {
                     return false;
                 };
@@ -704,15 +605,15 @@ impl World {
                     _ => false,
                 }
             }
-            "actor_has_state" | "actor_does_not_have_state" => {
-                let has = c.name == "actor_has_state";
+            Condition::ActorHasState | Condition::ActorDoesNotHaveState => {
+                let has = condition == Condition::ActorHasState;
                 let Some(state) = int(p.get(1)) else {
                     return false;
                 };
                 // Neither holds of a thing that isn't there.
                 thing(self).is_some_and(|t| self.in_trigger_state(t, state) == has)
             }
-            "actor_inside_area" => {
+            Condition::ActorInsideArea => {
                 let Some(area) = self.area_in(p.get(1)) else {
                     return false;
                 };
@@ -728,18 +629,18 @@ impl World {
                 let place = thing(self).and_then(|t| self.soft_place(t));
                 place.is_some_and(|o| area.touches(&o))
             }
-            "actor_visible_to_kingdom" => match (thing(self), kingdom(self, 1)) {
+            Condition::ActorVisibleToKingdom => match (thing(self), kingdom(self, 1)) {
                 (Some(t), Some(k)) => self.sees_thing(k, t),
                 _ => false,
             },
-            "difficulty_compare_difficulty" => {
+            Condition::DifficultyCompareDifficulty => {
                 match (self.difficulty(p.first()), self.difficulty(p.get(2))) {
                     (Some(a), Some(b)) => compare(comparison(p.get(1)), a as f32, b as f32),
                     _ => false,
                 }
             }
-            "objective_succeeded" | "objective_failed" => {
-                let standing = match c.name == "objective_succeeded" {
+            Condition::ObjectiveSucceeded | Condition::ObjectiveFailed => {
+                let standing = match condition == Condition::ObjectiveSucceeded {
                     true => Standing::Completed,
                     false => Standing::Failed,
                 };
@@ -751,7 +652,7 @@ impl World {
                     _ => false,
                 }
             }
-            "actor_selected_by_kingdom" => match (thing(self), kingdom(self, 1)) {
+            Condition::ActorSelectedByKingdom => match (thing(self), kingdom(self, 1)) {
                 (Some(t), Some(k)) => {
                     let piece = match t {
                         Thing::Organization(r) => Piece::Organization(r),
@@ -762,21 +663,24 @@ impl World {
                 }
                 _ => false,
             },
-            "actor_data_selected_by_kingdom" => match (template(p.first()), kingdom(self, 1)) {
-                (Some(Some(template)), Some(k)) => self.selection(k).iter().any(|&p| {
-                    let of = match p {
-                        Piece::Organization(r) => &self.organizations[r].template,
-                        Piece::Building(b) => &self.buildings[b].template,
-                    };
-                    *of == template
-                }),
-                _ => false,
-            },
-            "kingdom_default_lose" => kingdom(self, 0).is_some_and(|k| self.has_nothing_left(k)),
-            "kingdom_has_no_settlements" => {
+            Condition::ActorDataSelectedByKingdom => {
+                match (template(p.first()), kingdom(self, 1)) {
+                    (Some(Some(template)), Some(k)) => self.selection(k).iter().any(|&p| {
+                        let of = match p {
+                            Piece::Organization(r) => &self.organizations[r].template,
+                            Piece::Building(b) => &self.buildings[b].template,
+                        };
+                        *of == template
+                    }),
+                    _ => false,
+                }
+            }
+            Condition::KingdomDefaultLose => {
+                kingdom(self, 0).is_some_and(|k| self.has_nothing_left(k))
+            }
+            Condition::KingdomHasNoSettlements => {
                 kingdom(self, 0).is_some_and(|k| !self.settlements.iter().any(|s| s.owner == k))
             }
-            _ => false,
         }
     }
 
@@ -904,29 +808,29 @@ impl World {
     }
 
     /// Carries out the effect `e`, `None` where it did nothing.
-    fn carry_out(&mut self, e: &Element) -> Option<()> {
+    fn carry_out(&mut self, effect: Effect, e: &Element) -> Option<()> {
         let p = &e.parameters;
-        let done = match e.name.as_str() {
-            "kingdom_gains_hero" => {
+        let done = match effect {
+            Effect::KingdomGainsHero => {
                 let k = self.kingdom(p.first())?;
                 match hero(p.get(1))? {
                     Some(hero) => self.gain_hero(k, &hero),
                     None => self.gain_random_hero(k),
                 }
             }
-            "kingdom_loses_hero" => {
+            Effect::KingdomLosesHero => {
                 let k = self.kingdom(p.first())?;
                 match hero(p.get(1))? {
                     Some(hero) => self.lose_hero(k, &hero),
                     None => self.lose_random_hero(k),
                 }
             }
-            "actor_set_experience_max" => {
+            Effect::ActorSetExperienceMax => {
                 let (k, most) = (self.kingdom(p.first())?, self.number(p.get(2))?);
                 let hero = hero(p.get(1))??;
                 self.set_hero_experience_max(k, &hero, most)
             }
-            "kingdom_gains_technology" => {
+            Effect::KingdomGainsTechnology => {
                 let t = self.property(p.get(1))?;
                 let all = p.first().is_some_and(|p| p.source == "mi_kingdom_all");
                 let kingdoms: Vec<u32> = match all {
@@ -938,32 +842,32 @@ impl World {
                 }
                 !kingdoms.is_empty()
             }
-            "kingdom_loses_technology" => {
+            Effect::KingdomLosesTechnology => {
                 let (k, t) = (self.kingdom(p.first())?, self.property(p.get(1))?);
                 self.lose_given(k, &t);
                 true
             }
-            "actor_gains_technology" => {
+            Effect::ActorGainsTechnology => {
                 let (t, tech) = (self.thing(p.first())?, self.property(p.get(1))?);
                 self.gain_own(t, tech);
                 true
             }
-            "actor_loses_technology" => {
+            Effect::ActorLosesTechnology => {
                 let (t, tech) = (self.thing(p.first())?, self.property(p.get(1))?);
                 if !self.lose_own(t, &tech) {
                     log::debug!("{t:?} has no copy of {tech} a trigger can take");
                 }
                 true
             }
-            "kingdom_mission_won" => {
+            Effect::KingdomMissionWon => {
                 self.win(self.kingdom(p.first())?);
                 true
             }
-            "kingdom_mission_lost" => {
+            Effect::KingdomMissionLost => {
                 self.lose(self.kingdom(p.first())?);
                 true
             }
-            "set_variable" => {
+            Effect::SetVariable => {
                 let (n, v) = (name(p.first())?, self.number(p.get(1))?);
                 if n.is_empty() {
                     return None;
@@ -971,15 +875,19 @@ impl World {
                 self.triggers.variables.insert(n.to_string(), v);
                 true
             }
-            "incr_variable" | "decr_variable" => {
+            Effect::IncrVariable | Effect::DecrVariable => {
                 let by = self.number(p.get(1));
-                let sign = if e.name == "incr_variable" { 1.0 } else { -1.0 };
+                let sign = if effect == Effect::IncrVariable {
+                    1.0
+                } else {
+                    -1.0
+                };
                 let (n, by) = (name(p.first())?, by?);
                 *self.triggers.variables.get_mut(n)? += sign * by;
                 true
             }
-            "trigger_active" | "trigger_deactive" => {
-                let on = e.name == "trigger_active";
+            Effect::TriggerActive | Effect::TriggerDeactive => {
+                let on = effect == Effect::TriggerActive;
                 let id = int(p.first())?;
                 let t = self.triggers.list.iter().position(|t| t.id == id)?;
                 let ticks = self.ticks;
@@ -993,11 +901,11 @@ impl World {
                 }
                 true
             }
-            "actor_modify_morale" => {
+            Effect::ActorModifyMorale => {
                 let (t, by) = (self.thing(p.first())?, self.number(p.get(1))?);
                 self.modify_morale(t, by)
             }
-            "actor_gains_experience" => {
+            Effect::ActorGainsExperience => {
                 let (t, amount) = (self.thing(p.first())?, self.number(p.get(1))?);
                 // Only a regiment itself takes it, though naming anything is
                 // success.
@@ -1006,7 +914,7 @@ impl World {
                 }
                 true
             }
-            "global_set_sun_colors" => {
+            Effect::GlobalSetSunColors => {
                 let sun =
                     name(p.first()).filter(|&sun| self.rules.suns.contains(&Id::from(sun)))?;
                 self.triggers.suns.push(SunChange {
@@ -1016,17 +924,17 @@ impl World {
                 });
                 true
             }
-            "game_counter_show" => {
+            Effect::GameCounterShow => {
                 let seconds = self.number(p.first()).filter(|&s| s > 0.0)?;
                 let at = self.ticks;
                 self.triggers.counter = Some(Counter { at, seconds });
                 true
             }
-            "game_counter_hide" => {
+            Effect::GameCounterHide => {
                 self.triggers.counter = None;
                 true
             }
-            "camera_pans_to_camera_over_time" => {
+            Effect::CameraPansToCameraOverTime => {
                 let pace = match int(p.get(3)) {
                     Some(eased) if eased != 0 => Pace::Eased,
                     _ => Pace::Steady,
@@ -1035,25 +943,25 @@ impl World {
                 let (k, to) = (self.kingdom(p.first()), views::camera(p.get(1)));
                 self.move_view(k, to, seconds, pace)
             }
-            "camera_pans_to_camera_over_time_in_realtime" => {
+            Effect::CameraPansToCameraOverTimeInRealtime => {
                 let seconds = self.number(p.get(2)).unwrap_or(0.0);
                 let (k, to) = (self.kingdom(p.first()), views::camera(p.get(1)));
                 self.move_view(k, to, seconds, Pace::RealTime)
             }
-            "camera_returns_to_default_over_time" => {
+            Effect::CameraReturnsToDefaultOverTime => {
                 let seconds = self.number(p.get(2)).unwrap_or(0.0);
                 let to = crate::making::location(p.get(1)).map(View::Default);
                 self.move_view(self.kingdom(p.first()), to, seconds, Pace::Steady)
             }
-            "global_toggle_letterbox" | "global_toggle_screenfade" => {
+            Effect::GlobalToggleLetterbox | Effect::GlobalToggleScreenfade => {
                 let slide = self.slide(p.first(), self.number(p.get(1)))?;
-                match e.name.as_str() {
-                    "global_toggle_letterbox" => self.triggers.letterbox = Some(slide),
+                match effect {
+                    Effect::GlobalToggleLetterbox => self.triggers.letterbox = Some(slide),
                     _ => self.triggers.screenfade = Some(slide),
                 }
                 true
             }
-            "display_banner_text_fade" => {
+            Effect::DisplayBannerTextFade => {
                 let banner = BannerText {
                     text: name(p.first())?.to_string(),
                     seconds: self.number(p.get(1)).unwrap_or(0.0),
@@ -1062,48 +970,48 @@ impl World {
                 self.triggers.banners.push(banner);
                 true
             }
-            "play_speech" => {
+            Effect::PlaySpeech => {
                 let line = name(p.first()).filter(|line| !line.is_empty())?;
                 let at = self.ticks;
                 let audio = Id::from(line);
                 self.triggers.speech.push(Speech { audio, at });
                 true
             }
-            "global_toggle_cutscene_mode" => {
+            Effect::GlobalToggleCutsceneMode => {
                 self.triggers.cutscene = int(p.first())? != 0;
                 true
             }
-            "kingdom_enable_default_victory_condition" => {
+            Effect::KingdomEnableDefaultVictoryCondition => {
                 let (k, on) = (self.kingdom(p.first())?, int(p.get(1))?);
                 self.set_default_defeat(k, on != 0);
                 true
             }
-            "kingdom_gains_value_primary_resource" => {
+            Effect::KingdomGainsValuePrimaryResource => {
                 let (k, v) = (self.kingdom(p.first())?, self.number(p.get(1))?);
                 let had = self.stockpile(k);
                 self.set_stockpile(k, had + v);
                 true
             }
-            "kingdom_gains_objective" => {
+            Effect::KingdomGainsObjective => {
                 let (k, n) = (self.kingdom(p.first())?, name(p.get(1))?);
                 self.give_objective(k, n)
             }
-            "kingdom_loses_objective" => {
+            Effect::KingdomLosesObjective => {
                 let (k, n) = (self.kingdom(p.first())?, name(p.get(1))?);
                 self.take_objective(k, n)
             }
-            "objective_complete_for_kingdom"
-            | "objective_failed_for_kingdom"
-            | "objective_incomplete_for_kingdom" => {
-                let standing = match e.name.as_str() {
-                    "objective_complete_for_kingdom" => Standing::Completed,
-                    "objective_failed_for_kingdom" => Standing::Failed,
+            Effect::ObjectiveCompleteForKingdom
+            | Effect::ObjectiveFailedForKingdom
+            | Effect::ObjectiveIncompleteForKingdom => {
+                let standing = match effect {
+                    Effect::ObjectiveCompleteForKingdom => Standing::Completed,
+                    Effect::ObjectiveFailedForKingdom => Standing::Failed,
                     _ => Standing::Active,
                 };
                 let (n, k) = (name(p.first())?, self.kingdom(p.get(1))?);
                 self.settle_objective(k, n, standing)
             }
-            "effect_ui_script_listen" => {
+            Effect::EffectUiScriptListen => {
                 let command = name(p.first()).filter(|c| !c.is_empty())?;
                 let on = int(p.get(1))?;
                 let command = command.to_lowercase();
@@ -1116,23 +1024,23 @@ impl World {
                     false => self.triggers.listening.remove(&command),
                 }
             }
-            "actor_transfer_control_to_kingdom" => {
+            Effect::ActorTransferControlToKingdom => {
                 let (t, k) = (self.thing(p.first())?, self.kingdom(p.get(1))?);
                 self.transfer(t, k)
             }
-            "object_destroyed" => self.destroy_thing(self.thing(p.first())?),
-            "object_removed" => self.remove_thing(self.thing(p.first())?),
-            "actor_create_named"
-            | "unit_create_named"
-            | "organization_create_named"
-            | "building_create_named" => {
+            Effect::ObjectDestroyed => self.destroy_thing(self.thing(p.first())?),
+            Effect::ObjectRemoved => self.remove_thing(self.thing(p.first())?),
+            Effect::ActorCreateNamed
+            | Effect::UnitCreateNamed
+            | Effect::OrganizationCreateNamed
+            | Effect::BuildingCreateNamed => {
                 let template = crate::making::made_template(p.first());
                 let owner = self.kingdom(p.get(1));
                 let at = crate::making::location(p.get(2));
                 let name = name(p.get(3)).unwrap_or_default();
                 self.make_named(&template?, owner?, at?, name)
             }
-            "actor_create_transported_named" => {
+            Effect::ActorCreateTransportedNamed => {
                 let template = crate::making::made_template(p.first())?;
                 let owner = self.kingdom(p.get(1))?;
                 let from = crate::making::location(p.get(2))?;
@@ -1148,11 +1056,11 @@ impl World {
                 }
                 flown
             }
-            "team_command_flare_on_position" | "team_command_flare_on_actor" => {
+            Effect::TeamCommandFlareOnPosition | Effect::TeamCommandFlareOnActor => {
                 let template = Id::from(name(p.first())?);
                 let k = self.kingdom(p.get(1))?;
-                let aimed = match e.name.as_str() {
-                    "team_command_flare_on_position" => {
+                let aimed = match effect {
+                    Effect::TeamCommandFlareOnPosition => {
                         crate::FlareAim::Place(crate::making::location(p.get(2))?)
                     }
                     _ => crate::FlareAim::Thing(match self.thing(p.get(2))? {
@@ -1165,42 +1073,42 @@ impl World {
             }
             // Nothing limits where an operation can be aimed from, so the
             // place it's used from plays no part.
-            "ability_used_by_kingdom_from_location_at_location" => {
+            Effect::AbilityUsedByKingdomFromLocationAtLocation => {
                 let operation = name(p.first()).filter(|o| !o.is_empty())?;
                 let k = self.kingdom(p.get(1))?;
                 let at = crate::making::location(p.get(3))?;
                 self.operate_by_trigger(k, &Id::from(operation), at)
             }
             // Videos aren't shown, so one ends as soon as it starts.
-            "play_cutscene" => {
+            Effect::PlayCutscene => {
                 let video = name(p.first()).filter(|v| !v.is_empty())?.to_string();
                 self.triggers.later.push(Happening::CutsceneEnded { video });
                 true
             }
-            "play_sound" | "play_sound_at_location" => {
+            Effect::PlaySound | Effect::PlaySoundAtLocation => {
                 let audio = Id::from(name(p.first())?);
                 if !self.rules.sounds.contains(&audio) {
                     return None;
                 }
-                let at = match e.name.as_str() {
-                    "play_sound" => None,
+                let at = match effect {
+                    Effect::PlaySound => None,
                     _ => Some(crate::making::location(p.get(1))?),
                 };
                 self.show(Scripted::Sound { audio, at })
             }
-            "vfx_at_location" | "vfx_at_location_with_rotation" => {
+            Effect::VfxAtLocation | Effect::VfxAtLocationWithRotation => {
                 let vfx = Id::from(name(p.first())?);
                 if !self.rules.vfx.contains(&vfx) {
                     return None;
                 }
                 let at = crate::making::location(p.get(1))?;
-                let degrees = match e.name.as_str() {
-                    "vfx_at_location" => 0.0,
+                let degrees = match effect {
+                    Effect::VfxAtLocation => 0.0,
                     _ => self.number(p.get(2))?,
                 };
                 self.show(Scripted::Vfx { vfx, at, degrees })
             }
-            "flash_actor" => {
+            Effect::FlashActor => {
                 let flashed = match self.thing(p.first())? {
                     Thing::Organization(r) => self.survivors(r).map(crate::Target::Unit).collect(),
                     Thing::Unit(u) => vec![crate::Target::Unit(u)],
@@ -1209,11 +1117,11 @@ impl World {
                 };
                 self.show(Scripted::Flash(flashed))
             }
-            "flash_ui_button" => {
+            Effect::FlashUiButton => {
                 let command = name(p.first()).filter(|c| !c.is_empty())?;
                 self.show(Scripted::FlashButton(command.to_string()))
             }
-            "actor_performs_animation" => {
+            Effect::ActorPerformsAnimation => {
                 // A lone unit is named by its organization's id too.
                 let thing = match self.thing(p.first())? {
                     Thing::Unit(u) => crate::Target::Unit(u),
@@ -1226,11 +1134,11 @@ impl World {
                 let animation = Id::from(name(p.get(1)).filter(|a| !a.is_empty())?);
                 self.show(Scripted::Animation { thing, animation })
             }
-            "change_weather" => {
+            Effect::ChangeWeather => {
                 let weather = Id::from(name(p.first())?);
                 self.show(Scripted::Weather(weather))
             }
-            "kingdom_display_message" => {
+            Effect::KingdomDisplayMessage => {
                 // Given no side, it's for everyone.
                 let player = match p.first() {
                     Some(k) if k.source != "mi_kingdom_all" => Some(self.kingdom(Some(k))?),
@@ -1240,13 +1148,13 @@ impl World {
                 self.notices.push(Notice::Message { player, text });
                 true
             }
-            "actor_moves_to_location" => {
+            Effect::ActorMovesToLocation => {
                 let pace = self.number(p.get(2)).unwrap_or(0.0);
                 let (t, to) = (self.thing(p.first())?, crate::making::location(p.get(1))?);
                 self.move_by_trigger(t, to, pace)
             }
             // Carried out or refused, the order's been given.
-            "actor_performs_command_on_actor" => {
+            Effect::ActorPerformsCommandOnActor => {
                 let (t, c, on) = (
                     self.thing(p.first())?,
                     name(p.get(1))?,
@@ -1255,13 +1163,13 @@ impl World {
                 self.order_by_trigger(t, c, Aim::On(on));
                 true
             }
-            "actor_performs_command_at_location" => {
+            Effect::ActorPerformsCommandAtLocation => {
                 let at = crate::making::location(p.get(2));
                 let (t, c) = (self.thing(p.first())?, name(p.get(1))?);
                 self.order_by_trigger(t, c, Aim::At(at?));
                 true
             }
-            "kingdom_actors_in_area_move_to_location" => {
+            Effect::KingdomActorsInAreaMoveToLocation => {
                 let area = self.area_in(p.get(1));
                 let to = crate::making::location(p.get(2));
                 let (k, area, to) = (self.kingdom(p.first())?, area?, to?);
@@ -1269,25 +1177,24 @@ impl World {
                 self.move_all_by_trigger(k, &inside, to);
                 true
             }
-            "actors_lock" => {
+            Effect::ActorsLock => {
                 self.lock_all();
                 true
             }
-            "actors_unlock" => {
+            Effect::ActorsUnlock => {
                 self.triggers.locks.things.clear();
                 true
             }
-            "sai_disabled_for_kingdom" | "sai_enabled_for_kingdom" => {
+            Effect::SaiDisabledForKingdom | Effect::SaiEnabledForKingdom => {
                 let k = self.kingdom(p.first())?;
-                self.set_side_computer_control(k, e.name == "sai_enabled_for_kingdom");
+                self.set_side_computer_control(k, effect == Effect::SaiEnabledForKingdom);
                 true
             }
-            "sai_disabled_for_actor" | "sai_enabled_for_actor" => {
+            Effect::SaiDisabledForActor | Effect::SaiEnabledForActor => {
                 let t = self.thing(p.first())?;
-                self.set_thing_computer_control(t, e.name == "sai_enabled_for_actor");
+                self.set_thing_computer_control(t, effect == Effect::SaiEnabledForActor);
                 true
             }
-            _ => false,
         };
         done.then_some(())
     }
@@ -1419,7 +1326,7 @@ impl World {
                 }
                 let organization = &mut self.organizations[r];
                 organization.engaged.clear();
-                organization.guard = None;
+                organization.task.guard = None;
                 organization.units.clone()
             }
             Thing::Building(b) => {
@@ -1717,6 +1624,23 @@ fn name(p: Option<&Parameter>) -> Option<&str> {
 mod tests {
     use tgmap::triggers::{Element, Parameter, Trigger, Value};
 
+    impl World {
+        /// [`World::carry_out`] for an effect read from its name.
+        fn run_effect(&mut self, e: &Element) -> Option<()> {
+            self.carry_out(super::Effect::parse(&e.name)?, e)
+        }
+
+        /// [`World::condition_holds`] for a condition read from its name.
+        fn test_condition(&mut self, t: usize, c: &Element) -> bool {
+            super::Condition::parse(&c.name).is_some_and(|k| self.condition_holds(t, k, c))
+        }
+
+        /// [`World::heard`] for an event read from its name.
+        fn hear_event(&mut self, e: &Element, deaths: &[super::Death]) -> Option<Vec<Thing>> {
+            self.heard(super::Event::parse(&e.name)?, e, deaths)
+        }
+    }
+
     use super::{Happening, Scripted, Triggers};
     use crate::experience::regiment_tests::veterans;
     use crate::heroes::tests::pool;
@@ -1954,8 +1878,8 @@ mod tests {
         let mut w = foes();
         assert_eq!(w.organizations[0].id, 1);
         let squad = w.organizations[0].template.to_string();
-        assert!(w.condition_holds(0, &is(&squad)));
-        assert!(!w.condition_holds(0, &is("ger_depot_oil")));
+        assert!(w.test_condition(0, &is(&squad)));
+        assert!(!w.test_condition(0, &is("ger_depot_oil")));
     }
 
     #[test]
@@ -1966,15 +1890,15 @@ mod tests {
         w.rules.properties.insert(Id::from("veteran"), false);
         let barred = &mut w.sides.players[0].barred;
         barred.extend([Id::from("radar"), Id::from("veteran")]);
-        assert!(w.carry_out(&gains("nothing")).is_none());
+        assert!(w.run_effect(&gains("nothing")).is_none());
         assert!(!w.holds(1, &Id::from("nothing")));
         // Barred, but carried out.
-        assert!(w.carry_out(&gains("radar")).is_some());
+        assert!(w.run_effect(&gains("radar")).is_some());
         assert!(!w.holds(1, &Id::from("radar")));
-        assert!(w.carry_out(&gains("veteran")).is_some());
+        assert!(w.run_effect(&gains("veteran")).is_some());
         assert!(w.holds(1, &Id::from("veteran")));
         let actor = element("actor_gains_technology", vec![actor_id(1), tech("nothing")]);
-        assert!(w.carry_out(&actor).is_none());
+        assert!(w.run_effect(&actor).is_none());
     }
 
     #[test]
@@ -2047,7 +1971,7 @@ mod tests {
         // One naming no definition fails.
         let dawn = parameter("ma_sun", "mi_sun", Value::String("sun_dawn".into()));
         let unknown = element("global_set_sun_colors", vec![dawn, int(1)]);
-        assert!(w.carry_out(&unknown).is_none());
+        assert!(w.run_effect(&unknown).is_none());
         run(&mut w, 0.5);
         assert!(w.triggers.suns.is_empty());
         run(&mut w, 1.0);
@@ -2713,17 +2637,18 @@ mod tests {
             building: 0,
             player: 1,
         });
-        assert!(w.heard(&event, &[]).is_none());
+        assert!(w.hear_event(&event, &[]).is_none());
         // Handed over by a trigger, it isn't heard as captured.
         let back = element(
             "actor_transfer_control_to_kingdom",
             vec![actor_id(50), kingdom(2)],
         );
-        w.triggers.list = vec![
+        let list = vec![
             heard(1, true, vec![taken(2)], vec![incr("theirs")]),
             trigger(2, true, false, Vec::new(), vec![back]),
-        ]
-        .into();
+        ];
+        w.triggers.kinds = list.iter().map(super::Kinds::of).collect();
+        w.triggers.list = list.into();
         w.triggers.switches = vec![
             super::Switch {
                 active: true,
@@ -3065,9 +2990,9 @@ mod tests {
         run(&mut w, 5.0);
         assert!(w.unit_on_map(0));
         let id = w.units[0].id;
-        assert!(w.carry_out(&removed(id)).is_some());
+        assert!(w.run_effect(&removed(id)).is_some());
         assert!(!w.unit_on_map(0));
-        assert!(w.carry_out(&removed(id)).is_none());
+        assert!(w.run_effect(&removed(id)).is_none());
         let mut w = crate::testing::headquarters();
         w.rules
             .remains
@@ -3076,7 +3001,7 @@ mod tests {
         run(&mut w, 5.0);
         assert!(w.building_on_map(0));
         let id = w.buildings[0].id;
-        assert!(w.carry_out(&removed(id)).is_some());
+        assert!(w.run_effect(&removed(id)).is_some());
         assert!(!w.building_on_map(0));
     }
 
@@ -3092,11 +3017,11 @@ mod tests {
         let sound = |id| string("mi_sound", id);
         let shown = |w: &World| w.triggers.shown.last().map(|s| s.scripted.clone());
         assert!(
-            w.carry_out(&element("play_sound", vec![sound("nothing")]))
+            w.run_effect(&element("play_sound", vec![sound("nothing")]))
                 .is_none()
         );
         assert!(
-            w.carry_out(&element("play_sound", vec![sound("company_engaged_sfx")]))
+            w.run_effect(&element("play_sound", vec![sound("company_engaged_sfx")]))
                 .is_some()
         );
         let audio = Id::from("company_engaged_sfx");
@@ -3111,7 +3036,7 @@ mod tests {
             "play_sound_at_location",
             vec![sound("company_engaged_sfx"), place([3.0, 4.0])],
         );
-        assert!(w.carry_out(&placed).is_some());
+        assert!(w.run_effect(&placed).is_some());
         assert_eq!(
             shown(&w),
             Some(Scripted::Sound {
@@ -3123,7 +3048,7 @@ mod tests {
             "vfx_at_location_with_rotation",
             vec![string("mi_vfx", "v1_explosion"), place([3.0, 4.0]), int(90)],
         );
-        assert!(w.carry_out(&vfx).is_some());
+        assert!(w.run_effect(&vfx).is_some());
         let explosion = Scripted::Vfx {
             vfx: Id::from("v1_explosion"),
             at: [3.0, 4.0],
@@ -3132,7 +3057,7 @@ mod tests {
         assert_eq!(shown(&w), Some(explosion));
         // A regiment flashes as its units.
         assert!(
-            w.carry_out(&element("flash_actor", vec![actor_id(1)]))
+            w.run_effect(&element("flash_actor", vec![actor_id(1)]))
                 .is_some()
         );
         let units = w.organizations[0]
@@ -3141,14 +3066,14 @@ mod tests {
             .map(|&u| crate::Target::Unit(u));
         assert_eq!(shown(&w), Some(Scripted::Flash(units.collect())));
         assert!(
-            w.carry_out(&element("flash_actor", vec![named("nobody")]))
+            w.run_effect(&element("flash_actor", vec![named("nobody")]))
                 .is_none()
         );
         let button = element(
             "flash_ui_button",
             vec![string("mi_script_command", "ActorCommand move")],
         );
-        assert!(w.carry_out(&button).is_some());
+        assert!(w.run_effect(&button).is_some());
         assert_eq!(
             shown(&w),
             Some(Scripted::FlashButton("ActorCommand move".into()))
@@ -3158,14 +3083,14 @@ mod tests {
             "actor_performs_animation",
             vec![actor_id(unit), string("mi_animation", "build1")],
         );
-        assert!(w.carry_out(&build).is_some());
+        assert!(w.run_effect(&build).is_some());
         let animation = Scripted::Animation {
             thing: crate::Target::Unit(0),
             animation: Id::from("build1"),
         };
         assert_eq!(shown(&w), Some(animation));
         let snow = element("change_weather", vec![string("mi_weather", "snow_heavy")]);
-        assert!(w.carry_out(&snow).is_some());
+        assert!(w.run_effect(&snow).is_some());
         assert_eq!(shown(&w), Some(Scripted::Weather(Id::from("snow_heavy"))));
     }
 
@@ -3182,7 +3107,7 @@ mod tests {
             "actor_performs_animation",
             vec![actor_id(6), string("mi_animation", "build1")],
         );
-        assert!(w.carry_out(&build).is_some());
+        assert!(w.run_effect(&build).is_some());
         let shown = w.triggers.shown.last().map(|s| s.scripted.clone());
         let animation = Scripted::Animation {
             thing: crate::Target::Unit(0),
@@ -3196,14 +3121,14 @@ mod tests {
         let mut w = veterans();
         let text = string("mi_localized_string", "trigger_18_element_6");
         let to = element("kingdom_display_message", vec![kingdom(1), text.clone()]);
-        assert!(w.carry_out(&to).is_some());
+        assert!(w.run_effect(&to).is_some());
         let message = Notice::Message {
             player: Some(1),
             text: "trigger_18_element_6".into(),
         };
         assert!(w.notices.contains(&message));
         let nobody = element("kingdom_display_message", vec![kingdom(99), text]);
-        assert!(w.carry_out(&nobody).is_none());
+        assert!(w.run_effect(&nobody).is_none());
     }
 
     #[test]
@@ -3327,7 +3252,7 @@ mod tests {
             "effect_ui_script_listen",
             vec![command("ActorCommand move"), boolean(0)],
         );
-        assert!(w.carry_out(&stop).is_none());
+        assert!(w.run_effect(&stop).is_none());
     }
 
     /// Two regiments of player 1's, ids 1 and 3 with units 2 and 4, at
@@ -3659,7 +3584,7 @@ mod tests {
             "actor_moves_to_location",
             vec![actor_id(1), place([10.0, 20.0]), int(0)],
         );
-        assert!(w.carry_out(&moves).is_some());
+        assert!(w.run_effect(&moves).is_some());
         run(&mut w, 10.0);
         assert!(crate::testing::near(w.centre(0), [10.0, 20.0]));
         // What isn't there can't be moved.
@@ -3667,7 +3592,7 @@ mod tests {
             "actor_moves_to_location",
             vec![actor_id(99), place([10.0, 20.0]), int(0)],
         );
-        assert!(w.carry_out(&nobody).is_none());
+        assert!(w.run_effect(&nobody).is_none());
     }
 
     #[test]
@@ -3679,21 +3604,21 @@ mod tests {
                 vec![actor_id(by), order("kill"), actor_id(on)],
             )
         };
-        assert!(w.carry_out(&kill(1, 3)).is_some());
+        assert!(w.run_effect(&kill(1, 3)).is_some());
         assert_eq!(
             w.organizations[0].order,
             crate::Order::Pursue(crate::Piece::Organization(1))
         );
-        assert_eq!(w.organizations[0].quarry, None);
+        assert_eq!(w.organizations[0].task.quarry, None);
         // Named by one of its units, the enemy is that unit itself.
-        assert!(w.carry_out(&kill(1, 4)).is_some());
+        assert!(w.run_effect(&kill(1, 4)).is_some());
         assert_eq!(
             w.organizations[0].order,
             crate::Order::Pursue(crate::Piece::Organization(1))
         );
-        assert_eq!(w.organizations[0].quarry, Some(1));
+        assert_eq!(w.organizations[0].task.quarry, Some(1));
         // Any side's thing takes a trigger's orders.
-        assert!(w.carry_out(&kill(3, 1)).is_some());
+        assert!(w.run_effect(&kill(3, 1)).is_some());
         assert_eq!(
             w.organizations[1].order,
             crate::Order::Pursue(crate::Piece::Organization(0))
@@ -3701,12 +3626,12 @@ mod tests {
         // Nothing to attack, it moves onto the thing instead: a refusal
         // would leave it pursuing.
         w.organizations[1].owner = 1;
-        assert!(w.carry_out(&kill(3, 1)).is_some());
+        assert!(w.run_effect(&kill(3, 1)).is_some());
         assert_eq!(w.organizations[1].order, crate::Order::Move);
-        assert!(w.organizations[1].follow.is_some());
+        assert!(w.organizations[1].task.follow.is_some());
         // Given to nothing, or on nothing, it fails.
-        assert!(w.carry_out(&kill(99, 1)).is_none());
-        assert!(w.carry_out(&kill(1, 99)).is_none());
+        assert!(w.run_effect(&kill(99, 1)).is_none());
+        assert!(w.run_effect(&kill(1, 99)).is_none());
     }
 
     #[test]
@@ -3718,17 +3643,17 @@ mod tests {
                 vec![actor_id(3), order(c), place([30.0, 10.0])],
             )
         };
-        assert!(w.carry_out(&at("kill")).is_some());
+        assert!(w.run_effect(&at("kill")).is_some());
         assert_eq!(w.organizations[1].order, crate::Order::Attack);
-        assert!(w.carry_out(&at("guard")).is_some());
-        assert!(w.organizations[1].guard.is_some());
-        assert!(w.carry_out(&at("move")).is_some());
+        assert!(w.run_effect(&at("guard")).is_some());
+        assert!(w.organizations[1].task.guard.is_some());
+        assert!(w.run_effect(&at("move")).is_some());
         assert_eq!(w.organizations[1].order, crate::Order::Move);
-        assert!(w.organizations[1].guard.is_none());
+        assert!(w.organizations[1].task.guard.is_none());
         // One it doesn't offer it refuses, carrying on as it was, though
         // the order's been given.
-        assert!(w.carry_out(&at("unpack")).is_some());
-        assert!(w.carry_out(&at("dance")).is_some());
+        assert!(w.run_effect(&at("unpack")).is_some());
+        assert!(w.run_effect(&at("dance")).is_some());
         assert_eq!(w.organizations[1].order, crate::Order::Move);
     }
 
@@ -3755,7 +3680,7 @@ mod tests {
                 int(999999),
             ],
         );
-        assert!(w.carry_out(&at).is_some());
+        assert!(w.run_effect(&at).is_some());
         // A unit's flare is on its regiment.
         let on = element(
             "team_command_flare_on_actor",
@@ -3766,7 +3691,7 @@ mod tests {
                 fixed(1e9),
             ],
         );
-        assert!(w.carry_out(&on).is_some());
+        assert!(w.run_effect(&on).is_some());
         assert_eq!(w.flares[1].on, Some(crate::Piece::Organization(0)));
         // The wrong kind for its aim fails.
         let wrong = element(
@@ -3778,7 +3703,7 @@ mod tests {
                 int(300),
             ],
         );
-        assert!(w.carry_out(&wrong).is_none());
+        assert!(w.run_effect(&wrong).is_none());
         assert_eq!(w.flares.len(), 2);
     }
 
@@ -3792,18 +3717,18 @@ mod tests {
                 vec![actor_id(1), place([10.0, 30.0]), pace],
             )
         };
-        assert!(w.carry_out(&moves(fixed(0.5))).is_some());
+        assert!(w.run_effect(&moves(fixed(0.5))).is_some());
         assert_eq!(w.regiment_speed(0), top / 2.0);
         let at = |w: &World| w.units[0].position[1];
         run(&mut w, 1.0);
         let slow = at(&w) - 10.0;
         // Another order goes at top speed.
-        assert!(w.carry_out(&moves(int(0))).is_some());
+        assert!(w.run_effect(&moves(int(0))).is_some());
         assert_eq!(w.regiment_speed(0), top);
         let from = at(&w);
         run(&mut w, 1.0);
         assert!(at(&w) - from > slow * 1.5);
-        assert!(w.carry_out(&moves(fixed(0.5))).is_some());
+        assert!(w.run_effect(&moves(fixed(0.5))).is_some());
         run(&mut w, 30.0);
         assert_eq!(w.regiment_speed(0), top);
     }
@@ -3812,7 +3737,7 @@ mod tests {
     fn locking_stops_everything_until_unlocked_or_ordered() {
         let mut w = foes();
         move_to(&mut w, 2, 1, [30.0, 0.0]);
-        assert!(w.carry_out(&element("actors_lock", vec![])).is_some());
+        assert!(w.run_effect(&element("actors_lock", vec![])).is_some());
         assert!(w.locked(1) && w.locked(2) && w.locked(3) && w.locked(4));
         run(&mut w, 5.0);
         assert!(crate::testing::near(w.centre(1), [30.0, 30.0]));
@@ -3821,9 +3746,9 @@ mod tests {
             "actor_moves_to_location",
             vec![actor_id(1), place([10.0, 20.0]), int(0)],
         );
-        assert!(w.carry_out(&moves).is_some());
+        assert!(w.run_effect(&moves).is_some());
         assert!(!w.locked(1) && !w.locked(2) && w.locked(3));
-        assert!(w.carry_out(&element("actors_unlock", vec![])).is_some());
+        assert!(w.run_effect(&element("actors_unlock", vec![])).is_some());
         assert!(!w.locked(3) && !w.locked(4));
     }
 
@@ -3845,18 +3770,18 @@ mod tests {
                 vec![kingdom(k), area(7), place([30.0, 30.0])],
             )
         };
-        assert!(w.carry_out(&moves(1)).is_some());
+        assert!(w.run_effect(&moves(1)).is_some());
         w.plan_pending();
         assert_eq!(w.organizations[0].position, [30.0, 30.0]);
         assert_eq!(w.organizations[1].position, [10.0, 12.0]);
         // Nobody of the side there is still success.
-        assert!(w.carry_out(&moves(3)).is_some());
+        assert!(w.run_effect(&moves(3)).is_some());
         w.plan_pending();
         let nowhere = element(
             "kingdom_actors_in_area_move_to_location",
             vec![kingdom(1), area(8), place([30.0, 30.0])],
         );
-        assert!(w.carry_out(&nowhere).is_none());
+        assert!(w.run_effect(&nowhere).is_none());
     }
 
     #[test]
@@ -3867,7 +3792,7 @@ mod tests {
             "kingdom_actors_in_area_move_to_location",
             vec![kingdom(1), area(7), place([10.0, 14.0])],
         );
-        assert!(w.carry_out(&moves).is_some());
+        assert!(w.run_effect(&moves).is_some());
         w.plan_pending();
         // Each unit takes the order itself, its regiment not ordered.
         for r in 0..2 {
@@ -3880,7 +3805,7 @@ mod tests {
             "actor_moves_to_location",
             vec![actor_id(2), place([10.0, 14.0]), int(0)],
         );
-        assert!(w.carry_out(&moves).is_some());
+        assert!(w.run_effect(&moves).is_some());
         assert!(w.units[0].astray.is_some());
         assert_eq!(w.organizations[0].position, [10.0, 10.0]);
     }
@@ -3890,13 +3815,13 @@ mod tests {
         let mut w = foes();
         move_to(&mut w, 2, 1, [30.0, 0.0]);
         let off = element("sai_disabled_for_kingdom", vec![kingdom(2)]);
-        assert!(w.carry_out(&off).is_some());
+        assert!(w.run_effect(&off).is_some());
         assert!(!w.computer_may_play(2) && !w.computer_may_order(1));
         assert!(w.computer_may_play(1));
         run(&mut w, 5.0);
         assert!(crate::testing::near(w.centre(1), [30.0, 30.0]));
         let on = element("sai_enabled_for_kingdom", vec![kingdom(2)]);
-        assert!(w.carry_out(&on).is_some());
+        assert!(w.run_effect(&on).is_some());
         assert!(w.computer_may_play(2) && w.computer_may_order(1));
     }
 
@@ -3911,11 +3836,11 @@ mod tests {
             };
             element(name, vec![actor_id(id)])
         };
-        assert!(w.carry_out(&set(false, 3)).is_some());
+        assert!(w.run_effect(&set(false, 3)).is_some());
         assert!(w.computer_may_play(2) && !w.computer_may_order(1));
         assert!(w.computer_may_order(0));
-        assert!(w.carry_out(&set(false, 99)).is_none());
-        assert!(w.carry_out(&set(true, 3)).is_some());
+        assert!(w.run_effect(&set(false, 99)).is_none());
+        assert!(w.run_effect(&set(true, 3)).is_some());
         assert!(w.computer_may_order(1));
     }
 
@@ -3931,12 +3856,12 @@ mod tests {
         w.organizations[1].formations[0].aggressive = false;
         w.units[1].position = [10.0, 35.0];
         crate::testing::put_organization(&mut w, 1, [10.0, 35.0]);
-        let shelled = |w: &World| w.organizations[0].bombard.map(|b| b.target);
+        let shelled = |w: &World| w.organizations[0].task.bombard.map(|b| b.target);
         let at = element(
             "actor_performs_command_at_location",
             vec![actor_id(1), order("bombard"), place([20.0, 20.0])],
         );
-        assert!(w.carry_out(&at).is_some());
+        assert!(w.run_effect(&at).is_some());
         assert_eq!(shelled(&w), Some(crate::Shelled::Place([20.0, 20.0])));
         let enemy = crate::Shelled::Thing(crate::Piece::Organization(1));
         let on = |c: &str| {
@@ -3945,24 +3870,24 @@ mod tests {
                 vec![actor_id(1), order(c), actor_id(3)],
             )
         };
-        assert!(w.carry_out(&on("move")).is_some());
+        assert!(w.run_effect(&on("move")).is_some());
         assert_eq!(shelled(&w), None);
         // A regiment of artillery attacks as any other.
-        assert!(w.carry_out(&on("kill")).is_some());
+        assert!(w.run_effect(&on("kill")).is_some());
         assert_eq!(shelled(&w), None);
         assert_eq!(
             w.organizations[0].order,
             crate::Order::Pursue(crate::Piece::Organization(1))
         );
-        assert!(w.carry_out(&on("bombard")).is_some());
+        assert!(w.run_effect(&on("bombard")).is_some());
         assert_eq!(shelled(&w), Some(enemy));
         // What can't bombard refuses it.
         let bombard = element(
             "actor_performs_command_on_actor",
             vec![actor_id(3), order("bombard"), actor_id(1)],
         );
-        assert!(w.carry_out(&bombard).is_some());
-        assert_eq!(w.organizations[1].bombard, None);
+        assert!(w.run_effect(&bombard).is_some());
+        assert_eq!(w.organizations[1].task.bombard, None);
     }
 
     #[test]
@@ -3975,11 +3900,11 @@ mod tests {
                 vec![actor_id(by), order("air_attack"), actor_id(7)],
             )
         };
-        assert!(w.carry_out(&attack(6)).is_some());
+        assert!(w.run_effect(&attack(6)).is_some());
         assert_eq!(w.stockpile(1), money - 150.0);
         // Anything but an airfield refuses it, though it's been given.
         let money = w.stockpile(2);
-        assert!(w.carry_out(&attack(7)).is_some());
+        assert!(w.run_effect(&attack(7)).is_some());
         assert_eq!(w.stockpile(2), money);
     }
 
@@ -3994,7 +3919,7 @@ mod tests {
             "actor_moves_to_location",
             vec![actor_id(1), place([10.0, 38.0]), fixed(0.5)],
         );
-        assert!(w.carry_out(&moves).is_some());
+        assert!(w.run_effect(&moves).is_some());
         let mut fought = false;
         for _ in 0..(60.0 / crate::TICK) as usize {
             w.tick();
@@ -4014,10 +3939,10 @@ mod tests {
         let id = w.buildings[0].id;
         assert!(w.computer_may_use(0));
         let off = element("sai_disabled_for_actor", vec![actor_id(id)]);
-        assert!(w.carry_out(&off).is_some());
+        assert!(w.run_effect(&off).is_some());
         assert!(!w.computer_may_use(0));
         let on = element("sai_enabled_for_actor", vec![actor_id(id)]);
-        assert!(w.carry_out(&on).is_some());
+        assert!(w.run_effect(&on).is_some());
         assert!(w.computer_may_use(0));
     }
 
@@ -4031,12 +3956,12 @@ mod tests {
             &[truck],
         );
         assert!(
-            w.carry_out(&element("sai_disabled_for_actor", vec![actor_id(6)]))
+            w.run_effect(&element("sai_disabled_for_actor", vec![actor_id(6)]))
                 .is_some()
         );
         assert!(!w.computer_may_order(0));
         assert!(
-            w.carry_out(&element("sai_enabled_for_actor", vec![actor_id(6)]))
+            w.run_effect(&element("sai_enabled_for_actor", vec![actor_id(6)]))
                 .is_some()
         );
         assert!(w.computer_may_order(0));

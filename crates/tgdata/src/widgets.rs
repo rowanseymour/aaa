@@ -56,25 +56,10 @@ pub struct Widget {
     pub children: Vec<Widget>,
     /// Its fields, inherited ones included, for settings of its own kind
     /// such as a resource bar's `hidden_offset`.
-    pub fields: Vec<(String, String)>,
+    pub fields: Fields,
 }
 
 impl Widget {
-    /// One of its [`fields`](Widget::fields), by key, case-insensitive.
-    pub fn value(&self, key: &str) -> Option<&str> {
-        field(&self.fields, key)
-    }
-
-    /// One of its fields read as a number.
-    pub fn number<T: FromStr>(&self, key: &str) -> Option<T> {
-        self.value(key)?.parse().ok()
-    }
-
-    /// One of its fields naming an image, as an archive path.
-    pub fn image(&self, key: &str) -> Option<String> {
-        self.value(key).and_then(ui_path)
-    }
-
     /// Its first label among its [`parts`](Widget::parts).
     pub fn label_part(&self) -> Option<&ViewElement> {
         (self.parts.iter()).find(|p| p.kind.as_deref() == Some("LABEL"))
@@ -82,7 +67,7 @@ impl Widget {
 
     /// What a tooltip says of it: its name, and what it does.
     pub fn tooltip(&self, strings: &crate::Strings) -> (Option<String>, Option<String>) {
-        let said = |key| crate::strings::localized(strings, self.value(key));
+        let said = |key| crate::strings::localized(strings, self.fields.value(key));
         (said("ToolTip_name"), said("tooltip"))
     }
 
@@ -152,30 +137,40 @@ pub struct ViewElement {
     pub children: Vec<ViewElement>,
     /// Its fields, inherited ones included, for settings of its own kind
     /// such as a status bar's `end_color`.
-    pub fields: Vec<(String, String)>,
+    pub fields: Fields,
 }
 
-impl ViewElement {
-    /// One of its [`fields`](ViewElement::fields), by key, case-insensitive.
+/// A block's fields that have values, inherited ones included, in order,
+/// the values trimmed.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Fields(pub Vec<(String, String)>);
+
+impl Fields {
+    /// A field's value by key, case-insensitive, the last given where a
+    /// key repeats.
     pub fn value(&self, key: &str) -> Option<&str> {
-        field(&self.fields, key)
+        (self.0.iter().rev())
+            .find(|(k, _)| k.eq_ignore_ascii_case(key))
+            .map(|(_, v)| v.as_str())
     }
 
-    /// One of its fields read as a number.
+    /// A field read as a number.
     pub fn number<T: FromStr>(&self, key: &str) -> Option<T> {
         self.value(key)?.parse().ok()
     }
 
-    /// One of its fields naming an image, as an archive path.
+    /// A field naming an image, as an archive path.
     pub fn image(&self, key: &str) -> Option<String> {
         self.value(key).and_then(ui_path)
     }
 
-    /// One of its fields giving a colour.
-    pub fn colour_of(&self, key: &str) -> Option<[f32; 3]> {
+    /// A field giving a colour.
+    pub fn colour(&self, key: &str) -> Option<[f32; 3]> {
         self.value(key).and_then(colour)
     }
+}
 
+impl ViewElement {
     /// Whether it's drawn while the states in `holding` hold, upper-case.
     pub fn shown(&self, holding: &[&str]) -> bool {
         (self.when.iter()).all(|w| holding.iter().any(|h| w.eq_ignore_ascii_case(h)))
@@ -512,18 +507,11 @@ fn is_widget(block: &tgi::Block) -> bool {
     block.field("max_child_count").is_some()
 }
 
-/// A block's fields that have values, in order, the values trimmed.
-fn fields(block: &tgi::Block) -> Vec<(String, String)> {
-    (block.fields())
-        .filter_map(|f| Some((f.key.clone(), f.value.as_deref()?.trim().to_string())))
-        .collect()
-}
-
-/// The value of the last of `fields` keyed `key`, ignoring case.
-fn field<'a>(fields: &'a [(String, String)], key: &str) -> Option<&'a str> {
-    (fields.iter().rev())
-        .find(|(k, _)| k.eq_ignore_ascii_case(key))
-        .map(|(_, v)| v.as_str())
+/// A block's [`Fields`].
+fn fields(block: &tgi::Block) -> Fields {
+    let valued = (block.fields())
+        .filter_map(|f| Some((f.key.clone(), f.value.as_deref()?.trim().to_string())));
+    Fields(valued.collect())
 }
 
 /// A field's value, the last given where a block repeats a key.
@@ -633,10 +621,10 @@ mod tests {
              \t[Inner Inherit=Widget]\n\t{\n\t\t[Deep Inherit=Widget]\n\t\t{\n\t\t}\n\t}\n}\n",
         );
         let panel = &read[0];
-        assert_eq!(panel.number::<f32>("GAP"), Some(2.5));
-        assert_eq!(panel.number::<usize>("most"), Some(3));
-        assert_eq!(panel.number::<f32>("word"), None);
-        assert_eq!(panel.number::<f32>("missing"), None);
+        assert_eq!(panel.fields.number::<f32>("GAP"), Some(2.5));
+        assert_eq!(panel.fields.number::<usize>("most"), Some(3));
+        assert_eq!(panel.fields.number::<f32>("word"), None);
+        assert_eq!(panel.fields.number::<f32>("missing"), None);
         assert_eq!(panel.child("Inner").map(|w| w.name.as_str()), Some("Inner"));
         assert!(panel.child("inner").is_none());
         assert!(panel.child("Deep").is_none());

@@ -3,7 +3,7 @@
 //!
 //! [`rmp.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/rmp.ksy
 
-use super::{Actor, Detail, Head, KINGDOM, Property, ReadAs, TEAM, Thing};
+use super::{Actor, Head, KINGDOM, Placement, Property, TEAM};
 use crate::{Cursor, Error, Result, Writer};
 
 /// The GWORLD section, the `gworld` of `rmp.ksy`.
@@ -44,27 +44,26 @@ pub struct RestrictionGroup {
 
 impl RestrictionGroups {
     pub fn parse(data: &[u8]) -> Result<Self> {
-        let mut cur = Cursor::new(data);
-        let cur = &mut cur;
-        cur.expect("restriction groups version", 0)?;
-        let next_number = cur.u32()?;
-        let groups = cur.list(|cur| {
-            // Older groups are laid out differently.
-            cur.expect("restriction group version", RestrictionGroup::VERSION)?;
-            Ok(RestrictionGroup {
-                name: cur.string()?,
-                number: cur.u32()?,
-                display_name: cur.string()?,
-                allowed_actors: cur.strings()?,
-                allowed_technologies: cur.strings()?,
-                required_actors: cur.strings()?,
-                required_technologies: cur.strings()?,
+        Cursor::whole(data, "RESTRICTION_GROUPS", |cur| {
+            cur.expect("restriction groups version", 0)?;
+            let next_number = cur.u32()?;
+            let groups = cur.list(|cur| {
+                // Older groups are laid out differently.
+                cur.expect("restriction group version", RestrictionGroup::VERSION)?;
+                Ok(RestrictionGroup {
+                    name: cur.string()?,
+                    number: cur.u32()?,
+                    display_name: cur.string()?,
+                    allowed_actors: cur.strings()?,
+                    allowed_technologies: cur.strings()?,
+                    required_actors: cur.strings()?,
+                    required_technologies: cur.strings()?,
+                })
+            })?;
+            Ok(RestrictionGroups {
+                next_number,
+                groups,
             })
-        })?;
-        cur.finish("RESTRICTION_GROUPS")?;
-        Ok(RestrictionGroups {
-            next_number,
-            groups,
         })
     }
 
@@ -96,25 +95,23 @@ impl World {
     pub const MAX_VERSION: u32 = 28;
 
     pub fn parse(data: &[u8]) -> Result<Self> {
-        let mut cur = Cursor::new(data);
-        let cur = &mut cur;
-        let version = cur.version("world", 0..=Self::MAX_VERSION)?;
-        let world = World {
-            version,
-            rng_seed: cur.u32()?,
-            game_ticks: cur.u32()?,
-            game_time_begin: cur.f32()?,
-            game_time_end: cur.f32()?,
-            game_time_per_tick: cur.f32()?,
-            next_player_id: cur.u32()?,
-            next_camera_id: (version >= 4).then(|| cur.u32()).transpose()?,
-            next_area_id: (version >= 4).then(|| cur.u32()).transpose()?,
-            next_structure_queue_item_id: (version >= 27).then(|| cur.u32()).transpose()?,
-            map_status: (version >= 5).then(|| cur.u32()).transpose()?,
-            mission_state: (version >= 7).then(|| cur.u32()).transpose()?,
-        };
-        cur.finish("GWORLD")?;
-        Ok(world)
+        Cursor::whole(data, "GWORLD", |cur| {
+            let version = cur.version("world", 0..=Self::MAX_VERSION)?;
+            Ok(World {
+                version,
+                rng_seed: cur.u32()?,
+                game_ticks: cur.u32()?,
+                game_time_begin: cur.f32()?,
+                game_time_end: cur.f32()?,
+                game_time_per_tick: cur.f32()?,
+                next_player_id: cur.u32()?,
+                next_camera_id: cur.optional(version >= 4, Cursor::u32)?,
+                next_area_id: cur.optional(version >= 4, Cursor::u32)?,
+                next_structure_queue_item_id: cur.optional(version >= 27, Cursor::u32)?,
+                map_status: cur.optional(version >= 5, Cursor::u32)?,
+                mission_state: cur.optional(version >= 7, Cursor::u32)?,
+            })
+        })
     }
 
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
@@ -138,7 +135,7 @@ impl World {
             (v >= 5, "map_status", self.map_status),
             (v >= 7, "mission_state", self.mission_state),
         ] {
-            w.optional_plain(has, what, value, Writer::u32)?;
+            w.optional(has, what, value, Writer::u32)?;
         }
         Ok(w.0)
     }
@@ -158,10 +155,7 @@ pub struct Team {
 }
 
 pub(super) fn parse_teams(data: &[u8]) -> Result<Vec<Option<Team>>> {
-    let mut cur = Cursor::new(data);
-    let teams = cur.slots("team presence", Team::parse)?;
-    cur.finish("TEAMS")?;
-    Ok(teams)
+    Cursor::whole(data, "TEAMS", |cur| cur.slots("team presence", Team::parse))
 }
 
 /// The TEAMS section holding `teams`.
@@ -195,7 +189,7 @@ impl Team {
             display_name: cur.string()?,
             kingdom_relations: cur.u32s()?,
             team_relations: cur.u32s()?,
-            restriction_group: (version >= 1).then(|| cur.string()).transpose()?,
+            restriction_group: cur.optional(version >= 1, Cursor::string)?,
         })
     }
 
@@ -226,8 +220,9 @@ pub struct Kingdoms {
 /// A present `kingdom` of `rmp.ksy`, less its index.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Kingdom {
-    /// The shared fields; the detail is the kingdom's [`Actor`].
-    pub thing: Thing,
+    pub head: Head,
+    pub placement: Placement,
+    pub actor: Actor,
     /// The `updatable_id`.
     pub updatable: Option<i32>,
     pub version: u32,
@@ -351,13 +346,13 @@ const UPDATABLE_WORLD_VERSION: u32 = 22;
 
 impl Kingdoms {
     pub(super) fn parse(data: &[u8], world_version: u32) -> Result<Self> {
-        let mut cur = Cursor::new(data);
-        let majors = cur.u32()?;
-        let kingdoms = cur.slots("kingdom presence", |cur, index| {
-            Kingdom::parse(cur, world_version, index)
-        })?;
-        cur.finish("KINGDOMS")?;
-        Ok(Kingdoms { majors, kingdoms })
+        Cursor::whole(data, "KINGDOMS", |cur| {
+            let majors = cur.u32()?;
+            let kingdoms = cur.slots("kingdom presence", |cur, index| {
+                Kingdom::parse(cur, world_version, index)
+            })?;
+            Ok(Kingdoms { majors, kingdoms })
+        })
     }
 
     pub fn to_bytes(&self, world_version: u32) -> Result<Vec<u8>> {
@@ -376,15 +371,13 @@ impl Kingdom {
 
     fn parse(cur: &mut Cursor, world_version: u32, index: u32) -> Result<Self> {
         let head = parse_head(cur, KINGDOM)?;
-        let mut thing = Thing::parse_placement(head, cur)?;
-        thing.detail = Detail::Actor(Actor::parse(cur, world_version)?);
+        let placement = Placement::parse(cur)?;
+        let actor = Actor::parse(cur, world_version)?;
 
-        let updatable = (world_version >= UPDATABLE_WORLD_VERSION)
-            .then(|| {
-                cur.expect("kingdom updatable version", 1)?;
-                cur.i32()
-            })
-            .transpose()?;
+        let updatable = cur.optional(world_version >= UPDATABLE_WORLD_VERSION, |cur| {
+            cur.expect("kingdom updatable version", 1)?;
+            cur.i32()
+        })?;
         let versions = Self::MIN_VERSION..=Self::MAX_VERSION;
         let version = cur.version("kingdom", versions)?;
         let v = version;
@@ -401,28 +394,25 @@ impl Kingdom {
         cur.expect("recruits version", 1)?;
         cur.expect("recruit count", 0)?;
         let current_recruit = cur.i32()?;
-        let faction = cur
-            .bool("faction flag")?
-            .then(|| Faction::parse(cur))
-            .transpose()?;
+        let has_faction = cur.bool("faction flag")?;
+        let faction = cur.optional(has_faction, Faction::parse)?;
         let nation = cur.string()?;
         let objectives = cur.pairs(Cursor::u32)?;
         let outcome = cur.u32()?;
-        let start_technologies = (v >= 14).then(|| cur.strings()).transpose()?;
+        let start_technologies = cur.optional(v >= 14, Cursor::strings)?;
         let properties = cur.list(|cur| Property::parse(cur, 0))?;
         let required = cur.bool("required")?;
         let playable = cur.bool("playable")?;
         let ai_profile = cur.string()?;
         let restriction_group = cur.string()?;
-        let stats = (independent == 0)
-            .then(|| KingdomStats::parse(cur))
-            .transpose()?;
+        let stats = cur.optional(independent == 0, KingdomStats::parse)?;
         let saved_groups = cur.list(SavedGroup::parse)?;
-        let flag = |cur: &mut Cursor, from: u32, what: &str| {
-            (v >= from).then(|| cur.bool(what)).transpose()
-        };
+        let flag =
+            |cur: &mut Cursor, from: u32, what: &str| cur.optional(v >= from, |cur| cur.bool(what));
         Ok(Kingdom {
-            thing,
+            head,
+            placement,
+            actor,
             updatable,
             version,
             major_index,
@@ -447,20 +437,28 @@ impl Kingdom {
             restriction_group,
             stats,
             saved_groups,
-            instance_numbers: (v >= 15).then(|| cur.pairs(Cursor::u32)).transpose()?,
-            used_badges: (v >= 16).then(|| cur.u32s()).transpose()?,
+            instance_numbers: cur.optional(v >= 15, |cur| cur.pairs(Cursor::u32))?,
+            used_badges: cur.optional(v >= 16, Cursor::u32s)?,
             default_victory_condition: flag(cur, 17, "default victory condition")?,
             resigned: flag(cur, 18, "resigned")?,
             city_ratio_victory: flag(cur, 19, "city ratio victory")?,
-            bonus_stockpile: (v >= 20).then(|| cur.pairs(Cursor::f32)).transpose()?,
+            bonus_stockpile: cur.optional(v >= 20, |cur| cur.pairs(Cursor::f32))?,
         })
     }
 
     fn write(&self, w: &mut Writer, world_version: u32, index: u32) -> Result<()> {
         let v = self.version;
-        self.thing.write(w, ReadAs::Actor(KINGDOM))?;
+        if self.head.class != KINGDOM {
+            return Err(Error::Unwritable(format!(
+                "kingdom {index} of class {}",
+                self.head.class
+            )));
+        }
+        self.head.write(w)?;
+        self.placement.write(w);
+        self.actor.write(w)?;
         let has_updatable = world_version >= UPDATABLE_WORLD_VERSION;
-        w.optional_plain(
+        w.optional(
             has_updatable,
             "kingdom's updatable id",
             self.updatable,
@@ -479,11 +477,11 @@ impl Kingdom {
         w.pairs("resources", &self.resources, Writer::f32)?;
         w.u32(self.team);
         w.u32s("team relations", &self.team_relations)?;
-        w.u8(self.use_default_stockpile.into());
+        w.bool(self.use_default_stockpile);
         w.u32(1);
         w.u32(0);
         w.i32(self.current_recruit);
-        w.u8(self.faction.is_some().into());
+        w.bool(self.faction.is_some());
         if let Some(faction) = &self.faction {
             faction.write(w)?;
         }
@@ -500,8 +498,8 @@ impl Kingdom {
             )));
         }
         w.list("properties", &self.properties, |w, p| p.write_body(w))?;
-        w.u8(self.required.into());
-        w.u8(self.playable.into());
+        w.bool(self.required);
+        w.bool(self.playable);
         w.string(&self.ai_profile)?;
         w.string(&self.restriction_group)?;
         let independent = self.independent != 0;
@@ -531,7 +529,7 @@ impl Kingdom {
             (18, "resigned", self.resigned),
             (19, "city ratio victory", self.city_ratio_victory),
         ] {
-            w.optional_plain(v >= from, what, flag, |w, f| w.u8(f.into()))?;
+            w.optional(v >= from, what, flag, Writer::bool)?;
         }
         let bonus = self.bonus_stockpile.as_deref();
         w.optional(v >= 20, "bonus stockpile", bonus, |w, bs| {
@@ -672,7 +670,7 @@ impl SavedGroup {
         w.string(&self.name)?;
         w.string(&self.display_name)?;
         w.u32s("ids", &self.ids)?;
-        w.u8(self.grouped.into());
+        w.bool(self.grouped);
         w.u32(self.group_thing);
         Ok(())
     }
@@ -708,7 +706,7 @@ impl Ability {
             last_used: cur.f32()?,
             unused1: cur.u32()?,
             usable: cur.u8()?,
-            active_targets: (version >= 1).then(|| cur.u32s()).transpose()?,
+            active_targets: cur.optional(version >= 1, Cursor::u32s)?,
         })
     }
 
@@ -890,7 +888,7 @@ pub(super) mod tests {
         w.u32(1);
         w.u32(0);
         w.i32(-1);
-        w.u8(faction.is_some().into());
+        w.bool(faction.is_some());
         if let Some(name) = faction {
             w.string(name).unwrap();
             w.u32(0);
@@ -1019,7 +1017,7 @@ pub(super) mod tests {
         let present: Vec<_> = kingdoms.kingdoms.iter().map(Option::is_some).collect();
         assert_eq!(present, [true, false, false, true]);
         let first = kingdoms.kingdoms[0].as_ref().unwrap();
-        assert_eq!((first.name.as_str(), first.thing.id), ("kingdom_0", 100));
+        assert_eq!((first.name.as_str(), first.head.id), ("kingdom_0", 100));
         assert_eq!((first.team, first.updatable), (30, Some(0)));
         assert_eq!(first.resources, [("money".to_string(), 500.0)]);
         let faction = first.faction.as_ref().unwrap();
@@ -1063,12 +1061,9 @@ pub(super) mod tests {
             "updatable ids need world 22"
         );
 
-        // A kingdom reads back only as an actor of its own class.
+        // A kingdom reads back only with its own class.
         let mut wrong = kingdoms.clone();
-        wrong.kingdoms[0].as_mut().unwrap().thing.detail = Detail::None;
-        assert!(matches!(wrong.to_bytes(28), Err(Error::Unwritable(_))));
-        let mut wrong = kingdoms.clone();
-        wrong.kingdoms[0].as_mut().unwrap().thing.class = super::super::ACTOR;
+        wrong.kingdoms[0].as_mut().unwrap().head.class = super::super::ACTOR;
         assert!(matches!(wrong.to_bytes(28), Err(Error::Unwritable(_))));
     }
 }

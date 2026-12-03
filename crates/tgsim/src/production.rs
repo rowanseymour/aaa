@@ -158,7 +158,7 @@ impl World {
             building: b,
             organization: r,
         });
-        self.organizations[r].rally = rally;
+        self.organizations[r].task.rally = rally;
     }
 
     /// Puts `organization` on the map by the building at `centre`, which
@@ -214,11 +214,11 @@ impl World {
     /// rally point.
     pub(crate) fn rally(&mut self) {
         for r in 0..self.organizations.len() {
-            let Some(at) = self.organizations[r].rally else {
+            let Some(at) = self.organizations[r].task.rally else {
                 continue;
             };
             if self.destroyed(r) {
-                self.organizations[r].rally = None;
+                self.organizations[r].task.rally = None;
             } else if !self.underway(r) {
                 let owner = self.organizations[r].owner;
                 let _ = self.order_move(owner, r, at, None);
@@ -516,7 +516,7 @@ mod tests {
         assert_eq!(w.destination(0), [26.0, 30.0]);
         run(&mut w, 5.0);
         assert!(near(w.units[0].position, [26.0, 30.0]));
-        assert!(w.organizations[0].rally.is_none());
+        assert!(w.organizations[0].task.rally.is_none());
         // An order on the way calls it off.
         w.apply(1, commission(0, "truck")).unwrap();
         run(&mut w, 2.0);

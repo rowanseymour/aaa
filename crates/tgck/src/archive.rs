@@ -51,17 +51,16 @@ pub struct Header {
 
 impl Header {
     pub fn parse(data: &[u8]) -> Result<Self> {
-        let mut cur = Cursor::new(data);
-        let version = cur.u32()?;
-        let header = Header {
-            version,
-            product: cur.string()?,
-            unknown: cur.string()?,
-            mod_name: cur.string()?,
-            source_check: (version >= 2).then(|| cur.u32()).transpose()?,
-        };
-        cur.finish("archive header")?;
-        Ok(header)
+        Cursor::whole(data, "archive header", |cur| {
+            let version = cur.u32()?;
+            Ok(Header {
+                version,
+                product: cur.string()?,
+                unknown: cur.string()?,
+                mod_name: cur.string()?,
+                source_check: cur.optional(version >= 2, Cursor::u32)?,
+            })
+        })
     }
 }
 

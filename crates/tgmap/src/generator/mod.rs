@@ -18,8 +18,8 @@ mod shore;
 pub use choices::{Choices, Drawable, Pool};
 pub use land::{Land, Swatch};
 pub use numbers::Numbers;
-pub(crate) use placement::{pick, pick_aspect};
 pub use placement::{Failure, Object, Placement, Settings, Side, place, terrain};
+pub(crate) use placement::{pick, pick_aspect};
 
 use std::collections::HashMap;
 use std::sync::Arc;

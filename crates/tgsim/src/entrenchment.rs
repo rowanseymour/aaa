@@ -5,7 +5,7 @@
 use tgdata::Id;
 
 use crate::morale::Mind;
-use crate::supply::on_beat;
+use crate::on_beat;
 use crate::{TICK, World};
 
 impl World {
@@ -52,7 +52,7 @@ impl World {
     fn settled_in(&self, r: usize) -> bool {
         let o = &self.organizations[r];
         let guarding = o.mind == Mind::Steady && o.guarding() && !self.destroyed(r);
-        !o.travelling && o.resume.is_none() && (self.at_rest(r) || guarding)
+        !o.travelling && o.task.resume.is_none() && (self.at_rest(r) || guarding)
     }
 
     /// Seconds the organization at `r` has to rest or guard to entrench:
@@ -244,7 +244,7 @@ mod tests {
         };
         w.apply(1, across).unwrap();
         // Until its look it's as it was; then it finds no way and stays so.
-        assert!(w.entrenched(0) && w.organizations[0].pending.is_some());
+        assert!(w.entrenched(0) && w.organizations[0].task.pending.is_some());
         run(&mut w, 2.0);
         assert!(w.entrenched(0) && !w.underway(0));
     }

@@ -3,8 +3,8 @@
 
 use tgdata::{CombatEffect, Efficiency, Id};
 
-use crate::supply::{BEAT, on_beat};
 use crate::value::MULTIPLY_FLOOR;
+use crate::{BEAT, on_beat};
 use crate::{TICK, Target, World};
 
 /// The efficiency `e` sets, full strength where it sets none.
@@ -221,10 +221,10 @@ mod tests {
         // Nor while it repairs or builds where it stands.
         run(&mut w, 30.0);
         assert!(w.resting(0));
-        w.organizations[0].mending = Some(crate::Piece::Organization(1));
+        w.organizations[0].task.mending = Some(crate::Piece::Organization(1));
         assert!(!w.resting(0));
         assert_eq!(w.efficiency_target(0), 0.5);
-        w.organizations[0].mending = None;
+        w.organizations[0].task.mending = None;
         // Nor while it fights.
         w.organizations[0]
             .engaged

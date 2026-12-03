@@ -5,8 +5,8 @@ use std::f32::consts::TAU;
 
 use tgdata::{Id, MoraleEffect};
 
+use crate::on_beat;
 use crate::path;
-use crate::supply::on_beat;
 use crate::{Notice, Order, Piece, Refused, Target, World, distance, dot, normalised, ticks_in};
 
 /// Seconds a routing organization with nowhere to run waits before it
@@ -85,7 +85,7 @@ impl World {
     pub fn resting(&self, r: usize) -> bool {
         self.at_rest(r)
             && !self.underway(r)
-            && self.organizations[r].mending.is_none()
+            && self.organizations[r].task.mending.is_none()
             && !self.company_moving(r)
     }
 
@@ -93,7 +93,7 @@ impl World {
     /// which it shows as moving with, whether or not it's set off after
     /// it yet.
     fn company_moving(&self, r: usize) -> bool {
-        match self.organizations[r].follow {
+        match self.organizations[r].task.follow {
             Some(Piece::Organization(e)) => self.survivors(e).any(|u| self.units[u].moving()),
             _ => false,
         }
@@ -107,9 +107,9 @@ impl World {
         organization.mind == Mind::Steady
             && organization.order == Order::Move
             && organization.engaged.is_empty()
-            && organization.guard.is_none()
-            && organization.explore.is_none()
-            && !organization.bombarding
+            && organization.task.guard.is_none()
+            && organization.task.explore.is_none()
+            && !organization.task.bombarding
             && !organization.arriving
             && organization.unpacked_into.is_none()
             && !self.destroyed(r)
@@ -147,20 +147,25 @@ impl World {
     /// alongside it.
     pub(crate) fn carrying_out(&self, r: usize) -> &'static str {
         let organization = &self.organizations[r];
-        let mending = organization.mending.filter(|_| !self.underway(r));
+        let mending = organization.task.mending.filter(|_| !self.underway(r));
         match organization.mind {
             Mind::Routing { .. } => "mind_routing",
             _ if !organization.engaged.is_empty() => "mind_engaged",
             Mind::Reforming { .. } => "mind_reforming",
             _ if organization.chasing() => "mind_chasing",
-            _ if matches!(organization.order, Order::Pursue(_)) && !organization.onto_enemy => {
+            _ if matches!(organization.order, Order::Pursue(_))
+                && !organization.task.onto_enemy =>
+            {
                 "mind_attacking"
             }
             _ if organization.guarding() => "mind_guarding",
-            _ if organization.bombard.is_some_and(|b| b.moving) => "mind_moving",
-            _ if organization.bombarding => "mind_bombard",
-            _ if organization.explore.is_some() => "mind_exploring",
-            _ if self.underway(r) || organization.unpack_at.is_some() || self.company_moving(r) => {
+            _ if organization.task.bombard.is_some_and(|b| b.moving) => "mind_moving",
+            _ if organization.task.bombarding => "mind_bombard",
+            _ if organization.task.explore.is_some() => "mind_exploring",
+            _ if self.underway(r)
+                || organization.task.unpack_at.is_some()
+                || self.company_moving(r) =>
+            {
                 match organization.order {
                     Order::Run => "mind_retreating",
                     Order::Attack => "mind_attacking",
@@ -365,7 +370,7 @@ impl World {
         organization.take_order(Order::Move);
         organization.queue.clear();
         organization.engaged.clear();
-        organization.bombarding = false;
+        organization.task.bombarding = false;
         organization.mind = Mind::Routing {
             to: None,
             until,
@@ -702,7 +707,7 @@ impl World {
             Mind::Reforming { .. } | Mind::Exhausted => true,
             Mind::Routing { .. } => false,
             Mind::Steady => {
-                (self.resting(r) && organization.mending.is_none()) || organization.guarding()
+                (self.resting(r) && organization.task.mending.is_none()) || organization.guarding()
             }
         }
     }
@@ -1292,10 +1297,10 @@ mod tests {
         let mut w = with_morale(supplied_division(), 5.0, 2.0);
         let r = 1;
         assert!(w.regaining(r));
-        w.organizations[r].mending = Some(Piece::Building(0));
+        w.organizations[r].task.mending = Some(Piece::Building(0));
         assert!(!w.regaining(r));
         // Nor while some of it is still landing.
-        w.organizations[r].mending = None;
+        w.organizations[r].task.mending = None;
         w.organizations[r].arriving = true;
         assert!(!w.regaining(r));
     }
@@ -1468,8 +1473,8 @@ mod tests {
         );
         // Off at its next look.
         w.plan_pending();
-        let to = w.units[0].goal.expect("the leader runs");
-        let goal = w.units[u].goal.expect("the second runs too");
+        let to = w.units[0].course.goal.expect("the leader runs");
+        let goal = w.units[u].course.goal.expect("the second runs too");
         let off = [goal[0] - to[0], goal[1] - to[1]];
         assert!(near(off, offset), "{off:?} {offset:?} from {leader:?}");
     }

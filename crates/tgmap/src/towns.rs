@@ -68,7 +68,11 @@ impl Arrivals<'_> {
         (buildings::standing(things))
             .filter_map(|(t, _)| {
                 let shape = crate::body_of(bodies, t)?.blocking?;
-                Some(Obstacle::new(crate::units::ground_position(t), crate::units::facing(t), shape))
+                Some(Obstacle::new(
+                    crate::units::ground_position(t),
+                    crate::units::facing(t),
+                    shape,
+                ))
             })
             .collect()
     }
@@ -83,15 +87,16 @@ impl Arrivals<'_> {
         let placing = self.towns.placings.get(&template);
         let (_, aspect, scale) = draws(placing, false, numbers);
         if let Some(a) = aspect {
-            thing.variation = a as i32;
+            thing.placement.variation = a as i32;
         }
-        thing.scale = scale;
+        thing.placement.scale = scale;
         if !standing {
             return;
         }
         let at = crate::units::ground_position(thing);
         let facing = crate::units::facing(thing);
-        let Some((_, owner)) = buildings::standing(self.things).find(|(t, _)| t.id == id) else {
+        let Some((_, owner)) = buildings::standing(self.things).find(|(t, _)| t.head.id == id)
+        else {
             return;
         };
         let owner = owner.unwrap_or(0);
@@ -187,8 +192,8 @@ impl Arrivals<'_> {
             self.ground,
             body.water_based,
         );
-        thing.variation = aspect.map_or(-1, |a| a as i32);
-        thing.scale = scale;
+        thing.placement.variation = aspect.map_or(-1, |a| a as i32);
+        thing.placement.scale = scale;
         self.things.push(thing);
         if let Some(shape) = body.blocking {
             self.blockers.push(Obstacle::new(position, facing, shape));
@@ -199,7 +204,15 @@ impl Arrivals<'_> {
         {
             self.members.entry(city).or_default().push(id);
         }
-        self.build(None, &object.template, position, facing, owner, numbers, depth + 1);
+        self.build(
+            None,
+            &object.template,
+            position,
+            facing,
+            owner,
+            numbers,
+            depth + 1,
+        );
     }
 
     /// Whether something of `body` fits at `at` facing `facing`, as a
@@ -227,16 +240,20 @@ impl Arrivals<'_> {
         let kept = &self.kept;
         let scenery = [tgck::map::SCENERY, tgck::map::REACTIVE_SCENERY];
         self.things.retain(|t| {
-            if kept.contains(&t.id) {
+            if kept.contains(&t.head.id) {
                 return true;
             }
             let Some(b) = crate::body_of(bodies, t) else {
                 return true;
             };
-            if !scenery.contains(&t.class) || b.blocking.is_some() {
+            if !scenery.contains(&t.head.class) || b.blocking.is_some() {
                 return true;
             }
-            let own = Obstacle::new(crate::units::ground_position(t), crate::units::facing(t), b.shape);
+            let own = Obstacle::new(
+                crate::units::ground_position(t),
+                crate::units::facing(t),
+                b.shape,
+            );
             !footprint.overlaps(&own)
         });
         if let Some(base) = self.towns.base.get(template) {
@@ -251,7 +268,10 @@ impl Arrivals<'_> {
             return;
         };
         let names = &mut self.terrain.names;
-        let index = match names.iter().position(|n| Id::from(n.as_str()) == *variation) {
+        let index = match names
+            .iter()
+            .position(|n| Id::from(n.as_str()) == *variation)
+        {
             Some(i) => i,
             None => {
                 names.push(variation.to_string());
@@ -300,10 +320,10 @@ const HALF_TILE: f32 = pathing::CELL_SIZE / 2.0;
 /// The thing `id` among `things`, organizations' members among them.
 fn find(things: &mut [Thing], id: u32) -> Option<&mut Thing> {
     for thing in things {
-        if thing.id == id {
+        if thing.head.id == id {
             return Some(thing);
         }
-        if let Some(m) = (thing.members_mut().into_iter().flatten()).find(|m| m.id == id) {
+        if let Some(m) = (thing.members_mut().into_iter().flatten()).find(|m| m.head.id == id) {
             return Some(m);
         }
     }
@@ -360,7 +380,11 @@ mod tests {
 
     #[test]
     fn a_centre_facing_the_default_way_negates_offsets_and_keeps_orientations() {
-        let laid = laid_out([100.0, 100.0], [0.0, -1.0], &object([16.0, -8.0], [1.0, 0.0]));
+        let laid = laid_out(
+            [100.0, 100.0],
+            [0.0, -1.0],
+            &object([16.0, -8.0], [1.0, 0.0]),
+        );
         assert_eq!(laid, ([84.0, 108.0], [1.0, 0.0]));
     }
 

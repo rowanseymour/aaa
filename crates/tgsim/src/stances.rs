@@ -56,7 +56,7 @@ impl World {
         if dead {
             return is(FALLING) && unit.in_air();
         }
-        let bombarding = self.organizations[unit.organization].bombarding;
+        let bombarding = self.organizations[unit.organization].task.bombarding;
         let attacking = self.has_target(u) && !bombarding && self.mending_with(u).is_none();
         (is(FALLING) && unit.descent.is_some())
             || (is(ENGAGED) && unit.alive() && attacking)
@@ -107,8 +107,8 @@ impl World {
         let work = match self.mending_with(u) {
             Some(Piece::Building(b)) if self.buildings[b].constructing => Some("mind_building"),
             Some(_) => Some("mind_repairing"),
-            None if organization.bombarding && self.can_bombard(u) => Some("mind_bombard"),
-            None if organization.unpack_at.is_some() => Some("mind_unpacking"),
+            None if organization.task.bombarding && self.can_bombard(u) => Some("mind_bombard"),
+            None if organization.task.unpack_at.is_some() => Some("mind_unpacking"),
             None => None,
         };
         match work {
@@ -124,6 +124,7 @@ impl World {
         let unit = &self.units[u];
         let organization = &self.organizations[unit.organization];
         let piece = organization
+            .task
             .mending
             .filter(|_| organization.engaged.is_empty())?;
         let on = match (piece, unit.target?) {
@@ -251,7 +252,8 @@ impl World {
     pub(crate) fn keep_idling(&mut self) {
         for u in 0..self.units.len() {
             let unit = &self.units[u];
-            let in_fight = self.has_target(u) || self.organizations[unit.organization].bombarding;
+            let in_fight =
+                self.has_target(u) || self.organizations[unit.organization].task.bombarding;
             if !in_fight {
                 self.units[u].fired_in_fight = false;
             }
@@ -437,7 +439,7 @@ mod tests {
         assert_eq!(held(&mut w), Some(Id::from("infantry_prone")));
         assert!((speed(&w) + 0.6).abs() < 1e-6);
         // Bombarding is no fight of its own.
-        w.organizations[0].bombarding = true;
+        w.organizations[0].task.bombarding = true;
         assert_eq!(held(&mut w), None);
     }
 

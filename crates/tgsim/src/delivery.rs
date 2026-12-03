@@ -992,7 +992,7 @@ impl World {
             }
             // Down, it makes for its place in its organization's formation.
             let organization = &self.organizations[unit.organization];
-            let p = organization.units.iter().position(|&m| m == u).unwrap_or(0);
+            let p = organization.slot_of(u).unwrap_or(0);
             let (place, facing) = (organization.place_of(p), organization.facing);
             self.take_place(u, place, facing, false);
         }

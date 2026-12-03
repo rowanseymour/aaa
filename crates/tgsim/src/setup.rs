@@ -34,17 +34,13 @@ impl World {
         world.add_buildings(&map.buildings);
         world.detach_from_missing();
         world.tile_terrains = map.tile_terrains.clone();
-        world.regions = std::sync::Arc::new(tgmap::Regions::new(
-            &map.terrain,
-            &map.pathing,
-            &map.tile_terrains,
-        ));
+        world.regions = std::sync::Arc::new(map.regions.clone());
         world.scenery = map.scenery.clone();
         world.props = map.props.iter().map(crate::Prop::placed).collect();
         world.clearable = map.clearable.clone();
         world.holdings = holdings(
             map.roles()
-                .map(|(t, role)| (role, tgmap::owner(t), t.template.as_str())),
+                .map(|(t, role)| (role, tgmap::owner(t), t.head.template.as_str())),
         );
         world.settlements = map.settlements.clone();
         world.badges = (map.things.iter())
@@ -55,7 +51,7 @@ impl World {
                     badge: Some(badge),
                     nation: None,
                 };
-                Some((t.id, stored))
+                Some((t.head.id, stored))
             })
             .collect();
         world.triggers = crate::Triggers::new(map.triggers.as_ref());
@@ -220,10 +216,8 @@ impl World {
         at: [f32; 2],
         facing: [f32; 2],
     ) -> Option<usize> {
-        let size = self.pathing.size();
-        let on_map = at.iter().all(|c| (0.0..=size).contains(c));
         let facing = normalised(facing).filter(|f| f.iter().all(|c| c.is_finite()))?;
-        self.sides.player(owner).filter(|_| on_map)?;
+        self.sides.player(owner).filter(|_| self.on_map(at))?;
         let mut organization = self.rules.raisable.get(template)?.clone();
         organization.owner = owner;
         organization.place(at, facing);
@@ -254,6 +248,7 @@ impl World {
         };
         self.organizations.push(Organization {
             id: organization.id,
+            task: crate::Task::default(),
             template,
             number,
             owner: organization.owner,
@@ -274,12 +269,8 @@ impl World {
             order: Order::Move,
             engaged: Vec::new(),
             joined_tiers: Vec::new(),
-            resume: None,
             unpacks: organization.unpacks.clone(),
-            unpack_at: None,
-            unpack_again: None,
             unpacked_into: None,
-            rally: None,
             leader: organization.primary,
             primary: organization.primary,
             slots: organization.slots.clone(),
@@ -289,12 +280,8 @@ impl World {
             replacing: (organization.members.iter())
                 .map(|m| m.lost.unwrap_or(0.0))
                 .collect(),
-            bombarding: false,
-            bombard: None,
             bombarded: Vec::new(),
             properties: Vec::new(),
-            guard: None,
-            explore: None,
             queue: Vec::new(),
             arriving: false,
             terrain: TerrainIndex::default(),
@@ -309,7 +296,6 @@ impl World {
             tries: 0,
             sent: 0,
             hand_out: false,
-            pending: None,
             targeted: false,
             given_speed: f32::INFINITY,
             pacer: organization.primary,
@@ -319,7 +305,6 @@ impl World {
             turn_to: None,
             group: None,
             group_speed: None,
-            ordered_speed: None,
             taking_part: false,
             entrenched: None,
             morale: 0.0,
@@ -332,15 +317,7 @@ impl World {
             efficiency: organization.efficiency.unwrap_or(1.0),
             struck: None,
             broken_places: Vec::new(),
-            chased: None,
-            chase_held: false,
             left_behind: Vec::new(),
-            quarry: None,
-            onto_enemy: false,
-            follow: None,
-            on_flare: None,
-            build: None,
-            mending: None,
         });
         self.set_experience(r, organization.experience);
         self.organizations[r].morale_max = self.maximum_morale(r);
@@ -441,10 +418,8 @@ impl World {
             facing,
             shape: m.shape,
             end_facing: facing,
-            path: Vec::new(),
+            course: crate::Course::default(),
             from: [x, y],
-            leg: None,
-            goal: None,
             exact: false,
             ways: 0,
             look: 0,
@@ -453,19 +428,12 @@ impl World {
                 false => 0.0,
             },
             speed: 0.0,
-            pace: 1.0,
-            detour: false,
-            straight: false,
-            stage: false,
             ethereal: m.ethereal,
-            sources: Vec::new(),
             with: None,
             judged_with: None,
             astray: None,
             errand: None,
             returning: false,
-            onto: None,
-            stage_area: None,
             stage_done: false,
             speed_max: m.speed,
             acceleration: m.acceleration,

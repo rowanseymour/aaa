@@ -241,7 +241,7 @@ impl World {
                 Errand::Attack(t) => {
                     if self.fighter(t).is_none() || !self.hostile(r, self.piece(t)) {
                         self.end_errand(u);
-                    } else if engaged && crate::supply::on_beat(self.ticks, u) {
+                    } else if engaged && crate::on_beat(self.ticks, u) {
                         // Drawn into its regiment's fight, as any member not
                         // fighting for it is.
                         self.units[u].errand = None;
@@ -252,7 +252,7 @@ impl World {
                         let unit = &mut self.units[u];
                         unit.errand = None;
                         unit.halt();
-                    } else if !self.units[u].moving() && self.units[u].goal.is_none() {
+                    } else if !self.units[u].moving() && self.units[u].course.goal.is_none() {
                         self.head_back(u);
                     }
                 }
@@ -280,6 +280,6 @@ impl World {
         };
         let facing = self.organizations[r].facing;
         self.take_place(u, place, facing, true);
-        self.units[u].returning = self.units[u].goal.is_some();
+        self.units[u].returning = self.units[u].course.goal.is_some();
     }
 }

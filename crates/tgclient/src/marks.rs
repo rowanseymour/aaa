@@ -166,7 +166,7 @@ pub(crate) fn show_focus(
             let building = &sim.0.buildings[b];
             let material = &marks.squares[tint(&sim.0, local.0, building.owner)];
             if let Some((_, object, footprint)) = buildings.iter().find(|(v, ..)| v.building == b) {
-                let [fx, fy, _] = object.0.facing;
+                let [fx, fy, _] = object.0.head.facing;
                 let size = claimed_size(building, footprint) / (1.0 - 2.0 * SQUARE_INSET);
                 square = Some((b, size, [fx, fy], material.clone()));
             }

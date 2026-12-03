@@ -572,7 +572,7 @@ impl<'p, 'w> Board<'p, 'w> {
             Work::Bombard { target, at, seen } => {
                 let target = shelled(*target, *at, *seen);
                 for (_, r) in organizations(&self.members[g]) {
-                    let already = world.organizations[r].bombard;
+                    let already = world.organizations[r].task.bombard;
                     if already.is_some_and(|b| b.target == target) {
                         continue;
                     }

@@ -112,10 +112,10 @@ pub use stances::Stance;
 pub use strikes::{Affliction, Lookout, Strike};
 pub use strings::{PingLook, Strings};
 pub use supply::{Enchantment, Kind, Operation, Summon, SupplyEffect, SupplyRules};
-pub use towns::{BaseTerrain, Town, TownObject};
 pub use terrain::{
     AreaRules, DepthColor, TerrainEffect, TerrainKind, TerrainRules, TextureAnimation, Variation,
 };
+pub use towns::{BaseTerrain, Town, TownObject};
 pub use views::{Animation, AnimationKind, Footing, Portrait, View};
 pub use world_rules::{
     CITY_VICTORY_RATIO, DIFFICULTY_LEVEL, FOG_OF_WAR, LobbyRule, RuleChoice, RuleKind, RuleValues,

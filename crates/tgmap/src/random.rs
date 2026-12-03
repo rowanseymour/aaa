@@ -395,9 +395,18 @@ fn parts(
         let placing = inputs.placing(&o.template);
         let (at, facing) = (o.position, o.facing);
         let template = o.template.as_str();
-        let mut thing = created(id(), template, placing, kingdom, at, facing, &ground, water_based);
-        thing.variation = o.aspect.map_or(-1, |a| a as i32);
-        thing.scale = o.scale;
+        let mut thing = created(
+            id(),
+            template,
+            placing,
+            kingdom,
+            at,
+            facing,
+            &ground,
+            water_based,
+        );
+        thing.placement.variation = o.aspect.map_or(-1, |a| a as i32);
+        thing.placement.scale = o.scale;
         things.push(thing);
     }
     let sun = (shaped.sun.as_ref()).and_then(|id| {
@@ -464,15 +473,16 @@ pub(crate) fn created(
 ) -> Thing {
     match placing.map(|p| (p.actor, p.reactive)) {
         Some((true, _)) => actor(id, template, kingdom, at, facing, ground, water_based),
-        Some((false, true)) => Thing {
-            class: tgck::map::REACTIVE_SCENERY,
-            detail: Detail::ReactiveScenery(tgck::map::ReactiveScenery {
+        Some((false, true)) => {
+            let mut thing = scenery(id, template, at, facing, ground, water_based);
+            thing.head.class = tgck::map::REACTIVE_SCENERY;
+            thing.detail = Detail::ReactiveScenery(tgck::map::ReactiveScenery {
                 template_parts: 0,
                 stir: None,
                 topple: None,
-            }),
-            ..scenery(id, template, at, facing, ground, water_based)
-        },
+            });
+            thing
+        }
         _ => scenery(id, template, at, facing, ground, water_based),
     }
 }
@@ -509,21 +519,20 @@ fn actor(
         lists: None,
         num_deploying: None,
     };
-    Thing {
-        detail: Detail::Actor(Actor {
-            version: 14,
-            kingdom,
-            states: 0,
-            template_components: 0,
-            components: 0,
-            state: State::Decoded {
-                components: Vec::new(),
-                trailer,
-            },
-        }),
-        class: tgck::map::ACTOR,
-        ..scenery(id, template, at, facing, ground, water_based)
-    }
+    let mut thing = scenery(id, template, at, facing, ground, water_based);
+    thing.head.class = tgck::map::ACTOR;
+    thing.detail = Detail::Actor(Actor {
+        version: 14,
+        kingdom,
+        states: 0,
+        template_components: 0,
+        components: 0,
+        state: State::Decoded {
+            components: Vec::new(),
+            trailer,
+        },
+    });
+    thing
 }
 
 /// Scenery of `template`, which nobody owns.
@@ -536,16 +545,20 @@ fn scenery(
     water_based: bool,
 ) -> Thing {
     Thing {
-        template: template.to_string(),
-        class: tgck::map::SCENERY,
-        id,
-        name: String::new(),
-        position: standing_at(ground, at, water_based),
-        facing: [facing[0], facing[1], 0.0],
-        flags: 0,
-        scale: 1.0,
-        variation: -1,
-        seen_by: 0,
+        head: tgck::map::Head {
+            template: template.to_string(),
+            class: tgck::map::SCENERY,
+            id,
+            name: String::new(),
+            position: standing_at(ground, at, water_based),
+            facing: [facing[0], facing[1], 0.0],
+            flags: 0,
+        },
+        placement: tgck::map::Placement {
+            scale: 1.0,
+            variation: -1,
+            seen_by: 0,
+        },
         detail: Detail::None,
     }
 }

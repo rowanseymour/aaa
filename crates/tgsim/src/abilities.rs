@@ -64,7 +64,7 @@ impl World {
         let level = organization.level;
         let levelled = !self.lone(r);
         !weapon.defends
-            && (weapon.bombard || !organization.bombarding)
+            && (weapon.bombard || !organization.task.bombarding)
             && (!levelled || lowest.is_none_or(|l| level >= l))
             && (!levelled || highest.is_none_or(|h| level <= h))
             && weapon.choice.requires.iter().all(|p| self.unit_holds(u, p))
@@ -165,7 +165,8 @@ impl World {
 
     /// [`World::bears_on`] for any `s`, a building included.
     pub(crate) fn could_aim(&self, s: Target, weapon: &Weapon, t: Target) -> bool {
-        let inside = || self.gap(s, t).is_some_and(|g| g <= weapon.min_range);
+        // Most weapons have no minimum range, and spare working out the gap.
+        let inside = || self.gap(s, t).is_some_and(|g| weapon.too_near(g));
         self.can_target(s, weapon, t)
             && !(weapon.min_range > 0.0 && inside())
             && self.in_arc(s, weapon, t)
@@ -589,7 +590,7 @@ impl World {
     /// regiment a unit standing alone was ordered to attack as a whole.
     pub(crate) fn ordered_to_attack(&self, r: usize, t: Target) -> bool {
         let organization = &self.organizations[r];
-        match (organization.order, organization.quarry) {
+        match (organization.order, organization.task.quarry) {
             (Order::Pursue(_), Some(q)) => t == Target::Unit(q),
             (Order::Pursue(_), None) if self.ordered_regiment(r).is_some() => false,
             (Order::Pursue(e), None) => self.piece(t) == e,
@@ -603,7 +604,7 @@ impl World {
     /// organization is named itself.
     pub(crate) fn ordered_regiment(&self, r: usize) -> Option<usize> {
         let organization = &self.organizations[r];
-        match (organization.order, organization.quarry) {
+        match (organization.order, organization.task.quarry) {
             (Order::Pursue(crate::Piece::Organization(e)), None)
                 if self.lone(r) && !self.lone(e) =>
             {
@@ -620,10 +621,7 @@ impl World {
     pub(crate) fn bears_on_regiment(&self, u: usize, weapon: &Weapon, e: usize) -> bool {
         let s = Target::Unit(u);
         let at = self.organizations[e].banner.at;
-        let inside = || {
-            self.gap_to_spot(s, at)
-                .is_some_and(|g| g <= weapon.min_range)
-        };
+        let inside = || self.gap_to_spot(s, at).is_some_and(|g| weapon.too_near(g));
         let regiment = crate::targets::Thing::Organization(e);
         self.reaches(self.user(s), &weapon.targets, regiment)
             && !(weapon.min_range > 0.0 && inside())
@@ -682,7 +680,7 @@ impl World {
         pick: &mut impl FnMut(Target) -> Option<(Target, Pick)>,
     ) -> Option<(Target, Pick)> {
         let from = self.units[u].position;
-        let quarry = self.organizations[self.units[u].organization].quarry;
+        let quarry = self.organizations[self.units[u].organization].task.quarry;
         let targets: Vec<Target> = match (enemy, quarry) {
             (crate::Piece::Building(b), _) => vec![Target::Building(b)],
             (_, Some(q)) => vec![Target::Unit(q)],
@@ -894,7 +892,7 @@ mod tests {
         gun(&mut w).choice.levels = [None, Some(0)];
         assert!(w.choose(0, &w.ranges(0), man, &mut 0).is_none());
         gun(&mut w).choice.levels = [None; 2];
-        w.organizations[0].bombarding = true;
+        w.organizations[0].task.bombarding = true;
         assert!(w.choose(0, &w.ranges(0), man, &mut 0).is_none());
         gun(&mut w).bombard = true;
         assert!(w.choose(0, &w.ranges(0), man, &mut 0).is_some());
@@ -1750,7 +1748,7 @@ mod tests {
         let fighter = w.units[0].fighter.as_mut().unwrap();
         fighter.weapons.push(crate::testing::mortar(30.0));
         w.apply(1, pursue(0, 1)).unwrap();
-        assert!(w.organizations[0].bombard.is_some());
+        assert!(w.organizations[0].task.bombard.is_some());
         assert_eq!(w.organizations[0].order, crate::Order::Move);
     }
 
@@ -1765,7 +1763,7 @@ mod tests {
             unit: Some(1),
         };
         w.apply(1, attack).unwrap();
-        let shelled = w.organizations[0].bombard.map(|b| b.target);
+        let shelled = w.organizations[0].task.bombard.map(|b| b.target);
         assert_eq!(shelled, Some(crate::Shelled::Unit(1)));
         let marked = w.marked_orders(0);
         let at = crate::queue::Aimed::Thing(Piece::Organization(1));
@@ -1791,7 +1789,7 @@ mod tests {
         let ticks = w.ticks;
         w.units[1].die(ticks);
         run(&mut w, 5.0);
-        assert_eq!(w.organizations[0].bombard, None);
+        assert_eq!(w.organizations[0].task.bombard, None);
         assert_eq!(w.units[0].shelling, None);
     }
 

@@ -60,8 +60,8 @@ impl World {
         }
         let r = &mut self.organizations[organization];
         r.engaged.clear();
-        r.guard = None;
-        r.resume = None;
+        r.task.guard = None;
+        r.task.resume = None;
         if !self.lone(organization) {
             let owner = self.organizations[organization].owner;
             let what = Piece::Organization(organization);

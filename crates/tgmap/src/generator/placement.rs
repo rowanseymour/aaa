@@ -138,7 +138,7 @@ impl<'a> World<'a> {
         }
         let terrain = terrain(land);
         let variations = &inputs.variations;
-        let pathing = Pathing::new(&terrain, variations);
+        let pathing = Pathing::new(&terrain, variations, Default::default());
         let regions = Regions::new(&terrain, &pathing, &TileTerrains::new(&terrain, variations));
         let mut main = vec![false; land.tiles.len()];
         for tile in regions.tiles_in(regions.main_island()) {

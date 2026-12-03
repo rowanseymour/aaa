@@ -23,10 +23,10 @@ impl Camera {
             return None;
         };
         Some(Camera {
-            id: thing.id,
+            id: thing.head.id,
             name: camera.name.clone(),
-            position: thing.position,
-            facing: thing.facing,
+            position: thing.head.position,
+            facing: thing.head.facing,
             zoom: camera.zoom,
         })
     }

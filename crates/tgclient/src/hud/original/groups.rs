@@ -75,7 +75,7 @@ pub(super) fn build(floater: &Widget, within: &[Step], drawer: &mut Drawer) -> B
             let Some(chain) = drawer.own(child, within) else {
                 continue;
             };
-            built.empty = (child.image(EMPTY)).and_then(|path| drawer.pictures.get(&path));
+            built.empty = (child.fields.image(EMPTY)).and_then(|path| drawer.pictures.get(&path));
             built.buttons = places(reach(&chain), child.find(BUTTON));
         } else {
             drawer.widget(child, within);
@@ -206,7 +206,7 @@ mod tests {
             justify: None,
             tiles: None,
             children: Vec::new(),
-            fields: Vec::new(),
+            fields: Default::default(),
         };
         let button = Widget {
             name: BUTTON.into(),
@@ -215,7 +215,7 @@ mod tests {
             view: Some(view),
             parts: Vec::new(),
             children: Vec::new(),
-            fields: Vec::new(),
+            fields: Default::default(),
         };
         let list = Rect {
             left: 134.0,

@@ -81,8 +81,7 @@ impl World {
                     .is_some_and(|held| held.badge == Some(b))
             })
         };
-        let pick = ((self.chance() * count as f32) as usize).min(count - 1);
-        let pick = Some(pick).filter(|&b| !worn(self, b));
+        let pick = crate::pick_index(self.chance(), count).filter(|&b| !worn(self, b));
         pick.or_else(|| (0..count).find(|&b| !worn(self, b)))
     }
 

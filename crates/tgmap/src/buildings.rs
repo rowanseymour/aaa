@@ -68,7 +68,7 @@ pub(crate) fn buildings(
                 return None;
             }
             Some(Building {
-                id: t.id,
+                id: t.head.id,
                 template: template.clone(),
                 owner,
                 position: ground_position(t),
@@ -82,10 +82,10 @@ pub(crate) fn buildings(
                     .city()
                     .and_then(|c| c.buildings.clone())
                     .unwrap_or_default(),
-                obstacle: obstacles.get(&t.id).cloned(),
+                obstacle: obstacles.get(&t.head.id).cloned(),
                 deploy: deploy_points.get(&template).copied(),
                 organization: within
-                    .map(|o| Box::new(emptied(o, owner, ranges_of(ranges, &o.template)))),
+                    .map(|o| Box::new(emptied(o, owner, ranges_of(ranges, &o.head.template)))),
             })
         })
         .collect()
@@ -108,7 +108,7 @@ pub(crate) fn check_defenders(things: &[Thing], count: u32) -> Result<(), String
         let held = t.actor().map(|a| a.updatables()).unwrap_or_default();
         for (bit, id) in held {
             if id >= 0 && Some(bit as usize) != defender {
-                others.insert(id, (t.id, COMPONENTS[bit as usize]));
+                others.insert(id, (t.head.id, COMPONENTS[bit as usize]));
             }
         }
     }
@@ -123,19 +123,19 @@ pub(crate) fn check_defenders(things: &[Thing], count: u32) -> Result<(), String
         if id as u32 >= count {
             return Err(format!(
                 "{}: defender updatable {id} isn't below {count}",
-                t.id
+                t.head.id
             ));
         }
-        if let Some(other) = seen.insert(id, t.id) {
+        if let Some(other) = seen.insert(id, t.head.id) {
             return Err(format!(
                 "{}: defender updatable {id} is {other}'s too",
-                t.id
+                t.head.id
             ));
         }
         if let Some((other, component)) = others.get(&id) {
             return Err(format!(
                 "{}: defender updatable {id} is {other}'s {component} too",
-                t.id
+                t.head.id
             ));
         }
     }

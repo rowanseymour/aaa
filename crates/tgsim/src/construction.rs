@@ -7,13 +7,13 @@ use tgmap::{Domain, Obstacle};
 
 use crate::combat::recharged;
 use crate::economy::money;
+use crate::on_beat;
 use crate::packing::unpack_facing;
-use crate::supply::on_beat;
 use crate::targets::User;
 use crate::triggers::Happening;
 use crate::{
-    Build, CONTACT, Notice, Order, PURSUIT_DRIFT, Piece, Refused, State, Target, World,
-    squared_distance, ticks_in, within,
+    Build, CONTACT, Notice, Order, Piece, Refused, State, Target, World, drifted, squared_distance,
+    ticks_in, within,
 };
 
 /// How near full health counts as full, against rounding.
@@ -68,7 +68,7 @@ impl World {
         self.may_build(player, organization, &template)?;
         self.advance(player, organization, at, Order::Move, None, None)?;
         let facing = self.build_facing(&template, facing);
-        self.organizations[organization].build = Some(Build {
+        self.organizations[organization].task.build = Some(Build {
             template,
             at,
             facing,
@@ -107,18 +107,11 @@ impl World {
         let workable = |t: Target| {
             self.damaged(t) && self.survivors(r).any(|u| self.repair_for(u, t).is_some())
         };
-        match piece {
-            Piece::Building(b) => Some(Target::Building(b)).filter(|&t| workable(t)),
-            Piece::Organization(g) => {
-                let here = self.centre(r);
-                (self.survivors(g).map(Target::Unit))
-                    .filter(|&t| workable(t))
-                    .min_by(|&a, &b| {
-                        let d = |t| squared_distance(here, self.position(t));
-                        d(a).total_cmp(&d(b))
-                    })
-            }
-        }
+        let here = self.centre(r);
+        let d = |t| squared_distance(here, self.position(t));
+        (self.targets_of(piece))
+            .filter(|&t| workable(t))
+            .min_by(|&a, &b| d(a).total_cmp(&d(b)))
     }
 
     pub(crate) fn may_repair(
@@ -148,7 +141,7 @@ impl World {
         self.may_repair(player, organization, piece)?;
         let (to, _) = self.near(organization, piece);
         self.advance(player, organization, to, Order::Move, None, None)?;
-        self.organizations[organization].mending = Some(piece);
+        self.organizations[organization].task.mending = Some(piece);
         Ok(())
     }
 
@@ -241,23 +234,23 @@ impl World {
     pub(crate) fn construct(&mut self) {
         for r in 0..self.organizations.len() {
             let organization = &self.organizations[r];
-            if organization.build.is_none() && organization.mending.is_none() {
+            if organization.task.build.is_none() && organization.task.mending.is_none() {
                 continue;
             }
             if self.destroyed(r) || organization.routing() {
                 let organization = &mut self.organizations[r];
-                (organization.build, organization.mending) = (None, None);
+                (organization.task.build, organization.task.mending) = (None, None);
                 continue;
             }
             if !organization.engaged.is_empty() {
                 continue;
             }
-            if let Some(build) = organization.build.clone() {
+            if let Some(build) = organization.task.build.clone() {
                 self.close_on_site(r, build);
-            } else if let Some(piece) = organization.mending
+            } else if let Some(piece) = organization.task.mending
                 && !self.closes_on_mend(r, piece)
             {
-                self.organizations[r].mending = None;
+                self.organizations[r].task.mending = None;
             }
         }
     }
@@ -269,7 +262,7 @@ impl World {
         if self.control_zone(r).holds(build.at) {
             self.start_site(r, build);
         } else if !self.underway(r) {
-            self.organizations[r].build = None;
+            self.organizations[r].task.build = None;
         }
     }
 
@@ -288,8 +281,7 @@ impl World {
             return true;
         }
         let (to, facing) = self.near(r, piece);
-        let off = squared_distance(self.organizations[r].position, to);
-        if self.underway(r) && off <= PURSUIT_DRIFT * squared_distance(here, to) {
+        if self.underway(r) && !drifted(self.organizations[r].position, to, here) {
             return true;
         }
         // With no way there, or sent off and going nowhere, it can't get
@@ -317,7 +309,7 @@ impl World {
     /// paying for it, and sets it to raising it; or tells its owner why it
     /// can't.
     fn start_site(&mut self, r: usize, build: Build) {
-        self.organizations[r].build = None;
+        self.organizations[r].task.build = None;
         let template = build.template;
         let lists =
             |u: &usize| (self.units[*u].fighter.iter()).any(|f| f.builds.contains(&template));
@@ -377,7 +369,7 @@ impl World {
             self.organizations[r].id
         );
         let site = Piece::Building(b);
-        self.organizations[r].mending = Some(site);
+        self.organizations[r].task.mending = Some(site);
         // It was headed for where the site now stands.
         let (to, facing) = self.near(r, site);
         self.send(r, to, facing);
@@ -392,6 +384,7 @@ impl World {
         let r = self.units[u].organization;
         let organization = &self.organizations[r];
         let Some(piece) = organization
+            .task
             .mending
             .filter(|_| organization.engaged.is_empty())
         else {
@@ -579,7 +572,7 @@ pub(crate) mod tests {
                 facing: [1.0, 0.0],
             };
             w.apply(1, order).unwrap();
-            w.organizations[0].build.as_ref().unwrap().facing
+            w.organizations[0].task.build.as_ref().unwrap().facing
         };
         assert_eq!(east(&mut w), [1.0, 0.0]);
         w.rules.axis_locked.insert(Id::from("bunker"));
@@ -629,7 +622,7 @@ pub(crate) mod tests {
         w.units[0].shape = Some(tgdata::Shape::Circle { radius: 0.5 });
         run(&mut w, 1.0);
         assert!(w.buildings.is_empty());
-        assert_eq!(w.organizations[0].build, None::<Build>);
+        assert_eq!(w.organizations[0].task.build, None::<Build>);
         let told = Notice::NotBuilt {
             player: 1,
             organization: 0,
@@ -649,7 +642,7 @@ pub(crate) mod tests {
         w.apply(1, build([10.0, 20.0])).unwrap();
         run(&mut w, 1.0);
         assert!(w.buildings.is_empty());
-        assert_eq!(w.organizations[0].build, None::<Build>);
+        assert_eq!(w.organizations[0].task.build, None::<Build>);
         let told = |n: &Notice| matches!(n, Notice::NotBuilt { .. } | Notice::CannotAfford { .. });
         assert!(!w.notices.iter().any(told));
         assert_eq!(w.stockpile(1), 500.0);
@@ -663,13 +656,13 @@ pub(crate) mod tests {
         run(&mut w, 1.0);
         // Out of its control range yet: it's walking there.
         assert_eq!(w.buildings.len(), 0);
-        assert!(w.organizations[0].build.is_some());
+        assert!(w.organizations[0].task.build.is_some());
         run_until(&mut w, 40.0, |w| !w.buildings.is_empty());
         let b = &w.buildings[0];
         assert!(b.constructing && b.owner == 1 && b.health < 6.0);
         assert!(near(b.position, [10.0, 40.0]));
         assert_eq!(w.stockpile(1), 400.0);
-        assert_eq!(w.organizations[0].mending, Some(Piece::Building(0)));
+        assert_eq!(w.organizations[0].task.mending, Some(Piece::Building(0)));
         assert!(w.buildings[0].busy());
         // 99 health at 5 every 1.5s, after walking up to it.
         run(&mut w, 40.0);
@@ -679,7 +672,7 @@ pub(crate) mod tests {
             player: 1,
             building: 0
         }));
-        assert_eq!(w.organizations[0].mending, None);
+        assert_eq!(w.organizations[0].task.mending, None);
     }
 
     #[test]
@@ -879,7 +872,7 @@ pub(crate) mod tests {
         w.apply(1, build([10.0, 20.0])).unwrap();
         run(&mut w, 1.0);
         assert!(w.buildings.is_empty());
-        assert_eq!(w.organizations[0].build, None::<Build>);
+        assert_eq!(w.organizations[0].task.build, None::<Build>);
         let told = Notice::CannotAfford {
             player: 1,
             organization: 0,
@@ -901,7 +894,7 @@ pub(crate) mod tests {
         assert!(matches!(w.buildings[0].state, State::Sold(_)));
         assert_eq!(w.stockpile(1), 500.0);
         w.tick();
-        assert_eq!(w.organizations[0].mending, None);
+        assert_eq!(w.organizations[0].task.mending, None);
         let w = with_buildings(engineers(), &[building(9, 1, [10.0, 20.0])]);
         assert_eq!(w.check(1, &cancel), Err(Refused::Unable));
     }
@@ -936,7 +929,7 @@ pub(crate) mod tests {
             player: 1,
             building: 0
         }));
-        assert_eq!(w.organizations[0].mending, None);
+        assert_eq!(w.organizations[0].task.mending, None);
         // Neither an enemy's nor what can't be repaired.
         w.buildings[0].health = 80.0;
         w.buildings[0].owner = 2;
@@ -966,7 +959,7 @@ pub(crate) mod tests {
         }
         w.apply(1, repair()).unwrap();
         run(&mut w, 20.0);
-        assert_eq!(w.organizations[0].mending, None);
+        assert_eq!(w.organizations[0].task.mending, None);
         assert_eq!(w.buildings[0].health, 80.0);
     }
 
@@ -989,7 +982,7 @@ pub(crate) mod tests {
         w.apply(1, repair()).unwrap();
         w.treasuries.get_mut(&1).unwrap().shortage = Some(10.0);
         w.construct();
-        assert_eq!(w.organizations[0].mending, None);
+        assert_eq!(w.organizations[0].task.mending, None);
     }
 
     #[test]

@@ -13,7 +13,7 @@ use crate::astray::Errand;
 use crate::value::MULTIPLY_FLOOR;
 use crate::{
     Footing, LANDINGS_KEPT, Landing, Order, Piece, Projectile, Relation, State, TICK, Target,
-    TurretAim, Use, UseOn, World, ahead, bounding_radius, distance, heading, supply, targets::User,
+    TurretAim, Use, UseOn, World, ahead, bounding_radius, distance, heading, targets::User,
     ticks_in, wrap,
 };
 
@@ -812,11 +812,12 @@ impl World {
         t: Target,
         from: [f32; 2],
     ) -> Option<Aimed> {
-        let too_near = |g: f32| weapon.min_range > 0.0 && g <= weapon.min_range;
         if self.fighter(t).is_some() {
             // Standing on a thing is in reach of it, and never too near, as
             // for choosing it.
-            let hits = !self.gap(s, t).is_some_and(|g| g > range || too_near(g))
+            let hits = !self
+                .gap(s, t)
+                .is_some_and(|g| g > range || weapon.too_near(g))
                 && self.can_target(s, weapon, t)
                 && self.in_arc(s, weapon, t);
             return hits.then_some(Aimed::Thing(t));
@@ -828,7 +829,7 @@ impl World {
             Target::Building(b) => self.buildings[b].position,
         };
         let gap = self.gap_to_spot(s, at);
-        let outside = gap.is_some_and(|g| g > range || too_near(g));
+        let outside = gap.is_some_and(|g| g > range || weapon.too_near(g));
         let fires = weapon.aims_at_ground() && !outside && self.in_arc_at(s, weapon, at);
         fires.then_some(Aimed::Ground(at))
     }
@@ -859,9 +860,8 @@ impl World {
         let fires = match standing {
             true => self.bears_on_regiment(u, weapon, e),
             false => {
-                let too_near = |g: f32| weapon.min_range > 0.0 && g <= weapon.min_range;
                 weapon.aims_at_ground()
-                    && !gap.is_some_and(too_near)
+                    && !gap.is_some_and(|g| weapon.too_near(g))
                     && self.in_arc_at(s, weapon, at)
             }
         };
@@ -1511,7 +1511,7 @@ impl World {
             let Some(&rate) = rate.filter(|_| building.standing()) else {
                 continue;
             };
-            if age > 0 && age.is_multiple_of(supply::BEAT) {
+            if age > 0 && age.is_multiple_of(crate::BEAT) {
                 self.buildings[b].health -= rate;
                 if self.buildings[b].health <= 0.0 {
                     self.fall(b, None);
@@ -1525,7 +1525,7 @@ impl World {
     pub(crate) fn lift_sieges(&mut self) {
         let ticks = self.ticks;
         let lifts = |besieged: &mut Option<u64>, offset: u64| {
-            let due = (ticks + offset).is_multiple_of(supply::BEAT);
+            let due = (ticks + offset).is_multiple_of(crate::BEAT);
             if due && besieged.is_some_and(|until| until <= ticks) {
                 *besieged = None;
             }
@@ -1770,9 +1770,9 @@ impl World {
 
     pub(crate) fn can_hit(&self, s: Target, weapon: &Weapon, t: Target) -> bool {
         // What stands on the other is in range, and never too near.
-        let near_enough = self.gap(s, t).is_none_or(|gap| {
-            gap <= weapon.range && (weapon.min_range <= 0.0 || gap > weapon.min_range)
-        });
+        let near_enough = self
+            .gap(s, t)
+            .is_none_or(|gap| gap <= weapon.range && !weapon.too_near(gap));
         near_enough && self.can_target(s, weapon, t)
     }
 
@@ -3207,7 +3207,7 @@ mod tests {
         // `combat#defender-on-a-unit`: as a building's, whatever its
         // regiment's doing.
         let mut w = battleship(|_| true, &[]);
-        w.organizations[0].bombarding = true;
+        w.organizations[0].task.bombarding = true;
         let gun = w.weapons(Target::Unit(0))[0].clone();
         assert!(!w.bombards(Target::Unit(0), &gun));
         let shell = Weapon {
@@ -3643,7 +3643,7 @@ mod tests {
         let besieged = |ordered: bool| {
             let mut w = siege(&[building(20, 2, [10.0, 40.0])]);
             w.rules.supply_rules.bombard_timeout = 1.0;
-            w.organizations[0].bombarding = ordered;
+            w.organizations[0].task.bombarding = ordered;
             w.land(Hit {
                 from: Some(Target::Unit(0)),
                 bombard: Some(10.0),

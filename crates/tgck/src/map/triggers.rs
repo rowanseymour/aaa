@@ -147,24 +147,20 @@ const PARAMETER_VERSION: u32 = 4;
 
 impl Triggers {
     pub fn parse(data: &[u8]) -> Result<Self> {
-        let mut cur = Cursor::new(data);
-        let cur = &mut cur;
-        let version = cur.version("triggers", 4..=5)?;
-        let next_id = cur.u32()?;
-        let triggers = cur.list(Trigger::parse)?;
-        let variables = cur.pairs(Cursor::f32)?;
-        let triggers = Triggers {
-            version,
-            next_id,
-            triggers,
-            variables,
-            legacy: (version == 4)
-                .then(|| Ok::<_, Error>((cur.string()?, cur.u32()?)))
-                .transpose()?,
-            unused_strings: (version >= 5).then(|| cur.strings()).transpose()?,
-        };
-        cur.finish("TRIGGERS")?;
-        Ok(triggers)
+        Cursor::whole(data, "TRIGGERS", |cur| {
+            let version = cur.version("triggers", 4..=5)?;
+            let next_id = cur.u32()?;
+            let triggers = cur.list(Trigger::parse)?;
+            let variables = cur.pairs(Cursor::f32)?;
+            Ok(Triggers {
+                version,
+                next_id,
+                triggers,
+                variables,
+                legacy: cur.optional(version == 4, |cur| Ok((cur.string()?, cur.u32()?)))?,
+                unused_strings: cur.optional(version >= 5, Cursor::strings)?,
+            })
+        })
     }
 
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
@@ -219,8 +215,8 @@ impl Trigger {
         w.u32(TRIGGER_VERSION);
         w.u32(self.id);
         w.u32(self.all_conditions.into());
-        w.u8(self.active.into());
-        w.u8(self.repeats.into());
+        w.bool(self.active);
+        w.bool(self.repeats);
         w.f32(self.activation_time);
         w.string(&self.name)?;
         w.string(&self.comment)?;
@@ -280,7 +276,7 @@ impl Parameter {
         w.u32(PARAMETER_VERSION);
         w.string(&self.kind)?;
         w.string(&self.source)?;
-        w.u8(self.set.into());
+        w.bool(self.set);
         match &self.value {
             Value::None => {}
             Value::Int(v) => w.u32(*v),

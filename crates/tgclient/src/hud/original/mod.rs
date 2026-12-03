@@ -580,7 +580,7 @@ pub fn spawn(
         };
         // A resource bar rests that far from its bounds until a preview
         // slides it there.
-        let offset = (widget.value("hidden_offset"))
+        let offset = (widget.fields.value("hidden_offset"))
             .and_then(point2)
             .map(Step::By);
         let Some(within) = drawer.own(widget, &Vec::from_iter(offset)) else {
@@ -1281,7 +1281,7 @@ fn grid_buttons(area: Rect, button: &Widget, pictures: &mut Pictures) -> Vec<Bui
         .collect();
     let inset = |prefix: &str, side: &str, of: f32| {
         let key = format!("{prefix}{side}");
-        button.number::<f32>(&key).unwrap_or(0.0) / of
+        button.fields.number::<f32>(&key).unwrap_or(0.0) / of
     };
     let insets = |prefix: &str| {
         [
@@ -1641,7 +1641,7 @@ mod tests {
             font: None,
             justify: None,
             tiles: None,
-            fields: Vec::new(),
+            fields: Default::default(),
             children: Vec::new(),
         }
     }
