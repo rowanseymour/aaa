@@ -1687,6 +1687,14 @@ impl World {
         }
     }
 
+    /// The template a target was made from.
+    pub(crate) fn target_template(&self, t: Target) -> &Id {
+        match t {
+            Target::Unit(u) => &self.units[u].template,
+            Target::Building(b) => &self.buildings[b].template,
+        }
+    }
+
     /// What a building or unit that defends itself fires a weapon on: of what it's
     /// noticed and the weapon can hit, its last target while that's worth
     /// keeping, else the best ranked, nearest first.

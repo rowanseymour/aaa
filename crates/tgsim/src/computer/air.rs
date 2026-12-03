@@ -115,13 +115,7 @@ fn health(picture: &Picture, piece: Piece) -> f32 {
     let world = picture.world;
     match piece {
         Piece::Organization(r) => picture.health(r),
-        Piece::Building(b) => {
-            let most = world.building_max_health(b);
-            match most > 0.0 {
-                true => world.buildings[b].health / most,
-                false => 1.0,
-            }
-        }
+        Piece::Building(b) => world.health_share(Target::Building(b)).unwrap_or(1.0),
     }
 }
 

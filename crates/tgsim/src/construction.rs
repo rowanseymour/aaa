@@ -345,13 +345,9 @@ impl World {
         };
         site.id = self.take_ids(1);
         site.owner = player;
-        site.position = build.at;
-        site.facing = build.facing;
         site.health = 1.0 / site.fighter.health.max(1.0);
-        if let Some(o) = &mut site.obstacle {
-            o.position = build.at;
-            o.facing = build.facing;
-            self.pathing.block(o);
+        self.set_down(&mut site, build.at, build.facing);
+        if let Some(o) = &site.obstacle {
             self.clear_under(o);
         }
         let b = self.buildings.len();

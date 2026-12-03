@@ -137,11 +137,7 @@ impl World {
 
     /// The health share and states the unit at `u`'s stance is decided by.
     fn stance_heard(&self, u: usize) -> (u32, u8) {
-        let full = self.max_health(u);
-        let share = match full > 0.0 {
-            true => self.units[u].health / full,
-            false => f32::NAN,
-        };
+        let share = self.health_share(Target::Unit(u)).unwrap_or(f32::NAN);
         let states = STATES.into_iter().enumerate();
         let mask = states.fold(0, |m, (i, s)| m | (u8::from(self.in_state(u, s)) << i));
         (share.to_bits(), mask)
@@ -152,11 +148,7 @@ impl World {
     fn applying_stance(&self, u: usize) -> Option<Id> {
         let unit = &self.units[u];
         let stances = self.rules.stances.get(&unit.template)?;
-        let full = self.max_health(u);
-        let share = match full > 0.0 {
-            true => unit.health / full,
-            false => return None,
-        };
+        let share = self.health_share(Target::Unit(u))?;
         let applies = |s: &&tgdata::Stance| {
             share <= s.health && s.states.iter().all(|n| self.in_state(u, n.as_str()))
         };
