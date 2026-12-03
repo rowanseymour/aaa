@@ -127,6 +127,14 @@ tags = ["data"]
 text = '''The heights stored in shipped maps were produced by this rule: across the 80 shipped maps 95% of stored objects match ground or float-or-ground within 0.05.'''
 
 [[topic]]
+title = "Closed tiles"
+
+[[topic.rule]]
+id = "closed-tile-flag"
+tags = ["code", "data"]
+text = '''A map can mark a tile closed, in bit 0 of the tile's stored flags. A closed tile is open to neither land nor water things, whatever its terrain, as if the terrain set both `land` and `water` false. Every shipped AA map marks the outermost row and column on all four sides, and no other tile, so the map's edge is closed to everything that moves on land or water.'''
+
+[[topic]]
 title = "Terrain properties"
 intro = '''A terrain can list properties (`[Property] property_IDS`), defined in `Properties/properties_terrains.tgi`. Units standing on it gain them.'''
 
@@ -227,3 +235,8 @@ text = '''What a held terrain property does: its `DV` and `ResistDamageModifier`
 q = '''How does the game draw the ground where it steps between tiles: at the edges of mountain tiles (their noise), and where the mountain map stops counting a tile beyond mountains and water? Drawn with one height per vertex, 165 of the 232,139 objects stored in shipped maps stand more than 0.5 off the drawn ground (24 more than 1); drawn tile by tile with walls closing the steps, those walls show along every edge of the mountain map's reach. Which does the game show, and which height does each vertex take?'''
 by = "implementer"
 asked = 2026-11-08
+
+[[open]]
+q = '''Whether the editor and the random map generator mark a new map's outermost tiles closed, as every shipped map has them, and if so when.'''
+by = "analysis"
+asked = 2026-12-02
