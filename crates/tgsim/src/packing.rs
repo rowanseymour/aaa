@@ -165,13 +165,9 @@ impl World {
         // it keeps its id and its place in the truck's organization.
         building.id = truck_id;
         building.owner = self.organizations[r].owner;
-        building.position = at;
-        building.facing = facing;
         building.health = health;
-        if let Some(o) = &mut building.obstacle {
-            o.position = at;
-            o.facing = facing;
-            self.pathing.block(o);
+        self.set_down(&mut building, at, facing);
+        if let Some(o) = &building.obstacle {
             self.clear_under(o);
         }
         let b = self.buildings.len();
@@ -204,6 +200,21 @@ impl World {
             player,
             organization: r,
         });
+    }
+
+    /// Sets `building` at `at` facing `facing`, its footprint with it and
+    /// blocking the ground there.
+    pub(crate) fn set_down(
+        &mut self,
+        building: &mut tgmap::Building,
+        at: [f32; 2],
+        facing: [f32; 2],
+    ) {
+        (building.position, building.facing) = (at, facing);
+        if let Some(o) = &mut building.obstacle {
+            (o.position, o.facing) = (at, facing);
+            self.pathing.block(o);
+        }
     }
 
     /// Takes away for good the scenery whose shape overlaps `footprint`, a

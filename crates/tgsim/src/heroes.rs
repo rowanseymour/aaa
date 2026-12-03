@@ -3,7 +3,7 @@
 
 use tgdata::Id;
 
-use crate::{Left, NotYours, Notice, Refused, TICK, World};
+use crate::{Left, NotYours, Notice, Refused, TICK, Target, World};
 
 /// A hero a side holds.
 #[derive(Debug, Clone, PartialEq)]
@@ -233,7 +233,7 @@ impl World {
         };
         let organization = &self.organizations[r];
         let (owner, place) = (organization.owner, organization.leader.unwrap_or(0));
-        let health = self.health_share(organization.units[place]);
+        let health = self.hero_health(organization.units[place]);
         if let Some(pooled) = self.pooled_mut(owner, &hero) {
             pooled.health = health;
             pooled.unit = None;
@@ -242,13 +242,9 @@ impl World {
     }
 
     /// The unit at `u`'s health, as a share of its full health.
-    fn health_share(&self, u: usize) -> f32 {
-        let unit = &self.units[u];
-        let full = self.max_health(u);
-        match full > 0.0 {
-            true => (unit.health / full).clamp(0.0, 1.0),
-            false => 1.0,
-        }
+    fn hero_health(&self, u: usize) -> f32 {
+        let share = self.health_share(Target::Unit(u));
+        share.map_or(1.0, |s| s.clamp(0.0, 1.0))
     }
 
     /// Gives the captain's place of the company at `r` back to its
@@ -350,7 +346,7 @@ impl World {
                     organization: r,
                 });
             } else {
-                let health = self.health_share(u);
+                let health = self.hero_health(u);
                 if let Some(pooled) = self.pooled_mut(player, &hero) {
                     (pooled.health, pooled.unit) = (health, None);
                 }

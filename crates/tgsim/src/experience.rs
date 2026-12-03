@@ -307,6 +307,16 @@ impl World {
         self.buildings[b].max_health()
     }
 
+    /// A target's health as a share of the most it can have, for one that
+    /// can have any.
+    pub(crate) fn health_share(&self, t: Target) -> Option<f32> {
+        let (have, most) = match t {
+            Target::Unit(u) => (self.units[u].health, self.max_health(u)),
+            Target::Building(b) => (self.buildings[b].health, self.building_max_health(b)),
+        };
+        (most > 0.0).then(|| have / most)
+    }
+
     /// Rescales the building at `b`'s maximum health as
     /// [`World::rescale_health`] does a unit's.
     fn rescale_building_health(&mut self, b: usize) {

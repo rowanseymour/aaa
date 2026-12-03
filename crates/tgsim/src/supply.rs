@@ -148,11 +148,7 @@ impl World {
                     self.fly_in(player, Cargo::Building(Box::new(dropped)), to);
                 } else {
                     // Put down at once, for one nothing flies.
-                    dropped.position = to;
-                    if let Some(o) = &mut dropped.obstacle {
-                        (o.position, o.facing) = (to, dropped.facing);
-                        self.pathing.block(o);
-                    }
+                    self.set_down(&mut dropped, to, crate::summons::FACING);
                     let b = self.buildings.len();
                     self.add_buildings(&[dropped]);
                     // Its zone waits for its own beat.

@@ -174,23 +174,16 @@ fn note_explored(planner: &mut Planner, picture: &Picture) {
     }
 }
 
-/// A unit or a building, which operations look at one by one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Thing {
-    Unit(usize),
-    Building(usize),
-}
-
 /// One think's weighing of where to use operations.
 struct Weighing<'p, 'w> {
     planner: &'p mut Planner,
     picture: &'p Picture<'w>,
-    things: Vec<Thing>,
+    things: Vec<Target>,
     /// Whether each organization, and building, is fighting, as it's asked.
     engaged: std::cell::RefCell<HashMap<Piece, bool>>,
     /// Each side's economy, as its things' worth is reckoned for it.
     balances: HashMap<u32, Balance>,
-    worths: HashMap<(Thing, u32), f32>,
+    worths: HashMap<(Target, u32), f32>,
 }
 
 impl Weighing<'_, '_> {
@@ -198,67 +191,19 @@ impl Weighing<'_, '_> {
         self.picture.world
     }
 
-    fn position(&self, t: Thing) -> [f32; 2] {
-        let world = self.world();
-        match t {
-            Thing::Unit(u) => world.units[u].position,
-            Thing::Building(b) => world.buildings[b].position,
-        }
-    }
-
-    fn owner(&self, t: Thing) -> u32 {
-        let world = self.world();
-        match t {
-            Thing::Unit(u) => world.organizations[world.units[u].organization].owner,
-            Thing::Building(b) => world.buildings[b].owner,
-        }
-    }
-
-    fn template(&self, t: Thing) -> &Id {
-        let world = self.picture.world;
-        match t {
-            Thing::Unit(u) => &world.units[u].template,
-            Thing::Building(b) => &world.buildings[b].template,
-        }
-    }
-
-    /// What an order on the thing is given on.
-    fn piece(&self, t: Thing) -> Piece {
-        match t {
-            Thing::Unit(u) => Piece::Organization(self.world().units[u].organization),
-            Thing::Building(b) => Piece::Building(b),
-        }
-    }
-
-    fn health(&self, t: Thing) -> f32 {
-        let world = self.world();
-        let (have, most) = match t {
-            Thing::Unit(u) => (world.units[u].health, world.max_health(u)),
-            Thing::Building(b) => (world.buildings[b].health, world.building_max_health(b)),
-        };
-        if most > 0.0 { have / most } else { 1.0 }
-    }
-
-    fn combat_value(&self, t: Thing) -> f32 {
-        let world = self.world();
-        match t {
-            Thing::Unit(u) => world.unit_value(u),
-            Thing::Building(b) => world.target_value(Target::Building(b)),
-        }
+    fn health(&self, t: Target) -> f32 {
+        self.world().health_share(t).unwrap_or(1.0)
     }
 
     /// A thing's worth, reckoned for `side`'s economy.
-    fn worth(&mut self, t: Thing, side: u32) -> f32 {
+    fn worth(&mut self, t: Target, side: u32) -> f32 {
         if let Some(&w) = self.worths.get(&(t, side)) {
             return w;
         }
-        let value = self.combat_value(t);
+        let value = self.world().target_value(t);
         let world = self.picture.world;
         let balance = (self.balances.entry(side)).or_insert_with(|| world.balance(side));
-        let template = match t {
-            Thing::Unit(u) => &world.units[u].template,
-            Thing::Building(b) => &world.buildings[b].template,
-        };
+        let template = world.target_template(t);
         let w = liking::worth_to(self.planner.ego(), world, balance, template, value);
         self.worths.insert((t, side), w);
         w
@@ -266,9 +211,9 @@ impl Weighing<'_, '_> {
 
     /// Whether a thing passes `req`, judged from the computer player's
     /// side. A test naming no side leaves out only things of no side.
-    fn passes(&self, req: &ActorRequirements, t: Thing) -> bool {
+    fn passes(&self, req: &ActorRequirements, t: Target) -> bool {
         let world = self.world();
-        let owner = self.owner(t);
+        let owner = world.owner(t);
         let relation = world.sides.relation(self.picture.player, owner);
         let friendly = crate::friendly(relation);
         let sided = req.must_be_friendly || req.must_be_enemy || req.must_be_owned;
@@ -285,14 +230,14 @@ impl Weighing<'_, '_> {
             return false;
         }
         if req.must_be_engaged || req.must_not_be_engaged {
-            let piece = self.piece(t);
+            let piece = world.piece(t);
             let mut known = self.engaged.borrow_mut();
             let engaged = *known.entry(piece).or_insert_with(|| fighting(world, piece));
             if (req.must_be_engaged && !engaged) || (req.must_not_be_engaged && engaged) {
                 return false;
             }
         }
-        let template = self.template(t);
+        let template = world.target_template(t);
         req.required_property.is_empty()
             || (req.required_property.iter())
                 .filter_map(|p| p.ids.as_ref())
@@ -301,16 +246,16 @@ impl Weighing<'_, '_> {
 
     /// Whether its side sees or remembers a thing; its own and its allies'
     /// it always does.
-    fn known(&self, t: Thing, seen_units: &[bool]) -> bool {
+    fn known(&self, t: Target, seen_units: &[bool]) -> bool {
         let picture = self.picture;
-        if !picture.enemy_of(self.owner(t)) {
+        if !picture.enemy_of(self.world().owner(t)) {
             return true;
         }
-        let piece = self.piece(t);
+        let piece = self.world().piece(t);
         let remembered = picture.known.iter().any(|k| k.piece == piece);
         match t {
-            Thing::Unit(u) => seen_units[u] || remembered,
-            Thing::Building(_) => remembered,
+            Target::Unit(u) => seen_units[u] || remembered,
+            Target::Building(_) => remembered,
         }
     }
 
@@ -329,7 +274,7 @@ impl Weighing<'_, '_> {
             Some(Operation::Strike(s)) => s.area,
             _ => 0.0,
         };
-        let mut candidates: Vec<([f32; 2], Option<Thing>)> = Vec::new();
+        let mut candidates: Vec<([f32; 2], Option<Target>)> = Vec::new();
         match kind.as_deref() {
             Some("FOG") => {
                 let regions = &world.regions;
@@ -344,12 +289,12 @@ impl Weighing<'_, '_> {
                     return None;
                 }
                 let seen_units = world.sees_units(self.picture.player);
-                let from: Vec<Thing> = (self.things.iter().copied())
+                let from: Vec<Target> = (self.things.iter().copied())
                     .filter(|&t| self.passes(&location.actor_requirements, t))
                     .filter(|&t| self.known(t, &seen_units))
                     .collect();
                 for t in from {
-                    let here = self.position(t);
+                    let here = world.position(t);
                     if near == "ON_ACTOR" {
                         candidates.push((here, Some(t)));
                         continue;
@@ -381,7 +326,7 @@ impl Weighing<'_, '_> {
                 continue;
             };
             if best.is_none_or(|(b, _, _)| score > b) {
-                best = Some((score, at, on.map(|t| self.piece(t))));
+                best = Some((score, at, on.map(|t| world.piece(t))));
             }
         }
         best.filter(|&(score, _, _)| score > 0.0)
@@ -393,7 +338,7 @@ impl Weighing<'_, '_> {
         &mut self,
         power: &GeneralPower,
         at: [f32; 2],
-        on: Option<Thing>,
+        on: Option<Target>,
         area: f32,
         fog: bool,
     ) -> Option<f32> {
@@ -458,7 +403,7 @@ impl Weighing<'_, '_> {
         &mut self,
         tally: &Tally,
         at: [f32; 2],
-        on: Option<Thing>,
+        on: Option<Target>,
         area: f32,
         worth: bool,
     ) -> Option<f32> {
@@ -467,15 +412,15 @@ impl Weighing<'_, '_> {
         if tally.multiplier == 0.0 && tally.category.iter().all(|c| c.multiplier == 0.0) {
             return capped(0.0, tally.maximum, tally.minimum);
         }
-        let counted: Vec<Thing> = match on {
+        let counted: Vec<Target> = match on {
             Some(t) => vec![t],
             None => {
                 let world = self.world();
                 let reach = area * area;
                 (self.things.iter().copied())
-                    .filter(|&t| crate::squared_distance(self.position(t), at) <= reach)
+                    .filter(|&t| crate::squared_distance(world.position(t), at) <= reach)
                     .filter(|&t| {
-                        let owner = self.owner(t);
+                        let owner = world.owner(t);
                         let relation = world.sides.relation(player, owner);
                         (tally.consider_owned && owner == player)
                             || (tally.consider_friendly && crate::friendly(relation))
@@ -496,10 +441,14 @@ impl Weighing<'_, '_> {
                 // A target's worth is reckoned for the computer player,
                 // anything else's for its own side.
                 true => {
-                    let side = if on.is_some() { player } else { self.owner(t) };
+                    let side = if on.is_some() {
+                        player
+                    } else {
+                        self.world().owner(t)
+                    };
                     self.worth(t, side)
                 }
-                false => self.combat_value(t),
+                false => self.world().target_value(t),
             };
             sum += value * multiplier;
         }
@@ -519,13 +468,13 @@ fn capped(v: f32, maximum: f32, minimum: f32) -> Option<f32> {
 
 /// Every thing on the map that counts: living units, and buildings
 /// standing.
-fn things(world: &World) -> Vec<Thing> {
+fn things(world: &World) -> Vec<Target> {
     let units = (0..world.units.len())
         .filter(|&u| world.units[u].alive())
-        .map(Thing::Unit);
+        .map(Target::Unit);
     let buildings = (0..world.buildings.len())
         .filter(|&b| world.buildings[b].state == State::Standing)
-        .map(Thing::Building);
+        .map(Target::Building);
     units.chain(buildings).collect()
 }
 
