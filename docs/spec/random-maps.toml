@@ -17,6 +17,11 @@ then = { draw = 127743504, state = 907024397 }
 note = "the state seed 1 gives"
 
 [[topic.rule]]
+id = "arithmetic-precision"
+tags = ["code"]
+text = '''The generator's arithmetic is done in double precision (53-bit), with a value rounded to single precision wherever the rules say it is kept as single. The generator runs on a worker thread of its own, which the game never switches to single precision (only the thread that draws does that). So a fraction u = draw × 2⁻³² is exact and never reaches 1.'''
+
+[[topic.rule]]
 id = "seeding"
 tags = ["code"]
 text = '''Seeding with s sets the state to ((s << 16) | s) xor 2387284645 (hexadecimal 8E4B12A5), kept to 32 bits; a result of 0 becomes 2387284645. The world is seeded with the match's seed when it is created, before any side is set up.'''
@@ -37,8 +42,8 @@ text = '''Before the map is generated the same numbers settle each side's open c
 
 [[topic.rule]]
 id = "draws-side-order"
-tags = ["guess"]
-text = '''The sides take their turns in the setup's order, as its `[Kingdom]` entries are written, majors and minors together.'''
+tags = ["code", "data"]
+text = '''The sides take their turns in the order of the setup's `[Kingdom]` entries once templates are merged (a template's entries before the setup's own), majors and minors together. There are no other sides. AA's order is Side 1, Side 2, the herds, the independents, the enemy, then Sides 3 to 8.'''
 
 [[topic]]
 title = "Order of generation"
@@ -188,13 +193,13 @@ text = '''Map Size lists the setup's sizes (Map sizes and scaling) and opens on 
 
 [[topic.rule]]
 id = "terrain-sliders"
-tags = ["code", "game"]
-text = '''Terrain shows one slider per terrain entry with `show_ui`, in setup order, labelled with the terrain's display name, spanning its `range`, greyed when `locked`. The step is 0.1 when the range spans 1 or less, else 1. No number is shown.'''
+tags = ["code", "game", "data"]
+text = '''Terrain shows one slider per terrain entry with `show_ui`, in setup order, labelled with the terrain's display name, spanning its `range`, greyed when `locked`. The step is 0.1 when the range spans 1 or less, else 1. The slider shows no value and no end labels.'''
 
 [[topic.rule]]
 id = "object-sliders"
 tags = ["code"]
-text = '''Doodad groups and then actor groups with `show_ui` get sliders too, labelled with the group's `name`, spanning their `range` times the group's scale for the chosen size, and showing the value as a whole number. The step is chosen as for terrain, then shrunk so a whole number of steps fills the span. Changing the size rescales them, keeping each slider's position. AA's setups show none.'''
+text = '''Doodad groups and then actor groups with `show_ui` get sliders too, labelled with the group's `name`, spanning their `range` times the group's scale for the chosen size, showing no value. The step is chosen as for terrain, then shrunk so a whole number of steps fills the span. Changing the size rescales them, keeping each slider's position. AA's setups show none.'''
 
 [[topic.rule]]
 id = "heroes-dropdown"
@@ -753,7 +758,7 @@ text = '''Each thing to place is drawn by weight from the group's object list. T
 [[topic.rule]]
 id = "pick-past-the-end"
 tags = ["code", "data"]
-text = '''The game doesn't guard against a weighted walk running past its last entry: it fails (crashes) there. That can only happen through rounding: when the fraction u comes out as exactly 1 (possible if the game's arithmetic runs at single precision, where draws of 2³² − 128 or more round up to 2³², about one draw in 33 million), or when the stored total T rounded above the exact sum of the weights (so u close enough to 1 leaves r ≥ 0). Single-object lists such as AA's village and bunker groups can only hit the first case; scenery lists, whose weights (0.0009, 0.01, 0.05 …) aren't exact in binary, can hit either.'''
+text = '''The game doesn't guard against a weighted walk running past its last entry. With u always below 1 ([precision](#arithmetic-precision)), that can only happen when a list's stored total T came out above the exact sum of its weights: then any u above (sum ÷ T) leaves r at 0 or more after the last entry. The game then fails with a fatal error and quits; no "random map failed" message, no retry. Lists whose weights are whole numbers or sums of halves (AA's object groups, aspect weights) never do this. Of AA's 94 terrain scenery lists, 34 can: the ordinary lists of arctic_dirt, arctic_grassdry, arctic_snow, arctic_tundra, boreal_dirt, boreal_forest, boreal_grassdry, boreal_tundra, chaparral_forest, chaparral_grass, desert_beach, desert_dirt, desert_grassland, desert_scrub, savannah_dirt, savannah_dirttrans, temperate_city, temperate_dirt, temperate_dirtdark, temperate_dirtdarktrans, temperate_dirttrans, temperate_forestconiferous, temperate_forestdeciduous, temperate_grasslush, temperate_river, temperate_shallows, temperate_shore, tropical_beach, tropical_grass, tropical_jungle, tropical_jungledense, tropical_shore and tropical_swamp, and the primary list of temperate_forestdeciduous. Each does so on between about 1 pick in 120 million (arctic_dirt, tropical_shore) and 1 in 4 million (chaparral_forest).'''
 
 [[topic.rule]]
 id = "group-spots"
@@ -799,7 +804,7 @@ text = '''Creating any object from a random map (scenery, a group's or a require
 [[topic.rule]]
 id = "scenery-lists"
 tags = ["code", "data"]
-text = '''A terrain's scenery lists come from each non-actor object's placement weights: its weight for that terrain if given, else for that terrain's biome, else its general weight. Only weights above 0 count. Objects marked primary for that terrain go on the primary list.'''
+text = '''A terrain's scenery lists come from each object that isn't an actor, in load order. For every biome in load order, and every terrain that biome lists (in its order), the object's weight is: the weight of its `[Terrain]` entry for that terrain under that biome's `[Biome]` entry if given, else that `[Biome]` entry's weight, else its `[Placement]` weight (a later `[Biome]` entry for the same biome replaces an earlier one, inherited ones coming first). If the weight is above 0 the object goes on that terrain's primary list if the `[Terrain]` entry says `primary_doodad`, otherwise on its ordinary list, never both. A terrain listed by two biomes can receive the same object twice. Weights are kept as single-precision values of the decimal text.'''
 
 [[topic.rule]]
 id = "scenery-cleared-under-buildings"
@@ -815,28 +820,3 @@ text = '''Scattering never looks at what is already on a tile, so scenery can la
 id = "random-map-heroes-link"
 tags = ["code"]
 text = '''Heroes are handed out last ([companies](companies.toml#random-map-heroes)); in AA none are.'''
-
-[[open]]
-q = '''The order the sides take their turns in the draws before generation is a guess (setup order).'''
-by = "analysis"
-asked = 2026-12-02
-
-[[open]]
-q = '''Where the dialog's terrain sliders show their minus and plus end labels (not in the screenshot).'''
-by = "analysis"
-asked = 2026-12-02
-
-[[open]]
-q = '''Whether the generator's arithmetic is single or double precision throughout: the rules give the precision where it was read, but the game may run the FPU at reduced precision, which would change results in the last bits.'''
-by = "analysis"
-asked = 2026-12-02
-
-[[open]]
-q = '''Whether any AA terrain's scenery list has a stored weight total that rounds above the exact sum of its weights, so that a pick from it can run past its last entry.'''
-by = "analysis"
-asked = 2026-12-03
-
-[[open]]
-q = '''What happens when a weighted pick runs past its last entry: whether anything catches it (failing generation, or the match) or the game simply crashes.'''
-by = "analysis"
-asked = 2026-12-03
