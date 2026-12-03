@@ -175,7 +175,7 @@ pub fn write(out: &mut impl Write, sections: &[(&Section, &[u8])]) -> Result<()>
     let mut w = Writer::default();
     w.bytes(MAGIC);
     w.u32(VERSION);
-    w.u32(sections.len() as u32);
+    w.count("sections", sections.len())?;
     let mut table = Writer::default();
     for (i, (section, payload)) in sections.iter().enumerate() {
         let earlier = sections[..i].iter().map(|(s, _)| s.name.as_str());

@@ -113,12 +113,12 @@ impl MiscData {
             self.ui_script_listens.as_deref(),
             |w, v| w.strings("ui script listens", v),
         )?;
-        w.optional_plain(
+        w.optional(
             world_version >= Self::GAME_COUNTER_WORLD_VERSION,
             "game_counter",
             self.game_counter,
             |w, counter| {
-                w.u8(counter.is_some().into());
+                w.bool(counter.is_some());
                 if let Some(counter) = counter {
                     w.f32(counter.start_time);
                     w.f32(counter.duration);

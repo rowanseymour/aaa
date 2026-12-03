@@ -205,7 +205,7 @@ impl Organization {
             }
         }
         for p in &self.positions {
-            w.optional_plain(
+            w.optional(
                 (2..=6).contains(&v),
                 "position's old value",
                 p.old,
@@ -223,22 +223,23 @@ impl Organization {
         w.i32(self.leader);
         w.f32(self.morale);
         w.i32(self.formation);
-        w.optional_plain(
+        w.optional(
             v >= 3,
             "desired formation",
             self.desired_formation,
             Writer::i32,
         )?;
-        w.optional_plain(v == 0, "organization's old value", self.old, |w, o| {
-            w.u32(o)
-        })?;
+        w.optional(v == 0, "organization's old value", self.old, Writer::u32)?;
         for p in &self.positions {
             w.f32s(&p.offset);
         }
         for p in &self.positions {
-            w.optional_plain(v >= 1, "position's replenishment", p.replenished, |w, r| {
-                w.f32(r)
-            })?;
+            w.optional(
+                v >= 1,
+                "position's replenishment",
+                p.replenished,
+                Writer::f32,
+            )?;
         }
         w.optional(v >= 4, "fighting", self.fighting.as_ref(), |w, f| {
             w.f32(f.efficiency);
@@ -251,11 +252,11 @@ impl Organization {
             (6, "time", self.time.map(f32::to_bits)),
         ];
         for (from, what, value) in words {
-            w.optional_plain(v >= from, what, value, Writer::u32)?;
+            w.optional(v >= from, what, value, Writer::u32)?;
         }
-        w.optional_plain(v >= 8, "position", self.position, |w, p| w.f32s(&p))?;
+        w.optional(v >= 8, "position", self.position, |w, p| w.f32s(&p))?;
         for (from, what, value) in [(9, "hq", self.hq), (10, "transport", self.transport)] {
-            w.optional_plain(v >= from, what, value, Writer::u32)?;
+            w.optional(v >= from, what, value, Writer::u32)?;
         }
         Ok(())
     }
@@ -308,10 +309,10 @@ impl ElementState {
     pub(super) fn write(&self, w: &mut Writer) -> Result<()> {
         let v = self.version;
         w.u32(v);
-        w.optional_plain(v >= 1, "element's updatable", self.updatable, |w, u| {
+        w.optional(v >= 1, "element's updatable", self.updatable, |w, u| {
             u.write(w)
         })?;
-        w.optional_plain(v <= 1, "element's old value", self.old, Writer::u8)?;
+        w.optional(v <= 1, "element's old value", self.old, Writer::u8)?;
         w.optional(
             v >= 3,
             "element's damages",

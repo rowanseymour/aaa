@@ -137,7 +137,7 @@ impl World {
             (v >= 5, "map_status", self.map_status),
             (v >= 7, "mission_state", self.mission_state),
         ] {
-            w.optional_plain(has, what, value, Writer::u32)?;
+            w.optional(has, what, value, Writer::u32)?;
         }
         Ok(w.0)
     }
@@ -452,7 +452,7 @@ impl Kingdom {
         let v = self.version;
         self.thing.write(w, ReadAs::Actor(KINGDOM))?;
         let has_updatable = world_version >= UPDATABLE_WORLD_VERSION;
-        w.optional_plain(
+        w.optional(
             has_updatable,
             "kingdom's updatable id",
             self.updatable,
@@ -471,11 +471,11 @@ impl Kingdom {
         w.pairs("resources", &self.resources, Writer::f32)?;
         w.u32(self.team);
         w.u32s("team relations", &self.team_relations)?;
-        w.u8(self.use_default_stockpile.into());
+        w.bool(self.use_default_stockpile);
         w.u32(1);
         w.u32(0);
         w.i32(self.current_recruit);
-        w.u8(self.faction.is_some().into());
+        w.bool(self.faction.is_some());
         if let Some(faction) = &self.faction {
             faction.write(w)?;
         }
@@ -492,8 +492,8 @@ impl Kingdom {
             )));
         }
         w.list("properties", &self.properties, |w, p| p.write_body(w))?;
-        w.u8(self.required.into());
-        w.u8(self.playable.into());
+        w.bool(self.required);
+        w.bool(self.playable);
         w.string(&self.ai_profile)?;
         w.string(&self.restriction_group)?;
         let independent = self.independent != 0;
@@ -523,7 +523,7 @@ impl Kingdom {
             (18, "resigned", self.resigned),
             (19, "city ratio victory", self.city_ratio_victory),
         ] {
-            w.optional_plain(v >= from, what, flag, |w, f| w.u8(f.into()))?;
+            w.optional(v >= from, what, flag, Writer::bool)?;
         }
         let bonus = self.bonus_stockpile.as_deref();
         w.optional(v >= 20, "bonus stockpile", bonus, |w, bs| {
@@ -664,7 +664,7 @@ impl SavedGroup {
         w.string(&self.name)?;
         w.string(&self.display_name)?;
         w.u32s("ids", &self.ids)?;
-        w.u8(self.grouped.into());
+        w.bool(self.grouped);
         w.u32(self.group_thing);
         Ok(())
     }
@@ -882,7 +882,7 @@ pub(super) mod tests {
         w.u32(1);
         w.u32(0);
         w.i32(-1);
-        w.u8(faction.is_some().into());
+        w.bool(faction.is_some());
         if let Some(name) = faction {
             w.string(name).unwrap();
             w.u32(0);

@@ -217,8 +217,8 @@ impl Trigger {
         w.u32(TRIGGER_VERSION);
         w.u32(self.id);
         w.u32(self.all_conditions.into());
-        w.u8(self.active.into());
-        w.u8(self.repeats.into());
+        w.bool(self.active);
+        w.bool(self.repeats);
         w.f32(self.activation_time);
         w.string(&self.name)?;
         w.string(&self.comment)?;
@@ -278,7 +278,7 @@ impl Parameter {
         w.u32(PARAMETER_VERSION);
         w.string(&self.kind)?;
         w.string(&self.source)?;
-        w.u8(self.set.into());
+        w.bool(self.set);
         match &self.value {
             Value::None => {}
             Value::Int(v) => w.u32(*v),

@@ -45,7 +45,7 @@ impl Objectives {
             w.u32(0);
             w.string(&objective.name)?;
             w.string(&objective.text)?;
-            w.u8(objective.primary.into());
+            w.bool(objective.primary);
             Ok(())
         })?;
         w.u32(self.next_number);

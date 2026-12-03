@@ -650,13 +650,13 @@ impl Sun {
             self.dimmer_fade_time,
             self.last_update_time,
         ]);
-        w.optional_plain(
+        w.optional(
             self.version >= 1,
             "sun overlays",
             self.overlays,
             |w, overlays| {
                 for o in overlays {
-                    w.u8(o.on.into());
+                    w.bool(o.on);
                     w.f32(o.start);
                     w.f32(o.duration);
                 }

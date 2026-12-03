@@ -402,12 +402,13 @@ fn record_order(components: u32) -> impl Iterator<Item = u32> {
         .filter(move |&b| has(b))
 }
 
-/// `n` items of `size` bytes, checking the count against what's left first.
-fn bytes<'a>(cur: &mut Cursor<'a>, n: u32, size: usize) -> Result<&'a [u8]> {
+/// A `u32` count, then that many items of `size` bytes.
+fn skip_items(cur: &mut Cursor, size: usize) -> Result<()> {
+    let n = cur.u32()?;
     let len = (n as usize)
         .checked_mul(size)
         .ok_or_else(|| Error::Corrupt(format!("{n} items")))?;
-    cur.bytes(len)
+    cur.bytes(len).map(drop)
 }
 
 impl Component {
@@ -491,7 +492,7 @@ impl Construction {
                 w.string(&u.template)
             },
         )?;
-        w.optional_plain(
+        w.optional(
             !new,
             "construction's old upgrade",
             self.old_upgrade,
@@ -537,15 +538,13 @@ impl Body {
     fn write(&self, w: &mut Writer) -> Result<()> {
         let v = self.version;
         w.u32(v);
-        w.optional_plain(v >= 2, "body's updatable", self.updatable, |w, u| {
+        w.optional(v >= 2, "body's updatable", self.updatable, |w, u| {
             u.write(w)
         })?;
-        w.optional_plain(v >= 1, "body's death time", self.death_time, |w, t| {
-            w.f32(t)
-        })?;
+        w.optional(v >= 1, "body's death time", self.death_time, Writer::f32)?;
         w.f32(self.health);
-        w.optional_plain(v >= 3, "body's sink time", self.sink_time, Writer::f32)?;
-        w.optional_plain(
+        w.optional(v >= 3, "body's sink time", self.sink_time, Writer::f32)?;
+        w.optional(
             v >= 4,
             "body's last damage time",
             self.last_damage_time,
@@ -592,28 +591,26 @@ impl Mover {
         w.f32s(&self.destination);
         w.f32(self.speed);
         w.f32(self.target_speed);
-        w.optional_plain(v >= 8, "mover's top speed", self.max_speed, Writer::f32)?;
-        w.optional_plain(v < 4, "mover's old value", self.old, |w, o| w.f32s(&o))?;
+        w.optional(v >= 8, "mover's top speed", self.max_speed, Writer::f32)?;
+        w.optional(v < 4, "mover's old value", self.old, |w, o| w.f32s(&o))?;
         w.u32(self.follow);
         w.f32(self.follow_distance);
         let old_flag = (1..7).contains(&v);
-        w.optional_plain(old_flag, "mover's old flag", self.old_flag, Writer::u8)?;
-        w.optional_plain(
+        w.optional(old_flag, "mover's old flag", self.old_flag, Writer::u8)?;
+        w.optional(
             v >= 2,
             "mover's instant turn",
             self.turn_instantly,
             Writer::u8,
         )?;
-        w.optional_plain(
+        w.optional(
             v >= 3,
             "mover's target facing",
             self.target_facing,
             |w, f| w.f32s(&f),
         )?;
-        w.optional_plain(v >= 3, "mover's speed scale", self.speed_scale, |w, s| {
-            w.f32(s)
-        })?;
-        w.optional_plain(
+        w.optional(v >= 3, "mover's speed scale", self.speed_scale, Writer::f32)?;
+        w.optional(
             v >= 5,
             "mover's falling",
             self.falling,
@@ -622,7 +619,7 @@ impl Mover {
                 w.f32(drag);
             },
         )?;
-        w.optional_plain(v >= 6, "mover's fall", self.fall.as_ref(), |w, fall| {
+        w.optional(v >= 6, "mover's fall", self.fall.as_ref(), |w, fall| {
             w.u8(fall.turns);
             w.f32s(&fall.direction);
             w.u8(fall.has_landing);
@@ -697,17 +694,17 @@ impl Property {
         let v = self.version;
         w.u32(v);
         w.f32(self.gained_at);
-        w.optional_plain(v >= 1, "property's source", self.source, Writer::u32)?;
+        w.optional(v >= 1, "property's source", self.source, Writer::u32)?;
         w.string(&self.id)?;
-        w.optional_plain(
+        w.optional(
             v >= 2,
             "property's duplicate flag",
             self.duplicate,
             Writer::u8,
         )?;
-        w.optional_plain(v >= 2, "property's actor", self.from_actor, Writer::u32)?;
+        w.optional(v >= 2, "property's actor", self.from_actor, Writer::u32)?;
         let extra = self.class == 1 && v >= 3;
-        w.optional_plain(extra, "property's extra value", self.extra, |w, e| {
+        w.optional(extra, "property's extra value", self.extra, |w, e| {
             w.u32(0);
             w.u32(e);
         })
@@ -743,16 +740,16 @@ impl Trailer {
 
     fn write(&self, w: &mut Writer, v: u32) -> Result<()> {
         w.i32(self.main_component);
-        w.optional_plain(v >= 2, "required object", self.required_object, Writer::u32)?;
+        w.optional(v >= 2, "required object", self.required_object, Writer::u32)?;
         let old = (3..12).contains(&v);
-        w.optional_plain(old, "old stance", self.old_stance, Writer::u32)?;
+        w.optional(old, "old stance", self.old_stance, Writer::u32)?;
         let saved_group = self.saved_group.as_ref().map(Option::as_deref);
         w.optional(v >= 4, "saved group", saved_group, |w, s| {
-            w.u8(s.is_some().into());
+            w.bool(s.is_some());
             s.map_or(Ok(()), |s| w.string(s))
         })?;
-        w.optional_plain(v >= 5, "group", self.group, |w, g| {
-            w.u8(g.is_some().into());
+        w.optional(v >= 5, "group", self.group, |w, g| {
+            w.bool(g.is_some());
             g.into_iter().for_each(|g| w.u32(g));
         })?;
         w.optional(
@@ -761,10 +758,10 @@ impl Trailer {
             self.map_string.as_deref(),
             Writer::string,
         )?;
-        w.optional_plain(v >= 8, "towing", self.towing, |w, t| {
+        w.optional(v >= 8, "towing", self.towing, |w, t| {
             t.iter().for_each(|&id| w.u32(id));
         })?;
-        w.optional_plain(v >= 10, "number", self.number, Writer::u32)?;
+        w.optional(v >= 10, "number", self.number, Writer::u32)?;
         w.optional(v >= 11, "trailer lists", self.lists.as_ref(), |w, lists| {
             for l in &lists.lists {
                 w.u32s("trailer list", l)?;
@@ -774,7 +771,7 @@ impl Trailer {
                 Ok(())
             })
         })?;
-        w.optional_plain(v >= 13, "num deploying", self.num_deploying, Writer::u32)
+        w.optional(v >= 13, "num deploying", self.num_deploying, Writer::u32)
     }
 }
 
@@ -852,7 +849,7 @@ fn framed_updatable(bit: u32, data: &[u8]) -> Option<Updatable> {
 }
 
 fn skip_strings(cur: &mut Cursor) -> Result<()> {
-    (0..cur.u32()?).try_for_each(|_| cur.string().map(drop))
+    cur.strings().map(drop)
 }
 
 /// A layout id, then the layout's own state.
@@ -915,7 +912,7 @@ fn skip_performer(cur: &mut Cursor) -> Result<()> {
         cur.u32()?;
     }
     if v >= 5 {
-        (0..cur.u32()?).try_for_each(|_| skip_ability(cur))?;
+        cur.list(skip_ability)?;
     }
     if v >= 7 {
         cur.u8()?;
@@ -933,8 +930,7 @@ fn skip_denizen(cur: &mut Cursor) -> Result<()> {
         cur.u8()?;
     }
     if v >= 3 {
-        let n = cur.u32()?;
-        bytes(cur, n, 8)?;
+        skip_items(cur, 8)?;
         if v >= 4 {
             cur.u32()?;
         }
@@ -1030,11 +1026,10 @@ fn skip_defender(cur: &mut Cursor) -> Result<()> {
     Updatable::parse(cur)?;
     let v = cur.version("defender", 0..=2)?;
     if v >= 1 {
-        (0..cur.u32()?).try_for_each(|_| skip_ability(cur))?;
+        cur.list(skip_ability)?;
     }
     if v >= 2 {
-        let n = cur.u32()?;
-        bytes(cur, n, 8)?;
+        skip_items(cur, 8)?;
     }
     Ok(())
 }
@@ -1094,7 +1089,7 @@ fn skip_mind_base(cur: &mut Cursor) -> Result<()> {
     Updatable::parse(cur)?;
     let v = cur.version("mind", 0..=3)?;
     cur.bytes(8)?;
-    (0..cur.u32()?).try_for_each(|_| skip_command(cur))?;
+    cur.list(skip_command)?;
     if v >= 1 {
         cur.u32()?;
         // The names of its mind states.
@@ -1131,8 +1126,7 @@ fn skip_command(cur: &mut Cursor) -> Result<()> {
 
 fn skip_path(cur: &mut Cursor) -> Result<()> {
     cur.expect("path version", 0)?;
-    let n = cur.u32()?;
-    bytes(cur, n, 36)?;
+    skip_items(cur, 36)?;
     cur.u32().map(drop)
 }
 
@@ -1253,8 +1247,7 @@ fn skip_organization_mind(cur: &mut Cursor) -> Result<()> {
         cur.u8()?;
     }
     cur.bytes(45)?;
-    let n = cur.u32()?;
-    bytes(cur, n, 8)?;
+    skip_items(cur, 8)?;
     if v >= 18 {
         cur.u32()?;
     }
