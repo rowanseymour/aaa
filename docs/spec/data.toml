@@ -208,6 +208,16 @@ id = "spaced-value-is-text"
 tags = ["code"]
 text = '''An unquoted value with a space or tab inside it is plain text, never a number or true/false, unless it's a list of numbers (`1, 2, 3`). So `200 }` isn't the number 200. On a line that names the field's type (`float health = 200 }`), such a value is a load error for every type but `string`.'''
 
+[[topic.rule]]
+id = "text-where-number-expected"
+tags = ["code"]
+text = '''A field the game reads as a number (whole or with a fraction), true/false or a list of numbers, whose value is text, gets no value from it: not the number the text starts with, and not 0. It's a load error that refuses the block ([refused-block-keeps-id](#refused-block-keeps-id)), so `health = 200 }` refuses its block and skips the rest of its file.'''
+
+[[topic.rule]]
+id = "text-into-template-number"
+tags = ["guess"]
+text = '''When the block's template already gave the field a number with a fraction or true/false, the text is refused as the file is read instead, which [rejects the whole file](#rejected-file-defines-nothing).'''
+
 [[topic]]
 title = "Values"
 
@@ -357,11 +367,6 @@ asked = 2026-11-25
 q = '''What does a leading `@` on a quoted value do (the tables' own `name = "@Localization/strings_data_AA.tgi"`)? Is a quoted value without `#` always shown as written?'''
 by = "analysis"
 asked = 2026-11-08
-
-[[open]]
-q = '''What does a field the game expects to be a number hold when its value is text with a space in it, such as `health = 200 }`: 200, 0, or is it a load error?'''
-by = "analysis"
-asked = 2026-12-03
 
 [[open]]
 q = '''Which text is the placeholder for a missing key?'''
