@@ -1092,10 +1092,7 @@ impl World {
                     self.units[u].with = Some(false);
                     return;
                 }
-                let [dx, dy] = [
-                    unit.position[0] - leader.position[0],
-                    unit.position[1] - leader.position[1],
-                ];
+                let [dx, dy] = displacement(leader.position, unit.position);
                 points.iter().map(|p| [p[0] + dx, p[1] + dy]).collect()
             }
             false => {
@@ -1548,8 +1545,9 @@ impl World {
         let ahead = match left == leads {
             true => {
                 let place = tgmap::from_local(leader.position, along, local);
-                let [hx, hy] = unit.course.leg.map_or(along, |l| l.heading);
-                let mut d = (place[0] - unit.position[0]) * hx + (place[1] - unit.position[1]) * hy;
+                let way = unit.course.leg.map_or(along, |l| l.heading);
+                let [hx, hy] = way;
+                let mut d = dot(displacement(unit.position, place), way);
                 // Round a corner, the outer file has further to go.
                 if let (Some(&next), Some(&after)) = (
                     unit.course.path.last(),
@@ -1874,7 +1872,7 @@ impl World {
         let back = displacement(next, at);
         // How far to the leg's left it is, and short of its end.
         let aside = hx * back[1] - hy * back[0];
-        let short = -(hx * back[0] + hy * back[1]);
+        let short = -dot(leg.heading, back);
         if aside.abs() < OFF_LINE {
             return;
         }
