@@ -285,13 +285,13 @@ text = '''Whole numbers ignore a `%`.'''
 
 [[topic]]
 title = "Field order of things"
-intro = '''The order in which `Thing`, `Unit` and `Projectile` blocks of the categories below have their fields read, which decides what a [refused block keeps](#refused-block-keeps-id). The visual effect categories, `CUTSCENE`, `CAMERA` and `DYNAMIC_DOODAD` aren't covered.'''
+intro = '''The order in which `Thing`, `Unit`, `Projectile` and `VFX` blocks of the categories below have their fields read, which decides what a [refused block keeps](#refused-block-keeps-id). `CUTSCENE`, `CAMERA` and `DYNAMIC_DOODAD` aren't covered.'''
 
 [[topic.rule]]
 id = "thing-field-sets"
 tags = ["code"]
 text = '''
-After `ids` and `category`, a thing's block is read in up to three parts, in this order, by its category:
+After `ids` and `category`, a thing's block is read in up to three parts, in this order, by its category (the visual effect categories are [read differently](#visual-effect-field-order)):
 - the base part alone: `THING`, `TEAM`;
 - the base and object parts: `OBJECT`, `PORTRAIT`, `AREA`, `METAGAME_TERRITORY`, `RANDOM_OBJECT`;
 - the base, object and actor parts: `ACTOR`, `UNIT`, `BUILDING`, `SETTLEMENT`, `PROJECTILE`, `ORGANIZATION`, `KINGDOM`, `START_LOC`, `WALL`, `PLACEHOLDER`, `MARKER`, `SPECIAL`, `GROUP`, `STRUCTURE`, `TRAILER`, `METAGAME_ACTOR`, `RANDOM_ACTOR`.
@@ -386,6 +386,27 @@ Each `[Modifier]` of a property reads `type` first, then by type:
 - `RESOURCE_PRODUCTION`: `[Production]`, one amount for each resource in the order the resources are defined.
 
 The checks across a modifier's fields (an `ADD` of 0, a `MULTIPLY` out of range, `repair` on an attribute that isn't ability healing) come after its fields are read.
+'''
+
+[[topic.rule]]
+id = "visual-effect-field-order"
+tags = ["code"]
+text = '''
+A block of a visual effect category reads, after `ids` and `category`, the [base part](#thing-field-order) (`name`, `[Flags]`), then the fields every visual effect has: `permanent`, `duration`, `critical`, `attached_scale`, `never_discard_temporary`, `flash_period`, `floating_ui_vfx`, `cutscene`, `nightonly`, `constant_screen_size`, `show_in_cutscene`, `force_real_time`. A `model` in a block of a category other than `VFXMODEL`, `VFXSTATUSBAR` or `VFXARROW`, or a `texture` outside `VFXPROJECTEDTEXTURE`, refuses the block here. Then by category, where "the model" is `model`, each `[TextureSearchPath]`'s `path`, `gyroscope`:
+- `VFXMODEL`: the model;
+- `VFXLIGHT`: `intensity`, `ambient`, `diffuse`, `specular`, `constant_attenuation`, `linear_attenuation`, `quadratic_attenuation`, `visual_radius`;
+- `VFXMATERIALMODIFIER`: `component`, then for `alpha` the field `alpha`; for `tint` `color`, `priority`, `enhance_duration`, `fade_duration`, `repeating`, `lirp`, `tint_max`; for `emit` `color`, `priority`;
+- `VFXCONSTRUCTIONRAISEMODIFIER`: `apply_shaking`, `shaking_frequency`, `shaking_strength`, `shaking_falloff`, `apply_swaying`, `swaying_strength`, `swaying_maxangle`, `swaying_falloff`;
+- `VFXPROJECTEDTEXTURE`: `texture`, `decal_fade_time`, `oval_shape`, `texture_size`, `attached_shape`, `random_orientation`, `additive`, `rotate_degrees_per_sec`, `color`, `respect_lighting`, `decal_type`;
+- `VFXTEXT`: `color`, `text`, `rise_to_height`, `font_IDS`; `VFXOBJECTNAME` the same, then `format`;
+- `VFXSTATUSBAR`: the model, `display_value`;
+- `VFXTRACER`: `color`, `speed`, `length`, `spread`, `match_orientation`;
+- `VFXARROW`: the model, `move_duration`, `required_update_duration`, `arrow_start`, `arrow_end`, `repeating`, `arrow_type`, `arc_height`, `arrow_middle`, then the extrusion;
+- `VFXEXTRUSION`: the extrusion;
+- `VFXLIGHTNING`: `bolts_to_throw`, `voltage_to_meters`, `[MainBolt]`, each `[OptionalBolt]`, each bolt reading `segment_count_per_m`, `lifetime_s`, `split_pcg`, `split_length`, `split_voltage_pcg`, `voltage`, `jitter_amount`, `fadeout_s`, `width_to_length_ratio`, `delta_sigma`, `source_bone`, `texture`;
+- `VFXWIREFRAMEMODIFIER`, `VFXCONSTRUCTIONMODIFIER`, `VFXNATIONBANNER`: nothing more.
+
+The extrusion is the `[Extrusion]` section: `start_delay`, `segment_lifetime`, `segment_fadetime`, `two_sided`, each `[ExtrusionPoint]`'s `extrusion_root`, `node_color` and `node_alpha`, then each `[Connectivity]`'s `point_a` and `point_b`.
 '''
 
 [[topic]]
@@ -501,7 +522,7 @@ tags = ["guess"]
 text = '''The three characters `\`, `&` and `.` are game settings, not fixed; these are the stock ones, as the shipped data uses them.'''
 
 [[open]]
-q = '''In what order do the other kinds of definition (visual effects, cutscenes, cameras, dynamic doodads, and the kinds that aren't things) read their fields? It decides which fields a refused block keeps.'''
+q = '''In what order do the other kinds of definition (cutscenes, cameras, dynamic doodads, and the kinds that aren't things) read their fields? It decides which fields a refused block keeps.'''
 by = "analysis"
 asked = 2026-12-03
 
