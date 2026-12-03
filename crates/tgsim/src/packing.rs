@@ -399,7 +399,7 @@ mod tests {
         let r = placed_truck(&mut w, |_| {});
         let at = crate::scripted::Aim::At([28.0, 20.0]);
         let truck = crate::targets::Thing::Organization(r);
-        assert!(w.order_by_trigger(truck, "unpack", at));
+        assert!(w.order_by_trigger(truck, crate::scripted::ScriptCommand::Unpack, at));
         assert!(w.underway(r));
         run(&mut w, 10.0);
         assert!(w.notices.contains(&cannot(r)));
