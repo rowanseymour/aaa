@@ -1063,10 +1063,7 @@ impl World {
                     Effect::TeamCommandFlareOnPosition => {
                         crate::FlareAim::Place(crate::making::location(p.get(2))?)
                     }
-                    _ => crate::FlareAim::Thing(match self.thing(p.get(2))? {
-                        Thing::Building(b) => Piece::Building(b),
-                        t => Piece::Organization(self.regiment_of(t)?),
-                    }),
+                    _ => crate::FlareAim::Thing(self.piece_of(self.thing(p.get(2))?)?),
                 };
                 let seconds = self.number(p.get(3))?;
                 self.flare_by_trigger(k, &template, aimed, seconds)

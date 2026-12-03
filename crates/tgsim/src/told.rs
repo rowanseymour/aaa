@@ -210,7 +210,7 @@ impl World {
                 continue;
             }
             let range = self.told_range(s, w);
-            let weapon = self.weapon_of(s, w);
+            let weapon = &self.weapons(s)[w];
             let Some(aimed) = self.shot_at(s, weapon, range, t, told.at) else {
                 if let Target::Unit(u) = s {
                     let weapon = weapon.clone();
@@ -255,20 +255,7 @@ impl World {
     fn told_range(&self, s: Target, w: usize) -> f32 {
         match s {
             Target::Unit(u) => self.ranges(u)[w],
-            Target::Building(_) => self.weapon_of(s, w).range,
-        }
-    }
-
-    fn weapon_of(&self, s: Target, w: usize) -> &tgdata::Weapon {
-        match s {
-            Target::Unit(u) => {
-                &self.units[u]
-                    .fighter
-                    .as_ref()
-                    .expect("told units fight")
-                    .weapons[w]
-            }
-            Target::Building(b) => &self.buildings[b].fighter.weapons[w],
+            Target::Building(_) => self.weapons(s)[w].range,
         }
     }
 }

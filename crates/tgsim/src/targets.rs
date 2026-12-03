@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use tgdata::{Id, Targets};
 
-use crate::{Relation, Target, World};
+use crate::{Piece, Relation, Target, World};
 
 /// The types the game makes itself, in its own order, before the data's.
 const MADE: [&str; 16] = [
@@ -299,6 +299,15 @@ impl World {
             Thing::Building(b) => (0..self.organizations.len())
                 .find(|&r| self.organizations[r].unpacked_into == Some(b)),
             Thing::Prop(_) => None,
+        }
+    }
+
+    /// What an order on `t` is given on: the building itself, else the
+    /// regiment it is or is one of.
+    pub(crate) fn piece_of(&self, t: Thing) -> Option<Piece> {
+        match t {
+            Thing::Building(b) => Some(Piece::Building(b)),
+            _ => self.regiment_of(t).map(Piece::Organization),
         }
     }
 

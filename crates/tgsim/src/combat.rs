@@ -829,9 +829,22 @@ impl World {
             Target::Building(b) => self.buildings[b].position,
         };
         let gap = self.gap_to_spot(s, at);
-        let outside = gap.is_some_and(|g| g > range || weapon.too_near(g));
-        let fires = weapon.aims_at_ground() && !outside && self.in_arc_at(s, weapon, at);
+        let fires = !gap.is_some_and(|g| g > range) && self.could_aim_at_spot(s, weapon, at, gap);
         fires.then_some(Aimed::Ground(at))
+    }
+
+    /// Whether `s` could aim `weapon` at the ground at `at`, `gap` away,
+    /// leaving its range aside.
+    pub(crate) fn could_aim_at_spot(
+        &self,
+        s: Target,
+        weapon: &Weapon,
+        at: [f32; 2],
+        gap: Option<f32>,
+    ) -> bool {
+        weapon.aims_at_ground()
+            && !gap.is_some_and(|g| weapon.too_near(g))
+            && self.in_arc_at(s, weapon, at)
     }
 
     /// Where the unit at `u`'s shot with `weapon`, reaching `range`, at
@@ -859,11 +872,7 @@ impl World {
         let beyond = gap.is_some_and(|g| g > range);
         let fires = match standing {
             true => self.bears_on_regiment(u, weapon, e),
-            false => {
-                weapon.aims_at_ground()
-                    && !gap.is_some_and(|g| weapon.too_near(g))
-                    && self.in_arc_at(s, weapon, at)
-            }
+            false => self.could_aim_at_spot(s, weapon, at, gap),
         };
         (fires && !beyond).then_some(Aimed::Ground(at))
     }

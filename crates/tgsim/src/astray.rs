@@ -180,8 +180,7 @@ impl World {
     /// Sends the unit at `u` to its place in its regiment's formation.
     fn send_to_place(&mut self, u: usize) {
         let r = self.units[u].organization;
-        let place = self.formation_places(r).into_iter().find(|&(v, _)| v == u);
-        if let Some((_, place)) = place {
+        if let Some(place) = self.formation_place(r, u) {
             let facing = self.organizations[r].facing;
             let exact = false;
             self.take_place(u, place, facing, exact);
@@ -273,8 +272,7 @@ impl World {
             unit.with = None;
             return;
         }
-        let place = self.formation_places(r).into_iter().find(|&(v, _)| v == u);
-        let Some((_, place)) = place else {
+        let Some(place) = self.formation_place(r, u) else {
             self.units[u].halt();
             return;
         };

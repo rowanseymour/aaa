@@ -309,11 +309,6 @@ impl World {
         command: ScriptCommand,
         aim: Aim,
     ) -> Option<Command> {
-        let piece = |t: Thing| match t {
-            Thing::Building(b) => Some(Piece::Building(b)),
-            Thing::Prop(_) => None,
-            _ => self.regiment_of(t).map(Piece::Organization),
-        };
         Some(match (command, aim) {
             (ScriptCommand::Move, Aim::At(to)) => Command::Move {
                 organization,
@@ -322,13 +317,13 @@ impl World {
             },
             (ScriptCommand::Move, Aim::On(t)) => Command::MoveOnto {
                 organization,
-                piece: piece(t)?,
+                piece: self.piece_of(t)?,
             },
             (ScriptCommand::Kill, Aim::At(to)) => Command::Attack { organization, to },
             // As a player's Attack on it: after an enemy, and onto anything
             // else.
             (ScriptCommand::Kill, Aim::On(t)) => {
-                let piece = piece(t)?;
+                let piece = self.piece_of(t)?;
                 // A unit is the target itself, not its regiment.
                 let unit = match t {
                     Thing::Unit(u) => Some(u),
@@ -354,7 +349,7 @@ impl World {
             },
             (ScriptCommand::Guard, Aim::On(t)) => Command::GuardPiece {
                 organization,
-                piece: piece(t)?,
+                piece: self.piece_of(t)?,
             },
             (ScriptCommand::Bombard, Aim::At(at)) => Command::Bombard {
                 organization,
@@ -362,7 +357,7 @@ impl World {
             },
             (ScriptCommand::Bombard, Aim::On(t)) => Command::Bombard {
                 organization,
-                target: Shelled::Thing(piece(t)?),
+                target: Shelled::Thing(self.piece_of(t)?),
             },
             (ScriptCommand::Unpack, Aim::At(at)) => Command::Unpack {
                 organization,

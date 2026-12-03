@@ -128,10 +128,8 @@ impl World {
         match aimed {
             Aimed::Thing(t) => self.fighter(t).is_some() && self.bears_on(u, weapon, t),
             Aimed::Ground(at) => {
-                let gap = self.gap_to_spot(Target::Unit(u), at);
-                weapon.aims_at_ground()
-                    && !gap.is_some_and(|g| weapon.too_near(g))
-                    && self.in_arc_at(Target::Unit(u), weapon, at)
+                let s = Target::Unit(u);
+                self.could_aim_at_spot(s, weapon, at, self.gap_to_spot(s, at))
             }
         }
     }

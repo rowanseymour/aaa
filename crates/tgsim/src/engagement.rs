@@ -377,10 +377,10 @@ impl World {
                     self.units[u].closing = None;
                     continue;
                 }
-                let place = self.formation_places(r).into_iter().find(|&(v, _)| v == u);
+                let place = self.formation_place(r, u);
                 let facing = self.regiment_facing(r);
                 match place {
-                    Some((_, place)) => self.take_place(u, place, facing, false),
+                    Some(place) => self.take_place(u, place, facing, false),
                     None => self.units[u].closing = None,
                 }
                 continue;
