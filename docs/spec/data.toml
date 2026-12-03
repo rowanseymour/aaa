@@ -215,8 +215,8 @@ text = '''A field the game reads as a number (whole or with a fraction), true/fa
 
 [[topic.rule]]
 id = "text-into-template-number"
-tags = ["guess"]
-text = '''When the block's template already gave the field a number with a fraction or true/false, the text is refused as the file is read instead, which [rejects the whole file](#rejected-file-defines-nothing).'''
+tags = ["code"]
+text = '''In a block that uses a template, a field the template holds expects the kind of value the template gave it. When that's a number with a fraction or true/false, text is refused as the file is read, which [rejects the whole file](#rejected-file-defines-nothing). A whole number there takes the text and fails later, refusing the block as [above](#text-where-number-expected).'''
 
 [[topic]]
 title = "Values"
