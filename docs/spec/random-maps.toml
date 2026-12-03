@@ -171,12 +171,33 @@ text = '''A setup's `[Kingdom]` entries are the random map's sides and its `[Tea
 [[topic.rule]]
 id = "setup-side-fields"
 tags = ["code", "data"]
-text = '''A side's `nation`, `faction`, `color` and `team` fix that choice when set; left `null` the lobby offers it, and one still unset at launch is drawn (Random numbers). A `required` side must have a colour. `[Relation]` entries set how it stands toward the named sides. `[Stockpile]` replaces its starting money, each `[Technology]` is a starting technology, and each `[Hero]` names a hero it starts with, `null` meaning one drawn at random; heroes must be actors and technologies technologies, neither repeated.'''
+text = '''A side's `nation`, `faction`, `color` and `team` fix that choice when set; left `null` the lobby offers it, and one still unset at launch is drawn (Random numbers). A `required` side must have a colour. `[Relation]` entries set how it and the named sides stand toward each other ([below](#relation-targets)). `[Stockpile]` replaces its starting money, each `[Technology]` is a starting technology, and each `[Hero]` names a hero it starts with, `null` meaning one drawn at random; heroes must be actors and technologies technologies, neither repeated.'''
+
+[[topic.rule]]
+id = "relation-targets"
+tags = ["code"]
+text = '''A `[Relation]`'s `kingdom_ids` names other sides of the same setup by their `IDS`, never teams, and is settled when the setup loads. A value with a `*` is a prefix: everything before the first `*` (anything after it is ignored) must equal the start of a side's `IDS`, case sensitive, and it names every such side but the one that holds the entry. Without a `*` the value is one side's whole `IDS`, case sensitive. There are no lists: a comma is just part of the name. A value that names no side, or only the side itself, is a data error and the setup doesn't load. So AA's `side*` names all ten other sides: `side01` to `side08`, `side_herd`, `side_indie` and `side_enemy`.'''
+
+[[topic.rule]]
+id = "relation-applied"
+tags = ["code"]
+text = '''
+The relations are set at the start of each placement try, before the start locations, so lobby teams are already joined. For each `[Relation]` entry, and each side it names that is in the match (a side that left at launch is skipped), the `relation` is set both ways between the two, each standing in for itself or, if it's in a team, for its team ([players](players.toml#how-a-stands-to-b)):
+- the named side is in a team: the entry's side and that team stand so towards each other;
+- the named side has no team but the entry's side has: the named side and that team;
+- neither has a team: the two sides.
+When both are in teams nothing is set, so an entry between two sides that both have teams does nothing.
+'''
+
+[[topic.rule]]
+id = "relation-order"
+tags = ["code", "data"]
+text = '''Entries are applied side by side in the setup's side order ([draws-side-order](#draws-side-order)), each side's entries in the order written, and a later one overwrites an earlier one for the same pair, both ways. In AA the herds and then the independents make themselves `NEUTRAL` with every side, each other included, and then the enemy makes itself `ENEMY` with every side, overwriting the herds' and independents' `NEUTRAL` towards it. Nothing else a random map does sets relations: what no entry sets stays as on any map, every side an [enemy](players.toml#enemy-by-default) and [teammates allies](players.toml#lobby-teams). So in AA the players are enemies of each other unless teamed, neutral with herds and independents, and enemies of the enemy.'''
 
 [[topic.rule]]
 id = "aa-sides"
 tags = ["data"]
-text = '''AA's custom-game setups have eight playable sides, Side 1–8, coloured blue, red, green, black, cyan, brown, yellow and pink, with no nation or general fixed, four teams, and three independent sides with no colour: herds and independents (neutral to the players) and an enemy (hostile). Their only world rule is the difficulty level, `MEDIUM`, hidden. They give no heroes.'''
+text = '''AA's custom-game setups have eight playable sides, Side 1–8, coloured blue, red, green, black, cyan, brown, yellow and pink, with no nation or general fixed, four teams, and three independent sides with no colour: herds, independents and an enemy ([relations](#relation-order)). Their only world rule is the difficulty level, `MEDIUM`, hidden. They give no heroes.'''
 
 [[topic]]
 title = "The Random Map dialog"
@@ -590,6 +611,11 @@ tags = ["code", "data"]
 text = '''A start location is a `start_loc` thing owned by its side, standing on the ground at its spot, facing (0, −1). Unlike a map's own, a random map's start location is movable: whenever a thing with `starting_location_priority` above 0 is created for any side during generation (AA's `placeholder_corpsunpacked`, 1000), every side's movable start location moves to where [match start](match-start.toml#missing-start-location) would put it, if that's elsewhere. A side that has no settlement and no thing of its own to go to keeps its start location where it is (the map's centre is only for a side with no start location at all). So in AA each side's start location ends up on its corps HQ, and stays where balancing put it until then.'''
 
 [[topic.rule]]
+id = "start-in-play"
+tags = ["code"]
+text = '''Once generation is over nothing moves a start location again: in play it is an ordinary one ([match start](match-start.toml)), giving the camera's first view and, in AA, the side's building limit.'''
+
+[[topic.rule]]
 id = "start-explicit"
 tags = ["code"]
 text = '''With `balanced_kingdoms = false` each side's start location is its `[Kingdom]` entry's `starting_pos` scaled from the reference map to the real one: x = `starting_pos.x` / `reference_size` × map width, y = `starting_pos.y` / `reference_size` × map height (metres). Nothing is checked, and no random numbers are drawn; the default `0,0` is the map's corner.'''
@@ -735,10 +761,15 @@ text = '''Before an object is created at its spot, if something under its full [
 [[topic.rule]]
 id = "required-created"
 tags = ["code"]
-text = '''The object is created on the ground at its spot with its facing, owned by its group's side, and is given the group's `properties`.'''
+text = '''The object is created on the ground at its spot with its facing, as the kind of thing its template is ([below](#placed-thing-kind)), and is given the group's `properties`.'''
 
 [[topic]]
 title = "Object and scenery groups"
+
+[[topic.rule]]
+id = "placed-thing-kind"
+tags = ["code", "data"]
+text = '''Every thing generation places, from any group, the scattered scenery or the shore's effects, becomes whatever kind of thing its template is, just as when a map holds it: a `DYNAMIC_DOODAD` template becomes scenery that stirs or topples ([scenery](scenery.toml)), a plain doodad plain scenery, an actor an actor. Only an actor can belong to a side: it belongs to its group's side when its template is `ownable`, and to nobody otherwise, whatever the group's side. Anything that isn't an actor belongs to nobody. An actor group with no side may not list an `ownable` object (a data error).'''
 
 [[topic.rule]]
 id = "group-per-major-side"
@@ -820,3 +851,26 @@ text = '''Scattering never looks at what is already on a tile, so scenery can la
 id = "random-map-heroes-link"
 tags = ["code"]
 text = '''Heroes are handed out last ([companies](companies.toml#random-map-heroes)); in AA none are.'''
+
+[[topic]]
+title = "Finishing the map"
+
+[[topic.rule]]
+id = "beautify"
+tags = ["code", "data"]
+text = '''"Beautify" changes only how the water's edge looks: no tile's terrain, no height, no water body, nothing anyone can cross or not, and no group object changes. Every shore effect already on the map is removed, the shoreline is traced afresh, and each water terrain with a `water_doodad_IDS` gets its effect placed along its shores (AA's oceans and shallows `waves`, its rivers `temperate_lake_ripples` or a riverside effect), offset by `water_doodad_offset_perpendicular` and spaced by `water_doodad_offset_parallel` (0.25 m and 2 m in AA). The effects block nothing and belong to nobody.'''
+
+[[topic.rule]]
+id = "beautify-draws"
+tags = ["code", "data"]
+text = '''Each shore effect is [created](#scenery-created) like any other object, drawing as its template says, and is then turned to its place on the shore whatever direction it drew. AA's all have `aspects_as_variations`, so each draws for its aspect; `temperate_lake_ripples` also has `random_orientation` and draws a direction first. How many there are, and in which order, therefore moves every draw after them, the scattered scenery's included.'''
+
+[[topic.rule]]
+id = "verify-step"
+tags = ["code"]
+text = '''"Verifying Map" makes the map ready for play exactly as a map loaded from a file is made ready ([match start](match-start.toml#missing-start-location): a side still without a start location gets one), then checks it as the editor does before saving. The checks (no main island, a side with no start location, a thing that fails its placement check) only write warnings: nothing is removed, moved or repainted, no random number is drawn, and generation succeeds whatever they find.'''
+
+[[open]]
+q = '''Where exactly the shore effects go: how the shoreline is traced, where along it each effect is put and in which order. Needed to reproduce the draws after "Beautify" exactly.'''
+by = "analysis"
+asked = 2026-12-02
