@@ -40,7 +40,7 @@ impl World {
         world.clearable = map.clearable.clone();
         world.holdings = holdings(
             map.roles()
-                .map(|(t, role)| (role, tgmap::owner(t), t.template.as_str())),
+                .map(|(t, role)| (role, tgmap::owner(t), t.head.template.as_str())),
         );
         world.settlements = map.settlements.clone();
         world.badges = (map.things.iter())
@@ -51,7 +51,7 @@ impl World {
                     badge: Some(badge),
                     nation: None,
                 };
-                Some((t.id, stored))
+                Some((t.head.id, stored))
             })
             .collect();
         world.triggers = crate::Triggers::new(map.triggers.as_ref());

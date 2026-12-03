@@ -56,7 +56,7 @@ pub fn pose(
 /// The archive path of the one of its view's models a thing is drawn with:
 /// things with no variation set pick one by id, so neighbours differ.
 fn variation<'v>(thing: &Thing, view: &'v View) -> Option<&'v str> {
-    let pick = usize::try_from(thing.variation).unwrap_or(thing.id as usize);
+    let pick = usize::try_from(thing.placement.variation).unwrap_or(thing.head.id as usize);
     let models = &view.models;
     (!models.is_empty()).then(|| models[pick % models.len()].as_str())
 }
@@ -70,12 +70,12 @@ pub(crate) fn root(name: impl Into<String>, transform: Transform) -> impl Bundle
 fn placed(thing: &Thing, view: &View) -> Transform {
     // Models face their -y axis, which turns to the object's facing:
     // roads run along it and waves roll back against it to shore.
-    let [fx, fy, _] = thing.facing;
+    let [fx, fy, _] = thing.head.facing;
     // Maps store each object's height as the game places it: on the
     // ground, the seabed or the waterline.
-    Transform::from_translation(in_world(thing.position))
+    Transform::from_translation(in_world(thing.head.position))
         .with_rotation(facing_turn([fx, fy]))
-        .with_scale(Vec3::splat(view.scale * thing.scale))
+        .with_scale(Vec3::splat(view.scale * thing.placement.scale))
 }
 
 /// Draws one of a model's meshes in `material` instead of what it was
@@ -726,7 +726,7 @@ impl Models {
     /// The archive path of the model `thing` is drawn with, or with
     /// `packing` its packing model, unpacking if that's true.
     pub fn model_path(&self, thing: &Thing, packing: Option<bool>) -> Option<&str> {
-        let view = self.view(&thing.template)?;
+        let view = self.view(&thing.head.template)?;
         match packing {
             Some(true) => view.unpacking.as_deref(),
             Some(false) => view.packing.as_deref(),
@@ -744,13 +744,13 @@ impl Models {
     /// its model for a `building`, else the diagonal of its ground size or,
     /// where the data sets none, the top of its model.
     pub fn remains_depth(&mut self, thing: &Thing, building: bool) -> f32 {
-        let Some(view) = self.view(&thing.template) else {
+        let Some(view) = self.view(&thing.head.template) else {
             return 0.0;
         };
         if let Some([across, along]) = view.ground_size.filter(|_| !building) {
             return across.hypot(along);
         }
-        let scale = view.scale * thing.scale;
+        let scale = view.scale * thing.placement.scale;
         let Some(path) = self.model_path(thing, None).map(str::to_string) else {
             return 0.0;
         };
@@ -857,7 +857,7 @@ impl Models {
         }
         let mut missing: HashMap<&str, usize> = HashMap::new();
         for (t, _) in rest.iter().filter(|(_, should)| *should) {
-            *missing.entry(t.template.as_str()).or_default() += 1;
+            *missing.entry(t.head.template.as_str()).or_default() += 1;
         }
         info!(
             "{drawn} objects drawn with models, {} missing, {modelless} with no model",
@@ -902,7 +902,7 @@ impl Models {
         owner: u32,
         speed: f32,
     ) -> Option<Entity> {
-        let view = self.view(&thing.template)?.clone();
+        let view = self.view(&thing.head.template)?.clone();
         let moving = moving(&view, speed);
         self.spawn_model(commands, assets, thing, Some(owner), &view, moving)
     }
@@ -916,7 +916,7 @@ impl Models {
         thing: &Thing,
         owner: Option<u32>,
     ) -> Option<Entity> {
-        let view = self.view(&thing.template)?.clone();
+        let view = self.view(&thing.head.template)?.clone();
         self.spawn_model(commands, assets, thing, owner, &view, None)
     }
 
@@ -932,7 +932,7 @@ impl Models {
         unpacking: bool,
         into: f32,
     ) -> Option<Entity> {
-        let view = self.view(&thing.template)?.clone();
+        let view = self.view(&thing.head.template)?.clone();
         let path = match unpacking {
             true => view.unpacking.clone()?,
             false => view.packing.clone()?,
@@ -941,7 +941,7 @@ impl Models {
         if !matches!(model.meshes, Meshes::Rig(_)) {
             return None;
         }
-        let test = self.screen_test(&path, view.scale * thing.scale);
+        let test = self.screen_test(&path, view.scale * thing.placement.scale);
         let root = commands
             .spawn((root(&path, placed(thing, &view)), test))
             .id();
@@ -960,7 +960,7 @@ impl Models {
         thing: &Thing,
         owner: u32,
     ) -> Option<Entity> {
-        let falling = self.view(&thing.template)?.falling_view()?;
+        let falling = self.view(&thing.head.template)?.falling_view()?;
         self.spawn_model(commands, assets, thing, Some(owner), &falling, None)
     }
 
@@ -969,10 +969,10 @@ impl Models {
     /// own model is the truck it packs into.
     fn by_members(&self, thing: &Thing, holding: &HashSet<u32>) -> bool {
         let invisible = matches!(
-            self.views.get(&Id::from(thing.template.as_str())),
+            self.views.get(&Id::from(thing.head.template.as_str())),
             Some(None)
         );
-        invisible || holding.contains(&thing.id)
+        invisible || holding.contains(&thing.head.id)
     }
 
     /// Spawns one object, or, for an organization drawn as its members, the
@@ -998,7 +998,7 @@ impl Models {
                 .min()
                 .unwrap_or(Placed::NoModel);
         }
-        let Some(view) = self.view(&thing.template).cloned() else {
+        let Some(view) = self.view(&thing.head.template).cloned() else {
             return Placed::Missing;
         };
         match self.spawn_model(commands, assets, thing, owner, &view, None) {
@@ -1024,19 +1024,19 @@ impl Models {
         let path = variation(thing, view)?;
         let model = self.model(assets, path, view, Plays::unit(view, moving))?;
         let paint = self.owners_paint(owner);
-        let test = self.screen_test(path, view.scale * thing.scale);
+        let test = self.screen_test(path, view.scale * thing.placement.scale);
         let mut root = commands.spawn((
-            root(thing.template.clone(), placed(thing, view)),
+            root(thing.head.template.clone(), placed(thing, view)),
             MapObject(thing.clone()),
             ModelClock::default(),
             test,
         ));
         if let Some(size) = model.selection {
-            root.insert(Footprint(size * view.scale * thing.scale));
+            root.insert(Footprint(size * view.scale * thing.placement.scale));
         }
         // Clips of its own spread over a minute by the golden ratio, so any
         // run of ids lands well apart.
-        let offset = (thing.id as f32 * 0.618_034).fract() * 60.0;
+        let offset = (thing.head.id as f32 * 0.618_034).fract() * 60.0;
         let root = root.id();
         self.spawn_meshes(commands, assets, root, model, paint, offset);
         let death = view.death.as_deref();
@@ -1068,7 +1068,7 @@ impl Models {
         match wreck.model.take() {
             Some(holder) => commands.entity(holder).despawn(),
             None => {
-                let Some(view) = self.view(&thing.template).cloned() else {
+                let Some(view) = self.view(&thing.head.template).cloned() else {
                     return;
                 };
                 let path = view.death.as_deref();

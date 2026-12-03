@@ -199,7 +199,10 @@ impl Map {
         retain(&mut things, |t| {
             let keep = body_of(bodies, t).is_some();
             if !keep {
-                warnings.push(format!("{} {}: no such template", t.id, t.template));
+                warnings.push(format!(
+                    "{} {}: no such template",
+                    t.head.id, t.head.template
+                ));
             }
             keep
         });
@@ -220,7 +223,7 @@ impl Map {
             crowded,
             warnings: unplaced,
         } = placed(&things, bodies, &pathing);
-        retain(&mut things, |t| !off_map.contains(&t.id));
+        retain(&mut things, |t| !off_map.contains(&t.head.id));
         warnings.extend(unplaced);
         let standing = without(&things, &crowded);
         let obstacles = obstacles(&standing, bodies);
@@ -385,9 +388,9 @@ fn play_as(
         let owner = owner(thing).filter(|o| !independent.contains(o));
         let nation = owner.and_then(|o| nations.get(&o));
         if let Some(t) = nation.and_then(|n| n.placeholders.get(&template_id(thing))) {
-            thing.template = t.to_string();
+            thing.head.template = t.to_string();
             if let Some(settlement) = recruits.settlements.get(t) {
-                centres.push((thing.id, settlement.clone()));
+                centres.push((thing.head.id, settlement.clone()));
             }
         }
     }
@@ -412,7 +415,7 @@ pub(crate) type Bodies = HashMap<Id, tgdata::Body>;
 
 /// The template a thing is of.
 pub(crate) fn template_id(thing: &Thing) -> Id {
-    Id::from(thing.template.as_str())
+    Id::from(thing.head.template.as_str())
 }
 
 /// The body of a thing's template, where the data has one.
@@ -433,14 +436,14 @@ impl Map {
     pub fn standing(&self) -> impl Iterator<Item = &Thing> {
         buildings::standing(&self.things)
             .map(|(t, _)| t)
-            .filter(|t| !self.crowded.contains(&t.id))
+            .filter(|t| !self.crowded.contains(&t.head.id))
     }
 
     /// The actors the map gives a name, with their ids, in its order.
     pub fn named(&self) -> impl Iterator<Item = (&str, u32)> {
         (self.things.iter())
-            .filter(|t| t.class == tgck::map::ACTOR && !t.name.is_empty())
-            .map(|t| (t.name.as_str(), t.id))
+            .filter(|t| t.head.class == tgck::map::ACTOR && !t.head.name.is_empty())
+            .map(|t| (t.head.name.as_str(), t.head.id))
     }
 
     /// Each of [`Map::things`] with what it is in a match.
@@ -506,7 +509,7 @@ impl Map {
         // A building whose own owner stays still goes with an organization
         // it stands in that leaves.
         let standing: HashSet<u32> = buildings::standing(&self.things)
-            .map(|(t, _)| t.id)
+            .map(|(t, _)| t.head.id)
             .collect();
         take_buildings(&mut self.buildings, &mut self.pathing, |b| {
             leaving.contains(&b.owner) || !standing.contains(&b.id)
@@ -543,7 +546,7 @@ fn founded(centres: &[(u32, Id)], buildings: &[Building], next: u32) -> Vec<Sett
 /// The id after the highest of `things` and their organizations' members.
 fn next_id(things: &[Thing]) -> u32 {
     let members = things.iter().flat_map(Thing::members);
-    let ids = things.iter().chain(members).map(|t| t.id);
+    let ids = things.iter().chain(members).map(|t| t.head.id);
     ids.max().map_or(1, |id| id + 1)
 }
 
@@ -562,12 +565,12 @@ fn roles<'a>(
         .collect();
     things.iter().map(move |t| {
         let held = t.members();
-        let role = match t.id {
+        let role = match t.head.id {
             id if crowded.contains(&id) => Role::Crowded,
             id if organization_ids.contains(&id) => Role::Organization,
             id if building_ids.contains(&id) => Role::Building,
             id if trailers.contains(&id) => Role::Trailer,
-            _ if held.iter().any(|m| building_ids.contains(&m.id)) => Role::HoldsBuilding,
+            _ if held.iter().any(|m| building_ids.contains(&m.head.id)) => Role::HoldsBuilding,
             _ => Role::Other,
         };
         (t, role)
@@ -614,7 +617,7 @@ fn take_buildings(
 fn snap(thing: &mut Thing, bodies: &Bodies) {
     if body_of(bodies, thing).is_some_and(|b| b.tile_locked) {
         let step = pathing::CELL_SIZE / 2.0;
-        for c in &mut thing.position[..2] {
+        for c in &mut thing.head.position[..2] {
             *c = (*c / step).round() * step;
         }
     }
@@ -633,7 +636,7 @@ fn retain(things: &mut Vec<Thing>, mut keep: impl FnMut(&Thing) -> bool) {
 /// The things, organizations' members among them, without those `gone`.
 fn without(things: &[Thing], gone: &HashSet<u32>) -> Vec<Thing> {
     let mut out = things.to_vec();
-    retain(&mut out, |t| !gone.contains(&t.id));
+    retain(&mut out, |t| !gone.contains(&t.head.id));
     out
 }
 
@@ -736,14 +739,14 @@ fn placed(things: &[Thing], bodies: &Bodies, pathing: &Pathing) -> Placed {
             true => ("off the map", &mut out.off_map),
             false => ("no room", &mut out.crowded),
         };
-        out.warnings.push(match cause.id == t.id {
-            true => format!("{} {}: {why}", t.id, t.template),
+        out.warnings.push(match cause.head.id == t.head.id {
+            true => format!("{} {}: {why}", t.head.id, t.head.template),
             false => format!(
                 "{} {}: {why} for member {} {}",
-                t.id, t.template, cause.id, cause.template
+                t.head.id, t.head.template, cause.head.id, cause.head.template
             ),
         });
-        set.extend(group.map(|m| m.id));
+        set.extend(group.map(|m| m.head.id));
     }
     out
 }
@@ -755,7 +758,7 @@ fn obstacles(things: &[Thing], bodies: &Bodies) -> Vec<(u32, Obstacle)> {
         .filter_map(|(t, _)| {
             let body = body_of(bodies, t)?;
             let shape = body.blocking.filter(|_| body.fixed)?;
-            Some((t.id, obstacle_of(t, shape, body.soft)))
+            Some((t.head.id, obstacle_of(t, shape, body.soft)))
         })
         .collect()
 }
@@ -794,7 +797,8 @@ impl Named {
     }
 
     fn has(&self, thing: &Thing) -> bool {
-        self.ids.contains(&thing.id) || (!thing.name.is_empty() && self.names.contains(&thing.name))
+        self.ids.contains(&thing.head.id)
+            || (!thing.head.name.is_empty() && self.names.contains(&thing.head.name))
     }
 }
 
@@ -802,13 +806,13 @@ impl Named {
 fn clearable(things: &[Thing], bodies: &Bodies, named: &Named) -> Vec<(u32, Obstacle)> {
     let scenery = [tgck::map::SCENERY, tgck::map::REACTIVE_SCENERY];
     buildings::standing(things)
-        .filter(|(t, _)| scenery.contains(&t.class) && !named.has(t))
+        .filter(|(t, _)| scenery.contains(&t.head.class) && !named.has(t))
         .filter_map(|(t, _)| {
             let body = body_of(bodies, t)?;
             if body.blocking.is_some() {
                 return None;
             }
-            Some((t.id, obstacle_of(t, body.shape, body.soft)))
+            Some((t.head.id, obstacle_of(t, body.shape, body.soft)))
         })
         .collect()
 }
@@ -1024,11 +1028,12 @@ mod tests {
     #[test]
     fn scenery_is_clearable_unless_it_blocks_is_an_actor_or_a_trigger_names_it() {
         use tgck::map::{Detail, Element, Parameter, Trigger};
-        let scenery = |id: u32, template: &str, name: &str| Thing {
-            class: tgck::map::SCENERY,
-            name: name.into(),
-            detail: Detail::None,
-            ..placed(id, template, 0, None, None)
+        let scenery = |id: u32, template: &str, name: &str| {
+            let mut thing = placed(id, template, 0, None, None);
+            thing.head.class = tgck::map::SCENERY;
+            thing.head.name = name.into();
+            thing.detail = Detail::None;
+            thing
         };
         let things = vec![
             scenery(1, "tree", ""),
@@ -1036,9 +1041,10 @@ mod tests {
             placed(3, "tree", 0, None, None),
             scenery(4, "tree", ""),
             scenery(5, "tree", "old_oak"),
-            Thing {
-                class: tgck::map::REACTIVE_SCENERY,
-                ..scenery(6, "tree", "")
+            {
+                let mut thing = scenery(6, "tree", "");
+                thing.head.class = tgck::map::REACTIVE_SCENERY;
+                thing
             },
         ];
         let trunk = Shape::Circle { radius: 0.2 };
@@ -1187,7 +1193,7 @@ mod tests {
         ]);
         let at = |id, template, [x, y]: [f32; 2]| {
             let mut t = placed(id, template, 0, None, None);
-            t.position = [x, y, 0.0];
+            t.head.position = [x, y, 0.0];
             t
         };
         let things = [
@@ -1259,7 +1265,7 @@ mod tests {
         ]);
         let at = |id, template, [x, y]: [f32; 2]| {
             let mut t = placed(id, template, 0, None, None);
-            t.position = [x, y, 0.0];
+            t.head.position = [x, y, 0.0];
             t
         };
         let squad = |id, member| {
@@ -1311,8 +1317,8 @@ mod tests {
         // above, on x and y.
         let at = |id, [x, y]: [f32; 2]| {
             let mut t = placed(id, "bunker", 0, None, None);
-            t.position = [x, y, 0.0];
-            t.facing = [0.70710677, 0.70710677, 0.0];
+            t.head.position = [x, y, 0.0];
+            t.head.facing = [0.70710677, 0.70710677, 0.0];
             t
         };
         let things = [at(1, [10.0, 10.0]), at(2, [30.0, 10.0])];
@@ -1336,9 +1342,9 @@ mod tests {
         let bodies = HashMap::from([(Id::from("wall"), locked)]);
         let at = |template, [x, y]: [f32; 2]| {
             let mut t = placed(1, template, 0, None, None);
-            t.position = [x, y, 3.0];
+            t.head.position = [x, y, 3.0];
             snap(&mut t, &bodies);
-            t.position
+            t.head.position
         };
         assert_eq!(at("wall", [10.4, 7.6]), [10.0, 8.0, 3.0]);
         assert_eq!(at("wall", [10.6, -0.4]), [11.0, 0.0, 3.0]);
@@ -1431,7 +1437,7 @@ mod tests {
             &HashMap::new(),
         );
         let found: Vec<(u32, Role)> = roles(&things, &organizations, &buildings, &crowded)
-            .map(|(t, role)| (t.id, role))
+            .map(|(t, role)| (t.head.id, role))
             .collect();
         assert_eq!(
             found,

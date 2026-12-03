@@ -278,12 +278,12 @@ fn print_terrain(hm: &HeightMap, terrain: &Terrain) -> Res {
 }
 
 fn print_things(things: &[Thing]) -> Res {
-    let (templates, top) = top_counts(things.iter().map(|t| t.template.as_str()), 8);
+    let (templates, top) = top_counts(things.iter().map(|t| t.head.template.as_str()), 8);
     outln!("  {} objects, {templates} templates: {top}", things.len());
     let starts: Vec<String> = things
         .iter()
-        .filter(|t| t.template == "start_loc")
-        .map(|t| format!("({:.0},{:.0})", t.position[0], t.position[1]))
+        .filter(|t| t.head.template == "start_loc")
+        .map(|t| format!("({:.0},{:.0})", t.head.position[0], t.head.position[1]))
         .collect();
     outln!("  start locations: {}", starts.join(" "));
     let kingdoms: Vec<String> = things
@@ -317,7 +317,7 @@ fn print_kingdoms<R: Read + Seek>(m: &mut Map<R>) -> Res {
         outln!(
             "  kingdom {} (id {}): {}",
             kingdom.name,
-            kingdom.thing.id,
+            kingdom.head.id,
             about.join(", ")
         );
     }

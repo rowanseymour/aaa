@@ -255,13 +255,13 @@ fn arrive(
     // Buildings and scenery, but no units: there's no sim to move them.
     let still: HashSet<u32> = (map.roles())
         .filter(|(_, role)| matches!(role, Role::Building | Role::Other))
-        .map(|(t, _)| t.id)
+        .map(|(t, _)| t.head.id)
         .collect();
     let near = |t: &Thing| {
-        let [x, y, _] = t.position;
+        let [x, y, _] = t.head.position;
         Vec2::new(x, y).distance(Vec2::from(at)) < REACH
     };
-    let which = |t: &Thing| still.contains(&t.id) && near(t);
+    let which = |t: &Thing| still.contains(&t.head.id) && near(t);
     let (assets, game) = (&mut assets, &data.0);
     let mut models =
         tgrender::spawn_objects(&mut commands, assets, game, &map, false, which, Backdrop);

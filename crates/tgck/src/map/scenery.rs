@@ -55,10 +55,8 @@ impl ReactiveScenery {
             return Err(crate::Error::Corrupt(format!("scenery parts {parts:#x}")));
         }
         let template_parts = cur.u32()?;
-        let stir = (parts & STIR != 0).then(|| part(cur)).transpose()?;
-        let topple = (parts & TOPPLE != 0)
-            .then(|| Topple::parse(cur))
-            .transpose()?;
+        let stir = cur.optional(parts & STIR != 0, part)?;
+        let topple = cur.optional(parts & TOPPLE != 0, Topple::parse)?;
         Ok(ReactiveScenery {
             template_parts,
             stir,
@@ -106,7 +104,7 @@ impl Topple {
             state_time: cur.f32()?,
             regrow_time: cur.f32()?,
             direction: cur.f32s()?,
-            growth: (version >= 1).then(|| cur.f32()).transpose()?,
+            growth: cur.optional(version >= 1, Cursor::f32)?,
         })
     }
 
@@ -117,7 +115,7 @@ impl Topple {
         w.f32(self.state_time);
         w.f32(self.regrow_time);
         w.f32s(&self.direction);
-        w.optional_plain(self.version >= 1, "topple growth", self.growth, Writer::f32)
+        w.optional(self.version >= 1, "topple growth", self.growth, Writer::f32)
     }
 }
 

@@ -62,6 +62,18 @@ impl<'a> Cursor<'a> {
     pub(crate) fn new(buf: &'a [u8]) -> Self {
         Cursor { buf, pos: 0 }
     }
+    /// Reads the whole of `data` with `read`, refusing bytes it leaves;
+    /// `what` names the data if it does.
+    pub(crate) fn whole<T>(
+        data: &'a [u8],
+        what: &str,
+        read: impl FnOnce(&mut Cursor<'a>) -> Result<T>,
+    ) -> Result<T> {
+        let mut cur = Cursor::new(data);
+        let value = read(&mut cur)?;
+        cur.finish(what)?;
+        Ok(value)
+    }
     pub(crate) fn bytes(&mut self, n: usize) -> Result<&'a [u8]> {
         let end = self.pos.checked_add(n).filter(|&e| e <= self.buf.len());
         let end =
@@ -100,13 +112,7 @@ impl<'a> Cursor<'a> {
     pub(crate) fn string(&mut self) -> Result<String> {
         let at = self.pos();
         let len = self.u16()? as usize;
-        let units: Vec<u16> = self
-            .bytes(len * 2)?
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|&c| u16::from_le_bytes(c))
-            .collect();
+        let units: Vec<u16> = utf16_units(self.bytes(len * 2)?).collect();
         String::from_utf16(&units)
             .map_err(|_| Error::Corrupt(format!("string at byte {at} isn't valid UTF-16")))
     }
@@ -132,7 +138,10 @@ impl<'a> Cursor<'a> {
     ) -> Result<Vec<Option<T>>> {
         let n = self.u32()?;
         (0..n)
-            .map(|index| self.bool(what)?.then(|| item(self, index)).transpose())
+            .map(|index| {
+                let present = self.bool(what)?;
+                self.optional(present, |cur| item(cur, index))
+            })
             .collect()
     }
     pub(crate) fn u32s(&mut self) -> Result<Vec<u32>> {
@@ -155,6 +164,15 @@ impl<'a> Cursor<'a> {
             1 => Ok(true),
             b => Err(Error::Corrupt(format!("{what} is {b}"))),
         }
+    }
+    /// Reads a value with `read` if `has`, as the version or a presence flag
+    /// decides; the inverse of [`Writer::optional`].
+    pub(crate) fn optional<T>(
+        &mut self,
+        has: bool,
+        read: impl FnOnce(&mut Cursor<'a>) -> Result<T>,
+    ) -> Result<Option<T>> {
+        has.then(|| read(self)).transpose()
     }
     /// A `u32` version, checked with [`check_version`].
     pub(crate) fn version(&mut self, what: &str, versions: RangeInclusive<u32>) -> Result<u32> {
@@ -208,6 +226,10 @@ impl Writer {
     pub(crate) fn u8(&mut self, v: u8) {
         self.0.push(v);
     }
+    /// The inverse of [`Cursor::bool`].
+    pub(crate) fn bool(&mut self, v: bool) {
+        self.u8(v.into());
+    }
     pub(crate) fn u16(&mut self, v: u16) {
         self.bytes(&v.to_le_bytes());
     }
@@ -259,7 +281,7 @@ impl Writer {
     ) -> Result<()> {
         self.count(what, slots.len())?;
         for (index, slot) in (0..).zip(slots) {
-            self.u8(slot.is_some().into());
+            self.bool(slot.is_some());
             if let Some(slot) = slot {
                 item(self, slot, index)?;
             }
@@ -295,35 +317,40 @@ impl Writer {
             Ok(())
         })
     }
-    /// Writes `value` with `write` if the version has it, checking that it's
-    /// set exactly when it does.
-    pub(crate) fn optional<T>(
+    /// Writes `value` with `write` if the record has it (as its version or a
+    /// flag decides), checking that it's set exactly when it does.
+    pub(crate) fn optional<T, W: Written>(
         &mut self,
         has: bool,
         what: &str,
         value: Option<T>,
-        write: impl FnOnce(&mut Writer, T) -> Result<()>,
+        write: impl FnOnce(&mut Writer, T) -> W,
     ) -> Result<()> {
         match (has, value) {
-            (true, Some(v)) => write(self, v),
+            (true, Some(v)) => write(self, v).written(),
             (false, None) => Ok(()),
             _ => Err(Error::Unwritable(format!(
-                "{what} must be set exactly when its version has it"
+                "{what} must be set exactly when its record has it"
             ))),
         }
     }
-    /// [`Writer::optional`] for a value written by a call that can't fail.
-    pub(crate) fn optional_plain<T>(
-        &mut self,
-        has: bool,
-        what: &str,
-        value: Option<T>,
-        write: impl FnOnce(&mut Writer, T),
-    ) -> Result<()> {
-        self.optional(has, what, value, |w, v| {
-            write(w, v);
-            Ok(())
-        })
+}
+
+/// What a write returns, so that [`Writer::optional`] takes writes that
+/// can fail and those that can't alike.
+pub(crate) trait Written {
+    fn written(self) -> Result<()>;
+}
+
+impl Written for () {
+    fn written(self) -> Result<()> {
+        Ok(())
+    }
+}
+
+impl Written for Result<()> {
+    fn written(self) -> Result<()> {
+        self
     }
 }
 
@@ -343,14 +370,17 @@ pub(crate) fn check_version(
 /// Decodes UTF-16LE up to the first NUL, replacing invalid units, as for a
 /// fixed-size padded name like a section's.
 pub(crate) fn utf16_lossy(bytes: &[u8]) -> String {
-    let units: Vec<u16> = bytes
+    let units: Vec<u16> = utf16_units(bytes).take_while(|&u| u != 0).collect();
+    String::from_utf16_lossy(&units)
+}
+
+/// UTF-16LE code units, ignoring an odd last byte.
+fn utf16_units(bytes: &[u8]) -> impl Iterator<Item = u16> + '_ {
+    bytes
         .as_chunks::<2>()
         .0
         .iter()
         .map(|&c| u16::from_le_bytes(c))
-        .take_while(|&u| u != 0)
-        .collect();
-    String::from_utf16_lossy(&units)
 }
 
 #[cfg(test)]

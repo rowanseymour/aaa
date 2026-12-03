@@ -6,8 +6,8 @@ use std::path::Path;
 
 use super::{
     CUTSCENE_WORLD_VERSION, HeightMap, IdManager, Kingdoms, Map, MapHeader, MiscData, Objectives,
-    RestrictionGroups, Sun, Team, Terrain, Thing, Triggers, Updatables, World, WorldRules, misc,
-    players, write_things,
+    RestrictionGroups, SectionName, Sun, Team, Terrain, Thing, Triggers, Updatables, World,
+    WorldRules, misc, players, write_things,
 };
 use crate::container::{self, Section};
 use crate::{Error, Result};
@@ -53,10 +53,11 @@ impl MapFile {
 
     /// The map as a `.rmp` file.
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
+        let mut things = ThingPairs::default();
         let payloads = self
             .sections
             .iter()
-            .map(|s| self.section_bytes(&s.name))
+            .map(|s| self.encode(&s.name, &mut things))
             .collect::<Result<Vec<_>>>()?;
         let pairs: Vec<_> = self
             .sections
@@ -70,21 +71,29 @@ impl MapFile {
 
     /// A section's payload, encoded from what's decoded.
     pub fn section_bytes(&self, name: &str) -> Result<Vec<u8>> {
+        self.encode(name, &mut ThingPairs::default())
+    }
+
+    /// [`MapFile::section_bytes`], with the pairs of thing sections kept in
+    /// `things` so that each pair is encoded once for both its sections.
+    fn encode(&self, name: &str, things: &mut ThingPairs) -> Result<Vec<u8>> {
         let world_version = self.world.version;
-        let used_required = || {
+        let mut used_required = |half| {
             let objects = self.used_required_objects.as_deref().ok_or_else(|| {
                 Error::Unwritable(format!("{name} without used required objects"))
             })?;
-            write_things(objects)
+            ThingPairs::take(&mut things.used_required, objects, half)
         };
-        Ok(match known(name).unwrap_or_default() {
-            "MAP" => self.data_version.to_le_bytes().to_vec(),
-            "MAP_HEADER" => self.header.to_bytes()?,
-            "GWORLD" => self.world.to_bytes()?,
-            "RULES" => self.rules.to_bytes()?,
-            "TERRAIN" => self.terrain.to_bytes()?,
-            "HEIGHT_MAP" => self.height_map.to_bytes()?,
-            "MOUNTAIN_HEIGHT_MAP" => {
+        let section =
+            SectionName::of(name).ok_or_else(|| Error::Unwritable(format!("section {name:?}")))?;
+        Ok(match section {
+            SectionName::Map => self.data_version.to_le_bytes().to_vec(),
+            SectionName::MapHeader => self.header.to_bytes()?,
+            SectionName::World => self.world.to_bytes()?,
+            SectionName::Rules => self.rules.to_bytes()?,
+            SectionName::Terrain => self.terrain.to_bytes()?,
+            SectionName::HeightMap => self.height_map.to_bytes()?,
+            SectionName::MountainHeightMap => {
                 if self.cutscene_mode.is_some() != (world_version >= CUTSCENE_WORLD_VERSION) {
                     return Err(Error::Unwritable(format!(
                         "cutscene mode must be set exactly from world version {CUTSCENE_WORLD_VERSION}"
@@ -92,22 +101,23 @@ impl MapFile {
                 }
                 super::write_mountain_height_map(&self.mountain_height_map, self.cutscene_mode)?
             }
-            "IDMGR" => self.ids.to_bytes()?,
-            "RESTRICTION_GROUPS" => self.restriction_groups.to_bytes()?,
-            "TEAMS" => players::write_teams(&self.teams)?,
-            "OBJECTIVES" => self.objectives.to_bytes()?,
-            "KINGDOMS" => self.kingdoms.to_bytes(world_version)?,
-            "DYNAMIC_THINGS" => write_things(&self.things)?.1,
-            "DYNAMIC_THINGS_INDEX" => write_things(&self.things)?.0,
-            "USED_REQUIRED_OBJECTS" => used_required()?.1,
-            "USED_REQUIRED_OBJECTS_INDEX" => used_required()?.0,
-            "TRIGGERS" => self.triggers.to_bytes()?,
-            "DENIZEN_GROUPS" => misc::write_denizen_groups(),
-            "SUN" => self.sun.to_bytes()?,
-            "UPDATABLES" => self.updatables.to_bytes(world_version)?,
-            "MISC_DATA" => self.misc_data.to_bytes(world_version)?,
-            "MAPSTRINGS" => super::write_strings(&self.strings)?,
-            _ => return Err(Error::Unwritable(format!("section {name:?}"))),
+            SectionName::Ids => self.ids.to_bytes()?,
+            SectionName::RestrictionGroups => self.restriction_groups.to_bytes()?,
+            SectionName::Teams => players::write_teams(&self.teams)?,
+            SectionName::Objectives => self.objectives.to_bytes()?,
+            SectionName::Kingdoms => self.kingdoms.to_bytes(world_version)?,
+            SectionName::Things => ThingPairs::take(&mut things.things, &self.things, Half::Data)?,
+            SectionName::ThingsIndex => {
+                ThingPairs::take(&mut things.things, &self.things, Half::Index)?
+            }
+            SectionName::UsedRequiredObjects => used_required(Half::Data)?,
+            SectionName::UsedRequiredObjectsIndex => used_required(Half::Index)?,
+            SectionName::Triggers => self.triggers.to_bytes()?,
+            SectionName::DenizenGroups => misc::write_denizen_groups(),
+            SectionName::Sun => self.sun.to_bytes()?,
+            SectionName::Updatables => self.updatables.to_bytes(world_version)?,
+            SectionName::MiscData => self.misc_data.to_bytes(world_version)?,
+            SectionName::Strings => super::write_strings(&self.strings)?,
         })
     }
 
@@ -116,18 +126,52 @@ impl MapFile {
     }
 }
 
+/// The pairs of thing sections a save has encoded, each half kept until
+/// its own section is written.
+#[derive(Default)]
+struct ThingPairs {
+    things: Option<(Vec<u8>, Vec<u8>)>,
+    used_required: Option<(Vec<u8>, Vec<u8>)>,
+}
+
+/// Which section of a pair [`write_things`] encodes.
+#[derive(Clone, Copy)]
+enum Half {
+    Index,
+    Data,
+}
+
+impl ThingPairs {
+    /// One half of `pair`, encoding `things` into it first if it's empty.
+    fn take(
+        pair: &mut Option<(Vec<u8>, Vec<u8>)>,
+        things: &[Thing],
+        half: Half,
+    ) -> Result<Vec<u8>> {
+        let (index, data) = match pair {
+            Some(pair) => pair,
+            None => pair.insert(write_things(things)?),
+        };
+        Ok(std::mem::take(match half {
+            Half::Index => index,
+            Half::Data => data,
+        }))
+    }
+}
+
 impl<R: Read + Seek> Map<R> {
     /// Decodes every section; a section that isn't known is an error, so
     /// nothing is lost when the map is written back.
     pub fn load(&mut self) -> Result<MapFile> {
         let sections = self.sections().to_vec();
-        if let Some(s) = sections.iter().find(|s| known(&s.name).is_none()) {
+        if let Some(s) = sections.iter().find(|s| SectionName::of(&s.name).is_none()) {
             return Err(Error::Corrupt(format!(
                 "section {:?} isn't decoded",
                 s.name
             )));
         }
         self.denizen_groups()?;
+        let (mountain_height_map, cutscene_mode) = self.mountain_section()?;
         Ok(MapFile {
             header: self.header()?,
             data_version: self.data_version()?,
@@ -135,8 +179,8 @@ impl<R: Read + Seek> Map<R> {
             rules: self.rules()?,
             terrain: self.terrain()?,
             height_map: self.height_map()?,
-            mountain_height_map: self.mountain_height_map()?,
-            cutscene_mode: self.cutscene_mode()?,
+            mountain_height_map,
+            cutscene_mode,
             ids: self.ids()?,
             restriction_groups: self.restriction_groups()?,
             teams: self.teams()?,
@@ -153,38 +197,6 @@ impl<R: Read + Seek> Map<R> {
         })
     }
 }
-
-/// The name in [`KNOWN`] that `name` is, ignoring ASCII case as the
-/// container's lookups do.
-fn known(name: &str) -> Option<&'static str> {
-    KNOWN.iter().copied().find(|k| k.eq_ignore_ascii_case(name))
-}
-
-/// The sections [`MapFile`] decodes.
-const KNOWN: [&str; 22] = [
-    "MAP",
-    "MAP_HEADER",
-    "GWORLD",
-    "RULES",
-    "TERRAIN",
-    "HEIGHT_MAP",
-    "MOUNTAIN_HEIGHT_MAP",
-    "IDMGR",
-    "RESTRICTION_GROUPS",
-    "TEAMS",
-    "OBJECTIVES",
-    "KINGDOMS",
-    "DYNAMIC_THINGS",
-    "DYNAMIC_THINGS_INDEX",
-    "USED_REQUIRED_OBJECTS",
-    "USED_REQUIRED_OBJECTS_INDEX",
-    "TRIGGERS",
-    "DENIZEN_GROUPS",
-    "SUN",
-    "UPDATABLES",
-    "MISC_DATA",
-    "MAPSTRINGS",
-];
 
 #[cfg(test)]
 mod tests {
@@ -297,7 +309,7 @@ mod tests {
         let sections = sections();
         let bytes = file(&sections);
         let map = Map::new(io::Cursor::new(&bytes)).unwrap().load().unwrap();
-        assert_eq!(map.things[0].template, "rock");
+        assert_eq!(map.things[0].head.template, "rock");
         assert_eq!(map.cutscene_mode, Some(false));
         assert_eq!(map.to_bytes().unwrap(), bytes, "laid out as read");
     }
@@ -306,11 +318,11 @@ mod tests {
     fn writes_edits() {
         let bytes = file(&sections());
         let mut map = Map::new(io::Cursor::new(&bytes)).unwrap().load().unwrap();
-        map.things[0].position = [7.0, 8.0, 0.0];
+        map.things[0].head.position = [7.0, 8.0, 0.0];
         map.strings = "[strings]\nname_5 = \"Rock\"\n".into();
         let saved = map.to_bytes().unwrap();
         let again = Map::new(io::Cursor::new(&saved)).unwrap().load().unwrap();
-        assert_eq!(again.things[0].position, [7.0, 8.0, 0.0]);
+        assert_eq!(again.things[0].head.position, [7.0, 8.0, 0.0]);
         assert_eq!(again.strings, map.strings);
         assert_eq!(again.to_bytes().unwrap(), saved);
     }

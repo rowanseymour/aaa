@@ -4,7 +4,7 @@
 //! [`rmp.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/rmp.ksy
 
 use super::actor::Updatable;
-use super::{ACTOR, ReadAs, Thing};
+use super::{ReadAs, Thing};
 use crate::{Cursor, Error, Result, Writer};
 
 /// The Organization component, the `organization` of `rmp.ksy`.
@@ -92,12 +92,12 @@ impl Organization {
     const MAX_DEPTH: u32 = 8;
 
     #[cfg(test)]
-    pub(super) fn parse(cur: &mut Cursor, world: u32) -> Result<Self> {
-        Organization::parse_nested(cur, world, 0)
+    pub(super) fn parse(cur: &mut Cursor, world_version: u32) -> Result<Self> {
+        Organization::parse_nested(cur, world_version, 0)
     }
 
     /// Reads an organization `depth` organizations down.
-    pub(super) fn parse_nested(cur: &mut Cursor, world: u32, depth: u32) -> Result<Self> {
+    pub(super) fn parse_nested(cur: &mut Cursor, world_version: u32, depth: u32) -> Result<Self> {
         if depth >= Self::MAX_DEPTH {
             return Err(Error::Corrupt(format!(
                 "organizations nested more than {} deep",
@@ -115,7 +115,7 @@ impl Organization {
         for _ in 0..n {
             let index = cur.i32()?;
             if index >= 0 {
-                members.push(Thing::parse_member(cur, world, depth + 1)?);
+                members.push(Thing::parse_member(cur, world_version, depth + 1)?);
             }
             positions.push(Position {
                 index,
@@ -138,8 +138,8 @@ impl Organization {
         let leader = cur.i32()?;
         let morale = cur.f32()?;
         let formation = cur.i32()?;
-        let desired_formation = (v >= 3).then(|| cur.i32()).transpose()?;
-        let old = (v == 0).then(|| cur.u32()).transpose()?;
+        let desired_formation = cur.optional(v >= 3, Cursor::i32)?;
+        let old = cur.optional(v == 0, Cursor::u32)?;
         for p in &mut positions {
             p.offset = cur.f32s()?;
         }
@@ -148,21 +148,19 @@ impl Organization {
                 p.replenished = Some(cur.f32()?);
             }
         }
-        let fighting = (v >= 4)
-            .then(|| -> Result<_> {
-                Ok(Fighting {
-                    efficiency: cur.f32()?,
-                    formation_aggressive: cur.u8()?,
-                    aggressive: cur.u8()?,
-                    damage: Damage::parse(cur, world)?,
-                })
+        let fighting = cur.optional(v >= 4, |cur| {
+            Ok(Fighting {
+                efficiency: cur.f32()?,
+                formation_aggressive: cur.u8()?,
+                aggressive: cur.u8()?,
+                damage: Damage::parse(cur, world_version)?,
             })
-            .transpose()?;
-        let level = (v >= 5).then(|| cur.f32()).transpose()?;
-        let time = (v >= 6).then(|| cur.f32()).transpose()?;
-        let position = (v >= 8).then(|| cur.f32s()).transpose()?;
-        let hq = (v >= 9).then(|| cur.u32()).transpose()?;
-        let transport = (v >= 10).then(|| cur.u32()).transpose()?;
+        })?;
+        let level = cur.optional(v >= 5, Cursor::f32)?;
+        let time = cur.optional(v >= 6, Cursor::f32)?;
+        let position = cur.optional(v >= 8, Cursor::f32s)?;
+        let hq = cur.optional(v >= 9, Cursor::u32)?;
+        let transport = cur.optional(v >= 10, Cursor::u32)?;
         Ok(Organization {
             updatable,
             version: v,
@@ -203,11 +201,11 @@ impl Organization {
         for p in &self.positions {
             w.i32(p.index);
             if p.index >= 0 {
-                members.next().unwrap().write(w, ReadAs::Actor(ACTOR))?;
+                members.next().unwrap().write(w, ReadAs::Member)?;
             }
         }
         for p in &self.positions {
-            w.optional_plain(
+            w.optional(
                 (2..=6).contains(&v),
                 "position's old value",
                 p.old,
@@ -225,22 +223,23 @@ impl Organization {
         w.i32(self.leader);
         w.f32(self.morale);
         w.i32(self.formation);
-        w.optional_plain(
+        w.optional(
             v >= 3,
             "desired formation",
             self.desired_formation,
             Writer::i32,
         )?;
-        w.optional_plain(v == 0, "organization's old value", self.old, |w, o| {
-            w.u32(o)
-        })?;
+        w.optional(v == 0, "organization's old value", self.old, Writer::u32)?;
         for p in &self.positions {
             w.f32s(&p.offset);
         }
         for p in &self.positions {
-            w.optional_plain(v >= 1, "position's replenishment", p.replenished, |w, r| {
-                w.f32(r)
-            })?;
+            w.optional(
+                v >= 1,
+                "position's replenishment",
+                p.replenished,
+                Writer::f32,
+            )?;
         }
         w.optional(v >= 4, "fighting", self.fighting.as_ref(), |w, f| {
             w.f32(f.efficiency);
@@ -253,25 +252,25 @@ impl Organization {
             (6, "time", self.time.map(f32::to_bits)),
         ];
         for (from, what, value) in words {
-            w.optional_plain(v >= from, what, value, Writer::u32)?;
+            w.optional(v >= from, what, value, Writer::u32)?;
         }
-        w.optional_plain(v >= 8, "position", self.position, |w, p| w.f32s(&p))?;
+        w.optional(v >= 8, "position", self.position, |w, p| w.f32s(&p))?;
         for (from, what, value) in [(9, "hq", self.hq), (10, "transport", self.transport)] {
-            w.optional_plain(v >= from, what, value, Writer::u32)?;
+            w.optional(v >= from, what, value, Writer::u32)?;
         }
         Ok(())
     }
 }
 
 impl Damage {
-    fn parse(cur: &mut Cursor, world: u32) -> Result<Self> {
+    fn parse(cur: &mut Cursor, world_version: u32) -> Result<Self> {
         Ok(Damage {
             attacker: cur.u32()?,
             credited: cur.u32()?,
             name: cur.string()?,
             amount: cur.f32()?,
             time: cur.f32()?,
-            tail: match world {
+            tail: match world_version {
                 ..15 => DamageTail::None,
                 15..18 => DamageTail::Byte(cur.u8()?),
                 18..20 => DamageTail::Word(cur.u32()?),
@@ -297,25 +296,25 @@ impl Damage {
 }
 
 impl ElementState {
-    pub(super) fn parse(cur: &mut Cursor, world: u32) -> Result<Self> {
+    pub(super) fn parse(cur: &mut Cursor, world_version: u32) -> Result<Self> {
         let v = cur.version("element", 0..=3)?;
         Ok(ElementState {
             version: v,
-            updatable: (v >= 1).then(|| Updatable::parse(cur)).transpose()?,
-            old: (v <= 1).then(|| cur.u8()).transpose()?,
-            damages: (v >= 3)
-                .then(|| (0..cur.u32()?).map(|_| Damage::parse(cur, world)).collect())
-                .transpose()?,
+            updatable: cur.optional(v >= 1, Updatable::parse)?,
+            old: cur.optional(v <= 1, Cursor::u8)?,
+            damages: cur.optional(v >= 3, |cur| {
+                cur.list(|cur| Damage::parse(cur, world_version))
+            })?,
         })
     }
 
     pub(super) fn write(&self, w: &mut Writer) -> Result<()> {
         let v = self.version;
         w.u32(v);
-        w.optional_plain(v >= 1, "element's updatable", self.updatable, |w, u| {
+        w.optional(v >= 1, "element's updatable", self.updatable, |w, u| {
             u.write(w)
         })?;
-        w.optional_plain(v <= 1, "element's old value", self.old, Writer::u8)?;
+        w.optional(v <= 1, "element's old value", self.old, Writer::u8)?;
         w.optional(
             v >= 3,
             "element's damages",
@@ -392,7 +391,7 @@ mod tests {
 
     #[test]
     fn round_trips_elements() {
-        for (version, world, tail) in [
+        for (version, world_version, tail) in [
             (3, 20, DamageTail::Words([5, 6])),
             (3, 18, DamageTail::Word(5)),
             (3, 10, DamageTail::None),
@@ -406,7 +405,10 @@ mod tests {
             let mut w = Writer::default();
             element.write(&mut w).unwrap();
             let mut cur = Cursor::new(&w.0);
-            assert_eq!(ElementState::parse(&mut cur, world).unwrap(), element);
+            assert_eq!(
+                ElementState::parse(&mut cur, world_version).unwrap(),
+                element
+            );
             assert!(cur.at_end());
         }
         let old = ElementState {

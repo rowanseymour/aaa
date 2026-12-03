@@ -314,7 +314,7 @@ pub(super) fn notice(
         );
     }
     for (e, object) in &scenery {
-        effects.create(Source::Scenery(e), &object.0.template, at);
+        effects.create(Source::Scenery(e), &object.0.head.template, at);
         commands.entity(e).insert(Scenery);
     }
 }

@@ -235,7 +235,7 @@ pub fn spawn_objects(
     );
     let holding: HashSet<u32> = (map.roles())
         .filter(|(_, role)| *role == tgmap::Role::HoldsBuilding)
-        .map(|(t, _)| t.id)
+        .map(|(t, _)| t.head.id)
         .collect();
     let (mut spawned, rest) = models.spawn(
         commands,

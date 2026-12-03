@@ -90,7 +90,7 @@ impl AiMap {
 
     pub(super) fn write(&self, w: &mut Writer) -> Result<()> {
         w.u32(0);
-        w.u8(self.data.is_some().into());
+        w.bool(self.data.is_some());
         let Some(data) = &self.data else {
             return Ok(());
         };
