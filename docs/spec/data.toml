@@ -452,7 +452,7 @@ Blocks of the kinds that aren't things read `ids` first, which claims the id, th
 - `Glyph` reads no `name`: `index`, `use_own_color`, `display_name`, then is refused if another glyph has its `index`.
 - `GraphicsPreset`: every other line of the block, in the block's order, each as a setting.
 - `GroupFormation`: each `[Position]`'s `offset`.
-- `Handicap`: `property_ids`, `[ExtraResources]` (an amount for each resource, named by its id; refused if no resource is defined yet), `description`.
+- `Handicap`: `property_ids`, `[ExtraResources]` (an amount for each resource, named by its id, 0 for one it has no line for; refused if no resource is defined yet; without the section every amount is 0), `description`.
 - `HotkeyConfigurationData`: `hotkey_file_location`.
 - `KingdomColor`: `color`.
 - `MessageType`: `icon`, `filter`, `color`, `message_sound`.
