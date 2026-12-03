@@ -184,9 +184,9 @@ fn note_explored(planner: &mut Planner, picture: &Picture) {
 }
 
 /// One think's weighing of where to use operations.
-struct Weighing<'p, 'w> {
-    planner: &'p mut Planner,
-    picture: &'p Picture<'w>,
+struct Weighing<'a> {
+    planner: &'a mut Planner,
+    picture: &'a Picture<'a>,
     things: Vec<Target>,
     /// Whether each organization, and building, is fighting, as it's asked.
     engaged: std::cell::RefCell<HashMap<Piece, bool>>,
@@ -195,7 +195,7 @@ struct Weighing<'p, 'w> {
     worths: HashMap<(Target, u32), f32>,
 }
 
-impl Weighing<'_, '_> {
+impl Weighing<'_> {
     fn world(&self) -> &World {
         self.picture.world
     }

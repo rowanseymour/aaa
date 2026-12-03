@@ -36,9 +36,9 @@ pub(super) fn choose(planner: &Planner, picture: &Picture, goals: Vec<Goal>) -> 
 }
 
 /// The goals of one think and the units each holds as they're settled.
-struct Board<'p, 'w> {
-    planner: &'p Planner,
-    picture: &'p Picture<'w>,
+struct Board<'a> {
+    planner: &'a Planner,
+    picture: &'a Picture<'a>,
     goals: Vec<Goal>,
     /// Where each goal stands in the order: its priority until it's
     /// settled, then its worth with the units it has.
@@ -99,8 +99,8 @@ struct Fit {
     combat: f32,
 }
 
-impl<'p, 'w> Board<'p, 'w> {
-    fn new(planner: &'p Planner, picture: &'p Picture<'w>, goals: Vec<Goal>) -> Self {
+impl<'a> Board<'a> {
+    fn new(planner: &'a Planner, picture: &'a Picture<'a>, goals: Vec<Goal>) -> Self {
         let n = goals.len();
         let world = picture.world;
         let combat = &planner.ego().goal_engine.combat;
