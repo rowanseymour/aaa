@@ -819,10 +819,8 @@ impl GameData {
         // The templates first, so that every profile sees them.
         files.sort_by_key(|(n, _)| !n.to_ascii_lowercase().starts_with("templates/"));
         let files = scoped(&files);
-        let sends_air_attacks = self.svar(|v| v.use_air_attacks).unwrap_or(true);
-        let explored_share = self
-            .svar(|v| v.reset_white_fog_timer_percent)
-            .unwrap_or(0.1);
+        let sends_air_attacks = self.svar_or(|v| v.use_air_attacks, true);
+        let explored_share = self.svar_or(|v| v.reset_white_fog_timer_percent, 0.1);
         let blocks: Vec<SaiBlock> = files.iter().flat_map(|f| f.read("SAI")).collect();
         let egos: Vec<Ego> = files.iter().flat_map(|f| f.read("Ego")).collect();
         ids.into_iter()

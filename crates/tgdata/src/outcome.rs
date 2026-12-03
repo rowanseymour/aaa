@@ -20,7 +20,7 @@ impl GameData {
 
     /// Whether the sides of a team win and lose together.
     pub fn team_victory(&self) -> bool {
-        self.svar(|v| v.team_victory).unwrap_or(true)
+        self.svar_or(|v| v.team_victory, true)
     }
 }
 

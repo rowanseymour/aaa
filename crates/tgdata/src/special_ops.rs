@@ -5,9 +5,9 @@ use std::collections::HashMap;
 
 use crate::audio::cues;
 use crate::effects::vfx_cues;
+use crate::is;
 use crate::properties::{Pace, fill, line, number};
 use crate::strings::localized;
-use crate::supply::is;
 use crate::{Cue, VfxCue};
 use crate::{GameData, Id, defs};
 
@@ -304,11 +304,10 @@ impl GameData {
     pub fn experience_rules(&self) -> ExperienceRules {
         let starting = (self.world_rule(crate::STARTING_EXPERIENCE))
             .and_then(|r| r.default?.trim().parse().ok());
-        let per_second = self.svar(|s| s.experience_faction_gain_periodic);
         let default = ExperienceRules::default();
         ExperienceRules {
             starting: starting.unwrap_or(default.starting),
-            per_second: per_second.unwrap_or(default.per_second),
+            per_second: self.svar_or(|s| s.experience_faction_gain_periodic, default.per_second),
         }
     }
 }
@@ -379,10 +378,7 @@ mod tests {
     }
 
     fn definition(text: &str) -> defs::AbilityDefinition {
-        let parsed = tgi::parse(text);
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("AbilityDefinition").next().unwrap();
-        templates.deserialize(block).unwrap()
+        crate::tests::read(text, "AbilityDefinition")
     }
 
     fn shown(a: &defs::AbilityDefinition) -> SpecialOperation {
@@ -446,10 +442,7 @@ mod tests {
     fn a_reveal_falls_back_to_its_shared_property_s_flag_and_time() {
         let text = "[Property]\n{\n\tIDS = scanned\n\tduration = 12\n\
                     \t[Modifier]\n\t{\n\t\ttype = FLAG\n\t\tmodifier_flag = MINIMAP_NO_FOG\n\t}\n}\n";
-        let parsed = tgi::parse(text);
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("Property").next().unwrap();
-        let shared: defs::Property = templates.deserialize(block).unwrap();
+        let shared: defs::Property = crate::tests::read(text, "Property");
         let properties = HashMap::from([(Id::from("scanned"), shared)]);
         let scan = definition(
             "[AbilityDefinition]\n{\n\tIDS = radar_scan\n\t[Effect]\n\t{\n\t\ttype = ENCHANTMENT\n\

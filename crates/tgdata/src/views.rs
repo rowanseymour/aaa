@@ -412,10 +412,9 @@ fn object_animations(file: &str, view: &defs::View) -> Vec<Animation> {
 }
 
 fn footing(thing: &defs::Thing) -> Footing {
-    let flag = |f: fn(&defs::Flags) -> Option<bool>| thing.flag(f) == Some(true);
-    if flag(|f| f.water_based) {
+    if thing.has(|f| f.water_based) {
         Footing::Water
-    } else if flag(|f| f.flying) {
+    } else if thing.has(|f| f.flying) {
         Footing::Air
     } else {
         Footing::Ground
@@ -625,20 +624,18 @@ mod tests {
 
     #[test]
     fn footing_follows_the_last_flags_set() {
-        let parsed = tgi::parse(
+        let footings: Vec<_> = crate::tests::read_all::<defs::Thing>(
             "[Template Ship]\n{\n\t[Flags]\n\twater_based = true\n}\n\
              [Template Plane]\n{\n\t[Flags]\n\tflying = true\n\twater_based = false\n}\n\
              [Thing Template=Ship]\n{\n\tIDS = battleship\n}\n\
              [Thing Template=Plane]\n{\n\tIDS = fighter\n}\n\
              [Thing Template=Ship]\n{\n\tIDS = dock\n\t[Flags]\n\twater_based = false\n}\n\
              [Thing]\n{\n\tIDS = tank\n}\n",
-        );
-        let templates = tgi::Templates::new([&parsed.root]);
-        let footings: Vec<_> = parsed
-            .root
-            .blocks_of("Thing")
-            .map(|b| footing(&templates.deserialize(b).unwrap()))
-            .collect();
+            "Thing",
+        )
+        .iter()
+        .map(footing)
+        .collect();
         assert_eq!(
             footings,
             [
@@ -652,7 +649,7 @@ mod tests {
 
     #[test]
     fn portraits_and_who_shows_them() {
-        let parsed = tgi::parse(
+        let things: Vec<defs::Thing> = crate::tests::read_all(
             "[Template ObjectAnimation]\n{\n\tstring ids\n\tstring type\n\tstring kf = %s%s.kf\n\
              \tfloat length = 1\n}\n\
              [Template ObjectAnimationIdle Inherit=ObjectAnimation]\n{\n\ttype = IDLE\n\tlength = 3\n}\n\
@@ -677,11 +674,8 @@ mod tests {
              \t\tportrait_ids = officer_portrait\n\t\t[AspectNormal]\n\t\t{\n\
              \t\t\tground_size = 4,6.5\n\t\t}\n\t}\n}\n\
              [Thing Template=HQ]\n{\n\tids = corps_hq\n}\n",
+            "Thing",
         );
-        let templates = tgi::Templates::new([&parsed.root]);
-        let things: Vec<defs::Thing> = (parsed.root.blocks_of("Thing"))
-            .map(|b| templates.deserialize(b).unwrap())
-            .collect();
         let [portrait, officer, hq] = &things[..] else {
             panic!("three things");
         };
@@ -746,17 +740,15 @@ mod tests {
 
     #[test]
     fn character_animations() {
-        let parsed = tgi::parse(
+        let thing: defs::Thing = crate::tests::read(
             "[Template Animation]\n{\n\tstring type\n\tstring IDS\n\tstring kf = %s%s.kf\n\tfixed length = 1\n}\n\
              [Template IdleAnimation Template=Animation]\n{\n\ttype = IDLE\n\tlength = 3\n}\n\
              [Template Character]\n{\n\t[list Animation Template=Animation]\n}\n\
              [Template Soldier Template=Character]\n{\n\t[Animation Template=IdleAnimation]\n\tIDS = idle\n\
              \tkf = /Shared/Idle.kf\n\n\t[Animation Template=IdleAnimation]\n\tIDS = fidget\n}\n\
              [Thing]\n{\n\t[CharacterComponent Template=Soldier]\n}\n",
+            "Thing",
         );
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("Thing").next().unwrap();
-        let thing: defs::Thing = templates.deserialize(block).unwrap();
         let animations = thing.character_component.unwrap().animation;
         let fields: Vec<_> = animations
             .iter()

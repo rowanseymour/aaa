@@ -344,7 +344,7 @@ impl GameData {
                     placeholders: placeholders
                         .filter_map(|p| Some((p.placeholder_ids?, p.thing_ids?)))
                         .collect(),
-                    factions: (crate::supply::listed(n.factions.as_deref()).iter())
+                    factions: (crate::listed(n.factions.as_deref()).iter())
                         .filter_map(|id| factions.get(id).cloned())
                         .collect(),
                     flag: n.flag_icon.as_deref().and_then(ui_path),

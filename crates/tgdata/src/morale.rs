@@ -3,8 +3,8 @@
 
 use std::collections::HashMap;
 
-use crate::supply::{is, listed};
 use crate::{GameData, Id, defs};
+use crate::{is, listed};
 
 /// The property a routing regiment has.
 pub const ROUTING: &str = "actor_state_routing";
@@ -158,66 +158,58 @@ fn effect(p: &defs::Property) -> Option<MoraleEffect> {
 impl GameData {
     pub fn morale_rules(&self) -> MoraleRules {
         let d = MoraleRules::default();
-        let of = |get: fn(&defs::SVars) -> Option<f32>, or: f32| self.svar(get).unwrap_or(or);
-        let count = |get: fn(&defs::SVars) -> Option<u32>, or: u32| self.svar(get).unwrap_or(or);
         let r = d.rout;
         MoraleRules {
-            engagement_loss: of(|v| v.morale_engagement_loss, d.engagement_loss),
-            engagement_loss_factor_max: of(
+            engagement_loss: self.svar_or(|v| v.morale_engagement_loss, d.engagement_loss),
+            engagement_loss_factor_max: self.svar_or(
                 |v| v.morale_engagement_loss_factor_max,
                 d.engagement_loss_factor_max,
             ),
-            death_factor: of(|v| v.morale_death_factor, d.death_factor),
-            retreat_penalty: of(|v| v.morale_retreat_penalty, d.retreat_penalty),
-            slayer_base: of(|v| v.morale_slayer_base, d.slayer_base),
+            death_factor: self.svar_or(|v| v.morale_death_factor, d.death_factor),
+            retreat_penalty: self.svar_or(|v| v.morale_retreat_penalty, d.retreat_penalty),
+            slayer_base: self.svar_or(|v| v.morale_slayer_base, d.slayer_base),
             slayer_factor: [
-                of(|v| v.morale_slayer_factor_min, d.slayer_factor[0]),
-                of(|v| v.morale_slayer_factor_max, d.slayer_factor[1]),
+                self.svar_or(|v| v.morale_slayer_factor_min, d.slayer_factor[0]),
+                self.svar_or(|v| v.morale_slayer_factor_max, d.slayer_factor[1]),
             ],
-            breaker_base: of(|v| v.morale_breaker_base, d.breaker_base),
+            breaker_base: self.svar_or(|v| v.morale_breaker_base, d.breaker_base),
             breaker_factor: [
-                of(|v| v.morale_breaker_factor_min, d.breaker_factor[0]),
-                of(|v| v.morale_breaker_factor_max, d.breaker_factor[1]),
+                self.svar_or(|v| v.morale_breaker_factor_min, d.breaker_factor[0]),
+                self.svar_or(|v| v.morale_breaker_factor_max, d.breaker_factor[1]),
             ],
-            replenish: of(|v| v.morale_replenish, d.replenish),
-            routing_time: of(|v| v.routing_time, d.routing_time),
-            reform_time: of(|v| v.reform_time, d.reform_time),
+            replenish: self.svar_or(|v| v.morale_replenish, d.replenish),
+            routing_time: self.svar_or(|v| v.routing_time, d.routing_time),
+            reform_time: self.svar_or(|v| v.reform_time, d.reform_time),
             rout: RoutRules {
-                random_candidates: count(|v| v.rout_random_candidates, r.random_candidates),
-                max_distance_delta: of(|v| v.rout_max_distance_delta, r.max_distance_delta),
-                supply_zone_candidates: count(
-                    |v| v.rout_supply_zone_candidates,
-                    r.supply_zone_candidates,
-                ),
-                supply_zone_max_angle_delta: of(
+                random_candidates: self.svar_or(|v| v.rout_random_candidates, r.random_candidates),
+                max_distance_delta: self
+                    .svar_or(|v| v.rout_max_distance_delta, r.max_distance_delta),
+                supply_zone_candidates: self
+                    .svar_or(|v| v.rout_supply_zone_candidates, r.supply_zone_candidates),
+                supply_zone_max_angle_delta: self.svar_or(
                     |v| v.rout_supply_zone_max_angle_delta,
                     r.supply_zone_max_angle_delta,
                 ),
-                base_value: of(|v| v.rout_base_value, r.base_value),
-                factor_enemy_dist: of(|v| v.rout_factor_enemy_dist, r.factor_enemy_dist),
-                factor_enemy_dist_cap: of(
-                    |v| v.rout_factor_enemy_dist_cap,
-                    r.factor_enemy_dist_cap,
-                ),
-                factor_enemy_angle: of(|v| v.rout_factor_enemy_angle, r.factor_enemy_angle),
-                factor_moved_dist: of(|v| v.rout_factor_moved_dist, r.factor_moved_dist),
-                factor_moved_dist_cap: of(
-                    |v| v.rout_factor_moved_dist_cap,
-                    r.factor_moved_dist_cap,
-                ),
-                factor_supply_dist: of(|v| v.rout_factor_supply_dist, r.factor_supply_dist),
-                factor_supply_dist_cap: of(
-                    |v| v.rout_factor_supply_dist_cap,
-                    r.factor_supply_dist_cap,
-                ),
-                penalty_enemy_zoc: of(|v| v.rout_penalty_enemy_zoc, r.penalty_enemy_zoc),
-                penalty_enemy_zog: of(|v| v.rout_penalty_enemy_zog, r.penalty_enemy_zog),
-                bonus_friendly_zos: of(|v| v.rout_bonus_friendly_zos, r.bonus_friendly_zos),
-                bonus_supply_in_range: of(
-                    |v| v.rout_bonus_supply_in_range,
-                    r.bonus_supply_in_range,
-                ),
-                fuzziness: of(|v| v.rout_fuzziness, r.fuzziness),
+                base_value: self.svar_or(|v| v.rout_base_value, r.base_value),
+                factor_enemy_dist: self.svar_or(|v| v.rout_factor_enemy_dist, r.factor_enemy_dist),
+                factor_enemy_dist_cap: self
+                    .svar_or(|v| v.rout_factor_enemy_dist_cap, r.factor_enemy_dist_cap),
+                factor_enemy_angle: self
+                    .svar_or(|v| v.rout_factor_enemy_angle, r.factor_enemy_angle),
+                factor_moved_dist: self.svar_or(|v| v.rout_factor_moved_dist, r.factor_moved_dist),
+                factor_moved_dist_cap: self
+                    .svar_or(|v| v.rout_factor_moved_dist_cap, r.factor_moved_dist_cap),
+                factor_supply_dist: self
+                    .svar_or(|v| v.rout_factor_supply_dist, r.factor_supply_dist),
+                factor_supply_dist_cap: self
+                    .svar_or(|v| v.rout_factor_supply_dist_cap, r.factor_supply_dist_cap),
+                penalty_enemy_zoc: self.svar_or(|v| v.rout_penalty_enemy_zoc, r.penalty_enemy_zoc),
+                penalty_enemy_zog: self.svar_or(|v| v.rout_penalty_enemy_zog, r.penalty_enemy_zog),
+                bonus_friendly_zos: self
+                    .svar_or(|v| v.rout_bonus_friendly_zos, r.bonus_friendly_zos),
+                bonus_supply_in_range: self
+                    .svar_or(|v| v.rout_bonus_supply_in_range, r.bonus_supply_in_range),
+                fuzziness: self.svar_or(|v| v.rout_fuzziness, r.fuzziness),
             },
         }
     }
@@ -246,10 +238,7 @@ mod tests {
     use super::*;
 
     fn property(text: &str) -> defs::Property {
-        let parsed = tgi::parse(text);
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("Property").next().unwrap();
-        templates.deserialize(block).unwrap()
+        crate::tests::read(text, "Property")
     }
 
     #[test]

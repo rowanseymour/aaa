@@ -78,7 +78,8 @@ pub struct DepthInfo {
 }
 
 /// An object template: units, buildings, doodads, sound emitters, ...
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
 pub struct Thing {
     pub ids: Option<Id>,
     /// A `#` key into the localized strings.
@@ -103,10 +104,8 @@ pub struct Thing {
     /// How much nearer it lands to where it's dropped from than its fall
     /// alone would carry it.
     pub fall_drag: Option<f32>,
-    #[serde(default)]
     pub flags: Vec<Flags>,
     pub view: Option<View>,
-    #[serde(default)]
     pub size: Vec<Size>,
     pub character_component: Option<CharacterComponent>,
     pub mover_component: Option<MoverComponent>,
@@ -137,14 +136,10 @@ pub struct Thing {
     pub placement: Option<Placement>,
     /// On entering and leaving the states named by each command's
     /// `actor_state`.
-    #[serde(default)]
     pub when_enter: Vec<Fxc>,
-    #[serde(default)]
     pub when_leave: Vec<Fxc>,
-    #[serde(default)]
     pub component: Vec<Component>,
     /// The stances it takes, in the order listed.
-    #[serde(default)]
     pub stance: Vec<StanceDef>,
 }
 
@@ -153,6 +148,11 @@ impl Thing {
     /// own coming after those it inherits.
     pub fn flag(&self, of: impl Fn(&Flags) -> Option<bool>) -> Option<bool> {
         self.flags.iter().rev().find_map(of)
+    }
+
+    /// Whether a flag is set, as [`Thing::flag`] has it.
+    pub fn has(&self, of: impl Fn(&Flags) -> Option<bool>) -> bool {
+        self.flag(of) == Some(true)
     }
 
     /// The abilities it uses, those it performs and then those it defends
@@ -726,19 +726,17 @@ pub struct Modifier {
 }
 
 /// What an object can do to others.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
 pub struct PerformerComponent {
-    #[serde(default)]
     pub check_damage_resistance: bool,
     /// Added to the score of each of its abilities by how it rates.
     pub move_bonus: Option<f32>,
     pub use_bonus: Option<f32>,
     pub wait_bonus: Option<f32>,
-    #[serde(default)]
     pub ability: Vec<Ability>,
     /// How high above its user an attack starts, unless it says.
     pub attack_height: Option<f32>,
-    #[serde(default)]
     pub turret: Vec<Turret>,
     /// The most mana it holds, which its abilities' `mana_cost` is paid
     /// from.
@@ -813,7 +811,8 @@ pub struct Ability {
     pub ability_definition: Option<AbilityDefinition>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
 pub struct AbilityDefinition {
     pub ids: Option<Id>,
     /// The definition template it's made from, which names it.
@@ -824,24 +823,18 @@ pub struct AbilityDefinition {
     pub description: Option<String>,
     /// From the archive root, `%s` standing for the screen width's folder.
     pub icon: Option<String>,
-    #[serde(default)]
     pub flags: Vec<AbilityFlags>,
     /// E.g. `attack`.
     pub ability_type: Option<String>,
     pub range: Option<f32>,
-    #[serde(default)]
     pub min_range: f32,
     /// The mana each use takes from its user.
-    #[serde(default)]
     pub mana_cost: f32,
     /// Seconds between uses.
-    #[serde(default)]
     pub recharge_time: f32,
     /// Radius of the area it hits, 0 for only its target.
-    #[serde(default)]
     pub area: f32,
     /// Radius of the area a volley of it spreads over.
-    #[serde(default)]
     pub volley_area: f32,
     /// The most an area hit lands on, 0 for all it reaches.
     pub max_targets: Option<u32>,
@@ -853,20 +846,22 @@ pub struct AbilityDefinition {
     pub targets: Option<String>,
     /// The VFX that marks where it's aimed while it's being aimed.
     pub target_location_vfx: Option<Id>,
-    #[serde(default)]
     pub effect: Vec<Effect>,
     /// The projectile template a shot fires.
     pub projectile_ids: Option<Id>,
     /// Run as a use starts, each time it's used, once for each target a use
     /// lands on, and as a use ends.
-    #[serde(default)]
     pub when_start: Vec<Fxc>,
-    #[serde(default)]
     pub when_do: Vec<Fxc>,
-    #[serde(default)]
     pub when_do_per_target: Vec<Fxc>,
-    #[serde(default)]
     pub when_end: Vec<Fxc>,
+}
+
+impl AbilityDefinition {
+    /// Whether any of its `[Flags]` sets a flag.
+    pub fn has(&self, of: impl Fn(&AbilityFlags) -> bool) -> bool {
+        self.flags.iter().any(of)
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -891,31 +886,23 @@ pub struct Effect {
     pub unique_target_flags: Option<Id>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
 pub struct AbilityFlags {
     /// An order to bombard can use it.
-    #[serde(default)]
     pub bombard: bool,
     /// It needn't wait for what it summoned to go before summoning again.
-    #[serde(default)]
     pub summon_multiple: bool,
-    #[serde(default)]
     pub summon_unique: bool,
     /// It's aimed only on the map's main land.
-    #[serde(default)]
     pub primary_island_only: bool,
     /// It's left out of its user's combat value.
-    #[serde(default)]
     pub ignore_for_cv: bool,
-    #[serde(default)]
     pub vorpal: bool,
-    #[serde(default)]
     pub spell: bool,
     /// Its area is round its user rather than where it lands.
-    #[serde(default)]
     pub center_on_source: bool,
     /// It's aimed at a spot on the ground.
-    #[serde(default)]
     pub target_location: bool,
 }
 
@@ -1072,17 +1059,14 @@ pub struct Size {
     pub height: Option<f32>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
 pub struct View {
     /// Substituted for `%s` in model paths.
     pub resource_prefix: Option<String>,
-    #[serde(default)]
     pub aspect: Vec<Aspect>,
-    #[serde(default)]
     pub aspect_normal: Vec<Aspect>,
-    #[serde(default)]
     pub aspects_as_variations: bool,
-    #[serde(default)]
     pub texture_search_path: Vec<TextureSearchPath>,
     /// The image on the button that commissions or recruits it.
     pub icon: Option<String>,
@@ -1102,19 +1086,13 @@ pub struct View {
     /// and at most.
     pub idle_loops_min: Option<u32>,
     pub idle_loops_max: Option<u32>,
-    #[serde(default)]
     pub when_selected: Vec<Fxc>,
     /// Given an order, or an order to attack.
-    #[serde(default)]
     pub when_commanded: Vec<Fxc>,
-    #[serde(default)]
     pub when_commanded_aggressive: Vec<Fxc>,
-    #[serde(default)]
     pub when_created: Vec<Fxc>,
-    #[serde(default)]
     pub when_destroyed: Vec<Fxc>,
     /// When a building is finished.
-    #[serde(default)]
     pub when_constructed: Vec<Fxc>,
 }
 

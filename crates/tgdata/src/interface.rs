@@ -176,8 +176,8 @@ impl GameData {
     /// `ElevationMin` and `ElevationMax`.
     pub fn elevations(&self) -> [f32; 2] {
         [
-            self.svar(|v| v.elevation_min).unwrap_or(-10.0),
-            self.svar(|v| v.elevation_max).unwrap_or(14.0),
+            self.svar_or(|v| v.elevation_min, -10.0),
+            self.svar_or(|v| v.elevation_max, 14.0),
         ]
     }
 

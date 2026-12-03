@@ -3,8 +3,8 @@
 
 use std::collections::HashMap;
 
-use crate::supply::{is, listed};
 use crate::{GameData, Id, defs};
+use crate::{is, listed};
 
 /// The state of an entrenched regiment, whose properties it holds.
 pub const ENTRENCHED: &str = "organization_entrenched";
@@ -69,27 +69,22 @@ impl GameData {
     /// The properties the state `state` gives what's in it, as the first
     /// of the state files to define it lists them.
     pub fn state_properties(&self, state: &str) -> Vec<Id> {
-        given(self.actor_states().iter().cloned(), state)
+        given(&self.actor_states(), state)
     }
 }
 
 /// The properties the first of `states` that's `state` gives.
-fn given(states: impl IntoIterator<Item = defs::ActorState>, state: &str) -> Vec<Id> {
-    let found = (states.into_iter()).find(|s| s.ids == Some(Id::from(state)));
-    let properties = found.into_iter().flat_map(|s| s.property);
-    properties.filter_map(|p| p.property_ids).collect()
+fn given(states: &[defs::ActorState], state: &str) -> Vec<Id> {
+    let found = states.iter().find(|s| s.ids == Some(Id::from(state)));
+    let properties = found.into_iter().flat_map(|s| &s.property);
+    properties.filter_map(|p| p.property_ids.clone()).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn read<T: serde::de::DeserializeOwned>(text: &str, kind: &str) -> Vec<T> {
-        let parsed = tgi::parse(text);
-        let templates = tgi::Templates::new([&parsed.root]);
-        let blocks = parsed.root.blocks_of(kind);
-        blocks.map(|b| templates.deserialize(b).unwrap()).collect()
-    }
+    use crate::tests::read_all as read;
 
     #[test]
     fn the_entrenched_state_gives_the_properties_it_lists() {
@@ -100,7 +95,7 @@ mod tests {
              \t[Property]\n\tproperty_ids = wheels_dug_in\n}\n",
             "ActorState",
         );
-        let found = given(states, ENTRENCHED);
+        let found = given(&states, ENTRENCHED);
         assert_eq!(found, [Id::from("foot_dug_in"), Id::from("wheels_dug_in")]);
     }
 

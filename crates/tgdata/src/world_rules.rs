@@ -276,14 +276,12 @@ mod tests {
 
     #[test]
     fn a_world_rules_choices_are_read() {
-        let parsed = tgi::parse(
+        let rule: defs::WorldRule = crate::tests::read(
             "[WorldRule]\n{\n\tids = Sun\n\tname = \"#rule\"\n\tdefault = noon\n\
              \t[EnumValue]\n\tids = noon\n\tname = \"Noon\"\n\
              \t[EnumValue]\n\tids = late\n}\n",
+            "WorldRule",
         );
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("WorldRule").next().unwrap();
-        let rule: defs::WorldRule = templates.deserialize(block).unwrap();
         let choices: Vec<_> = (rule.enum_value.iter())
             .map(|c| (c.ids.clone().unwrap(), c.name.clone()))
             .collect();

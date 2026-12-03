@@ -443,7 +443,7 @@ mod tests {
 
     #[test]
     fn objects_show_effects_from_their_vfx_commands() {
-        let parsed = tgi::parse(
+        let thing: defs::Thing = crate::tests::read(
             "[Template FXC]\n{\n\tstring type\n\tint frequency = 1\n\tfloat delay = 0\n\
              \tstring target_flags = null\n\tstring terrain_group_filter = null\n\
              \tfloat health = -1\n\tflag stop_on_destructed = true\n\
@@ -481,10 +481,8 @@ mod tests {
              \t\t\t\tat = target_hit_position\n\t\t\t\ttarget_flags = +infantry\n\
              \t\t\t\tterrain_group_filter = snow\n\t\t\t\tdelay = 0.5\n\t\t\t\tfrequency = 2\n\
              \t\t\t}\n\t\t}\n\t}\n}\n",
+            "Thing",
         );
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("Thing").next().unwrap();
-        let thing: defs::Thing = templates.deserialize(block).unwrap();
         let cue = |vfx: &str| VfxCue {
             vfx: Id::from(vfx),
             stop: false,
@@ -550,7 +548,7 @@ mod tests {
 
     #[test]
     fn vfx_take_their_template_defaults() {
-        let parsed = tgi::parse(
+        let v: defs::Vfx = crate::tests::read(
             "[Template VFX]\n{\n\tcategory = VFX\n\tflag permanent\n\tflag critical = true\n\
              \tfloat duration = 0\n\tfloat attached_scale = 0\n}\n\
              [Template VFXModel inherit=VFX]\n{\n\tcategory = VFXMODEL\n\tstring model\n\
@@ -559,14 +557,9 @@ mod tests {
              \tcritical = false\n\t[TextureSearchPath]\n\tpath = /Shared/SharedTextures\n}\n\
              [VFX Template=VFXModelTemporary]\n{\n\tIDS = boom\n\tmodel = Boom.NIF\n\
              \tduration = 2\n\t[Flags]\n\trandom_orientation = true\n}\n",
+            "VFX",
         );
-        let templates = tgi::Templates::new([&parsed.root]);
-        let block = parsed.root.blocks_of("VFX").next().unwrap();
-        let v = vfx(
-            templates.deserialize(block).unwrap(),
-            Some("Effects/Boom.NIF".to_string()),
-            None,
-        );
+        let v = vfx(v, Some("Effects/Boom.NIF".to_string()), None);
         assert_eq!(
             v,
             Vfx {

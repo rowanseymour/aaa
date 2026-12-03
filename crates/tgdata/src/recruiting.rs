@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::{
     Amounts, GameData, Id, Layout, ResourceKind, add_renames, defs, icon_beside, renamed, renames,
-    strings::localized, supply, ui_path,
+    strings::localized, ui_path,
 };
 
 /// How a template shows on the button that commissions or recruits it.
@@ -219,11 +219,8 @@ impl GameData {
     /// order the data defines them.
     pub fn recruitables(&self) -> Vec<Id> {
         let renames = self.thing_renames();
-        let yes = |t: &defs::Thing| {
-            (t.recruitable.as_deref()).is_some_and(|r| r.eq_ignore_ascii_case("yes"))
-        };
         (self.definitions().things.iter())
-            .filter(|t| yes(&t.thing))
+            .filter(|t| crate::is(&t.thing.recruitable, "yes"))
             .map(|t| renamed(&renames, &t.id))
             .collect()
     }
@@ -236,11 +233,11 @@ impl GameData {
         let meeting = |s: &Id| meeting(s, &aliases, &upgrades);
         self.by_template(|t| {
             let e = t.element_component.as_ref()?;
-            let structures: Vec<Vec<Id>> = supply::listed(e.required_structures.as_deref())
+            let structures: Vec<Vec<Id>> = crate::listed(e.required_structures.as_deref())
                 .iter()
                 .map(meeting)
                 .collect();
-            let properties = supply::listed(e.required_properties.as_deref());
+            let properties = crate::listed(e.required_properties.as_deref());
             (!structures.is_empty() || !properties.is_empty()).then_some(Requires {
                 structures,
                 properties,
