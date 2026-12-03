@@ -164,6 +164,8 @@ pub struct Thing {
     pub base_terrain: Option<BaseTerrain>,
     pub builder_component: Option<BuilderComponent>,
     pub experience_component: Option<ExperienceComponent>,
+    /// What makes it an army on the World War II map.
+    pub meta_game_component: Option<MetaGameComponent>,
     /// How strongly a side's start location is drawn to it, where 0 is
     /// not at all.
     pub starting_location_priority: Option<i32>,
@@ -2461,4 +2463,211 @@ pub struct RmcGroupRestriction {
     pub group_ids: Option<String>,
     pub proximity_min: Option<f32>,
     pub proximity_desired: Option<f32>,
+}
+
+/// A campaign of the World War II mode: a map of territories, the sides that
+/// hold them and the turns they take.
+#[derive(Debug, Clone, Deserialize)]
+pub struct DynamicCampaign {
+    pub ids: Option<Id>,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    /// The side the player plays.
+    pub default_kingdom: Option<Id>,
+    /// When the first round falls, the month from 1.
+    pub initial_month: Option<u32>,
+    pub initial_year: Option<i32>,
+    /// Which of a losing attack's, and a losing defence's, armies are
+    /// destroyed.
+    pub attacking_destroy_behavior: Option<String>,
+    pub defending_destroy_behavior: Option<String>,
+    pub map_ids: Option<Id>,
+    pub map_table_ids: Option<Id>,
+    /// The video played before it starts.
+    pub cinematic_intro: Option<String>,
+    /// The choose screen's picture behind it, and its button's.
+    pub choose_background_texture: Option<String>,
+    #[serde(default)]
+    pub choose_button_ve: Vec<WhenTexture>,
+    /// Its sides, in the order they take their turns.
+    #[serde(default)]
+    pub kingdom: Vec<CampaignKingdom>,
+    #[serde(default)]
+    pub team: Vec<CampaignTeam>,
+}
+
+/// A picture for a button in the states its `when` names.
+#[derive(Debug, Clone, Deserialize)]
+pub struct WhenTexture {
+    pub when: Option<String>,
+    pub texture: Option<String>,
+}
+
+/// One of a [`DynamicCampaign`]'s sides.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CampaignKingdom {
+    pub ids: Option<Id>,
+    pub name: Option<String>,
+    pub nation_ids: Option<Id>,
+    /// The territory that's its capital.
+    pub capital_ids: Option<Id>,
+    pub color_ids: Option<Id>,
+    /// The computer player it uses in battles, and on the map.
+    pub sai_ids: Option<Id>,
+    pub mgai_ids: Option<Id>,
+    pub cinematic_win: Option<String>,
+    pub nation_selection_screen_background_video: Option<String>,
+    pub icon: Option<String>,
+    pub starting_resources: Option<i64>,
+    pub stockpile_bonus: Option<Resources>,
+    pub water_stockpile_bonus: Option<Resources>,
+    #[serde(default)]
+    pub objective: Vec<CampaignObjective>,
+    /// What it starts with.
+    #[serde(default)]
+    pub territory: Vec<StartingTerritory>,
+    pub shop: Option<Shop>,
+}
+
+/// What a side has to do to win.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CampaignObjective {
+    /// How many enemies have to have lost their capitals.
+    pub capital_captures: Option<u32>,
+}
+
+/// A territory a side starts with, and the armies there.
+#[derive(Debug, Clone, Deserialize)]
+pub struct StartingTerritory {
+    pub ids: Option<Id>,
+    /// The side it goes back to when taken by that side or its allies.
+    pub liberates_to: Option<Id>,
+    #[serde(default)]
+    pub actor: Vec<Listed>,
+}
+
+/// An entry in a list naming something by id.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Listed {
+    pub ids: Option<Id>,
+}
+
+/// An entry in a [`Shop`]: what's sold and what it costs.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Priced {
+    pub ids: Option<Id>,
+    pub cost: Option<i64>,
+}
+
+/// What a side can buy on the World War II map.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Shop {
+    #[serde(default)]
+    pub technology: Vec<Priced>,
+    #[serde(default)]
+    pub actor: Vec<Priced>,
+    #[serde(default)]
+    pub division: Vec<Priced>,
+}
+
+/// Sides that fight together.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CampaignTeam {
+    pub ids: Option<Id>,
+    pub name: Option<String>,
+    #[serde(default)]
+    pub kingdom: Vec<Listed>,
+}
+
+/// The World War II map: its territories.
+#[derive(Debug, Clone, Deserialize)]
+pub struct MgMap {
+    pub ids: Option<Id>,
+    pub name: Option<String>,
+    pub width: Option<f32>,
+    pub height: Option<f32>,
+    pub minimap_texture: Option<String>,
+    pub minimap_blend_amount: Option<f32>,
+    #[serde(default)]
+    pub territory: Vec<MgTerritory>,
+}
+
+/// One of an [`MgMap`]'s territories.
+#[derive(Debug, Clone, Deserialize)]
+pub struct MgTerritory {
+    pub ids: Option<Id>,
+    pub name: Option<String>,
+    /// The template of the thing it's drawn as.
+    pub object_ids: Option<Id>,
+    pub location: Option<[f32; 2]>,
+    pub bounds_min: Option<[f32; 2]>,
+    pub bounds_max: Option<[f32; 2]>,
+    pub actor_spacing_distance: Option<f32>,
+    /// `NORMAL`, `ALIAS`, `NEUTRAL` or `BACKGROUND`.
+    #[serde(rename = "type")]
+    pub kind: Option<String>,
+    pub production: Option<i64>,
+    /// The battle map, and its defending side.
+    pub rmc_ids: Option<Id>,
+    pub rmc_defender_ids: Option<Id>,
+    pub minimap_alpha: Option<u8>,
+    #[serde(default)]
+    pub link: Vec<MgLink>,
+    #[serde(default)]
+    pub actor_slot: Vec<Located>,
+}
+
+/// A link from one territory to another.
+#[derive(Debug, Clone, Deserialize)]
+pub struct MgLink {
+    pub territory_ids: Option<Id>,
+    /// The battle map's side an attack across it takes.
+    pub rmc_attacker_ids: Option<Id>,
+    #[serde(default)]
+    pub intermediate_point: Vec<Located>,
+}
+
+/// A block giving a place.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Located {
+    pub location: Option<[f32; 2]>,
+}
+
+/// A division an army on the World War II map can have.
+#[derive(Debug, Clone, Deserialize)]
+pub struct MgDivision {
+    pub ids: Option<Id>,
+    pub name: Option<String>,
+    pub icon: Option<String>,
+    pub tooltip: Option<String>,
+    pub upgrade_tooltip: Option<String>,
+    pub damage: Option<f32>,
+    pub rts_actor_ids: Option<Id>,
+    pub rts_water_actor_ids: Option<Id>,
+    pub icon_location: Option<u32>,
+    #[serde(default)]
+    pub technology: Vec<Listed>,
+    #[serde(default)]
+    pub division_pre_req: Vec<Listed>,
+}
+
+/// What makes a thing an army on the World War II map.
+#[derive(Debug, Clone, Deserialize)]
+pub struct MetaGameComponent {
+    /// Links it can cross in a turn.
+    pub movement: Option<u32>,
+    pub damage: Option<f32>,
+    /// Lower for the army type a set of divisions looks most like.
+    pub division_matching_preference: Option<i32>,
+    /// Whether it changes hands with its territory rather than being
+    /// destroyed.
+    pub capturable: Option<bool>,
+    pub upgradable: Option<bool>,
+    pub tooltip: Option<String>,
+    #[serde(default)]
+    pub division: Vec<Listed>,
+    pub rts_actor_ids: Option<Id>,
+    pub rts_water_actor_ids: Option<Id>,
+    pub stockpile_bonus: Option<Resources>,
+    pub water_stockpile_bonus: Option<Resources>,
 }

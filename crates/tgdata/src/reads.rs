@@ -41,6 +41,7 @@ static READS: LazyLock<HashMap<&str, Vec<Read>>> = LazyLock::new(|| {
         ("cursor", vec![read::<defs::Cursor>()]),
         ("damagetype", vec![read::<defs::DamageType>()]),
         ("description", vec![read::<defs::Description>()]),
+        ("dynamiccampaign", vec![read::<defs::DynamicCampaign>()]),
         ("emblem", vec![read::<defs::Emblem>()]),
         ("faction", vec![read::<defs::Faction>()]),
         (
@@ -61,6 +62,8 @@ static READS: LazyLock<HashMap<&str, Vec<Read>>> = LazyLock::new(|| {
         ("kingdomcolor", vec![read::<defs::KingdomColor>()]),
         ("mainmenuinterface", vec![read::<defs::Interface>()]),
         ("messagetypeicon", vec![read::<defs::MessageTypeIcon>()]),
+        ("mgdivision", vec![read::<defs::MgDivision>()]),
+        ("mgmap", vec![read::<defs::MgMap>()]),
         ("minimap", vec![read::<defs::Minimap>()]),
         ("moderninterface", vec![read::<defs::ModernInterface>()]),
         ("nation", vec![read::<defs::Nation>()]),

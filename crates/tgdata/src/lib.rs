@@ -30,6 +30,7 @@ mod id;
 mod install;
 mod interface;
 mod messages;
+mod metagame;
 mod morale;
 mod nations;
 mod objectives;
@@ -87,6 +88,10 @@ pub use interface::{
     MinimapPeriods, SupplyBorder, Typeface,
 };
 pub use messages::{GameEvent, InterfaceVars, MessageKind};
+pub use metagame::{
+    CampaignKingdom, CampaignTeam, Destroy, DynamicCampaign, Link, MetaGameArmy, MetaGameMap,
+    MgDivision, Shop, StartingTerritory, Territory, TerritoryKind,
+};
 pub use morale::{
     CHASING, ENGAGED, EXHAUSTED, MoraleEffect, MoraleRules, REFORMING, RESTING, ROUTING, RoutRules,
     TARGETED,

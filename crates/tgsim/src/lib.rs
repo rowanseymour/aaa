@@ -36,6 +36,7 @@ mod guard;
 mod hash;
 mod heroes;
 mod making;
+pub mod metagame;
 mod morale;
 mod movement;
 mod notices;
