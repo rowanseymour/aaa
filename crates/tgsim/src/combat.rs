@@ -1101,8 +1101,8 @@ impl World {
         let mut v = Volley {
             // Nothing aiming reads turrets' yaw, so it's left out meanwhile.
             turrets: std::mem::take(&mut building.turrets),
-            fired_ago: building.fired_ago.clone(),
-            aimed: building.aimed.clone(),
+            fired_ago: std::mem::take(&mut building.fired_ago),
+            aimed: std::mem::take(&mut building.aimed),
             target: building.target,
             shot: building.shot,
             shot_at: building.shot_at,
@@ -1133,7 +1133,7 @@ impl World {
     /// are doing: they neither stop it nor hold up its own abilities.
     fn unit_volley(&mut self, u: usize, fired: &mut Fired) {
         let unit = &mut self.units[u];
-        let (Some(defender), Some(fighter)) = (&unit.defender, &unit.fighter) else {
+        let (Some(defender), Some(fighter)) = (&mut unit.defender, &unit.fighter) else {
             return;
         };
         if !defender.awake {
@@ -1143,8 +1143,8 @@ impl World {
         let mut v = Volley {
             turrets: std::mem::take(&mut unit.turrets),
             // Its weapons recharge as it acts.
-            fired_ago: unit.fired_ago.clone(),
-            aimed: defender.aimed.clone(),
+            fired_ago: std::mem::take(&mut unit.fired_ago),
+            aimed: std::mem::take(&mut defender.aimed),
             target: None,
             shot: defender.shot,
             shot_at: defender.shot_at,

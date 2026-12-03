@@ -344,23 +344,32 @@ impl World {
     /// Sends afresh each of the group `id`'s regiments whose aim for its
     /// order has changed since it was last sent; those it sent.
     fn reaim(&mut self, id: u32) -> Vec<usize> {
-        let g = self.group(id).clone();
+        let (owner, given) = self.members_orders(id);
         let mut sent = Vec::new();
-        for order in &g.orders {
-            let Some(r) = crate::commands::ordered(order).filter(|r| g.organizations.contains(r))
-            else {
-                continue;
-            };
+        for &(r, ref order) in &given {
             let aim = self.place_aim(id, order);
             if aim == self.group_aim(r) {
                 continue;
             }
-            if !self.send_to_aim(id, g.owner, r, order, aim) {
+            if !self.send_to_aim(id, owner, r, order, aim) {
                 self.set_aim(id, r, None);
             }
             sent.push(r);
         }
         sent
+    }
+
+    /// The group `id`'s owner, and each of its orders to one of its own
+    /// regiments, with that regiment.
+    fn members_orders(&self, id: u32) -> (u32, Vec<(usize, Command)>) {
+        let g = self.group(id);
+        let given = (g.orders.iter())
+            .filter_map(|o| {
+                let r = crate::commands::ordered(o).filter(|r| g.organizations.contains(r))?;
+                Some((r, o.clone()))
+            })
+            .collect();
+        (g.owner, given)
     }
 
     /// Where the regiment at `r` of the group `id` stands round `point`:
@@ -406,7 +415,7 @@ impl World {
     /// queued kept, its places turned to the way it faces now. An order
     /// to move onto or guard a thing that's gone is dropped instead.
     fn order_again(&mut self, id: u32) {
-        let g = self.group(id).clone();
+        let g = self.group(id);
         let gone = (g.orders.iter())
             .filter(|o| matches!(o, Command::MoveOnto { .. } | Command::GuardPiece { .. }))
             .filter_map(order_piece)
@@ -419,13 +428,10 @@ impl World {
         if let Some(f) = self.order_facing(&g.orders, centre) {
             self.group_mut(id).facing = f;
         }
-        for order in g.orders {
-            let Some(r) = crate::commands::ordered(&order).filter(|r| g.organizations.contains(r))
-            else {
-                continue;
-            };
+        let (owner, given) = self.members_orders(id);
+        for (r, order) in given {
             let aim = self.place_aim(id, &order);
-            self.send_to_aim(id, g.owner, r, &order, aim);
+            self.send_to_aim(id, owner, r, &order, aim);
         }
         self.mark_taking_part(id);
     }
@@ -477,7 +483,7 @@ impl World {
     /// none) and, unless the order was to stop or more are queued, sends
     /// each regiment to its place round there.
     fn finish_order(&mut self, id: u32, point: Option<[f32; 2]>) {
-        let g = self.group(id).clone();
+        let g = self.group(id);
         let at = point.unwrap_or_else(|| self.group_centre(&g.organizations));
         let stopped = g.orders.iter().any(|o| matches!(o, Command::Stop { .. }));
         let g = self.group_mut(id);
@@ -550,7 +556,7 @@ impl World {
             return;
         }
         self.work_out_places(id);
-        let g = self.group(id).clone();
+        let g = self.group(id);
         let moving = g.orders.iter().any(|o| {
             matches!(
                 o,
@@ -563,8 +569,9 @@ impl World {
         match moving {
             true => self.order_again(id),
             false => {
-                let centre = self.group_centre(&g.organizations);
-                self.send_to_places(id, g.owner, &g.organizations, centre);
+                let (owner, members) = (g.owner, g.organizations.clone());
+                let centre = self.group_centre(&members);
+                self.send_to_places(id, owner, &members, centre);
             }
         }
     }
@@ -737,21 +744,22 @@ impl World {
     /// over: those taking part stop, and the group gives its order again,
     /// or with none, is put at its centre.
     fn see_to_fight(&mut self, id: u32) {
-        let g = self.group(id).clone();
+        let g = self.group(id);
         let fighting =
             |w: &World, r: usize| !w.organizations[r].engaged.is_empty() || w.under_siege(r);
         let last = (g.organizations.iter().copied()).rfind(|&r| fighting(self, r));
         let idle: Vec<usize> = (g.organizations.iter().copied())
             .filter(|&r| self.organizations[r].taking_part && !fighting(self, r))
             .collect();
+        let (owner, ordered) = (g.owner, !g.orders.is_empty());
         let Some(last) = last else {
             for &organization in &idle {
-                self.hand(g.owner, organization, Command::Stop { organization });
+                self.hand(owner, organization, Command::Stop { organization });
             }
             self.group_mut(id).fight = None;
-            match g.orders.is_empty() {
-                true => self.finish_order(id, None),
-                false => self.order_again(id),
+            match ordered {
+                false => self.finish_order(id, None),
+                true => self.order_again(id),
             }
             return;
         };
@@ -761,8 +769,8 @@ impl World {
                 organization,
                 piece,
             };
-            if !self.hand(g.owner, organization, guard) {
-                self.hand(g.owner, organization, Command::Stop { organization });
+            if !self.hand(owner, organization, guard) {
+                self.hand(owner, organization, Command::Stop { organization });
             }
         }
         self.group_mut(id).fight = Some(self.ticks + BEAT);
@@ -824,7 +832,7 @@ impl World {
     /// times its arrival at the zone's edge, a little out, less how far
     /// ahead of the group's centre it is.
     fn time_group(&mut self, id: u32, sent: &[usize]) {
-        let g = self.group(id).clone();
+        let g = self.group(id);
         let zone = g.heading_for.and_then(|p| self.guard_range(p));
         let times: Vec<(usize, f32, f32)> = (g.organizations.iter().enumerate())
             .filter(|&(_, &r)| {
@@ -843,7 +851,7 @@ impl World {
             })
             .collect();
         let longest = times.iter().map(|&(_, _, t)| t).fold(0.0, f32::max);
-        for &r in &g.organizations {
+        for r in g.organizations.clone() {
             self.organizations[r].group_speed = None;
         }
         if longest <= 0.0 {
