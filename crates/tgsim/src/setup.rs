@@ -32,6 +32,7 @@ impl World {
         };
         let mut world = World::build(sides, map.pathing.clone(), rules, &map.organizations);
         world.add_buildings(&map.buildings);
+        world.give_for_good(&map.given);
         world.detach_from_missing();
         world.tile_terrains = map.tile_terrains.clone();
         world.regions = std::sync::Arc::new(map.regions.clone());

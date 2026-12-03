@@ -379,7 +379,7 @@ fn parts(
         ));
     }
     let mut warnings = Vec::new();
-    let mut warned = HashSet::new();
+    let mut given = HashMap::new();
     for o in &placement.objects {
         let body = bodies.get(&o.template);
         let water_based = body.is_some_and(|b| b.water_based);
@@ -387,11 +387,6 @@ fn parts(
             true => o.side.as_ref().map_or(0, owner),
             false => 0,
         };
-        // Play has no way to give them.
-        if !o.properties.is_empty() && warned.insert(o.group.clone()) {
-            let group = o.group.as_ref().map_or("", Id::as_str);
-            warnings.push(format!("{group}: its objects' properties aren't given"));
-        }
         let placing = inputs.placing(&o.template);
         let (at, facing) = (o.position, o.facing);
         let template = o.template.as_str();
@@ -407,6 +402,9 @@ fn parts(
         );
         thing.placement.variation = o.aspect.map_or(-1, |a| a as i32);
         thing.placement.scale = o.scale;
+        if !o.properties.is_empty() {
+            given.insert(thing.head.id, o.properties.clone());
+        }
         things.push(thing);
     }
     let sun = (shaped.sun.as_ref()).and_then(|id| {
@@ -453,6 +451,7 @@ fn parts(
         triggers: None,
         strings: tgdata::Strings::default(),
         objectives: Vec::new(),
+        given,
         warnings,
     };
     Ok((parts, sun))

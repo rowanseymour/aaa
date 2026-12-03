@@ -699,6 +699,24 @@ mod tests {
     }
 
     #[test]
+    fn a_property_the_map_gives_a_building_lifts_its_upkeep_alone() {
+        let mut w = economy();
+        let free = Id::from("tech_noupkeep");
+        (w.rules.economy_effects).insert(free.clone(), economic(&[], 0.0, true, &[]));
+        let first = w.buildings.len();
+        w.add_buildings(&city());
+        let given = |b: usize| (w.buildings[b].id, vec![free.clone()]);
+        let given = [given(first)].into_iter().collect();
+        w.give_for_good(&given);
+        let limit = |w: &World, b| w.building_ledger(b).upkeep.get("building_limit_consumed");
+        assert_eq!(limit(&w, first), 0.0);
+        assert_eq!(limit(&w, first + 1), 1.0);
+        // It's held for good.
+        w.ticks = 1_000_000;
+        assert_eq!(limit(&w, first), 0.0);
+    }
+
+    #[test]
     fn an_organizations_lifted_upkeep_leaves_its_members_own() {
         let mut w = economy();
         let free = Id::from("free_company");

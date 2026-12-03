@@ -17,7 +17,7 @@ const DEEPEST: usize = 4;
 /// What the data says of arriving things.
 pub(crate) struct Towns {
     towns: HashMap<Id, Town>,
-    name_lists: HashMap<Id, usize>,
+    name_lists: HashMap<Id, Vec<String>>,
     structures: HashSet<Id>,
     base: HashMap<Id, BaseTerrain>,
     placings: HashMap<Id, Placing>,
@@ -56,6 +56,8 @@ pub(crate) struct Arrivals<'a> {
     pub kept: HashSet<u32>,
     /// The names taken from each name list.
     pub taken: HashMap<Id, HashSet<usize>>,
+    /// The name each city centre drew, by centre.
+    pub names: HashMap<u32, String>,
     /// The buildings each centre's town gave its city, by centre.
     pub members: HashMap<u32, Vec<u32>>,
     /// Whether any ground was painted.
@@ -124,10 +126,10 @@ impl Arrivals<'_> {
             return;
         };
         let city = city.filter(|_| town.city);
-        if city.is_some()
+        if let Some(centre) = city
             && let Some(list) = &town.name_list
         {
-            self.name(list, numbers);
+            self.name(centre, list, numbers);
         }
         let layout = match town.layouts.len() {
             0 => return,
@@ -143,12 +145,19 @@ impl Arrivals<'_> {
     }
 
     /// Draws a centre's name from `list`, keeping to those not yet taken.
-    fn name(&mut self, list: &Id, numbers: &mut Numbers) {
-        let n = self.towns.name_lists.get(list).copied().unwrap_or(0);
-        let drawn = numbers.pick(n);
+    fn name(&mut self, centre: u32, list: &Id, numbers: &mut Numbers) {
+        let names = self
+            .towns
+            .name_lists
+            .get(list)
+            .map_or(&[][..], Vec::as_slice);
+        let drawn = numbers.pick(names.len());
         let taken = self.taken.entry(list.clone()).or_default();
-        // Nothing shows the name, but which are taken decides the next.
-        taken.insert(untaken(drawn, n, taken));
+        let name = untaken(drawn, names.len(), taken);
+        taken.insert(name);
+        if let Some(name) = names.get(name).filter(|n| !n.is_empty()) {
+            self.names.insert(centre, name.clone());
+        }
     }
 
     /// Creates a layout's `object` relative to what builds it, at `at`

@@ -104,6 +104,9 @@ pub struct Map {
     /// The world rules the map stores, which those chosen for the match
     /// replace.
     pub rules: StoredRules,
+    /// The properties things are given for good as the map is made, by
+    /// thing id, such as a random map's groups give what they place.
+    pub given: HashMap<u32, Vec<Id>>,
     /// Past every id the map has given out, including those of things it
     /// left out, since triggers name things by id.
     first_free: u32,
@@ -227,6 +230,7 @@ impl Map {
             triggers,
             strings,
             objectives,
+            given: HashMap::new(),
             warnings,
         };
         Map::assemble(game, recruits, parts, starting).map_err(in_map(name))
@@ -253,8 +257,9 @@ impl Map {
             teams,
             rules,
             triggers,
-            strings,
+            mut strings,
             objectives,
+            given,
             mut warnings,
         } = parts;
         let mut terrain = terrain;
@@ -336,6 +341,7 @@ impl Map {
                 blockers,
                 kept,
                 taken: HashMap::new(),
+                names: HashMap::new(),
                 members: HashMap::new(),
                 painted: false,
             };
@@ -344,6 +350,11 @@ impl Map {
                 arrivals.arrive(id, standing, numbers);
             }
             town_members = arrivals.members;
+            // The name a centre draws is the one it goes by, whatever the
+            // map gave what it replaced.
+            for (id, name) in arrivals.names {
+                strings.insert(&format!("name_{id}"), name);
+            }
             if arrivals.painted {
                 ground = Ground::new(&hm, &mountain, &terrain, &variations)?;
                 (pathing, tile_terrains, regions) = pathing_of(&terrain, &ground);
@@ -425,6 +436,7 @@ impl Map {
             props,
             organization_soft: recruits.organization_soft(),
             rules,
+            given,
         })
     }
 }
@@ -448,6 +460,8 @@ struct Parts {
     triggers: Option<Triggers>,
     strings: tgdata::Strings,
     objectives: Vec<Objective>,
+    /// The properties things are given, by thing id.
+    given: HashMap<u32, Vec<Id>>,
     warnings: Vec<String>,
 }
 
