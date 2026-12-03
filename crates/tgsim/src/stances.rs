@@ -266,8 +266,8 @@ impl World {
             match unit.idle_until {
                 None => {
                     let more = most.saturating_sub(least);
-                    let loops = least
-                        + crate::pick_index(self.chance(), more as usize).unwrap_or(0) as u32;
+                    let loops =
+                        least + crate::pick_index(self.chance(), more as usize).unwrap_or(0) as u32;
                     let ticks = ticks_in(loops as f32 * idle);
                     self.units[u].idle_until = Some(self.ticks + ticks);
                 }
