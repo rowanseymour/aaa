@@ -514,7 +514,7 @@ text = '''When a water slider is finished, the water each of its blobs painted i
 [[topic.rule]]
 id = "water-area-fill"
 tags = ["code"]
-text = '''A water area has a number from 1 to 254 and a level, the height map's height at the centre of the tile its fill starts from. A water blob starts its fill from the first tile it painted that already belonged to a water area, and keeps that area's number; if none did, from the last tile it painted, with the lowest number no area is using (every such blob of one slider gets the same number, as none is taken until the fills run). If all 254 are in use the blob paints nothing. The fills run in the order the slider's blobs were painted. A fill spreads across water tiles, eight ways: diagonal neighbours join even when both tiles between them are land. It takes over tiles of other water areas whose height at the tile centre is within a small tolerance of its level, which before the noise is every one, so water that touches earlier water, from an earlier slider or the same one, ends up all in the area of the latest fill to reach it, and an area left with no tiles frees its number. Each step continues only roughly forward of the step that reached a tile (the three directions ahead after a straight step, the five ahead after a diagonal one, all eight from the start tile), so a fill isn't proven to reach every tile of a body that doubles back on itself.'''
+text = '''A water area has a number from 1 to 254 and a level, the height map's height at the centre of the tile its fill starts from. A water blob starts its fill from the first tile it painted that already belonged to a water area, and keeps that area's number; if none did, from the last tile it painted, with the lowest number no area is using (every such blob of one slider gets the same number, as none is taken until the fills run). If all 254 are in use the blob paints nothing. The fills run in the order the slider's blobs were painted. A fill takes every water tile connected to its start tile eight ways (diagonal neighbours join even when both tiles between them are land), and nothing else. It takes over tiles of other water areas whose height at the tile centre is within 0.1 m of its level, which before the noise is every one, so water that touches earlier water, from an earlier slider or the same one, ends up all in the area of the latest fill to reach it, and an area left with no tiles frees its number.'''
 
 [[topic]]
 title = "Height noise"
@@ -582,7 +582,7 @@ text = '''Every side in the match that isn't independent gets a start location h
 [[topic.rule]]
 id = "start-thing"
 tags = ["code", "data"]
-text = '''A start location is a `start_loc` thing owned by its side, standing on the ground at its spot, facing (0, −1). Unlike a map's own, a random map's start location is movable: whenever a thing with `starting_location_priority` above 0 is created for any side during generation (AA's `placeholder_corpsunpacked`, 1000), every side's movable start location moves to where [match start](match-start.toml#missing-start-location) would put it, if that's elsewhere. So in AA each side's start location ends up on its corps HQ.'''
+text = '''A start location is a `start_loc` thing owned by its side, standing on the ground at its spot, facing (0, −1). Unlike a map's own, a random map's start location is movable: whenever a thing with `starting_location_priority` above 0 is created for any side during generation (AA's `placeholder_corpsunpacked`, 1000), every side's movable start location moves to where [match start](match-start.toml#missing-start-location) would put it, if that's elsewhere. A side that has no settlement and no thing of its own to go to keeps its start location where it is (the map's centre is only for a side with no start location at all). So in AA each side's start location ends up on its corps HQ, and stays where balancing put it until then.'''
 
 [[topic.rule]]
 id = "start-explicit"
@@ -592,7 +592,7 @@ text = '''With `balanced_kingdoms = false` each side's start location is its `[K
 [[topic.rule]]
 id = "start-single-side"
 tags = ["code"]
-text = '''With balancing on and exactly one side, up to 50 random spots are tried, each x = m + u × (width − 2m) then y = m + u × (height − 2m), where u is a draw as a fraction of 2^32 and m = tile size + `start_loc`'s blocking radius + 0.0001 (2 + 0.2 + 0.0001 in AA). The first spot that a `start_loc` could [stand on](#required-spot-valid) (on the main island, room to stand; no nearby search) is used. If all 50 fail, the placement try fails.'''
+text = '''With balancing on and exactly one side, up to 50 random spots are tried, each x = m + u × (width − 2m) then y = m + u × (height − 2m), where u is a draw as a fraction of 2^32 and m = tile size + `start_loc`'s blocking radius + 0.0001 (2 + 0.2 + 0.0001 in AA). The first spot that a `start_loc` could [stand on](#required-spot-valid), without the nearby search, is used: as `start_loc` is `ethereal` and not blocking, that comes down to being on the main island. If all 50 fail, the placement try fails.'''
 
 [[topic.rule]]
 id = "start-balanced-rounds"
@@ -649,6 +649,16 @@ title = "Required objects"
 intro = '''A group's `[RequiredObject]` entries are placed straight after the start locations, before any other object, whatever the group's slider says.'''
 
 [[topic.rule]]
+id = "object-shapes"
+tags = ["code", "data"]
+text = '''
+Two shapes of an object are used in placing it:
+- its blocking shape as defined (`[Size]`; every object has one, `CIRCLE` 0.2 by default, whether or not it's `blocking`);
+- its footprint: the blocking shape grown as in [objects](objects.toml#building-padding) (`BuildingPaddingMeters`, 2) when the object is `blocking`, doesn't move (no mover with speed, not an organization or projectile) and isn't a wall or wall piece: a `CIRCLE` or `POINT` becomes a circle of radius r + 2, a `SQUARE` or `RECT` a rectangle 4 wider and 4 longer; otherwise the blocking shape itself.
+A shape's radius is a circle's radius, 0 for a `POINT`, and half the diagonal for a `SQUARE` or `RECT` (√((w/2)² + (h/2)²)).
+'''
+
+[[topic.rule]]
 id = "required-order"
 tags = ["code"]
 text = '''Order: the actor groups in the setup's order (only those that take part on this map: see their kingdom and difficulty rules), then the doodad groups; within a group, its `[RequiredObject]` entries in order. A doodad group's objects have no side.'''
@@ -656,7 +666,7 @@ text = '''Order: the actor groups in the setup's order (only those that take par
 [[topic.rule]]
 id = "object-facing"
 tags = ["code"]
-text = '''Before each required or group object's spot is searched, if its definition has `random_orientation`, two numbers are drawn (a then b; the facing they make is thrown away), and the search runs with the object facing (0, −1). When the object is created, one that is `axis_locked` faces (0, −1); one with `random_orientation` draws once more and faces a [random direction](#random-direction); any other faces (0, −1).'''
+text = '''Before each required or group object's spot is searched, if its definition has `random_orientation`, two numbers are drawn, a then b, making the facing (2a − 1, 2b − 1) scaled to length 1; otherwise the facing is (0, −1) and nothing is drawn. Required objects and unbalanced groups then throw that facing away and search with the object facing (0, −1). A balanced group's marker keeps it: its nearby searches start along it and its room checks turn the shape to it, until the object is created. When the object is created, one that is `axis_locked` faces (0, −1); one with `random_orientation` draws once more and faces a [random direction](#random-direction); any other faces (0, −1).'''
 
 [[topic.rule]]
 id = "required-position-given"
@@ -670,7 +680,7 @@ text = '''
 With `position = 0,0` the game looks at 90 candidate spots and takes the valid one with the lowest score (the first of equals). Each candidate:
 - if the group has a search circle (below), x = cx + (2u − 1) × R then y = cy + (2u − 1) × R, a square round the circle's centre, each clamped to [m, map size − m];
 - otherwise x = m + u × (width − 2m) then y = m + u × (height − 2m);
-where u is a draw as a fraction of 2^32 and m = the object's blocking radius + tile size. A `tile_locked` object's candidate is snapped to the half tile.
+where u is a draw as a fraction of 2^32 and m = the radius of the object's [footprint](#object-shapes) + tile size. A `tile_locked` object's candidate is snapped to the half tile.
 '''
 
 [[topic.rule]]
@@ -685,15 +695,16 @@ text = '''
 A candidate is valid when, in this order:
 - the nearest spot the object has [room to stand](objects.toml#room-to-stand) on, searched from the candidate (below), exists, and the object moves there;
 - it's at least `intraproximity_min` from every object already placed for its own group, and at least each `[GroupRestriction]`'s `proximity_min` from every object placed for that group (closer than the minimum fails);
-- unless the object is `water_based`, the tile under it is on the main island ([computer players](computer-players.toml): the largest land island);
+- unless the object is `water_based`, the tile under it is on the main island: the land island ([computer players](computer-players.toml#islands)) with the most tiles, the first found on a tie. It is worked out once the terrain and its height noise are done, before the start locations, and not again while objects are placed, so ground repainted for a required object doesn't change it;
 - it has room to stand there;
-- nothing under its blocking shape is a tile it can't stand on or a blocking thing.
+- nothing under its [footprint](#object-shapes) is a tile it can't stand on or a blocking thing.
+Room to stand is checked as in play, not as when a map loads: the footprint is used, and every `blocking` thing already placed is in the way, moving ones included. Start locations are never in the way (`start_loc` isn't `blocking`).
 '''
 
 [[topic.rule]]
 id = "required-nearby-search"
 tags = ["code"]
-text = '''The nearby search tries the spot itself, then rings round it out to 12 m: with b the object's blocking radius and t the tile size, the ring spacing s is t/4 if b < t/4, b if b ≤ t, else b/2; the number of rings N = ⌊12 / s⌋ clamped to 1–20, ring k at k × 12/N metres. On each ring it starts along the object's facing and turns 45° clockwise (by −π/4) seven times, eight spots a ring. The first spot with room to stand wins. No random numbers are drawn.'''
+text = '''The nearby search tries the spot itself, then rings round it out to 12 m: with b the radius of the object's blocking shape as defined (not its footprint; see [shapes](#object-shapes)) and t the tile size, the ring spacing s is t/4 if b < t/4, b if b ≤ t, else b/2; the number of rings N = ⌊12 / s⌋ clamped to 1–20, ring k at k × 12/N metres. On each ring it starts along the object's facing and turns 45° clockwise (by −π/4) seven times, eight spots a ring. The first spot with room to stand wins. No random numbers are drawn.'''
 
 [[topic.rule]]
 id = "required-score"
@@ -703,18 +714,18 @@ A candidate's score, lower being better, is the sum of:
 - `starting_location_weight` × its distance from its side's start location (when the object has a side, the weight isn't 0 and the side has a start location);
 - if `intraproximity_desired` isn't 0, |`intraproximity_desired` − distance| for every object already placed for its own group;
 - for each `[GroupRestriction]` whose `proximity_desired` isn't 0, |`proximity_desired` − distance| for every object placed for that group.
-"Objects placed for a group" counts both required and slider-placed ones, from earlier in this placement try.
+"Objects placed for a group" counts both required and slider-placed ones, from earlier in this placement try. Every distance here and in the minimums above is from the candidate to the other thing's position, centre to centre, on the ground (x and y only).
 '''
 
 [[topic.rule]]
 id = "required-shrinking-footprint"
 tags = ["code"]
-text = '''If none of the 90 candidates is valid, another 90 are tried with the last check (nothing unpassable under its shape) made with a smaller shape: a circle's radius less a quarter of its original radius each time (a square's side less half that radius), up to four rounds in all. The first round with any valid candidate ends the search. If all four fail, the placement try fails.'''
+text = '''If none of the 90 candidates is valid, another 90 are tried with the last check (nothing unpassable under the footprint) made with a smaller footprint, up to four rounds in all, each round shrinking the previous one again by an amount set by r0, the full footprint's radius: a circle's radius by r0/4 (at 0 or below it becomes a point); a square's side, or each of a rectangle's two sides, by r0/2 (not below 0). The margin m and every other check keep the full shapes. The first round with any valid candidate ends the search. If all four fail, the placement try fails.'''
 
 [[topic.rule]]
 id = "required-terrain-repaint"
 tags = ["code"]
-text = '''Before an object is created at its spot, if something under its full blocking shape is unpassable, the ground round it is repainted, up to three times, then checked once more (still blocked: the placement try fails). Repainting starts at the tile under the object and spreads to neighbouring tiles, each tile looked at once, the most recently reached first; a tile's neighbours are taken in the order (−1, −1), (−1, 0), (−1, +1), (0, +1), (+1, +1), (+1, 0), (+1, −1), (0, −1). A neighbour is reached when its square overlaps the object's blocking shape grown by 2 m all round; if its terrain isn't of the object's kind (land, or water for a `water_based` object) it takes the terrain of the tile it was reached from.'''
+text = '''Before an object is created at its spot, if something under its full [footprint](#object-shapes) is unpassable, the ground round it is repainted, up to three times, then checked once more (still blocked: the placement try fails). Repainting starts at the tile under the object and spreads to neighbouring tiles, each tile looked at once, the most recently reached first; a tile's neighbours are taken in the order (−1, −1), (−1, 0), (−1, +1), (0, +1), (+1, +1), (+1, 0), (+1, −1), (0, −1). A neighbour is reached when its square overlaps the footprint grown by 2 m all round; if its terrain isn't of the object's kind (land, or water for a `water_based` object) it takes the terrain of the tile it was reached from.'''
 
 [[topic.rule]]
 id = "required-created"
@@ -742,7 +753,7 @@ text = '''Each thing to place is drawn by weight from the group's object list: r
 [[topic.rule]]
 id = "group-spots"
 tags = ["code"]
-text = '''A group that isn't balanced places its objects one at a time, up to its count: draw the object (above), then its [facing](#object-facing), then look for a spot as for a [required object at a random position](#required-position-random): 90 candidates in its [search circle](#required-search-circle) or over the whole map, each [valid](#required-spot-valid) or not, the lowest [score](#required-score) winning. There is only one round of 90 (no smaller shape) and no repainting. An object with no valid spot isn't placed; the group stops early once its minimum can no longer be reached, and placing fewer than its minimum fails the attempt.'''
+text = '''A group that isn't balanced places its objects one at a time, up to its count: draw the object (above), then its [facing](#object-facing), then look for a spot as for a [required object at a random position](#required-position-random): always all 90 candidates (two draws each), in its [search circle](#required-search-circle) or over the whole map, each [valid](#required-spot-valid) or not, the lowest [score](#required-score) winning. There is only one round of 90 (no smaller shape) and no repainting. An object with no valid spot isn't placed, its draws spent all the same; then, if the objects placed so far plus those still to try are fewer than the minimum, the group stops. An object that has a spot but can't be created isn't counted and doesn't stop the group. Placing fewer than the minimum fails the attempt.'''
 
 [[topic.rule]]
 id = "restriction-sees-placed"
@@ -755,7 +766,7 @@ title = "Balanced groups"
 [[topic.rule]]
 id = "balanced-markers"
 tags = ["code", "data"]
-text = '''A balanced group (AA's villages) first drops one marker per object to place, each with its object drawn by weight, then its [facing](#object-facing) draws, then up to 10 tries for a spot where the object passes the placement check (no spacing checks yet). With `RMGBalanceNumObjectsInSmallGroup` (10) or fewer markers the tries are within `RMGBalanceSerachMapPercent` (0.20) of the map width of the centre; with more, anywhere. Markers that find no spot are dropped; too few for the minimum fails the group.'''
+text = '''A balanced group (AA's villages) first drops one marker per object to place. For each, in order: its object is drawn by weight, then its [facing](#object-facing), then up to 10 tries for a spot. With `RMGBalanceNumObjectsInSmallGroup` (10) or fewer markers, each try draws x = W/2 − R + 2uR then y = H/2 − R + 2uR, a square round the map's centre with R = `RMGBalanceSerachMapPercent` (0.20) × map width, each clamped to [m, size − m] where m = the tile size (2 m). With more markers, x = u × (W − 2m) then y = u × (H − 2m), not offset by m and not clamped (so within [0, size − 4]). A try succeeds when the [nearby search](#required-nearby-search) from it, along the marker's facing, finds a spot with [room to stand](objects.toml#room-to-stand), and that spot is on the main island (unless the object is `water_based`); the marker moves there. No spacing checks are made yet. Markers that find no spot are dropped; too few for the minimum fails the group.'''
 
 [[topic.rule]]
 id = "balanced-spread"
@@ -765,7 +776,7 @@ text = '''The markers are then spread as [balancing markers](#balancing-markers)
 [[topic.rule]]
 id = "balanced-create"
 tags = ["code"]
-text = '''Each marker of the best layout becomes its object if the spot passes all the group's checks. For any shortfall, tile centres are scanned row by row from the map's top-left, placing the group's next object at the first that passes every check without nudging, until the count is met or the map runs out. Fewer than the minimum fails the group.'''
+text = '''Each marker of the best layout, in order, becomes its object if its spot is [valid](#required-spot-valid) with the marker's facing: the nearby search may move it, and the spacing checks, main island and room are then judged at the spot it moved to, where the object is created. Then, while the group is short of its count (its target, not the number of markers), tile centres ((x + 0.5) × 2, (y + 0.5) × 2) are scanned row by row from the map's top-left (y outer, x inner). An object and its facing are drawn before the first tile and again after each object created, never otherwise; each tile is tested as a valid spot for that object and facing but without the nearby search, and the object is created there facing (0, −1) (or as `axis_locked` and `random_orientation` say). An object that can't be created isn't counted and is tried again at the next tile. The scan ends when the count is met or the tiles run out. Fewer than the minimum fails the group.'''
 
 [[topic]]
 title = "Scattered scenery"
@@ -773,7 +784,12 @@ title = "Scattered scenery"
 [[topic.rule]]
 id = "scenery-scatter"
 tags = ["code", "data"]
-text = '''After all groups are placed and shorelines redrawn, every tile is visited row by row. One draw u decides whether it gets scenery: yes if u < the terrain's doodad_frequency. Then two draws place it uniformly inside the tile, and if u ÷ doodad_frequency < primary_doodad_frequency it comes from the terrain's primary scenery, else (or if that list is empty) from its ordinary scenery, by weight. It faces the default direction (or turns randomly) and skips the placement check.'''
+text = '''After all groups are placed and shorelines redrawn, every tile is visited, row by row from the map's top-left. Its scenery comes from its terrain (the terrain the tile is painted with, whatever the variation): f = its `doodad_frequency`, p = its `primary_doodad_frequency`. One draw u decides: no scenery unless u < f. Then x = (tile's left edge) + u × (tile size − 0.0001), then y likewise from the next draw. If u ÷ f < p, the object is drawn by weight from the terrain's primary list; if that gave nothing (not drawn, or the list empty, which takes no draw), it's drawn from the ordinary list (an empty list takes no draw and the tile gets nothing). Both draws walk the list as [object-pick](#object-pick) does. The scenery is created on the ground at that point facing (0, −1), and creating it may [draw again](#scenery-created).'''
+
+[[topic.rule]]
+id = "scenery-created"
+tags = ["code", "data"]
+text = '''Creating any object from a random map (scenery, a group's or a required one) draws, in this order: if it's `axis_locked`, nothing for the facing; otherwise, if it has `random_orientation`, one draw for a [random direction](#random-direction). Then, if it has `aspects_as_variations` and no aspect was chosen for it, one draw u picks its aspect: r = u × the aspects' total weight, then walk the aspects from first-listed to last, subtracting each weight, and take the first where r drops below 0. Nothing else is drawn. A `tile_locked` object then snaps to the half tile. Scenery isn't searched for a spot, but its creation still checks it as a thing loaded with a map is checked: one that doesn't block needs only its shape to lie on the map (so only edge tiles can refuse it); one that blocks needs [room to stand](objects.toml#room-to-stand) among static blocking things. Refused scenery is simply not made; the draws are spent.'''
 
 [[topic.rule]]
 id = "scenery-lists"
@@ -807,10 +823,5 @@ asked = 2026-12-02
 
 [[open]]
 q = '''Whether the generator's arithmetic is single or double precision throughout: the rules give the precision where it was read, but the game may run the FPU at reduced precision, which would change results in the last bits.'''
-by = "analysis"
-asked = 2026-12-02
-
-[[open]]
-q = '''Whether a water area's fill, which only carries on roughly forward from each step, ever misses tiles of a lake that doubles back on itself, and so leaves them in no area.'''
 by = "analysis"
 asked = 2026-12-02
