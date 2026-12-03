@@ -719,17 +719,28 @@ fn pick_index(chance: f32, n: usize) -> Option<usize> {
     Some(((chance * n as f32) as usize).min(n.checked_sub(1)?))
 }
 
+/// The one of `items` that `chance`, from 0 up to 1, falls on, each as
+/// likely; none of none.
+fn pick<T>(items: &[T], chance: f32) -> Option<&T> {
+    pick_index(chance, items.len()).map(|i| &items[i])
+}
+
 /// The item of `items` that `chance`, from 0 up to 1, lands on with each
 /// given a share by its weight; the last where rounding leaves it short.
 fn pick_weighted<T>(items: &[T], weight: impl Fn(&T) -> f32, chance: f32) -> Option<&T> {
+    pick_weighted_index(items, weight, chance).map(|i| &items[i])
+}
+
+/// The index of the item [`pick_weighted`] picks.
+fn pick_weighted_index<T>(items: &[T], weight: impl Fn(&T) -> f32, chance: f32) -> Option<usize> {
     let total: f32 = items.iter().map(|i| weight(i).max(0.0)).sum();
     let mut at = chance * total;
     (items.iter())
-        .find(|i| {
+        .position(|i| {
             at -= weight(i).max(0.0);
             at < 0.0
         })
-        .or(items.last())
+        .or(items.len().checked_sub(1))
 }
 
 /// A move given to a standing organization, waiting for its next look.
@@ -2157,6 +2168,15 @@ fn friendly(relation: Relation) -> bool {
 mod tests {
     use super::*;
     use crate::testing::*;
+
+    #[test]
+    fn picks_fall_evenly_over_the_items() {
+        let items = ["a", "b", "c"];
+        assert_eq!(pick(&items, 0.0), Some(&"a"));
+        assert_eq!(pick(&items, 0.5), Some(&"b"));
+        assert_eq!(pick(&items, 0.999), Some(&"c"));
+        assert_eq!(pick::<&str>(&[], 0.5), None);
+    }
 
     /// Everything about a match that orders and ticks can change.
     fn snapshot(w: &World) -> String {

@@ -224,7 +224,7 @@ fn recruit(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             let at: Vec<&Offer> = (offers.iter())
                 .filter(|o| o.template == offer.template)
                 .collect();
-            let chosen = at[planner.index(at.len())];
+            let chosen = *crate::pick(&at, planner.chance()).expect("it has an offer");
             out.push(Goal {
                 key: Key::Recruit(offer.template.clone()),
                 kind: "RECRUIT",
@@ -380,9 +380,9 @@ fn unpack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             if on_island.is_empty() {
                 break;
             }
-            let i = planner.index(on_island.len());
-            if !candidates.contains(&on_island[i]) {
-                candidates.push(on_island[i]);
+            let picked = *crate::pick(&on_island, planner.chance()).expect("not empty");
+            if !candidates.contains(&picked) {
+                candidates.push(picked);
             }
         }
         let before = planner.economy.unpacking.get(&r).copied();
@@ -470,7 +470,7 @@ fn find_spot(
     let width = (PATCH_WIDTH * libm::powf(side / BASE_MAP_SIDE, PATCH_WIDTH_EXPONENT)).round();
     let rings = (0.75 * width / step).ceil() as usize;
     for _ in 0..2 {
-        let first = planner.index(rings + 1);
+        let first = crate::pick_index(planner.chance(), rings + 1).expect("one or more");
         let angle = planner.chance() * std::f32::consts::TAU;
         for k in (first..=rings).chain(0..first) {
             let points = (6 * k).max(1);

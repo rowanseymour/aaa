@@ -129,19 +129,12 @@ fn keep_order(planner: &mut Planner, powers: &[GeneralPower]) {
     let mut rest: Vec<Id> =
         (planner.operations.order).split_off(from.min(planner.operations.order.len()));
     while !rest.is_empty() {
-        let total: f32 = rest.iter().map(base).sum();
-        let i = match total > 0.0 {
-            true => {
-                let mut pick = planner.chance() * total;
-                (0..rest.len())
-                    .find(|&i| {
-                        pick -= base(&rest[i]);
-                        pick < 0.0
-                    })
-                    .unwrap_or(rest.len() - 1)
-            }
-            false => crate::pick_index(planner.chance(), rest.len()).unwrap_or(0),
+        // With no weight among them, each is as likely.
+        let i = match rest.iter().map(base).sum::<f32>() > 0.0 {
+            true => crate::pick_weighted_index(&rest, base, planner.chance()),
+            false => crate::pick_index(planner.chance(), rest.len()),
         };
+        let i = i.expect("some left");
         planner.operations.order.push(rest.remove(i));
     }
 }

@@ -133,12 +133,8 @@ impl World {
             .filter(|&t| t != Target::Building(c) && self.in_zone(&zone, t))
             .filter(|&t| self.contends(self.owner(t)))
             .filter_map(|t| {
-                let f = self.fighter(t)?;
-                let (health, full) = match t {
-                    Target::Unit(u) => (self.units[u].health, self.max_health(u)),
-                    Target::Building(b) => (self.buildings[b].health, f.health),
-                };
-                let weight = self.target_value(t) * health / full;
+                self.fighter(t)?;
+                let weight = self.target_value(t) * self.health_share(t)?;
                 (weight > 0.0).then_some((self.owner(t), weight))
             })
             .collect()

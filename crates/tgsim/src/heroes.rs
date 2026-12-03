@@ -86,7 +86,7 @@ impl World {
         if candidates.is_empty() {
             return false;
         }
-        match pick(self.chance(), &candidates) {
+        match crate::pick(&candidates, self.chance()).cloned() {
             Some(hero) => self.gain_hero(player, &hero),
             None => false,
         }
@@ -375,17 +375,11 @@ impl World {
         if candidates.is_empty() {
             return false;
         }
-        match pick(self.chance(), &candidates) {
+        match crate::pick(&candidates, self.chance()).cloned() {
             Some(hero) => self.lose_hero(player, &hero),
             None => false,
         }
     }
-}
-
-/// The one of `from` that `chance`, from 0 up to 1, falls on, each as
-/// likely.
-fn pick(chance: f32, from: &[Id]) -> Option<Id> {
-    crate::pick_index(chance, from.len()).map(|i| from[i].clone())
 }
 
 #[cfg(test)]
@@ -393,7 +387,6 @@ pub(crate) mod tests {
     use tgdata::{Hero, Id};
     use tgmap::{Domain, Pathing};
 
-    use super::pick;
     use crate::testing::at_war;
     use crate::{Left, Notice, Refused, World};
 
@@ -454,15 +447,6 @@ pub(crate) mod tests {
         assert_eq!(held(&w, 2).len(), 5);
         assert!(w.lose_random_hero(1));
         assert_eq!(held(&w, 1).len(), 3);
-    }
-
-    #[test]
-    fn picks_fall_evenly_over_the_candidates() {
-        let ids: Vec<Id> = ["a", "b", "c"].iter().map(|&i| Id::from(i)).collect();
-        assert_eq!(pick(0.0, &ids), Some(Id::from("a")));
-        assert_eq!(pick(0.5, &ids), Some(Id::from("b")));
-        assert_eq!(pick(0.999, &ids), Some(Id::from("c")));
-        assert_eq!(pick(0.5, &[]), None);
     }
 
     /// The village of [`village`](crate::companies::tests::village), in

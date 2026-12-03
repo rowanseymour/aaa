@@ -149,8 +149,7 @@ impl World {
         // It keeps the share of its health it had as a truck.
         let health = self
             .survivors(r)
-            .filter(|&u| self.units[u].fighter.is_some())
-            .map(|u| self.units[u].health / self.max_health(u))
+            .filter_map(|u| self.health_share(crate::Target::Unit(u)))
             .fold(1.0_f32, f32::min);
         for &u in &self.organizations[r].units {
             let unit = &mut self.units[u];
@@ -233,6 +232,7 @@ impl World {
     /// Takes a building that's done packing off the map, putting out what
     /// it packs into where it stood, with the share of health it had.
     fn pack_up(&mut self, b: usize) {
+        let share = self.health_share(crate::Target::Building(b));
         let building = &mut self.buildings[b];
         building.packing = None;
         if !building.standing() {
@@ -242,7 +242,8 @@ impl World {
             return;
         };
         log::debug!("{} {} packed up", building.template, building.id);
-        let share = building.health / building.max_health();
+        // One that can have no health packs into a whole truck.
+        let share = share.unwrap_or(1.0);
         let at = building.position;
         let owner = building.owner;
         // Its ground is free for its truck, but its outline stays its own.

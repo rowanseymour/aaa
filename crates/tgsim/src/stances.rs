@@ -267,7 +267,7 @@ impl World {
                 None => {
                     let more = most.saturating_sub(least);
                     let loops =
-                        least + ((self.chance() * more as f32) as u32).min(more.saturating_sub(1));
+                        least + crate::pick_index(self.chance(), more as usize).unwrap_or(0) as u32;
                     let ticks = ticks_in(loops as f32 * idle);
                     self.units[u].idle_until = Some(self.ticks + ticks);
                 }
