@@ -173,9 +173,12 @@ use crate::{Error, Reader, Ref, Result, Transform};
 
 impl Object {
     /// Reads an object of the named type, or `None` if the type is unknown.
+    /// Each name is matched here only, and handed what sets its type apart.
     pub(crate) fn read(kind: &str, r: &mut Reader) -> Result<Option<Object>> {
+        let other = || Object::Other(kind.to_string());
         Ok(Some(match kind {
-            "NiNode" | "NiBillboardNode" => Object::Node(node(kind, r)?),
+            "NiNode" => Object::Node(node(r, false)?),
+            "NiBillboardNode" => Object::Node(node(r, true)?),
             "NiTriShape" | "NiTriStrips" => Object::Shape(shape(r)?),
             "NiTriShapeData" => Object::Geometry(tri_shape_data(r)?),
             "NiTriStripsData" => Object::Geometry(tri_strips_data(r)?),
@@ -187,21 +190,55 @@ impl Object {
             "NiStencilProperty" => Object::Stencil(stencil(r)?),
             "NiZBufferProperty" => Object::ZBuffer(z_buffer(r)?),
             "NiVertexColorProperty" => Object::VertexColor(vertex_color(r)?),
-            "NiSpecularProperty" | "NiDitherProperty" => flags_property(kind, r)?,
-            "NiStringExtraData" | "NiIntegerExtraData" | "NiBooleanExtraData"
-            | "NiBinaryExtraData" | "NiStringsExtraData" => Object::ExtraData(extra_data(kind, r)?),
+            "NiSpecularProperty" | "NiDitherProperty" => {
+                flags_property(r)?;
+                other()
+            }
+            "NiStringExtraData" => Object::ExtraData(extra_data(r, |r| {
+                if r.netimmerse() {
+                    r.u32()?; // size
+                }
+                Ok(ExtraValue::String(r.string()?))
+            })?),
+            "NiIntegerExtraData" => {
+                Object::ExtraData(extra_data(r, |r| Ok(ExtraValue::Integer(r.u32()?)))?)
+            }
+            "NiBooleanExtraData" => {
+                Object::ExtraData(extra_data(r, |r| Ok(ExtraValue::Boolean(r.bool()?)))?)
+            }
+            "NiBinaryExtraData" => Object::ExtraData(extra_data(r, |r| {
+                let n = r.u32()? as usize;
+                Ok(ExtraValue::Binary(r.bytes(n)?.to_vec()))
+            })?),
+            "NiStringsExtraData" => Object::ExtraData(extra_data(r, |r| {
+                let n = r.u32()?;
+                Ok(ExtraValue::Strings(
+                    (0..n).map(|_| r.string()).collect::<Result<_>>()?,
+                ))
+            })?),
             "NiCamera" => Object::Camera(camera(r)?),
             "NiTextKeyExtraData" => Object::TextKeys(text_keys(r)?),
             "NiControllerSequence" => Object::Sequence(sequence(r)?),
-            "NiKeyframeController" | "NiAlphaController" => {
-                Object::Controller(data_controller(kind, r)?)
+            "NiKeyframeController" => {
+                Object::Controller(data_controller(r, ControllerKind::Keyframe)?)
             }
+            "NiAlphaController" => Object::Controller(data_controller(r, ControllerKind::Alpha)?),
             "NiKeyframeData" => Object::Keyframes(keyframes(r)?),
             "NiFloatData" => Object::Floats(key_group(r)?),
             "NiSkinInstance" => Object::SkinInstance(skin_instance(r)?),
             "NiSkinData" => Object::SkinData(skin_data(r)?),
-            "NiSkinPartition" => skin_partition(kind, r)?,
-            "NiAmbientLight" | "NiPointLight" => light(kind, r)?,
+            "NiSkinPartition" => {
+                skin_partition(r)?;
+                other()
+            }
+            "NiAmbientLight" => {
+                light(r, false)?;
+                other()
+            }
+            "NiPointLight" => {
+                light(r, true)?;
+                other()
+            }
             "NiVisController" => Object::Controller(vis_controller(r)?),
             "NiPSysUpdateCtlr" => Object::Controller(particle_update_controller(r)?),
             "NiLookAtController" | "NiMaterialColorController" | "NiLightColorController" => {
@@ -217,53 +254,180 @@ impl Object {
                 Object::OldParticles(OldParticles { shape: shape(r)? })
             }
             "NiParticleSystem" => Object::ParticleSystem(particle_system(r)?),
-            "NiParticlesData" | "NiRotatingParticlesData" | "NiParticleMeshesData" => {
-                Object::OldParticleData(old_particle_data(kind, r)?)
-            }
+            "NiParticlesData" => Object::OldParticleData(particles_data(r)?.1),
+            "NiRotatingParticlesData" => Object::OldParticleData(rotating_particles_data(r)?),
+            "NiParticleMeshesData" => Object::OldParticleData(particle_meshes_data(r)?),
             "NiPSysData" => Object::ParticleData(particle_data(r)?),
             "NiParticleSystemController" => {
                 Object::OldParticleController(old_particle_controller(r)?)
             }
-            "NiGravity"
-            | "NiParticleColorModifier"
-            | "NiParticleGrowFade"
-            | "NiParticleRotation"
-            | "NiParticleMeshModifier" => Object::OldModifier(old_modifier(kind, r)?),
-            "NiPSysAgeDeathModifier"
-            | "NiPSysBoundUpdateModifier"
-            | "NiPSysColliderManager"
-            | "NiPSysColorModifier"
-            | "NiPSysDragModifier"
-            | "NiPSysGravityModifier"
-            | "NiPSysGrowFadeModifier"
-            | "NiPSysPositionModifier"
-            | "NiPSysRotationModifier"
-            | "NiPSysSpawnModifier"
-            | "NiPSysBoxEmitter"
-            | "NiPSysCylinderEmitter"
-            | "NiPSysSphereEmitter"
-            | "NiPSysMeshEmitter" => Object::Modifier(modifier(kind, r)?),
-            "NiPSysPlanarCollider" | "NiPSysSphericalCollider" => {
-                Object::Collider(collider(kind, r)?)
+            "NiGravity" => Object::OldModifier(old_modifier(r, |r| {
+                Ok(OldModifierKind::Gravity {
+                    decay: r.f32()?,
+                    strength: r.f32()?,
+                    force: r.u32()?,
+                    position: r.floats()?,
+                    direction: r.floats()?,
+                })
+            })?),
+            "NiParticleColorModifier" => Object::OldModifier(old_modifier(r, |r| {
+                Ok(OldModifierKind::Color {
+                    data: r.reference()?,
+                })
+            })?),
+            "NiParticleGrowFade" => Object::OldModifier(old_modifier(r, |r| {
+                Ok(OldModifierKind::GrowFade {
+                    grow: r.f32()?,
+                    fade: r.f32()?,
+                })
+            })?),
+            "NiParticleRotation" => Object::OldModifier(old_modifier(r, |r| {
+                Ok(OldModifierKind::Rotation {
+                    random_axis: r.bool()?,
+                    axis: r.floats()?,
+                    speed: r.f32()?,
+                })
+            })?),
+            "NiParticleMeshModifier" => Object::OldModifier(old_modifier(r, |r| {
+                Ok(OldModifierKind::Meshes {
+                    meshes: r.references()?,
+                })
+            })?),
+            "NiPSysAgeDeathModifier" => Object::Modifier(modifier(r, |r| {
+                Ok(ModifierKind::AgeDeath {
+                    spawn_on_death: r.bool()?,
+                    spawn: r.reference()?,
+                })
+            })?),
+            "NiPSysBoundUpdateModifier" => Object::Modifier(modifier(r, |r| {
+                r.u16()?; // particles skipped when bounding
+                Ok(ModifierKind::BoundUpdate)
+            })?),
+            "NiPSysColliderManager" => Object::Modifier(modifier(r, |r| {
+                Ok(ModifierKind::ColliderManager {
+                    collider: r.reference()?,
+                })
+            })?),
+            "NiPSysColorModifier" => Object::Modifier(modifier(r, |r| {
+                Ok(ModifierKind::Color {
+                    data: r.reference()?,
+                })
+            })?),
+            "NiPSysDragModifier" => Object::Modifier(modifier(r, |r| {
+                Ok(ModifierKind::Drag(Drag {
+                    object: r.reference()?,
+                    axis: r.floats()?,
+                    percentage: r.f32()?,
+                    range: r.f32()?,
+                    falloff: r.f32()?,
+                }))
+            })?),
+            "NiPSysGravityModifier" => Object::Modifier(modifier(r, |r| {
+                Ok(ModifierKind::Gravity(Gravity {
+                    object: r.reference()?,
+                    axis: r.floats()?,
+                    decay: r.f32()?,
+                    strength: r.f32()?,
+                    force: r.u32()?,
+                    turbulence: r.f32()?,
+                    turbulence_scale: r.f32()?,
+                }))
+            })?),
+            "NiPSysGrowFadeModifier" => Object::Modifier(modifier(r, |r| {
+                Ok(ModifierKind::GrowFade(GrowFade {
+                    grow: r.f32()?,
+                    grow_generation: r.u16()?,
+                    fade: r.f32()?,
+                    fade_generation: r.u16()?,
+                }))
+            })?),
+            "NiPSysPositionModifier" => {
+                Object::Modifier(modifier(r, |_| Ok(ModifierKind::Position))?)
             }
-            "NiPSysEmitterCtlr"
-            | "NiPSysModifierActiveCtlr"
-            | "NiPSysEmitterInitialRadiusCtlr"
-            | "NiPSysEmitterSpeedCtlr" => Object::Controller(particle_controller(kind, r)?),
+            "NiPSysRotationModifier" => Object::Modifier(modifier(r, |r| {
+                Ok(ModifierKind::Rotation(ParticleRotation {
+                    speed: r.f32()?,
+                    random_axis: r.bool()?,
+                    axis: r.floats()?,
+                }))
+            })?),
+            "NiPSysSpawnModifier" => Object::Modifier(modifier(r, |r| {
+                Ok(ModifierKind::Spawn(Spawn {
+                    generations: r.u16()?,
+                    percentage: r.f32()?,
+                    min: r.u16()?,
+                    max: r.u16()?,
+                    speed_chaos: r.f32()?,
+                    direction_chaos: r.f32()?,
+                    life_span: r.f32()?,
+                    life_span_variation: r.f32()?,
+                }))
+            })?),
+            "NiPSysBoxEmitter" => Object::Modifier(emitter(r, |r| {
+                Ok(EmitterShape::Box {
+                    object: r.reference()?,
+                    size: r.floats()?,
+                })
+            })?),
+            "NiPSysCylinderEmitter" => Object::Modifier(emitter(r, |r| {
+                Ok(EmitterShape::Cylinder {
+                    object: r.reference()?,
+                    radius: r.f32()?,
+                    height: r.f32()?,
+                })
+            })?),
+            "NiPSysSphereEmitter" => Object::Modifier(emitter(r, |r| {
+                Ok(EmitterShape::Sphere {
+                    object: r.reference()?,
+                    radius: r.f32()?,
+                })
+            })?),
+            "NiPSysMeshEmitter" => Object::Modifier(emitter(r, |r| {
+                Ok(EmitterShape::Mesh {
+                    meshes: r.references()?,
+                    velocity: r.u32()?,
+                    emission: r.u32()?,
+                    axis: r.floats()?,
+                })
+            })?),
+            "NiPSysPlanarCollider" => Object::Collider(collider(r, |r| {
+                Ok(ColliderShape::Plane {
+                    width: r.f32()?,
+                    height: r.f32()?,
+                    x_axis: r.floats()?,
+                    y_axis: r.floats()?,
+                })
+            })?),
+            "NiPSysSphericalCollider" => Object::Collider(collider(r, |r| {
+                Ok(ColliderShape::Sphere { radius: r.f32()? })
+            })?),
+            "NiPSysEmitterCtlr" => {
+                Object::Controller(particle_controller(r, ControllerKind::Emitter)?)
+            }
+            "NiPSysModifierActiveCtlr" => {
+                Object::Controller(particle_controller(r, ControllerKind::ModifierActive)?)
+            }
+            "NiPSysEmitterInitialRadiusCtlr" => Object::Controller(particle_controller(
+                r,
+                ControllerKind::EmitterInitialRadius,
+            )?),
+            "NiPSysEmitterSpeedCtlr" => {
+                Object::Controller(particle_controller(r, ControllerKind::EmitterSpeed)?)
+            }
             "NiPSysEmitterCtlrData" => Object::EmitterKeys(emitter_keys(r)?),
             _ => return Ok(None),
         }))
     }
 }
 
-fn node(kind: &str, r: &mut Reader) -> Result<Node> {
+fn node(r: &mut Reader, billboard: bool) -> Result<Node> {
     let av = scene(r)?;
     let children = r.references()?;
     r.references()?; // effects
-    let billboard = match kind {
-        "NiBillboardNode" if !r.old() => Some(r.u16()?),
-        "NiBillboardNode" => Some(0),
-        _ => None,
+    let billboard = match billboard {
+        true if !r.old() => Some(r.u16()?),
+        true => Some(0),
+        false => None,
     };
     Ok(Node {
         av,
@@ -433,33 +597,20 @@ fn vertex_color(r: &mut Reader) -> Result<VertexColor> {
 }
 
 /// Steps over a property that holds only flags.
-fn flags_property(kind: &str, r: &mut Reader) -> Result<Object> {
+fn flags_property(r: &mut Reader) -> Result<()> {
     named(r)?;
     r.u16()?;
-    Ok(Object::Other(kind.to_string()))
+    Ok(())
 }
 
-fn extra_data(kind: &str, r: &mut Reader) -> Result<ExtraData> {
-    let name = extra_data_name(r)?;
-    let value = match kind {
-        "NiStringExtraData" => {
-            if r.netimmerse() {
-                r.u32()?;
-            }
-            ExtraValue::String(r.string()?)
-        }
-        "NiIntegerExtraData" => ExtraValue::Integer(r.u32()?),
-        "NiBooleanExtraData" => ExtraValue::Boolean(r.bool()?),
-        "NiBinaryExtraData" => {
-            let n = r.u32()? as usize;
-            ExtraValue::Binary(r.bytes(n)?.to_vec())
-        }
-        _ => {
-            let n = r.u32()?;
-            ExtraValue::Strings((0..n).map(|_| r.string()).collect::<Result<_>>()?)
-        }
-    };
-    Ok(ExtraData { name, value })
+fn extra_data(
+    r: &mut Reader,
+    value: impl FnOnce(&mut Reader) -> Result<ExtraValue>,
+) -> Result<ExtraData> {
+    Ok(ExtraData {
+        name: extra_data_name(r)?,
+        value: value(r)?,
+    })
 }
 
 fn camera(r: &mut Reader) -> Result<Camera> {
@@ -524,13 +675,10 @@ fn sequence(r: &mut Reader) -> Result<Sequence> {
 }
 
 /// A keyframe or alpha controller, which add only their data.
-fn data_controller(kind: &str, r: &mut Reader) -> Result<Controller> {
+fn data_controller(r: &mut Reader, kind: ControllerKind) -> Result<Controller> {
     let c = time_controller(r)?;
     Ok(Controller {
-        kind: match kind {
-            "NiKeyframeController" => ControllerKind::Keyframe,
-            _ => ControllerKind::Alpha,
-        },
+        kind,
         data: r.reference()?,
         ..c
     })
@@ -596,7 +744,7 @@ fn skin_data(r: &mut Reader) -> Result<SkinData> {
     })
 }
 
-fn skin_partition(kind: &str, r: &mut Reader) -> Result<Object> {
+fn skin_partition(r: &mut Reader) -> Result<()> {
     for _ in 0..r.u32()? {
         let [v, t, bones, strips, w] = r.u16_array::<5>(1)?[0].map(usize::from);
         r.skip(bones * 2)?;
@@ -618,19 +766,19 @@ fn skin_partition(kind: &str, r: &mut Reader) -> Result<Object> {
             r.skip(v * w)?;
         }
     }
-    Ok(Object::Other(kind.to_string()))
+    Ok(())
 }
 
-fn light(kind: &str, r: &mut Reader) -> Result<Object> {
+fn light(r: &mut Reader, point: bool) -> Result<()> {
     scene(r)?;
     if !r.old() {
         r.references()?; // affected nodes
     }
     r.floats::<10>()?;
-    if kind == "NiPointLight" {
-        r.floats::<3>()?;
+    if point {
+        r.floats::<3>()?; // attenuation
     }
-    Ok(Object::Other(kind.to_string()))
+    Ok(())
 }
 
 fn vis_controller(r: &mut Reader) -> Result<Controller> {
@@ -715,19 +863,25 @@ fn particle_system(r: &mut Reader) -> Result<ParticleSystem> {
     })
 }
 
-fn old_particle_data(kind: &str, r: &mut Reader) -> Result<OldParticleData> {
+fn rotating_particles_data(r: &mut Reader) -> Result<OldParticleData> {
     let (n, mut data) = particles_data(r)?;
-    if kind == "NiRotatingParticlesData" && r.netimmerse() && r.bool()? {
+    if r.netimmerse() && r.bool()? {
         data.rotations = r.float_array(n)?;
     }
-    let kind = match kind {
-        "NiParticlesData" => OldParticleKind::Points,
-        "NiRotatingParticlesData" => OldParticleKind::Rotating,
-        _ => OldParticleKind::Meshes {
+    Ok(OldParticleData {
+        kind: OldParticleKind::Rotating,
+        ..data
+    })
+}
+
+fn particle_meshes_data(r: &mut Reader) -> Result<OldParticleData> {
+    let (_, data) = particles_data(r)?;
+    Ok(OldParticleData {
+        kind: OldParticleKind::Meshes {
             node: r.reference()?,
         },
-    };
-    Ok(OldParticleData { kind, ..data })
+        ..data
+    })
 }
 
 fn particle_data(r: &mut Reader) -> Result<ParticleData> {
@@ -737,38 +891,21 @@ fn particle_data(r: &mut Reader) -> Result<ParticleData> {
     Ok(ParticleData { capacity: n })
 }
 
-fn old_modifier(kind: &str, r: &mut Reader) -> Result<OldModifier> {
+fn old_modifier(
+    r: &mut Reader,
+    kind: impl FnOnce(&mut Reader) -> Result<OldModifierKind>,
+) -> Result<OldModifier> {
     Ok(OldModifier {
         next: r.reference()?,
         controller: r.reference()?,
-        kind: match kind {
-            "NiGravity" => OldModifierKind::Gravity {
-                decay: r.f32()?,
-                strength: r.f32()?,
-                force: r.u32()?,
-                position: r.floats()?,
-                direction: r.floats()?,
-            },
-            "NiParticleColorModifier" => OldModifierKind::Color {
-                data: r.reference()?,
-            },
-            "NiParticleGrowFade" => OldModifierKind::GrowFade {
-                grow: r.f32()?,
-                fade: r.f32()?,
-            },
-            "NiParticleRotation" => OldModifierKind::Rotation {
-                random_axis: r.bool()?,
-                axis: r.floats()?,
-                speed: r.f32()?,
-            },
-            _ => OldModifierKind::Meshes {
-                meshes: r.references()?,
-            },
-        },
+        kind: kind(r)?,
     })
 }
 
-fn collider(kind: &str, r: &mut Reader) -> Result<Collider> {
+fn collider(
+    r: &mut Reader,
+    shape: impl FnOnce(&mut Reader) -> Result<ColliderShape>,
+) -> Result<Collider> {
     Ok(Collider {
         bounce: r.f32()?,
         spawn_on_collide: r.bool()?,
@@ -777,27 +914,12 @@ fn collider(kind: &str, r: &mut Reader) -> Result<Collider> {
         manager: r.reference()?,
         next: r.reference()?,
         object: r.reference()?,
-        shape: if kind == "NiPSysPlanarCollider" {
-            ColliderShape::Plane {
-                width: r.f32()?,
-                height: r.f32()?,
-                x_axis: r.floats()?,
-                y_axis: r.floats()?,
-            }
-        } else {
-            ColliderShape::Sphere { radius: r.f32()? }
-        },
+        shape: shape(r)?,
     })
 }
 
 /// A controller of a particle system's modifier.
-fn particle_controller(kind: &str, r: &mut Reader) -> Result<Controller> {
-    let kind = match kind {
-        "NiPSysEmitterCtlr" => ControllerKind::Emitter,
-        "NiPSysModifierActiveCtlr" => ControllerKind::ModifierActive,
-        "NiPSysEmitterInitialRadiusCtlr" => ControllerKind::EmitterInitialRadius,
-        _ => ControllerKind::EmitterSpeed,
-    };
+fn particle_controller(r: &mut Reader, kind: ControllerKind) -> Result<Controller> {
     let c = time_controller(r)?;
     Ok(Controller {
         kind,
@@ -940,7 +1062,8 @@ fn bool_keys(r: &mut Reader) -> Result<BoolKeys> {
     (0..n).map(|_| Ok((r.f32()?, r.u8()? != 0))).collect()
 }
 
-/// Particle data and the particle count.
+/// The particle count and particle data, as points: the types that are more
+/// than points set their own kind.
 fn particles_data(r: &mut Reader) -> Result<(usize, OldParticleData)> {
     let (n, geometry) = geometry(r)?;
     let radii = match r.old() {
@@ -966,124 +1089,53 @@ fn particles_data(r: &mut Reader) -> Result<(usize, OldParticleData)> {
     Ok((n, data))
 }
 
-fn modifier(kind: &str, r: &mut Reader) -> Result<Modifier> {
-    let name = r.string()?;
-    let order = r.u32()?;
-    let system = r.reference()?;
-    let active = r.bool()?;
-    let kind = match kind {
-        "NiPSysAgeDeathModifier" => ModifierKind::AgeDeath {
-            spawn_on_death: r.bool()?,
-            spawn: r.reference()?,
-        },
-        "NiPSysBoundUpdateModifier" => {
-            r.u16()?; // particles skipped when bounding
-            ModifierKind::BoundUpdate
-        }
-        "NiPSysColliderManager" => ModifierKind::ColliderManager {
-            collider: r.reference()?,
-        },
-        "NiPSysColorModifier" => ModifierKind::Color {
-            data: r.reference()?,
-        },
-        "NiPSysDragModifier" => ModifierKind::Drag(Drag {
-            object: r.reference()?,
-            axis: r.floats()?,
-            percentage: r.f32()?,
-            range: r.f32()?,
-            falloff: r.f32()?,
-        }),
-        "NiPSysGravityModifier" => ModifierKind::Gravity(Gravity {
-            object: r.reference()?,
-            axis: r.floats()?,
-            decay: r.f32()?,
-            strength: r.f32()?,
-            force: r.u32()?,
-            turbulence: r.f32()?,
-            turbulence_scale: r.f32()?,
-        }),
-        "NiPSysGrowFadeModifier" => ModifierKind::GrowFade(GrowFade {
-            grow: r.f32()?,
-            grow_generation: r.u16()?,
-            fade: r.f32()?,
-            fade_generation: r.u16()?,
-        }),
-        "NiPSysPositionModifier" => ModifierKind::Position,
-        "NiPSysRotationModifier" => ModifierKind::Rotation(ParticleRotation {
-            speed: r.f32()?,
-            random_axis: r.bool()?,
-            axis: r.floats()?,
-        }),
-        "NiPSysSpawnModifier" => ModifierKind::Spawn(Spawn {
-            generations: r.u16()?,
-            percentage: r.f32()?,
-            min: r.u16()?,
-            max: r.u16()?,
-            speed_chaos: r.f32()?,
-            direction_chaos: r.f32()?,
-            life_span: r.f32()?,
-            life_span_variation: r.f32()?,
-        }),
-        _ => ModifierKind::Emitter(emitter(kind, r)?),
-    };
+fn modifier(
+    r: &mut Reader,
+    kind: impl FnOnce(&mut Reader) -> Result<ModifierKind>,
+) -> Result<Modifier> {
     Ok(Modifier {
-        name,
-        order,
-        system,
-        active,
-        kind,
+        name: r.string()?,
+        order: r.u32()?,
+        system: r.reference()?,
+        active: r.bool()?,
+        kind: kind(r)?,
     })
 }
 
-fn emitter(kind: &str, r: &mut Reader) -> Result<Emitter> {
-    let [
-        speed,
-        speed_variation,
-        declination,
-        declination_variation,
-        planar_angle,
-        planar_angle_variation,
-        red,
-        green,
-        blue,
-        alpha,
-        radius,
-        life_span,
-        life_span_variation,
-    ] = r.floats()?;
-    let shape = match kind {
-        "NiPSysMeshEmitter" => EmitterShape::Mesh {
-            meshes: r.references()?,
-            velocity: r.u32()?,
-            emission: r.u32()?,
-            axis: r.floats()?,
-        },
-        "NiPSysBoxEmitter" => EmitterShape::Box {
-            object: r.reference()?,
-            size: r.floats()?,
-        },
-        "NiPSysCylinderEmitter" => EmitterShape::Cylinder {
-            object: r.reference()?,
-            radius: r.f32()?,
-            height: r.f32()?,
-        },
-        _ => EmitterShape::Sphere {
-            object: r.reference()?,
-            radius: r.f32()?,
-        },
-    };
-    Ok(Emitter {
-        speed,
-        speed_variation,
-        declination,
-        declination_variation,
-        planar_angle,
-        planar_angle_variation,
-        color: [red, green, blue, alpha],
-        radius,
-        life_span,
-        life_span_variation,
-        shape,
+/// A modifier that emits particles from a shape.
+fn emitter(
+    r: &mut Reader,
+    shape: impl FnOnce(&mut Reader) -> Result<EmitterShape>,
+) -> Result<Modifier> {
+    modifier(r, |r| {
+        let [
+            speed,
+            speed_variation,
+            declination,
+            declination_variation,
+            planar_angle,
+            planar_angle_variation,
+            red,
+            green,
+            blue,
+            alpha,
+            radius,
+            life_span,
+            life_span_variation,
+        ] = r.floats()?;
+        Ok(ModifierKind::Emitter(Emitter {
+            speed,
+            speed_variation,
+            declination,
+            declination_variation,
+            planar_angle,
+            planar_angle_variation,
+            color: [red, green, blue, alpha],
+            radius,
+            life_span,
+            life_span_variation,
+            shape: shape(r)?,
+        }))
     })
 }
 
