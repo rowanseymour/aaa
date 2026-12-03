@@ -222,8 +222,14 @@ fn inheritance() {
     let schema = ok("
 [template Thing]
 {
-    [list Property]
-    [list TextureSearchPath]
+    [View]
+    {
+        [list TextureSearchPath]
+    }
+    [PropertiesComponent]
+    {
+        [list Property]
+    }
 }
 ");
     let files = ok("
@@ -726,4 +732,98 @@ fn list_entries_fill_in_from_their_list_section() {
     assert_eq!(read(smoke, "kind").as_deref(), Some("smoke"));
     assert_eq!(read(smoke, "delay").as_deref(), Some("5"));
     assert_eq!(read(smoke, "color").as_deref(), Some("grey"));
+}
+
+#[test]
+fn a_section_is_a_list_only_where_its_block_s_templates_say_so() {
+    let files = ok("
+[Template Effect]
+{
+    type = none
+}
+[Template Ability]
+{
+    [list Effect Template=Effect]
+    {
+    }
+}
+[Template Modifier]
+{
+    [Effect Template=Effect]
+    {
+        size = 1
+    }
+}
+[Ability Template=Ability]
+{
+    [Effect]
+    {
+        type = first
+    }
+    [Effect]
+    {
+        type = second
+    }
+}
+[Modifier Template=Modifier]
+{
+    [Effect]
+    {
+        type = own
+    }
+}
+");
+    let templates = Templates::new([&files]);
+    let types = |kind: &str| -> Vec<String> {
+        templates
+            .resolve(first_of(&files, kind))
+            .blocks_of("Effect")
+            .filter_map(|e| e.value("type").map(str::to_string))
+            .collect()
+    };
+    assert_eq!(types("Ability"), ["first", "second"]);
+    // A plain section elsewhere: the block's effect fills it in.
+    assert_eq!(types("Modifier"), ["own"]);
+    let modifier = templates.resolve(first_of(&files, "Modifier"));
+    let effect = modifier.blocks_of("Effect").next().unwrap();
+    assert_eq!(effect.value("size"), Some("1"));
+}
+
+#[test]
+fn a_slot_s_template_makes_its_sections_lists() {
+    let files = ok("
+[Template Mover]
+{
+    [list WhenMoving]
+}
+[Template Actor]
+{
+    [optional Mover template=Mover]
+}
+[Template Tank Template=Actor]
+{
+    [Mover]
+    {
+        [WhenMoving]
+        {
+            sound = a
+        }
+        [WhenMoving]
+        {
+            sound = b
+        }
+    }
+}
+[Unit Template=Tank]
+{
+}
+");
+    let templates = Templates::new([&files]);
+    let unit = templates.resolve(first_of(&files, "Unit"));
+    let mover = unit.blocks_of("Mover").next().unwrap();
+    let sounds: Vec<_> = mover
+        .blocks_of("WhenMoving")
+        .map(|b| b.value("sound"))
+        .collect();
+    assert_eq!(sounds, [Some("a"), Some("b")]);
 }

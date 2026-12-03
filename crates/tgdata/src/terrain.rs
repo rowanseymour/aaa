@@ -407,12 +407,11 @@ mod tests {
     #[test]
     fn terrain_properties_cap_speed_and_change_what_hits_do() {
         let property = crate::tests::read::<defs::Property>(
-            "[template Modifier]\n{\n\tstring type\n\tstring attribute\n\tfixed amount\n\
-             \tstring damage_type\n}\n\
-             [template AddModifier inherit=Modifier]\n{\n\ttype = ADD\n}\n\
+            "[template Modifier]\n{\n\tstring type\n\tfixed amount\n}\n\
+             [template AddModifier inherit=Modifier]\n{\n\ttype = ADD\n\tstring attribute\n}\n\
              [template TerrainSpeedModifier template=AddModifier]\n{\n\
              \tattribute = TERRAIN_SPEED_CAP\n}\n\
-             [template ResistDamageModifier inherit=Modifier]\n{\n\ttype = RESIST_DAMAGE\n}\n\
+             [template ResistDamageModifier inherit=Modifier]\n{\n\ttype = RESIST_DAMAGE\n\tstring damage_type\n}\n\
              [template Property]\n{\n\tstring IDS\n\tstring required_properties\n\
              \t[list Modifier]\n}\n\
              [template TerrainProperty inherit=Property]\n{\n\trequired_properties = mobile\n}\n\
