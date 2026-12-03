@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::{Damage, GameData, Id, defs};
-use crate::{is, listed};
+use crate::{is, listed, not_null};
 
 /// How much experience the things that earn it gain, by their `SVars`
 /// names less the `Experience` they start with.
@@ -213,9 +213,7 @@ pub(crate) fn combat_effect(p: &defs::Property) -> Option<CombatEffect> {
                 }
             }
             _ if is(&m.kind, "ENCHANTMENT_IMMUNITY") => {
-                let all = |t: &Id| t.as_str().eq_ignore_ascii_case("null");
-                out.immune
-                    .push(m.enchantment_type.clone().filter(|t| !all(t)));
+                out.immune.push(not_null(m.enchantment_type.clone()));
             }
             _ if is(&m.kind, "ABILITY_EFFECT") && is(&m.ability_type, "attack") => {
                 let added = m.effect.iter().filter(|e| is(&e.kind, "ADD_DAMAGE"));
