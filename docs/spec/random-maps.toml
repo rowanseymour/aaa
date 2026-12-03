@@ -422,13 +422,28 @@ A commit then fixes transitions in up to 16 rounds. Every tile in the commit is 
 
 For a waiting tile P with new variation b, look at its eight neighbours in the order of [blob growth](#blob-growth):
 1. If any neighbour that is part of the commit needs a transition beside b, P is blocked (step 4).
-2. Otherwise work out the transition each untouched neighbour needs beside b and take the commonest (ties: see Open questions). If no untouched neighbour needs one, P is done and nothing changes.
+2. Otherwise work out the transition each untouched neighbour needs beside b and pick one as in [transition-pick](#transition-pick). If no untouched neighbour needs one, P is done and nothing changes.
 3. Give that one transition to every untouched neighbour on the map whose terrain differs from b's, even one whose own need was different or none; neighbours of b's terrain keep their ground. If any neighbour that is part of the commit, and not yet done, then needs a transition beside the chosen one, P is blocked after all.
 4. A blocked P leaves its untouched neighbours as they were and waits again for the next round.
 5. Otherwise P is done; all its untouched neighbours become part of the commit, and those that were given a transition wait, so transitions spread one ring further each round.
 
 After the last round, every changed tile takes its new variation, whether or not tiles were left waiting.
 '''
+
+[[topic.rule]]
+id = "transition-pick"
+tags = ["code"]
+text = '''The transition given round a tile is not simply the commonest one: it's the longest run of the same transition among the neighbours, taken in [blob growth](#blob-growth)'s neighbour order and skipping neighbours that need none (or aren't untouched), so a run carries on across them. The run from the last neighbour doesn't join the run from the first. When two runs are equally long, the earlier one wins.'''
+
+[[topic.rule.example]]
+given = { needs = "A, B, A, -, C, C, A, -" }
+then = { pick = "C" }
+note = "A is needed three times, but its runs are 1, 1 and 1; C's run is 2"
+
+[[topic.rule.example]]
+given = { needs = "A, -, A, B, B, -, -, -" }
+then = { pick = "A" }
+note = "A's run spans the skipped neighbour (2), tying B's 2; the earlier wins"
 
 [[topic.rule]]
 id = "transition-retry"
@@ -777,10 +792,5 @@ asked = 2026-12-02
 
 [[open]]
 q = '''Whether scattered blocking scenery can be left under a group's objects (only scenery under static blocking actors is cleared); needs a look in the game.'''
-by = "analysis"
-asked = 2026-12-02
-
-[[open]]
-q = '''When two transitions are equally common round a tile, which one is given: probably the one whose `[Transition]` entry loaded first, but not certain.'''
 by = "analysis"
 asked = 2026-12-02
