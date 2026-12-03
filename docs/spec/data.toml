@@ -285,7 +285,7 @@ text = '''Whole numbers ignore a `%`.'''
 
 [[topic]]
 title = "Field order of things"
-intro = '''The order in which `Thing`, `Unit`, `Projectile` and `VFX` blocks of the categories below have their fields read, which decides what a [refused block keeps](#refused-block-keeps-id).'''
+intro = '''The order in which `Thing`, `Unit`, `Projectile` and `VFX` blocks of the categories below, and blocks of every other kind, have their fields read, which decides what a [refused block keeps](#refused-block-keeps-id).'''
 
 [[topic.rule]]
 id = "thing-field-sets"
@@ -423,6 +423,76 @@ Three more categories read the [base and object parts](#thing-field-order) and t
 A component's checks on how those fields go together (a positive duration where toppling or regrowing needs one, say) come after all its fields, so a component refused by one has been read whole. A doodad keeps one component of each type: a later one of the same type replaces the earlier.
 '''
 
+[[topic.rule]]
+id = "other-kind-field-order"
+tags = ["code"]
+text = '''
+Blocks of the kinds that aren't things read `ids` first, which claims the id, then `name`, then fields of their own in this order. A check on what a field holds comes right after that field; a check that compares fields comes after the last of them.
+- `name` alone: `AbilityType`, `DifficultyLevel`, `EquipmentType`, `GameType`, `PlacementGroup`, `Set`, `TargetType`, `TerrainGroup`, `ThingCategory`.
+- `AbilityDefinition`: as an [inline definition](#ability-and-stance-field-order) is, from `name` on.
+- `ActorCommand`: `icon`, `tooltip`, `description_disabled`, `cursor_ids`, `cursor_invalid_ids`, `command_vfx_ids_actor`, `command_vfx_ids_location`, `non_group_command`, `apply_group_offset`, `aggressive_command`, `can_hot_command_actor`, `can_hot_command_location`, `high_importance`, `preferred_position`.
+- `ActorState`: `priority`, `type`, `resupply`, `morale_replenish`, `entrenchable`, `remove_from_group`, `formation_required`, `behavior_required`, each `[Property]`'s `property_IDS`.
+- `Audio`: `category`, `priority`, `control_flags`, `world_flags`, `who_flags`, `range`, `simultaneous_limit`, `volume`, `delay_ms`, `pitch_adjust`, `volume_adjust`, `fade_time_s`, `ignore_rate`, `leadin`, `files`, `fallout`, `ldf_length`, `[Subtitle]`'s `duration`, `text`, `portrait_ids`.
+- `Banner`: `resource_prefix`, `model`, `skin`, each `[Plane]`'s `function`, `flashing`, `name` and `[Decal]` (each `[Texture]`'s `texture`).
+- `Biome`: `texture_subfolder_name`, `[CloudInfo]`, `[NoiseData]` (the `terrain_noise_` fields), each `[Terrain]`'s `terrain_IDS`, each `[TransitionSet]`'s `set_IDS`, each `[Transition]`'s `terrain1_ids`, `terrain2_ids`, `variation_ids`, `detail_texture`, `detail_repetition`, `macro_texture`, `macro_repetition`, each `[WaterInfo]`.
+- `Bone`: `bone_name`.
+- `Campaign`: `dependent_campaign_ids`, `complete_color`, `incomplete_color`, `preview_texture`, `complete_texture`, `incomplete_texture`, each `[Mission]`'s `name`, `debriefing_success`, `debriefing_failure`, `is_final_mission`, `cinematic_intro`, `cinematic_outro`, `mission_type`, `cinematic`, `map`, `preview_texture`, `loading_texture_left`, `loading_texture_right`.
+- `ConnectionType`: `bandwidth`, `maxplayers`.
+- `Credits`: each `[CreditNode]`, `type` first.
+- `Cursor`: `is_looping`, `loop_length_ms`, `hotspot_offset`, `frame_filename`.
+- `DamageType`: `color`, `glyph`, `damage_filter`.
+- `DenizenType`: `description`, `icon`, `show_on_ui`.
+- `Description`: `category`, `description`, `range`.
+- `EnchantmentType`: `description`.
+- `Equipment`: `model`, `skin`.
+- `Faction`: `public`, `placement_group_IDS`, `icon_texture_ids`, `video_resource_ids`, each `[Ability]` (read as a [thing's](#ability-and-stance-field-order) is), `properties`, `portrait_ids`, `experience_max`, `description`, `staging_name`, `banner_ids`.
+- `Font`: `size`, each `[CharacterSet]`'s `ids`, `font`, `backup_font`, `backup_font_size`, `use_backup_font_when_smaller_than`, `antialias`, `bold`, `italic`, `outline`, `shadow`, `shadow_opacity`, `shadow_brightness`.
+- `Formation`: `organized`, `herding`, `aggressive`, `icon`, `group_formation_ids`, `[Property]`.
+- `GameEvent`: `display_when_loading`, `global`, `filter`, `message_filter`, `message_type`, the `AdditionalFX` list.
+- `Glyph` reads no `name`: `index`, `use_own_color`, `display_name`, then is refused if another glyph has its `index`.
+- `GraphicsPreset`: every other line of the block, in the block's order, each as a setting.
+- `GroupFormation`: each `[Position]`'s `offset`.
+- `Handicap`: `property_ids`, `[ExtraResources]`, `description`.
+- `HotkeyConfigurationData`: `hotkey_file_location`.
+- `KingdomColor`: `color`.
+- `MessageType`: `icon`, `filter`, `color`, `message_sound`.
+- `Minimap` reads no `name`, and a second `Minimap` block is refused before any of its fields: `waypoint_icon`, `rallypoint_icon`, `min_icon_radius`, `object_point_size`, `color_white`, `color_object_border`, `color_owned_selected`, `color_owned_static`, `color_owned_mobile`, `color_enemy_static`, `color_enemy_mobile`, `color_allied_static`, `color_allied_mobile`, `color_neutral_static`, `color_neutral_mobile`, `color_under_siege`, `color_requires_supply`, `priority_multiplier_icon`, `priority_multiplier_selected`, `priority_multiplier_enemy`, `priority_multiplier_owned`, `priority_multiplier_friendly`, `priority_multiplier_static`.
+- `NameList`: each `[Name]`'s `name`.
+- `Nation`: `game_music`, `placement_group_IDS`, each `[Placeholder]`'s `placeholder_ids` and `thing_ids`, `depot_name`, `resource_prefix`, `stats_icon`, `loading_texture_left`, `loading_texture_right`, `flag_icon`, `[NationBanner]`, `model_name`, `placeholder_faction_texture_name`, `factions`, `description`, each `[Badge]`'s `badge_texture`, `selectable`.
+- `OrganizationLayout`: each `[Slot]`'s `property_IDS`, `name`, `required`, `locked`, `number`, `morale_line`, `primary`; each `[Formation]`, `[BrokenProperty]`, `default_formation_ids`, `combat_formation_IDS`, `retreat_formation_IDS`.
+- `PlayerRank`: `glyph_name`, `rank_name_ids`, `rank_value`.
+- `Property`: `description`, each `[Modifier]` (read [as above](#modifier-field-order)), `enabled_target_flags`, `performer_cv_bias`, `icon`, `action_button_icon`, `required_properties`, `pass_down_recruit`, `pass_down_denizen`, `pass_down_members`, `is_role_property`, `role_glyph`, its effect lists (`WhenAdded`, `WhenRemoved`, `WhenResearched`), then `is_technology`.
+- `Resolution`: `filtering_type`.
+- `Resource`: `type`, `limited_by`, `[PurchaseCost]`, `icon`, `description`.
+- `ScoringPanel` (a second is refused after its `name`): `default_tab`, each `[Tab]`'s `tab_ids`.
+- `ScoringTab`: `default_graphed_stat`, each `[Statistic]`'s `stat_ids`.
+- `SettlementLayout`: each `[Position]`'s `pos`.
+- `Statistic`: `display_type`, `stat_type`, `resource_ids`, each `[Statistic]`'s `stat_ids` and `factor`.
+- `Sun`: `diffuse`, `ambient`, `specular`.
+- `TeamCommand`: `icon`, `tooltip`, `cursor_ids`, `preferred_position`.
+- `Terrain`: `random_selection`, `doodad_frequency`, `primary_doodad_frequency`, `type`, `terrain_group`; for a land terrain `terrain_color`, `max_slope`, `paint_slope`, `paint_max_step`, for water `max_depth`, `color`, `anim_textures_path_prefix`, `anim_fps`, `water_doodad_IDS`, `water_doodad_offset_perpendicular`, `water_doodad_offset_parallel`, `max_slope`, `paint_slope`, `paint_max_step`; then `noise_min`, `noise_max`, `base_priority`, each `[Property]`'s `property_ids`, each `[Variation]`.
+- `TransitionSet`: `path_prefix`.
+- `TriggerElement`: `format_string`, `help_string`.
+- `Variation`: `texture`, `texture_width`, `texture_height`, `weight`, `random_variation`, `terrain_color`.
+- `WallSet`: `wall_segment_ids`, `wall_corner_ids`, `gate_ids`.
+- `Weather`: `resource`, `density`, `fall_height`, `fall_angle_range`, `fall_speed`, `wind_affect_percentage`.
+- `WorldRule`: `description`, `type`, `always_editable`, `never_editable`, `default`, `slider_min`, `slider_max`, `use_slider`, `step_size`, `editbox_max_value`, `true_name`, `false_name`, then for an `enum` rule `enumeration`, `enum_specified` and each `[EnumValue]`'s `ids` and `name`.
+
+The computer player's kinds and random map settings are [read below](#ai-and-random-map-field-order).
+'''
+
+[[topic.rule]]
+id = "ai-and-random-map-field-order"
+tags = ["code"]
+text = '''
+After `ids` and `name`:
+- `SAI`: `difficulty_level`, `public`, `command_max_delay`, `command_max_total_delay`, `max_ge_commands`, `max_rai_commands`, `initial_ego`, `ego_fuzziness`, each `[Ego]`'s `IDS`, each `[Nation]`'s `IDS`, each `[Faction]`'s `IDS`.
+- `Ego`: `priority`, then its sections in this order: `[Filters]`, `[MapAnalysis]`, `[GoalEngine]` (`[GeneralSettings]`, each `[GoalPriority]`, `[ResourceManagement]`, `[EconomicExcess]`, `[ActorValue]`, `[OffensiveCV]`, `[DefensiveCV]`, `[DefendConstructGoalCV]`, `[Unpacking]`, `[Packing]`, `[TravelTime]`, each `[ActorPriority]`, `[Combat]`, `[DefendPriority]`, `[Teamwork]`, `[WallStrength]`, `[CombinedArmsGeneral]`, `[CombinedArmsWalls]`, `[AirAttacks]`, `[Bombardement]`, `[Exploration]`, `[Construction]`, `[Recover]`, `[Recruiting]`, `[Attach]`, `[Destroy]`, `[Heroes]`, `[Research]`, `[Give]`, `[GeneralPowers]`, `[TeamCommands]`, `[InternalFlares]`), `[ReactiveAI]`, `[Learning]`, each `[SettlementTemplate]`'s `IDS`, each `[CompanyTemplate]`'s `IDS`.
+- `SettlementTemplate`: `[Filters]` (`instances_max`, each `[Item]`'s `stat`, `min`, `max`), `[Links]`'s `next_template`, `[Priority]`'s `priority`, `fuzziness`, `inertia`, `repeat_penalty`, `mismatch_structure_cost_mult`, `match_structure_cost_mult`, `enemy_influence_mult`, `[Recruiting]`'s `recruiting_preference`, each `[TechPriority]`'s `tech` and `priority`, each `[Build]`'s `IDS`, `build_next_item_priority`, `build_later_item_priority`, `build_next_item_precursor_priority`, `build_later_item_precursor_priority`, `destroy_mismatch_priority`, `upgrade_settlement_priority`; then it's refused if it has no `[Build]`.
+- `CompanyTemplate`: `organization_IDS`, `[Filters]` (as above), `[Priority]`'s `desired_ratio` and `fuzziness`, each `[Slot]`'s `IDS` and `priority`.
+- `RMC`: `list_in_staging`, `description`, `reference_size`, `biome`, `sun`, `weather`, `max_percent_water`, `max_percent_mountain`, `balanced_kingdoms`, `team_desired_distance`, `[MapSize]`'s `width`, `height`, `recommended_kingdoms_min`, `recommended_kingdoms_max`, then `[Rules]`, the terrains, `[TerrainNoise]`, the kingdoms, each `[ActorGroup]`, each `[DoodadGroup]`, each `[Team]`, and `[Heroes]`.
+'''
+
 [[topic]]
 title = "Sounds on animations"
 
@@ -536,7 +606,7 @@ tags = ["guess"]
 text = '''The three characters `\`, `&` and `.` are game settings, not fixed; these are the stock ones, as the shipped data uses them.'''
 
 [[open]]
-q = '''In what order do the kinds of definition that aren't things read their fields? It decides which fields a refused block keeps.'''
+q = '''In what order are the fields read inside an `Ego`'s and an `RMC`'s sections, and inside a few sections of other kinds (a biome's `[CloudInfo]` and `[WaterInfo]`, a credit node, a formation's `[Property]`, a terrain's `[Variation]`, a handicap's `[ExtraResources]`, a resource's `[PurchaseCost]`)? It decides which fields a refused block keeps.'''
 by = "analysis"
 asked = 2026-12-03
 
