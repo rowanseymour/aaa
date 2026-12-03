@@ -25,18 +25,96 @@ pub struct RandomMap {
     pub groups: BTreeMap<Id, f32>,
 }
 
+/// Where the Random Map dialog's choices stand for a setup, before
+/// confirming it settles them into a [`RandomMap`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sliders {
+    /// In metres, one of the setup's sizes.
+    pub size: [f32; 2],
+    /// Each terrain entry's value, in the setup's order.
+    pub terrain: Vec<f32>,
+    /// Each group's value, unscaled, by the group as the setup writes it.
+    pub groups: BTreeMap<Id, f32>,
+}
+
+impl Sliders {
+    /// What the dialog first offers for `setup`: its first size and every
+    /// value in the middle of its range.
+    pub fn middle(setup: &RandomMapSetup) -> Sliders {
+        let middle = |[low, high]: [f32; 2]| low + (high - low) / 2.0;
+        let mut groups = BTreeMap::new();
+        for g in &setup.groups {
+            groups
+                .entry(g.setting.clone())
+                .or_insert_with(|| middle(g.range));
+        }
+        Sliders {
+            size: (setup.sizes.first()).map_or([0.0; 2], |s| [s.width, s.height]),
+            terrain: setup.brushes.iter().map(|b| middle(b.range)).collect(),
+            groups,
+        }
+    }
+
+    /// Whether these are for `setup` as it is: a value for each of its
+    /// terrain entries and groups, and one of its sizes.
+    pub fn fit(&self, setup: &RandomMapSetup) -> bool {
+        let groups: std::collections::BTreeSet<&Id> =
+            setup.groups.iter().map(|g| &g.setting).collect();
+        let values = self.terrain.iter().chain(self.groups.values());
+        self.terrain.len() == setup.brushes.len()
+            && self.groups.keys().eq(groups)
+            && values.chain(&self.size).all(|v| v.is_finite())
+            && (setup.sizes.iter()).any(|s| [s.width, s.height] == self.size)
+    }
+}
+
+/// How finely a slider spanning `span` moves: tenths across 1 or less,
+/// else whole numbers, shrunk where `whole` so a whole number of steps
+/// fills the span.
+pub fn slider_step(span: f32, whole: bool) -> f32 {
+    let step = if span <= 1.0 { 0.1 } else { 1.0 };
+    match whole && span > 0.0 {
+        true => span / (span / step).ceil(),
+        false => step,
+    }
+}
+
+/// How many times its value a group of `setup` aims to place at
+/// `width` metres across.
+pub fn group_scale(setup: &RandomMapSetup, area_factor: f32, width: f32) -> f32 {
+    match area_factor {
+        0.0 => 1.0,
+        f => libm::powf(width / setup.reference_size, f),
+    }
+}
+
 impl RandomMap {
-    /// The settings the Random Map dialog first offers for `setup`, at
-    /// its first size and every slider in the middle, settled as
-    /// confirming it settles them: `fraction` draws the values of those
-    /// it doesn't offer, from the confirming machine's own numbers.
-    pub fn first(setup: &RandomMapSetup, mut fraction: impl FnMut() -> f32) -> RandomMap {
-        let mut value = |range: [f32; 2], offered: bool| match offered {
-            true => (range[0] + range[1]) / 2.0,
-            false => range[0] + (range[1] - range[0]) * fraction(),
+    /// The settings the Random Map dialog first offers for `setup`,
+    /// settled as confirming it settles them.
+    pub fn first(setup: &RandomMapSetup, fraction: impl FnMut() -> f32) -> RandomMap {
+        RandomMap::settle(setup, &Sliders::middle(setup), fraction)
+    }
+
+    /// The settings the dialog's `sliders` come to as it's confirmed:
+    /// `fraction` draws the values of those it doesn't offer, or offers
+    /// locked, from the confirming machine's own numbers.
+    pub fn settle(
+        setup: &RandomMapSetup,
+        sliders: &Sliders,
+        mut fraction: impl FnMut() -> f32,
+    ) -> RandomMap {
+        let mut value = |[low, high]: [f32; 2], slid: Option<f32>, offered: bool| match offered {
+            true => slid.unwrap_or(low + (high - low) / 2.0).clamp(low, high),
+            false => low + (high - low) * fraction(),
         };
-        let mut terrain: Vec<f32> = (setup.brushes.iter())
-            .map(|b| value(b.range, b.shown && !b.locked))
+        let mut terrain: Vec<f32> = (setup.brushes.iter().enumerate())
+            .map(|(i, b)| {
+                value(
+                    b.range,
+                    sliders.terrain.get(i).copied(),
+                    b.shown && !b.locked,
+                )
+            })
             .collect();
         for (i, overriding) in setup.brushes.iter().enumerate() {
             if !overriding.override_same {
@@ -56,14 +134,15 @@ impl RandomMap {
         let mut groups = BTreeMap::new();
         for g in &setup.groups {
             if !groups.contains_key(&g.setting) {
+                let slid = sliders.groups.get(&g.setting).copied();
                 // So a slider showing a whole number gives that count.
-                let v = value(g.range, g.shown && !g.locked) + 0.0001;
+                let v = value(g.range, slid, g.shown && !g.locked) + 0.0001;
                 groups.insert(g.setting.clone(), v);
             }
         }
         RandomMap {
             setup: setup.id.clone(),
-            size: (setup.sizes.first()).map_or([0.0; 2], |s| [s.width, s.height]),
+            size: sliders.size,
             terrain,
             groups,
         }
@@ -94,7 +173,14 @@ impl Brief {
     pub fn random(game: &GameData, setup: &Id) -> Result<Brief, String> {
         let setups = game.random_map_setups();
         let setup = find(&setups, setup)?;
-        let choices = vec![Choices::default(); setup.kingdoms.len()];
+        // What the setup fixes shows; the rest is open.
+        let choices: Vec<Choices> = (setup.kingdoms.iter())
+            .map(|k| Choices {
+                colour: k.colour.clone(),
+                nation: k.nation.clone(),
+                general: k.faction.clone(),
+            })
+            .collect();
         let (players, teams) = sides(game, setup, &choices, &Chosen::default());
         Ok(Brief {
             name: setup.name.clone(),
@@ -565,6 +651,7 @@ fn scenery(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tgdata::{ObjectGroup, TerrainBrush};
 
     fn kingdom(id: &str, relations: &[(&str, &str)]) -> RandomMapKingdom {
         RandomMapKingdom {
@@ -582,6 +669,160 @@ mod tests {
                 .map(|(k, r)| (k.to_string(), Id::from(*r)))
                 .collect(),
         }
+    }
+
+    fn brush(terrain: &str, range: [f32; 2], shown: bool, override_same: bool) -> TerrainBrush {
+        TerrainBrush {
+            kind: tgdata::BrushKind::Blob,
+            terrain: Id::from(terrain),
+            range,
+            shown,
+            locked: false,
+            override_same,
+            first_variation_only: false,
+            attach: Vec::new(),
+            attach_range: 0.0,
+            blob: tgdata::BlobShape {
+                size: [0.0; 2],
+                consistency: 0.0,
+                proximity: 0.0,
+                fuzzy: 0.0,
+                bias: None,
+                bias_factor: 0.0,
+                micro: None,
+            },
+            streak: tgdata::StreakShape {
+                count: [0; 2],
+                length: [0.0; 2],
+                width: [0.0; 2],
+                angle: [0.0; 2],
+            },
+        }
+    }
+
+    fn group(setting: &str, range: [f32; 2], shown: bool) -> ObjectGroup {
+        ObjectGroup {
+            id: Id::from(setting),
+            setting: Id::from(setting),
+            name: setting.into(),
+            actor: false,
+            range,
+            area_factor: 1.0,
+            shown,
+            locked: false,
+            least: 0.0,
+            required: Vec::new(),
+            objects: Vec::new(),
+            balanced: false,
+            search: None,
+            spacing: [0.0; 2],
+            start_weight: 0.0,
+            restrictions: Vec::new(),
+            side: None,
+            difficulty: None,
+            properties: Vec::new(),
+        }
+    }
+
+    fn setup() -> RandomMapSetup {
+        let size = |w: f32| tgdata::RandomMapSize {
+            width: w,
+            height: w,
+            recommended: (2, 4),
+        };
+        RandomMapSetup {
+            id: Id::from("rmc_test"),
+            name: "Test".into(),
+            description: String::new(),
+            listed: true,
+            biome: None,
+            reference_size: 320.0,
+            sizes: vec![size(320.0), size(448.0)],
+            suns: Vec::new(),
+            weathers: Vec::new(),
+            max_water: None,
+            max_mountain: None,
+            balanced: true,
+            team_distance: 96.0,
+            noise: Vec::new(),
+            rules: Vec::new(),
+            brushes: vec![
+                brush("grass", [0.0, 20.0], true, true),
+                brush("dirt", [2.0, 4.0], true, false),
+                brush("grass", [10.0, 12.0], false, false),
+                brush("water", [1.0, 3.0], false, false),
+            ],
+            kingdoms: Vec::new(),
+            groups: vec![
+                group("trees", [0.0, 10.0], true),
+                group("rocks", [4.0, 8.0], false),
+            ],
+            teams: Vec::new(),
+            heroes: tgdata::RandomMapHeroes {
+                min: 0,
+                max: 0,
+                shown: false,
+            },
+        }
+    }
+
+    #[test]
+    fn the_dialog_first_offers_the_first_size_and_every_value_in_the_middle() {
+        let setup = setup();
+        let sliders = Sliders::middle(&setup);
+        assert_eq!(sliders.size, [320.0, 320.0]);
+        assert_eq!(sliders.terrain, [10.0, 3.0, 11.0, 2.0]);
+        assert_eq!(
+            sliders.groups,
+            BTreeMap::from([(Id::from("rocks"), 6.0), (Id::from("trees"), 5.0)])
+        );
+        assert!(sliders.fit(&setup));
+    }
+
+    #[test]
+    fn settling_takes_shown_sliders_draws_the_rest_and_follows_overrides() {
+        let setup = setup();
+        let mut sliders = Sliders::middle(&setup);
+        sliders.size = [448.0, 448.0];
+        sliders.terrain = vec![5.0, 4.0, 99.0, 99.0];
+        sliders.groups.insert(Id::from("trees"), 7.0);
+        sliders.groups.insert(Id::from("rocks"), 99.0);
+        let random = RandomMap::settle(&setup, &sliders, || 0.5);
+        assert_eq!(random.setup, Id::from("rmc_test"));
+        assert_eq!(random.size, [448.0, 448.0]);
+        // Grass overrides grass: a quarter along its range puts the
+        // hidden grass a quarter along its own. Water is drawn.
+        assert_eq!(random.terrain, [5.0, 4.0, 10.5, 2.0]);
+        // A hidden group is drawn whatever its slider says.
+        assert_eq!(random.groups[&Id::from("trees")], 7.0001);
+        assert_eq!(random.groups[&Id::from("rocks")], 6.0001);
+    }
+
+    #[test]
+    fn sliders_for_a_setup_since_changed_no_longer_fit() {
+        let setup = setup();
+        let sliders = Sliders::middle(&setup);
+        let mut fewer = setup.clone();
+        fewer.brushes.pop();
+        assert!(!sliders.fit(&fewer));
+        let mut regrouped = setup.clone();
+        regrouped.groups.pop();
+        assert!(!sliders.fit(&regrouped));
+        let mut resized = setup.clone();
+        resized.sizes.remove(0);
+        assert!(!sliders.fit(&resized));
+        let mut broken = sliders.clone();
+        broken.terrain[0] = f32::NAN;
+        assert!(!broken.fit(&setup));
+    }
+
+    #[test]
+    fn a_slider_steps_in_tenths_or_wholes_shrunk_to_fill_its_span() {
+        assert_eq!(slider_step(1.0, false), 0.1);
+        assert_eq!(slider_step(20.0, false), 1.0);
+        assert_eq!(slider_step(2.5, true), 2.5 / 3.0);
+        assert_eq!(group_scale(&setup(), 1.0, 640.0), 2.0);
+        assert_eq!(group_scale(&setup(), 0.0, 640.0), 1.0);
     }
 
     #[test]

@@ -736,10 +736,7 @@ impl<'w, 'a, 's> Placing<'w, 'a, 's> {
     /// How many objects `group` aims to place, and the fewest it may.
     fn count(&self, group: &ObjectGroup) -> (usize, usize) {
         let setup = self.settings.setup;
-        let scale = match group.area_factor {
-            0.0 => 1.0,
-            f => libm::powf(self.world.size[0] / setup.reference_size, f),
-        };
+        let scale = crate::group_scale(setup, group.area_factor, self.world.size[0]);
         let [lo, hi] = group.range;
         let middle = lo + (hi - lo) / 2.0 + HAIR;
         let values = self.settings.values;

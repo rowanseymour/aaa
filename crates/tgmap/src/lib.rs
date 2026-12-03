@@ -32,7 +32,7 @@ pub use outline::Outline;
 pub use path_areas::{Chain, MOST_AREAS, PathArea, PathAreas};
 pub use pathing::{Domain, Pathing, Zone};
 pub use props::{Prop, PropTemplate};
-pub use random::{Chosen, RandomMap};
+pub use random::{Chosen, RandomMap, Sliders, group_scale, slider_step};
 pub use regions::{Region, RegionKind, Regions};
 pub use tgck::map::Relation;
 

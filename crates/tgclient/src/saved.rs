@@ -62,6 +62,27 @@ pub struct Chosen {
     pub sounds: Switches,
     #[serde(skip_serializing_if = "unset")]
     pub lan: Lan,
+    #[serde(skip_serializing_if = "unset")]
+    pub random_map: RandomMaps,
+}
+
+/// The Random Map dialog's settings for each type, by its setup's id, as
+/// last confirmed, and the type confirmed last.
+#[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct RandomMaps {
+    pub last: Option<String>,
+    pub setups: std::collections::BTreeMap<String, RandomMapKept>,
+}
+
+/// One type's settings, as the dialog's sliders had them.
+#[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
+pub struct RandomMapKept {
+    pub size: [f64; 2],
+    /// Each terrain entry's value, in the setup's order.
+    pub terrain: Vec<f64>,
+    /// Each group's value, by the group as the setup writes it.
+    pub groups: std::collections::BTreeMap<String, f64>,
 }
 
 /// The LAN screen's create and Join Direct boxes, as last used.
@@ -218,6 +239,7 @@ impl Saved {
             sounds.switches.replies = on;
         }
         world.resource_mut::<Made>().take(&chosen.lan);
+        (world.resource_mut::<crate::random_map::Remembered>()).take(&chosen.random_map);
     }
 
     /// Keeps what's in `now` that differs from `before`. What's unset in
@@ -396,6 +418,7 @@ struct Now<'w, 's> {
     volumes: Res<'w, Volumes>,
     sounds: Res<'w, Sounds>,
     made: Res<'w, Made>,
+    random_maps: Res<'w, crate::random_map::Remembered>,
     window: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
     /// What [`Now::shown`] last was.
     shown: Local<'s, Option<Shown>>,
@@ -425,6 +448,7 @@ impl Now<'_, '_> {
             || self.volumes.is_changed()
             || self.sounds.is_changed()
             || self.made.is_changed()
+            || self.random_maps.is_changed()
     }
 
     fn shown(&self) -> Shown {
@@ -470,6 +494,7 @@ impl Now<'_, '_> {
                 replies: Some(self.sounds.switches.replies),
             },
             lan: self.made.kept(),
+            random_map: self.random_maps.kept(),
         }
     }
 }

@@ -485,7 +485,7 @@ fn restaged(staged: &mut Staged, lobby: &mut Lobby, data: &Data, reported: &mut 
         .as_ref()
         .is_none_or(|(was, holds)| *was != map || host_has.is_some_and(|h| h != *holds));
     if stale {
-        let holds = crate::lobby::has_map(data, &map);
+        let holds = crate::lobby::has_map(data, &map, staging.random.as_ref());
         staged.choose(Choice::Holds(map.clone(), holds));
         reported.0 = Some((map, holds));
     }
