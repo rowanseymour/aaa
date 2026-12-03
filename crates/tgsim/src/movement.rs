@@ -1400,7 +1400,7 @@ impl World {
         if !over_areas || path::open(&self.pathing, domain, from, to) {
             return Some(None);
         }
-        let Some(chain) = self.pathing.chain(domain, from, to) else {
+        let Some(chain) = self.pathing.chain(from, to) else {
             return Some(None);
         };
         if chain.cut && chain.areas.len() < 2 {

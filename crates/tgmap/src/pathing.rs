@@ -16,6 +16,7 @@ use crate::obstacle::Obstacle;
 use crate::path_areas::{Chain, PathAreas};
 use crate::tile::{Tile, UNGROUPED, groups};
 use crate::tile_terrains::tile_variations;
+use crate::{Regions, TileTerrains};
 
 /// What a mover travels on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,19 +149,21 @@ impl Pathing {
         Pathing::of_tiles(side, vec![bits(domain); side * side])
     }
 
-    /// A map of the row-major tile bits `tiles`, with nothing on it.
-    fn of_tiles(side: usize, tiles: Vec<u8>) -> Self {
-        let area_rules = AreaRules::default();
-        Pathing {
+    /// A map of the row-major tile bits `tiles`, land 1 and water 2, with
+    /// nothing on it.
+    pub(crate) fn of_tiles(side: usize, tiles: Vec<u8>) -> Self {
+        let mut pathing = Pathing {
             side,
             areas: Arc::new(areas(side, &tiles)),
-            path_areas: Arc::new(PathAreas::draw(side, &tiles, &area_rules)),
-            area_rules,
+            path_areas: Arc::default(),
+            area_rules: AreaRules::default(),
             blockers: vec![0; tiles.len()],
             tiles,
             heights: None,
             floats: None,
-        }
+        };
+        pathing.redraw();
+        pathing
     }
 
     /// Takes the ground's height in the middle of each tile from `height`.
@@ -233,9 +236,15 @@ impl Pathing {
         self.redraw();
     }
 
-    /// Draws the areas moves are planned over afresh.
+    /// Cuts the areas moves are planned over afresh, from the tiles alone.
     fn redraw(&mut self) {
-        self.path_areas = Arc::new(PathAreas::draw(self.side, &self.tiles, &self.area_rules));
+        let regions = Regions::cut(self, &TileTerrains::default());
+        self.set_regions(&regions);
+    }
+
+    /// Plans moves over `regions`, such as those a map stores.
+    pub fn set_regions(&mut self, regions: &Regions) {
+        self.path_areas = Arc::new(PathAreas::of(regions));
     }
 
     pub(crate) fn area_rules(&self) -> &AreaRules {
@@ -247,10 +256,10 @@ impl Pathing {
         &self.path_areas
     }
 
-    /// The chain of areas a mover on `domain` takes from `from` to `to`,
-    /// as [`PathAreas::chain`] has it.
-    pub fn chain(&self, domain: Domain, from: [f32; 2], to: [f32; 2]) -> Option<Chain> {
-        self.path_areas.chain(bits(domain), from, to)
+    /// The chain of areas a mover takes from `from` to `to`, as
+    /// [`PathAreas::chain`] has it.
+    pub fn chain(&self, from: [f32; 2], to: [f32; 2]) -> Option<Chain> {
+        self.path_areas.chain(from, to)
     }
 
     /// Whether a mover on `domain` could get from the tile under `from`
