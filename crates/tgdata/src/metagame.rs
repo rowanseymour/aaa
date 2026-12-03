@@ -577,7 +577,7 @@ mod tests {
 
     #[test]
     fn divisions_are_read_with_their_prerequisites() {
-        let text = "[MGDivision]\n{\n\tids = usa_division_armor\n\tname = Armor\n\
+        let text = "[MGDivision]\n{\n\tids = usa_division_armor\n\tname = \"Armor\"\n\
                     \ticon = divisions/USA/Armor.tga\n\tdamage = 0\n\
                     \t[DivisionPreReq]\n\tids = usa_division_infantry\n\
                     \t[DivisionPreReq]\n\tids = usa_division_mobile\n}\n";
