@@ -3,10 +3,10 @@
 
 use tgdata::Id;
 
-use crate::combat::Hit;
+use crate::combat::Fired;
 use crate::combat::recharged;
 use crate::targets::Thing;
-use crate::{Projectile, State, Target, World};
+use crate::{State, Target, World};
 
 /// A use a thing has been told to make, waiting for its turret to point
 /// at the target.
@@ -182,7 +182,7 @@ impl World {
     /// turret, or a unit without one, to the target, then the one shot,
     /// as [`World::shot_at`] finds it can go off. A turret stops turning
     /// once the target's gone.
-    pub(crate) fn told_uses(&mut self, hits: &mut Vec<Hit>, launched: &mut Vec<Projectile>) {
+    pub(crate) fn told_uses(&mut self, fired: &mut Fired) {
         for told in std::mem::take(&mut self.told) {
             let (s, w, t) = (told.by, told.weapon, told.target);
             let usable = match s {
@@ -227,11 +227,11 @@ impl World {
             match s {
                 Target::Unit(u) => {
                     self.units[u].shot_at = Some(crate::ShotAt::Thing(t));
-                    self.fire_as(u, w, aimed, bombard, hits, launched)
+                    self.fire_as(u, w, aimed, bombard, fired)
                 }
                 Target::Building(b) => {
                     self.buildings[b].shot_at = Some(crate::ShotAt::Thing(t));
-                    self.building_fire(b, w, aimed, bombard, hits, launched)
+                    self.building_fire(b, w, aimed, bombard, fired)
                 }
             }
         }

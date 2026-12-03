@@ -14,8 +14,8 @@ use crate::combat::Aimed;
 use crate::delivery::Plunge;
 use crate::targets::User;
 use crate::{
-    Left, Notice, Piece, Projectile, Refused, Relation, State, TICK, Target, World, ahead,
-    distance, dot, ticks_in,
+    Left, Notice, Piece, Refused, Relation, State, TICK, Target, World, ahead, distance, dot,
+    ticks_in,
 };
 
 /// How far short of its target a plane starts its run in, as a share of
@@ -1747,11 +1747,7 @@ impl World {
     /// Has each plane out after a target drop on, or fire at, it whenever
     /// it's pointed at it and within reach, with the ability it would
     /// choose against it.
-    pub(crate) fn air_shots(
-        &mut self,
-        hits: &mut Vec<crate::combat::Hit>,
-        launched: &mut Vec<Projectile>,
-    ) {
+    pub(crate) fn air_shots(&mut self, fired: &mut crate::combat::Fired) {
         for s in 0..self.sorties.len() {
             let sortie = &self.sorties[s];
             let Some(u) = sortie.plane.filter(|_| sortie.stage == Stage::Out) else {
@@ -1796,7 +1792,7 @@ impl World {
                 self.units[u].id,
                 self.sorties[s].mana
             );
-            self.fire(u, w, aimed, aimed.into(), hits, launched);
+            self.fire(u, w, aimed, aimed.into(), fired);
         }
     }
 

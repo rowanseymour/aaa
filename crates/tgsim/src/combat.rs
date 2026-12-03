@@ -65,6 +65,14 @@ crate::hash::digest!(Struck {
     damage
 });
 
+/// What a tick's shots do as they're fired: the hits landing at once,
+/// and the projectiles set flying.
+#[derive(Default)]
+pub(crate) struct Fired {
+    pub(crate) hits: Vec<Hit>,
+    pub(crate) launched: Vec<Projectile>,
+}
+
 /// Damage a shot does to what it lands on, for the side that fired it.
 pub(crate) struct Hit {
     target: Target,
@@ -512,9 +520,8 @@ impl World {
     /// out of the fight, so that all hit each other at once. Returns, for
     /// each unit hit, its organization and what fired.
     pub(crate) fn fight(&mut self) -> Vec<(usize, Target)> {
-        let mut hits: Vec<Hit> = Vec::new();
-        let mut launched = Vec::new();
-        self.air_shots(&mut hits, &mut launched);
+        let mut fired = Fired::default();
+        self.air_shots(&mut fired);
         // What one asleep was told to use recharges meanwhile.
         for building in &mut self.buildings {
             if building.fighter.notice.is_some() && !building.awake {
@@ -537,13 +544,14 @@ impl World {
             .collect();
         for s in shooters {
             match s {
-                Target::Unit(u) => self.act(u, &mut hits, &mut launched),
-                Target::Building(b) => self.building_volley(b, &mut hits, &mut launched),
+                Target::Unit(u) => self.act(u, &mut fired),
+                Target::Building(b) => self.building_volley(b, &mut fired),
             }
         }
-        self.told_uses(&mut hits, &mut launched);
+        self.told_uses(&mut fired);
         // What's just fired keeps the aim it was launched with till next.
         self.follow_targets();
+        let Fired { mut hits, launched } = fired;
         self.flying.extend(launched);
         self.land_projectiles(&mut hits);
         self.land_strikes(&mut hits);
@@ -568,7 +576,7 @@ impl World {
     /// to use the weapon, hold until it's ready or for [`WAIT_SECONDS`] if
     /// that's sooner, or go after its target. Its turrets turn back home
     /// once idle long enough.
-    fn act(&mut self, u: usize, hits: &mut Vec<Hit>, launched: &mut Vec<Projectile>) {
+    fn act(&mut self, u: usize, fired: &mut Fired) {
         // What flies fires as its sortie has it, in [`World::air_shots`].
         if self.units[u].aloft {
             return;
@@ -580,8 +588,8 @@ impl World {
         for aim in &mut unit.turrets {
             aim.idle += TICK;
         }
-        self.act_now(u, hits, launched);
-        self.unit_volley(u, hits, launched);
+        self.act_now(u, fired);
+        self.unit_volley(u, fired);
         let unit = &mut self.units[u];
         let turrets = unit.fighter.as_ref().map_or(&[][..], |f| &f.turrets[..]);
         for (aim, turret) in unit.turrets.iter_mut().zip(turrets) {
@@ -592,65 +600,13 @@ impl World {
     }
 
     /// The part of [`World::act`] that decides and fires.
-    fn act_now(&mut self, u: usize, hits: &mut Vec<Hit>, launched: &mut Vec<Projectile>) {
+    fn act_now(&mut self, u: usize, fired: &mut Fired) {
         let r = self.units[u].organization;
-        if self.organizations[r].routing() {
-            // What hit it or it ran into while routing is behind it.
-            let unit = &mut self.units[u];
-            (unit.decided, unit.met, unit.using) = (self.ticks, None, None);
+        if self.held_back(u, r)
+            || self.carry_on_use(u, fired)
+            || self.at_ordered_regiment(u, r, fired)
+        {
             return;
-        }
-        if self.ticks < self.units[u].busy {
-            return;
-        }
-        // Coming down, it neither takes a target nor fires.
-        if self.units[u].descent.is_some() {
-            let unit = &mut self.units[u];
-            (unit.target, unit.closing, unit.using) = (None, None, None);
-            return;
-        }
-        // One told to use an ability decides nothing else till it has.
-        if self.told.iter().any(|x| x.by == Target::Unit(u)) {
-            self.units[u].using = None;
-            return;
-        }
-        // A use it's started goes ahead whatever becomes of the target:
-        // the turret follows one still there, and stops for one that's
-        // not.
-        if let Some(using) = self.units[u].using {
-            let follows = match using.target {
-                UseOn::Thing(t) => self.fighter(t).is_some().then(|| self.position(t)),
-                UseOn::Regiment(e) => {
-                    (self.survivors(e).next().is_some()).then(|| self.organizations[e].banner.at)
-                }
-            };
-            if follows.is_some_and(|at| !self.turn_to_use(u, using.weapon, at)) {
-                return;
-            }
-            self.units[u].using = None;
-            self.go_off(u, using, hits, launched);
-            return;
-        }
-        if let Some(e) = self.ordered_regiment(r) {
-            let mut rng = self.rng;
-            let decided = self.decide_regiment(u, e, &mut rng);
-            self.rng = rng;
-            match decided {
-                AtRegiment::Fire(pick) => {
-                    let unit = &mut self.units[u];
-                    (unit.decided, unit.met) = (self.ticks, None);
-                    return self.attack_regiment(u, e, pick, hits, launched);
-                }
-                // Its way to the regiment isn't a walk that keeps it from
-                // fighting, and the enemy it's drawn off to is its target
-                // now even if it couldn't go after one that hit it.
-                AtRegiment::DrawnOff(a) => {
-                    self.units[u].halt();
-                    self.units[u].target = Some(a);
-                    self.organizations[r].take_order(Order::Move);
-                }
-                AtRegiment::Over => return self.call_off_lone_attack(u),
-            }
         }
         // Still on a target it's fighting, a new one doesn't hold it up.
         let was_fighting = (self.units[u].target)
@@ -664,26 +620,126 @@ impl World {
         let unit = &mut self.units[u];
         unit.decided = self.ticks;
         (unit.met, unit.afresh) = (None, false);
-        let Some((t, pick)) = decided else {
-            // Ordered alone after a thing it no longer has a weapon for,
-            // its order's over.
-            if let Some(Errand::Attack(_)) = unit.errand {
-                self.end_errand(u);
-                return;
-            }
-            if self.lone(r) && matches!(self.organizations[r].order, Order::Pursue(_)) {
-                self.call_off_lone_attack(u);
-                return;
-            }
+        match decided {
+            Some((t, pick)) => self.take_on(u, r, t, pick, was_fighting, fired),
+            None => self.find_nothing(u, r, fired),
+        }
+    }
+
+    /// Whether the unit at `u`, of the organization at `r`, decides
+    /// nothing this tick: routing, busy, coming down or told to use an
+    /// ability.
+    fn held_back(&mut self, u: usize, r: usize) -> bool {
+        if self.organizations[r].routing() {
+            // What hit it or it ran into while routing is behind it.
             let unit = &mut self.units[u];
-            unit.target = None;
-            if self.units[u].shelling.is_some() {
-                self.bombard_with(u, hits, launched);
-                return;
-            }
-            self.mend(u);
-            return;
+            (unit.decided, unit.met, unit.using) = (self.ticks, None, None);
+            return true;
+        }
+        if self.ticks < self.units[u].busy {
+            return true;
+        }
+        // Coming down, it neither takes a target nor fires.
+        if self.units[u].descent.is_some() {
+            let unit = &mut self.units[u];
+            (unit.target, unit.closing, unit.using) = (None, None, None);
+            return true;
+        }
+        // One told to use an ability decides nothing else till it has.
+        if self.told.iter().any(|x| x.by == Target::Unit(u)) {
+            self.units[u].using = None;
+            return true;
+        }
+        false
+    }
+
+    /// Goes on with the use the unit at `u` has started, if any, whatever
+    /// becomes of the target: the turret follows one still there, and
+    /// stops for one that's not. Returns whether it had one.
+    fn carry_on_use(&mut self, u: usize, fired: &mut Fired) -> bool {
+        let Some(using) = self.units[u].using else {
+            return false;
         };
+        let follows = match using.target {
+            UseOn::Thing(t) => self.fighter(t).is_some().then(|| self.position(t)),
+            UseOn::Regiment(e) => {
+                (self.survivors(e).next().is_some()).then(|| self.organizations[e].banner.at)
+            }
+        };
+        if follows.is_some_and(|at| !self.turn_to_use(u, using.weapon, at)) {
+            return true;
+        }
+        self.units[u].using = None;
+        self.go_off(u, using, fired);
+        true
+    }
+
+    /// Has the unit at `u` act on the regiment its organization at `r` is
+    /// ordered to attack as a whole, if any. Returns whether that's all it
+    /// does this tick.
+    fn at_ordered_regiment(&mut self, u: usize, r: usize, fired: &mut Fired) -> bool {
+        let Some(e) = self.ordered_regiment(r) else {
+            return false;
+        };
+        let mut rng = self.rng;
+        let decided = self.decide_regiment(u, e, &mut rng);
+        self.rng = rng;
+        match decided {
+            AtRegiment::Fire(pick) => {
+                let unit = &mut self.units[u];
+                (unit.decided, unit.met) = (self.ticks, None);
+                self.attack_regiment(u, e, pick, fired);
+                true
+            }
+            // Its way to the regiment isn't a walk that keeps it from
+            // fighting, and the enemy it's drawn off to is its target
+            // now even if it couldn't go after one that hit it.
+            AtRegiment::DrawnOff(a) => {
+                self.units[u].halt();
+                self.units[u].target = Some(a);
+                self.organizations[r].take_order(Order::Move);
+                false
+            }
+            AtRegiment::Over => {
+                self.call_off_lone_attack(u);
+                true
+            }
+        }
+    }
+
+    /// What the unit at `u`, of the organization at `r`, does with nothing
+    /// to attack.
+    fn find_nothing(&mut self, u: usize, r: usize, fired: &mut Fired) {
+        // Ordered alone after a thing it no longer has a weapon for, its
+        // order's over.
+        if let Some(Errand::Attack(_)) = self.units[u].errand {
+            self.end_errand(u);
+            return;
+        }
+        if self.lone(r) && matches!(self.organizations[r].order, Order::Pursue(_)) {
+            self.call_off_lone_attack(u);
+            return;
+        }
+        self.units[u].target = None;
+        if self.units[u].shelling.is_some() {
+            self.bombard_with(u, fired);
+            return;
+        }
+        self.mend(u);
+    }
+
+    /// Has the unit at `u`, of the organization at `r`, take on `t` as
+    /// `pick` says: closing on it, waiting, or starting a use on it.
+    fn take_on(
+        &mut self,
+        u: usize,
+        r: usize,
+        t: Target,
+        pick: crate::abilities::Pick,
+        was_fighting: bool,
+        fired: &mut Fired,
+    ) {
+        let unit = &mut self.units[u];
         let taken_up = unit.target.replace(t) != Some(t);
         // What it's taken on instead is attacked under the same order.
         if let Some(Errand::Attack(_)) = unit.errand {
@@ -718,20 +774,14 @@ impl World {
             at: self.position(t),
         };
         self.units[u].afresh = self.afresh_after_use(u, pick.weapon, t);
-        self.start_use(u, using, hits, launched);
+        self.start_use(u, using, fired);
     }
 
     /// Has the unit at `u` start `using`: turn toward its target, and
     /// make the shot at once if it's already pointing there.
-    fn start_use(
-        &mut self,
-        u: usize,
-        using: Use,
-        hits: &mut Vec<Hit>,
-        launched: &mut Vec<Projectile>,
-    ) {
+    fn start_use(&mut self, u: usize, using: Use, fired: &mut Fired) {
         match self.turn_to_use(u, using.weapon, using.at) {
-            true => self.go_off(u, using, hits, launched),
+            true => self.go_off(u, using, fired),
             false => self.units[u].using = Some(using),
         }
     }
@@ -745,8 +795,7 @@ impl World {
         u: usize,
         e: usize,
         pick: crate::abilities::Pick,
-        hits: &mut Vec<Hit>,
-        launched: &mut Vec<Projectile>,
+        fired: &mut Fired,
     ) {
         let at = self.organizations[e].banner.at;
         if pick.rating == Rating::MoveIntoRange {
@@ -765,19 +814,13 @@ impl World {
             target: UseOn::Regiment(e),
             at,
         };
-        self.start_use(u, using, hits, launched);
+        self.start_use(u, using, fired);
     }
 
     /// Has the unit at `u` make the shot of `using` once it's turned, if
     /// [`World::shot_at`] finds it can go off. One that can't leaves the
     /// ability charged, but the use plays out all the same.
-    fn go_off(
-        &mut self,
-        u: usize,
-        using: Use,
-        hits: &mut Vec<Hit>,
-        launched: &mut Vec<Projectile>,
-    ) {
+    fn go_off(&mut self, u: usize, using: Use, fired: &mut Fired) {
         let (s, w) = (Target::Unit(u), using.weapon);
         let range = self.ranges(u)[w];
         let weapon = &self.weapons(s)[w];
@@ -790,7 +833,7 @@ impl World {
             UseOn::Regiment(e) => ShotAt::Regiment(e, self.aimed_point(aimed)),
         };
         match aimed {
-            Some(aimed) => self.fire(u, w, aimed, on(aimed), hits, launched),
+            Some(aimed) => self.fire(u, w, aimed, on(aimed), fired),
             None => {
                 let weapon = weapon.clone();
                 self.play_out(u, &weapon);
@@ -925,23 +968,15 @@ impl World {
 
     /// Has the unit at `u` use its weapon `w` on what it's aimed at, the
     /// shot taken as aimed `on` that.
-    pub(crate) fn fire(
-        &mut self,
-        u: usize,
-        w: usize,
-        aimed: Aimed,
-        on: ShotAt,
-        hits: &mut Vec<Hit>,
-        launched: &mut Vec<Projectile>,
-    ) {
+    pub(crate) fn fire(&mut self, u: usize, w: usize, aimed: Aimed, on: ShotAt, fired: &mut Fired) {
         let weapon = &self.weapons(Target::Unit(u))[w];
         let bombard = self.bombards(Target::Unit(u), weapon);
         self.units[u].shot_at = Some(on);
-        let before = launched.len();
-        self.fire_as(u, w, aimed, bombard, hits, launched);
+        let before = fired.launched.len();
+        self.fire_as(u, w, aimed, bombard, fired);
         // Its projectile lands on the regiment, if any of it's left then.
         if let ShotAt::Regiment(e, _) = on {
-            for p in &mut launched[before..] {
+            for p in &mut fired.launched[before..] {
                 p.regiment = Some(e);
             }
         }
@@ -955,19 +990,20 @@ impl World {
         w: usize,
         aimed: Aimed,
         bombard: bool,
-        hits: &mut Vec<Hit>,
-        launched: &mut Vec<Projectile>,
+        fired: &mut Fired,
     ) {
         let unit = &mut self.units[u];
         let fighter = unit.fighter.as_ref().expect("units that fire can fight");
-        let weapon = fighter.weapons[w].clone();
+        let weapon = &fighter.weapons[w];
+        let (lasts, animation) = (weapon.choice.lasts, weapon.animation.clone());
         unit.shot = Some((self.ticks, w));
         unit.fired_ago[w] = 0.0;
-        unit.busy = self.ticks + ticks_in(weapon.choice.lasts);
+        unit.busy = self.ticks + ticks_in(lasts);
         unit.used_till = unit.busy;
-        self.play_once(u, weapon.animation.as_deref());
+        self.play_once(u, animation.as_deref());
         self.units[u].fired_in_fight = true;
-        let applied = self.shoot(Target::Unit(u), w, &weapon, aimed, bombard, hits, launched);
+        let s = Target::Unit(u);
+        let applied = self.shoot(s, w, &self.weapons(s)[w], aimed, bombard, fired);
         self.units[u].applied = applied;
     }
 
@@ -1060,7 +1096,7 @@ impl World {
 
     /// Has building `b` fire every weapon that's ready at what it can hit,
     /// turning its turrets to their targets first.
-    fn building_volley(&mut self, b: usize, hits: &mut Vec<Hit>, launched: &mut Vec<Projectile>) {
+    fn building_volley(&mut self, b: usize, fired: &mut Fired) {
         let building = &mut self.buildings[b];
         let mut v = Volley {
             // Nothing aiming reads turrets' yaw, so it's left out meanwhile.
@@ -1078,7 +1114,7 @@ impl World {
         for aim in &mut v.turrets {
             aim.idle += TICK;
         }
-        self.volley(Target::Building(b), &mut v, hits, launched);
+        self.volley(Target::Building(b), &mut v, fired);
         let b = &mut self.buildings[b];
         for (aim, turret) in v.turrets.iter_mut().zip(&b.fighter.turrets) {
             if turret.reset.is_some_and(|r| aim.idle > r) {
@@ -1095,7 +1131,7 @@ impl World {
     /// Has the unit at `u`, if its defender weapons are awake, fire them as
     /// a building that defends itself does, whatever it and its regiment
     /// are doing: they neither stop it nor hold up its own abilities.
-    fn unit_volley(&mut self, u: usize, hits: &mut Vec<Hit>, launched: &mut Vec<Projectile>) {
+    fn unit_volley(&mut self, u: usize, fired: &mut Fired) {
         let unit = &mut self.units[u];
         let (Some(defender), Some(fighter)) = (&unit.defender, &unit.fighter) else {
             return;
@@ -1114,7 +1150,7 @@ impl World {
             shot_at: defender.shot_at,
             applied: None,
         };
-        self.volley(Target::Unit(u), &mut v, hits, launched);
+        self.volley(Target::Unit(u), &mut v, fired);
         let unit = &mut self.units[u];
         (unit.turrets, unit.fired_ago) = (v.turrets, v.fired_ago);
         let Some(defender) = &mut unit.defender else {
@@ -1129,13 +1165,7 @@ impl World {
     /// Has `s` fire each weapon it fires on its own that's ready at what it
     /// can hit, turning its turrets to their targets first, with what of
     /// `s` it reads and changes in `v`.
-    fn volley(
-        &self,
-        s: Target,
-        v: &mut Volley,
-        hits: &mut Vec<Hit>,
-        launched: &mut Vec<Projectile>,
-    ) {
+    fn volley(&self, s: Target, v: &mut Volley, fired: &mut Fired) {
         let Some(fighter) = self.any_fighter(s) else {
             return;
         };
@@ -1185,7 +1215,7 @@ impl World {
             v.fired_ago[w] = 0.0;
             let bombard = self.bombards(s, weapon);
             v.shot_at = Some(ShotAt::Thing(t));
-            v.applied = Some(self.shoot(s, w, weapon, Aimed::Thing(t), bombard, hits, launched));
+            v.applied = Some(self.shoot(s, w, weapon, Aimed::Thing(t), bombard, fired));
         }
     }
 
@@ -1196,29 +1226,19 @@ impl World {
         w: usize,
         aimed: Aimed,
         bombard: bool,
-        hits: &mut Vec<Hit>,
-        launched: &mut Vec<Projectile>,
+        fired: &mut Fired,
     ) {
         let building = &mut self.buildings[b];
-        let weapon = building.fighter.weapons[w].clone();
         building.shot = Some((self.ticks, w));
         building.fired_ago[w] = 0.0;
-        let applied = self.shoot(
-            Target::Building(b),
-            w,
-            &weapon,
-            aimed,
-            bombard,
-            hits,
-            launched,
-        );
+        let weapon = &self.buildings[b].fighter.weapons[w];
+        let applied = self.shoot(Target::Building(b), w, weapon, aimed, bombard, fired);
         self.buildings[b].applied = applied;
     }
 
     /// What a shot by `s` with its `weapon`, its `w`th, does as it's fired,
     /// and the things it's applied to then: none for a projectile, applied
     /// as it lands.
-    #[allow(clippy::too_many_arguments)]
     fn shoot(
         &self,
         s: Target,
@@ -1226,14 +1246,13 @@ impl World {
         weapon: &Weapon,
         aimed: Aimed,
         bombard: bool,
-        hits: &mut Vec<Hit>,
-        launched: &mut Vec<Projectile>,
+        fired: &mut Fired,
     ) -> Vec<Target> {
         let by = self.owner(s);
-        self.use_on_user(weapon, (s, by), hits);
+        self.use_on_user(weapon, (s, by), &mut fired.hits);
         match weapon.flight {
             Some(flight) => {
-                launched.push(Projectile {
+                fired.launched.push(Projectile {
                     bombard,
                     ..self.launch(s, by, w, weapon, flight, aimed)
                 });
@@ -1241,7 +1260,7 @@ impl World {
             }
             None => {
                 let at = self.impact(s, weapon, self.aimed_point(aimed));
-                self.strike(weapon, at, aimed.thing(), (s, by), bombard, hits)
+                self.strike(weapon, at, aimed.thing(), (s, by), bombard, &mut fired.hits)
             }
         }
     }

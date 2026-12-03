@@ -9,11 +9,11 @@ use serde::{Deserialize, Serialize};
 use tgdata::Weapon;
 
 use crate::astray::Errand;
-use crate::combat::{Aimed, Hit};
+use crate::combat::{Aimed, Fired};
 use crate::hash::{Digest, Hasher, digest};
 use crate::{
-    ARRIVAL_REACH, Left, Notice, Order, Piece, Projectile, Refused, Seen, State, Target, World,
-    distance, drifted, ticks_in, within,
+    ARRIVAL_REACH, Left, Notice, Order, Piece, Refused, Seen, State, Target, World, distance,
+    drifted, ticks_in, within,
 };
 
 /// Seconds between an organization's orders to its bombarding members.
@@ -588,12 +588,7 @@ impl World {
 
     /// Has the unit at `u`, given something to shell, fire its best
     /// bombarding weapon in reach at it, stopping where it is to.
-    pub(crate) fn bombard_with(
-        &mut self,
-        u: usize,
-        hits: &mut Vec<Hit>,
-        launched: &mut Vec<Projectile>,
-    ) {
+    pub(crate) fn bombard_with(&mut self, u: usize, fired: &mut Fired) {
         let Some(b) = self.units[u].shelling else {
             return;
         };
@@ -640,7 +635,7 @@ impl World {
         if !self.turn_to_use(u, w, self.aimed_point(aimed)) {
             return;
         }
-        self.fire(u, w, aimed, aimed.into(), hits, launched);
+        self.fire(u, w, aimed, aimed.into(), fired);
     }
 
     /// Ends the organization at `r`'s bombard order, telling its side if
