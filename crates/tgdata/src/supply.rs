@@ -4,8 +4,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::combat::soft_shape;
-use crate::strikes::strike;
-use crate::{Damage, GameData, Id, Shape, Strike, Targets, defs};
+use crate::strikes::{landing_delay, strike};
+use crate::{Affliction, Damage, GameData, Id, Shape, Strike, Targets, defs};
 use crate::{is, listed};
 
 /// The settings supply runs by.
@@ -129,13 +129,11 @@ pub(crate) fn reveals(
 ) -> Option<f32> {
     a.effect.iter().find_map(|e| {
         let p = e.enchantment_property.as_ref()?;
-        let shared = p.ids.as_ref().and_then(|id| properties.get(id));
-        let modifiers = match p.modifier.is_empty() {
-            true => shared.map_or(&p.modifier, |s| &s.modifier),
-            false => &p.modifier,
-        };
         let flag = |m: &defs::Modifier| is(&m.modifier_flag, "MINIMAP_NO_FOG");
-        modifiers.iter().any(flag).then(|| duration(p, properties))
+        modifiers(p, properties)
+            .iter()
+            .any(flag)
+            .then(|| duration(p, properties))
     })
 }
 
@@ -144,6 +142,19 @@ pub(crate) fn reveals(
 pub(crate) fn duration(p: &defs::Property, properties: &HashMap<Id, defs::Property>) -> f32 {
     let shared = || properties.get(p.ids.as_ref()?);
     p.duration.or_else(|| shared()?.duration).unwrap_or(0.0)
+}
+
+/// What a property an effect gives does: its own modifiers, else those of
+/// the shared property it names.
+pub(crate) fn modifiers<'a>(
+    p: &'a defs::Property,
+    properties: &'a HashMap<Id, defs::Property>,
+) -> &'a [defs::Modifier] {
+    let shared = || properties.get(p.ids.as_ref()?);
+    match (p.modifier.is_empty(), shared()) {
+        (true, Some(s)) => &s.modifier,
+        _ => &p.modifier,
+    }
 }
 
 /// What an operation that gives a property for a time does, for one
@@ -163,29 +174,19 @@ fn enchantment(
     };
     let damage = (a.effect.iter())
         .filter(|e| is(&e.kind, "MAIN_DAMAGE"))
-        .filter_map(|e| {
-            let targets = Targets::of(e.targets.as_deref());
-            let kind = e.damage_type_ids.clone()?;
-            Some((
-                targets,
-                Damage {
-                    kind,
-                    amount: e.amount?,
-                },
-            ))
-        })
+        .filter_map(|e| Some((Targets::of(e.targets.as_deref()), Damage::of(e)?)))
         .collect();
-    let projectile = a.projectile_ids.as_ref().and_then(|p| flights.get(p));
+    let given = Affliction::of(p, properties)?;
     Some(Enchantment {
         targets: Targets::of(a.targets.as_deref()),
         area: a.area,
         max_targets: a.max_targets.unwrap_or(0),
-        property: p.ids.clone()?,
-        seconds: duration(p, properties),
-        kind: p.enchantment_type.clone(),
+        property: given.property,
+        seconds: given.seconds,
+        kind: given.kind,
         morale: amount("MORALE_GAIN") - amount("MORALE_LOSS"),
         damage,
-        delay: projectile.map_or(0.0, |f| f.life),
+        delay: landing_delay(a, flights),
     })
 }
 

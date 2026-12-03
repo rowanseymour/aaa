@@ -814,6 +814,27 @@ impl GameData {
         own.into_iter().chain([file]).collect()
     }
 
+    /// The blocks of `kind` that read as `T` in each of `file`'s
+    /// [versions](GameData::versions) the game loads, the game's own first;
+    /// the files `also` passes, by lower-case path, are read with them for
+    /// their templates.
+    pub(crate) fn read_versions<T: serde::de::DeserializeOwned + 'static>(
+        &self,
+        file: &str,
+        kind: &str,
+        also: impl Fn(&str) -> bool,
+    ) -> Vec<Vec<T>> {
+        let versions = self.versions(file);
+        let files = self.parse_tgis(|n| versions.iter().any(|v| v == n) || also(n));
+        let files = scoped(&files);
+        (versions.iter())
+            .map(|v| {
+                let file = files.iter().find(|f| f.file.eq_ignore_ascii_case(v));
+                file.into_iter().flat_map(|f| f.read(kind)).collect()
+            })
+            .collect()
+    }
+
     /// The world rule `ids`, the game's own where it has one in place of
     /// the one every game has.
     pub(crate) fn world_rule(&self, ids: &str) -> Option<defs::WorldRule> {
@@ -828,20 +849,14 @@ impl GameData {
     }
 
     fn read_world_rules(&self) -> Vec<defs::WorldRule> {
-        let versions = self.versions("Game/world_rules.tgi");
-        let at = |n: &str| versions.iter().position(|v| v.eq_ignore_ascii_case(n));
         // The templates are there for the rules to inherit from.
-        let files = self.parse_tgis(|n| at(n).is_some() || n.starts_with("templates/"));
-        let mut files: Vec<_> = (scoped(&files).into_iter())
-            .filter_map(|f| Some((at(f.file)?, f)))
-            .collect();
-        // Every game's file last in `versions`, so first here.
-        files.sort_by_key(|&(at, _)| std::cmp::Reverse(at));
+        let versions: Vec<Vec<defs::WorldRule>> =
+            self.read_versions("Game/world_rules.tgi", "WorldRule", |n| {
+                n.starts_with("templates/")
+            });
         let mut rules: Vec<defs::WorldRule> = Vec::new();
-        for rule in files
-            .iter()
-            .flat_map(|(_, f)| f.read::<defs::WorldRule>("WorldRule"))
-        {
+        // Every game's file first, for the game's own to replace.
+        for rule in versions.into_iter().rev().flatten() {
             match rules
                 .iter_mut()
                 .find(|r| r.ids.is_some() && r.ids == rule.ids)
@@ -1319,28 +1334,43 @@ fn listed_tgis(entries: &[String], mut read: impl FnMut(&str) -> Option<String>)
     roots.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
     let mut out = Vec::new();
     let mut seen = HashSet::new();
+    let names = |_: &str, line: &str| {
+        let spec = line.replace('\\', "/");
+        matching(&spec, entries)
+            .into_iter()
+            .map(str::to_string)
+            .collect()
+    };
     for root in roots {
-        take_list(
-            root,
-            entries,
-            &mut read,
-            &mut Vec::new(),
-            &mut seen,
-            &mut out,
-        );
+        walk_list(root, &mut read, &names, &mut |path| {
+            if ends_with_ignore_case(&path, ".tgi") && seen.insert(path.to_ascii_lowercase()) {
+                out.push(path);
+            }
+        });
     }
     out
 }
 
-/// Adds the `.tgi` files a list names to `out`, `open` holding the lists
-/// being read so that one naming itself, directly or not, stops there.
-fn take_list(
+/// Gives `take` the paths a load list names, in order: `names` turns each
+/// of its lines, past any `;` comment, into paths, given the list's own,
+/// and a path that's another list is read there and then in its place. A
+/// list naming itself, directly or not, stops there.
+pub(crate) fn walk_list(
     list: &str,
-    entries: &[String],
     read: &mut impl FnMut(&str) -> Option<String>,
+    names: &impl Fn(&str, &str) -> Vec<String>,
+    take: &mut impl FnMut(String),
+) {
+    walk_open(list, read, names, take, &mut Vec::new());
+}
+
+/// [`walk_list`], `open` holding the lists being read.
+fn walk_open(
+    list: &str,
+    read: &mut impl FnMut(&str) -> Option<String>,
+    names: &impl Fn(&str, &str) -> Vec<String>,
+    take: &mut impl FnMut(String),
     open: &mut Vec<String>,
-    seen: &mut HashSet<String>,
-    out: &mut Vec<String>,
 ) {
     let lower = list.to_ascii_lowercase();
     if open.contains(&lower) {
@@ -1351,21 +1381,14 @@ fn take_list(
     };
     open.push(lower);
     for line in text.lines() {
-        let spec = line
-            .split(';')
-            .next()
-            .unwrap_or("")
-            .trim()
-            .replace('\\', "/");
-        if spec.is_empty() {
+        let line = line.split(';').next().unwrap_or("").trim();
+        if line.is_empty() {
             continue;
         }
-        for path in matching(&spec, entries) {
-            if ends_with_ignore_case(path, ".lst") {
-                take_list(path, entries, read, open, seen, out);
-            } else if ends_with_ignore_case(path, ".tgi") && seen.insert(path.to_ascii_lowercase())
-            {
-                out.push(path.to_string());
+        for path in names(list, line) {
+            match ends_with_ignore_case(&path, ".lst") {
+                true => walk_open(&path, read, names, take, open),
+                false => take(path),
             }
         }
     }

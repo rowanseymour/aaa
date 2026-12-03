@@ -360,8 +360,11 @@ impl GameData {
     /// The files the in-match interface's lists name, in their order.
     fn game_lists(&self) -> Vec<String> {
         let mut names = Vec::new();
+        // A list's lines are paths from its own folder, or from the
+        // archive's root where they start with `/`.
+        let beside = |list: &str, line: &str| vec![crate::beside(list, line)];
         for list in GAME_LISTS {
-            self.take_ui_list(list, &mut Vec::new(), &mut names);
+            crate::walk_list(list, &mut |n| self.text(n), &beside, &mut |p| names.push(p));
         }
         names
     }
@@ -414,34 +417,6 @@ impl GameData {
         (parsed.root.blocks())
             .find(|b| b.kind().is_some_and(|k| k.eq_ignore_ascii_case(name)))
             .and_then(|b| widget(&templates.resolve(b), &templates))
-    }
-
-    /// Adds the archive paths of the `.tgi` files a list of the interface's
-    /// names to `out`, in order. Its lines are paths from its own folder,
-    /// or from the archive's root where they start with `/`, and may name
-    /// other lists, whose files are taken in there and then.
-    fn take_ui_list(&self, list: &str, open: &mut Vec<String>, out: &mut Vec<String>) {
-        let lower = list.to_ascii_lowercase();
-        if open.contains(&lower) {
-            return;
-        }
-        let Some(text) = self.text(list) else {
-            return;
-        };
-        open.push(lower);
-        for line in text.lines() {
-            let path = line.split(';').next().unwrap_or("").trim();
-            if path.is_empty() {
-                continue;
-            }
-            let path = crate::beside(list, path);
-            if crate::ends_with_ignore_case(&path, ".lst") {
-                self.take_ui_list(&path, open, out);
-            } else {
-                out.push(path);
-            }
-        }
-        open.pop();
     }
 }
 

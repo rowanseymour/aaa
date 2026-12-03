@@ -145,55 +145,22 @@ impl GameData {
 
     /// What each shared property says under its name, by id: who it's
     /// for, then a line for each thing it does that the game has words for.
-    pub(crate) fn property_lines(&self, strings: &crate::Strings) -> HashMap<Id, Vec<String>> {
-        let paces = self.paces(strings);
-        let definitions = self.definitions();
-        (definitions.properties.iter())
-            .map(|(id, p)| (id.clone(), self.tells(strings, &paces, &definitions, p)))
+    pub(crate) fn property_lines(&self) -> HashMap<Id, Vec<String>> {
+        let words = self.property_words();
+        (words.definitions.properties.iter())
+            .map(|(id, p)| (id.clone(), words.tells(p)))
             .collect()
     }
 
-    /// What a property says under its name: who it's for, then a line
-    /// for each thing it does that the game has words for.
-    fn tells(
-        &self,
-        strings: &crate::Strings,
-        paces: &[Pace],
-        definitions: &crate::Definitions,
-        p: &defs::Property,
-    ) -> Vec<String> {
-        let name = |p: &defs::Property| localized(strings, p.name.as_deref()).unwrap_or_default();
-        let affects = strings
-            .get("ui_tooltip_item_title_required_properties")
-            .cloned()
-            .unwrap_or_default();
-        let needed: Vec<String> = listed(p.required_properties.as_deref())
-            .iter()
-            .filter_map(|r| definitions.properties.get(r))
-            .map(name)
-            .filter(|n| !n.is_empty())
-            .collect();
-        let who = (!needed.is_empty()).then(|| format!("{affects} {}", needed.join(", ")));
-        let does = p.modifier.iter().filter_map(|m| line(strings, paces, m));
-        who.into_iter().chain(does).collect()
-    }
-
-    /// How a property defined in `file` shows, if it has an icon: one
-    /// defined where it's held, such as a formation's, rather than shared.
-    pub(crate) fn property_look(
-        &self,
-        strings: &crate::Strings,
-        paces: &[Pace],
-        definitions: &crate::Definitions,
-        file: &str,
-        p: &defs::Property,
-    ) -> Option<PropertyLook> {
-        let icon = self.property_icon(&icon_beside(file, p.icon.as_deref())?);
-        Some(PropertyLook {
-            name: localized(strings, p.name.as_deref()).unwrap_or_default(),
-            icon,
-            lines: self.tells(strings, paces, definitions, p),
-        })
+    /// What properties are described with.
+    pub(crate) fn property_words(&self) -> PropertyWords<'_> {
+        let strings = self.strings();
+        PropertyWords {
+            game: self,
+            paces: self.paces(&strings),
+            strings,
+            definitions: self.definitions(),
+        }
     }
 
     /// How each shared property that has an icon shows, by id.
@@ -202,19 +169,18 @@ impl GameData {
     }
 
     fn read_property_looks(&self) -> HashMap<Id, PropertyLook> {
-        let strings = self.strings();
-        let paces = self.paces(&strings);
-        let definitions = self.definitions();
+        let words = self.property_words();
+        let definitions = &words.definitions;
         let mut out = HashMap::new();
         for (id, p) in &definitions.properties {
             let file = (definitions.property_files.get(id)).map_or("", String::as_str);
-            if let Some(look) = self.property_look(&strings, &paces, &definitions, file, p) {
+            if let Some(look) = words.look(file, p) {
                 out.insert(id.clone(), look);
             }
         }
         // Their icons are named from the archive's root.
         for (id, p) in self.level_properties() {
-            if let Some(look) = self.property_look(&strings, &paces, &definitions, "", &p) {
+            if let Some(look) = words.look("", &p) {
                 out.insert(id, look);
             }
         }
@@ -227,7 +193,7 @@ impl GameData {
             if out.contains_key(&id) {
                 continue;
             }
-            if let Some(look) = self.property_look(&strings, &paces, &definitions, file, p) {
+            if let Some(look) = words.look(file, p) {
                 out.insert(id, look);
             }
         }
@@ -240,9 +206,7 @@ impl GameData {
     /// formation is broken shows, by template id, for those whose layout
     /// gives one with an icon.
     pub fn broken_looks(&self) -> HashMap<Id, PropertyLook> {
-        let strings = self.strings();
-        let paces = self.paces(&strings);
-        let definitions = self.definitions();
+        let words = self.property_words();
         let files =
             self.parse_tgis(|n| n.starts_with("organizations/") || n.starts_with("templates/"));
         let files = crate::scoped(&files);
@@ -252,9 +216,7 @@ impl GameData {
                 let (Some(id), Some(p)) = (l.ids, l.broken_property) else {
                     continue;
                 };
-                if let Some(look) =
-                    self.property_look(&strings, &paces, &definitions, scope.file, &p)
-                {
+                if let Some(look) = words.look(scope.file, &p) {
                     layouts.entry(id).or_insert(look);
                 }
             }
@@ -262,6 +224,55 @@ impl GameData {
         (self.organization_components().into_iter())
             .filter_map(|(t, o)| Some((t, layouts.get(&o.layout)?.clone())))
             .collect()
+    }
+}
+
+/// What properties are described with: the game's strings, its words for
+/// speeds and the shared properties.
+pub(crate) struct PropertyWords<'a> {
+    game: &'a GameData,
+    pub(crate) strings: Arc<crate::Strings>,
+    paces: Vec<Pace>,
+    definitions: Arc<crate::Definitions>,
+}
+
+impl PropertyWords<'_> {
+    /// What a property says under its name: who it's for, then a line
+    /// for each thing it does that the game has words for.
+    fn tells(&self, p: &defs::Property) -> Vec<String> {
+        let strings = &self.strings;
+        let name = |p: &defs::Property| localized(strings, p.name.as_deref()).unwrap_or_default();
+        let affects = strings
+            .get("ui_tooltip_item_title_required_properties")
+            .cloned()
+            .unwrap_or_default();
+        let needed: Vec<String> = listed(p.required_properties.as_deref())
+            .iter()
+            .filter_map(|r| self.definitions.properties.get(r))
+            .map(name)
+            .filter(|n| !n.is_empty())
+            .collect();
+        let who = (!needed.is_empty()).then(|| format!("{affects} {}", needed.join(", ")));
+        let does = p.modifier.iter().filter_map(|m| self.line(m));
+        who.into_iter().chain(does).collect()
+    }
+
+    /// The line the game has for what modifier `m` does, if any.
+    pub(crate) fn line(&self, m: &defs::Modifier) -> Option<String> {
+        line(&self.strings, &self.paces, m)
+    }
+
+    /// How a property defined in `file` shows, if it has an icon: one
+    /// defined where it's held, such as a formation's, rather than shared.
+    pub(crate) fn look(&self, file: &str, p: &defs::Property) -> Option<PropertyLook> {
+        let icon = self
+            .game
+            .property_icon(&icon_beside(file, p.icon.as_deref())?);
+        Some(PropertyLook {
+            name: localized(&self.strings, p.name.as_deref()).unwrap_or_default(),
+            icon,
+            lines: self.tells(p),
+        })
     }
 }
 

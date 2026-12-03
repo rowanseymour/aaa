@@ -49,18 +49,12 @@ pub struct ActionButton {
 /// The template the layouts' action buttons are written with.
 const BUTTON: &str = "ActionButtonInfo";
 
-/// The block among `block`'s descendants describing the action button
-/// `name`.
-fn button_block<'a>(block: &'a tgi::Block, name: &str) -> Option<&'a tgi::Block> {
-    (block.blocks()).find_map(|b| {
-        let info = b
-            .attr("Template")
-            .is_some_and(|t| t.eq_ignore_ascii_case(BUTTON));
-        match info && b.kind().is_some_and(|k| k.eq_ignore_ascii_case(name)) {
-            true => Some(b),
-            false => button_block(b, name),
-        }
-    })
+/// Whether block `b` describes the action button `name`.
+fn is_button(b: &tgi::Block, name: &str) -> bool {
+    let info = b
+        .attr("Template")
+        .is_some_and(|t| t.eq_ignore_ascii_case(BUTTON));
+    info && b.kind().is_some_and(|k| k.eq_ignore_ascii_case(name))
 }
 
 /// A command block as the button it shows; none without an id.
@@ -485,7 +479,8 @@ impl GameData {
         // Not in the load lists.
         let files = self.parse_named(["UI/Shared/options_dialog.tgi"]);
         let strings = self.strings();
-        let panel = (files.iter()).find_map(|(_, f)| descendant(&f.root, "LANOptionsPanel"))?;
+        let panel = (files.iter())
+            .find_map(|(_, f)| descendant(&f.root, &|b| b.kind() == Some("LANOptionsPanel")))?;
         let text = labelled(panel)?;
         localized(&strings, Some(text))
     }
@@ -533,7 +528,7 @@ impl GameData {
         let block = files
             .iter()
             .rev()
-            .find_map(|(_, f)| button_block(&f.root, name))?;
+            .find_map(|(_, f)| descendant(&f.root, &|b| is_button(b, name)))?;
         let said = |key| localized(&strings, block.value(key)).filter(|t| !t.is_empty());
         Some(ActionButton {
             name: said("name"),
@@ -579,9 +574,8 @@ impl GameData {
     }
 
     fn read_formation_looks(&self) -> HashMap<Id, FormationLook> {
-        let strings = self.strings();
-        let paces = self.paces(&strings);
-        let definitions = self.definitions();
+        let words = self.property_words();
+        let strings = &words.strings;
         let files = self.parse_tgis(|n| n.starts_with("organizations/"));
         let files = scoped(&files);
         let mut out = HashMap::new();
@@ -595,13 +589,13 @@ impl GameData {
                 };
                 let icon = f.icon.as_deref().map(|i| beside(scope.file, i));
                 let icon = icon.filter(|i| self.exists(i));
-                let name = localized(&strings, f.name.as_deref()).unwrap_or(ids.to_string());
+                let name = localized(strings, f.name.as_deref()).unwrap_or(ids.to_string());
                 let held = scope.deserialize::<defs::FormationProperties>(block);
                 let held = held.map_or_else(Vec::new, |h| h.property);
-                let look = |p| self.property_look(&strings, &paces, &definitions, scope.file, p);
+                let look = |p| words.look(scope.file, p);
                 let modifiers = (held.iter())
                     .flat_map(|p| &p.modifier)
-                    .filter_map(|m| crate::properties::line(&strings, &paces, m));
+                    .filter_map(|m| words.line(m));
                 let look = FormationLook {
                     name,
                     icon,
@@ -615,11 +609,14 @@ impl GameData {
     }
 }
 
-/// The first block of `kind` under `block`, however deep.
-fn descendant<'a>(block: &'a tgi::Block, kind: &str) -> Option<&'a tgi::Block> {
-    (block.blocks()).find_map(|b| match b.kind() == Some(kind) {
+/// The first block under `block`, however deep, that `matches`.
+fn descendant<'a>(
+    block: &'a tgi::Block,
+    matches: &impl Fn(&tgi::Block) -> bool,
+) -> Option<&'a tgi::Block> {
+    (block.blocks()).find_map(|b| match matches(b) {
         true => Some(b),
-        false => descendant(b, kind),
+        false => descendant(b, matches),
     })
 }
 
@@ -664,9 +661,9 @@ mod tests {
 }
 "##,
         );
-        let panel = descendant(&parsed.root, "LANOptionsPanel").unwrap();
+        let panel = descendant(&parsed.root, &|b| b.kind() == Some("LANOptionsPanel")).unwrap();
         assert_eq!(labelled(panel), Some("#nickname"));
-        assert!(descendant(&parsed.root, "Elsewhere").is_none());
+        assert!(descendant(&parsed.root, &|b| b.kind() == Some("Elsewhere")).is_none());
     }
 
     #[test]
@@ -675,9 +672,9 @@ mod tests {
             "[ActionButtons Inherit=PanelWidget]\n{\n\t[GoToTeamCommands]\n\t{\n\t}\n\
              \t[GoToTeamCommands Template = ActionButtonInfo]\n\t{\n\t\tindex = 8\n\t}\n}\n",
         );
-        let block = button_block(&parsed.root, "gototeamcommands").unwrap();
+        let block = descendant(&parsed.root, &|b| is_button(b, "gototeamcommands")).unwrap();
         assert_eq!(block.parse_value::<usize>("index"), Some(8));
-        assert!(button_block(&parsed.root, "ActionButtons").is_none());
+        assert!(descendant(&parsed.root, &|b| is_button(b, "ActionButtons")).is_none());
     }
 }
 

@@ -160,10 +160,7 @@ impl Words<'_> {
         let Some(format) = self.said("ability_effect_desc_enchantment|sf") else {
             return Vec::new();
         };
-        let modifiers = match p.modifier.is_empty() {
-            true => shared.map_or(&p.modifier, |s| &s.modifier),
-            false => &p.modifier,
-        };
+        let modifiers = crate::supply::modifiers(p, self.properties);
         let title = EffectLine {
             text: fill(format, &[&name, &number(seconds)]),
             indented: false,
