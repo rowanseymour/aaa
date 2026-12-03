@@ -327,37 +327,37 @@ pub struct HeightMap {
 
 impl HeightMap {
     pub fn parse(data: &[u8]) -> Result<Self> {
-        let mut cur = Cursor::new(data);
-        let version = cur.u32()?;
-        let min = cur.f32()?;
-        let max = cur.f32()?;
-        let default = cur.f32()?;
-        let resolution_bits = cur.u32()?;
-        let count = cur.u32()? as usize;
-        let side = count.isqrt();
-        if side * side != count {
-            return Err(Error::Corrupt(format!(
-                "height map has {count} vertices, not a square"
-            )));
-        }
-        let heights = cur
-            .bytes(count * 4)?
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|&c| f32::from_le_bytes(c))
-            .collect();
-        let layer = cur.bytes(count)?.to_vec();
-        cur.finish("height map")?;
-        Ok(HeightMap {
-            version,
-            min,
-            max,
-            default,
-            resolution_bits,
-            side,
-            heights,
-            layer,
+        Cursor::whole(data, "height map", |cur| {
+            let version = cur.u32()?;
+            let min = cur.f32()?;
+            let max = cur.f32()?;
+            let default = cur.f32()?;
+            let resolution_bits = cur.u32()?;
+            let count = cur.u32()? as usize;
+            let side = count.isqrt();
+            if side * side != count {
+                return Err(Error::Corrupt(format!(
+                    "height map has {count} vertices, not a square"
+                )));
+            }
+            let heights = cur
+                .bytes(count * 4)?
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|&c| f32::from_le_bytes(c))
+                .collect();
+            let layer = cur.bytes(count)?.to_vec();
+            Ok(HeightMap {
+                version,
+                min,
+                max,
+                default,
+                resolution_bits,
+                side,
+                heights,
+                layer,
+            })
         })
     }
 
@@ -443,74 +443,74 @@ impl Terrain {
     const WIDE_TILE_VERSION: u32 = 7;
 
     pub fn parse(data: &[u8]) -> Result<Self> {
-        let mut cur = Cursor::new(data);
-        let version = cur.version("TERRAIN", 0..=Self::MAX_VERSION)?;
-        let resolution_bits = cur.u32()?;
-        let biome = cur.string()?;
-        let names = cur.strings()?;
-        let count = cur.u32()? as usize;
-        let side = count.isqrt();
-        if side * side != count {
-            return Err(Error::Corrupt(format!(
-                "TERRAIN has {count} tiles, not a square"
-            )));
-        }
-        let size = cur.u32()? as usize;
-        let expected = tile_size(version);
-        if size != expected {
-            return Err(Error::Corrupt(format!(
-                "TERRAIN v{version} tile size {size}, expected {expected}"
-            )));
-        }
-        let raw = cur.bytes(count * size)?;
-        let tiles: Vec<Tile> = raw
-            .chunks_exact(size)
-            .map(|t| {
-                let u16_at = |o: usize| {
-                    t.get(o..o + 2)
-                        .map_or(0, |b| u16::from_le_bytes([b[0], b[1]]))
-                };
-                if version >= Self::WIDE_TILE_VERSION {
-                    Tile {
-                        terrain: u16_at(0),
-                        seen_by: u16_at(2),
-                        water_body: t[4],
-                        padding: t[5],
-                        flags: t[6],
-                        unused: t[7],
+        Cursor::whole(data, "TERRAIN", |cur| {
+            let version = cur.version("TERRAIN", 0..=Self::MAX_VERSION)?;
+            let resolution_bits = cur.u32()?;
+            let biome = cur.string()?;
+            let names = cur.strings()?;
+            let count = cur.u32()? as usize;
+            let side = count.isqrt();
+            if side * side != count {
+                return Err(Error::Corrupt(format!(
+                    "TERRAIN has {count} tiles, not a square"
+                )));
+            }
+            let size = cur.u32()? as usize;
+            let expected = tile_size(version);
+            if size != expected {
+                return Err(Error::Corrupt(format!(
+                    "TERRAIN v{version} tile size {size}, expected {expected}"
+                )));
+            }
+            let raw = cur.bytes(count * size)?;
+            let tiles: Vec<Tile> = raw
+                .chunks_exact(size)
+                .map(|t| {
+                    let u16_at = |o: usize| {
+                        t.get(o..o + 2)
+                            .map_or(0, |b| u16::from_le_bytes([b[0], b[1]]))
+                    };
+                    if version >= Self::WIDE_TILE_VERSION {
+                        Tile {
+                            terrain: u16_at(0),
+                            seen_by: u16_at(2),
+                            water_body: t[4],
+                            padding: t[5],
+                            flags: t[6],
+                            unused: t[7],
+                        }
+                    } else {
+                        // Older tiles hold the same fields in a different order.
+                        Tile {
+                            terrain: t[0] as u16,
+                            flags: t[1],
+                            seen_by: u16_at(2),
+                            water_body: t.get(4).copied().unwrap_or(0),
+                            padding: t.get(5).copied().unwrap_or(0),
+                            unused: 0,
+                        }
                     }
-                } else {
-                    // Older tiles hold the same fields in a different order.
-                    Tile {
-                        terrain: t[0] as u16,
-                        flags: t[1],
-                        seen_by: u16_at(2),
-                        water_body: t.get(4).copied().unwrap_or(0),
-                        padding: t.get(5).copied().unwrap_or(0),
-                        unused: 0,
-                    }
-                }
+                })
+                .collect();
+            if let Some(i) = tiles.iter().position(|t| t.terrain as usize >= names.len()) {
+                return Err(Error::Corrupt(format!(
+                    "tile {i} uses terrain {} of {}",
+                    tiles[i].terrain,
+                    names.len()
+                )));
+            }
+            let ai_map = cur.optional(version >= 2, AiMap::parse)?;
+            let shore_mesh = cur.optional(version >= 6, ShoreMesh::parse)?;
+            Ok(Terrain {
+                version,
+                resolution_bits,
+                biome,
+                names,
+                side,
+                tiles,
+                ai_map,
+                shore_mesh,
             })
-            .collect();
-        if let Some(i) = tiles.iter().position(|t| t.terrain as usize >= names.len()) {
-            return Err(Error::Corrupt(format!(
-                "tile {i} uses terrain {} of {}",
-                tiles[i].terrain,
-                names.len()
-            )));
-        }
-        let ai_map = cur.optional(version >= 2, AiMap::parse)?;
-        let shore_mesh = cur.optional(version >= 6, ShoreMesh::parse)?;
-        cur.finish("TERRAIN")?;
-        Ok(Terrain {
-            version,
-            resolution_bits,
-            biome,
-            names,
-            side,
-            tiles,
-            ai_map,
-            shore_mesh,
         })
     }
 
@@ -602,30 +602,28 @@ impl Sun {
     const MAX_VERSION: u32 = 2;
 
     pub fn parse(data: &[u8]) -> Result<Self> {
-        let mut cur = Cursor::new(data);
-        let cur = &mut cur;
-        let version = cur.version("sun", 0..=Self::MAX_VERSION)?;
-        let sun = Sun {
-            version,
-            updatable: Updatable::parse(cur)?,
-            direction: cur.f32s()?,
-            diffuse: cur.f32s()?,
-            ambient: cur.f32s()?,
-            specular: cur.f32s()?,
-            target_diffuse: cur.f32s()?,
-            target_ambient: cur.f32s()?,
-            target_specular: cur.f32s()?,
-            color_fade_time: cur.f32()?,
-            dimmer: cur.f32()?,
-            target_dimmer: cur.f32()?,
-            dimmer_fade_time: cur.f32()?,
-            last_update_time: cur.f32()?,
-            overlays: cur.optional(version >= 1, |cur| {
-                Ok([Overlay::parse(cur)?, Overlay::parse(cur)?])
-            })?,
-        };
-        cur.finish("SUN")?;
-        Ok(sun)
+        Cursor::whole(data, "SUN", |cur| {
+            let version = cur.version("sun", 0..=Self::MAX_VERSION)?;
+            Ok(Sun {
+                version,
+                updatable: Updatable::parse(cur)?,
+                direction: cur.f32s()?,
+                diffuse: cur.f32s()?,
+                ambient: cur.f32s()?,
+                specular: cur.f32s()?,
+                target_diffuse: cur.f32s()?,
+                target_ambient: cur.f32s()?,
+                target_specular: cur.f32s()?,
+                color_fade_time: cur.f32()?,
+                dimmer: cur.f32()?,
+                target_dimmer: cur.f32()?,
+                dimmer_fade_time: cur.f32()?,
+                last_update_time: cur.f32()?,
+                overlays: cur.optional(version >= 1, |cur| {
+                    Ok([Overlay::parse(cur)?, Overlay::parse(cur)?])
+                })?,
+            })
+        })
     }
 
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
@@ -765,22 +763,22 @@ fn parse_things(name: &str, index: &[u8], data: &[u8], world_version: u32) -> Re
     let mut idx = Cursor::new(index);
     idx.expect(&format!("{index_name} data version"), 0)?;
     let count = idx.u32()?;
-    let mut cur = Cursor::new(data);
-    cur.expect(&format!("{name} data version"), 0)?;
-    cur.expect(&format!("{name} version"), THINGS_VERSION)?;
-    // Each thing has its size in the index.
-    let mut things = Vec::with_capacity((count as usize).min(idx.remaining() / 4));
-    for i in 0..count {
-        let size = idx.u32()? as usize;
-        let thing = Thing::parse(cur.bytes(size)?, world_version).map_err(|e| match e {
-            Error::Corrupt(m) => Error::Corrupt(format!("thing {i}: {m}")),
-            e => e,
-        })?;
-        things.push(thing);
-    }
-    idx.finish(&index_name)?;
-    cur.finish(name)?;
-    Ok(things)
+    Cursor::whole(data, name, |cur| {
+        cur.expect(&format!("{name} data version"), 0)?;
+        cur.expect(&format!("{name} version"), THINGS_VERSION)?;
+        // Each thing has its size in the index.
+        let mut things = Vec::with_capacity((count as usize).min(idx.remaining() / 4));
+        for i in 0..count {
+            let size = idx.u32()? as usize;
+            let thing = Thing::parse(cur.bytes(size)?, world_version).map_err(|e| match e {
+                Error::Corrupt(m) => Error::Corrupt(format!("thing {i}: {m}")),
+                e => e,
+            })?;
+            things.push(thing);
+        }
+        idx.finish(&index_name)?;
+        Ok(things)
+    })
 }
 
 /// The DYNAMIC_THINGS_INDEX and DYNAMIC_THINGS sections holding `things`, or
@@ -996,17 +994,16 @@ impl Thing {
 
 impl Detail {
     fn parse(class: u32, data: &[u8], world_version: u32) -> Result<Self> {
-        let mut cur = Cursor::new(data);
-        let detail = match class {
-            ACTOR => Detail::Actor(Actor::parse_whole(&mut cur, world_version)?),
-            AREA => Detail::Area(Area::parse(&mut cur)?),
-            CAMERA => Detail::Camera(Camera::parse(&mut cur)?),
-            SCENERY => Detail::None,
-            REACTIVE_SCENERY => Detail::ReactiveScenery(ReactiveScenery::parse(&mut cur)?),
-            _ => Detail::Raw(cur.rest().to_vec()),
-        };
-        cur.finish("thing record")?;
-        Ok(detail)
+        Cursor::whole(data, "thing record", |cur| {
+            Ok(match class {
+                ACTOR => Detail::Actor(Actor::parse_whole(cur, world_version)?),
+                AREA => Detail::Area(Area::parse(cur)?),
+                CAMERA => Detail::Camera(Camera::parse(cur)?),
+                SCENERY => Detail::None,
+                REACTIVE_SCENERY => Detail::ReactiveScenery(ReactiveScenery::parse(cur)?),
+                _ => Detail::Raw(cur.rest().to_vec()),
+            })
+        })
     }
 
     fn write(&self, w: &mut Writer) -> Result<()> {

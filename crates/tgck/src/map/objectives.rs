@@ -21,21 +21,20 @@ pub struct Objective {
 
 impl Objectives {
     pub fn parse(data: &[u8]) -> Result<Self> {
-        let mut cur = Cursor::new(data);
-        let cur = &mut cur;
-        let objectives = cur.list(|cur| {
-            cur.expect("objective version", 0)?;
-            Ok(Objective {
-                name: cur.string()?,
-                text: cur.string()?,
-                primary: cur.bool("objective primary")?,
+        Cursor::whole(data, "OBJECTIVES", |cur| {
+            let objectives = cur.list(|cur| {
+                cur.expect("objective version", 0)?;
+                Ok(Objective {
+                    name: cur.string()?,
+                    text: cur.string()?,
+                    primary: cur.bool("objective primary")?,
+                })
+            })?;
+            let next_number = cur.u32()?;
+            Ok(Objectives {
+                objectives,
+                next_number,
             })
-        })?;
-        let next_number = cur.u32()?;
-        cur.finish("OBJECTIVES")?;
-        Ok(Objectives {
-            objectives,
-            next_number,
         })
     }
 

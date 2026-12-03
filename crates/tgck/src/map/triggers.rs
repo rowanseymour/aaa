@@ -147,22 +147,20 @@ const PARAMETER_VERSION: u32 = 4;
 
 impl Triggers {
     pub fn parse(data: &[u8]) -> Result<Self> {
-        let mut cur = Cursor::new(data);
-        let cur = &mut cur;
-        let version = cur.version("triggers", 4..=5)?;
-        let next_id = cur.u32()?;
-        let triggers = cur.list(Trigger::parse)?;
-        let variables = cur.pairs(Cursor::f32)?;
-        let triggers = Triggers {
-            version,
-            next_id,
-            triggers,
-            variables,
-            legacy: cur.optional(version == 4, |cur| Ok((cur.string()?, cur.u32()?)))?,
-            unused_strings: cur.optional(version >= 5, Cursor::strings)?,
-        };
-        cur.finish("TRIGGERS")?;
-        Ok(triggers)
+        Cursor::whole(data, "TRIGGERS", |cur| {
+            let version = cur.version("triggers", 4..=5)?;
+            let next_id = cur.u32()?;
+            let triggers = cur.list(Trigger::parse)?;
+            let variables = cur.pairs(Cursor::f32)?;
+            Ok(Triggers {
+                version,
+                next_id,
+                triggers,
+                variables,
+                legacy: cur.optional(version == 4, |cur| Ok((cur.string()?, cur.u32()?)))?,
+                unused_strings: cur.optional(version >= 5, Cursor::strings)?,
+            })
+        })
     }
 
     pub fn to_bytes(&self) -> Result<Vec<u8>> {

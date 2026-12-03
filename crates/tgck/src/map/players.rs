@@ -44,27 +44,26 @@ pub struct RestrictionGroup {
 
 impl RestrictionGroups {
     pub fn parse(data: &[u8]) -> Result<Self> {
-        let mut cur = Cursor::new(data);
-        let cur = &mut cur;
-        cur.expect("restriction groups version", 0)?;
-        let next_number = cur.u32()?;
-        let groups = cur.list(|cur| {
-            // Older groups are laid out differently.
-            cur.expect("restriction group version", RestrictionGroup::VERSION)?;
-            Ok(RestrictionGroup {
-                name: cur.string()?,
-                number: cur.u32()?,
-                display_name: cur.string()?,
-                allowed_actors: cur.strings()?,
-                allowed_technologies: cur.strings()?,
-                required_actors: cur.strings()?,
-                required_technologies: cur.strings()?,
+        Cursor::whole(data, "RESTRICTION_GROUPS", |cur| {
+            cur.expect("restriction groups version", 0)?;
+            let next_number = cur.u32()?;
+            let groups = cur.list(|cur| {
+                // Older groups are laid out differently.
+                cur.expect("restriction group version", RestrictionGroup::VERSION)?;
+                Ok(RestrictionGroup {
+                    name: cur.string()?,
+                    number: cur.u32()?,
+                    display_name: cur.string()?,
+                    allowed_actors: cur.strings()?,
+                    allowed_technologies: cur.strings()?,
+                    required_actors: cur.strings()?,
+                    required_technologies: cur.strings()?,
+                })
+            })?;
+            Ok(RestrictionGroups {
+                next_number,
+                groups,
             })
-        })?;
-        cur.finish("RESTRICTION_GROUPS")?;
-        Ok(RestrictionGroups {
-            next_number,
-            groups,
         })
     }
 
@@ -95,25 +94,23 @@ impl World {
     pub(super) const MAX_VERSION: u32 = 28;
 
     pub fn parse(data: &[u8]) -> Result<Self> {
-        let mut cur = Cursor::new(data);
-        let cur = &mut cur;
-        let version = cur.version("world", 0..=Self::MAX_VERSION)?;
-        let world = World {
-            version,
-            rng_seed: cur.u32()?,
-            game_ticks: cur.u32()?,
-            game_time_begin: cur.f32()?,
-            game_time_end: cur.f32()?,
-            game_time_per_tick: cur.f32()?,
-            next_player_id: cur.u32()?,
-            next_camera_id: cur.optional(version >= 4, Cursor::u32)?,
-            next_area_id: cur.optional(version >= 4, Cursor::u32)?,
-            next_structure_queue_item_id: cur.optional(version >= 27, Cursor::u32)?,
-            map_status: cur.optional(version >= 5, Cursor::u32)?,
-            mission_state: cur.optional(version >= 7, Cursor::u32)?,
-        };
-        cur.finish("GWORLD")?;
-        Ok(world)
+        Cursor::whole(data, "GWORLD", |cur| {
+            let version = cur.version("world", 0..=Self::MAX_VERSION)?;
+            Ok(World {
+                version,
+                rng_seed: cur.u32()?,
+                game_ticks: cur.u32()?,
+                game_time_begin: cur.f32()?,
+                game_time_end: cur.f32()?,
+                game_time_per_tick: cur.f32()?,
+                next_player_id: cur.u32()?,
+                next_camera_id: cur.optional(version >= 4, Cursor::u32)?,
+                next_area_id: cur.optional(version >= 4, Cursor::u32)?,
+                next_structure_queue_item_id: cur.optional(version >= 27, Cursor::u32)?,
+                map_status: cur.optional(version >= 5, Cursor::u32)?,
+                mission_state: cur.optional(version >= 7, Cursor::u32)?,
+            })
+        })
     }
 
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
@@ -157,10 +154,7 @@ pub struct Team {
 }
 
 pub(super) fn parse_teams(data: &[u8]) -> Result<Vec<Option<Team>>> {
-    let mut cur = Cursor::new(data);
-    let teams = cur.slots("team presence", Team::parse)?;
-    cur.finish("TEAMS")?;
-    Ok(teams)
+    Cursor::whole(data, "TEAMS", |cur| cur.slots("team presence", Team::parse))
 }
 
 /// The TEAMS section holding `teams`.
@@ -350,13 +344,13 @@ const UPDATABLE_WORLD_VERSION: u32 = 22;
 
 impl Kingdoms {
     pub(super) fn parse(data: &[u8], world_version: u32) -> Result<Self> {
-        let mut cur = Cursor::new(data);
-        let majors = cur.u32()?;
-        let kingdoms = cur.slots("kingdom presence", |cur, index| {
-            Kingdom::parse(cur, world_version, index)
-        })?;
-        cur.finish("KINGDOMS")?;
-        Ok(Kingdoms { majors, kingdoms })
+        Cursor::whole(data, "KINGDOMS", |cur| {
+            let majors = cur.u32()?;
+            let kingdoms = cur.slots("kingdom presence", |cur, index| {
+                Kingdom::parse(cur, world_version, index)
+            })?;
+            Ok(Kingdoms { majors, kingdoms })
+        })
     }
 
     pub fn to_bytes(&self, world_version: u32) -> Result<Vec<u8>> {

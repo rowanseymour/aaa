@@ -62,6 +62,18 @@ impl<'a> Cursor<'a> {
     pub(crate) fn new(buf: &'a [u8]) -> Self {
         Cursor { buf, pos: 0 }
     }
+    /// Reads the whole of `data` with `read`, refusing bytes it leaves;
+    /// `what` names the data if it does.
+    pub(crate) fn whole<T>(
+        data: &'a [u8],
+        what: &str,
+        read: impl FnOnce(&mut Cursor<'a>) -> Result<T>,
+    ) -> Result<T> {
+        let mut cur = Cursor::new(data);
+        let value = read(&mut cur)?;
+        cur.finish(what)?;
+        Ok(value)
+    }
     pub(crate) fn bytes(&mut self, n: usize) -> Result<&'a [u8]> {
         let end = self.pos.checked_add(n).filter(|&e| e <= self.buf.len());
         let end =

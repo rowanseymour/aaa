@@ -118,44 +118,42 @@ const CREATOR_CLASS: &str = "KKC_WorldCreator";
 
 impl MapHeader {
     pub fn parse(data: &[u8]) -> Result<Self> {
-        let mut cur = Cursor::new(data);
-        let cur = &mut cur;
-        let version = cur.version("map header", 4..=7)?;
-        let header = MapHeader {
-            version,
-            rules: WorldRules::read(cur)?,
-            parameters: WorldParameters::parse(cur)?,
-            header_version: cur.u32()?,
-            checksum: cur.u32()?,
-            name: cur.string()?,
-            description: cur.string()?,
-            size: cur.optional(version >= 7, Cursor::f32s)?,
-            build: cur.f32()?,
-            version_number: cur.u32()?,
-            app_version: cur.string()?,
-            app_id: cur.string()?,
-            edition: cur.string()?,
-            unused: cur.u8()?,
-            path: cur.string()?,
-            campaign: cur.string()?,
-            campaign_mission: cur.optional(version >= 6, Cursor::i32)?,
-            saved: cur.u64()?,
-            players: {
-                let mut players = Vec::new();
-                while cur.bool("player presence")? {
-                    players.push(Player {
-                        ai: cur.bool("player ai")?,
-                        kingdom: cur.string()?,
-                        name: cur.string()?,
-                        local: cur.optional(version >= 5, |cur| cur.bool("player local"))?,
-                    });
-                }
-                players
-            },
-            creator: WorldCreator::parse(cur)?,
-        };
-        cur.finish("MAP_HEADER")?;
-        Ok(header)
+        Cursor::whole(data, "MAP_HEADER", |cur| {
+            let version = cur.version("map header", 4..=7)?;
+            Ok(MapHeader {
+                version,
+                rules: WorldRules::read(cur)?,
+                parameters: WorldParameters::parse(cur)?,
+                header_version: cur.u32()?,
+                checksum: cur.u32()?,
+                name: cur.string()?,
+                description: cur.string()?,
+                size: cur.optional(version >= 7, Cursor::f32s)?,
+                build: cur.f32()?,
+                version_number: cur.u32()?,
+                app_version: cur.string()?,
+                app_id: cur.string()?,
+                edition: cur.string()?,
+                unused: cur.u8()?,
+                path: cur.string()?,
+                campaign: cur.string()?,
+                campaign_mission: cur.optional(version >= 6, Cursor::i32)?,
+                saved: cur.u64()?,
+                players: {
+                    let mut players = Vec::new();
+                    while cur.bool("player presence")? {
+                        players.push(Player {
+                            ai: cur.bool("player ai")?,
+                            kingdom: cur.string()?,
+                            name: cur.string()?,
+                            local: cur.optional(version >= 5, |cur| cur.bool("player local"))?,
+                        });
+                    }
+                    players
+                },
+                creator: WorldCreator::parse(cur)?,
+            })
+        })
     }
 
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
@@ -202,10 +200,7 @@ impl WorldRules {
 
     /// Parses the RULES section.
     pub fn parse(data: &[u8]) -> Result<Self> {
-        let mut cur = Cursor::new(data);
-        let rules = Self::read(&mut cur)?;
-        cur.finish("RULES")?;
-        Ok(rules)
+        Cursor::whole(data, "RULES", Self::read)
     }
 
     pub fn to_bytes(&self) -> Result<Vec<u8>> {

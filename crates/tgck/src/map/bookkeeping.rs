@@ -16,19 +16,18 @@ impl IdManager {
     const CAPACITY: u32 = 0x10000;
 
     pub fn parse(data: &[u8]) -> Result<Self> {
-        let mut cur = Cursor::new(data);
-        let cur = &mut cur;
-        cur.expect("IDMGR version", 0)?;
-        let next_slot = cur.u32()?;
-        let highest_slot = cur.u32()?;
-        cur.expect("IDMGR capacity", Self::CAPACITY)?;
-        let generations = (0..highest_slot)
-            .map(|_| cur.u16())
-            .collect::<Result<_>>()?;
-        cur.finish("IDMGR")?;
-        Ok(IdManager {
-            next_slot,
-            generations,
+        Cursor::whole(data, "IDMGR", |cur| {
+            cur.expect("IDMGR version", 0)?;
+            let next_slot = cur.u32()?;
+            let highest_slot = cur.u32()?;
+            cur.expect("IDMGR capacity", Self::CAPACITY)?;
+            let generations = (0..highest_slot)
+                .map(|_| cur.u16())
+                .collect::<Result<_>>()?;
+            Ok(IdManager {
+                next_slot,
+                generations,
+            })
         })
     }
 
@@ -78,21 +77,19 @@ impl Updatables {
             world_version,
             Self::MIN_WORLD_VERSION..=u32::MAX,
         )?;
-        let mut cur = Cursor::new(data);
-        let cur = &mut cur;
-        let updatables = Updatables {
-            count: cur.u32()?,
-            delayed: [UpdateQueue::parse(cur)?, UpdateQueue::parse(cur)?],
-            periodic: cur.optional(world_version >= Self::PERIODIC_WORLD_VERSION, |cur| {
-                Ok([
-                    UpdateQueue::parse(cur)?,
-                    UpdateQueue::parse(cur)?,
-                    UpdateQueue::parse(cur)?,
-                ])
-            })?,
-        };
-        cur.finish("UPDATABLES")?;
-        Ok(updatables)
+        Cursor::whole(data, "UPDATABLES", |cur| {
+            Ok(Updatables {
+                count: cur.u32()?,
+                delayed: [UpdateQueue::parse(cur)?, UpdateQueue::parse(cur)?],
+                periodic: cur.optional(world_version >= Self::PERIODIC_WORLD_VERSION, |cur| {
+                    Ok([
+                        UpdateQueue::parse(cur)?,
+                        UpdateQueue::parse(cur)?,
+                        UpdateQueue::parse(cur)?,
+                    ])
+                })?,
+            })
+        })
     }
 
     pub fn to_bytes(&self, world_version: u32) -> Result<Vec<u8>> {
