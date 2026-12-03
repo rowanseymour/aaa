@@ -3490,8 +3490,7 @@ mod tests {
         // The right-hand man stands a little off his place.
         w.units[1].position = [11.3, 10.0];
         let position = w.organizations[0].position;
-        w.advance(7, 0, [10.0, 30.0], crate::Order::Attack, None, None)
-            .unwrap();
+        w.advance(0, [10.0, 30.0], crate::Order::Attack, None, None);
         // Planned at its look, the move fails.
         assert_eq!(w.organizations[0].order, crate::Order::Attack);
         w.plan_pending();

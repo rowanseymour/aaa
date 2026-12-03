@@ -98,7 +98,7 @@ impl World {
                 building,
                 ref template,
                 to,
-            } => self.may_deliver(player, building, template, to),
+            } => self.may_deliver(player, building, template, to).map(drop),
             Command::Research {
                 building,
                 ref technology,
@@ -220,11 +220,7 @@ impl World {
                 organization,
                 to,
                 facing,
-            } => {
-                self.may_run(player, organization)?;
-                self.flee(organization);
-                self.order_run(player, organization, to, facing)?
-            }
+            } => self.order_run(player, organization, to, facing)?,
             Command::Rout { organization } => {
                 self.may_rout(player, organization)?;
                 self.rout(organization);
@@ -283,10 +279,7 @@ impl World {
                 building,
                 template,
                 to,
-            } => {
-                self.may_deliver(player, building, &template, to)?;
-                self.commission(player, building, &template, Some(to))?
-            }
+            } => self.commission(player, building, &template, Some(to))?,
             Command::Research {
                 building,
                 technology,
@@ -666,7 +659,8 @@ impl World {
         self.may_command(player, organization)?;
         // It leaves any fight to go, showing as moving, so it can be chased.
         self.leave_fight(organization);
-        self.advance(player, organization, target, Order::Move, None, facing)
+        self.advance(organization, target, Order::Move, None, facing);
+        Ok(())
     }
 
     fn order_attack(
@@ -678,7 +672,8 @@ impl World {
         self.may_command(player, organization)?;
         // It leaves any fight to go, as a move does.
         self.leave_fight(organization);
-        self.advance(player, organization, target, Order::Attack, None, None)
+        self.advance(organization, target, Order::Attack, None, None);
+        Ok(())
     }
 
     pub(crate) fn order_pursue(
@@ -739,16 +734,16 @@ impl World {
         }
     }
 
+    /// Sets the organization off for `target` on `order`, once its
+    /// caller has checked the order may be given.
     pub(crate) fn advance(
         &mut self,
-        player: u32,
         organization: usize,
         target: [f32; 2],
         order: Order,
         unpack_at: Option<([f32; 2], [f32; 2])>,
         facing: Option<[f32; 2]>,
-    ) -> Result<(), NotYours> {
-        self.may_command(player, organization)?;
+    ) {
         let r = &mut self.organizations[organization];
         r.take_order(order);
         r.task.unpack_at = unpack_at;
@@ -761,7 +756,6 @@ impl World {
             (true, None) => self.send_along(organization, target),
             (false, _) => r.task.resume = Some((target, facing)),
         }
-        Ok(())
     }
 
     fn order_run(
@@ -770,8 +764,9 @@ impl World {
         organization: usize,
         target: [f32; 2],
         facing: Option<[f32; 2]>,
-    ) -> Result<(), NotYours> {
-        self.may_command(player, organization)?;
+    ) -> Result<(), Refused> {
+        self.may_run(player, organization)?;
+        self.flee(organization);
         let r = &mut self.organizations[organization];
         r.take_order(Order::Run);
         r.engaged.clear();
@@ -835,7 +830,7 @@ impl World {
             return Ok(());
         }
         let (to, _) = self.near(organization, piece);
-        self.advance(player, organization, to, Order::Move, None, None)?;
+        self.advance(organization, to, Order::Move, None, None);
         self.organizations[organization].task.follow = Some(piece);
         Ok(())
     }
@@ -868,7 +863,7 @@ impl World {
         let at = unpack_site(at);
         let stop = [at[0] + offset[0], at[1] + offset[1]];
         let unpack_at = Some((at, unpack_facing(facing)));
-        self.advance(player, organization, stop, Order::Move, unpack_at, None)?;
+        self.advance(organization, stop, Order::Move, unpack_at, None);
         Ok(at)
     }
 
@@ -887,7 +882,10 @@ impl World {
         template: &Id,
         to: Option<[f32; 2]>,
     ) -> Result<(), Refused> {
-        let organization = self.may_commission(player, building, template)?;
+        let organization = match to {
+            Some(to) => self.may_deliver(player, building, template, to)?,
+            None => self.may_commission(player, building, template)?,
+        };
         let paid = self.cost(building, organization);
         let seconds = self.rules.recruit_times.get(template).copied();
         let work = Work::Raise(Box::new(organization.clone()));
