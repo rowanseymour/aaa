@@ -31,12 +31,7 @@ impl World {
     /// where it doesn't.
     pub fn room_to_unpack(&self, unpacks: &Unpacks, at: [f32; 2], facing: [f32; 2]) -> bool {
         let obstacle = unpacks.building.obstacle.as_ref();
-        let placed = Obstacle {
-            position: at,
-            facing: unpack_facing(facing),
-            shape: unpacks.room,
-            soft: unpacks.room,
-        };
+        let placed = Obstacle::new(at, unpack_facing(facing), unpacks.room);
         if obstacle.is_none() {
             return self.pathing.on_map(&placed);
         }

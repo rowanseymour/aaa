@@ -4,7 +4,7 @@
 
 use tgdata::{CombatEffect, Id, Operation};
 
-use crate::supply::on_beat;
+use crate::on_beat;
 use crate::value::MULTIPLY_FLOOR;
 use crate::{
     LANDINGS_KEPT, Notice, Piece, Refused, Relation, SECOND, Struck, TICK, Target, World, ticks_in,

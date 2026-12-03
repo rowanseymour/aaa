@@ -165,7 +165,8 @@ impl World {
 
     /// [`World::bears_on`] for any `s`, a building included.
     pub(crate) fn could_aim(&self, s: Target, weapon: &Weapon, t: Target) -> bool {
-        let inside = || self.gap(s, t).is_some_and(|g| g <= weapon.min_range);
+        // Most weapons have no minimum range, and spare working out the gap.
+        let inside = || self.gap(s, t).is_some_and(|g| weapon.too_near(g));
         self.can_target(s, weapon, t)
             && !(weapon.min_range > 0.0 && inside())
             && self.in_arc(s, weapon, t)
@@ -620,10 +621,7 @@ impl World {
     pub(crate) fn bears_on_regiment(&self, u: usize, weapon: &Weapon, e: usize) -> bool {
         let s = Target::Unit(u);
         let at = self.organizations[e].banner.at;
-        let inside = || {
-            self.gap_to_spot(s, at)
-                .is_some_and(|g| g <= weapon.min_range)
-        };
+        let inside = || self.gap_to_spot(s, at).is_some_and(|g| weapon.too_near(g));
         let regiment = crate::targets::Thing::Organization(e);
         self.reaches(self.user(s), &weapon.targets, regiment)
             && !(weapon.min_range > 0.0 && inside())

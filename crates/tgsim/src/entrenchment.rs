@@ -5,7 +5,7 @@
 use tgdata::Id;
 
 use crate::morale::Mind;
-use crate::supply::on_beat;
+use crate::on_beat;
 use crate::{TICK, World};
 
 impl World {

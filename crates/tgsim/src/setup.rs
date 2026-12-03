@@ -216,10 +216,8 @@ impl World {
         at: [f32; 2],
         facing: [f32; 2],
     ) -> Option<usize> {
-        let size = self.pathing.size();
-        let on_map = at.iter().all(|c| (0.0..=size).contains(c));
         let facing = normalised(facing).filter(|f| f.iter().all(|c| c.is_finite()))?;
-        self.sides.player(owner).filter(|_| on_map)?;
+        self.sides.player(owner).filter(|_| self.on_map(at))?;
         let mut organization = self.rules.raisable.get(template)?.clone();
         organization.owner = owner;
         organization.place(at, facing);

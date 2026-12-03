@@ -101,8 +101,7 @@ impl Trailer {
     fn follow(&mut self, position: [f32; 2], facing: [f32; 2]) {
         self.previous = self.position;
         let hitch = tgmap::from_local(position, facing, self.hitch);
-        let to = [hitch[0] - self.position[0], hitch[1] - self.position[1]];
-        self.facing = normalised(to).unwrap_or(self.facing);
+        self.facing = heading(self.position, hitch).unwrap_or(self.facing);
         self.position = coupled(hitch, self.facing, self.coupling);
         if let Some(t) = &mut self.trailer {
             t.follow(self.position, self.facing);
@@ -323,8 +322,7 @@ impl Unit {
             let Some(&next) = self.path.last() else {
                 return;
             };
-            let along = [next[0] - self.from[0], next[1] - self.from[1]];
-            let heading = normalised(along).unwrap_or(self.facing);
+            let heading = heading(self.from, next).unwrap_or(self.facing);
             let lead = match self.onward() {
                 Some(onward) if self.turn_radius > 0.0 && !self.going_straight() => {
                     let cos = dot(heading, onward);
@@ -456,7 +454,7 @@ impl World {
         for r in 0..self.organizations.len() {
             let doing = self.activity(r);
             let organization = &self.organizations[r];
-            let beat = crate::supply::on_beat(self.ticks, r);
+            let beat = crate::on_beat(self.ticks, r);
             if !beat && organization.checked_as == Some(doing) {
                 continue;
             }
@@ -524,8 +522,7 @@ impl World {
     pub(crate) fn send_along(&mut self, organization: usize, target: [f32; 2]) {
         let r = &self.organizations[organization];
         let here = self.centre(organization);
-        let off = [target[0] - here[0], target[1] - here[1]];
-        let facing = normalised(off).unwrap_or(r.facing);
+        let facing = heading(here, target).unwrap_or(r.facing);
         self.set_off(organization, target, facing, false);
     }
 
@@ -1433,12 +1430,7 @@ impl World {
     fn way_found(&self, u: usize, to: [f32; 2]) -> Option<path::Way> {
         let unit = &self.units[u];
         let tile = Tile::at(unit.position);
-        let body = unit.shape.map(|shape| Obstacle {
-            position: unit.position,
-            facing: unit.facing,
-            shape,
-            soft: shape,
-        });
+        let body = (unit.shape).map(|shape| Obstacle::new(unit.position, unit.facing, shape));
         let caught: Vec<&Obstacle> = self
             .obstacles()
             .filter(|o| o.covers(tile) || body.as_ref().is_some_and(|b| b.overlaps(o)))
@@ -1525,7 +1517,7 @@ impl World {
             return 1.0;
         };
         let leader = &self.units[organization.units[lp]];
-        let p = organization.units.iter().position(|&m| m == u);
+        let p = organization.slot_of(u);
         let Some(p) = p.filter(|&p| p != lp && regiment > 0.0) else {
             return 1.0;
         };
@@ -1908,8 +1900,7 @@ impl World {
         unit.from = at;
         unit.leg = None;
         if dash {
-            let off = [next[0] - at[0], next[1] - at[1]];
-            unit.facing = normalised(off).unwrap_or(unit.facing);
+            unit.facing = heading(at, next).unwrap_or(unit.facing);
             unit.detour = true;
             return;
         }
@@ -1927,7 +1918,7 @@ impl World {
     pub(crate) fn keep_banners(&mut self) {
         for r in 0..self.organizations.len() {
             let fighting = !self.organizations[r].engaged.is_empty();
-            if crate::supply::on_beat(self.ticks, r) && !fighting {
+            if crate::on_beat(self.ticks, r) && !fighting {
                 let leader = self.pacer_unit(r).map(|l| self.units[l].position);
                 self.organizations[r].banner.aim =
                     leader.unwrap_or_else(|| self.leader_position(r));

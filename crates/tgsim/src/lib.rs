@@ -179,10 +179,23 @@ pub const EXACT_REACH: f32 = 0.1;
 /// its members' at keeping their places.
 const LOOK: u32 = 12;
 
-/// Whether `ticks` falls on the look of the thing at `i`, each on its own
-/// so the looks are spread out.
+/// Whether `ticks` falls on the look of the thing at `i`.
 fn on_look(ticks: u64, i: usize) -> bool {
-    (ticks + i as u64).is_multiple_of(u64::from(LOOK))
+    staggered(ticks, i, u64::from(LOOK))
+}
+
+/// Ticks between the once-a-second looks at things.
+pub(crate) const BEAT: u64 = SECOND;
+
+/// Whether `ticks` falls on the beat of the thing at `i`.
+pub(crate) fn on_beat(ticks: u64, i: usize) -> bool {
+    staggered(ticks, i, BEAT)
+}
+
+/// Whether `ticks` falls on the turn of the thing at `i` of those looked
+/// at `every` ticks, each on its own so the looks are spread out.
+fn staggered(ticks: u64, i: usize, every: u64) -> bool {
+    (ticks + i as u64).is_multiple_of(every)
 }
 
 /// The share of an organization's control range its pursued enemy has to come
@@ -193,6 +206,12 @@ pub const PURSUIT_REACH: f32 = 0.6;
 /// headed, against how far, squared, it is from the organization, before the
 /// organization turns after it: about 22.5° off course.
 pub const PURSUIT_DRIFT: f32 = 0.14646;
+
+/// Whether `headed` is more than [`PURSUIT_DRIFT`] off `goal` for something
+/// at `from`.
+fn drifted(headed: [f32; 2], goal: [f32; 2], from: [f32; 2]) -> bool {
+    squared_distance(headed, goal) > PURSUIT_DRIFT * squared_distance(from, goal)
+}
 
 /// A match in progress.
 #[derive(Clone)]
@@ -578,6 +597,11 @@ impl Organization {
         &self.formations[self.current_formation()].offsets
     }
 
+    /// Where the unit at `u` is among its members, if it's one.
+    pub fn slot_of(&self, u: usize) -> Option<usize> {
+        self.units.iter().position(|&m| m == u)
+    }
+
     /// The member at `p`'s place in the formation it's in now, from its
     /// middle; the middle for one the formation has no place for.
     pub fn offset_of(&self, p: usize) -> [f32; 2] {
@@ -687,6 +711,12 @@ pub(crate) fn next_chance(rng: &mut u64) -> f32 {
     z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     ((z ^ (z >> 31)) >> 40) as f32 / (1u64 << 24) as f32
+}
+
+/// The index of `n` items that `chance`, from 0 up to 1, falls on, each as
+/// likely; none of none.
+fn pick_index(chance: f32, n: usize) -> Option<usize> {
+    Some(((chance * n as f32) as usize).min(n.checked_sub(1)?))
 }
 
 /// The item of `items` that `chance`, from 0 up to 1, lands on with each
@@ -1650,6 +1680,23 @@ impl World {
     pub fn survivors(&self, organization: usize) -> impl Iterator<Item = usize> + '_ {
         let units = &self.organizations[organization].units;
         units.iter().copied().filter(|&u| self.units[u].alive())
+    }
+
+    /// The things that make up `piece`, as targets: a building, or a
+    /// regiment's survivors.
+    pub(crate) fn targets_of(&self, piece: Piece) -> impl Iterator<Item = Target> + '_ {
+        let (building, regiment) = match piece {
+            Piece::Building(b) => (Some(Target::Building(b)), None),
+            Piece::Organization(r) => (None, Some(r)),
+        };
+        let units = regiment.into_iter().flat_map(|r| self.survivors(r));
+        building.into_iter().chain(units.map(Target::Unit))
+    }
+
+    /// Whether `at` is on the map, its edges included.
+    pub(crate) fn on_map(&self, at: [f32; 2]) -> bool {
+        let size = self.pathing.size();
+        at.iter().all(|c| (0.0..=size).contains(c))
     }
 
     /// Where an organization is headed: where it stands once there, or, while

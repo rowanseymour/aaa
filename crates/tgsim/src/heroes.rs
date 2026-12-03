@@ -389,8 +389,7 @@ impl World {
 /// The one of `from` that `chance`, from 0 up to 1, falls on, each as
 /// likely.
 fn pick(chance: f32, from: &[Id]) -> Option<Id> {
-    let i = ((chance * from.len() as f32) as usize).min(from.len().checked_sub(1)?);
-    from.get(i).cloned()
+    crate::pick_index(chance, from.len()).map(|i| from[i].clone())
 }
 
 #[cfg(test)]

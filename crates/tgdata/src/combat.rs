@@ -269,6 +269,11 @@ impl Weapon {
         self.area > 0.0 || self.volley_area > 0.0 || self.target_location
     }
 
+    /// Whether what's `gap` away is inside its minimum range.
+    pub fn too_near(&self, gap: f32) -> bool {
+        self.min_range > 0.0 && gap <= self.min_range
+    }
+
     /// Its main damage, as it lands on what it's fired at.
     pub fn main_damage(&self) -> impl Iterator<Item = &Damage> {
         (self.hits.iter())

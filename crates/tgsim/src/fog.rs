@@ -182,7 +182,7 @@ impl World {
     pub fn sees_unit(&self, player: u32, u: usize) -> bool {
         let r = self.units[u].organization;
         let members = self.members_seen(&self.sharing_sight(player), r);
-        let place = self.organizations[r].units.iter().position(|&m| m == u);
+        let place = self.organizations[r].slot_of(u);
         place.is_some_and(|i| members[i])
     }
 

@@ -12,8 +12,8 @@ use crate::astray::Errand;
 use crate::combat::{Aimed, Hit};
 use crate::hash::{Digest, Hasher, digest};
 use crate::{
-    ARRIVAL_REACH, Left, Notice, Order, PURSUIT_DRIFT, Piece, Projectile, Refused, Seen, State,
-    Target, World, distance, squared_distance, ticks_in, within,
+    ARRIVAL_REACH, Left, Notice, Order, Piece, Projectile, Refused, Seen, State, Target, World,
+    distance, drifted, ticks_in, within,
 };
 
 /// Seconds between an organization's orders to its bombarding members.
@@ -130,7 +130,7 @@ impl World {
             Aimed::Ground(at) => {
                 let gap = self.gap_to_spot(Target::Unit(u), at);
                 weapon.aims_at_ground()
-                    && !(weapon.min_range > 0.0 && gap.is_some_and(|g| g <= weapon.min_range))
+                    && !gap.is_some_and(|g| weapon.too_near(g))
                     && self.in_arc_at(Target::Unit(u), weapon, at)
             }
         }
@@ -534,9 +534,7 @@ impl World {
         // Where it's headed, whether it's planned its way there yet or not.
         let organization = &self.organizations[r];
         let headed = organization.pending.map_or(organization.position, |p| p.to);
-        let off = squared_distance(headed, there);
-        let drifted = off > PURSUIT_DRIFT * squared_distance(self.centre(r), there);
-        if !b.moving || drifted {
+        if !b.moving || drifted(headed, there, self.centre(r)) {
             // A re-aim tries afresh, but the time it has before it may give
             // up runs from when it last set off, though it's yet to plan
             // its way: at the order, or moving on after its units stopped

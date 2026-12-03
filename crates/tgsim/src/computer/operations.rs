@@ -130,7 +130,7 @@ fn keep_order(planner: &mut Planner, powers: &[GeneralPower]) {
                     })
                     .unwrap_or(rest.len() - 1)
             }
-            false => ((planner.chance() * rest.len() as f32) as usize).min(rest.len() - 1),
+            false => crate::pick_index(planner.chance(), rest.len()).unwrap_or(0),
         };
         planner.operations.push(rest.remove(i));
     }
@@ -348,7 +348,6 @@ impl Weighing<'_, '_> {
                     .filter(|&t| self.passes(&location.actor_requirements, t))
                     .filter(|&t| self.known(t, &seen_units))
                     .collect();
-                let size = world.pathing.size();
                 for t in from {
                     let here = self.position(t);
                     if near == "ON_ACTOR" {
@@ -367,8 +366,7 @@ impl Weighing<'_, '_> {
                             Some(Operation::Drop(template)) => world.drop_spot(template, spot),
                             _ => Some(spot),
                         };
-                        let on_map = |at: [f32; 2]| at.iter().all(|c| (0.0..=size).contains(c));
-                        if let Some(spot) = spot.filter(|&s| on_map(s)) {
+                        if let Some(spot) = spot.filter(|&s| world.on_map(s)) {
                             candidates.push((spot, None));
                         }
                     }

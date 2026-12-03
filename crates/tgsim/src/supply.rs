@@ -10,18 +10,9 @@ use tgmap::{Tile, Zone};
 use crate::delivery::Cargo;
 use crate::targets::Thing;
 use crate::{
-    Building, Held, Piece, Refused, Relation, SECOND, State, Target, World, deploy_point, distance,
-    ticks_in,
+    Building, Held, Piece, Refused, Relation, State, Target, World, deploy_point, distance,
+    on_beat, ticks_in,
 };
-
-/// Ticks between the once-a-second looks at things, each thing on its
-/// own beat so the looks are spread over the second.
-pub(crate) const BEAT: u64 = SECOND;
-
-/// Whether `ticks` falls on the beat of the thing at `i`.
-pub(crate) fn on_beat(ticks: u64, i: usize) -> bool {
-    (ticks + i as u64).is_multiple_of(BEAT)
-}
 
 /// Something that has bombarded an organization lately.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1471,7 +1462,7 @@ mod tests {
         // Taken away, it counts as with it until its own next look.
         w.units[member].position = [home[0] + 60.0, home[1]];
         w.units[member].judged_with = Some(true);
-        let beat = |w: &World| crate::supply::on_beat(w.ticks, member);
+        let beat = |w: &World| crate::on_beat(w.ticks, member);
         while !beat(w) {
             assert!(w.judged_with(member));
             w.tick();

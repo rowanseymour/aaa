@@ -7,13 +7,13 @@ use tgmap::{Domain, Obstacle};
 
 use crate::combat::recharged;
 use crate::economy::money;
+use crate::on_beat;
 use crate::packing::unpack_facing;
-use crate::supply::on_beat;
 use crate::targets::User;
 use crate::triggers::Happening;
 use crate::{
-    Build, CONTACT, Notice, Order, PURSUIT_DRIFT, Piece, Refused, State, Target, World,
-    squared_distance, ticks_in, within,
+    Build, CONTACT, Notice, Order, Piece, Refused, State, Target, World, drifted, squared_distance,
+    ticks_in, within,
 };
 
 /// How near full health counts as full, against rounding.
@@ -107,18 +107,11 @@ impl World {
         let workable = |t: Target| {
             self.damaged(t) && self.survivors(r).any(|u| self.repair_for(u, t).is_some())
         };
-        match piece {
-            Piece::Building(b) => Some(Target::Building(b)).filter(|&t| workable(t)),
-            Piece::Organization(g) => {
-                let here = self.centre(r);
-                (self.survivors(g).map(Target::Unit))
-                    .filter(|&t| workable(t))
-                    .min_by(|&a, &b| {
-                        let d = |t| squared_distance(here, self.position(t));
-                        d(a).total_cmp(&d(b))
-                    })
-            }
-        }
+        let here = self.centre(r);
+        let d = |t| squared_distance(here, self.position(t));
+        (self.targets_of(piece))
+            .filter(|&t| workable(t))
+            .min_by(|&a, &b| d(a).total_cmp(&d(b)))
     }
 
     pub(crate) fn may_repair(
@@ -288,8 +281,7 @@ impl World {
             return true;
         }
         let (to, facing) = self.near(r, piece);
-        let off = squared_distance(self.organizations[r].position, to);
-        if self.underway(r) && off <= PURSUIT_DRIFT * squared_distance(here, to) {
+        if self.underway(r) && !drifted(self.organizations[r].position, to, here) {
             return true;
         }
         // With no way there, or sent off and going nowhere, it can't get

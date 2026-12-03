@@ -241,7 +241,7 @@ impl World {
                 Errand::Attack(t) => {
                     if self.fighter(t).is_none() || !self.hostile(r, self.piece(t)) {
                         self.end_errand(u);
-                    } else if engaged && crate::supply::on_beat(self.ticks, u) {
+                    } else if engaged && crate::on_beat(self.ticks, u) {
                         // Drawn into its regiment's fight, as any member not
                         // fighting for it is.
                         self.units[u].errand = None;
