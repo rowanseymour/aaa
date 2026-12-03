@@ -70,6 +70,7 @@ static READS: LazyLock<HashMap<&str, Vec<Read>>> = LazyLock::new(|| {
         ),
         ("property", vec![read::<defs::Property>()]),
         ("resource", vec![read::<defs::Resource>()]),
+        ("rmc", vec![read::<defs::Rmc>()]),
         ("resourceicon", vec![read::<defs::ResourceIcon>()]),
         (
             "sai",

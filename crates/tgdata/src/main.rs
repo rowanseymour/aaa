@@ -16,6 +16,7 @@ usage:
   tgdata resources <game dir>         the resources, with what each is for and what a shortfall of it costs, and the resource bar's cells
   tgdata campaigns <game dir>         the campaigns and their missions, in the order they're played
   tgdata factions <game dir>          each nation's factions, their computer players and their special operations as tooltips show them
+  tgdata random-maps <game dir>       the random map setups, with their sizes, terrain brushes and sides
   tgdata profile  <game dir> <id>     a computer player profile and its moods, as the game reads them
   tgdata widgets  <game dir> [name]   the in-match interface's widgets, or one by name, as trees with their bounds on the screen";
 
@@ -62,6 +63,7 @@ fn main() -> ExitCode {
         ["messages", dir] => messages(dir),
         ["campaigns", dir] => campaigns(dir),
         ["factions", dir] => factions(dir),
+        ["random-maps", dir] => random_maps(dir),
         ["profile", dir, id] => profile(dir, id),
         ["resources", dir] => resources(dir),
         ["widgets", dir] => widgets(dir, None),
@@ -328,6 +330,91 @@ fn campaigns(dir: &str) -> Res {
             let last = if m.last { ", last" } else { "" };
             outln!("  {:?}: {kind} {path}{missing}{pictures}{last}", m.name);
         }
+    }
+    Ok(())
+}
+
+fn random_maps(dir: &str) -> Res {
+    let game = GameData::open(dir.as_ref())?;
+    let terrains = game.painted_terrains();
+    for s in game.random_map_setups() {
+        let unlisted = if s.listed { "" } else { ", unlisted" };
+        let biome = s.biome.as_ref().map_or("", Id::as_str);
+        let ground = (s.biome.as_ref())
+            .and_then(|b| game.biome_terrains(b).into_iter().next())
+            .map_or(String::new(), |t| format!(", on {t}"));
+        outln!("{} {:?}, {biome}{ground}{unlisted}", s.id, s.name);
+        let suns: Vec<&str> = s.suns.iter().map(Id::as_str).collect();
+        let weathers: Vec<&str> = s.weathers.iter().map(Id::as_str).collect();
+        outln!("  suns {}; weathers {}", suns.join(","), weathers.join(","));
+        for size in &s.sizes {
+            let (min, max) = size.recommended;
+            outln!("  size {}x{}, {min}-{max} sides", size.width, size.height);
+        }
+        for r in &s.rules {
+            let hidden = if r.shown { "" } else { ", fixed" };
+            outln!(
+                "  rule {} = {:?}{hidden}",
+                r.id,
+                r.default.as_deref().unwrap_or("")
+            );
+        }
+        for b in &s.brushes {
+            let [lo, hi] = b.range;
+            let slider = if b.shown { "slider" } else { "random" };
+            let same = if b.override_same {
+                ", sets its terrain"
+            } else {
+                ""
+            };
+            let painted = terrains.get(&b.terrain);
+            let kind = painted.map_or("unknown".into(), |t| format!("{:?}", t.kind));
+            let variations = painted.map_or(0, |t| t.variations.len());
+            outln!(
+                "  {:?} {} ({kind}, {variations} variations) {lo}-{hi}, {slider}{same}",
+                b.kind,
+                b.terrain
+            );
+        }
+        for k in &s.kingdoms {
+            let kind = match (k.independent, k.playable) {
+                (true, _) => "independent",
+                (false, true) => "playable",
+                (false, false) => "computer",
+            };
+            outln!("  kingdom {} {:?}, {kind}", k.id, k.name);
+        }
+        for g in &s.groups {
+            let [lo, hi] = g.range;
+            let kind = if g.actor { "actors" } else { "doodads" };
+            let side = g
+                .side
+                .as_ref()
+                .map_or(String::new(), |k| format!(" for {k}"));
+            let spread = if g.balanced { ", balanced" } else { "" };
+            outln!(
+                "  group {} ({kind}{side}) {lo}-{hi}, {} required, {} drawn{spread}",
+                g.id,
+                g.required.len(),
+                g.objects.len()
+            );
+            for r in &g.restrictions {
+                let named: Vec<_> = r.groups.iter().map(|g| g.as_str()).collect();
+                outln!(
+                    "    apart from {} by {}/{}",
+                    named.join(" "),
+                    r.least,
+                    r.wanted
+                );
+            }
+        }
+        for n in &s.noise {
+            let [lo, hi] = n.count;
+            outln!("  noise {lo}-{hi} bumps per {} m", n.reference_size);
+        }
+        let h = s.heroes;
+        let shown = if h.shown { "" } else { ", not offered" };
+        outln!("  heroes {}-{}{shown}", h.min, h.max);
     }
     Ok(())
 }

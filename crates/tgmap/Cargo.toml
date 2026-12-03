@@ -11,4 +11,5 @@ publish = false
 [dependencies]
 tgdata = { path = "../tgdata" }
 libm = "0.2.16"
+serde = { version = "1", features = ["derive"] }
 tgck = { path = "../tgck" }

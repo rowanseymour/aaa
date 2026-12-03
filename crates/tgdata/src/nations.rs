@@ -24,6 +24,9 @@ pub struct Nation {
     /// Where its interface's skin is, as paths in the install, which
     /// [`GameData::skin`] opens.
     pub skin: Vec<String>,
+    /// Whether the lobby offers it, and a side left to chance can be
+    /// given it.
+    pub selectable: bool,
 }
 
 /// A bonus or penalty the lobby can give a side the computer plays.
@@ -331,10 +334,17 @@ impl GameData {
 
     /// The nations sides can play as, by name.
     pub fn nations(&self) -> Vec<Nation> {
+        let mut nations = self.nations_in_load_order();
+        nations.sort_by(|a, b| a.name.cmp(&b.name));
+        nations
+    }
+
+    /// The nations in the order the data defines them.
+    pub fn nations_in_load_order(&self) -> Vec<Nation> {
         let strings = self.strings();
         let factions = self.factions(&strings);
         let read: Vec<defs::Nation> = self.read_all(|n| n.starts_with("nations/"), "Nation");
-        let mut nations: Vec<Nation> = (read.into_iter())
+        (read.into_iter())
             .filter_map(|n| {
                 let id = n.ids?;
                 let placeholders = n.placeholder.into_iter();
@@ -353,11 +363,10 @@ impl GameData {
                         .filter_map(crate::named)
                         .map(str::to_string)
                         .collect(),
+                    selectable: n.selectable != Some(false),
                 })
             })
-            .collect();
-        nations.sort_by(|a, b| a.name.cmp(&b.name));
-        nations
+            .collect()
     }
 
     /// The handicaps the lobby offers, in the order the game lists them.
@@ -478,6 +487,20 @@ impl GameData {
             }
         }
         names.into_iter().map(|(g, (_, name))| (g, name)).collect()
+    }
+
+    /// The ids of the colours players can take, in the order the data
+    /// defines them, each once.
+    pub fn kingdom_color_order(&self) -> Vec<Id> {
+        let mut order: Vec<Id> = Vec::new();
+        let read =
+            self.read_all::<defs::KingdomColor>(|n| n == "game/kingdom_colors.tgi", "KingdomColor");
+        for id in read.into_iter().filter_map(|c| c.ids) {
+            if !order.contains(&id) {
+                order.push(id);
+            }
+        }
+        order
     }
 
     /// The colours players can take, by id, e.g. `blue`. The only repeats

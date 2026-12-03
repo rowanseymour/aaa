@@ -10,6 +10,7 @@ use crate::Id;
 #[derive(Debug, Clone, Deserialize)]
 pub struct Terrain {
     pub ids: Option<Id>,
+    pub name: Option<String>,
     pub terrain_color: Option<[f32; 3]>,
     #[serde(default)]
     pub base_priority: i32,
@@ -27,6 +28,20 @@ pub struct Terrain {
     /// The range a mountain's tiles are raised by, each its own amount.
     pub noise_min: Option<f32>,
     pub noise_max: Option<f32>,
+    /// How steep a mountain's or water's sides may be, in metres up per
+    /// metre across.
+    pub max_slope: Option<f32>,
+    /// How deep a water terrain is cut.
+    pub max_depth: Option<f32>,
+    /// How likely each of its tiles is to get scenery on a random map, and
+    /// that scenery to be of the terrain's primary sort.
+    pub doodad_frequency: Option<f32>,
+    pub primary_doodad_frequency: Option<f32>,
+    /// The effect a random map puts along a water terrain's shores, how
+    /// far apart, and how far out from the water's edge.
+    pub water_doodad_ids: Option<Id>,
+    pub water_doodad_offset_parallel: Option<f32>,
+    pub water_doodad_offset_perpendicular: Option<f32>,
     /// Path of a water terrain's animation frames, numbered by a `%04d`.
     pub anim_textures_path_prefix: Option<String>,
     pub anim_fps: Option<f32>,
@@ -44,6 +59,8 @@ fn yes() -> bool {
 #[derive(Debug, Clone, Deserialize)]
 pub struct Variation {
     pub ids: Option<Id>,
+    /// Its share of its terrain where the terrain is painted at random.
+    pub weight: Option<f32>,
     pub texture: Option<String>,
     pub texture_width: Option<f32>,
     pub texture_height: Option<f32>,
@@ -59,6 +76,14 @@ pub struct Biome {
     pub texture_subfolder_name: Option<String>,
     #[serde(default)]
     pub water_info: Vec<WaterInfo>,
+    /// The terrains it has, in the order it lists them.
+    #[serde(default)]
+    pub terrain: Vec<BiomeTerrain>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct BiomeTerrain {
+    pub terrain_ids: Option<Id>,
 }
 
 /// How a biome's water terrain is coloured.
@@ -105,6 +130,9 @@ pub struct Thing {
     /// alone would carry it.
     pub fall_drag: Option<f32>,
     pub flags: Vec<Flags>,
+    /// The random actors and random objects it can be drawn for.
+    pub random_actor: Vec<RandomEntry>,
+    pub random_object: Vec<RandomEntry>,
     pub view: Option<View>,
     pub size: Vec<Size>,
     pub character_component: Option<CharacterComponent>,
@@ -131,8 +159,14 @@ pub struct Thing {
     pub detection_component: Option<DetectionComponent>,
     pub construction_component: Option<ConstructionComponent>,
     pub structure_component: Option<StructureComponent>,
+    /// The list a city centre draws its name from.
+    pub name_list_ids: Option<Id>,
+    pub base_terrain: Option<BaseTerrain>,
     pub builder_component: Option<BuilderComponent>,
     pub experience_component: Option<ExperienceComponent>,
+    /// How strongly a side's start location is drawn to it, where 0 is
+    /// not at all.
+    pub starting_location_priority: Option<i32>,
     pub placement: Option<Placement>,
     /// On entering and leaving the states named by each command's
     /// `actor_state`.
@@ -185,6 +219,16 @@ pub struct StanceDef {
     pub actor_state: Option<String>,
     /// The `[Aspect]` a thing in it is drawn with.
     pub aspect_ids: Option<Id>,
+}
+
+/// A random actor or random object a template can be drawn for, with how
+/// likely it is to be.
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
+pub struct RandomEntry {
+    pub random_actor_ids: Option<Id>,
+    pub random_object_ids: Option<Id>,
+    pub weight: Option<f32>,
 }
 
 /// A component named by its template, e.g. a doodad's
@@ -244,6 +288,27 @@ pub struct Fxc {
 pub struct Placement {
     /// The group of templates a [`Nation`] fields, e.g. `group_nation_rus`.
     pub placement_group_ids: Option<Id>,
+    /// How likely it is to be scattered on any terrain, and on those of
+    /// each biome; negative or 0 for never.
+    pub weight: Option<f32>,
+    #[serde(default)]
+    pub biome: Vec<PlacementBiome>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PlacementBiome {
+    pub ids: Option<Id>,
+    pub weight: Option<f32>,
+    #[serde(default)]
+    pub terrain: Vec<PlacementTerrain>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PlacementTerrain {
+    pub ids: Option<Id>,
+    pub weight: Option<f32>,
+    /// Whether it's of the terrain's primary scenery.
+    pub primary_doodad: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -286,6 +351,39 @@ pub struct ExperienceLevel {
 #[derive(Debug, Clone, Deserialize)]
 pub struct CityComponent {
     pub zone_radius: Option<f32>,
+    /// The towns it can bring with it as it arrives, one built at random.
+    #[serde(default)]
+    pub layout: Vec<CityLayout>,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
+pub struct CityLayout {
+    pub object: Vec<CityObject>,
+}
+
+/// One thing of a [`CityLayout`], placed relative to what builds it.
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
+pub struct CityObject {
+    pub object_ids: Option<Id>,
+    pub offset: Option<[f32; 2]>,
+    pub orientation: Option<[f32; 2]>,
+}
+
+/// The terrain a building paints under itself before play, by biome.
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
+pub struct BaseTerrain {
+    pub padding: Option<f32>,
+    pub biome_base_terrain: Vec<BiomeBaseTerrain>,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
+pub struct BiomeBaseTerrain {
+    pub biome_ids: Option<Id>,
+    pub variation_ids: Option<Id>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1026,6 +1124,8 @@ pub struct Flags {
     pub tile_locked: Option<bool>,
     /// It faces the default way when it's built, however it was aimed.
     pub axis_locked: Option<bool>,
+    /// A random map turns it a random way.
+    pub random_orientation: Option<bool>,
     /// Nothing gets in its way.
     pub ethereal: Option<bool>,
     /// Every side has it explored from the start, when the match's fog
@@ -1104,6 +1204,9 @@ pub struct Aspect {
     /// How far across and along the ground it reaches; zeros to have that
     /// measured from the model.
     pub ground_size: Option<[f32; 2]>,
+    /// How likely it is to be the one shown, among an object's aspects
+    /// that are its variations.
+    pub weight: Option<f32>,
     #[serde(default)]
     pub texture_rename: Vec<TextureRename>,
     #[serde(default)]
@@ -1277,6 +1380,8 @@ pub struct Nation {
     pub game_music: Option<Id>,
     /// Where its interface's skin is, comma-separated.
     pub depot_name: Option<String>,
+    /// False for one the lobby doesn't offer.
+    pub selectable: Option<bool>,
 }
 
 /// A nation's emblem, as this project's own interface draws it.
@@ -1521,6 +1626,29 @@ pub struct SVars {
     /// The lowest and highest the ground can be.
     pub elevation_min: Option<f32>,
     pub elevation_max: Option<f32>,
+    /// The height flat ground starts at.
+    pub elevation_default: Option<f32>,
+    /// A map tile's side as a power of two of a metre.
+    pub map_g_tile_resolution_bits: Option<u32>,
+    /// What random maps fall back on: how often to try again, the most of
+    /// a map water and mountains may cover, and how markers are spread.
+    pub rmg_num_retries: Option<u32>,
+    /// A new map's sun, before anything lights it otherwise.
+    pub sun_direction: Option<[f32; 3]>,
+    pub sun_dimmer: Option<f32>,
+    pub sun_diffuse: Option<[f32; 3]>,
+    pub sun_ambient: Option<[f32; 3]>,
+    pub sun_specular: Option<[f32; 3]>,
+    pub rmg_num_placement_retries: Option<u32>,
+    pub rmc_max_percent_water: Option<f32>,
+    pub rmc_max_percent_mountain: Option<f32>,
+    pub rmg_balance_max_num_iterations: Option<u32>,
+    pub rmg_balance_max_num_worse_scores: Option<u32>,
+    pub rmg_balance_marker_nudge_step: Option<f32>,
+    pub rmg_balance_marker_nudge_step_delta: Option<f32>,
+    pub rmg_balance_num_objects_in_small_group: Option<f32>,
+    #[serde(rename = "RMGBalanceSerachMapPercent")]
+    pub rmg_balance_search_map_percent: Option<f32>,
     #[serde(rename = "TAIUseRegionPathPlanner")]
     pub use_region_path_planner: Option<bool>,
     /// How the map is cut into areas: see [`AreaRules`](crate::AreaRules).
@@ -2092,4 +2220,227 @@ pub struct Subtitle {
     pub duration: Option<f32>,
     /// A localisation key, e.g. `#sounds_speech_tutorial_Subtitle_text`.
     pub text: Option<String>,
+}
+
+/// A random map setup, from which a map is generated.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Rmc {
+    pub ids: Option<Id>,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    /// Whether the Random Map dialog offers it.
+    pub list_in_staging: Option<bool>,
+    /// The side, in metres, of the square map its numbers are for.
+    pub reference_size: Option<f32>,
+    pub biome: Option<Id>,
+    /// Comma lists to pick the sun and the weather from.
+    pub sun: Option<String>,
+    pub weather: Option<String>,
+    /// The most of the map water and mountains may cover, 0 to 1; negative
+    /// for the game's own limits.
+    pub max_percent_water: Option<f32>,
+    pub max_percent_mountain: Option<f32>,
+    /// Whether the sides' start locations are spread out rather than put
+    /// at their `starting_pos`.
+    pub balanced_kingdoms: Option<bool>,
+    /// How far apart the sides of a team want to start.
+    pub team_desired_distance: Option<f32>,
+    #[serde(default)]
+    pub terrainnoise: Vec<NoiseData>,
+    #[serde(default)]
+    pub mapsize: Vec<RmcMapSize>,
+    #[serde(default)]
+    pub actorgroup: Vec<RmcGroup>,
+    #[serde(default)]
+    pub doodadgroup: Vec<RmcGroup>,
+    pub rules: Option<RmcRules>,
+    #[serde(default)]
+    pub terrainblob: Vec<RmcTerrain>,
+    #[serde(default)]
+    pub terrainstreak: Vec<RmcTerrain>,
+    #[serde(default)]
+    pub kingdom: Vec<RmcKingdom>,
+    #[serde(default)]
+    pub team: Vec<RmcTeam>,
+    pub heroes: Option<RmcHeroes>,
+}
+
+/// One of the sizes an [`Rmc`] can be generated at.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RmcMapSize {
+    pub width: Option<f32>,
+    pub height: Option<f32>,
+    pub recommended_kingdoms_min: Option<u32>,
+    pub recommended_kingdoms_max: Option<u32>,
+}
+
+/// The world rules an [`Rmc`] sets.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RmcRules {
+    #[serde(default)]
+    pub rule: Vec<RmcRule>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RmcRule {
+    pub ids: Option<Id>,
+    pub default: Option<String>,
+    /// Whether the dialog offers it; one it doesn't is fixed.
+    pub show_ui: Option<bool>,
+}
+
+/// One of an [`Rmc`]'s terrain brushes, a blob or a streak.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RmcTerrain {
+    pub terrain_ids: Option<Id>,
+    /// The values its slider can take.
+    pub range: Option<[f32; 2]>,
+    /// Whether it has a slider, rather than a value picked at random.
+    pub show_ui: Option<bool>,
+    /// Whether its slider can't be moved.
+    pub locked: Option<bool>,
+    /// Whether its value sets the other brushes of its terrain.
+    pub override_same: Option<bool>,
+    /// Whether it paints only its terrain's first variation.
+    pub paint_first_variation_only: Option<bool>,
+    /// Where on the map its brushes start: a comma list of directions.
+    pub attachto: Option<String>,
+    /// How far from that edge or the centre, negative for the brush's size.
+    pub attach_range: Option<f32>,
+    /// A blob's radius range, how it grows, and its micro-blobs.
+    pub blob_size: Option<[f32; 2]>,
+    pub consistency: Option<f32>,
+    pub proximity: Option<f32>,
+    pub fuzzy_factor: Option<f32>,
+    pub dir_bias: Option<[f32; 2]>,
+    pub dir_bias_factor: Option<f32>,
+    pub microblobs: Option<RmcMicroBlobs>,
+    /// How many streaks a stroke has, and the length, width and turn of
+    /// each.
+    pub streaks_min: Option<i32>,
+    pub streaks_max: Option<i32>,
+    pub length_range: Option<[f32; 2]>,
+    pub width_range: Option<[f32; 2]>,
+    pub angle_range: Option<[f32; 2]>,
+}
+
+/// The smaller blobs of a terrain's other variations a blob is sprinkled
+/// with.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RmcMicroBlobs {
+    /// How much of the blob they cover.
+    pub ratio_range: Option<[f32; 2]>,
+    pub blob_size: Option<[f32; 2]>,
+    /// Whether they shape the ground as their blob does.
+    pub affect_height: Option<bool>,
+}
+
+/// Bumps and hollows scattered over a map's heights.
+#[derive(Debug, Clone, Deserialize)]
+pub struct NoiseData {
+    pub terrain_noise_num_blobs_min: Option<f32>,
+    pub terrain_noise_num_blobs_max: Option<f32>,
+    pub terrain_noise_blob_size_min: Option<f32>,
+    pub terrain_noise_blob_size_max: Option<f32>,
+    pub terrain_noise_offset_magnitude_min: Option<f32>,
+    pub terrain_noise_offset_magnitude_max: Option<f32>,
+    pub terrain_noise_up_frequency: Option<f32>,
+    pub terrain_noise_reference_size: Option<f32>,
+    pub terrain_noise_area_factor: Option<f32>,
+}
+
+/// One of the sides or independents an [`Rmc`] makes.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RmcKingdom {
+    pub ids: Option<Id>,
+    pub name: Option<String>,
+    pub independent: Option<bool>,
+    pub team: Option<Id>,
+    pub nation: Option<Id>,
+    pub faction: Option<Id>,
+    pub color: Option<Id>,
+    /// Whether a person can play it.
+    pub playable: Option<bool>,
+    /// Whether it's made even with nobody playing it.
+    pub required: Option<bool>,
+    /// Where it starts when start locations aren't spread out, on the
+    /// setup's reference map.
+    pub starting_pos: Option<[f32; 2]>,
+    #[serde(default)]
+    pub relation: Vec<RmcRelation>,
+}
+
+/// How an [`RmcKingdom`] stands toward the sides it names.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RmcRelation {
+    /// The sides, a trailing `*` naming every side whose id starts so.
+    pub kingdom_ids: Option<String>,
+    /// E.g. `NEUTRAL`.
+    pub relation: Option<Id>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RmcTeam {
+    pub ids: Option<Id>,
+    pub name: Option<String>,
+}
+
+/// How many heroes an [`Rmc`] gives every side.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RmcHeroes {
+    pub random_heroes_min: Option<u32>,
+    pub random_heroes_max: Option<u32>,
+    pub show_ui: Option<bool>,
+}
+
+/// A group of objects a random map places: required ones, and others drawn
+/// by weight.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RmcGroup {
+    pub ids: Option<Id>,
+    pub name: Option<String>,
+    pub range: Option<[f32; 2]>,
+    pub area_factor: Option<f32>,
+    pub show_ui: Option<bool>,
+    pub locked: Option<bool>,
+    pub objects_min: Option<f32>,
+    #[serde(default)]
+    pub requiredobject: Vec<RmcRequiredObject>,
+    #[serde(default)]
+    pub object: Vec<RmcObject>,
+    pub balanced_placement: Option<bool>,
+    pub search_radius: Option<f32>,
+    pub search_relative_group_ids: Option<Id>,
+    pub search_relative_kingdom_ids: Option<Id>,
+    pub intraproximity_min: Option<f32>,
+    pub intraproximity_desired: Option<f32>,
+    pub starting_location_weight: Option<f32>,
+    #[serde(default)]
+    pub grouprestriction: Vec<RmcGroupRestriction>,
+    /// An actor group's side, or every major side.
+    pub kingdom_ids: Option<Id>,
+    pub apply_to_all_major_kingdoms: Option<bool>,
+    pub difficulty_level: Option<Id>,
+    /// Comma list of properties its objects are given.
+    pub properties: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RmcRequiredObject {
+    pub object_ids: Option<Id>,
+    pub position: Option<[f32; 2]>,
+    pub distance_max: Option<f32>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RmcObject {
+    pub object_ids: Option<Id>,
+    pub weight: Option<f32>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct RmcGroupRestriction {
+    pub group_ids: Option<String>,
+    pub proximity_min: Option<f32>,
+    pub proximity_desired: Option<f32>,
 }

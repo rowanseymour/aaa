@@ -423,6 +423,7 @@ impl Lobby {
             computers,
             open,
             rules: self.rules.clone(),
+            random: None,
         };
         Some((setup, brief.name.clone(), brief.description.clone()))
     }

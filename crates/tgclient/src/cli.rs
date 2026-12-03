@@ -17,6 +17,9 @@ usage:
       set up a game from the menus
   {name} <game dir> <map> [options]
       play a map, e.g. \"{example_map}\"
+  {name} <game dir> --random <type>[:<metres>] [options]
+      play a random map of a type, e.g. rmc_france:448, at its first size
+      unless given one, with as few sides as that size suits
   {name} <game dir> --join <address> [options]
       play in the match hosted at an address, e.g. 127.0.0.1:4000
 
@@ -91,6 +94,8 @@ pub(crate) struct Options {
     pub(crate) join: Option<(SocketAddr, Vec<u32>)>,
     /// What the person goes by, if not by the game's default.
     pub(crate) name: Option<String>,
+    /// The random map setup to play a map of, with any size asked for.
+    pub(crate) random: Option<(String, Option<f32>)>,
 }
 
 /// Takes the options out of `args`; `None` if any is malformed.
@@ -141,8 +146,16 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
         (None, Some(_)) => return None,
         (None, None) => None,
     };
+    let random = match take_option(args, "--random")? {
+        Some(asked) => Some(match asked.split_once(':') {
+            Some((setup, size)) => (setup.to_string(), Some(size.parse().ok()?)),
+            None => (asked, None),
+        }),
+        None => None,
+    };
     // Its host set the match up.
-    if join.is_some() && (side.is_some() || fog.is_some() || seed.is_some()) {
+    let hosted = side.is_some() || fog.is_some() || seed.is_some() || random.is_some();
+    if join.is_some() && hosted {
         return None;
     }
     Some(Options {
@@ -159,6 +172,7 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
         log,
         join,
         name,
+        random,
     })
 }
 
