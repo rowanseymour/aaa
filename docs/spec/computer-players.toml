@@ -166,7 +166,7 @@ text = '''All sizes are in tiles, from SVars (stock values given).'''
 [[topic.rule]]
 id = "tile-kind"
 tags = ["code"]
-text = '''Kind: every tile is land, water or blocked. A tile no land unit can enter but a water unit can is water; one only land units can enter is land; one neither can enter is blocked; one both can enter takes its terrain's `type` (`LAND`, `WATER`, or `MOUNTAIN` for blocked). Which can enter comes from the terrain's `land` and `water` flags, unless the map closes the tile to both. Things standing on the map don't count, only the ground.'''
+text = '''Kind: every tile is land, water or blocked. A tile no land unit can enter but a water unit can is water; one only land units can enter is land; one neither can enter is blocked; one both can enter takes its terrain's `type` (`LAND`, `WATER`, or `MOUNTAIN` for blocked). Which can enter comes from the terrain's `land` and `water` flags, unless the map closes the tile to both ([terrain](terrain.toml#closed-tile-flag)), as shipped maps do their outermost row and column on every side, whatever their terrain. Things standing on the map don't count, only the ground.'''
 
 [[topic.rule]]
 id = "stock-ford-kind"
@@ -184,6 +184,11 @@ tags = ["code", "data"]
 text = '''Each grown rectangle is cut into even pieces no wider or taller than the largest width W = `StaticMapMaxRectangleWidth` (12) × (the map's mean side ÷ `StaticMapBaseMapWidth` (64))^`StaticMapMaxRectangleWidthExp` (0.3333), rounded (12 on a 64-tile map, 15 on 128, 19 on 256): ceil(width ÷ W) by ceil(height ÷ W) pieces, the k-th of n ending at k × width ÷ n (rounded down). The pieces are cut column by column from the left, top to bottom in each, before the next rectangle is grown. Every piece is a rectangle of its own from then on. A piece of at least `StaticMapMinRegionSize` (9) tiles, with both sides at least `StaticMapMinRegionWidth` (3), becomes a region on its own; a smaller one waits.'''
 
 [[topic.rule]]
+id = "wider-stored-pieces"
+tags = ["data"]
+text = '''Ten shipped AA maps store regions cut with W from `StaticMapMaxRectangleWidth` 20 and `StaticMapMaxRectangleWidthExp` 0.26, values `Game/SVars_AA.tgi` carries commented out: W = 28 on the 224-tile `(2v2)Berlin`, `(2v2)Kursk`, `(2v2)Moscow`, `(3v3)Stalingrad`, `allies10_berlin`, `axis04_stalingrad`, `axis06_kursk` and `axis10_moscow`, and 27 on the 192-tile `axis03_suez_canal` and `axis11_midway`. They were saved while those values were in force; nothing a map carries changes W. They load their stored regions, so they play with the wider pieces, but cut afresh they'd get the stock W.'''
+
+[[topic.rule]]
 id = "islands"
 tags = []
 text = '''Islands: rectangles touching along an edge and of the same kind belong to one island, waiting pieces included. So there are land islands, bodies of water and blocked masses.'''
@@ -196,7 +201,7 @@ text = '''Waiting pieces then join regions, the last cut first, going round them
 [[topic.rule]]
 id = "join-tie"
 tags = ["code"]
-text = '''On a tie in both border and size, the piece joins whichever of the tied regions it meets last going round its neighbouring rectangles in this order. Sides: bottom, left, top, right. Along each side: first the rectangles cut after the piece, latest cut first; then those cut before it, from the right-hand end back to the left (bottom and top) or from the bottom end up (left and right). A region is met at the first of its rectangles in that order.'''
+text = '''On a tie in both border and size, the piece joins whichever of the tied regions it meets last going round its neighbouring rectangles in this order, a region being met at the first of its rectangles. Sides: top, right, bottom, left. Along each side: first the rectangles cut after the piece, latest cut first; then those cut before it, from the high end back: right to left along the top and bottom, bottom to top along the right and left. Rectangles cut after the piece count too, by the region they're in at the time (none while still waiting).'''
 
 [[topic.rule]]
 id = "region-centre"

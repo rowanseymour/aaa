@@ -346,7 +346,7 @@ impl Settling {
 }
 
 /// Of the `tied` regions, the one piece `p`, standing as `r`, meets last
-/// going round its neighbouring pieces: its bottom, left, top and right
+/// going round its neighbouring pieces: its top, right, bottom and left
 /// sides in turn, along each first the pieces cut after it, latest first,
 /// then those cut before it from the side's high end back.
 fn last_met(
@@ -361,10 +361,10 @@ fn last_met(
     let across = |y: usize| (x0..x1).rev().map(|x| y * side + x).collect::<Vec<_>>();
     let down = |x: usize| (y0..y1).rev().map(|y| y * side + x).collect::<Vec<_>>();
     let sides = [
-        (y1 < side).then(|| across(y1)),
-        (x0 > 0).then(|| down(x0 - 1)),
         (y0 > 0).then(|| across(y0 - 1)),
         (x1 < side).then(|| down(x1)),
+        (y1 < side).then(|| across(y1)),
+        (x0 > 0).then(|| down(x0 - 1)),
     ];
     let mut order: Vec<u32> = Vec::new();
     for tiles in sides.into_iter().flatten() {
@@ -437,15 +437,15 @@ mod tests {
     fn on_a_tie_a_piece_joins_the_region_it_meets_last() {
         let rules = AreaRules::default();
         let kinds = vec![RegionKind::Land; 64];
-        // A strip between two regions alike: the right side comes after
-        // the left.
+        // A strip between two regions alike: the left side comes after
+        // the right.
         let pieces = [rect(0, 0, 3, 3), rect(4, 0, 3, 3), rect(3, 0, 1, 3)];
         let (tiles, _) = settle(8, &kinds, &pieces, &rules);
-        assert_eq!(region_at(&tiles, 3, 0), region_at(&tiles, 4, 0));
-        // And the top after the bottom.
+        assert_eq!(region_at(&tiles, 3, 0), region_at(&tiles, 0, 0));
+        // And the bottom after the top.
         let pieces = [rect(0, 0, 3, 3), rect(0, 4, 3, 3), rect(0, 3, 3, 1)];
         let (tiles, _) = settle(8, &kinds, &pieces, &rules);
-        assert_eq!(region_at(&tiles, 0, 3), region_at(&tiles, 0, 0));
+        assert_eq!(region_at(&tiles, 0, 3), region_at(&tiles, 0, 4));
         // Along a side, those cut before it are met from its high end
         // back...
         let (strip, west, east) = (rect(0, 3, 6, 1), rect(0, 4, 3, 3), rect(3, 4, 3, 3));
@@ -461,15 +461,15 @@ mod tests {
         let rules = AreaRules::default();
         let kinds = vec![RegionKind::Land; 64];
         // A strip between two regions alike, and a piece that would make
-        // the right one bigger.
+        // the left one bigger.
         let (west, east) = (rect(0, 0, 3, 3), rect(4, 0, 3, 3));
-        let (strip, below) = (rect(3, 0, 1, 3), rect(4, 3, 3, 1));
+        let (strip, below) = (rect(3, 0, 1, 3), rect(0, 3, 3, 1));
         // Cut last, the piece below joins first, so the strip joins the
-        // smaller left.
+        // smaller right.
         let (tiles, _) = settle(8, &kinds, &[west, east, strip, below], &rules);
-        assert_eq!(region_at(&tiles, 3, 0), region_at(&tiles, 0, 0));
-        // Cut first, it joins after the strip has broken the tie right.
-        let (tiles, _) = settle(8, &kinds, &[west, east, below, strip], &rules);
         assert_eq!(region_at(&tiles, 3, 0), region_at(&tiles, 4, 0));
+        // Cut first, it joins after the strip has broken the tie left.
+        let (tiles, _) = settle(8, &kinds, &[west, east, below, strip], &rules);
+        assert_eq!(region_at(&tiles, 3, 0), region_at(&tiles, 0, 0));
     }
 }

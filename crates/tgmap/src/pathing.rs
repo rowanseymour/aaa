@@ -28,6 +28,9 @@ pub enum Domain {
 const LAND: u8 = 1;
 const NAVAL: u8 = 2;
 
+/// The bit of a stored tile's flags that closes it to every mover.
+const CLOSED_TILE: u8 = 1;
+
 /// How far short of a box's high edges the tiles it spans stop, so that an
 /// edge lying on a tile's edge doesn't take in the tile beyond.
 const EDGE: f32 = 0.0001;
@@ -132,10 +135,12 @@ pub struct Pathing {
 
 impl Pathing {
     /// Tiles whose terrain isn't among `variations` count as water or land
-    /// by [`undefined_is_water`].
+    /// by [`undefined_is_water`]; tiles the map marks closed are open to
+    /// neither.
     pub fn new(terrain: &Terrain, variations: &HashMap<Id, Variation>) -> Self {
         let tiles: Vec<u8> = tile_variations(terrain, variations)
             .map(|(t, v)| match v {
+                _ if t.flags & CLOSED_TILE != 0 => 0,
                 Some(v) => (u8::from(v.land) * LAND) | (u8::from(v.naval) * NAVAL),
                 None if undefined_is_water(t) => NAVAL,
                 None => LAND,
@@ -633,6 +638,31 @@ mod tests {
         assert_eq!(at(1, 0), (true, false));
         assert_eq!(at(0, 1), (false, true));
         assert_eq!(at(1, 1), (true, false));
+    }
+
+    #[test]
+    fn tiles_the_map_closes_are_open_to_nothing() {
+        use crate::fixtures::tile;
+        let closed = tgck::map::Tile {
+            flags: CLOSED_TILE,
+            ..tile(0, 0)
+        };
+        let terrain = Terrain {
+            version: 7,
+            resolution_bits: 0,
+            biome: String::new(),
+            names: vec!["grass".into()],
+            side: 2,
+            tiles: vec![closed, tile(0, 0), tile(0, 0), tile(0, 0)],
+            ai_map: None,
+            shore_mesh: None,
+        };
+        let grass = crate::fixtures::variation(tgdata::TerrainKind::Land);
+        let variations = HashMap::from([(Id::from("grass"), grass)]);
+        let p = Pathing::new(&terrain, &variations);
+        assert!(!p.crossable(Tile::new(0, 0), Domain::Land));
+        assert!(!p.crossable(Tile::new(0, 0), Domain::Naval));
+        assert!(p.crossable(Tile::new(1, 0), Domain::Land));
     }
 
     #[test]
