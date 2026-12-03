@@ -53,10 +53,11 @@ impl MapFile {
 
     /// The map as a `.rmp` file.
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
+        let mut things = ThingPairs::default();
         let payloads = self
             .sections
             .iter()
-            .map(|s| self.section_bytes(&s.name))
+            .map(|s| self.encode(&s.name, &mut things))
             .collect::<Result<Vec<_>>>()?;
         let pairs: Vec<_> = self
             .sections
@@ -70,12 +71,18 @@ impl MapFile {
 
     /// A section's payload, encoded from what's decoded.
     pub fn section_bytes(&self, name: &str) -> Result<Vec<u8>> {
+        self.encode(name, &mut ThingPairs::default())
+    }
+
+    /// [`MapFile::section_bytes`], with the pairs of thing sections kept in
+    /// `things` so that each pair is encoded once for both its sections.
+    fn encode(&self, name: &str, things: &mut ThingPairs) -> Result<Vec<u8>> {
         let world_version = self.world.version;
-        let used_required = || {
+        let mut used_required = |half| {
             let objects = self.used_required_objects.as_deref().ok_or_else(|| {
                 Error::Unwritable(format!("{name} without used required objects"))
             })?;
-            write_things(objects)
+            ThingPairs::take(&mut things.used_required, objects, half)
         };
         let section =
             SectionName::of(name).ok_or_else(|| Error::Unwritable(format!("section {name:?}")))?;
@@ -99,10 +106,12 @@ impl MapFile {
             SectionName::Teams => players::write_teams(&self.teams)?,
             SectionName::Objectives => self.objectives.to_bytes()?,
             SectionName::Kingdoms => self.kingdoms.to_bytes(world_version)?,
-            SectionName::Things => write_things(&self.things)?.1,
-            SectionName::ThingsIndex => write_things(&self.things)?.0,
-            SectionName::UsedRequiredObjects => used_required()?.1,
-            SectionName::UsedRequiredObjectsIndex => used_required()?.0,
+            SectionName::Things => ThingPairs::take(&mut things.things, &self.things, Half::Data)?,
+            SectionName::ThingsIndex => {
+                ThingPairs::take(&mut things.things, &self.things, Half::Index)?
+            }
+            SectionName::UsedRequiredObjects => used_required(Half::Data)?,
+            SectionName::UsedRequiredObjectsIndex => used_required(Half::Index)?,
             SectionName::Triggers => self.triggers.to_bytes()?,
             SectionName::DenizenGroups => misc::write_denizen_groups(),
             SectionName::Sun => self.sun.to_bytes()?,
@@ -114,6 +123,39 @@ impl MapFile {
 
     pub fn sections(&self) -> &[Section] {
         &self.sections
+    }
+}
+
+/// The pairs of thing sections a save has encoded, each half kept until
+/// its own section is written.
+#[derive(Default)]
+struct ThingPairs {
+    things: Option<(Vec<u8>, Vec<u8>)>,
+    used_required: Option<(Vec<u8>, Vec<u8>)>,
+}
+
+/// Which section of a pair [`write_things`] encodes.
+#[derive(Clone, Copy)]
+enum Half {
+    Index,
+    Data,
+}
+
+impl ThingPairs {
+    /// One half of `pair`, encoding `things` into it first if it's empty.
+    fn take(
+        pair: &mut Option<(Vec<u8>, Vec<u8>)>,
+        things: &[Thing],
+        half: Half,
+    ) -> Result<Vec<u8>> {
+        let (index, data) = match pair {
+            Some(pair) => pair,
+            None => pair.insert(write_things(things)?),
+        };
+        Ok(std::mem::take(match half {
+            Half::Index => index,
+            Half::Data => data,
+        }))
     }
 }
 
