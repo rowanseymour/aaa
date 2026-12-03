@@ -244,7 +244,22 @@ A vertex whose change would be 0.0001 or less is left alone.
 [[topic.rule]]
 id = "levelled-ground-eased"
 tags = ["code", "data"]
-text = '''Then the ground round those vertices is eased so it nowhere rises or falls more steeply than `ElevationSlopeMax` (SVars, 0.5 m per metre) from them. Working outward ring by ring, starting from the vertices just written: each vertex looks at its eight neighbours (2 apart straight, 2.83 diagonally), and a neighbour more than slope × distance above or below it is moved to exactly that far above or below; each vertex so moved is in the next ring and does the same in turn, until nothing more needs moving. A neighbour already moved in an earlier ring is never moved again by a later one; one in the same or a later ring is moved again if it is still too steep. From the second ring on, a vertex whose tile has a terrain with a nonzero `max_slope` (mountain and water terrains) uses that slope instead. So the eased skirt reaches about 2 m out for every metre the ground differed from the level, and lies over anything there, including another building's levelled ground. Heights are clamped to `ElevationMin`…`ElevationMax` as they're written.'''
+text = '''
+Then the ground round those vertices is eased so it nowhere rises or falls more steeply than the [slope](#levelled-easing-slope), working through a list of vertices, each with its pending height and a ring number:
+1. The list starts as the vertices [just written](#levelled-vertices) (only those whose change was more than 0.0001), all ring 0, in the order they were visited: row by row from the box's low-y row up, low x to high x within a row. Their heights are pending, not yet in the map.
+2. Take each list entry in turn, with its pending height as it stands when its turn comes. Look at its eight neighbours in this order: (−1,−1), (−1,0), (−1,+1), (0,+1), (+1,+1), (+1,0), (+1,−1), (0,−1) as (Δi, Δj); off-map neighbours are skipped. A neighbour already in the list from an earlier ring is left alone. Otherwise its height (pending if in the list, else the map's) is compared: more than slope × distance (+0.0001) above or below (distance 2 straight, 2.83 diagonal) and it gets exactly that far above or below. If it was in the list, its pending height is changed in place (ring unchanged); if not, it is added at the end, one ring further out.
+3. When the list is exhausted, every pending height is written, clamped to `ElevationMin`…`ElevationMax`.
+'''
+
+[[topic.rule.example]]
+given = { shape = "SQUARE 4, facing (0, -1), at (20, 20)", ground = "flat at 0", level = 2 }
+then = { "heights at x = 16..24 (columns), rows y = 16..24" = "y16: 0.17 0.59 0.59 0.59 0.17 | y18: 0.59 1.59 1.59 1.59 0.59 | y20: 0.59 1.59 2.00 2.00 1.00 | y22: 0.59 1.59 2.00 2.00 1.00 | y24: 0.17 0.59 1.00 1.00 0.59", elsewhere = 0 }
+note = "Rounded to 0.01. The low-x and low-y edges of the shape come out at 1.59, lowered by their part-moved neighbours outside, which are taken first; the high-x and high-y sides instead raise their outside neighbours to 1.00."
+
+[[topic.rule]]
+id = "levelled-easing-slope"
+tags = ["code"]
+text = '''The easing's slope is `ElevationSlopeMax` (SVars, 0.5 m per metre), except that a list entry from ring 1 on whose tile has a terrain with a nonzero `max_slope` (mountain and water terrains) uses that. Ring 0 eases among itself, so vertices inside the shape can be moved: a vertex just outside the edge, part-moved and taken earlier in the order, pulls the edge vertex beside it towards its own height, and the result is lopsided (see the [example](#levelled-ground-eased)). Nothing from ring 1 on moves a vertex inside the shape. Beyond that, the skirt reaches about 2 m out for every metre the ground differed from the level, and lies over anything there, including another building's levelled ground.'''
 
 [[topic.rule]]
 id = "levelled-slope-constant"
