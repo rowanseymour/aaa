@@ -51,14 +51,18 @@ impl GameData {
         })
     }
 
-    /// How many names each name list holds, by list.
-    pub fn name_lists(&self) -> HashMap<Id, usize> {
+    /// The names each name list holds, in its order, by list.
+    pub fn name_lists(&self) -> HashMap<Id, Vec<String>> {
         let files = self.parse_tgis(|n| n.starts_with("namelists/"));
+        let strings = self.strings();
         let mut out = HashMap::new();
         for f in crate::scoped(&files) {
             for list in f.root.blocks_of("NameList") {
                 if let Some(id) = list.value("ids").map(Id::from) {
-                    out.entry(id).or_insert(list.blocks_of("Name").count());
+                    let names = (list.blocks_of("Name"))
+                        .map(|n| strings.localized(n.value("name").unwrap_or_default()))
+                        .collect();
+                    out.entry(id).or_insert(names);
                 }
             }
         }

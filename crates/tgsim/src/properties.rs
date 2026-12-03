@@ -215,6 +215,26 @@ impl World {
 }
 
 impl World {
+    /// Gives each thing of `given`, by map id, its properties for good, as
+    /// a map gives them to what it places.
+    pub(crate) fn give_for_good(&mut self, given: &HashMap<u32, Vec<Id>>) {
+        for (&id, properties) in given {
+            let Some(held) = self.by_id(id).and_then(|t| self.held_by_mut(t)) else {
+                log::warn!("{id} can't hold the properties the map gives it: {properties:?}");
+                continue;
+            };
+            for property in properties {
+                if !held.iter().any(|h| h.property == *property) {
+                    held.push(Held {
+                        property: property.clone(),
+                        until: KEPT,
+                        by: None,
+                    });
+                }
+            }
+        }
+    }
+
     /// The properties `t` holds of its own, for a time or for good; props
     /// hold none.
     pub(crate) fn held_by(&self, t: Thing) -> &[Held] {

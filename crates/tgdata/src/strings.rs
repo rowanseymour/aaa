@@ -22,6 +22,11 @@ impl Strings {
         localized(self, Some(text)).unwrap_or_default()
     }
 
+    /// Puts `text` under `key`, in place of any text there.
+    pub fn insert(&mut self, key: &str, text: String) {
+        self.0.insert(key.to_ascii_lowercase(), text);
+    }
+
     /// The text under `key`, or `or` where there's none.
     pub fn or(&self, key: &str, or: &str) -> String {
         self.get(key).map_or(or, String::as_str).to_string()
