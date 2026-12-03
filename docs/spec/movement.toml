@@ -266,7 +266,7 @@ text = '''**Getting onto its route.** Every point keeps the leader's heading, so
 [[topic.rule]]
 id = "member-move-end"
 tags = ["code"]
-text = '''**At the end.** A member's move ends when it has no route left and has arrived, which is mostly within 0.5 of its destination ([Arriving](#arriving)); if it hasn't, it plans its own way there, as under [Arriving](#arriving). It can also stop short (well ahead of its place when the leader has stopped, below). When its move ends it faces the regiment's facing at once.'''
+text = '''**At the end.** A member's move ends when it has no route left and is within 0.5 of its destination; if it isn't, it plans its own way there, as under [Arriving](#arriving). It can also stop short (well ahead of its place when the leader has stopped, below). When its move ends it faces the regiment's facing at once.'''
 
 [[topic.rule]]
 id = "regiment-arrival-facing"
@@ -542,14 +542,7 @@ title = "Arriving"
 [[topic.rule]]
 id = "arrival-check"
 tags = ["code"]
-text = '''
-When a unit has no route left it stops dead and checks where it is. It is not moved onto the spot.
-- On a move that needs exact arrival (below) it has arrived only within 0.1 of its destination. That holds however close it started: an exact move is never satisfied by 0.5.
-- On any other move it has arrived within 0.5.
-- A move whose destination is already within 0.5 of the unit when the move is given needs exact arrival, whatever kind of move it is. The one exception is a member keeping its place in an organized formation ([Members' routes](#members-routes)), which still arrives within 0.5.
-
-So a lone tank ordered to a spot 0.35 away, or a member sent to its place 0.35 away when its regiment arrives, doesn't count as there already: it drives the last bit (a straight leg, [A destination close by](#a-destination-close-by)) and has arrived only once within 0.1. Sent to a spot 0.6 away, it has arrived anywhere within 0.5 of it, so it may stop 0.45 short. A lone truck sent to unpack 0.3 away needs 0.1 too; if its leg runs out with it still 0.3 off, it hasn't arrived and plans again.
-'''
+text = '''When a unit has no route left it stops dead and checks where it is. It has arrived if it is within 0.5 of its destination, or within 0.1 on a move that needs exact arrival (below), or any move whose destination is already within 0.5 of the unit when the move starts. It is not moved onto the spot.'''
 
 [[topic.rule]]
 id = "exact-arrival-moves"
@@ -558,7 +551,7 @@ text = '''
 These are the moves a unit makes on its own that need exact arrival:
 - going to another thing: a man's approach to the target of his attack (until he's in range, [combat](combat.toml#attack-orders)), a man walking to the thing he repairs, a member that has fallen out of its regiment heading back to it, and a unit in no regiment ordered to move onto a thing it doesn't attack;
 - going to a spot of its own: a truck to the spot it unpacks on ([Unpacking after a move](#unpacking-after-a-move)), and a unit just recruited walking out to its place by the building, or to the free spot it's moved to when that place is taken.
-A regiment's move never does, whether to a spot or onto a thing: the regiment arrives within 0.5, and its members, following its route or keeping their places, within 0.5 as well (unless a move starts within 0.5, above).
+A regiment's move never does, whether to a spot or onto a thing: the regiment arrives within 0.5, and its members, following its route or keeping their places, within 0.5 as well.
 '''
 
 [[topic.rule]]
@@ -659,19 +652,13 @@ text = '''The map is divided into areas, each a block of tiles of one kind: tile
 
 [[topic.rule]]
 id = "how-areas-are-drawn"
-tags = ["code", "data"]
-text = '''
-How the areas are drawn, all in tiles (SVars):
-- The map is covered with rectangles, each of one kind of tile. Squares are tried from `StaticMapStartingSquareSize` (10) a side downwards, each next size three quarters of the last, rounded down (`StaticMapFastSquareReductionMult` 3 over `StaticMapFastSquareReductionDiv` 4: 10, 7, 5, 3, 2, 1), going down each column of the map from the left. Wherever a square of that size lies wholly on uncovered tiles of one kind, it's grown a column to the right and a row downwards at a time, each way until the next column or row would take in a tile of another kind, one already covered, or go off the map.
-- Each grown rectangle is cut into equal pieces, as near as whole tiles allow, none more than W along a side: W = `StaticMapMaxRectangleWidth` (12) × (map width ÷ `StaticMapBaseMapWidth` (64)) to the power `StaticMapMaxRectangleWidthExp` (0.3333), rounded, the map width being the mean of its width and height. So W is 12 on a 64-tile map, 15 on 128 and 19 on 256.
-- A piece of at least `StaticMapMinRegionSize` (9) tiles and at least `StaticMapMinRegionWidth` (3) along each side is an area of its own. A smaller one joins the neighbouring area of its kind it shares the most edge with (on a tie, the smaller area), passing over areas of more than `StaticMapMaxRegionSizeForExpansion` (1000) tiles; with none to join, it's an area of its own.
-- An area's centre is the middle of its tiles.
-'''
+tags = ["code"]
+text = '''The areas are the computer players' regions ([computer players](computer-players.toml#regions)), cut as [how the map is cut](computer-players.toml#rectangle-cutting) describes, with each region's centre. There's one cutting, used by both.'''
 
 [[topic.rule]]
 id = "open-land-areas"
 tags = ["code", "data"]
-text = '''So open land is cut into squares of about W tiles a side, and only a coast, a mountain edge or the map's own edge makes them smaller or out of line.'''
+text = '''So open land is cut into squares of about the largest width W tiles a side ([how the map is cut](computer-players.toml#rectangle-cutting)), and only a coast, a mountain edge or the map's own edge makes them smaller or out of line.'''
 
 [[topic.rule]]
 id = "no-area-chain"

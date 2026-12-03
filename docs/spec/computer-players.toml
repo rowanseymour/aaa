@@ -175,8 +175,8 @@ text = '''Rectangles: the map is covered with rectangles of one kind each, by sq
 
 [[topic.rule]]
 id = "rectangle-cutting"
-tags = []
-text = '''Each grown rectangle is cut into even pieces no wider or taller than the largest width W = `StaticMapMaxRectangleWidth` (12) × (the map's mean side ÷ `StaticMapBaseMapWidth` (64))^`StaticMapMaxRectangleWidthExp` (0.3333), rounded: ceil(width ÷ W) by ceil(height ÷ W) pieces, the k-th of n ending at k × width ÷ n (rounded down). Every piece is a rectangle of its own from then on. A piece of at least `StaticMapMinRegionSize` (9) tiles, with both sides at least `StaticMapMinRegionWidth` (3), becomes a region on its own; a smaller one waits.'''
+tags = ["code", "data"]
+text = '''Each grown rectangle is cut into even pieces no wider or taller than the largest width W = `StaticMapMaxRectangleWidth` (12) × (the map's mean side ÷ `StaticMapBaseMapWidth` (64))^`StaticMapMaxRectangleWidthExp` (0.3333), rounded (12 on a 64-tile map, 15 on 128, 19 on 256): ceil(width ÷ W) by ceil(height ÷ W) pieces, the k-th of n ending at k × width ÷ n (rounded down). The pieces are cut column by column from the left, top to bottom in each, before the next rectangle is grown. Every piece is a rectangle of its own from then on. A piece of at least `StaticMapMinRegionSize` (9) tiles, with both sides at least `StaticMapMinRegionWidth` (3), becomes a region on its own; a smaller one waits.'''
 
 [[topic.rule]]
 id = "islands"
@@ -185,8 +185,13 @@ text = '''Islands: rectangles touching along an edge and of the same kind belong
 
 [[topic.rule]]
 id = "waiting-pieces-join"
-tags = []
-text = '''Waiting pieces then join regions, taking each in turn and going round them again until none is left: a piece joins the touching region of its own kind with which it shares the longest border (the smaller region on a tie), leaving out regions of more than `StaticMapMaxRegionSizeForExpansion` (1000) tiles. With none to join, it becomes a region on its own if it touched a region of its kind that was too big, or if its island has no region yet; otherwise it waits for a later round.'''
+tags = ["code", "data"]
+text = '''Waiting pieces then join regions, the last cut first, going round them again from the last cut until none is left. A piece joins the touching region of its own kind with which it shares the longest border, summed over all of that region's rectangles it touches; then the smaller region (in tiles, as it stands then). Regions of more than `StaticMapMaxRegionSizeForExpansion` (1000) tiles are left out, and pieces still waiting count as no region. With none to join, it becomes a region on its own if it touched a region of its kind that was too big, or if its island has no region yet; otherwise it waits for the next time round.'''
+
+[[topic.rule]]
+id = "join-tie"
+tags = ["code"]
+text = '''On a tie in both border and size, the piece joins whichever of the tied regions it meets last going round its neighbouring rectangles in this order. Sides: bottom, left, top, right. Along each side: first the rectangles cut after the piece, latest cut first; then those cut before it, from the right-hand end back to the left (bottom and top) or from the bottom end up (left and right). A region is met at the first of its rectangles in that order.'''
 
 [[topic.rule]]
 id = "region-centre"
