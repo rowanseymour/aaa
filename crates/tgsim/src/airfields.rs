@@ -6,7 +6,7 @@
 
 use std::f32::consts::FRAC_PI_4;
 
-use tgdata::{AirJob, Id, Shape, Weapon};
+use tgdata::{AirJob, Id, Weapon};
 use tgmap::Tile;
 
 use crate::abilities::Rating;
@@ -14,8 +14,8 @@ use crate::combat::Aimed;
 use crate::delivery::Plunge;
 use crate::targets::User;
 use crate::{
-    Left, Notice, Piece, Refused, Relation, State, TICK, Target, World, ahead, distance, dot,
-    rotated, ticks_in, turn_between, within, within_strictly,
+    Left, Notice, Piece, Refused, Relation, State, TICK, Target, World, ahead, bounding_radius,
+    distance, dot, rotated, ticks_in, turn_between, within, within_strictly,
 };
 
 /// How far short of its target a plane starts its run in, as a share of
@@ -1535,11 +1535,7 @@ impl World {
         };
         let home = sortie.airfield;
         let moved = distance(from, self.base_place(home).0);
-        let reach = match self.fighter(home).map(|f| f.soft) {
-            Some(Shape::Circle { radius }) => radius,
-            Some(Shape::Rect { width, height }) => (width * width + height * height).sqrt() / 2.0,
-            Some(Shape::Point) | None => 0.0,
-        };
+        let reach = self.fighter(home).map_or(0.0, |f| bounding_radius(f.soft));
         let close = within(
             self.units[u].position,
             approach.to,
@@ -1998,7 +1994,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::testing::*;
     use crate::{Command, Pathing};
-    use tgdata::{AirGroup, Aircraft, Airfield, Landing, Runway};
+    use tgdata::{AirGroup, Aircraft, Airfield, Landing, Runway, Shape};
     use tgmap::Domain;
 
     /// The airfield's index in [`World::buildings`].

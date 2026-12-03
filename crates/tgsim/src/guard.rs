@@ -55,12 +55,10 @@ impl World {
             Piece::Building(b) => self.buildings[b].radius(),
         };
         let off = radius + self.organizations[organization].control_range / 2.0;
-        let [x, y] = self.middle(piece);
-        let size = self.pathing.size();
-        [
-            (x + away[0] * off).clamp(0.0, size),
-            (y + away[1] * off).clamp(0.0, size),
-        ]
+        crate::onto_map(
+            crate::ahead(self.middle(piece), away, off),
+            self.pathing.size(),
+        )
     }
 
     /// Where something an organization can engage or guard is.
