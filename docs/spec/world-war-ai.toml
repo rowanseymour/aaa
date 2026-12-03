@@ -1,0 +1,160 @@
+subject = "World War II computer player"
+summary = '''How the computer plays its sides' turns on the [World War II campaign](world-war.toml)'s map: what it values, how it shares its armies among its aims, what it buys, when it attacks and how it moves. Its play in battles is the ordinary [computer player](computer-players.toml).'''
+games = '''AA only. Traced in AA's code and data; nothing here has been watched in the running game.'''
+intro = '''The computer gives the same orders a player can (move, attack, start a battle, buy, upgrade, end turn), and they're checked and carried out the same way. Every random choice draws from the campaign's random numbers. "Friendly" means not an enemy, so allies' territories and armies count on its side; but it only defends, and attacks from, territories its own side owns.'''
+
+[[topic]]
+title = "Its turn"
+
+[[topic.rule]]
+id = "who-and-when"
+tags = ["code"]
+text = '''Every side not held by a player is the computer's. It plays when it is that side's turn and no battle is being played, using the side's `mgai_ids` settings (`MetaGame/mg_ai.tgi`; AA's five, `<nation>_worldmap_mgai`, all take the template's values).'''
+
+[[topic.rule]]
+id = "turn-steps"
+tags = ["code"]
+text = '''
+A computer turn, in order:
+1. weigh the map ([Weighing the map](#weighing-the-map));
+2. share out its armies among its aims ([Aims](#aims));
+3. buy ([Buying](#buying)), then share its armies out again;
+4. perhaps attack ([Attacking](#attacking)), and if a battle was settled share its armies out again;
+5. move ([Moving](#moving));
+6. end the turn, once any pending battle is settled.
+'''
+
+[[topic]]
+title = "Weighing the map"
+
+[[topic.rule]]
+id = "territory-settings"
+tags = ["code", "data"]
+text = '''Each territory has settings from the `[Map]` block for the campaign's map: its own `[Territory]` entry, else `DefaultTerritory`. A side's capital takes `Capital` if the side is the computer's own, `FriendlyCapital` if an ally's, `EnemyCapital` if an enemy's, whoever owns it. The settings: `additional_importance`, `additional_neighbor_proximity_importance_depth` and `_max`, `required_attack_strength_ratio`, `desired_defense_threat_ratio`.'''
+
+[[topic.rule]]
+id = "proximity"
+tags = ["code", "data"]
+text = '''Territories near those with a proximity depth D above 0 gain importance: every territory n links away, from 0 (the territory itself) to D, gains `additional_neighbor_proximity_importance_max` ÷ (n + 1), cut down to a whole number. A territory near several gains from each. With AA's data the computer's own capital gains 16 itself, 8 one link away and 5 two away; an enemy capital 8, 4 and 2; an ally's 4 and 2.'''
+
+[[topic.rule]]
+id = "influence"
+tags = ["code"]
+text = '''Each army spreads its [strength](world-war.toml#strength) s over the territories within `movement` × `max_influence_depth` links (3 for AA): n links away it adds s × m^n to its side's influence there, m being `actor_distance_influence_multiplier` (0.5); other sides' armies add s × m^(n−1), as if they had already moved once (the full s within one link). A territory's threat is the greatest influence there of any one enemy side.'''
+
+[[topic.rule]]
+id = "borders"
+tags = ["code"]
+text = '''A border territory is a friendly one linked to a hostile one. A frontier territory is a hostile one (unowned or an enemy's) linked to one the computer's side owns.'''
+
+[[topic.rule]]
+id = "importance"
+tags = ["code", "data"]
+text = '''
+A territory's importance is the sum of:
+- its `additional_importance`;
+- if friendly, `additional_defense_importance` (0); if hostile and defended, `additional_attack_occupied_importance` (12); if hostile and undefended, `additional_attack_unoccupied_importance` (8);
+- `additional_border_importance` (5) if it is a friendly border territory;
+- if hostile, a bonus for the borders taking it would remove (below);
+- `production_importance_multiplier` (2) × its production;
+- its proximity gains.
+'''
+
+[[topic.rule]]
+id = "border-reduction"
+tags = ["code"]
+text = '''The bonus for removing borders is meant to be (B − B′ + 1) × `additional_border_reduction_importance` (2) when that is positive, B being the computer's border territories now and B′ how many it would have after taking the territory. The game never works B′ out, using whatever was left in memory, so its bonus is unpredictable; with B′ taken as 0 it would be (B + 1) × 2 for every hostile territory.'''
+
+[[topic]]
+title = "Aims"
+
+[[topic.rule]]
+id = "aim-kinds"
+tags = ["code"]
+text = '''The computer has three kinds of aim, always taken in this order: attacking each defended frontier territory, attacking each undefended one, and defending each territory it owns. Within a kind, aims are ranked by their worth with no army given them, highest first, and keep that order.'''
+
+[[topic.rule]]
+id = "defend-worth"
+tags = ["code"]
+text = '''
+Defending territory T with a set of armies is worth, with t its threat and d its `desired_defense_threat_ratio` (0.4; the capital 0.05):
+- 0 if t is 0;
+- otherwise max(0, (r − d) ÷ (1 − d) × importance), r = t ÷ (own + t), own being the armies' strength: in full for an army already in T, nothing for one elsewhere that can't move, and strength × `actor_distance_influence_multiplier`^n for one n links away by the route it would take.
+So an unthreatened territory needs nothing, and a threatened one with no armies is worth its whole importance.
+'''
+
+[[topic.rule]]
+id = "attack-worth"
+tags = ["code"]
+text = '''
+Attacking T with a set of armies is worth f × (its defend worth with them) + (1 − f) × an attack term, f being `attack_defendability_factor` (0.6). The attack term is 0 if T is no longer hostile, its importance with no armies, and otherwise:
+- for a defended T: importance × (1 − a ÷ (a + D)), D its defending strength and a the armies' strength, each × `actor_distance_strength_multiplier` (0.75) per link away;
+- for an undefended T: importance × (n − 1) ÷ (`no_attack_distance` − 1), n being the fewest links any of the armies is from it, if that is under `no_attack_distance` (10); otherwise the whole importance.
+'''
+
+[[topic.rule]]
+id = "assigning-armies"
+tags = ["code", "data"]
+text = '''
+An aim's priority is its worth with the armies given it so far; giving it another army lowers its priority to its worth with that army too, and the drop is the army's gain. Armies are shared out:
+1. each army with no moves left goes to the defend aim it gains most (if any gains at all);
+2. a cut-off is set at `goal_cutoff_ratio` (0.6) × the highest priority of any aim;
+3. over and over, of every remaining army and every aim at or above the cut-off, the pair with the greatest gain is matched, until no gain is left above 0 (on a tie, the first: by kind of aim, then rank, then the army's place in its side's list);
+4. the same again with no cut-off for the armies still left.
+Armies given no aim get no orders.
+'''
+
+[[topic]]
+title = "Buying"
+
+[[topic.rule]]
+id = "what-to-buy"
+tags = ["code", "data"]
+text = '''
+Each turn the computer tries one kind of purchase only, drawn at random: armies with probability a = `purchase_army_probability` (0.6), technologies t = `purchase_tech_probability` (0.25), otherwise upgrades (u = 1 − a − t). First:
+- if its capital is lost, it can't buy armies: a becomes 0 and t becomes t ÷ (t + u);
+- if none of its armies can take another division from its shop, upgrades drop out and a and t are scaled to add up to 1 (half each if both are 0).
+It counts its money down as it orders, so it never orders more than it has.
+'''
+
+[[topic.rule]]
+id = "buying-armies"
+tags = ["code"]
+text = '''Armies (only while its enemies own at least one territory): it draws an army from its shop at random, each equally likely, and buys it if it can afford it; and again, until a draw costs more than it has left.'''
+
+[[topic.rule]]
+id = "buying-technologies"
+tags = ["code"]
+text = '''Technologies: it draws at random from the shop's technologies its side doesn't yet own and buys the one drawn, until a draw costs more than it has left. One bought is still in the draw, so it can be bought again the same turn, paying again for nothing.'''
+
+[[topic.rule]]
+id = "buying-upgrades"
+tags = ["code"]
+text = '''Upgrades: for each army given an aim to attack a territory that is still defended, and standing in it or next to it, it takes the shop's divisions the army lacks in random order and adds each it can still afford, as one upgrade.'''
+
+[[topic]]
+title = "Attacking"
+
+[[topic.rule]]
+id = "choosing-an-attack"
+tags = ["code", "data"]
+text = '''
+The computer attacks at most once a turn, and not at all if its side has already fought a battle this turn. If a battle is already pending anywhere, it starts it and does nothing more. Otherwise it goes through its attacks on defended territories in rank order. For each target T it gathers, from territories linked to T and with moves left:
+- the armies given that aim;
+- armies defending a territory of its own next to T, unless another hostile territory linked to that one holds defending armies that can move;
+- armies given other attacks on defended territories.
+It attacks if their summed strength ÷ (that + T's defending strength) is above T's `required_attack_strength_ratio` (0.6; an enemy capital 0.45, an ally's 0.5, its own 0.25): it orders all of them into T, starts the battle and waits for it to be settled. Otherwise it tries the next.
+'''
+
+[[topic]]
+title = "Moving"
+
+[[topic.rule]]
+id = "moving-towards-aims"
+tags = ["code"]
+text = '''Every army given an aim, with moves left and not already in its territory, is sent one link along the shortest way there: a Move into a friendly territory, an Attack into a hostile one only if it is undefended (undefended territories are taken this way), and no order at all if it is hostile and defended. Its orders all go at once with Quick AI Turns on ([options](world-war.toml#campaign-options)); with it off, one at a time, each waiting for the army to arrive.'''
+
+[[open]]
+q = '''What the border-reduction bonus should be in our game, since AA's own figure is unpredictable: taking B′ as the real count of borders after capture, or as 0.'''
+by = "analysis"
+asked = 2026-12-03

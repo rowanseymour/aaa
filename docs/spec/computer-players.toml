@@ -1359,8 +1359,8 @@ Kohan II's computer player plays by the same rules; the differences are in its d
 
 [[topic.rule]]
 id = "world-war-ii-campaign-map"
-tags = []
-text = '''AA's World War II campaign map has a computer player of its own; that isn't traced.'''
+tags = ["code"]
+text = '''AA's World War II campaign map has a computer player of its own: [World War II computer player](world-war-ai.toml).'''
 
 [[topic]]
 title = "Unused data"
@@ -1381,6 +1381,6 @@ by = "analysis"
 asked = 2026-11-23
 
 [[open]]
-q = '''Kohan II's goals one by one, and the computer player of AA's World War II campaign map.'''
+q = '''Kohan II's goals one by one.'''
 by = "analysis"
 asked = 2026-11-23

@@ -1,0 +1,449 @@
+subject = "World War II campaign"
+summary = '''AA's World War II mode: a campaign played turn by turn on a map of the world, whose battles are fought as ordinary matches. Choosing a campaign, the map and its territories, turns and the date, money, armies and their divisions, moving, buying and upgrading, winning, saving, its options, messages and how the map shows its state. Battles are in [World War II battles](world-war-battles.toml), the computer sides in [World War II computer player](world-war-ai.toml). The scripted campaigns are in [campaigns](campaigns.toml).'''
+games = '''AA only: Kohan II has no campaign map. Traced in AA's code and data; nothing here has been watched in the running game.'''
+
+[[topic]]
+title = "Choosing a campaign"
+
+[[topic.rule]]
+id = "choose-screen"
+tags = ["code", "data"]
+text = '''The single-player menu's "World War II" button opens the choose screen (`MetaGame/UI/choose_dynamic_campaign.tgi`). It has a button for each `DynamicCampaign` in `MetaGame/mg_campaigns.tgi`, in file order, labelled with its `name` (AA's five: USA, Great Britain, Russia, Germany, Japan) and drawn with its `ChooseButtonVE` textures, and at the bottom Launch, Load and Exit. Choosing a campaign shows its `choose_background_texture` and plays its `default_kingdom`'s `nation_selection_screen_background_video`.'''
+
+[[topic.rule]]
+id = "campaign-fixes-nation"
+tags = ["code", "data"]
+text = '''Each campaign fixes the player's side: its `default_kingdom`. Everything else about the campaign (the map, the sides, who owns what) comes from its data; there is no difficulty or other setting to choose.'''
+
+[[topic.rule]]
+id = "general-choice"
+tags = ["code"]
+text = '''Beside the campaigns, a row of general buttons: one for each selectable general of the player's nation (the screen has as many buttons as the nation with the most). Choosing a campaign selects its first general; choosing a general plays that general's video. The general chosen is the player's general in the campaign's battles; every computer side uses its nation's first general.'''
+
+[[topic.rule]]
+id = "launch"
+tags = ["code", "data"]
+text = '''Launch plays the campaign's `cinematic_intro` full screen (`/Video/Metagame/<nation>Intro.bik`), then starts the campaign; a campaign without one starts at once. Load opens the saved-game list on the campaign saves ([Saving](#saving)). Exit leaves the screen.'''
+
+[[topic]]
+title = "The campaign's sides"
+
+[[topic.rule]]
+id = "sides-from-data"
+tags = ["code", "data"]
+text = '''A campaign's sides are its `[Kingdom]` entries, in the order listed. Each gives the side's `name`, nation (`nation_ids`), colour (`color_ids`), capital (`capital_ids`, a territory), the computer player it uses on the map (`mgai_ids`) and in battles (`sai_ids`), its win video (`cinematic_win`), its icon, its starting money (`starting_resources`), its battle money bonuses (`StockpileBonus`, `WaterStockpileBonus`; [battles](world-war-battles.toml#starting-money)), its objective, the territories it starts with and its shop. AA's five campaigns have the same five sides, from shared templates, each listing its own nation first: USA, Japan, Germany, Russia, Great Britain for the USA; Great Britain, Japan, Germany, Russia, USA; Russia, Germany, Japan, Great Britain, USA; Germany, Russia, Japan, Great Britain, USA; Japan, USA, Great Britain, Germany, Russia.'''
+
+[[topic.rule]]
+id = "teams"
+tags = ["code", "data"]
+text = '''Sides in the same `[Team]` are allies, sides in different teams enemies. Every AA campaign has the two teams of the shared template: the Axis (Germany, Japan) and the Allies (USA, Great Britain, Russia).'''
+
+[[topic.rule]]
+id = "player-side"
+tags = ["code"]
+text = '''The `default_kingdom` side is the player's; every other side is played by the computer ([World War II computer player](world-war-ai.toml)).'''
+
+[[topic.rule]]
+id = "starting-territories"
+tags = ["code", "data"]
+text = '''Each side starts owning the territories its `[Territory]` entries name, with the armies each entry's `[Actor]` list names placed there. A territory listed by two sides is an error in the data. Every territory no side lists starts with no owner (AA leaves the Caribbean, East and French West Africa, French North Africa, Argentina, Brazil, Madagascar, Venezuela, Persia, Saudi Arabia, Mexico, Palestine and the Congo unowned). Territory ids are matched ignoring case.'''
+
+[[topic.rule]]
+id = "capital"
+tags = ["code", "data"]
+text = '''A side's capital is the territory `capital_ids` names, whoever comes to own it. AA's capitals are Japan, Germany, Russia, Great Britain and the eastern United States, each starting with its owner's capital piece (`mg_<nation>_capital`) and two defensive armies (the USA's with an infantry army and a defensive army).'''
+
+[[topic]]
+title = "The world map"
+
+[[topic.rule]]
+id = "map-data"
+tags = ["code", "data"]
+text = '''A campaign's map is the `MGMap` its `map_ids` names (`MetaGame/mg_map.tgi`; AA's only one is `worldmap`, 144 by 72): its territories, each with a model (`object_ids`, from `mg_territories.tgi`), a `location` and bounds. The table and props around it (`map_table_ids`, `mg_maptable.tgi`) are decoration.'''
+
+[[topic.rule]]
+id = "territory-types"
+tags = ["code", "data"]
+text = '''
+A territory's `type` is one of:
+- `NORMAL`, a territory that can be owned, entered and fought over. Only these have `production`, a battle map and links.
+- `ALIAS`, a second picture of a normal territory where the map wraps round at its left and right edges (the eastern United States, Brazil, the Caribbean, Venezuela, Samoa). Its one link names the territory it stands for. Choosing it means choosing that territory; an army walking there goes to whichever picture is nearer. A link from a normal territory to an alias is an error in the data.
+- `NEUTRAL` (the seas, Sweden, Switzerland, Turkey, Spain, Mongolia) and `BACKGROUND` (the border): never owned or entered, since nothing links to them and they link to nothing.
+'''
+
+[[topic.rule]]
+id = "links"
+tags = ["code", "data"]
+text = '''Territories are next to each other only through their `[Link]` lists; nothing else (borders in the artwork, water) joins them. Each link also names the attacking slot of the battle map for an attack across it ([battles](world-war-battles.toml#sides-and-slots)).'''
+
+[[topic.rule]]
+id = "army-layout"
+tags = ["code", "data"]
+text = '''Armies in a territory stand at its `[ActorSlot]` points (relative to its `location`; with none listed, at its centre). Further armies are spread around them `actor_spacing_distance` apart (1.5), in a circle. This is only where they're drawn.'''
+
+[[topic]]
+title = "Turns and the date"
+
+[[topic.rule]]
+id = "turn-order"
+tags = ["code", "data"]
+text = '''The sides take turns in the campaign's `[Kingdom]` order, starting with the first (the player, in every AA campaign). Only the side whose turn it is can give orders. Its turn ends when it presses End Turn ("Are you sure?" first, if the game's important-command confirmation is on); play passes to the next side in order, back to the first after the last.'''
+
+[[topic.rule]]
+id = "end-turn-refused"
+tags = ["code"]
+text = '''End Turn does nothing while a battle is pending anywhere on the map ([battles](world-war-battles.toml#pending-battle)): the battle has to be fought, resolved or pulled out of first.'''
+
+[[topic.rule]]
+id = "skipped-sides"
+tags = ["code"]
+text = '''A side whose capital is owned by nobody or by one of its enemies is passed over when its turn comes, unless it still has an army that can move (`movement` above 0). A side that holds its capital, or whose ally does, always plays. No side is ever removed from the campaign.'''
+
+[[topic.rule]]
+id = "turn-change"
+tags = ["code"]
+text = '''
+Whenever play passes from one side to the next, even past a skipped side:
+1. every side's count of battles this turn goes back to 0;
+2. each territory with attackers and no defending strength is captured by them ([battles](world-war-battles.toml#undefended-territory));
+3. every army's moves are restored ([moving](#moves));
+4. if play went past the last side back to the first: the round goes up by 1, every side (skipped ones too) is paid its income, and scripted events roll for the new round ([Scripted events](#scripted-events));
+5. scripted events due on the new side's turn happen.
+'''
+
+[[topic.rule]]
+id = "date"
+tags = ["code", "data"]
+text = '''A round is a month. The campaign starts in round 1 at `initial_month` of `initial_year` (1 to 12; AA: December 1941), and round r shows the month r − 1 after it, as `metagame_round_display_format` ("%b %y": "Dec 41", then "Jan 42"). The date has no other effect.'''
+
+[[topic.rule.example]]
+given = { initial_month = 12, initial_year = 1941, round = 14 }
+then = { shown = "Jan 43" }
+
+[[topic]]
+title = "Money"
+
+[[topic.rule]]
+id = "starting-money"
+tags = ["code", "data"]
+text = '''A side's money is a whole number, starting at its `starting_resources` (50 for every AA side). Money is the only resource on the map.'''
+
+[[topic.rule]]
+id = "income"
+tags = ["code", "data"]
+text = '''Once a round, at the start of every round after the first, every side is paid the sum of the `production` of the territories it owns. Production is a whole number per normal territory (the template's default 5; AA's run from 1 to 12, Japan 12).'''
+
+[[topic]]
+title = "Armies"
+
+[[topic.rule]]
+id = "army"
+tags = ["code", "data"]
+text = '''An army is a piece on the map (a thing of category `METAGAME_ACTOR`, `MetaGame/mg_army.tgi`), owned by a side and standing in one territory. What it is made of is a set of divisions: it starts with its template's `[Division]` list (each named once) and gains more by [upgrading](#upgrading). Nothing merges or splits armies, and there's no limit on how many stand in a territory.'''
+
+[[topic.rule]]
+id = "army-fields"
+tags = ["code", "data"]
+text = '''
+An army's `[MetaGameComponent]` (`Templates/Components/template_metagame.tgi`) holds:
+- `movement`: links it can cross in a turn (1 for every army that moves; 0 for capitals, defensive armies and garrisons, which never move);
+- `damage`: its own part of its [strength](#strength);
+- `division_matching_preference`: which army type a set of divisions looks like (below);
+- `capturable`: true for capitals, which change hands with their territory instead of being destroyed or retreating ([battles](world-war-battles.toml#attacker-wins));
+- `upgradable`: false for capitals and defensive armies, which take no divisions;
+- `tooltip`: the text on the purchase page;
+- `[Division]`: the divisions it starts with;
+- `rts_actor_ids` and `rts_water_actor_ids`: a unit the army brings to its battles on land or water (no AA army names one);
+- `StockpileBonus` and `WaterStockpileBonus`: money its side gets in a battle on land or on water ([battles](world-war-battles.toml#starting-money)).
+The rest of an army's definition (body, economy, movement on screen) is placeholder values the engine needs; only its look and these fields matter.
+'''
+
+[[topic.rule]]
+id = "army-stock-values"
+tags = ["data"]
+text = '''
+AA's army types, the same for every nation (`damage`; `StockpileBonus` / `WaterStockpileBonus` money; divisions):
+- capital: 0; 25 / 50 (inherited); none.
+- infantry: 0.05; 50 / 100; infantry.
+- infantry with air support: 0.18; 160 / 320; infantry, air.
+- mobile: 0.13; 120 / 240; infantry, mobile.
+- mobile with air support: 0.23; 220 / 440; infantry, mobile, air.
+- armour: 0.19; 190 / 380; infantry, mobile, armour.
+- armour with air support: 0.28; 280 / 560; infantry, mobile, armour, air.
+- defensive: 0.25; 250 / 500; all four; doesn't move.
+Two special USA garrisons, `mg_usa_phillipine_garrison` (0.05; 25 / 50; infantry) and `mg_usa_china` (0.15; 150 / 300; infantry, air), don't move; no AA campaign places them.
+'''
+
+[[topic.rule]]
+id = "divisions"
+tags = ["code", "data"]
+text = '''A division (`MGDivision`, `MetaGame/mg_division.tgi`) is infantry, mobile, armour or air, one of each per nation. It has a `name`, icon and tooltips, a `damage` (0 for all of AA's), the units it brings to battle (`rts_actor_ids`, `rts_water_actor_ids`), the technologies it gives its side in battle (`[Technology]`) and the divisions an army needs before taking it (`[DivisionPreReq]`: mobile needs infantry, armour needs infantry and mobile). What these do in battle is in [battles](world-war-battles.toml#forces).'''
+
+[[topic.rule]]
+id = "strength"
+tags = ["code", "data"]
+text = '''An army's strength is its `damage` plus the `damage` of each of its divisions; with AA's divisions all 0 it is just the army type's `damage`. A territory's defending strength is the summed strength of the armies in it whose side its owner doesn't count as an enemy (its own, its allies'); an unowned territory's is 0. Strength decides battles resolved without playing them and what the computer sides do.'''
+
+[[topic.rule]]
+id = "army-type"
+tags = ["code", "data"]
+text = '''After an upgrade the army takes the look and type of the army in its side's shop with the lowest `division_matching_preference` whose `[Division]` list it has all of, if that is lower than its own: an infantry army (100) given air becomes an infantry-with-air army (90), then given mobile a mobile-with-air army (70). It keeps its place, its moves used and whether it has fought. Capitals, defensive armies and garrisons are in no shop and keep their type.'''
+
+[[topic]]
+title = "Moving and attacking"
+
+[[topic.rule]]
+id = "orders"
+tags = ["code", "data"]
+text = '''The side whose turn it is orders one selected army at a time: Move into a friendly territory (its own or an ally's), Attack into any other (an enemy's or an unowned one). Clicking a territory with an army selected gives whichever applies. Each order names the army and its destination.'''
+
+[[topic.rule]]
+id = "moves"
+tags = ["code"]
+text = '''An army can cross `movement` links a turn. Its moves left are 0 if it stands in a territory hostile to its side (unowned or an enemy's) or has fought a battle this turn; otherwise `movement` minus the links it has crossed this turn. Going back into a territory it already passed through this turn gives back the moves spent since. Every army's moves are restored whenever play passes to the next side.'''
+
+[[topic.rule]]
+id = "routes"
+tags = ["code"]
+text = '''An army goes by the shortest chain of links, every territory on the way being its own side's or an ally's; the destination may be any. If no chain fits its moves left, the game tries again as if the army hadn't moved this turn: from where it started the turn, with its whole `movement`. So an army that has moved into a hostile territory can still be pulled back, or sent elsewhere it could have reached. An army that can't reach the territory is refused ("%s cannot move to %s").'''
+
+[[topic.rule]]
+id = "order-refusals"
+tags = ["code", "data"]
+text = '''
+An order is refused, with its message ([Messages](#messages)), when:
+- the army isn't the side's own ("%s does not belong to %s");
+- it can't move (`movement` 0: "%s cannot be moved");
+- it can't reach the territory (above);
+- a Move names a hostile territory ("%s is not a friendly territory"), or an Attack a friendly one ("%s is not an enemy territory");
+- the army has fought this turn (refused without a message);
+- the battle rules below forbid it.
+'''
+
+[[topic.rule]]
+id = "attack-arrival"
+tags = ["code"]
+text = '''Nothing is fought when an army arrives. If the territory has no defending strength (unowned, or held only by armies of strength 0 such as a lone capital), its attackers take it when play passes to the next side ([battles](world-war-battles.toml#undefended-territory)); a side can take any number of territories this way in a turn. If it has defending strength, it becomes the [pending battle](world-war-battles.toml#pending-battle).'''
+
+[[topic.rule]]
+id = "one-battle-per-turn"
+tags = ["code"]
+text = '''A side can fight one battle against defenders per turn. Once it has, attacking a defended territory is refused ("No more attacks available this turn"), and so is starting a battle ("No more attacks available this turn. You must pull out of %s."). Only one battle can be pending on the whole map: attacking a second defended territory meanwhile is refused ("An army has already moved into a different enemy territory"), except with the pending battle's only attacker, which is simply redirected. Any number of armies, from any territories, may join the pending battle.'''
+
+[[topic]]
+title = "Buying"
+
+[[topic.rule]]
+id = "shop"
+tags = ["code", "data"]
+text = '''Each side has a `[Shop]` (`mg_campaigns.tgi`, one per nation) listing what it can buy and the cost: armies (`[Actor]`), divisions for upgrades (`[Division]`) and technologies (`[Technology]`). Costs are paid from the side's money at once, and nothing costing more than the side has can be bought ("Insufficient resources for purchase"). With Purchase Confirmation on ([Options](#campaign-options)), each purchase asks first ("Purchase %s?").'''
+
+[[topic.rule]]
+id = "shop-stock-values"
+tags = ["data"]
+text = '''AA's shops sell the six army types that move (no capitals or defensive armies) and the four divisions, at each nation's prices. The USA's: infantry army 25, with air 100; mobile 40, with air 125; armour 75, with air 150; divisions infantry 25, mobile 40, armour 50, air 100. Each shop also sells 19 to 22 of its nation's technologies, from 25 to 100.'''
+
+[[topic.rule]]
+id = "buying-an-army"
+tags = ["code"]
+text = '''A bought army appears in the side's capital, and can move in the same turn. Armies can't be bought while the capital is unowned or an enemy's ("Capital required to purchase armies"). The new army belongs to whoever owns the capital.'''
+
+[[topic.rule]]
+id = "buying-a-technology"
+tags = ["code"]
+text = '''A bought technology is kept by the side for the rest of the campaign: it is given to the side in each of its battles and counts towards its [quick-battle odds](world-war-battles.toml#quick-odds). Buying one the side already has charges the cost and changes nothing.'''
+
+[[topic.rule]]
+id = "upgrading"
+tags = ["code", "data"]
+text = '''An army of the side's own whose type is `upgradable` can be given divisions from the shop, wherever it stands and whether or not it has moved: each division it doesn't have whose prerequisites it has, at the shop's division cost. Upgrade All gives it every division it can take, counting those it gains on the way as prerequisites, all at once: if the total costs more than the side has, nothing is bought. Each division is had once, so an army holds at most the shop's four. The army's type then follows its divisions ([Armies](#army-type)).'''
+
+[[topic]]
+title = "Scripted events"
+intro = '''A campaign can list `[Event]`s, things that happen on a given round and turn. Every event in AA's data is commented out, so no AA campaign has any.'''
+
+[[topic.rule]]
+id = "event-timing"
+tags = ["code", "data"]
+text = '''At the start of each round every event rolls: one with `round` set happens if this is that round (`round_probability` is then ignored; an event set to round 1 never happens); one with `round` −1 happens with probability `round_probability`. An event that is to happen does so at the start of the turn of its `kingdom_turn_ids` side, or of a side drawn at random.'''
+
+[[topic.rule]]
+id = "event-effects"
+tags = ["code", "data"]
+text = '''An event's `[Effect]`s each do one thing, as `mg_campaigns.tgi`'s templates describe: `ADD_TECH` and `REMOVE_TECH` give or take a technology (named, or at random), `ADD_ACTOR` places an army (named or random, in a named or random territory), `REMOVE_ACTOR` removes one of the side's armies at random, `CHANGE_TERRITORY` hands a territory over. Each effect posts its `message` if it isn't empty; then, if any effect happened, the event's own `message`, with the name of the side whose turn it is.'''
+
+[[topic]]
+title = "Winning and losing"
+
+[[topic.rule]]
+id = "capital-lost"
+tags = ["code"]
+text = '''A side has lost its capital while the capital is owned by nobody or by one of that side's enemies, whoever took it.'''
+
+[[topic.rule]]
+id = "victory"
+tags = ["code", "data"]
+text = '''A side wins when at least its objective's `capital_captures` (2 for every AA side) of its enemies have lost their capitals. So the Axis win once two of the USA, Great Britain and Russia have; and once Germany and Japan both have, all three Allies win together. The test is made after every battle and every territory taken, and at every change of turn.'''
+
+[[topic.rule]]
+id = "campaign-end"
+tags = ["code"]
+text = '''When a side wins, the campaign is over: the winning sides are given a win and the others' outcomes follow as in a match ([outcome](outcome.toml)), and the won or lost dialog shows. On Finished, a player who won sees their side's `cinematic_win` (`/Video/Metagame/<nation>Victory.bik`), and the game leaves the campaign. Losing all one's territories doesn't end it: the computer sides play on (a side without its capital is [passed over](#skipped-sides)) until some side wins.'''
+
+[[topic.rule]]
+id = "liberation"
+tags = ["code", "data"]
+text = '''A territory listed in a side's starting territories with `liberates_to` naming a side (in AA: each capital, to its owner; and the USA's western United States, Hawaii and Alaska and Germany's German coast) is liberated when taken: if the side that takes it is that side or one of its allies, that side becomes its owner. Where several entries list the territory, the first in the campaign's order counts.'''
+
+[[topic]]
+title = "Saving"
+
+[[topic.rule]]
+id = "saving-by-hand"
+tags = ["code"]
+text = '''The campaign is saved only by hand, from the map's menu (Save), to `DynamicCampaignSave/` as an `.RSG` file (the folder is `PathDynamicCampaignSavedGames` in `AVars.tgi`). The save holds the map and the whole campaign: which campaign, whose turn, the round, every side's money and technologies and battle count, every territory's owner and armies (with their divisions and moves), scripted events, any pending battle, whether the campaign is over, the Quick AI Turns setting and the player's general. Loading one, from the choose screen or the map's menu, carries on from there.'''
+
+[[topic.rule]]
+id = "kept-through-battles"
+tags = ["code"]
+text = '''The campaign stays in memory while a battle is played, and when the match is left the map is rebuilt from it as it was; nothing is written to disk.'''
+
+[[topic]]
+title = "Options"
+
+[[topic.rule]]
+id = "campaign-options"
+tags = ["code", "data"]
+text = '''
+The options dialog has a World War II page (`metagame_options_page.tgi`), kept with the player's settings:
+- Movement Tinting (off): tints where the selected army can go ([The map's display](#reach-tint)).
+- Territory Names (off): names over the territories.
+- Movement Arrows (on): arrows from the selected army ([The map's display](#arrows)).
+- Help Tips (on): the [help popups](#help-popups).
+- Quick AI Turns (on): the computer sides' moves are all made at once; off, one at a time, the view following a lone moving army.
+- Quick Resolve AI Battles (off): battles the player isn't in are resolved without being shown ([battles](world-war-battles.toml#starting-battle)).
+- Purchase Confirmation (on): ask before each purchase.
+- Messages: which kinds of line the log shows: Generic (on), Battle (on), Purchasing (on), Movement (off).
+'''
+
+[[topic]]
+title = "Messages"
+
+[[topic.rule]]
+id = "message-kinds"
+tags = ["code", "data"]
+text = '''The campaign's lines use the message kinds `METAGAME_EVENT`, `METAGAME_BATTLE`, `METAGAME_PURCHASE`, `METAGAME_MOVEMENT` and `METAGAME_ERROR` (`Game/message_types.tgi`), each with its icon and none with a colour or sound. `METAGAME_WARNING` exists but nothing posts it. Each kind falls under one of the Messages options; a line of a kind switched off is dropped when posted, so it never reaches the History either.'''
+
+[[topic.rule]]
+id = "message-lines"
+tags = ["code", "data"]
+text = '''
+Every side's doings are posted for everyone to see, computer sides' included. Sides are named as in a match (nation glyph, then name). The lines:
+- a side ends its turn: `EVENT`, "%s ends turn";
+- buys a technology or an army: `PURCHASE`, `metagame_purchased_technology` / `_army` ("%s purchased %s", the technology or the army type);
+- gives an army a division: `PURCHASE`, "%s upgraded army with %s", once per division;
+- orders an army to a friendly territory: `MOVEMENT`, "%s moves into %s"; to an undefended hostile one, "%s moves into undefended %s"; to a defended one, "%s moves into %s in preparation for battle" (no line for an order to the army's own territory, nor for retreats);
+- a battle is settled, before the territory changes hands: `BATTLE`, the attacker and the territory: "%s captured %s" or "%s attack in %s failed" (`metagame_territory_captured_neutral` / `_defended_neutral` for a territory that had no owner, `_enemy` otherwise), or "%s captures the capital of %s" (naming the defending side) or `metagame_capital_defended_enemy` for the owner's capital;
+- scripted events: `EVENT`, their messages ([Scripted events](#event-effects)).
+'''
+
+[[topic.rule]]
+id = "error-lines"
+tags = ["code", "data"]
+text = '''A refused order of the player's own posts a `METAGAME_ERROR` line that only they see, with the text the [refusal](#order-refusals) names (`metagame_error_*`). Refusals for orders out of turn, by an army that has fought, or to end the turn with a battle pending post nothing.'''
+
+[[topic.rule]]
+id = "territory-game-events"
+tags = ["code", "data"]
+text = '''Each settled battle also raises the game events `territory_positive` and `territory_negative` (`Game/game_events.tgi`) at the territory: positive for the winner, negative for the loser (only for the defender if the territory had an owner). They act only for the player's own side, playing `territory_captured` for a win, attacking or defending, and `territory_lost` for a loss, and post no line.'''
+
+[[topic.rule]]
+id = "message-log"
+tags = ["code", "data"]
+text = '''Lines appear in a fading log on the map (`metagame_message_log.tgi`), `MetaGameUIMessageLogMaximumLines` long (10), fading as the match's log does. The History button opens the last 50 lines in a log that doesn't fade (`metagame_history.tgi`).'''
+
+[[topic]]
+title = "The map's display"
+
+[[topic.rule]]
+id = "ownership-colour"
+tags = ["code", "data"]
+text = '''Ownership shows on the minimap: `minimap_texture` (`MetaGame/WorldMap/Minimap.tga`) with each owned territory blended with its owner's colour by `minimap_blend_amount` (0.4). A pixel belongs to the territory whose `minimap_alpha` its alpha matches; unowned territories keep the plain texture.'''
+
+[[topic.rule]]
+id = "top-bar"
+tags = ["code", "data"]
+text = '''Along the top: the [date](#date); the name of the side whose turn it is, green if it's the player's, red an enemy's, blue an ally's; the money of that side, with "(+N)", N its income; and, when it isn't the player's turn, "%s is playing their turn".'''
+
+[[topic.rule]]
+id = "object-display"
+tags = ["code"]
+text = '''Selecting a territory shows its name, its owner (coloured green for the player, red for an enemy, blue for an ally; grey "Neutral" for an unowned `NEUTRAL` territory, "Independent" for other unowned ones) and its production. Selecting an army shows its name, owner, moves left and divisions.'''
+
+[[topic.rule]]
+id = "selection-look"
+tags = ["data"]
+text = '''A territory under the pointer brightens (`territory_focus_vfx`); a selected one shows `territory_select_vfx` (`mg_territories.tgi`, `mg_vfx.tgi`).'''
+
+[[topic.rule]]
+id = "reach-tint"
+tags = ["code", "data"]
+text = '''With Movement Tinting on, selecting an army of the side whose turn it is tints every territory it can reach: the campaign's `territory_friendly_vfx` (green) where friendly to that side, `territory_enemy_vfx` (red) elsewhere. Nothing is tinted otherwise; the tints aren't ownership.'''
+
+[[topic.rule]]
+id = "arrows"
+tags = ["code", "data"]
+text = '''With Movement Arrows on, selecting one of the player's own armies on their turn draws an arrow to each territory it can reach: `territory_friendly_arrow_vfx` (green) to friendly ones, `territory_enemy_arrow_vfx` (red) to the rest. An army that has moved this turn also gets one back to where it started, and arrows from there to the others it could have reached. A wrapping territory gets its arrow to the nearer picture.'''
+
+[[topic]]
+title = "Help popups"
+
+[[topic.rule]]
+id = "help-popup-kinds"
+tags = ["code", "data"]
+text = '''
+The help popups (`MetaGame/mg_help_popup.tgi`) each have a `type`, saying when they show:
+- `welcome`: when the map opens, new or loaded;
+- `your_turn` / `other_turn`: when the turn passes to the player's side or another;
+- `select_army`: on selecting an army (popups with an `[ActorData]` list are for those armies alone, so capitals and defensive armies get their own instead of the general one);
+- `select_territory`: on selecting a territory;
+- `start_battle_available`: while a battle is pending on the player's turn;
+- `start_battle_selected` / `watch_battle_selected`: when the battle dialog opens for a battle the player is or isn't in;
+- `territory_attack_success` / `_failure`, `territory_defend_success` / `_failure`: after a battle the player attacked or defended in;
+- `purchase`: never shown.
+'''
+
+[[topic.rule]]
+id = "help-popup-showing"
+tags = ["code"]
+text = '''Popups wait their turn and show one at a time, each once per side: one the player's side has seen, or any while Help Tips is off, is passed over. A popup pauses the map while it shows. Its "Show Popup Help" box turns Help Tips off when it is closed unticked.'''
+
+[[open]]
+q = '''Whether a side's list of help popups already seen is kept in a save.'''
+by = "analysis"
+asked = 2026-12-03
+
+[[open]]
+q = '''Whether a campaign can be saved during one of its battles (a campaign-battle save kind exists), and if so what loading one does.'''
+by = "analysis"
+asked = 2026-12-03
+
+[[open]]
+q = '''Where the game goes when a finished campaign is left (taken to be the main menu), and whether a player whose ally won, rather than their own side, counts as having won (and so sees the win video).'''
+by = "analysis"
+asked = 2026-12-03
+
+[[open]]
+q = '''Whether the technology purchase page lists technologies the side already owns.'''
+by = "analysis"
+asked = 2026-12-03
+
+[[open]]
+q = '''Whose money the top bar shows during a computer side's turn: the code reads the side whose turn it is.'''
+by = "analysis"
+asked = 2026-12-03
+
+[[open]]
+q = '''Whether a territory's model shows its owner's colour on the map itself, beyond the minimap.'''
+by = "analysis"
+asked = 2026-12-03
