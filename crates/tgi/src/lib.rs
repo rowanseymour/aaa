@@ -31,11 +31,13 @@
 pub mod de;
 mod decode;
 mod inherit;
+mod kind;
 
 #[cfg(feature = "serde")]
 pub use de::{Count, Coverage, Error, TEMPLATE_FIELD, from_block};
 pub use decode::decode;
 pub use inherit::Templates;
+pub use kind::ValueKind;
 
 /// A block: a header with the fields and blocks it contains. The document root
 /// is a block with an empty header.

@@ -16,7 +16,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::{Block, Item};
+use crate::{Block, Field, Item, ValueKind};
 
 type ByName<'a> = HashMap<String, &'a Block>;
 
@@ -28,6 +28,8 @@ struct Merging {
     active: Vec<(String, String)>,
     /// Why the game refuses the block, once that's found.
     refused: Option<String>,
+    /// Why the game rejects the block's whole file, once that's found.
+    rejected: Option<String>,
 }
 
 /// The `[Template]` blocks of a set of files, by name.
@@ -148,6 +150,25 @@ impl<'a> Templates<'a> {
         merging.refused.map_or(Ok(out), Err)
     }
 
+    /// Why the game rejects the whole file holding `block`: a value it
+    /// gives a field its template holds that can't be the kind of value
+    /// the template's is, here or in any section nested in it.
+    pub fn rejection(&self, block: &Block) -> Option<String> {
+        let mut merging = Merging::default();
+        self.reject_in(block, &mut merging);
+        merging.rejected
+    }
+
+    fn reject_in(&self, block: &Block, merging: &mut Merging) {
+        let resolved = self.resolve_in(block, merging);
+        for b in resolved.blocks() {
+            if merging.rejected.is_some() {
+                return;
+            }
+            self.reject_in(b, merging);
+        }
+    }
+
     fn resolve_in(&self, block: &Block, merging: &mut Merging) -> Block {
         let mut chain = vec![block];
         while let Some(p) = self.parent(chain[chain.len() - 1]) {
@@ -232,6 +253,13 @@ impl<'a> Templates<'a> {
                     e.line = b.line;
                     self.merge(&mut e.items, &b.items, shared, merging);
                 }
+                (Some(Item::Field(e)), Item::Field(f)) => match taken_over(e, f) {
+                    Ok(f) => *e = f,
+                    Err(why) => {
+                        merging.rejected.get_or_insert(why);
+                        *e = f.clone();
+                    }
+                },
                 (Some(e), _) => *e = item.clone(),
                 (None, _) => into.push(item.clone()),
             }
@@ -271,6 +299,55 @@ impl<'a> Templates<'a> {
                 .contains(&b.kind().unwrap_or("").to_ascii_lowercase()),
             Item::Field(_) => false,
         }
+    }
+}
+
+/// `child` as it takes the place of `inherited`, by the kinds of the two
+/// values, or why the game rejects the file for it.
+fn taken_over(inherited: &Field, child: &Field) -> Result<Field, String> {
+    use ValueKind::*;
+    let (Some(was), Some(is)) = (inherited.kind(), child.kind()) else {
+        return Ok(child.clone());
+    };
+    let refused = |why: &str| {
+        Err(format!(
+            "{} at line {} {why}, where its template's value is {}",
+            child.key,
+            child.line,
+            describe(was)
+        ))
+    };
+    let typed = child.ty.as_deref().and_then(ValueKind::of_type);
+    if typed.is_some_and(|t| t != was) {
+        return refused(&format!(
+            "names the type {}",
+            child.ty.as_deref().unwrap_or("")
+        ));
+    }
+    let value = child.value.as_deref().unwrap_or("").trim();
+    let as_text = |mut f: Field| {
+        f.quoted = true;
+        Ok(f)
+    };
+    match (was, is) {
+        (Fraction | Fixed, Text) => refused("is text"),
+        (Bool, Text) => refused("is text"),
+        (Bool, Whole) if value != "1" && value != "0" => refused("is a whole number but 1 or 0"),
+        (Quoted, Text) if !value.eq_ignore_ascii_case("null") => refused("is unquoted text"),
+        (Quoted, Whole) | (Text, Whole | Fraction) => as_text(child.clone()),
+        _ => Ok(child.clone()),
+    }
+}
+
+fn describe(kind: ValueKind) -> &'static str {
+    match kind {
+        ValueKind::Whole => "a whole number",
+        ValueKind::Fraction => "a number with a fraction",
+        ValueKind::Fixed => "a fixed-point number",
+        ValueKind::Bool => "true/false",
+        ValueKind::List => "a list",
+        ValueKind::Quoted => "quoted text",
+        ValueKind::Text => "text",
     }
 }
 

@@ -322,18 +322,30 @@ impl Scoped<'_> {
 /// read, though that one keeps its id and stays: the files that do, by
 /// lower-case path, each as far as it's read. Templates aren't
 /// definitions, so a file keeps all of its own while it keeps any
-/// definitions. A block refused
-/// before its id is read claims none: a thing of no category the data
-/// defines, or a kind told apart by `name` without one.
+/// definitions. A block refused before its id is read claims none: a
+/// thing of no category the data defines, or a kind told apart by `name`
+/// without one. A file a template's values [reject](rejected) is read as
+/// empty.
 fn cut_short<P: Borrow<tgi::Parsed>>(files: &[(String, P)]) -> HashMap<String, Arc<tgi::Parsed>> {
-    let scopes = scoped(files);
+    let rejected = rejected(files);
+    let empty = Arc::new(tgi::parse(""));
+    let mut out = HashMap::new();
+    let files: Vec<(String, &tgi::Parsed)> = (files.iter().zip(&rejected))
+        .map(|((name, parsed), &rejected)| match rejected {
+            true => {
+                out.insert(name.to_ascii_lowercase(), empty.clone());
+                (name.clone(), &*empty)
+            }
+            false => (name.clone(), parsed.borrow()),
+        })
+        .collect();
+    let scopes = scoped(&files);
     let categories: HashSet<Id> = (scopes.iter())
         .flat_map(|s| s.root.blocks_of("ThingCategory"))
         .filter_map(|b| b.value("ids").map(Id::from))
         .collect();
     // Whether each id's definition so far has an empty `name`.
     let mut defined: HashMap<(String, Id), bool> = HashMap::new();
-    let mut out = HashMap::new();
     for scope in &scopes {
         for (i, item) in scope.root.items.iter().enumerate() {
             let tgi::Item::Block(block) = item else {
@@ -392,6 +404,34 @@ fn cut_short<P: Borrow<tgi::Parsed>>(files: &[(String, P)]) -> HashMap<String, A
         }
     }
     out
+}
+
+/// Which of `files`, in the order they load, the game rejects whole for a
+/// value a block gives a field its template holds. A rejected file's
+/// templates serve no later file, so each is found with those of the files
+/// before it that aren't.
+fn rejected<P: Borrow<tgi::Parsed>>(files: &[(String, P)]) -> Vec<bool> {
+    let empty = tgi::Block::default();
+    let mut rejected = vec![false; files.len()];
+    let mut from = 0;
+    loop {
+        let roots = (files.iter().zip(&rejected))
+            .map(|((_, p), &r)| if r { &empty } else { &p.borrow().root });
+        let scopes = tgi::Templates::scoped(roots);
+        let found = (files.iter().zip(scopes).enumerate().skip(from)).find_map(
+            |(i, ((name, parsed), templates))| {
+                let templates = templates?;
+                let why = (parsed.borrow().root.blocks()).find_map(|b| templates.rejection(b))?;
+                log::warn!("{name}: {why}, so the file is left out");
+                Some(i)
+            },
+        );
+        let Some(i) = found else {
+            return rejected;
+        };
+        rejected[i] = true;
+        from = i + 1;
+    }
 }
 
 /// A file's `root` read as far as its item `at`, the templates after it
@@ -2628,6 +2668,9 @@ mod tests {
             "noise_min = 0.5 }",
             "land = true }",
             "terrain_color = 0.4, 0.6, dark",
+            "noise_min = 1e5",
+            // Quoted text is never a number.
+            "base_priority = \"200\"",
         ] {
             let text = format!("[Terrain]\nids = grass\n{field}\n[Terrain]\nids = sand\n");
             warnings(|| {
@@ -2648,6 +2691,102 @@ mod tests {
              [Terrain template=base]\nids = sand\nbase_priority = high\n[Terrain]\nids = mud\n",
         )]);
         assert_eq!(read, [vec!["Template ", "Terrain grass", "Terrain sand"]]);
+    }
+
+    /// The ids each of a file `a.tgi` holding `template`, then a terrain
+    /// `grass` using it with `field`, then a file `b.tgi` defining `grass`
+    /// and `sand`, is read as far as.
+    fn over_template(template: &str, field: &str) -> Vec<Vec<String>> {
+        let a =
+            format!("[Template base]\n{template}\n[Terrain template=base]\nids = grass\n{field}\n");
+        let b = "[Terrain template=base]\nids = grass\n[Terrain]\nids = sand\n";
+        read_ids(&[("a.tgi", &a), ("b.tgi", b)])
+    }
+
+    #[test]
+    fn text_where_a_template_has_a_fraction_or_true_false_rejects_the_file() {
+        let rejected = [
+            ("noise_min = 0.5", "noise_min = abc"),
+            ("noise_min = 2k", "noise_min = 200 }"),
+            ("land = true", "land = abc"),
+            ("land = true", "land = 2"),
+            ("name = \"Grass\"", "name = Meadow"),
+            // A line naming another type than the template value's.
+            ("base_priority = 1", "float base_priority = 2"),
+        ];
+        for (template, field) in rejected {
+            // Its templates go with it, so `b.tgi`'s grass uses none and
+            // is the first.
+            assert_eq!(
+                over_template(template, field),
+                [vec![], vec!["Terrain grass", "Terrain sand"]],
+                "{template} then {field}"
+            );
+        }
+    }
+
+    #[test]
+    fn values_a_template_takes_leave_the_file_whole() {
+        let taken = [
+            ("noise_min = 0.5", "noise_min = 7"),
+            ("land = true", "land = 0"),
+            ("name = \"Grass\"", "name = NULL"),
+            ("noise_min = 0.5", "noise_min = true"),
+            ("base_priority = 1", "int base_priority = 2"),
+        ];
+        for (template, field) in taken {
+            assert_eq!(
+                over_template(template, field),
+                [vec!["Template ", "Terrain grass"], vec![]],
+                "{template} then {field}"
+            );
+        }
+    }
+
+    #[test]
+    fn text_where_a_template_has_a_whole_number_refuses_only_the_block() {
+        let read = over_template("base_priority = 1", "base_priority = abc");
+        assert_eq!(read, [vec!["Template ", "Terrain grass"], vec![]]);
+    }
+
+    #[test]
+    fn a_number_where_a_template_has_text_is_text() {
+        // So reading it as a number refuses the block, ending its file.
+        let read = read_ids(&[(
+            "a.tgi",
+            "[Template base]\nbase_priority = high\n[Terrain template=base]\nids = grass\n\
+             base_priority = 2\n[Terrain]\nids = sand\n",
+        )]);
+        assert_eq!(read, [vec!["Template ", "Terrain grass"]]);
+    }
+
+    #[test]
+    fn a_rejecting_value_counts_from_any_template_up_the_chain_and_nested() {
+        let read = read_ids(&[
+            (
+                "templates.tgi",
+                "[Template a]\n{\n\tnoise_min = 0.5\n\t[Variation]\n\t{\n\t\tweight = 0.5\n\t}\n}\n\
+                 [Template b template=a]\n{\n}\n",
+            ),
+            (
+                "a.tgi",
+                "[Terrain template=b]\n{\n\tids = grass\n\tnoise_min = abc\n}\n",
+            ),
+            (
+                "b.tgi",
+                "[Terrain template=b]\n{\n\tids = sand\n\t[Variation]\n\t{\n\t\tweight = heavy\n\t}\n}\n",
+            ),
+            ("c.tgi", "[Terrain]\nids = grass\n[Terrain]\nids = sand\n"),
+        ]);
+        assert_eq!(
+            read,
+            [
+                vec!["Template ", "Template "],
+                vec![],
+                vec![],
+                vec!["Terrain grass", "Terrain sand"]
+            ]
+        );
     }
 
     #[test]
