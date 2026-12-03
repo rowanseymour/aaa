@@ -14,16 +14,22 @@ use crate::defs;
 /// Counts what reading a block as one type reads of it.
 type Counter = fn(&mut tgi::Coverage, &tgi::Block, Option<&tgi::Templates>);
 
+/// Reads a block as one type for whether it reads, throwing away what it
+/// read.
+type Checker = fn(&tgi::Block, Option<&tgi::Templates>) -> Result<(), tgi::Error>;
+
 /// A type a block kind is read as.
 struct Read {
     ty: TypeId,
     count: Counter,
+    check: Checker,
 }
 
 fn read<T: DeserializeOwned + 'static>() -> Read {
     Read {
         ty: TypeId::of::<T>(),
         count: |c, block, templates| drop(c.read::<T>(block, templates)),
+        check: |block, templates| decode::<T>(block, templates).map(drop),
     }
 }
 
@@ -100,9 +106,41 @@ static READS: LazyLock<HashMap<&str, Vec<Read>>> = LazyLock::new(|| {
         // The choices of a world rule, in blocks of its own kind.
         ("difficultylevel", vec![read::<defs::WorldRuleChoice>()]),
         // A string table, every line of which is read.
-        ("text", vec![read::<HashMap<String, String>>()]),
+        ("text", vec![read::<HashMap<String, TableLine>>()]),
     ])
 });
+
+/// A string table's line, taken whatever it holds: its key names display
+/// text the field names can't tell, and an unquoted one is a data error
+/// rather than one that refuses the table
+/// (`docs/spec/data.toml#text-blocks`).
+struct TableLine;
+
+impl<'de> serde::Deserialize<'de> for TableLine {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Any;
+        impl<'de> serde::de::Visitor<'de> for Any {
+            type Value = TableLine;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a line")
+            }
+            fn visit_str<E>(self, _: &str) -> Result<TableLine, E> {
+                Ok(TableLine)
+            }
+            fn visit_unit<E>(self) -> Result<TableLine, E> {
+                Ok(TableLine)
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut a: A,
+            ) -> Result<TableLine, A::Error> {
+                while a.next_element::<TableLine>()?.is_some() {}
+                Ok(TableLine)
+            }
+        }
+        d.deserialize_any(Any)
+    }
+}
 
 /// The kinds, lower-case, with fields read one by one rather than as a
 /// type, which coverage can't see.
@@ -129,6 +167,16 @@ pub(crate) fn decode<T: DeserializeOwned + 'static>(
 fn reads(block: &tgi::Block) -> &'static [Read] {
     let kind = block.kind().unwrap_or("").to_ascii_lowercase();
     READS.get(kind.as_str()).map_or(&[], Vec::as_slice)
+}
+
+/// Why the game refuses `block`, resolved against `templates`: the first
+/// value that doesn't read as the types its kind is read as. A field a type
+/// requires that the block leaves out isn't one, since which fields the
+/// game requires isn't known.
+pub(crate) fn refusal(block: &tgi::Block, templates: &tgi::Templates) -> Option<tgi::Error> {
+    (reads(block).iter())
+        .filter_map(|r| (r.check)(block, Some(templates)).err())
+        .find(|e| !e.missing)
 }
 
 /// Counts into `coverage` what the definitions read of `block`, or every
@@ -187,5 +235,14 @@ mod tests {
         let parsed = tgi::parse("[TeamCommand]\n{\nIDS = team_attack\n}\n");
         let block = parsed.root.blocks().next().unwrap();
         assert!(decode::<defs::ActorCommand>(block, None).is_ok());
+    }
+
+    #[test]
+    fn a_string_tables_lines_are_taken_quoted_or_not() {
+        let parsed =
+            tgi::parse("[Text]\n{\nids = t\nname = \"@t\"\nhello = \"Hello\"\nbye = Bye\n}\n");
+        let block = parsed.root.blocks().next().unwrap();
+        let templates = tgi::Templates::new([&parsed.root]);
+        assert!(refusal(block, &templates).is_none());
     }
 }

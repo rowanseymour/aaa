@@ -1654,7 +1654,7 @@ impl World {
     /// one of its empty places of its kind, or off the map with none.
     fn land_sortie(&mut self, s: usize, u: usize) {
         let ticks = self.ticks;
-        let health = self.units[u].health / self.max_health(u).max(f32::MIN_POSITIVE);
+        let health = self.health_share(Target::Unit(u)).unwrap_or(0.0);
         let unit = &mut self.units[u];
         (unit.aloft, unit.left) = (false, Some(Left::Disbanded(ticks)));
         let sortie = &self.sorties[s];

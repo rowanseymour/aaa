@@ -20,9 +20,11 @@
 //!
 //! Values parse from their text: numbers, `true`/`false` (or `1`/`0`), unit
 //! enum variants by name (matched like keys), and tuples or arrays from comma
-//! separated lists. Unknown keys are skipped unless the type denies them. A
-//! float with a stray second decimal part, such as `1.5.0`, reads as far as
-//! it's a number, as the game does.
+//! separated lists. Text reads as display text or plain text by the field's
+//! name, each refusing values written the other way
+//! (`docs/spec/data.toml#reading-across-kinds`). Unknown keys are skipped
+//! unless the type denies them. A float with a stray second decimal part,
+//! such as `1.5.0`, reads as far as it's a number, as the game does.
 //!
 //! With [`Templates::deserialize`] every block is resolved against its
 //! template before its contents are read, nested blocks included. A field
@@ -40,13 +42,16 @@ use std::rc::Rc;
 
 use serde::de::{self, DeserializeOwned, IntoDeserializer, Visitor};
 
-use crate::{Block, Field, Item, Templates, parse_bool};
+use crate::{Block, Field, Item, Templates, ValueKind, parse_bool};
 
 /// Why a block didn't deserialize, with the line it happened at if known.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error {
     pub line: Option<usize>,
     pub message: String,
+    /// Whether it's a field the type requires that the block doesn't
+    /// have, rather than a value that doesn't read.
+    pub missing: bool,
 }
 
 impl fmt::Display for Error {
@@ -65,6 +70,14 @@ impl de::Error for Error {
         Error {
             line: None,
             message: msg.to_string(),
+            missing: false,
+        }
+    }
+
+    fn missing_field(field: &'static str) -> Self {
+        Error {
+            missing: true,
+            ..Self::custom(format_args!("missing field `{field}`"))
         }
     }
 }
@@ -74,6 +87,7 @@ impl Error {
         Error {
             line: Some(line),
             message,
+            missing: false,
         }
     }
 
@@ -236,6 +250,68 @@ impl<'a> Ctx<'a> {
     }
 }
 
+/// Whether the game reads a field called `key` as display text, in the
+/// block at the coverage `path`
+/// (`docs/spec/data.toml#display-text-fields`).
+fn is_display_text(key: &str, path: Option<&str>) -> bool {
+    const NAMES: &[&str] = &[
+        "name",
+        "description",
+        "editor_name",
+        "text",
+        "tooltip",
+        "tooltip_name",
+        "message",
+        "game_message|*",
+        "help_string",
+        "format",
+        "format_string",
+        "staging_name",
+        "true_name",
+        "false_name",
+        "debriefing_success",
+        "debriefing_failure",
+        "description_disabled",
+        "cannot_upgrade_description",
+        "upgrade_tooltip",
+        "custom_preset_string",
+        "button_save_text",
+        "button_load_text",
+        "observer_text",
+        "refreshing_server_list",
+        "launch_film_text",
+        "launch_random_map_text",
+        "launch_load_saved_mission_text",
+        "launch_load_saved_game_text",
+        "launch_load_map_text",
+        "kingdom_option_observer_text",
+        "player_option_open_text",
+        "player_option_open_required_text",
+        "player_option_closed_text",
+        "player_option_closed_required_text",
+        "team_option_none_text",
+        "text_gamename",
+        "text_mapsize",
+        "text_players",
+        "text_observersallowed",
+        "text_teammanagement",
+        "text_password",
+        "text_language",
+        "text_locale",
+        "text_elapsed_time",
+        "text_version",
+        "text_status",
+        "text_ping",
+        "text_ms",
+    ];
+    // A banner's planes are the one place `name` is plain text.
+    let plane = path.is_some_and(|p| p.eq_ignore_ascii_case("banner/plane"));
+    // Matched as struct fields are, so whatever a type reads as one of
+    // these is checked as one.
+    let key = key.trim();
+    NAMES.iter().any(|n| same_key(n, key)) && !(plane && same_key(key, "name"))
+}
+
 /// Folds case and underscores, so `DepthInfo`, `depthinfo` and `depth_info`
 /// are the same key.
 fn same_key(a: &str, b: &str) -> bool {
@@ -325,6 +401,46 @@ impl<'a> Node<'a> {
         }
     }
 
+    /// A text field's value, read as display text if its name is one the
+    /// game reads that way and as plain text otherwise
+    /// (`docs/spec/data.toml#reading-across-kinds`): display text must be
+    /// quoted, plain text unquoted, and neither may be a number.
+    fn text_field(self) -> Result<(&'a str, usize), Error> {
+        let path = match &self {
+            Node::Group(_, ctx) => Some(ctx.path.clone()),
+            _ => None,
+        };
+        let node = self.first();
+        let Node::Field(
+            f @ Field {
+                value: Some(value), ..
+            },
+        ) = node
+        else {
+            return node.text("text");
+        };
+        let display = is_display_text(&f.key, path.as_deref());
+        let kind = f.kind().unwrap_or(ValueKind::Text);
+        let fits = match display {
+            true => kind == ValueKind::Quoted,
+            false => matches!(kind, ValueKind::Text | ValueKind::Bool | ValueKind::List),
+        };
+        if !fits {
+            let expected = if display { "display" } else { "plain" };
+            return Err(Error::new(
+                f.line,
+                format!(
+                    "expected {expected} text, found {} {value:?}",
+                    kind.describe()
+                ),
+            ));
+        }
+        // Unquoted `null` is empty display text; as plain text it stays as
+        // written, which readers already take for none.
+        let null = display && !f.quoted && value.trim().eq_ignore_ascii_case("null");
+        Ok((if null { "" } else { value }, f.line))
+    }
+
     fn describe(&self) -> String {
         match self {
             Node::Block(b, _) => format!("block [{}]", b.kind().unwrap_or("")),
@@ -335,8 +451,25 @@ impl<'a> Node<'a> {
     }
 
     fn parse<T>(self, expected: &str, read: fn(&str) -> Option<T>) -> Result<T, Error> {
-        let (text, line) = self.text(expected)?;
+        let (text, line) = self.unquoted(expected)?;
         read_scalar(text, expected, read).map_err(|e| e.at(line))
+    }
+
+    /// A field's value, for parsing into anything but text, which quoted
+    /// text, or a value a type or template made text, never is.
+    fn unquoted(self, expected: &str) -> Result<(&'a str, usize), Error> {
+        let node = self.first();
+        let typed = |f: &Field| f.ty.as_deref().and_then(ValueKind::of_type);
+        if let Node::Field(f) = &node
+            && (f.quoted || matches!(typed(f), Some(ValueKind::Text | ValueKind::Quoted)))
+        {
+            let text = f.value.as_deref().unwrap_or("");
+            return Err(Error::new(
+                f.line,
+                format!("expected {expected}, found text {text:?}"),
+            ));
+        }
+        node.text(expected)
     }
 
     /// Visits a block's items as a map, keyed by the matching name in
@@ -468,7 +601,7 @@ impl<'de> de::Deserializer<'de> for Node<'_> {
     parse_scalars!();
 
     fn deserialize_str<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
-        visitor.visit_str(self.text("a value")?.0)
+        visitor.visit_str(self.text_field()?.0)
     }
 
     fn deserialize_string<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
@@ -476,7 +609,7 @@ impl<'de> de::Deserializer<'de> for Node<'_> {
     }
 
     fn deserialize_bytes<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
-        visitor.visit_bytes(self.text("a value")?.0.as_bytes())
+        visitor.visit_bytes(self.text_field()?.0.as_bytes())
     }
 
     fn deserialize_byte_buf<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
@@ -531,7 +664,7 @@ impl<'de> de::Deserializer<'de> for Node<'_> {
 
     /// A comma separated list, e.g. `0.451, 0.604, 0.294`.
     fn deserialize_tuple<V: Visitor<'de>>(self, len: usize, visitor: V) -> Result<V::Value, Error> {
-        let (text, line) = self.text("a list")?;
+        let (text, line) = self.unquoted("a list")?;
         let parts: Vec<&str> = text.split(',').map(str::trim).collect();
         if parts.len() != len {
             return Err(Error::new(
@@ -574,7 +707,7 @@ impl<'de> de::Deserializer<'de> for Node<'_> {
         variants: &'static [&'static str],
         visitor: V,
     ) -> Result<V::Value, Error> {
-        let (text, line) = self.text("a name")?;
+        let (text, line) = self.text_field()?;
         let text = text.trim();
         let name = variants
             .iter()
@@ -672,8 +805,9 @@ fn float<T: Fraction>(text: &str) -> Option<T> {
         Some(n) if n.ends_with(|c: char| c.is_ascii_digit() || c == '.') => n,
         _ => text,
     };
-    // Rust reads `inf`, `infinity` and `nan`; the game reads them as 0.
-    if text.contains(|c: char| c.is_ascii_alphabetic() && !matches!(c, 'e' | 'E')) {
+    // Rust reads `inf`, `infinity`, `nan` and exponents like `1e5`, which
+    // the game takes for text.
+    if text.contains(|c: char| c.is_ascii_alphabetic()) {
         return None;
     }
     let n: T = whole(text).or_else(|| {
@@ -1050,5 +1184,118 @@ mod tests {
         }
         let t: T = from_block(&first("[T]\nint v\nint v = 3\nint v = 4\nint w\n")).unwrap();
         assert_eq!((t.v, t.w), (Some(vec![3, 4]), None));
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct Named {
+        name: Option<String>,
+        ids: Option<String>,
+    }
+
+    /// What a block reads as, resolved against templates in the same text,
+    /// or the error.
+    fn named(text: &str) -> Result<(Option<String>, Option<String>), String> {
+        let parsed = parse(text);
+        let templates = Templates::new([&parsed.root]);
+        let block = parsed.root.blocks().find(|b| b.name().is_none()).unwrap();
+        let n: Named = templates.deserialize(block).map_err(|e| e.message)?;
+        Ok((n.name, n.ids))
+    }
+
+    #[test]
+    fn display_text_must_be_quoted() {
+        let name = |v: &str| named(&format!("[T]\n{{\nname = {v}\n}}")).map(|n| n.0.unwrap());
+        assert_eq!(name("\"#tank_name\""), Ok("#tank_name".into()));
+        for v in ["Tank", "5", "null"] {
+            assert!(name(v).is_err(), "{v}");
+        }
+        // Wherever a field of that name is read.
+        #[derive(Debug, Deserialize)]
+        struct Button {
+            tooltip: String,
+        }
+        let button = |v: &str| from_block::<Button>(&first(&format!("[B]\n{{\ntooltip = {v}\n}}")));
+        assert!(button("Go").is_err());
+        assert_eq!(button("\"Go\"").unwrap().tooltip, "Go");
+    }
+
+    #[test]
+    fn plain_text_must_be_unquoted_and_not_a_number() {
+        let ids = |v: &str| named(&format!("[T]\n{{\n{v}\n}}")).map(|n| n.1.unwrap());
+        assert_eq!(ids("ids = tank"), Ok("tank".into()));
+        assert_eq!(ids("ids = TRUE"), Ok("TRUE".into()));
+        assert_eq!(ids("ids = null"), Ok("null".into()));
+        assert_eq!(ids("string ids = 5"), Ok("5".into()));
+        for v in ["ids = \"tank\"", "ids = 5", "ids = 2.5"] {
+            assert!(ids(v).is_err(), "{v}");
+        }
+    }
+
+    #[test]
+    fn a_banners_planes_name_is_plain_text() {
+        #[derive(Deserialize)]
+        struct Banner {
+            plane: Named,
+        }
+        let read = |v: &str| {
+            let block = first(&format!("[Banner]\n{{\n[Plane]\n{{\nname = {v}\n}}\n}}"));
+            from_block::<Banner>(&block).map(|b| b.plane.name.unwrap())
+        };
+        assert_eq!(read("DecalPlane").unwrap(), "DecalPlane");
+        assert!(read("\"DecalPlane\"").is_err());
+    }
+
+    #[test]
+    fn a_localized_template_line_makes_null_and_numbers_display_text() {
+        let template = "[Template Base]\n{\nlocalized name = null\nstring ids\n}\n";
+        let read = |v: &str| named(&format!("{template}[T Template=Base]\n{{\n{v}\n}}"));
+        assert_eq!(read("name = null").unwrap().0.as_deref(), Some(""));
+        assert_eq!(read("name = 5").unwrap().0.as_deref(), Some("5"));
+        // The template's own `null` is empty display text too.
+        assert_eq!(read("").unwrap().0.as_deref(), Some(""));
+    }
+
+    #[test]
+    fn a_valueless_string_template_line_makes_numbers_plain_text() {
+        #[derive(Debug, Deserialize)]
+        struct Counted {
+            #[allow(dead_code)]
+            ids: i32,
+        }
+        let text = "[Template Base]\n{\nstring ids\n}\n[T Template=Base]\n{\nids = 1\n}\n";
+        assert_eq!(named(text).unwrap().1.as_deref(), Some("1"));
+        // So it's no longer a number.
+        let parsed = parse(text);
+        let templates = Templates::new([&parsed.root]);
+        let block = parsed.root.blocks().find(|b| b.name().is_none()).unwrap();
+        assert!(templates.deserialize::<Counted>(block).is_err());
+    }
+
+    #[test]
+    fn a_list_sections_lines_type_its_entries() {
+        #[derive(Debug, Deserialize)]
+        struct Campaign {
+            mission: Vec<Mission>,
+        }
+        #[derive(Debug, Deserialize)]
+        struct Mission {
+            debriefing_success: String,
+        }
+        let parsed = parse(
+            "[Template Base]\n{\n[list Mission]\n{\nlocalized debriefing_success\n}\n}\n\
+             [Campaign Template=Base]\n{\n[Mission]\n{\ndebriefing_success = null\n}\n\
+             [Mission]\n{\ndebriefing_success = 5\n}\n}\n",
+        );
+        let templates = Templates::new([&parsed.root]);
+        let block = parsed.root.blocks_of("Campaign").next().unwrap();
+        let c: Campaign = templates.deserialize(block).unwrap();
+        let read: Vec<_> = c
+            .mission
+            .iter()
+            .map(|m| m.debriefing_success.as_str())
+            .collect();
+        assert_eq!(read, ["", "5"]);
+        // Without the template, both are plain text where display text is read.
+        assert!(from_block::<Campaign>(block).is_err());
     }
 }

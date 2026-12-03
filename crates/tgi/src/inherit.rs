@@ -5,18 +5,20 @@
 //! A child's field replaces the inherited field with the same key. A child's
 //! block merges into the inherited block of the same kind, recursively,
 //! except for kinds the schema files declare as lists, whose blocks are
-//! added after the inherited ones. Blocks nested in the result keep their
-//! own `Template=`, to be resolved in turn if needed, except where a child's
-//! block names a different template from the block it merges into: then its
-//! template's fields override the inherited block's, so both are resolved
-//! first. A child's block naming the same template as the block it merges
-//! into, or none, takes only the inherited block's fields: the inherited
-//! block already holds what that template gives, under its own fields.
+//! added after the inherited ones, each merged over the list's own section
+//! as a nested block is over the block it merges into. Blocks nested in the
+//! result keep their own `Template=`, to be resolved in turn if needed,
+//! except where a child's block names a different template from the block
+//! it merges into: then its template's fields override the inherited
+//! block's, so both are resolved first. A child's block naming the same
+//! template as the block it merges into, or none, takes only the inherited
+//! block's fields: the inherited block already holds what that template
+//! gives, under its own fields.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::{Block, Item};
+use crate::{Block, Field, Item, ValueKind};
 
 type ByName<'a> = HashMap<String, &'a Block>;
 
@@ -28,6 +30,8 @@ struct Merging {
     active: Vec<(String, String)>,
     /// Why the game refuses the block, once that's found.
     refused: Option<String>,
+    /// Why the game rejects the block's whole file, once that's found.
+    rejected: Option<String>,
 }
 
 /// The `[Template]` blocks of a set of files, by name.
@@ -117,20 +121,44 @@ impl<'a> Templates<'a> {
 
     /// The lower-case names of the templates a block inherits from, nearest
     /// first, as far as the chain goes: to a missing template or one already
-    /// visited.
+    /// visited. A block [resolved whole](Templates::resolve_deep) counts the
+    /// templates it was built from.
     pub fn lineage(&self, block: &Block) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         let mut at = block;
-        while let Some(name) = template(at).map(str::to_ascii_lowercase)
+        while let Some(name) = built_from(at).map(str::to_ascii_lowercase)
             && !out.contains(&name)
         {
+            let parent = self.get(&name);
             out.push(name);
-            match self.parent(at) {
+            match parent {
                 Some(parent) => at = parent,
                 None => break,
             }
         }
         out
+    }
+
+    /// The block with everything it and every section in it inherits
+    /// merged in, the template each named kept only as what it was built
+    /// from, so that reading it again merges nothing more in but still
+    /// knows the name. Or why the game refuses it, as
+    /// [`Templates::try_resolve`] says.
+    pub fn resolve_deep(&self, block: &Block) -> Result<Block, String> {
+        let mut out = match self.parent(block) {
+            Some(_) => self.try_resolve(block)?,
+            None => block.clone(),
+        };
+        if let Some(name) = template(block) {
+            out.resolved_from = Some(name.to_string());
+        }
+        out.header.attrs.retain(|(k, _)| !is_template_attr(k));
+        for item in &mut out.items {
+            if let Item::Block(b) = item {
+                *b = self.resolve_deep(b)?;
+            }
+        }
+        Ok(out)
     }
 
     /// The block with everything it inherits merged in. The chain stops at a
@@ -146,6 +174,25 @@ impl<'a> Templates<'a> {
         let mut merging = Merging::default();
         let out = self.resolve_in(block, &mut merging);
         merging.refused.map_or(Ok(out), Err)
+    }
+
+    /// Why the game rejects the whole file holding `block`: a value it
+    /// gives a field its template holds that can't be the kind of value
+    /// the template's is, here or in any section nested in it.
+    pub fn rejection(&self, block: &Block) -> Option<String> {
+        let mut merging = Merging::default();
+        self.reject_in(block, &mut merging);
+        merging.rejected
+    }
+
+    fn reject_in(&self, block: &Block, merging: &mut Merging) {
+        let resolved = self.resolve_in(block, merging);
+        for b in resolved.blocks() {
+            if merging.rejected.is_some() {
+                return;
+            }
+            self.reject_in(b, merging);
+        }
     }
 
     fn resolve_in(&self, block: &Block, merging: &mut Merging) -> Block {
@@ -192,50 +239,84 @@ impl<'a> Templates<'a> {
                 continue;
             }
             match (existing.map(|i| &mut into[i]), item) {
-                (Some(Item::Block(e)), Item::Block(b))
-                    if retemplates(e, b) && !merging.active.contains(&pair(e, b)) =>
-                {
-                    self.check_line(e, b, merging);
-                    merging.active.push(pair(e, b));
-                    let mut merged = match self.parent(e) {
-                        Some(_) => self.resolve_in(e, merging),
-                        None => e.clone(),
-                    };
-                    let child = self.resolve_in(b, merging);
-                    self.merge(&mut merged.items, &child.items, true, merging);
-                    merging.active.pop();
-                    // The inherited block's other attributes stay, under the
-                    // child's.
-                    merged.header.words = b.header.words.clone();
-                    merged.header.attrs = e.header.attrs.clone();
-                    set_attrs(&mut merged.header.attrs, &b.header.attrs);
-                    merged.header.attrs.retain(|(k, _)| !is_template_attr(k));
-                    merged.braced = b.braced;
-                    merged.line = b.line;
-                    merged.resolved_from = template(b).map(str::to_string);
-                    *e = merged;
-                }
-                (Some(Item::Block(e)), Item::Block(b)) => {
-                    // A pair already being merged, whose child's template is
-                    // left to resolve in turn, over what's merged in so far.
-                    let cycle = retemplates(e, b);
-                    e.header.words = b.header.words.clone();
-                    set_attrs(&mut e.header.attrs, &b.header.attrs);
-                    if cycle {
-                        e.resolved_from = None;
-                    } else if e.resolved_from.is_some() {
-                        // Its template is merged in already, so mustn't be
-                        // again.
-                        e.header.attrs.retain(|(k, _)| !is_template_attr(k));
+                (Some(Item::Block(e)), Item::Block(b)) => self.merge_block(e, b, shared, merging),
+                (Some(Item::Field(e)), Item::Field(f)) => match taken_over(e, f) {
+                    Ok(f) => *e = f,
+                    Err(why) => {
+                        merging.rejected.get_or_insert(why);
+                        *e = f.clone();
                     }
-                    e.braced = b.braced;
-                    e.line = b.line;
-                    self.merge(&mut e.items, &b.items, shared, merging);
-                }
+                },
                 (Some(e), _) => *e = item.clone(),
+                (None, Item::Block(b)) if self.is_list(item) => {
+                    let entry = Item::Block(self.entry_of(into, b, shared, merging));
+                    // Compared as filled in, which is how a shared one was
+                    // added before.
+                    if !(shared && into.contains(&entry)) {
+                        into.push(entry);
+                    }
+                }
                 (None, _) => into.push(item.clone()),
             }
         }
+    }
+
+    /// Merges the block `b` over the inherited `e`, as a nested section
+    /// takes the enclosing template's section of the same kind.
+    fn merge_block(&self, e: &mut Block, b: &Block, shared: bool, merging: &mut Merging) {
+        if retemplates(e, b) && !merging.active.contains(&pair(e, b)) {
+            self.check_line(e, b, merging);
+            merging.active.push(pair(e, b));
+            let mut merged = match self.parent(e) {
+                Some(_) => self.resolve_in(e, merging),
+                None => e.clone(),
+            };
+            let child = self.resolve_in(b, merging);
+            self.merge(&mut merged.items, &child.items, true, merging);
+            merging.active.pop();
+            // The inherited block's other attributes stay, under the
+            // child's.
+            merged.header.words = b.header.words.clone();
+            merged.header.attrs = e.header.attrs.clone();
+            set_attrs(&mut merged.header.attrs, &b.header.attrs);
+            merged.header.attrs.retain(|(k, _)| !is_template_attr(k));
+            merged.braced = b.braced;
+            merged.line = b.line;
+            merged.resolved_from = template(b).map(str::to_string);
+            *e = merged;
+            return;
+        }
+        // A pair already being merged, whose child's template is left to
+        // resolve in turn, over what's merged in so far.
+        let cycle = retemplates(e, b);
+        e.header.words = b.header.words.clone();
+        set_attrs(&mut e.header.attrs, &b.header.attrs);
+        if cycle {
+            e.resolved_from = None;
+        } else if e.resolved_from.is_some() {
+            // Its template is merged in already, so mustn't be again.
+            e.header.attrs.retain(|(k, _)| !is_template_attr(k));
+        }
+        e.braced = b.braced;
+        e.line = b.line;
+        self.merge(&mut e.items, &b.items, shared, merging);
+    }
+
+    /// A list's entry `b`, filled in from the list's section among `items`
+    /// as a nested section is from the enclosing template's, if they have
+    /// the section (`docs/spec/data.toml#list-sections`).
+    fn entry_of(&self, items: &[Item], b: &Block, shared: bool, merging: &mut Merging) -> Block {
+        let kind = b.kind().unwrap_or("");
+        let section = items.iter().find_map(|i| match i {
+            Item::Block(s) if s.slot().is_some_and(|k| k.eq_ignore_ascii_case(kind)) => Some(s),
+            _ => None,
+        });
+        let Some(section) = section else {
+            return b.clone();
+        };
+        let mut entry = section.clone();
+        self.merge_block(&mut entry, b, shared, merging);
+        entry
     }
 
     /// Notes in `merging` a `child` naming a template outside the line of the
@@ -271,6 +352,57 @@ impl<'a> Templates<'a> {
                 .contains(&b.kind().unwrap_or("").to_ascii_lowercase()),
             Item::Field(_) => false,
         }
+    }
+}
+
+/// `child` as it takes the place of `inherited`, by the kinds of the two
+/// values, or why the game rejects the file for it.
+fn taken_over(inherited: &Field, child: &Field) -> Result<Field, String> {
+    use ValueKind::*;
+    // A typed line with no value still gives the field its kind.
+    let (Some(was), Some(is)) = (inherited.declared(), child.kind()) else {
+        return Ok(child.clone());
+    };
+    let refused = |why: &str| {
+        Err(format!(
+            "{} at line {} {why}, where its template's value is {}",
+            child.key,
+            child.line,
+            was.describe()
+        ))
+    };
+    let typed = child.ty.as_deref().and_then(ValueKind::of_type);
+    if typed.is_some_and(|t| t != was) {
+        return refused(&format!(
+            "names the type {}",
+            child.ty.as_deref().unwrap_or("")
+        ));
+    }
+    let value = child.value.as_deref().unwrap_or("").trim();
+    // Taken as quoted text, or as plain text as if its line were typed
+    // `string`.
+    let quoted = |value: &str| {
+        Ok(Field {
+            value: Some(value.to_string()),
+            quoted: true,
+            ..child.clone()
+        })
+    };
+    let plain = || {
+        Ok(Field {
+            ty: Some("string".into()),
+            ..child.clone()
+        })
+    };
+    match (was, is) {
+        (Fraction | Fixed, Text) => refused("is text"),
+        (Bool, Text) => refused("is text"),
+        (Bool, Whole) if value != "1" && value != "0" => refused("is a whole number but 1 or 0"),
+        (Quoted, Text) if value.eq_ignore_ascii_case("null") => quoted(""),
+        (Quoted, Text) => refused("is unquoted text"),
+        (Quoted, Whole) => quoted(value),
+        (Text, Whole | Fraction) => plain(),
+        _ => Ok(child.clone()),
     }
 }
 

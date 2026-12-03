@@ -143,13 +143,15 @@ mod tests {
                         \t[list Mission]\n\t{\n\t\tstring map = NULL\n\
                         \t\tstring cinematic = NULL\n\t\tlocalized name\n\
                         \t\tstring mission_type\n\
+                        \t\tlocalized debriefing_failure = \"#lost\"\n\
                         \t\tflag is_final_mission = false\n\t}\n}\n";
         let files = [
             ("t.tgi".to_string(), tgi::parse(template)),
             ("c.tgi".to_string(), tgi::parse(text)),
         ];
-        let strings: Strings = [("allies".to_string(), "Allies".to_string())]
+        let strings: Strings = [("allies", "Allies"), ("lost", "Lost")]
             .into_iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
         let scoped = crate::scoped(&files);
         let read = scoped
@@ -164,12 +166,12 @@ mod tests {
                     \tdependent_campaign_ids = tutorial\n\
                     \tcomplete_texture = allies/Done.png\n\
                     \t[Mission]\n\t{\n\t\tcinematic = /Video/Intro.bik\n\
-                    \t\tname = Intro\n\t\tmission_type = CINEMATIC\n\t}\n\
+                    \t\tname = \"Intro\"\n\t\tmission_type = CINEMATIC\n\t}\n\
                     \t[Mission]\n\t{\n\t\tmap = /Maps/Campaign/one.rmp\n\
-                    \t\tname = One\n\t\tmission_type = PLAYABLE\n\
+                    \t\tname = \"One\"\n\t\tmission_type = PLAYABLE\n\
                     \t\tloading_texture_left = allies/%s/OneLeft.png\n\
                     \t\tloading_texture_right = allies/%s/OneRight.png\n\
-                    \t\tdebriefing_success = Won\n\t\tis_final_mission = true\n\t}\n}\n";
+                    \t\tdebriefing_success = \"Won\"\n\t\tis_final_mission = true\n\t}\n}\n";
         let exists = |p: &str| p.starts_with("Campaign/allies/One");
         let campaigns = read(text, &exists);
         let [allies] = &campaigns[..] else {
@@ -206,9 +208,24 @@ mod tests {
 
     #[test]
     fn a_campaign_with_no_dependency_says_null() {
-        let text = "[Campaign template=Campaign]\n{\n\tids = tutorial\n\tname = Tutorial\n}\n";
+        let text = "[Campaign template=Campaign]\n{\n\tids = tutorial\n\tname = \"Tutorial\"\n}\n";
         let campaigns = read(text, &|_| false);
         assert_eq!(campaigns[0].depends_on, None);
         assert!(campaigns[0].missions.is_empty());
+    }
+
+    #[test]
+    fn a_mission_takes_what_it_leaves_out_from_the_templates_list() {
+        let text = "[Campaign template=Campaign]\n{\n\tids = allies\n\tname = \"#allies\"\n\
+                    \t[Mission]\n\t{\n\t\tmap = /Maps/one.rmp\n\t\tname = \"One\"\n\t}\n\
+                    \t[Mission]\n\t{\n\t\tmap = /Maps/two.rmp\n\t\tname = \"Two\"\n\
+                    \t\tdebriefing_failure = \"Beaten\"\n\t}\n}\n";
+        let campaigns = read(text, &|_| false);
+        let failures: Vec<_> = campaigns[0]
+            .missions
+            .iter()
+            .map(|m| m.failure.as_str())
+            .collect();
+        assert_eq!(failures, ["Lost", "Beaten"]);
     }
 }
