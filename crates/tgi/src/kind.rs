@@ -17,7 +17,7 @@ pub enum ValueKind {
 impl ValueKind {
     /// The kind a line naming `ty` gives its value, if it's a type the
     /// data files name. `string` is unquoted text
-    /// (`docs/spec/data.toml#string-fields`).
+    /// (`docs/spec/data.toml#string-fields`) and `localized` quoted text.
     pub fn of_type(ty: &str) -> Option<Self> {
         let kinds = [
             ("int", Self::Whole),
@@ -25,6 +25,7 @@ impl ValueKind {
             ("fixed", Self::Fixed),
             ("bool", Self::Bool),
             ("string", Self::Text),
+            ("localized", Self::Quoted),
         ];
         (kinds.iter())
             .find(|(name, _)| ty.eq_ignore_ascii_case(name))
@@ -48,15 +49,36 @@ impl ValueKind {
     }
 }
 
+impl ValueKind {
+    pub(crate) fn describe(self) -> &'static str {
+        match self {
+            Self::Whole => "a whole number",
+            Self::Fraction => "a number with a fraction",
+            Self::Fixed => "a fixed-point number",
+            Self::Bool => "true/false",
+            Self::List => "a list",
+            Self::Quoted => "quoted text",
+            Self::Text => "text",
+        }
+    }
+}
+
 impl Field {
     /// The kind of value it holds, or none for a declaration without one.
     pub fn kind(&self) -> Option<ValueKind> {
-        let value = self.value.as_deref()?;
+        self.value.as_ref()?;
+        self.declared()
+    }
+
+    /// The kind of value it holds or, for a declaration without one, the
+    /// kind its type gives it.
+    pub fn declared(&self) -> Option<ValueKind> {
         let typed = self.ty.as_deref().and_then(ValueKind::of_type);
-        Some(match (typed, self.quoted) {
-            (Some(kind), _) => kind,
-            (None, true) => ValueKind::Quoted,
-            (None, false) => ValueKind::of_text(value),
+        Some(match (typed, self.quoted, self.value.as_deref()) {
+            (Some(kind), _, _) => kind,
+            (None, true, _) => ValueKind::Quoted,
+            (None, false, Some(value)) => ValueKind::of_text(value),
+            (None, false, None) => return None,
         })
     }
 }

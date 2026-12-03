@@ -1883,11 +1883,11 @@ mod tests {
     #[test]
     fn game_info_shows_the_world_rules_set_otherwise_than_their_defaults() {
         let rules = "[WorldRule]\n{\nids = Multiplayer\ntype = bool\ndefault = false\n}\n\
-                     [WorldRule]\n{\nids = Money\nname = Money\ntype = fixed\ndefault = 500\n}\n\
-                     [WorldRule]\n{\nids = Fog\nname = Fog\ntype = enum\ndefault = EXPLORED\n\
-                     [enum_value]\n{\nids = NONE\nname = Clear\n}\n}\n\
-                     [WorldRule]\n{\nids = Night\nname = Night\ntype = bool\ndefault = false\n}\n\
-                     [WorldRule]\n{\nids = Age\nname = Age\ntype = int\ndefault = 3\n}\n";
+                     [WorldRule]\n{\nids = Money\nname = \"Money\"\ntype = fixed\nstring default = 500\n}\n\
+                     [WorldRule]\n{\nids = Fog\nname = \"Fog\"\ntype = enum\ndefault = EXPLORED\n\
+                     [enum_value]\n{\nids = NONE\nname = \"Clear\"\n}\n}\n\
+                     [WorldRule]\n{\nids = Night\nname = \"Night\"\ntype = bool\ndefault = false\n}\n\
+                     [WorldRule]\n{\nids = Age\nname = \"Age\"\ntype = int\nstring default = 3\n}\n";
         let dir = folder(
             "rules-shown",
             &[
@@ -2015,7 +2015,7 @@ mod tests {
                 ),
                 (
                     "Game/handicaps.tgi",
-                    "[Handicap]\n{\nids = easy\nname = A\n}",
+                    "[Handicap]\n{\nids = easy\nname = \"A\"\n}",
                 ),
             ],
         );

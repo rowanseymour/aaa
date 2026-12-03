@@ -285,9 +285,50 @@ impl<'a> Templates<'a> {
                     }
                 },
                 (Some(e), _) => *e = item.clone(),
+                (None, Item::Block(b)) if self.is_list(item) => {
+                    // Compared as taken, which is how a shared one was
+                    // added before.
+                    let entry = Item::Block(self.entry_of(into, b, merging));
+                    if !(shared && into.contains(&entry)) {
+                        into.push(entry);
+                    }
+                }
                 (None, _) => into.push(item.clone()),
             }
         }
+    }
+
+    /// A list's entry `b`, its fields taken as the kinds of the same fields
+    /// in the list's section among `items`, if they have it
+    /// (`docs/spec/data.toml#list-sections`).
+    fn entry_of(&self, items: &[Item], b: &Block, merging: &mut Merging) -> Block {
+        let kind = b.kind().unwrap_or("");
+        let section = items.iter().find_map(|i| match i {
+            Item::Block(s) if s.slot().is_some_and(|k| k.eq_ignore_ascii_case(kind)) => Some(s),
+            _ => None,
+        });
+        let mut entry = b.clone();
+        let Some(section) = section else {
+            return entry;
+        };
+        for item in &mut entry.items {
+            let Item::Field(f) = item else {
+                continue;
+            };
+            let Some(declared) = section
+                .fields()
+                .find(|d| d.key.eq_ignore_ascii_case(&f.key))
+            else {
+                continue;
+            };
+            match taken_over(declared, f) {
+                Ok(taken) => *f = taken,
+                Err(why) => {
+                    merging.rejected.get_or_insert(why);
+                }
+            }
+        }
+        entry
     }
 
     /// Notes in `merging` a `child` naming a template outside the line of the
@@ -330,7 +371,8 @@ impl<'a> Templates<'a> {
 /// values, or why the game rejects the file for it.
 fn taken_over(inherited: &Field, child: &Field) -> Result<Field, String> {
     use ValueKind::*;
-    let (Some(was), Some(is)) = (inherited.kind(), child.kind()) else {
+    // A typed line with no value still gives the field its kind.
+    let (Some(was), Some(is)) = (inherited.declared(), child.kind()) else {
         return Ok(child.clone());
     };
     let refused = |why: &str| {
@@ -338,7 +380,7 @@ fn taken_over(inherited: &Field, child: &Field) -> Result<Field, String> {
             "{} at line {} {why}, where its template's value is {}",
             child.key,
             child.line,
-            describe(was)
+            was.describe()
         ))
     };
     let typed = child.ty.as_deref().and_then(ValueKind::of_type);
@@ -349,29 +391,30 @@ fn taken_over(inherited: &Field, child: &Field) -> Result<Field, String> {
         ));
     }
     let value = child.value.as_deref().unwrap_or("").trim();
-    let as_text = |mut f: Field| {
-        f.quoted = true;
-        Ok(f)
+    // Taken as quoted text, or as plain text as if its line were typed
+    // `string`.
+    let quoted = |value: &str| {
+        Ok(Field {
+            value: Some(value.to_string()),
+            quoted: true,
+            ..child.clone()
+        })
+    };
+    let plain = || {
+        Ok(Field {
+            ty: Some("string".into()),
+            ..child.clone()
+        })
     };
     match (was, is) {
         (Fraction | Fixed, Text) => refused("is text"),
         (Bool, Text) => refused("is text"),
         (Bool, Whole) if value != "1" && value != "0" => refused("is a whole number but 1 or 0"),
-        (Quoted, Text) if !value.eq_ignore_ascii_case("null") => refused("is unquoted text"),
-        (Quoted, Whole) | (Text, Whole | Fraction) => as_text(child.clone()),
+        (Quoted, Text) if value.eq_ignore_ascii_case("null") => quoted(""),
+        (Quoted, Text) => refused("is unquoted text"),
+        (Quoted, Whole) => quoted(value),
+        (Text, Whole | Fraction) => plain(),
         _ => Ok(child.clone()),
-    }
-}
-
-fn describe(kind: ValueKind) -> &'static str {
-    match kind {
-        ValueKind::Whole => "a whole number",
-        ValueKind::Fraction => "a number with a fraction",
-        ValueKind::Fixed => "a fixed-point number",
-        ValueKind::Bool => "true/false",
-        ValueKind::List => "a list",
-        ValueKind::Quoted => "quoted text",
-        ValueKind::Text => "text",
     }
 }
 
