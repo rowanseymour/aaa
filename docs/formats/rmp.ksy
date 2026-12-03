@@ -565,7 +565,10 @@ types:
         doc: The index into the TERRAIN names.
       flags:
         value: 'version >= 7 ? flags_v7 : flags_old'
-        doc: Bits 0-3; the game recomputes bits 4-6 from the terrain's group.
+        doc: |
+          Bits 0-3; the game recomputes bits 4-6 from the terrain's group.
+          Bit 0 closes the tile to land and water movers alike, whatever
+          its terrain.
   ai_map:
     doc: |
       The map cut into rectangular blocks of tiles, grouped into regions
