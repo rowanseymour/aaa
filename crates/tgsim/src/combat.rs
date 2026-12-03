@@ -1964,8 +1964,6 @@ impl World {
     }
 }
 
-/// Whether `weapon`'s area is round its user rather than where it lands:
-/// only one that has an area or can be aimed at the ground can be.
 /// Adds `seen` to `noticed`, leaving out what's on it already, waking what
 /// noticed it if the map's `loaded`.
 fn take_notice(noticed: &mut Vec<Piece>, awake: &mut bool, loaded: bool, seen: Vec<Piece>) {
@@ -2010,6 +2008,8 @@ pub(crate) fn defends_with(s: Target, weapon: &Weapon) -> bool {
     }
 }
 
+/// Whether `weapon`'s area is round its user rather than where it lands:
+/// only one that has an area or can be aimed at the ground can be.
 fn centred_on_user(weapon: &Weapon) -> bool {
     weapon.centred_on_user && weapon.aims_at_ground()
 }
@@ -2106,7 +2106,7 @@ mod tests {
             // A blast of 10 that reaches the enemy.
             let mut blast = rifle(0.0, 10.0);
             (blast.area, blast.spell) = (100.0, true);
-            w.units[0].fighter.as_mut().unwrap().on_death = Some(blast);
+            w.units[0].fighter_mut().on_death = Some(blast);
             w.land(Hit::strike(Target::Unit(0), 1000.0, 2, None));
             let mut healths = vec![w.units[1].health];
             for _ in 0..ticks_in(2.0) {
@@ -2173,7 +2173,7 @@ mod tests {
             until: u64::MAX,
             by: None,
         });
-        (w.units[1].fighter.as_mut().unwrap().resists).insert(Id::from("armor_piercing"), 0.2);
+        (w.units[1].fighter_mut().resists).insert(Id::from("armor_piercing"), 0.2);
         w.tick();
         w.tick();
         // 30, and 5 less a fifth, past no defence.
@@ -2243,7 +2243,7 @@ mod tests {
             w.tick();
             w.tick();
             assert_eq!(w.flying.len(), 1);
-            unfit(w.units[1].fighter.as_mut().unwrap());
+            unfit(w.units[1].fighter_mut());
             run(&mut w, 0.5);
             (w.units[1].health, w.units[2].health)
         };
@@ -2268,7 +2268,7 @@ mod tests {
             vec![soldier(vec![]), soldier(vec![]), soldier(vec![])],
             at_war(),
         );
-        w.units[1].fighter.as_mut().unwrap().target = Shape::Circle { radius: 2.0 };
+        w.units[1].fighter_mut().target = Shape::Circle { radius: 2.0 };
         w.units[2].position = [10.0, 18.0];
         let t = Target::Unit(1);
         // 10 off less its radius, at 4 a second.
@@ -2551,7 +2551,7 @@ mod tests {
     #[test]
     fn units_stop_where_they_stand_to_fire_and_walk_on_once_the_use_is_over() {
         let mut w = taking_places(None);
-        let fighter = w.units[0].fighter.as_mut().unwrap();
+        let fighter = w.units[0].fighter_mut();
         fighter.weapons[0].choice.lasts = 1.0;
         run_until(&mut w, 1.0, |w| w.units[1].health == 90.0);
         // On its way to its place, it fired at once.
@@ -2596,7 +2596,7 @@ mod tests {
     fn a_use_whose_target_leaves_the_arc_plays_out_without_a_shot() {
         let mut w = taking_places(Some((90.0, 0.0)));
         w.organizations[0].combat = None;
-        let fighter = w.units[0].fighter.as_mut().unwrap();
+        let fighter = w.units[0].fighter_mut();
         fighter.turrets[0].sweep = PI;
         fighter.weapons[0].choice.lasts = 1.0;
         // Pointing 80° right, at a target 80° left: nearly 2 seconds round.
@@ -2655,7 +2655,7 @@ mod tests {
     fn setting_off_doesnt_wait_for_a_use_to_play_out() {
         let mut w = taking_places(None);
         w.organizations[0].combat = None;
-        let fighter = w.units[0].fighter.as_mut().unwrap();
+        let fighter = w.units[0].fighter_mut();
         fighter.weapons[0].choice.lasts = 5.0;
         run_until(&mut w, 1.0, |w| w.units[1].health == 90.0);
         let at = w.units[0].position;
@@ -2669,7 +2669,7 @@ mod tests {
     fn turning_to_use(area: f32) -> World {
         let mut w = taking_places(Some((90.0, 180.0)));
         w.organizations[0].combat = None;
-        let fighter = w.units[0].fighter.as_mut().unwrap();
+        let fighter = w.units[0].fighter_mut();
         fighter.weapons[0].area = area;
         run(&mut w, 0.5);
         assert!(w.units[0].using.is_some());
@@ -2760,7 +2760,7 @@ mod tests {
         // man faces as he stands.
         let mut w = taking_places(Some((90.0, 0.0)));
         w.organizations[0].combat = None;
-        w.units[0].fighter.as_mut().unwrap().turrets[0].sweep = 0.0;
+        w.units[0].fighter_mut().turrets[0].sweep = 0.0;
         w.units[0].facing = [1.0, 0.0];
         run(&mut w, 2.0);
         assert_eq!(w.units[1].health, 100.0);
@@ -2978,9 +2978,9 @@ mod tests {
     fn defenders_notice_what_becomes_a_target_only_once_it_steps() {
         let mut w = sentry(&["infantry"]);
         let air = vec![Id::from("air")];
-        w.units[0].fighter.as_mut().unwrap().flags = air;
+        w.units[0].fighter_mut().flags = air;
         run(&mut w, 1.0);
-        w.units[0].fighter.as_mut().unwrap().flags = vec![Id::from("infantry")];
+        w.units[0].fighter_mut().flags = vec![Id::from("infantry")];
         run(&mut w, 1.0);
         assert!(w.buildings[0].noticed.is_empty());
         assert!(!w.buildings[0].awake);
@@ -3419,7 +3419,7 @@ mod tests {
         w.tick();
         assert_eq!(w.units[1].health, 100.0);
         for u in &mut w.units {
-            u.fighter.as_mut().unwrap().target = Shape::Circle { radius: 1.0 };
+            u.fighter_mut().target = Shape::Circle { radius: 1.0 };
         }
         w.tick();
         assert_eq!(w.units[1].health, 70.0);
@@ -3442,7 +3442,7 @@ mod tests {
         assert_eq!(w.gap(s, t), Some(12.0));
         // The soldier as a rectangle 2 by 4: the circle through its
         // corners, whichever fires.
-        w.units[0].fighter.as_mut().unwrap().target = Shape::Rect {
+        w.units[0].fighter_mut().target = Shape::Rect {
             width: 2.0,
             height: 4.0,
         };
@@ -3483,7 +3483,7 @@ mod tests {
         assert_eq!(w.gap_to_spot(b, [10.0, 37.0]), Some(9.0));
         assert_eq!(w.gap_to_spot(b, [10.0, 26.0]), None);
         assert_eq!(w.gap_to_spot(s, [10.0, 22.0]), Some(12.0));
-        w.units[0].fighter.as_mut().unwrap().target = Shape::Circle { radius: 1.5 };
+        w.units[0].fighter_mut().target = Shape::Circle { radius: 1.5 };
         assert_eq!(w.gap_to_spot(s, [10.0, 22.0]), Some(10.5));
     }
 
@@ -3585,7 +3585,7 @@ mod tests {
         w.tick();
         w.tick();
         assert_eq!((w.units[1].health, w.units[2].health), (60.0, 100.0));
-        w.units[2].fighter.as_mut().unwrap().soft = Shape::Rect {
+        w.units[2].fighter_mut().soft = Shape::Rect {
             width: 2.0,
             height: 2.0,
         };
@@ -3655,7 +3655,7 @@ mod tests {
             property: Id::from("sabotage"),
             seconds: 60.0,
         };
-        let rifle = &mut w.units[0].fighter.as_mut().unwrap().weapons[0];
+        let rifle = &mut w.units[0].fighter_mut().weapons[0];
         rifle.hits.push(hit("", false, gives));
         // It engages, then fires.
         w.tick();
@@ -3834,7 +3834,7 @@ mod tests {
         let (mut w, hits) = used(charge.clone(), &["infantry"]);
         assert_eq!(hits, [(Target::Unit(0), 900.0), (Target::Unit(1), 200.0)]);
         // Resistance lessens it.
-        let resists = &mut w.units[0].fighter.as_mut().unwrap().resists;
+        let resists = &mut w.units[0].fighter_mut().resists;
         resists.insert("explosive".into(), 0.5);
         let mut hits = Vec::new();
         w.use_on_user(&charge, (Target::Unit(0), 1), &mut hits);
@@ -3955,7 +3955,7 @@ mod tests {
         w.rules.combat_effects.insert("sandbags".into(), walls);
         // Its template's own copy is in its fighter already.
         w.rules.kinds.insert("soldier".into(), kind(&["walls"]));
-        w.units[1].fighter.as_mut().unwrap().resists = [(Id::from("gunfire"), 0.4)].into();
+        w.units[1].fighter_mut().resists = [(Id::from("gunfire"), 0.4)].into();
         let held = |property: &str| crate::Held {
             property: Id::from(property),
             until: u64::MAX,
@@ -3988,7 +3988,7 @@ mod tests {
             at_war(),
         );
         w.units[2].position = [11.0, 20.0];
-        w.units[2].fighter.as_mut().unwrap().targetable = false;
+        w.units[2].fighter_mut().targetable = false;
         let (s, t) = (Target::Unit(0), Target::Unit(1));
         let mut hits = Vec::new();
         w.strike(&shell, w.position(t), Some(t), (s, 1), false, &mut hits);

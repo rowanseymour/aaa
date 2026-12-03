@@ -149,13 +149,13 @@ fn defend(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let mut regions: Vec<usize> = most.keys().chain(flared.keys()).copied().collect();
     regions.sort_unstable();
     regions.dedup();
-    let seen_units = world.sees_units(picture.player);
+    let seen_units = &picture.seen_units;
     let mut out = Vec::new();
     for region in regions {
         let flares = flared.get(&region).map_or(&[][..], Vec::as_slice);
         let (priority, to) = match most.get(&region) {
             Some(&worth) => {
-                let threat = defend_priority(picture, d, &seen_units, region, worth);
+                let threat = defend_priority(picture, d, seen_units, region, worth);
                 (threat, world.regions.regions[region].centre)
             }
             None => {

@@ -898,7 +898,7 @@ pub(crate) mod regiment_tests {
     fn a_levels_attack_reaches_what_it_fires_on() {
         let mut w = veterans();
         w.gain_experience(0, 10.0);
-        w.units[1].fighter.as_mut().unwrap().weapons.clear();
+        w.units[1].fighter_mut().weapons.clear();
         run(&mut w, 1.0);
         // 0.1 + 5 a shot.
         assert!((w.units[1].health - (100.0 - 5.1)).abs() < 1e-3);
@@ -1012,7 +1012,7 @@ pub(crate) mod regiment_tests {
         };
         w.rules.combat_effects.insert("tough".into(), tough);
         w.give(Piece::Organization(0), "tough".into(), 1.0);
-        w.units[1].fighter.as_mut().unwrap().weapons.clear();
+        w.units[1].fighter_mut().weapons.clear();
         w.units[0].health = 50.0;
         w.tick();
         assert_eq!((w.max_health(0), w.units[0].health), (200.0, 100.0));
@@ -1153,7 +1153,7 @@ pub(crate) mod regiment_tests {
     fn staying_engaged_earns_a_second_at_a_time_after_the_first() {
         let mut w = veterans();
         for unit in &mut w.units {
-            let weapon = &mut unit.fighter.as_mut().unwrap().weapons[0];
+            let weapon = &mut unit.fighter_mut().weapons[0];
             let mut d = crate::testing::main_damage(weapon);
             d.amount = 0.0;
             weapon.hits = vec![tgdata::WeaponHit::main(d)];

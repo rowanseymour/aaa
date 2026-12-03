@@ -39,6 +39,7 @@ mod morale;
 mod movement;
 mod notices;
 mod objectives;
+mod operations;
 mod outcome;
 mod packing;
 pub mod path;
@@ -1020,6 +1021,12 @@ pub struct Defender {
 }
 
 impl Unit {
+    /// Its fighter, for a test to change.
+    #[cfg(test)]
+    pub(crate) fn fighter_mut(&mut self) -> &mut Fighter {
+        self.fighter.as_mut().expect("a unit that fights")
+    }
+
     /// Has a living one leave the map, disbanded at `ticks`, and says
     /// whether it did.
     pub(crate) fn disband(&mut self, ticks: u64) -> bool {

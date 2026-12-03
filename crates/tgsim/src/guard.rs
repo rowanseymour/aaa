@@ -777,7 +777,7 @@ mod tests {
         for r in &mut w.organizations[2..] {
             r.formations[0].aggressive = false;
         }
-        w.units[2].fighter.as_mut().unwrap().flags = vec!["vehicle".into()];
+        w.units[2].fighter_mut().flags = vec!["vehicle".into()];
         let guard = Command::GuardPiece {
             organization: 0,
             piece: Piece::Organization(1),

@@ -225,12 +225,7 @@ impl World {
                     .chain(timed.flat_map(|e| e.types.iter().cloned()))
                     .chain(stance)
                     .chain(slot)
-                    .chain(regiment(
-                        unit.organization,
-                        &unit.template,
-                        &self.weighed(Target::Unit(u)),
-                        true,
-                    ))
+                    .chain(regiment(unit.organization, &unit.template, &weighed, true))
                     .collect()
             }
             Thing::Prop(_) => Vec::new(),
@@ -578,7 +573,7 @@ mod tests {
         let mut w = with_buildings(w, &[building(9, 1, [30.0, 10.0])]);
         w.buildings[0].template = "bunker".into();
         assert!(is(&w, Thing::Building(0), "cannot_build"));
-        let engineer = w.units[0].fighter.as_mut().unwrap();
+        let engineer = w.units[0].fighter_mut();
         engineer.builds.push("bunker".into());
         assert!(!is(&w, Thing::Building(0), "cannot_build"));
         assert!(is(&w, Thing::Unit(0), "cannot_build"));

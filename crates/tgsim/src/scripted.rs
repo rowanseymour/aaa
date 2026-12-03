@@ -672,7 +672,7 @@ mod tests {
     fn killing_what_no_weapon_can_target_moves_onto_it() {
         let mut w = odds();
         for u in &mut w.units {
-            let weapons = &mut u.fighter.as_mut().unwrap().weapons;
+            let weapons = &mut u.fighter_mut().weapons;
             weapons[0].targets.required = vec![tgdata::Id::from("vehicle")];
         }
         assert!(w.order_by_trigger(

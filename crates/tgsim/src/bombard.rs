@@ -874,7 +874,7 @@ mod tests {
         }]);
         let place = Shelled::Place([10.0, 16.0]);
         assert!(w.could_bombard(0, place));
-        w.units[0].fighter.as_mut().unwrap().target = tgdata::Shape::Circle { radius: 2.0 };
+        w.units[0].fighter_mut().target = tgdata::Shape::Circle { radius: 2.0 };
         assert!(!w.could_bombard(0, place));
     }
 
@@ -883,7 +883,7 @@ mod tests {
         // 25 between middles, 21 between edges, so out of reach.
         let mut w = shelling(vec![mortar(22.0)]);
         for u in [0, 1] {
-            w.units[u].fighter.as_mut().unwrap().target = tgdata::Shape::Circle { radius: 2.0 };
+            w.units[u].fighter_mut().target = tgdata::Shape::Circle { radius: 2.0 };
         }
         w.units[0].speed_max = 0.0;
         assert!(!w.could_bombard(0, ENEMY));
@@ -903,7 +903,7 @@ mod tests {
             ..mortar(30.0)
         }]);
         let under = Shelled::Place([10.0, 11.0]);
-        w.units[0].fighter.as_mut().unwrap().target = tgdata::Shape::Rect {
+        w.units[0].fighter_mut().target = tgdata::Shape::Rect {
             width: 4.0,
             height: 4.0,
         };
@@ -914,7 +914,7 @@ mod tests {
         let shell = &w.units[0].fighter.as_ref().unwrap().weapons[0];
         let shot = w.shot_at(Target::Unit(0), shell, 30.0, Target::Unit(1), [0.0; 2]);
         assert_eq!(shot, Some(Aimed::Ground([10.0, 11.0])));
-        w.units[0].fighter.as_mut().unwrap().target = tgdata::Shape::Circle { radius: 2.0 };
+        w.units[0].fighter_mut().target = tgdata::Shape::Circle { radius: 2.0 };
         assert!(
             w.gap_to_spot(Target::Unit(0), [10.0, 11.0])
                 .is_some_and(|g| g < 0.0)
@@ -971,7 +971,7 @@ mod tests {
         // its next shot.
         let turned_away = |weapon: Weapon, turrets: Vec<tgdata::Turret>| {
             let mut w = shelling(vec![weapon]);
-            w.units[0].fighter.as_mut().unwrap().turrets = turrets;
+            w.units[0].fighter_mut().turrets = turrets;
             w.apply(1, bombard(Shelled::Place([10.0, 30.0]))).unwrap();
             run_until(&mut w, 2.0, |w| w.units[0].shot.is_some());
             (w.units[0].shot, w.units[0].facing) = (None, [1.0, 0.0]);
@@ -1252,7 +1252,7 @@ mod tests {
         // The rifleman's place holds a mortar too short to reach, with a
         // channel right across the map between him and the enemy.
         let mut w = shelling_with_rifleman(vec![mortar(30.0)]);
-        w.units[1].fighter.as_mut().unwrap().weapons = vec![mortar(5.0)];
+        w.units[1].fighter_mut().weapons = vec![mortar(5.0)];
         for x in 0..w.pathing.side as i32 {
             w.pathing.set(tgmap::Tile::new(x, 12), tgmap::Domain::Naval);
         }

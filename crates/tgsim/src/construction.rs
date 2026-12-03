@@ -538,13 +538,13 @@ pub(crate) mod tests {
     fn regiments_offer_what_their_members_build_later_members_first() {
         let mut w = engineers();
         let mut second = w.units[0].clone();
-        second.fighter.as_mut().unwrap().builds = vec![Id::from("gun"), Id::from("bunker")];
+        second.fighter_mut().builds = vec![Id::from("gun"), Id::from("bunker")];
         w.units.push(second);
         w.organizations[0].units = vec![0, 2];
         assert_eq!(w.buildable(0), [Id::from("gun"), Id::from("bunker")]);
         w.organizations[0].units = vec![2, 0];
         assert_eq!(w.buildable(0), [Id::from("gun"), Id::from("bunker")]);
-        w.units[2].fighter.as_mut().unwrap().builds = vec![Id::from("gun")];
+        w.units[2].fighter_mut().builds = vec![Id::from("gun")];
         assert_eq!(w.buildable(0), [Id::from("bunker"), Id::from("gun")]);
         assert_eq!(w.check(1, &build([10.0, 20.0])), Ok(()));
         let wall = Command::Build {
@@ -683,7 +683,7 @@ pub(crate) mod tests {
         site.fighter.target = tgdata::Shape::Circle { radius: 2.1 };
         let engineer = &mut w.units[0];
         engineer.shape = Some(tgdata::Shape::Circle { radius: 0.5 });
-        engineer.fighter.as_mut().unwrap().target = tgdata::Shape::Circle { radius: 0.5 };
+        engineer.fighter_mut().target = tgdata::Shape::Circle { radius: 0.5 };
         // From the north-east, its way ends at the middle of the open
         // tile beside the site, short of the site's own position.
         engineer.position = [11.4, 28.0];
@@ -718,8 +718,8 @@ pub(crate) mod tests {
     fn engineers_joining_a_filling_regiment_raise_its_site() {
         let mut w = engineers();
         let mut captain = w.units[0].clone();
-        captain.fighter.as_mut().unwrap().builds = Vec::new();
-        captain.fighter.as_mut().unwrap().repairs = Vec::new();
+        captain.fighter_mut().builds = Vec::new();
+        captain.fighter_mut().repairs = Vec::new();
         let mut later = w.units[0].clone();
         later.awaited = true;
         w.units.push(captain);

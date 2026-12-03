@@ -377,7 +377,7 @@ mod tests {
         w.rules
             .combat_effects
             .insert(Id::from("radiation"), radiation);
-        (w.units[1].fighter.as_mut().unwrap().resists).insert(Id::from("flame"), 0.2);
+        (w.units[1].fighter_mut().resists).insert(Id::from("flame"), 0.2);
         w.commanders.get_mut(&1).unwrap().experience = 5000.0;
         w.apply(1, bomb([10.0, 20.0], None)).unwrap();
         run(&mut w, 3.1);
@@ -399,7 +399,7 @@ mod tests {
     #[test]
     fn a_strike_passes_over_what_isnt_targetable() {
         let mut w = bombing();
-        w.units[1].fighter.as_mut().unwrap().targetable = false;
+        w.units[1].fighter_mut().targetable = false;
         w.apply(1, bomb([10.0, 20.0], None)).unwrap();
         run(&mut w, 3.1);
         let health: Vec<f32> = w.units.iter().map(|u| u.health).collect();
@@ -411,7 +411,7 @@ mod tests {
         let mut w = bombing();
         w.apply(1, bomb([10.0, 20.0], Some(Piece::Organization(1))))
             .unwrap();
-        (w.units[1].fighter.as_mut().unwrap().flags).push(Id::from("air"));
+        (w.units[1].fighter_mut().flags).push(Id::from("air"));
         run(&mut w, 3.1);
         assert!(w.units.iter().all(|u| u.health == 1000.0));
     }

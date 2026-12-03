@@ -288,10 +288,10 @@ impl Weighing<'_, '_> {
                 if !(req.must_be_friendly || req.must_be_enemy || req.must_be_owned) {
                     return None;
                 }
-                let seen_units = world.sees_units(self.picture.player);
+                let seen_units = &self.picture.seen_units;
                 let from: Vec<Target> = (self.things.iter().copied())
                     .filter(|&t| self.passes(&location.actor_requirements, t))
-                    .filter(|&t| self.known(t, &seen_units))
+                    .filter(|&t| self.known(t, seen_units))
                     .collect();
                 for t in from {
                     let here = world.position(t);

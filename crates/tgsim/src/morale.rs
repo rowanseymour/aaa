@@ -984,7 +984,7 @@ mod tests {
     #[test]
     fn weapons_with_morale_loss_take_it_from_each_unit_they_hit() {
         let mut w = standoff();
-        (w.units[1].fighter.as_mut().unwrap().weapons[0].hits).push(tgdata::WeaponHit {
+        (w.units[1].fighter_mut().weapons[0].hits).push(tgdata::WeaponHit {
             targets: Default::default(),
             on_user: false,
             does: tgdata::Does::Morale(0.75),
