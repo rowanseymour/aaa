@@ -669,7 +669,7 @@ mod tests {
              [Thing Inherit=VFXScorchMark]\n{\n\tIDS = scorch\n\ttexture = Scorch.dds\n\
              \ttexture_size = 7\n\tduration = 15\n\tdecal_fade_time = 0, 5\n}\n\
              [Thing Inherit=VFXProjectedTexture]\n{\n\tIDS = ring\n\ttexture = Ring.dds\n\
-             \tattached_scale = 1.5\n}\n\
+             \tattached_scale = 1.5\n\ttexture_size = 3\n}\n\
              [Thing Inherit=VFXProjectedTexture]\n{\n\tIDS = oval\n\ttexture = Oval.dds\n\
              \ttexture_size = 2\n\tflag oval_shape = true\n}\n",
             "Thing",

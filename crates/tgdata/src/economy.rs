@@ -642,7 +642,7 @@ mod tests {
     /// The templates resources are defined with, as AA and Kohan II have
     /// them.
     const TEMPLATES: &str = "\
-[template Resource]\n{\n\tstring IDS\n\tlocalized name\n\tstring type\n\tstring limited_by = null\n\tstring icon\n}\n\
+[template Resource]\n{\n\tstring IDS\n\tstring type\n\tstring limited_by = null\n}\n\
 [template PurchaseResource inherit=Resource]\n{\n\ttype = STOCKPILED\n}\n\
 [template UpkeepResource inherit=Resource]\n{\n\ttype = UPKEEP\n\t[PurchaseCost]\n}\n\
 [template LimitedConsumedResource inherit=Resource]\n{\n\ttype = LIMITED_CONSUMED\n}\n";
