@@ -40,6 +40,24 @@ pub struct Affliction {
     pub kind: Option<Id>,
 }
 
+impl Affliction {
+    /// What giving property `p` leaves, for one with an id.
+    pub(crate) fn of(p: &defs::Property, properties: &HashMap<Id, defs::Property>) -> Option<Self> {
+        Some(Affliction {
+            property: p.ids.clone()?,
+            seconds: duration(p, properties),
+            kind: p.enchantment_type.clone(),
+        })
+    }
+}
+
+/// Seconds from an operation's use to its landing: when its projectile's
+/// flight ends, at once without one.
+pub(crate) fn landing_delay(a: &defs::AbilityDefinition, flights: &HashMap<Id, Flight>) -> f32 {
+    let projectile = a.projectile_ids.as_ref().and_then(|p| flights.get(p));
+    projectile.map_or(0.0, |f| f.life)
+}
+
 /// Ground a special operation shows its user while something it places
 /// there wears out.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -78,19 +96,12 @@ pub(crate) fn strike(
             Some((targets, Damage::of(e)?))
         })
         .collect();
-    let projectile = a.projectile_ids.as_ref().and_then(|p| flights.get(p));
     let sight = (a.effect.iter())
         .filter(|e| is(&e.kind, "SUMMON"))
         .find_map(|e| lookouts.get(e.object_ids.as_ref()?))
         .copied();
-    let affliction = a.effect.iter().find_map(|e| {
-        let p = e.enchantment_property.as_ref()?;
-        Some(Affliction {
-            property: p.ids.clone()?,
-            seconds: duration(p, properties),
-            kind: p.enchantment_type.clone(),
-        })
-    });
+    let affliction = (a.effect.iter())
+        .find_map(|e| Affliction::of(e.enchantment_property.as_ref()?, properties));
     Some(Strike {
         targets: Targets::of(a.targets.as_deref()),
         area: a.area,
@@ -98,7 +109,7 @@ pub(crate) fn strike(
         edge_damage: a.attenuation_factor_max.unwrap_or(1.0),
         damage: main,
         extra,
-        delay: projectile.map_or(0.0, |f| f.life),
+        delay: landing_delay(a, flights),
         sight,
         affliction,
     })

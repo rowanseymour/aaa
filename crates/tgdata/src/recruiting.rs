@@ -253,7 +253,7 @@ impl GameData {
 
     fn read_technologies(&self) -> HashMap<Id, Technology> {
         let strings = self.strings();
-        let mut lines = self.property_lines(&strings);
+        let mut lines = self.property_lines();
         let definitions = self.definitions();
         (definitions.properties.iter())
             .filter(|(_, p)| p.is_technology)

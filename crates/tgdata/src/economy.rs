@@ -481,15 +481,8 @@ impl GameData {
     }
 
     fn read_svars(&self) -> Vec<defs::SVars> {
-        let versions = self.versions("Game/SVars.tgi");
-        let files = self.parse_tgis(|n| versions.iter().any(|v| v == n));
-        let files = scoped(&files);
-        let at = |f: &crate::Scoped| (versions.iter()).position(|v| v.eq_ignore_ascii_case(f.file));
-        let mut files: Vec<_> = files.iter().collect();
-        files.sort_by_key(|f| at(f));
-        (files.into_iter())
-            .flat_map(|f| f.read::<defs::SVars>("SVars"))
-            .collect()
+        let versions = self.read_versions("Game/SVars.tgi", "SVars", |_| false);
+        versions.into_iter().flatten().collect()
     }
 }
 
