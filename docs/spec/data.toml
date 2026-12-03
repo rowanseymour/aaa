@@ -196,7 +196,12 @@ text = '''A block whose `}` was taken into a value stays open. A header met whil
 [[topic.rule]]
 id = "quoted-values"
 tags = ["code"]
-text = '''A value that starts and ends with `"` is quoted text: the quotes are dropped and everything between them kept, braces and brackets included, so `name = "a } b"` reads `a } b`. Inside quotes `;` is kept as text, but `/*` still starts a comment.'''
+text = '''A value that starts and ends with `"` is quoted text: the quotes are dropped and everything between them kept, braces and brackets included, so `name = "a } b"` reads `a } b`. Inside quotes `;` is kept as text.'''
+
+[[topic.rule]]
+id = "comments"
+tags = ["code"]
+text = '''`;` comments out the rest of its line; anything after it, `/*` included, is ignored, so in `x = 1 ; note /* still open` `x` is `1` and the next line is read as usual. `/*` starts a comment that runs to the next `*/`, on the same line or a later one, and is cut out of whatever it sits in. Quotes don't shield it: `name = "a /* b */ c"` reads `a  c` (two spaces), and `name = "a /* b"` leaves the value `"a`, whose closing quote is missing, which is a load error that [rejects the file](#rejected-file-defines-nothing); the comment then runs on through the lines after it until a `*/`.'''
 
 [[topic.rule]]
 id = "spaced-value-is-text"
