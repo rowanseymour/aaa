@@ -39,7 +39,7 @@ tags = ["code", "data"]
 text = '''
 AA's profiles come in two kinds:
 - one per general (`rommel_sai` in `Germany_Rommel_SAI.tgi`), `public`, built from one of eight styles in `Templates/template_sai_aa_*.tgi`: armour, artillery, balanced, infantry, infantry and planes, mechanised, planes, and (for the campaign profiles below) campaign. Rommel, Kesselring, Wavell, Zhukov and Patton play armour; Manstein, Nagumo and Arnold planes; Rundstedt and Chuikov artillery; Montgomery balanced; Mountbatten, Yamamoto, Konev and Nimitz infantry and planes; Wingate, Mikawa and Rokossovski infantry; Kuribayashi and Eisenhower mechanised.
-- one per nation (`ger_sai` in `germany_sai.tgi`), `public = false`, on the campaign moods. These are what the campaign maps name for their computer sides (a side's `ai` in the map setup) and what the World War II campaign map names per nation. Two missions name `example_sai`, which doesn't exist, so those sides get a random profile as when none is named ([multiplayer](multiplayer.toml#choosing-a-profile-at-launch)).
+- one per nation (`ger_sai` in `germany_sai.tgi`), `public = false`, on the campaign moods. These are what the campaign maps name for their computer sides (a side's `ai` in the map setup) and what the World War II campaign names per side (`sai_ids`), though its battles never use them ([World War II battles](world-war-battles.toml#who-plays)). Two missions name `example_sai`, which doesn't exist, so those sides get a random profile as when none is named ([multiplayer](multiplayer.toml#choosing-a-profile-at-launch)).
 '''
 
 [[topic.rule]]
@@ -263,6 +263,36 @@ text = '''Friendly influence is the sum over itself and its allies, enemy influe
 id = "influence-ignores-fog"
 tags = ["code"]
 text = '''This picture counts every live thing on the map, seen or not: the computer player always knows where the strength lies ([What it knows](#what-it-knows-and-gets)).'''
+
+[[topic]]
+title = "What it counts"
+under = "Regions and strength"
+intro = '''One rule for every purpose: its strength picture, the forces on a goal against those they face, the fights it looks at to retreat or pick targets, and what blocks an attack's way. Its own things and an enemy's are counted alike; they differ only in which side's sum they go into.'''
+
+[[topic.rule]]
+id = "counted-as-wholes"
+tags = ["code"]
+text = '''It counts what stands on the map in its own right: a regiment as one, never its members one by one, a lone unit, a building. A destroyed thing drops out at once. A regiment being recruited, or flown or shipped in, isn't counted, as it doesn't exist until it appears ([deliveries](deliveries.toml#regiment-appears)); the transport bringing it is a unit like any other.'''
+
+[[topic.rule]]
+id = "unpacked-regiment-counted"
+tags = ["code"]
+text = '''A regiment whose truck has unpacked is still a regiment on the map, with the building as its member ([buildings](buildings.toml#organization-slot-kept)), and counts by the building's value ([weighed-by-current-value](#weighed-by-current-value)). A regiment any of whose members can't move (a building, or a truck packing or unpacking) counts as a building does: static strength, spread by its regiment's reach ([influence-reach](#influence-reach)), and a building as far as blocking an attack's way goes ([route-blocked](#route-blocked)).'''
+
+[[topic.rule]]
+id = "switched-off-still-counted"
+tags = ["code"]
+text = '''A thing it may not order, with computer control off ([thing-control-off](#thing-control-off)) or its side's off, still counts towards its side's strength like any other: control only decides what it's given goals and orders.'''
+
+[[topic.rule]]
+id = "weighed-by-current-value"
+tags = ["code"]
+text = '''Wherever it weighs strength, a thing counts by its combat value as it stands ([combat](combat.toml#combat-value)): a regiment's current value ([combat](combat.toml#regiment-values)), a lone unit's or building's own value × its share of health. That's the measure in its strength picture (× what it has learnt, [friendly-enemy-influence](#friendly-enemy-influence)), in comparing the forces on a goal with those they face, in a regiment's look before retreating, and in the route check, where an enemy building blocks if that value is above 0. Neither what the thing's template costs nor its worth as a target comes into it.'''
+
+[[topic.rule]]
+id = "targets-by-worth"
+tags = ["code"]
+text = '''When choosing what to attack it weighs a target by its worth instead ([Worth](#worth)), reckoned as the thing's own side would reckon it: by that side's income, the strength around it and its distance from that side's centre. Its own liking (`[ActorPriority]`) for the kind is added ([attack-priority](#attack-priority)). This goes for region and thing attacks, air attacks and bombardment alike.'''
 
 [[topic]]
 title = "Goals"
@@ -1359,8 +1389,8 @@ Kohan II's computer player plays by the same rules; the differences are in its d
 
 [[topic.rule]]
 id = "world-war-ii-campaign-map"
-tags = []
-text = '''AA's World War II campaign map has a computer player of its own; that isn't traced.'''
+tags = ["code"]
+text = '''AA's World War II campaign map has a computer player of its own: [World War II computer player](world-war-ai.toml).'''
 
 [[topic]]
 title = "Unused data"
@@ -1381,6 +1411,6 @@ by = "analysis"
 asked = 2026-11-23
 
 [[open]]
-q = '''Kohan II's goals one by one, and the computer player of AA's World War II campaign map.'''
+q = '''Kohan II's goals one by one.'''
 by = "analysis"
 asked = 2026-11-23

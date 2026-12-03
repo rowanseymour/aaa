@@ -381,6 +381,15 @@ tags = ["code"]
 text = '''An order counts as given to the group as one whenever two or more things are selected and the current group's switch is on, except `set_formation`, which always goes to each on its own. Each such order (not queued with Shift) makes a fresh group of what's selected, and each regiment leaves any group it was in for the new one; the fresh group starts with a facing as below ([group-facing](#group-facing)). An order queued with Shift goes to the group it already has, which takes it up when it's done with the orders before it (below).'''
 
 [[topic.rule]]
+id = "group-order-refused"
+tags = ["code"]
+text = '''
+The fresh group is made of everything selected before any regiment is asked whether it takes the order:
+- An order refused at the click, by its target ([commands](commands.toml#command-targets)) or because no selected regiment has the command ([commands](commands.toml#order-to-selection)), isn't sent, so nothing changes: no group is made and no regiment leaves its group.
+- Otherwise every selected regiment leaves its old group for the new one, those that then refuse the order included. One that refuses a move or a guard is sent on a plain move to the same place or thing instead, if it can take that; one that refuses any other order carries on as it was, but in the new group.
+'''
+
+[[topic.rule]]
 id = "leaving-group"
 tags = ["code", "data"]
 text = '''A regiment leaves its group (a group left empty goes) when: it accepts an order given to it rather than to the group (Group Behavior off, or the regiment ordered alone), apart from `set_formation`; it starts routing or becomes exhausted; it joins another group; it changes side; or it's removed. Orders the group itself hands its regiments don't take them out.'''

@@ -475,6 +475,16 @@ tags = ["code"]
 text = '''Holding Shift or Ctrl while clicking an order onto the map (a targeted command's click, a right click's order, or the click that places a building) marks it queued.'''
 
 [[topic.rule]]
+id = "order-to-selection"
+tags = ["code"]
+text = '''An order to the selection, queued or not, goes to each selected regiment that has the command at that moment ([unavailable commands](#unavailable-commands)); one that doesn't is left out. If none of them has it, nothing is sent: no order, no reply and no line. What Group Behavior adds is under [movement](movement.toml#orders-to-group).'''
+
+[[topic.rule]]
+id = "queued-order-checks"
+tags = ["code"]
+text = '''A queued order is checked when it's given just as an unqueued one is: the click's tests of its target ([command targets](#command-targets), [attack-target-test](#attack-target-test)) refuse it with the same line, and a regiment that doesn't have the command doesn't take it ([order-to-selection](#order-to-selection)). A refused order goes into no queue. What isn't asked then is whether the regiment will be able to carry it out when its turn comes ([queue-taken-when-idle](#queue-taken-when-idle)).'''
+
+[[topic.rule]]
 id = "queue-append"
 tags = ["code"]
 text = '''A queued order that has a target (a place, a thing, or a template picked from a menu, as Build has) goes on the end of each regiment's queue instead of replacing what it's doing. One with no target (Stop, Disband and the like) isn't queued: it's carried out at once like an unqueued order.'''
@@ -485,9 +495,14 @@ tags = ["code"]
 text = '''Any order that isn't queued throws the regiment's queue away and replaces its current order. So does the regiment routing or regrouping.'''
 
 [[topic.rule]]
+id = "unqueued-order-not-carried-out"
+tags = ["code"]
+text = '''A regiment that has the command but can't carry out an unqueued order it's given loses its queue all the same. The order is dropped and the regiment stops, as if told Stop; while it's regrouping or fighting, the order is kept instead, as the next in its queue.'''
+
+[[topic.rule]]
 id = "queue-taken-when-idle"
 tags = ["code"]
-text = '''Whenever the regiment runs out of orders and is idle, it takes the queued ones in the order given, carrying out the first it can and dropping, silently, any before it that it can't. A queued order given to an idle regiment starts at once.'''
+text = '''Whenever the regiment runs out of orders and is idle, it takes the queued ones in the order given, carrying out the first it can and dropping, silently, any before it that it can't (its target gone, say). Each dropped order goes on its own and the rest of the queue stays; if none can be carried out, the queue ends empty and the regiment stays idle. At its turn an order is only tried: whether the regiment still has the command isn't asked again. A queued order given to an idle regiment starts at once.'''
 
 [[topic.rule]]
 id = "engagement-keeps-queue"
