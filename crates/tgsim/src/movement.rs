@@ -3269,8 +3269,8 @@ mod tests {
 
     #[test]
     fn a_move_with_no_chain_but_an_open_line_still_sets_off() {
-        // A ford all the way across: land units may cross it, but it's
-        // water, so no chain of land areas leads over it.
+        // Shallows all the way across, open to land units and ships: its
+        // terrain makes it water, so no chain of land areas leads over it.
         let mut pathing = Pathing::uniform(20, Domain::Land);
         let mut terrains = tgmap::TileTerrains::uniform(20, Default::default());
         let shallows = tgmap::TileTerrain {
