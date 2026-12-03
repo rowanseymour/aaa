@@ -226,12 +226,12 @@ impl World {
     /// Whether `player` sees the building at `b`: its own and its allies'
     /// always, others' while any ground under it is seen.
     pub fn sees_building(&self, player: u32, b: usize) -> bool {
-        self.building_seen_by(&self.sharing_sight(player), b)
+        self.sees_building_with(&self.sharing_sight(player), b)
     }
 
     /// As [`World::sees_building`], for the side sharing sight with
     /// `allies`.
-    fn building_seen_by(&self, allies: &[u32], b: usize) -> bool {
+    fn sees_building_with(&self, allies: &[u32], b: usize) -> bool {
         let building = &self.buildings[b];
         if self.fog.setting == FogSetting::None || allies.contains(&building.owner) {
             return true;
@@ -360,7 +360,7 @@ impl World {
                 continue;
             }
             let seeing: Vec<u32> = (players.iter())
-                .filter(|(_, allies)| self.building_seen_by(allies, b))
+                .filter(|(_, allies)| self.sees_building_with(allies, b))
                 .map(|&(p, _)| p)
                 .collect();
             let pictured = &mut self.buildings[b].pictured;
