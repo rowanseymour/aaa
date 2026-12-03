@@ -798,7 +798,7 @@ impl World {
         let enemy = |p: Piece| self.hostile(r, p).then_some(p);
         let ordered = match o.order {
             crate::Order::Pursue(t) => Some(t),
-            _ => o.follow.and_then(enemy),
+            _ => o.task.follow.and_then(enemy),
         };
         let grouped = || {
             let g = o.group.and_then(|id| self.find_group(id))?;
@@ -1090,8 +1090,8 @@ mod tests {
         run(&mut w, 1.0);
         // The second stops short, as one whose move failed would.
         let stopped = w.units[1].position;
-        w.units[1].goal = None;
-        w.units[1].path.clear();
+        w.units[1].course.goal = None;
+        w.units[1].course.path.clear();
         put_organization(&mut w, 1, stopped);
         run(&mut w, 1.0);
         assert!(!w.underway(1));
@@ -1436,20 +1436,20 @@ mod tests {
         let id = w.organizations[0].group.unwrap();
         engage(&mut w, 0, vec![Organization(2)]);
         w.see_to_fight(id);
-        let guarding = w.organizations[1].guard.and_then(|g| g.of);
+        let guarding = w.organizations[1].task.guard.and_then(|g| g.of);
         assert_eq!(guarding, Some(Organization(0)));
         assert_eq!(w.organizations[1].group, Some(id));
         // Fighting what it was sent to attack still counts here.
         w.organizations[0].order = crate::Order::Pursue(crate::Piece::Organization(2));
         w.see_to_fight(id);
-        assert!(w.organizations[1].guard.is_some());
+        assert!(w.organizations[1].task.guard.is_some());
         // With none engaged, the fight is over and the move given again.
         w.organizations[0].engaged.clear();
         w.organizations[0].order = crate::Order::Move;
         w.group_mut(id).fight = Some(w.ticks);
         w.see_to_fight(id);
         assert_eq!(w.group(id).fight, None);
-        assert_eq!(w.organizations[1].guard, None);
+        assert_eq!(w.organizations[1].task.guard, None);
         assert!(w.underway(1));
     }
 

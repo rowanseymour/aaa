@@ -11,8 +11,8 @@ use tgmap::{Obstacle, Tile};
 use crate::value::MULTIPLY_FLOOR;
 
 use crate::{
-    ARRIVAL_REACH, Banner, EXACT_REACH, Leg, NotYours, Order, TICK, Trailer, Unit, World, ahead,
-    dot, heading, next_chance, normalised, on_look, path, within, within_strictly,
+    ARRIVAL_REACH, Banner, Course, EXACT_REACH, Leg, NotYours, Order, TICK, Trailer, Unit, World,
+    ahead, dot, heading, next_chance, normalised, on_look, path, within, within_strictly,
 };
 
 /// How near a unit's destination is for a move that has to end right there
@@ -143,7 +143,7 @@ fn length_along(from: [f32; 2], points: &[[f32; 2]]) -> f32 {
 
 impl Unit {
     pub fn moving(&self) -> bool {
-        !self.path.is_empty()
+        !self.course.path.is_empty()
     }
 
     /// Whether it's still on the map and in one piece.
@@ -168,17 +168,17 @@ impl Unit {
 
     /// How far it has left to go along its path.
     pub(crate) fn route_left(&self) -> f32 {
-        length_along(self.position, &self.path)
+        length_along(self.position, &self.course.path)
     }
 
     /// How far it has left to go along its leader's route: to the leader's
     /// point its next waypoint was made from, and on along the leader's
     /// points from there; on a way of its own, along its path.
     fn left_along_leaders(&self) -> f32 {
-        if self.sources.is_empty() {
+        if self.course.sources.is_empty() {
             return self.route_left();
         }
-        length_along(self.position, &self.sources)
+        length_along(self.position, &self.course.sources)
     }
 
     /// Sets it off along `path`, next waypoint last, to stop at its end.
@@ -190,21 +190,17 @@ impl Unit {
             self.drop_use();
             self.told = false;
         }
-        self.goal = path.first().copied();
-        self.path = path;
+        let goal = path.first().copied();
+        self.course = Course {
+            path,
+            goal,
+            ..Course::default()
+        };
         self.from = self.position;
-        self.leg = None;
         self.exact = exact;
         self.ways = 1;
         self.look = 0;
-        self.pace = 1.0;
-        self.detour = false;
-        self.straight = false;
-        self.stage = false;
-        self.sources.clear();
         self.returning = false;
-        self.onto = None;
-        self.stage_area = None;
         self.stage_done = false;
     }
 
@@ -212,17 +208,17 @@ impl Unit {
     /// judged to have got to, wherever the route ends.
     pub(crate) fn take_route(&mut self, route: Route, goal: [f32; 2], exact: bool) {
         self.take(route.points, exact);
-        self.goal = Some(goal);
-        (self.stage, self.straight) = (route.stage, route.straight);
-        self.stage_area = route.area;
+        self.course.goal = Some(goal);
+        (self.course.stage, self.course.straight) = (route.stage, route.straight);
+        self.course.stage_area = route.area;
     }
 
     /// Passes its next waypoint.
     fn pass(&mut self) {
-        if let Some(next) = self.path.pop() {
+        if let Some(next) = self.course.path.pop() {
             self.from = next;
         }
-        self.sources.truncate(self.path.len());
+        self.course.sources.truncate(self.course.path.len());
     }
 
     /// Drops the use it has under way: a shot not yet gone off never
@@ -238,15 +234,7 @@ impl Unit {
 
     /// Stops it where it is, with nowhere left to go.
     pub(crate) fn halt(&mut self) {
-        self.path.clear();
-        self.leg = None;
-        self.goal = None;
-        self.pace = 1.0;
-        self.detour = false;
-        self.straight = false;
-        self.stage = false;
-        (self.stage_area, self.onto) = (None, None);
-        self.sources.clear();
+        self.course = Course::default();
     }
 
     /// Stands it at `at` facing `facing` as if just made: still, with
@@ -298,11 +286,11 @@ impl Unit {
     /// point lying on that waypoint, along the leg after that. None with
     /// no leg after it.
     fn onward(&self) -> Option<[f32; 2]> {
-        let n = self.path.len();
-        let next = *self.path.last()?;
-        let after = self.path[n.checked_sub(2)?];
+        let n = self.course.path.len();
+        let next = *self.course.path.last()?;
+        let after = self.course.path[n.checked_sub(2)?];
         let (from, to) = match within(next, after, SAME_POINT) {
-            true => (after, self.path[n.checked_sub(3)?]),
+            true => (after, self.course.path[n.checked_sub(3)?]),
             false => (next, after),
         };
         heading(from, to)
@@ -311,15 +299,15 @@ impl Unit {
     /// Whether it's driving straight for a spot of its own: a destination
     /// close by, or the dash of a detour.
     fn going_straight(&self) -> bool {
-        self.straight || self.detour
+        self.course.straight || self.course.detour
     }
 
     /// Takes up the leg to its next waypoint, passing over the waypoints
     /// it's already level with or past, or within `reach` of. The leg ends
     /// short of a corner by the room it takes to turn it.
     fn take_leg(&mut self, reach: f32) {
-        while self.leg.is_none() {
-            let Some(&next) = self.path.last() else {
+        while self.course.leg.is_none() {
+            let Some(&next) = self.course.path.last() else {
                 return;
             };
             let heading = heading(self.from, next).unwrap_or(self.facing);
@@ -345,10 +333,10 @@ impl Unit {
                 self.pass();
                 continue;
             }
-            self.leg = Some(Leg {
+            self.course.leg = Some(Leg {
                 heading,
                 aim,
-                snapped: self.path.len() == 1 && self.too_tight(next),
+                snapped: self.course.path.len() == 1 && self.too_tight(next),
             });
         }
     }
@@ -362,11 +350,11 @@ impl Unit {
     /// it's time it looked at how its move is going.
     fn drive(&mut self, top: f32, own: f32, reach: f32) -> bool {
         self.take_leg(reach);
-        let Some(leg) = self.leg.filter(|_| !self.path.is_empty()) else {
+        let Some(leg) = self.course.leg.filter(|_| !self.course.path.is_empty()) else {
             self.speed = 0.0;
             return false;
         };
-        if self.pace <= 0.0 {
+        if self.course.pace <= 0.0 {
             self.speed = 0.0;
             return false;
         }
@@ -380,7 +368,7 @@ impl Unit {
             true => (self.speed + self.acceleration * TICK).min(top),
             false => top,
         };
-        let step = self.speed * self.pace * TICK;
+        let step = self.speed * self.course.pace * TICK;
         let left = left_to(self.position, leg.aim, leg.heading);
         let ends = left <= step;
         // Only one going straight along the leg stops level with its end.
@@ -392,9 +380,9 @@ impl Unit {
         self.position[1] += self.facing[1] * go;
         if ends || within(self.position, leg.aim, AT_AIM) {
             self.pass();
-            self.leg = None;
-            self.detour = false;
-            if self.path.is_empty() {
+            self.course.leg = None;
+            self.course.detour = false;
+            if self.course.path.is_empty() {
                 self.speed = 0.0;
             }
             return false;
@@ -489,7 +477,7 @@ impl World {
         let own = self.unhurried_speed(r);
         // Its group's and its order's, which only ever slow it.
         let r = &self.organizations[r];
-        [r.group_speed, r.ordered_speed]
+        [r.group_speed, r.task.ordered_speed]
             .into_iter()
             .flatten()
             .fold(own, f32::min)
@@ -541,7 +529,7 @@ impl World {
         // as it was, entrenchment and all.
         if far && r.route_end.is_none() && !self.lone(organization) {
             let to = target;
-            self.organizations[organization].pending = Some(crate::Pending {
+            self.organizations[organization].task.pending = Some(crate::Pending {
                 to,
                 facing,
                 ordered,
@@ -574,7 +562,7 @@ impl World {
     /// carries on from set off; with none, from when it's planned.
     pub(crate) fn keep_time(&mut self, r: usize, since: Option<u64>) {
         let organization = &mut self.organizations[r];
-        match &mut organization.pending {
+        match &mut organization.task.pending {
             Some(p) => p.since = since,
             None => organization.sent = since.unwrap_or(self.ticks),
         }
@@ -585,7 +573,7 @@ impl World {
     /// earlier move's time.
     pub(crate) fn set_off_at(&self, r: usize) -> Option<u64> {
         let organization = &self.organizations[r];
-        match organization.pending {
+        match organization.task.pending {
             Some(p) => p.since,
             None => Some(organization.sent),
         }
@@ -599,7 +587,7 @@ impl World {
         facing: [f32; 2],
         ordered: bool,
     ) {
-        self.organizations[organization].pending = None;
+        self.organizations[organization].task.pending = None;
         let far = !within(
             self.organizations[organization].position,
             target,
@@ -635,7 +623,7 @@ impl World {
         organization.route.clear();
         organization.heading = None;
         organization.hand_out = false;
-        organization.pending = None;
+        organization.task.pending = None;
     }
 
     /// Has the organization at `organization`, whose move found no route
@@ -649,7 +637,7 @@ impl World {
         r.position = here;
         r.travelling = false;
         r.turn_to = None;
-        r.ordered_speed = None;
+        r.task.ordered_speed = None;
         // An attack on the way to its target is over.
         if r.order == Order::Attack {
             r.order = Order::Move;
@@ -736,7 +724,7 @@ impl World {
         r.stage = route.stage;
         r.resend_places = false;
         // Each plan's a try, but for one moved onto something.
-        if !route.points.is_empty() && r.follow.is_none() {
+        if !route.points.is_empty() && r.task.follow.is_none() {
             r.tries = r.tries.saturating_add(1);
         }
         let facing = r.facing;
@@ -780,7 +768,7 @@ impl World {
     fn end_route(&mut self, r: usize) {
         self.drop_route(r);
         let organization = &mut self.organizations[r];
-        organization.ordered_speed = None;
+        organization.task.ordered_speed = None;
         organization.tries = 0;
         if let Some(facing) = organization.turn_to.take() {
             organization.facing = facing;
@@ -826,11 +814,11 @@ impl World {
     /// leave them where they are after that.
     fn resend_places(&mut self, r: usize) {
         let organization = &self.organizations[r];
-        if !organization.resend_places || organization.resume.is_some() {
+        if !organization.resend_places || organization.task.resume.is_some() {
             return;
         }
         let units = || organization.units.iter().map(|&u| &self.units[u]);
-        if units().any(|u| u.alive() && (u.moving() || u.goal.is_some())) {
+        if units().any(|u| u.alive() && (u.moving() || u.course.goal.is_some())) {
             return;
         }
         let facing = organization.facing;
@@ -860,7 +848,7 @@ impl World {
             let Some(l) = self.pacer_unit(r) else {
                 continue;
             };
-            let left = self.units[l].path.len();
+            let left = self.units[l].course.path.len();
             let organization = &mut self.organizations[r];
             while organization.route.len() > left {
                 let passed = organization.route.pop();
@@ -888,7 +876,7 @@ impl World {
             if !on_look(self.ticks, r) {
                 continue;
             }
-            if let Some(p) = self.organizations[r].pending {
+            if let Some(p) = self.organizations[r].task.pending {
                 self.plan_given(r, p);
                 continue;
             }
@@ -903,7 +891,7 @@ impl World {
             let Some(l) = self.pacer_unit(r) else {
                 continue;
             };
-            if self.units[l].goal.is_none() {
+            if self.units[l].course.goal.is_none() {
                 self.leader_stopped(r, l);
                 continue;
             }
@@ -975,7 +963,7 @@ impl World {
         // after something of its own: its members stay on what they're
         // fighting rather than make for their places, wherever it stands.
         let elsewhere = self.units[l].closing.is_some();
-        if organization.resume.is_some() || !organization.engaged.is_empty() || elsewhere {
+        if organization.task.resume.is_some() || !organization.engaged.is_empty() || elsewhere {
             self.organizations[r].route_end = None;
             return;
         }
@@ -1143,7 +1131,7 @@ impl World {
         let unit = &mut self.units[u];
         unit.take(moved, exact);
         // What it can't reach it finds as it drives.
-        unit.sources = points.into_iter().rev().collect();
+        unit.course.sources = points.into_iter().rev().collect();
         unit.with = Some(true);
         // Its first leg holds the leader's heading, not the way to it.
         if let Some(([x, y], [hx, hy])) = first {
@@ -1163,19 +1151,20 @@ impl World {
     /// at once, or for its last, unless it's there, its move fails.
     fn check_point(&mut self, u: usize) {
         let unit = &self.units[u];
-        let (Some(&next), Some(&source)) = (unit.path.last(), unit.sources.last()) else {
+        let (Some(&next), Some(&source)) = (unit.course.path.last(), unit.course.sources.last())
+        else {
             return;
         };
         let at = unit.position;
         if path::clear(&self.pathing, unit.domain, at, next) {
             // Held to a heading alongside its line, it makes for the
             // point itself where that heading runs into something.
-            if let Some(leg) = unit.leg {
+            if let Some(leg) = unit.course.leg {
                 let left = left_to(at, leg.aim, leg.heading).max(0.0);
                 let end = ahead(at, leg.heading, left);
                 if !path::clear(&self.pathing, unit.domain, at, end) {
                     let unit = &mut self.units[u];
-                    (unit.from, unit.leg) = (at, None);
+                    (unit.from, unit.course.leg) = (at, None);
                 }
             }
             return;
@@ -1183,17 +1172,17 @@ impl World {
         let reached = self.reachable(u, at, next, source);
         let unit = &mut self.units[u];
         if let Some(p) = reached {
-            let last = unit.path.len() - 1;
-            unit.path[last] = p;
-            (unit.from, unit.leg) = (at, None);
+            let last = unit.course.path.len() - 1;
+            unit.course.path[last] = p;
+            (unit.from, unit.course.leg) = (at, None);
             return;
         }
-        match unit.path.len() == 1 && !within(at, next, ARRIVAL_REACH) {
+        match unit.course.path.len() == 1 && !within(at, next, ARRIVAL_REACH) {
             // Failing, it keeps its facing.
             true => unit.halt(),
             false => {
                 unit.pass();
-                (unit.from, unit.leg) = (at, None);
+                (unit.from, unit.course.leg) = (at, None);
                 // On to the next, which it looks at as it turns to it.
                 self.check_point(u);
             }
@@ -1307,7 +1296,7 @@ impl World {
     /// its own sent to unpack, or onto a thing it doesn't attack, do.
     fn exact_move(&self, r: usize) -> bool {
         let organization = &self.organizations[r];
-        let onto = organization.unpack_at.is_some() || organization.follow.is_some();
+        let onto = organization.task.unpack_at.is_some() || organization.task.follow.is_some();
         onto && self.lone(r)
     }
 
@@ -1321,7 +1310,7 @@ impl World {
             crate::Target::Unit(o) => self.units[o].shape.is_some(),
         };
         within(unit.position, goal, reach)
-            || (unit.onto.filter(|&t| blocking(t)))
+            || (unit.course.onto.filter(|&t| blocking(t)))
                 .and_then(|t| self.gap(crate::Target::Unit(u), t))
                 .is_some_and(|gap| gap <= EXACT_REACH)
     }
@@ -1523,12 +1512,12 @@ impl World {
         };
         let unit = &self.units[u];
         let most = self.rules.catchup_speed * own;
-        if unit.detour {
+        if unit.course.detour {
             let behind = unit.route_left() - leader.route_left();
             let share = (behind / DETOUR_CATCHING_UP).clamp(0.0, 1.0);
             return (regiment + (most - regiment).max(0.0) * share) / regiment;
         }
-        let along = leader.leg.map_or(leader.facing, |l| l.heading);
+        let along = leader.course.leg.map_or(leader.facing, |l| l.heading);
         let local = match self.unorganized(r) {
             // Without a formation each keeps where it stood from the leader.
             true => {
@@ -1544,16 +1533,17 @@ impl World {
                 [px - lx, py - ly]
             }
         };
-        let (left, leads) = (unit.path.len(), leader.path.len());
+        let (left, leads) = (unit.course.path.len(), leader.course.path.len());
         let ahead = match left == leads {
             true => {
                 let place = tgmap::from_local(leader.position, along, local);
-                let [hx, hy] = unit.leg.map_or(along, |l| l.heading);
+                let [hx, hy] = unit.course.leg.map_or(along, |l| l.heading);
                 let mut d = (place[0] - unit.position[0]) * hx + (place[1] - unit.position[1]) * hy;
                 // Round a corner, the outer file has further to go.
-                if let (Some(&next), Some(&after)) =
-                    (unit.path.last(), unit.path.iter().rev().nth(1))
-                {
+                if let (Some(&next), Some(&after)) = (
+                    unit.course.path.last(),
+                    unit.course.path.iter().rev().nth(1),
+                ) {
                     let near = crate::distance(unit.position, next);
                     let onward = heading(next, after);
                     if let (true, Some([nx, ny])) = (near < CORNER_REACH, onward) {
@@ -1626,22 +1616,22 @@ impl World {
     fn keep_places(&mut self, tops: &[f32]) {
         for u in 0..self.units.len() {
             let unit = &self.units[u];
-            if !unit.alive() || unit.goal.is_none() || unit.closing.is_some() {
-                self.units[u].pace = 1.0;
+            if !unit.alive() || unit.course.goal.is_none() || unit.closing.is_some() {
+                self.units[u].course.pace = 1.0;
                 continue;
             }
-            let fresh = unit.leg.is_none();
+            let fresh = unit.course.leg.is_none();
             if fresh {
                 let reach = self.rules.leg_reach;
                 self.units[u].take_leg(reach);
             }
             let unit = &self.units[u];
             let beat = on_look(self.ticks, u);
-            if !(beat || fresh && unit.leg.is_some()) {
+            if !(beat || fresh && unit.course.leg.is_some()) {
                 continue;
             }
-            if unit.sources.is_empty() {
-                self.units[u].pace = 1.0;
+            if unit.course.sources.is_empty() {
+                self.units[u].course.pace = 1.0;
                 continue;
             }
             let r = unit.organization;
@@ -1661,7 +1651,7 @@ impl World {
             let facing = self.regiment_facing(r);
             let unit = &mut self.units[u];
             match (pace > 0.0, driving) {
-                (true, _) | (false, true) => unit.pace = pace,
+                (true, _) | (false, true) => unit.course.pace = pace,
                 (false, false) => {
                     unit.halt();
                     unit.facing = facing;
@@ -1742,12 +1732,12 @@ impl World {
             if unit.look == 0 {
                 unit.take_leg(reach);
                 // A leg it snapped onto it looks at no sooner.
-                let snapped = unit.leg.is_some_and(|l| l.snapped);
+                let snapped = unit.course.leg.is_some_and(|l| l.snapped);
                 let straight = unit.going_straight() && !snapped;
                 self.units[u].look = self.look_ticks(u, straight);
             }
             let unit = &mut self.units[u];
-            let moving = !unit.path.is_empty();
+            let moving = !unit.course.path.is_empty();
             if unit.drive(top.min(limit), own, reach) {
                 self.think(u);
                 // A straggler counts as back from its first look inside,
@@ -1758,7 +1748,7 @@ impl World {
             }
             self.end_area_stage(u);
             self.arrive_or_try_again(u, (!alone).then_some(facing));
-            if moving && self.units[u].path.is_empty() {
+            if moving && self.units[u].course.path.is_empty() {
                 self.judge_with(u, &mut zones);
             }
             let unit = &mut self.units[u];
@@ -1773,7 +1763,7 @@ impl World {
     /// otherwise it stops, turning to `facing` if it got there.
     fn arrive_or_try_again(&mut self, u: usize, facing: Option<[f32; 2]>) {
         let unit = &self.units[u];
-        let (true, Some(goal)) = (unit.path.is_empty(), unit.goal) else {
+        let (true, Some(goal)) = (unit.course.path.is_empty(), unit.course.goal) else {
             return;
         };
         let (exact, ways) = (unit.exact, unit.ways);
@@ -1781,7 +1771,7 @@ impl World {
         // A stage of a long way done, the next is planned afresh: a cut
         // tile route once it's driven, one over areas once it's in or
         // beside the area.
-        let done = unit.stage_done || (unit.stage && unit.stage_area.is_none());
+        let done = unit.stage_done || (unit.course.stage && unit.course.stage_area.is_none());
         self.units[u].stage_done = done;
         let ways = if done { 0 } else { ways };
         let again = (!there && ways < WAYS_TRIED)
@@ -1810,7 +1800,7 @@ impl World {
     /// its regiment to plan the next, and any other plans it itself.
     fn end_area_stage(&mut self, u: usize) {
         let unit = &self.units[u];
-        let Some(area) = unit.stage_area else {
+        let Some(area) = unit.course.stage_area else {
             return;
         };
         if !self.pathing.path_areas().in_or_beside(area, unit.position) {
@@ -1827,9 +1817,9 @@ impl World {
             return;
         }
         // Planned again at once, as when it's run out of route.
-        unit.path.clear();
-        unit.leg = None;
-        (unit.stage_area, unit.stage_done) = (None, true);
+        unit.course.path.clear();
+        unit.course.leg = None;
+        (unit.course.stage_area, unit.stage_done) = (None, true);
     }
 
     /// Ticks until the unit at `u` next looks at how its move is going,
@@ -1853,13 +1843,13 @@ impl World {
     /// leg's end where that comes first, unless something's in the way.
     fn think(&mut self, u: usize) {
         let unit = &self.units[u];
-        let (Some(&next), Some(leg)) = (unit.path.last(), unit.leg) else {
+        let (Some(&next), Some(leg)) = (unit.course.path.last(), unit.course.leg) else {
             return;
         };
-        if unit.path.len() == 1 && !leg.snapped && unit.too_tight(next) {
+        if unit.course.path.len() == 1 && !leg.snapped && unit.too_tight(next) {
             let unit = &mut self.units[u];
             unit.facing = leg.heading;
-            unit.leg = Some(Leg {
+            unit.course.leg = Some(Leg {
                 snapped: true,
                 ..leg
             });
@@ -1898,16 +1888,16 @@ impl World {
         }
         let unit = &mut self.units[u];
         unit.from = at;
-        unit.leg = None;
+        unit.course.leg = None;
         if dash {
             unit.facing = heading(at, next).unwrap_or(unit.facing);
-            unit.detour = true;
+            unit.course.detour = true;
             return;
         }
-        unit.path.push(to);
+        unit.course.path.push(to);
         // Made from the same point of the leader's as the one it leads to.
-        if let Some(&source) = unit.sources.last() {
-            unit.sources.push(source);
+        if let Some(&source) = unit.course.sources.last() {
+            unit.course.sources.push(source);
         }
     }
 
@@ -1945,7 +1935,7 @@ impl World {
     /// it would at its next look, for tests about what comes after.
     pub(crate) fn plan_pending(&mut self) {
         for r in 0..self.organizations.len() {
-            if let Some(p) = self.organizations[r].pending {
+            if let Some(p) = self.organizations[r].task.pending {
                 self.plan_given(r, p);
             }
         }
@@ -2303,9 +2293,9 @@ mod tests {
     /// left (next point last), at a regiment speed of 2.
     fn pace_on(leads: Vec<[f32; 2]>, path: Vec<[f32; 2]>, detour: bool) -> f32 {
         let mut w = world(Pathing::uniform(40, Domain::Land));
-        w.units[0].path = leads;
-        w.units[1].path = path;
-        w.units[1].detour = detour;
+        w.units[0].course.path = leads;
+        w.units[1].course.path = path;
+        w.units[1].course.detour = detour;
         w.rules.catchup_speed = 1.75;
         w.place_pace(0, 1, 2.0, 2.0)
     }
@@ -2344,13 +2334,17 @@ mod tests {
         w.take_copy(0, 0, 1, &route, ([29.0, 28.0], false));
         // 2 to the leader's right, it turns inside the corner, before it.
         let unit = &w.units[1];
-        assert_eq!(unit.path.len(), 2);
-        assert!(near(unit.path[1], [11.0, 28.0]), "{:?}", unit.path);
-        assert!(near(unit.path[0], [29.0, 28.0]));
+        assert_eq!(unit.course.path.len(), 2);
+        assert!(
+            near(unit.course.path[1], [11.0, 28.0]),
+            "{:?}",
+            unit.course.path
+        );
+        assert!(near(unit.course.path[0], [29.0, 28.0]));
         // Its first leg holds the leader's heading, north.
         let [fx, fy] = [
-            unit.path[1][0] - unit.from[0],
-            unit.path[1][1] - unit.from[1],
+            unit.course.path[1][0] - unit.from[0],
+            unit.course.path[1][1] - unit.from[1],
         ];
         assert!(fx.abs() < 1e-4 && fy > 0.0);
     }
@@ -2369,7 +2363,7 @@ mod tests {
         // Its first point, 2 right of the leader's at 9,30, is behind the
         // wall: it goes for the first spot back that it can reach.
         let unit = &w.units[1];
-        let next = unit.path[1];
+        let next = unit.course.path[1];
         assert!(
             next[0] < 11.0 && next[0] >= 9.0 && next[1] == 30.0,
             "{next:?}"
@@ -2561,8 +2555,12 @@ mod tests {
         w.units[1].stand_at([11.0, 2.0], [0.0, 1.0]);
         run(&mut w, 1.1);
         let unit = &w.units[1];
-        assert!(unit.moving() && !unit.sources.is_empty());
-        assert!(near(unit.path[0], [11.0, 60.0]), "{:?}", unit.path);
+        assert!(unit.moving() && !unit.course.sources.is_empty());
+        assert!(
+            near(unit.course.path[0], [11.0, 60.0]),
+            "{:?}",
+            unit.course.path
+        );
     }
 
     #[test]
@@ -2578,11 +2576,15 @@ mod tests {
         // ...and handed a copy afresh once it's back beside the leader.
         let beside = w.units[0].position;
         w.units[1].position = [beside[0] + 2.0, beside[1]];
-        w.units[1].path.clear();
+        w.units[1].course.path.clear();
         run(&mut w, 1.1);
         let unit = &w.units[1];
         assert_eq!(unit.with, Some(true));
-        assert!(unit.moving() && !unit.sources.is_empty(), "{:?}", unit.path);
+        assert!(
+            unit.moving() && !unit.course.sources.is_empty(),
+            "{:?}",
+            unit.course.path
+        );
     }
 
     #[test]
@@ -2612,7 +2614,7 @@ mod tests {
         w.plan_pending();
         let r = &w.organizations[0];
         let leader = &w.units[0];
-        let next = *leader.path.last().unwrap();
+        let next = *leader.course.path.last().unwrap();
         let first = heading(leader.position, next);
         // It sets off facing along the first leg, its places turned with it.
         assert_eq!(r.heading, first);
@@ -2696,11 +2698,11 @@ mod tests {
     fn a_regiment_speed_below_a_tenth_stops_its_members() {
         let mut w = world(Pathing::uniform(20, Domain::Land));
         move_to(&mut w, 7, 0, [10.0, 20.0]);
-        w.organizations[0].ordered_speed = Some(0.09);
+        w.organizations[0].task.ordered_speed = Some(0.09);
         run(&mut w, 2.0);
         assert!(near(w.units[0].position, [9.0, 10.0]));
         assert!(near(w.units[1].position, [11.0, 10.0]));
-        w.organizations[0].ordered_speed = Some(0.1);
+        w.organizations[0].task.ordered_speed = Some(0.1);
         run(&mut w, 2.0);
         assert!(w.units[0].position[1] > 10.1);
     }
@@ -2859,14 +2861,15 @@ mod tests {
     fn a_member_well_ahead_of_its_place_ends_its_move_once_its_leader_has_stopped() {
         let mut w = world(Pathing::uniform(40, Domain::Land));
         let r = &mut w.organizations[0];
-        (r.route_end, r.facing, r.ordered_speed) = (Some([10.0, 20.0]), [1.0, 0.0], Some(0.15));
+        (r.route_end, r.facing, r.task.ordered_speed) =
+            (Some([10.0, 20.0]), [1.0, 0.0], Some(0.15));
         // Its leader stands, and it's level with the leader's point.
         w.units[1].take(vec![[11.0, 20.0]], false);
         w.units[1].position = [11.0, 20.0 - 1e-3];
-        w.units[1].sources = vec![[11.0, 20.0 - 1e-3]];
+        w.units[1].course.sources = vec![[11.0, 20.0 - 1e-3]];
         w.tick();
         let unit = &w.units[1];
-        assert!(unit.goal.is_none() && !unit.moving());
+        assert!(unit.course.goal.is_none() && !unit.moving());
         assert_eq!(unit.facing, [1.0, 0.0]);
     }
 
@@ -2909,8 +2912,8 @@ mod tests {
         // Not a copy of the route, but a way of its own to the first point
         // moved by where it stood from the leader.
         let unit = &w.units[1];
-        assert!(unit.sources.is_empty());
-        assert_eq!(unit.goal, Some([12.0, 30.0]));
+        assert!(unit.course.sources.is_empty());
+        assert_eq!(unit.course.goal, Some([12.0, 30.0]));
     }
 
     #[test]
@@ -2921,7 +2924,7 @@ mod tests {
         w.units[1].halt();
         w.units[1].with = None;
         run(&mut w, crate::LOOK as f32 * crate::TICK);
-        assert!(!w.units[1].sources.is_empty());
+        assert!(!w.units[1].course.sources.is_empty());
     }
 
     #[test]
@@ -2941,7 +2944,7 @@ mod tests {
         // passed at once, and its last, out of reach too, ends its move
         // where it stands, as it faces.
         let unit = &w.units[1];
-        assert!(unit.goal.is_none() && !unit.moving());
+        assert!(unit.course.goal.is_none() && !unit.moving());
         assert_eq!(unit.facing, [0.0, 1.0]);
     }
 
@@ -2963,8 +2966,8 @@ mod tests {
         let unit = &w.units[1];
         let f = std::f32::consts::FRAC_1_SQRT_2;
         assert!(near(unit.facing, [-f, f]), "{:?}", unit.facing);
-        assert_eq!(unit.path.len(), 2);
-        assert!((unit.path[1][0] - 11.0).abs() < 1e-3);
+        assert_eq!(unit.course.path.len(), 2);
+        assert!((unit.course.path[1][0] - 11.0).abs() < 1e-3);
     }
 
     #[test]
@@ -2996,11 +2999,11 @@ mod tests {
         let mut w = world(pathing);
         w.organizations[0].facing = [1.0, 0.0];
         w.units[1].take(vec![[11.0, 10.5]], false);
-        w.units[1].goal = Some([11.0, 30.0]);
+        w.units[1].course.goal = Some([11.0, 30.0]);
         w.units[1].ways = super::WAYS_TRIED;
         run(&mut w, 1.0);
         let unit = &w.units[1];
-        assert!(unit.goal.is_none());
+        assert!(unit.course.goal.is_none());
         assert_eq!(unit.facing, [0.0, 1.0]);
     }
 
@@ -3013,12 +3016,12 @@ mod tests {
             w.tick();
         }
         move_to(&mut w, 7, 0, [60.0, 10.0]);
-        let old = w.units[1].path.clone();
+        let old = w.units[1].course.path.clone();
         w.tick();
-        assert_eq!(w.units[1].path, old);
+        assert_eq!(w.units[1].course.path, old);
         assert!(w.underway(0));
         run(&mut w, crate::LOOK as f32 * crate::TICK);
-        assert_ne!(w.units[1].path, old);
+        assert_ne!(w.units[1].course.path, old);
         let place = w.destination_places(0)[0].1;
         assert_eq!(w.organizations[0].route_end, Some(place));
         assert!(distance(place, [60.0, 10.0]) < 1.1);
@@ -3029,7 +3032,7 @@ mod tests {
         let mut w = moved_with_the_right_hand_man_at([11.0, 2.0]);
         w.tick();
         // Well behind, it's going faster than the regiment from the off.
-        assert!(w.units[1].pace > 1.0, "{}", w.units[1].pace);
+        assert!(w.units[1].course.pace > 1.0, "{}", w.units[1].course.pace);
     }
 
     #[test]
@@ -3038,9 +3041,9 @@ mod tests {
         // A point behind, its own copy longer than the leader's, but as
         // far from the leader's points.
         let mut w = world(Pathing::uniform(40, Domain::Land));
-        w.units[0].path = leads.clone();
-        w.units[1].path = vec![[11.0, 40.0], [11.0, 30.0], [11.0, 12.0]];
-        w.units[1].sources = vec![[9.0, 40.0], [9.0, 30.0], [9.0, 10.0]];
+        w.units[0].course.path = leads.clone();
+        w.units[1].course.path = vec![[11.0, 40.0], [11.0, 30.0], [11.0, 12.0]];
+        w.units[1].course.sources = vec![[9.0, 40.0], [9.0, 30.0], [9.0, 10.0]];
         w.units[1].position = [9.0, 10.0];
         let pace = w.place_pace(0, 1, 2.0, 2.0);
         assert!((pace - 1.0).abs() < 1e-4, "{pace}");
@@ -3097,10 +3100,10 @@ mod tests {
         w.pathing = lake(20, 8);
         move_to(&mut w, 7, 0, [10.0, 19.0]);
         // Headed for the shore, it's still to get to where it was sent.
-        assert_eq!(w.units[0].goal, Some([10.0, 19.0]));
+        assert_eq!(w.units[0].course.goal, Some([10.0, 19.0]));
         run(&mut w, 5.0);
         let u = &w.units[0];
-        assert!(!u.moving() && u.goal.is_none());
+        assert!(!u.moving() && u.course.goal.is_none());
         assert!(
             u.position[1] < 16.0 && u.position[1] > 13.0,
             "{:?}",
@@ -3165,13 +3168,13 @@ mod tests {
         w.units[0].turn_radius = 0.0;
         let to = [1550.0, 10.0];
         move_to(&mut w, 7, 0, to);
-        assert!(w.units[0].stage);
+        assert!(w.units[0].course.stage);
         // Three stages and more, more plans than a move may make at once.
         let mut stages = 1;
-        let mut end = w.units[0].path.first().copied();
+        let mut end = w.units[0].course.path.first().copied();
         for _ in 0..(60.0 / crate::TICK) as usize {
             w.tick();
-            let now = w.units[0].path.first().copied();
+            let now = w.units[0].course.path.first().copied();
             stages += usize::from(now.is_some() && now != end);
             end = now;
         }
@@ -3302,9 +3305,9 @@ mod tests {
             w.pathing.set_blocked(Tile::new(x, y));
         }
         let u = &mut w.units[0];
-        u.path = vec![[12.0, 36.0]];
+        u.course.path = vec![[12.0, 36.0]];
         u.from = [12.0, 0.0];
-        u.goal = Some([12.0, 36.0]);
+        u.course.goal = Some([12.0, 36.0]);
         u.take_leg(0.1);
         w
     }
@@ -3313,12 +3316,17 @@ mod tests {
     fn units_off_their_line_make_no_detour_through_what_is_in_the_way() {
         let mut w = off_its_line(&[]);
         w.think(0);
-        assert_eq!(w.units[0].path.len(), 2, "{:?}", w.units[0].path);
+        assert_eq!(
+            w.units[0].course.path.len(),
+            2,
+            "{:?}",
+            w.units[0].course.path
+        );
         // The turn-in point, 2 ahead at 45°, is on a blocked tile.
         let mut w = off_its_line(&[(6, 6)]);
         w.think(0);
-        assert_eq!(w.units[0].path, [[12.0, 36.0]]);
-        assert!(w.units[0].leg.is_some());
+        assert_eq!(w.units[0].course.path, [[12.0, 36.0]]);
+        assert!(w.units[0].course.leg.is_some());
     }
 
     #[test]
@@ -3326,21 +3334,21 @@ mod tests {
         let mut w = lone_vehicle();
         let u = &mut w.units[0];
         // North to 10,20, then a point all but on it, then east.
-        u.path = vec![[30.0, 20.0], [10.0, 20.0001], [10.0, 20.0]];
+        u.course.path = vec![[30.0, 20.0], [10.0, 20.0001], [10.0, 20.0]];
         let [x, y] = u.onward().unwrap();
         assert!((x - 1.0).abs() < 1e-3 && y.abs() < 1e-3, "{x} {y}");
         u.take_leg(0.1);
         // A right angle round a radius of 2 is led into 2 early.
-        let aim = u.leg.unwrap().aim;
+        let aim = u.course.leg.unwrap().aim;
         assert!(distance(aim, [10.0, 18.0]) < 1e-3, "{aim:?}");
         // With nothing after those two, there's no corner to lead into.
-        u.path = vec![[10.0, 20.0001], [10.0, 20.0]];
+        u.course.path = vec![[10.0, 20.0001], [10.0, 20.0]];
         assert_eq!(u.onward(), None);
         // Nor on a leg straight for a spot of its own.
-        u.path = vec![[30.0, 20.0], [10.0, 20.0]];
-        (u.leg, u.straight) = (None, true);
+        u.course.path = vec![[30.0, 20.0], [10.0, 20.0]];
+        (u.course.leg, u.course.straight) = (None, true);
         u.take_leg(0.1);
-        assert_eq!(u.leg.unwrap().aim, [10.0, 20.0]);
+        assert_eq!(u.course.leg.unwrap().aim, [10.0, 20.0]);
     }
 
     #[test]
@@ -3348,22 +3356,26 @@ mod tests {
         let mut w = lone_vehicle();
         let u = &mut w.units[0];
         // North to 10,20, then straight back south.
-        u.path = vec![[10.0, 12.0], [10.0, 20.0]];
+        u.course.path = vec![[10.0, 12.0], [10.0, 20.0]];
         u.take_leg(0.1);
         // Each passed, as it's already beyond where the way back ends.
-        assert!(u.path.is_empty() && u.leg.is_none(), "{:?}", u.leg);
+        assert!(
+            u.course.path.is_empty() && u.course.leg.is_none(),
+            "{:?}",
+            u.course.leg
+        );
     }
 
     #[test]
     fn legs_are_passed_within_the_datas_reach_of_their_end() {
         let mut w = lone_vehicle();
         let u = &mut w.units[0];
-        u.path = vec![[10.0, 30.0], [10.0, 10.4]];
+        u.course.path = vec![[10.0, 30.0], [10.0, 10.4]];
         u.take_leg(0.1);
-        assert_eq!(u.path.len(), 2);
-        u.leg = None;
+        assert_eq!(u.course.path.len(), 2);
+        u.course.leg = None;
         u.take_leg(0.5);
-        assert_eq!(u.path, [[10.0, 30.0]]);
+        assert_eq!(u.course.path, [[10.0, 30.0]]);
     }
 
     #[test]
@@ -3389,7 +3401,7 @@ mod tests {
     fn a_move_to_somewhere_already_near_has_to_end_right_there() {
         let mut w = lone_vehicle();
         w.take_place(0, [10.0, 10.05], [0.0, 1.0], false);
-        assert!(!w.units[0].moving() && w.units[0].goal.is_none());
+        assert!(!w.units[0].moving() && w.units[0].course.goal.is_none());
         // Nearer than a move's end counts as there, it goes the last bit
         // and has to get right there.
         w.take_place(0, [10.0, 10.4], [0.0, 1.0], false);
@@ -3432,14 +3444,14 @@ mod tests {
     #[test]
     fn only_units_on_their_own_sent_to_unpack_or_onto_a_thing_arrive_exactly() {
         let mut w = world(Pathing::uniform(20, Domain::Land));
-        w.organizations[0].unpack_at = Some(([10.0, 30.0], [0.0, 1.0]));
+        w.organizations[0].task.unpack_at = Some(([10.0, 30.0], [0.0, 1.0]));
         assert!(!w.exact_move(0));
         let mut w = lone_vehicle();
         assert!(!w.exact_move(0));
-        w.organizations[0].unpack_at = Some(([10.0, 30.0], [0.0, 1.0]));
+        w.organizations[0].task.unpack_at = Some(([10.0, 30.0], [0.0, 1.0]));
         assert!(w.exact_move(0));
-        w.organizations[0].unpack_at = None;
-        w.organizations[0].follow = Some(crate::Piece::Organization(0));
+        w.organizations[0].task.unpack_at = None;
+        w.organizations[0].task.follow = Some(crate::Piece::Organization(0));
         assert!(w.exact_move(0));
     }
 
@@ -3456,13 +3468,13 @@ mod tests {
         w.units[0].shape = Some(Shape::Circle { radius: 1.0 });
         // Its outline 0.05 short of the building's south edge at 14.
         w.units[0].position = [10.0, 12.95];
-        w.units[0].onto = Some(crate::Target::Building(b));
+        w.units[0].course.onto = Some(crate::Target::Building(b));
         assert!(w.got_to(0, [10.0, 16.0], EXACT_REACH));
         w.units[0].position = [10.0, 12.5];
         assert!(!w.got_to(0, [10.0, 16.0], EXACT_REACH));
         // Going nowhere in particular, only its position counts.
         w.units[0].position = [10.0, 12.95];
-        w.units[0].onto = None;
+        w.units[0].course.onto = None;
         assert!(!w.got_to(0, [10.0, 16.0], EXACT_REACH));
     }
 
@@ -3511,7 +3523,7 @@ mod tests {
         assert!(!within(at, [11.0, 20.0], ARRIVAL_REACH));
         for _ in 0..(10.0 / crate::TICK) as usize {
             w.tick();
-            assert!(w.units[1].goal.is_none() && w.units[1].position == at);
+            assert!(w.units[1].course.goal.is_none() && w.units[1].position == at);
         }
     }
 
@@ -3564,12 +3576,12 @@ mod tests {
         w.units[0].turn_radius = 0.0;
         let to = [10.0, 70.0];
         move_to(&mut w, 7, 0, to);
-        let first = w.units[0].stage_area;
+        let first = w.units[0].course.stage_area;
         assert!(first.is_some());
         let mut areas = vec![first];
         for _ in 0..(90.0 / crate::TICK) as usize {
             w.tick();
-            let a = w.units[0].stage_area;
+            let a = w.units[0].course.stage_area;
             if a.is_some() && areas.last() != Some(&a) {
                 areas.push(a);
             }
@@ -3593,10 +3605,10 @@ mod tests {
         w.plan_pending();
         assert!(w.organizations[0].stage);
         let mut stages = 0;
-        let mut was = w.units[0].stage_area;
+        let mut was = w.units[0].course.stage_area;
         for _ in 0..(120.0 / crate::TICK) as usize {
             w.tick();
-            let now = w.units[0].stage_area;
+            let now = w.units[0].course.stage_area;
             stages += usize::from(now.is_some() && now != was);
             was = now;
         }
@@ -3616,7 +3628,7 @@ mod tests {
         // Beside the gap, nothing closed lies on the line.
         w.units[0].stand_at([75.0, 20.0], [0.0, 1.0]);
         move_to(&mut w, 7, 0, [75.0, 60.0]);
-        assert_eq!(w.units[0].stage_area, None);
+        assert_eq!(w.units[0].course.stage_area, None);
     }
 
     #[test]
@@ -3630,7 +3642,7 @@ mod tests {
         // within a look of the order.
         assert!(w.underway(0) && w.destination(0) == [10.0, 30.0]);
         let mut waited = 0;
-        while w.organizations[0].pending.is_some() {
+        while w.organizations[0].task.pending.is_some() {
             let now: Vec<[f32; 2]> = w.units.iter().map(|u| u.position).collect();
             assert_eq!(
                 (now, w.organizations[0].position),
@@ -3648,6 +3660,6 @@ mod tests {
     fn a_unit_on_its_own_plans_its_move_at_once() {
         let mut w = lone_vehicle();
         move_to(&mut w, 7, 0, [10.0, 30.0]);
-        assert!(w.organizations[0].pending.is_none() && w.units[0].moving());
+        assert!(w.organizations[0].task.pending.is_none() && w.units[0].moving());
     }
 }

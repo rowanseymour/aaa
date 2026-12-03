@@ -141,7 +141,7 @@ impl World {
             && pace < 1.0
         {
             let speed = pace * self.unhurried_speed(r);
-            self.organizations[r].ordered_speed = Some(speed);
+            self.organizations[r].task.ordered_speed = Some(speed);
         }
         true
     }
@@ -590,7 +590,7 @@ mod tests {
             w.organizations[0].order,
             Order::Pursue(crate::Piece::Organization(1))
         );
-        assert_eq!(w.organizations[0].quarry, Some(2));
+        assert_eq!(w.organizations[0].task.quarry, Some(2));
         w.plan_pending();
         assert!(near(w.organizations[0].position, [30.0, 35.0]));
         // Once it's gone the attack is over, though its regiment isn't.
@@ -606,7 +606,7 @@ mod tests {
             "kill",
             Aim::On(Thing::Organization(1))
         ));
-        assert_eq!(w.organizations[0].quarry, None);
+        assert_eq!(w.organizations[0].task.quarry, None);
         w.plan_pending();
         assert!(near(w.organizations[0].position, [16.0, 35.0]));
     }
@@ -620,7 +620,7 @@ mod tests {
         }
         assert!(w.order_by_trigger(Thing::Organization(0), "kill", Aim::On(Thing::Unit(2))));
         assert_eq!(w.organizations[0].order, Order::Move);
-        assert!(w.organizations[0].follow.is_some());
+        assert!(w.organizations[0].task.follow.is_some());
     }
 
     /// Player 1's pair of men with `weapons` at 9,10 and 11,10, the first

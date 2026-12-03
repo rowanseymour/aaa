@@ -3207,7 +3207,7 @@ mod tests {
         // `combat#defender-on-a-unit`: as a building's, whatever its
         // regiment's doing.
         let mut w = battleship(|_| true, &[]);
-        w.organizations[0].bombarding = true;
+        w.organizations[0].task.bombarding = true;
         let gun = w.weapons(Target::Unit(0))[0].clone();
         assert!(!w.bombards(Target::Unit(0), &gun));
         let shell = Weapon {
@@ -3643,7 +3643,7 @@ mod tests {
         let besieged = |ordered: bool| {
             let mut w = siege(&[building(20, 2, [10.0, 40.0])]);
             w.rules.supply_rules.bombard_timeout = 1.0;
-            w.organizations[0].bombarding = ordered;
+            w.organizations[0].task.bombarding = ordered;
             w.land(Hit {
                 from: Some(Target::Unit(0)),
                 bombard: Some(10.0),

@@ -327,6 +327,9 @@ pub struct Organization {
     /// Its object's id in the map.
     pub id: u32,
     pub template: Id,
+    /// What it's been told to do beyond its [`Order`], which a new
+    /// order drops.
+    pub task: Task,
     /// The number its name is given, for one of a numbered template: see
     /// [`Rules::numbered`].
     pub number: Option<u32>,
@@ -340,9 +343,6 @@ pub struct Organization {
     pub group: Option<u32>,
     /// The speed its group hands it to arrive with the rest, while it does.
     group_speed: Option<f32>,
-    /// The speed a trigger's move order set it going at, below its top
-    /// speed, until that move's over.
-    ordered_speed: Option<f32>,
     /// Whether it was inside its group's zone when its group last looked,
     /// and so takes part in its timing.
     taking_part: bool,
@@ -369,17 +369,8 @@ pub struct Organization {
     /// The tier each enemy it's engaged with had as it joined the
     /// engagement, which decides what it hands its units.
     joined_tiers: Vec<(Piece, u8)>,
-    /// Where it was headed and how it was to face there when it engaged,
-    /// to carry on once it's done.
-    resume: Option<([f32; 2], [f32; 2])>,
     /// For a packed building, such as a supply truck, what it unpacks into.
     pub unpacks: Option<Unpacks>,
-    /// Where it's on its way to unpack, and the way the building will
-    /// face there.
-    pub unpack_at: Option<([f32; 2], [f32; 2])>,
-    /// How many times, once at the spot, it's told its packed building to
-    /// unpack there and been refused for want of room.
-    unpack_again: Option<u8>,
     /// The place in `units` of its layout's primary slot, whose member
     /// unpacks it, for a layout that has one.
     pub primary: Option<usize>,
@@ -389,9 +380,6 @@ pub struct Organization {
     pub slots: Vec<Id>,
     /// The building it unpacked into, by index into [`World::buildings`].
     pub unpacked_into: Option<usize>,
-    /// For one just put out by a building, the building's rally point, to
-    /// move on to once it's rolled out.
-    pub rally: Option<[f32; 2]>,
     /// The place in `units` of its leader, whose position is the
     /// organization's for supply.
     pub leader: Option<usize>,
@@ -402,11 +390,6 @@ pub struct Organization {
     /// The health built up towards replacing the member in each place,
     /// for those lost or yet to arrive.
     pub replacing: Vec<f32>,
-    /// Whether it's carrying out an order to bombard, which makes its
-    /// shots bombardment.
-    pub bombarding: bool,
-    /// The bombard order it's carrying out, while it is.
-    pub bombard: Option<Bombardment>,
     /// What has bombarded it lately, which keeps it out of supply.
     pub bombarded: Vec<Bombarder>,
     /// The last hit an enemy dealt any of its members.
@@ -414,45 +397,14 @@ pub struct Organization {
     /// Where each member stood from its leader when it last broke
     /// formation, on the map's own axes, kept while it has none.
     pub broken_places: Vec<[f32; 2]>,
-    /// The enemy organization it last broke off to run after, out of
-    /// formation, as that pulled back out of its control zone: a chase
-    /// while it's still pursuing that enemy, as [`Organization::chasing`]
-    /// has it.
-    pub chased: Option<usize>,
-    /// Whether the fight it's in drew it off a chase, which then can't
-    /// start again until that fight ends, unless what it chased is the
-    /// target it hands its members.
-    pub chase_held: bool,
     /// Each thing of the enemies it left a fight with for an order, with
     /// the tiles under it that its control zone covered at its last look.
     /// Only coming into the zone again, onto another tile or by the zone
     /// newly covering one, has it take that thing on as being within its
     /// control range; standing where it was all along doesn't.
     pub left_behind: Vec<(Target, Vec<Tile>)>,
-    /// While it's pursuing a single unit rather than the whole of the
-    /// enemy's regiment, that unit, by index into [`World::units`].
-    pub quarry: Option<usize>,
-    /// Whether its pursuit was a move onto the enemy, which it approaches
-    /// as a plain move: in the formation it was put in, only as aggressive
-    /// as that is, and showing as moving.
-    pub onto_enemy: bool,
-    /// What it was moved onto, which it keeps near until it's given
-    /// another order.
-    pub follow: Option<Piece>,
-    /// The flare, by its id, it was moved onto or posted beside, whose
-    /// going ends that order.
-    pub on_flare: Option<u32>,
-    /// The building it's on its way to put up, until it's started it.
-    pub build: Option<Build>,
-    /// What it's raising or repairing, until that's done or it's given
-    /// another order.
-    pub mending: Option<Piece>,
     /// The properties it has for a time, such as an operation's.
     pub properties: Vec<Held>,
-    /// The guard it's keeping, until it's given another order.
-    pub guard: Option<Guard>,
-    /// What it's exploring around, until it's given another order.
-    pub explore: Option<Explore>,
     /// Orders queued behind what it's doing, first first: see
     /// [`Command::Queued`].
     pub queue: Vec<Command>,
@@ -488,9 +440,6 @@ pub struct Organization {
     /// Whether it hands its members fresh routes at its next look, for an
     /// order given while it was on its way.
     pub hand_out: bool,
-    /// A move it was given while standing, which it plans at its next look
-    /// and until then leaves it as it was.
-    pub pending: Option<Pending>,
     /// Whether, when it last checked, another regiment was engaging it
     /// without its engaging back.
     pub targeted: bool,
@@ -586,6 +535,66 @@ enum Step {
     Held,
 }
 
+/// What an organization's been told to do beyond its [`Order`], and how
+/// that's going: all of it dropped for the next order it takes.
+#[derive(Clone, Default)]
+pub struct Task {
+    /// While it's pursuing a single unit rather than the whole of the
+    /// enemy's regiment, that unit, by index into [`World::units`].
+    pub quarry: Option<usize>,
+    /// Whether its pursuit was a move onto the enemy, which it approaches
+    /// as a plain move: in the formation it was put in, only as aggressive
+    /// as that is, and showing as moving.
+    pub onto_enemy: bool,
+    /// The speed a trigger's move order set it going at, below its top
+    /// speed, until that move's over.
+    ordered_speed: Option<f32>,
+    /// What it was moved onto, which it keeps near until it's given
+    /// another order.
+    pub follow: Option<Piece>,
+    /// The flare, by its id, it was moved onto or posted beside, whose
+    /// going ends that order.
+    pub on_flare: Option<u32>,
+    /// The guard it's keeping, until it's given another order.
+    pub guard: Option<Guard>,
+    /// What it's exploring around, until it's given another order.
+    pub explore: Option<Explore>,
+    /// The building it's on its way to put up, until it's started it.
+    pub build: Option<Build>,
+    /// What it's raising or repairing, until that's done or it's given
+    /// another order.
+    pub mending: Option<Piece>,
+    /// Where it was headed and how it was to face there when it engaged,
+    /// to carry on once it's done.
+    resume: Option<([f32; 2], [f32; 2])>,
+    /// A move it was given while standing, which it plans at its next look
+    /// and until then leaves it as it was.
+    pub pending: Option<Pending>,
+    /// Where it's on its way to unpack, and the way the building will
+    /// face there.
+    pub unpack_at: Option<([f32; 2], [f32; 2])>,
+    /// How many times, once at the spot, it's told its packed building to
+    /// unpack there and been refused for want of room.
+    unpack_again: Option<u8>,
+    /// For one just put out by a building, the building's rally point, to
+    /// move on to once it's rolled out.
+    pub rally: Option<[f32; 2]>,
+    /// The bombard order it's carrying out, while it is.
+    pub bombard: Option<Bombardment>,
+    /// Whether it's carrying out an order to bombard, which makes its
+    /// shots bombardment.
+    pub bombarding: bool,
+    /// The enemy organization it last broke off to run after, out of
+    /// formation, as that pulled back out of its control zone: a chase
+    /// while it's still pursuing that enemy, as [`Organization::chasing`]
+    /// has it.
+    pub chased: Option<usize>,
+    /// Whether the fight it's in drew it off a chase, which then can't
+    /// start again until that fight ends, unless what it chased is the
+    /// target it hands its members.
+    pub chase_held: bool,
+}
+
 impl Organization {
     /// The unit that leads it, while it has a leader.
     pub fn leader_unit(&self) -> Option<usize> {
@@ -617,37 +626,21 @@ impl Organization {
     /// it forgets. What it's engaged with it stays engaged with.
     pub(crate) fn take_order(&mut self, order: Order) {
         self.order = order;
-        self.quarry = None;
-        self.onto_enemy = false;
-        self.ordered_speed = None;
-        self.follow = None;
-        self.on_flare = None;
-        self.guard = None;
-        self.explore = None;
-        self.build = None;
-        self.mending = None;
-        self.resume = None;
-        self.pending = None;
-        self.unpack_at = None;
-        self.unpack_again = None;
-        self.rally = None;
-        self.bombard = None;
-        self.bombarding = false;
-        // A new attack starts in formation, even on the enemy it chased,
-        // and a fight it left for the order no longer holds a chase back.
-        self.chased = None;
-        self.chase_held = false;
+        // The chase goes too: a new attack starts in formation, even on
+        // the enemy it chased, and a fight it left for the order no longer
+        // holds a chase back.
+        self.task = Task::default();
     }
 
     /// Whether it's chasing the enemy it's pursuing, out of formation.
     pub fn chasing(&self) -> bool {
-        matches!(self.order, Order::Pursue(Piece::Organization(e)) if self.chased == Some(e))
+        matches!(self.order, Order::Pursue(Piece::Organization(e)) if self.task.chased == Some(e))
     }
 
     /// Whether it's resting at the post it guards, which has it stand in
     /// its combat formation, aggressive, with a longer control range.
     pub fn guarding(&self) -> bool {
-        self.engaged.is_empty() && self.guard.is_some_and(|g| g.step == Step::Arrived)
+        self.engaged.is_empty() && self.task.guard.is_some_and(|g| g.step == Step::Arrived)
     }
 
     /// Its zone of control's radius now: longer guarding, shorter
@@ -663,9 +656,9 @@ impl Organization {
     /// while engaged, attacking or bombarding.
     pub fn current_formation(&self) -> usize {
         let fighting = !self.engaged.is_empty()
-            || self.bombard.is_some()
+            || self.task.bombard.is_some()
             || self.order == Order::Attack
-            || matches!(self.order, Order::Pursue(_)) && !self.onto_enemy;
+            || matches!(self.order, Order::Pursue(_)) && !self.task.onto_enemy;
         match fighting || self.guarding() {
             true => self.combat.unwrap_or(self.formation),
             false => self.formation,
@@ -807,15 +800,11 @@ pub struct Unit {
     pub shape: Option<Shape>,
     /// The way to face once it arrives.
     end_facing: [f32; 2],
-    /// Waypoints still ahead, the next last.
-    path: Vec<[f32; 2]>,
+    /// Where it's driving to and how, which [`Unit::halt`] clears.
+    course: Course,
     /// Where the leg to the next waypoint starts.
     from: [f32; 2],
-    /// The leg it's driving, once it's taken it up.
-    leg: Option<Leg>,
-    /// Where it's to stop, until it has or has given up.
-    goal: Option<[f32; 2]>,
-    /// Whether it has to stop within [`EXACT_REACH`] of that.
+    /// Whether it has to stop within [`EXACT_REACH`] of its course's goal.
     exact: bool,
     /// How many ways there it's taken.
     ways: u8,
@@ -823,24 +812,9 @@ pub struct Unit {
     look: u32,
     /// World units a second it's going at.
     pub speed: f32,
-    /// What each step it drives is stretched by, as a regiment's member
-    /// keeping its place does: 0 while it waits for its place to come.
-    pace: f32,
-    /// Whether it's dashing straight for its next waypoint to get back
-    /// onto its route.
-    detour: bool,
-    /// Whether it's driving a single leg straight for a destination close
-    /// by.
-    straight: bool,
-    /// Whether its way is only the first stage of one too long to plan at
-    /// once.
-    stage: bool,
     /// Whether nothing gets in its way, so its moves aren't kept to the
     /// map's areas.
     pub ethereal: bool,
-    /// On a copy of its leader's route, the leader's point each of its
-    /// waypoints was made from, the next last; empty on a way of its own.
-    sources: Vec<[f32; 2]>,
     /// Whether it was inside its moving regiment's control zone when the
     /// regiment last looked; `None` for one that's joined since.
     with: Option<bool>,
@@ -856,12 +830,6 @@ pub struct Unit {
     /// being cut off from it, which it does at its catch-up speed until
     /// it's handed another.
     returning: bool,
-    /// The thing it's going to, which it has also got to once its outline
-    /// is within [`EXACT_REACH`] of a blocking one's.
-    onto: Option<Target>,
-    /// On a stage of a move over areas, the area it's heading for: the
-    /// stage is done once it's in it or one beside it.
-    stage_area: Option<u32>,
     /// Whether it's done a stage of its move, so plans the next afresh.
     stage_done: bool,
     /// Its template's top speed, before its properties change it.
@@ -980,6 +948,55 @@ pub struct Unit {
     /// For one with a `[DefenderComponent]`, what its defender weapons,
     /// which fire on their own as a building's do, keep.
     pub defender: Option<Defender>,
+}
+
+/// Where a unit's driving to and how: what it drops once it stops.
+#[derive(Clone)]
+struct Course {
+    /// Waypoints still ahead, the next last.
+    path: Vec<[f32; 2]>,
+    /// The leg it's driving, once it's taken it up.
+    leg: Option<Leg>,
+    /// Where it's to stop, until it has or has given up.
+    goal: Option<[f32; 2]>,
+    /// What each step it drives is stretched by, as a regiment's member
+    /// keeping its place does: 0 while it waits for its place to come.
+    pace: f32,
+    /// Whether it's dashing straight for its next waypoint to get back
+    /// onto its route.
+    detour: bool,
+    /// Whether it's driving a single leg straight for a destination close
+    /// by.
+    straight: bool,
+    /// Whether its way is only the first stage of one too long to plan at
+    /// once.
+    stage: bool,
+    /// On a copy of its leader's route, the leader's point each of its
+    /// waypoints was made from, the next last; empty on a way of its own.
+    sources: Vec<[f32; 2]>,
+    /// The thing it's going to, which it has also got to once its outline
+    /// is within [`EXACT_REACH`] of a blocking one's.
+    onto: Option<Target>,
+    /// On a stage of a move over areas, the area it's heading for: the
+    /// stage is done once it's in it or one beside it.
+    stage_area: Option<u32>,
+}
+
+impl Default for Course {
+    fn default() -> Self {
+        Course {
+            path: Vec::new(),
+            leg: None,
+            goal: None,
+            pace: 1.0,
+            detour: false,
+            straight: false,
+            stage: false,
+            sources: Vec::new(),
+            onto: None,
+            stage_area: None,
+        }
+    }
 }
 
 /// What a unit's defender weapons keep, as a building that defends itself
@@ -1703,17 +1720,17 @@ impl World {
     /// fighting on the way, where it carries on to after.
     pub fn destination(&self, organization: usize) -> [f32; 2] {
         let r = &self.organizations[organization];
-        let sent = r.pending.map(|p| p.to).unwrap_or(r.position);
-        r.resume.map_or(sent, |(to, _)| to)
+        let sent = r.task.pending.map(|p| p.to).unwrap_or(r.position);
+        r.task.resume.map_or(sent, |(to, _)| to)
     }
 
     /// Whether an organization is still on its way somewhere: moving, or
     /// fighting before it carries on.
     pub fn underway(&self, organization: usize) -> bool {
         let r = &self.organizations[organization];
-        r.resume.is_some()
+        r.task.resume.is_some()
             || r.hand_out
-            || r.pending.is_some()
+            || r.task.pending.is_some()
             || self.survivors(organization).any(|u| self.units[u].moving())
     }
 
@@ -1931,18 +1948,38 @@ digest!(Sides { names, computers } skip {
 });
 
 digest!(Organization {
-    group, group_speed, ordered_speed, taking_part,
-    id, template, number, owner, units, speed, position, banner, facing, formation, combat,
-    operational_range, control_range, order, engaged, joined_tiers, resume, unpack_at, unpack_again,
-    unpacked_into, rally, leader, hq, in_supply, replacing, bombarding, bombard, bombarded, properties,
-    guard, arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, pending, targeted, given_speed, pacer, checked_as, stage, resend_places, turn_to, entrenched, morale, morale_max,
+    group, group_speed, taking_part,
+    id, template, task, number, owner, units, speed, position, banner, facing, formation, combat,
+    operational_range, control_range, order, engaged, joined_tiers, unpacked_into, leader, hq, in_supply, replacing, bombarded, properties,
+    arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, targeted, given_speed, pacer, checked_as, stage, resend_places, turn_to, entrenched, morale, morale_max,
     mind, engaged_before, experience, level, engaging_before, efficiency, struck, broken_places,
-    chased, chase_held, left_behind, quarry, onto_enemy, follow, on_flare, build, mending, explore, queue,
+    left_behind, queue,
 } skip {
     // Its template's.
     formations, unpacks, primary, slots,
     // Follows from where it stands.
     terrain,
+});
+
+digest!(Task {
+    quarry,
+    onto_enemy,
+    ordered_speed,
+    follow,
+    on_flare,
+    guard,
+    explore,
+    build,
+    mending,
+    resume,
+    pending,
+    unpack_at,
+    unpack_again,
+    rally,
+    bombard,
+    bombarding,
+    chased,
+    chase_held,
 });
 
 digest!(Pending {
@@ -1983,8 +2020,8 @@ digest!(Leg {
 });
 
 digest!(Unit {
-    id, template, organization, position, previous, facing, end_facing, path, from, leg, goal,
-    exact, ways, look, speed, pace, detour, straight, stage, sources, with, judged_with, astray, errand, returning, onto, stage_area, stage_done, acceleration, turn_radius, trailer, closing, unreached, short, busy, decided, met, afresh, using, used_till, told,
+    id, template, organization, position, previous, facing, end_facing, course, from,
+    exact, ways, look, speed, with, judged_with, astray, errand, returning, stage_done, acceleration, turn_radius, trailer, closing, unreached, short, busy, decided, met, afresh, using, used_till, told,
     turrets, health,
     health_factor,
     fired_ago, target, handed, shelling, shot, shot_at, applied, mended_ago, mended, died, death, dying, stance, stance_due,
@@ -1996,6 +2033,19 @@ digest!(Unit {
     domain, shape, fighter,
     // Follows from where it stands.
     terrain,
+});
+
+digest!(Course {
+    path,
+    leg,
+    goal,
+    pace,
+    detour,
+    straight,
+    stage,
+    sources,
+    onto,
+    stage_area,
 });
 
 digest!(Defender {

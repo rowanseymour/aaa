@@ -351,7 +351,7 @@ fn unpack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         let Some(unpacks) = &o.unpacks else {
             continue;
         };
-        if o.unpack_at.is_some() || !o.engaged.is_empty() {
+        if o.task.unpack_at.is_some() || !o.engaged.is_empty() {
             continue;
         }
         let from = world.centre(r);
@@ -522,8 +522,8 @@ fn construct(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         .filter(|&r| {
             let o = &world.organizations[r];
             o.unpacks.is_none()
-                && o.build.is_none()
-                && o.mending.is_none()
+                && o.task.build.is_none()
+                && o.task.mending.is_none()
                 && !world.buildable(r).is_empty()
         })
         .collect();

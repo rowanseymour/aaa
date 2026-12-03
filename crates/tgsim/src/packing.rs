@@ -43,7 +43,7 @@ impl World {
     /// unpacked into still unpacking. On its way there it takes them all.
     pub fn unpacking(&self, r: usize) -> bool {
         let r = &self.organizations[r];
-        r.unpack_again.is_some()
+        r.task.unpack_again.is_some()
             || (r.unpacked_into).is_some_and(|b| self.buildings[b].unpacking.is_some())
     }
 
@@ -79,11 +79,11 @@ impl World {
     /// Unpacks the organization at `r` if it's been sent to unpack and has
     /// got there, or calls it off, as [`World::unpack`] has it.
     fn unpack_regiment(&mut self, r: usize) {
-        let Some((sent, facing)) = self.organizations[r].unpack_at else {
+        let Some((sent, facing)) = self.organizations[r].task.unpack_at else {
             return;
         };
         if self.destroyed(r) {
-            self.organizations[r].unpack_at = None;
+            self.organizations[r].task.unpack_at = None;
             return;
         }
         let lone = self.lone(r);
@@ -100,7 +100,7 @@ impl World {
         };
         let truck = truck.copied().filter(|&u| self.units[u].alive());
         let Some(unpacks) = organization.unpacks.as_ref() else {
-            self.organizations[r].unpack_at = None;
+            self.organizations[r].task.unpack_at = None;
             return;
         };
         // With no truck in its slot, lost on the way, nothing unpacks, and
@@ -120,9 +120,9 @@ impl World {
             false => within(organization.position, stop, ARRIVAL_REACH),
         };
         let room = there && self.room_to_unpack(unpacks, at, facing);
-        let asked = organization.unpack_again.unwrap_or(0);
+        let asked = organization.task.unpack_again.unwrap_or(0);
         if there && !room && !lone && asked < UNPACK_ASKS {
-            self.organizations[r].unpack_again = Some(asked + 1);
+            self.organizations[r].task.unpack_again = Some(asked + 1);
             return;
         }
         if !room {
@@ -130,7 +130,7 @@ impl World {
             return;
         }
         let organization = &mut self.organizations[r];
-        (organization.unpack_at, organization.unpack_again) = (None, None);
+        (organization.task.unpack_at, organization.task.unpack_again) = (None, None);
         let unpacks = organization.unpacks.clone().expect("looked at above");
         self.unpack_into(r, truck, unpacks, at, facing);
     }
@@ -198,7 +198,7 @@ impl World {
     /// can't.
     fn cannot_unpack(&mut self, r: usize) {
         let organization = &mut self.organizations[r];
-        (organization.unpack_at, organization.unpack_again) = (None, None);
+        (organization.task.unpack_at, organization.task.unpack_again) = (None, None);
         let player = organization.owner;
         self.notices.push(Notice::CannotUnpack {
             player,
@@ -483,13 +483,13 @@ mod tests {
         let (mut w, r) = left_no_room(true);
         assert!(!w.lone(r));
         let mut stopped = None;
-        while w.organizations[r].unpack_at.is_some() {
+        while w.organizations[r].task.unpack_at.is_some() {
             w.tick();
             if stopped.is_none() && !w.underway(r) && w.organizations[r].route_end.is_none() {
                 stopped = Some(w.ticks);
             }
             // At its spot it takes no orders, nor can it be disbanded.
-            if w.organizations[r].unpack_again.is_some() {
+            if w.organizations[r].task.unpack_again.is_some() {
                 assert_eq!(
                     w.check(1, &Command::Stop { organization: r }),
                     Err(Refused::NotYours)
@@ -512,9 +512,9 @@ mod tests {
     fn lone_trucks_left_no_room_say_they_cant_unpack_at_once() {
         let (mut w, r) = left_no_room(false);
         assert!(w.lone(r));
-        while w.organizations[r].unpack_at.is_some() {
+        while w.organizations[r].task.unpack_at.is_some() {
             // It isn't told twice.
-            assert!(w.organizations[r].unpack_again.is_none());
+            assert!(w.organizations[r].task.unpack_again.is_none());
             w.tick();
             assert!(w.ticks < 200);
         }
@@ -534,7 +534,7 @@ mod tests {
         let r = placed_truck(&mut w, |t| t.template = "regiment_hq".into());
         w.order_unpack(1, r, [30.0, 40.0], NORTH).unwrap();
         run(&mut w, 2.0);
-        assert!(w.organizations[r].unpack_at.is_none());
+        assert!(w.organizations[r].task.unpack_at.is_none());
         assert_eq!(w.buildings.len(), 1);
         let told = cannot(r);
         assert_eq!(w.notices, [told]);
@@ -545,9 +545,9 @@ mod tests {
         let mut w = headquarters();
         let r = placed_truck(&mut w, |_| {});
         // 0.3 off where it was to stop: near, but not right there.
-        w.organizations[r].unpack_at = Some(([30.0, 30.3], NORTH));
+        w.organizations[r].task.unpack_at = Some(([30.0, 30.3], NORTH));
         w.tick();
-        assert!(w.organizations[r].unpack_at.is_none() && w.buildings.len() == 1);
+        assert!(w.organizations[r].task.unpack_at.is_none() && w.buildings.len() == 1);
         let told = cannot(r);
         assert_eq!(w.notices, [told]);
     }
@@ -560,9 +560,9 @@ mod tests {
         });
         w.order_unpack(1, r, [30.0, 34.0], NORTH).unwrap();
         let mut asked = false;
-        while w.organizations[r].unpack_at.is_some() {
+        while w.organizations[r].task.unpack_at.is_some() {
             w.tick();
-            asked |= w.organizations[r].unpack_again.is_some();
+            asked |= w.organizations[r].task.unpack_again.is_some();
             assert!(w.ticks < 100);
         }
         assert!(!asked && w.buildings.len() == 1 && w.units[0].alive());

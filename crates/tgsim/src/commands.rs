@@ -357,7 +357,7 @@ impl World {
             } => {
                 let on = self.on_flare(player, organization, flare, &command)?;
                 self.give_order(player, on, grouped)?;
-                self.organizations[organization].on_flare = Some(flare);
+                self.organizations[organization].task.on_flare = Some(flare);
             }
             Command::Ability {
                 thing,
@@ -714,7 +714,7 @@ impl World {
         self.leave_fight(organization);
         let r = &mut self.organizations[organization];
         r.take_order(Order::Pursue(enemy));
-        (r.quarry, r.onto_enemy) = (unit, onto_enemy);
+        (r.task.quarry, r.task.onto_enemy) = (unit, onto_enemy);
         match self.lone(organization) {
             true => self.take_on_alone(organization),
             false => _ = self.chase(organization, enemy, true),
@@ -751,7 +751,7 @@ impl World {
         self.may_command(player, organization)?;
         let r = &mut self.organizations[organization];
         r.take_order(order);
-        r.unpack_at = unpack_at;
+        r.task.unpack_at = unpack_at;
         let from = r.position;
         // One dragged out a facing turns to it once there.
         let dragged = facing.and_then(normalised);
@@ -759,7 +759,7 @@ impl World {
         match (r.engaged.is_empty(), dragged) {
             (true, Some(facing)) => self.send(organization, target, facing),
             (true, None) => self.send_along(organization, target),
-            (false, _) => r.resume = Some((target, facing)),
+            (false, _) => r.task.resume = Some((target, facing)),
         }
         Ok(())
     }
@@ -813,7 +813,7 @@ impl World {
     ) -> Result<(), Refused> {
         self.may_post(player, organization)?;
         let r = &self.organizations[organization];
-        let kept = r.guard.filter(|_| r.engaged.is_empty());
+        let kept = r.task.guard.filter(|_| r.engaged.is_empty());
         if kept.is_some_and(|g| g.of.is_none() && g.post == target && facing.is_none()) {
             return Ok(());
         }
@@ -836,7 +836,7 @@ impl World {
         }
         let (to, _) = self.near(organization, piece);
         self.advance(player, organization, to, Order::Move, None, None)?;
-        self.organizations[organization].follow = Some(piece);
+        self.organizations[organization].task.follow = Some(piece);
         Ok(())
     }
 
@@ -849,7 +849,7 @@ impl World {
         self.may_post(player, organization)?;
         self.may_guard(player, organization, piece)?;
         let r = &self.organizations[organization];
-        if r.engaged.is_empty() && r.guard.and_then(|g| g.of) == Some(piece) {
+        if r.engaged.is_empty() && r.task.guard.and_then(|g| g.of) == Some(piece) {
             return Ok(());
         }
         let (post, facing) = self.beside(organization, piece);
@@ -1023,20 +1023,23 @@ mod tests {
             )
             .unwrap();
             let r = &mut w.organizations[0];
-            r.rally = Some([1.0, 1.0]);
-            r.unpack_at = Some(([2.0, 2.0], [0.0, 1.0]));
-            r.resume = Some(([3.0, 3.0], [0.0, 1.0]));
+            r.task.rally = Some([1.0, 1.0]);
+            r.task.unpack_at = Some(([2.0, 2.0], [0.0, 1.0]));
+            r.task.resume = Some(([3.0, 3.0], [0.0, 1.0]));
             w.apply(7, order.clone()).unwrap();
             let r = &w.organizations[0];
             let guarding = matches!(order, Command::Guard { .. });
-            assert_eq!(r.guard.is_some(), guarding, "{order:?}");
-            assert!(!r.guard.is_some_and(|g| g.post == [5.0, 5.0]), "{order:?}");
+            assert_eq!(r.task.guard.is_some(), guarding, "{order:?}");
+            assert!(
+                !r.task.guard.is_some_and(|g| g.post == [5.0, 5.0]),
+                "{order:?}"
+            );
             assert_eq!(
-                (r.rally, r.unpack_at, r.unpack_again),
+                (r.task.rally, r.task.unpack_at, r.task.unpack_again),
                 (None, None, None),
                 "{order:?}"
             );
-            assert_eq!(r.resume, None, "{order:?}");
+            assert_eq!(r.task.resume, None, "{order:?}");
         }
     }
 
