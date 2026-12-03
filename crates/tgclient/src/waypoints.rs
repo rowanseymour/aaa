@@ -9,7 +9,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::image::CompressedImageFormatSupport;
 use bevy::prelude::*;
 use bevy::window::{CursorIcon, CustomCursor, CustomCursorImage, PrimaryWindow, SystemCursorIcon};
-use tgdata::Id;
+use tgdata::{CommandId, Id};
 use tgrender::MapAssets;
 use tgrender::camera::RtsCamera;
 use tgrender::space::world;
@@ -39,7 +39,7 @@ pub struct Looks {
     rally_cursor: Option<Frames>,
     /// The archive path of each command's order marker's model, by the
     /// command's id.
-    markers: HashMap<Id, String>,
+    markers: HashMap<CommandId, String>,
     /// The archive path of the rally point marker's model.
     rally: Option<String>,
     /// The orders that send every organization to the very place pointed at,
@@ -60,7 +60,7 @@ impl Looks {
 pub struct OrderMarker {
     organization: usize,
     index: usize,
-    command: Id,
+    command: CommandId,
     at: tgsim::Aimed,
     /// The number shown over it, while orders are waiting.
     number: Option<Entity>,
@@ -72,16 +72,16 @@ pub struct OrderMarker {
 pub struct RallyMarker(usize, [f32; 2]);
 
 /// The command each kind of aimed order is in the game's data.
-fn command(aim: Aim) -> &'static str {
+fn command(aim: Aim) -> CommandId {
     match aim {
-        Aim::Move => "move",
-        Aim::Attack => "kill",
-        Aim::Bombard => "bombard",
-        Aim::Run => "retreat",
-        Aim::Guard => "guard",
-        Aim::Unpack => "unpack",
-        Aim::Repair => "repair",
-        Aim::Explore => "explore",
+        Aim::Move => CommandId::Move,
+        Aim::Attack => CommandId::Kill,
+        Aim::Bombard => CommandId::Bombard,
+        Aim::Run => CommandId::Retreat,
+        Aim::Guard => CommandId::Guard,
+        Aim::Unpack => CommandId::Unpack,
+        Aim::Repair => CommandId::Repair,
+        Aim::Explore => CommandId::Explore,
     }
 }
 
@@ -92,7 +92,7 @@ pub fn load(
     formats: Res<CompressedImageFormatSupport>,
 ) {
     let game = &loaded.game;
-    let by_id: HashMap<Id, tgdata::Command> = game
+    let by_id: HashMap<CommandId, tgdata::Command> = game
         .commands()
         .into_iter()
         .map(|c| (c.ids.clone(), c))
@@ -125,10 +125,10 @@ pub fn load(
         })
     };
     looks.rally_cursor = by_id
-        .get(&Id::from(actions::RALLY))
+        .get(&actions::RALLY)
         .and_then(|c| frames_of(c.cursor.as_ref()));
     for aim in Aim::ALL {
-        let Some(c) = by_id.get(&Id::from(command(aim))) else {
+        let Some(c) = by_id.get(&command(aim)) else {
             continue;
         };
         if !c.group_offset {
@@ -223,7 +223,7 @@ type Viewing<'w, 's> =
 struct Wanted {
     organization: usize,
     index: usize,
-    command: Id,
+    command: CommandId,
     at: tgsim::Aimed,
     /// Where it shows.
     shown: Vec3,
@@ -292,7 +292,7 @@ pub fn mark(
                         continue;
                     }
                     let command = match enemy(sim.organizations[o].owner) {
-                        true => "kill",
+                        true => CommandId::Kill,
                         false => order.command,
                     };
                     (command, on_ground(sim.centre(o), OVER_THING))
@@ -303,7 +303,7 @@ pub fn mark(
                         continue;
                     }
                     let command = match enemy(building.owner) {
-                        true => "kill",
+                        true => CommandId::Kill,
                         false => order.command,
                     };
                     (command, on_ground(building.position, OVER_THING))
@@ -312,7 +312,7 @@ pub fn mark(
             wanted.push(Wanted {
                 organization: r,
                 index: i,
-                command: Id::from(command),
+                command,
                 at: order.at,
                 shown,
                 number: numbered.then_some(i + 1),

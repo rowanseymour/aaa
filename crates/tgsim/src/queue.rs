@@ -1,5 +1,7 @@
 //! Orders queued behind what a regiment is doing.
 
+use tgdata::CommandId;
+
 use crate::commands::steered;
 use crate::morale::Mind;
 use crate::{Command, Order, Piece, Refused, Shelled, World};
@@ -15,25 +17,25 @@ pub enum Aimed {
 /// `move` or `kill`, and where it's aimed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Marked {
-    pub command: &'static str,
+    pub command: CommandId,
     pub at: Aimed,
 }
 
 /// How `command` is marked, for one aimed anywhere.
 fn marked(command: &Command) -> Option<Marked> {
     let (command, at) = match *command {
-        Command::Move { to, .. } => ("move", Aimed::Place(to)),
-        Command::Attack { to, .. } => ("kill", Aimed::Place(to)),
-        Command::Run { to, .. } => ("retreat", Aimed::Place(to)),
-        Command::Pursue { enemy, .. } => ("kill", Aimed::Thing(enemy)),
-        Command::Guard { to, .. } => ("guard", Aimed::Place(to)),
-        Command::GuardPiece { piece, .. } => ("guard", Aimed::Thing(piece)),
-        Command::MoveOnto { piece, .. } => ("move", Aimed::Thing(piece)),
-        Command::Bombard { target, .. } => ("bombard", shelled(target)?),
-        Command::Explore { to, .. } => ("explore", Aimed::Place(to)),
-        Command::Unpack { at, .. } => ("unpack", Aimed::Place(at)),
-        Command::Build { at, .. } => ("construct", Aimed::Place(at)),
-        Command::Repair { piece, .. } => ("repair", Aimed::Thing(piece)),
+        Command::Move { to, .. } => (CommandId::Move, Aimed::Place(to)),
+        Command::Attack { to, .. } => (CommandId::Kill, Aimed::Place(to)),
+        Command::Run { to, .. } => (CommandId::Retreat, Aimed::Place(to)),
+        Command::Pursue { enemy, .. } => (CommandId::Kill, Aimed::Thing(enemy)),
+        Command::Guard { to, .. } => (CommandId::Guard, Aimed::Place(to)),
+        Command::GuardPiece { piece, .. } => (CommandId::Guard, Aimed::Thing(piece)),
+        Command::MoveOnto { piece, .. } => (CommandId::Move, Aimed::Thing(piece)),
+        Command::Bombard { target, .. } => (CommandId::Bombard, shelled(target)?),
+        Command::Explore { to, .. } => (CommandId::Explore, Aimed::Place(to)),
+        Command::Unpack { at, .. } => (CommandId::Unpack, Aimed::Place(at)),
+        Command::Build { at, .. } => (CommandId::Construct, Aimed::Place(at)),
+        Command::Repair { piece, .. } => (CommandId::Repair, Aimed::Thing(piece)),
         _ => return None,
     };
     Some(Marked { command, at })
@@ -80,31 +82,34 @@ impl World {
     fn current_marked(&self, r: usize) -> Option<Marked> {
         let organization = &self.organizations[r];
         let (command, at) = if let Some(piece) = organization.task.mending {
-            ("repair", Aimed::Thing(piece))
+            (CommandId::Repair, Aimed::Thing(piece))
         } else if let Some(build) = &organization.task.build {
-            ("construct", Aimed::Place(build.at))
+            (CommandId::Construct, Aimed::Place(build.at))
         } else if let Some((at, _)) = organization.task.unpack_at {
-            ("unpack", Aimed::Place(at))
+            (CommandId::Unpack, Aimed::Place(at))
         } else if let Some(b) = &organization.task.bombard {
             let at = match b.target {
                 // A unit standing alone ordered after one unit shells that.
                 Shelled::Unit(u) => Aimed::Thing(Piece::Organization(self.units[u].organization)),
                 target => shelled(target)?,
             };
-            ("bombard", at)
+            (CommandId::Bombard, at)
         } else if let Some(e) = &organization.task.explore {
-            ("explore", Aimed::Place(e.point))
+            (CommandId::Explore, Aimed::Place(e.point))
         } else if let Some(g) = &organization.task.guard {
-            ("guard", g.of.map_or(Aimed::Place(g.post), Aimed::Thing))
+            (
+                CommandId::Guard,
+                g.of.map_or(Aimed::Place(g.post), Aimed::Thing),
+            )
         } else if let Some(piece) = organization.task.follow {
-            ("move", Aimed::Thing(piece))
+            (CommandId::Move, Aimed::Thing(piece))
         } else if let Order::Pursue(e) = organization.order {
-            ("kill", Aimed::Thing(e))
+            (CommandId::Kill, Aimed::Thing(e))
         } else if self.underway(r) {
             let command = match organization.order {
-                Order::Run => "retreat",
-                Order::Attack => "kill",
-                _ => "move",
+                Order::Run => CommandId::Retreat,
+                Order::Attack => CommandId::Kill,
+                _ => CommandId::Move,
             };
             (command, Aimed::Place(self.destination(r)))
         } else {
@@ -298,7 +303,11 @@ mod tests {
             places(&w),
             [at([10.0, 30.0]), at([30.0, 30.0]), at([30.0, 10.0])]
         );
-        assert!(w.marked_orders(0).iter().all(|m| m.command == "move"));
+        assert!(
+            w.marked_orders(0)
+                .iter()
+                .all(|m| m.command == tgdata::CommandId::Move)
+        );
         assert!(reaches(&mut w, [10.0, 30.0]));
         assert!(reaches(&mut w, [30.0, 30.0]));
         assert!(reaches(&mut w, [30.0, 10.0]));

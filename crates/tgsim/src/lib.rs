@@ -1566,7 +1566,7 @@ pub enum Command {
     /// `team_attack`, on what `aimed` is, for the ally `to` or for all
     /// of them. Refused for a thing that flare can't be on.
     Flare {
-        command: String,
+        command: tgdata::CommandId,
         to: Option<u32>,
         aimed: FlareAim,
     },

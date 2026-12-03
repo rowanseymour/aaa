@@ -34,9 +34,10 @@ pub(crate) use press::{act, widget};
 pub(crate) use tips::{Said, Tip, fill, hover, tell};
 
 use bevy::prelude::*;
+use tgdata::CommandId;
 use tgsim::{Lacking, Researchable};
 
-use crate::control_groups::{self, ControlGroups};
+use crate::control_groups::ControlGroups;
 use crate::{Local, Selected, SelectedBuilding, Sim};
 
 pub const COLUMNS: usize = 4;
@@ -50,25 +51,25 @@ pub const WIDGET: &str = "ActionButtonsButton";
 /// The game leaves the rest of the commands off an organization's grid.
 /// They're in the game's own order of commands, which decides who keeps a
 /// slot two want.
-const ORDERS: [(&str, Option<Give>); 18] = [
-    ("kill", Some(Give::Aim(Aim::Attack))),
-    ("bombard", Some(Give::Aim(Aim::Bombard))),
-    ("guard", Some(Give::Aim(Aim::Guard))),
-    ("repair", Some(Give::Aim(Aim::Repair))),
+const ORDERS: [(CommandId, Option<Give>); 18] = [
+    (CommandId::Kill, Some(Give::Aim(Aim::Attack))),
+    (CommandId::Bombard, Some(Give::Aim(Aim::Bombard))),
+    (CommandId::Guard, Some(Give::Aim(Aim::Guard))),
+    (CommandId::Repair, Some(Give::Aim(Aim::Repair))),
     (CONSTRUCT, Some(Give::Build)),
-    ("move", Some(Give::Aim(Aim::Move))),
-    ("stop", Some(Give::Stop)),
-    ("retreat", Some(Give::Aim(Aim::Run))),
-    ("rout", Some(Give::Rout)),
-    ("explore", Some(Give::Aim(Aim::Explore))),
-    ("disband", Some(Give::Disband)),
-    ("unpack", Some(Give::Aim(Aim::Unpack))),
-    ("attach", Some(Give::AttachHero)),
-    ("detach", Some(Give::DetachHero)),
-    ("hq_attach", Some(Give::Attach)),
-    ("hq_detach", Some(Give::Detach)),
-    (control_groups::ENABLE, Some(Give::GroupBehavior)),
-    (control_groups::DISABLE, Some(Give::GroupBehavior)),
+    (CommandId::Move, Some(Give::Aim(Aim::Move))),
+    (CommandId::Stop, Some(Give::Stop)),
+    (CommandId::Retreat, Some(Give::Aim(Aim::Run))),
+    (CommandId::Rout, Some(Give::Rout)),
+    (CommandId::Explore, Some(Give::Aim(Aim::Explore))),
+    (CommandId::Disband, Some(Give::Disband)),
+    (CommandId::Unpack, Some(Give::Aim(Aim::Unpack))),
+    (CommandId::Attach, Some(Give::AttachHero)),
+    (CommandId::Detach, Some(Give::DetachHero)),
+    (CommandId::HqAttach, Some(Give::Attach)),
+    (CommandId::HqDetach, Some(Give::Detach)),
+    (CommandId::GroupBehaviorEnable, Some(Give::GroupBehavior)),
+    (CommandId::GroupBehaviorDisable, Some(Give::GroupBehavior)),
 ];
 
 /// The first of [`ORDERS`] that comes after the air commands in the
@@ -76,27 +77,27 @@ const ORDERS: [(&str, Option<Give>); 18] = [
 const AIR_AFTER: usize = 12;
 
 /// The commands whose buttons open a recruiter's two menus.
-const DEPLOY: &str = "recruit";
-const DEPLOY_TO_LOCATION: &str = "recruit_location";
+const DEPLOY: CommandId = CommandId::Recruit;
+const DEPLOY_TO_LOCATION: CommandId = CommandId::RecruitLocation;
 /// The command whose button opens a regiment's Build menu.
-const CONSTRUCT: &str = "construct";
+const CONSTRUCT: CommandId = CommandId::Construct;
 /// The command whose button opens a building's research menu.
-const RESEARCH: &str = "research";
+const RESEARCH: CommandId = CommandId::Research;
 /// The command that packs a building up, such as into a truck.
-const PACK: &str = "pack";
+const PACK: CommandId = CommandId::Pack;
 /// The command that sells a building.
-const SELL: &str = "sell";
+const SELL: CommandId = CommandId::Sell;
 /// The command that sends out an airfield's air attack.
-pub const AIR_ATTACK: &str = "air_attack";
+pub const AIR_ATTACK: CommandId = CommandId::AirAttack;
 /// The command that sends out an airfield's air recon.
-pub const AIR_RECON: &str = "air_recon";
+pub const AIR_RECON: CommandId = CommandId::AirRecon;
 /// The commands that switch an airfield's escort on and off.
-const ESCORT_ON: &str = "escort_on";
-const ESCORT_OFF: &str = "escort_off";
+const ESCORT_ON: CommandId = CommandId::EscortOn;
+const ESCORT_OFF: CommandId = CommandId::EscortOff;
 /// The command that takes away the selected flare.
-const CANCEL_FLARE: &str = "cancel_flare";
+const CANCEL_FLARE: CommandId = CommandId::CancelFlare;
 /// The command that sets where what a building commissions moves on to.
-pub const RALLY: &str = "set_rally_point";
+pub const RALLY: CommandId = CommandId::SetRallyPoint;
 
 /// Where the game puts an HQ's button that selects the organizations attached
 /// to it, the image it shows, and its strings' keys.
@@ -115,15 +116,15 @@ const TEAM_CANCEL: &str = "CancelTeamCommands";
 /// How many allies the ally page has buttons for, after the one for all.
 const MOST_ALLIES: usize = 10;
 /// The team commands offered only for one ally, never for all of them.
-const ONE_ALLY: [&str; 4] = [
-    "team_give_resources",
-    "team_give_actor",
-    "team_request_resources",
-    "team_request_actor",
+const ONE_ALLY: [CommandId; 4] = [
+    CommandId::TeamGiveResources,
+    CommandId::TeamGiveActor,
+    CommandId::TeamRequestResources,
+    CommandId::TeamRequestActor,
 ];
 /// The team command that opens the chat bar, offered for one ally only
 /// when a person plays it.
-const TEAM_CHAT: &str = "team_chat";
+const TEAM_CHAT: CommandId = CommandId::TeamChat;
 
 /// Where the game puts the button that cancels an order being aimed.
 const CANCEL: usize = 8;
@@ -131,7 +132,7 @@ const CANCEL: usize = 8;
 const MENU_CANCEL: usize = 11;
 /// The command whose look the cancel button borrows, as the game gives
 /// none of its own for backing out of an order or a menu.
-const CANCEL_LOOK: &str = "construction_cancel";
+const CANCEL_LOOK: CommandId = CommandId::ConstructionCancel;
 /// What an order does once its button is pressed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Give {

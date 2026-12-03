@@ -2,17 +2,17 @@
 //! attack, defend, build or explore somewhere, or at something.
 
 use serde::{Deserialize, Serialize};
-use tgdata::Id;
+use tgdata::{CommandId, Id};
 use tgmap::Relation;
 
 use crate::{Command, Notice, Order, Piece, Refused, Target, World};
 
 /// The orders flares ask for, by the team command that places them.
-pub const TEAM_FLARES: [(&str, &str); 4] = [
-    ("team_attack", "kill"),
-    ("team_defend", "guard"),
-    ("team_build", "construct"),
-    ("team_explore", "explore"),
+pub const TEAM_FLARES: [(CommandId, CommandId); 4] = [
+    (CommandId::TeamAttack, CommandId::Kill),
+    (CommandId::TeamDefend, CommandId::Guard),
+    (CommandId::TeamBuild, CommandId::Construct),
+    (CommandId::TeamExplore, CommandId::Explore),
 ];
 
 /// A flare a side has placed.
@@ -51,9 +51,9 @@ pub enum FlareAim {
 
 impl World {
     /// The flare template that asks for `order` on what `aimed` is.
-    fn flare_template(&self, order: &str, on_thing: bool) -> Option<Id> {
+    fn flare_template(&self, order: &CommandId, on_thing: bool) -> Option<Id> {
         let mut found: Vec<_> = (self.rules.flares.iter())
-            .filter(|(_, f)| f.command.as_str() == order && f.on_thing == on_thing)
+            .filter(|(_, f)| f.command == *order && f.on_thing == on_thing)
             .map(|(id, _)| id.clone())
             .collect();
         // Whichever the data lists, the same on every machine.
@@ -67,14 +67,13 @@ impl World {
     pub fn may_flare(
         &self,
         player: u32,
-        command: &str,
+        command: &CommandId,
         to: Option<u32>,
         aimed: FlareAim,
     ) -> Result<Id, Refused> {
-        let order = TEAM_FLARES
-            .iter()
-            .find(|(c, _)| *c == command)
-            .map(|(_, o)| *o)
+        let (_, order) = TEAM_FLARES
+            .into_iter()
+            .find(|(c, _)| c == command)
             .ok_or(Refused::Unable)?;
         if to.is_some_and(|ally| ally == player || !self.is_ally(player, ally)) {
             return Err(Refused::Unable);
@@ -89,34 +88,34 @@ impl World {
             return Err(Refused::InvalidTarget);
         }
         // Explore takes the place under what it's aimed at.
-        let aimed = match (order, aimed) {
-            ("explore", FlareAim::Thing(_) | FlareAim::Flare(_)) => {
+        let aimed = match (&order, aimed) {
+            (CommandId::Explore, FlareAim::Thing(_) | FlareAim::Flare(_)) => {
                 FlareAim::Place(self.flare_aim_at(aimed))
             }
             _ => aimed,
         };
         let suits = match aimed {
             FlareAim::Place(_) => true,
-            FlareAim::Thing(piece) => self.flare_suits(player, order, self.piece_owner(piece)),
+            FlareAim::Thing(piece) => self.flare_suits(player, &order, self.piece_owner(piece)),
             FlareAim::Flare(id) => self
                 .flare(id)
-                .is_some_and(|f| self.flare_suits(player, order, f.owner)),
+                .is_some_and(|f| self.flare_suits(player, &order, f.owner)),
         };
         if !suits {
             return Err(Refused::InvalidTarget);
         }
         let on_thing = !matches!(aimed, FlareAim::Place(_));
-        self.flare_template(order, on_thing).ok_or(Refused::Unable)
+        self.flare_template(&order, on_thing).ok_or(Refused::Unable)
     }
 
     /// Whether something of `owner`'s is what a flare for `order` placed
     /// by `player` may be on.
-    fn flare_suits(&self, player: u32, order: &str, owner: u32) -> bool {
+    fn flare_suits(&self, player: u32, order: &CommandId, owner: u32) -> bool {
         let relation = self.sides.relation(player, owner);
         match order {
-            "kill" => relation == Relation::Enemy,
-            "guard" => crate::friendly(relation),
-            "construct" => owner == player || self.sides.player(owner).is_none(),
+            CommandId::Kill => relation == Relation::Enemy,
+            CommandId::Guard => crate::friendly(relation),
+            CommandId::Construct => owner == player || self.sides.player(owner).is_none(),
             _ => false,
         }
     }
@@ -131,7 +130,7 @@ impl World {
     pub(crate) fn place_flare(
         &mut self,
         player: u32,
-        command: &str,
+        command: &CommandId,
         to: Option<u32>,
         aimed: FlareAim,
     ) -> Result<(), Refused> {
@@ -365,19 +364,15 @@ impl World {
         let ticks = self.ticks;
         let keep: Vec<bool> = (self.flares.iter())
             .map(|f| {
-                let order = self
-                    .rules
-                    .flares
-                    .get(&f.template)
-                    .map(|t| t.command.as_str());
+                let order = self.rules.flares.get(&f.template).map(|t| &t.command);
                 let thing = f.on.is_none_or(|piece| {
                     !self.left(piece) && order.is_none_or(|o| self.still_suits(f.owner, o, piece))
                 });
                 // A flare is never damaged, so a build flare on one asks
                 // for nothing.
-                let under = f
-                    .over
-                    .is_none_or(|id| self.flare(id).is_some() && order != Some("construct"));
+                let under = f.over.is_none_or(|id| {
+                    self.flare(id).is_some() && order != Some(&CommandId::Construct)
+                });
                 ticks < f.ends && thing && under
             })
             .collect();
@@ -391,10 +386,12 @@ impl World {
     /// and a build flare's still friendly and not yet mended. A build flare
     /// on a thing asks only for mending, so one on a whole thing goes at
     /// once.
-    fn still_suits(&self, player: u32, order: &str, piece: Piece) -> bool {
+    fn still_suits(&self, player: u32, order: &CommandId, piece: Piece) -> bool {
         match order {
-            "kill" | "guard" => self.flare_suits(player, order, self.piece_owner(piece)),
-            "construct" => {
+            CommandId::Kill | CommandId::Guard => {
+                self.flare_suits(player, order, self.piece_owner(piece))
+            }
+            CommandId::Construct => {
                 let owner = self.piece_owner(piece);
                 let friendly = owner == player
                     || self.is_ally(player, owner)

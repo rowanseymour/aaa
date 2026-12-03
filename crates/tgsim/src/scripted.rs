@@ -3,6 +3,8 @@
 
 use std::collections::BTreeSet;
 
+use tgdata::CommandId;
+
 use crate::targets::Thing;
 use crate::{Command, Piece, Shelled, Target, World};
 
@@ -25,26 +27,28 @@ pub(crate) enum ScriptCommand {
 }
 
 impl ScriptCommand {
-    /// Each command with its id.
-    const IDS: [(ScriptCommand, &str); 6] = [
-        (Self::Move, "move"),
-        (Self::Kill, "kill"),
-        (Self::Guard, "guard"),
-        (Self::Bombard, "bombard"),
-        (Self::Unpack, "unpack"),
-        (Self::AirAttack, "air_attack"),
-    ];
-
     /// The command with the id `id`, if it's one triggers give.
-    pub(crate) fn parse(id: &str) -> Option<Self> {
-        Self::IDS.iter().find(|&&(_, i)| i == id).map(|&(c, _)| c)
+    pub(crate) fn parse(id: &CommandId) -> Option<Self> {
+        match id {
+            CommandId::Move => Some(Self::Move),
+            CommandId::Kill => Some(Self::Kill),
+            CommandId::Guard => Some(Self::Guard),
+            CommandId::Bombard => Some(Self::Bombard),
+            CommandId::Unpack => Some(Self::Unpack),
+            CommandId::AirAttack => Some(Self::AirAttack),
+            _ => None,
+        }
     }
 
-    fn id(self) -> &'static str {
-        Self::IDS
-            .iter()
-            .find(|&&(c, _)| c == self)
-            .map_or("", |&(_, i)| i)
+    fn id(self) -> CommandId {
+        match self {
+            Self::Move => CommandId::Move,
+            Self::Kill => CommandId::Kill,
+            Self::Guard => CommandId::Guard,
+            Self::Bombard => CommandId::Bombard,
+            Self::Unpack => CommandId::Unpack,
+            Self::AirAttack => CommandId::AirAttack,
+        }
     }
 }
 
@@ -91,7 +95,7 @@ impl World {
     /// [`World::order_by_trigger`] for the command with the id `id`, which
     /// `t` refuses, once unlocked, if it's none triggers give.
     pub(crate) fn order_named_by_trigger(&mut self, t: Thing, id: &str, aim: Aim) -> bool {
-        match ScriptCommand::parse(id) {
+        match ScriptCommand::parse(&CommandId::from(id)) {
             Some(command) => self.order_by_trigger(t, command, aim),
             None => {
                 self.unlock(t);
