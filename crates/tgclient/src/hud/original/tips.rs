@@ -70,7 +70,7 @@ impl Built {
         let named = |name: &str| widgets.iter().find(|w| w.name.eq_ignore_ascii_case(name));
         let pane = named(PANE)?;
         let game = named(GAME);
-        let number = |w: Option<&Widget>, key: &str| w.and_then(|w| w.number::<f32>(key));
+        let number = |w: Option<&Widget>, key: &str| w.and_then(|w| w.fields.number::<f32>(key));
         let x = number(game, "anchored_tooltip_x").unwrap_or(SCREEN[0]);
         let y = number(game, "anchored_tooltip_y").unwrap_or(SCREEN[1]);
         let width = number(game, "anchored_tooltip_width").unwrap_or(SCREEN[0] / 3.0);

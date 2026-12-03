@@ -56,14 +56,16 @@ impl Drawer<'_> {
         cells: &[Id],
         (letters, faces): (&mut Letters, &mut Assets<Face>),
     ) -> Bar {
-        let number = |key: &str| widget.number::<f32>(key);
+        let number = |key: &str| widget.fields.number::<f32>(key);
         let flag = |key: &str| {
             widget
+                .fields
                 .value(key)
                 .is_some_and(|v| v.eq_ignore_ascii_case("true"))
         };
         let slide = Slide {
             hidden: widget
+                .fields
                 .value("hidden_offset")
                 .and_then(point2)
                 .unwrap_or_default(),
@@ -79,10 +81,11 @@ impl Drawer<'_> {
         let resources = game.resources();
         let cells = (cells.iter())
             .filter_map(|resource| {
-                let child = widget
-                    .children
-                    .iter()
-                    .find(|c| c.value(RESOURCE).is_some_and(|r| Id::from(r) == *resource))?;
+                let child = widget.children.iter().find(|c| {
+                    c.fields
+                        .value(RESOURCE)
+                        .is_some_and(|r| Id::from(r) == *resource)
+                })?;
                 let mut chain = within.clone();
                 chain.extend(child.view.iter().map(|v| Step::Into(v.bounds)));
                 let label = child.find(LABEL).and_then(|l| l.parts.first());

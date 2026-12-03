@@ -413,7 +413,7 @@ mod tests {
             justify: None,
             tiles: None,
             children: Vec::new(),
-            fields: Vec::new(),
+            fields: Default::default(),
         }
     }
 
@@ -455,7 +455,7 @@ mod tests {
             justify: None,
             tiles: None,
             children: Vec::new(),
-            fields: Vec::new(),
+            fields: Default::default(),
         });
         let charged = app
             .world_mut()
