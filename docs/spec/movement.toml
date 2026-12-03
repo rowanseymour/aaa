@@ -386,7 +386,7 @@ tags = ["code"]
 text = '''
 The fresh group is made of everything selected before any regiment is asked whether it takes the order:
 - An order refused at the click, by its target ([commands](commands.toml#command-targets)) or because no selected regiment has the command ([commands](commands.toml#order-to-selection)), isn't sent, so nothing changes: no group is made and no regiment leaves its group.
-- Otherwise every selected regiment leaves its old group for the new one, those that then refuse the order included. One that refuses a move or a guard is sent on a plain move to the same place or thing instead, if it can take that; one that refuses any other order carries on as it was, but in the new group.
+- Otherwise everything selected (a lone unit too) leaves its old group for the new one, whether or not it has the command. Each is then given the order if it has the command; one that doesn't, for an order on a place or a thing (an attack, a guard, a bombard, a repair and the like), is given a plain Move to that place or onto that thing instead, by itself, if it has Move. One with neither carries on as it was, but in the new group. A Move it's given that way is an ordinary move: onto an enemy it can attack, it becomes an attack ([combat](combat.toml#move-onto-enemy)); nothing stands behind it in turn.
 '''
 
 [[topic.rule]]
