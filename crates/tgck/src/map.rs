@@ -1573,7 +1573,12 @@ mod tests {
         let container =
             build_container(&[("MAP_HEADER", &[0; 64], true), ("MAPSTRINGS", &bytes, true)]);
         let mut map = Map::new(io::Cursor::new(container)).unwrap();
+        assert_eq!(
+            map.string("team_0").unwrap().as_deref(),
+            Some("K\u{f6}nigsberg")
+        );
         assert_eq!(map.strings().unwrap(), text);
+        assert_eq!(map.string("name_0").unwrap(), None);
         assert!(write_strings("\u{2019}").is_err(), "beyond one byte");
     }
 

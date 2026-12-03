@@ -317,8 +317,8 @@ impl Writer {
             Ok(())
         })
     }
-    /// Writes `value` with `write` if the version has it, checking that it's
-    /// set exactly when it does.
+    /// Writes `value` with `write` if the record has it (as its version or a
+    /// flag decides), checking that it's set exactly when it does.
     pub(crate) fn optional<T, W: Written>(
         &mut self,
         has: bool,
@@ -330,7 +330,7 @@ impl Writer {
             (true, Some(v)) => write(self, v).written(),
             (false, None) => Ok(()),
             _ => Err(Error::Unwritable(format!(
-                "{what} must be set exactly when its version has it"
+                "{what} must be set exactly when its record has it"
             ))),
         }
     }
