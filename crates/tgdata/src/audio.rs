@@ -645,7 +645,7 @@ mod tests {
     #[test]
     fn audio_takes_schema_defaults_and_finds_its_files() {
         // Shaped like the game's schema: typed declarations with defaults.
-        let parsed = tgi::parse(
+        let sounds: Vec<defs::Audio> = crate::tests::read_all(
             "[Template Audio]\n{\n\tstring IDS\n\tstring category\n\tstring files = NULL\n\
              \tstring priority = MEDIUM\n\tstring control_flags = NULL\n\
              \tstring who_flags = NULL\n\tpoint2 range = 4, 64\n\
@@ -660,8 +660,8 @@ mod tests {
              \tpitch_adjust = -5%, 5%\n\tdelay_ms = 0, 250\n}\n\
              [Audio Template=AudioSound]\n{\n\tIDS = quiet\n\
              \t[Subtitle]\n\ttext = \"#quiet_text\"\n}\n",
+            "Audio",
         );
-        let templates = tgi::Templates::new([&parsed.root]);
         let archive = [
             "Audio/Sounds/a.wav",
             "Audio/Sounds/b.wav",
@@ -673,20 +673,13 @@ mod tests {
                 .find(|a| a.eq_ignore_ascii_case(p))
                 .map(|a| a.to_string())
         };
-        let first = parsed.root.blocks_of("Audio").next().unwrap();
-        let stood_in = audio(&templates.deserialize(first).unwrap(), find, Some("x.wav")).unwrap();
+        let stood_in = audio(&sounds[0], find, Some("x.wav")).unwrap();
         assert_eq!(stood_in.files.len(), archive.len() + 1);
         assert!(stood_in.files.iter().any(|f| f == "x.wav"));
         assert_eq!(stood_in.missing, ["Sounds/gone.wav"]);
 
-        let mut blocks = parsed.root.blocks_of("Audio");
-        let mut next = || {
-            audio(
-                &templates.deserialize(blocks.next().unwrap()).unwrap(),
-                find,
-                None,
-            )
-        };
+        let mut sounds = sounds.iter();
+        let mut next = || audio(sounds.next().unwrap(), find, None);
 
         let select = next().unwrap();
         assert_eq!(select.category, AudioCategory::Sound);
