@@ -1,5 +1,5 @@
 subject = "Campaigns"
-summary = '''AA's scripted campaigns (Tutorial, Allies, Axis), from the main menu's Campaign button to the debriefing: the campaign screen, which missions are open, difficulty, videos, who plays which side, the loading screen, the debriefing and the progress kept on disk. Not the World War II campaign map. What a mission's own triggers do is in [triggers](triggers.toml); winning and losing in [outcome](outcome.toml).'''
+summary = '''AA's scripted campaigns (Tutorial, Allies, Axis), from the main menu's Campaign button to the debriefing: the campaign screen, which missions are open, difficulty, videos, who plays which side, the loading screen, the debriefing and the progress kept on disk. Not the World War II campaign map, which is in [World War II campaign](world-war.toml). What a mission's own triggers do is in [triggers](triggers.toml); winning and losing in [outcome](outcome.toml).'''
 games = '''traced in AA. Kohan II's campaigns are unchecked.'''
 
 [[topic]]

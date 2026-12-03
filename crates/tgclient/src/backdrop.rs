@@ -78,6 +78,7 @@ impl Plugin for BackdropPlugin {
         app.add_systems(OnEnter(Screen::MainMenu), show)
             .add_systems(OnExit(Screen::MainMenu), hide)
             .add_systems(OnEnter(Screen::Loading), clear)
+            .add_systems(OnEnter(Screen::WorldMap), clear)
             .add_systems(
                 Update,
                 (
@@ -214,9 +215,9 @@ fn hide(mut cameras: Query<&mut Camera, With<Backdrop>>) {
     cameras.iter_mut().for_each(|mut c| c.is_active = false);
 }
 
-/// Takes the backdrop away for a match, and the map's ambient light with
+/// Takes the backdrop away for a match or World War II's map, and the map's ambient light with
 /// it, which isn't on any entity to go with the rest.
-fn clear(mut commands: Commands, backdrop: Query<Entity, With<Backdrop>>) {
+pub(crate) fn clear(mut commands: Commands, backdrop: Query<Entity, With<Backdrop>>) {
     commands.remove_resource::<Building>();
     commands.remove_resource::<Stage>();
     commands.insert_resource(GlobalAmbientLight::default());

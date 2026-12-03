@@ -14,6 +14,7 @@ mod parse;
 mod play;
 mod remote;
 mod verbs;
+mod world_war;
 
 pub(crate) use interface::shot_taken;
 pub(crate) use parse::{commands, complete};

@@ -193,6 +193,13 @@ fn new_game(mut commands: Commands) {
         "menu.custom",
         go(Screen::Lobby),
     );
+    commands.spawn_button(
+        column,
+        "World War II",
+        Font::Large,
+        "menu.world-war",
+        go(Screen::WorldWar),
+    );
     commands.spawn((spacer(), ChildOf(column)));
     commands.spawn_button(
         column,

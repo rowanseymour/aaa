@@ -18,7 +18,7 @@ text = '''Of the top-level definition kinds in the shipped `.tgi` files (`[Name 
 [[topic.rule]]
 id = "aa-own-parts"
 tags = ["code", "data"]
-text = '''AA's own part is the campaign map (the dynamic campaign: its map, territories, turns, divisions, purchasing and the opponent that plays it), with its own definition kinds (`DynamicCampaign`, `MetaGame*`, `MG*`) and its own keyword lists.'''
+text = '''AA's own part is the campaign map (the dynamic campaign: its map, territories, turns, divisions, purchasing and the opponent that plays it), with its own definition kinds (`DynamicCampaign`, `MetaGame*`, `MG*`) and its own keyword lists ([World War II campaign](world-war.toml)).'''
 
 [[topic.rule]]
 id = "kohan-ii-own-parts"

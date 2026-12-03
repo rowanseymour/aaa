@@ -17,6 +17,7 @@ use super::play::{
     placement_kingdom, player_kingdom, record, repair, research, select, settlements, sun,
     tell_ability, unpack, use_faction_ability,
 };
+use super::world_war::world_war;
 use super::{Console, MAX_DEPTH, Step};
 
 /// A verb, the words it takes and what it does.
@@ -566,6 +567,12 @@ pub(crate) const VERBS: &[Verb] = &[
         "[width height]",
         "resizes the window; without, says its size",
         |world, args, _| resolution(world, args),
+    ),
+    verb(
+        "worldwar",
+        "[status | territories [side] | armies [territory] | move army territory | buy army|tech id | upgrade army [division | all] | endturn | select [territory | army] | shop]",
+        "plays World War II's map as its player: says how it stands, lists territories or armies, orders an army, buys, upgrades, ends the turn, selects on the map or opens the shop",
+        |world, args, _| world_war(world, args),
     ),
 ];
 
