@@ -171,6 +171,7 @@ impl<R: Read + Seek> Map<R> {
             )));
         }
         self.denizen_groups()?;
+        let (mountain_height_map, cutscene_mode) = self.mountain_section()?;
         Ok(MapFile {
             header: self.header()?,
             data_version: self.data_version()?,
@@ -178,8 +179,8 @@ impl<R: Read + Seek> Map<R> {
             rules: self.rules()?,
             terrain: self.terrain()?,
             height_map: self.height_map()?,
-            mountain_height_map: self.mountain_height_map()?,
-            cutscene_mode: self.cutscene_mode()?,
+            mountain_height_map,
+            cutscene_mode,
             ids: self.ids()?,
             restriction_groups: self.restriction_groups()?,
             teams: self.teams()?,

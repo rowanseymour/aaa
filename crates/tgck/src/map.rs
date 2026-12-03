@@ -118,6 +118,9 @@ pub struct Map<R> {
     /// [`Map::world_version`] once read, so the accessors that need it
     /// don't each inflate GWORLD.
     world_version: Option<u32>,
+    /// [`Map::strings`] once read, so that looking up several ids inflates
+    /// MAPSTRINGS once.
+    strings: Option<String>,
 }
 
 impl Map<BufReader<File>> {
@@ -133,6 +136,7 @@ impl<R: Read + Seek> Map<R> {
         Ok(Map {
             container,
             world_version: None,
+            strings: None,
         })
     }
 
@@ -289,16 +293,23 @@ impl<R: Read + Seek> Map<R> {
 
     /// The map's string table as text.
     pub fn strings(&mut self) -> Result<String> {
-        let bytes = self.string_table()?;
-        // Windows-1252 in practice; Latin-1 is identical for everything but 0x80..0x9F.
-        Ok(bytes.iter().map(|&b| b as char).collect())
+        self.read_strings().map(str::to_owned)
+    }
+
+    fn read_strings(&mut self) -> Result<&str> {
+        if self.strings.is_none() {
+            let bytes = self.string_table()?;
+            // Windows-1252 in practice; Latin-1 is identical for everything but 0x80..0x9F.
+            self.strings = Some(bytes.iter().map(|&b| b as char).collect());
+        }
+        Ok(self.strings.as_deref().unwrap_or_default())
     }
 
     /// The text a string id stands for in [`Map::strings`]; `None` where the
     /// map doesn't define it.
     pub fn string(&mut self, id: &str) -> Result<Option<String>> {
-        let strings = self.strings()?;
-        let text = strings
+        let text = self
+            .read_strings()?
             .lines()
             .filter_map(|l| l.trim().split_once('='))
             .find(|(key, _)| key.trim() == id)
@@ -1173,6 +1184,16 @@ mod tests {
         d
     }
 
+    /// A version 14 actor's trailer with nothing set.
+    fn empty_trailer() -> Vec<u8> {
+        let mut trailer = (-1i32).to_le_bytes().to_vec();
+        trailer.extend(0u32.to_le_bytes());
+        trailer.extend([0u8, 0]);
+        trailer.extend(string(""));
+        trailer.extend([0u32; 8].map(u32::to_le_bytes).concat());
+        trailer
+    }
+
     pub(super) fn things_sections(records: &[Vec<u8>]) -> (Vec<u8>, Vec<u8>) {
         let mut data = [0u32, 11].map(u32::to_le_bytes).concat();
         let mut index = [0u32, records.len() as u32].map(u32::to_le_bytes).concat();
@@ -1375,11 +1396,7 @@ mod tests {
             a.extend([components, components].map(u32::to_le_bytes).concat());
             a
         };
-        let mut trailer = (-1i32).to_le_bytes().to_vec();
-        trailer.extend(0u32.to_le_bytes());
-        trailer.extend([0u8, 0]);
-        trailer.extend(string(""));
-        trailer.extend([0u32; 8].map(u32::to_le_bytes).concat());
+        let trailer = empty_trailer();
         // A version 0 organization up to its one position's index, then
         // what follows its member.
         let mut head = [1u32, 5, 0, 0].map(u32::to_le_bytes).concat();
@@ -1519,11 +1536,7 @@ mod tests {
         let mut actor = [14u32, 0].map(u32::to_le_bytes).concat();
         actor.extend(0u64.to_le_bytes());
         actor.extend([0u32, 1 << 31].map(u32::to_le_bytes).concat());
-        let mut trailer = (-1i32).to_le_bytes().to_vec();
-        trailer.extend(0u32.to_le_bytes());
-        trailer.extend([0u8, 0]);
-        trailer.extend(string(""));
-        trailer.extend([0u32; 8].map(u32::to_le_bytes).concat());
+        let trailer = empty_trailer();
         actor.extend(trailer);
         let (index, data) = things_sections(&[thing_record(ACTOR, "x", 1, [0.0; 3], &actor)]);
         let things = parse_things("DYNAMIC_THINGS", &index, &data, 28).unwrap();
