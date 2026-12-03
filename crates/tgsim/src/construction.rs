@@ -66,7 +66,7 @@ impl World {
         facing: [f32; 2],
     ) -> Result<(), Refused> {
         self.may_build(player, organization, &template)?;
-        self.advance(player, organization, at, Order::Move, None, None)?;
+        self.advance(organization, at, Order::Move, None, None);
         let facing = self.build_facing(&template, facing);
         self.organizations[organization].task.build = Some(Build {
             template,
@@ -140,7 +140,7 @@ impl World {
     ) -> Result<(), Refused> {
         self.may_repair(player, organization, piece)?;
         let (to, _) = self.near(organization, piece);
-        self.advance(player, organization, to, Order::Move, None, None)?;
+        self.advance(organization, to, Order::Move, None, None);
         self.organizations[organization].task.mending = Some(piece);
         Ok(())
     }

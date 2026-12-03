@@ -370,13 +370,13 @@ impl World {
         building: usize,
         template: &Id,
         to: [f32; 2],
-    ) -> Result<(), Refused> {
-        self.may_commission(player, building, template)?;
+    ) -> Result<&tgmap::Organization, Refused> {
+        let organization = self.may_commission(player, building, template)?;
         if !self.rules.airlifts.contains_key(template) {
             return Err(Refused::Unable);
         }
         match self.room_to_land(player, template, to) {
-            true => Ok(()),
+            true => Ok(organization),
             false => Err(Refused::NoRoom),
         }
     }
