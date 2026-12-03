@@ -4,7 +4,9 @@
 use std::collections::{HashMap, HashSet};
 
 use tgck::map::Thing;
-use tgdata::{Body, Fighter, Id, Shape, Sight};
+use tgdata::{Fighter, Id, Shape, Sight};
+
+use crate::Bodies;
 
 /// A prop placed in the map.
 #[derive(Debug, Clone, PartialEq)]
@@ -31,7 +33,7 @@ pub struct PropTemplate {
 /// The templates that make props: those that never move, fight nothing
 /// and can be hurt by nothing, or can't be owned.
 pub fn prop_templates(
-    bodies: &HashMap<Id, Body>,
+    bodies: &Bodies,
     fighters: &HashMap<Id, Fighter>,
     organizations: &HashSet<Id>,
 ) -> HashMap<Id, PropTemplate> {
@@ -64,12 +66,11 @@ pub(crate) fn props<'a>(
             let template = crate::template_id(t);
             let kind = templates.get(&template)?;
             sights.get(&template)?;
-            let [x, y, _] = t.position;
             Some(Prop {
                 id: t.id,
                 template,
                 owner: owner.filter(|_| kind.ownable),
-                position: [x, y],
+                position: crate::units::ground_position(t),
                 facing: crate::units::unit_facing(t),
             })
         })
@@ -79,6 +80,7 @@ pub(crate) fn props<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tgdata::Body;
 
     #[test]
     fn props_are_what_stays_put_and_fights_nothing_or_belongs_to_nobody() {
@@ -87,7 +89,7 @@ mod tests {
             ownable,
             ..Body::default()
         };
-        let bodies: HashMap<Id, Body> = [
+        let bodies: Bodies = [
             ("eye", body(true, true)),
             ("compass", body(true, false)),
             ("tower", body(true, true)),

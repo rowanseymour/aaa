@@ -14,7 +14,7 @@ pub use tgck::map::CELL_SIZE;
 
 use crate::obstacle::Obstacle;
 use crate::path_areas::{Chain, PathAreas};
-use crate::tile::Tile;
+use crate::tile::{Tile, UNGROUPED, groups};
 use crate::tile_terrains::tile_variations;
 
 /// What a mover travels on.
@@ -43,6 +43,11 @@ pub(crate) fn span((lo, hi): ([f32; 2], [f32; 2])) -> (Tile, Tile) {
     let low = Tile::at(lo);
     let high = Tile::at([hi[0] - EDGE, hi[1] - EDGE]);
     (low, Tile::new(high.x.max(low.x), high.y.max(low.y)))
+}
+
+/// Whether two [`span`]s share a tile.
+pub(crate) fn spans_meet((low, high): (Tile, Tile), (other_low, other_high): (Tile, Tile)) -> bool {
+    low.x <= other_high.x && other_low.x <= high.x && low.y <= other_high.y && other_low.y <= high.y
 }
 
 /// What a diagonal step between tiles costs, in steps straight across.
@@ -160,17 +165,19 @@ impl Pathing {
 
     /// Takes the ground's height in the middle of each tile from `height`.
     pub fn set_heights(&mut self, height: impl Fn([f32; 2]) -> f32) {
-        let tiles =
-            (0..self.side * self.side).map(|i| height(Tile::of_index(i, self.side).centre()));
-        self.heights = Some(Arc::new(tiles.collect()));
+        self.heights = Some(self.per_tile(height));
     }
 
     /// Takes the height a floating thing keeps in the middle of each tile
     /// from `float`.
     pub fn set_float_heights(&mut self, float: impl Fn([f32; 2]) -> f32) {
-        let tiles =
-            (0..self.side * self.side).map(|i| float(Tile::of_index(i, self.side).centre()));
-        self.floats = Some(Arc::new(tiles.collect()));
+        self.floats = Some(self.per_tile(float));
+    }
+
+    /// `of` the middle of each tile, row-major.
+    fn per_tile(&self, of: impl Fn([f32; 2]) -> f32) -> Arc<Vec<f32>> {
+        let tiles = (0..self.side * self.side).map(|i| of(Tile::of_index(i, self.side).centre()));
+        Arc::new(tiles.collect())
     }
 
     /// The ground's height under `at`, by the tile it's in: the nearest
@@ -182,10 +189,8 @@ impl Pathing {
     /// The height a floating thing keeps at `at`, as [`Pathing::height`]
     /// has the ground's: the ground's where no water is known.
     pub fn float_height(&self, at: [f32; 2]) -> f32 {
-        match &self.floats {
-            Some(floats) => self.tile_height(Some(floats), at),
-            None => self.height(at),
-        }
+        let floats = self.floats.as_deref().or(self.heights.as_deref());
+        self.tile_height(floats, at)
     }
 
     fn tile_height(&self, heights: Option<&Vec<f32>>, at: [f32; 2]) -> f32 {
@@ -461,39 +466,15 @@ pub(crate) fn undefined_is_water(tile: &tgck::map::Tile) -> bool {
 }
 
 /// The area of a tile closed to a mover.
-const CLOSED: u32 = u32::MAX;
+const CLOSED: u32 = UNGROUPED;
 
 /// Which area each of the row-major `tiles` is in, first for land movers
 /// and then for ships: tiles of the mover's ground sharing an edge are in
 /// the same one, and those closed to it in none, [`CLOSED`].
 fn areas(side: usize, tiles: &[u8]) -> [Vec<u32>; 2] {
     [LAND, NAVAL].map(|bit| {
-        let mut area = vec![CLOSED; tiles.len()];
-        let mut next = 0;
-        for start in 0..tiles.len() {
-            if area[start] != CLOSED || tiles[start] & bit == 0 {
-                continue;
-            }
-            area[start] = next;
-            let mut open = vec![start];
-            while let Some(i) = open.pop() {
-                let (x, y) = (i % side, i / side);
-                let edges = [
-                    (x > 0).then(|| i - 1),
-                    (x + 1 < side).then(|| i + 1),
-                    (y > 0).then(|| i - side),
-                    (y + 1 < side).then(|| i + side),
-                ];
-                for j in edges.into_iter().flatten() {
-                    if area[j] == CLOSED && tiles[j] & bit != 0 {
-                        area[j] = next;
-                        open.push(j);
-                    }
-                }
-            }
-            next += 1;
-        }
-        area
+        let open = |i: usize| tiles[i] & bit != 0;
+        groups(side, tiles.len(), open, |_, j| open(j))
     })
 }
 

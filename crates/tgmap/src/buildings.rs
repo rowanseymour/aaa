@@ -4,10 +4,13 @@
 use std::collections::HashMap;
 
 use tgck::map::{COMPONENTS, Thing};
-use tgdata::{Body, DeployPoints, Fighter, Id, Ranges};
+use tgdata::{DeployPoints, Fighter, Id, Ranges};
 
+use crate::Bodies;
 use crate::obstacle::Obstacle;
-use crate::units::{Organization, emptied, facing, owner, ranges_of};
+use crate::units::{
+    Organization, awake, emptied, facing, ground_position, health, owner, ranges_of,
+};
 
 /// An owned object that can be hurt but not move and isn't an organization.
 #[derive(Debug, Clone)]
@@ -47,7 +50,7 @@ pub struct Building {
 /// building does while it's unpacked.
 pub(crate) fn buildings(
     things: &[Thing],
-    bodies: &HashMap<Id, Body>,
+    bodies: &Bodies,
     fighters: &HashMap<Id, Fighter>,
     zones: &HashMap<Id, f32>,
     obstacles: &HashMap<u32, Obstacle>,
@@ -64,16 +67,15 @@ pub(crate) fn buildings(
             if moves || actor.organization().is_some() {
                 return None;
             }
-            let [x, y, _] = t.position;
             Some(Building {
                 id: t.id,
                 template: template.clone(),
                 owner,
-                position: [x, y],
+                position: ground_position(t),
                 facing: facing(t),
                 fighter: fighter.clone(),
-                health: actor.body().map_or(1.0, |b| b.health),
-                awake: actor.defender().is_some_and(|d| d.id >= 0),
+                health: health(t),
+                awake: awake(t),
                 stockpile: actor.supply_stockpile().unwrap_or(0.0),
                 zone: zones.get(&template).copied(),
                 members: actor
