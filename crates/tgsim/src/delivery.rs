@@ -74,6 +74,34 @@ impl Ramp {
     }
 }
 
+/// What a delivery's aircraft carries, as it drops it.
+#[derive(Clone)]
+enum Load {
+    /// What it's yet to begin dropping.
+    Cargo(Cargo),
+    /// The organization it's dropping, by index into
+    /// [`World::organizations`], once its first member is out.
+    Organization(usize),
+    /// The building it's dropped, by index into [`World::buildings`], and
+    /// the ground it takes up once it's down, wherever that is.
+    Building(usize, Option<Obstacle>),
+    /// Nothing, its cargo lost with it shot down.
+    Lost,
+}
+
+/// Hashed as what it's dropped, its cargo being its template's.
+impl crate::hash::Digest for Load {
+    fn digest(&self, h: &mut crate::hash::Hasher) {
+        let (organization, building) = match *self {
+            Load::Organization(r) => (Some(r), None),
+            Load::Building(b, _) => (None, Some(b)),
+            Load::Cargo(_) | Load::Lost => (None, None),
+        };
+        organization.digest(h);
+        building.digest(h);
+    }
+}
+
 /// What a delivery brings.
 #[derive(Clone)]
 pub(crate) enum Cargo {
@@ -119,18 +147,9 @@ pub struct Delivery {
     /// The HQ whose place it holds for its organization, by its
     /// organization's object id.
     pub hq: Option<u32>,
-    /// The organization it's dropping, by index into [`World::organizations`],
-    /// once its first member is out.
-    pub organization: Option<usize>,
-    /// The building it's dropped, by index into [`World::buildings`].
-    pub building: Option<usize>,
+    load: Load,
     /// The tick it left the map on.
     pub left: Option<u64>,
-    /// What it's yet to begin dropping.
-    cargo: Option<Cargo>,
-    /// The ground the building it's dropped takes up once it's down,
-    /// wherever that is.
-    footprint: Option<Obstacle>,
     airlift: Airlift,
     /// Where it came in, and goes out.
     entry: [f32; 2],
@@ -195,7 +214,31 @@ impl Delivery {
 
     /// The template of what it's yet to begin dropping.
     pub fn cargo(&self) -> Option<&Id> {
-        self.cargo.as_ref().map(Cargo::template)
+        self.carried().map(Cargo::template)
+    }
+
+    fn carried(&self) -> Option<&Cargo> {
+        match &self.load {
+            Load::Cargo(cargo) => Some(cargo),
+            _ => None,
+        }
+    }
+
+    /// The organization it's dropping, by index into
+    /// [`World::organizations`], once its first member is out.
+    pub fn organization(&self) -> Option<usize> {
+        match self.load {
+            Load::Organization(r) => Some(r),
+            _ => None,
+        }
+    }
+
+    /// The building it's dropped, by index into [`World::buildings`].
+    pub fn building(&self) -> Option<usize> {
+        match self.load {
+            Load::Building(b, _) => Some(b),
+            _ => None,
+        }
     }
 
     /// How steeply it's diving, as how far it sinks for each unit it goes
@@ -386,7 +429,7 @@ impl World {
     pub fn bound_for(&self, hq: u32) -> impl Iterator<Item = usize> + '_ {
         (0..self.deliveries.len()).filter(move |&d| {
             let delivery = &self.deliveries[d];
-            delivery.hq == Some(hq) && delivery.cargo.is_some() && delivery.left.is_none()
+            delivery.hq == Some(hq) && delivery.carried().is_some() && delivery.left.is_none()
         })
     }
 
@@ -394,7 +437,7 @@ impl World {
     /// costs its owner in its place until it leaves.
     pub(crate) fn delivery_ledger(&self, d: usize) -> crate::Ledger {
         let delivery = &self.deliveries[d];
-        let cargo = delivery.cargo.as_ref().filter(|_| delivery.left.is_none());
+        let cargo = delivery.carried().filter(|_| delivery.left.is_none());
         let upkeep = match cargo {
             Some(Cargo::Organization(o)) => Some(self.commission_ledger(o).upkeep),
             _ => None,
@@ -500,11 +543,8 @@ impl World {
             height: airlift.height,
             target: to,
             hq,
-            organization: None,
-            building: None,
+            load: Load::Cargo(cargo),
             left: None,
-            cargo: Some(cargo),
-            footprint: None,
             entry,
             line,
             flown: 0.0,
@@ -629,7 +669,7 @@ impl World {
         self.descend_buildings();
         for d in 0..self.deliveries.len() {
             let delivery = &self.deliveries[d];
-            let Some(r) = delivery.organization else {
+            let Some(r) = delivery.organization() else {
                 continue;
             };
             let organization = &self.organizations[r];
@@ -647,7 +687,7 @@ impl World {
     pub(crate) fn with_transport(&self, r: usize) -> bool {
         let members = self.organizations[r].units.len();
         (self.deliveries.iter())
-            .any(|d| d.organization == Some(r) && d.released < members && d.plunge.is_none())
+            .any(|d| d.organization() == Some(r) && d.released < members && d.plunge.is_none())
     }
 
     /// Has the delivery at `d`'s aircraft, just shot down, drop out of its
@@ -656,7 +696,9 @@ impl World {
     /// it was flying, level, starting to fall.
     fn shot_down(&mut self, d: usize) {
         let delivery = &mut self.deliveries[d];
-        delivery.cargo = None;
+        if let Load::Cargo(_) = delivery.load {
+            delivery.load = Load::Lost;
+        }
         // Its flight is level.
         delivery.plunge = Some(Plunge::new(delivery.ramp.speed(), 0.0));
         log::debug!("{} {} shot down", delivery.template, delivery.id);
@@ -731,11 +773,11 @@ impl World {
 
     fn fly(&mut self, d: usize) {
         let delivery = &self.deliveries[d];
-        let members = match (&delivery.cargo, delivery.organization, delivery.building) {
-            (Some(cargo), ..) => cargo.members(),
-            (None, Some(r), _) => self.organizations[r].units.len(),
-            (None, None, Some(_)) => 1,
-            (None, None, None) => 0,
+        let members = match &delivery.load {
+            Load::Cargo(cargo) => cargo.members(),
+            &Load::Organization(r) => self.organizations[r].units.len(),
+            Load::Building(..) => 1,
+            Load::Lost => 0,
         };
         let speed = self.plane_speed(delivery.owner, &delivery.airlift);
         if delivery.released < members {
@@ -794,7 +836,14 @@ impl World {
     /// of where the tick has it, putting its organization on the map with the
     /// first.
     fn release(&mut self, d: usize, past: f32) {
-        let cargo = self.deliveries[d].cargo.take();
+        let load = &mut self.deliveries[d].load;
+        let cargo = match std::mem::replace(load, Load::Lost) {
+            Load::Cargo(cargo) => Some(cargo),
+            kept => {
+                *load = kept;
+                None
+            }
+        };
         if let Some(Cargo::Building(building)) = cargo {
             return self.release_building(d, *building, past);
         }
@@ -812,7 +861,7 @@ impl World {
             for &u in &organization.units {
                 self.units[u].awaited = true;
             }
-            self.deliveries[d].organization = Some(r);
+            self.deliveries[d].load = Load::Organization(r);
             let name = std::mem::take(&mut self.deliveries[d].name);
             if !name.is_empty() {
                 let id = self.organizations[r].id;
@@ -827,7 +876,7 @@ impl World {
             );
         }
         let delivery = &mut self.deliveries[d];
-        let Some(r) = delivery.organization else {
+        let Some(r) = delivery.organization() else {
             return;
         };
         let u = self.organizations[r].units[delivery.released];
@@ -875,7 +924,7 @@ impl World {
         self.buildings[b].supply.judged = true;
         self.buildings[b].descent = Some(Descent::new(from, at, lands));
         let delivery = &mut self.deliveries[d];
-        (delivery.building, delivery.footprint) = (Some(b), footprint);
+        delivery.load = Load::Building(b, footprint);
         log::debug!(
             "{} {} dropping from {} {}",
             self.buildings[b].template,
@@ -892,7 +941,7 @@ impl World {
     fn descend_buildings(&mut self) {
         let fallen = self.rules.gravity / GAME_TICKS * TICK;
         for d in 0..self.deliveries.len() {
-            let Some(b) = self.deliveries[d].building else {
+            let Some(b) = self.deliveries[d].building() else {
                 continue;
             };
             let building = &mut self.buildings[b];
@@ -913,7 +962,11 @@ impl World {
                 (building.position, building.landed) = (descent.lands, Some(self.ticks));
                 continue;
             }
-            let (line, footprint) = (self.deliveries[d].line, self.deliveries[d].footprint.take());
+            let footprint = match &mut self.deliveries[d].load {
+                Load::Building(_, footprint) => footprint.take(),
+                _ => None,
+            };
+            let line = self.deliveries[d].line;
             let shape = footprint.as_ref().map(|o| o.shape);
             // What it lands on stays in its way, so units count against it.
             let units = self.unit_spots(|_| true);
@@ -1018,11 +1071,11 @@ crate::hash::digest!(Ramp {
 });
 
 crate::hash::digest!(Delivery {
-    id, template, owner, position, previous, facing, height, target, hq, organization, building,
-    left, entry, line, flown, mark, ramp, released, held, plane, plunge, down, name,
+    id, template, owner, position, previous, facing, height, target, hq, load, left, entry, line,
+    flown, mark, ramp, released, held, plane, plunge, down, name,
 } skip {
     // Its template's.
-    cargo, footprint, airlift,
+    airlift,
 });
 
 crate::hash::digest!(Plunge { across, sinking });
@@ -1068,8 +1121,8 @@ mod tests {
         assert!(w.fly_in_named(1, &company, [5.0, 5.0], [30.0, 30.0], "Reinforcements"));
         assert_eq!(w.deliveries[0].entry, [5.0, 5.0]);
         assert_eq!(w.deliveries[0].hq, None);
-        run_until(&mut w, 60.0, |w| w.deliveries[0].organization.is_some());
-        let r = w.deliveries[0].organization.unwrap();
+        run_until(&mut w, 60.0, |w| w.deliveries[0].organization().is_some());
+        let r = w.deliveries[0].organization().unwrap();
         let named = ("Reinforcements".to_string(), w.organizations[r].id);
         assert!(w.triggers.names.contains(&named));
         // Nothing's posted as recruited.
@@ -1445,7 +1498,7 @@ mod tests {
         while released(&w) < 1 {
             w.tick();
         }
-        let r = w.deliveries[0].organization.expect("dropping");
+        let r = w.deliveries[0].organization().expect("dropping");
         let members = w.organizations[r].units.clone();
         assert!(members.len() > 1);
         // Those still to be let go are still to come.
@@ -1473,7 +1526,7 @@ mod tests {
         w.rules.logistics.insert(Id::from("company"), logistics);
         w.apply(1, deliver([40.0, 20.0])).unwrap();
         let out =
-            |w: &World| (w.deliveries.first()).and_then(|d| Some((d.organization?, d.released)));
+            |w: &World| (w.deliveries.first()).and_then(|d| Some((d.organization()?, d.released)));
         while out(&w).is_none_or(|(_, released)| released < 3) {
             w.tick();
             if let Some((r, _)) = out(&w).filter(|&(_, released)| released < 3) {
@@ -1523,7 +1576,7 @@ mod tests {
         assert_eq!(upkeep.get("ammo"), 16.0);
         assert!(w.organizations.is_empty());
         // The organization is there from the first one out, none yet down.
-        while w.deliveries[0].organization.is_none() {
+        while w.deliveries[0].organization().is_none() {
             w.tick();
         }
         let r = &w.organizations[0];
@@ -1642,7 +1695,7 @@ mod tests {
         while w
             .deliveries
             .first()
-            .is_none_or(|d| d.organization.is_none())
+            .is_none_or(|d| d.organization().is_none())
         {
             w.tick();
         }
@@ -1677,7 +1730,7 @@ mod tests {
         assert_eq!(w.bound_for(50).count(), 1);
         assert_eq!(w.free_places(&hqs[0]), free - 1);
         run(&mut w, 30.0);
-        let r = w.deliveries[0].organization.expect("dropped");
+        let r = w.deliveries[0].organization().expect("dropped");
         assert_eq!(w.organizations[r].hq, Some(50));
         assert_eq!(w.free_places(&hqs[0]), free - 1);
     }
@@ -1702,7 +1755,7 @@ mod tests {
         w.change_hands(b, 2);
         assert_eq!(w.bound_for(50).count(), 0);
         run(&mut w, 30.0);
-        let r = w.deliveries[0].organization.expect("dropped");
+        let r = w.deliveries[0].organization().expect("dropped");
         assert_eq!(w.organizations[r].hq, None);
     }
 }

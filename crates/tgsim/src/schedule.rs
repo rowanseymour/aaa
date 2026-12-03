@@ -106,17 +106,24 @@ pub enum Channel {
     To(u32),
 }
 
+/// A match's pause and speed.
+#[derive(Clone, Copy)]
+struct Clock {
+    paused: bool,
+    speed: f32,
+}
+
 impl Action {
-    /// Leaves `clock`, a match's pause and speed, as it has them. During a
+    /// Leaves `clock` as it has it. During a
     /// scripted scene, `film`, the speed and pausing are the scene's, and
     /// only unpausing is heard.
-    fn set_clock(&self, clock: &mut (bool, f32), film: Option<&Film>) {
+    fn set_clock(&self, clock: &mut Clock, film: Option<&Film>) {
         match (self, film) {
-            (Action::Pause(false), _) => clock.0 = false,
-            (Action::Pause(true), None) => clock.0 = true,
-            (Action::Speed(speed), None) if SPEEDS.contains(speed) => clock.1 = *speed,
+            (Action::Pause(false), _) => clock.paused = false,
+            (Action::Pause(true), None) => clock.paused = true,
+            (Action::Speed(speed), None) if SPEEDS.contains(speed) => clock.speed = *speed,
             (Action::Skip(skip), Some(film)) => {
-                clock.1 = match skip {
+                clock.speed = match skip {
                     true => film.fastest,
                     false => film.remembered,
                 }
@@ -246,7 +253,7 @@ impl Schedule {
 
     /// As [`Schedule::paused`], once what's waiting is carried out.
     pub fn pausing(&self) -> bool {
-        self.clock_once_carried_out().0
+        self.clock_once_carried_out().paused
     }
 
     /// How many times as fast the match is played.
@@ -256,11 +263,18 @@ impl Schedule {
 
     /// As [`Schedule::speed`], once what's waiting is carried out.
     pub fn speeding(&self) -> f32 {
-        self.clock_once_carried_out().1
+        self.clock_once_carried_out().speed
     }
 
-    fn clock_once_carried_out(&self) -> (bool, f32) {
-        let mut clock = (self.paused, self.speed);
+    fn clock(&self) -> Clock {
+        Clock {
+            paused: self.paused,
+            speed: self.speed,
+        }
+    }
+
+    fn clock_once_carried_out(&self) -> Clock {
+        let mut clock = self.clock();
         let film = self.film.as_ref();
         self.waiting
             .iter()
@@ -301,13 +315,16 @@ impl Schedule {
     pub fn carry_out(&mut self, world: &mut World) -> Vec<(u32, Refused)> {
         let mut refused = Vec::new();
         for action in self.waiting.drain(..) {
-            let mut clock = (self.paused, self.speed);
+            let mut clock = Clock {
+                paused: self.paused,
+                speed: self.speed,
+            };
             action.set_clock(&mut clock, self.film.as_ref());
             // A scene's own speed isn't told.
-            if clock.1 != self.speed && self.film.is_none() {
-                world.notices.push(crate::Notice::Speed(clock.1));
+            if clock.speed != self.speed && self.film.is_none() {
+                world.notices.push(crate::Notice::Speed(clock.speed));
             }
-            (self.paused, self.speed) = clock;
+            (self.paused, self.speed) = (clock.paused, clock.speed);
             if let (Action::Skip(skip), Some(film)) = (&action, &mut self.film) {
                 film.hurried = *skip;
             }
