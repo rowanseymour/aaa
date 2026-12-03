@@ -330,7 +330,7 @@ text = '''Ties fall as a standard binary min-heap of the reached tiles orders th
 [[topic.rule]]
 id = "blob-random-direction"
 tags = ["code"]
-text = '''A blob slider whose `dir_bias` is 0,0 draws a [random direction](#random-direction) for each blob; a non-zero `dir_bias` is made unit length when the setup loads.'''
+text = '''A blob slider whose `dir_bias` is 0,0 draws a [random direction](#random-direction) for each blob it grows, micro-blobs included: every micro-blob draws its own direction rather than reusing the main blob's. A non-zero `dir_bias` is made unit length when the setup loads.'''
 
 [[topic.rule]]
 id = "blob-draw-order"
@@ -353,7 +353,17 @@ text = '''With n the tiles the main blob counted as painting, the micro-blobs ar
 [[topic.rule]]
 id = "micro-blob-paint"
 tags = ["code"]
-text = '''Then, while those budgets sum to more than 0: pick a variation from them (as variation-pick, among the other variations only); draw a radius from the micro-blobs' `blob_size`; place it at (cx + (2u − 1) R, cy + (2v − 1) R), u drawn before v, clamped into the map as for brushes, so anywhere in the square round the main centre; and grow it like a blob (same tile count rule). Micro-blobs grow with the main slider's `consistency`, `proximity`, `fuzzy_factor` and `dir_bias`: their own `consistency`, `proximity` and `fuzzy_factor` are loaded but never used.'''
+text = '''Then, while those budgets sum to more than 0: pick a variation from them (as variation-pick, among the other variations only); draw a radius from the micro-blobs' `blob_size`; place it at (cx + (2u − 1) R, cy + (2v − 1) R), u drawn before v, clamped into the map as for brushes, so anywhere in the square round the main centre; and grow it like a blob (same tile count rule). Each micro-blob's tiles come off its own variation's budget and the sum only, never off the slider's budget. Micro-blobs grow with the main slider's `consistency`, `proximity`, `fuzzy_factor` and `dir_bias`: their own `consistency`, `proximity` and `fuzzy_factor` are loaded but never used.'''
+
+[[topic.rule]]
+id = "micro-blob-draw-order"
+tags = ["code"]
+text = '''With micro-blobs, each main blob draws, in order: the radius; the `attachto` pick (only with a list of two or more); u and v for the position (and the `RANDOM` pick); the direction (only when `dir_bias` is 0,0); its growth draws as in blob-draw-order; then the ratio from `ratio_range`. Each micro-blob after it draws, in order: the variation pick; the radius; u then v for its position; the direction (only when `dir_bias` is 0,0); then its growth draws.'''
+
+[[topic.rule]]
+id = "micro-blob-slider-stop"
+tags = ["code"]
+text = '''A slider with micro-blobs has a budget equal to its first variation's (the others start at 0), and only main blobs count against it: the slider keeps painting main blobs, each followed by its micro-blobs, until the tiles its main blobs counted as painting reach that budget (it is then 0 or less). What micro-blobs paint, or overspend, never affects when the slider stops.'''
 
 [[topic]]
 title = "Streaks"
@@ -389,7 +399,7 @@ title = "Paint over paint"
 [[topic.rule]]
 id = "later-paint-wins"
 tags = ["code"]
-text = '''Paint replaces whatever a tile holds, whatever its terrain, land, water or mountain. A blob slider's tiles change only once the whole slider is painted, so its blobs' consistency sees the ground as it was before the slider plus each blob's own tiles; where its blobs overlap, the one painted later wins. Streaks change the ground segment by segment.'''
+text = '''Paint replaces whatever a tile holds, whatever its terrain, land, water or mountain. A blob slider's tiles change only once the whole slider is painted, so each blob's consistency, micro-blobs included, sees the ground as it was before the slider plus that blob's own painted tiles: not the main blob it is scattered over, nor any other blob of the slider. Where a slider's blobs overlap, the one painted later wins. Streaks change the ground segment by segment.'''
 
 [[topic]]
 title = "Transitions"
@@ -494,12 +504,17 @@ text = '''Once every blob of a `MOUNTAIN` or `WATER` slider is painted, its vert
 [[topic.rule]]
 id = "streak-height"
 tags = ["code"]
-text = '''A `MOUNTAIN` or `WATER` streak raises a ridge, or cuts a channel, along its path. For each stroke of width `w`: peak = `max_slope × w / 2`, negative for water. Points are taken from the stroke's start every 2 m along it, and its end; each point's nearest vertex (column `floor((trunc(x) + 1) / 2)`, row likewise from y) becomes, for a mountain, the greater of its current mountain height and the peak, for water the lesser; then clamped to `ElevationMin`..`ElevationMax`, and for water never below `-max_depth`. Once the whole streak is drawn, those vertices push their neighbours outward as in [spreading](#noise-spreading), with the streak terrain's `max_slope` as the slope, no growth from a centre, and no water check.'''
+text = '''A `MOUNTAIN` or `WATER` streak raises a ridge, or cuts a channel, along its path. Each streak (segment) of a stroke works out its own peak from its own width `w`: peak = `max_slope × w / 2`, negative for water. Points are taken from the streak's start every 2 m along it, and its end; each point's nearest vertex (column `floor((trunc(x) + 1) / 2)`, row likewise from y) is given, for a mountain, the greater of its mountain height and the peak, for water the lesser (the mountain height as it stood before the stroke: values given earlier in the same stroke aren't seen), clamped to `ElevationMin`..`ElevationMax` and, for water, never below `-max_depth`. A later streak of the stroke that reaches the same vertex replaces what an earlier one gave it. Once the stroke's last streak is drawn, the vertices it was given push their neighbours outward as in [spreading](#noise-spreading), with the terrain's `max_slope` as the slope, no growth from a centre and no water check: once per stroke, not per streak or per slider.'''
 
 [[topic.rule]]
 id = "water-areas-locked"
 tags = ["code"]
-text = '''When a water slider is finished, each body of water it painted is filled out over the connected water tiles and becomes a water area; the corner vertices of its tiles are then held fixed in the height map. The noise never moves them (see [noise-blob-dropped](#noise-blob-dropped)), so every water surface on a random map is at `ElevationDefault - 0.5` (1.5 stock); depth comes only from the mountain height map. A map can hold at most 254 water areas; a water blob that would need another paints nothing.'''
+text = '''When a water slider is finished, the water each of its blobs painted is filled out into a water area, as in [water-area-fill](#water-area-fill); the corner vertices of an area's tiles are then held fixed in the height map. Nothing writes the water's height into the height map: those vertices stay at `ElevationDefault`, and the surface is drawn 0.5 below the height map ([terrain](terrain.toml)), so every water surface on a random map is at `ElevationDefault - 0.5` (1.5 stock). The noise never moves those vertices (see [noise-blob-dropped](#noise-blob-dropped)); depth comes only from the mountain height map.'''
+
+[[topic.rule]]
+id = "water-area-fill"
+tags = ["code"]
+text = '''A water area has a number from 1 to 254 and a level, the height map's height at the centre of the tile its fill starts from. A water blob starts its fill from the first tile it painted that already belonged to a water area, and keeps that area's number; if none did, from the last tile it painted, with the lowest number no area is using (every such blob of one slider gets the same number, as none is taken until the fills run). If all 254 are in use the blob paints nothing. The fills run in the order the slider's blobs were painted. A fill spreads across water tiles, eight ways: diagonal neighbours join even when both tiles between them are land. It takes over tiles of other water areas whose height at the tile centre is within a small tolerance of its level, which before the noise is every one, so water that touches earlier water, from an earlier slider or the same one, ends up all in the area of the latest fill to reach it, and an area left with no tiles frees its number. Each step continues only roughly forward of the step that reached a tile (the three directions ahead after a straight step, the five ahead after a diagonal one, all eight from the start tile), so a fill isn't proven to reach every tile of a body that doubles back on itself.'''
 
 [[topic]]
 title = "Height noise"
@@ -792,5 +807,10 @@ asked = 2026-12-02
 
 [[open]]
 q = '''Whether the generator's arithmetic is single or double precision throughout: the rules give the precision where it was read, but the game may run the FPU at reduced precision, which would change results in the last bits.'''
+by = "analysis"
+asked = 2026-12-02
+
+[[open]]
+q = '''Whether a water area's fill, which only carries on roughly forward from each step, ever misses tiles of a lake that doubles back on itself, and so leaves them in no area.'''
 by = "analysis"
 asked = 2026-12-02
