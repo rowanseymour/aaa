@@ -311,7 +311,7 @@ text = '''The campaign stays in memory while a battle is played, and when the ma
 [[topic.rule]]
 id = "saving-in-a-battle"
 tags = ["code"]
-text = '''A campaign battle can be saved from the match's own menu as any match can. The save goes to the same folder and list as the campaign's, and holds the match and the whole campaign. Loading a save of a battle resumes the battle; loading a save of the map opens the map.'''
+text = '''A campaign battle can be saved from the match's own menu as any match can. The save goes to the same folder and list as the campaign's, and holds the match and the whole campaign. These saves are loaded from the World War II choose screen or from within the campaign (its map, or one of its battles), never from the other games' Load lists. Loading a save of a battle resumes the battle, replacing any campaign already open, and when that match is left its result is applied to the map just as if the battle had been started from it; loading a save of the map opens the map.'''
 
 [[topic]]
 title = "Options"
@@ -421,8 +421,3 @@ The help popups (`MetaGame/mg_help_popup.tgi`) each have a `type`, saying when t
 id = "help-popup-showing"
 tags = ["code"]
 text = '''Popups wait their turn and show one at a time, each once per side: one the player's side has seen, or any while Help Tips is off, is passed over. The map is paused while a popup shows. Its "Show Popup Help" box turns Help Tips off when it is closed unticked.'''
-
-[[open]]
-q = '''After loading a save made during a campaign battle and finishing the battle, whether the result is applied to the map as usual (taken to be so, not traced).'''
-by = "analysis"
-asked = 2026-12-03

@@ -100,7 +100,12 @@ text = '''The battle map's sides are a defending slot (the territory's `rmc_defe
 [[topic.rule]]
 id = "who-plays"
 tags = ["code"]
-text = '''The defending slot, and the first attacking slot (that of the first attacking army in the territory's list), get their campaign side's colour and nation. Every other attacking slot is merged into the first when the match starts: there is one attacking side, and the other slots' start positions and units are its own. The player plays their side's slot with the general chosen for the campaign; a player whose side isn't in the battle, or whose attacking army isn't the first, watches (even though the dialog offered RTS Battle). Every other slot is played by the computer with a profile drawn as for a lobby slot left on "Random" ([multiplayer](multiplayer.toml#choosing-a-profile-at-launch)), after drawing a general for it at random; the campaign side's `sai_ids` isn't used.'''
+text = '''The defending slot, and the first attacking slot (that of the first attacking army in the territory's list), get their campaign side's colour and nation. Every other attacking slot is merged into the first when the match starts: there is one attacking side, and the other slots' start positions and units are its own (but see [same-link attackers](#same-link-attackers)). The player plays their side's slot with the general chosen for the campaign; a player whose side isn't in the battle, or whose attacking army isn't the first, watches (even though the dialog offered RTS Battle). Every other slot is played by the computer with a profile drawn as for a lobby slot left on "Random" ([multiplayer](multiplayer.toml#choosing-a-profile-at-launch)), after drawing a general for it at random; the campaign side's `sai_ids` isn't used.'''
+
+[[topic.rule]]
+id = "same-link-attackers"
+tags = ["code"]
+text = '''When an army of a second attacking side comes over the same link as the first attacking army, AA merges the first attacking slot into itself, which removes it as the match starts: that side, with every unit in its slot (those the other attacking slots brought included), is gone before play, and its player, or the computer, only watches. No attacker is left, so the defenders face nobody. The match goes on until it is left, unless the defending side has nothing that keeps a side alive, when it loses at once ([outcome](outcome.toml)) and the match ends with no winner. Either way it [counts as a match with no winner](#no-winner): the first attacking army's player sees the attackers lose, a defending player sees the attackers win and take the territory, and a match with the player in neither side is quick-resolved.'''
 
 [[topic.rule]]
 id = "forces"
@@ -141,7 +146,7 @@ title = "Result"
 [[topic.rule]]
 id = "match-result"
 tags = ["code"]
-text = '''When the match is left, the attackers have won if the side that won it wasn't the defending slot.'''
+text = '''Leaving the match shows its scoring screen as for any match; leaving that goes back to the campaign map, where the battle is settled. The attackers have won if the side that won the match wasn't the defending slot.'''
 
 [[topic.rule]]
 id = "no-winner"
@@ -183,8 +188,3 @@ text = '''
 - `random`: one drawn from the campaign's random numbers;
 - `all`: all of them.
 '''
-
-[[open]]
-q = '''What happens in a battle where a second attacking side comes over the same link as the first attacking army: the game merges that slot into itself, removing the first attacking side as the match starts.'''
-by = "analysis"
-asked = 2026-12-03
