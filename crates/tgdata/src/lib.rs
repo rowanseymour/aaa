@@ -21,6 +21,7 @@ mod effects;
 mod entrenchment;
 mod experience;
 mod explore;
+mod field_order;
 mod flares;
 mod fog;
 mod guard;
@@ -388,17 +389,25 @@ fn cut_short<P: Borrow<tgi::Parsed>>(files: &[(String, P)]) -> HashMap<String, A
                         scope.file,
                         block.line
                     );
-                    out.insert(scope.file.to_ascii_lowercase(), cut(scope.root, i));
+                    out.insert(
+                        scope.file.to_ascii_lowercase(),
+                        Arc::new(cut(scope.root, i)),
+                    );
                     break;
                 }
             }
-            // Its id is taken either way, and the block itself stays.
+            // Its id is taken either way, and the block stays, holding what
+            // was read of it before the error.
             if let Some(e) = reads::refusal(block, &scope.templates) {
                 log::warn!(
                     "{}, the rest of the file skipped",
                     warning(scope.file, block, &e)
                 );
-                out.insert(scope.file.to_ascii_lowercase(), cut(scope.root, i + 1));
+                let mut parsed = cut(scope.root, i + 1);
+                if let Some(kept) = kept(block, &scope.templates, &e) {
+                    parsed.root.items[i] = tgi::Item::Block(kept);
+                }
+                out.insert(scope.file.to_ascii_lowercase(), Arc::new(parsed));
                 break;
             }
         }
@@ -436,7 +445,7 @@ fn rejected<P: Borrow<tgi::Parsed>>(files: &[(String, P)]) -> Vec<bool> {
 
 /// A file's `root` read as far as its item `at`, the templates after it
 /// kept.
-fn cut(root: &tgi::Block, at: usize) -> Arc<tgi::Parsed> {
+fn cut(root: &tgi::Block, at: usize) -> tgi::Parsed {
     let mut root = root.clone();
     let rest = root.items.split_off(at);
     let templates = rest.into_iter().filter(|item| {
@@ -450,10 +459,23 @@ fn cut(root: &tgi::Block, at: usize) -> Arc<tgi::Parsed> {
     if tgi::Templates::shared_by(&root) {
         root.items.clear();
     }
-    Arc::new(tgi::Parsed {
+    tgi::Parsed {
         root,
         warnings: Vec::new(),
-    })
+    }
+}
+
+/// What a refused `block` keeps, resolved against `templates`, for the
+/// error `e`: as far as the game read it ([`field_order`]), with what it
+/// inherits merged in, so it inherits nothing more. None for a kind or
+/// category whose order isn't covered.
+fn kept(block: &tgi::Block, templates: &tgi::Templates, e: &tgi::Error) -> Option<tgi::Block> {
+    if !block.kind().is_some_and(is_thing) {
+        return None;
+    }
+    let resolved = templates.resolve_deep(block).ok()?;
+    let none = tgi::Templates::new(std::iter::empty());
+    field_order::kept(&resolved, e.line, |b| reads::refusal(b, &none))
 }
 
 /// A thing's `category`, its own or the nearest template's.
@@ -2787,6 +2809,111 @@ mod tests {
                 vec!["Terrain grass", "Terrain sand"]
             ]
         );
+    }
+
+    /// Each key a block holds, at any depth, as a lower-case path.
+    fn keys(block: &tgi::Block) -> Vec<String> {
+        let mut out = Vec::new();
+        for item in &block.items {
+            match item {
+                tgi::Item::Field(f) => out.push(f.key.to_ascii_lowercase()),
+                tgi::Item::Block(b) => {
+                    let kind = b.kind().unwrap_or("").to_ascii_lowercase();
+                    out.extend(keys(b).into_iter().map(|k| format!("{kind}/{k}")));
+                }
+            }
+        }
+        out
+    }
+
+    /// `text` as the game reads it, after `categories.tgi`.
+    fn read_one(text: &str) -> Vec<(String, tgi::Parsed)> {
+        as_read(&[("a.tgi".to_string(), tgi::parse(text))])
+    }
+
+    #[test]
+    fn a_refused_thing_keeps_what_was_read_before_the_error() {
+        let files = read_one(
+            "[Template base]\n{\n\tcategory = unit\n\
+             \t[BodyComponent]\n\t{\n\t\tdefense = 5\n\t\thealth = 100\n\t}\n}\n\
+             [Thing template=base]\n{\n\tids = tank\n\
+             \t[ElementComponent]\n\t{\n\t\tmorale_value = 2\n\t}\n\
+             \t[BodyComponent]\n\t{\n\t\thealth = lots\n\t}\n\
+             \t[MoverComponent]\n\t{\n\t\tspeed_max = 3\n\t}\n\
+             \t[View]\n\t{\n\t\tminimap_icon = tank\n\t\tmodel = tank.nif\n\
+             \t\t[WhenSelected]\n\t\t{\n\t\t\tsound = vroom\n\t\t}\n\t}\n\
+             \teditor_name = Tank\n\tplaces_tracks = true\n}\n\
+             [Thing]\n{\n\tids = jeep\n\tcategory = unit\n}\n",
+        );
+        let block = files[0].1.root.blocks_of("Thing").next().unwrap();
+        // The body reads its defense, from the template, before its health;
+        // the element component comes after the body. Fields the game
+        // doesn't read at all go too.
+        assert_eq!(
+            keys(block),
+            [
+                "category",
+                "bodycomponent/defense",
+                "ids",
+                "movercomponent/speed_max",
+                "view/minimap_icon",
+                "view/whenselected/sound",
+                "editor_name"
+            ]
+        );
+        // It's a definition like any other, built from its template.
+        let definitions = Definitions::new(&files);
+        let things: Vec<_> = (definitions.things.iter())
+            .map(|t| (t.id.as_str(), t.lineage.clone()))
+            .collect();
+        assert_eq!(things, [("tank", vec!["base".to_string()])]);
+    }
+
+    #[test]
+    fn a_refused_thing_keeps_what_comes_before_its_first_error_as_read() {
+        // The element's error comes first in the file, but the mover's
+        // turn radius is read first, after its top speed.
+        let files = read_one(
+            "[Thing]\n{\n\tids = tank\n\tcategory = unit\n\
+             \t[ElementComponent]\n\t{\n\t\tmorale_value = high\n\t}\n\
+             \t[MoverComponent]\n\t{\n\t\tturn_radius = wide\n\t\tspeed_max = 3\n\t}\n\
+             \t[DetectionComponent]\n\t{\n\t\tdetection_range = 10\n\t}\n}\n",
+        );
+        let block = files[0].1.root.blocks_of("Thing").next().unwrap();
+        assert_eq!(
+            keys(block),
+            [
+                "ids",
+                "category",
+                "movercomponent/speed_max",
+                "detectioncomponent/detection_range"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_bad_value_in_a_section_read_whole_drops_the_section() {
+        let files = read_one(
+            "[Thing]\n{\n\tids = tank\n\tcategory = unit\n\
+             \t[EconomyComponent]\n\t{\n\t\tsupply_required = 1\n\t}\n\
+             \t[ResearchComponent]\n\t{\n\
+             \t\t[ResearchItem]\n\t\t{\n\t\t\tresearch_time = ages\n\t\t}\n\t}\n}\n",
+        );
+        let block = files[0].1.root.blocks_of("Thing").next().unwrap();
+        assert_eq!(
+            keys(block),
+            ["ids", "category", "economycomponent/supply_required"]
+        );
+    }
+
+    #[test]
+    fn a_refused_thing_of_a_category_not_covered_stays_as_written() {
+        let text = "[ThingCategory]\nids = truck\n[Thing]\n{\n\tids = tank\n\tcategory = truck\n\
+                    \t[BodyComponent]\n\t{\n\t\thealth = lots\n\t}\n}\n[Thing]\nids = jeep\ncategory = truck\n";
+        let files = read_one(text);
+        let block = files[0].1.root.blocks_of("Thing").next().unwrap();
+        assert_eq!(keys(block), ["ids", "category", "bodycomponent/health"]);
+        assert_eq!(files[0].1.root.blocks_of("Thing").count(), 1);
     }
 
     #[test]
