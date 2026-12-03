@@ -410,6 +410,11 @@ The transition a tile showing variation a needs beside a tile newly painted b is
 '''
 
 [[topic.rule]]
+id = "transition-chains-in-data"
+tags = ["data"]
+text = '''In AA's eight biomes no lookup goes past two steps and none loops: the second step is the mountain peak's way down (`temperate_mountainpeak` beside grass gives `temperate_mountain01`, which beside grass gives `temperate_mountaingrasstrans01`), and a beach or shore between water and land (`desert_river` beside dirt gives `desert_beach01`, then `desert_dirtbeachtrans01`). Seventeen pairs are listed twice with different variations, so the later-wins rule matters: `desert_dirt` beside `desert_sand` gives `desert_sanddirttrans01`, the second entry, and in the arctic and temperate biomes a mountain peak beside water looks up the shore (`temperate_shore01`), not the mountain.'''
+
+[[topic.rule]]
 id = "transition-pass"
 tags = ["code"]
 text = '''
@@ -777,10 +782,5 @@ asked = 2026-12-02
 
 [[open]]
 q = '''When two transitions are equally common round a tile, which one is given: probably the one whose `[Transition]` entry loaded first, but not certain.'''
-by = "analysis"
-asked = 2026-12-02
-
-[[open]]
-q = '''Whether any shipped biome's transitions chain more than one step, or loop.'''
 by = "analysis"
 asked = 2026-12-02
