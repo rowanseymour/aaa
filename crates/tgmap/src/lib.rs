@@ -4,6 +4,7 @@
 mod areas;
 mod buildings;
 mod cameras;
+mod cutting;
 #[cfg(test)]
 mod fixtures;
 mod ground;
@@ -74,6 +75,8 @@ pub struct Map {
     pub pathing: Pathing,
     /// The terrain under each tile, for what it does to those on it.
     pub tile_terrains: TileTerrains,
+    /// The patches of ground computer players and long moves plan over.
+    pub regions: Regions,
     /// The ids of the things among [`Map::things`] with no room where the
     /// map has them, for the ground under them or something stored before
     /// them, which the game leaves out and the editor keeps. An
@@ -211,6 +214,8 @@ impl Map {
         pathing.set_heights(|at| ground.height_at(at));
         pathing.set_float_heights(|at| ground.float_at(at));
         let tile_terrains = TileTerrains::new(&terrain, &variations);
+        let regions = Regions::new(&terrain, &pathing, &tile_terrains);
+        pathing.set_regions(&regions);
         let Placed {
             off_map,
             crowded,
@@ -293,6 +298,7 @@ impl Map {
             teams,
             pathing,
             tile_terrains,
+            regions,
             terrain,
             things,
             world_version,
