@@ -977,6 +977,14 @@ pub(crate) fn ordered(command: &Command) -> Option<usize> {
     }
 }
 
+impl Command {
+    /// The organization this is an order to, as [`World::commands`] asks
+    /// of: what joins a group given it among the group's orders.
+    pub fn organization(&self) -> Option<usize> {
+        ordered(self)
+    }
+}
+
 /// What a unit standing alone ordered to attack `enemy`, or its `unit`,
 /// shells: the very thing named, not the regiment.
 fn shelled(enemy: Piece, unit: Option<usize>) -> Shelled {

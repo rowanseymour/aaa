@@ -19,6 +19,17 @@ const CAUGHT_UP: usize = 5;
 /// The game's end of the link to the match's host, wherever that is.
 pub(crate) type Line = Box<dyn Link + Send + Sync>;
 
+/// Orders gathered to go as one group.
+struct Gathered {
+    /// Whose they are.
+    player: u32,
+    /// The selection group they go to.
+    selection: Option<u8>,
+    /// Those given so far, each with whether it was taken: one refused
+    /// goes too, for the host to stand a move in for.
+    orders: Vec<(Command, bool)>,
+}
+
 /// The orders every player gives, and the record of those carried out.
 #[derive(Resource)]
 pub(crate) struct Orders {
@@ -34,9 +45,8 @@ pub(crate) struct Orders {
     /// Whether the game has left the match, after which there's nothing
     /// more of it to play.
     quit: bool,
-    /// While orders are gathered to go as one group, whose they are, the
-    /// selection group they go to, and those given so far.
-    gathered: Option<(u32, Option<u8>, Vec<Command>)>,
+    /// The orders gathered to go as one group, while they are.
+    gathered: Option<Gathered>,
     /// Whether the orders given this frame go on the end of their
     /// regiments' queues, as when Shift or Ctrl is held for a click on the
     /// map.
@@ -371,24 +381,48 @@ impl Orders {
             true => queued(command),
             false => command,
         };
-        world.check(player, &command)?;
+        let checked = world.check(player, &command);
+        // A group is made of every regiment selected that the player
+        // commands, those that refuse their order included: the host
+        // stands a move in for theirs.
+        let grouped = self.gathered.is_some()
+            && (checked.is_ok()
+                || (command.organization()).is_some_and(|r| world.commands(player, r)));
+        if !grouped {
+            checked?;
+        }
         let action = Action::Order { player, command };
         if !self.may(&action) {
             return Err(Refused::NotYours);
         }
         match (&mut self.gathered, action) {
-            (Some((_, _, gathered)), Action::Order { command, .. }) => gathered.push(command),
+            (Some(gathered), Action::Order { command, .. }) => {
+                // A refused order gives way to whatever its regiment's
+                // given after it instead, as one that can't pursue is sent
+                // there.
+                // One already given an order it takes needs nothing more.
+                let r = command.organization();
+                let mut its = (gathered.orders.iter()).filter(|(o, _)| o.organization() == r);
+                if checked.is_ok() || !its.any(|&(_, taken)| taken) {
+                    (gathered.orders).retain(|(o, taken)| *taken || o.organization() != r);
+                    gathered.orders.push((command, checked.is_ok()));
+                }
+            }
             (None, action) => self.act(action),
             (Some(_), _) => unreachable!("only orders are gathered"),
         }
-        Ok(())
+        checked
     }
 
     /// From now until [`Orders::send_gathered`], gathers the orders
     /// `player` gives rather than asking for each, to ask for them as one
     /// group, given to the `selection` group.
     pub(crate) fn gather(&mut self, player: u32, selection: Option<u8>) {
-        self.gathered = Some((player, selection, Vec::new()));
+        self.gathered = Some(Gathered {
+            player,
+            selection,
+            orders: Vec::new(),
+        });
     }
 
     /// Whether the orders given now are gathered for a group.
@@ -400,9 +434,19 @@ impl Orders {
     /// is.
     pub(crate) fn send_gathered(&mut self) {
         let queuing = std::mem::take(&mut self.queuing);
-        let Some((player, selection, mut orders)) = self.gathered.take() else {
+        let Some(Gathered {
+            player,
+            selection,
+            orders,
+        }) = self.gathered.take()
+        else {
             return;
         };
+        // With none of them taking it, nothing's asked.
+        if !orders.iter().any(|&(_, taken)| taken) {
+            return;
+        }
+        let mut orders: Vec<Command> = orders.into_iter().map(|(o, _)| o).collect();
         let command = match orders.len() {
             0 => return,
             1 => orders.remove(0),
@@ -1278,6 +1322,57 @@ mod tests {
         // And one the game's copy would refuse isn't asked for.
         assert_eq!(orders.give(&world, 1, stop), Err(Refused::NotYours));
         assert_eq!(orders.record().given.len(), 2);
+    }
+
+    #[test]
+    fn a_group_takes_in_those_refusing_its_order_unless_all_do() {
+        let mut world = super::testing::fresh();
+        world.organizations[1].owner = 1;
+        let mut orders = Orders::hosting(Setup::default(), world.clone(), None, "Player");
+        let to = |organization| Command::Move {
+            organization,
+            to: [5.0, 5.0],
+            facing: None,
+        };
+        // Neither has anything to shell with.
+        let bombard = |organization| Command::Bombard {
+            organization,
+            target: tgsim::Shelled::Place([5.0, 5.0]),
+        };
+        let given = |orders: &Orders| super::testing::asked(orders.record()).len();
+        // Refused by all of them, nothing's asked.
+        orders.gather(1, None);
+        assert!(orders.give(&world, 1, bombard(0)).is_err());
+        assert!(orders.give(&world, 1, bombard(1)).is_err());
+        orders.send_gathered();
+        orders.carry_out(&mut world);
+        assert_eq!(given(&orders), 0);
+        // Refused by one, it goes in the group all the same, for the host
+        // to stand a move in for.
+        orders.gather(1, None);
+        orders.give(&world, 1, to(0)).unwrap();
+        assert!(orders.give(&world, 1, bombard(1)).is_err());
+        orders.send_gathered();
+        orders.carry_out(&mut world);
+        let asked = super::testing::asked(orders.record());
+        let group = Command::Group {
+            orders: vec![to(0), bombard(1)],
+            selection: None,
+        };
+        assert!(matches!(asked.last(), Some(Action::Order { command, .. }) if *command == group));
+        // Unless it's given something else instead.
+        orders.gather(1, None);
+        orders.give(&world, 1, to(0)).unwrap();
+        assert!(orders.give(&world, 1, bombard(1)).is_err());
+        orders.give(&world, 1, to(1)).unwrap();
+        orders.send_gathered();
+        orders.carry_out(&mut world);
+        let asked = super::testing::asked(orders.record());
+        let group = Command::Group {
+            orders: vec![to(0), to(1)],
+            selection: None,
+        };
+        assert!(matches!(asked.last(), Some(Action::Order { command, .. }) if *command == group));
     }
 
     #[test]

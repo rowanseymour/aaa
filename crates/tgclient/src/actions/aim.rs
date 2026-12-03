@@ -324,10 +324,11 @@ pub fn aim(
 
 /// A right click narrowed to one command, by Alt or by the swap setting
 /// without it, gives that command as its button and a click there would,
-/// to those selected that have it; the rest are left alone, and with none
-/// to take it nothing happens. On the ground it needs a command a right
-/// click gives on a place, Move, among the selection, and is given as
-/// that would be, once the button's let go.
+/// to those selected that have it; the rest are left alone, or as a group
+/// join it all the same, and with none to take it nothing happens. On the
+/// ground it needs a command a right click gives on a place, Move, among
+/// the selection, and is given as that would be, once the button's let
+/// go.
 #[allow(clippy::too_many_arguments)]
 pub fn narrowed_right_click(
     (buttons, keys): (Res<ButtonInput<MouseButton>>, Res<ButtonInput<KeyCode>>),
@@ -370,6 +371,12 @@ pub fn narrowed_right_click(
     if given.is_empty() {
         return;
     }
+    // A group is made of everything selected, those without the command
+    // included (`docs/spec/movement.toml#group-order-refused`).
+    let given = match groups.grouping(&selected.0) {
+        true => selected.0.clone(),
+        false => given,
+    };
     // On the ground it's the plain right click's drag, given once the
     // button's let go.
     if *focus == crate::Focus::Nothing {
