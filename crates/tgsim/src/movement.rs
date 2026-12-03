@@ -3268,6 +3268,28 @@ mod tests {
     }
 
     #[test]
+    fn a_move_with_no_chain_but_an_open_line_still_sets_off() {
+        // A ford all the way across: land units may cross it, but it's
+        // water, so no chain of land areas leads over it.
+        let mut pathing = Pathing::uniform(20, Domain::Land);
+        let mut terrains = tgmap::TileTerrains::uniform(20, Default::default());
+        let shallows = tgmap::TileTerrain {
+            water: true,
+            ..Default::default()
+        };
+        for y in 0..20 {
+            pathing.open_to_both(Tile::new(8, y));
+            terrains.set(Tile::new(8, y), shallows.clone());
+        }
+        pathing.set_regions(&tgmap::Regions::cut(&pathing, &terrains));
+        let mut w = world(pathing);
+        w.rules.terrain_rules.areas = true;
+        let (from, to) = (w.units[0].position, [30.0, 10.0]);
+        assert!(w.pathing.chain(from, to).is_none());
+        assert!(!w.no_route(0, to));
+    }
+
+    #[test]
     fn looks_come_every_one_to_one_point_three_seconds_and_sooner_dashing() {
         let mut w = lone_vehicle();
         let mut seen = std::collections::BTreeSet::new();
