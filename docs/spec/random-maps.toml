@@ -748,7 +748,12 @@ text = '''A spacing restriction naming "name*" applies to every group already de
 [[topic.rule]]
 id = "object-pick"
 tags = ["code", "data"]
-text = '''Each thing to place is drawn by weight from the group's object list: r = u × total weight, then walk the list from the last-listed object to the first, subtracting each weight, and take the first object where r drops below 0. An object listed with weight 0 is left out entirely (it doesn't fall back to the object's own placement weight).'''
+text = '''Each thing to place is drawn by weight from the group's object list. The list's total T is the single-precision running sum of the weights in the order the list was written. r = u × T; then walk the list from the last-listed object to the first, subtracting each weight, and take the first object where r drops below 0. An object listed with weight 0 is left out entirely (it doesn't fall back to the object's own placement weight). The same draw is used for every weighted list on a random map (scenery included). If r is still 0 or more after the last object, which only rounding can bring about ([below](#pick-past-the-end)), the game has no pick.'''
+
+[[topic.rule]]
+id = "pick-past-the-end"
+tags = ["code", "data"]
+text = '''The game doesn't guard against a weighted walk running past its last entry: it fails (crashes) there. That can only happen through rounding: when the fraction u comes out as exactly 1 (possible if the game's arithmetic runs at single precision, where draws of 2³² − 128 or more round up to 2³², about one draw in 33 million), or when the stored total T rounded above the exact sum of the weights (so u close enough to 1 leaves r ≥ 0). Single-object lists such as AA's village and bunker groups can only hit the first case; scenery lists, whose weights (0.0009, 0.01, 0.05 …) aren't exact in binary, can hit either.'''
 
 [[topic.rule]]
 id = "group-spots"
@@ -776,7 +781,7 @@ text = '''The markers are then spread as [balancing markers](#balancing-markers)
 [[topic.rule]]
 id = "balanced-create"
 tags = ["code"]
-text = '''Each marker of the best layout, in order, becomes its object if its spot is [valid](#required-spot-valid) with the marker's facing: the nearby search may move it, and the spacing checks, main island and room are then judged at the spot it moved to, where the object is created. Then, while the group is short of its count (its target, not the number of markers), tile centres ((x + 0.5) × 2, (y + 0.5) × 2) are scanned row by row from the map's top-left (y outer, x inner). An object and its facing are drawn before the first tile and again after each object created, never otherwise; each tile is tested as a valid spot for that object and facing but without the nearby search, and the object is created there facing (0, −1) (or as `axis_locked` and `random_orientation` say). An object that can't be created isn't counted and is tried again at the next tile. The scan ends when the count is met or the tiles run out. Fewer than the minimum fails the group.'''
+text = '''Each marker of the best layout, in order, becomes its object if its spot is [valid](#required-spot-valid) with the marker's facing: the nearby search may move it, and the spacing checks, main island and room are then judged at the spot it moved to, where the object is created. Then, while the group is short of its count (its target, not the number of markers), tile centres ((x + 0.5) × 2, (y + 0.5) × 2) are scanned row by row from the map's top-left (y outer, x inner). An object and its [facing](#object-facing) are drawn before the first tile and again after each object created, never otherwise; each tile is tested as a valid spot for that object with that facing but without the nearby search. The object created there doesn't keep the facing it was tested with: it is [created](#scenery-created) as having no facing, so it faces (0, −1), or a fresh random direction (one more draw) if it has `random_orientation`. An object that can't be created isn't counted and is tried again at the next tile. The scan ends when the count is met or the tiles run out. Fewer than the minimum fails the group.'''
 
 [[topic]]
 title = "Scattered scenery"
@@ -789,7 +794,7 @@ text = '''After all groups are placed and shorelines redrawn, every tile is visi
 [[topic.rule]]
 id = "scenery-created"
 tags = ["code", "data"]
-text = '''Creating any object from a random map (scenery, a group's or a required one) draws, in this order: if it's `axis_locked`, nothing for the facing; otherwise, if it has `random_orientation`, one draw for a [random direction](#random-direction). Then, if it has `aspects_as_variations` and no aspect was chosen for it, one draw u picks its aspect: r = u × the aspects' total weight, then walk the aspects from first-listed to last, subtracting each weight, and take the first where r drops below 0. Nothing else is drawn. A `tile_locked` object then snaps to the half tile. Scenery isn't searched for a spot, but its creation still checks it as a thing loaded with a map is checked: one that doesn't block needs only its shape to lie on the map (so only edge tiles can refuse it); one that blocks needs [room to stand](objects.toml#room-to-stand) among static blocking things. Refused scenery is simply not made; the draws are spent.'''
+text = '''Creating any object from a random map (scenery, a group's or a required one) draws, in this order: if it's `axis_locked`, nothing for the facing (it faces (0, −1)); otherwise, if it has `random_orientation`, one draw for a [random direction](#random-direction). Then, if it has `aspects_as_variations`, one draw u picks its aspect among its `Aspect` entries in the order written: r = u × the total of their weights (each weight must be above 0) less the first weight; while r isn't below 0, move to the next and subtract its weight; the aspect reached is the one used. Without `aspects_as_variations` nothing is drawn. Nothing else is drawn. A `tile_locked` object then snaps to the half tile. Scenery isn't searched for a spot, but its creation still checks it as a thing loaded with a map is checked: one that doesn't block needs only its shape to lie on the map (so only edge tiles can refuse it); one that blocks needs [room to stand](objects.toml#room-to-stand) among static blocking things. Refused scenery is simply not made; the draws are spent.'''
 
 [[topic.rule]]
 id = "scenery-lists"
@@ -825,3 +830,13 @@ asked = 2026-12-02
 q = '''Whether the generator's arithmetic is single or double precision throughout: the rules give the precision where it was read, but the game may run the FPU at reduced precision, which would change results in the last bits.'''
 by = "analysis"
 asked = 2026-12-02
+
+[[open]]
+q = '''Whether any AA terrain's scenery list has a stored weight total that rounds above the exact sum of its weights, so that a pick from it can run past its last entry.'''
+by = "analysis"
+asked = 2026-12-03
+
+[[open]]
+q = '''What happens when a weighted pick runs past its last entry: whether anything catches it (failing generation, or the match) or the game simply crashes.'''
+by = "analysis"
+asked = 2026-12-03
