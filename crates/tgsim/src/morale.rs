@@ -7,7 +7,10 @@ use tgdata::{Id, MoraleEffect};
 
 use crate::on_beat;
 use crate::path;
-use crate::{Notice, Order, Piece, Refused, Target, World, distance, dot, normalised, ticks_in};
+use crate::{
+    Notice, Order, Piece, Refused, Target, World, bearing, displacement, distance, dot, normalised,
+    ticks_in,
+};
 
 /// Seconds a routing organization with nowhere to run waits before it
 /// looks again.
@@ -484,8 +487,7 @@ impl World {
             .collect();
         let swing = rules.supply_zone_max_angle_delta.to_radians();
         for &b in &providers {
-            let [x, y] = self.buildings[b].position;
-            let toward = libm::atan2f(y - here[1], x - here[0]);
+            let toward = bearing(displacement(here, self.buildings[b].position));
             ways.extend(
                 (0..rules.supply_zone_candidates)
                     .map(|_| toward + (self.chance() * 2.0 - 1.0) * swing),
@@ -533,10 +535,7 @@ impl World {
         if !from.engagers.is_empty() {
             let each = from.engagers.iter().map(|&e| {
                 let there = self.centre(e);
-                let angle = angle_between(
-                    [there[0] - here[0], there[1] - here[1]],
-                    [point[0] - here[0], point[1] - here[1]],
-                );
+                let angle = angle_between(displacement(here, there), displacement(here, point));
                 let off = distance(there, point).min(rules.factor_enemy_dist_cap);
                 angle * rules.factor_enemy_angle + off * rules.factor_enemy_dist
             });
@@ -1466,7 +1465,7 @@ mod tests {
         w.plan_pending();
         let to = w.units[0].course.goal.expect("the leader runs");
         let goal = w.units[u].course.goal.expect("the second runs too");
-        let off = [goal[0] - to[0], goal[1] - to[1]];
+        let off = displacement(to, goal);
         assert!(near(off, offset), "{off:?} {offset:?} from {leader:?}");
     }
 

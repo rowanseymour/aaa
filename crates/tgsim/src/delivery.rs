@@ -7,7 +7,9 @@ use std::f32::consts::FRAC_PI_4;
 use tgdata::{Airlift, Id, Shape};
 use tgmap::{Domain, Obstacle};
 
-use crate::{Notice, Refused, Seen, TICK, World, ahead, distance, heading, normalised, within};
+use crate::{
+    Notice, Refused, Seen, TICK, World, ahead, distance, heading, normalised, rotated, within,
+};
 
 /// The game's own ticks a second, which what falls comes down by: each
 /// one it drops by gravity times the tick's length squared.
@@ -715,10 +717,7 @@ impl World {
     ) -> ([f32; 2], f32) {
         let pull = self.rules.plane_fall_tweak * self.rules.gravity * TICK;
         let (across, sinking) = p.step(pull);
-        let on = [
-            at[0] + facing[0] * across * TICK,
-            at[1] + facing[1] * across * TICK,
-        ];
+        let on = ahead(at, facing.map(|f| f * across), TICK);
         (self.pathing.inside(on), sinking * TICK)
     }
 
@@ -816,20 +815,17 @@ impl World {
             delivery.left = Some(self.ticks);
             return;
         }
-        let [fx, fy] = delivery.facing;
-        let [right, ahead] = tgmap::to_local(delivery.position, delivery.facing, entry);
-        let off = libm::atan2f(right, ahead);
+        let [right, forward] = tgmap::to_local(delivery.position, delivery.facing, entry);
+        let off = libm::atan2f(right, forward);
         let most = match delivery.airlift.turn_radius > 0.0 {
             true => step / delivery.airlift.turn_radius,
             false => f32::INFINITY,
         };
         // Clockwise seen from above for what's to its right.
         let turn = off.clamp(-most, most);
-        let (sin, cos) = (libm::sinf(turn), libm::cosf(turn));
-        let facing = [fx * cos + fy * sin, fy * cos - fx * sin];
+        let facing = rotated(delivery.facing, -turn);
         delivery.facing = normalised(facing).unwrap_or(delivery.facing);
-        delivery.position[0] += delivery.facing[0] * step;
-        delivery.position[1] += delivery.facing[1] * step;
+        delivery.position = ahead(delivery.position, delivery.facing, step);
     }
 
     /// Lets go the next of what the delivery at `d` brings, `past` short

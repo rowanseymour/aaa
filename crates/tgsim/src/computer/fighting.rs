@@ -408,7 +408,7 @@ fn recover_order(planner: &mut Planner, picture: &Picture, r: usize) -> Option<C
             for _ in 0..RECOVER_CANDIDATES {
                 let a = planner.chance() * std::f32::consts::TAU;
                 let d = planner.chance() * RECOVER_REACH * range;
-                let at = [around[0] + d * libm::cosf(a), around[1] + d * libm::sinf(a)];
+                let at = crate::at_angle(around, a, d);
                 if !world.supplied(picture.player, at) {
                     continue;
                 }

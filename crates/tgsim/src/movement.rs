@@ -12,7 +12,8 @@ use crate::value::MULTIPLY_FLOOR;
 
 use crate::{
     ARRIVAL_REACH, Banner, Course, EXACT_REACH, Leg, NotYours, Order, TICK, Trailer, Unit, World,
-    ahead, dot, heading, next_chance, normalised, on_look, path, within, within_strictly,
+    ahead, displacement, distance, dot, heading, next_chance, normalised, on_look, path, rotated,
+    turn_between, within, within_strictly,
 };
 
 /// How near a unit's destination is for a move that has to end right there
@@ -127,7 +128,7 @@ fn arrival_reach(exact: bool) -> f32 {
 
 /// How far `at` is from being level with `aim`, going along `heading`.
 fn left_to(at: [f32; 2], aim: [f32; 2], heading: [f32; 2]) -> f32 {
-    dot([aim[0] - at[0], aim[1] - at[1]], heading)
+    dot(displacement(at, aim), heading)
 }
 
 /// How far it is from `from` along `points`, next point last.
@@ -376,8 +377,7 @@ impl Unit {
             true => left.max(0.0),
             false => step,
         };
-        self.position[0] += self.facing[0] * go;
-        self.position[1] += self.facing[1] * go;
+        self.position = ahead(self.position, self.facing, go);
         if ends || within(self.position, leg.aim, AT_AIM) {
             self.pass();
             self.course.leg = None;
@@ -401,14 +401,12 @@ impl Unit {
 /// Turns `facing` toward `to`, both unit vectors, by up to `most` radians,
 /// returning how far it turned.
 pub(crate) fn steer(facing: &mut [f32; 2], to: [f32; 2], most: f32) -> f32 {
-    let [fx, fy] = *facing;
-    let angle = libm::atan2f(fx * to[1] - fy * to[0], fx * to[0] + fy * to[1]);
+    let angle = turn_between(*facing, to);
     if angle.abs() <= most {
         *facing = to;
         return angle.abs();
     }
-    let (sin, cos) = libm::sincosf(most * angle.signum());
-    *facing = [fx * cos - fy * sin, fx * sin + fy * cos];
+    *facing = rotated(*facing, most * angle.signum());
     most
 }
 
@@ -1342,7 +1340,7 @@ impl World {
         fresh: bool,
     ) -> Option<Route> {
         let unit = &self.units[u];
-        let off = [to[0] - unit.position[0], to[1] - unit.position[1]];
+        let off = displacement(unit.position, to);
         let straight = Route {
             points: vec![to],
             straight: true,
@@ -1458,8 +1456,8 @@ impl World {
         let stands = |at: [f32; 2], pulled: bool| {
             self.pathing.passable(Tile::at(at), domain) && !(pulled && Tile::at(at) == home)
         };
-        let off = [to[0] - from[0], to[1] - from[1]];
-        let length = libm::hypotf(off[0], off[1]);
+        let off = displacement(from, to);
+        let length = distance(from, to);
         if stands(to, false) {
             return Some(to);
         }
@@ -1873,7 +1871,7 @@ impl World {
         }
         let at = unit.position;
         let [hx, hy] = leg.heading;
-        let back = [at[0] - next[0], at[1] - next[1]];
+        let back = displacement(next, at);
         // How far to the leg's left it is, and short of its end.
         let aside = hx * back[1] - hy * back[0];
         let short = -(hx * back[0] + hy * back[1]);

@@ -952,8 +952,7 @@ impl World {
             if unit.speed_max <= 0.0 {
                 return true;
             }
-            let to = [at[0] - unit.position[0], at[1] - unit.position[1]];
-            if let Some(to) = crate::normalised(to) {
+            if let Some(to) = crate::heading(unit.position, at) {
                 unit.facing = to;
             }
             return true;

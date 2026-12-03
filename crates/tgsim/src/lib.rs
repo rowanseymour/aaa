@@ -30,6 +30,7 @@ mod explore;
 mod flares;
 mod fog;
 mod follow;
+mod geometry;
 mod groups;
 mod guard;
 mod hash;
@@ -68,10 +69,15 @@ mod views;
 mod workers;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::TAU;
 
 use tgdata::{DeployPoints, Fighter, Id, Shape, Turret, Weapon};
 use tgmap::{Domain, Obstacle, Pathing, TerrainIndex, Tile, Unpacks};
+
+pub(crate) use geometry::{
+    ahead, at_angle, bearing, bounding_radius, displacement, distance, dot, heading, lerp,
+    normalised, onto_map, rotated, squared_distance, turn_between, within, within_strictly, wrap,
+};
 
 pub use airfields::{AirAim, Airbase, Berth, Job, Sortie, Stage};
 pub use attach::Hq;
@@ -1659,11 +1665,6 @@ pub struct TurretAim {
     idle: f32,
 }
 
-/// An angle in radians brought into -π to π.
-fn wrap(angle: f32) -> f32 {
-    angle - TAU * ((angle + PI) / TAU).floor()
-}
-
 /// The tile something stands on and whose side it's on.
 type Footing = (Tile, u32);
 
@@ -1860,35 +1861,6 @@ impl World {
 /// facing `facing` lies.
 fn deploy_point(position: [f32; 2], facing: [f32; 2], offset: [f32; 2]) -> [f32; 2] {
     tgmap::from_local(position, facing, offset)
-}
-
-/// The radius of the circle round a shape: through a rectangle's corners.
-fn bounding_radius(shape: Shape) -> f32 {
-    match shape {
-        Shape::Point => 0.0,
-        Shape::Circle { radius } => radius,
-        Shape::Rect { width, height } => libm::hypotf(width, height) / 2.0,
-    }
-}
-
-fn distance(a: [f32; 2], b: [f32; 2]) -> f32 {
-    libm::hypotf(a[0] - b[0], a[1] - b[1])
-}
-
-fn squared_distance(a: [f32; 2], b: [f32; 2]) -> f32 {
-    let (dx, dy) = (a[0] - b[0], a[1] - b[1]);
-    dx * dx + dy * dy
-}
-
-/// Whether `a` and `b` are no further than `reach` apart, without the cost
-/// of [`distance`], for checks made of many pairs every tick.
-fn within(a: [f32; 2], b: [f32; 2], reach: f32) -> bool {
-    squared_distance(a, b) <= reach * reach
-}
-
-/// Whether `a` and `b` are nearer than `reach` apart.
-fn within_strictly(a: [f32; 2], b: [f32; 2], reach: f32) -> bool {
-    squared_distance(a, b) < reach * reach
 }
 
 /// An order to an organization from a player that doesn't own it.
@@ -2176,33 +2148,9 @@ impl Digest for Pause {
     }
 }
 
-fn normalised([x, y]: [f32; 2]) -> Option<[f32; 2]> {
-    let length = libm::hypotf(x, y);
-    (length > 1e-6).then(|| [x / length, y / length])
-}
-
-/// The point a fraction `t` of the way from `a` to `b`.
-fn lerp(a: [f32; 2], b: [f32; 2], t: f32) -> [f32; 2] {
-    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
-}
-
 /// Whether a side standing so toward another is on its side.
 fn friendly(relation: Relation) -> bool {
     matches!(relation, Relation::Itself | Relation::Ally)
-}
-
-/// The point `by` along `way` from `from`.
-fn ahead(from: [f32; 2], way: [f32; 2], by: f32) -> [f32; 2] {
-    [from[0] + way[0] * by, from[1] + way[1] * by]
-}
-
-fn dot(a: [f32; 2], b: [f32; 2]) -> f32 {
-    a[0] * b[0] + a[1] * b[1]
-}
-
-/// Which way `to` lies from `from`, unless they are the same point.
-fn heading(from: [f32; 2], to: [f32; 2]) -> Option<[f32; 2]> {
-    normalised([to[0] - from[0], to[1] - from[1]])
 }
 
 #[cfg(test)]

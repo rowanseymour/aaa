@@ -15,7 +15,7 @@ use crate::delivery::Plunge;
 use crate::targets::User;
 use crate::{
     Left, Notice, Piece, Refused, Relation, State, TICK, Target, World, ahead, distance, dot,
-    ticks_in,
+    rotated, ticks_in, turn_between,
 };
 
 /// How far short of its target a plane starts its run in, as a share of
@@ -1183,10 +1183,7 @@ impl World {
         let done = flown == Some(true);
         let height = self.sorties[s].height;
         let straight = |seconds: f32, height| {
-            let to = [
-                at[0] + facing[0] * speed * seconds,
-                at[1] + facing[1] * speed * seconds,
-            ];
+            let to = ahead(at, facing.map(|f| f * speed), seconds);
             plan(to, Some(facing), height)
         };
         let sortie = &mut self.sorties[s];
@@ -1278,10 +1275,11 @@ impl World {
         if distance(at, slot) <= HOLD {
             let step = distance(at, slot).min(speed * TICK);
             let way = crate::heading(at, slot).unwrap_or(lead_facing);
-            let held = [
-                at[0] + way[0] * step + lead_facing[0] * lead_speed * TICK,
-                at[1] + way[1] * step + lead_facing[1] * lead_speed * TICK,
-            ];
+            let held = ahead(
+                ahead(at, way, step),
+                lead_facing.map(|f| f * lead_speed),
+                TICK,
+            );
             let held = self.pathing.inside(held);
             let unit = &mut self.units[u];
             (unit.previous, unit.position, unit.facing) = (at, held, lead_facing);
@@ -1732,14 +1730,10 @@ impl World {
     /// flies it on at `speed`.
     fn steer(&mut self, u: usize, want: [f32; 2], most: f32, speed: f32) {
         let unit = &mut self.units[u];
-        let turn = angle(unit.facing, want).clamp(-most, most);
+        let turn = turn_between(unit.facing, want).clamp(-most, most);
         unit.facing = rotated(unit.facing, turn);
         unit.previous = unit.position;
-        let [fx, fy] = unit.facing;
-        let on = [
-            unit.position[0] + fx * speed * TICK,
-            unit.position[1] + fy * speed * TICK,
-        ];
+        let on = ahead(unit.position, unit.facing.map(|f| f * speed), TICK);
         unit.position = self.pathing.inside(on);
         unit.speed = speed;
     }
@@ -1930,18 +1924,6 @@ impl World {
 /// The way opposite `w`.
 fn against(w: [f32; 2]) -> [f32; 2] {
     [-w[0], -w[1]]
-}
-
-/// The angle from `from` to `to`, counter-clockwise positive.
-fn angle(from: [f32; 2], to: [f32; 2]) -> f32 {
-    let cross = from[0] * to[1] - from[1] * to[0];
-    libm::atan2f(cross, dot(from, to))
-}
-
-/// `v` turned `by` radians counter-clockwise.
-fn rotated(v: [f32; 2], by: f32) -> [f32; 2] {
-    let (sin, cos) = (libm::sinf(by), libm::cosf(by));
-    [v[0] * cos - v[1] * sin, v[0] * sin + v[1] * cos]
 }
 
 crate::hash::digest!(Berth {
