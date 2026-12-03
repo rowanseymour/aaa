@@ -36,8 +36,9 @@
 
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
+use std::hash::{DefaultHasher, Hasher};
 use std::rc::Rc;
 
 use serde::de::{self, DeserializeOwned, IntoDeserializer, Visitor};
@@ -324,6 +325,45 @@ fn same_key(a: &str, b: &str) -> bool {
     fold(a).eq(fold(b))
 }
 
+/// A block's items grouped by key, in the order each key first appears,
+/// matched by [`same_key`] if `fold_underscores`, else by case alone. Found
+/// through a hash of the folded key, as a string table's one block holds
+/// thousands.
+fn group(items: &[Item], fold_underscores: bool) -> Vec<(&str, Vec<&Item>)> {
+    let same = |a: &str, b: &str| match fold_underscores {
+        true => same_key(a, b),
+        false => a.eq_ignore_ascii_case(b),
+    };
+    let hash = |k: &str| {
+        let mut h = DefaultHasher::new();
+        for c in k.bytes().filter(|&c| !(fold_underscores && c == b'_')) {
+            h.write_u8(c.to_ascii_lowercase());
+        }
+        h.finish()
+    };
+    let mut groups: Vec<(&str, Vec<&Item>)> = Vec::new();
+    // The first group whose key has each hash.
+    let mut first: HashMap<u64, usize> = HashMap::new();
+    for item in items {
+        let k = key(item);
+        let h = hash(k);
+        let found = match first.get(&h) {
+            Some(&i) if same(groups[i].0, k) => Some(i),
+            // A different key with the same hash, too rare to index.
+            Some(_) => groups.iter().position(|(g, _)| same(g, k)),
+            None => None,
+        };
+        match found {
+            Some(i) => groups[i].1.push(item),
+            None => {
+                first.entry(h).or_insert(groups.len());
+                groups.push((k, vec![item]));
+            }
+        }
+    }
+    groups
+}
+
 fn key(item: &Item) -> &str {
     match item {
         Item::Field(f) => &f.key,
@@ -502,18 +542,7 @@ impl<'a> Node<'a> {
         let block = &*resolved(ctx.templates, block)?;
         // Only a struct's own field names fold underscores: a map's keys are
         // what the file says, and `a_b` and `ab` are different ones.
-        let same = |a: &str, b: &str| match fields {
-            Some(_) => same_key(a, b),
-            None => a.eq_ignore_ascii_case(b),
-        };
-        let mut groups: Vec<(&str, Vec<&Item>)> = Vec::new();
-        for item in &block.items {
-            let k = key(item);
-            match groups.iter_mut().find(|(g, _)| same(g, k)) {
-                Some((_, items)) => items.push(item),
-                None => groups.push((k, vec![item])),
-            }
-        }
+        let mut groups = group(&block.items, fields.is_some());
         // A key both declared and given a value reads as its values.
         for (_, items) in &mut groups {
             let valued = |i: &&Item| !matches!(i, Item::Field(Field { value: None, .. }));
