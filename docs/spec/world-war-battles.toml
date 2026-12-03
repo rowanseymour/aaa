@@ -8,7 +8,7 @@ title = "Who fights"
 [[topic.rule]]
 id = "attackers-and-defenders"
 tags = ["code"]
-text = '''In a territory, the attackers are the armies whose side its owner counts as an enemy; the defenders are its owner's armies and its allies'. All the attackers fight together, whichever sides and territories they came from, and so do all the defenders. An unowned territory has no defenders.'''
+text = '''In a territory, the attackers are the armies whose side its owner counts as an enemy; the defenders are its owner's armies and its allies'. All the attackers fight together, whichever sides and territories they came from, and so do all the defenders. An unowned territory has no defenders. In AA every side is the ally or the enemy of every other, so every army in an owned territory is one or the other.'''
 
 [[topic.rule]]
 id = "pending-battle"
@@ -74,6 +74,11 @@ tags = ["code"]
 text = '''A quick resolve draws a fraction u from the campaign's random numbers; the attackers win if u is below their chance.'''
 
 [[topic.rule]]
+id = "campaign-random-numbers"
+tags = ["code"]
+text = '''The campaign's random numbers (quick resolves, the computer player's choices, scripted events, the `random` destroy behaviour) are a generator of their own, the same kind as a match's ([random maps](random-maps.toml#match-random-numbers)). A new campaign starts it at the same state every time, 2387284645 (as a match seeded with 0), with no clock; it is kept in the save and never reseeded. So the same play from a new campaign gives the same results.'''
+
+[[topic.rule]]
 id = "quick-when"
 tags = ["code"]
 text = '''A battle is quick-resolved when Quick Resolve is pressed, when Quick Resolve AI Battles settles a battle the player isn't in, and when a match ends without a winner while the player was only watching ([Result](#no-winner)).'''
@@ -85,7 +90,7 @@ intro = '''Playing or watching a battle launches a match on a random map, set up
 [[topic.rule]]
 id = "battle-map"
 tags = ["code", "data"]
-text = '''The map is generated from the contested territory's `rmc_ids` setup (`MetaGame/RandomMap/mg_rmc_<territory>.tgi`, on the `AAMGRMC` template, not offered on the Random Map screen) as any random map is ([random maps](random-maps.toml)), at the setup's first map size, with every setting at its default. The template's difficulty rule is `EASY` (hidden), and nothing else sets it.'''
+text = '''The map is generated from the contested territory's `rmc_ids` setup (`MetaGame/RandomMap/mg_rmc_<territory>.tgi`, on the `AAMGRMC` template, not offered on the Random Map screen) as any random map is ([random maps](random-maps.toml)), from a seed drawn as for any match ([random maps](random-maps.toml#seed-source)), not from the campaign's numbers, at the setup's first map size, with every setting at its default. The template's difficulty rule is `EASY` (hidden), and nothing else sets it; it changes nothing, since no battle map's groups depend on difficulty and the computer player ignores it ([computer players](computer-players.toml#difficulty-no-effect)).'''
 
 [[topic.rule]]
 id = "sides-and-slots"
@@ -95,7 +100,7 @@ text = '''The battle map's sides are a defending slot (the territory's `rmc_defe
 [[topic.rule]]
 id = "who-plays"
 tags = ["code"]
-text = '''Each slot gets its campaign side's colour and nation. The player plays their side's slot, with the general chosen for the campaign; every other side's slot is played by the computer. Only the first attacking slot (that of the first attacking army in the territory's list) has a player of its own: every other attacking side and slot is merged into it. A player whose side isn't in the battle watches it.'''
+text = '''The defending slot, and the first attacking slot (that of the first attacking army in the territory's list), get their campaign side's colour and nation. Every other attacking slot is merged into the first when the match starts: there is one attacking side, and the other slots' start positions and units are its own. The player plays their side's slot with the general chosen for the campaign; a player whose side isn't in the battle, or whose attacking army isn't the first, watches (even though the dialog offered RTS Battle). Every other slot is played by the computer with a profile drawn as for a lobby slot left on "Random" ([multiplayer](multiplayer.toml#choosing-a-profile-at-launch)), after drawing a general for it at random; the campaign side's `sai_ids` isn't used.'''
 
 [[topic.rule]]
 id = "forces"
@@ -110,12 +115,12 @@ These are placed near the slot's start like the map's own groups ([random maps](
 [[topic.rule]]
 id = "technologies"
 tags = ["code", "data"]
-text = '''Each side starts the match with the technologies its campaign side owns and those of every division of its armies in the battle (each once): in AA the infantry division gives `infhqproduction`, mobile `mechhqproduction`, armour `mechhqproduction` and `armorhqproduction`, air `air_support`.'''
+text = '''Each side starts the match with the technologies its campaign side owns (for the attackers, the first attacking army's side only) and those of every division of its armies in the battle (each once): in AA the infantry division gives `infhqproduction`, mobile `mechhqproduction`, armour `mechhqproduction` and `armorhqproduction`, air `air_support`.'''
 
 [[topic.rule]]
 id = "starting-money"
 tags = ["code", "data"]
-text = '''A side starts the match with the default starting money (`ResourceStockpileDefault`, 500: [economy](economy.toml#starting-money-order)) plus a bonus: the `StockpileBonus` of each of its armies in the battle and of each campaign side on its slots, or the `WaterStockpileBonus` for those on a water slot. Every slot of a side gets the side's whole bonus. AA's sides have no bonus of their own; the armies' are listed in [World War II campaign](world-war.toml#army-stock-values).'''
+text = '''A side starts the match with the default starting money (`ResourceStockpileDefault`, 500: [economy](economy.toml#starting-money-order)) plus a bonus: the `StockpileBonus` of each of its armies in the battle and of each campaign side on its slots, or the `WaterStockpileBonus` for those on a water slot. The whole bonus goes to the side once. AA's sides have no bonus of their own; the armies' are listed in [World War II campaign](world-war.toml#army-stock-values).'''
 
 [[topic.rule.example]]
 given = { defenders = "capital, two defensive armies, on land" }
@@ -174,32 +179,12 @@ text = '''
 - `none`: none (they're destroyed only if they have nowhere to retreat);
 - `first`: the losing side's first army in the territory's list;
 - `weakest` / `strongest`: the one with the least / most [strength](world-war.toml#strength), the later one on a tie;
-- `least_expensive` / `most_expensive`: by the summed shop cost of its divisions, `most_expensive` taking the later one on a tie;
+- `least_expensive` / `most_expensive`: by the summed shop cost of its divisions, the later one on a tie;
 - `random`: one drawn from the campaign's random numbers;
 - `all`: all of them.
 '''
 
 [[open]]
-q = '''How merged attacking slots behave in the match: whose units, colour and money a second attacking side's armies end up under, and what happens when two attacking sides come over the same link.'''
-by = "analysis"
-asked = 2026-12-03
-
-[[open]]
-q = '''Which computer player plays a campaign side's slot in a battle (presumably the side's `sai_ids`), and at what difficulty.'''
-by = "analysis"
-asked = 2026-12-03
-
-[[open]]
-q = '''How the campaign's random numbers are seeded, and what seeds a battle's map.'''
-by = "analysis"
-asked = 2026-12-03
-
-[[open]]
-q = '''Which army `least_expensive` picks on a tie.'''
-by = "analysis"
-asked = 2026-12-03
-
-[[open]]
-q = '''Armies of a side neutral to the territory's owner count towards its defending strength but don't defend; whether that can happen in AA's campaigns.'''
+q = '''What happens in a battle where a second attacking side comes over the same link as the first attacking army: the game merges that slot into itself, removing the first attacking side as the match starts.'''
 by = "analysis"
 asked = 2026-12-03

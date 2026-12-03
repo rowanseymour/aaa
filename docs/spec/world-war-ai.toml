@@ -63,7 +63,7 @@ A territory's importance is the sum of:
 [[topic.rule]]
 id = "border-reduction"
 tags = ["code"]
-text = '''The bonus for removing borders is meant to be (B − B′ + 1) × `additional_border_reduction_importance` (2) when that is positive, B being the computer's border territories now and B′ how many it would have after taking the territory. The game never works B′ out, using whatever was left in memory, so its bonus is unpredictable; with B′ taken as 0 it would be (B + 1) × 2 for every hostile territory.'''
+text = '''The bonus for removing borders is (B − B′ + 1) × `additional_border_reduction_importance` (2) when that is positive, else 0: B is how many [border territories](#borders) the computer has now, B′ how many it would have if the territory were its own (that territory counted as friendly, the rest as they are). AA never works B′ out but counts whatever was left in memory, so its bonus is unpredictable; build it with the real B′ instead.'''
 
 [[topic]]
 title = "Aims"
@@ -153,8 +153,3 @@ title = "Moving"
 id = "moving-towards-aims"
 tags = ["code"]
 text = '''Every army given an aim, with moves left and not already in its territory, is sent one link along the shortest way there: a Move into a friendly territory, an Attack into a hostile one only if it is undefended (undefended territories are taken this way), and no order at all if it is hostile and defended. Its orders all go at once with Quick AI Turns on ([options](world-war.toml#campaign-options)); with it off, one at a time, each waiting for the army to arrive.'''
-
-[[open]]
-q = '''What the border-reduction bonus should be in our game, since AA's own figure is unpredictable: taking B′ as the real count of borders after capture, or as 0.'''
-by = "analysis"
-asked = 2026-12-03

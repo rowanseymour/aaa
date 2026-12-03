@@ -113,7 +113,7 @@ Whenever play passes from one side to the next, even past a skipped side:
 
 [[topic.rule]]
 id = "date"
-tags = ["code", "data"]
+tags = ["code", "game", "data"]
 text = '''A round is a month. The campaign starts in round 1 at `initial_month` of `initial_year` (1 to 12; AA: December 1941), and round r shows the month r − 1 after it, as `metagame_round_display_format` ("%b %y": "Dec 41", then "Jan 42"). The date has no other effect.'''
 
 [[topic.rule.example]]
@@ -251,7 +251,7 @@ text = '''A bought army appears in the side's capital, and can move in the same 
 [[topic.rule]]
 id = "buying-a-technology"
 tags = ["code"]
-text = '''A bought technology is kept by the side for the rest of the campaign: it is given to the side in each of its battles and counts towards its [quick-battle odds](world-war-battles.toml#quick-odds). Buying one the side already has charges the cost and changes nothing.'''
+text = '''A bought technology is kept by the side for the rest of the campaign: it is given to the side in each of its battles and counts towards its [quick-battle odds](world-war-battles.toml#quick-odds). The purchase page lists every technology in the shop, those the side owns greyed out and not to be bought; an order to buy one it owns all the same (as the computer can give) charges the cost and changes nothing.'''
 
 [[topic.rule]]
 id = "upgrading"
@@ -288,7 +288,7 @@ text = '''A side wins when at least its objective's `capital_captures` (2 for ev
 [[topic.rule]]
 id = "campaign-end"
 tags = ["code"]
-text = '''When a side wins, the campaign is over: the winning sides are given a win and the others' outcomes follow as in a match ([outcome](outcome.toml)), and the won or lost dialog shows. On Finished, a player who won sees their side's `cinematic_win` (`/Video/Metagame/<nation>Victory.bik`), and the game leaves the campaign. Losing all one's territories doesn't end it: the computer sides play on (a side without its capital is [passed over](#skipped-sides)) until some side wins.'''
+text = '''When a side wins, the campaign is over: that side's team wins and every other side loses (team victory is on, as in a match: [outcome](outcome.toml)), and the won or lost dialog shows. On Finished, a player whose side won, by itself or through an ally, sees their own side's `cinematic_win` (`/Video/Metagame/<nation>Victory.bik`); then the game goes back to the choose screen. Losing all one's territories doesn't end it: the computer sides play on (a side without its capital is [passed over](#skipped-sides)) until some side wins.'''
 
 [[topic.rule]]
 id = "liberation"
@@ -301,29 +301,33 @@ title = "Saving"
 [[topic.rule]]
 id = "saving-by-hand"
 tags = ["code"]
-text = '''The campaign is saved only by hand, from the map's menu (Save), to `DynamicCampaignSave/` as an `.RSG` file (the folder is `PathDynamicCampaignSavedGames` in `AVars.tgi`). The save holds the map and the whole campaign: which campaign, whose turn, the round, every side's money and technologies and battle count, every territory's owner and armies (with their divisions and moves), scripted events, any pending battle, whether the campaign is over, the Quick AI Turns setting and the player's general. Loading one, from the choose screen or the map's menu, carries on from there.'''
+text = '''The campaign is saved only by hand, from the map's menu (Save), to `DynamicCampaignSave/` as an `.RSG` file (the folder is `PathDynamicCampaignSavedGames` in `AVars.tgi`). The save holds the map and the whole campaign: which campaign, whose turn, the round, every side's money and technologies and battle count, every territory's owner and armies (with their divisions and moves), scripted events, any pending battle, whether the campaign is over, the Quick AI Turns setting and the player's general. Loading one, from the choose screen or the map's menu, carries on from there. Each side's list of help popups already seen is kept too.'''
 
 [[topic.rule]]
 id = "kept-through-battles"
 tags = ["code"]
 text = '''The campaign stays in memory while a battle is played, and when the match is left the map is rebuilt from it as it was; nothing is written to disk.'''
 
+[[topic.rule]]
+id = "saving-in-a-battle"
+tags = ["code"]
+text = '''A campaign battle can be saved from the match's own menu as any match can. The save goes to the same folder and list as the campaign's, and holds the match and the whole campaign. Loading a save of a battle resumes the battle; loading a save of the map opens the map.'''
+
 [[topic]]
 title = "Options"
 
 [[topic.rule]]
 id = "campaign-options"
-tags = ["code", "data"]
+tags = ["code", "game", "data"]
 text = '''
-The options dialog has a World War II page (`metagame_options_page.tgi`), kept with the player's settings:
-- Movement Tinting (off): tints where the selected army can go ([The map's display](#reach-tint)).
-- Territory Names (off): names over the territories.
+The options dialog has a World War II page (`metagame_options_page.tgi`), kept with the player's settings. It shows five switches:
 - Movement Arrows (on): arrows from the selected army ([The map's display](#arrows)).
 - Help Tips (on): the [help popups](#help-popups).
 - Quick AI Turns (on): the computer sides' moves are all made at once; off, one at a time, the view following a lone moving army.
 - Quick Resolve AI Battles (off): battles the player isn't in are resolved without being shown ([battles](world-war-battles.toml#starting-battle)).
 - Purchase Confirmation (on): ask before each purchase.
-- Messages: which kinds of line the log shows: Generic (on), Battle (on), Purchasing (on), Movement (off).
+
+The page also holds settings whose switches AA's data hides (`visible = false`), so they keep their defaults unless the data shows them: Movement Tinting (off; [The map's display](#reach-tint)), Territory Names (off; names over the territories), and the Messages filters, which kinds of line the log shows: Generic (on), Battle (on), Purchasing (on), Movement (off).
 '''
 
 [[topic]]
@@ -367,13 +371,13 @@ title = "The map's display"
 
 [[topic.rule]]
 id = "ownership-colour"
-tags = ["code", "data"]
-text = '''Ownership shows on the minimap: `minimap_texture` (`MetaGame/WorldMap/Minimap.tga`) with each owned territory blended with its owner's colour by `minimap_blend_amount` (0.4). A pixel belongs to the territory whose `minimap_alpha` its alpha matches; unowned territories keep the plain texture.'''
+tags = ["code", "game", "data"]
+text = '''Each territory's model is drawn in its owner's colour (its border pieces, tagged for the side colour), white while unowned; a wrapping territory's second picture takes its owner's too. It changes the moment the territory does. Ownership also shows on the minimap: `minimap_texture` (`MetaGame/WorldMap/Minimap.tga`) with each owned territory blended with its owner's colour by `minimap_blend_amount` (0.4). A pixel belongs to the territory whose `minimap_alpha` its alpha matches; unowned territories keep the plain texture.'''
 
 [[topic.rule]]
 id = "top-bar"
-tags = ["code", "data"]
-text = '''Along the top: the [date](#date); the name of the side whose turn it is, green if it's the player's, red an enemy's, blue an ally's; the money of that side, with "(+N)", N its income; and, when it isn't the player's turn, "%s is playing their turn".'''
+tags = ["code", "game", "data"]
+text = '''Along the top: the [date](#date); the name of the side whose turn it is, green if it's the player's, red an enemy's, blue an ally's; the money of that side (a computer side's during its turn), with "(+N)", N its income; and, when it isn't the player's turn, "%s is playing their turn".'''
 
 [[topic.rule]]
 id = "object-display"
@@ -416,34 +420,9 @@ The help popups (`MetaGame/mg_help_popup.tgi`) each have a `type`, saying when t
 [[topic.rule]]
 id = "help-popup-showing"
 tags = ["code"]
-text = '''Popups wait their turn and show one at a time, each once per side: one the player's side has seen, or any while Help Tips is off, is passed over. A popup pauses the map while it shows. Its "Show Popup Help" box turns Help Tips off when it is closed unticked.'''
+text = '''Popups wait their turn and show one at a time, each once per side: one the player's side has seen, or any while Help Tips is off, is passed over. The map is paused while a popup shows. Its "Show Popup Help" box turns Help Tips off when it is closed unticked.'''
 
 [[open]]
-q = '''Whether a side's list of help popups already seen is kept in a save.'''
-by = "analysis"
-asked = 2026-12-03
-
-[[open]]
-q = '''Whether a campaign can be saved during one of its battles (a campaign-battle save kind exists), and if so what loading one does.'''
-by = "analysis"
-asked = 2026-12-03
-
-[[open]]
-q = '''Where the game goes when a finished campaign is left (taken to be the main menu), and whether a player whose ally won, rather than their own side, counts as having won (and so sees the win video).'''
-by = "analysis"
-asked = 2026-12-03
-
-[[open]]
-q = '''Whether the technology purchase page lists technologies the side already owns.'''
-by = "analysis"
-asked = 2026-12-03
-
-[[open]]
-q = '''Whose money the top bar shows during a computer side's turn: the code reads the side whose turn it is.'''
-by = "analysis"
-asked = 2026-12-03
-
-[[open]]
-q = '''Whether a territory's model shows its owner's colour on the map itself, beyond the minimap.'''
+q = '''After loading a save made during a campaign battle and finishing the battle, whether the result is applied to the map as usual (taken to be so, not traced).'''
 by = "analysis"
 asked = 2026-12-03

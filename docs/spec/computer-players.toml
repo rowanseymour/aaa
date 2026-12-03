@@ -39,7 +39,7 @@ tags = ["code", "data"]
 text = '''
 AA's profiles come in two kinds:
 - one per general (`rommel_sai` in `Germany_Rommel_SAI.tgi`), `public`, built from one of eight styles in `Templates/template_sai_aa_*.tgi`: armour, artillery, balanced, infantry, infantry and planes, mechanised, planes, and (for the campaign profiles below) campaign. Rommel, Kesselring, Wavell, Zhukov and Patton play armour; Manstein, Nagumo and Arnold planes; Rundstedt and Chuikov artillery; Montgomery balanced; Mountbatten, Yamamoto, Konev and Nimitz infantry and planes; Wingate, Mikawa and Rokossovski infantry; Kuribayashi and Eisenhower mechanised.
-- one per nation (`ger_sai` in `germany_sai.tgi`), `public = false`, on the campaign moods. These are what the campaign maps name for their computer sides (a side's `ai` in the map setup) and what the World War II campaign map names per nation. Two missions name `example_sai`, which doesn't exist, so those sides get a random profile as when none is named ([multiplayer](multiplayer.toml#choosing-a-profile-at-launch)).
+- one per nation (`ger_sai` in `germany_sai.tgi`), `public = false`, on the campaign moods. These are what the campaign maps name for their computer sides (a side's `ai` in the map setup) and what the World War II campaign names per side (`sai_ids`), though its battles never use them ([World War II battles](world-war-battles.toml#who-plays)). Two missions name `example_sai`, which doesn't exist, so those sides get a random profile as when none is named ([multiplayer](multiplayer.toml#choosing-a-profile-at-launch)).
 '''
 
 [[topic.rule]]
