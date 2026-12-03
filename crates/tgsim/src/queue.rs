@@ -22,7 +22,7 @@ pub struct Marked {
 }
 
 /// How `command` is marked, for one aimed anywhere.
-fn marked(command: &Command) -> Option<Marked> {
+pub(crate) fn marked(command: &Command) -> Option<Marked> {
     let (command, at) = match *command {
         Command::Move { to, .. } => (CommandId::Move, Aimed::Place(to)),
         Command::Attack { to, .. } => (CommandId::Kill, Aimed::Place(to)),
@@ -166,10 +166,11 @@ impl World {
         }
     }
 
-    /// Those of `orders` to a group's regiments that `player` may give.
+    /// What a group's regiments take of `orders` from `player`, each as
+    /// [`World::stand_in`] has it.
     fn given_to_group(&self, player: u32, orders: Vec<Command>) -> Vec<Command> {
         (orders.into_iter())
-            .filter(|o| self.check(player, o).is_ok())
+            .filter_map(|o| self.stand_in(player, o).map(|(o, _)| o))
             .collect()
     }
 

@@ -130,11 +130,12 @@ fn order_piece(command: &Command) -> Option<Piece> {
 
 impl World {
     /// Gives `orders` to the regiments they're to as one group: a fresh
-    /// group of the two or more that take them, each leaving any it was
-    /// in, timed together from now on, facing as the group last made for
-    /// the player's `selection` group does if that's still there. Fewer than two take them each on
-    /// their own. Refused only if every order is, or one is itself a
-    /// group's.
+    /// group of the two or more of the player's they're to, whether or not
+    /// they take them, each leaving any it was in, timed together from now
+    /// on, facing as the group last made for the player's `selection`
+    /// group does if that's still there. Each takes its order as
+    /// [`World::stand_in`] has it. Fewer than two take them each on their
+    /// own. Refused only if one is itself a group's.
     pub(crate) fn order_group(
         &mut self,
         player: u32,
@@ -183,14 +184,48 @@ impl World {
             fight: None,
             times_all,
         });
-        let (done, refused) = self.take_up(id, orders, false);
-        // What didn't take its order isn't the group's.
-        for r in refused {
-            if self.organizations[r].group == Some(id) {
-                self.leave_group(r);
+        let (mut given, mut moves) = (Vec::new(), Vec::new());
+        for order in orders {
+            match self.stand_in(player, order) {
+                Some((order, true)) => given.push(order),
+                Some((order, false)) => moves.push(order),
+                None => {}
             }
         }
-        done
+        let done = self.take_up(id, given, false);
+        let mut moved = false;
+        for order in moves {
+            moved |= self.give_order(player, order, true).is_ok();
+        }
+        match moved {
+            true => Ok(()),
+            false => done,
+        }
+    }
+
+    /// What the regiment `order` is to takes of it as one of a group, and
+    /// whether that's the order itself: the order if it may be given,
+    /// else for one on a place or a thing a plain move to there, if it can
+    /// take that.
+    pub(crate) fn stand_in(&self, player: u32, order: Command) -> Option<(Command, bool)> {
+        if self.check(player, &order).is_ok() {
+            return Some((order, true));
+        }
+        let organization = crate::commands::ordered(&order)?;
+        let moving = match crate::queue::marked(&order)?.at {
+            crate::Aimed::Place(to) => Command::Move {
+                organization,
+                to,
+                facing: None,
+            },
+            crate::Aimed::Thing(piece) => Command::MoveOnto {
+                organization,
+                piece,
+            },
+        };
+        self.check(player, &moving)
+            .is_ok()
+            .then_some((moving, false))
     }
 
     /// Gives each of `orders` on its own.
@@ -209,13 +244,8 @@ impl World {
     /// Has the group `id` take up `orders` as its order: facing its point,
     /// its places worked out afresh, each regiment sent for its place round
     /// the point, or only `tried` for one it had queued. Returns whether
-    /// any took it, and those that refused.
-    fn take_up(
-        &mut self,
-        id: u32,
-        orders: Vec<Command>,
-        tried: bool,
-    ) -> (Result<(), Refused>, Vec<usize>) {
+    /// any took it.
+    fn take_up(&mut self, id: u32, orders: Vec<Command>, tried: bool) -> Result<(), Refused> {
         let player = self.group(id).owner;
         let heading_for = self.heading_for(player, &orders);
         let members = self.group(id).organizations.clone();
@@ -231,7 +261,6 @@ impl World {
         self.mark_taking_part(id);
         self.work_out_places(id);
         let mut done = Err(Refused::Unable);
-        let mut refused = Vec::new();
         let mut taken = Vec::new();
         for order in orders {
             let r = crate::commands::ordered(&order);
@@ -253,7 +282,6 @@ impl World {
                     if let Some(r) = r {
                         self.set_aim(id, r, None);
                     }
-                    refused.extend(r);
                     if done.is_err() {
                         done = Err(e);
                     }
@@ -261,12 +289,12 @@ impl World {
             }
         }
         self.group_mut(id).orders = taken;
-        (done, refused)
+        done
     }
 
     /// Has the group `id` take up `orders` it had queued.
     pub(crate) fn take_up_queued(&mut self, id: u32, orders: Vec<Command>) -> Result<(), Refused> {
-        self.take_up(id, orders, true).0
+        self.take_up(id, orders, true)
     }
 
     pub(crate) fn group(&self, id: u32) -> &Group {
@@ -1018,6 +1046,49 @@ mod tests {
         // Nor does a group's order nest another's.
         let nested = group(vec![moves([[9.0, 50.0], [11.0, 30.0]])]);
         assert!(w.apply(7, nested).is_err());
+    }
+
+    #[test]
+    fn a_group_order_none_takes_changes_no_group() {
+        let mut w = grouped();
+        w.apply(7, moves([[9.0, 50.0], [11.0, 30.0]])).unwrap();
+        let id = w.organizations[0].group;
+        // Squads don't explore.
+        let explore = |organization| Command::Explore {
+            organization,
+            to: [30.0, 30.0],
+        };
+        assert!(w.apply(7, group(vec![explore(0), explore(1)])).is_err());
+        assert!(id.is_some());
+        assert_eq!(
+            [w.organizations[0].group, w.organizations[1].group],
+            [id; 2]
+        );
+        assert_eq!(w.groups.len(), 1);
+    }
+
+    #[test]
+    fn a_regiment_without_the_command_joins_the_group_and_moves_there_instead() {
+        let mut w = grouped();
+        // The second is a unit standing alone, which has no Guard.
+        w.organizations[1].template = w.units[1].template.clone();
+        let guard = |organization| Command::Guard {
+            organization,
+            to: [30.0, 50.0],
+            facing: None,
+        };
+        assert!(w.check(7, &guard(1)).is_err());
+        w.apply(7, group(vec![guard(0), guard(1)])).unwrap();
+        let id = w.organizations[0].group;
+        assert!(id.is_some());
+        assert_eq!(w.organizations[1].group, id);
+        assert!(w.organizations[0].task.guard.is_some());
+        assert!(w.organizations[1].task.guard.is_none());
+        assert!(
+            near(w.destination(1), [30.0, 50.0]),
+            "{:?}",
+            w.destination(1)
+        );
     }
 
     #[test]
