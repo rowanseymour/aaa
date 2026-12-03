@@ -434,11 +434,11 @@ Blocks of the kinds that aren't things read `ids` first, which claims the id, th
 - `ActorState`: `priority`, `type`, `resupply`, `morale_replenish`, `entrenchable`, `remove_from_group`, `formation_required`, `behavior_required`, each `[Property]`'s `property_IDS`.
 - `Audio`: `category`, `priority`, `control_flags`, `world_flags`, `who_flags`, `range`, `simultaneous_limit`, `volume`, `delay_ms`, `pitch_adjust`, `volume_adjust`, `fade_time_s`, `ignore_rate`, `leadin`, `files`, `fallout`, `ldf_length`, `[Subtitle]`'s `duration`, `text`, `portrait_ids`.
 - `Banner`: `resource_prefix`, `model`, `skin`, each `[Plane]`'s `function`, `flashing`, `name` and `[Decal]` (each `[Texture]`'s `texture`).
-- `Biome`: `texture_subfolder_name`, `[CloudInfo]`, `[NoiseData]` (the `terrain_noise_` fields), each `[Terrain]`'s `terrain_IDS`, each `[TransitionSet]`'s `set_IDS`, each `[Transition]`'s `terrain1_ids`, `terrain2_ids`, `variation_ids`, `detail_texture`, `detail_repetition`, `macro_texture`, `macro_repetition`, each `[WaterInfo]`.
+- `Biome`: `texture_subfolder_name`, `[CloudInfo]` (refused if missing: `cloud_texture`, `cloud_scale`, `cloud_movement_direction`, `cloud_max_wiggle`, `cloud_max_delta_wiggle_per_sec`, `cloud_min_velocity`, `cloud_max_velocity`, `cloud_max_delta_velocity_per_sec`), `[NoiseData]` (the `terrain_noise_` fields), each `[Terrain]`'s `terrain_IDS`, each `[TransitionSet]`'s `set_IDS`, each `[Transition]`'s `terrain1_ids`, `terrain2_ids`, `variation_ids`, `detail_texture`, `detail_repetition`, `macro_texture`, `macro_repetition`, each `[WaterInfo]` (`terrain_ids`, each `[DepthInfo]`'s `depth`, `color`, `alpha`; a second water info for one terrain is refused).
 - `Bone`: `bone_name`.
 - `Campaign`: `dependent_campaign_ids`, `complete_color`, `incomplete_color`, `preview_texture`, `complete_texture`, `incomplete_texture`, each `[Mission]`'s `name`, `debriefing_success`, `debriefing_failure`, `is_final_mission`, `cinematic_intro`, `cinematic_outro`, `mission_type`, `cinematic`, `map`, `preview_texture`, `loading_texture_left`, `loading_texture_right`.
 - `ConnectionType`: `bandwidth`, `maxplayers`.
-- `Credits`: each `[CreditNode]`, `type` first.
+- `Credits`: each `[CreditNode]`: `type`, then for `TEXT` `label_ids`, `text`, `leading`; for `DECAL` `texture`; for `NIF` `nif`, `camera`. Any other type is refused.
 - `Cursor`: `is_looping`, `loop_length_ms`, `hotspot_offset`, `frame_filename`.
 - `DamageType`: `color`, `glyph`, `damage_filter`.
 - `DenizenType`: `description`, `icon`, `show_on_ui`.
@@ -447,12 +447,12 @@ Blocks of the kinds that aren't things read `ids` first, which claims the id, th
 - `Equipment`: `model`, `skin`.
 - `Faction`: `public`, `placement_group_IDS`, `icon_texture_ids`, `video_resource_ids`, each `[Ability]` (read as a [thing's](#ability-and-stance-field-order) is), `properties`, `portrait_ids`, `experience_max`, `description`, `staging_name`, `banner_ids`.
 - `Font`: `size`, each `[CharacterSet]`'s `ids`, `font`, `backup_font`, `backup_font_size`, `use_backup_font_when_smaller_than`, `antialias`, `bold`, `italic`, `outline`, `shadow`, `shadow_opacity`, `shadow_brightness`.
-- `Formation`: `organized`, `herding`, `aggressive`, `icon`, `group_formation_ids`, `[Property]`.
+- `Formation`: `organized`, `herding`, `aggressive`, `icon`, `group_formation_ids`, `[Property]` (read as a `Property` block is, from `name` to its effect lists, without `is_technology`).
 - `GameEvent`: `display_when_loading`, `global`, `filter`, `message_filter`, `message_type`, the `AdditionalFX` list.
 - `Glyph` reads no `name`: `index`, `use_own_color`, `display_name`, then is refused if another glyph has its `index`.
 - `GraphicsPreset`: every other line of the block, in the block's order, each as a setting.
 - `GroupFormation`: each `[Position]`'s `offset`.
-- `Handicap`: `property_ids`, `[ExtraResources]`, `description`.
+- `Handicap`: `property_ids`, `[ExtraResources]` (an amount for each resource, named by its id; refused if no resource is defined yet), `description`.
 - `HotkeyConfigurationData`: `hotkey_file_location`.
 - `KingdomColor`: `color`.
 - `MessageType`: `icon`, `filter`, `color`, `message_sound`.
@@ -659,11 +659,6 @@ text = '''`&name.` becomes the glyph called `name`: `&ch_gem.` is the gem icon. 
 id = "escape-characters-settings"
 tags = ["guess"]
 text = '''The three characters `\`, `&` and `.` are game settings, not fixed; these are the stock ones, as the shipped data uses them.'''
-
-[[open]]
-q = '''In what order are the fields read inside a biome's `[CloudInfo]` and `[WaterInfo]`, a credit node of each type, a formation's `[Property]` and a handicap's `[ExtraResources]`? It decides which fields a refused block keeps.'''
-by = "analysis"
-asked = 2026-12-03
 
 [[open]]
 q = '''What does a refused block's half-read definition do in play: can a unit defined by one be placed and recruited, and does it work?'''
