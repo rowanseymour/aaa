@@ -22,14 +22,15 @@ pub(crate) fn squared_distance(a: [f32; 2], b: [f32; 2]) -> f32 {
 }
 
 /// Whether `a` and `b` are no further than `reach` apart, without the cost
-/// of [`distance`], for checks made of many pairs every tick.
+/// of [`distance`], for checks made of many pairs every tick. Nothing is
+/// within a negative reach, which squaring alone would turn positive.
 pub(crate) fn within(a: [f32; 2], b: [f32; 2], reach: f32) -> bool {
-    squared_distance(a, b) <= reach * reach
+    reach >= 0.0 && squared_distance(a, b) <= reach * reach
 }
 
 /// Whether `a` and `b` are nearer than `reach` apart.
 pub(crate) fn within_strictly(a: [f32; 2], b: [f32; 2], reach: f32) -> bool {
-    squared_distance(a, b) < reach * reach
+    reach > 0.0 && squared_distance(a, b) < reach * reach
 }
 
 /// The radius of the circle round a shape: through a rectangle's corners.
