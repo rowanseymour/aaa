@@ -655,7 +655,7 @@ under = "Moves that can't be made"
 [[topic.rule]]
 id = "map-areas"
 tags = ["code"]
-text = '''The map is divided into areas, each a block of tiles of one kind: tiles land things may stand on, water, or ground closed to everything. Areas of the same kind join where they share a tile edge; areas of different kinds never join. Things on the map, buildings included, play no part. The areas are worked out when a map is prepared and kept with it.'''
+text = '''The map is divided into areas, each a block of tiles of one kind: tiles land things may stand on, water, or ground closed to everything. Areas of the same kind join where they share a tile edge; areas of different kinds never join. Things on the map, buildings included, play no part. Every tile on the map is in exactly one area. The areas are worked out when a map is prepared and kept with it.'''
 
 [[topic.rule]]
 id = "how-areas-are-drawn"
@@ -670,12 +670,17 @@ text = '''So open land is cut into squares of about the largest width W tiles a 
 [[topic.rule]]
 id = "no-area-chain"
 tags = ["code"]
-text = '''If no chain of joined areas of the kind the unit stands in leads from its area to its (moved) destination's, there's no route and the move fails. The one exception: a destination joined to the unit by a straight line that crosses no tile closed to it is never failed this way.'''
+text = '''A chain of areas only passes through areas of the kind of the one the unit stands in. So if its (moved) destination is in an area of another kind, or no chain of joined areas of its own area's kind leads there, there's no route and the move fails. The one exception: a destination joined to the unit by a straight line that crosses no tile closed to it is never failed this way.'''
 
 [[topic.rule]]
 id = "unreachable-land"
+tags = ["code", "data"]
+text = '''So for a land regiment the move fails when its destination is land it can't reach overland: another island, or ground cut off by water or ground closed to everything. A destination in the water between doesn't fail: it's pulled back to the near shore first (above). Fords count as land ([computer players](computer-players.toml#tile-kind)), so a way overland that crosses one is a chain of land areas like any other.'''
+
+[[topic.rule]]
+id = "kind-by-tile"
 tags = ["code"]
-text = '''So for a land regiment the move fails when its destination is land it can't reach overland: another island, or ground cut off by water or ground closed to everything. A destination in the water between doesn't fail: it's pulled back to the near shore first (above).'''
+text = '''The kind is the area's, not the unit's. Where a tile is open to both land units and ships, its area's kind is its terrain's type ([computer players](computer-players.toml#tile-kind)), so a land unit can stand in, or be sent to, a water area there, and a ship a land area. Without an open straight line, a move from such a tile to an area of the other kind fails at once, as does one into it from an area of the other kind. No stock terrain in either game is open to both.'''
 
 [[topic.rule]]
 id = "area-chain-limit"

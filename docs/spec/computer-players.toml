@@ -165,8 +165,13 @@ text = '''All sizes are in tiles, from SVars (stock values given).'''
 
 [[topic.rule]]
 id = "tile-kind"
-tags = []
-text = '''Kind: every tile is land, water or blocked. A tile no land unit can enter but a water unit can is water; one only land units can enter is land; one neither can enter is blocked; one both can enter takes its terrain's `type` (`LAND`, `WATER`, or `MOUNTAIN` for blocked). Things standing on the map don't count, only the ground.'''
+tags = ["code"]
+text = '''Kind: every tile is land, water or blocked. A tile no land unit can enter but a water unit can is water; one only land units can enter is land; one neither can enter is blocked; one both can enter takes its terrain's `type` (`LAND`, `WATER`, or `MOUNTAIN` for blocked). Which can enter comes from the terrain's `land` and `water` flags, unless the map closes the tile to both. Things standing on the map don't count, only the ground.'''
+
+[[topic.rule]]
+id = "stock-ford-kind"
+tags = ["data"]
+text = '''In both games' data a terrain is open to land units or to ships, never both: fords (the `*_riverfordable` terrains), and the oasis, swamp, pack ice and desert dirt terrains, are `WATER` by type but set `land = true` and `water = false`, so they're land; shallows, rivers and oceans are water.'''
 
 [[topic.rule]]
 id = "covering-rectangles"
@@ -186,7 +191,7 @@ text = '''Islands: rectangles touching along an edge and of the same kind belong
 [[topic.rule]]
 id = "waiting-pieces-join"
 tags = ["code", "data"]
-text = '''Waiting pieces then join regions, the last cut first, going round them again from the last cut until none is left. A piece joins the touching region of its own kind with which it shares the longest border, summed over all of that region's rectangles it touches; then the smaller region (in tiles, as it stands then). Regions of more than `StaticMapMaxRegionSizeForExpansion` (1000) tiles are left out, and pieces still waiting count as no region. With none to join, it becomes a region on its own if it touched a region of its kind that was too big, or if its island has no region yet; otherwise it waits for the next time round.'''
+text = '''Waiting pieces then join regions, the last cut first, going round them again from the last cut until none is left. A piece joins the touching region of its own kind with which it shares the longest border, summed over all of that region's rectangles it touches; then the smaller region (in tiles, as it stands then). Regions of more than `StaticMapMaxRegionSizeForExpansion` (1000) tiles are left out, and pieces still waiting count as no region. With none to join, it becomes a region on its own if it touched a region of its kind that was too big, or if its island has no region yet; otherwise it waits for the next time round. It goes round until no piece is left, so every tile on the map ends up in a region.'''
 
 [[topic.rule]]
 id = "join-tie"

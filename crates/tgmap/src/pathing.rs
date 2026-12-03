@@ -216,9 +216,8 @@ impl Pathing {
         self.set_bits(tile, 0);
     }
 
-    /// Opens one tile to land units and ships alike, for tests.
-    #[cfg(test)]
-    pub(crate) fn open_to_both(&mut self, tile: Tile) {
+    /// Opens one tile to land units and ships alike, for tests and tools.
+    pub fn open_to_both(&mut self, tile: Tile) {
         self.set_bits(tile, LAND | NAVAL);
     }
 
