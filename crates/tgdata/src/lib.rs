@@ -788,15 +788,21 @@ impl GameData {
             .collect()
     }
 
-    /// The `Vars` blocks of every `<stem>*.tgi` at the root, which load in
-    /// name order rather than from the load lists, a later one's settings
-    /// replacing an earlier's: the last read first.
-    pub(crate) fn settings<T: serde::de::DeserializeOwned + 'static>(&self, stem: &str) -> Vec<T> {
+    /// Every `<stem>*.tgi` at the root, parsed, in the order the game reads
+    /// them: by name rather than from the load lists, a later one's
+    /// settings replacing an earlier's.
+    pub(crate) fn settings_files(&self, stem: &str) -> Vec<(String, Arc<tgi::Parsed>)> {
         let stem = stem.to_ascii_lowercase();
         let mut names =
             self.entry_names(|n| !n.contains('/') && n.starts_with(&stem) && n.ends_with(".tgi"));
         names.sort_by_key(|n| n.to_ascii_lowercase());
-        let files = self.parse_named(names.iter().map(String::as_str));
+        self.parse_named(names.iter().map(String::as_str))
+    }
+
+    /// The `Vars` blocks of the [settings files](GameData::settings_files)
+    /// of `stem`, the last read first.
+    pub(crate) fn settings<T: serde::de::DeserializeOwned + 'static>(&self, stem: &str) -> Vec<T> {
+        let files = self.settings_files(stem);
         let mut vars: Vec<T> = scoped(&files).iter().flat_map(|f| f.read("Vars")).collect();
         vars.reverse();
         vars
@@ -2536,6 +2542,23 @@ mod tests {
         let mut game = empty();
         game.add_depot(&dir).unwrap();
         assert_eq!(game.avar(|v| v.view_zone_friendly_supply_width), Some(3.0));
+    }
+
+    #[test]
+    fn interface_settings_load_in_name_order_the_last_winning() {
+        let vars = |width: u8| format!("[Vars]\nBorderWidth = {width}\n");
+        let dir = folder(
+            "interface-settings",
+            &[
+                ("UVars.tgi", &vars(1)),
+                ("uvars_zz.tgi", &vars(3)),
+                ("UVars_AA.tgi", &vars(2)),
+                ("Game/UVars_zzz.tgi", &vars(4)),
+            ],
+        );
+        let mut game = empty();
+        game.add_depot(&dir).unwrap();
+        assert_eq!(game.interface_vars().get::<u8>("borderwidth"), Some(3));
     }
 
     #[test]

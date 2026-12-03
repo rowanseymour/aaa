@@ -159,13 +159,12 @@ impl GameData {
         out
     }
 
-    /// The interface's settings, the game's own over the engine's.
+    /// The interface's settings, from its
+    /// [settings files](GameData::settings_files).
     pub fn interface_vars(&self) -> InterfaceVars {
         let mut out = InterfaceVars::default();
-        for name in self.versions("UVars.tgi") {
-            if let Some(parsed) = self.parsed(&name) {
-                out.read(&parsed);
-            }
+        for (_, parsed) in self.settings_files("UVars").iter().rev() {
+            out.read(parsed);
         }
         out
     }
