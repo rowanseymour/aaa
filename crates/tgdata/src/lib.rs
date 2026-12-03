@@ -36,6 +36,7 @@ mod objectives;
 mod organizations;
 mod outcome;
 mod properties;
+mod random_maps;
 mod reads;
 mod recruiting;
 mod remains;
@@ -49,6 +50,7 @@ mod strikes;
 mod strings;
 mod supply;
 mod terrain;
+mod towns;
 mod views;
 pub mod widgets;
 mod world_rules;
@@ -93,6 +95,12 @@ pub use nations::{BannerDecal, Banners, Faction, FactionOperation, Handicap, Nat
 pub use objectives::{ObjectiveLook, ObjectiveLooks};
 pub use organizations::{Formation, Layout, OrganizationComponent, Ranges};
 pub use properties::PropertyLook;
+pub use random_maps::{
+    Around, Attach, BalanceRules, BlobShape, BrushKind, HeightNoise, MicroBlobs, ObjectGroup,
+    PaintedTerrain, Placing, PlacingBiome, RandomMapHeroes, RandomMapKingdom, RandomMapRule,
+    RandomMapRules, RandomMapSetup, RandomMapSize, RequiredObject, Restriction, Search,
+    StreakShape, TerrainBrush,
+};
 pub use reads::BY_HAND as READ_BY_HAND;
 pub use recruiting::{
     Airlift, Amount, DeployPoints, Deployment, Fall, Listing, Requires, Technology,
@@ -107,6 +115,7 @@ pub use supply::{Enchantment, Kind, Operation, Summon, SupplyEffect, SupplyRules
 pub use terrain::{
     AreaRules, DepthColor, TerrainEffect, TerrainKind, TerrainRules, TextureAnimation, Variation,
 };
+pub use towns::{BaseTerrain, Town, TownObject};
 pub use views::{Animation, AnimationKind, Footing, Portrait, View};
 pub use world_rules::{
     CITY_VICTORY_RATIO, DIFFICULTY_LEVEL, FOG_OF_WAR, LobbyRule, RuleChoice, RuleKind, RuleValues,
@@ -1224,6 +1233,22 @@ impl GameData {
         out
     }
 
+    /// The sun a new map starts with, its direction unit length.
+    pub fn new_map_sun(&self) -> NewSun {
+        let [x, y, z] = self.svar_or(|v| v.sun_direction, [1.0, 1.0, -2.0]);
+        let length = (x * x + y * y + z * z).sqrt();
+        NewSun {
+            direction: match length > 0.0 {
+                true => [x / length, y / length, z / length],
+                false => [x, y, z],
+            },
+            dimmer: self.svar_or(|v| v.sun_dimmer, 1.0),
+            diffuse: self.svar_or(|v| v.sun_diffuse, [1.0; 3]),
+            ambient: self.svar_or(|v| v.sun_ambient, [0.8; 3]),
+            specular: self.svar_or(|v| v.sun_specular, [0.0; 3]),
+        }
+    }
+
     /// How far beyond a blocking building's footprint the ground must be
     /// clear for it to be put there, in world units.
     pub fn building_padding(&self) -> Option<f32> {
@@ -1234,6 +1259,16 @@ impl GameData {
     pub fn numbered(&self) -> HashSet<Id> {
         self.templates_where(|t| t.numbered == Some(true))
     }
+}
+
+/// A new map's sun, from [`GameData::new_map_sun`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NewSun {
+    pub direction: [f32; 3],
+    pub dimmer: f32,
+    pub diffuse: [f32; 3],
+    pub ambient: [f32; 3],
+    pub specular: [f32; 3],
 }
 
 /// Gives the old ids that maps may still use the entries of their

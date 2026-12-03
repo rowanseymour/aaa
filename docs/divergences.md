@@ -121,6 +121,10 @@ See [campaigns.rs](../crates/tgclient/src/campaigns.rs).
   (`%USERDATA%/data/`) isn't read, as other systems have no folder to match it.
   Loose files go in the install's `data/` or `Userdata/` instead. See `sources` in
   [lib.rs](../crates/tgdata/src/lib.rs).
+- **Random map picks past the end.** Where rounding leaves a weighted pick past the
+  end of its list, which some of AA's scenery lists can do on rare draws, the original
+  quits with a fatal error; here nothing is picked and generation carries on. See
+  `pick` in [placement.rs](../crates/tgmap/src/generator/placement.rs).
 
 ## Multiplayer
 

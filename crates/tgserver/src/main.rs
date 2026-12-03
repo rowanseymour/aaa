@@ -48,7 +48,7 @@ const LONGEST: f32 = 36000.0;
 enum Asked {
     /// Play the match for this many seconds, keeping it as a film in a
     /// file if one's named, and hosting it if it's to be.
-    Play(Setup, f32, Option<String>, Option<Hosting>),
+    Play(Box<Setup>, f32, Option<String>, Option<Hosting>),
     /// Play a copy of the match hosted at this address, asking for these
     /// players, going by this name if one's given.
     Join(SocketAddr, Vec<u32>, Option<String>),
@@ -139,7 +139,10 @@ fn asked(mut args: Vec<String>) -> Result<(String, Asked), ()> {
         rules: rules.into_iter().collect(),
         ..Default::default()
     };
-    Ok((dir, Asked::Play(setup, seconds.ok_or(())?, film, hosting)))
+    Ok((
+        dir,
+        Asked::Play(Box::new(setup), seconds.ok_or(())?, film, hosting),
+    ))
 }
 
 /// How long the host of a match to join is waited on to say whether
@@ -225,7 +228,7 @@ fn run(dir: &str, asked: Asked) -> Result<(World, u64), String> {
         Asked::Play(setup, seconds, film, hosting) => {
             let found = game.find_map(&setup.map);
             let map = found.ok_or_else(|| format!("no map \"{}\"", setup.map))?;
-            let setup = Setup { map, ..setup };
+            let setup = Setup { map, ..*setup };
             let started = tghost::start(&game, &setup, || {})?;
             let ticks = (seconds / TICK).round() as u64;
             let (world, record) = match hosting {

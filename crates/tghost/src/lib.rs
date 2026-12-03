@@ -69,6 +69,10 @@ pub struct Setup {
     /// the time of day and the money each side starts with, in place of
     /// those the map stores.
     pub rules: RuleValues,
+    /// The random map the match is played on in place of `map`, made from
+    /// the match's seed.
+    #[serde(default)]
+    pub random: Option<tgmap::RandomMap>,
 }
 
 /// A match set up and yet to be played.
@@ -90,15 +94,28 @@ pub struct Started {
 pub fn start(game: &GameData, setup: &Setup, mapped: impl FnOnce()) -> Result<Started, String> {
     let (name, seed) = (&setup.map, setup.seed);
     let all = game.nations();
-    let chosen = tgmap::Brief::load(game, name).map_or_else(
-        |e| {
-            warn!("{name}: sides play as no nation: {e}");
-            HashMap::new()
-        },
-        |b| nations(&b.players, &setup.nations, &all, seed),
-    );
     let raising = Recruits::new(game);
-    let mut map = Map::load_as(game, &raising, name, &chosen)?;
+    let (mut map, chosen) = match &setup.random {
+        Some(random) => {
+            let map = generate(game, &raising, setup, random)?;
+            // The sides' nations were settled as the map was made.
+            let chosen = nations(&map.players, &BTreeMap::new(), &all, seed);
+            (map, chosen)
+        }
+        None => {
+            let chosen = tgmap::Brief::load(game, name).map_or_else(
+                |e| {
+                    warn!("{name}: sides play as no nation: {e}");
+                    HashMap::new()
+                },
+                |b| nations(&b.players, &setup.nations, &all, seed),
+            );
+            (
+                Map::load_as(game, &raising, name, &chosen, map_seed(seed))?,
+                chosen,
+            )
+        }
+    };
     for w in &map.warnings {
         warn!("{name}: {w}");
     }
@@ -357,6 +374,39 @@ pub fn start(game: &GameData, setup: &Setup, mapped: impl FnOnce()) -> Result<St
     })
 }
 
+/// Generates the random map of `setup`, from the match's seed, without
+/// the sides that leave it.
+fn generate(
+    game: &GameData,
+    raising: &Recruits,
+    setup: &Setup,
+    random: &tgmap::RandomMap,
+) -> Result<Map, String> {
+    let brief = tgmap::Brief::random(game, &random.setup)?;
+    let (mut leaving, _) = staying(&brief.players, &setup.open, &setup.computers);
+    if let Some(teams) = &setup.teams {
+        let on_none = |p: &&Player| !teams.iter().any(|t| t.contains(&p.id));
+        leaving.extend(tgmap::sides(&brief.players).filter(on_none).map(|p| p.id));
+    }
+    let mut rules = brief.rules.values.clone();
+    rules.extend(setup.rules.clone());
+    let chosen = tgmap::Chosen {
+        nations: setup.nations.clone(),
+        factions: setup.factions.clone(),
+        teams: setup.teams.clone(),
+        leaving,
+        difficulty: rules
+            .get(&Id::from(tgdata::DIFFICULTY_LEVEL))
+            .map(|d| Id::from(d.as_str())),
+    };
+    Map::random(game, raising, random, map_seed(setup.seed), &chosen)
+}
+
+/// The match's seed as the map takes it: 32 bits, drawn below the most.
+fn map_seed(seed: u64) -> u32 {
+    (seed % u64::from(u32::MAX)) as u32
+}
+
 /// The sides of `open` that leave the match, and every side a computer
 /// player plays: those of `computers`, and the open ones `players` require.
 fn staying(
@@ -561,6 +611,7 @@ mod tests {
             flag: None,
             music: None,
             skin: Vec::new(),
+            selectable: true,
         };
         let faction = |id: &str| Faction {
             id: Id::from(id),
@@ -615,6 +666,7 @@ mod tests {
             flag: None,
             music: None,
             skin: Vec::new(),
+            selectable: true,
         };
         let all = [nation("nation_usa"), nation("nation_ger")];
         let mut players = players();
@@ -639,6 +691,7 @@ mod tests {
             flag: None,
             music: None,
             skin: Vec::new(),
+            selectable: true,
         };
         // Listed by name, as the game's data gives them, in two languages.
         let english = [nation("nation_ger", "Germany"), nation("nation_usa", "USA")];
@@ -697,6 +750,7 @@ mod tests {
             flag: None,
             music: None,
             skin: Vec::new(),
+            selectable: true,
         };
         let usa = nation("nation_usa", &["patton", "patton_tutorial", "nimitz"]);
         let nations = HashMap::from([

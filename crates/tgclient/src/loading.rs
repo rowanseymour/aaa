@@ -2,6 +2,7 @@
 //! loading screen shows how far it's got, joining a host elsewhere, and
 //! waiting for everyone to be ready.
 
+use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -203,8 +204,15 @@ pub(crate) fn prepare(
     // A map played straight from the command line, with no lobby to say
     // who plays which side.
     if !from_menu && !elsewhere {
-        match tgmap::Brief::load(&game, &setup.map) {
-            Ok(brief) => {
+        let brief = match &setup.random {
+            Some(random) => tgmap::Brief::random(&game, &random.setup),
+            None => tgmap::Brief::load(&game, &setup.map),
+        };
+        match brief {
+            Ok(mut brief) => {
+                if let Some(random) = &setup.random {
+                    setup.open = few_sides(&game, random, &mut brief.players);
+                }
                 person = lobby::default_person(&brief.players, side);
                 setup.computers = lobby::computer_sides(&brief.players, person);
             }
@@ -550,6 +558,26 @@ pub(crate) fn start(
         commands.entity(screen).insert(AwaitingPlay);
     }
     time.unpause();
+}
+
+/// The sides a random map played straight from the command line leaves
+/// open, taken out of `players`: all but as few as its size suits.
+fn few_sides(
+    game: &GameData,
+    random: &tgmap::RandomMap,
+    players: &mut Vec<tgmap::Player>,
+) -> BTreeSet<u32> {
+    let setups = game.random_map_setups();
+    let sized = (setups.iter())
+        .find(|s| s.id == random.setup)
+        .and_then(|s| s.sizes.iter().find(|z| [z.width, z.height] == random.size));
+    let wanted = sized.map_or(2, |z| z.recommended.0.max(1)) as usize;
+    let open: BTreeSet<u32> = (tgmap::sides(players).filter(|p| p.playable))
+        .skip(wanted)
+        .map(|p| p.id)
+        .collect();
+    players.retain(|p| !open.contains(&p.id));
+    open
 }
 
 #[cfg(test)]

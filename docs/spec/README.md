@@ -79,7 +79,8 @@ A new spec goes under the heading it fits.
   centres, settlements and denizens), [companies](companies.toml) (Kohan
   II's company make-up and heroes).
 - **The match**: [match start](match-start.toml) (placeholders, random
-  things, start locations, what a side starts with),
+  things, start locations, what a side starts with), [random
+  maps](random-maps.toml) (the generator and its settings),
   [objectives](objectives.toml), [triggers](triggers.toml) (how a map's
   triggers run), [outcome](outcome.toml),
   [game events](game-events.toml), [multiplayer](multiplayer.toml),

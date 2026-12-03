@@ -395,6 +395,38 @@ fn own_data(tag: &str) -> Result<Vec<PathBuf>, String> {
     Ok(own.into_iter().chain([root.join(COMMON)]).collect())
 }
 
+/// The name and random map of the setup `asked` for, at `size` metres or
+/// the setup's first size, its settings as the Random Map dialog first
+/// offers them, those it doesn't offer drawn from `seed`.
+fn random_map(
+    game: &GameData,
+    asked: &str,
+    size: Option<f32>,
+    seed: Option<u64>,
+) -> Result<(String, tgmap::RandomMap), String> {
+    let setups = game.random_map_setups();
+    let setup = (setups.iter())
+        .find(|s| s.id.as_str().eq_ignore_ascii_case(asked))
+        .ok_or_else(|| {
+            let ids: Vec<&str> = setups
+                .iter()
+                .filter(|s| s.listed)
+                .map(|s| s.id.as_str())
+                .collect();
+            format!("no random map type {asked:?}; there's {}", ids.join(", "))
+        })?;
+    let mut numbers = tgmap::generator::Numbers::seeded(Seed(seed).get() as u32);
+    let mut random = tgmap::RandomMap::first(setup, || numbers.fraction());
+    if let Some(size) = size {
+        let sized = setup.sizes.iter().find(|s| s.width == size);
+        let sizes: Vec<String> = setup.sizes.iter().map(|s| s.width.to_string()).collect();
+        let sized = sized
+            .ok_or_else(|| format!("{asked} comes in sizes {}, not {size}", sizes.join(", ")))?;
+        random.size = [sized.width, sized.height];
+    }
+    Ok((setup.name.clone(), random))
+}
+
 /// Plays the game `program` is of, as its command line asks.
 pub fn run(program: Program) -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -412,6 +444,7 @@ pub fn run(program: Program) -> ExitCode {
         log,
         join: joining,
         name,
+        random,
     }) = cli::parse(&mut args)
     else {
         eprintln!("{}", usage(&program));
@@ -435,7 +468,7 @@ pub fn run(program: Program) -> ExitCode {
     let windowless = once || headless;
     let (dir, map) = match args.as_slice() {
         [dir] => (dir, None),
-        [dir, map] if joining.is_none() => (dir, Some(map)),
+        [dir, map] if joining.is_none() && random.is_none() => (dir, Some(map)),
         _ => {
             eprintln!("{}", usage(&program));
             return ExitCode::from(2);
@@ -447,15 +480,19 @@ pub fn run(program: Program) -> ExitCode {
             game.add_depot(&depot)?;
         }
         let faces = ui::Faces::read(&game)?;
+        if let Some((setup, size)) = &random {
+            let (name, random) = random_map(&game, setup, *size, seed)?;
+            return Ok((game, Some(name), Some(random), faces));
+        }
         let Some(map) = map else {
-            return Ok((game, None, faces));
+            return Ok((game, None, None, faces));
         };
         let name = game
             .find_map(map)
             .ok_or_else(|| format!("no map named {map:?}; run without one to pick from a menu"))?;
-        Ok((game, Some(name), faces))
+        Ok((game, Some(name), None, faces))
     });
-    let (game, map, faces) = match opened {
+    let (game, map, random, faces) = match opened {
         Ok(o) => o,
         Err(e) => {
             eprintln!("{}: {e}", program.name);
@@ -910,6 +947,7 @@ pub fn run(program: Program) -> ExitCode {
         Some((_, welcome, _)) => Some(welcome.setup.clone()),
         None => map.map(|name| tghost::Setup {
             map: name,
+            random,
             seed: Seed(seed).get(),
             rules: (fog.map(|f| (tgdata::Id::from(tgdata::FOG_OF_WAR), f.id().to_string())))
                 .into_iter()

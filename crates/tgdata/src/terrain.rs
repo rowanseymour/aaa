@@ -367,7 +367,7 @@ fn water_colors(files: &[Scoped]) -> HashMap<Id, Vec<DepthColor>> {
         .collect()
 }
 
-fn terrain_kind(t: &defs::Terrain) -> TerrainKind {
+pub(crate) fn terrain_kind(t: &defs::Terrain) -> TerrainKind {
     match t.kind.as_deref().map(str::to_ascii_uppercase).as_deref() {
         Some("MOUNTAIN") => TerrainKind::Mountain {
             noise: [t.noise_min.unwrap_or(0.0), t.noise_max.unwrap_or(0.0)],

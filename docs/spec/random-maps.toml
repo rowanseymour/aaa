@@ -1,0 +1,928 @@
+subject = "Random maps"
+summary = '''How a random map is made from a random map setup (`RandomMap/rmc_*.tgi`, built on `Templates/template_rmc*.tgi`): the settings and the Random Map dialog, the random numbers, the order of generation, map sizes and scaling, and the sides. The same setup, size, values, sides and seed give the same map on every machine. Kohan II's random maps run the same generator; only AA's data is described.'''
+games = '''traced in AA; Kohan II runs the same generator code.'''
+
+[[topic]]
+title = "Random numbers"
+intro = '''Everything the generator decides at random comes from the match's random numbers, so the same seed and settings give the same map on every machine.'''
+
+[[topic.rule]]
+id = "match-random-numbers"
+tags = ["code"]
+text = '''The match's random numbers come from a 32-bit state. Each draw computes p = state × 1103515245 + 12345 in 64-bit arithmetic (state taken as unsigned), sets the state to the low 32 bits of p and returns bits 16 to 47 of p as an unsigned 32-bit number. A pick among n things is the draw mod n; a fraction is the draw × 2⁻³² (so 0 ≤ u < 1).'''
+
+[[topic.rule.example]]
+given = { state = 2387219108 }
+then = { draw = 127743504, state = 907024397 }
+note = "the state seed 1 gives"
+
+[[topic.rule]]
+id = "arithmetic-precision"
+tags = ["code"]
+text = '''The generator's arithmetic is done in double precision (53-bit), with a value rounded to single precision wherever the rules say it is kept as single. The generator runs on a worker thread of its own, which the game never switches to single precision (only the thread that draws does that). So a fraction u = draw × 2⁻³² is exact and never reaches 1.'''
+
+[[topic.rule]]
+id = "seeding"
+tags = ["code"]
+text = '''Seeding with s sets the state to ((s << 16) | s) xor 2387284645 (hexadecimal 8E4B12A5), kept to 32 bits; a result of 0 becomes 2387284645. The world is seeded with the match's seed when it is created, before any side is set up.'''
+
+[[topic.rule.example]]
+given = { seed = 0 }
+then = { state = 2387284645 }
+
+[[topic.rule]]
+id = "seed-source"
+tags = ["code"]
+text = '''The seed is the match's seed as [multiplayer](multiplayer.toml#starting-the-match) fixes it at launch, the same in single-player: unless one was fixed beforehand, it is a draw from the session's own generator (seeded from the clock, its state shared with every machine as it joins) taken mod 4294967295.'''
+
+[[topic.rule]]
+id = "draws-before-generation"
+tags = ["code"]
+text = '''Before the map is generated the same numbers settle each side's open choices, side by side, every side of the setup included (even one about to leave because nobody holds it): first its colour, if it has none (drawn without replacement from the game's colours in their data order: draw mod how many are left, refilled with all of them once empty; colours other sides already hold are not taken out first); then its nation, if it has none (draw mod the number of nations, in load order, repeated until the nation is `selectable`); then its general, if it has none and its nation has some (only its selectable generals count; with just one there is no draw). Nothing else draws before the sun.'''
+
+[[topic.rule]]
+id = "draws-side-order"
+tags = ["code", "data"]
+text = '''The sides take their turns in the order of the setup's `[Kingdom]` entries once templates are merged (a template's entries before the setup's own), majors and minors together. There are no other sides. AA's order is Side 1, Side 2, the herds, the independents, the enemy, then Sides 3 to 8.'''
+
+[[topic]]
+title = "Order of generation"
+
+[[topic.rule]]
+id = "generation-order"
+tags = ["code"]
+text = '''
+From the world's creation to a playable map, in this order:
+1. The world is created at the chosen size and seeded, the world rules applied, the setup's sides and teams created and their open choices drawn (above).
+2. The sun is picked from the setup's `sun` list as [lighting](lighting.toml#random-maps) says (a draw mod the list's length, when it isn't empty); then the weather from its `weather` list the same way (`NONE`, in any case, is an entry meaning no weather).
+3. The terrain is painted (status "Generating Map", then each terrain's name).
+4. Each `TerrainNoise` is applied to the heights, in the setup's order.
+5. Placement (below), tried up to `RMGNumPlacementRetries` times.
+6. The shorelines are rebuilt around the water (status "Beautify").
+7. Each tile's own scenery is scattered by its terrain's `doodad_frequency`, then scenery that blocks what was placed is cleared (status "Objects").
+8. Heroes are given out.
+9. The map is checked as the editor checks a map before saving it (status "Verifying Map").
+
+Nothing in the generator lays roads, bridges or cliffs.
+'''
+
+[[topic.rule]]
+id = "brush-order"
+tags = ["code", "data"]
+text = '''The terrain entries are painted one after another in the order the setup writes them, `[TerrainBlob]` and `[TerrainStreak]` entries interleaved as written (France paints a grass blob, then a dry grass streak, then a dry grass blob, and so on), not all blobs and then all streaks.'''
+
+[[topic.rule]]
+id = "placement-order"
+tags = ["code"]
+text = '''
+Placement, in order:
+1. Start locations for the sides (status "Start Locations").
+2. The groups to place are listed: the actor groups in setup order, leaving out one whose `difficulty_level` doesn't apply, whose owning side or `search_relative_kingdom_ids` side isn't in the match, or that lists no objects, then every doodad group.
+3. Every group's required objects (status "Required Objects").
+4. Any forces the match's settings give a side directly (the metagame's), placed near its start.
+5. A side still without a start location gets one, as on any map ([match start](match-start.toml)).
+6. The groups' other objects, group by group (status: the group's name).
+'''
+
+[[topic.rule]]
+id = "difficulty-applies"
+tags = ["code"]
+text = '''An actor group's `difficulty_level` applies when it is `null` or when the match's difficulty level (the world rule) comes no later than it in the game's list of levels (easy, medium, hard: a group marked medium places on easy and medium). The template's comment says the reverse.'''
+
+[[topic.rule]]
+id = "placement-retry"
+tags = ["code"]
+text = '''If placing the start locations or the required objects fails, every thing placed so far is removed and placement starts again from its step 1, the random numbers carrying on where they were and the terrain and heights kept. After `RMGNumPlacementRetries` tries (3 in `SVars.tgi`) the attempt fails. A failure anywhere else (the metagame's forces, the other objects, heroes) fails the attempt at once.'''
+
+[[topic.rule]]
+id = "attempt-retry"
+tags = ["code"]
+text = '''A failed attempt throws the world away and starts again from step 1 of the generation order with a new seed: the raw 32-bit state the random numbers had reached when it failed, seeded as above. After `RMGNumRetries` attempts (3) generation gives up and the match doesn't start: loading ends with "Random map creation failed, please try again." (`load_error_random_map_failed`). Every machine generates the same map from the same seed, so in multiplayer all fail alike.'''
+
+[[topic.rule]]
+id = "settings-must-match"
+tags = ["code"]
+text = '''Generation fails at once if the settings don't fit the setup: the same terrain entries, doodad groups and actor groups, by name, in the same order.'''
+
+[[topic]]
+title = "Map sizes and scaling"
+
+[[topic.rule]]
+id = "map-sizes"
+tags = ["code", "data"]
+text = '''A setup's map sizes are its `[MapSize]` entries, offered in that order as "W x H" (each truncated to a whole number); the first is the default. A setup must list at least one. AA's custom-game setups offer 320 to 640 metres square in steps of 64, recommending 2–4 sides at 320 and 384, 4–6 at 448 and 512, and 6–8 at 576 and 640.'''
+
+[[topic.rule]]
+id = "area-scale"
+tags = ["code"]
+text = '''A group's scale is 1 when its `area_factor` is 0; otherwise r^`area_factor`, where r = the chosen map width ÷ the setup's `reference_size`, in single precision (`reference_size` is 320 in AA's setups). So an `area_factor` of 1 scales with the width, 2 with the area.'''
+
+[[topic.rule.example]]
+given = { width = 448, reference_size = 320, area_factor = 1.75 }
+then = { scale = 1.8019 }
+
+[[topic.rule]]
+id = "group-counts"
+tags = ["code"]
+text = '''A group aims to place scale × its value objects, truncated to a whole number, and needs at least scale × `objects_min`, also truncated. Its value is the group's setting (below). Nothing else in a setup is scaled by `area_factor`: terrain shares and sizes are not.'''
+
+[[topic]]
+title = "Settings"
+
+[[topic.rule]]
+id = "settings-content"
+tags = ["code"]
+text = '''A random map's settings are the setup, the map size, one value for each terrain entry (in setup order), one for each doodad group and each actor group, the hero count, and the world rules. They are what the host sends with the random map, so every machine generates from the same values.'''
+
+[[topic.rule]]
+id = "settings-remembered"
+tags = ["code"]
+text = '''Each setup's last settings are remembered in the player's preferences and offered again. The first time, or when the setup has changed since, every value is the middle of its range and the hero count is `random_heroes_min` + (`random_heroes_max` − `random_heroes_min`) ÷ 2, rounded down; the size is the first.'''
+
+[[topic.rule]]
+id = "slider-values-on-ok"
+tags = ["code"]
+text = '''
+When the dialog is confirmed each value is settled:
+- A terrain entry whose terrain has an `override_same` entry takes min + (max − min) × f of its own range, where f is where the overriding value sits in the overriding entry's range. Every entry of that terrain follows it, shown or not, the overriding entry included.
+- Otherwise an entry or group that is shown and not `locked` takes its slider's value. One hidden (`show_ui = false`) or `locked` takes min + (max − min) × u, u a fraction from the confirming machine's own random numbers (not the match's), so these values are part of the settings sent, not of the seed.
+- Group values (not terrain ones) then have 0.0001 added, so a slider showing a whole number gives that count.
+- An actor group whose `difficulty_level` doesn't apply always draws.
+'''
+
+[[topic.rule]]
+id = "override-same-limits"
+tags = ["code", "data"]
+text = '''A terrain may have only one `override_same` entry, and that entry can't be hidden; either is a data error, as is a terrain not in the setup's `biome`. In AA's setups each terrain's first blob is its shown, overriding slider, and its other blobs and streaks follow it.'''
+
+[[topic.rule]]
+id = "max-percent-defaults"
+tags = ["code", "data"]
+text = '''A setup's `max_percent_water` or `max_percent_mountain` above 1 is a data error; a negative value (the default) means the game constants `RMCMaxPercentWater` and `RMCMaxPercentMountain` (0.15 each in `SVars.tgi`).'''
+
+[[topic]]
+title = "Sides"
+
+[[topic.rule]]
+id = "setup-sides"
+tags = ["code", "data"]
+text = '''A setup's `[Kingdom]` entries are the random map's sides and its `[Team]` entries its teams, offered in the lobby as a map's are ([multiplayer](multiplayer.toml#slots)): a `RMCKingdomMajor` that is `playable` is a lobby slot, one neither held nor `required` leaves at launch, and a `required` one nobody holds gets a computer player (`SAI_default_ids` if set). `RMCKingdomMinor` sides are independent and always present. A setup may hold at most `KingdomsMax` sides (8).'''
+
+[[topic.rule]]
+id = "setup-side-fields"
+tags = ["code", "data"]
+text = '''A side's `nation`, `faction`, `color` and `team` fix that choice when set; left `null` the lobby offers it, and one still unset at launch is drawn (Random numbers). A `required` side must have a colour. `[Relation]` entries set how it and the named sides stand toward each other ([below](#relation-targets)). `[Stockpile]` replaces its starting money, each `[Technology]` is a starting technology, and each `[Hero]` names a hero it starts with, `null` meaning one drawn at random; heroes must be actors and technologies technologies, neither repeated.'''
+
+[[topic.rule]]
+id = "relation-targets"
+tags = ["code"]
+text = '''A `[Relation]`'s `kingdom_ids` names other sides of the same setup by their `IDS`, never teams, and is settled when the setup loads. A value with a `*` is a prefix: everything before the first `*` (anything after it is ignored) must equal the start of a side's `IDS`, case sensitive, and it names every such side but the one that holds the entry. Without a `*` the value is one side's whole `IDS`, case sensitive. There are no lists: a comma is just part of the name. A value that names no side, or only the side itself, is a data error and the setup doesn't load. So AA's `side*` names all ten other sides: `side01` to `side08`, `side_herd`, `side_indie` and `side_enemy`.'''
+
+[[topic.rule]]
+id = "relation-applied"
+tags = ["code"]
+text = '''
+The relations are set at the start of each placement try, before the start locations, so lobby teams are already joined. For each `[Relation]` entry, and each side it names that is in the match (a side that left at launch is skipped), the `relation` is set both ways between the two, each standing in for itself or, if it's in a team, for its team ([players](players.toml#how-a-stands-to-b)):
+- the named side is in a team: the entry's side and that team stand so towards each other;
+- the named side has no team but the entry's side has: the named side and that team;
+- neither has a team: the two sides.
+When both are in teams nothing is set, so an entry between two sides that both have teams does nothing.
+'''
+
+[[topic.rule]]
+id = "relation-order"
+tags = ["code", "data"]
+text = '''Entries are applied side by side in the setup's side order ([draws-side-order](#draws-side-order)), each side's entries in the order written, and a later one overwrites an earlier one for the same pair, both ways. In AA the herds and then the independents make themselves `NEUTRAL` with every side, each other included, and then the enemy makes itself `ENEMY` with every side, overwriting the herds' and independents' `NEUTRAL` towards it. Nothing else a random map does sets relations: what no entry sets stays as on any map, every side an [enemy](players.toml#enemy-by-default) and [teammates allies](players.toml#lobby-teams). So in AA the players are enemies of each other unless teamed, neutral with herds and independents, and enemies of the enemy.'''
+
+[[topic.rule]]
+id = "aa-sides"
+tags = ["data"]
+text = '''AA's custom-game setups have eight playable sides, Side 1–8, coloured blue, red, green, black, cyan, brown, yellow and pink, with no nation or general fixed, four teams, and three independent sides with no colour: herds, independents and an enemy ([relations](#relation-order)). Their only world rule is the difficulty level, `MEDIUM`, hidden. They give no heroes.'''
+
+[[topic]]
+title = "The Random Map dialog"
+
+[[topic.rule]]
+id = "types-list"
+tags = ["code", "data"]
+text = '''Types lists every setup whose `list_in_staging` is true, by `name`, in load order (AA: Alaska, France, Germany, India, North Africa, Philippines, Southern Europe, Ukraine; the metagame's `mg_rmc_*` setups are hidden). It opens on the setup chosen last, else the first.'''
+
+[[topic.rule]]
+id = "size-dropdown"
+tags = ["code"]
+text = '''Map Size lists the setup's sizes (Map sizes and scaling) and opens on the remembered size if the setup offers it, else the first.'''
+
+[[topic.rule]]
+id = "terrain-sliders"
+tags = ["code", "game", "data"]
+text = '''Terrain shows one slider per terrain entry with `show_ui`, in setup order, labelled with the terrain's display name, spanning its `range`, greyed when `locked`. The step is 0.1 when the range spans 1 or less, else 1. The slider shows no value and no end labels.'''
+
+[[topic.rule]]
+id = "object-sliders"
+tags = ["code"]
+text = '''Doodad groups and then actor groups with `show_ui` get sliders too, labelled with the group's `name`, spanning their `range` times the group's scale for the chosen size, showing no value. The step is chosen as for terrain, then shrunk so a whole number of steps fills the span. Changing the size rescales them, keeping each slider's position. AA's setups show none.'''
+
+[[topic.rule]]
+id = "heroes-dropdown"
+tags = ["code", "data"]
+text = '''A Heroes dropdown (labelled with the `[Heroes]` `name`) lists `random_heroes_min` to `random_heroes_max` when its `show_ui` is set; AA's setups hide it, so their hero count is 0.'''
+
+[[topic.rule]]
+id = "world-rules-panel"
+tags = ["code"]
+text = '''World Rules starts from the setup's `[Rules]` defaults; a rule with `show_ui = false` is not shown.'''
+
+[[topic.rule]]
+id = "description-pane"
+tags = ["code", "game"]
+text = '''Description shows the setup's name, Size as "WxH", Sides as "min-max Recommended" for the chosen size (a single number when the two are equal), each playable side with its colour, then the setup's `description`.'''
+
+[[topic]]
+title = "Terrain shares"
+intro = '''How the setup's terrain sliders become the part of the map each terrain is painted over.'''
+
+[[topic.rule]]
+id = "slider-shares"
+tags = ["code"]
+text = '''Each slider has a value v (its position, or for a hidden slider the value the settings drew for it). With T the sum of all sliders' values, a slider's share is v / T, before the caps below. A terrain's `type` sorts its sliders into land, mountain and water.'''
+
+[[topic.rule]]
+id = "water-mountain-caps"
+tags = ["code", "data"]
+text = '''Water and mountain are capped. The water cap is the setup's `max_percent_water` if it is 0 or more, otherwise `RMCMaxPercentWater` in SVars (0.15); the mountain cap likewise from `max_percent_mountain` or `RMCMaxPercentMountain` (0.15). With W, M and L the summed shares of the water, mountain and land sliders: if W exceeds its cap, every water slider's share is multiplied by cap / W (so water totals the cap); the same for mountain; and the excess taken from both is handed to land, every land slider's share being multiplied by 1 + (excess water + excess mountain) / L. When a group's summed share is 0 its factor is 1. All in single-precision floats.'''
+
+[[topic.rule.example]]
+given = { grass = 10, dirt = 5, water = 5, max_percent_water = -1 }
+then = { water_share = 0.15, grass_share = 0.5667, dirt_share = 0.2833 }
+note = "water 0.25 -> 0.15; land 0.75 gets the 0.10 excess: factor 1 + 0.1/0.75"
+
+[[topic.rule]]
+id = "all-sliders-zero"
+tags = ["code"]
+text = '''If every slider's value is 0, no slider paints anything and the whole map keeps its base ground.'''
+
+[[topic.rule]]
+id = "overpaint-boost"
+tags = ["code"]
+text = '''Sliders painted earlier are partly covered by later ones, so each share s is boosted by how much is still to come: going down the list, keep a running total a of the shares so far, this slider's included; the slider's painting share is s + s × (1 − a). The last slider (a = 1 when shares sum to 1) keeps its share; the first gets nearly double.'''
+
+[[topic.rule]]
+id = "terrain-area-factor-unused"
+tags = ["code"]
+text = '''A terrain slider's `area_factor` plays no part in painting: the shares above are of the map's whole tile count, whatever its size.'''
+
+[[topic]]
+title = "The map's tiles"
+
+[[topic.rule]]
+id = "terrain-tile-grid"
+tags = ["code", "data"]
+text = '''Terrain is painted on the map's tile grid: tiles are 2 m square (`MapGTileResolutionBits` = 1 in SVars), and a map W × H metres (each rounded up to a whole metre) has W/2 × H/2 tiles. Tile (i, j) covers x from 2i to 2i + 2 and its centre is (2i + 1, 2j + 1). x grows towards the east edge and y towards the north edge.'''
+
+[[topic.rule]]
+id = "unpainted-ground"
+tags = ["code", "data"]
+text = '''Before painting, every tile holds the first variation of the first terrain the setup's biome lists. Tiles no slider paints keep it.'''
+
+[[topic]]
+title = "Tile budgets and variations"
+
+[[topic.rule]]
+id = "variation-budgets"
+tags = ["code", "data"]
+text = '''A slider with painting share p paints a budget of tiles split among its terrain's variations (in the order the terrain lists them) by their `weight`: variation k gets trunc(N × (weight_k / total weight) × p) tiles, N being the map's tile count, computed in floats and truncated towards zero. With `paint_first_variation_only` the first variation gets trunc(N × p) and the others none. A blob slider with `[MicroBlobs]` (and more than one variation) gives the first variation trunc(N × p) and the others nothing yet (see Micro-blobs). The slider's budget is the sum.'''
+
+[[topic.rule]]
+id = "variation-pick"
+tags = ["code"]
+text = '''Each blob or streak paints one variation, picked in proportion to what is left of each variation's tile budget: draw r = R mod B, where R is a draw from the match's random numbers and B the slider's remaining budget, and walk the variations in order adding their remaining tiles; the first whose running sum exceeds r is painted. Budgets go down by what each brush is counted as painting, and can go below zero; the slider stops once its total budget is 0 or less.'''
+
+[[topic]]
+title = "Where a brush starts"
+
+[[topic.rule]]
+id = "attach-pick"
+tags = ["code", "data"]
+text = '''A slider's `attachto` is one direction or a comma list of them (`NONE`, `SOUTHWEST`, `WEST`, `NORTHWEST`, `NORTH`, `NORTHEAST`, `EAST`, `SOUTHEAST`, `SOUTH`, `CENTER`, `RANDOM`; `NONE` and `RANDOM` only alone). For each blob or streak, one is picked: with a list of two or more, the one at index R mod (list length); with one, that one, with no draw.'''
+
+[[topic.rule]]
+id = "attach-position"
+tags = ["code"]
+text = '''
+The brush's centre is then placed from two draws u then v (each in [0, 1), see Random numbers) and a band width d = 2r, where r is the slider's `attach_range` if it is 0 or more, otherwise the blob's radius (for a streak, half the width of `width_range`, (max − min)/2). On a W × H metre map:
+- `NONE`: (W·u, H·v), anywhere.
+- `SOUTHWEST` (d·u, d·v); `WEST` (d·u, H·v); `NORTHWEST` (d, H − d·v), its x always exactly d; `NORTH` (W·u, H − d·v); `NORTHEAST` (W − d·u, H − d·v); `EAST` (W − d·u, H·v); `SOUTHEAST` (W − d·u, d·v); `SOUTH` (W·u, d·v).
+- `CENTER`: (W/2 − r + d·u, H/2 − r + d·v).
+- `RANDOM`: after u and v, a third draw picks one of `SOUTHWEST` … `CENTER` as R mod 9 (0 is `SOUTHWEST`, 8 `CENTER`), which is then used.
+Each coordinate is then clamped to [0.0001, size − 0.0001].
+'''
+
+[[topic]]
+title = "Blobs"
+
+[[topic.rule]]
+id = "blob-radius-and-size"
+tags = ["code"]
+text = '''A blob's radius ρ is drawn from `blob_size` (min + u × (max − min), metres). It aims to paint trunc(π ρ² / 4) tiles (a tile being 4 m²), at least 12, and no more than its variation's remaining budget when that is above 12. The blob counts as having painted that many tiles, even if it ran out of room.'''
+
+[[topic.rule]]
+id = "blob-growth"
+tags = ["code"]
+text = '''A blob grows one tile at a time from the tile holding its centre (nothing is painted if that is off the map). Every tile reached is given a cost when first reached; the cheapest tile reached and not yet painted is painted next; then its eight neighbours that are on the map and not yet reached are reached and costed, in the order west-south (−1,−1), west (−1,0), west-north (−1,+1), north (0,+1), north-east (+1,+1), east (+1,0), south-east (+1,−1), south (0,−1). Growth stops when the blob's tile count is painted or no reached tile is left unpainted. Ties in cost are broken as a binary min-heap does (see blob-tie-order).'''
+
+[[topic.rule]]
+id = "blob-cost"
+tags = ["code", "data"]
+text = '''
+A tile's cost is 10 × g − S, where g is the blob's growth stage when the tile is reached (see blob-stages) and S its score:
+S = C + F + D − P, with d the vector from the blob's centre to the tile's centre and |d| its length:
+- consistency C = `consistency` × n / 8, n being how many of the tile's 8 neighbours (on the map) hold the blob's variation, counting this blob's own painted tiles;
+- fuzzy F = `fuzzy_factor` × u, one fresh draw each time a score is worked out (no draw when `fuzzy_factor` is 0);
+- direction D = `dir_bias_factor` × |d/|d| · b|, b being the unit `dir_bias` (or, when `dir_bias` is 0,0, a direction drawn for the blob, see blob-random-direction); 0 at the centre tile;
+- proximity P = `proximity` × |d| / (1.5 ρ).
+A term whose factor is 0 is 0 and costs no draw. So template_rmc.tgi's comment is right in outline but: consistency counts neighbours with the same variation (not terrain), proximity is normalised to 1.5 × the radius (not the radius), and the stage penalty isn't mentioned.
+'''
+
+[[topic.rule]]
+id = "blob-stages"
+tags = ["code"]
+text = '''The growth stage g starts at 0. With k = ⌈ρ / 2⌉, painting goes in alternating runs: after k + 1 tiles are painted g goes up by 1, then 4k + 1 more tiles with g unchanged, then k + 1 more and g goes up again, and so on (g rises when the (k+1)th, (6k+3)th, (11k+5)th … tile is painted, the stage applying to the neighbours reached from that tile on). Since a stage adds 10 to cost, tiles reached in an earlier stage are all painted before any reached in a later one; the score orders tiles within a stage.'''
+
+[[topic.rule]]
+id = "blob-tie-order"
+tags = ["code"]
+text = '''Ties fall as a standard binary min-heap of the reached tiles orders them, positions numbered from 0 and the children of position i at 2i+1 and 2i+2. A new tile goes in the last position and moves up while its cost is strictly less than its parent's. Taking the cheapest removes slot 0, moves the last tile into its place and moves it down: at each step it is compared with the cheaper child (the right child when the two are equal), and swapped while its cost is greater than that child's. At most 8,092 tiles can wait; a blob that would need more stops growing there.'''
+
+[[topic.rule]]
+id = "blob-random-direction"
+tags = ["code"]
+text = '''A blob slider whose `dir_bias` is 0,0 draws a [random direction](#random-direction) for each blob it grows, micro-blobs included: every micro-blob draws its own direction rather than reusing the main blob's. A non-zero `dir_bias` is made unit length when the setup loads.'''
+
+[[topic.rule]]
+id = "blob-draw-order"
+tags = ["code"]
+text = '''For each blob without micro-blobs the draws come in this order: the variation pick; the radius; the `attachto` pick (only with a list of two or more); u and v for the position (and the `RANDOM` pick); the direction (only when `dir_bias` is 0,0); then, if `fuzzy_factor` isn't 0, growth's draws: two for the first tile (it is scored twice), then for every tile taken off the heap one draw before it is painted (it is scored again), and one for each newly reached neighbour, in neighbour order. The last tile painted gets its draw but its neighbours are not reached.'''
+
+[[topic]]
+title = "Micro-blobs"
+
+[[topic.rule]]
+id = "micro-blob-main"
+tags = ["code"]
+text = '''A blob slider with `[MicroBlobs]` and a terrain of two or more variations paints its blobs in the first variation (no variation pick; the radius, `attachto` and position drawn as for any blob), and after each one scatters micro-blobs of the other variations over it.'''
+
+[[topic.rule]]
+id = "micro-blob-budget"
+tags = ["code"]
+text = '''With n the tiles the main blob counted as painting, the micro-blobs are scattered within R = √(n × 4 / π) metres of the main blob's centre (the radius of a disc of that area). A ratio is drawn from `ratio_range` (each end clamped to 0…1) and m = trunc(ratio × n) tiles are shared among the other variations: variation k gets trunc(m × weight_k / (total weight − first variation's weight)), replacing whatever it had left.'''
+
+[[topic.rule]]
+id = "micro-blob-paint"
+tags = ["code"]
+text = '''Then, while those budgets sum to more than 0: pick a variation from them (as variation-pick, among the other variations only); draw a radius from the micro-blobs' `blob_size`; place it at (cx + (2u − 1) R, cy + (2v − 1) R), u drawn before v, clamped into the map as for brushes, so anywhere in the square round the main centre; and grow it like a blob (same tile count rule). Each micro-blob's tiles come off its own variation's budget and the sum only, never off the slider's budget. Micro-blobs grow with the main slider's `consistency`, `proximity`, `fuzzy_factor` and `dir_bias`: their own `consistency`, `proximity` and `fuzzy_factor` are loaded but never used.'''
+
+[[topic.rule]]
+id = "micro-blob-draw-order"
+tags = ["code"]
+text = '''With micro-blobs, each main blob draws, in order: the radius; the `attachto` pick (only with a list of two or more); u and v for the position (and the `RANDOM` pick); the direction (only when `dir_bias` is 0,0); its growth draws as in blob-draw-order; then the ratio from `ratio_range`. Each micro-blob after it draws, in order: the variation pick; the radius; u then v for its position; the direction (only when `dir_bias` is 0,0); then its growth draws.'''
+
+[[topic.rule]]
+id = "micro-blob-slider-stop"
+tags = ["code"]
+text = '''A slider with micro-blobs has a budget equal to its first variation's (the others start at 0), and only main blobs count against it: the slider keeps painting main blobs, each followed by its micro-blobs, until the tiles its main blobs counted as painting reach that budget (it is then 0 or less). What micro-blobs paint, or overspend, never affects when the slider stops.'''
+
+[[topic]]
+title = "Streaks"
+
+[[topic.rule]]
+id = "streak-stroke"
+tags = ["code"]
+text = '''A streak slider paints strokes until its budget is spent. Each stroke: pick a variation; place its start by `attachto` (r as in attach-position); draw how many streaks it has, streaks_min + trunc(u × (streaks_max − streaks_min)), so `streaks_max` itself is never drawn unless min = max; draw a direction (2u − 1, 2v − 1) made unit length (0,0 if its length is 0.0001 or less).'''
+
+[[topic.rule]]
+id = "streak-segments"
+tags = ["code"]
+text = '''Then for each streak in turn, while the variation's remaining budget is at least 1 and the stroke has bounced fewer than twice: draw a width from `width_range` and a length from `length_range`; the segment runs from the current point along the current direction for that length, its end clamped into the map (each coordinate separately into 0…W, 0…H). Paint a disc of radius width/2 at the start, then at every step of width/2 along the segment (1 m if width/2 is less), the last disc exactly at the end; each disc painting the tiles it [reaches](#streak-disc-tiles). If the clamp shortened the segment by more than 0.0001 m, the stroke goes back to its start point and turns to the opposite of its first direction (a bounce). Otherwise the next streak starts at the end, turned by an angle drawn from `angle_range` (degrees; positive turns clockwise, from north towards east).'''
+
+[[topic.rule]]
+id = "streak-disc-tiles"
+tags = ["code"]
+text = '''A disc paints every tile its circle reaches into: those whose 2 m square has a point strictly closer than the radius to the disc's centre (any tile containing the centre counts). A tile the circle only touches, at exactly the radius, is not painted.'''
+
+[[topic.rule]]
+id = "streak-count"
+tags = ["code"]
+text = '''A segment counts as painting (π (width/2)² for the first streak of a stroke, 0 for the others) + painted length × width square metres, divided by 4 and added to the fraction carried from the stroke's earlier segments; the whole part is taken off the variation's and the slider's budgets and the fraction carried on.'''
+
+[[topic.rule]]
+id = "streak-draw-order"
+tags = ["code"]
+text = '''A stroke's draws: variation pick; the `attachto` pick (list of two or more); u, v (and the `RANDOM` pick); the streak count; the direction's two; then per streak the width, the length, and the turn angle unless it bounced.'''
+
+[[topic]]
+title = "Paint over paint"
+
+[[topic.rule]]
+id = "later-paint-wins"
+tags = ["code"]
+text = '''Paint replaces whatever a tile holds, whatever its terrain, land, water or mountain. A blob slider's tiles change only once the whole slider is painted, so each blob's consistency, micro-blobs included, sees the ground as it was before the slider plus that blob's own painted tiles: not the main blob it is scattered over, nor any other blob of the slider. Where a slider's blobs overlap, the one painted later wins. Streaks change the ground segment by segment.'''
+
+[[topic]]
+title = "Transitions"
+under = "Paint over paint"
+
+[[topic.rule]]
+id = "paint-commit"
+tags = ["code"]
+text = '''Paint is collected and then committed together: all of a land slider's blobs and micro-blobs in one commit, all of a water or mountain blob slider's blobs in one, and each streak segment in its own. Within a commit the last paint for a tile wins. A commit never refuses paint on the map; nothing in it is random. Tiles whose new variation equals what they already show take no part (except on the retry below).'''
+
+[[topic.rule]]
+id = "transition-table"
+tags = ["code", "data"]
+text = '''
+A biome's `[Transition]` entries say which variation goes between two different terrains: `terrain1_ids` and `terrain2_ids` name the pair (order doesn't matter) and `variation_ids` the variation, usually one of a transition terrain such as `desert_dirttrans`. A later entry for the same pair replaces an earlier one.
+
+The transition a tile showing variation a needs beside a tile newly painted b is found by following the table: look up the pair (a's terrain, b's terrain). If there is no entry, or it gives a or b itself, none is needed. Otherwise keep looking up (the found variation's terrain, b's terrain) while that gives a variation that is neither the one just found nor b; the transition is the last variation found. If that variation's terrain is water and nothing in the same commit was painted water, none is needed.
+'''
+
+[[topic.rule]]
+id = "transition-chains-in-data"
+tags = ["data"]
+text = '''In AA's eight biomes no lookup goes past two steps and none loops: the second step is the mountain peak's way down (`temperate_mountainpeak` beside grass gives `temperate_mountain01`, which beside grass gives `temperate_mountaingrasstrans01`), and a beach or shore between water and land (`desert_river` beside dirt gives `desert_beach01`, then `desert_dirtbeachtrans01`). Seventeen pairs are listed twice with different variations, so the later-wins rule matters: `desert_dirt` beside `desert_sand` gives `desert_sanddirttrans01`, the second entry, and in the arctic and temperate biomes a mountain peak beside water looks up the shore (`temperate_shore01`), not the mountain.'''
+
+[[topic.rule]]
+id = "transition-pass"
+tags = ["code"]
+text = '''
+A commit then fixes transitions in up to 16 rounds. Every tile in the commit is either untouched or part of the commit (painted, or touched by an earlier step); tiles part of the commit wait in a queue, and each round handles the tiles queued so far, most recently queued first, while tiles queued during the round wait for the next.
+
+For a waiting tile P with new variation b, look at its eight neighbours in the order of [blob growth](#blob-growth):
+1. If any neighbour that is part of the commit needs a transition beside b, P is blocked (step 4).
+2. Otherwise work out the transition each untouched neighbour needs beside b and pick one as in [transition-pick](#transition-pick). If no untouched neighbour needs one, P is done and nothing changes.
+3. Give that one transition to every untouched neighbour on the map whose terrain differs from b's, even one whose own need was different or none; neighbours of b's terrain keep their ground. If any neighbour that is part of the commit, and not yet done, then needs a transition beside the chosen one, P is blocked after all.
+4. A blocked P leaves its untouched neighbours as they were and waits again for the next round.
+5. Otherwise P is done; all its untouched neighbours become part of the commit, and those that were given a transition wait, so transitions spread one ring further each round.
+
+After the last round, every changed tile takes its new variation, whether or not tiles were left waiting.
+'''
+
+[[topic.rule]]
+id = "transition-pick"
+tags = ["code"]
+text = '''The transition given round a tile is not simply the commonest one: it's the longest run of the same transition among the neighbours, taken in [blob growth](#blob-growth)'s neighbour order and skipping neighbours that need none (or aren't untouched), so a run carries on across them. The run from the last neighbour doesn't join the run from the first. When two runs are equally long, the earlier one wins.'''
+
+[[topic.rule.example]]
+given = { needs = "A, B, A, -, C, C, A, -" }
+then = { pick = "C" }
+note = "A is needed three times, but its runs are 1, 1 and 1; C's run is 2"
+
+[[topic.rule.example]]
+given = { needs = "A, -, A, B, B, -, -, -" }
+then = { pick = "A" }
+note = "A's run spans the skipped neighbour (2), tying B's 2; the earlier wins"
+
+[[topic.rule]]
+id = "transition-retry"
+tags = ["code"]
+text = '''For a water or mountain blob slider only, if tiles were still waiting after 16 rounds, the slider's paint is committed a second time on the ground the first commit left, this time with every painted tile taking part even where it already shows its variation. There is no third attempt.'''
+
+[[topic]]
+title = "Heights"
+intro = '''A random map's ground comes from the two height maps described in [terrain](terrain.toml): the height map, which carries the land's rise and fall and the water surface, and the mountain height map, which carries mountains and water beds. Both start flat; terrain painting shapes the mountain height map, then the setup's `TerrainNoise` shapes the height map.'''
+
+[[topic.rule]]
+id = "heights-start-flat"
+tags = ["code", "data"]
+text = '''Before anything is painted every height map vertex is `ElevationDefault` (SVars, stock 2) and every mountain height map vertex is 0. Every height either map is given during generation is clamped to `ElevationMin`..`ElevationMax` (stock -10 and 14).'''
+
+[[topic.rule]]
+id = "land-has-no-height"
+tags = ["code"]
+text = '''Painting a `LAND` terrain (blob or streak) changes no heights. Only `MOUNTAIN` and `WATER` terrains shape the mountain height map, and only the noise changes the height map.'''
+
+[[topic.rule]]
+id = "blob-height-target"
+tags = ["code"]
+text = '''
+A `MOUNTAIN` or `WATER` blob gives each corner vertex of each tile it paints a target, using the blob's own terrain and radius (the radius drawn for that blob, in metres):
+- peak = `max_slope × radius` for a mountain, `-max_depth` for water;
+- base = 0 where a mountain blob paints a tile that is water before this slider, or a water blob a tile that is mountain; otherwise the vertex's height so far (including what earlier blobs of the same slider gave it but not yet applied);
+- target = base + peak, clamped to `ElevationMin`..`ElevationMax`.
+
+A vertex's weight is 0.25 for each of its (up to four) tiles the blob paints; the value the blob sets is weight × target, the target being the last one computed for that vertex. A later blob of the same slider replaces the value an earlier one set.
+'''
+
+[[topic.rule.example]]
+given = { terrain = "temperate_mountain", max_slope = 0.85, radius = 20, base = 0 }
+then = { interior_vertex = 14, edge_vertex_one_tile = 3.5 }
+note = "0.85 × 20 = 17, clamped to ElevationMax 14; a vertex with one painted tile gets 0.25 × 14."
+
+[[topic.rule]]
+id = "micro-blob-height"
+tags = ["code", "data"]
+text = '''A blob's micro-blobs set heights the same way, with their own radius, unless their `MicroBlobs` block sets `affect_height = false` (the stock mountain sliders do; the stock ocean sliders don't, so ocean micro-blobs deepen the water they cover again).'''
+
+[[topic.rule]]
+id = "blob-slope-easing"
+tags = ["code"]
+text = '''Once every blob of a `MOUNTAIN` or `WATER` slider is painted, its vertices' values are eased from the outside in, with the slider terrain's `max_slope` as the limit `s`. The outermost ring first: each set vertex with a neighbour (of its eight) that no blob of the slider set is compared with those neighbours' heights; then the next ring in against the ring just finished, and so on. Comparing vertex value `v` with neighbour height `h` at distance `d` (2 m, or 2√2 m diagonally): where `|h - v| / d > s + 0.0001`, that neighbour asks for `h - sign(h - v) × d × s`; if any ask, `v` becomes the mean of what they ask. Each vertex is written as soon as it's settled, and vertices the slider didn't set never change. Within a ring, vertices go in the order they were first set, and neighbours in the order given in [neighbour order](#noise-neighbour-order).'''
+
+[[topic.rule]]
+id = "streak-height"
+tags = ["code"]
+text = '''A `MOUNTAIN` or `WATER` streak raises a ridge, or cuts a channel, along its path. Each streak (segment) of a stroke works out its own peak from its own width `w`: peak = `max_slope × w / 2`, negative for water. Points are taken from the streak's start every 2 m along it, and its end; each point's nearest vertex (column `floor((trunc(x) + 1) / 2)`, row likewise from y) is given, for a mountain, the greater of its mountain height and the peak, for water the lesser (the mountain height as it stood before the stroke: values given earlier in the same stroke aren't seen), clamped to `ElevationMin`..`ElevationMax` and, for water, never below `-max_depth`. A later streak of the stroke that reaches the same vertex replaces what an earlier one gave it. Once the stroke's last streak is drawn, the vertices it was given push their neighbours outward as in [spreading](#noise-spreading), with the terrain's `max_slope` as the slope, no growth from a centre and no water check: once per stroke, not per streak or per slider.'''
+
+[[topic.rule]]
+id = "water-areas-locked"
+tags = ["code"]
+text = '''When a water slider is finished, the water each of its blobs painted is filled out into a water area, as in [water-area-fill](#water-area-fill); the corner vertices of an area's tiles are then held fixed in the height map. Nothing writes the water's height into the height map: those vertices stay at `ElevationDefault`, and the surface is drawn 0.5 below the height map ([terrain](terrain.toml)), so every water surface on a random map is at `ElevationDefault - 0.5` (1.5 stock). The noise never moves those vertices (see [noise-blob-dropped](#noise-blob-dropped)); depth comes only from the mountain height map.'''
+
+[[topic.rule]]
+id = "water-area-fill"
+tags = ["code"]
+text = '''A water area has a number from 1 to 254 and a level, the height map's height at the centre of the tile its fill starts from. A water blob starts its fill from the first tile it painted that already belonged to a water area, and keeps that area's number; if none did, from the last tile it painted, with the lowest number no area is using (every such blob of one slider gets the same number, as none is taken until the fills run). If all 254 are in use the blob paints nothing. The fills run in the order the slider's blobs were painted. A fill takes every water tile connected to its start tile eight ways (diagonal neighbours join even when both tiles between them are land), and nothing else. It takes over tiles of other water areas whose height at the tile centre is within 0.1 m of its level, which before the noise is every one, so water that touches earlier water, from an earlier slider or the same one, ends up all in the area of the latest fill to reach it, and an area left with no tiles frees its number.'''
+
+[[topic]]
+title = "Height noise"
+under = "Heights"
+
+[[topic.rule]]
+id = "noise-order"
+tags = ["code"]
+text = '''After the terrain is painted, each `TerrainNoise` node of the setup is applied in the order listed, each on the heights the previous left. The noise is applied once: placement retries don't redo it.'''
+
+[[topic.rule]]
+id = "noise-blob-count"
+tags = ["code", "data"]
+text = '''A node makes `trunc(t × a × f^(a - 1))` bumps, where `t = terrain_noise_num_blobs_min + u × (max - min)` for one draw `u`, `a = map width × map height / terrain_noise_reference_size²` and `f = terrain_noise_area_factor`. So at the reference size the count is just `t`.'''
+
+[[topic.rule.example]]
+given = { map = "320 x 320", num_blobs = "24..48", reference_size = 256, area_factor = 0.4, u = 0.5 }
+then = { blobs = 33 }
+note = "a = 1.5625; 36 × 1.5625 × 0.4^0.5625 = 33.6"
+
+[[topic.rule]]
+id = "noise-blob-draws"
+tags = ["code"]
+text = '''Each bump takes five draws, in this order: x = u × map width; y = u × map height; radius `r = terrain_noise_blob_size_min + u × (max - min)`; direction up if `u < terrain_noise_up_frequency`, else down; offset = `m + u × (M - m)` where `m` and `M` are `terrain_noise_offset_magnitude_min` and `_max`, both negated for a down bump. The draws are made whether or not the bump ends up changing anything.'''
+
+[[topic.rule]]
+id = "noise-bump-centre"
+tags = ["code"]
+text = '''A bump moves at most one vertex directly: the one within 1 m of (x, y), if any (with 2 m between vertices, about 21% of bumps have none and change nothing). That vertex's height `h` becomes `h + offset × (1 - d²)`, `d` its distance from (x, y) in metres; if that changes it by no more than 0.0001 nothing happens.'''
+
+[[topic.rule]]
+id = "noise-spreading"
+tags = ["code"]
+text = '''The moved vertex then pushes its neighbours, and they theirs, until no slope is too steep. Vertices are handled in the order they were first moved, starting with the centre. For a vertex at height `h` its allowed slope is `s = S × min(c / R, 1)`, where `S = |offset| / (r / 2)`, `c` is the vertex's distance from (x, y) and `R = terrain_noise_blob_size_max`; for any vertex but the centre, if the tile whose lower-left corner is that vertex is a `MOUNTAIN` or `WATER` terrain, that terrain's `max_slope` stands in for `S`. Each of its eight neighbours is compared, at distance `d` (2 m, or 2√2 m diagonally), with its current height `n` (its new height if it's already been moved, skipping one first moved from a vertex fewer steps from the centre than this one): if `|n - h| / d > s + 0.0001` it's set to `h + sign(n - h) × d × s`, and handled in turn later if it wasn't already moved. When none is left, all the new heights are written at once, clamped to `ElevationMin`..`ElevationMax`.'''
+
+[[topic.rule]]
+id = "noise-bump-shape"
+tags = ["code"]
+text = '''So a bump is a rounded hill or hollow: nearly flat on top, steepening with distance to `S` at `R`, and it meets the surrounding ground about `√(r × R)` from its centre (where nothing steeper is in the way). Neighbouring bumps add up, and a later bump can cut into an earlier one's slopes.'''
+
+[[topic.rule]]
+id = "noise-blob-dropped"
+tags = ["code"]
+text = '''A bump that would move any vertex of a water area's tiles (directly or by pushing) is dropped whole: none of its heights are written.'''
+
+[[topic.rule]]
+id = "noise-neighbour-order"
+tags = ["code"]
+text = '''Neighbours are visited in this order of (column, row) offsets: (-1,-1), (-1,0), (-1,+1), (0,+1), (+1,+1), (+1,0), (+1,-1), (0,-1). Neighbours off the grid are skipped.'''
+
+[[topic.rule]]
+id = "no-smoothing"
+tags = ["code"]
+text = '''There is no other smoothing pass: the slope limits above are the only smoothing, and nothing later in generation changes either height map.'''
+
+[[topic]]
+title = "Start locations"
+intro = '''Each side that takes part gets its start location before anything else is placed. The terrain is finished by then; the start locations don't look at it.'''
+
+[[topic.rule]]
+id = "start-which-sides"
+tags = ["code"]
+text = '''Every side in the match that isn't independent gets a start location here, in the order the sides are listed. Independent (minor) sides don't; any that still have none when the map is prepared for play get one as in [match start](match-start.toml#missing-start-location).'''
+
+[[topic.rule]]
+id = "start-thing"
+tags = ["code", "data"]
+text = '''A start location is a `start_loc` thing owned by its side, standing on the ground at its spot, facing (0, −1). Unlike a map's own, a random map's start location is movable: whenever a thing with `starting_location_priority` above 0 is created for any side during generation (AA's `placeholder_corpsunpacked`, 1000), every side's movable start location moves to where [match start](match-start.toml#missing-start-location) would put it, if that's elsewhere. A side that has no settlement and no thing of its own to go to keeps its start location where it is (the map's centre is only for a side with no start location at all). So in AA each side's start location ends up on its corps HQ, and stays where balancing put it until then.'''
+
+[[topic.rule]]
+id = "start-in-play"
+tags = ["code"]
+text = '''Once generation is over nothing moves a start location again: in play it is an ordinary one ([match start](match-start.toml)), giving the camera's first view and, in AA, the side's building limit.'''
+
+[[topic.rule]]
+id = "start-explicit"
+tags = ["code"]
+text = '''With `balanced_kingdoms = false` each side's start location is its `[Kingdom]` entry's `starting_pos` scaled from the reference map to the real one: x = `starting_pos.x` / `reference_size` × map width, y = `starting_pos.y` / `reference_size` × map height (metres). Nothing is checked, and no random numbers are drawn; the default `0,0` is the map's corner.'''
+
+[[topic.rule]]
+id = "start-single-side"
+tags = ["code"]
+text = '''With balancing on and exactly one side, up to 50 random spots are tried, each x = m + u × (width − 2m) then y = m + u × (height − 2m), where u is a draw as a fraction of 2^32 and m = tile size + `start_loc`'s blocking radius + 0.0001 (2 + 0.2 + 0.0001 in AA). The first spot that a `start_loc` could [stand on](#required-spot-valid), without the nearby search, is used: as `start_loc` is `ethereal` and not blocking, that comes down to being on the main island. If all 50 fail, the placement try fails.'''
+
+[[topic.rule]]
+id = "start-balanced-rounds"
+tags = ["code"]
+text = '''
+With balancing on and two or more sides, start locations are spread in two rounds of [balancing](#balancing-markers):
+- First round, one marker for each team that has at least one side, in team order, then one for each side with no team, in side order. All start at the map's centre. Every pair is pushed apart to D = map width / (⌊√n⌋ + 1), n the number of markers (width only, even on a non-square map).
+- Second round, one marker per side, in side order, starting at its team's first-round result (a side with no team: its own). A pair on the same team is pushed apart to min(`team_desired_distance`, D); any other pair to D.
+Each side's start location is its second-round result.
+'''
+
+[[topic.rule]]
+id = "start-balanced-ignores-ground"
+tags = ["code"]
+text = '''Balanced start locations are never checked against the ground or other things: a spot in water, on a mountain or off the main island is kept. Only the margin from the map's edge holds them in. So balanced placement of two or more sides can't fail, however many sides there are; "Map may fail to generate" with more sides than recommended comes from the objects placed round them afterwards (see Required objects) having no room.'''
+
+[[topic]]
+title = "Balancing markers"
+intro = '''The spreading used for start locations (and for balanced object groups). A set of markers, each with a position and a step length, is nudged apart over a number of iterations; the best arrangement seen is the result.'''
+
+[[topic.rule]]
+id = "balance-pair-push"
+tags = ["code"]
+text = '''For a marker A and another marker B with desired distance d: let L be the distance from A to B and v the unit vector from A towards B. If L < 0.0001, v is instead a [random direction](#random-direction) and L is taken as 0.5. If L > d nothing happens. Otherwise A's push gains v × (L − d) / d (away from B, stronger the closer they are), and the pair adds d − L to the iteration's score.'''
+
+[[topic.rule]]
+id = "random-direction"
+tags = ["code"]
+text = '''A random direction is one of 2048 evenly spaced unit vectors: draw a number, k = draw mod 2048, and the direction is (cos θ, sin θ) with θ = k × 2π / 2048.'''
+
+[[topic.rule]]
+id = "balance-iteration"
+tags = ["code"]
+text = '''Each iteration, first every marker's push is worked out from where all markers stand now: markers in order, and for each the others in order (so a pair is looked at twice, once from each side, and two coincident markers draw two directions). The score is the sum of every pair's contribution. Then each marker in order moves: its push is scaled to length 1 (left alone if zero) and the marker moves that far times its step, the new x clamped to [r, width − r − 0.0001] and y to [r, height − r − 0.0001], r being the margin (for start locations, tile size + `start_loc`'s blocking radius + 0.0001).'''
+
+[[topic.rule]]
+id = "balance-steps"
+tags = ["code"]
+text = '''Every marker's step starts at 2 m. After an iteration whose score wasn't lower than the previous one's, each marker's step shrinks by 2 m if it's above 2 m; after any other iteration it grows by 2 m. (Start-location balancing uses 2 and 2 whatever `RMGBalanceMarkerNudgeStep` and `RMGBalanceMarkerNudgeStepDelta` say.)'''
+
+[[topic.rule]]
+id = "balance-stop"
+tags = ["code", "data"]
+text = '''
+Balancing keeps the positions of the lowest-scoring iteration so far (the first, on a tie) and ends with those. It stops:
+- as soon as an iteration scores below 0.0001 (every pair far enough apart);
+- when iterations scoring no lower than the one before have come more than `RMGBalanceMaxNumWorseScores` (8) times net: each such iteration counts one up, each new lowest score counts one down (not below 0);
+- after iteration `RMGBalanceMaxNumIterations` (120) has been scored, without moving again (so at most 121 scorings and 120 moves).
+The score is checked before the moves, so the first iteration scores the starting positions.
+'''
+
+[[topic]]
+title = "Required objects"
+intro = '''A group's `[RequiredObject]` entries are placed straight after the start locations, before any other object, whatever the group's slider says.'''
+
+[[topic.rule]]
+id = "object-shapes"
+tags = ["code", "data"]
+text = '''
+Two shapes of an object are used in placing it:
+- its blocking shape as defined (`[Size]`; every object has one, `CIRCLE` 0.2 by default, whether or not it's `blocking`);
+- its footprint: the blocking shape grown as in [objects](objects.toml#building-padding) (`BuildingPaddingMeters`, 2) when the object is `blocking`, doesn't move (no mover with speed, not an organization or projectile) and isn't a wall or wall piece: a `CIRCLE` or `POINT` becomes a circle of radius r + 2, a `SQUARE` or `RECT` a rectangle 4 wider and 4 longer; otherwise the blocking shape itself.
+A shape's radius is a circle's radius, 0 for a `POINT`, and half the diagonal for a `SQUARE` or `RECT` (√((w/2)² + (h/2)²)).
+'''
+
+[[topic.rule]]
+id = "required-order"
+tags = ["code"]
+text = '''Order: the actor groups in the setup's order (only those that take part on this map: see their kingdom and difficulty rules), then the doodad groups; within a group, its `[RequiredObject]` entries in order. A doodad group's objects have no side.'''
+
+[[topic.rule]]
+id = "object-facing"
+tags = ["code"]
+text = '''Before each required or group object's spot is searched, if its definition has `random_orientation`, two numbers are drawn, a then b, making the facing (2a − 1, 2b − 1) scaled to length 1; otherwise the facing is (0, −1) and nothing is drawn. Required objects and unbalanced groups then throw that facing away and search with the object facing (0, −1). A balanced group's marker keeps it: its nearby searches start along it and its room checks turn the shape to it, until the object is created. When the object is created, one that is `axis_locked` faces (0, −1); one with `random_orientation` draws once more and faces a [random direction](#random-direction); any other faces (0, −1).'''
+
+[[topic.rule]]
+id = "required-position-given"
+tags = ["code"]
+text = '''A `position` other than `0,0` is used as it stands, in metres, not scaled to the map size. The object goes exactly there (moved only by the half-tile snap of a `tile_locked` thing, and then only if that keeps it within `distance_max`, default 0): there's no nearby search. If the spot isn't valid (below, without the search), generation's placement try fails.'''
+
+[[topic.rule]]
+id = "required-position-random"
+tags = ["code"]
+text = '''
+With `position = 0,0` the game looks at 90 candidate spots and takes the valid one with the lowest score (the first of equals). Each candidate:
+- if the group has a search circle (below), x = cx + (2u − 1) × R then y = cy + (2u − 1) × R, a square round the circle's centre, each clamped to [m, map size − m];
+- otherwise x = m + u × (width − 2m) then y = m + u × (height − 2m);
+where u is a draw as a fraction of 2^32 and m = the radius of the object's [footprint](#object-shapes) + tile size. A `tile_locked` object's candidate is snapped to the half tile.
+'''
+
+[[topic.rule]]
+id = "required-search-circle"
+tags = ["code", "data"]
+text = '''A group has a search circle when `search_radius` > 0. Its centre is the start location of `search_relative_kingdom_ids`' side if that's set; otherwise the centre of the box round the objects already placed for `search_relative_group_ids` (`this`: the group itself), if any are; otherwise there's no circle and candidates are spread over the whole map. AA's `start_corps` group has no circle for its first object (the HQ) and a 16 m one round it for the depot; the bunker groups use 12 m round their side's start location, which by then has moved onto its HQ.'''
+
+[[topic.rule]]
+id = "required-spot-valid"
+tags = ["code"]
+text = '''
+A candidate is valid when, in this order:
+- the nearest spot the object has [room to stand](objects.toml#room-to-stand) on, searched from the candidate (below), exists, and the object moves there;
+- it's at least `intraproximity_min` from every object already placed for its own group, and at least each `[GroupRestriction]`'s `proximity_min` from every object placed for that group (closer than the minimum fails);
+- unless the object is `water_based`, the tile under it is on the main island: the land island ([computer players](computer-players.toml#islands)) with the most tiles, the first found on a tie. It is worked out once the terrain and its height noise are done, before the start locations, and not again while objects are placed, so ground repainted for a required object doesn't change it;
+- it has room to stand there;
+- nothing under its [footprint](#object-shapes) is a tile it can't stand on or a blocking thing.
+Room to stand is checked as in play, not as when a map loads: the footprint is used, and every `blocking` thing already placed is in the way, moving ones included. Start locations are never in the way (`start_loc` isn't `blocking`).
+'''
+
+[[topic.rule]]
+id = "required-nearby-search"
+tags = ["code"]
+text = '''The nearby search tries the spot itself, then rings round it out to 12 m: with b the radius of the object's blocking shape as defined (not its footprint; see [shapes](#object-shapes)) and t the tile size, the ring spacing s is t/4 if b < t/4, b if b ≤ t, else b/2; the number of rings N = ⌊12 / s⌋ clamped to 1–20, ring k at k × 12/N metres. On each ring it starts along the object's facing and turns 45° clockwise (by −π/4) seven times, eight spots a ring. The first spot with room to stand wins. No random numbers are drawn.'''
+
+[[topic.rule]]
+id = "required-score"
+tags = ["code"]
+text = '''
+A candidate's score, lower being better, is the sum of:
+- `starting_location_weight` × its distance from its side's start location (when the object has a side, the weight isn't 0 and the side has a start location);
+- if `intraproximity_desired` isn't 0, |`intraproximity_desired` − distance| for every object already placed for its own group;
+- for each `[GroupRestriction]` whose `proximity_desired` isn't 0, |`proximity_desired` − distance| for every object placed for that group.
+"Objects placed for a group" counts both required and slider-placed ones, from earlier in this placement try. Every distance here and in the minimums above is from the candidate to the other thing's position, centre to centre, on the ground (x and y only).
+'''
+
+[[topic.rule]]
+id = "required-shrinking-footprint"
+tags = ["code"]
+text = '''If none of the 90 candidates is valid, another 90 are tried with the last check (nothing unpassable under the footprint) made with a smaller footprint, up to four rounds in all, each round shrinking the previous one again by an amount set by r0, the full footprint's radius: a circle's radius by r0/4 (at 0 or below it becomes a point); a square's side, or each of a rectangle's two sides, by r0/2 (not below 0). The margin m and every other check keep the full shapes. The first round with any valid candidate ends the search. If all four fail, the placement try fails.'''
+
+[[topic.rule]]
+id = "required-terrain-repaint"
+tags = ["code"]
+text = '''Before an object is created at its spot, if something under its full [footprint](#object-shapes) is unpassable, the ground round it is repainted, up to three times, then checked once more (still blocked: the placement try fails). Repainting starts at the tile under the object and spreads to neighbouring tiles, each tile looked at once, the most recently reached first; a tile's neighbours are taken in the order (−1, −1), (−1, 0), (−1, +1), (0, +1), (+1, +1), (+1, 0), (+1, −1), (0, −1). A neighbour is reached when its square overlaps the footprint grown by 2 m all round; if its terrain isn't of the object's kind (land, or water for a `water_based` object) it takes the terrain of the tile it was reached from.'''
+
+[[topic.rule]]
+id = "required-created"
+tags = ["code"]
+text = '''The object is created on the ground at its spot with its facing, as the kind of thing its template is ([below](#placed-thing-kind)), and is given the group's `properties`.'''
+
+[[topic]]
+title = "Object and scenery groups"
+
+[[topic.rule]]
+id = "placed-thing-kind"
+tags = ["code", "data"]
+text = '''Every thing generation places, from any group, the scattered scenery or the shore's effects, becomes whatever kind of thing its template is, just as when a map holds it: a `DYNAMIC_DOODAD` template becomes scenery that stirs or topples ([scenery](scenery.toml)), a plain doodad plain scenery, an actor an actor. Only an actor can belong to a side: it belongs to its group's side when its template is `ownable`, and to nobody otherwise, whatever the group's side. Anything that isn't an actor belongs to nobody. An actor group with no side may not list an `ownable` object (a data error).'''
+
+[[topic.rule]]
+id = "group-per-major-side"
+tags = ["code", "data"]
+text = '''A group marked to apply to all major sides becomes one group per major side, in the order the sides are listed, at the template group's place in the file. Each copy belongs to its side, is named "<group>_<side id>", and a search centred on "this" side means that side. The template group itself is never placed.'''
+
+[[topic.rule]]
+id = "restriction-wildcard"
+tags = ["code"]
+text = '''A spacing restriction naming "name*" applies to every group already defined above it (copies included) whose name starts with "name"; never to the group itself or groups further down. A restriction naming one group needs that group defined above it, or the definition fails to load.'''
+
+[[topic.rule]]
+id = "object-pick"
+tags = ["code", "data"]
+text = '''Each thing to place is drawn by weight from the group's object list. The list's total T is the single-precision running sum of the weights in the order the list was written. r = u × T; then walk the list from the last-listed object to the first, subtracting each weight, and take the first object where r drops below 0. An object listed with weight 0 is left out entirely (it doesn't fall back to the object's own placement weight). The same draw is used for every weighted list on a random map (scenery included). If r is still 0 or more after the last object, which only rounding can bring about ([below](#pick-past-the-end)), the game has no pick.'''
+
+[[topic.rule]]
+id = "pick-past-the-end"
+tags = ["code", "data"]
+text = '''The game doesn't guard against a weighted walk running past its last entry. With u always below 1 ([precision](#arithmetic-precision)), that can only happen when a list's stored total T came out above the exact sum of its weights: then any u above (sum ÷ T) leaves r at 0 or more after the last entry. The game then fails with a fatal error and quits; no "random map failed" message, no retry. Lists whose weights are whole numbers or sums of halves (AA's object groups, aspect weights) never do this. Of AA's 94 terrain scenery lists, 34 can: the ordinary lists of arctic_dirt, arctic_grassdry, arctic_snow, arctic_tundra, boreal_dirt, boreal_forest, boreal_grassdry, boreal_tundra, chaparral_forest, chaparral_grass, desert_beach, desert_dirt, desert_grassland, desert_scrub, savannah_dirt, savannah_dirttrans, temperate_city, temperate_dirt, temperate_dirtdark, temperate_dirtdarktrans, temperate_dirttrans, temperate_forestconiferous, temperate_forestdeciduous, temperate_grasslush, temperate_river, temperate_shallows, temperate_shore, tropical_beach, tropical_grass, tropical_jungle, tropical_jungledense, tropical_shore and tropical_swamp, and the primary list of temperate_forestdeciduous. Each does so on between about 1 pick in 120 million (arctic_dirt, tropical_shore) and 1 in 4 million (chaparral_forest).'''
+
+[[topic.rule]]
+id = "group-spots"
+tags = ["code"]
+text = '''A group that isn't balanced places its objects one at a time, up to its count: draw the object (above), then its [facing](#object-facing), then look for a spot as for a [required object at a random position](#required-position-random): always all 90 candidates (two draws each), in its [search circle](#required-search-circle) or over the whole map, each [valid](#required-spot-valid) or not, the lowest [score](#required-score) winning. There is only one round of 90 (no smaller shape) and no repainting. An object with no valid spot isn't placed, its draws spent all the same; then, if the objects placed so far plus those still to try are fewer than the minimum, the group stops. An object that has a spot but can't be created isn't counted and doesn't stop the group. Placing fewer than the minimum fails the attempt.'''
+
+[[topic.rule]]
+id = "restriction-sees-placed"
+tags = ["code", "data"]
+text = '''A spacing restriction only sees things already placed in this try, so a required group's restriction against a group placed later has no effect (AA's start corps against villages): the later group keeps its distance only through its own restrictions.'''
+
+[[topic]]
+title = "Balanced groups"
+
+[[topic.rule]]
+id = "balanced-markers"
+tags = ["code", "data"]
+text = '''A balanced group (AA's villages) first drops one marker per object to place. For each, in order: its object is drawn by weight, then its [facing](#object-facing), then up to 10 tries for a spot. With `RMGBalanceNumObjectsInSmallGroup` (10) or fewer markers, each try draws x = W/2 − R + 2uR then y = H/2 − R + 2uR, a square round the map's centre with R = `RMGBalanceSerachMapPercent` (0.20) × map width, each clamped to [m, size − m] where m = the tile size (2 m). With more markers, x = u × (W − 2m) then y = u × (H − 2m), not offset by m and not clamped (so within [0, size − 4]). A try succeeds when the [nearby search](#required-nearby-search) from it, along the marker's facing, finds a spot with [room to stand](objects.toml#room-to-stand), and that spot is on the main island (unless the object is `water_based`); the marker moves there. No spacing checks are made yet. Markers that find no spot are dropped; too few for the minimum fails the group.'''
+
+[[topic.rule]]
+id = "balanced-spread"
+tags = ["code", "data"]
+text = '''The markers are then spread as [balancing markers](#balancing-markers) are, every pair wanting D = map width ÷ (⌊√count⌋ + 1), count being the number of markers, with these differences: each marker is also pushed from the things already placed for each restricted group, wanting max(D, that restriction's `proximity_min`, its `proximity_desired`), those shortfalls adding to the score like any pair's; steps start at `RMGBalanceMarkerNudgeStep` and change by `RMGBalanceMarkerNudgeStepDelta` (2 and 2 in `SVars.tgi`); and a move that would put a marker where its object fails the placement check isn't made, that marker's step growing by the delta instead.'''
+
+[[topic.rule]]
+id = "balanced-create"
+tags = ["code"]
+text = '''Each marker of the best layout, in order, becomes its object if its spot is [valid](#required-spot-valid) with the marker's facing: the nearby search may move it, and the spacing checks, main island and room are then judged at the spot it moved to, where the object is created. Then, while the group is short of its count (its target, not the number of markers), tile centres ((x + 0.5) × 2, (y + 0.5) × 2) are scanned row by row from the map's top-left (y outer, x inner). An object and its [facing](#object-facing) are drawn before the first tile and again after each object created, never otherwise; each tile is tested as a valid spot for that object with that facing but without the nearby search. The object created there doesn't keep the facing it was tested with: it is [created](#scenery-created) as having no facing, so it faces (0, −1), or a fresh random direction (one more draw) if it has `random_orientation`. An object that can't be created isn't counted and is tried again at the next tile. The scan ends when the count is met or the tiles run out. Fewer than the minimum fails the group.'''
+
+[[topic]]
+title = "Scattered scenery"
+
+[[topic.rule]]
+id = "scenery-scatter"
+tags = ["code", "data"]
+text = '''After all groups are placed and shorelines redrawn, every tile is visited, row by row from the map's top-left. Its scenery comes from its terrain (the terrain the tile is painted with, whatever the variation): f = its `doodad_frequency`, p = its `primary_doodad_frequency`. One draw u decides: no scenery unless u < f. Then x = (tile's left edge) + u × (tile size − 0.0001), then y likewise from the next draw. If u ÷ f < p, the object is drawn by weight from the terrain's primary list; if that gave nothing (not drawn, or the list empty, which takes no draw), it's drawn from the ordinary list (an empty list takes no draw and the tile gets nothing). Both draws walk the list as [object-pick](#object-pick) does. The scenery is created on the ground at that point facing (0, −1), and creating it may [draw again](#scenery-created).'''
+
+[[topic.rule]]
+id = "scenery-created"
+tags = ["code", "data"]
+text = '''Creating any object from a random map (scenery, a group's or a required one) draws, in this order: if it's `axis_locked`, nothing for the facing (it faces (0, −1)); otherwise, if it has `random_orientation`, one draw for a [random direction](#random-direction). Then, if it has `aspects_as_variations`, one draw u picks its aspect among its `Aspect` entries in the order written: r = u × the total of their weights (each weight must be above 0) less the first weight; while r isn't below 0, move to the next and subtract its weight; the aspect reached is the one used. Without `aspects_as_variations` nothing is drawn for that. Then one draw u for its scale, `scale_min` + u × (`scale_max` − `scale_min`), made even when the two are equal (AA's scenery mostly ranges 0.9 to 1.2, from `AADoodad`; buildings are fixed at 1). Nothing else is drawn. A `tile_locked` object then snaps to the half tile. Scenery isn't searched for a spot, but its creation still checks it as a thing loaded with a map is checked: one that doesn't block needs only its shape to lie on the map (so only edge tiles can refuse it); one that blocks needs [room to stand](objects.toml#room-to-stand) among static blocking things. Refused scenery is simply not made; the draws are spent.'''
+
+[[topic.rule]]
+id = "scenery-lists"
+tags = ["code", "data"]
+text = '''A terrain's scenery lists come from each object that isn't an actor, in load order. For every biome in load order, and every terrain that biome lists (in its order), the object's weight is: the weight of its `[Terrain]` entry for that terrain under that biome's `[Biome]` entry if given, else that `[Biome]` entry's weight, else its `[Placement]` weight (a later `[Biome]` entry for the same biome replaces an earlier one, inherited ones coming first). If the weight is above 0 the object goes on that terrain's primary list if the `[Terrain]` entry says `primary_doodad`, otherwise on its ordinary list, never both. A terrain listed by two biomes can receive the same object twice. Weights are kept as single-precision values of the decimal text.'''
+
+[[topic.rule]]
+id = "scenery-cleared-under-buildings"
+tags = ["code"]
+text = '''Then, for every static, blocking actor on the map, any scenery or object overlapping its footprint that doesn't block and isn't used by a trigger is removed.'''
+
+[[topic.rule]]
+id = "scenery-left-under-objects"
+tags = ["code", "data"]
+text = '''Scattering never looks at what is already on a tile, so scenery can land under any group object. Only the clearing above takes it away again, so it stays under things that aren't static blocking actors: a doodad group's objects, actors that move (herds, units) and actors that don't block. It also stays under a static blocking actor when it blocks itself, but in AA nothing that blocks is ever scattered: the only blocking scenery, the desert pyramids, has a placement weight of 0.'''
+
+[[topic.rule]]
+id = "random-map-heroes-link"
+tags = ["code"]
+text = '''Heroes are handed out last ([companies](companies.toml#random-map-heroes)); in AA none are.'''
+
+[[topic]]
+title = "Finishing the map"
+
+[[topic.rule]]
+id = "beautify"
+tags = ["code", "data"]
+text = '''"Beautify" changes only how the water's edge looks: no tile's terrain, no height, no water body, nothing anyone can cross or not, and no group object changes. Every shore effect already on the map is removed, the shoreline is traced afresh, and each water terrain with a `water_doodad_IDS` gets its effect placed along its shores (AA's oceans and shallows `waves`, its rivers `temperate_lake_ripples` or a riverside effect), as [Shore effects](#shore-effects) says. The effects block nothing and belong to nobody.'''
+
+[[topic.rule]]
+id = "beautify-draws"
+tags = ["code", "data"]
+text = '''Each shore effect is [created](#scenery-created) like any other object, drawing as its template says, and is then turned to its place on the shore whatever direction it drew. AA's all have `aspects_as_variations`, so each draws for its aspect; `temperate_lake_ripples` also has `random_orientation` and draws a direction first. How many there are, and in which order, therefore moves every draw after them, the scattered scenery's included.'''
+
+[[topic.rule]]
+id = "verify-step"
+tags = ["code"]
+text = '''"Verifying Map" makes the map ready for play exactly as a map loaded from a file is made ready ([match start](match-start.toml#missing-start-location): a side still without a start location gets one), then checks it as the editor does before saving. The checks (no main island, a side with no start location, a thing that fails its placement check) only write warnings: nothing is removed, moved or repainted, no random number is drawn, and generation succeeds whatever they find.'''
+
+[[topic]]
+title = "Shore effects"
+under = "Finishing the map"
+intro = '''Where Beautify puts the water's edge effects, in the order they're created, which is the order they draw random numbers. t is the tile size (2 m in AA).'''
+
+[[topic.rule]]
+id = "shore-tiles"
+tags = ["code", "data"]
+text = '''The shoreline is traced tile by tile, row by row from the map's top-left (y outer, x inner), over every shore tile: a tile whose terrain is of [type](terrain.toml#terrain-types) `WATER` and has `water` set, or one with such a tile among its 8 neighbours. Each shore tile has its own level, the [water surface](terrain.toml#water-surface) at the tile's centre (the height map there less 0.5), whatever the tile's own terrain. The tile is sampled on a grid of (n + 1) × (n + 1) points, n = ⌊t ÷ (2^`HeightmapResolutionBits` × 0.5)⌋ (2 in AA): point (i, j) is at (x × T + T × i/n, y × T + T × j/n) for tile (x, y), T being t cut to a whole number, and each point takes the [ground height](terrain.toml#ground-height-sum) there. So in AA a shore tile is sampled every metre, 3 by 3.'''
+
+[[topic.rule]]
+id = "shore-segments"
+tags = ["code"]
+text = '''
+Each cell of the grid, rows j then columns i, with corners A (i, j), B (i + 1, j), C (i, j + 1), D (i + 1, j + 1), is split into the triangles A B C and then D C B. In a triangle (P, Q, R) the edges P→Q, Q→R and R→P are tested in that order for where the ground crosses the tile's level h: along edge a→b, with Δ = height(b) − height(a), it crosses when |Δ| > 0.0001 and f = (h − height(a)) ÷ Δ lies strictly between −0.0001 and 1.0001, at a + f × (b − a) on the ground (x and y), f clamped to [0, 1]. Each crossing found is kept in order (c1, c2, c3), and the triangle gives at most one segment, at height h:
+- two crossings: c1 to c2, unless they're less than 1/64 m apart;
+- three: c1 to c2, unless they're less than 1/64 m apart, in which case c1 to c3, unless c2 and c3 are also that close (then none);
+- none or one: no segment.
+The segments are numbered in the order made; each has a first end and a second.
+'''
+
+[[topic.rule]]
+id = "shore-joining"
+tags = ["code"]
+text = '''
+Segments are then joined end to end into lines. Ends "meet at scale s" when their x and y, each times s and rounded to the nearest whole number, are the same; ends are always taken in the order made (segment 1's first end, its second, segment 2's first, and so on), each checked against the ends remembered so far, at most one per spot.
+1. Duplicates, at scale 64: an end at the same spot as a remembered end drops its own segment when the remembered end is its own segment's other end, or the two segments' other ends also meet; when its segment is dropped, its other end is forgotten if it was remembered. An end at a remembered spot that doesn't drop its segment is not remembered; an end at a new spot is.
+2. Joining, at scales 64, 32, 16, 8, 4, 2 and 1 in turn, starting afresh with nothing remembered each time: every end that is neither joined yet nor dropped is checked. At a remembered spot whose end isn't joined, the two are joined. At one whose end is already joined, the checked end's segment is dropped and its other end unjoined (and forgotten if remembered). At a new spot, the end is remembered. The passes stop after scale 1, or as soon as a pass finds no end to check.
+So ends can be joined across gaps of up to about a metre, the closest at the finer scales first, and a spot where three ends meet keeps only two of them.
+'''
+
+[[topic.rule]]
+id = "shore-lines"
+tags = ["code"]
+text = '''The lines are taken in the order of the first end, in the order made, that isn't dropped or already in a line. From that end the line is followed back through its joins, from each joined end to the far end of the next segment, until an unjoined end is reached or the walk comes back to where it started; the line begins there (at the first end itself when it is unjoined or the line is a loop). The line's points are its beginning and then the far end of each segment in turn, crossing each join, until an end with no join (or one already used) is reached. A loop's last point is the end joined to its first, so it lies at the first point's spot (to within the joining distance). A line of one segment has two points.'''
+
+[[topic.rule]]
+id = "shore-normals"
+tags = ["code"]
+text = '''Each point of a line gets a sideways direction. With d1 the unit direction from the point before (the last point, for the first) and d2 from the point to the one after (the first, for the last), it is ((d1.y + d2.y) ÷ 2, −(d1.x + d2.x) ÷ 2) scaled to length 1, or d1 itself if that is zero; a direction shorter than 0.0001 counts as zero. A line of two points gives both (d.y, −d.x), d the unit direction from the first to the second. Then each point votes: the ground at the point moved t × √2 ÷ 2 along its direction is at or below the point's height (−1) or above it (+1). If the votes add up to more than 0, every direction of the line is reversed, so they point towards the water.'''
+
+[[topic.rule]]
+id = "shore-walk"
+tags = ["code"]
+text = '''
+Effects are spaced along each line in turn as if it were closed: segment by segment from each point's predecessor to the point, starting with the one from the last point to the first, then first to second, and so on. A remaining distance r starts at 0, and before any terrain is found the line has no effect, spacing 2 and offset 2.
+- A segment longer than 2t is skipped, r unchanged (so an open line's closing segment, from its last point back to its first, usually is).
+- Otherwise, with L its length, if r < L effects go at distances e = r, then e + spacing, … from its start, each while still short of L, and afterwards r = spacing − (L − last e); if r ≥ L, none go and r drops by L.
+
+The spacing used for the next distance is the one in force after that distance's [lookup](#shore-effect-placed).
+'''
+
+[[topic.rule]]
+id = "shore-effect-placed"
+tags = ["code", "data"]
+text = '''At each distance e, with f = e ÷ L, the point that far along the segment (its height interpolated too) is looked up: the tile it's in, if its terrain is a `WATER` terrain, else the first of its neighbours on the map that is, in the order (−1, −1), (−1, 0), (−1, +1), (0, +1), (+1, +1), (+1, 0), (+1, −1), (0, −1). When that gives a terrain other than the last one found on this line, its `water_doodad_IDS`, `water_doodad_offset_parallel` (the spacing) and `water_doodad_offset_perpendicular` (the offset) take over; finding none changes nothing. If the line has an effect, one is created at the point moved by the offset along the blend (1 − f) × the predecessor's direction + f × the point's, scaled to length 1, at the point's height, and is then turned to face along that blend.'''

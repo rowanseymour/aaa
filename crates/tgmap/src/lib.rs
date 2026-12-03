@@ -7,6 +7,7 @@ mod cameras;
 mod cutting;
 #[cfg(test)]
 mod fixtures;
+pub mod generator;
 mod ground;
 mod nearest;
 mod obstacle;
@@ -14,9 +15,11 @@ mod outline;
 mod path_areas;
 pub mod pathing;
 mod props;
+mod random;
 mod regions;
 mod tile;
 mod tile_terrains;
+mod towns;
 mod units;
 
 pub use areas::{Area, AreaShape};
@@ -28,6 +31,7 @@ pub use outline::Outline;
 pub use path_areas::{Chain, MOST_AREAS, PathArea, PathAreas};
 pub use pathing::{Domain, Pathing, Zone};
 pub use props::{Prop, PropTemplate};
+pub use random::{Chosen, RandomMap};
 pub use regions::{Region, RegionKind, Regions};
 pub use tgck::map::Relation;
 
@@ -154,46 +158,129 @@ impl Map {
     /// Loads the map at an archive path, as [`GameData::find_map`] gives it,
     /// with `recruits` from the same game data.
     pub fn load(game: &GameData, recruits: &Recruits, name: &str) -> Result<Map, String> {
-        Map::load_as(game, recruits, name, &HashMap::new())
+        Map::open(game, recruits, name, None)
     }
 
-    /// [`Map::load`]s a map with sides playing as `nations`, by player id,
-    /// each putting its own templates in place of the placeholders it starts
-    /// with, such as its Corps HQ.
+    /// [`Map::load`]s a map for a match from `seed`, with sides playing as
+    /// `nations`, by player id: each puts its own templates in place of the
+    /// placeholders it starts with, such as its Corps HQ, and each random
+    /// thing becomes one drawn from its list.
     pub fn load_as(
         game: &GameData,
         recruits: &Recruits,
         name: &str,
         nations: &HashMap<u32, Nation>,
+        seed: u32,
+    ) -> Result<Map, String> {
+        let numbers = generator::Numbers::seeded(seed);
+        Map::open(game, recruits, name, Some(Starting { nations, numbers }))
+    }
+
+    fn open(
+        game: &GameData,
+        recruits: &Recruits,
+        name: &str,
+        starting: Option<Starting>,
     ) -> Result<Map, String> {
         let Opened {
             mut map,
             stored_rules,
-            mut players,
+            players,
             teams,
             ..
         } = Opened::new(game, name)?;
         let err = in_map(name);
-        let hm = map.height_map().map_err(err)?;
-        let mountain = map.mountain_height_map().map_err(err)?;
-        let terrain = map.terrain().map_err(err)?;
-        let variations = game.terrain_variations();
-        let ground = Ground::new(&hm, &mountain, &terrain, &variations).map_err(in_map(name))?;
-        let mut things = map.things().map_err(err)?;
-        let areas = things.iter().filter_map(Area::of).collect();
-        let cameras = things.iter().filter_map(Camera::of).collect();
-        // Past every id the map has, kept or not, since triggers name things
-        // by id.
-        let next = next_id(&things);
-        let centres = play_as(&mut things, &mut players, nations, recruits);
-        let world_version = map.world_version().map_err(err)?;
-        if let Ok(updatables) = map.updatables() {
-            buildings::check_defenders(&things, updatables.count).map_err(in_map(name))?;
-        }
         let mut warnings = Vec::new();
         // Without the triggers there's no telling what they need kept, so
         // nothing is cleared.
         let triggers = or_warn(map.triggers().map(Some), "triggers", &mut warnings);
+        // A map with no string table names nothing of its own.
+        let strings = or_warn(
+            map.string_table().map(|t| game.map_strings(&t)),
+            "strings",
+            &mut warnings,
+        );
+        let objectives = or_warn(
+            map.objectives().map(|o| o.objectives),
+            "objectives",
+            &mut warnings,
+        );
+        let objectives = (objectives.into_iter())
+            .map(|o| Objective {
+                text: strings.get(&o.text).cloned().unwrap_or(o.text),
+                name: o.name,
+                primary: o.primary,
+            })
+            .collect();
+        let parts = Parts {
+            title: tgdata::map_title(name).to_string(),
+            heights: map.height_map().map_err(err)?,
+            mountain: map.mountain_height_map().map_err(err)?,
+            terrain: map.terrain().map_err(err)?,
+            things: map.things().map_err(err)?,
+            defenders: map.updatables().ok().map(|u| u.count),
+            world_version: map.world_version().map_err(err)?,
+            sun: map.sun().map_err(err)?,
+            players,
+            teams,
+            rules: StoredRules::new(game, &stored_rules),
+            triggers,
+            strings,
+            objectives,
+            warnings,
+        };
+        Map::assemble(game, recruits, parts, starting).map_err(in_map(name))
+    }
+
+    /// The map `parts` make, made ready for a match as [`Map::load_as`]
+    /// says where `starting` one.
+    fn assemble(
+        game: &GameData,
+        recruits: &Recruits,
+        parts: Parts,
+        starting: Option<Starting>,
+    ) -> Result<Map, String> {
+        let Parts {
+            title,
+            heights: hm,
+            mountain,
+            terrain,
+            mut things,
+            defenders,
+            world_version,
+            sun,
+            mut players,
+            teams,
+            rules,
+            triggers,
+            strings,
+            objectives,
+            mut warnings,
+        } = parts;
+        let mut terrain = terrain;
+        let variations = game.terrain_variations();
+        let mut ground = Ground::new(&hm, &mountain, &terrain, &variations)?;
+        let areas = things.iter().filter_map(Area::of).collect();
+        let cameras = things.iter().filter_map(Camera::of).collect();
+        // Past every id the map has, kept or not, since triggers name things
+        // by id.
+        let mut next = next_id(&things);
+        let none = HashMap::new();
+        let nations = starting.as_ref().map_or(&none, |s| s.nations);
+        let (mut centres, mut replaced) = play_as(&mut things, &mut players, nations, recruits);
+        let mut numbers = starting.as_ref().map(|s| s.numbers);
+        if let Some(numbers) = &mut numbers {
+            let lists = game.random_things();
+            for (id, template) in drawn(&mut things, &lists, numbers)? {
+                if let Some(settlement) = recruits.settlements.get(&template) {
+                    centres.push((id, settlement.clone()));
+                }
+                replaced.push(id);
+            }
+        }
+        if let Some(count) = defenders {
+            buildings::check_defenders(&things, count)?;
+        }
         let named = triggers.as_ref().map(Named::new);
         let bodies = &recruits.bodies;
         retain(&mut things, |t| {
@@ -212,12 +299,16 @@ impl Map {
                 snap(member, bodies);
             }
         }
-        let mut pathing = Pathing::new(&terrain, &variations, game.area_rules());
-        pathing.set_heights(|at| ground.height_at(at));
-        pathing.set_float_heights(|at| ground.float_at(at));
-        let tile_terrains = TileTerrains::new(&terrain, &variations);
-        let regions = Regions::new(&terrain, &pathing, &tile_terrains);
-        pathing.set_regions(&regions);
+        let pathing_of = |terrain: &Terrain, ground: &Ground| {
+            let mut pathing = Pathing::new(terrain, &variations, game.area_rules());
+            pathing.set_heights(|at| ground.height_at(at));
+            pathing.set_float_heights(|at| ground.float_at(at));
+            let tile_terrains = TileTerrains::new(terrain, &variations);
+            let regions = Regions::new(terrain, &pathing, &tile_terrains);
+            pathing.set_regions(&regions);
+            (pathing, tile_terrains, regions)
+        };
+        let (mut pathing, mut tile_terrains, mut regions) = pathing_of(&terrain, &ground);
         let Placed {
             off_map,
             crowded,
@@ -225,6 +316,39 @@ impl Map {
         } = placed(&things, bodies, &pathing);
         retain(&mut things, |t| !off_map.contains(&t.head.id));
         warnings.extend(unplaced);
+        let mut town_members = HashMap::new();
+        if let Some(numbers) = numbers.as_mut().filter(|_| !replaced.is_empty()) {
+            let kept = (buildings::standing(&things))
+                .filter(|(t, _)| named.as_ref().is_some_and(|n| n.has(t)))
+                .map(|(t, _)| t.head.id)
+                .collect();
+            let towns = towns::Towns::new(game, &terrain.biome);
+            let blockers = towns::Arrivals::blockers(&without(&things, &crowded), bodies);
+            let mut arrivals = towns::Arrivals {
+                towns: &towns,
+                bodies,
+                variations: &variations,
+                ground: &ground,
+                pathing: &mut pathing,
+                terrain: &mut terrain,
+                things: &mut things,
+                next: &mut next,
+                blockers,
+                kept,
+                taken: HashMap::new(),
+                members: HashMap::new(),
+                painted: false,
+            };
+            for id in created(arrivals.things, &replaced) {
+                let standing = !crowded.contains(&id) && !off_map.contains(&id);
+                arrivals.arrive(id, standing, numbers);
+            }
+            town_members = arrivals.members;
+            if arrivals.painted {
+                ground = Ground::new(&hm, &mountain, &terrain, &variations)?;
+                (pathing, tile_terrains, regions) = pathing_of(&terrain, &ground);
+            }
+        }
         let standing = without(&things, &crowded);
         let obstacles = obstacles(&standing, bodies);
         let clearable = named
@@ -234,7 +358,7 @@ impl Map {
             pathing.block(o);
         }
         let fighters = &recruits.fighters;
-        let buildings = buildings::buildings(
+        let mut buildings = buildings::buildings(
             &standing,
             bodies,
             fighters,
@@ -243,6 +367,11 @@ impl Map {
             &recruits.deploy_points,
             &recruits.ranges,
         );
+        for b in &mut buildings {
+            if let Some(members) = town_members.get(&b.id) {
+                b.members.extend(members);
+            }
+        }
         let settlements = founded(&centres, &buildings, next);
         let mut spare = next + settlements.len() as u32..;
         let ids: HashSet<u32> = buildings.iter().map(|b| b.id).collect();
@@ -268,27 +397,9 @@ impl Map {
         for r in &mut organizations {
             recruits.give_unpacks(r);
         }
-        // A map with no string table names nothing of its own.
-        let strings = or_warn(
-            map.string_table().map(|t| game.map_strings(&t)),
-            "strings",
-            &mut warnings,
-        );
-        let objectives = or_warn(
-            map.objectives().map(|o| o.objectives),
-            "objectives",
-            &mut warnings,
-        );
-        let objectives = (objectives.into_iter())
-            .map(|o| Objective {
-                text: strings.get(&o.text).cloned().unwrap_or(o.text),
-                name: o.name,
-                primary: o.primary,
-            })
-            .collect();
         Ok(Map {
             first_free: spare.start,
-            title: tgdata::map_title(name).to_string(),
+            title,
             strings: Arc::new(strings),
             ground,
             organizations,
@@ -304,7 +415,7 @@ impl Map {
             terrain,
             things,
             world_version,
-            sun: map.sun().map_err(err)?,
+            sun,
             crowded,
             warnings,
             triggers,
@@ -313,9 +424,31 @@ impl Map {
             cameras,
             props,
             organization_soft: recruits.organization_soft(),
-            rules: StoredRules::new(game, &stored_rules),
+            rules,
         })
     }
+}
+
+/// What a map is made from: the sections of its file, or what a random
+/// map's generator made.
+struct Parts {
+    title: String,
+    heights: tgck::map::HeightMap,
+    mountain: tgck::map::HeightMap,
+    terrain: Terrain,
+    things: Vec<Thing>,
+    /// How many updatables the map stores, which its defenders are
+    /// checked against.
+    defenders: Option<u32>,
+    world_version: u32,
+    sun: Sun,
+    players: Vec<Player>,
+    teams: Vec<Team>,
+    rules: StoredRules,
+    triggers: Option<Triggers>,
+    strings: tgdata::Strings,
+    objectives: Vec<Objective>,
+    warnings: Vec<String>,
 }
 
 /// What both a map and its brief read first: its file, open, and the
@@ -372,23 +505,26 @@ fn in_map<E: std::fmt::Display>(name: &str) -> impl Fn(E) -> String + Copy + '_ 
 /// Has the sides of `nations`, by player id, play as them: each one's
 /// things of the nation's placeholder templates, such as its Corps HQ,
 /// become its own. Independent players keep theirs. Gives back the
-/// centres that bring a settlement, by id, with the settlement's template.
+/// centres that bring a settlement, by id, with the settlement's template,
+/// and the ids of the things replaced.
 fn play_as(
     things: &mut [Thing],
     players: &mut [Player],
     nations: &HashMap<u32, Nation>,
     recruits: &Recruits,
-) -> Vec<(u32, Id)> {
+) -> (Vec<(u32, Id)>, Vec<u32>) {
     let independent: HashSet<u32> = (players.iter())
         .filter(|p| p.independent)
         .map(|p| p.id)
         .collect();
     let mut centres = Vec::new();
+    let mut replaced = Vec::new();
     for thing in things {
         let owner = owner(thing).filter(|o| !independent.contains(o));
         let nation = owner.and_then(|o| nations.get(&o));
         if let Some(t) = nation.and_then(|n| n.placeholders.get(&template_id(thing))) {
             thing.head.template = t.to_string();
+            replaced.push(thing.head.id);
             if let Some(settlement) = recruits.settlements.get(t) {
                 centres.push((thing.head.id, settlement.clone()));
             }
@@ -399,7 +535,75 @@ fn play_as(
             player.nation = Some(n.id.to_string());
         }
     }
-    centres
+    (centres, replaced)
+}
+
+/// What a map is made ready for a match with.
+struct Starting<'a> {
+    /// The nation each side plays as, by player id.
+    nations: &'a HashMap<u32, Nation>,
+    /// The match's random numbers, as they stand when it starts.
+    numbers: generator::Numbers,
+}
+
+/// Puts in place of each random thing among `things`, organizations'
+/// members among them, one drawn from its list in `lists`, in the order
+/// of their ids. Gives back each replaced thing's id with what it became.
+fn drawn(
+    things: &mut [Thing],
+    lists: &HashMap<Id, Vec<(Id, f32)>>,
+    numbers: &mut generator::Numbers,
+) -> Result<Vec<(u32, Id)>, String> {
+    // Each random thing by where it stands: its index, and its member's.
+    let mut random: Vec<(u32, usize, Option<usize>)> = Vec::new();
+    for (i, thing) in things.iter().enumerate() {
+        if lists.contains_key(&template_id(thing)) {
+            random.push((thing.head.id & 0xFFFF, i, None));
+        }
+        for (j, m) in thing.members().iter().enumerate() {
+            if lists.contains_key(&template_id(m)) {
+                random.push((m.head.id & 0xFFFF, i, Some(j)));
+            }
+        }
+    }
+    random.sort_by_key(|&(key, ..)| key);
+    let mut out = Vec::new();
+    for (_, i, j) in random {
+        let thing = match j {
+            None => &mut things[i],
+            Some(j) => &mut things[i].members_mut().expect("has members")[j],
+        };
+        let list = &lists[&template_id(thing)];
+        if list.is_empty() {
+            return Err(format!(
+                "{} {}: nothing to draw",
+                thing.head.id, thing.head.template
+            ));
+        }
+        // Rounding can leave a walk past the end; the first is as good.
+        let template = generator::pick(list, numbers).unwrap_or(&list[0].0);
+        thing.head.template = template.to_string();
+        out.push((thing.head.id, template.clone()));
+    }
+    Ok(out)
+}
+
+/// The order things put in place of others at match start, `replaced`,
+/// are created in: by id, what isn't an actor before what is.
+fn created(things: &[Thing], replaced: &[u32]) -> Vec<u32> {
+    let replaced: HashSet<u32> = replaced.iter().copied().collect();
+    let mut order: Vec<(bool, u32, u32)> = (buildings::standing(things))
+        .filter(|(t, _)| replaced.contains(&t.head.id))
+        .map(|(t, _)| {
+            (
+                t.head.class == tgck::map::ACTOR,
+                t.head.id & 0xFFFF,
+                t.head.id,
+            )
+        })
+        .collect();
+    order.sort();
+    order.into_iter().map(|(_, _, id)| id).collect()
 }
 
 /// `result`'s value, or the default with why it's missing among `warnings`.
@@ -1024,6 +1228,50 @@ mod tests {
     use super::*;
     use crate::fixtures::{placed, stored_organization};
     use tgdata::Fighter;
+
+    #[test]
+    fn random_things_become_one_of_their_list_whoever_owns_them() {
+        let mut things = vec![
+            placed(1, "random_village", 7, None, None),
+            placed(2, "tank", 1, None, None),
+            placed(3, "random_village", 0, None, None),
+        ];
+        let lists = HashMap::from([
+            (
+                Id::from("random_village"),
+                vec![(Id::from("village_a"), 1.0), (Id::from("village_b"), 3.0)],
+            ),
+            (Id::from("random_lair"), Vec::new()),
+        ]);
+        let mut numbers = generator::Numbers::seeded(1);
+        let out = drawn(&mut things, &lists, &mut numbers).unwrap();
+        assert_eq!(out.iter().map(|(id, _)| *id).collect::<Vec<_>>(), [1, 3]);
+        for thing in [&things[0], &things[2]] {
+            assert!(thing.head.template.starts_with("village_"));
+        }
+        assert_eq!(owner(&things[0]), Some(7));
+        assert_eq!(things[1].head.template, "tank");
+        // Nothing to draw from doesn't load.
+        let mut lair = vec![placed(4, "random_lair", 0, None, None)];
+        assert!(drawn(&mut lair, &lists, &mut numbers).is_err());
+    }
+
+    #[test]
+    fn random_things_draw_in_order_of_their_ids_low_half() {
+        let mut things = vec![
+            placed(0x1_0005, "random_village", 7, None, None),
+            placed(9, "tank", 1, None, None),
+            placed(3, "random_village", 7, None, None),
+        ];
+        let lists = HashMap::from([(Id::from("random_village"), vec![(Id::from("v"), 1.0)])]);
+        let mut numbers = generator::Numbers::seeded(1);
+        let out = drawn(&mut things, &lists, &mut numbers).unwrap();
+        assert_eq!(
+            out.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+            [3, 0x1_0005]
+        );
+        assert_eq!(created(&things, &[9, 0x1_0005, 3]), [3, 0x1_0005, 9]);
+    }
 
     #[test]
     fn scenery_is_clearable_unless_it_blocks_is_an_actor_or_a_trigger_names_it() {

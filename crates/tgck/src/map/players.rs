@@ -91,7 +91,8 @@ impl RestrictionGroup {
 }
 
 impl World {
-    pub(super) const MAX_VERSION: u32 = 28;
+    /// The newest version the game reads, which it saves at.
+    pub const MAX_VERSION: u32 = 28;
 
     pub fn parse(data: &[u8]) -> Result<Self> {
         Cursor::whole(data, "GWORLD", |cur| {
