@@ -125,6 +125,16 @@ tags = ["code"]
 text = '''The replacement keeps the same things a placeholder's does (owner, position, facing, thing id, properties given to it).'''
 
 [[topic.rule]]
+id = "random-draw-order"
+tags = ["code"]
+text = '''All the picks come first: the map's things are gone through in their order, one draw for each random thing (whatever its owner, and also when its list has a single entry). Only then are the replacements created, placeholders' and random things' alike, in that same order, each drawing whatever creating it draws (a village or city centre: its scale, name and town, see [buildings](buildings.toml#towns-from-layouts)).'''
+
+[[topic.rule]]
+id = "replacement-refused"
+tags = ["code"]
+text = '''The random thing is removed before its replacement is created, so it never gets in the way. The replacement is checked for room as a thing loaded with a map is ([objects](objects.toml#room-to-stand), among static blocking things); if it doesn't fit, nothing stands there.'''
+
+[[topic.rule]]
 id = "empty-list-error"
 tags = ["code"]
 text = '''An empty list is a load error.'''

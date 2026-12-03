@@ -1,5 +1,5 @@
 subject = "Objects"
-summary = '''The shapes things take up on the map, the tiles they block, when a thing has room to stand somewhere, and what happens to the things a map holds as it loads.'''
+summary = '''The shapes things take up on the map, the tiles they block, when a thing has room to stand somewhere, what a building does to the scenery and ground under it, and what happens to the things a map holds as it loads.'''
 games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
 
 [[topic]]
@@ -222,6 +222,25 @@ tags = ["code", "guess"]
 text = '''In the editor, placing a static blocking thing clears the scenery under it in the same way, and so does moving one: each new spot is cleared. So maps built in the editor normally hold no scenery under their buildings.'''
 
 [[topic]]
+title = "Ground under a building"
+intro = '''What a building does to the ground beneath it when it arrives on the map, at the same moments it [clears scenery](#scenery-under-a-building): when it comes into being in play or at match start, not as a map or saved game loads.'''
+
+[[topic.rule]]
+id = "ground-levelled"
+tags = ["code"]
+text = '''A static blocking thing with `flatten_terrain` (true in the base `Thing` template and in `AABuilding`, so every AA building) levels the ground under its blocking shape, at its position and facing, to one height: the ground's height at its own position, or, for a building of a town, its city centre's height ([buildings](buildings.toml#towns-from-layouts)), so a whole town stands level with its centre. The ground round the shape is eased to meet it.'''
+
+[[topic.rule]]
+id = "base-terrain-painted"
+tags = ["code", "data"]
+text = '''Before a match is running (in the editor, and at match start while random things and placeholders are replaced, though not once play has begun, so not when a truck unpacks) such a thing also paints the ground under it. The terrain is the one its `[BaseTerrain]` names for the map's biome (`[BiomeBaseTerrain]` `biome_IDS`, `variation_IDS`); none for that biome, nothing is painted. The area is its blocking shape grown by the `[BaseTerrain]` `padding`: a square's side or a rectangle's sides lengthened by it, a circle's radius by half of it. AA's village and farm buildings, centres included, set padding 7 and a city or dirt terrain for each biome (`temperate_city01` on temperate maps); nothing else in AA has a `[BaseTerrain]`.'''
+
+[[topic.rule]]
+id = "base-terrain-tiles"
+tags = ["code", "guess"]
+text = '''The tiles painted are those whose centre lies in that grown shape, as the editor's brush paints a stamp. Painting comes after the thing has been checked for room, so it can't make the thing itself fail; it can turn tiles a later town building lands on into land.'''
+
+[[topic]]
 title = "Gap between two shapes"
 intro = '''How far apart two things are, edge to edge, where a rule says so (weapon `range` and `min_range` in [combat](combat.toml)). Each shape sits at its thing's position, turned with its facing.'''
 
@@ -341,3 +360,8 @@ asked = 2026-11-08
 q = '''A tile-blocking thing's footprint for being in a zone: is it the box of its blocking shape or of its soft shape? Both turn up, depending on whether the thing moved or the zone did.'''
 by = "analysis"
 asked = 2026-11-09
+
+[[open]]
+q = '''How far out and how steeply is the ground round a levelled building eased, and is the levelling skipped where the footprint reaches a water tile's corner?'''
+by = "analysis"
+asked = 2026-12-03

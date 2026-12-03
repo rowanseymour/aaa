@@ -1,5 +1,5 @@
 subject = "Buildings"
-summary = '''How buildings pack into trucks and unpack again, how cities hold their members, what decides who holds a city, when a building is under siege, how buildings are captured by damage, and disbanding and selling. What a building recruits is in [recruiting](recruiting.toml).'''
+summary = '''How buildings pack into trucks and unpack again, how a city centre builds its town from a layout, how cities hold their members, what decides who holds a city, when a building is under siege, how buildings are captured by damage, and disbanding and selling. What a building recruits is in [recruiting](recruiting.toml).'''
 games = '''traced in AA. Kohan II's data has no trucks or cities, so packing and the city rules are AA's alone; the rest runs the same code in Kohan II, unchecked against its data.'''
 
 [[topic]]
@@ -129,6 +129,94 @@ The placement check has settlement-area and spacing conditions on top of room to
 id = "no-settlement-refusal"
 tags = ["code", "data"]
 text = '''So nothing is refused for settlement areas or spacing anywhere: not when unpacking, not as a map loads, not in the editor, nor anywhere else that places a building. Spacing isn't even tested when unpacking or loading a map. Building these conditions isn't needed for this game.'''
+
+[[topic]]
+title = "Towns from layouts"
+intro = '''A city centre can bring its town with it: the `[Layout]` entries of its `[CityComponent]` each describe one arrangement of buildings and scenery round it, and when the centre arrives on the map one of them is built. AA's random-map village and city centres (`germany_village01` and the rest, which replace `random_village_*` and `random_city_*` things at [match start](match-start.toml#random-things)) all list several; centres placed on a scenario map have their town stored with the map instead.'''
+
+[[topic.rule]]
+id = "town-when"
+tags = ["code"]
+text = '''A thing whose definition has a `[CityComponent]` with layouts gets one built whenever it arrives on the map other than by being loaded: replacing a random thing or placeholder at match start, placed in the editor, or made in play. A thing loaded with a map or a saved game builds nothing: its town, if any, was stored with it.'''
+
+[[topic.rule]]
+id = "town-layout-pick"
+tags = ["code"]
+text = '''Which layout: with one listed, that one, and no random number is drawn. With n > 1, one draw d from the match's shared random numbers picks layout d mod n, counting from 0 in the order the `[Layout]` entries are written. Every layout is equally likely: there are no weights.'''
+
+[[topic.rule]]
+id = "town-layout-contents"
+tags = ["data"]
+text = '''A layout (`[Template … Inherit=CityLayout]`, in `Templates/template_layout_*_aa.tgi`) is a list of `[Object]` entries, each `object_ids` (the definition to create), `offset` and `orientation` (default 0,−1). AA's 98 random-map layouts (`LayoutRMC*`) hold village and city blocks, at most one bank, factory or refinery, street lights (`street_lights`) and trees; never roads, bridges, units or regiments. `LayoutRMCWesternEuropeVillage01` holds six blocks and a `bank_european`.'''
+
+[[topic.rule]]
+id = "town-object-place"
+tags = ["code"]
+text = '''
+Each object is placed relative to the centre's position c and facing u, with v = (u.y, −u.x):
+- position = c + offset.y × u + offset.x × v, so an offset of (0, 1) is one metre straight ahead of the centre;
+- facing = −(orientation.x × v + orientation.y × u), so the default orientation (0, −1) faces the way the centre does.
+
+With the centre facing the map's default (0, −1), positions are the offsets negated and facings are the orientations as written. Nothing is snapped to the tile grid unless the object is `tile_locked` (no shipped village building is). It stands on the ground there, as anything created does ([terrain](terrain.toml#snapping-to-ground)).
+'''
+
+[[topic.rule]]
+id = "town-object-orientation-ignored"
+tags = ["code", "data"]
+text = '''An object with `random_orientation` ignores its orientation and faces a random direction instead, as any created thing with it does: every street light and tree, whose templates (`AADoodad` and its kin) set it. Buildings don't.'''
+
+[[topic.rule]]
+id = "town-object-order"
+tags = ["code"]
+text = '''The objects are created one at a time in the order the layout lists them, each one finished (with its own town, below) before the next. The centre itself is already on the map, with the scenery under it cleared, when the first is created.'''
+
+[[topic.rule]]
+id = "town-object-fit"
+tags = ["code"]
+text = '''Each object has to fit where it lands, judged as for a building placed in play: a blocking one needs [room to stand](objects.toml#room-to-stand) with its shape padded by `BuildingPaddingMeters` (2 m), on tiles its terrain allows (land, so no water), clear of every blocking thing (static or moving, the centre and the town's earlier buildings included), and inside the map; one that doesn't block (street lights, trees) only has to lie inside the map. An object that doesn't fit is simply not created: it isn't moved or retried, nothing is reported, and the rest of the layout carries on.'''
+
+[[topic.rule]]
+id = "town-object-arrives"
+tags = ["code"]
+text = '''A building that is created then arrives like any building made in play: it [clears the scenery](objects.toml#scenery-cleared) under it (a random map's scattered trees included) and [levels and paints the ground](objects.toml#ground-under-a-building) under it, level with its centre.'''
+
+[[topic.rule]]
+id = "town-owner"
+tags = ["code"]
+text = '''Everything the layout creates belongs to the centre's owner (for a replaced random thing, the random thing's owner, such as AA's `side_enemy`).'''
+
+[[topic.rule]]
+id = "town-members"
+tags = ["code"]
+text = '''Each building the layout creates (each thing with a `[StructureComponent]`: blocks, banks, factories, refineries) becomes a member of the centre's city, exactly as a stored city's buildings are ([City members](#city-members)): it can't be captured by damage while the centre stands, and it changes hands with the city. Street lights and trees are not members.'''
+
+[[topic.rule]]
+id = "town-nested"
+tags = ["code", "data"]
+text = '''A thing whose `[CityComponent]` has `zone_radius` 0 holds no city, but its layouts are still built when it arrives, the same way and relative to itself. AA's banks, factories, refineries and city blocks each list one such layout of street lights, so a town's bank brings its street lights as it is created, before the town's next object. What these layouts create joins nothing.'''
+
+[[topic.rule]]
+id = "city-name-drawn"
+tags = ["code"]
+text = '''A centre with a `name_list_ids` draws its name as it is created (before its town): one draw d, name d mod n of the list's n names. If an earlier centre this match already took that name from the same list, the first name of the list not yet taken is used instead; if all are taken, the drawn name is used again. Its buildings take its name ([messages](messages.toml#city-names)).'''
+
+[[topic.rule]]
+id = "town-nothing-else"
+tags = ["code", "data"]
+text = '''Nothing else comes with a town: no regiments, defenders or garrisons are created. What the centre and its buildings do (supply, detection, income, their zone) comes from their own definitions, as for any city ([supply](supply.toml), [economy](economy.toml)).'''
+
+[[topic.rule]]
+id = "town-draws"
+tags = ["code", "data"]
+text = '''
+The random numbers a centre's arrival draws, in order: its scale (one draw u, scale = `scale_min` + u × (`scale_max` − `scale_min`), drawn even when the two are equal, as for anything created); its name (above); its layout, if it has more than one; then for each object in turn what creating it draws: a building, its scale (and its own layout's objects); a street light or tree, a direction for `random_orientation`, then an aspect (both have `aspects_as_variations`), then its scale. Nothing is drawn for an object's position.
+- So with AA's data a town draws three numbers per street light or tree and one per building, besides the centre's three.
+'''
+
+[[topic.rule]]
+id = "town-kohan2"
+tags = ["data"]
+text = '''Kohan II's data gives no definition a `[CityComponent]`, so none of this happens there: its random lairs and camps bring their settlement instead ([settlements](settlements.toml)).'''
 
 [[topic]]
 title = "City members"
