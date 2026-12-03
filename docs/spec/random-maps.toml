@@ -231,6 +231,11 @@ then = { water_share = 0.15, grass_share = 0.5667, dirt_share = 0.2833 }
 note = "water 0.25 -> 0.15; land 0.75 gets the 0.10 excess: factor 1 + 0.1/0.75"
 
 [[topic.rule]]
+id = "all-sliders-zero"
+tags = ["code"]
+text = '''If every slider's value is 0, no slider paints anything and the whole map keeps its base ground.'''
+
+[[topic.rule]]
 id = "overpaint-boost"
 tags = ["code"]
 text = '''Sliders painted earlier are partly covered by later ones, so each share s is boosted by how much is still to come: going down the list, keep a running total a of the shares so far, this slider's included; the slider's painting share is s + s × (1 − a). The last slider (a = 1 when shares sum to 1) keeps its share; the first gets nearly double.'''
@@ -361,7 +366,12 @@ text = '''A streak slider paints strokes until its budget is spent. Each stroke:
 [[topic.rule]]
 id = "streak-segments"
 tags = ["code"]
-text = '''Then for each streak in turn, while the variation's remaining budget is at least 1 and the stroke has bounced fewer than twice: draw a width from `width_range` and a length from `length_range`; the segment runs from the current point along the current direction for that length, its end clamped into the map (each coordinate separately into 0…W, 0…H). Paint a disc of radius width/2 at the start, then at every step of width/2 along the segment (1 m if width/2 is less), the last disc exactly at the end; each disc paints the tiles whose centres it covers. If the clamp shortened the segment by more than 0.0001 m, the stroke goes back to its start point and turns to the opposite of its first direction (a bounce). Otherwise the next streak starts at the end, turned by an angle drawn from `angle_range` (degrees; positive turns clockwise, from north towards east).'''
+text = '''Then for each streak in turn, while the variation's remaining budget is at least 1 and the stroke has bounced fewer than twice: draw a width from `width_range` and a length from `length_range`; the segment runs from the current point along the current direction for that length, its end clamped into the map (each coordinate separately into 0…W, 0…H). Paint a disc of radius width/2 at the start, then at every step of width/2 along the segment (1 m if width/2 is less), the last disc exactly at the end; each disc painting the tiles it [reaches](#streak-disc-tiles). If the clamp shortened the segment by more than 0.0001 m, the stroke goes back to its start point and turns to the opposite of its first direction (a bounce). Otherwise the next streak starts at the end, turned by an angle drawn from `angle_range` (degrees; positive turns clockwise, from north towards east).'''
+
+[[topic.rule]]
+id = "streak-disc-tiles"
+tags = ["code"]
+text = '''A disc paints every tile its circle reaches into: those whose 2 m square has a point strictly closer than the radius to the disc's centre (any tile containing the centre counts). A tile the circle only touches, at exactly the radius, is not painted.'''
 
 [[topic.rule]]
 id = "streak-count"
@@ -381,10 +391,44 @@ id = "later-paint-wins"
 tags = ["code"]
 text = '''Paint replaces whatever a tile holds, whatever its terrain, land, water or mountain. A blob slider's tiles change only once the whole slider is painted, so its blobs' consistency sees the ground as it was before the slider plus each blob's own tiles; where its blobs overlap, the one painted later wins. Streaks change the ground segment by segment.'''
 
+[[topic]]
+title = "Transitions"
+under = "Paint over paint"
+
 [[topic.rule]]
-id = "paint-follows-transitions"
-tags = ["guess"]
-text = '''Painted ground is committed as a painting stroke in the map editor is, which applies the biome's `[Transition]` list to neighbouring tiles (see Open questions).'''
+id = "paint-commit"
+tags = ["code"]
+text = '''Paint is collected and then committed together: all of a land slider's blobs and micro-blobs in one commit, all of a water or mountain blob slider's blobs in one, and each streak segment in its own. Within a commit the last paint for a tile wins. A commit never refuses paint on the map; nothing in it is random. Tiles whose new variation equals what they already show take no part (except on the retry below).'''
+
+[[topic.rule]]
+id = "transition-table"
+tags = ["code", "data"]
+text = '''
+A biome's `[Transition]` entries say which variation goes between two different terrains: `terrain1_ids` and `terrain2_ids` name the pair (order doesn't matter) and `variation_ids` the variation, usually one of a transition terrain such as `desert_dirttrans`. A later entry for the same pair replaces an earlier one.
+
+The transition a tile showing variation a needs beside a tile newly painted b is found by following the table: look up the pair (a's terrain, b's terrain). If there is no entry, or it gives a or b itself, none is needed. Otherwise keep looking up (the found variation's terrain, b's terrain) while that gives a variation that is neither the one just found nor b; the transition is the last variation found. If that variation's terrain is water and nothing in the same commit was painted water, none is needed.
+'''
+
+[[topic.rule]]
+id = "transition-pass"
+tags = ["code"]
+text = '''
+A commit then fixes transitions in up to 16 rounds. Every tile in the commit is either untouched or part of the commit (painted, or touched by an earlier step); tiles part of the commit wait in a queue, and each round handles the tiles queued so far, most recently queued first, while tiles queued during the round wait for the next.
+
+For a waiting tile P with new variation b, look at its eight neighbours in the order of [blob growth](#blob-growth):
+1. If any neighbour that is part of the commit needs a transition beside b, P is blocked (step 4).
+2. Otherwise work out the transition each untouched neighbour needs beside b and take the commonest (ties: see Open questions). If no untouched neighbour needs one, P is done and nothing changes.
+3. Give that one transition to every untouched neighbour on the map whose terrain differs from b's, even one whose own need was different or none; neighbours of b's terrain keep their ground. If any neighbour that is part of the commit, and not yet done, then needs a transition beside the chosen one, P is blocked after all.
+4. A blocked P leaves its untouched neighbours as they were and waits again for the next round.
+5. Otherwise P is done; all its untouched neighbours become part of the commit, and those that were given a transition wait, so transitions spread one ring further each round.
+
+After the last round, every changed tile takes its new variation, whether or not tiles were left waiting.
+'''
+
+[[topic.rule]]
+id = "transition-retry"
+tags = ["code"]
+text = '''For a water or mountain blob slider only, if tiles were still waiting after 16 rounds, the slider's paint is committed a second time on the ground the first commit left, this time with every painted tile taking part even where it already shows its variation. There is no third attempt.'''
 
 [[topic]]
 title = "Heights"
@@ -722,11 +766,6 @@ by = "analysis"
 asked = 2026-12-02
 
 [[open]]
-q = '''What painting does to the tiles next to painted ground through the biome's `[Transition]` list, if anything (see paint-follows-transitions).'''
-by = "analysis"
-asked = 2026-12-02
-
-[[open]]
 q = '''Whether the generator's arithmetic is single or double precision throughout: the rules give the precision where it was read, but the game may run the FPU at reduced precision, which would change results in the last bits.'''
 by = "analysis"
 asked = 2026-12-02
@@ -737,6 +776,11 @@ by = "analysis"
 asked = 2026-12-02
 
 [[open]]
-q = '''Whether a disc's edge exactly on a tile centre counts as covering it, and what happens when every terrain slider is 0.'''
+q = '''When two transitions are equally common round a tile, which one is given: probably the one whose `[Transition]` entry loaded first, but not certain.'''
+by = "analysis"
+asked = 2026-12-02
+
+[[open]]
+q = '''Whether any shipped biome's transitions chain more than one step, or loop.'''
 by = "analysis"
 asked = 2026-12-02
