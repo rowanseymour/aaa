@@ -415,7 +415,7 @@ impl GameData {
                     .and_then(|b| ui_path(b.defense_icon.as_deref()?)),
                 icon: view
                     .and_then(|v| v.icon.as_deref())
-                    .filter(|i| i.to_ascii_lowercase().starts_with("/ui/"))
+                    .filter(|i| crate::starts_with_ignore_case(i, "/ui/"))
                     .and_then(ui_path),
                 cost: economy(|e| e.cost.as_ref()),
                 production: amounts(&resources, production(t, &members)),

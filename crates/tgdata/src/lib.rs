@@ -466,10 +466,8 @@ impl Depot {
                 .map(|e| e.name.clone())
                 .collect(),
             Depot::Folder(dir) => {
-                let mut names = Vec::new();
-                walk(dir, "", &mut names);
+                let mut names = folder_files(dir);
                 names.retain(|n| !is_archive(n));
-                names.sort_unstable();
                 names
             }
         }
@@ -490,7 +488,15 @@ impl Depot {
 
 /// Whether the file at `path` is an archive.
 fn is_archive(path: &str) -> bool {
-    path.to_ascii_lowercase().ends_with(".rwd")
+    ends_with_ignore_case(path, ".rwd")
+}
+
+/// The paths of the files under `dir`, sorted.
+fn folder_files(dir: &Path) -> Vec<String> {
+    let mut names = Vec::new();
+    walk(dir, "", &mut names);
+    names.sort_unstable();
+    names
 }
 
 /// Adds the paths of the files under `dir` to `out`, each after `prefix`.
@@ -637,10 +643,8 @@ impl GameData {
         };
         let archives: Vec<String> = match &depot {
             Depot::Folder(dir) => {
-                let mut names = Vec::new();
-                walk(dir, "", &mut names);
+                let mut names = folder_files(dir);
                 names.retain(|n| is_archive(n));
-                names.sort_unstable();
                 names
             }
             Depot::Archive(_) => Vec::new(),
@@ -722,7 +726,7 @@ impl GameData {
 
     fn list_tgis(&mut self) {
         let names: Vec<String> = self.entries().map(str::to_string).collect();
-        self.tgis = listed_tgis(&names, |name| self.read(name).map(|b| tgi::decode(&b)));
+        self.tgis = listed_tgis(&names, |name| self.text(name));
     }
 
     /// A nation's skin, from its depots ([`Nation::skin`]), paths in the
@@ -737,6 +741,11 @@ impl GameData {
             })
             .collect();
         (!depots.is_empty()).then_some(Skin(depots))
+    }
+
+    /// A file's text, decoded.
+    pub(crate) fn text(&self, name: &str) -> Option<String> {
+        Some(tgi::decode(&self.read(name)?))
     }
 
     pub fn read(&self, name: &str) -> Option<Vec<u8>> {
@@ -808,9 +817,8 @@ impl GameData {
     /// The world rule `ids`, the game's own where it has one in place of
     /// the one every game has.
     pub(crate) fn world_rule(&self, ids: &str) -> Option<defs::WorldRule> {
-        (self.world_rules().iter())
-            .find(|r| (r.ids.as_ref()).is_some_and(|id| id.as_str().eq_ignore_ascii_case(ids)))
-            .cloned()
+        let ids = Some(Id::from(ids));
+        (self.world_rules().iter()).find(|r| r.ids == ids).cloned()
     }
 
     /// Every world rule, those every game has first, each replaced by the
@@ -942,7 +950,7 @@ impl GameData {
     pub fn map_names(&self) -> Vec<&str> {
         let mut names: Vec<&str> = self
             .entries()
-            .filter(|n| n.to_ascii_lowercase().ends_with(".rmp"))
+            .filter(|n| ends_with_ignore_case(n, ".rmp"))
             .collect();
         names.sort_by_key(|n| n.to_ascii_lowercase());
         names
@@ -1134,7 +1142,7 @@ impl GameData {
     /// The renames `translate.tgi` lists, read once.
     pub(crate) fn translations(&self) -> Arc<Vec<defs::Translate>> {
         self.kept("translations", || {
-            let text = self.read("translate.tgi").map(|b| tgi::decode(&b));
+            let text = self.text("translate.tgi");
             translations(text.as_deref().unwrap_or(""))
         })
     }
@@ -1353,10 +1361,9 @@ fn take_list(
             continue;
         }
         for path in matching(&spec, entries) {
-            if path.to_ascii_lowercase().ends_with(".lst") {
+            if ends_with_ignore_case(path, ".lst") {
                 take_list(path, entries, read, open, seen, out);
-            } else if path.to_ascii_lowercase().ends_with(".tgi")
-                && seen.insert(path.to_ascii_lowercase())
+            } else if ends_with_ignore_case(path, ".tgi") && seen.insert(path.to_ascii_lowercase())
             {
                 out.push(path.to_string());
             }
@@ -1407,14 +1414,21 @@ fn wildcard(pattern: &str, name: &str) -> bool {
 /// A map's file name without its `.rmp` extension.
 pub fn map_title(path: &str) -> &str {
     let file = path.rsplit('/').next().unwrap_or(path);
-    let ext = file
-        .len()
-        .checked_sub(4)
-        .filter(|&i| file.is_char_boundary(i));
-    match ext {
-        Some(i) if file[i..].eq_ignore_ascii_case(".rmp") => &file[..i],
-        _ => file,
+    match ends_with_ignore_case(file, ".rmp") {
+        true => &file[..file.len() - 4],
+        false => file,
     }
+}
+
+/// Whether `s` starts with `prefix`, ignoring ASCII case.
+pub(crate) fn starts_with_ignore_case(s: &str, prefix: &str) -> bool {
+    (s.as_bytes().get(..prefix.len())).is_some_and(|b| b.eq_ignore_ascii_case(prefix.as_bytes()))
+}
+
+/// Whether `s` ends with `suffix`, ignoring ASCII case.
+pub(crate) fn ends_with_ignore_case(s: &str, suffix: &str) -> bool {
+    let at = s.len().checked_sub(suffix.len());
+    at.is_some_and(|i| s.as_bytes()[i..].eq_ignore_ascii_case(suffix.as_bytes()))
 }
 
 fn find_case_insensitive(dir: &Path, name: &str) -> Option<PathBuf> {

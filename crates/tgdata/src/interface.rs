@@ -549,10 +549,7 @@ impl GameData {
         let files = scoped(&files);
         let mut out = HashMap::new();
         for scope in &files {
-            for block in scope.root.blocks_of("Cursor") {
-                let Some(c) = scope.deserialize::<defs::Cursor>(block) else {
-                    continue;
-                };
+            for c in scope.read::<defs::Cursor>("Cursor") {
                 let (Some(ids), Some(pattern)) = (c.ids, c.frame_filename) else {
                     continue;
                 };

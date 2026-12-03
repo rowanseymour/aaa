@@ -247,14 +247,11 @@ impl GameData {
         let water = water_colors(&files);
         let mut out = HashMap::new();
         for scope in &files {
-            if !scope.file.to_ascii_lowercase().starts_with("terrain/") {
+            if !crate::starts_with_ignore_case(scope.file, "terrain/") {
                 continue;
             }
             let dir = scope.file.rsplit_once('/').map_or("", |(d, _)| d);
-            for block in scope.root.blocks_of("Terrain") {
-                let Some(terrain) = scope.deserialize::<defs::Terrain>(block) else {
-                    continue;
-                };
+            for terrain in scope.read::<defs::Terrain>("Terrain") {
                 let water = terrain.ids.as_ref().and_then(|id| water.get(id));
                 let kind = terrain_kind(&terrain);
                 let properties: Vec<Id> = (terrain.property.iter())

@@ -425,17 +425,17 @@ impl GameData {
         if open.contains(&lower) {
             return;
         }
-        let Some(text) = self.read(list) else {
+        let Some(text) = self.text(list) else {
             return;
         };
         open.push(lower);
-        for line in tgi::decode(&text).lines() {
+        for line in text.lines() {
             let path = line.split(';').next().unwrap_or("").trim();
             if path.is_empty() {
                 continue;
             }
             let path = crate::beside(list, path);
-            if path.to_ascii_lowercase().ends_with(".lst") {
+            if crate::ends_with_ignore_case(&path, ".lst") {
                 self.take_ui_list(&path, open, out);
             } else {
                 out.push(path);

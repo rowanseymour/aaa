@@ -3,13 +3,15 @@
 
 use std::collections::{HashMap, HashSet};
 
+use smart_default::SmartDefault;
+
 use crate::{
     GameData, Id, Shape, Template, add_renames, beside, combat::conform, defs, not_null,
     terrain::in_subfolder, ui_path,
 };
 
 /// How a template is drawn: its models and where their textures are.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, SmartDefault)]
 pub struct View {
     /// Archive paths of the model variations; each placed object picks one.
     pub models: Vec<String>,
@@ -20,6 +22,7 @@ pub struct View {
     pub texture_renames: HashMap<String, Vec<(String, String)>>,
     /// Size multiplier: the middle of the template's random size range, which
     /// each placed object scales again by its own factor.
+    #[default(1.0)]
     pub scale: f32,
     /// The animations the models can play; units have them.
     pub animations: Vec<Animation>,
@@ -87,21 +90,7 @@ impl View {
         View {
             models,
             texture_dirs,
-            texture_renames: HashMap::new(),
-            scale: 1.0,
-            animations: Vec::new(),
-            looks: Vec::new(),
-            conform: None,
-            footing: Footing::Ground,
-            unpacking: None,
-            packing: None,
-            falling: None,
-            death: None,
-            icon: None,
-            portrait: None,
-            faction_portrait: false,
-            ground_reach: None,
-            ground_size: None,
+            ..View::default()
         }
     }
 
@@ -306,7 +295,7 @@ impl GameData {
         let icon = view
             .icon
             .as_deref()
-            .and_then(|i| match i.to_ascii_lowercase().starts_with("/ui/") {
+            .and_then(|i| match crate::starts_with_ignore_case(i, "/ui/") {
                 true => ui_path(i),
                 false => Some(path(i)),
             })

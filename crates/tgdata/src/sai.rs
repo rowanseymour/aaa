@@ -173,11 +173,8 @@ impl GoalEngine {
     /// The weights for goals of kind `goal`, such as `RECRUIT`: the last
     /// entry naming it, as moods list their own after their templates'.
     pub fn weights(&self, goal: &str) -> Option<&GoalPriority> {
-        (self.goal_priority.iter().rev()).find(|g| {
-            g.goal_ids
-                .as_ref()
-                .is_some_and(|i| i.as_str().eq_ignore_ascii_case(goal))
-        })
+        let goal = Some(Id::from(goal));
+        (self.goal_priority.iter().rev()).find(|g| g.goal_ids == goal)
     }
 }
 
@@ -254,9 +251,8 @@ impl ResourceManagement {
     /// How much a point of `resource`'s income is needed: below 0, up to
     /// the plenty value, and above it, with that value.
     pub fn need(&self, resource: &str, stockpiled: bool) -> ResourceNeed {
-        let named = (self.resource_need.iter()).find(|n| {
-            (n.resource_ids.as_ref()).is_some_and(|r| r.as_str().eq_ignore_ascii_case(resource))
-        });
+        let resource = Some(Id::from(resource));
+        let named = (self.resource_need.iter()).find(|n| n.resource_ids == resource);
         match (named, stockpiled) {
             (Some(n), _) => n.clone(),
             (None, true) => ResourceNeed {
@@ -817,7 +813,7 @@ impl GameData {
         let mut files =
             self.parse_tgis(|n| n.starts_with("sai/") || n.starts_with("templates/template_sai"));
         // The templates first, so that every profile sees them.
-        files.sort_by_key(|(n, _)| !n.to_ascii_lowercase().starts_with("templates/"));
+        files.sort_by_key(|(n, _)| !crate::starts_with_ignore_case(n, "templates/"));
         let files = scoped(&files);
         let sends_air_attacks = self.svar_or(|v| v.use_air_attacks, true);
         let explored_share = self.svar_or(|v| v.reset_white_fog_timer_percent, 0.1);

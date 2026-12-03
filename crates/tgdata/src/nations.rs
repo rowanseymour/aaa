@@ -378,9 +378,7 @@ impl GameData {
                     name: Some(name).filter(|n| glyph.is_none() && !n.trim().is_empty()),
                     glyph,
                     description,
-                    property: (h.property_ids.as_deref())
-                        .and_then(crate::named)
-                        .map(Id::from),
+                    property: crate::not_null(h.property_ids.clone()),
                     extra: h
                         .extra_resources
                         .as_ref()
@@ -398,7 +396,7 @@ impl GameData {
     pub fn random_flag(&self) -> Option<String> {
         let files = self.parse_tgis(|n| n.starts_with("templates/"));
         let nation = (files.iter())
-            .filter(|(n, _)| n.to_ascii_lowercase().starts_with("templates/"))
+            .filter(|(n, _)| crate::starts_with_ignore_case(n, "templates/"))
             .flat_map(|(_, p)| p.root.blocks_of("Template"))
             .find(|t| t.name().is_some_and(|n| n.eq_ignore_ascii_case("Nation")))?;
         nation.value("flag_icon").and_then(ui_path)
@@ -450,8 +448,7 @@ impl GameData {
                     nations: ids(s.nation),
                     factions: ids(s.faction),
                     public: s.public != Some(false),
-                    easiest: (s.difficulty_level.as_ref())
-                        .is_some_and(|d| d.as_str().eq_ignore_ascii_case(EASIEST)),
+                    easiest: s.difficulty_level == Some(Id::from(EASIEST)),
                 })
             })
             .collect();

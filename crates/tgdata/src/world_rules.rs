@@ -208,11 +208,8 @@ impl GameData {
                         "enum" => rule.enum_value.clone(),
                         _ => self.rule_values(&id),
                     };
-                    let chosen = (choices.iter()).find(|c| {
-                        c.ids
-                            .as_ref()
-                            .is_some_and(|i| i.as_str().eq_ignore_ascii_case(value))
-                    });
+                    let value_id = Some(Id::from(value));
+                    let chosen = (choices.iter()).find(|c| c.ids == value_id);
                     (chosen.and_then(|c| localized(&strings, c.name.as_deref())))
                         .unwrap_or_else(|| value.to_string())
                 }
