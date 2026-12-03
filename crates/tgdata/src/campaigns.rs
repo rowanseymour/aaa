@@ -143,13 +143,15 @@ mod tests {
                         \t[list Mission]\n\t{\n\t\tstring map = NULL\n\
                         \t\tstring cinematic = NULL\n\t\tlocalized name\n\
                         \t\tstring mission_type\n\
+                        \t\tlocalized debriefing_failure = \"#lost\"\n\
                         \t\tflag is_final_mission = false\n\t}\n}\n";
         let files = [
             ("t.tgi".to_string(), tgi::parse(template)),
             ("c.tgi".to_string(), tgi::parse(text)),
         ];
-        let strings: Strings = [("allies".to_string(), "Allies".to_string())]
+        let strings: Strings = [("allies", "Allies"), ("lost", "Lost")]
             .into_iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
         let scoped = crate::scoped(&files);
         let read = scoped
@@ -210,5 +212,20 @@ mod tests {
         let campaigns = read(text, &|_| false);
         assert_eq!(campaigns[0].depends_on, None);
         assert!(campaigns[0].missions.is_empty());
+    }
+
+    #[test]
+    fn a_mission_takes_what_it_leaves_out_from_the_templates_list() {
+        let text = "[Campaign template=Campaign]\n{\n\tids = allies\n\tname = \"#allies\"\n\
+                    \t[Mission]\n\t{\n\t\tmap = /Maps/one.rmp\n\t\tname = \"One\"\n\t}\n\
+                    \t[Mission]\n\t{\n\t\tmap = /Maps/two.rmp\n\t\tname = \"Two\"\n\
+                    \t\tdebriefing_failure = \"Beaten\"\n\t}\n}\n";
+        let campaigns = read(text, &|_| false);
+        let failures: Vec<_> = campaigns[0]
+            .missions
+            .iter()
+            .map(|m| m.failure.as_str())
+            .collect();
+        assert_eq!(failures, ["Lost", "Beaten"]);
     }
 }

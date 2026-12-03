@@ -5,13 +5,15 @@
 //! A child's field replaces the inherited field with the same key. A child's
 //! block merges into the inherited block of the same kind, recursively,
 //! except for kinds the schema files declare as lists, whose blocks are
-//! added after the inherited ones. Blocks nested in the result keep their
-//! own `Template=`, to be resolved in turn if needed, except where a child's
-//! block names a different template from the block it merges into: then its
-//! template's fields override the inherited block's, so both are resolved
-//! first. A child's block naming the same template as the block it merges
-//! into, or none, takes only the inherited block's fields: the inherited
-//! block already holds what that template gives, under its own fields.
+//! added after the inherited ones, each merged over the list's own section
+//! as a nested block is over the block it merges into. Blocks nested in the
+//! result keep their own `Template=`, to be resolved in turn if needed,
+//! except where a child's block names a different template from the block
+//! it merges into: then its template's fields override the inherited
+//! block's, so both are resolved first. A child's block naming the same
+//! template as the block it merges into, or none, takes only the inherited
+//! block's fields: the inherited block already holds what that template
+//! gives, under its own fields.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -237,46 +239,7 @@ impl<'a> Templates<'a> {
                 continue;
             }
             match (existing.map(|i| &mut into[i]), item) {
-                (Some(Item::Block(e)), Item::Block(b))
-                    if retemplates(e, b) && !merging.active.contains(&pair(e, b)) =>
-                {
-                    self.check_line(e, b, merging);
-                    merging.active.push(pair(e, b));
-                    let mut merged = match self.parent(e) {
-                        Some(_) => self.resolve_in(e, merging),
-                        None => e.clone(),
-                    };
-                    let child = self.resolve_in(b, merging);
-                    self.merge(&mut merged.items, &child.items, true, merging);
-                    merging.active.pop();
-                    // The inherited block's other attributes stay, under the
-                    // child's.
-                    merged.header.words = b.header.words.clone();
-                    merged.header.attrs = e.header.attrs.clone();
-                    set_attrs(&mut merged.header.attrs, &b.header.attrs);
-                    merged.header.attrs.retain(|(k, _)| !is_template_attr(k));
-                    merged.braced = b.braced;
-                    merged.line = b.line;
-                    merged.resolved_from = template(b).map(str::to_string);
-                    *e = merged;
-                }
-                (Some(Item::Block(e)), Item::Block(b)) => {
-                    // A pair already being merged, whose child's template is
-                    // left to resolve in turn, over what's merged in so far.
-                    let cycle = retemplates(e, b);
-                    e.header.words = b.header.words.clone();
-                    set_attrs(&mut e.header.attrs, &b.header.attrs);
-                    if cycle {
-                        e.resolved_from = None;
-                    } else if e.resolved_from.is_some() {
-                        // Its template is merged in already, so mustn't be
-                        // again.
-                        e.header.attrs.retain(|(k, _)| !is_template_attr(k));
-                    }
-                    e.braced = b.braced;
-                    e.line = b.line;
-                    self.merge(&mut e.items, &b.items, shared, merging);
-                }
+                (Some(Item::Block(e)), Item::Block(b)) => self.merge_block(e, b, shared, merging),
                 (Some(Item::Field(e)), Item::Field(f)) => match taken_over(e, f) {
                     Ok(f) => *e = f,
                     Err(why) => {
@@ -286,9 +249,9 @@ impl<'a> Templates<'a> {
                 },
                 (Some(e), _) => *e = item.clone(),
                 (None, Item::Block(b)) if self.is_list(item) => {
-                    // Compared as taken, which is how a shared one was
+                    let entry = Item::Block(self.entry_of(into, b, shared, merging));
+                    // Compared as filled in, which is how a shared one was
                     // added before.
-                    let entry = Item::Block(self.entry_of(into, b, merging));
                     if !(shared && into.contains(&entry)) {
                         into.push(entry);
                     }
@@ -298,36 +261,61 @@ impl<'a> Templates<'a> {
         }
     }
 
-    /// A list's entry `b`, its fields taken as the kinds of the same fields
-    /// in the list's section among `items`, if they have it
-    /// (`docs/spec/data.toml#list-sections`).
-    fn entry_of(&self, items: &[Item], b: &Block, merging: &mut Merging) -> Block {
+    /// Merges the block `b` over the inherited `e`, as a nested section
+    /// takes the enclosing template's section of the same kind.
+    fn merge_block(&self, e: &mut Block, b: &Block, shared: bool, merging: &mut Merging) {
+        if retemplates(e, b) && !merging.active.contains(&pair(e, b)) {
+            self.check_line(e, b, merging);
+            merging.active.push(pair(e, b));
+            let mut merged = match self.parent(e) {
+                Some(_) => self.resolve_in(e, merging),
+                None => e.clone(),
+            };
+            let child = self.resolve_in(b, merging);
+            self.merge(&mut merged.items, &child.items, true, merging);
+            merging.active.pop();
+            // The inherited block's other attributes stay, under the
+            // child's.
+            merged.header.words = b.header.words.clone();
+            merged.header.attrs = e.header.attrs.clone();
+            set_attrs(&mut merged.header.attrs, &b.header.attrs);
+            merged.header.attrs.retain(|(k, _)| !is_template_attr(k));
+            merged.braced = b.braced;
+            merged.line = b.line;
+            merged.resolved_from = template(b).map(str::to_string);
+            *e = merged;
+            return;
+        }
+        // A pair already being merged, whose child's template is left to
+        // resolve in turn, over what's merged in so far.
+        let cycle = retemplates(e, b);
+        e.header.words = b.header.words.clone();
+        set_attrs(&mut e.header.attrs, &b.header.attrs);
+        if cycle {
+            e.resolved_from = None;
+        } else if e.resolved_from.is_some() {
+            // Its template is merged in already, so mustn't be again.
+            e.header.attrs.retain(|(k, _)| !is_template_attr(k));
+        }
+        e.braced = b.braced;
+        e.line = b.line;
+        self.merge(&mut e.items, &b.items, shared, merging);
+    }
+
+    /// A list's entry `b`, filled in from the list's section among `items`
+    /// as a nested section is from the enclosing template's, if they have
+    /// the section (`docs/spec/data.toml#list-sections`).
+    fn entry_of(&self, items: &[Item], b: &Block, shared: bool, merging: &mut Merging) -> Block {
         let kind = b.kind().unwrap_or("");
         let section = items.iter().find_map(|i| match i {
             Item::Block(s) if s.slot().is_some_and(|k| k.eq_ignore_ascii_case(kind)) => Some(s),
             _ => None,
         });
-        let mut entry = b.clone();
         let Some(section) = section else {
-            return entry;
+            return b.clone();
         };
-        for item in &mut entry.items {
-            let Item::Field(f) = item else {
-                continue;
-            };
-            let Some(declared) = section
-                .fields()
-                .find(|d| d.key.eq_ignore_ascii_case(&f.key))
-            else {
-                continue;
-            };
-            match taken_over(declared, f) {
-                Ok(taken) => *f = taken,
-                Err(why) => {
-                    merging.rejected.get_or_insert(why);
-                }
-            }
-        }
+        let mut entry = section.clone();
+        self.merge_block(&mut entry, b, shared, merging);
         entry
     }
 

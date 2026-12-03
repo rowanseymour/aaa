@@ -672,3 +672,58 @@ fn a_typed_line_its_value_cant_be_rejects_the_file() {
         assert!(!parse(&format!("[A]\n{line}\n")).rejected(), "{line}");
     }
 }
+
+#[test]
+fn list_entries_fill_in_from_their_list_section() {
+    let files = ok("
+[Template Effect]
+{
+    kind = base
+    size = 1
+    color = red
+}
+[Template Smoke Inherit=Effect]
+{
+    kind = smoke
+    size = 4
+}
+[Template Body]
+{
+    [list WhenHealth Template=Effect]
+    {
+        size = 2
+        delay = 5
+    }
+}
+[Unit Template=Body]
+{
+    [WhenHealth]
+    {
+        delay = 7
+    }
+    [WhenHealth Template=Smoke]
+    {
+        color = grey
+    }
+}
+");
+    let templates = Templates::new([&files]);
+    let unit = templates.resolve(first_of(&files, "Unit"));
+    let entries: Vec<_> = unit
+        .blocks_of("WhenHealth")
+        .map(|b| templates.resolve(b))
+        .collect();
+    let read = |b: &Block, k: &str| b.value(k).map(str::to_string);
+    // The section's fields, over its own template's, under the entry's.
+    let [plain, smoke] = &entries[..] else {
+        panic!("{entries:?}");
+    };
+    assert_eq!(read(plain, "size").as_deref(), Some("2"));
+    assert_eq!(read(plain, "delay").as_deref(), Some("7"));
+    assert_eq!(read(plain, "kind").as_deref(), Some("base"));
+    // Naming another template: its own chain first, then the section.
+    assert_eq!(read(smoke, "size").as_deref(), Some("4"));
+    assert_eq!(read(smoke, "kind").as_deref(), Some("smoke"));
+    assert_eq!(read(smoke, "delay").as_deref(), Some("5"));
+    assert_eq!(read(smoke, "color").as_deref(), Some("grey"));
+}
