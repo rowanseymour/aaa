@@ -495,8 +495,8 @@ fn parse_bool(text: &str) -> Option<bool> {
 }
 
 /// Why the game rejects the file for a line naming a type its value can't
-/// be: text, quoted or not, for any type but `string`, and quoted text for
-/// `string`.
+/// be: text, quoted or not, for any type but `string` and `localized`, and
+/// quoted text for `string`.
 fn mistyped(field: &Field) -> Option<String> {
     let ty = field.ty.as_deref()?;
     let typed = ValueKind::of_type(ty)?;
@@ -507,6 +507,7 @@ fn mistyped(field: &Field) -> Option<String> {
     };
     let fits = match typed {
         ValueKind::Text => written != ValueKind::Quoted,
+        ValueKind::Quoted => true,
         _ => !matches!(written, ValueKind::Text | ValueKind::Quoted),
     };
     (!fits).then(|| format!("{ty} {} given {value:?}, which can't be one", field.key))

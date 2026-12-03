@@ -164,12 +164,12 @@ mod tests {
                     \tdependent_campaign_ids = tutorial\n\
                     \tcomplete_texture = allies/Done.png\n\
                     \t[Mission]\n\t{\n\t\tcinematic = /Video/Intro.bik\n\
-                    \t\tname = Intro\n\t\tmission_type = CINEMATIC\n\t}\n\
+                    \t\tname = \"Intro\"\n\t\tmission_type = CINEMATIC\n\t}\n\
                     \t[Mission]\n\t{\n\t\tmap = /Maps/Campaign/one.rmp\n\
-                    \t\tname = One\n\t\tmission_type = PLAYABLE\n\
+                    \t\tname = \"One\"\n\t\tmission_type = PLAYABLE\n\
                     \t\tloading_texture_left = allies/%s/OneLeft.png\n\
                     \t\tloading_texture_right = allies/%s/OneRight.png\n\
-                    \t\tdebriefing_success = Won\n\t\tis_final_mission = true\n\t}\n}\n";
+                    \t\tdebriefing_success = \"Won\"\n\t\tis_final_mission = true\n\t}\n}\n";
         let exists = |p: &str| p.starts_with("Campaign/allies/One");
         let campaigns = read(text, &exists);
         let [allies] = &campaigns[..] else {
@@ -206,7 +206,7 @@ mod tests {
 
     #[test]
     fn a_campaign_with_no_dependency_says_null() {
-        let text = "[Campaign template=Campaign]\n{\n\tids = tutorial\n\tname = Tutorial\n}\n";
+        let text = "[Campaign template=Campaign]\n{\n\tids = tutorial\n\tname = \"Tutorial\"\n}\n";
         let campaigns = read(text, &|_| false);
         assert_eq!(campaigns[0].depends_on, None);
         assert!(campaigns[0].missions.is_empty());

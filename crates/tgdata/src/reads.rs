@@ -103,9 +103,41 @@ static READS: LazyLock<HashMap<&str, Vec<Read>>> = LazyLock::new(|| {
         // The choices of a world rule, in blocks of its own kind.
         ("difficultylevel", vec![read::<defs::WorldRuleChoice>()]),
         // A string table, every line of which is read.
-        ("text", vec![read::<HashMap<String, String>>()]),
+        ("text", vec![read::<HashMap<String, TableLine>>()]),
     ])
 });
+
+/// A string table's line, taken whatever it holds: its key names display
+/// text the field names can't tell, and an unquoted one is a data error
+/// rather than one that refuses the table
+/// (`docs/spec/data.toml#text-blocks`).
+struct TableLine;
+
+impl<'de> serde::Deserialize<'de> for TableLine {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Any;
+        impl<'de> serde::de::Visitor<'de> for Any {
+            type Value = TableLine;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a line")
+            }
+            fn visit_str<E>(self, _: &str) -> Result<TableLine, E> {
+                Ok(TableLine)
+            }
+            fn visit_unit<E>(self) -> Result<TableLine, E> {
+                Ok(TableLine)
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut a: A,
+            ) -> Result<TableLine, A::Error> {
+                while a.next_element::<TableLine>()?.is_some() {}
+                Ok(TableLine)
+            }
+        }
+        d.deserialize_any(Any)
+    }
+}
 
 /// The kinds, lower-case, with fields read one by one rather than as a
 /// type, which coverage can't see.
@@ -200,5 +232,14 @@ mod tests {
         let parsed = tgi::parse("[TeamCommand]\n{\nIDS = team_attack\n}\n");
         let block = parsed.root.blocks().next().unwrap();
         assert!(decode::<defs::ActorCommand>(block, None).is_ok());
+    }
+
+    #[test]
+    fn a_string_tables_lines_are_taken_quoted_or_not() {
+        let parsed =
+            tgi::parse("[Text]\n{\nids = t\nname = \"@t\"\nhello = \"Hello\"\nbye = Bye\n}\n");
+        let block = parsed.root.blocks().next().unwrap();
+        let templates = tgi::Templates::new([&parsed.root]);
+        assert!(refusal(block, &templates).is_none());
     }
 }
