@@ -175,6 +175,35 @@ tags = ["code"]
 text = '''Defining a template whose name is still loaded (one from a templates-only file, or earlier in the same file) is a load error that fails the whole later file: none of its blocks load, and the first template stands.'''
 
 [[topic]]
+title = "Lines and blocks"
+intro = '''How a `.tgi` line divides into headers, braces and fields. The shipped files put each on a line of its own; these rules settle the other layouts a hand-written file can use. Kohan II reads lines the same way.'''
+
+[[topic.rule]]
+id = "line-start-tokens"
+tags = ["code"]
+text = '''Every line is read on its own. A header (`[Name]`), `{` and `}` are recognised where the line starts, or where the previous one of them on the same line ended, after spaces, tabs and comments. So they can follow each other on one line: `[Thing] {` opens the block, `} [Other] {` closes one block and opens the next, and in `[Thing] { health = 200` (with `}` on a later line) `health` is read as `200`. Anything else at that point starts a field.'''
+
+[[topic.rule]]
+id = "value-runs-to-line-end"
+tags = ["code"]
+text = '''A field's value is everything after its `=` to the end of the line, with spaces and tabs trimmed from both ends. Only a comment ends it sooner: `;` (outside quotes) or `/*`. A `}`, a header or another `name = value` later on the line is part of the value. So `{ a = 1 b = 2 }` is one field `a` whose value is `1 b = 2 }`, `health = 200 [Other]` starts no block, and `[Thing] { health = 200 }`, like `health = 200 }` on a later line, gives `health` the value `200 }` and doesn't close the block.'''
+
+[[topic.rule]]
+id = "unclosed-block"
+tags = ["code"]
+text = '''A block whose `}` was taken into a value stays open. A header met while a block is open starts a section inside that block, so every later block in the file nests inside it rather than defining anything of its own, and the end of the file closes whatever is still open without a load error.'''
+
+[[topic.rule]]
+id = "quoted-values"
+tags = ["code"]
+text = '''A value that starts and ends with `"` is quoted text: the quotes are dropped and everything between them kept, braces and brackets included, so `name = "a } b"` reads `a } b`. Inside quotes `;` is kept as text, but `/*` still starts a comment.'''
+
+[[topic.rule]]
+id = "spaced-value-is-text"
+tags = ["code"]
+text = '''An unquoted value with a space or tab inside it is plain text, never a number or true/false, unless it's a list of numbers (`1, 2, 3`). So `200 }` isn't the number 200. On a line that names the field's type (`float health = 200 }`), such a value is a load error for every type but `string`.'''
+
+[[topic]]
 title = "Values"
 
 [[topic.rule]]
@@ -323,6 +352,11 @@ asked = 2026-11-25
 q = '''What does a leading `@` on a quoted value do (the tables' own `name = "@Localization/strings_data_AA.tgi"`)? Is a quoted value without `#` always shown as written?'''
 by = "analysis"
 asked = 2026-11-08
+
+[[open]]
+q = '''What does a field the game expects to be a number hold when its value is text with a space in it, such as `health = 200 }`: 200, 0, or is it a load error?'''
+by = "analysis"
+asked = 2026-12-03
 
 [[open]]
 q = '''Which text is the placeholder for a missing key?'''
