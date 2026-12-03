@@ -205,7 +205,7 @@ title = "The Random Map dialog"
 [[topic.rule]]
 id = "types-list"
 tags = ["code", "data"]
-text = '''Types lists every setup whose `list_in_staging` is true, by `name`, in load order (AA: Alaska, France, Germany, India, North Africa, Philippines, Southern Europe, Ukraine; the metagame's `mg_rmc_*` setups are hidden). It opens on the setup the lobby is set to when that is one of them, else the first. Choosing a type, this first one included, fills the rest of the dialog from that setup's remembered settings ([settings-remembered](#settings-remembered)).'''
+text = '''Types lists every setup whose `list_in_staging` is true, by `name`, in load order (AA: Alaska, France, Germany, India, North Africa, Philippines, Southern Europe, Ukraine; the metagame's `mg_rmc_*` setups are hidden). It opens on the setup the lobby is set to when that is one of them (which can carry over from an earlier run: [multiplayer](multiplayer.toml#lobby-starts-with-last-launch)), else the first. Choosing a type, this first one included, fills the rest of the dialog from that setup's remembered settings ([settings-remembered](#settings-remembered)).'''
 
 [[topic.rule]]
 id = "size-dropdown"

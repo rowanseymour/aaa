@@ -945,6 +945,11 @@ tags = ["code"]
 text = '''It's the same screen as the single-player custom game. What differs is whether the game is multiplayer and whether the player is its host; in single-player the one person is the host, with every host control.'''
 
 [[topic.rule]]
+id = "lobby-starts-with-last-launch"
+tags = ["code", "data"]
+text = '''A lobby the player hosts (a multiplayer game they create, or the single-player custom game) starts on what was played the last time they launched a match from a lobby of their own, kept in the player's preferences apart for single-player and multiplayer: what kind of game it was and, for a random map, its type, size, values and world rules as they stood at launch. It is stored when a match launches, not when the choice is made, so a choice never launched isn't kept, and it reaches the next run only if the game closes normally or the player leaves a networked game (when preferences are written). With nothing stored, a random map type that no longer exists, or a file that's gone or changed, the lobby starts instead on the random map type named by `StagingSinglePlayerDefaultRMCIds` or `StagingMultiPlayerDefaultRMCIds` (AA: `rmc_southerneurope`; the first type if it names none), every value at the middle of its range, at `StagingSinglePlayerDefaultRMCWidth` × `…Height` (or the multiplayer pair; AA: 384 × 384) when the type offers that size, else its first. Back in the lobby after a match, in the same run, it returns to what that match launched with.'''
+
+[[topic.rule]]
 id = "multiplayer-only-lobby-items"
 tags = ["code", "data"]
 text = '''Only in multiplayer: the game's name, "%d/%d Players" (`staging_players_label`), the lock when the game has a password (tooltip "Game is password protected"), and the ping marks on slots. The players label counts people (observers included, computer players not) out of the most players; with observers off, the second number drops to the people present plus the sides still free, if that's fewer.'''
