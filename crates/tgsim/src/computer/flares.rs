@@ -3,6 +3,7 @@
 //! itself as the match goes and nobody else knows of.
 
 use super::picture::Picture;
+use tgdata::CommandId;
 use tgdata::sai::InternalFlares;
 
 use crate::{Piece, State, World, ticks_in};
@@ -43,11 +44,11 @@ pub(super) fn heeded(picture: &Picture, since: u64, priority: f32) -> Vec<Heeded
     let player = picture.player;
     let mut out = Vec::new();
     for flare in &world.flares {
-        let asks = match world.rules.flares.get(&flare.template) {
-            Some(t) if t.command.as_str() == "kill" => Asks::Attack,
-            Some(t) if t.command.as_str() == "guard" => Asks::Defend,
-            Some(t) if t.command.as_str() == "explore" => Asks::Explore,
-            Some(t) if t.command.as_str() == "construct" => Asks::Build,
+        let asks = match world.rules.flares.get(&flare.template).map(|t| &t.command) {
+            Some(CommandId::Kill) => Asks::Attack,
+            Some(CommandId::Guard) => Asks::Defend,
+            Some(CommandId::Explore) => Asks::Explore,
+            Some(CommandId::Construct) => Asks::Build,
             _ => continue,
         };
         let for_it = world.flare_for(flare).contains(&player);

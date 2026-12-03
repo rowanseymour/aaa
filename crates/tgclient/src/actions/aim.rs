@@ -1,6 +1,7 @@
 //! Giving an aimed order where the player clicks.
 
 use bevy::prelude::*;
+use tgdata::CommandId;
 
 use crate::control_groups::ControlGroups;
 use crate::messages::{About, By, Failed, Refused};
@@ -418,7 +419,7 @@ fn takers(
         (one || !has.alone[i]) && super::layout::offered(sim, player, &[r], has, None)[i]
     };
     let on_ground = focus.piece().is_none() && !matches!(focus, crate::Focus::Flare(_));
-    let moves = ORDERS.iter().position(|(o, _)| *o == "move");
+    let moves = ORDERS.iter().position(|(o, _)| *o == CommandId::Move);
     if on_ground && !moves.is_some_and(|m| selected.iter().any(|&r| offered(m, r))) {
         return Vec::new();
     }
@@ -736,7 +737,10 @@ mod tests {
     use super::*;
 
     fn order(ids: &str) -> usize {
-        ORDERS.iter().position(|(o, _)| *o == ids).unwrap()
+        ORDERS
+            .iter()
+            .position(|(o, _)| *o == CommandId::from(ids))
+            .unwrap()
     }
 
     #[test]

@@ -1,15 +1,118 @@
 //! How the interface looks and behaves, such as its commands and cursors.
 
 use std::collections::HashMap;
+use std::fmt;
 use std::sync::Arc;
 
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
 use crate::{GameData, Id, beside, defs, frames, not_null, scoped, strings::localized, ui_path};
+
+/// Declares the command ids the engine acts on by name, each with the id
+/// it is in the data.
+macro_rules! command_ids {
+    ($($variant:ident = $name:literal,)*) => {
+        /// A command's id, as `ActorCommand` and `TeamCommand` blocks and
+        /// flares name it, matched ignoring case as any [`Id`] is.
+        #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+        pub enum CommandId {
+            $($variant,)*
+            /// One nothing acts on by name, such as a mod's own; never one
+            /// of the above.
+            Other(Id),
+        }
+
+        impl CommandId {
+            /// The id as the data has it, e.g. `move`.
+            pub fn as_str(&self) -> &str {
+                match self {
+                    $(Self::$variant => $name,)*
+                    Self::Other(id) => id.as_str(),
+                }
+            }
+        }
+
+        impl From<Id> for CommandId {
+            fn from(id: Id) -> Self {
+                $(if id.as_str().eq_ignore_ascii_case($name) {
+                    return Self::$variant;
+                })*
+                Self::Other(id)
+            }
+        }
+    };
+}
+
+command_ids! {
+    AirAttack = "air_attack",
+    AirRecon = "air_recon",
+    Attach = "attach",
+    Bombard = "bombard",
+    CancelFlare = "cancel_flare",
+    Construct = "construct",
+    ConstructionCancel = "construction_cancel",
+    Detach = "detach",
+    Disband = "disband",
+    EscortOff = "escort_off",
+    EscortOn = "escort_on",
+    Explore = "explore",
+    GroupBehaviorDisable = "group_behavior_disable",
+    GroupBehaviorEnable = "group_behavior_enable",
+    Guard = "guard",
+    HqAttach = "hq_attach",
+    HqDetach = "hq_detach",
+    Kill = "kill",
+    Move = "move",
+    Pack = "pack",
+    Recruit = "recruit",
+    RecruitLocation = "recruit_location",
+    Repair = "repair",
+    Research = "research",
+    Retreat = "retreat",
+    Rout = "rout",
+    Sell = "sell",
+    SetRallyPoint = "set_rally_point",
+    Stop = "stop",
+    TeamAttack = "team_attack",
+    TeamBuild = "team_build",
+    TeamChat = "team_chat",
+    TeamDefend = "team_defend",
+    TeamExplore = "team_explore",
+    TeamGiveActor = "team_give_actor",
+    TeamGiveResources = "team_give_resources",
+    TeamRequestActor = "team_request_actor",
+    TeamRequestResources = "team_request_resources",
+    Unpack = "unpack",
+}
+
+impl From<&str> for CommandId {
+    fn from(id: &str) -> Self {
+        Id::from(id).into()
+    }
+}
+
+impl fmt::Display for CommandId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl Serialize for CommandId {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for CommandId {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Id::deserialize(d).map(Self::from)
+    }
+}
 
 /// An order the player can give, shown as one of the action buttons.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Command {
-    /// E.g. `move`, `kill`, `stop`.
-    pub ids: Id,
+    pub ids: CommandId,
     pub name: String,
     /// What it does, and why it can't be given when it can't.
     pub tooltip: Option<String>,
@@ -62,7 +165,7 @@ fn command(strings: &crate::Strings, c: defs::ActorCommand) -> Option<Command> {
     let ids = c.ids?;
     Some(Command {
         name: localized(strings, c.name.as_deref()).unwrap_or(ids.to_string()),
-        ids,
+        ids: ids.into(),
         tooltip: localized(strings, c.tooltip.as_deref()).filter(|t| !t.is_empty()),
         disabled: localized(strings, c.description_disabled.as_deref()).filter(|t| !t.is_empty()),
         icon: c.icon.as_deref().and_then(ui_path),
@@ -226,8 +329,9 @@ impl GameData {
 
     /// The command, by id, that Alt + right click gives in place of a
     /// plain right click's choice, and whether the two clicks swap.
-    pub fn alt_right_click(&self) -> (Option<Id>, bool) {
+    pub fn alt_right_click(&self) -> (Option<CommandId>, bool) {
         let command = crate::not_null(self.uvar(|v| v.hotkey_alt_right_click_command.clone()));
+        let command = command.map(CommandId::from);
         let swap = self.uvar(|v| v.swap_right_click_with_alt_right_click);
         (command, swap.unwrap_or(false))
     }
@@ -630,6 +734,15 @@ fn labelled(block: &tgi::Block) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn command_ids_are_read_ignoring_case_and_others_kept_as_written() {
+        assert_eq!(CommandId::from("Team_Attack"), CommandId::TeamAttack);
+        assert_eq!(CommandId::from("kill").as_str(), "kill");
+        let other = CommandId::from("Summon");
+        assert_eq!(other, CommandId::Other(Id::from("summon")));
+        assert_eq!(other.as_str(), "Summon");
+    }
 
     #[test]
     fn the_nickname_is_labelled_by_the_lan_panel_s_first_text() {

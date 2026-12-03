@@ -4,7 +4,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
-use tgdata::Id;
+use tgdata::{CommandId, Id};
 
 use crate::control_groups::ControlGroups;
 use crate::intent::{Asked, Intent};
@@ -30,9 +30,9 @@ pub(crate) fn bound(
     (menu, builds, team): (&[Recruit], &[Id], &[TeamCommand]),
     researches: &[tgdata::Research],
 ) -> Vec<String> {
-    let command = |ids: &str| format!("ActorCommand {ids}");
+    let command = |ids: CommandId| format!("ActorCommand {ids}");
     let mut names = match entry {
-        Entry::Order(i) => vec![command(ORDERS[i].0)],
+        Entry::Order(i) => vec![command(ORDERS[i].0.clone())],
         Entry::Cancel if matches!(page, Page::Menu(_)) => vec!["CancelRecruit".into()],
         Entry::Cancel => vec!["ActorCommandCancel".into()],
         Entry::Open(Menu::Deploy) => vec![command(DEPLOY)],
@@ -251,18 +251,13 @@ impl Presser<'_, '_> {
                 let Some(target) = self.page.team() else {
                     return;
                 };
-                let ids = self.looks.team.get(i).map(|t| t.ids.as_str());
-                if ids.is_some_and(|ids| tgsim::TEAM_FLARES.iter().any(|(c, _)| *c == ids)) {
+                let ids = self.looks.team.get(i).map(|t| &t.ids);
+                if ids.is_some_and(|ids| tgsim::TEAM_FLARES.iter().any(|(c, _)| c == ids)) {
                     *self.page = Page::Flaring(i, target);
                     return;
                 }
                 // Chat is all the sim lets be asked; the rest stay up.
-                if self
-                    .looks
-                    .team
-                    .get(i)
-                    .is_some_and(|t| t.ids.as_str() == TEAM_CHAT)
-                {
+                if self.looks.team.get(i).is_some_and(|t| t.ids == TEAM_CHAT) {
                     let filter = match target {
                         Target::All => crate::chat::Filter::Allies,
                         Target::Side(side) => crate::chat::Filter::To(side),
@@ -612,7 +607,7 @@ mod tests {
 
     #[test]
     fn buttons_go_by_the_names_the_hotkeys_bind() {
-        let attach = ORDERS.iter().position(|(i, _)| *i == "hq_attach");
+        let attach = ORDERS.iter().position(|(i, _)| *i == CommandId::HqAttach);
         let attach = Entry::Order(attach.unwrap());
         let names = |entry, page| bound(entry, 4, page, (&[], &[], &[]), &[]);
         assert_eq!(

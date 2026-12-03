@@ -3,6 +3,7 @@
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
+use tgdata::CommandId;
 
 use crate::intent::Intent;
 use crate::ui::{Hint, Marked};
@@ -28,8 +29,8 @@ impl CardOrder {
     /// The look of the command whose name, help and icon it borrows.
     pub(crate) fn look(self, looks: &Looks) -> Option<&Look> {
         let command = match self {
-            CardOrder::Run => "retreat",
-            CardOrder::Rout => "rout",
+            CardOrder::Run => CommandId::Retreat,
+            CardOrder::Rout => CommandId::Rout,
         };
         let i = ORDERS.iter().position(|(id, _)| *id == command)?;
         Some(&looks.orders[i].1)

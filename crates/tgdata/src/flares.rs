@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use crate::{GameData, Id, defs};
+use crate::{CommandId, GameData, Id, defs};
 
 /// What `[FlareComponent]` gives a flare that sets nothing.
 const DURATION: f32 = 180.0;
@@ -15,7 +15,7 @@ const MOST_FLARES: usize = 5;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Flare {
     /// The order it asks allies for, e.g. `kill`.
-    pub command: Id,
+    pub command: CommandId,
     /// Whether it's placed on a thing rather than a place.
     pub on_thing: bool,
     /// Seconds it lasts.
@@ -41,7 +41,7 @@ impl GameData {
 
 fn flare(f: &defs::FlareComponent) -> Option<Flare> {
     Some(Flare {
-        command: f.command.clone()?,
+        command: f.command.clone()?.into(),
         on_thing: f.target_actor.unwrap_or(false),
         duration: f.default_duration.unwrap_or(DURATION),
         offset: f.actor_offset.unwrap_or(OFFSET),
@@ -65,7 +65,7 @@ mod tests {
         assert_eq!(
             found,
             Some(Flare {
-                command: Id::from("kill"),
+                command: CommandId::Kill,
                 on_thing: true,
                 duration: 180.0,
                 offset: [0.0, 0.0, 7.0],

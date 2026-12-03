@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use bevy::prelude::*;
-use tgdata::{GameData, Id};
+use tgdata::{CommandId, GameData, Id};
 use tgmap::Organization;
 
 use crate::ui::glyphs;
@@ -103,7 +103,7 @@ pub(crate) struct Topic {
 /// the team commands shows.
 pub(crate) struct TeamCommand {
     /// E.g. `team_attack`, as the hotkeys name it.
-    pub(crate) ids: Id,
+    pub(crate) ids: CommandId,
     pub(crate) place: Option<Place>,
     pub(crate) look: Look,
 }
@@ -339,7 +339,7 @@ pub fn setup(
         sources.insert(handle.id(), path.to_string());
         Some(handle)
     };
-    let commands_by_id: HashMap<Id, tgdata::Command> = game
+    let commands_by_id: HashMap<CommandId, tgdata::Command> = game
         .commands()
         .into_iter()
         .map(|c| (c.ids.clone(), c))
@@ -347,8 +347,8 @@ pub fn setup(
     let has = GameHas::of(sim.0.rules(), &commands_by_id);
     let (alt, swap_right_clicks) = game.alt_right_click();
     let narrowed = (alt.filter(|id| commands_by_id.contains_key(id)))
-        .map(|id| ORDERS.iter().position(|(o, _)| *o == id.as_str()));
-    let mut look_of = |game: &GameData, ids: &str| match commands_by_id.get(&Id::from(ids)) {
+        .map(|id| ORDERS.iter().position(|(o, _)| *o == id));
+    let mut look_of = |game: &GameData, ids: &CommandId| match commands_by_id.get(ids) {
         Some(c) => command_look(c, c.icon.as_deref().and_then(|p| image(game, p))),
         None => {
             warn!("no {ids} command in the game's data");
@@ -364,19 +364,19 @@ pub fn setup(
         }
     };
     let orders = ORDERS.iter().map(|(ids, _)| look_of(game, ids)).collect();
-    let deploy = look_of(game, DEPLOY);
-    let location = look_of(game, DEPLOY_TO_LOCATION);
-    let research = look_of(game, RESEARCH);
+    let deploy = look_of(game, &DEPLOY);
+    let location = look_of(game, &DEPLOY_TO_LOCATION);
+    let research = look_of(game, &RESEARCH);
     let transports = game.transports();
-    let rally = look_of(game, RALLY);
-    let pack = look_of(game, PACK);
-    let sell = look_of(game, SELL);
-    let air_attack = look_of(game, AIR_ATTACK);
-    let air_recon = look_of(game, AIR_RECON);
-    let escort_on = look_of(game, ESCORT_ON);
-    let escort_off = look_of(game, ESCORT_OFF);
-    let (site, cancel) = look_of(game, CANCEL_LOOK);
-    let cancel_flare = look_of(game, CANCEL_FLARE);
+    let rally = look_of(game, &RALLY);
+    let pack = look_of(game, &PACK);
+    let sell = look_of(game, &SELL);
+    let air_attack = look_of(game, &AIR_ATTACK);
+    let air_recon = look_of(game, &AIR_RECON);
+    let escort_on = look_of(game, &ESCORT_ON);
+    let escort_off = look_of(game, &ESCORT_OFF);
+    let (site, cancel) = look_of(game, &CANCEL_LOOK);
+    let cancel_flare = look_of(game, &CANCEL_FLARE);
     let strings = game.strings();
     let title = crate::ui::said(&strings);
     let cost = title("ui_tooltip_item_title_cost", "Cost");

@@ -42,10 +42,6 @@ pub fn select_group(n: usize) -> String {
 /// instead, in seconds (`UICenterGroupTimeMS`).
 const CENTRE_AGAIN: f64 = 1.0;
 
-/// The commands that turn Group Behavior on and off.
-pub const ENABLE: &str = "group_behavior_enable";
-pub const DISABLE: &str = "group_behavior_disable";
-
 /// One of the player's saved groups.
 #[derive(Clone, Default, PartialEq, Debug)]
 struct Saved {

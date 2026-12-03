@@ -4,10 +4,8 @@
 use std::collections::HashMap;
 
 use bevy::prelude::*;
-use tgdata::Id;
+use tgdata::{CommandId, Id};
 use tgsim::{Lacking, Researchable};
-
-use crate::control_groups;
 
 use super::looks::{Looks, look_of};
 use super::press::{first_hq, sell_command};
@@ -149,23 +147,23 @@ pub(crate) fn offered(
     let bombards = selected.iter().any(|&r| sim.bombards_at_all(r));
     let attacks = selected.iter().any(|&r| !sim.only_bombards(r));
     let mut out = ORDERS.map(|(ids, _)| match ids {
-        control_groups::ENABLE => behavior == Some(false),
-        control_groups::DISABLE => behavior == Some(true),
+        CommandId::GroupBehaviorEnable => behavior == Some(false),
+        CommandId::GroupBehaviorDisable => behavior == Some(true),
         _ if selected.is_empty() => false,
-        "construct" => builds,
-        "repair" => repairs,
-        "unpack" => all_packed && one,
-        "rout" => rout,
-        "explore" => selected.iter().any(|&r| sim.explores(r)),
-        "kill" => !all_packed && attacks,
-        "bombard" => bombards,
-        "hq_attach" => attachable,
-        "hq_detach" => any(&|r| r.hq.is_some()),
-        "move" => selected.iter().any(|&r| sim.moves(r)),
-        "guard" => selected.iter().all(|&r| sim.guards(r)),
-        "retreat" => !all_packed || !lone,
-        "disband" => any(&|r| r.hq.is_none()),
-        "attach" | "detach" => led,
+        CommandId::Construct => builds,
+        CommandId::Repair => repairs,
+        CommandId::Unpack => all_packed && one,
+        CommandId::Rout => rout,
+        CommandId::Explore => selected.iter().any(|&r| sim.explores(r)),
+        CommandId::Kill => !all_packed && attacks,
+        CommandId::Bombard => bombards,
+        CommandId::HqAttach => attachable,
+        CommandId::HqDetach => any(&|r| r.hq.is_some()),
+        CommandId::Move => selected.iter().any(|&r| sim.moves(r)),
+        CommandId::Guard => selected.iter().all(|&r| sim.guards(r)),
+        CommandId::Retreat => !all_packed || !lone,
+        CommandId::Disband => any(&|r| r.hq.is_none()),
+        CommandId::Attach | CommandId::Detach => led,
         _ => true,
     });
     for (offered, &alone) in out.iter_mut().zip(&has.alone) {
@@ -213,15 +211,18 @@ pub(crate) struct GameHas {
 }
 
 impl GameHas {
-    pub(crate) fn of(rules: &tgsim::Rules, commands: &HashMap<Id, tgdata::Command>) -> GameHas {
-        let alone = |ids: &str| commands.get(&Id::from(ids)).is_some_and(|c| c.alone);
+    pub(crate) fn of(
+        rules: &tgsim::Rules,
+        commands: &HashMap<CommandId, tgdata::Command>,
+    ) -> GameHas {
+        let alone = |ids: &CommandId| commands.get(ids).is_some_and(|c| c.alone);
         GameHas {
             heroes: !rules.heroes.is_empty(),
-            alone: ORDERS.map(|(ids, _)| alone(ids)),
+            alone: ORDERS.map(|(ids, _)| alone(&ids)),
             air_alone: [
-                alone(AIR_ATTACK),
-                alone(AIR_RECON),
-                alone(ESCORT_ON) || alone(ESCORT_OFF),
+                alone(&AIR_ATTACK),
+                alone(&AIR_RECON),
+                alone(&ESCORT_ON) || alone(&ESCORT_OFF),
             ],
         }
     }
@@ -266,10 +267,10 @@ pub fn allies(sim: &tgsim::World, player: Option<u32>) -> Vec<u32> {
 /// Whether the team command `ids` is offered for `target`, given the
 /// sides people play: those for one ally only for one, and Chat for one
 /// only where a person plays it.
-pub(crate) fn asks(ids: &str, target: Target, people: &[u32]) -> bool {
+pub(crate) fn asks(ids: &CommandId, target: Target, people: &[u32]) -> bool {
     match target {
-        Target::All => !ONE_ALLY.contains(&ids),
-        Target::Side(side) => ids != TEAM_CHAT || people.contains(&side),
+        Target::All => !ONE_ALLY.contains(ids),
+        Target::Side(side) => *ids != TEAM_CHAT || people.contains(&side),
     }
 }
 
@@ -546,8 +547,7 @@ pub(crate) fn ready(
         // Chat opens the chat bar and the flares are placed; the sim has
         // nothing for the rest to do.
         Entry::Team(i) => looks.team.get(i).is_some_and(|t| {
-            let ids = t.ids.as_str();
-            ids == TEAM_CHAT || tgsim::TEAM_FLARES.iter().any(|(c, _)| *c == ids)
+            t.ids == TEAM_CHAT || tgsim::TEAM_FLARES.iter().any(|(c, _)| *c == t.ids)
         }),
     }
 }
@@ -604,7 +604,7 @@ pub(crate) fn contents(
     let allies = allies(sim, local);
     let team_places: Vec<Option<Place>> = (looks.team.iter())
         .map(|t| match page.team() {
-            Some(target) => t.place.filter(|_| asks(t.ids.as_str(), target, people)),
+            Some(target) => t.place.filter(|_| asks(&t.ids, target, people)),
             None => None,
         })
         .collect();
@@ -736,12 +736,15 @@ mod tests {
 
     /// Which of [`ORDERS`] the selection has, by command id.
     fn having(ids: &[&str]) -> [bool; ORDERS.len()] {
-        ORDERS.map(|(id, _)| ids.contains(&id))
+        ORDERS.map(|(id, _)| ids.contains(&id.as_str()))
     }
 
     /// Where [`ORDERS`]' `id` is.
     fn order(id: &str) -> Option<Entry> {
-        ORDERS.iter().position(|(i, _)| *i == id).map(Entry::Order)
+        ORDERS
+            .iter()
+            .position(|(i, _)| i.as_str() == id)
+            .map(Entry::Order)
     }
 
     /// A match with a building, 0, researching if `researching`, where the
@@ -809,10 +812,10 @@ mod tests {
     #[test]
     fn hero_orders_are_offered_only_where_the_game_has_them() {
         let mut w = crate::orders::testing::fresh();
-        let ids = |offered: [bool; ORDERS.len()]| -> Vec<&str> {
+        let ids = |offered: [bool; ORDERS.len()]| -> Vec<String> {
             (ORDERS.iter().zip(offered))
                 .filter(|&(_, o)| o)
-                .map(|((ids, _), _)| *ids)
+                .map(|((ids, _), _)| ids.to_string())
                 .filter(|ids| ids.contains("attach") || ids.contains("detach"))
                 .collect()
         };
@@ -838,7 +841,7 @@ mod tests {
     fn hq_attach_shows_while_an_hq_takes_the_kind_and_greys_with_no_free_place() {
         let i = ORDERS
             .iter()
-            .position(|(id, _)| *id == "hq_attach")
+            .position(|(id, _)| *id == CommandId::HqAttach)
             .unwrap();
         let w = crate::orders::testing::with_hq(0);
         assert!(offered(&w, Some(1), &[0], GameHas::default(), None)[i]);
@@ -856,7 +859,12 @@ mod tests {
     fn what_the_data_offers_only_alone_shows_only_with_one_selected() {
         let w = crate::orders::testing::fresh();
         let mut has = GameHas::default();
-        let i = |id: &str| ORDERS.iter().position(|(ids, _)| *ids == id).unwrap();
+        let i = |id: &str| {
+            ORDERS
+                .iter()
+                .position(|(ids, _)| ids.as_str() == id)
+                .unwrap()
+        };
         assert!(offered(&w, None, &[0, 1], has, None)[i("disband")]);
         has.alone[i("disband")] = true;
         assert!(!offered(&w, None, &[0, 1], has, None)[i("disband")]);
@@ -870,7 +878,7 @@ mod tests {
         let mut w = crate::orders::testing::fresh();
         w.organizations[1].owner = 1;
         let has = |w: &tgsim::World, selected: &[usize], id: &str| {
-            let i = ORDERS.iter().position(|(o, _)| *o == id).unwrap();
+            let i = ORDERS.iter().position(|(o, _)| o.as_str() == id).unwrap();
             offered(w, Some(1), selected, GameHas::default(), None)[i]
         };
         assert!(has(&w, &[0, 1], "guard") && has(&w, &[0, 1], "move"));
@@ -892,7 +900,10 @@ mod tests {
     #[test]
     fn rout_is_offered_only_in_a_fight() {
         let mut w = crate::orders::testing::fresh();
-        let i = ORDERS.iter().position(|(id, _)| *id == "rout").unwrap();
+        let i = ORDERS
+            .iter()
+            .position(|(id, _)| *id == CommandId::Rout)
+            .unwrap();
         let routs = |w: &tgsim::World, player, selected: &[usize]| {
             offered(w, Some(player), selected, GameHas::default(), None)[i]
         };
@@ -911,21 +922,21 @@ mod tests {
     #[test]
     fn what_unpacks_has_no_orders_but_the_others_selected_keep_theirs() {
         let mut w = hq(&[], false);
-        let ids = |w: &tgsim::World, selected: &[usize]| -> Vec<&str> {
+        let ids = |w: &tgsim::World, selected: &[usize]| -> Vec<String> {
             let offered = offered(w, Some(1), selected, GameHas::default(), None);
             (ORDERS.iter().zip(offered))
                 .filter(|&(_, o)| o)
-                .map(|((ids, _), _)| *ids)
+                .map(|((ids, _), _)| ids.to_string())
                 .collect()
         };
-        assert!(ids(&w, &[0]).contains(&"disband"));
+        assert!(ids(&w, &[0]).iter().any(|i| i == "disband"));
         w.organizations[0].unpacked_into = Some(0);
         w.buildings[0].unpacking = Some((0, 10));
         assert!(ids(&w, &[0]).is_empty());
         // Player 2's organization stands in for another of the selection.
         w.organizations[1].owner = 1;
         let others = ids(&w, &[0, 1]);
-        assert!(others.contains(&"move"));
+        assert!(others.iter().any(|i| i == "move"));
     }
 
     #[test]
@@ -986,7 +997,7 @@ mod tests {
     #[test]
     fn the_build_menu_lists_what_can_be_built_and_sites_offer_only_cancel() {
         // Not with Group Behavior's, which would take Construct's slot.
-        let all = ORDERS.map(|(id, _)| !id.starts_with("group_behavior"));
+        let all = ORDERS.map(|(id, _)| !id.as_str().starts_with("group_behavior"));
         let menu = layout(
             Page::Menu(Menu::Build),
             &GAME,
@@ -1031,7 +1042,10 @@ mod tests {
         assert_eq!(grid.iter().flatten().count(), 5);
         // Not over an order, nor while one's aimed.
         let mut slots = GAME;
-        let moving = ORDERS.iter().position(|(id, _)| *id == "move").unwrap();
+        let moving = ORDERS
+            .iter()
+            .position(|(id, _)| *id == CommandId::Move)
+            .unwrap();
         slots[moving] = at(COMMAND_ALL);
         let grid = layout(Page::Orders, &slots, &truck, None, None, true, 0, None);
         assert_eq!(grid[COMMAND_ALL], order("move"));
@@ -1110,7 +1124,7 @@ mod tests {
     fn what_can_be_asked_depends_on_whom_it_s_for() {
         let shown = |target| {
             (TEAM_IDS.iter())
-                .filter(|ids| asks(ids, target, &[7]))
+                .filter(|&&ids| asks(&ids.into(), target, &[7]))
                 .count()
         };
         // All allies: no giving or asking; one ally a computer plays: no
@@ -1118,9 +1132,9 @@ mod tests {
         assert_eq!(shown(Target::All), 6);
         assert_eq!(shown(Target::Side(3)), 9);
         assert_eq!(shown(Target::Side(7)), 10);
-        assert!(!asks("team_give_resources", Target::All, &[]));
-        assert!(asks("team_chat", Target::All, &[]));
-        assert!(!asks("team_chat", Target::Side(3), &[7]));
+        assert!(!asks(&CommandId::TeamGiveResources, Target::All, &[]));
+        assert!(asks(&CommandId::TeamChat, Target::All, &[]));
+        assert!(!asks(&CommandId::TeamChat, Target::Side(3), &[7]));
     }
 
     #[test]
@@ -1648,8 +1662,8 @@ mod tests {
     #[test]
     fn a_carrier_has_its_air_buttons_among_its_orders_in_the_game_s_order() {
         // `airfields#carrier-is-airfield`, `commands#command-order`
-        assert_eq!(ORDERS[AIR_AFTER - 1].0, "unpack");
-        assert_eq!(ORDERS[AIR_AFTER].0, "attach");
+        assert_eq!(ORDERS[AIR_AFTER - 1].0, CommandId::Unpack);
+        assert_eq!(ORDERS[AIR_AFTER].0, CommandId::Attach);
         let ship = having(&[
             "kill", "bombard", "guard", "move", "stop", "retreat", "disband",
         ]);

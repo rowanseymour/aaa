@@ -283,15 +283,48 @@ impl crate::hash::Digest for Triggers {
     }
 }
 
-/// How two numbers are compared, by the game's numbering.
-fn compare(how: u32, a: f32, b: f32) -> bool {
-    match how {
-        0 => a < b,
-        1 => a <= b,
-        3 => a >= b,
-        4 => a > b,
-        5 => a != b,
-        _ => a == b,
+/// How a condition compares two numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Comparison {
+    Less,
+    AtMost,
+    Equal,
+    AtLeast,
+    More,
+    NotEqual,
+}
+
+impl Comparison {
+    /// The comparison a parameter gives, equal where it gives none.
+    fn of(p: Option<&Parameter>) -> Self {
+        match p.map(|p| (p.source.as_str(), &p.value)) {
+            Some(("mi_compare", Value::Int(how))) => Self::numbered(*how),
+            _ => Self::Equal,
+        }
+    }
+
+    /// The comparison the game numbers `how`, equal for a number it
+    /// gives none.
+    fn numbered(how: u32) -> Self {
+        match how {
+            0 => Self::Less,
+            1 => Self::AtMost,
+            3 => Self::AtLeast,
+            4 => Self::More,
+            5 => Self::NotEqual,
+            _ => Self::Equal,
+        }
+    }
+
+    fn holds(self, a: f32, b: f32) -> bool {
+        match self {
+            Self::Less => a < b,
+            Self::AtMost => a <= b,
+            Self::Equal => a == b,
+            Self::AtLeast => a >= b,
+            Self::More => a > b,
+            Self::NotEqual => a != b,
+        }
     }
 }
 
@@ -563,10 +596,10 @@ impl World {
                     .saturating_sub(self.triggers.switches[t].activated);
                 let since = since as f32 / SECOND as f32;
                 self.number(p.get(1))
-                    .is_some_and(|v| compare(comparison(p.first()), since, v))
+                    .is_some_and(|v| Comparison::of(p.first()).holds(since, v))
             }
             Condition::ValueCompareValue => match (self.number(p.first()), self.number(p.get(2))) {
-                (Some(a), Some(b)) => compare(comparison(p.get(1)), a, b),
+                (Some(a), Some(b)) => Comparison::of(p.get(1)).holds(a, b),
                 _ => false,
             },
             Condition::KingdomHasTechnology => match (kingdom(self, 0), technology(p.get(1))) {
@@ -576,7 +609,7 @@ impl World {
             Condition::KingdomHasCompareValuePrimaryResource => {
                 match (kingdom(self, 0), self.number(p.get(2))) {
                     (Some(k), Some(v)) => {
-                        compare(comparison(p.get(1)), self.stockpile(k).round(), v)
+                        Comparison::of(p.get(1)).holds(self.stockpile(k).round(), v)
                     }
                     _ => false,
                 }
@@ -601,7 +634,7 @@ impl World {
                     false => self.morale_share(t),
                 };
                 match (share, self.number(p.get(2))) {
-                    (Some(share), Some(v)) => compare(comparison(p.get(1)), share * 100.0, v),
+                    (Some(share), Some(v)) => Comparison::of(p.get(1)).holds(share * 100.0, v),
                     _ => false,
                 }
             }
@@ -635,7 +668,7 @@ impl World {
             },
             Condition::DifficultyCompareDifficulty => {
                 match (self.difficulty(p.first()), self.difficulty(p.get(2))) {
-                    (Some(a), Some(b)) => compare(comparison(p.get(1)), a as f32, b as f32),
+                    (Some(a), Some(b)) => Comparison::of(p.get(1)).holds(a as f32, b as f32),
                     _ => false,
                 }
             }
@@ -731,53 +764,54 @@ impl World {
 
     /// Whether `t` is itself in the state the game numbers `state`.
     fn in_trigger_state(&self, t: Thing, state: u32) -> bool {
-        let Some(&named) = STATES.get(state as usize) else {
+        use TriggerState as S;
+        let Some(state) = TriggerState::numbered(state) else {
             return false;
         };
-        match (t, named) {
-            (_, "dead") => self.dying(t),
-            (Thing::Organization(r), _) if named.starts_with("mind_") => {
+        match (t, state) {
+            (_, S::Dead) => self.dying(t),
+            (Thing::Organization(r), _) if state.name().starts_with("mind_") => {
                 // Exhausted holds alongside the one thing it's doing.
                 let exhausted = matches!(self.organizations[r].mind, crate::Mind::Exhausted);
-                let holds = match named {
-                    "mind_exhausted" => exhausted,
-                    _ => self.carrying_out(r) == named,
+                let holds = match state {
+                    S::MindExhausted => exhausted,
+                    _ => self.carrying_out(r) == state.name(),
                 };
                 !self.destroyed(r) && holds
             }
-            (Thing::Organization(r), "out_of_supply") => !self.organizations[r].in_supply,
-            (Thing::Organization(r), "hq_attached") => self.organizations[r].hq.is_some(),
-            (Thing::Organization(r), "organization_entrenched") => {
+            (Thing::Organization(r), S::OutOfSupply) => !self.organizations[r].in_supply,
+            (Thing::Organization(r), S::HqAttached) => self.organizations[r].hq.is_some(),
+            (Thing::Organization(r), S::OrganizationEntrenched) => {
                 self.organizations[r].entrenched.is_some()
             }
-            (Thing::Organization(r), "unpacked") => self.organizations[r].unpacked_into.is_some(),
-            (Thing::Organization(r), "targeted") => self.organizations[r].targeted,
-            (Thing::Organization(r), "missing_primary") => {
+            (Thing::Organization(r), S::Unpacked) => self.organizations[r].unpacked_into.is_some(),
+            (Thing::Organization(r), S::Targeted) => self.organizations[r].targeted,
+            (Thing::Organization(r), S::MissingPrimary) => {
                 let organization = &self.organizations[r];
                 let primary = organization.primary.and_then(|p| organization.units.get(p));
                 primary.is_some_and(|&u| !self.units[u].alive())
             }
-            (Thing::Unit(u), "under_siege") => self.units[u].besieged.is_some(),
-            (Thing::Unit(u), "falling") => self.units[u].descent.is_some(),
-            (Thing::Building(b), "under_siege") => self.buildings[b].besieged.is_some(),
-            (Thing::Building(b), "disabled") => self.buildings[b].state == State::Disabled,
-            (Thing::Building(b), "structure_packing") => self.buildings[b].packing.is_some(),
-            (Thing::Building(b), "structure_unpacking") => self.buildings[b].unpacking.is_some(),
-            (Thing::Building(b), "structure_researching" | "structure_recruiting") => {
+            (Thing::Unit(u), S::UnderSiege) => self.units[u].besieged.is_some(),
+            (Thing::Unit(u), S::Falling) => self.units[u].descent.is_some(),
+            (Thing::Building(b), S::UnderSiege) => self.buildings[b].besieged.is_some(),
+            (Thing::Building(b), S::Disabled) => self.buildings[b].state == State::Disabled,
+            (Thing::Building(b), S::StructurePacking) => self.buildings[b].packing.is_some(),
+            (Thing::Building(b), S::StructureUnpacking) => self.buildings[b].unpacking.is_some(),
+            (Thing::Building(b), S::StructureResearching | S::StructureRecruiting) => {
                 let working = self.buildings[b].queue.front().map(|c| &c.work);
                 match working {
-                    Some(crate::Work::Research(_)) => named == "structure_researching",
-                    Some(crate::Work::Raise(_)) => named == "structure_recruiting",
+                    Some(crate::Work::Research(_)) => state == S::StructureResearching,
+                    Some(crate::Work::Raise(_)) => state == S::StructureRecruiting,
                     None => false,
                 }
             }
-            (Thing::Building(b), "construction") => self.buildings[b].constructing,
-            (Thing::Building(b), "structure_normal") => {
+            (Thing::Building(b), S::Construction) => self.buildings[b].constructing,
+            (Thing::Building(b), S::StructureNormal) => {
                 let building = &self.buildings[b];
                 building.standing() && !building.constructing
             }
             _ => {
-                log::debug!("trigger state {named} isn't told of {t:?}");
+                log::debug!("trigger state {} isn't told of {t:?}", state.name());
                 false
             }
         }
@@ -1515,51 +1549,78 @@ enum Role {
     Condition,
 }
 
-/// The states a trigger can test, by the game's numbering.
-const STATES: &[&str] = &[
-    "mind_attacking",
-    "mind_bombard",
-    "mind_building",
-    "mind_chasing",
-    "mind_engaged",
-    "mind_exhausted",
-    "mind_guarding",
-    "mind_joining",
-    "mind_moving",
-    "mind_reattaching",
-    "mind_regrouping",
-    "mind_repairing",
-    "mind_resting",
-    "mind_retreating",
-    "mind_routing",
-    "mind_reforming",
-    "mind_exploring",
-    "mind_rampaging",
-    "mind_razing",
-    "out_of_supply",
-    "under_siege",
-    "construction",
-    "organization_entrenched",
-    "dead",
-    "falling",
-    "structure_packing",
-    "structure_unpacking",
-    "structure_normal",
-    "structure_researching",
-    "structure_upgrading",
-    "structure_razing",
-    "structure_recruiting",
-    "active_construction",
-    "summoning",
-    "unpacked",
-    "mind_packing",
-    "mind_unpacking",
-    "missing_primary",
-    "unloading",
-    "disabled",
-    "targeted",
-    "hq_attached",
-];
+/// Declares the states a trigger can test, in the game's numbering, with
+/// the id each has in the data.
+macro_rules! states {
+    ($($variant:ident = $name:literal,)*) => {
+        /// A state a trigger can test a thing is in.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        enum TriggerState {
+            $($variant),*
+        }
+
+        impl TriggerState {
+            const ALL: &[TriggerState] = &[$(Self::$variant),*];
+
+            /// The state the game numbers `n`, if it numbers one so.
+            fn numbered(n: u32) -> Option<Self> {
+                Self::ALL.get(n as usize).copied()
+            }
+
+            /// Its id, e.g. `mind_resting`.
+            fn name(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $name),*
+                }
+            }
+        }
+    };
+}
+
+states! {
+    MindAttacking = "mind_attacking",
+    MindBombard = "mind_bombard",
+    MindBuilding = "mind_building",
+    MindChasing = "mind_chasing",
+    MindEngaged = "mind_engaged",
+    MindExhausted = "mind_exhausted",
+    MindGuarding = "mind_guarding",
+    MindJoining = "mind_joining",
+    MindMoving = "mind_moving",
+    MindReattaching = "mind_reattaching",
+    MindRegrouping = "mind_regrouping",
+    MindRepairing = "mind_repairing",
+    MindResting = "mind_resting",
+    MindRetreating = "mind_retreating",
+    MindRouting = "mind_routing",
+    MindReforming = "mind_reforming",
+    MindExploring = "mind_exploring",
+    MindRampaging = "mind_rampaging",
+    MindRazing = "mind_razing",
+    OutOfSupply = "out_of_supply",
+    UnderSiege = "under_siege",
+    Construction = "construction",
+    OrganizationEntrenched = "organization_entrenched",
+    Dead = "dead",
+    Falling = "falling",
+    StructurePacking = "structure_packing",
+    StructureUnpacking = "structure_unpacking",
+    StructureNormal = "structure_normal",
+    StructureResearching = "structure_researching",
+    StructureUpgrading = "structure_upgrading",
+    StructureRazing = "structure_razing",
+    StructureRecruiting = "structure_recruiting",
+    ActiveConstruction = "active_construction",
+    Summoning = "summoning",
+    Unpacked = "unpacked",
+    MindPacking = "mind_packing",
+    MindUnpacking = "mind_unpacking",
+    MissingPrimary = "missing_primary",
+    Unloading = "unloading",
+    Disabled = "disabled",
+    Targeted = "targeted",
+    HqAttached = "hq_attached",
+}
 
 /// The template a parameter names, or none for any.
 fn template(p: Option<&Parameter>) -> Option<Option<Id>> {
@@ -1567,14 +1628,6 @@ fn template(p: Option<&Parameter>) -> Option<Option<Id>> {
         ("mi_actor_data_named", Value::String(n)) => Some(Some(Id::from(n.as_str()))),
         ("mi_actor_data_any", _) => Some(None),
         _ => None,
-    }
-}
-
-/// The comparison a parameter gives, "equal" where it gives none.
-fn comparison(p: Option<&Parameter>) -> u32 {
-    match p.map(|p| (p.source.as_str(), &p.value)) {
-        Some(("mi_compare", Value::Int(how))) => *how,
-        _ => 2,
     }
 }
 
@@ -1938,7 +1991,11 @@ mod tests {
             (9, 2.0, 2.0, true),
         ];
         for (how, a, b, want) in cases {
-            assert_eq!(super::compare(how, a, b), want, "{how} {a} {b}");
+            assert_eq!(
+                super::Comparison::numbered(how).holds(a, b),
+                want,
+                "{how} {a} {b}"
+            );
         }
     }
 
@@ -2783,7 +2840,9 @@ mod tests {
         let counts = ["dead", "free", "attached", "missing"].map(|n| count(&w, n));
         assert_eq!(counts, [1.0, 1.0, 0.0, 0.0]);
         // What it's doing is one state, by the game's numbering.
-        let doing = super::STATES.iter().position(|&s| s == w.activity(0));
+        let doing = super::TriggerState::ALL
+            .iter()
+            .position(|s| s.name() == w.activity(0));
         let regiment = crate::targets::Thing::Organization(0);
         assert!(w.in_trigger_state(regiment, doing.unwrap() as u32));
         assert!(!w.in_trigger_state(regiment, 17));
@@ -2795,7 +2854,12 @@ mod tests {
 
     #[test]
     fn buildings_and_units_have_their_own_states() {
-        let number = |name: &str| super::STATES.iter().position(|&s| s == name).unwrap() as u32;
+        let number = |name: &str| {
+            super::TriggerState::ALL
+                .iter()
+                .position(|s| s.name() == name)
+                .unwrap() as u32
+        };
         let mut w = crate::testing::headquarters();
         let hq = Thing::Building(0);
         assert!(w.in_trigger_state(hq, number("structure_normal")));
