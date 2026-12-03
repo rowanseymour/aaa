@@ -117,7 +117,7 @@ text = '''A thing with category `RANDOM_OBJECT` or `RANDOM_ACTOR` (e.g. `random_
 [[topic.rule]]
 id = "random-thing-list"
 tags = ["code", "data"]
-text = '''A random thing's list is made of the definitions that name it in a `[RandomActor]` block (`random_actor_ids`, with a `weight`): `bandit_settlementcamp` and three other camps each name `random_settlement_camps`. The draw is weighted by `weight` and uses the match's random seed, so every machine draws the same.'''
+text = '''A random thing's list is made of the definitions that name it in a `[RandomActor]` block (`random_actor_ids`, with a `weight`): `bandit_settlementcamp` and three other camps each name `random_settlement_camps`; AA's `germany_village01` and the other German centres each name `random_village_germany`. A definition with weight 0 or less is left out. The pick is one draw from the match's shared random numbers ([random maps](random-maps.toml#match-random-numbers)), made exactly as a random map's [weighted pick](random-maps.toml#object-pick) is: the total is the running single-precision sum of the weights in the order the definitions were loaded, and the walk runs from the last-loaded definition to the first. A walk that runs past the end [fails the same way](random-maps.toml#pick-past-the-end). A list of one still takes its draw.'''
 
 [[topic.rule]]
 id = "random-replacement-keeps"
@@ -127,7 +127,16 @@ text = '''The replacement keeps the same things a placeholder's does (owner, pos
 [[topic.rule]]
 id = "random-draw-order"
 tags = ["code"]
-text = '''All the picks come first: the map's things are gone through in their order, one draw for each random thing (whatever its owner, and also when its list has a single entry). Only then are the replacements created, placeholders' and random things' alike, in that same order, each drawing whatever creating it draws (a village or city centre: its scale, name and town, see [buildings](buildings.toml#towns-from-layouts)).'''
+text = '''
+The picks are made one after another while the map's things are gone through in order of their thing ids (the index part, the low 16 bits, lowest first), every thing counted on its own, regiment members included: one draw for each random thing, whatever its owner. Placeholders draw nothing here. Ids are handed out in increasing order as things are created and not reused within a match (until they pass 65535 and start again from 1), so on a random map this is the order generation created the things in; on a stored map it is the order of the ids stored with it.
+
+Only once every pick is made are the replacements created, placeholders' and random things' alike: first, in that same order, every replacement that isn't an actor (a scenery or other object), then every one that is (buildings, village centres, units). Each draws whatever creating it draws (a village or city centre: its scale, name and town, see [buildings](buildings.toml#towns-from-layouts)).
+'''
+
+[[topic.rule]]
+id = "random-numbers-carry-on"
+tags = ["code"]
+text = '''These draws carry on from wherever the match's random numbers stand: they are seeded when the world is created from the launch seed ([multiplayer](multiplayer.toml)), and not again once the world that is played exists (a random map whose generation fails rebuilds its world from a fresh seed: see [random maps](random-maps.toml)). So on a random map the first pick takes the next number after the last one generation drew; nothing is drawn between generation's end and match start. The steps of match start before the replacements (each side's money and starting properties) draw nothing.'''
 
 [[topic.rule]]
 id = "replacement-refused"
