@@ -4,7 +4,7 @@
 use tgmap::Tile;
 use tgmap::pathing::CELL_SIZE;
 
-use crate::supply::{BEAT, on_beat};
+use crate::{BEAT, on_beat};
 use crate::{Command, Refused, World, distance, within};
 use crate::{Piece, Shelled};
 
@@ -410,7 +410,7 @@ impl World {
         let gone = (g.orders.iter())
             .filter(|o| matches!(o, Command::MoveOnto { .. } | Command::GuardPiece { .. }))
             .filter_map(order_piece)
-            .any(|p| self.piece_gone(p));
+            .any(|p| self.left(p));
         if gone {
             self.finish_order(id, None);
             return;
@@ -473,14 +473,6 @@ impl World {
         taken
     }
 
-    /// Whether `piece` is no longer on the map.
-    fn piece_gone(&self, piece: Piece) -> bool {
-        match piece {
-            Piece::Organization(e) => self.destroyed(e),
-            Piece::Building(b) => self.buildings[b].gone(),
-        }
-    }
-
     /// Ends the group `id`'s order: puts it at `point` (its centre with
     /// none) and, unless the order was to stop or more are queued, sends
     /// each regiment to its place round there.
@@ -524,7 +516,7 @@ impl World {
     fn order_done(&self, id: u32) -> Option<Option<[f32; 2]>> {
         let g = self.group(id);
         let piece = g.orders.iter().find_map(order_piece);
-        if piece.is_some_and(|p| self.piece_gone(p)) {
+        if piece.is_some_and(|p| self.left(p)) {
             return Some(None);
         }
         let done = g.organizations.iter().all(|&r| {
@@ -726,7 +718,7 @@ impl World {
             }
             let gone = (self.group(id).orders.iter())
                 .find_map(order_piece)
-                .is_some_and(|p| self.piece_gone(p));
+                .is_some_and(|p| self.left(p));
             let sent = match gone {
                 true => Vec::new(),
                 false => self.reaim(id),

@@ -404,8 +404,7 @@ impl World {
     /// would never reach. Other places off the map are refused, if at all,
     /// for their own reasons.
     fn aimed_on_map(&self, command: &Command) -> Result<(), Refused> {
-        let size = self.pathing.size();
-        let on_map = |at: &[f32; 2]| at.iter().all(|c| (0.0..=size).contains(c));
+        let on_map = |&at: &[f32; 2]| self.on_map(at);
         let finite = |v: &[f32; 2]| v.iter().all(|c| c.is_finite());
         let fine = match command {
             Command::Move { to, facing, .. }
@@ -507,10 +506,9 @@ impl World {
                     .any(|w| self.reaches(user, &w.targets, regiment))
             });
         }
-        let targets: Vec<Target> = match (enemy, unit) {
-            (_, Some(u)) => vec![Target::Unit(u)],
-            (Piece::Organization(e), None) => self.survivors(e).map(Target::Unit).collect(),
-            (Piece::Building(b), None) => vec![Target::Building(b)],
+        let targets: Vec<Target> = match unit {
+            Some(u) => vec![Target::Unit(u)],
+            None => self.targets_of(enemy).collect(),
         };
         self.survivors(r).any(|u| {
             let s = Target::Unit(u);

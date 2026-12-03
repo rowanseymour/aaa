@@ -5,8 +5,8 @@ use std::f32::consts::TAU;
 
 use tgdata::{Id, MoraleEffect};
 
+use crate::on_beat;
 use crate::path;
-use crate::supply::on_beat;
 use crate::{Notice, Order, Piece, Refused, Target, World, distance, dot, normalised, ticks_in};
 
 /// Seconds a routing organization with nowhere to run waits before it

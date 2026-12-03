@@ -1042,13 +1042,9 @@ impl World {
             return Some(t);
         }
         let from = self.units[u].position;
-        match piece {
-            Piece::Building(b) => Some(Target::Building(b)).filter(|&t| self.can_attack(s, u, t)),
-            Piece::Organization(r) => (self.survivors(r))
-                .map(Target::Unit)
-                .filter(|&t| self.can_attack(s, u, t))
-                .min_by(|&a, &b| self.reach(from, a).total_cmp(&self.reach(from, b))),
-        }
+        (self.targets_of(piece))
+            .filter(|&t| self.can_attack(s, u, t))
+            .min_by(|&a, &b| self.reach(from, a).total_cmp(&self.reach(from, b)))
     }
 
     /// What sortie `s` attacks now, for an attack on a thing, keeping it

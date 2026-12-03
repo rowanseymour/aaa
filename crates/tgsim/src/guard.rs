@@ -309,10 +309,7 @@ impl World {
         let defends = |base: Target| {
             (self.airfield(base)).is_some_and(|a| a.group(AirJob::Defensive).is_some())
         };
-        match piece {
-            Piece::Building(b) => Some(Target::Building(b)).filter(|&t| defends(t)),
-            Piece::Organization(g) => (self.survivors(g).map(Target::Unit)).find(|&t| defends(t)),
-        }
+        self.targets_of(piece).find(|&t| defends(t))
     }
 }
 

@@ -3,8 +3,8 @@
 
 use tgdata::{CombatEffect, Efficiency, Id};
 
-use crate::supply::{BEAT, on_beat};
 use crate::value::MULTIPLY_FLOOR;
+use crate::{BEAT, on_beat};
 use crate::{TICK, Target, World};
 
 /// The efficiency `e` sets, full strength where it sets none.

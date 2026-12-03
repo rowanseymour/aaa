@@ -5,10 +5,10 @@ use tgmap::pathing::CELL_SIZE;
 use tgmap::{Tile, Zone};
 
 use crate::astray::Errand;
-use crate::supply::on_beat;
+use crate::on_beat;
 use crate::{
-    CONTACT, Mind, Order, PURSUIT_DRIFT, Piece, Relation, SECOND, Step, TICK, Target, Unreached,
-    World, distance, heading, squared_distance, within, within_strictly,
+    CONTACT, Mind, Order, Piece, Relation, SECOND, Step, TICK, Target, Unreached, World, distance,
+    drifted, heading, within, within_strictly,
 };
 
 /// How far a unit that found no way to its target has to move for it to
@@ -350,7 +350,7 @@ impl World {
     /// within the range it's going for. One whose target is gone stops
     /// where it is to take on the next, and goes back to its place only
     /// once there's nothing left to pick. Its way is planned afresh only
-    /// once the target has drifted [`PURSUIT_DRIFT`] off where it was
+    /// once the target has drifted [`PURSUIT_DRIFT`](crate::PURSUIT_DRIFT) off where it was
     /// headed, and one that found no way there tries again only then,
     /// once it's moved or after [`UNREACHED_RETRY`].
     pub(crate) fn close_in(&mut self) {
@@ -394,9 +394,7 @@ impl World {
                 }
             };
             let goal = self.position(t);
-            let near = |at: [f32; 2]| {
-                squared_distance(at, goal) <= PURSUIT_DRIFT * squared_distance(unit.position, goal)
-            };
+            let near = |at: [f32; 2]| !drifted(at, goal, unit.position);
             let on_course = unit.path.first().is_some_and(|&end| near(end));
             // One that found no way waits a while for it or its target to
             // move.
@@ -456,9 +454,7 @@ impl World {
     /// thing, giving up its attack once there's no way there.
     pub(crate) fn close_on_spot(&mut self, u: usize, goal: [f32; 2], range: f32) {
         let unit = &self.units[u];
-        let near = |at: [f32; 2]| {
-            squared_distance(at, goal) <= PURSUIT_DRIFT * squared_distance(unit.position, goal)
-        };
+        let near = |at: [f32; 2]| !drifted(at, goal, unit.position);
         if unit.path.first().is_some_and(|&end| near(end)) {
             return;
         }
@@ -566,12 +562,11 @@ impl World {
 
     /// Sends an organization toward what it goes after in `enemy`, as
     /// [`World::pursued_at`] has it, `afresh` or once that's drifted
-    /// [`PURSUIT_DRIFT`] off where the organization's headed. Returns
+    /// [`PURSUIT_DRIFT`](crate::PURSUIT_DRIFT) off where the organization's headed. Returns
     /// whether it was sent.
     pub(crate) fn chase(&mut self, r: usize, enemy: Piece, afresh: bool) -> bool {
         let (here, there) = (self.centre(r), self.pursued_at(r, enemy));
-        let off = squared_distance(self.organizations[r].position, there);
-        if !afresh && off <= PURSUIT_DRIFT * squared_distance(here, there) {
+        if !afresh && !drifted(self.organizations[r].position, there, here) {
             return false;
         }
         self.send_along(r, there);
@@ -619,7 +614,7 @@ impl World {
         let engaged = std::mem::take(&mut self.organizations[r].engaged);
         let zone = self.control_zone(r);
         for enemy in engaged {
-            for t in self.piece_targets(enemy) {
+            for t in self.targets_of(enemy).collect::<Vec<_>>() {
                 let tiles = self.zone_tiles(&zone, t);
                 let left_behind = &mut self.organizations[r].left_behind;
                 left_behind.retain(|(l, _)| *l != t);
@@ -648,14 +643,6 @@ impl World {
             !tiles.is_empty()
         });
         self.organizations[r].left_behind = left_behind;
-    }
-
-    /// The things that make up `enemy`, as targets.
-    fn piece_targets(&self, enemy: Piece) -> Vec<Target> {
-        match enemy {
-            Piece::Organization(e) => self.survivors(e).map(Target::Unit).collect(),
-            Piece::Building(b) => vec![Target::Building(b)],
-        }
     }
 
     /// The tiles of `zone` under `t`, as [`World::in_zone`] counts them.

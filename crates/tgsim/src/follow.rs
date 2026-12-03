@@ -1,7 +1,7 @@
 //! Organizations moved onto something, keeping near it.
 
-use crate::supply::on_beat;
-use crate::{PURSUIT_DRIFT, PURSUIT_REACH, Piece, World, ahead, heading, squared_distance, within};
+use crate::on_beat;
+use crate::{PURSUIT_REACH, Piece, World, ahead, drifted, heading, within};
 
 /// The share of its reach short of what it's moved onto that an
 /// organization makes for: a little inside, so that it's within reach once
@@ -32,7 +32,7 @@ impl World {
 
     /// Has each organization moved onto something stop once it's near,
     /// done with a building, and on its beat set off again after what's
-    /// moved [`PURSUIT_DRIFT`] off where it was headed. Done once what it's near
+    /// moved [`PURSUIT_DRIFT`](crate::PURSUIT_DRIFT) off where it was headed. Done once what it's near
     /// is gone; a fight comes first.
     pub(crate) fn keep_company(&mut self) {
         for r in 0..self.organizations.len() {
@@ -68,8 +68,7 @@ impl World {
                 continue;
             }
             let (to, facing) = self.near(r, piece);
-            let off = squared_distance(self.organizations[r].position, to);
-            if off > PURSUIT_DRIFT * squared_distance(here, to) {
+            if drifted(self.organizations[r].position, to, here) {
                 self.send(r, to, facing);
             }
         }

@@ -4,8 +4,8 @@
 use tgdata::{CombatEffect, Enchantment, Id};
 
 use crate::combat::{Hit, caught, damage, resistance};
+use crate::on_beat;
 use crate::strikes::Incoming;
-use crate::supply::on_beat;
 use crate::targets::{Thing, User};
 use crate::{Held, Piece, Refused, Target, World, bounding_radius, ticks_in};
 
