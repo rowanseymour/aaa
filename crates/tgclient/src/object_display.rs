@@ -3074,7 +3074,7 @@ mod tests {
             view: None,
             parts,
             children,
-            fields: Vec::new(),
+            fields: Default::default(),
         };
         let decal = ViewElement {
             name: "Decal".into(),
@@ -3087,7 +3087,7 @@ mod tests {
             font: None,
             justify: None,
             tiles: None,
-            fields: Vec::new(),
+            fields: Default::default(),
             children: Vec::new(),
         };
         let marker = widget(EFFICIENCY_TARGET, vec![decal], Vec::new());
