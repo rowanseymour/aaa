@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 
 use tgmap::Regions;
 
-use super::picture::{Picture, fixed};
+use super::picture::{Picture, combat_value, fixed};
 use crate::Piece;
 
 /// For each region, whether it holds an enemy building with combat value
@@ -20,7 +20,7 @@ pub(super) fn blocking(picture: &Picture) -> Vec<bool> {
             Piece::Organization(r) if fixed(world, r) => world.organizations[r].owner,
             Piece::Organization(_) => continue,
         };
-        if !picture.enemy_of(owner) || world.piece_value(known.piece) <= 0.0 {
+        if !picture.enemy_of(owner) || combat_value(world, known.piece) <= 0.0 {
             continue;
         }
         if let Some(region) = picture.region(known.at) {

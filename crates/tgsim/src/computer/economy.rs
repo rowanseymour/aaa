@@ -73,7 +73,14 @@ impl Offer<'_> {
             .unpacks
             .as_ref()
             .map(|u| &u.building.template);
-        liking::worth(ego, picture, &self.templates(), unpacks, self.combat_value)
+        liking::worth(
+            ego,
+            picture.world,
+            &picture.balance,
+            &self.templates(),
+            unpacks,
+            self.combat_value,
+        )
     }
 
     /// Whether it's a builder or a truck, rather than for fighting.
@@ -563,8 +570,14 @@ fn construct(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             for template in world.buildable(r) {
                 let value = world.side_template_value(picture.player, &template);
                 let templates = [&template];
-                let score = liking::worth(&ego, picture, &templates, None, value)
-                    + liking::priority(&ego, picture, &templates, false);
+                let score = liking::worth(
+                    &ego,
+                    picture.world,
+                    &picture.balance,
+                    &templates,
+                    None,
+                    value,
+                ) + liking::priority(&ego, picture, &templates, false);
                 if score > 0.0 && best.as_ref().is_none_or(|(b, ..)| score > *b) {
                     best = Some((score, r, template));
                 }

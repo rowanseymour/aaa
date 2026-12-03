@@ -68,6 +68,8 @@ pub(super) struct Picture<'w> {
     /// land alone.
     travel: std::cell::RefCell<HashMap<usize, std::rc::Rc<Vec<f32>>>>,
     land: std::cell::RefCell<HashMap<usize, std::rc::Rc<Vec<f32>>>>,
+    /// Other sides' economies, worked out as they're asked for.
+    balances: std::cell::RefCell<HashMap<u32, std::rc::Rc<crate::Balance>>>,
 }
 
 impl<'w> Picture<'w> {
@@ -100,7 +102,10 @@ impl<'w> Picture<'w> {
             seen_units: world.sees_units(player),
             travel: Default::default(),
             land: Default::default(),
+            balances: Default::default(),
         };
+        let own = picture.balance.clone().into();
+        picture.balances.get_mut().insert(player, own);
         picture.weigh();
         picture.know(memory);
         picture
@@ -182,6 +187,14 @@ impl<'w> Picture<'w> {
             let border = &mut self.enemy_border;
             spread(border, travel, value, BORDER_REACH, BORDER_REACH);
         }
+    }
+
+    /// Where `side`'s economy stands.
+    pub fn balance_of(&self, side: u32) -> std::rc::Rc<crate::Balance> {
+        let mut cache = self.balances.borrow_mut();
+        let out = cache.entry(side);
+        out.or_insert_with(|| self.world.balance(side).into())
+            .clone()
     }
 
     /// Travel from region `from` over land only, which strength spreads
@@ -389,12 +402,15 @@ pub(super) fn fixed(world: &World, r: usize) -> bool {
     world.unpacking(r) || world.survivors(r).any(|u| world.units[u].speed_max <= 0.0)
 }
 
-/// A thing's combat value as a computer player weighs it: an
-/// organization's full value, a building's as a target.
+/// A thing's combat value as a computer player weighs it: as it stands,
+/// a regiment's current value, a building's own × its share of health.
 pub(super) fn combat_value(world: &World, piece: Piece) -> f32 {
     match piece {
-        Piece::Organization(r) => world.full_value(r),
-        Piece::Building(b) => world.target_value(Target::Building(b)),
+        Piece::Organization(r) => world.current_value(r),
+        Piece::Building(b) => {
+            let t = Target::Building(b);
+            world.target_value(t) * world.health_share(t).unwrap_or(1.0)
+        }
     }
 }
 

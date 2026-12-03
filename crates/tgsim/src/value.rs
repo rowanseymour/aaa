@@ -217,6 +217,14 @@ impl World {
             .sum()
     }
 
+    /// The organization at `r`'s current combat value: each present
+    /// member's own × its share of health.
+    pub fn current_value(&self, r: usize) -> f32 {
+        (self.survivors(r))
+            .map(|u| self.unit_value(u) * self.health_share(Target::Unit(u)).unwrap_or(1.0))
+            .sum()
+    }
+
     /// A piece's combat value, as experience compares it: an
     /// organization's full value, a building's own.
     pub(crate) fn piece_value(&self, p: Piece) -> f32 {

@@ -54,12 +54,21 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     out
 }
 
-/// What a thing is worth attacking, or defending.
+/// What a thing is worth attacking, or defending: its worth as its own
+/// side reckons it, and how much the mood likes its kind.
 pub(super) fn piece_worth(ego: &Ego, picture: &Picture, piece: Piece) -> f32 {
-    let value = combat_value(picture.world, piece);
+    let world = picture.world;
+    let value = combat_value(world, piece);
     let templates = picture.templates(piece);
-    liking::worth(ego, picture, &templates, picture.unpacks(piece), value)
-        + liking::priority(ego, picture, &templates, true)
+    let balance = picture.balance_of(world.piece_owner(piece));
+    liking::worth(
+        ego,
+        world,
+        &balance,
+        &templates,
+        picture.unpacks(piece),
+        value,
+    ) + liking::priority(ego, picture, &templates, true)
 }
 
 /// How much strength a fight in `region` wants, by the mood's curve for
@@ -554,7 +563,7 @@ fn retreats(planner: &mut Planner, world: &World, player: u32, fighting: &[usize
             continue;
         }
         let theirs: f32 = (o.engaged.iter()).map(|&p| combat_value(world, p)).sum();
-        let ours = world.full_value(r);
+        let ours = combat_value(world, Piece::Organization(r));
         if theirs > 0.0
             && ours / theirs < reacting.unit_retreat_cv_ratio
             && planner.chance() < reacting.unit_retreat_probability

@@ -207,7 +207,7 @@ impl Weighing<'_> {
         let world = self.picture.world;
         let balance = (self.balances.entry(side)).or_insert_with(|| world.balance(side));
         let template = world.target_template(t);
-        let w = liking::worth_to(self.planner.ego(), world, balance, template, value);
+        let w = liking::worth(self.planner.ego(), world, balance, &[template], None, value);
         self.worths.insert((t, side), w);
         w
     }

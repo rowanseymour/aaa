@@ -1341,3 +1341,42 @@ fn an_enemy_regiment_that_cant_move_blocks_the_way_as_a_building_does() {
     assert!(!blocks(false));
     assert!(blocks(true));
 }
+
+#[test]
+fn strength_is_weighed_by_its_value_as_it_stands() {
+    let (whole, ..) = pictured(|_| {});
+    let (hurt, ..) = pictured(|w| w.units[0].health /= 2.0);
+    assert!(
+        (hurt[0] - whole[0] / 2.0).abs() < whole[0] * 1e-4,
+        "{hurt:?} {whole:?}"
+    );
+}
+
+#[test]
+fn a_target_is_worth_what_its_own_side_makes_of_it() {
+    // Player 2 earns twice what player 1 does, past what it has plenty of.
+    let houses = [
+        testing::building(50, 2, [30.0, 30.0]),
+        testing::building(51, 2, [30.0, 10.0]),
+    ];
+    let w = testing::with_buildings(testing::economy(), &houses);
+    let house = w.buildings.len() - 1;
+    let mut ego = mood();
+    let management = &mut ego.goal_engine.resource_management;
+    (
+        management.stockpilable_plenty_value,
+        management.stockpilable_plenty_need,
+    ) = (30.0, 1.0);
+    let picture = super::picture::Picture::new(&w, 1, &mut Vec::new());
+    let piece = crate::Piece::Building(house);
+    let worth = |side: u32| {
+        let templates = picture.templates(piece);
+        let value = super::picture::combat_value(&w, piece);
+        let balance = w.balance(side);
+        super::liking::worth(&ego, &w, &balance, &templates, None, value)
+    };
+    assert_ne!(worth(1), worth(2));
+    let liked = super::liking::priority(&ego, &picture, &picture.templates(piece), true);
+    let reckoned = super::fighting::piece_worth(&ego, &picture, piece);
+    assert_eq!(reckoned, worth(2) + liked);
+}
