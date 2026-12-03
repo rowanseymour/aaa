@@ -858,7 +858,7 @@ title = "Finishing the map"
 [[topic.rule]]
 id = "beautify"
 tags = ["code", "data"]
-text = '''"Beautify" changes only how the water's edge looks: no tile's terrain, no height, no water body, nothing anyone can cross or not, and no group object changes. Every shore effect already on the map is removed, the shoreline is traced afresh, and each water terrain with a `water_doodad_IDS` gets its effect placed along its shores (AA's oceans and shallows `waves`, its rivers `temperate_lake_ripples` or a riverside effect), offset by `water_doodad_offset_perpendicular` and spaced by `water_doodad_offset_parallel` (0.25 m and 2 m in AA). The effects block nothing and belong to nobody.'''
+text = '''"Beautify" changes only how the water's edge looks: no tile's terrain, no height, no water body, nothing anyone can cross or not, and no group object changes. Every shore effect already on the map is removed, the shoreline is traced afresh, and each water terrain with a `water_doodad_IDS` gets its effect placed along its shores (AA's oceans and shallows `waves`, its rivers `temperate_lake_ripples` or a riverside effect), as [Shore effects](#shore-effects) says. The effects block nothing and belong to nobody.'''
 
 [[topic.rule]]
 id = "beautify-draws"
@@ -870,7 +870,59 @@ id = "verify-step"
 tags = ["code"]
 text = '''"Verifying Map" makes the map ready for play exactly as a map loaded from a file is made ready ([match start](match-start.toml#missing-start-location): a side still without a start location gets one), then checks it as the editor does before saving. The checks (no main island, a side with no start location, a thing that fails its placement check) only write warnings: nothing is removed, moved or repainted, no random number is drawn, and generation succeeds whatever they find.'''
 
-[[open]]
-q = '''Where exactly the shore effects go: how the shoreline is traced, where along it each effect is put and in which order. Needed to reproduce the draws after "Beautify" exactly.'''
-by = "analysis"
-asked = 2026-12-02
+[[topic]]
+title = "Shore effects"
+under = "Finishing the map"
+intro = '''Where Beautify puts the water's edge effects, in the order they're created, which is the order they draw random numbers. t is the tile size (2 m in AA).'''
+
+[[topic.rule]]
+id = "shore-tiles"
+tags = ["code", "data"]
+text = '''The shoreline is traced tile by tile, row by row from the map's top-left (y outer, x inner), over every shore tile: a tile whose terrain is of [type](terrain.toml#terrain-types) `WATER` and has `water` set, or one with such a tile among its 8 neighbours. Each shore tile has its own level, the [water surface](terrain.toml#water-surface) at the tile's centre (the height map there less 0.5), whatever the tile's own terrain. The tile is sampled on a grid of (n + 1) × (n + 1) points, n = ⌊t ÷ (2^`HeightmapResolutionBits` × 0.5)⌋ (2 in AA): point (i, j) is at (x × T + T × i/n, y × T + T × j/n) for tile (x, y), T being t cut to a whole number, and each point takes the [ground height](terrain.toml#ground-height-sum) there. So in AA a shore tile is sampled every metre, 3 by 3.'''
+
+[[topic.rule]]
+id = "shore-segments"
+tags = ["code"]
+text = '''
+Each cell of the grid, rows j then columns i, with corners A (i, j), B (i + 1, j), C (i, j + 1), D (i + 1, j + 1), is split into the triangles A B C and then D C B. In a triangle (P, Q, R) the edges P→Q, Q→R and R→P are tested in that order for where the ground crosses the tile's level h: along edge a→b, with Δ = height(b) − height(a), it crosses when |Δ| > 0.0001 and f = (h − height(a)) ÷ Δ lies strictly between −0.0001 and 1.0001, at a + f × (b − a) on the ground (x and y), f clamped to [0, 1]. Each crossing found is kept in order (c1, c2, c3), and the triangle gives at most one segment, at height h:
+- two crossings: c1 to c2, unless they're less than 1/64 m apart;
+- three: c1 to c2, unless they're less than 1/64 m apart, in which case c1 to c3, unless c2 and c3 are also that close (then none);
+- none or one: no segment.
+The segments are numbered in the order made; each has a first end and a second.
+'''
+
+[[topic.rule]]
+id = "shore-joining"
+tags = ["code"]
+text = '''
+Segments are then joined end to end into lines. Ends "meet at scale s" when their x and y, each times s and rounded to the nearest whole number, are the same; ends are always taken in the order made (segment 1's first end, its second, segment 2's first, and so on), each checked against the ends remembered so far, at most one per spot.
+1. Duplicates, at scale 64: an end at the same spot as a remembered end drops its own segment when the remembered end is its own segment's other end, or the two segments' other ends also meet; when its segment is dropped, its other end is forgotten if it was remembered. An end at a remembered spot that doesn't drop its segment is not remembered; an end at a new spot is.
+2. Joining, at scales 64, 32, 16, 8, 4, 2 and 1 in turn, starting afresh with nothing remembered each time: every end that is neither joined yet nor dropped is checked. At a remembered spot whose end isn't joined, the two are joined. At one whose end is already joined, the checked end's segment is dropped and its other end unjoined (and forgotten if remembered). At a new spot, the end is remembered. The passes stop after scale 1, or as soon as a pass finds no end to check.
+So ends can be joined across gaps of up to about a metre, the closest at the finer scales first, and a spot where three ends meet keeps only two of them.
+'''
+
+[[topic.rule]]
+id = "shore-lines"
+tags = ["code"]
+text = '''The lines are taken in the order of the first end, in the order made, that isn't dropped or already in a line. From that end the line is followed back through its joins, from each joined end to the far end of the next segment, until an unjoined end is reached or the walk comes back to where it started; the line begins there (at the first end itself when it is unjoined or the line is a loop). The line's points are its beginning and then the far end of each segment in turn, crossing each join, until an end with no join (or one already used) is reached. A loop's last point is the end joined to its first, so it lies at the first point's spot (to within the joining distance). A line of one segment has two points.'''
+
+[[topic.rule]]
+id = "shore-normals"
+tags = ["code"]
+text = '''Each point of a line gets a sideways direction. With d1 the unit direction from the point before (the last point, for the first) and d2 from the point to the one after (the first, for the last), it is ((d1.y + d2.y) ÷ 2, −(d1.x + d2.x) ÷ 2) scaled to length 1, or d1 itself if that is zero; a direction shorter than 0.0001 counts as zero. A line of two points gives both (d.y, −d.x), d the unit direction from the first to the second. Then each point votes: the ground at the point moved t × √2 ÷ 2 along its direction is at or below the point's height (−1) or above it (+1). If the votes add up to more than 0, every direction of the line is reversed, so they point towards the water.'''
+
+[[topic.rule]]
+id = "shore-walk"
+tags = ["code"]
+text = '''
+Effects are spaced along each line in turn as if it were closed: segment by segment from each point's predecessor to the point, starting with the one from the last point to the first, then first to second, and so on. A remaining distance r starts at 0, and before any terrain is found the line has no effect, spacing 2 and offset 2.
+- A segment longer than 2t is skipped, r unchanged (so an open line's closing segment, from its last point back to its first, usually is).
+- Otherwise, with L its length, if r < L effects go at distances e = r, then e + spacing, … from its start, each while still short of L, and afterwards r = spacing − (L − last e); if r ≥ L, none go and r drops by L.
+
+The spacing used for the next distance is the one in force after that distance's [lookup](#shore-effect-placed).
+'''
+
+[[topic.rule]]
+id = "shore-effect-placed"
+tags = ["code", "data"]
+text = '''At each distance e, with f = e ÷ L, the point that far along the segment (its height interpolated too) is looked up: the tile it's in, if its terrain is a `WATER` terrain, else the first of its neighbours on the map that is, in the order (−1, −1), (−1, 0), (−1, +1), (0, +1), (+1, +1), (+1, 0), (+1, −1), (0, −1). When that gives a terrain other than the last one found on this line, its `water_doodad_IDS`, `water_doodad_offset_parallel` (the spacing) and `water_doodad_offset_perpendicular` (the offset) take over; finding none changes nothing. If the line has an effect, one is created at the point moved by the offset along the blend (1 − f) × the predecessor's direction + f × the point's, scaled to length 1, at the point's height, and is then turned to face along that blend.'''
