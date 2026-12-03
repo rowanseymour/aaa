@@ -1,7 +1,10 @@
 //! Air attack goals: one on each enemy thing it knows of, carried out by
 //! an airfield's attack group.
 
+use std::collections::HashMap;
+
 use tgdata::AirJob;
+use tgdata::sai::Ego;
 
 use super::fighting::piece_worth;
 use super::flares::attack_on;
@@ -9,12 +12,29 @@ use super::picture::Picture;
 use super::planner::{Goal, Key, Planner, Work};
 use crate::{Piece, SECOND, Target, World};
 
+/// The tick until which each thing it sent an air attack at isn't
+/// attacked from the air again.
+#[derive(Debug, Default)]
+pub(super) struct Memory {
+    struck: HashMap<Piece, u64>,
+}
+
+impl Memory {
+    /// Notes that air attacks went out at `struck` at tick `now`, in mood
+    /// `ego`.
+    pub fn sent(&mut self, ego: &Ego, now: u64, struck: impl IntoIterator<Item = Piece>) {
+        let air = &ego.goal_engine.combat.air_attacks;
+        let until = now + (air.min_time_between_attacks.max(0.0) * SECOND as f32) as u64;
+        self.struck.extend(struck.into_iter().map(|p| (p, until)));
+    }
+}
+
 pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     if !planner.sends_air_attacks() || airfields(picture).is_empty() {
         return Vec::new();
     }
     let world = picture.world;
-    planner.struck.retain(|_, &mut until| world.ticks < until);
+    (planner.air.struck).retain(|_, &mut until| world.ticks < until);
     let ego = planner.ego();
     let air = &ego.goal_engine.combat.air_attacks;
     let mut out = Vec::new();
@@ -22,7 +42,7 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         let Some(region) = picture.region(known.at) else {
             continue;
         };
-        if planner.struck.contains_key(&known.piece) || aloft(world, known.piece) {
+        if planner.air.struck.contains_key(&known.piece) || aloft(world, known.piece) {
             continue;
         }
         // What it can't see, it weighs as it last saw it: in no fight, whole.
@@ -61,7 +81,7 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         if priority <= 0.0 {
             continue;
         }
-        priority += attack_on(&planner.flares, known.piece);
+        priority += attack_on(planner.flares.heeded(), known.piece);
         out.push(Goal {
             key: Key::AirAttack(known.piece),
             kind: "AIR_ATTACK",
@@ -75,13 +95,6 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         });
     }
     out
-}
-
-/// The tick until which a thing an air attack is sent at now isn't
-/// attacked from the air again.
-pub(super) fn struck_until(planner: &Planner, world: &World) -> u64 {
-    let air = &planner.ego().goal_engine.combat.air_attacks;
-    world.ticks + (air.min_time_between_attacks.max(0.0) * SECOND as f32) as u64
 }
 
 /// Whether a thing is in the air, out of a bomber's reach.

@@ -17,6 +17,17 @@ use crate::{Balance, Command, Piece, Seen, TICK, Target, World};
 /// no enemy influence, per point of friendly.
 const NO_ENEMY_RATIO: f32 = 1000.0;
 
+/// What its operations goal keeps from think to think.
+#[derive(Debug, Default)]
+pub(super) struct Memory {
+    /// The order its general's operations are weighed in, by id, and where
+    /// in it to draw again at the next think.
+    order: Vec<Id>,
+    redraw_from: Option<usize>,
+    /// The tick its side last saw enough of each region.
+    explored: Vec<u64>,
+}
+
 pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let world = picture.world;
     let player = picture.player;
@@ -51,7 +62,7 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let mut orders = Vec::new();
     let mut priority = 0.0;
     let mut first_found = None;
-    let order = weighing.planner.operations.clone();
+    let order = weighing.planner.operations.order.clone();
     for (k, id) in order.iter().enumerate() {
         let Some(power) = powers.iter().find(|p| p.ability_ids.as_ref() == Some(id)) else {
             continue;
@@ -75,7 +86,7 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             first_found.get_or_insert(k);
         }
     }
-    weighing.planner.redraw_from = first_found;
+    weighing.planner.operations.redraw_from = first_found;
     if priority <= 0.0 {
         return Vec::new();
     }
@@ -96,18 +107,18 @@ fn keep_order(planner: &mut Planner, powers: &[GeneralPower]) {
         .iter()
         .filter_map(|p| p.ability_ids.clone())
         .collect();
-    let mut had = planner.operations.clone();
+    let mut had = planner.operations.order.clone();
     let mut wanted = listed.clone();
     had.sort();
     wanted.sort();
     let from = match had == wanted {
-        true => match planner.redraw_from.take() {
+        true => match planner.operations.redraw_from.take() {
             Some(from) => from,
             None => return,
         },
         false => {
-            planner.operations = listed;
-            planner.redraw_from = None;
+            planner.operations.order = listed;
+            planner.operations.redraw_from = None;
             0
         }
     };
@@ -115,9 +126,7 @@ fn keep_order(planner: &mut Planner, powers: &[GeneralPower]) {
         let power = powers.iter().find(|p| p.ability_ids.as_ref() == Some(id));
         power.map_or(0.0, |p| p.priority.base * p.priority.base)
     };
-    let mut rest: Vec<Id> = planner
-        .operations
-        .split_off(from.min(planner.operations.len()));
+    let mut rest: Vec<Id> = (planner.operations.order).split_off(from.min(planner.operations.order.len()));
     while !rest.is_empty() {
         let total: f32 = rest.iter().map(base).sum();
         let i = match total > 0.0 {
@@ -132,7 +141,7 @@ fn keep_order(planner: &mut Planner, powers: &[GeneralPower]) {
             }
             false => crate::pick_index(planner.chance(), rest.len()).unwrap_or(0),
         };
-        planner.operations.push(rest.remove(i));
+        planner.operations.order.push(rest.remove(i));
     }
 }
 
@@ -147,9 +156,9 @@ fn times_exploring(power: &GeneralPower) -> bool {
 fn note_explored(planner: &mut Planner, picture: &Picture) {
     let world = picture.world;
     let regions = world.regions.regions.len();
-    if planner.explored.len() != regions {
+    if planner.operations.explored.len() != regions {
         // One never seen counts from the start of the match.
-        planner.explored = vec![0; regions];
+        planner.operations.explored = vec![0; regions];
     }
     let sharing = world.sharing_sight(picture.player);
     let side = world.pathing.side;
@@ -169,7 +178,7 @@ fn note_explored(planner: &mut Planner, picture: &Picture) {
     let share = planner.explored_share();
     for region in 0..regions {
         if all[region] > 0 && seen[region] as f32 >= share * all[region] as f32 {
-            planner.explored[region] = world.ticks;
+            planner.operations.explored[region] = world.ticks;
         }
     }
 }
@@ -372,7 +381,7 @@ impl Weighing<'_, '_> {
         };
         score += capped(v * r.multiplier, r.maximum, r.minimum)?;
         let t = &p.time_since_explored;
-        let explored = region.and_then(|g| self.planner.explored.get(g));
+        let explored = region.and_then(|g| self.planner.operations.explored.get(g));
         let since = explored.map_or(0.0, |&tick| {
             picture.world.ticks.saturating_sub(tick) as f32 * TICK
         });

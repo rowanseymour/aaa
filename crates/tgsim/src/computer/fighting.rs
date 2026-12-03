@@ -1,18 +1,48 @@
 //! The goals that fight: attacking and defending regions, recovering
 //! hurt units and exploring; and the reactions between plans.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use tgdata::sai::Ego;
 
 use super::flares::{Asks, Heeded, mend_on, strongest};
 use super::liking;
 use super::picture::{Picture, health_share, morale_share, present, value};
-use super::planner::{Goal, Key, Member, Planner, STILL_HEADED, Wanted, Work};
+use super::planner::{Goal, Key, Planner, STILL_HEADED, Wanted, Work};
 use crate::{Command, Order, Piece, Seen, World};
 
 /// How many regions at random each explore goal weighs.
 const EXPLORE_CANDIDATES: usize = 12;
+
+/// What its fighting goals and reactions keep from think to think.
+#[derive(Debug, Default)]
+pub(super) struct Memory {
+    /// Where each organization it's sent to recover is headed.
+    recovering_at: HashMap<usize, [f32; 2]>,
+    /// The region each explore goal last chose.
+    exploring: HashMap<u32, usize>,
+    /// The organizations it's pulled back from a losing fight.
+    retreating: HashSet<usize>,
+}
+
+impl Memory {
+    /// Whether it's pulled the organization at `r` back from a losing
+    /// fight.
+    pub fn retreating(&self, r: usize) -> bool {
+        self.retreating.contains(&r)
+    }
+
+    /// Forgets the retreats of organizations not among `organizations`.
+    pub fn keep_retreating(&mut self, organizations: &[usize]) {
+        self.retreating.retain(|r| organizations.contains(r));
+    }
+
+    /// The region explore goal `n` last chose.
+    #[cfg(test)]
+    pub fn exploring(&self, n: u32) -> Option<usize> {
+        self.exploring.get(&n).copied()
+    }
+}
 
 pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let mut out = attack(planner, picture);
@@ -78,7 +108,7 @@ fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         }
     }
     let linked = ego.goal_engine.combat.linked_region_distance;
-    let flared: Vec<&Heeded> = (planner.flares.iter())
+    let flared: Vec<&Heeded> = (planner.flares.heeded().iter())
         .filter(|f| f.asks == Asks::Attack)
         .collect();
     let world = picture.world;
@@ -133,7 +163,7 @@ fn defend(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     // Defend flares on places and buildings feed their own region's goal,
     // and bring it alive where it has nothing to defend.
     let mut flared: BTreeMap<usize, Vec<&Heeded>> = BTreeMap::new();
-    for f in &planner.flares {
+    for f in planner.flares.heeded() {
         if f.asks != Asks::Defend || matches!(f.on, Some(Piece::Organization(_))) {
             continue;
         }
@@ -218,7 +248,7 @@ fn defend_priority(
 fn attack_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let ego = planner.ego();
     let mut flared: BTreeMap<Piece, Vec<&Heeded>> = BTreeMap::new();
-    for f in &planner.flares {
+    for f in planner.flares.heeded() {
         if let (Asks::Attack, Some(piece), true) = (f.asks, f.on, f.own_goal) {
             flared.entry(piece).or_default().push(f);
         }
@@ -259,7 +289,7 @@ fn defend_things(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let ego = planner.ego();
     let world = picture.world;
     let mut flared: BTreeMap<usize, Vec<&Heeded>> = BTreeMap::new();
-    for f in &planner.flares {
+    for f in planner.flares.heeded() {
         if let (Asks::Defend, Some(Piece::Organization(r)), true) = (f.asks, f.on, f.own_goal) {
             flared.entry(r).or_default().push(f);
         }
@@ -300,7 +330,7 @@ fn recover(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             continue;
         }
         let under_way = planner.serving_of(r) == Some(&Key::Recover(r));
-        let retreating = planner.retreating.contains(&r);
+        let retreating = planner.fighting.retreating(r);
         let health = picture.health(r);
         let morale = picture.morale(r);
         let mut priority: f32 = 0.0;
@@ -315,7 +345,7 @@ fn recover(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         if priority <= 0.0 {
             continue;
         }
-        priority += mend_on(&planner.flares, Piece::Organization(r));
+        priority += mend_on(planner.flares.heeded(), Piece::Organization(r));
         let order = recover_order(planner, picture, r);
         out.push(Goal {
             key: Key::Recover(r),
@@ -352,16 +382,13 @@ fn recover_order(planner: &mut Planner, picture: &Picture, r: usize) -> Option<C
     let o = &world.organizations[r];
     let fought = !o.engaged.is_empty();
     if !fought && world.supplied(picture.player, world.centre(r)) {
-        planner.recovering_at.remove(&r);
+        planner.fighting.recovering_at.remove(&r);
         return None;
     }
-    let kept = (planner.recovering_at.get(&r).copied())
+    let kept = (planner.fighting.recovering_at.get(&r).copied())
         .filter(|&at| !fought && world.supplied(picture.player, at));
     // Leaving a fight, it's measured from where the fight was.
-    let from = match planner
-        .serving_of(r)
-        .and_then(|k| Planner::fight_region(world, k))
-    {
+    let from = match planner.serving_of(r).and_then(|k| fight_region(world, k)) {
         Some(g) => picture.centre(g),
         None => world.centre(r),
     };
@@ -396,7 +423,7 @@ fn recover_order(planner: &mut Planner, picture: &Picture, r: usize) -> Option<C
     });
     match chosen {
         Some(to) => {
-            planner.recovering_at.insert(r, to);
+            planner.fighting.recovering_at.insert(r, to);
             let headed = crate::distance(world.destination(r), to) <= STILL_HEADED;
             (!headed || fought).then_some(Command::Run {
                 organization: r,
@@ -421,7 +448,7 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     if island.is_empty() {
         return Vec::new();
     }
-    let explore_flares = || (planner.flares.iter()).filter(|f| f.asks == Asks::Explore);
+    let explore_flares = || (planner.flares.heeded().iter()).filter(|f| f.asks == Asks::Explore);
     let flare = strongest(explore_flares());
     // Explored or not, a flared region is a candidate.
     let mut flared: Vec<usize> = match kind.flare_region_bonus > 0.0 {
@@ -434,7 +461,7 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     for n in 0..kind.num_goals {
         let priority =
             (kind.base_priority - kind.repeat_penalty * n as f32).max(kind.min_priority) + flare;
-        let before = planner.exploring.get(&n).copied();
+        let before = planner.fighting.exploring.get(&n).copied();
         let mut candidates: Vec<usize> = (0..EXPLORE_CANDIDATES)
             .map(|_| island[planner.index(island.len())])
             .collect();
@@ -462,7 +489,7 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         let Some((_, region)) = best else {
             continue;
         };
-        planner.exploring.insert(n, region);
+        planner.fighting.exploring.insert(n, region);
         out.push(Goal {
             key: Key::Explore(n),
             kind: "EXPLORE",
@@ -479,11 +506,7 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
 /// The reactions between plans: pulling back from losing fights and
 /// setting units on enemies near the fights they were sent to.
 pub(super) fn react(planner: &mut Planner, world: &World, player: u32) -> Vec<Command> {
-    let mut fighting: Vec<usize> = (planner.serving.keys())
-        .filter_map(|m| match *m {
-            Member::Organization(r) => Some(r),
-            Member::AttackGroup(_) => None,
-        })
+    let mut fighting: Vec<usize> = (planner.serving_organizations())
         .filter(|&r| owned(world, player, r))
         .collect();
     fighting.sort_unstable();
@@ -492,7 +515,7 @@ pub(super) fn react(planner: &mut Planner, world: &World, player: u32) -> Vec<Co
     let ego = planner.ego();
     let critical = ego.goal_engine.recover.critical_morale;
     let most_health = ego.reactive_ai.unit_retreat_max_health;
-    planner.retreating.retain(|&r| {
+    planner.fighting.retreating.retain(|&r| {
         if !owned(world, player, r) {
             return false;
         }
@@ -500,6 +523,15 @@ pub(super) fn react(planner: &mut Planner, world: &World, player: u32) -> Vec<Co
     });
     orders.extend(pursuits(planner, world, player, &fighting));
     orders
+}
+
+/// The region the fight a goal of `key` is about is in.
+fn fight_region(world: &World, key: &Key) -> Option<usize> {
+    match *key {
+        Key::Attack(g) | Key::Defend(g) => Some(g),
+        Key::AttackThing(piece) | Key::DefendThing(piece) => world.regions.at(world.middle(piece)),
+        _ => None,
+    }
 }
 
 /// Whether `player` has the organization at `r` on the map to order.
@@ -520,7 +552,7 @@ fn retreats(planner: &mut Planner, world: &World, player: u32, fighting: &[usize
     let mut orders = Vec::new();
     for &r in fighting {
         let o = &world.organizations[r];
-        if o.engaged.is_empty() || planner.retreating.contains(&r) {
+        if o.engaged.is_empty() || planner.fighting.retreating(r) {
             continue;
         }
         if health_share(world, r) >= reacting.unit_retreat_max_health {
@@ -532,7 +564,7 @@ fn retreats(planner: &mut Planner, world: &World, player: u32, fighting: &[usize
             && ours / theirs < reacting.unit_retreat_cv_ratio
             && planner.chance() < reacting.unit_retreat_probability
         {
-            planner.retreating.insert(r);
+            planner.fighting.retreating.insert(r);
             let to = (0..world.buildings.len())
                 .filter(|&b| {
                     let building = &world.buildings[b];
@@ -564,7 +596,7 @@ fn pursuits(planner: &Planner, world: &World, player: u32, fighting: &[usize]) -
     let mut orders = Vec::new();
     for &r in fighting {
         let o = &world.organizations[r];
-        if planner.retreating.contains(&r) || !o.engaged.is_empty() {
+        if planner.fighting.retreating(r) || !o.engaged.is_empty() {
             continue;
         }
         if matches!(o.order, Order::Pursue(_)) {
@@ -585,7 +617,7 @@ fn pursuits(planner: &Planner, world: &World, player: u32, fighting: &[usize]) -
                 continue;
             }
         }
-        let Some(region) = key.and_then(|k| Planner::fight_region(world, k)) else {
+        let Some(region) = key.and_then(|k| fight_region(world, k)) else {
             continue;
         };
         let steps = world.regions.steps(region);

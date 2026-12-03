@@ -30,7 +30,7 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         if !fights && !planner.carried_out(&Key::Attack(region)) {
             priority *= bombard.unengaged_target_multiplier;
         }
-        priority += attack_on(&planner.flares, known.piece);
+        priority += attack_on(planner.flares.heeded(), known.piece);
         if priority <= 0.0 {
             continue;
         }

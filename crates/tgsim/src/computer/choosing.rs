@@ -150,7 +150,7 @@ impl<'p, 'w> Board<'p, 'w> {
             .map(|(g, goal)| (goal.key.clone(), g))
             .collect();
         for m in board.all.clone() {
-            let held = planner.serving.get(&m).and_then(|k| index.get(k));
+            let held = planner.served(m).and_then(|k| index.get(k));
             if let Some(&g) = held
                 && board.serves(g, m)
             {
@@ -539,7 +539,7 @@ impl<'p, 'w> Board<'p, 'w> {
             Work::Unit { order, .. } => given.extend(order.iter().cloned()),
             Work::Force { to, attack, .. } => {
                 for (m, r) in organizations(&self.members[g]) {
-                    let again = self.planner.serving.get(&m) == Some(&goal.key)
+                    let again = self.planner.served(m) == Some(&goal.key)
                         && crate::distance(world.destination(r), *to) <= STILL_HEADED;
                     if again {
                         continue;
@@ -559,7 +559,7 @@ impl<'p, 'w> Board<'p, 'w> {
             }
             Work::Explore { to } => {
                 for (m, r) in organizations(&self.members[g]) {
-                    let again = self.planner.serving.get(&m) == Some(&goal.key)
+                    let again = self.planner.served(m) == Some(&goal.key)
                         && crate::distance(world.destination(r), *to) <= STILL_HEADED * 4.0;
                     if !again {
                         given.push(Command::Explore {
@@ -686,7 +686,7 @@ fn fight_fit(planner: &Planner, picture: &Picture, goal: &Goal, region: usize, m
     let seconds = liking::travel_time(picture, r, region);
     let (value, multiplier) = liking::preference(planner.ego(), picture.world, goal.kind, r);
     Fit {
-        serves: picture.fights(r) && !planner.retreating.contains(&r) && seconds.is_finite(),
+        serves: picture.fights(r) && !planner.fighting.retreating(r) && seconds.is_finite(),
         seconds,
         value,
         multiplier,
@@ -726,7 +726,7 @@ fn air_fit(
     };
     let world = picture.world;
     let speed = (airfields.iter().find(|&&(a, _)| a == b)).map_or(0.0, |&(_, s)| s);
-    let out = air::attack_out(world, b) && planner.serving.get(&m) != Some(&goal.key);
+    let out = air::attack_out(world, b) && planner.served(m) != Some(&goal.key);
     Fit {
         serves: !out,
         seconds: crate::distance(world.buildings[b].position, at) / speed.max(f32::MIN_POSITIVE),
@@ -878,7 +878,7 @@ fn bombard_fit(
     let world = picture.world;
     let near =
         (reaches.get(&r)).is_some_and(|&reach| crate::distance(world.centre(r), at) <= reach);
-    let serves = near && !planner.retreating.contains(&r) && world.bombards_from_here(r, target);
+    let serves = near && !planner.fighting.retreating(r) && world.bombards_from_here(r, target);
     if !serves {
         return Fit::default();
     }
