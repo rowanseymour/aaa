@@ -30,9 +30,14 @@ pub struct Marker;
 const UNOWNED: [f32; 3] = [0.5, 0.5, 0.5];
 
 fn kind(thing: &Thing, organizations: &HashSet<Id>, should_have_model: bool) -> Kind {
-    if thing.template.to_ascii_lowercase().contains("start_loc") {
+    if thing
+        .head
+        .template
+        .to_ascii_lowercase()
+        .contains("start_loc")
+    {
         Kind::Start
-    } else if organizations.contains(&Id::from(thing.template.as_str())) {
+    } else if organizations.contains(&Id::from(thing.head.template.as_str())) {
         Kind::Organization(tgmap::owner(thing).unwrap_or(0))
     } else if should_have_model {
         Kind::Missing
@@ -88,18 +93,18 @@ pub fn spawn(
                 )
             })
             .clone();
-        let [x, y, _] = thing.position;
+        let [x, y, _] = thing.head.position;
         let mut transform = Transform::from_translation(world(
             x,
             y,
-            ground.stand_at(models.footing(&thing.template), [x, y]) + lift,
+            ground.stand_at(models.footing(&thing.head.template), [x, y]) + lift,
         ));
-        let [fx, fy, _] = thing.facing;
+        let [fx, fy, _] = thing.head.facing;
         if fx != 0.0 || fy != 0.0 {
             transform.look_to(world(fx, fy, 0.0), Vec3::Y);
         }
         let marker = commands.spawn((
-            Name::new(thing.template.clone()),
+            Name::new(thing.head.template.clone()),
             MapObject(thing.clone()),
             Mesh3d(mesh),
             MeshMaterial3d(material),

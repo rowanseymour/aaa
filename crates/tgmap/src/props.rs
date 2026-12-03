@@ -61,13 +61,13 @@ pub(crate) fn props<'a>(
     taken: &HashSet<u32>,
 ) -> Vec<Prop> {
     standing
-        .filter(|(t, _)| !taken.contains(&t.id))
+        .filter(|(t, _)| !taken.contains(&t.head.id))
         .filter_map(|(t, owner)| {
             let template = crate::template_id(t);
             let kind = templates.get(&template)?;
             sights.get(&template)?;
             Some(Prop {
-                id: t.id,
+                id: t.head.id,
                 template,
                 owner: owner.filter(|_| kind.ownable),
                 position: crate::units::ground_position(t),

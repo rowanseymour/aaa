@@ -50,7 +50,7 @@ impl Area {
             _ => return None,
         };
         Some(Area {
-            id: thing.id,
+            id: thing.head.id,
             name: area.name.clone(),
             position: crate::units::ground_position(thing),
             facing: crate::units::unit_facing(thing),
@@ -183,16 +183,20 @@ mod tests {
     #[test]
     fn only_circles_and_boxes_are_areas() {
         let mut thing = Thing {
-            template: "circle_area".into(),
-            class: tgck::map::AREA,
-            id: 7,
-            name: String::new(),
-            position: [3.0, 4.0, 1.0],
-            facing: [0.0, -2.0, 0.0],
-            flags: 0,
-            scale: 1.0,
-            variation: -1,
-            seen_by: 0,
+            head: tgck::map::Head {
+                template: "circle_area".into(),
+                class: tgck::map::AREA,
+                id: 7,
+                name: String::new(),
+                position: [3.0, 4.0, 1.0],
+                facing: [0.0, -2.0, 0.0],
+                flags: 0,
+            },
+            placement: tgck::map::Placement {
+                scale: 1.0,
+                variation: -1,
+                seen_by: 0,
+            },
             detail: Detail::Area(tgck::map::Area {
                 version: 1,
                 id: None,

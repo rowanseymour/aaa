@@ -7,10 +7,7 @@ use crate::{Cursor, Error, Result, Writer, check_version};
 
 /// Reads the MAP section.
 pub(super) fn parse_data_version(data: &[u8]) -> Result<u32> {
-    let mut cur = Cursor::new(data);
-    let version = cur.version("map data", 0..=0)?;
-    cur.finish("MAP")?;
-    Ok(version)
+    Cursor::whole(data, "MAP", |cur| cur.version("map data", 0..=0))
 }
 
 /// Reads DENIZEN_GROUPS as [`super::Map::denizen_groups`] describes.
@@ -69,28 +66,26 @@ impl MiscData {
             world_version,
             Self::MIN_WORLD_VERSION..=u32::MAX,
         )?;
-        let mut cur = Cursor::new(data);
-        let cur = &mut cur;
-        let misc = MiscData {
-            used_names: cur.list(|cur| {
-                Ok(UsedName {
-                    name_list: cur.string()?,
-                    index: cur.u32()?,
-                })
-            })?,
-            pre_cutscene_game_speed: cur.f32()?,
-            active_weather: cur.string()?,
-            ui_script_listens: cur.optional(
-                world_version >= Self::UI_SCRIPT_LISTENS_WORLD_VERSION,
-                Cursor::strings,
-            )?,
-            game_counter: cur.optional(
-                world_version >= Self::GAME_COUNTER_WORLD_VERSION,
-                GameCounter::parse,
-            )?,
-        };
-        cur.finish("MISC_DATA")?;
-        Ok(misc)
+        Cursor::whole(data, "MISC_DATA", |cur| {
+            Ok(MiscData {
+                used_names: cur.list(|cur| {
+                    Ok(UsedName {
+                        name_list: cur.string()?,
+                        index: cur.u32()?,
+                    })
+                })?,
+                pre_cutscene_game_speed: cur.f32()?,
+                active_weather: cur.string()?,
+                ui_script_listens: cur.optional(
+                    world_version >= Self::UI_SCRIPT_LISTENS_WORLD_VERSION,
+                    Cursor::strings,
+                )?,
+                game_counter: cur.optional(
+                    world_version >= Self::GAME_COUNTER_WORLD_VERSION,
+                    GameCounter::parse,
+                )?,
+            })
+        })
     }
 
     pub fn to_bytes(&self, world_version: u32) -> Result<Vec<u8>> {
@@ -113,12 +108,12 @@ impl MiscData {
             self.ui_script_listens.as_deref(),
             |w, v| w.strings("ui script listens", v),
         )?;
-        w.optional_plain(
+        w.optional(
             world_version >= Self::GAME_COUNTER_WORLD_VERSION,
             "game_counter",
             self.game_counter,
             |w, counter| {
-                w.u8(counter.is_some().into());
+                w.bool(counter.is_some());
                 if let Some(counter) = counter {
                     w.f32(counter.start_time);
                     w.f32(counter.duration);

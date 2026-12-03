@@ -118,6 +118,9 @@ pub struct Map<R> {
     /// [`Map::world_version`] once read, so the accessors that need it
     /// don't each inflate GWORLD.
     world_version: Option<u32>,
+    /// [`Map::strings`] once read, so that looking up several ids inflates
+    /// MAPSTRINGS once.
+    strings: Option<String>,
 }
 
 impl Map<BufReader<File>> {
@@ -133,6 +136,7 @@ impl<R: Read + Seek> Map<R> {
         Ok(Map {
             container,
             world_version: None,
+            strings: None,
         })
     }
 
@@ -289,16 +293,23 @@ impl<R: Read + Seek> Map<R> {
 
     /// The map's string table as text.
     pub fn strings(&mut self) -> Result<String> {
-        let bytes = self.string_table()?;
-        // Windows-1252 in practice; Latin-1 is identical for everything but 0x80..0x9F.
-        Ok(bytes.iter().map(|&b| b as char).collect())
+        self.read_strings().map(str::to_owned)
+    }
+
+    fn read_strings(&mut self) -> Result<&str> {
+        if self.strings.is_none() {
+            let bytes = self.string_table()?;
+            // Windows-1252 in practice; Latin-1 is identical for everything but 0x80..0x9F.
+            self.strings = Some(bytes.iter().map(|&b| b as char).collect());
+        }
+        Ok(self.strings.as_deref().unwrap_or_default())
     }
 
     /// The text a string id stands for in [`Map::strings`]; `None` where the
     /// map doesn't define it.
     pub fn string(&mut self, id: &str) -> Result<Option<String>> {
-        let strings = self.strings()?;
-        let text = strings
+        let text = self
+            .read_strings()?
             .lines()
             .filter_map(|l| l.trim().split_once('='))
             .find(|(key, _)| key.trim() == id)
@@ -327,37 +338,37 @@ pub struct HeightMap {
 
 impl HeightMap {
     pub fn parse(data: &[u8]) -> Result<Self> {
-        let mut cur = Cursor::new(data);
-        let version = cur.u32()?;
-        let min = cur.f32()?;
-        let max = cur.f32()?;
-        let default = cur.f32()?;
-        let resolution_bits = cur.u32()?;
-        let count = cur.u32()? as usize;
-        let side = count.isqrt();
-        if side * side != count {
-            return Err(Error::Corrupt(format!(
-                "height map has {count} vertices, not a square"
-            )));
-        }
-        let heights = cur
-            .bytes(count * 4)?
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|&c| f32::from_le_bytes(c))
-            .collect();
-        let layer = cur.bytes(count)?.to_vec();
-        cur.finish("height map")?;
-        Ok(HeightMap {
-            version,
-            min,
-            max,
-            default,
-            resolution_bits,
-            side,
-            heights,
-            layer,
+        Cursor::whole(data, "height map", |cur| {
+            let version = cur.u32()?;
+            let min = cur.f32()?;
+            let max = cur.f32()?;
+            let default = cur.f32()?;
+            let resolution_bits = cur.u32()?;
+            let count = cur.u32()? as usize;
+            let side = count.isqrt();
+            if side * side != count {
+                return Err(Error::Corrupt(format!(
+                    "height map has {count} vertices, not a square"
+                )));
+            }
+            let heights = cur
+                .bytes(count * 4)?
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|&c| f32::from_le_bytes(c))
+                .collect();
+            let layer = cur.bytes(count)?.to_vec();
+            Ok(HeightMap {
+                version,
+                min,
+                max,
+                default,
+                resolution_bits,
+                side,
+                heights,
+                layer,
+            })
         })
     }
 
@@ -443,74 +454,74 @@ impl Terrain {
     const WIDE_TILE_VERSION: u32 = 7;
 
     pub fn parse(data: &[u8]) -> Result<Self> {
-        let mut cur = Cursor::new(data);
-        let version = cur.version("TERRAIN", 0..=Self::MAX_VERSION)?;
-        let resolution_bits = cur.u32()?;
-        let biome = cur.string()?;
-        let names = cur.strings()?;
-        let count = cur.u32()? as usize;
-        let side = count.isqrt();
-        if side * side != count {
-            return Err(Error::Corrupt(format!(
-                "TERRAIN has {count} tiles, not a square"
-            )));
-        }
-        let size = cur.u32()? as usize;
-        let expected = tile_size(version);
-        if size != expected {
-            return Err(Error::Corrupt(format!(
-                "TERRAIN v{version} tile size {size}, expected {expected}"
-            )));
-        }
-        let raw = cur.bytes(count * size)?;
-        let tiles: Vec<Tile> = raw
-            .chunks_exact(size)
-            .map(|t| {
-                let u16_at = |o: usize| {
-                    t.get(o..o + 2)
-                        .map_or(0, |b| u16::from_le_bytes([b[0], b[1]]))
-                };
-                if version >= Self::WIDE_TILE_VERSION {
-                    Tile {
-                        terrain: u16_at(0),
-                        seen_by: u16_at(2),
-                        water_body: t[4],
-                        padding: t[5],
-                        flags: t[6],
-                        unused: t[7],
+        Cursor::whole(data, "TERRAIN", |cur| {
+            let version = cur.version("TERRAIN", 0..=Self::MAX_VERSION)?;
+            let resolution_bits = cur.u32()?;
+            let biome = cur.string()?;
+            let names = cur.strings()?;
+            let count = cur.u32()? as usize;
+            let side = count.isqrt();
+            if side * side != count {
+                return Err(Error::Corrupt(format!(
+                    "TERRAIN has {count} tiles, not a square"
+                )));
+            }
+            let size = cur.u32()? as usize;
+            let expected = tile_size(version);
+            if size != expected {
+                return Err(Error::Corrupt(format!(
+                    "TERRAIN v{version} tile size {size}, expected {expected}"
+                )));
+            }
+            let raw = cur.bytes(count * size)?;
+            let tiles: Vec<Tile> = raw
+                .chunks_exact(size)
+                .map(|t| {
+                    let u16_at = |o: usize| {
+                        t.get(o..o + 2)
+                            .map_or(0, |b| u16::from_le_bytes([b[0], b[1]]))
+                    };
+                    if version >= Self::WIDE_TILE_VERSION {
+                        Tile {
+                            terrain: u16_at(0),
+                            seen_by: u16_at(2),
+                            water_body: t[4],
+                            padding: t[5],
+                            flags: t[6],
+                            unused: t[7],
+                        }
+                    } else {
+                        // Older tiles hold the same fields in a different order.
+                        Tile {
+                            terrain: t[0] as u16,
+                            flags: t[1],
+                            seen_by: u16_at(2),
+                            water_body: t.get(4).copied().unwrap_or(0),
+                            padding: t.get(5).copied().unwrap_or(0),
+                            unused: 0,
+                        }
                     }
-                } else {
-                    // Older tiles hold the same fields in a different order.
-                    Tile {
-                        terrain: t[0] as u16,
-                        flags: t[1],
-                        seen_by: u16_at(2),
-                        water_body: t.get(4).copied().unwrap_or(0),
-                        padding: t.get(5).copied().unwrap_or(0),
-                        unused: 0,
-                    }
-                }
+                })
+                .collect();
+            if let Some(i) = tiles.iter().position(|t| t.terrain as usize >= names.len()) {
+                return Err(Error::Corrupt(format!(
+                    "tile {i} uses terrain {} of {}",
+                    tiles[i].terrain,
+                    names.len()
+                )));
+            }
+            let ai_map = cur.optional(version >= 2, AiMap::parse)?;
+            let shore_mesh = cur.optional(version >= 6, ShoreMesh::parse)?;
+            Ok(Terrain {
+                version,
+                resolution_bits,
+                biome,
+                names,
+                side,
+                tiles,
+                ai_map,
+                shore_mesh,
             })
-            .collect();
-        if let Some(i) = tiles.iter().position(|t| t.terrain as usize >= names.len()) {
-            return Err(Error::Corrupt(format!(
-                "tile {i} uses terrain {} of {}",
-                tiles[i].terrain,
-                names.len()
-            )));
-        }
-        let ai_map = cur.optional(version >= 2, AiMap::parse)?;
-        let shore_mesh = cur.optional(version >= 6, ShoreMesh::parse)?;
-        cur.finish("TERRAIN")?;
-        Ok(Terrain {
-            version,
-            resolution_bits,
-            biome,
-            names,
-            side,
-            tiles,
-            ai_map,
-            shore_mesh,
         })
     }
 
@@ -602,30 +613,28 @@ impl Sun {
     const MAX_VERSION: u32 = 2;
 
     pub fn parse(data: &[u8]) -> Result<Self> {
-        let mut cur = Cursor::new(data);
-        let cur = &mut cur;
-        let version = cur.version("sun", 0..=Self::MAX_VERSION)?;
-        let sun = Sun {
-            version,
-            updatable: Updatable::parse(cur)?,
-            direction: cur.f32s()?,
-            diffuse: cur.f32s()?,
-            ambient: cur.f32s()?,
-            specular: cur.f32s()?,
-            target_diffuse: cur.f32s()?,
-            target_ambient: cur.f32s()?,
-            target_specular: cur.f32s()?,
-            color_fade_time: cur.f32()?,
-            dimmer: cur.f32()?,
-            target_dimmer: cur.f32()?,
-            dimmer_fade_time: cur.f32()?,
-            last_update_time: cur.f32()?,
-            overlays: cur.optional(version >= 1, |cur| {
-                Ok([Overlay::parse(cur)?, Overlay::parse(cur)?])
-            })?,
-        };
-        cur.finish("SUN")?;
-        Ok(sun)
+        Cursor::whole(data, "SUN", |cur| {
+            let version = cur.version("sun", 0..=Self::MAX_VERSION)?;
+            Ok(Sun {
+                version,
+                updatable: Updatable::parse(cur)?,
+                direction: cur.f32s()?,
+                diffuse: cur.f32s()?,
+                ambient: cur.f32s()?,
+                specular: cur.f32s()?,
+                target_diffuse: cur.f32s()?,
+                target_ambient: cur.f32s()?,
+                target_specular: cur.f32s()?,
+                color_fade_time: cur.f32()?,
+                dimmer: cur.f32()?,
+                target_dimmer: cur.f32()?,
+                dimmer_fade_time: cur.f32()?,
+                last_update_time: cur.f32()?,
+                overlays: cur.optional(version >= 1, |cur| {
+                    Ok([Overlay::parse(cur)?, Overlay::parse(cur)?])
+                })?,
+            })
+        })
     }
 
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
@@ -650,13 +659,13 @@ impl Sun {
             self.dimmer_fade_time,
             self.last_update_time,
         ]);
-        w.optional_plain(
+        w.optional(
             self.version >= 1,
             "sun overlays",
             self.overlays,
             |w, overlays| {
                 for o in overlays {
-                    w.u8(o.on.into());
+                    w.bool(o.on);
                     w.f32(o.start);
                     w.f32(o.duration);
                 }
@@ -679,35 +688,34 @@ impl Overlay {
 /// A `thing` record of `rmp.ksy`: its head, placement and detail.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Thing {
-    pub template: String,
-    /// Decides the [`Detail`].
-    pub class: u32,
-    pub id: u32,
-    pub name: String,
-    pub position: [f32; 3],
-    pub facing: [f32; 3],
-    pub flags: u32,
-    pub scale: f32,
-    pub variation: i32,
-    pub seen_by: u16,
+    pub head: Head,
+    pub placement: Placement,
     pub detail: Detail,
 }
 
-/// The [`Thing::class`] of plain scenery, such as rocks and street lights,
+/// A `placement` of `rmp.ksy`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Placement {
+    pub scale: f32,
+    pub variation: i32,
+    pub seen_by: u16,
+}
+
+/// The [`Head::class`] of plain scenery, such as rocks and street lights,
 /// whose record has no detail.
 pub const SCENERY: u32 = 2;
-/// The [`Thing::class`] of actors: units, buildings, herds, roads and other
+/// The [`Head::class`] of actors: units, buildings, herds, roads and other
 /// things made of components.
 pub const ACTOR: u32 = 3;
-/// The [`Thing::class`] of kingdoms.
+/// The [`Head::class`] of kingdoms.
 pub const KINGDOM: u32 = 4;
-/// The [`Thing::class`] of teams.
+/// The [`Head::class`] of teams.
 pub const TEAM: u32 = 5;
-/// The [`Thing::class`] of areas.
+/// The [`Head::class`] of areas.
 pub const AREA: u32 = 6;
-/// The [`Thing::class`] of cameras.
+/// The [`Head::class`] of cameras.
 pub const CAMERA: u32 = 7;
-/// The [`Thing::class`] of scenery that stirs or topples as units pass.
+/// The [`Head::class`] of scenery that stirs or topples as units pass.
 pub const REACTIVE_SCENERY: u32 = 9;
 
 /// The class-specific rest of a [`Thing`]'s record.
@@ -765,22 +773,22 @@ fn parse_things(name: &str, index: &[u8], data: &[u8], world_version: u32) -> Re
     let mut idx = Cursor::new(index);
     idx.expect(&format!("{index_name} data version"), 0)?;
     let count = idx.u32()?;
-    let mut cur = Cursor::new(data);
-    cur.expect(&format!("{name} data version"), 0)?;
-    cur.expect(&format!("{name} version"), THINGS_VERSION)?;
-    // Each thing has its size in the index.
-    let mut things = Vec::with_capacity((count as usize).min(idx.remaining() / 4));
-    for i in 0..count {
-        let size = idx.u32()? as usize;
-        let thing = Thing::parse(cur.bytes(size)?, world_version).map_err(|e| match e {
-            Error::Corrupt(m) => Error::Corrupt(format!("thing {i}: {m}")),
-            e => e,
-        })?;
-        things.push(thing);
-    }
-    idx.finish(&index_name)?;
-    cur.finish(name)?;
-    Ok(things)
+    Cursor::whole(data, name, |cur| {
+        cur.expect(&format!("{name} data version"), 0)?;
+        cur.expect(&format!("{name} version"), THINGS_VERSION)?;
+        // Each thing has its size in the index.
+        let mut things = Vec::with_capacity((count as usize).min(idx.remaining() / 4));
+        for i in 0..count {
+            let size = idx.u32()? as usize;
+            let thing = Thing::parse(cur.bytes(size)?, world_version).map_err(|e| match e {
+                Error::Corrupt(m) => Error::Corrupt(format!("thing {i}: {m}")),
+                e => e,
+            })?;
+            things.push(thing);
+        }
+        idx.finish(&index_name)?;
+        Ok(things)
+    })
 }
 
 /// The DYNAMIC_THINGS_INDEX and DYNAMIC_THINGS sections holding `things`, or
@@ -797,7 +805,7 @@ pub fn write_things(things: &[Thing]) -> Result<(Vec<u8>, Vec<u8>)> {
         thing.write(&mut data, ReadAs::Listed)?;
         let size = data.0.len() - start;
         let size = u32::try_from(size)
-            .map_err(|_| Error::Unwritable(format!("thing {} of {size} bytes", thing.id)))?;
+            .map_err(|_| Error::Unwritable(format!("thing {} of {size} bytes", thing.head.id)))?;
         index.u32(size);
     }
     Ok((index.0, data.0))
@@ -807,12 +815,38 @@ pub fn write_things(things: &[Thing]) -> Result<(Vec<u8>, Vec<u8>)> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Head {
     pub template: String,
+    /// Decides a [`Thing`]'s [`Detail`].
     pub class: u32,
     pub id: u32,
     pub name: String,
     pub position: [f32; 3],
     pub facing: [f32; 3],
     pub flags: u32,
+}
+
+impl Placement {
+    pub(super) fn parse(rec: &mut Cursor) -> Result<Self> {
+        rec.expect("placement version", PLACEMENT_VERSION)?;
+        let scale = rec.f32()?;
+        let variation = rec.i32()?;
+        rec.expect("placement's actor", 0)?;
+        let seen_by = rec.u16()?;
+        rec.expect("remembered views", 0)?;
+        Ok(Placement {
+            scale,
+            variation,
+            seen_by,
+        })
+    }
+
+    pub(super) fn write(&self, w: &mut Writer) {
+        w.u32(PLACEMENT_VERSION);
+        w.f32(self.scale);
+        w.i32(self.variation);
+        w.u32(0);
+        w.u16(self.seen_by);
+        w.u32(0);
+    }
 }
 
 impl Head {
@@ -852,7 +886,7 @@ impl Thing {
     fn parse(record: &[u8], world_version: u32) -> Result<Self> {
         let mut rec = Cursor::new(record);
         let mut thing = Thing::parse_shared(&mut rec)?;
-        thing.detail = Detail::parse(thing.class, rec.rest(), world_version)?;
+        thing.detail = Detail::parse(thing.head.class, rec.rest(), world_version)?;
         Ok(thing)
     }
 
@@ -860,8 +894,11 @@ impl Thing {
     /// can be told where they end.
     fn parse_member(rec: &mut Cursor, world_version: u32, depth: u32) -> Result<Self> {
         let mut thing = Thing::parse_shared(rec)?;
-        if thing.class != ACTOR {
-            return Err(Error::Corrupt(format!("member of class {}", thing.class)));
+        if thing.head.class != ACTOR {
+            return Err(Error::Corrupt(format!(
+                "member of class {}",
+                thing.head.class
+            )));
         }
         thing.detail = Detail::Actor(Actor::parse_nested(rec, world_version, depth)?);
         Ok(thing)
@@ -869,38 +906,9 @@ impl Thing {
 
     /// The fields every class has, leaving the detail empty.
     fn parse_shared(rec: &mut Cursor) -> Result<Self> {
-        let head = Head::parse(rec)?;
-        Self::parse_placement(head, rec)
-    }
-
-    /// The fields after the head, leaving the detail empty.
-    fn parse_placement(head: Head, rec: &mut Cursor) -> Result<Self> {
-        let Head {
-            template,
-            class,
-            id,
-            name,
-            position,
-            facing,
-            flags,
-        } = head;
-        rec.expect("placement version", PLACEMENT_VERSION)?;
-        let scale = rec.f32()?;
-        let variation = rec.i32()?;
-        rec.expect("placement's actor", 0)?;
-        let seen_by = rec.u16()?;
-        rec.expect("remembered views", 0)?;
         Ok(Thing {
-            template,
-            class,
-            id,
-            name,
-            position,
-            facing,
-            flags,
-            scale,
-            variation,
-            seen_by,
+            head: Head::parse(rec)?,
+            placement: Placement::parse(rec)?,
             detail: Detail::Raw(Vec::new()),
         })
     }
@@ -909,31 +917,17 @@ impl Thing {
     /// whatever reads it decides from the class what the detail is.
     fn write(&self, w: &mut Writer, read_as: ReadAs) -> Result<()> {
         let fits = match read_as {
-            ReadAs::Listed => self.detail.fits(self.class),
-            ReadAs::Actor(class) => self.class == class && self.actor().is_some(),
+            ReadAs::Listed => self.detail.fits(self.head.class),
+            ReadAs::Member => self.head.class == ACTOR && self.actor().is_some(),
         };
         if !fits {
             return Err(Error::Unwritable(format!(
                 "thing {} of class {} with a detail it isn't read with",
-                self.id, self.class
+                self.head.id, self.head.class
             )));
         }
-        Head {
-            template: self.template.clone(),
-            class: self.class,
-            id: self.id,
-            name: self.name.clone(),
-            position: self.position,
-            facing: self.facing,
-            flags: self.flags,
-        }
-        .write(w)?;
-        w.u32(PLACEMENT_VERSION);
-        w.f32(self.scale);
-        w.i32(self.variation);
-        w.u32(0);
-        w.u16(self.seen_by);
-        w.u32(0);
+        self.head.write(w)?;
+        self.placement.write(w);
         self.detail.write(w)
     }
 
@@ -996,17 +990,16 @@ impl Thing {
 
 impl Detail {
     fn parse(class: u32, data: &[u8], world_version: u32) -> Result<Self> {
-        let mut cur = Cursor::new(data);
-        let detail = match class {
-            ACTOR => Detail::Actor(Actor::parse_whole(&mut cur, world_version)?),
-            AREA => Detail::Area(Area::parse(&mut cur)?),
-            CAMERA => Detail::Camera(Camera::parse(&mut cur)?),
-            SCENERY => Detail::None,
-            REACTIVE_SCENERY => Detail::ReactiveScenery(ReactiveScenery::parse(&mut cur)?),
-            _ => Detail::Raw(cur.rest().to_vec()),
-        };
-        cur.finish("thing record")?;
-        Ok(detail)
+        Cursor::whole(data, "thing record", |cur| {
+            Ok(match class {
+                ACTOR => Detail::Actor(Actor::parse_whole(cur, world_version)?),
+                AREA => Detail::Area(Area::parse(cur)?),
+                CAMERA => Detail::Camera(Camera::parse(cur)?),
+                SCENERY => Detail::None,
+                REACTIVE_SCENERY => Detail::ReactiveScenery(ReactiveScenery::parse(cur)?),
+                _ => Detail::Raw(cur.rest().to_vec()),
+            })
+        })
     }
 
     fn write(&self, w: &mut Writer) -> Result<()> {
@@ -1128,9 +1121,8 @@ impl Camera {
 pub(super) enum ReadAs {
     /// A thing list's record, whose class picks its detail.
     Listed,
-    /// An actor of the one class its place holds, such as an
-    /// organization's member.
-    Actor(u32),
+    /// An organization's member, which must be an actor.
+    Member,
 }
 
 #[cfg(test)]
@@ -1190,6 +1182,16 @@ mod tests {
         );
         d.extend(state);
         d
+    }
+
+    /// A version 14 actor's trailer with nothing set.
+    fn empty_trailer() -> Vec<u8> {
+        let mut trailer = (-1i32).to_le_bytes().to_vec();
+        trailer.extend(0u32.to_le_bytes());
+        trailer.extend([0u8, 0]);
+        trailer.extend(string(""));
+        trailer.extend([0u32; 8].map(u32::to_le_bytes).concat());
+        trailer
     }
 
     pub(super) fn things_sections(records: &[Vec<u8>]) -> (Vec<u8>, Vec<u8>) {
@@ -1342,10 +1344,14 @@ mod tests {
         let t = map.things().unwrap();
         assert_eq!(t.len(), 2);
         assert_eq!(
-            (t[0].template.as_str(), t[0].id, t[0].position),
+            (
+                t[0].head.template.as_str(),
+                t[0].head.id,
+                t[0].head.position
+            ),
             ("start_loc", 7, [10.0, 20.0, 2.0])
         );
-        assert_eq!((t[0].scale, t[0].variation), (1.0, -1));
+        assert_eq!((t[0].placement.scale, t[0].placement.variation), (1.0, -1));
         let Detail::Actor(actor) = &t[0].detail else {
             panic!("{:?}", t[0].detail)
         };
@@ -1368,7 +1374,7 @@ mod tests {
         // Saved as they are, they'd read back as something else.
         for (i, class) in [(0, SCENERY), (1, ACTOR), (1, 99)] {
             let mut t = t.clone();
-            t[i].class = class;
+            t[i].head.class = class;
             assert!(matches!(write_things(&t), Err(Error::Unwritable(_))));
         }
     }
@@ -1390,11 +1396,7 @@ mod tests {
             a.extend([components, components].map(u32::to_le_bytes).concat());
             a
         };
-        let mut trailer = (-1i32).to_le_bytes().to_vec();
-        trailer.extend(0u32.to_le_bytes());
-        trailer.extend([0u8, 0]);
-        trailer.extend(string(""));
-        trailer.extend([0u32; 8].map(u32::to_le_bytes).concat());
+        let trailer = empty_trailer();
         // A version 0 organization up to its one position's index, then
         // what follows its member.
         let mut head = [1u32, 5, 0, 0].map(u32::to_le_bytes).concat();
@@ -1534,11 +1536,7 @@ mod tests {
         let mut actor = [14u32, 0].map(u32::to_le_bytes).concat();
         actor.extend(0u64.to_le_bytes());
         actor.extend([0u32, 1 << 31].map(u32::to_le_bytes).concat());
-        let mut trailer = (-1i32).to_le_bytes().to_vec();
-        trailer.extend(0u32.to_le_bytes());
-        trailer.extend([0u8, 0]);
-        trailer.extend(string(""));
-        trailer.extend([0u32; 8].map(u32::to_le_bytes).concat());
+        let trailer = empty_trailer();
         actor.extend(trailer);
         let (index, data) = things_sections(&[thing_record(ACTOR, "x", 1, [0.0; 3], &actor)]);
         let things = parse_things("DYNAMIC_THINGS", &index, &data, 28).unwrap();
@@ -1575,7 +1573,12 @@ mod tests {
         let container =
             build_container(&[("MAP_HEADER", &[0; 64], true), ("MAPSTRINGS", &bytes, true)]);
         let mut map = Map::new(io::Cursor::new(container)).unwrap();
+        assert_eq!(
+            map.string("team_0").unwrap().as_deref(),
+            Some("K\u{f6}nigsberg")
+        );
         assert_eq!(map.strings().unwrap(), text);
+        assert_eq!(map.string("name_0").unwrap(), None);
         assert!(write_strings("\u{2019}").is_err(), "beyond one byte");
     }
 

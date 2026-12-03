@@ -337,7 +337,7 @@ fn start_inspecting(
     ids.sort_unstable();
     ids.dedup();
     for (entity, MapObject(thing)) in &objects {
-        if let Ok(i) = ids.binary_search(&thing.id) {
+        if let Ok(i) = ids.binary_search(&thing.head.id) {
             ids.remove(i);
             commands.entity(entity).insert(Inspected { raise: true });
         }
@@ -392,7 +392,7 @@ fn show_inspected(
             .ok()
             .map(|p| egui::pos2(p.x, p.y));
         let mut open = true;
-        let mut window = egui::Window::new(&thing.template)
+        let mut window = egui::Window::new(&thing.head.template)
             .id(id)
             .open(&mut open)
             .default_width(320.0);
@@ -409,15 +409,15 @@ fn show_inspected(
                         ui.monospace(value);
                         ui.end_row();
                     };
-                    row("name", thing.name.clone());
-                    row("id", thing.id.to_string());
-                    row("class", thing.class.to_string());
-                    row("position", format!("{:.2?}", thing.position));
-                    row("facing", format!("{:.3?}", thing.facing));
-                    row("scale", thing.scale.to_string());
-                    row("variation", thing.variation.to_string());
-                    row("flags", format!("{:#010x}", thing.flags));
-                    row("seen by", format!("{:#06x}", thing.seen_by));
+                    row("name", thing.head.name.clone());
+                    row("id", thing.head.id.to_string());
+                    row("class", thing.head.class.to_string());
+                    row("position", format!("{:.2?}", thing.head.position));
+                    row("facing", format!("{:.3?}", thing.head.facing));
+                    row("scale", thing.placement.scale.to_string());
+                    row("variation", thing.placement.variation.to_string());
+                    row("flags", format!("{:#010x}", thing.head.flags));
+                    row("seen by", format!("{:#06x}", thing.placement.seen_by));
                 });
             egui::CollapsingHeader::new("detail").show(ui, |ui| {
                 egui::ScrollArea::vertical()

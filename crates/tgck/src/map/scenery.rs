@@ -115,7 +115,7 @@ impl Topple {
         w.f32(self.state_time);
         w.f32(self.regrow_time);
         w.f32s(&self.direction);
-        w.optional_plain(self.version >= 1, "topple growth", self.growth, Writer::f32)
+        w.optional(self.version >= 1, "topple growth", self.growth, Writer::f32)
     }
 }
 

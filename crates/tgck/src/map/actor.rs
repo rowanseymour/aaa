@@ -13,7 +13,7 @@ use crate::{Cursor, Error, Result, Writer};
 #[derive(Debug, Clone, PartialEq)]
 pub struct Actor {
     pub version: u32,
-    /// The owning [`Kingdom`](super::Kingdom)'s [`Thing::id`](super::Thing::id).
+    /// The owning [`Kingdom`](super::Kingdom)'s [`Head::id`](super::Head::id).
     pub kingdom: u32,
     pub states: u64,
     /// A bit per entry of [`COMPONENTS`].
@@ -53,55 +53,65 @@ pub enum Component {
     },
 }
 
-/// Actor component names by their bit in [`Actor::components`], as the
-/// templates' `[...Component]` sections name them less the suffix.
-pub const COMPONENTS: [&str; 31] = [
-    "Body",
-    "Projectile",
-    "Character",
-    "Mover",
-    "Mind",
-    "Performer",
-    "Properties",
-    "Organization",
-    "Element",
-    "Economy",
-    "Denizen",
-    "Supply",
-    "Wall",
-    "Structure",
-    "Settlement",
-    "Construction",
-    "Recruit",
-    "Experience",
-    "Builder",
-    "MobileDeployment",
-    "Defender",
-    "Research",
-    "Detection",
-    "Aircraft",
-    "Transport",
-    "Lair",
-    "Flare",
-    "MetaGame",
-    "Portal",
-    "City",
-    "HQ",
-];
+/// Declares [`COMPONENTS`] and a constant for each component's bit, so
+/// that a bit is never written by hand.
+macro_rules! components {
+    ($($bit:ident = $name:literal,)*) => {
+        /// Actor component names by their bit in [`Actor::components`], as
+        /// the templates' `[...Component]` sections name them less the
+        /// suffix.
+        pub const COMPONENTS: [&str; Bit::COUNT] = [$($name,)*];
 
-const BODY: u32 = 0;
-const MOVER: u32 = 3;
-const MIND: u32 = 4;
-const PROPERTIES: u32 = 6;
-const ORGANIZATION: u32 = 7;
-const ELEMENT: u32 = 8;
-const SUPPLY: u32 = 11;
-const CONSTRUCTION: u32 = 15;
-const EXPERIENCE: u32 = 17;
-const DEFENDER: u32 = 20;
-const AIRCRAFT: u32 = 23;
-const CITY: u32 = 29;
-const HQ: u32 = 30;
+        #[allow(non_camel_case_types, clippy::upper_case_acronyms)]
+        enum Bit {
+            $($bit,)*
+        }
+
+        impl Bit {
+            const COUNT: usize = [$(Bit::$bit,)*].len();
+        }
+
+        $(
+            // Every component has a bit, whether or not this crate reads it.
+            #[allow(dead_code)]
+            const $bit: u32 = Bit::$bit as u32;
+        )*
+    };
+}
+
+components! {
+    BODY = "Body",
+    PROJECTILE = "Projectile",
+    CHARACTER = "Character",
+    MOVER = "Mover",
+    MIND = "Mind",
+    PERFORMER = "Performer",
+    PROPERTIES = "Properties",
+    ORGANIZATION = "Organization",
+    ELEMENT = "Element",
+    ECONOMY = "Economy",
+    DENIZEN = "Denizen",
+    SUPPLY = "Supply",
+    WALL = "Wall",
+    STRUCTURE = "Structure",
+    SETTLEMENT = "Settlement",
+    CONSTRUCTION = "Construction",
+    RECRUIT = "Recruit",
+    EXPERIENCE = "Experience",
+    BUILDER = "Builder",
+    MOBILE_DEPLOYMENT = "MobileDeployment",
+    DEFENDER = "Defender",
+    RESEARCH = "Research",
+    DETECTION = "Detection",
+    AIRCRAFT = "Aircraft",
+    TRANSPORT = "Transport",
+    LAIR = "Lair",
+    FLARE = "Flare",
+    META_GAME = "MetaGame",
+    PORTAL = "Portal",
+    CITY = "City",
+    HQ = "HQ",
+}
 
 /// The components whose state is decoded, not kept as its bytes.
 const DECODED: [u32; 7] = [
@@ -246,10 +256,10 @@ impl Actor {
 
     /// Reads an actor whose end is known: its state is kept raw when it
     /// doesn't decode to exactly that end.
-    pub(super) fn parse_whole(cur: &mut Cursor, world: u32) -> Result<Self> {
+    pub(super) fn parse_whole(cur: &mut Cursor, world_version: u32) -> Result<Self> {
         let mut actor = Actor::parse_header(cur)?;
         let start = cur.pos();
-        let decoded = actor.parse_state(cur, world, 0);
+        let decoded = actor.parse_state(cur, world_version, 0);
         actor.state = match decoded {
             Ok(state) if cur.at_end() => state,
             _ => {
@@ -261,14 +271,14 @@ impl Actor {
     }
 
     /// Reads an actor in a stream, which only a fully decoded state allows.
-    pub(super) fn parse(cur: &mut Cursor, world: u32) -> Result<Self> {
-        Actor::parse_nested(cur, world, 0)
+    pub(super) fn parse(cur: &mut Cursor, world_version: u32) -> Result<Self> {
+        Actor::parse_nested(cur, world_version, 0)
     }
 
     /// As [`Actor::parse`], for an actor `depth` organizations down.
-    pub(super) fn parse_nested(cur: &mut Cursor, world: u32, depth: u32) -> Result<Self> {
+    pub(super) fn parse_nested(cur: &mut Cursor, world_version: u32, depth: u32) -> Result<Self> {
         let mut actor = Actor::parse_header(cur)?;
-        actor.state = actor.parse_state(cur, world, depth)?;
+        actor.state = actor.parse_state(cur, world_version, depth)?;
         Ok(actor)
     }
 
@@ -285,7 +295,7 @@ impl Actor {
         })
     }
 
-    fn parse_state(&self, cur: &mut Cursor, world: u32, depth: u32) -> Result<State> {
+    fn parse_state(&self, cur: &mut Cursor, world_version: u32, depth: u32) -> Result<State> {
         // A component bit no class has would leave its record unread.
         if (self.components | self.template_components) >> COMPONENTS.len() != 0 {
             return Err(Error::Corrupt(format!(
@@ -294,7 +304,7 @@ impl Actor {
             )));
         }
         let components = record_order(self.components)
-            .map(|bit| self.parse_component(cur, bit, world, depth))
+            .map(|bit| self.parse_component(cur, bit, world_version, depth))
             .collect::<Result<_>>()?;
         Ok(State::Decoded {
             components,
@@ -306,7 +316,7 @@ impl Actor {
         &self,
         cur: &mut Cursor,
         bit: u32,
-        world: u32,
+        world_version: u32,
         depth: u32,
     ) -> Result<Component> {
         Ok(match bit {
@@ -314,15 +324,14 @@ impl Actor {
             BODY => Component::Body(Body::parse(cur)?),
             MOVER => Component::Mover(Mover::parse(cur)?),
             PROPERTIES => Component::Properties(Properties::parse(cur)?),
-            ORGANIZATION => Component::Organization(Organization::parse_nested(cur, world, depth)?),
-            ELEMENT => Component::Element(ElementState::parse(cur, world)?),
+            ORGANIZATION => {
+                Component::Organization(Organization::parse_nested(cur, world_version, depth)?)
+            }
+            ELEMENT => Component::Element(ElementState::parse(cur, world_version)?),
             CITY => Component::City(City::parse(cur)?),
             _ => {
                 let start = cur.pos();
-                let skip = Skip {
-                    template_components: self.template_components,
-                };
-                skip.component(cur, bit)?;
+                skip_component(cur, bit, self.template_components)?;
                 Component::Framed {
                     bit,
                     data: cur.since(start).to_vec(),
@@ -402,12 +411,13 @@ fn record_order(components: u32) -> impl Iterator<Item = u32> {
         .filter(move |&b| has(b))
 }
 
-/// `n` items of `size` bytes, checking the count against what's left first.
-fn bytes<'a>(cur: &mut Cursor<'a>, n: u32, size: usize) -> Result<&'a [u8]> {
+/// A `u32` count, then that many items of `size` bytes.
+fn skip_items(cur: &mut Cursor, size: usize) -> Result<()> {
+    let n = cur.u32()?;
     let len = (n as usize)
         .checked_mul(size)
         .ok_or_else(|| Error::Corrupt(format!("{n} items")))?;
-    cur.bytes(len)
+    cur.bytes(len).map(drop)
 }
 
 impl Component {
@@ -491,7 +501,7 @@ impl Construction {
                 w.string(&u.template)
             },
         )?;
-        w.optional_plain(
+        w.optional(
             !new,
             "construction's old upgrade",
             self.old_upgrade,
@@ -537,15 +547,13 @@ impl Body {
     fn write(&self, w: &mut Writer) -> Result<()> {
         let v = self.version;
         w.u32(v);
-        w.optional_plain(v >= 2, "body's updatable", self.updatable, |w, u| {
+        w.optional(v >= 2, "body's updatable", self.updatable, |w, u| {
             u.write(w)
         })?;
-        w.optional_plain(v >= 1, "body's death time", self.death_time, |w, t| {
-            w.f32(t)
-        })?;
+        w.optional(v >= 1, "body's death time", self.death_time, Writer::f32)?;
         w.f32(self.health);
-        w.optional_plain(v >= 3, "body's sink time", self.sink_time, Writer::f32)?;
-        w.optional_plain(
+        w.optional(v >= 3, "body's sink time", self.sink_time, Writer::f32)?;
+        w.optional(
             v >= 4,
             "body's last damage time",
             self.last_damage_time,
@@ -592,28 +600,26 @@ impl Mover {
         w.f32s(&self.destination);
         w.f32(self.speed);
         w.f32(self.target_speed);
-        w.optional_plain(v >= 8, "mover's top speed", self.max_speed, Writer::f32)?;
-        w.optional_plain(v < 4, "mover's old value", self.old, |w, o| w.f32s(&o))?;
+        w.optional(v >= 8, "mover's top speed", self.max_speed, Writer::f32)?;
+        w.optional(v < 4, "mover's old value", self.old, |w, o| w.f32s(&o))?;
         w.u32(self.follow);
         w.f32(self.follow_distance);
         let old_flag = (1..7).contains(&v);
-        w.optional_plain(old_flag, "mover's old flag", self.old_flag, Writer::u8)?;
-        w.optional_plain(
+        w.optional(old_flag, "mover's old flag", self.old_flag, Writer::u8)?;
+        w.optional(
             v >= 2,
             "mover's instant turn",
             self.turn_instantly,
             Writer::u8,
         )?;
-        w.optional_plain(
+        w.optional(
             v >= 3,
             "mover's target facing",
             self.target_facing,
             |w, f| w.f32s(&f),
         )?;
-        w.optional_plain(v >= 3, "mover's speed scale", self.speed_scale, |w, s| {
-            w.f32(s)
-        })?;
-        w.optional_plain(
+        w.optional(v >= 3, "mover's speed scale", self.speed_scale, Writer::f32)?;
+        w.optional(
             v >= 5,
             "mover's falling",
             self.falling,
@@ -622,7 +628,7 @@ impl Mover {
                 w.f32(drag);
             },
         )?;
-        w.optional_plain(v >= 6, "mover's fall", self.fall.as_ref(), |w, fall| {
+        w.optional(v >= 6, "mover's fall", self.fall.as_ref(), |w, fall| {
             w.u8(fall.turns);
             w.f32s(&fall.direction);
             w.u8(fall.has_landing);
@@ -697,17 +703,17 @@ impl Property {
         let v = self.version;
         w.u32(v);
         w.f32(self.gained_at);
-        w.optional_plain(v >= 1, "property's source", self.source, Writer::u32)?;
+        w.optional(v >= 1, "property's source", self.source, Writer::u32)?;
         w.string(&self.id)?;
-        w.optional_plain(
+        w.optional(
             v >= 2,
             "property's duplicate flag",
             self.duplicate,
             Writer::u8,
         )?;
-        w.optional_plain(v >= 2, "property's actor", self.from_actor, Writer::u32)?;
+        w.optional(v >= 2, "property's actor", self.from_actor, Writer::u32)?;
         let extra = self.class == 1 && v >= 3;
-        w.optional_plain(extra, "property's extra value", self.extra, |w, e| {
+        w.optional(extra, "property's extra value", self.extra, |w, e| {
             w.u32(0);
             w.u32(e);
         })
@@ -743,16 +749,16 @@ impl Trailer {
 
     fn write(&self, w: &mut Writer, v: u32) -> Result<()> {
         w.i32(self.main_component);
-        w.optional_plain(v >= 2, "required object", self.required_object, Writer::u32)?;
+        w.optional(v >= 2, "required object", self.required_object, Writer::u32)?;
         let old = (3..12).contains(&v);
-        w.optional_plain(old, "old stance", self.old_stance, Writer::u32)?;
+        w.optional(old, "old stance", self.old_stance, Writer::u32)?;
         let saved_group = self.saved_group.as_ref().map(Option::as_deref);
         w.optional(v >= 4, "saved group", saved_group, |w, s| {
-            w.u8(s.is_some().into());
+            w.bool(s.is_some());
             s.map_or(Ok(()), |s| w.string(s))
         })?;
-        w.optional_plain(v >= 5, "group", self.group, |w, g| {
-            w.u8(g.is_some().into());
+        w.optional(v >= 5, "group", self.group, |w, g| {
+            w.bool(g.is_some());
             g.into_iter().for_each(|g| w.u32(g));
         })?;
         w.optional(
@@ -761,10 +767,10 @@ impl Trailer {
             self.map_string.as_deref(),
             Writer::string,
         )?;
-        w.optional_plain(v >= 8, "towing", self.towing, |w, t| {
+        w.optional(v >= 8, "towing", self.towing, |w, t| {
             t.iter().for_each(|&id| w.u32(id));
         })?;
-        w.optional_plain(v >= 10, "number", self.number, Writer::u32)?;
+        w.optional(v >= 10, "number", self.number, Writer::u32)?;
         w.optional(v >= 11, "trailer lists", self.lists.as_ref(), |w, lists| {
             for l in &lists.lists {
                 w.u32s("trailer list", l)?;
@@ -774,85 +780,82 @@ impl Trailer {
                 Ok(())
             })
         })?;
-        w.optional_plain(v >= 13, "num deploying", self.num_deploying, Writer::u32)
+        w.optional(v >= 13, "num deploying", self.num_deploying, Writer::u32)
     }
 }
 
-/// Reads past the state of components not decoded into types, to find
-/// where it ends.
-struct Skip {
-    template_components: u32,
-}
-
-impl Skip {
-    fn component(&self, cur: &mut Cursor, bit: u32) -> Result<()> {
-        match COMPONENTS[bit as usize] {
-            "Character" => skip_character(cur),
-            "Mind" => self.mind(cur),
-            "Performer" => skip_performer(cur),
-            "Economy" | "Builder" | "Detection" | "Portal" => {
-                Updatable::parse(cur)?;
-                cur.expect("component version", 0).map(drop)
-            }
-            "Denizen" => skip_denizen(cur),
-            "Supply" => skip_supply(cur),
-            "Structure" => skip_structure(cur),
-            "Recruit" => skip_recruit(cur),
-            "Experience" => {
-                cur.expect("experience version", 0)?;
-                cur.f32().map(drop)
-            }
-            "MobileDeployment" => skip_mobile_deployment(cur),
-            "Defender" => skip_defender(cur),
-            "Research" => {
-                Updatable::parse(cur)?;
-                cur.expect("research version", 0)?;
-                skip_strings(cur)
-            }
-            "Transport" => skip_transport(cur),
-            "Lair" => {
-                Updatable::parse(cur)?;
-                cur.expect("lair version", 0)?;
-                cur.u32s()?;
-                cur.bytes(8).map(drop)
-            }
-            "HQ" => skip_hq(cur),
-            name => Err(Error::Corrupt(format!("{name} component isn't decoded"))),
+/// Reads past the state of a component not decoded into a type, to find
+/// where it ends; a mind's class follows `template_components`.
+fn skip_component(cur: &mut Cursor, bit: u32, template_components: u32) -> Result<()> {
+    match bit {
+        CHARACTER => skip_character(cur),
+        MIND => skip_mind(cur, template_components),
+        PERFORMER => skip_performer(cur),
+        ECONOMY | BUILDER | DETECTION | PORTAL => {
+            Updatable::parse(cur)?;
+            cur.expect("component version", 0).map(drop)
         }
-    }
-
-    /// The minds' class follows the template's components.
-    fn mind(&self, cur: &mut Cursor) -> Result<()> {
-        let has = |bit: u32| self.template_components >> bit & 1 != 0;
-        if has(ORGANIZATION) {
-            skip_organization_mind(cur)
-        } else if has(AIRCRAFT) {
-            Err(Error::Corrupt("aircraft minds aren't decoded".into()))
-        } else if has(ELEMENT) {
-            skip_element_mind(cur)
-        } else {
-            Err(Error::Corrupt("mind of no known class".into()))
+        DENIZEN => skip_denizen(cur),
+        SUPPLY => skip_supply(cur),
+        STRUCTURE => skip_structure(cur),
+        RECRUIT => skip_recruit(cur),
+        EXPERIENCE => {
+            cur.expect("experience version", 0)?;
+            cur.f32().map(drop)
         }
+        MOBILE_DEPLOYMENT => skip_mobile_deployment(cur),
+        DEFENDER => skip_defender(cur),
+        RESEARCH => {
+            Updatable::parse(cur)?;
+            cur.expect("research version", 0)?;
+            skip_strings(cur)
+        }
+        TRANSPORT => skip_transport(cur),
+        LAIR => {
+            Updatable::parse(cur)?;
+            cur.expect("lair version", 0)?;
+            cur.u32s()?;
+            cur.bytes(8).map(drop)
+        }
+        HQ => skip_hq(cur),
+        _ => Err(Error::Corrupt(format!(
+            "{} component isn't decoded",
+            COMPONENTS[bit as usize]
+        ))),
     }
 }
 
-/// The updatable a component kept as bytes holds, as [`Skip`] reads it.
+/// A mind's state, whose class follows the template's components.
+fn skip_mind(cur: &mut Cursor, template_components: u32) -> Result<()> {
+    let has = |bit: u32| template_components >> bit & 1 != 0;
+    if has(ORGANIZATION) {
+        skip_organization_mind(cur)
+    } else if has(AIRCRAFT) {
+        Err(Error::Corrupt("aircraft minds aren't decoded".into()))
+    } else if has(ELEMENT) {
+        skip_element_mind(cur)
+    } else {
+        Err(Error::Corrupt("mind of no known class".into()))
+    }
+}
+
+/// The updatable a component kept as bytes holds, as [`skip_component`] reads it.
 fn framed_updatable(bit: u32, data: &[u8]) -> Option<Updatable> {
     let mut cur = Cursor::new(data);
     let versioned = |cur: &mut Cursor, from: u32| {
         let v = cur.u32().ok()?;
         (v >= from).then(|| Updatable::parse(cur).ok()).flatten()
     };
-    match COMPONENTS[bit as usize] {
-        "Supply" => versioned(&mut cur, 1),
-        "Structure" => versioned(&mut cur, 6),
-        "Experience" | "Transport" => None,
+    match bit {
+        SUPPLY => versioned(&mut cur, 1),
+        STRUCTURE => versioned(&mut cur, 6),
+        EXPERIENCE | TRANSPORT => None,
         _ => Updatable::parse(&mut cur).ok(),
     }
 }
 
 fn skip_strings(cur: &mut Cursor) -> Result<()> {
-    (0..cur.u32()?).try_for_each(|_| cur.string().map(drop))
+    cur.strings().map(drop)
 }
 
 /// A layout id, then the layout's own state.
@@ -915,7 +918,7 @@ fn skip_performer(cur: &mut Cursor) -> Result<()> {
         cur.u32()?;
     }
     if v >= 5 {
-        (0..cur.u32()?).try_for_each(|_| skip_ability(cur))?;
+        cur.list(skip_ability)?;
     }
     if v >= 7 {
         cur.u8()?;
@@ -933,8 +936,7 @@ fn skip_denizen(cur: &mut Cursor) -> Result<()> {
         cur.u8()?;
     }
     if v >= 3 {
-        let n = cur.u32()?;
-        bytes(cur, n, 8)?;
+        skip_items(cur, 8)?;
         if v >= 4 {
             cur.u32()?;
         }
@@ -1030,11 +1032,10 @@ fn skip_defender(cur: &mut Cursor) -> Result<()> {
     Updatable::parse(cur)?;
     let v = cur.version("defender", 0..=2)?;
     if v >= 1 {
-        (0..cur.u32()?).try_for_each(|_| skip_ability(cur))?;
+        cur.list(skip_ability)?;
     }
     if v >= 2 {
-        let n = cur.u32()?;
-        bytes(cur, n, 8)?;
+        skip_items(cur, 8)?;
     }
     Ok(())
 }
@@ -1094,7 +1095,7 @@ fn skip_mind_base(cur: &mut Cursor) -> Result<()> {
     Updatable::parse(cur)?;
     let v = cur.version("mind", 0..=3)?;
     cur.bytes(8)?;
-    (0..cur.u32()?).try_for_each(|_| skip_command(cur))?;
+    cur.list(skip_command)?;
     if v >= 1 {
         cur.u32()?;
         // The names of its mind states.
@@ -1131,8 +1132,7 @@ fn skip_command(cur: &mut Cursor) -> Result<()> {
 
 fn skip_path(cur: &mut Cursor) -> Result<()> {
     cur.expect("path version", 0)?;
-    let n = cur.u32()?;
-    bytes(cur, n, 36)?;
+    skip_items(cur, 36)?;
     cur.u32().map(drop)
 }
 
@@ -1253,8 +1253,7 @@ fn skip_organization_mind(cur: &mut Cursor) -> Result<()> {
         cur.u8()?;
     }
     cur.bytes(45)?;
-    let n = cur.u32()?;
-    bytes(cur, n, 8)?;
+    skip_items(cur, 8)?;
     if v >= 18 {
         cur.u32()?;
     }
@@ -1288,7 +1287,7 @@ fn skip_organization_mind(cur: &mut Cursor) -> Result<()> {
 }
 
 impl Actor {
-    /// The [`Thing::id`](super::Thing::id) of the trailer it tows, if it
+    /// The [`Head::id`](super::Head::id) of the trailer it tows, if it
     /// tows one.
     pub fn towed(&self) -> Option<u32> {
         match &self.state {
@@ -1716,19 +1715,23 @@ mod tests {
     fn member(id: u32) -> Vec<u8> {
         let mut w = Writer::default();
         Thing {
-            template: "sheep_ewe".into(),
-            class: super::super::ACTOR,
-            id,
-            name: String::new(),
-            position: [1.0, 2.0, 3.0],
-            facing: [0.0, -1.0, 0.0],
-            flags: 0,
-            scale: 1.0,
-            variation: -1,
-            seen_by: 0,
+            head: super::super::Head {
+                template: "sheep_ewe".into(),
+                class: super::super::ACTOR,
+                id,
+                name: String::new(),
+                position: [1.0, 2.0, 3.0],
+                facing: [0.0, -1.0, 0.0],
+                flags: 0,
+            },
+            placement: super::super::Placement {
+                scale: 1.0,
+                variation: -1,
+                seen_by: 0,
+            },
             detail: Detail::Actor(actor(1 | 1 << 3, vec![body(), mover()])),
         }
-        .write(&mut w, super::super::ReadAs::Actor(super::super::ACTOR))
+        .write(&mut w, super::super::ReadAs::Member)
         .unwrap();
         w.0
     }
@@ -1835,7 +1838,7 @@ mod tests {
         let org = parsed.organization().unwrap();
         assert_eq!(org.layout, "herd_ambient_large");
         assert_eq!(org.slots, ["sheep_ewe", ""]);
-        let ids: Vec<_> = org.members.iter().map(|m| m.id).collect();
+        let ids: Vec<_> = org.members.iter().map(|m| m.head.id).collect();
         assert_eq!(ids, [11, 12]);
         let Detail::Actor(sheep) = &org.members[0].detail else {
             panic!("{:?}", org.members[0].detail)
@@ -1864,7 +1867,7 @@ mod tests {
         });
         for (class, detail) in [(super::super::AREA, area), (99, Detail::Raw(Vec::new()))] {
             let mut wrong = org.clone();
-            (wrong.members[0].class, wrong.members[0].detail) = (class, detail);
+            (wrong.members[0].head.class, wrong.members[0].detail) = (class, detail);
             let err = wrong.write(&mut Writer::default());
             assert!(matches!(err, Err(Error::Unwritable(_))), "{err:?}");
         }
