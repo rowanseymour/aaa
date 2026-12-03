@@ -449,6 +449,57 @@ One tint at a time per thing:
 '''
 
 [[topic]]
+title = "Name labels"
+intro = '''Text effects (`VFXText`, and `VFXObjectName`, which inherits it) draw a line of text in the world rather than a model. In AA every village and city centre has one, `city_name_vfx` (`Effects/text_effects.tgi`), made by its `View` `WhenCreated` command at its `base` bone; the territory names on the World at War map are the others.'''
+
+[[topic.rule]]
+id = "object-name-text"
+tags = ["code", "data"]
+text = '''A `VFXObjectName` effect attached to a thing shows that thing's name, as its [name line](object-display.toml#name-line) gives it (for a city centre, the city's name), put into the effect's `format` in place of its `%s` (`"%s"` in stock data, so the bare name). The name is taken once, when the effect is made, and never updated; a city keeps its name when it changes hands anyway. The effect's own `text` (`"Missing Name"` for `city_name_vfx`) is shown only by one that isn't attached to a thing, which no stock data makes.'''
+
+[[topic.rule]]
+id = "text-rise"
+tags = ["code", "data"]
+text = '''A text effect starts at its point (the bone its command names, plus the command's `translation`) and rises straight up, at an even pace, until it is `rise_to_height` metres above it (10 for city names), then stays there. A permanent one rises over the first second of game time after it's made; a temporary one over its `duration`. It rises on game time, so it stops while the game is paused. Attached, it moves with its thing.'''
+
+[[topic.rule]]
+id = "text-look"
+tags = ["code", "game"]
+text = '''The text is a flat label turned to face the camera, centred across and up and down on that point. With `constant_screen_size` (true for every text effect) it is the same size on screen whatever the zoom: the size its font (`font_IDS`; `large_outline` for city names) is drawn at in the interface for the window's height ([interface](interface.toml#font-pixel-size)). In a Steam screenshot at 3840 × 2160, "South Berlin" is about 745 pixels wide, as `large_outline` (30, so 84 at that height) gives it.'''
+
+[[topic.rule]]
+id = "text-colour"
+tags = ["code", "data"]
+text = '''It is drawn in the effect's `color` (white for city names), whoever owns the thing, with its font's own shadow as the font draws it elsewhere: `large_outline` has `shadow` with `shadow_opacity` 0.8 and, despite its name, `outline = false`.'''
+
+[[topic.rule]]
+id = "text-pass"
+tags = ["code"]
+text = '''Text effects are drawn in the floating world text pass ([models](models.toml#draw-passes)): over the rest of the world, under the interface, which covers any of it behind a panel.'''
+
+[[topic.rule]]
+id = "text-not-hidden"
+tags = ["guess"]
+text = '''Nothing in the world hides a text effect: it is drawn without a depth test, so a building or hill nearer the camera doesn't cover it.'''
+
+[[topic.rule]]
+id = "name-shown"
+tags = ["code", "data"]
+text = '''
+A name label is shown unless:
+- the Names toggle in the game options is off (`ViewShowVFXObjectName`, on by default; the World at War map has its own toggle);
+- a cutscene is playing and the effect has `show_in_cutscene = false` (city names do);
+- its thing isn't being drawn.
+
+There is no limit by distance or zoom. Like other permanent effects attached to a thing, it ignores the fog of war ([fog-culling](#fog-culling)) and the effects slider ([effects-slider](#effects-slider)).
+'''
+
+[[topic.rule]]
+id = "name-lifetime"
+tags = ["code"]
+text = '''A city name is made whenever its centre's `View` `WhenCreated` plays: for every centre a map holds as it loads (a stored map's as much as a random one's), and for one created later. Being permanent, it lasts as long as the centre and goes with it.'''
+
+[[topic]]
 title = "Sounds"
 
 [[topic.rule]]

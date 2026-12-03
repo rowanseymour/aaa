@@ -2132,6 +2132,14 @@ pub struct Vfx {
     pub oval_shape: Option<bool>,
     /// One laid on the ground takes the shape of what it's attached to.
     pub attached_shape: Option<bool>,
+    /// What a text effect says.
+    pub text: Option<String>,
+    /// How a name effect puts its thing's name, at `%s`.
+    pub format: Option<String>,
+    /// The font a text effect is drawn in.
+    pub font_ids: Option<String>,
+    /// Metres a text effect rises above where it's made.
+    pub rise_to_height: Option<f32>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

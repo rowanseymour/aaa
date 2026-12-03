@@ -107,6 +107,7 @@ pub(super) fn play(
     buildings: Query<(Entity, &BuildingView, Option<&Footprint>)>,
     things: Query<(&Transform, &MapObject, Option<&Footprint>)>,
     playing: Query<(Entity, &Effect, Has<Fading>)>,
+    texts: Query<(Entity, &super::text::Standing)>,
     (blocks, screens): (Option<Res<Blocks>>, Query<&OnScreen>),
     fog: Res<crate::fog::Fog>,
     flights: Res<crate::deliveries::Flights>,
@@ -201,6 +202,12 @@ pub(super) fn play(
                     }
                 }
             }
+            for (e, text) in &texts {
+                let (vfx, from, holding) = &text.stops;
+                if by.is_some() && *from == by && *holding == p.holding && *vfx == cue.vfx {
+                    commands.entity(e).despawn();
+                }
+            }
             continue;
         }
         let Some(vfx) = effects.vfx.get(&cue.vfx).cloned() else {
@@ -230,7 +237,7 @@ pub(super) fn play(
             continue;
         }
         let path = vfx.model.as_deref().filter(|_| vfx.category == "VFXMODEL");
-        if path.is_none() && vfx.decal.is_none() {
+        if path.is_none() && vfx.decal.is_none() && vfx.text.is_none() {
             continue;
         }
         // One for the night is still made by day, hidden, so as to show
@@ -267,6 +274,29 @@ pub(super) fn play(
         };
         let group = effects.group_at(map_point(transform.translation)).cloned();
         if !terrain_allows(cue.terrain.as_ref(), group.as_ref()) {
+            continue;
+        }
+        // Words show wherever they're made, however much detail is asked
+        // for and whatever the fog.
+        if let Some(text) = &vfx.text {
+            let building = match by {
+                Some(Subject::Thing(Target::Building(b))) => Some(b),
+                _ => None,
+            };
+            let lasts = lifetime(&vfx, cue, None);
+            let now = time.elapsed_secs();
+            let standing = super::text::Standing {
+                stops: (cue.vfx.clone(), by, p.holding.clone()),
+                from: transform.translation,
+                rise: text.rise,
+                made: now,
+                rising: super::text::rising(lasts),
+                ends: lasts.map(|s| now + s),
+                anchor: attach.map(|(anchor, _)| anchor),
+                building,
+                in_films: vfx.in_cutscenes,
+            };
+            commands.spawn(super::text::made(text.clone(), building, standing));
             continue;
         }
         let roll = effects.random();

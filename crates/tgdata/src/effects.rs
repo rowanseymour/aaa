@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::{GameData, Id, Targets, beside, defs, not_null, scoped, views::texture_dirs};
+use crate::{GameData, Id, Strings, Targets, beside, defs, not_null, scoped, views::texture_dirs};
 
 /// A visual effect the game shows by id.
 #[derive(Debug, Clone, PartialEq)]
@@ -42,6 +42,32 @@ pub struct Vfx {
     pub tint: Option<VfxTint>,
     /// For a picture laid on the ground, how.
     pub decal: Option<Decal>,
+    /// For a line of text, how.
+    pub text: Option<VfxText>,
+}
+
+/// How a [`Vfx`] that's a line of text in the world shows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VfxText {
+    /// What it says, where it doesn't name its thing.
+    pub text: String,
+    /// For one that names its thing, the name put into this at `%s`.
+    pub format: Option<String>,
+    /// The font it's drawn in, by id.
+    pub font: Option<Id>,
+    pub colour: [f32; 3],
+    /// Metres it rises above where it's made.
+    pub rise: f32,
+}
+
+impl VfxText {
+    /// What it says on a thing named `name`.
+    pub fn says(&self, name: &str) -> String {
+        match &self.format {
+            Some(format) => format.replacen("%s", name, 1),
+            None => self.text.clone(),
+        }
+    }
 }
 
 /// How a [`Vfx`] that's a picture laid on the ground shows.
@@ -214,6 +240,7 @@ impl GameData {
         // Effects live beside what uses them as well as in their own folder.
         let files = self.parse_tgis(|_| true);
         let files = scoped(&files);
+        let strings = self.strings();
         let mut out = HashMap::new();
         for scope in &files {
             // Ground decals are declared as things of a VFX category. Every
@@ -239,7 +266,7 @@ impl GameData {
                 let texture = (v.texture.as_deref())
                     .map(|t| beside(scope.file, t.trim()))
                     .filter(|t| self.exists(t));
-                out.insert(ids, vfx(v, model, texture));
+                out.insert(ids, vfx(v, model, texture, &strings));
             }
         }
         out
@@ -262,8 +289,17 @@ impl GameData {
     }
 }
 
-fn vfx(v: defs::Vfx, model: Option<String>, texture: Option<String>) -> Vfx {
+fn vfx(v: defs::Vfx, model: Option<String>, texture: Option<String>, strings: &Strings) -> Vfx {
     let category = v.category.unwrap_or_default().to_ascii_uppercase();
+    let is_text = category.starts_with("VFXTEXT") || category.starts_with("VFXOBJECTNAME");
+    let text = is_text.then(|| VfxText {
+        text: strings.localized(v.text.as_deref().unwrap_or_default()),
+        format: (category.starts_with("VFXOBJECTNAME"))
+            .then(|| strings.localized(v.format.as_deref().unwrap_or("%s"))),
+        font: not_null(v.font_ids.as_deref().map(Id::from)),
+        colour: v.color.unwrap_or([1.0; 3]),
+        rise: v.rise_to_height.unwrap_or(0.0),
+    });
     let layer = |kind: &str| {
         DECAL_LAYERS
             .iter()
@@ -302,7 +338,8 @@ fn vfx(v: defs::Vfx, model: Option<String>, texture: Option<String>) -> Vfx {
         real_time: v.force_real_time.unwrap_or(false),
         random_orientation: flagged.or(v.random_orientation) == Some(true),
         gyroscope: v.gyroscope.unwrap_or(true),
-        tint: v.color.map(|colour| VfxTint {
+        text,
+        tint: v.color.filter(|_| !is_text).map(|colour| VfxTint {
             colour,
             max: v.tint_max.unwrap_or(1.0),
             rise: v.enhance_duration.unwrap_or(0.0),
@@ -559,7 +596,12 @@ mod tests {
              \tduration = 2\n\t[Flags]\n\trandom_orientation = true\n}\n",
             "VFX",
         );
-        let v = vfx(v, Some("Effects/Boom.NIF".to_string()), None);
+        let v = vfx(
+            v,
+            Some("Effects/Boom.NIF".to_string()),
+            None,
+            &Strings::default(),
+        );
         assert_eq!(
             v,
             Vfx {
@@ -579,8 +621,38 @@ mod tests {
                 gyroscope: true,
                 tint: None,
                 decal: None,
+                text: None,
             }
         );
+    }
+
+    #[test]
+    fn a_name_effect_says_its_things_name_in_its_format_in_its_colour() {
+        let v: defs::Vfx = crate::tests::read(
+            "[Template VFX]\n{\n\tcategory = VFX\n\tflag permanent\n}\n\
+             [Template VFXText inherit=VFX]\n{\n\tcategory = VFXTEXT\n\tpoint3 color\n\
+             \tlocalized text\n\tstring font_IDS\n\tfloat rise_to_height = 0\n}\n\
+             [Template VFXObjectName inherit=VFXText]\n{\n\tcategory = VFXOBJECTNAME\n\
+             \tlocalized format = \"#name_format\"\n}\n\
+             [VFX Template=VFXObjectName]\n{\n\tIDS = city_name\n\tcolor = 1, 1, 1\n\
+             \ttext = \"#missing\"\n\tfont_IDS = large_outline\n\tpermanent = true\n\
+             \trise_to_height = 10\n}\n",
+            "VFX",
+        );
+        let strings: Strings = [
+            ("name_format".to_string(), "<%s>".to_string()),
+            ("missing".to_string(), "Missing Name".to_string()),
+        ]
+        .into_iter()
+        .collect();
+        let v = vfx(v, None, None, &strings);
+        // Its colour is the text's, not a tint.
+        assert_eq!(v.tint, None);
+        let text = v.text.unwrap();
+        assert_eq!(text.says("Leidenborn"), "<Leidenborn>");
+        assert_eq!(text.text, "Missing Name");
+        assert_eq!(text.font, Some(Id::from("large_outline")));
+        assert_eq!((text.colour, text.rise), ([1.0; 3], 10.0));
     }
 
     #[test]
@@ -603,7 +675,14 @@ mod tests {
             "Thing",
         );
         let mut vfxs = vfxs.into_iter();
-        let mut read = |texture: &str| vfx(vfxs.next().unwrap(), None, Some(texture.to_string()));
+        let mut read = |texture: &str| {
+            vfx(
+                vfxs.next().unwrap(),
+                None,
+                Some(texture.to_string()),
+                &Strings::default(),
+            )
+        };
         let scorch = read("Effects/Scorch.dds");
         assert!(scorch.random_orientation && !scorch.permanent);
         assert_eq!(scorch.duration, Some(15.0));
