@@ -288,7 +288,7 @@ After `ids` and `category`, a thing's block is read in up to three parts, in thi
 - the base and object parts: `OBJECT`, `PORTRAIT`, `AREA`, `METAGAME_TERRITORY`, `RANDOM_OBJECT`;
 - the base, object and actor parts: `ACTOR`, `UNIT`, `BUILDING`, `SETTLEMENT`, `PROJECTILE`, `ORGANIZATION`, `KINGDOM`, `START_LOC`, `WALL`, `PLACEHOLDER`, `MARKER`, `SPECIAL`, `GROUP`, `STRUCTURE`, `TRAILER`, `METAGAME_ACTOR`, `RANDOM_ACTOR`.
 
-A field is read only where its part gets to it: a section's fields only when the block has the section, a shape's measurements only for the shape it names. A section the block has more than once is read in the order the block has them, inherited entries first ([list sections](#list-sections)). Abilities and stances are read [as below](#ability-and-stance-field-order) where their section comes; what turrets and ability effects read inside themselves isn't listed.
+A field is read only where its part gets to it: a section's fields only when the block has the section, a shape's measurements only for the shape it names. A section the block has more than once is read in the order the block has them, inherited entries first ([list sections](#list-sections)). Stances, abilities, turrets and ability effects are read [as below](#ability-and-stance-field-order) where their section comes.
 '''
 
 [[topic.rule]]
@@ -340,9 +340,25 @@ text = '''
 Inside a thing, each `[Stance]`, `[Ability]` (and `[OnDeathAbility]`) and inline `[AbilityDefinition]` is read in this order, where its section comes in the [thing's order](#thing-field-order):
 - stance: `ids` (a second stance of the same `ids` in one thing is a load error), `aspect_ids`, `property_ids`, `health`, `actor_state`.
 - ability: `reload_time`, `priority`, `move_weight`, `use_weight`, `wait_weight`, `move_bonus`, `use_bonus`, `wait_bonus`, `spawn_position`, `spawn_bone_ids`, `idle_animation`, `animation1`, `animation2` and so on; then its definition: the `[AbilityDefinition]` section when it has one, read whole (below), or else `ability_IDS`; then `turret_ids`, `required_properties`, `required_experience_min`, `required_experience_max`, `fuzzy_range`, `[Cost]`, `cost_faction_experience`.
-- ability definition: `ids` (when it's empty, one is made from the thing's id and whether the definition's `BOMBARD` flag is set), then `name`, `description`, `min_range`, `recharge_time`, `range`, `targets`, `icon`, `ability_type`, `area`, `mana_cost`, `impact_impulse`, `recoil_impulse`, `volley_area`, `max_targets`, `attenuation_range_min`, `attenuation_factor_max`, `impulse_area`, the `[Flags]` flags `VORPAL`, `SPELL`, `ENCHANTMENT`, `BOMBARD`, `CENTER_ON_SOURCE`, `TARGET_LOCATION`, `HEAL`, `IGNORE_FOR_CV`, `SUMMON_MULTIPLE`, `SUMMON_UNIQUE`, `PRIMARY_ISLAND_ONLY`, `projectile_ids`, each `[Effect]` (its `type` first), `target_location_vfx`.
+- ability definition: `ids` (when it's empty, one is made from the thing's id and whether the definition's `BOMBARD` flag is set), then `name`, `description`, `min_range`, `recharge_time`, `range`, `targets`, `icon`, `ability_type`, `area`, `mana_cost`, `impact_impulse`, `recoil_impulse`, `volley_area`, `max_targets`, `attenuation_range_min`, `attenuation_factor_max`, `impulse_area`, the `[Flags]` flags `VORPAL`, `SPELL`, `ENCHANTMENT`, `BOMBARD`, `CENTER_ON_SOURCE`, `TARGET_LOCATION`, `HEAL`, `IGNORE_FOR_CV`, `SUMMON_MULTIPLE`, `SUMMON_UNIQUE`, `PRIMARY_ISLAND_ONLY`, `projectile_ids`, each `[Effect]` ([below](#turret-and-effect-field-order)), `target_location_vfx`.
 
 The inline definition is registered under its id before its fields are read, so like any [refused block](#refused-block-keeps-id) it keeps its id and what it had read when an error in it refuses the thing.
+'''
+
+[[topic.rule]]
+id = "turret-and-effect-field-order"
+tags = ["code"]
+text = '''
+Each `[Turret]` of a `PerformerComponent`, and each `[Effect]` of an ability definition, is read in this order:
+- turret: `turret_ids` (a second turret of the same `turret_ids` in one thing is a load error), `yaw_rotation_per_sec_degrees`, `pitch_rotation_per_sec_degrees`, `yaw_rotation_range_degrees`, `pitch_rotation_range_start_degrees`, `pitch_rotation_range_end_degrees`, `yaw_start_degrees`, `pitch_start_degrees`, `offset`, `reset_time`, `can_reset`, `can_preaim`. Each angle's range is checked as it's read.
+- effect: `type` first, then by type:
+  - `MAIN_DAMAGE`, `ADD_DAMAGE`: `targets`, `hide_from_tooltip`, `amount`, `damage_type_IDS`;
+  - `HEAL`: `targets`, `hide_from_tooltip`, `amount`, `heal_type`;
+  - `MORALE_GAIN`, `MORALE_LOSS`: `targets`, `hide_from_tooltip`, `amount`;
+  - `SUMMON`: `targets`, `hide_from_tooltip`, `object_ids`, `dynamic_campaign_object_ids`, `property_ids`, `controllable`, `unique_target_flags`;
+  - `CAPTURE`, `DESCRIBE_ECONOMY`: `targets`, `hide_from_tooltip`;
+  - `STEAL_RESOURCES`: `[ResourcesAmount]` only (it reads no `targets` or `hide_from_tooltip`);
+  - `ENCHANTMENT`: `targets`, `hide_from_tooltip`, then the `[EnchantmentProperty]` section: its `ids`, `name`, `description`, each `[Modifier]` (its `type` first), `enabled_target_flags`, `performer_cv_bias`, `icon`, `action_button_icon`, `required_properties`, its event lists (`WhenAdded`, `WhenRemoved`), `pass_down_recruit`, `pass_down_denizen`, `pass_down_members`, `is_role_property`, `role_glyph`, `is_technology`, `duration`, `enchantment_type`.
 '''
 
 [[topic]]
@@ -458,7 +474,7 @@ tags = ["guess"]
 text = '''The three characters `\`, `&` and `.` are game settings, not fixed; these are the stock ones, as the shipped data uses them.'''
 
 [[open]]
-q = '''In what order do the other kinds of definition (visual effects, cutscenes, cameras, dynamic doodads, and the kinds that aren't things) read their fields, and what turrets and ability effects read inside a thing? It decides which fields a refused block keeps.'''
+q = '''In what order do the other kinds of definition (visual effects, cutscenes, cameras, dynamic doodads, and the kinds that aren't things) read their fields, and what a property's modifiers read after their `type`? It decides which fields a refused block keeps.'''
 by = "analysis"
 asked = 2026-12-03
 
