@@ -30,7 +30,8 @@ impl World {
             players: map.players.clone(),
             teams: map.teams.clone(),
         };
-        let mut world = World::build(sides, map.pathing.clone(), rules, &map.organizations);
+        let mut world =
+            World::from_organizations_by(sides, map.pathing.clone(), rules, &map.organizations);
         world.add_buildings(&map.buildings);
         world.give_for_good(&map.given);
         world.detach_from_missing();
@@ -82,31 +83,22 @@ impl World {
         world
     }
 
+    /// What the match is played by, fixed once it's begun.
+    pub fn rules(&self) -> &Rules {
+        &self.rules
+    }
+
     /// A world of `organizations` played by the default [`Rules`].
     pub fn from_organizations(
         sides: Sides,
         pathing: Pathing,
         organizations: &[tgmap::Organization],
     ) -> World {
-        World::build(sides, pathing, Rules::default(), organizations)
+        World::from_organizations_by(sides, pathing, Rules::default(), organizations)
     }
 
     /// As [`World::from_organizations`], played by `rules`.
     pub fn from_organizations_by(
-        sides: Sides,
-        pathing: Pathing,
-        rules: Rules,
-        organizations: &[tgmap::Organization],
-    ) -> World {
-        World::build(sides, pathing, rules, organizations)
-    }
-
-    /// What the match is played by, fixed once it's begun.
-    pub fn rules(&self) -> &Rules {
-        &self.rules
-    }
-
-    fn build(
         sides: Sides,
         pathing: Pathing,
         rules: Rules,
@@ -557,7 +549,7 @@ mod tests {
                 seed,
                 ..Default::default()
             };
-            let mut w = World::build(
+            let mut w = World::from_organizations_by(
                 Sides::default(),
                 Pathing::uniform(4, Domain::Land),
                 rules,
