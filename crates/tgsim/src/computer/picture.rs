@@ -389,7 +389,7 @@ pub(super) fn fielded(world: &World, r: usize) -> bool {
 
 /// A thing's combat value as a computer player weighs it: an
 /// organization's full value, a building's as a target.
-pub(super) fn value(world: &World, piece: Piece) -> f32 {
+pub(super) fn combat_value(world: &World, piece: Piece) -> f32 {
     match piece {
         Piece::Organization(r) => world.full_value(r),
         Piece::Building(b) => world.target_value(Target::Building(b)),

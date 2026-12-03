@@ -126,7 +126,8 @@ fn keep_order(planner: &mut Planner, powers: &[GeneralPower]) {
         let power = powers.iter().find(|p| p.ability_ids.as_ref() == Some(id));
         power.map_or(0.0, |p| p.priority.base * p.priority.base)
     };
-    let mut rest: Vec<Id> = (planner.operations.order).split_off(from.min(planner.operations.order.len()));
+    let mut rest: Vec<Id> =
+        (planner.operations.order).split_off(from.min(planner.operations.order.len()));
     while !rest.is_empty() {
         let total: f32 = rest.iter().map(base).sum();
         let i = match total > 0.0 {
@@ -286,8 +287,8 @@ impl Weighing<'_> {
         let mut candidates: Vec<([f32; 2], Option<Target>)> = Vec::new();
         match kind.as_deref() {
             Some("FOG") => {
-                let centres = (world.regions.main_island().iter())
-                    .map(|&g| (self.picture.centre(g), None));
+                let centres =
+                    (world.regions.main_island().iter()).map(|&g| (self.picture.centre(g), None));
                 candidates.extend(centres);
             }
             Some(near @ ("ON_ACTOR" | "NEAR_ACTOR")) => {

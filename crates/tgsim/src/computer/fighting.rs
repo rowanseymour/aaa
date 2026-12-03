@@ -7,7 +7,7 @@ use tgdata::sai::Ego;
 
 use super::flares::{Asks, Heeded, mend_on, strongest};
 use super::liking;
-use super::picture::{Picture, health_share, morale_share, present, value};
+use super::picture::{Picture, combat_value, health_share, morale_share, present};
 use super::planner::{Goal, Key, Planner, STILL_HEADED, Wanted, Work};
 use crate::{Command, Order, Piece, Seen, World};
 
@@ -56,7 +56,7 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
 
 /// What a thing is worth attacking, or defending.
 pub(super) fn piece_worth(ego: &Ego, picture: &Picture, piece: Piece) -> f32 {
-    let value = value(picture.world, piece);
+    let value = combat_value(picture.world, piece);
     let templates = picture.templates(piece);
     liking::worth(ego, picture, &templates, picture.unpacks(piece), value)
         + liking::priority(ego, picture, &templates, true)
@@ -558,7 +558,7 @@ fn retreats(planner: &mut Planner, world: &World, player: u32, fighting: &[usize
         if health_share(world, r) >= reacting.unit_retreat_max_health {
             continue;
         }
-        let theirs: f32 = (o.engaged.iter()).map(|&p| value(world, p)).sum();
+        let theirs: f32 = (o.engaged.iter()).map(|&p| combat_value(world, p)).sum();
         let ours = world.full_value(r);
         if theirs > 0.0
             && ours / theirs < reacting.unit_retreat_cv_ratio
