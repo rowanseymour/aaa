@@ -285,7 +285,7 @@ text = '''Whole numbers ignore a `%`.'''
 
 [[topic]]
 title = "Field order of things"
-intro = '''The order in which `Thing`, `Unit`, `Projectile` and `VFX` blocks of the categories below have their fields read, which decides what a [refused block keeps](#refused-block-keeps-id). `CUTSCENE`, `CAMERA` and `DYNAMIC_DOODAD` aren't covered.'''
+intro = '''The order in which `Thing`, `Unit`, `Projectile` and `VFX` blocks of the categories below have their fields read, which decides what a [refused block keeps](#refused-block-keeps-id).'''
 
 [[topic.rule]]
 id = "thing-field-sets"
@@ -409,6 +409,20 @@ A block of a visual effect category reads, after `ids` and `category`, the [base
 The extrusion is the `[Extrusion]` section: `start_delay`, `segment_lifetime`, `segment_fadetime`, `two_sided`, each `[ExtrusionPoint]`'s `extrusion_root`, `node_color` and `node_alpha`, then each `[Connectivity]`'s `point_a` and `point_b`.
 '''
 
+[[topic.rule]]
+id = "other-thing-field-order"
+tags = ["code"]
+text = '''
+Three more categories read the [base and object parts](#thing-field-order) and then fields of their own:
+- `CUTSCENE`: `camera_name`, `duration_s`, the `WhenDoAtTime` lists. A cutscene none of whose aspects has a model is then refused.
+- `CAMERA`: `camera_vfx_ids`, `camera_distance`.
+- `DYNAMIC_DOODAD`: each `[Component]`, in the block's order, then refused if it had none. A component reads `type` (`BREAKABLE` or `DISTURBABLE`), its `Action` lists, `update_time`, then by type:
+  - `BREAKABLE`: `break_impulse`, `toppled`, `topple_duration`, `bounce_duration`, `bounce_percentage`, the `ToppleAction` lists, `regrow`, `regrow_sink_duration`, `regrow_dead_duration`, `regrow_grow_duration`, `trampled_aspect_ids`;
+  - `DISTURBABLE`: `affect_radius`, `recharge_time_min`, `recharge_time_max`.
+
+A component's checks on how those fields go together (a positive duration where toppling or regrowing needs one, say) come after all its fields, so a component refused by one has been read whole. A doodad keeps one component of each type: a later one of the same type replaces the earlier.
+'''
+
 [[topic]]
 title = "Sounds on animations"
 
@@ -522,7 +536,7 @@ tags = ["guess"]
 text = '''The three characters `\`, `&` and `.` are game settings, not fixed; these are the stock ones, as the shipped data uses them.'''
 
 [[open]]
-q = '''In what order do the other kinds of definition (cutscenes, cameras, dynamic doodads, and the kinds that aren't things) read their fields? It decides which fields a refused block keeps.'''
+q = '''In what order do the kinds of definition that aren't things read their fields? It decides which fields a refused block keeps.'''
 by = "analysis"
 asked = 2026-12-03
 
