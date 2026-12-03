@@ -3,7 +3,8 @@
 use tgck::map::{Detail, Thing};
 use tgdata::Shape;
 
-use crate::pathing::{reach, span};
+use crate::nearest::distance;
+use crate::pathing::{reach, span, spans_meet};
 use crate::{Obstacle, Tile};
 
 /// A region placed in the map, by the `area` record of its object.
@@ -48,11 +49,10 @@ impl Area {
             },
             _ => return None,
         };
-        let [x, y, _] = thing.position;
         Some(Area {
             id: thing.id,
             name: area.name.clone(),
-            position: [x, y],
+            position: crate::units::ground_position(thing),
             facing: crate::units::unit_facing(thing),
             outline,
             radius: area.radius,
@@ -73,17 +73,11 @@ impl Area {
     /// row, the lowest x.
     pub fn first_tile(&self, thing: &Obstacle) -> Option<Tile> {
         let reach = self.radius + reach(thing.soft);
-        let [dx, dy] = [0, 1].map(|i| thing.position[i] - self.position[i]);
-        if libm::hypotf(dx, dy) > reach {
+        if distance(thing.position, self.position) > reach {
             return None;
         }
-        let (low, high) = span(thing.bounds(thing.soft));
-        let (area_low, area_high) = span(self.square());
-        let shared = low.x <= area_high.x
-            && area_low.x <= high.x
-            && low.y <= area_high.y
-            && area_low.y <= high.y;
-        shared.then(|| Tile::new(low.x.max(area_low.x), low.y.max(area_low.y)))
+        let (own, area) = (span(thing.bounds(thing.soft)), span(self.square()));
+        spans_meet(own, area).then(|| Tile::new(own.0.x.max(area.0.x), own.0.y.max(area.0.y)))
     }
 
     /// The box its tiles are taken under, square to the map whichever way

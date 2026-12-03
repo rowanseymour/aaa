@@ -48,6 +48,54 @@ impl Tile {
     }
 }
 
+/// Marks a tile in no group.
+pub(crate) const UNGROUPED: u32 = u32::MAX;
+
+/// The row-major indices of the tiles sharing an edge with the one at `i`,
+/// on a map `side` tiles a side.
+fn beside(i: usize, side: usize) -> impl Iterator<Item = usize> {
+    let (x, y) = (i % side, i / side);
+    [
+        (x > 0).then(|| i - 1),
+        (x + 1 < side).then(|| i + 1),
+        (y > 0).then(|| i - side),
+        (y + 1 < side).then(|| i + side),
+    ]
+    .into_iter()
+    .flatten()
+}
+
+/// Numbers the groups of `len` row-major tiles, `side` a side, that join
+/// along tile edges, from 0 in the order their first tiles come: `open`
+/// says which tiles are in any, and `joins` whether an open tile's group
+/// takes in the one beside it. A tile not open is [`UNGROUPED`].
+pub(crate) fn groups(
+    side: usize,
+    len: usize,
+    open: impl Fn(usize) -> bool,
+    joins: impl Fn(usize, usize) -> bool,
+) -> Vec<u32> {
+    let mut out = vec![UNGROUPED; len];
+    let mut next = 0;
+    for start in 0..len {
+        if out[start] != UNGROUPED || !open(start) {
+            continue;
+        }
+        out[start] = next;
+        let mut stack = vec![start];
+        while let Some(i) = stack.pop() {
+            for j in beside(i, side) {
+                if out[j] == UNGROUPED && joins(i, j) {
+                    out[j] = next;
+                    stack.push(j);
+                }
+            }
+        }
+        next += 1;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -8,7 +8,7 @@ use std::collections::BinaryHeap;
 use tgdata::AreaRules;
 
 use crate::nearest::{Nearest, distance};
-use crate::tile::Tile;
+use crate::tile::{Tile, UNGROUPED};
 
 /// The most areas a chain takes in, the one it starts in included.
 pub const MOST_AREAS: usize = 254;
@@ -58,6 +58,73 @@ impl Rect {
         (self.y..self.y + self.h)
             .flat_map(move |y| (self.x..self.x + self.w).map(move |x| y * side + x))
     }
+
+    /// The row-major index of its low corner's tile, which gives its kind.
+    pub(crate) fn corner(self, side: usize) -> usize {
+        self.y * side + self.x
+    }
+
+    /// How many tiles it has.
+    pub(crate) fn count(self) -> u32 {
+        (self.w * self.h) as u32
+    }
+
+    /// Whether it's big enough by `rules` to stand on its own rather than
+    /// join a neighbour.
+    pub(crate) fn stands_alone(self, rules: &AreaRules) -> bool {
+        self.count() >= rules.least_tiles
+            && self.w as u32 >= rules.least_width
+            && self.h as u32 >= rules.least_width
+    }
+}
+
+/// How many times each of `items` comes, in the order each first does.
+pub(crate) fn tally(items: impl IntoIterator<Item = u32>) -> Vec<(u32, u32)> {
+    let mut out: Vec<(u32, u32)> = Vec::new();
+    for item in items {
+        match out.iter_mut().find(|(i, _)| *i == item) {
+            Some((_, n)) => *n += 1,
+            None => out.push((item, 1)),
+        }
+    }
+    out
+}
+
+/// The middle of each area's tiles, `tiles` saying which area each
+/// row-major tile of a map `side` tiles across is in and `sizes` how many
+/// tiles each has.
+pub(crate) fn centres(side: usize, tiles: &[u32], sizes: &[u32]) -> Vec<[f32; 2]> {
+    let mut sums = vec![[0.0f32; 2]; sizes.len()];
+    for (i, &a) in tiles.iter().enumerate() {
+        let [x, y] = Tile::of_index(i, side).centre();
+        let sum = &mut sums[a as usize];
+        *sum = [sum[0] + x, sum[1] + y];
+    }
+    (sums.iter().zip(sizes))
+        .map(|(sum, &n)| sum.map(|s| s / n as f32))
+        .collect()
+}
+
+/// The areas sharing a tile edge with each of `n` areas, `tiles` saying
+/// which area each row-major tile of a map `side` tiles across is in,
+/// each in the order they're come upon.
+pub(crate) fn borders(side: usize, tiles: &[u32], n: usize) -> Vec<Vec<u32>> {
+    let mut out = vec![Vec::new(); n];
+    for i in 0..tiles.len() {
+        let (x, y) = (i % side, i / side);
+        let next = [
+            (x + 1 < side).then(|| i + 1),
+            (y + 1 < side).then(|| i + side),
+        ];
+        for j in next.into_iter().flatten() {
+            let (a, b) = (tiles[i], tiles[j]);
+            if a != b && !out[a as usize].contains(&b) {
+                out[a as usize].push(b);
+                out[b as usize].push(a);
+            }
+        }
+    }
+    out
 }
 
 impl PathAreas {
@@ -68,7 +135,7 @@ impl PathAreas {
             .into_iter()
             .flat_map(|r| cut(r, widest(side, rules)))
             .collect::<Vec<_>>();
-        let mut tiles = vec![u32::MAX; side * side];
+        let mut tiles = vec![UNGROUPED; side * side];
         let mut sizes: Vec<u32> = Vec::new();
         let mut kinds: Vec<u8> = Vec::new();
         let fill = |tiles: &mut Vec<u32>, r: Rect, area: u32| {
@@ -76,32 +143,21 @@ impl PathAreas {
                 tiles[i] = area;
             }
         };
-        let big = |r: &Rect| {
-            (r.w * r.h) as u32 >= rules.least_tiles
-                && r.w as u32 >= rules.least_width
-                && r.h as u32 >= rules.least_width
-        };
-        for r in pieces.iter().filter(|r| big(r)) {
-            fill(&mut tiles, *r, sizes.len() as u32);
-            sizes.push((r.w * r.h) as u32);
-            kinds.push(bits[r.y * side + r.x]);
+        let (alone, joining): (Vec<Rect>, Vec<Rect>) =
+            pieces.iter().partition(|r| r.stands_alone(rules));
+        for r in alone {
+            fill(&mut tiles, r, sizes.len() as u32);
+            sizes.push(r.count());
+            kinds.push(bits[r.corner(side)]);
         }
-        for r in pieces.iter().filter(|r| !big(r)) {
-            let kind = bits[r.y * side + r.x];
-            let mut shared: Vec<(u32, u32)> = Vec::new();
-            for (x, y) in edge(*r, side) {
-                let a = tiles[y * side + x];
-                if a == u32::MAX
-                    || kinds[a as usize] != kind
-                    || sizes[a as usize] > rules.most_joined
-                {
-                    continue;
-                }
-                match shared.iter_mut().find(|(b, _)| *b == a) {
-                    Some((_, n)) => *n += 1,
-                    None => shared.push((a, 1)),
-                }
-            }
+        for r in joining {
+            let kind = bits[r.corner(side)];
+            let beside = edge(r, side).into_iter().map(|(x, y)| tiles[y * side + x]);
+            let shared = tally(beside.filter(|&a| {
+                a != UNGROUPED
+                    && kinds[a as usize] == kind
+                    && sizes[a as usize] <= rules.most_joined
+            }));
             // The most edge shared, then the smaller.
             let best = shared
                 .iter()
@@ -112,34 +168,17 @@ impl PathAreas {
                 kinds.push(kind);
                 sizes.len() as u32 - 1
             });
-            fill(&mut tiles, *r, area);
-            sizes[area as usize] += (r.w * r.h) as u32;
+            fill(&mut tiles, r, area);
+            sizes[area as usize] += r.count();
         }
-        let mut sums = vec![[0.0f32; 2]; sizes.len()];
-        let mut borders = vec![Vec::new(); sizes.len()];
-        for i in 0..tiles.len() {
-            let a = tiles[i] as usize;
-            let [cx, cy] = Tile::of_index(i, side).centre();
-            sums[a] = [sums[a][0] + cx, sums[a][1] + cy];
-            let (x, y) = (i % side, i / side);
-            let next = [
-                (x + 1 < side).then(|| i + 1),
-                (y + 1 < side).then(|| i + side),
-            ];
-            for j in next.into_iter().flatten() {
-                let b = tiles[j] as usize;
-                if a != b && !borders[a].contains(&(b as u32)) {
-                    borders[a].push(b as u32);
-                    borders[b].push(a as u32);
-                }
-            }
-        }
-        let areas = (0..sizes.len())
-            .map(|a| PathArea {
-                kind: kinds[a],
-                centre: sums[a].map(|s| s / sizes[a] as f32),
-                tiles: sizes[a],
-                borders: std::mem::take(&mut borders[a]),
+        let centres = centres(side, &tiles, &sizes);
+        let borders = borders(side, &tiles, sizes.len());
+        let areas = (kinds.into_iter().zip(centres).zip(sizes).zip(borders))
+            .map(|(((kind, centre), tiles), borders)| PathArea {
+                kind,
+                centre,
+                tiles,
+                borders,
             })
             .collect();
         PathAreas { areas, side, tiles }

@@ -10,7 +10,8 @@ use tgck::map::Terrain;
 
 use crate::TileTerrains;
 use crate::nearest::{Nearest, distance};
-use crate::path_areas::{Rect, edge, rectangles, widest};
+use crate::path_areas::{Rect, borders, centres, edge, rectangles, tally, widest};
+use crate::tile::{UNGROUPED, groups};
 use crate::{Domain, Pathing, Tile};
 
 /// The kind of ground a region is.
@@ -23,7 +24,7 @@ pub enum RegionKind {
 }
 
 /// Marks a tile in no region.
-const NONE: u32 = u32::MAX;
+const NONE: u32 = UNGROUPED;
 
 /// One patch of ground.
 #[derive(Debug, Clone, PartialEq)]
@@ -330,32 +331,7 @@ fn kinds(pathing: &Pathing, terrains: &TileTerrains) -> Vec<RegionKind> {
 
 /// Each tile's mass: the tiles of its kind it joins along tile edges.
 fn masses(side: usize, kinds: &[RegionKind]) -> Vec<u32> {
-    let mut out = vec![NONE; kinds.len()];
-    let mut next = 0;
-    for start in 0..kinds.len() {
-        if out[start] != NONE {
-            continue;
-        }
-        out[start] = next;
-        let mut open = vec![start];
-        while let Some(i) = open.pop() {
-            let (x, y) = (i % side, i / side);
-            let beside = [
-                (x > 0).then(|| i - 1),
-                (x + 1 < side).then(|| i + 1),
-                (y > 0).then(|| i - side),
-                (y + 1 < side).then(|| i + side),
-            ];
-            for j in beside.into_iter().flatten() {
-                if out[j] == NONE && kinds[j] == kinds[i] {
-                    out[j] = next;
-                    open.push(j);
-                }
-            }
-        }
-        next += 1;
-    }
-    out
+    groups(side, kinds.len(), |_| true, |i, j| kinds[i] == kinds[j])
 }
 
 /// `r` cut into even pieces no longer than `widest` along a side, the
@@ -391,34 +367,16 @@ fn cut_afresh(pathing: &Pathing, terrains: &TileTerrains) -> (Vec<Region>, Vec<u
         .flat_map(|r| cut(r, widest(side, rules)))
         .collect();
     let (tiles, sizes) = settle(side, &kinds, &pieces, rules);
-    let mut sums = vec![[0.0f32; 2]; sizes.len()];
-    for (i, &r) in tiles.iter().enumerate() {
-        let [x, y] = Tile::of_index(i, side).centre();
-        let sum = &mut sums[r as usize];
-        *sum = [sum[0] + x, sum[1] + y];
-    }
-    let mut regions: Vec<Region> = (sums.iter().zip(&sizes))
-        .map(|(&[x, y], &n)| Region {
-            centre: [x / n as f32, y / n as f32],
-            neighbours: Vec::new(),
+    let centres = centres(side, &tiles, &sizes);
+    let regions = (borders(side, &tiles, sizes.len()).into_iter().enumerate())
+        .map(|(a, borders)| Region {
+            centre: centres[a],
+            neighbours: (borders.into_iter())
+                .map(|b| (b as usize, distance(centres[a], centres[b as usize])))
+                .collect(),
             island: None,
         })
         .collect();
-    for i in 0..tiles.len() {
-        let (x, y) = (i % side, i / side);
-        let next = [
-            (x + 1 < side).then(|| i + 1),
-            (y + 1 < side).then(|| i + side),
-        ];
-        for j in next.into_iter().flatten() {
-            let (a, b) = (tiles[i] as usize, tiles[j] as usize);
-            if a != b && !regions[a].neighbours.iter().any(|&(n, _)| n == b) {
-                let d = distance(regions[a].centre, regions[b].centre);
-                regions[a].neighbours.push((b, d));
-                regions[b].neighbours.push((a, d));
-            }
-        }
-    }
     (regions, tiles)
 }
 
@@ -448,15 +406,12 @@ fn settle(
         for i in r.tiles(side) {
             tiles[i] = region;
         }
-        sizes[region as usize] += (r.w * r.h) as u32;
-        settled[masses[r.y * side + r.x] as usize] = true;
+        sizes[region as usize] += r.count();
+        settled[masses[r.corner(side)] as usize] = true;
     };
     let mut waiting = Vec::new();
     for &r in pieces {
-        let big = (r.w * r.h) as u32 >= rules.least_tiles
-            && r.w as u32 >= rules.least_width
-            && r.h as u32 >= rules.least_width;
-        if big {
+        if r.stands_alone(rules) {
             found(r, &mut tiles, &mut sizes, &mut settled, None);
         } else {
             waiting.push(r);
@@ -465,23 +420,15 @@ fn settle(
     while !waiting.is_empty() {
         let mut left = Vec::new();
         for &r in &waiting {
-            let kind = kinds[r.y * side + r.x];
-            let mut shared: Vec<(u32, u32)> = Vec::new();
-            let mut too_big = false;
-            for (x, y) in edge(r, side) {
-                let region = tiles[y * side + x];
-                if region == NONE || kinds[y * side + x] != kind {
-                    continue;
-                }
-                if sizes[region as usize] > rules.most_joined {
-                    too_big = true;
-                    continue;
-                }
-                match shared.iter_mut().find(|(s, _)| *s == region) {
-                    Some((_, n)) => *n += 1,
-                    None => shared.push((region, 1)),
-                }
-            }
+            let kind = kinds[r.corner(side)];
+            let beside: Vec<u32> = (edge(r, side).into_iter())
+                .map(|(x, y)| y * side + x)
+                .filter(|&i| tiles[i] != NONE && kinds[i] == kind)
+                .map(|i| tiles[i])
+                .collect();
+            let joinable = |&s: &u32| sizes[s as usize] <= rules.most_joined;
+            let too_big = !beside.iter().all(joinable);
+            let shared = tally(beside.into_iter().filter(joinable));
             // The longest border, then the smaller region.
             let best = (shared.iter())
                 .min_by_key(|&&(s, n)| (std::cmp::Reverse(n), sizes[s as usize]))

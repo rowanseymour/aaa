@@ -9,6 +9,7 @@ use tgdata::{
     Shape,
 };
 
+use crate::Bodies;
 use crate::buildings::Building;
 use crate::obstacle::Obstacle;
 
@@ -253,6 +254,26 @@ pub(crate) fn unit_facing(thing: &Thing) -> [f32; 2] {
     }
 }
 
+/// Where a placed object stands, leaving out its height.
+pub(crate) fn ground_position(thing: &Thing) -> [f32; 2] {
+    let [x, y, _] = thing.position;
+    [x, y]
+}
+
+/// A placed object's health as a share of its most: full where the map
+/// keeps none.
+pub(crate) fn health(thing: &Thing) -> f32 {
+    thing
+        .actor()
+        .and_then(|a| a.body())
+        .map_or(1.0, |b| b.health)
+}
+
+/// Whether the map saved a placed object's defender awake.
+pub(crate) fn awake(thing: &Thing) -> bool {
+    (thing.actor().and_then(|a| a.defender())).is_some_and(|d| d.id >= 0)
+}
+
 /// What `ranges` gives organizations of `template`, or none.
 pub(crate) fn ranges_of(ranges: &HashMap<Id, Ranges>, template: &str) -> Ranges {
     ranges.get(&Id::from(template)).copied().unwrap_or_default()
@@ -426,7 +447,7 @@ pub struct Trailer {
 const MOST_TOWED: usize = 4;
 
 /// The trailer what `body` describes tows, and what that tows in turn.
-fn trailer(body: &Body, bodies: &HashMap<Id, Body>, depth: usize) -> Option<Trailer> {
+fn trailer(body: &Body, bodies: &Bodies, depth: usize) -> Option<Trailer> {
     let template = body.trailer.as_ref().filter(|_| depth < MOST_TOWED)?;
     let towed = bodies.get(template)?;
     Some(Trailer {
@@ -457,7 +478,7 @@ pub struct Formation {
 /// no id on the map may reach.
 pub(crate) fn organizations(
     things: &[Thing],
-    bodies: &HashMap<Id, Body>,
+    bodies: &Bodies,
     fighters: &HashMap<Id, Fighter>,
     layouts: &HashMap<Id, Layout>,
     ranges: &HashMap<Id, Ranges>,
@@ -475,8 +496,7 @@ pub(crate) fn organizations(
         let mut towed = m.towed().and_then(|id| by_id.get(&id));
         let mut trailer = member.trailer.as_mut();
         while let (Some(t), Some(thing)) = (trailer, towed) {
-            let [x, y, _] = thing.position;
-            t.placed = Some((thing.id, [x, y], facing(thing)));
+            t.placed = Some((thing.id, ground_position(thing), facing(thing)));
             towed = thing.towed().and_then(|id| by_id.get(&id));
             trailer = t.trailer.as_deref_mut();
         }
@@ -544,25 +564,21 @@ pub struct Division {
 }
 
 /// A member standing as `thing` has it, if its template can move.
-fn member(
-    thing: &Thing,
-    bodies: &HashMap<Id, Body>,
-    fighters: &HashMap<Id, Fighter>,
-) -> Option<Member> {
-    let [x, y, _] = thing.position;
-    let mut member = raw_member(
+fn member(thing: &Thing, bodies: &Bodies, fighters: &HashMap<Id, Fighter>) -> Option<Member> {
+    let position = ground_position(thing);
+    let member = raw_member(
         thing.id,
         &thing.template,
-        [x, y],
+        position,
         facing(thing),
         bodies,
         fighters,
     )?;
-    if let Some(actor) = thing.actor() {
-        member.health = actor.body().map_or(1.0, |b| b.health);
-        member.awake = actor.defender().is_some_and(|d| d.id >= 0);
-    }
-    Some(member)
+    Some(Member {
+        health: health(thing),
+        awake: awake(thing),
+        ..member
+    })
 }
 
 /// A member of `template` in full health standing at `position`, if its
@@ -572,7 +588,7 @@ fn raw_member(
     template: &str,
     position: [f32; 2],
     facing: [f32; 2],
-    bodies: &HashMap<Id, Body>,
+    bodies: &Bodies,
     fighters: &HashMap<Id, Fighter>,
 ) -> Option<Member> {
     let key = Id::from(template);
@@ -610,16 +626,20 @@ struct Places<'a> {
 /// The places an organization of `slots`, each slot's element template or
 /// empty, fills when it's whole, in the layout's starting formation.
 fn whole<'a>(layout: &'a Layout, slots: &[String]) -> Places<'a> {
-    let start = &layout.formations[layout.default];
-    let filled = start.slots.iter().enumerate().flat_map(|(i, places)| {
-        let filled = slots.get(i).is_some_and(|s| !s.is_empty());
-        std::iter::repeat_n(filled, places.len())
-    });
+    let filled = per_place(layout, |i| slots.get(i).is_some_and(|s| !s.is_empty()));
     Places {
         layout,
         filled: filled.collect(),
         formation: layout.default,
     }
+}
+
+/// What `of_slot` gives each slot of the layout's starting formation, by
+/// its index, once for each of that slot's places, in order.
+fn per_place<T: Clone>(layout: &Layout, of_slot: impl Fn(usize) -> T) -> impl Iterator<Item = T> {
+    let start = &layout.formations[layout.default];
+    (start.slots.iter().enumerate())
+        .flat_map(move |(i, places)| std::iter::repeat_n(of_slot(i), places.len()))
 }
 
 /// A map's organization's members in the order of its positions: those
@@ -700,15 +720,9 @@ fn organization(
         formations,
         formation,
         combat,
-        operational_range: ranges.operational,
-        control_range: ranges.control,
         primary,
         slots,
-        unpacks: None,
-        hq: None,
-        morale: 1.0,
-        experience: 0.0,
-        efficiency: None,
+        ..one_place(ranges)
     })
 }
 
@@ -717,7 +731,7 @@ fn organization(
 /// it parses the game data's templates, so one serves a whole match.
 pub struct Recruits {
     components: HashMap<Id, OrganizationComponent>,
-    pub(crate) bodies: HashMap<Id, Body>,
+    pub(crate) bodies: Bodies,
     pub(crate) fighters: Arc<HashMap<Id, Fighter>>,
     pub(crate) layouts: Arc<HashMap<Id, Layout>>,
     pub(crate) ranges: HashMap<Id, Ranges>,
@@ -745,12 +759,11 @@ impl Recruits {
         for (centre, settlement) in &settlements {
             if let Some(list) = companies.get(settlement) {
                 let own = lists.entry(centre.clone()).or_default();
-                own.extend(
-                    list.iter()
-                        .filter(|t| !own.contains(t))
-                        .cloned()
-                        .collect::<Vec<_>>(),
-                );
+                for t in list {
+                    if !own.contains(t) {
+                        own.push(t.clone());
+                    }
+                }
             }
         }
         Recruits {
@@ -959,10 +972,7 @@ impl Recruits {
         let slots: Vec<String> = component
             .slots
             .iter()
-            .map(|s| {
-                s.as_ref()
-                    .map_or_else(String::new, |e| e.as_str().to_string())
-            })
+            .map(|s| s.as_ref().map(Id::to_string).unwrap_or_default())
             .collect();
         let start = &layout.formations[layout.default];
         let elements = slots.iter().enumerate().filter(|(_, e)| !e.is_empty());
@@ -1069,10 +1079,8 @@ fn lone(member: Member, owner: u32, facing: [f32; 2], ranges: Ranges) -> Organiz
 /// The property of the slot of each place `places` fills, in order.
 fn slot_properties(places: &Places) -> Vec<Id> {
     let layout = places.layout;
-    let slots = &layout.formations[layout.default].slots;
-    let kinds = slots.iter().enumerate().flat_map(|(i, s)| {
-        let kind = layout.kinds.get(i).cloned().unwrap_or_else(|| Id::from(""));
-        std::iter::repeat_n(kind, s.len())
+    let kinds = per_place(layout, |i| {
+        layout.kinds.get(i).cloned().unwrap_or_else(|| Id::from(""))
     });
     (kinds.zip(&places.filled))
         .filter_map(|(k, &f)| f.then_some(k))

@@ -3,7 +3,7 @@
 
 use tgdata::Shape;
 
-use crate::pathing::{covered, span, spanned};
+use crate::pathing::{covered, span, spanned, spans_meet};
 use crate::tile::Tile;
 
 /// An object that keeps movers off the ground under it.
@@ -90,12 +90,7 @@ impl Obstacle {
     /// `o` and shares a tile with it, its soft shape's box against `o`'s
     /// blocking shape's, so contact along a tile line can go unnoticed.
     pub fn blocks(&self, o: &Obstacle) -> bool {
-        let (low, high) = span(o.bounds(o.shape));
-        let (own_low, own_high) = span(self.bounds(self.soft));
-        let shares = low.x <= own_high.x
-            && own_low.x <= high.x
-            && low.y <= own_high.y
-            && own_low.y <= high.y;
+        let shares = spans_meet(span(o.bounds(o.shape)), span(self.bounds(self.soft)));
         shares && self.overlaps(o)
     }
 
