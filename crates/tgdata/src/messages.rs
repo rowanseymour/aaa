@@ -145,7 +145,7 @@ impl GameData {
             // every case.
             let message = block
                 .fields()
-                .find(|f| f.key.to_ascii_lowercase().starts_with("game_message"))
+                .find(|f| crate::starts_with_ignore_case(&f.key, "game_message"))
                 .and_then(|f| localized(&strings, f.value.as_deref()))
                 .filter(|m| !m.is_empty());
             out.entry(id.clone()).or_insert(GameEvent {

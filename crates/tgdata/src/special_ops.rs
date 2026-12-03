@@ -201,8 +201,6 @@ impl Words<'_> {
     }
 }
 
-/// The game's word for a figure of `category`, such as an area's radius,
-/// from its descriptions: the first range to hold it, its upper end left out.
 /// The game's word for how far an effect reaches: its volley's spread where
 /// that's wider than its area, else its area; none for one that reaches
 /// nothing beyond its target.
@@ -221,6 +219,8 @@ pub(crate) fn area_word(
         .flatten()
 }
 
+/// The game's word for a figure of `category`, such as an area's radius,
+/// from its descriptions: the first range to hold it, its upper end left out.
 pub(crate) fn word_for(
     strings: &crate::Strings,
     descriptions: &[defs::Description],

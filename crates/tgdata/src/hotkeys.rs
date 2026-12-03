@@ -81,10 +81,6 @@ impl GameData {
             .collect()
     }
 
-    fn text(&self, name: &str) -> Option<String> {
-        Some(tgi::decode(&self.read(name)?))
-    }
-
     /// The configurations players choose between, in the order the
     /// options list them, named from the game's `strings`.
     pub fn hotkey_configurations(&self, strings: &crate::Strings) -> Vec<HotkeyConfiguration> {

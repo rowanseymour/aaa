@@ -97,15 +97,9 @@ fn possible_structures(
     let available = (settlement.available_structures.iter())
         .flat_map(|a| &a.structure)
         .filter_map(|s| s.structure_ids.clone());
-    let mut out = HashSet::new();
-    let mut todo: Vec<Id> = centres.into_iter().chain(available).collect();
-    while let Some(s) = todo.pop() {
-        if let Some(next) = upgrades.get(&s) {
-            todo.extend(next.iter().filter(|n| !out.contains(*n)).cloned());
-        }
-        out.insert(s);
-    }
-    out
+    (centres.into_iter().chain(available))
+        .flat_map(|s| crate::recruiting::meeting(&s, |s| vec![s.clone()], upgrades))
+        .collect()
 }
 
 /// Whether every structure a unit requires is among `possible`, by any of

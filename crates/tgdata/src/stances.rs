@@ -27,15 +27,11 @@ fn stances(t: &defs::Thing) -> Option<Vec<Stance>> {
     t.body_component.as_ref()?;
     let stances: Vec<Stance> = (t.stance.iter())
         .map(|s| Stance {
-            ids: Id::from(s.ids.as_deref().unwrap_or("")),
+            ids: s.ids.clone().unwrap_or_else(|| Id::from("")),
             health: s.health.unwrap_or(1.0),
             states: crate::listed(s.actor_state.as_deref()),
-            property: s
-                .property_ids
-                .as_deref()
-                .and_then(crate::named)
-                .map(Id::from),
-            look: s.aspect_ids.as_deref().and_then(crate::named).map(Id::from),
+            property: crate::not_null(s.property_ids.clone()),
+            look: crate::not_null(s.aspect_ids.clone()),
         })
         .collect();
     (!stances.is_empty()).then_some(stances)

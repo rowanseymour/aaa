@@ -178,13 +178,13 @@ impl Thing {
 /// A `[Stance]` block, as `Templates/template_stance.tgi` declares it.
 #[derive(Debug, Clone, Deserialize)]
 pub struct StanceDef {
-    pub ids: Option<String>,
-    pub property_ids: Option<String>,
+    pub ids: Option<Id>,
+    pub property_ids: Option<Id>,
     pub health: Option<f32>,
     /// The states it needs, comma-separated.
     pub actor_state: Option<String>,
     /// The `[Aspect]` a thing in it is drawn with.
-    pub aspect_ids: Option<String>,
+    pub aspect_ids: Option<Id>,
 }
 
 /// A component named by its template, e.g. a doodad's
@@ -1354,7 +1354,7 @@ pub struct Handicap {
     pub name: Option<String>,
     pub description: Option<String>,
     /// The technology the side starts with, or `null`.
-    pub property_ids: Option<String>,
+    pub property_ids: Option<Id>,
     /// Added to what the side starts with.
     pub extra_resources: Option<Resources>,
 }
@@ -1906,7 +1906,7 @@ pub struct Campaign {
     pub ids: Option<Id>,
     pub name: Option<String>,
     /// The campaign the screen suggests finishing first.
-    pub dependent_campaign_ids: Option<String>,
+    pub dependent_campaign_ids: Option<Id>,
     /// Its button's picture once every mission is complete, and until then.
     pub complete_texture: Option<String>,
     pub incomplete_texture: Option<String>,

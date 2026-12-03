@@ -786,62 +786,8 @@ pub(crate) fn fighter(
     let performs = thing.performer_component.iter().flat_map(|p| &p.ability);
     let defends = thing.defender_component.iter().flat_map(|d| &d.ability);
     let abilities = (performs.map(|a| (a, true))).chain(defends.map(|a| (a, false)));
-    // The weapon an ability is, if it does damage and has a range.
     let weapon_of = |a: &defs::Ability, d: &defs::AbilityDefinition, range: Option<f32>| {
-        let hits = weapon_hits(&d.effect);
-        let damages = (hits.iter()).any(|h| matches!(h.does, Does::Main(_) | Does::Add(_)));
-        let range = range.filter(|_| damages)?;
-        let turret_point = not_null(a.turret_ids.as_deref().map(Id::from));
-        let choice = choice(a, animations);
-        Some(Weapon {
-            definition: not_null(d.template.clone().or_else(|| d.ids.clone())),
-            performed: false,
-            defends: false,
-            range,
-            min_range: d.min_range,
-            recharge: d.recharge_time.max(choice.lasts),
-            mana_cost: d.mana_cost,
-            area: d.area,
-            max_targets: d.max_targets.unwrap_or(0),
-            full_within: d.attenuation_range_min.unwrap_or(1.0),
-            edge_damage: d.attenuation_factor_max.unwrap_or(1.0),
-            volley_area: d.volley_area,
-            target_location: d.has(|f| f.target_location),
-            targets: Targets::of(d.targets.as_deref()),
-            hits,
-            centred_on_user: d.has(|f| f.center_on_source),
-            animation: a.animation1.clone().filter(|ids| named(ids).is_some()),
-            turret: turret_point.is_some(),
-            aimed_by: turret_point.as_ref().and_then(|ids| {
-                let found = turrets.iter().position(|(t, _)| *t == Some(ids));
-                if found.is_none() {
-                    log::warn!("{name}: no turret {ids} to aim its ability");
-                }
-                found
-            }),
-            turret_point,
-            spawn_position: a.spawn_position.unwrap_or_default(),
-            sounds: cues(&d.when_do),
-            effects: WeaponEffects {
-                start: vfx_cues(&d.when_start),
-                shot: vfx_cues(&d.when_do),
-                per_target: vfx_cues(&d.when_do_per_target),
-                per_target_sounds: cues(&d.when_do_per_target),
-                end: vfx_cues(&d.when_end),
-            },
-            projectile: not_null(d.projectile_ids.clone()),
-            flight: None,
-            bombard: d.has(|f| f.bombard),
-            vorpal: d.has(|f| f.vorpal),
-            spell: d.has(|f| f.spell),
-            choice,
-            shown: WeaponShown {
-                icon: d.icon.as_deref().and_then(crate::ui_path),
-                name_key: d.name.clone(),
-                volley_area: d.volley_area,
-                ..Default::default()
-            },
-        })
+        weapon(name, a, d, range, animations, &turrets)
     };
     let abilities = abilities.filter_map(|(a, p)| Some((a, a.ability_definition.as_ref()?, p)));
     for (a, d, performed) in abilities {
@@ -876,8 +822,72 @@ pub(crate) fn fighter(
     Some(fighter)
 }
 
-/// How a unit weighs ability `a` against its others, used by something
-/// animated by `animations`.
+/// The weapon ability `a`, defined by `d`, is, if it does damage and has a
+/// range: one of `name`'s, which has `turrets` and plays `animations`.
+fn weapon(
+    name: &str,
+    a: &defs::Ability,
+    d: &defs::AbilityDefinition,
+    range: Option<f32>,
+    animations: &[defs::Animation],
+    turrets: &[(Option<&Id>, Turret)],
+) -> Option<Weapon> {
+    let hits = weapon_hits(&d.effect);
+    let damages = (hits.iter()).any(|h| matches!(h.does, Does::Main(_) | Does::Add(_)));
+    let range = range.filter(|_| damages)?;
+    let turret_point = not_null(a.turret_ids.as_deref().map(Id::from));
+    let choice = choice(a, animations);
+    Some(Weapon {
+        definition: not_null(d.template.clone().or_else(|| d.ids.clone())),
+        performed: false,
+        defends: false,
+        range,
+        min_range: d.min_range,
+        recharge: d.recharge_time.max(choice.lasts),
+        mana_cost: d.mana_cost,
+        area: d.area,
+        max_targets: d.max_targets.unwrap_or(0),
+        full_within: d.attenuation_range_min.unwrap_or(1.0),
+        edge_damage: d.attenuation_factor_max.unwrap_or(1.0),
+        volley_area: d.volley_area,
+        target_location: d.has(|f| f.target_location),
+        targets: Targets::of(d.targets.as_deref()),
+        hits,
+        centred_on_user: d.has(|f| f.center_on_source),
+        animation: a.animation1.clone().filter(|ids| named(ids).is_some()),
+        turret: turret_point.is_some(),
+        aimed_by: turret_point.as_ref().and_then(|ids| {
+            let found = turrets.iter().position(|(t, _)| *t == Some(ids));
+            if found.is_none() {
+                log::warn!("{name}: no turret {ids} to aim its ability");
+            }
+            found
+        }),
+        turret_point,
+        spawn_position: a.spawn_position.unwrap_or_default(),
+        sounds: cues(&d.when_do),
+        effects: WeaponEffects {
+            start: vfx_cues(&d.when_start),
+            shot: vfx_cues(&d.when_do),
+            per_target: vfx_cues(&d.when_do_per_target),
+            per_target_sounds: cues(&d.when_do_per_target),
+            end: vfx_cues(&d.when_end),
+        },
+        projectile: not_null(d.projectile_ids.clone()),
+        flight: None,
+        bombard: d.has(|f| f.bombard),
+        vorpal: d.has(|f| f.vorpal),
+        spell: d.has(|f| f.spell),
+        choice,
+        shown: WeaponShown {
+            icon: d.icon.as_deref().and_then(crate::ui_path),
+            name_key: d.name.clone(),
+            volley_area: d.volley_area,
+            ..Default::default()
+        },
+    })
+}
+
 /// How long `a`'s animation lasts, found among `animations`, its user's.
 pub(crate) fn played(a: &defs::Ability, animations: &[defs::Animation]) -> f32 {
     (a.animation1.as_deref())
@@ -886,6 +896,8 @@ pub(crate) fn played(a: &defs::Ability, animations: &[defs::Animation]) -> f32 {
         .unwrap_or(0.0)
 }
 
+/// How a unit weighs ability `a` against its others, used by something
+/// animated by `animations`.
 fn choice(a: &defs::Ability, animations: &[defs::Animation]) -> Choice {
     let base = Choice::default();
     let played = played(a, animations);

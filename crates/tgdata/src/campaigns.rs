@@ -71,12 +71,8 @@ fn campaign(
     exists: &dyn Fn(&str) -> bool,
 ) -> Option<Campaign> {
     let given = |path: Option<String>| {
-        let path = path?.trim().to_string();
-        let none = path.is_empty()
-            || ["none", "null"]
-                .iter()
-                .any(|n| path.eq_ignore_ascii_case(n));
-        (!none).then(|| format!("{FOLDER}{path}"))
+        let path = crate::named(path.as_deref()?)?;
+        (!path.eq_ignore_ascii_case("none")).then(|| format!("{FOLDER}{path}"))
     };
     let missions = c
         .mission
@@ -86,9 +82,7 @@ fn campaign(
     Some(Campaign {
         name: localized(strings, c.name.as_deref()).unwrap_or_else(|| id.to_string()),
         id,
-        depends_on: (c.dependent_campaign_ids.as_deref())
-            .and_then(crate::named)
-            .map(Id::from),
+        depends_on: crate::not_null(c.dependent_campaign_ids),
         complete_picture: given(c.complete_texture),
         incomplete_picture: given(c.incomplete_texture),
         complete_colour: c.complete_color.unwrap_or([0.0, 0.75, 0.0]),
