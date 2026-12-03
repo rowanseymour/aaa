@@ -775,15 +775,23 @@ impl GameData {
         &self.entries[d][i]
     }
 
-    /// A `.tgi` file, parsed the first time it's asked for and kept.
+    /// A `.tgi` file, parsed the first time it's asked for and kept, or
+    /// `None` if it isn't there or the game rejects it whole.
     pub(crate) fn parsed(&self, name: &str) -> Option<Arc<tgi::Parsed>> {
         let key = name.to_ascii_lowercase();
-        if let Some(parsed) = locked(&self.parsed).get(&key) {
-            return Some(parsed.clone());
-        }
-        // Parsed without the lock, so other threads can read other files.
-        let parsed = Arc::new(tgi::parse_bytes(&self.read(name)?));
-        Some(locked(&self.parsed).entry(key).or_insert(parsed).clone())
+        let cached = locked(&self.parsed).get(&key).cloned();
+        let parsed = match cached {
+            Some(parsed) => parsed,
+            None => {
+                // Parsed without the lock, so other threads can read other files.
+                let parsed = Arc::new(tgi::parse_bytes(&self.read(name)?));
+                for w in parsed.warnings.iter().filter(|w| w.rejects) {
+                    log::warn!("{name}:{}: {}, so the file is left out", w.line, w.message);
+                }
+                locked(&self.parsed).entry(key).or_insert(parsed).clone()
+            }
+        };
+        (!parsed.rejected()).then_some(parsed)
     }
 
     /// The `.tgi` files named, parsed, in the order given, leaving out any
@@ -1682,6 +1690,36 @@ mod tests {
         assert_eq!(suns.len(), 1);
         assert_eq!(suns[0].diffuse, [1.0, 0.0, 0.0]);
         assert_eq!(suns[0].ambient, [0.8, 0.8, 0.8]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_value_missing_its_closing_quote_rejects_its_file() {
+        let dir = folder(
+            "missing-quote",
+            &[
+                ("index.lst", "Templates/sun.tgi\nSun/a.tgi\nSun/b.tgi\n"),
+                (
+                    "Templates/sun.tgi",
+                    "[template Sun]\n{\n\tpoint3 diffuse = 1,1,1\n\
+                     \tpoint3 ambient = 0,0,0\n\tpoint3 specular = 0,0,0\n}\n",
+                ),
+                (
+                    "Sun/a.tgi",
+                    "[Sun Template=Sun]\n{\n\tIDS = dusk\n\tdiffuse = 1,0,0\n}\n\
+                     [Sun Template=Sun]\n{\n\tIDS = noon\n\tname = \"noon\n}\n",
+                ),
+                (
+                    "Sun/b.tgi",
+                    "[Sun Template=Sun]\n{\n\tIDS = dusk\n\tdiffuse = 0,1,0\n}\n",
+                ),
+            ],
+        );
+        let mut game = empty();
+        game.add_depot(&dir).unwrap();
+        let suns = game.sun_presets();
+        assert_eq!(suns.len(), 1);
+        assert_eq!(suns[0].diffuse, [0.0, 1.0, 0.0]);
         let _ = std::fs::remove_dir_all(dir);
     }
 
