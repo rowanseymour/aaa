@@ -175,6 +175,50 @@ tags = ["code"]
 text = '''Defining a template whose name is still loaded (one from a templates-only file, or earlier in the same file) is a load error that fails the whole later file: none of its blocks load, and the first template stands.'''
 
 [[topic]]
+title = "Lines and blocks"
+intro = '''How a `.tgi` line divides into headers, braces and fields. The shipped files put each on a line of its own; these rules settle the other layouts a hand-written file can use. Kohan II reads lines the same way.'''
+
+[[topic.rule]]
+id = "line-start-tokens"
+tags = ["code"]
+text = '''Every line is read on its own. A header (`[Name]`), `{` and `}` are recognised where the line starts, or where the previous one of them on the same line ended, after spaces, tabs and comments. So they can follow each other on one line: `[Thing] {` opens the block, `} [Other] {` closes one block and opens the next, and in `[Thing] { health = 200` (with `}` on a later line) `health` is read as `200`. Anything else at that point starts a field.'''
+
+[[topic.rule]]
+id = "value-runs-to-line-end"
+tags = ["code"]
+text = '''A field's value is everything after its `=` to the end of the line, with spaces and tabs trimmed from both ends. Only a comment ends it sooner: `;` (outside quotes) or `/*`. A `}`, a header or another `name = value` later on the line is part of the value. So `{ a = 1 b = 2 }` is one field `a` whose value is `1 b = 2 }`, `health = 200 [Other]` starts no block, and `[Thing] { health = 200 }`, like `health = 200 }` on a later line, gives `health` the value `200 }` and doesn't close the block.'''
+
+[[topic.rule]]
+id = "unclosed-block"
+tags = ["code"]
+text = '''A block whose `}` was taken into a value stays open. A header met while a block is open starts a section inside that block, so every later block in the file nests inside it rather than defining anything of its own, and the end of the file closes whatever is still open without a load error.'''
+
+[[topic.rule]]
+id = "quoted-values"
+tags = ["code"]
+text = '''A value that starts and ends with `"` is quoted text: the quotes are dropped and everything between them kept, braces and brackets included, so `name = "a } b"` reads `a } b`. Inside quotes `;` is kept as text.'''
+
+[[topic.rule]]
+id = "comments"
+tags = ["code"]
+text = '''`;` comments out the rest of its line; anything after it, `/*` included, is ignored, so in `x = 1 ; note /* still open` `x` is `1` and the next line is read as usual. `/*` starts a comment that runs to the next `*/`, on the same line or a later one, and is cut out of whatever it sits in. Quotes don't shield it: `name = "a /* b */ c"` reads `a  c` (two spaces), and `name = "a /* b"` leaves the value `"a`, whose closing quote is missing, which is a load error that [rejects the file](#rejected-file-defines-nothing); the comment then runs on through the lines after it until a `*/`.'''
+
+[[topic.rule]]
+id = "spaced-value-is-text"
+tags = ["code"]
+text = '''An unquoted value with a space or tab inside it is plain text, never a number or true/false, unless it's a list of numbers (`1, 2, 3`). So `200 }` isn't the number 200. On a line that names the field's type (`float health = 200 }`), such a value is a load error for every type but `string`.'''
+
+[[topic.rule]]
+id = "text-where-number-expected"
+tags = ["code"]
+text = '''A field the game reads as a number (whole or with a fraction), true/false or a list of numbers, whose value is text, gets no value from it: not the number the text starts with, and not 0. It's a load error that refuses the block ([refused-block-keeps-id](#refused-block-keeps-id)), so `health = 200 }` refuses its block and skips the rest of its file.'''
+
+[[topic.rule]]
+id = "text-into-template-number"
+tags = ["code"]
+text = '''In a block that uses a template, a field the template holds expects the kind of value the template gave it. When that's a number with a fraction or true/false, text is refused as the file is read, which [rejects the whole file](#rejected-file-defines-nothing). A whole number there takes the text and fails later, refusing the block as [above](#text-where-number-expected).'''
+
+[[topic]]
 title = "Values"
 
 [[topic.rule]]

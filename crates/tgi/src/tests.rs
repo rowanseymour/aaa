@@ -549,13 +549,24 @@ fn slot_declarations_are_kept_apart() {
 }
 
 #[test]
-fn block_comments_start_outside_quotes_and_line_comments() {
-    let root = ok("[A]\nx = 1 ; was /* off\ny = 2\nz = \"/* kept */\"\n/* gone */ w = 3\n");
+fn block_comments_start_anywhere_but_in_line_comments() {
+    let root = ok("[A]\nx = 1 ; note /* still open\ny = 2\nz = \"a /* b */ c\"\nw = 1/* cut */2\n");
     let a = first(&root);
     assert_eq!(
         (a.value("x"), a.value("y"), a.value("z"), a.value("w")),
-        (Some("1"), Some("2"), Some("/* kept */"), Some("3"))
+        (Some("1"), Some("2"), Some("a  c"), Some("12"))
     );
+
+    // One opened in quotes runs on past the line, taking the closing quote.
+    let text = "[A]\nname = \"a /* b\"\nskipped = 1 */\nnext = 2\n";
+    let root = parse(text).root;
+    let a = first(&root);
+    assert_eq!((a.value("name"), a.value("skipped")), (Some("\"a"), None));
+    assert_eq!(
+        (a.field("next").unwrap().line, a.value("next")),
+        (4, Some("2"))
+    );
+    assert_eq!(warnings(text), ["2: name value missing its closing quote"]);
 }
 
 #[test]

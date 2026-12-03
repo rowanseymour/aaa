@@ -14,6 +14,7 @@
 //! }
 //! ```
 //!
+//! `/* */` comments are cut out even inside quotes; a `;` in quotes is text.
 //! `//` is not a comment (it appears in URLs). The parser is lenient like the
 //! game: malformed input produces [`Warning`]s rather than errors.
 //!
@@ -196,8 +197,9 @@ pub fn parse(text: &str) -> Parsed {
     p.finish()
 }
 
-/// Replaces `/* ... */` with spaces, keeping newlines so line numbers survive.
-/// One can't start inside quotes or after a `;` comment on its line.
+/// Cuts out `/* ... */` comments, keeping their newlines so line numbers
+/// survive. Quotes don't stop one starting, but a `;` comment before it on
+/// its line does, and quotes stop a `;` starting one.
 fn strip_block_comments(text: &str, warnings: &mut Vec<Warning>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -211,7 +213,7 @@ fn strip_block_comments(text: &str, warnings: &mut Vec<Warning>) -> String {
             quoted = !quoted;
         } else if !commented && !quoted && c == ';' {
             commented = true;
-        } else if !commented && !quoted && rest.starts_with("/*") {
+        } else if !commented && rest.starts_with("/*") {
             // The close is looked for from the opening `*`, so `/*/` is a
             // whole comment, as the game reads it.
             let len = match rest[1..].find("*/") {
@@ -225,8 +227,12 @@ fn strip_block_comments(text: &str, warnings: &mut Vec<Warning>) -> String {
                 }
             };
             let comment = &rest[..len];
-            out.extend(comment.chars().map(|c| if c == '\n' { '\n' } else { ' ' }));
-            line += comment.matches('\n').count();
+            let newlines = comment.matches('\n').count();
+            out.extend(std::iter::repeat_n('\n', newlines));
+            line += newlines;
+            if newlines > 0 {
+                quoted = false;
+            }
             rest = &rest[len..];
             continue;
         }
@@ -424,7 +430,12 @@ impl Parser {
             Some(v) if v.len() >= 2 && v.starts_with('"') && v.ends_with('"') => {
                 (Some(v[1..v.len() - 1].to_string()), true)
             }
-            v => (v.map(str::to_string), false),
+            v => {
+                if v.is_some_and(|v| v.starts_with('"')) {
+                    self.warn(line, format!("{key} value missing its closing quote"));
+                }
+                (v.map(str::to_string), false)
+            }
         };
         Field {
             ty,
