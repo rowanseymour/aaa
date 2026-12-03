@@ -787,7 +787,7 @@ fn member_facts(picture: &Picture, combat: &tgdata::sai::Combat, all: &[Member])
                 Facts {
                     strength: world.full_value(r) * share,
                     builder,
-                    region: picture.region(world.centre(r)),
+                    region: picture.region_of(r),
                 }
             }
             Member::AttackGroup(b) => Facts {

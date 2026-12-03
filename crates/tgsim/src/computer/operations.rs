@@ -11,7 +11,7 @@ use super::air::fighting;
 use super::liking;
 use super::picture::Picture;
 use super::planner::{Goal, Key, Planner, Work};
-use crate::{Balance, Command, Piece, Seen, State, TICK, Target, World};
+use crate::{Balance, Command, Piece, Seen, TICK, Target, World};
 
 /// What a ratio of friendly to enemy influence is taken as where there's
 /// no enemy influence, per point of friendly.
@@ -246,7 +246,7 @@ impl Weighing<'_, '_> {
 
     /// Whether its side sees or remembers a thing; its own and its allies'
     /// it always does.
-    fn known(&self, t: Target, seen_units: &[bool]) -> bool {
+    fn known(&self, t: Target) -> bool {
         let picture = self.picture;
         if !picture.enemy_of(self.world().owner(t)) {
             return true;
@@ -254,7 +254,7 @@ impl Weighing<'_, '_> {
         let piece = self.world().piece(t);
         let remembered = picture.known.iter().any(|k| k.piece == piece);
         match t {
-            Target::Unit(u) => seen_units[u] || remembered,
+            Target::Unit(u) => picture.seen_units[u] || remembered,
             Target::Building(_) => remembered,
         }
     }
@@ -277,9 +277,8 @@ impl Weighing<'_, '_> {
         let mut candidates: Vec<([f32; 2], Option<Target>)> = Vec::new();
         match kind.as_deref() {
             Some("FOG") => {
-                let regions = &world.regions;
-                let centres =
-                    (regions.main_island().iter()).map(|&g| (regions.regions[g].centre, None));
+                let centres = (world.regions.main_island().iter())
+                    .map(|&g| (self.picture.centre(g), None));
                 candidates.extend(centres);
             }
             Some(near @ ("ON_ACTOR" | "NEAR_ACTOR")) => {
@@ -288,10 +287,9 @@ impl Weighing<'_, '_> {
                 if !(req.must_be_friendly || req.must_be_enemy || req.must_be_owned) {
                     return None;
                 }
-                let seen_units = &self.picture.seen_units;
                 let from: Vec<Target> = (self.things.iter().copied())
                     .filter(|&t| self.passes(&location.actor_requirements, t))
-                    .filter(|&t| self.known(t, seen_units))
+                    .filter(|&t| self.known(t))
                     .collect();
                 for t in from {
                     let here = world.position(t);
@@ -473,7 +471,7 @@ fn things(world: &World) -> Vec<Target> {
         .filter(|&u| world.units[u].alive())
         .map(Target::Unit);
     let buildings = (0..world.buildings.len())
-        .filter(|&b| world.buildings[b].state == State::Standing)
+        .filter(|&b| world.buildings[b].standing())
         .map(Target::Building);
     units.chain(buildings).collect()
 }

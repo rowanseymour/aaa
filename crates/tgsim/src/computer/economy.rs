@@ -75,18 +75,12 @@ impl Offer<'_> {
     }
 }
 
-/// What its recruiting buildings offer, as a person would see it: each
-/// standing, not busy and with room in its queue for another of its items.
+/// What its recruiting buildings that could queue something now offer.
 fn offers<'w>(ego: &Ego, picture: &Picture<'w>) -> Vec<Offer<'w>> {
     let world = picture.world;
-    let most = ego.goal_engine.build_queue_max_items.max(1) as usize;
     let mut out = Vec::new();
-    for &b in &picture.buildings {
-        let building = &world.buildings[b];
-        if building.busy() || building.queue.len() >= most {
-            continue;
-        }
-        let Some(list) = world.rules.recruit_lists.get(&building.template) else {
+    for b in queueing(ego, picture) {
+        let Some(list) = world.rules.recruit_lists.get(&world.buildings[b].template) else {
             continue;
         };
         for template in list {
@@ -127,6 +121,17 @@ fn offers<'w>(ego: &Ego, picture: &Picture<'w>) -> Vec<Offer<'w>> {
         }
     }
     out
+}
+
+/// Its buildings that could queue something now, as a person would see
+/// them: not busy, and with room in their queues for another item.
+fn queueing<'a>(ego: &Ego, picture: &'a Picture) -> impl Iterator<Item = usize> + 'a {
+    let world = picture.world;
+    let most = ego.goal_engine.build_queue_max_items.max(1) as usize;
+    (picture.buildings.iter().copied()).filter(move |&b| {
+        let building = &world.buildings[b];
+        !building.busy() && building.queue.len() < most
+    })
 }
 
 /// What it's asking a recruit for.
@@ -310,13 +315,8 @@ fn candidate(
 fn research(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let ego = planner.ego();
     let world = picture.world;
-    let most = ego.goal_engine.build_queue_max_items.max(1) as usize;
     let mut out: Vec<Goal> = Vec::new();
-    for &b in &picture.buildings {
-        let building = &world.buildings[b];
-        if building.busy() || building.queue.len() >= most {
-            continue;
-        }
+    for b in queueing(ego, picture) {
         for item in world.research_list(b) {
             if world.researchable(picture.player, b, item) != Researchable::Ready {
                 continue;

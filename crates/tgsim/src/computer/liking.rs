@@ -217,10 +217,9 @@ pub(super) fn travel_factor(ego: &Ego, seconds: f32) -> f32 {
 /// Seconds the organization at `r` takes to reach `to`, over the regions'
 /// travel distances.
 pub(super) fn travel_time(picture: &Picture, r: usize, to: usize) -> f32 {
-    let world = picture.world;
-    let Some(from) = picture.region(world.centre(r)) else {
+    let Some(from) = picture.region_of(r) else {
         return f32::INFINITY;
     };
     let distance = picture.travel(from)[to];
-    distance / world.organizations[r].speed.max(0.1)
+    distance / picture.world.organizations[r].speed.max(0.1)
 }

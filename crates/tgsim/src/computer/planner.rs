@@ -444,7 +444,7 @@ impl Planner {
         flares::Own {
             asks: flares::Asks::Attack,
             on: None,
-            at: world.regions.regions[region].centre,
+            at: picture.centre(region),
             priority,
             additive: false,
             ends: world.ticks + crate::ticks_in(n.occluded_target_flare_duration),

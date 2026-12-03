@@ -7,9 +7,9 @@ use tgdata::sai::Ego;
 
 use super::flares::{Asks, Heeded, mend_on, strongest};
 use super::liking;
-use super::picture::{Picture, health_share, morale_share};
+use super::picture::{Picture, health_share, morale_share, present, value};
 use super::planner::{Goal, Key, Member, Planner, STILL_HEADED, Wanted, Work};
-use crate::{Command, Order, Piece, Seen, Target, World};
+use crate::{Command, Order, Piece, Seen, World};
 
 /// How many regions at random each explore goal weighs.
 const EXPLORE_CANDIDATES: usize = 12;
@@ -26,11 +26,7 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
 
 /// What a thing is worth attacking, or defending.
 pub(super) fn piece_worth(ego: &Ego, picture: &Picture, piece: Piece) -> f32 {
-    let world = picture.world;
-    let value = match piece {
-        Piece::Organization(r) => world.full_value(r),
-        Piece::Building(b) => world.target_value(Target::Building(b)),
-    };
+    let value = value(picture.world, piece);
     let templates = picture.templates(piece);
     liking::worth(ego, picture, &templates, picture.unpacks(piece), value)
         + liking::priority(ego, picture, &templates, true)
@@ -75,7 +71,7 @@ fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         // One remembered, not seen, is looked for at the region's centre.
         let at = match known.seen {
             true => known.at,
-            false => picture.world.regions.regions[region].centre,
+            false => picture.centre(region),
         };
         if best.get(&region).is_none_or(|(w, _)| worth > *w) {
             best.insert(region, (worth, at));
@@ -118,7 +114,6 @@ fn attack(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
 /// valuable of them and the threat to it.
 fn defend(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let ego = planner.ego();
-    let world = picture.world;
     let d = &ego.goal_engine.combat.defend_priority;
     let mut most: BTreeMap<usize, f32> = BTreeMap::new();
     let own = (picture.buildings.iter().map(|&b| Piece::Building(b))).chain(
@@ -149,14 +144,13 @@ fn defend(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let mut regions: Vec<usize> = most.keys().chain(flared.keys()).copied().collect();
     regions.sort_unstable();
     regions.dedup();
-    let seen_units = &picture.seen_units;
     let mut out = Vec::new();
     for region in regions {
         let flares = flared.get(&region).map_or(&[][..], Vec::as_slice);
         let (priority, to) = match most.get(&region) {
             Some(&worth) => {
-                let threat = defend_priority(picture, d, seen_units, region, worth);
-                (threat, world.regions.regions[region].centre)
+                let threat = defend_priority(picture, d, region, worth);
+                (threat, picture.centre(region))
             }
             None => {
                 let Some(f) = flares
@@ -189,7 +183,6 @@ fn defend(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
 fn defend_priority(
     picture: &Picture,
     d: &tgdata::sai::DefendPriority,
-    seen_units: &[bool],
     region: usize,
     worth: f32,
 ) -> f32 {
@@ -202,10 +195,10 @@ fn defend_priority(
             picture.enemy_border[region],
             d.enemy_border_influence_exponent,
         ) * d.enemy_border_influence_multiplier;
-    let centre = world.regions.regions[region].centre;
+    let centre = picture.centre(region);
     let threatened = (0..world.units.len()).any(|u| {
         let unit = &world.units[u];
-        seen_units[u]
+        picture.seen_units[u]
             && unit.alive()
             && picture.enemy_of(world.organizations[unit.organization].owner)
             && crate::distance(unit.position, centre) <= d.enemy_forces_threat_distance
@@ -369,7 +362,7 @@ fn recover_order(planner: &mut Planner, picture: &Picture, r: usize) -> Option<C
         .serving_of(r)
         .and_then(|k| Planner::fight_region(world, k))
     {
-        Some(g) => world.regions.regions[g].centre,
+        Some(g) => picture.centre(g),
         None => world.centre(r),
     };
     let chosen = kept.or_else(|| {
@@ -449,7 +442,7 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         candidates.extend(&flared);
         let mut best: Option<(f32, usize)> = None;
         for region in candidates {
-            let centre = world.regions.regions[region].centre;
+            let centre = picture.centre(region);
             let mut score = match world.seen(picture.player, centre) {
                 Seen::Unexplored => 2.0,
                 Seen::Explored => 1.0,
@@ -476,7 +469,7 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             priority,
             cost: 0.0,
             work: Work::Explore {
-                to: world.regions.regions[region].centre,
+                to: picture.centre(region),
             },
         });
     }
@@ -511,16 +504,13 @@ pub(super) fn react(planner: &mut Planner, world: &World, player: u32) -> Vec<Co
 
 /// Whether `player` has the organization at `r` on the map to order.
 fn owned(world: &World, player: u32, r: usize) -> bool {
-    let o = &world.organizations[r];
-    o.owner == player && !o.arriving && !world.destroyed(r) && world.computer_may_order(r)
+    world.organizations[r].owner == player && present(world, r) && world.computer_may_order(r)
 }
 
 /// Whether the organization at `r` is an enemy of `player`'s on the map.
 fn enemy(world: &World, player: u32, r: usize) -> bool {
-    let o = &world.organizations[r];
-    !o.arriving
-        && !world.destroyed(r)
-        && world.sides.relation(player, o.owner) == tgmap::Relation::Enemy
+    present(world, r)
+        && world.sides.relation(player, world.organizations[r].owner) == tgmap::Relation::Enemy
 }
 
 /// Orders pulling those of `fighting` back from fights they're losing,
@@ -536,12 +526,7 @@ fn retreats(planner: &mut Planner, world: &World, player: u32, fighting: &[usize
         if health_share(world, r) >= reacting.unit_retreat_max_health {
             continue;
         }
-        let theirs: f32 = (o.engaged.iter())
-            .map(|p| match *p {
-                Piece::Organization(e) => world.full_value(e),
-                Piece::Building(b) => world.target_value(Target::Building(b)),
-            })
-            .sum();
+        let theirs: f32 = (o.engaged.iter()).map(|&p| value(world, p)).sum();
         let ours = world.full_value(r);
         if theirs > 0.0
             && ours / theirs < reacting.unit_retreat_cv_ratio

@@ -6,7 +6,7 @@ use super::picture::Picture;
 use tgdata::CommandId;
 use tgdata::sai::InternalFlares;
 
-use crate::{Piece, State, World, ticks_in};
+use crate::{Piece, World, ticks_in};
 
 /// What a flare asks for, by the order its template gives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,7 +157,7 @@ impl Watch {
                     continue;
                 };
                 let piece = Piece::Building(b);
-                let stands = building.state == State::Standing;
+                let stands = building.standing();
                 if owner == player && building.owner != player && stands {
                     let retake = (
                         n.counter_attack_captured_actor_flare_duration,
@@ -238,7 +238,7 @@ impl Watch {
             .map(|b| BuildingSeen {
                 owner: b.owner,
                 site: b.constructing,
-                stood: b.state == State::Standing,
+                stood: b.standing(),
             })
             .collect();
         self.organizations = (0..world.organizations.len())
