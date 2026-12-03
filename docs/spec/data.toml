@@ -257,8 +257,16 @@ text = '''
 The game reads each field as the kind it expects for it. When the value is another kind:
 - a whole number read as a number with a fraction or as fixed-point is that number, and read as true/false is true unless it's 0;
 - true/false read as a whole number is the wrong way round: `true` gives 0 and `false` gives 1;
-- a number with a fraction read as a whole number or as fixed-point, true/false read as a number with a fraction, as fixed-point or as a list, a single value read as a list, and text or quoted text read as anything but text, are each a load error that refuses the block ([refused-block-keeps-id](#refused-block-keeps-id)).
+- true/false read as plain text is the text `true` or `false`;
+- a number with a fraction read as a whole number or as fixed-point, true/false read as a number with a fraction, as fixed-point or as a list, a single value read as a list, a number read as text of either kind, plain text read as anything but plain text, and quoted text read as anything but display text, are each a load error that refuses the block ([refused-block-keeps-id](#refused-block-keeps-id)).
+
+The game reads text fields in one of two ways: as display text, the names and descriptions shown to the player (`name`, `description`, `editor_name`), which must be quoted and may name a string table key with `#`; or as plain text, every other text field (ids, bone names, `location`), which must be unquoted.
 '''
+
+[[topic.rule]]
+id = "string-fields"
+tags = ["code", "data"]
+text = '''A line typed `string` holds plain text: whatever unquoted value follows `=`, a word, a number or true/false, is kept as written (`string x = 5` is the text `5`), except `null` in any case, which is empty text. Quoted text on a `string` line is a load error that [rejects the whole file](#rejected-file-defines-nothing). A block whose template holds plain text in a field, from a `string` line or written unquoted, takes unquoted values and numbers there as plain text too ([text-into-template-number](#text-into-template-number)), while quoted text stays quoted and refuses the block when the game reads the field. So the shipped effect template's `string location = null` takes the unit files' `location = rhand`, and `location = "rhand"` would refuse the unit.'''
 
 [[topic.rule]]
 id = "fixed-point-fields"
