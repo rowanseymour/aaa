@@ -1160,13 +1160,13 @@ impl World {
                     name(p.get(1))?,
                     self.thing(p.get(2))?,
                 );
-                self.order_by_trigger(t, c, Aim::On(on));
+                self.order_named_by_trigger(t, c, Aim::On(on));
                 true
             }
             Effect::ActorPerformsCommandAtLocation => {
                 let at = crate::making::location(p.get(2));
                 let (t, c) = (self.thing(p.first())?, name(p.get(1))?);
-                self.order_by_trigger(t, c, Aim::At(at?));
+                self.order_named_by_trigger(t, c, Aim::At(at?));
                 true
             }
             Effect::KingdomActorsInAreaMoveToLocation => {

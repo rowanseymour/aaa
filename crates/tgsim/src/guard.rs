@@ -864,11 +864,19 @@ mod tests {
                 }
                 (true, true) => {
                     let on = Aim::On(Thing::Organization(2));
-                    assert!(!w.order_by_trigger(Thing::Organization(0), "guard", on));
+                    assert!(!w.order_by_trigger(
+                        Thing::Organization(0),
+                        crate::scripted::ScriptCommand::Guard,
+                        on
+                    ));
                 }
                 (false, true) => {
                     let at = Aim::At([10.0, 30.0]);
-                    assert!(!w.order_by_trigger(Thing::Organization(0), "guard", at));
+                    assert!(!w.order_by_trigger(
+                        Thing::Organization(0),
+                        crate::scripted::ScriptCommand::Guard,
+                        at
+                    ));
                 }
             }
             assert_eq!(w.organizations[0].task.guard, None);

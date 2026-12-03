@@ -13,6 +13,41 @@ pub(crate) enum Aim {
     On(Thing),
 }
 
+/// A command a trigger gives, by the id it names it with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ScriptCommand {
+    Move,
+    Kill,
+    Guard,
+    Bombard,
+    Unpack,
+    AirAttack,
+}
+
+impl ScriptCommand {
+    /// Each command with its id.
+    const IDS: [(ScriptCommand, &str); 6] = [
+        (Self::Move, "move"),
+        (Self::Kill, "kill"),
+        (Self::Guard, "guard"),
+        (Self::Bombard, "bombard"),
+        (Self::Unpack, "unpack"),
+        (Self::AirAttack, "air_attack"),
+    ];
+
+    /// The command with the id `id`, if it's one triggers give.
+    pub(crate) fn parse(id: &str) -> Option<Self> {
+        Self::IDS.iter().find(|&&(_, i)| i == id).map(|&(c, _)| c)
+    }
+
+    fn id(self) -> &'static str {
+        Self::IDS
+            .iter()
+            .find(|&&(c, _)| c == self)
+            .map_or("", |&(_, i)| i)
+    }
+}
+
 /// Who takes a trigger's order given to a thing.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Taker {
@@ -53,13 +88,26 @@ pub(crate) struct Locks {
 crate::hash::digest!(Locks { things });
 
 impl World {
-    /// Orders `t` to carry out the command with the id `command` on what
-    /// `aim` names, unlocking it first. Whether it took the order: what
-    /// doesn't offer the command refuses it and carries on.
-    pub(crate) fn order_by_trigger(&mut self, t: Thing, command: &str, aim: Aim) -> bool {
+    /// [`World::order_by_trigger`] for the command with the id `id`, which
+    /// `t` refuses, once unlocked, if it's none triggers give.
+    pub(crate) fn order_named_by_trigger(&mut self, t: Thing, id: &str, aim: Aim) -> bool {
+        match ScriptCommand::parse(id) {
+            Some(command) => self.order_by_trigger(t, command, aim),
+            None => {
+                self.unlock(t);
+                log::debug!("{t:?} takes no {id} order from triggers");
+                false
+            }
+        }
+    }
+
+    /// Orders `t` to carry out `command` on what `aim` names, unlocking it
+    /// first. Whether it took the order: what doesn't offer the command
+    /// refuses it and carries on.
+    pub(crate) fn order_by_trigger(&mut self, t: Thing, command: ScriptCommand, aim: Aim) -> bool {
         self.unlock(t);
         // Air Attack is an airfield's, a building's, command.
-        if let (Thing::Building(b), "air_attack") = (t, command) {
+        if let (Thing::Building(b), ScriptCommand::AirAttack) = (t, command) {
             return self.air_attack_by_trigger(b, aim);
         }
         let organization = match self.taker(t) {
@@ -67,18 +115,18 @@ impl World {
             // A member of a regiment that takes no orders takes none alone.
             Some(Taker::Member(u)) => {
                 if self.may_steer(self.units[u].organization).is_err() {
-                    log::debug!("{t:?} refused {command} {aim:?} from triggers");
+                    log::debug!("{t:?} refused {} {aim:?} from triggers", command.id());
                     return false;
                 }
                 return self.order_member(u, command, aim, 0.0);
             }
             None => {
-                log::debug!("{t:?} takes no {command} order from triggers");
+                log::debug!("{t:?} takes no {} order from triggers", command.id());
                 return false;
             }
         };
         let Some(order) = self.trigger_command(organization, command, aim) else {
-            log::debug!("{t:?} refused {command} {aim:?} from triggers");
+            log::debug!("{t:?} refused {} {aim:?} from triggers", command.id());
             return false;
         };
         let player = self.organizations[organization].owner;
@@ -89,7 +137,7 @@ impl World {
         match given {
             Ok(()) => true,
             Err(e) => {
-                log::debug!("{t:?} refused {command} from triggers: {e:?}");
+                log::debug!("{t:?} refused {} from triggers: {e:?}", command.id());
                 false
             }
         }
@@ -131,9 +179,9 @@ impl World {
     pub(crate) fn move_by_trigger(&mut self, t: Thing, to: [f32; 2], pace: f32) -> bool {
         if let Some(Taker::Member(u)) = self.taker(t) {
             self.unlock(t);
-            return self.order_member(u, "move", Aim::At(to), pace);
+            return self.order_member(u, ScriptCommand::Move, Aim::At(to), pace);
         }
-        if !self.order_by_trigger(t, "move", Aim::At(to)) {
+        if !self.order_by_trigger(t, ScriptCommand::Move, Aim::At(to)) {
             return false;
         }
         if let Some(Taker::Organization(r)) = self.taker(t)
@@ -194,7 +242,7 @@ impl World {
     /// `command` on what `aim` names itself, at `pace` of its top speed,
     /// all of it for 0. Whether it took the order: it takes a move, an
     /// attack or a bombard on its own, out of formation, and no other.
-    fn order_member(&mut self, u: usize, command: &str, aim: Aim, pace: f32) -> bool {
+    fn order_member(&mut self, u: usize, command: ScriptCommand, aim: Aim, pace: f32) -> bool {
         // A routing or Exhausted regiment's members take nothing.
         if self.may_steer(self.units[u].organization).is_err() {
             return false;
@@ -207,22 +255,24 @@ impl World {
         };
         let bombards = self.can_bombard(u);
         match (command, aim) {
-            ("move", Aim::At(to)) => self.send_astray(u, to, pace),
-            ("move", Aim::On(t)) => self.send_astray(u, self.thing_at(t), pace),
-            ("bombard", Aim::At(at)) => self.bombard_alone(u, Shelled::Place(at)),
-            ("bombard", Aim::On(t)) => shelled(t).is_some_and(|s| self.bombard_alone(u, s)),
+            (ScriptCommand::Move, Aim::At(to)) => self.send_astray(u, to, pace),
+            (ScriptCommand::Move, Aim::On(t)) => self.send_astray(u, self.thing_at(t), pace),
+            (ScriptCommand::Bombard, Aim::At(at)) => self.bombard_alone(u, Shelled::Place(at)),
+            (ScriptCommand::Bombard, Aim::On(t)) => {
+                shelled(t).is_some_and(|s| self.bombard_alone(u, s))
+            }
             // What can bombard bombards; anything else just goes there.
-            ("kill", Aim::At(at)) => {
+            (ScriptCommand::Kill, Aim::At(at)) => {
                 bombards && self.bombard_alone(u, Shelled::Place(at))
                     || self.send_astray(u, at, 0.0)
             }
             // What can bombard never attacks: refused the bombard, it
             // moves onto the thing.
-            ("kill", Aim::On(t)) if bombards => {
+            (ScriptCommand::Kill, Aim::On(t)) if bombards => {
                 shelled(t).is_some_and(|s| self.bombard_alone(u, s))
                     || self.send_astray(u, self.thing_at(t), 0.0)
             }
-            ("kill", Aim::On(t)) => {
+            (ScriptCommand::Kill, Aim::On(t)) => {
                 let attacked = match t {
                     Thing::Organization(_) => self.fight_alone(u),
                     Thing::Unit(v) => self.attack_alone(u, Target::Unit(v)),
@@ -233,7 +283,10 @@ impl World {
                 attacked || self.send_astray(u, self.thing_at(t), 0.0)
             }
             _ => {
-                log::debug!("unit {u} in a regiment takes no {command} order from triggers");
+                log::debug!(
+                    "unit {u} in a regiment takes no {} order from triggers",
+                    command.id()
+                );
                 false
             }
         }
@@ -250,26 +303,31 @@ impl World {
     }
 
     /// The player's command that `command` on `aim` is, for `organization`.
-    fn trigger_command(&self, organization: usize, command: &str, aim: Aim) -> Option<Command> {
+    fn trigger_command(
+        &self,
+        organization: usize,
+        command: ScriptCommand,
+        aim: Aim,
+    ) -> Option<Command> {
         let piece = |t: Thing| match t {
             Thing::Building(b) => Some(Piece::Building(b)),
             Thing::Prop(_) => None,
             _ => self.regiment_of(t).map(Piece::Organization),
         };
         Some(match (command, aim) {
-            ("move", Aim::At(to)) => Command::Move {
+            (ScriptCommand::Move, Aim::At(to)) => Command::Move {
                 organization,
                 to,
                 facing: None,
             },
-            ("move", Aim::On(t)) => Command::MoveOnto {
+            (ScriptCommand::Move, Aim::On(t)) => Command::MoveOnto {
                 organization,
                 piece: piece(t)?,
             },
-            ("kill", Aim::At(to)) => Command::Attack { organization, to },
+            (ScriptCommand::Kill, Aim::At(to)) => Command::Attack { organization, to },
             // As a player's Attack on it: after an enemy, and onto anything
             // else.
-            ("kill", Aim::On(t)) => {
+            (ScriptCommand::Kill, Aim::On(t)) => {
                 let piece = piece(t)?;
                 // A unit is the target itself, not its regiment.
                 let unit = match t {
@@ -289,24 +347,24 @@ impl World {
                     },
                 }
             }
-            ("guard", Aim::At(to)) => Command::Guard {
+            (ScriptCommand::Guard, Aim::At(to)) => Command::Guard {
                 organization,
                 to,
                 facing: None,
             },
-            ("guard", Aim::On(t)) => Command::GuardPiece {
+            (ScriptCommand::Guard, Aim::On(t)) => Command::GuardPiece {
                 organization,
                 piece: piece(t)?,
             },
-            ("bombard", Aim::At(at)) => Command::Bombard {
+            (ScriptCommand::Bombard, Aim::At(at)) => Command::Bombard {
                 organization,
                 target: Shelled::Place(at),
             },
-            ("bombard", Aim::On(t)) => Command::Bombard {
+            (ScriptCommand::Bombard, Aim::On(t)) => Command::Bombard {
                 organization,
                 target: Shelled::Thing(piece(t)?),
             },
-            ("unpack", Aim::At(at)) => Command::Unpack {
+            (ScriptCommand::Unpack, Aim::At(at)) => Command::Unpack {
                 organization,
                 at,
                 facing: UNPACK_FACING,
@@ -451,7 +509,7 @@ impl World {
 mod tests {
     use tgmap::{Domain, Pathing};
 
-    use super::Aim;
+    use super::{Aim, ScriptCommand};
     use crate::astray::Errand;
     use crate::targets::Thing;
     use crate::testing::*;
@@ -547,9 +605,9 @@ mod tests {
     #[test]
     fn a_member_ordered_alone_takes_only_a_move() {
         let mut w = squad();
-        assert!(!w.order_by_trigger(Thing::Unit(1), "guard", Aim::At([20.0, 10.0])));
+        assert!(!w.order_by_trigger(Thing::Unit(1), ScriptCommand::Guard, Aim::At([20.0, 10.0])));
         assert!(w.units[1].astray.is_none());
-        assert!(w.order_by_trigger(Thing::Unit(1), "move", Aim::On(Thing::Unit(0))));
+        assert!(w.order_by_trigger(Thing::Unit(1), ScriptCommand::Move, Aim::On(Thing::Unit(0))));
         assert!(w.units[1].astray.is_some());
     }
 
@@ -558,8 +616,8 @@ mod tests {
         let mut w = squad();
         w.organizations[0].mind = crate::Mind::Exhausted;
         let to = Aim::At([11.0, 14.0]);
-        assert!(!w.order_by_trigger(Thing::Unit(1), "move", to));
-        assert!(!w.order_by_trigger(Thing::Unit(1), "kill", to));
+        assert!(!w.order_by_trigger(Thing::Unit(1), ScriptCommand::Move, to));
+        assert!(!w.order_by_trigger(Thing::Unit(1), ScriptCommand::Kill, to));
         assert!(w.units[1].astray.is_none());
     }
 
@@ -585,7 +643,11 @@ mod tests {
     #[test]
     fn killing_a_unit_goes_after_that_unit_not_its_regiment() {
         let mut w = odds();
-        assert!(w.order_by_trigger(Thing::Organization(0), "kill", Aim::On(Thing::Unit(2))));
+        assert!(w.order_by_trigger(
+            Thing::Organization(0),
+            ScriptCommand::Kill,
+            Aim::On(Thing::Unit(2))
+        ));
         assert_eq!(
             w.organizations[0].order,
             Order::Pursue(crate::Piece::Organization(1))
@@ -603,7 +665,7 @@ mod tests {
         let mut w = odds();
         assert!(w.order_by_trigger(
             Thing::Organization(0),
-            "kill",
+            ScriptCommand::Kill,
             Aim::On(Thing::Organization(1))
         ));
         assert_eq!(w.organizations[0].task.quarry, None);
@@ -618,7 +680,11 @@ mod tests {
             let weapons = &mut u.fighter.as_mut().unwrap().weapons;
             weapons[0].targets.required = vec![tgdata::Id::from("vehicle")];
         }
-        assert!(w.order_by_trigger(Thing::Organization(0), "kill", Aim::On(Thing::Unit(2))));
+        assert!(w.order_by_trigger(
+            Thing::Organization(0),
+            ScriptCommand::Kill,
+            Aim::On(Thing::Unit(2))
+        ));
         assert_eq!(w.organizations[0].order, Order::Move);
         assert!(w.organizations[0].task.follow.is_some());
     }
@@ -650,8 +716,9 @@ mod tests {
     #[test]
     fn a_member_ordered_to_kill_a_unit_goes_after_it_alone_however_far() {
         let mut w = sortie(vec![rifle(3.0, 25.0)]);
-        let kill =
-            |w: &mut World| w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Unit(3)));
+        let kill = |w: &mut World| {
+            w.order_by_trigger(Thing::Unit(1), ScriptCommand::Kill, Aim::On(Thing::Unit(3)))
+        };
         assert!(kill(&mut w));
         run_until(&mut w, 30.0, |w| !w.units[3].alive());
         // That very unit, not the rest of its regiment, and its own
@@ -677,7 +744,7 @@ mod tests {
         for x in 0..w.pathing.side as i32 {
             w.pathing.set_blocked(tgmap::Tile::new(x, 10));
         }
-        assert!(w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Unit(3))));
+        assert!(w.order_by_trigger(Thing::Unit(1), ScriptCommand::Kill, Aim::On(Thing::Unit(3))));
         run(&mut w, 5.0);
         assert!(!matches!(w.units[1].errand, Some(Errand::Attack(_))));
         assert!(w.units[1].target.is_none() || !w.units[1].moving());
@@ -687,7 +754,7 @@ mod tests {
     #[test]
     fn a_member_switched_off_stops_and_its_regiment_stays_the_computers() {
         let mut w = sortie(vec![rifle(3.0, 25.0)]);
-        assert!(w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Unit(3))));
+        assert!(w.order_by_trigger(Thing::Unit(1), ScriptCommand::Kill, Aim::On(Thing::Unit(3))));
         w.tick();
         w.set_thing_computer_control(Thing::Unit(1), false);
         let unit = &w.units[1];
@@ -704,7 +771,7 @@ mod tests {
     #[test]
     fn a_member_ordered_to_kill_joins_its_regiments_fight() {
         let mut w = sortie(vec![rifle(3.0, 25.0)]);
-        assert!(w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Unit(3))));
+        assert!(w.order_by_trigger(Thing::Unit(1), ScriptCommand::Kill, Aim::On(Thing::Unit(3))));
         w.organizations[0]
             .engaged
             .push(crate::Piece::Organization(1));
@@ -715,7 +782,7 @@ mod tests {
     #[test]
     fn a_regiments_next_order_replaces_its_members_own() {
         let mut w = sortie(vec![rifle(3.0, 25.0)]);
-        assert!(w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Unit(3))));
+        assert!(w.order_by_trigger(Thing::Unit(1), ScriptCommand::Kill, Aim::On(Thing::Unit(3))));
         run(&mut w, 2.0);
         order(&mut w, 1, crate::Command::Stop { organization: 0 });
         assert_eq!(w.units[1].errand, None);
@@ -727,7 +794,11 @@ mod tests {
     #[test]
     fn a_member_ordered_to_kill_a_regiment_fights_as_if_its_regiment_were_engaged() {
         let mut w = sortie(vec![rifle(3.0, 25.0)]);
-        assert!(w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Organization(1))));
+        assert!(w.order_by_trigger(
+            Thing::Unit(1),
+            ScriptCommand::Kill,
+            Aim::On(Thing::Organization(1))
+        ));
         assert_eq!(w.units[1].errand, Some(Errand::Fight));
         run(&mut w, 1.0);
         // Its regiment isn't engaged, but it picks a target within range.
@@ -737,7 +808,11 @@ mod tests {
         // Beyond its regiment's range it has nothing to pick.
         let mut w = sortie(vec![rifle(3.0, 25.0)]);
         w.organizations[0].operational_range = 5.0;
-        assert!(w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Organization(1))));
+        assert!(w.order_by_trigger(
+            Thing::Unit(1),
+            ScriptCommand::Kill,
+            Aim::On(Thing::Organization(1))
+        ));
         run(&mut w, 2.0);
         assert!(w.units[1].target.is_none());
         assert!(near(w.units[1].position, [11.0, 10.0]));
@@ -746,14 +821,14 @@ mod tests {
     #[test]
     fn a_member_ordered_to_kill_what_it_cant_attack_moves_onto_it() {
         let mut w = sortie(vec![rifle(3.0, 25.0)]);
-        assert!(w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Unit(0))));
+        assert!(w.order_by_trigger(Thing::Unit(1), ScriptCommand::Kill, Aim::On(Thing::Unit(0))));
         assert!(w.units[1].errand.is_none() && w.units[1].astray.is_some());
         // Unarmed, it moves onto an enemy too.
         let mut w = sortie(vec![]);
-        assert!(w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Unit(3))));
+        assert!(w.order_by_trigger(Thing::Unit(1), ScriptCommand::Kill, Aim::On(Thing::Unit(3))));
         assert!(w.units[1].astray.is_some());
         // And at a place it just goes there.
-        assert!(w.order_by_trigger(Thing::Unit(1), "kill", Aim::At([20.0, 10.0])));
+        assert!(w.order_by_trigger(Thing::Unit(1), ScriptCommand::Kill, Aim::At([20.0, 10.0])));
         assert!(w.units[1].astray.is_some_and(|a| a.to == [20.0, 10.0]));
     }
 
@@ -762,11 +837,19 @@ mod tests {
         let mut w = sortie(vec![mortar(8.0)]);
         // Without a bombarding weapon it refuses.
         let mut unarmed = sortie(vec![]);
-        assert!(!unarmed.order_by_trigger(Thing::Unit(1), "bombard", Aim::At([11.0, 30.0])));
+        assert!(!unarmed.order_by_trigger(
+            Thing::Unit(1),
+            ScriptCommand::Bombard,
+            Aim::At([11.0, 30.0])
+        ));
         // `kill` is a bombard for what can bombard.
-        assert!(w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Unit(3))));
+        assert!(w.order_by_trigger(Thing::Unit(1), ScriptCommand::Kill, Aim::On(Thing::Unit(3))));
         assert!(matches!(w.units[1].errand, Some(Errand::Bombard(_))));
-        assert!(w.order_by_trigger(Thing::Unit(1), "bombard", Aim::At([11.0, 30.0])));
+        assert!(w.order_by_trigger(
+            Thing::Unit(1),
+            ScriptCommand::Bombard,
+            Aim::At([11.0, 30.0])
+        ));
         w.organizations[0]
             .engaged
             .push(crate::Piece::Organization(1));
@@ -786,11 +869,11 @@ mod tests {
         let mut w = sortie(vec![rifle(3.0, 25.0)]);
         w.organizations[0].mind = crate::Mind::Exhausted;
         let to = Aim::At([20.0, 10.0]);
-        assert!(!w.order_by_trigger(Thing::Unit(1), "move", to));
-        assert!(!w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Unit(3))));
+        assert!(!w.order_by_trigger(Thing::Unit(1), ScriptCommand::Move, to));
+        assert!(!w.order_by_trigger(Thing::Unit(1), ScriptCommand::Kill, Aim::On(Thing::Unit(3))));
         assert!(w.units[1].astray.is_none() && w.units[1].errand.is_none());
         w.organizations[0].mind = crate::Mind::Steady;
-        assert!(w.order_by_trigger(Thing::Unit(1), "move", to));
+        assert!(w.order_by_trigger(Thing::Unit(1), ScriptCommand::Move, to));
     }
 
     #[test]
@@ -799,7 +882,7 @@ mod tests {
         // bombard, and though its rifle reaches it doesn't attack.
         let mut w = sortie(vec![mortar(8.0), rifle(30.0, 25.0)]);
         w.units[1].speed_max = 0.0;
-        w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Unit(3)));
+        w.order_by_trigger(Thing::Unit(1), ScriptCommand::Kill, Aim::On(Thing::Unit(3)));
         assert!(w.units[1].errand.is_none());
         run(&mut w, 1.0);
         assert!(w.units[1].target.is_none());
@@ -808,7 +891,11 @@ mod tests {
     #[test]
     fn a_member_bombarding_a_unit_stops_when_it_dies() {
         let mut w = sortie(vec![mortar(8.0)]);
-        assert!(w.order_by_trigger(Thing::Unit(1), "bombard", Aim::On(Thing::Unit(3))));
+        assert!(w.order_by_trigger(
+            Thing::Unit(1),
+            ScriptCommand::Bombard,
+            Aim::On(Thing::Unit(3))
+        ));
         run_until(&mut w, 30.0, |w| !w.units[3].alive());
         run(&mut w, 2.0);
         assert!(!matches!(w.units[1].errand, Some(Errand::Bombard(_))));
@@ -829,7 +916,11 @@ mod tests {
             },
         );
         run(&mut w, 1.0);
-        assert!(w.order_by_trigger(Thing::Unit(1), "kill", Aim::On(Thing::Organization(1))));
+        assert!(w.order_by_trigger(
+            Thing::Unit(1),
+            ScriptCommand::Kill,
+            Aim::On(Thing::Organization(1))
+        ));
         // Inside the zone all along, it's left to its order.
         run(&mut w, 2.0);
         assert_eq!(w.units[1].errand, Some(Errand::Fight));
