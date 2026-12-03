@@ -90,7 +90,7 @@ text = '''The error ends the reading of the file holding the second definition: 
 [[topic.rule]]
 id = "refused-block-keeps-id"
 tags = ["code"]
-text = '''A block refused for what its fields hold (a value of the wrong type, a required field missing, a reference to something undefined) still defines its id, whatever the kind: the refusal ends its file ([above](#duplicate-ends-file)), but the id stays taken, so a later definition of it, in any file, is a duplicate, refused and ending its own file. The refused block isn't removed either: looking its id up finds it like any other definition, with nothing marking it refused. It holds the fields the game had read when the error came. The game reads each kind's fields in an order of its own, not the order the block writes them, and a field the block takes from its template is read just like one it writes; the fields not yet read keep the values a new definition of that kind starts with.'''
+text = '''A block refused for what its fields hold (a value of the wrong type, a required field missing, a reference to something undefined) still defines its id, whatever the kind: the refusal ends its file ([above](#duplicate-ends-file)), but the id stays taken, so a later definition of it, in any file, is a duplicate, refused and ending its own file. The refused block isn't removed either: looking its id up finds it like any other definition, with nothing marking it refused. It holds the fields the game had read when the error came. The game reads each kind's fields in an order of its own, not the order the block writes them ([field order of things](#field-order-of-things)), and a field the block takes from its template is read just like one it writes; the fields not yet read keep the values a new definition of that kind starts with.'''
 
 [[topic.rule]]
 id = "error-anywhere-refuses-block"
@@ -276,6 +276,64 @@ tags = ["code"]
 text = '''Whole numbers ignore a `%`.'''
 
 [[topic]]
+title = "Field order of things"
+intro = '''The order in which `Thing`, `Unit` and `Projectile` blocks of the categories below have their fields read, which decides what a [refused block keeps](#refused-block-keeps-id). The visual effect categories, `CUTSCENE`, `CAMERA` and `DYNAMIC_DOODAD` aren't covered.'''
+
+[[topic.rule]]
+id = "thing-field-sets"
+tags = ["code"]
+text = '''
+After `ids` and `category`, a thing's block is read in up to three parts, in this order, by its category:
+- the base part alone: `THING`, `TEAM`;
+- the base and object parts: `OBJECT`, `PORTRAIT`, `AREA`, `METAGAME_TERRITORY`, `RANDOM_OBJECT`;
+- the base, object and actor parts: `ACTOR`, `UNIT`, `BUILDING`, `SETTLEMENT`, `PROJECTILE`, `ORGANIZATION`, `KINGDOM`, `START_LOC`, `WALL`, `PLACEHOLDER`, `MARKER`, `SPECIAL`, `GROUP`, `STRUCTURE`, `TRAILER`, `METAGAME_ACTOR`, `RANDOM_ACTOR`.
+
+A field is read only where its part gets to it: a section's fields only when the block has the section, a shape's measurements only for the shape it names. A section the block has more than once is read in the order the block has them, inherited entries first ([list sections](#list-sections)). What a nested definition (an `[Ability]`, a `[Stance]`) reads inside itself isn't listed here.
+'''
+
+[[topic.rule]]
+id = "thing-field-order"
+tags = ["code"]
+text = '''
+The parts read their fields in this order:
+- base: `name`, then the `[Flags]` flags `ethereal`, `revealed`, `tributable`, `blocking`, `corpse_blocking`, `invulnerable`, `flying`, `water_based`, `flatten_terrain`, `targetable`, `random_orientation`, `tile_locked`, `axis_locked`, `invisible`, `radar`, `ownable`, `conform_to_terrain`, `allow_alpha_blend`.
+- object: `needs_space_for_settlement_zone`, `description`; `[Size]`'s `height`, `scale_min`, `scale_max`, `blocking_shape` and its measurements (`blocking_radius`, or `square_size`, or `rect_height` and `rect_width`), `soft_shape` and its, `target_shape` and its (`target_radius`, `target_square_size`, `target_rect_height`, `target_rect_width`); `[View]`'s `resource_prefix`, each `[TextureSearchPath]`'s `path`, `disable_unit_fog`, `unique`, `minimap_icon`, `aspects_as_variations`, `[AspectNormal]`, each `[Aspect]`, `shadow_type`, `shadow_texture`, `icon`, `banner_ids`, `banner_icon`, `use_faction_banner`, `z_offset`, `radar_factor`, `selected_vfx`, `focused_vfx`, `portrait_ids`, `idle_loops_min`, `idle_loops_max`; the event lists (`WhenCreated`, `WhenConstructed`); `[Swivel]`'s `swivel_node_ids`, `swivel_inertia`, `spring_constant`, `swivel_mass`, `wind_sway`, `recoil`, `impact_sway`, `movement_inertia`, `sway_speed`, `sway_strength`, `align_with_wind`; `vfx_attached_scale_size`; `[Placement]`'s `placement_group_IDS`, `placement_category`; `[BaseTerrain]`, `padding`, `default_variation_IDS`, `default_connecting_variation_IDS`; each `[RandomObject]`'s `random_object_ids` and `weight`.
+- actor: `editor_name`, `recruitable`, `transport_actor`, `fall_drag`, `name_list_ids`, `numbered`, `show_faction_portrait`, `blocking_while_dying`, `hide_if_missing_properties`, `starting_location_priority`; each `[Stance]`; the `WhenEnter` and `WhenLeave` lists; then each component the block has, in this order:
+  - `DetectionComponent`: `detection_range`, `remote_detection_range`;
+  - `PropertiesComponent`: each `Property`;
+  - `CharacterComponent`: `animation_blend_time`, `Animation`, each `AspectAnimationSet`;
+  - `PerformerComponent`: `attack_height`, `mana_max`, `mana_regeneration`, `move_bonus`, `use_bonus`, `wait_bonus`, `cv_bias`, `check_damage_resistance`, each `Turret`, each `Ability`;
+  - `DefenderComponent`: `control_range`, each `Ability`;
+  - `MoverComponent`: `speed_max`, `collision_impulse`, `acceleration`, `turn_radius`, `turn_type`, `tire_circumference`, each `Tire`, each `TrackInfo`, `trailer_actor`, `TrailerHitch`;
+  - `BodyComponent`: `defense`, `captureable`, `destructible`, `health`, `rot_time`, `sink_time`, `unit_shortfall_damage_rate`, `defense_icon`, `OnDeathAbility`, its event lists, `health_bar_vfx_ids`;
+  - `ProjectileComponent`: `projectile_speed`, `projectile_type`, `projectile_spread`, `projectile_life`;
+  - `EconomyComponent`: `supply_required`, `Cost`, `Upkeep`, `Production`;
+  - `ElementComponent`: `resupply_rate`, `morale_value`, `group_priority`, `primary_minimum_health`, `primary_time_to_death`, `required_structures`, `required_properties`, `denizen_type`, `random_hero`, `SupportProperty`;
+  - `AircraftComponent`: `taxi_scale`, `taxi_height`, `taxi_speed`, `operational_height`, `bank_factor`;
+  - `TransportComponent`: `deployment_delay`;
+  - `OrganizationComponent`: `supply_used`, `shortfall_damage_rate`, `company_group_priority`, `morale_breakpoint`, `control_range`, `operational_range`, `layout_IDS`, `entrenchment_time`, `rampages`, `rampage_wait_chance`, `rampage_points_to_try`, `rampage_direction`, `rampage_distance`, `rampage_max_detached_ratio`, `rampage_aggressive`, `recruit_time`, `recruit_full`, `in_supply_detached`, each `Slot`;
+  - `DenizenComponent`: `guard_range`, `guard_operational_range`, each `Organization`, each `DenizenGroup`, each `Inventory`, `Runway`, `DeploymentInfo`, `AirAttackCost`, `AirReconCost`;
+  - `SupplyComponent`: `supply_range`, `is_relay`, `stockpile_max`;
+  - `WallComponent`: `gate`, `can_gate_close`;
+  - `StructureComponent`: `SupportProperty`, `TechnologyProperty`;
+  - `ConstructionComponent`: `finished_node_name`, `construction_node_name_prefix`, each `Upgrade`, `can_sell`, `can_raze`, `cannot_upgrade_description`;
+  - `RecruitComponent`: each `RecruitActor`;
+  - `ExperienceComponent`: `fake_cv_value`, each `ExperienceLevel`;
+  - `BuilderComponent`: each `BuildActor`;
+  - `LairComponent`: `spawn_max`, `event_time`, `event_chance`, `marauder_chance`, `spawn_distance`, `spawn_ids`, `reward`;
+  - `FlareComponent`: `default_duration`, `actor_offset`, `all_ally_color`, `command`, `target_actor`, `target_location`;
+  - `MetaGameComponent`, then `PortalComponent` (`DeploymentData`);
+  - `CityComponent`: each `Layout`, `zone_radius`;
+  - `HQComponent`: `max_attachments`;
+  - `MobileDeploymentComponent`: `unpack_to_actor_ids`, `pack_health_min`, `packing_length`, `unpacking_length`, `packed_position_offset`, `packed_orientation`;
+  - `ResearchComponent`: each `ResearchItem`;
+
+  and last each `[RandomActor]`'s `random_actor_ids` and `weight`.
+
+A check that spans fields (`scale_max` below `scale_min`, an object with no `[Aspect]`, an unknown banner) refuses the block where it's made, after the fields it checks.
+'''
+
+[[topic]]
 title = "Sounds on animations"
 
 [[topic.rule]]
@@ -388,7 +446,7 @@ tags = ["guess"]
 text = '''The three characters `\`, `&` and `.` are game settings, not fixed; these are the stock ones, as the shipped data uses them.'''
 
 [[open]]
-q = '''In what order does each kind of definition read its fields? It decides which fields a refused block keeps.'''
+q = '''In what order do the other kinds of definition (visual effects, cutscenes, cameras, dynamic doodads, and the kinds that aren't things) read their fields, and the nested definitions inside things (abilities, stances, turrets)? It decides which fields a refused block keeps.'''
 by = "analysis"
 asked = 2026-12-03
 
