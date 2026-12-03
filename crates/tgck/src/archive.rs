@@ -58,7 +58,7 @@ impl Header {
             product: cur.string()?,
             unknown: cur.string()?,
             mod_name: cur.string()?,
-            source_check: (version >= 2).then(|| cur.u32()).transpose()?,
+            source_check: cur.optional(version >= 2, Cursor::u32)?,
         };
         cur.finish("archive header")?;
         Ok(header)

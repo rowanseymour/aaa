@@ -83,15 +83,13 @@ impl Updatables {
         let updatables = Updatables {
             count: cur.u32()?,
             delayed: [UpdateQueue::parse(cur)?, UpdateQueue::parse(cur)?],
-            periodic: (world_version >= Self::PERIODIC_WORLD_VERSION)
-                .then(|| -> Result<_> {
-                    Ok([
-                        UpdateQueue::parse(cur)?,
-                        UpdateQueue::parse(cur)?,
-                        UpdateQueue::parse(cur)?,
-                    ])
-                })
-                .transpose()?,
+            periodic: cur.optional(world_version >= Self::PERIODIC_WORLD_VERSION, |cur| {
+                Ok([
+                    UpdateQueue::parse(cur)?,
+                    UpdateQueue::parse(cur)?,
+                    UpdateQueue::parse(cur)?,
+                ])
+            })?,
         };
         cur.finish("UPDATABLES")?;
         Ok(updatables)

@@ -132,7 +132,10 @@ impl<'a> Cursor<'a> {
     ) -> Result<Vec<Option<T>>> {
         let n = self.u32()?;
         (0..n)
-            .map(|index| self.bool(what)?.then(|| item(self, index)).transpose())
+            .map(|index| {
+                let present = self.bool(what)?;
+                self.optional(present, |cur| item(cur, index))
+            })
             .collect()
     }
     pub(crate) fn u32s(&mut self) -> Result<Vec<u32>> {
@@ -155,6 +158,15 @@ impl<'a> Cursor<'a> {
             1 => Ok(true),
             b => Err(Error::Corrupt(format!("{what} is {b}"))),
         }
+    }
+    /// Reads a value with `read` if `has`, as the version or a presence flag
+    /// decides; the inverse of [`Writer::optional`].
+    pub(crate) fn optional<T>(
+        &mut self,
+        has: bool,
+        read: impl FnOnce(&mut Cursor<'a>) -> Result<T>,
+    ) -> Result<Option<T>> {
+        has.then(|| read(self)).transpose()
     }
     /// A `u32` version, checked with [`check_version`].
     pub(crate) fn version(&mut self, what: &str, versions: RangeInclusive<u32>) -> Result<u32> {

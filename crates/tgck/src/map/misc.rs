@@ -80,12 +80,14 @@ impl MiscData {
             })?,
             pre_cutscene_game_speed: cur.f32()?,
             active_weather: cur.string()?,
-            ui_script_listens: (world_version >= Self::UI_SCRIPT_LISTENS_WORLD_VERSION)
-                .then(|| cur.strings())
-                .transpose()?,
-            game_counter: (world_version >= Self::GAME_COUNTER_WORLD_VERSION)
-                .then(|| GameCounter::parse(cur))
-                .transpose()?,
+            ui_script_listens: cur.optional(
+                world_version >= Self::UI_SCRIPT_LISTENS_WORLD_VERSION,
+                Cursor::strings,
+            )?,
+            game_counter: cur.optional(
+                world_version >= Self::GAME_COUNTER_WORLD_VERSION,
+                GameCounter::parse,
+            )?,
         };
         cur.finish("MISC_DATA")?;
         Ok(misc)
