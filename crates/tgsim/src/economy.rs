@@ -102,6 +102,7 @@ pub struct Treasury {
 const SHORTAGE_STEP: f32 = 5.0;
 
 /// Something that would change a side's economy, to preview.
+#[derive(Clone, Copy)]
 pub enum Change<'a> {
     /// Commissioning an organization as it's raised, at the building at
     /// this index.
@@ -111,6 +112,8 @@ pub enum Change<'a> {
     Unpack(usize),
     /// Putting up a building of this template.
     Build(&'a Id),
+    /// Disbanding an organization, by index into [`World::organizations`].
+    Disband(usize),
 }
 
 /// The resource stockpiled and spent, which makes up shortfalls: the first
@@ -494,26 +497,41 @@ impl World {
 
     /// What `player`'s stockpile and balance would be after `change`.
     pub fn preview(&self, player: u32, change: Change) -> (f32, Balance) {
+        self.preview_all(player, &[change])
+    }
+
+    /// What `player`'s stockpile and balance would be after all of
+    /// `changes`.
+    pub fn preview_all(&self, player: u32, changes: &[Change]) -> (f32, Balance) {
         let mut ledger = self.ledger(player);
         let mut stockpile = self.stockpile(player);
-        match change {
-            Change::Commission(recruiter, organization) => {
-                stockpile -= self.cost(recruiter, organization);
-                ledger += self.commission_ledger(organization);
-            }
-            Change::Research(item) => stockpile -= self.research_cost(item),
-            Change::Build(template) => {
-                stockpile -= self.site_cost(template);
-                ledger += self.holding_ledger(player, template);
-            }
-            Change::Unpack(r) => {
-                ledger = ledger.without(&self.organization_ledger(r));
-                if let Some(u) = &self.organizations[r].unpacks {
-                    ledger += self.holding_ledger(player, &u.building.template);
-                }
-            }
+        for &change in changes {
+            self.change(&mut ledger, &mut stockpile, player, change);
         }
         (stockpile, ledger.balance(&self.rules.economy))
+    }
+
+    fn change(&self, ledger: &mut Ledger, stockpile: &mut f32, player: u32, change: Change) {
+        match change {
+            Change::Commission(recruiter, organization) => {
+                *stockpile -= self.cost(recruiter, organization);
+                *ledger += self.commission_ledger(organization);
+            }
+            Change::Research(item) => *stockpile -= self.research_cost(item),
+            Change::Build(template) => {
+                *stockpile -= self.site_cost(template);
+                *ledger += self.holding_ledger(player, template);
+            }
+            Change::Unpack(r) => {
+                *ledger = std::mem::take(ledger).without(&self.organization_ledger(r));
+                if let Some(u) = &self.organizations[r].unpacks {
+                    *ledger += self.holding_ledger(player, &u.building.template);
+                }
+            }
+            Change::Disband(r) => {
+                *ledger = std::mem::take(ledger).without(&self.organization_ledger(r))
+            }
+        }
     }
 
     /// Credits each side's stockpile with a tick's worth of what it nets,

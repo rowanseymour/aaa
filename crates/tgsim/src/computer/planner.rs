@@ -26,7 +26,8 @@ fn period(seconds: f32) -> u64 {
 /// What a goal is about, which it keeps from think to think.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(super) enum Key {
-    Recruit(Id),
+    /// The nth recruit of a kind this think.
+    Recruit(Id, u32),
     Research(Id),
     Unpack(usize),
     Attach(usize),
@@ -87,6 +88,12 @@ pub(super) enum Work {
     Unit {
         organization: usize,
         order: Option<Command>,
+    },
+    /// One particular organization disbanded to make room for what
+    /// `recruit` recruits, which is ordered with it.
+    Replace {
+        organization: usize,
+        recruit: Command,
     },
     /// Fighting units gathered at `to` in `region`, as many as `strength`
     /// asks for.

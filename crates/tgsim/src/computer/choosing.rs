@@ -167,7 +167,9 @@ impl<'a> Board<'a> {
     fn serves(&self, g: usize, r: Member) -> bool {
         match &self.goals[g].work {
             Work::Order(_) | Work::Orders(_) => false,
-            Work::Unit { organization, .. } => Member::Organization(*organization) == r,
+            Work::Unit { organization, .. } | Work::Replace { organization, .. } => {
+                Member::Organization(*organization) == r
+            }
             Work::Force { .. }
             | Work::Explore { .. }
             | Work::AirAttack { .. }
@@ -203,7 +205,7 @@ impl<'a> Board<'a> {
         let ego = self.planner.ego();
         match &goal.work {
             Work::Order(_) | Work::Orders(_) => goal.priority,
-            Work::Unit { organization, .. } => {
+            Work::Unit { organization, .. } | Work::Replace { organization, .. } => {
                 match set.contains(&Member::Organization(*organization)) {
                     true => goal.priority,
                     false => 0.0,
@@ -337,6 +339,7 @@ impl<'a> Board<'a> {
         match &self.goals[g].work {
             Work::Order(_) | Work::Orders(_) => false,
             Work::Unit { .. }
+            | Work::Replace { .. }
             | Work::Explore { .. }
             | Work::AirAttack { .. }
             | Work::Bombard { .. }
@@ -402,6 +405,14 @@ impl<'a> Board<'a> {
                 Some(&h) => h != g && self.goals[g].priority > self.loss(h, r),
             };
             if take {
+                self.take(g, r);
+            }
+            return;
+        }
+        // What it makes room by disbanding it holds whatever it served.
+        if let Work::Replace { organization, .. } = self.goals[g].work {
+            let r = Member::Organization(organization);
+            if self.holder.get(&r) != Some(&g) {
                 self.take(g, r);
             }
             return;
@@ -473,9 +484,10 @@ impl<'a> Board<'a> {
     fn settle_all(&mut self) {
         let world = self.picture.world;
         let engine = &self.planner.ego().goal_engine;
-        let saving_for = (self.picture.money_rate() * engine.resource_management.saving_time_limit
-            / 60.0)
-            .max(0.0);
+        // What it can count on coming in, or going out while income is
+        // negative.
+        let saving_for =
+            self.picture.money_rate() * engine.resource_management.saving_time_limit / 60.0;
         let mut saving = false;
         let most_queued = engine.build_queue_max_items.max(1) as usize;
         loop {
@@ -497,7 +509,10 @@ impl<'a> Board<'a> {
                 // An order the match would refuse isn't carried out, nor
                 // paid for.
                 let refused = match &goal.work {
-                    Work::Order(command) => world.check(self.picture.player, command).is_err(),
+                    Work::Order(command)
+                    | Work::Replace {
+                        recruit: command, ..
+                    } => world.check(self.picture.player, command).is_err(),
                     _ => false,
                 };
                 if full || refused {
@@ -539,6 +554,15 @@ impl<'a> Board<'a> {
             Work::Order(command) => given.push(command.clone()),
             Work::Orders(commands) => given.extend(commands.iter().cloned()),
             Work::Unit { order, .. } => given.extend(order.iter().cloned()),
+            Work::Replace {
+                organization,
+                recruit,
+            } => {
+                given.push(Command::Disband {
+                    organization: *organization,
+                });
+                given.push(recruit.clone());
+            }
             Work::Force { to, attack, .. } => {
                 for (m, r) in organizations(&self.members[g]) {
                     let again = self.planner.served(m) == Some(&goal.key)
@@ -675,9 +699,11 @@ impl<'a> Board<'a> {
 /// The building a goal queues something at.
 fn queue_at(goal: &Goal) -> Option<usize> {
     match &goal.work {
-        Work::Order(Command::Commission { building, .. } | Command::Research { building, .. }) => {
-            Some(*building)
-        }
+        Work::Order(Command::Commission { building, .. } | Command::Research { building, .. })
+        | Work::Replace {
+            recruit: Command::Commission { building, .. },
+            ..
+        } => Some(*building),
         _ => None,
     }
 }
