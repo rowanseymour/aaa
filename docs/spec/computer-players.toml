@@ -676,7 +676,7 @@ under = "Building up"
 [[topic.rule]]
 id = "construct-goal"
 tags = ["code", "data"]
-text = '''Each region has a construct goal. With `construct_in_all_regions` off (AA), it builds only in regions holding one of its things that researches, recruits or is a city (`construct_to_defend_research`, `…_recruiters`, `…_cities`), and with `construct_in_supply_only` (AA) only in supply.'''
+text = '''Each region it holds anything in has a construct goal. With `construct_in_all_regions` off (AA), it builds only in regions holding one of its things that researches, recruits or is a city (`construct_to_defend_research`, `…_recruiters`, `…_cities`), whether or not that thing is in supply. `construct_in_supply_only` (AA) is a test on the spot, not on the region or the thing defended: only spots in its side's supply will do ([spot-test](#spot-test)), so a region whose recruiter stands out of supply still gets buildings on its supplied ground.'''
 
 [[topic.rule]]
 id = "building-choice"
@@ -839,29 +839,13 @@ under = "Building up"
 id = "aa-opening"
 tags = ["guess"]
 text = '''
-Derived from the rules and the armour style's low-income mood, not seen in the game:
-- It starts with its corps headquarters and money, and its income puts it in the low-income mood.
+What the rules above come to in an AA match for the armour style's low-income mood, worked out from them and the data, not seen in the game:
+- it starts with its corps headquarters and money, and its income puts it in the low-income mood;
+- nothing its corps headquarters recruits has combat value, so there's no fighting recruit at first: it recruits a mechanised and an infantry headquarters, then oil and ammo depots, one at a time, saving up when it must. Engineers are ruled out (−10000) in this mood, and armour headquarters aren't asked for until the main game;
+- each truck drives out and unpacks near its base, away from the enemy;
+- once a regiment headquarters stands, it recruits a regiment a think (tanks first, for the armour style), attaches companies to headquarters, and spends what's left on research. Its exploring units head out from the start;
+- with more income come the main game's airfield, engineer brigade, motor pool, artillery brigade, one engineer and bunkers.
 '''
-
-[[topic.rule]]
-id = "opening-recruits"
-tags = []
-text = '''Nothing its corps headquarters recruits has combat value, so there's no fighting recruit at first. It recruits a mechanised and an infantry headquarters, then oil and ammo depots, one at a time, saving up when it must. Engineers are ruled out (−10000) in this mood, and armour headquarters aren't asked for until the main game.'''
-
-[[topic.rule]]
-id = "opening-unpacking"
-tags = []
-text = '''Each truck drives out and unpacks near its base, away from the enemy.'''
-
-[[topic.rule]]
-id = "opening-regiments"
-tags = []
-text = '''Once a regiment headquarters stands, it recruits a regiment a think (tanks first, for the armour style), attaches companies to headquarters, and spends what's left on research. Its exploring units head out from the start.'''
-
-[[topic.rule]]
-id = "main-game-buildup"
-tags = []
-text = '''With more income come the main game's airfield, engineer brigade, motor pool, artillery brigade, one engineer and bunkers.'''
 
 [[topic]]
 title = "Fighting"
