@@ -9,7 +9,8 @@ use tgdata::sai::{Ego, Profile};
 
 use super::picture::{Known, Picture};
 use super::{
-    ComputerPlayer, air, bombarding, choosing, economy, fighting, flares, keeping, operations,
+    Batch, ComputerPlayer, Turns, air, bombarding, choosing, economy, fighting, flares, keeping,
+    operations,
 };
 use crate::{Command, Piece, SECOND, World};
 
@@ -168,6 +169,7 @@ pub struct Planner {
     /// The share of a period early its second plan comes.
     stagger: f32,
     planned: u32,
+    reacted: bool,
     /// The tick it first thought.
     since: Option<u64>,
     /// The random amount each goal carried out last think had.
@@ -202,6 +204,7 @@ impl Planner {
             next_react: 0,
             stagger: stagger.clamp(0.0, 1.0),
             planned: 0,
+            reacted: false,
             since: None,
             carried: HashMap::new(),
             pending: HashMap::new(),
@@ -453,10 +456,20 @@ impl Planner {
     fn react_period(&self) -> u64 {
         period(self.ego().reactive_ai.think_frequency)
     }
+
+    /// A think's `orders`, to begin going `wait` seconds after it.
+    fn batch(&self, orders: Vec<Command>, wait: f32) -> Batch {
+        Batch {
+            orders,
+            wait,
+            step: self.profile.command_max_delay,
+            most: self.profile.command_max_total_delay,
+        }
+    }
 }
 
 impl ComputerPlayer for Planner {
-    fn think(&mut self, world: &World, player: u32) -> Vec<Command> {
+    fn think(&mut self, world: &World, player: u32, turns: &mut Turns) -> Vec<Batch> {
         // It begins once it's first asked, switched off or not, and sees
         // what happens all the while.
         self.since.get_or_insert(world.ticks);
@@ -472,22 +485,37 @@ impl ComputerPlayer for Planner {
         if off || self.profile.moods.is_empty() || world.regions.regions.is_empty() {
             return Vec::new();
         }
-        let mut orders = Vec::new();
-        if world.ticks >= self.next_plan {
-            orders.extend(self.plan(world, player));
+        let now = world.ticks;
+        let mut batches = Vec::new();
+        let gap = crate::ticks_in(self.profile.plan_gap);
+        let first = self.planned == 0;
+        if now >= self.next_plan && turns.plans.may(player, self.next_plan, now, first, gap) {
+            turns.plans.came(player, now);
+            let orders = self.plan(world, player);
+            let wait = self.ego().goal_engine.general_settings.reaction_time;
+            batches.push(self.batch(orders, wait));
             let period = self.plan_period();
-            self.next_plan = world.ticks + period;
-            if self.planned == 0 {
+            self.next_plan = now + period;
+            if first {
                 self.next_plan -= (period as f32 * self.stagger) as u64;
             }
             self.planned += 1;
         }
-        if world.ticks >= self.next_react {
-            let mut reacted = fighting::react(self, world, player);
-            reacted.truncate(self.profile.max_rai_commands);
-            orders.extend(reacted);
-            self.next_react = world.ticks + self.react_period();
+        let gap = crate::ticks_in(self.profile.react_gap);
+        let first = !self.reacted;
+        if now >= self.next_react
+            && turns
+                .reactions
+                .may(player, self.next_react, now, first, gap)
+        {
+            turns.reactions.came(player, now);
+            let mut orders = fighting::react(self, world, player);
+            orders.truncate(self.profile.max_rai_commands);
+            let wait = self.ego().reactive_ai.reaction_time;
+            batches.push(self.batch(orders, wait));
+            self.next_react = now + self.react_period();
+            self.reacted = true;
         }
-        orders
+        batches
     }
 }

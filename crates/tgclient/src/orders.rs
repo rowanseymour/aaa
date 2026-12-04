@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use bevy::prelude::*;
 use tghost::protocol::{Gone, KickVote, Said, Status, Welcome};
 use tghost::{Client, Event, Host, Link, Local, Setup};
-use tgsim::{Action, Command, ComputerPlayer, Outcome, Record, Refused, SPEEDS, World};
+use tgsim::{Action, Command, ComputerPlayer, Outcome, Pacing, Record, Refused, SPEEDS, World};
 
 /// The most ticks a joined match plays as one falls due: more than one
 /// only to catch its host up, a part at a time so the window keeps
@@ -76,6 +76,8 @@ struct Computers {
     profiles: tghost::Profiles,
     /// Each side's, once it's first thought for.
     players: BTreeMap<u32, Box<dyn ComputerPlayer>>,
+    /// Their thinks' turns and the orders waiting to go.
+    pacing: Pacing,
 }
 
 /// Where the match's host is.
@@ -603,7 +605,9 @@ impl Orders {
             sides,
             profiles,
             players,
+            pacing,
         } = &mut self.computers;
+        let now = self.client.now();
         let playing = |p: &u32| world.outcome(*p) == Outcome::Playing;
         let mut orders = Vec::new();
         for &player in sides.iter().filter(|p| playing(p)) {
@@ -616,8 +620,11 @@ impl Orders {
                     made.insert(profiles.player(&self.setup, player))
                 }
             };
-            let order = |command| Action::Order { player, command };
-            orders.extend(computer.think(world, player).into_iter().map(order));
+            pacing.think(computer.as_mut(), world, player, now);
+        }
+        // What's waiting goes whatever's become of its side.
+        for (player, command) in pacing.due(now) {
+            orders.push(Action::Order { player, command });
         }
         for order in orders {
             self.act(order);
@@ -897,6 +904,7 @@ pub(crate) mod testing {
 #[cfg(test)]
 mod tests {
     use tgmap::{Domain, Pathing};
+    use tgsim::{Batch, Turns};
 
     use super::testing::joined;
     use super::*;
@@ -934,7 +942,7 @@ mod tests {
     struct Mover(bool);
 
     impl ComputerPlayer for Mover {
-        fn think(&mut self, _: &World, _: u32) -> Vec<Command> {
+        fn think(&mut self, _: &World, _: u32, _: &mut Turns) -> Vec<Batch> {
             let moved = std::mem::replace(&mut self.0, true);
             let to = [30.0, 20.0];
             let order = Command::Move {
@@ -942,7 +950,9 @@ mod tests {
                 to,
                 facing: None,
             };
-            (!moved).then_some(order).into_iter().collect()
+            vec![Batch::at_once(
+                (!moved).then_some(order).into_iter().collect(),
+            )]
         }
     }
 

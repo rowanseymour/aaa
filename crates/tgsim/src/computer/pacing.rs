@@ -1,0 +1,225 @@
+//! How the computer players one machine runs share its time: their
+//! thinks held apart in game time, so they don't all think on one frame,
+//! and each think's orders sent out over real time.
+
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+use super::ComputerPlayer;
+use crate::{Command, World};
+
+/// The orders one think gives, and how they're spaced out.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Batch {
+    pub orders: Vec<Command>,
+    /// Seconds of real time before the first goes.
+    pub wait: f32,
+    /// Seconds of real time each waits after the one before, at most,
+    /// and all of them together.
+    pub step: f32,
+    pub most: f32,
+}
+
+impl Batch {
+    /// `orders`, all to go at once.
+    pub fn at_once(orders: Vec<Command>) -> Batch {
+        Batch {
+            orders,
+            ..Batch::default()
+        }
+    }
+
+    /// Seconds of real time after the think the `k`th of its orders goes.
+    fn after(&self, k: usize) -> f32 {
+        let n = self.orders.len().max(1) as f32;
+        self.wait + k as f32 * self.step.min(self.most / n)
+    }
+}
+
+/// When the thinks of one kind, of all the computer players on a machine,
+/// may come.
+#[derive(Debug, Default)]
+pub struct Gap {
+    /// The tick the last of them came on.
+    last: Option<u64>,
+    /// Those due and held back, by player: the tick each was due on and
+    /// the tick it last asked on.
+    waiting: BTreeMap<u32, (u64, u64)>,
+    /// The tick asked on now, and the one before.
+    now: u64,
+    before: u64,
+}
+
+impl Gap {
+    /// Whether `player`'s think, due on tick `due`, may come on `now`: its
+    /// first comes at once, short of another of the kind on the same tick,
+    /// and the rest at least `every` ticks after the last of the kind,
+    /// those due soonest first.
+    pub fn may(&mut self, player: u32, due: u64, now: u64, first: bool, every: u64) -> bool {
+        if now != self.now {
+            (self.before, self.now) = (self.now, now);
+        }
+        if first {
+            return self.last != Some(now);
+        }
+        self.waiting.insert(player, (due, now));
+        // One that's stopped asking, being gone or switched off, holds no
+        // one back.
+        let before = self.before;
+        self.waiting.retain(|_, &mut (_, asked)| asked >= before);
+        let open = self.last.is_none_or(|last| now >= last + every);
+        let soonest = (self.waiting.iter()).min_by_key(|&(&p, &(due, _))| (due, p));
+        open && soonest.is_some_and(|(&p, _)| p == player)
+    }
+
+    /// Notes that `player`'s think came on `now`.
+    pub fn came(&mut self, player: u32, now: u64) {
+        self.last = Some(now);
+        self.waiting.remove(&player);
+    }
+}
+
+/// The thinks of each kind.
+#[derive(Debug, Default)]
+pub struct Turns {
+    pub plans: Gap,
+    pub reactions: Gap,
+}
+
+/// An order waiting to go.
+#[derive(Debug)]
+struct Waiting {
+    at: Instant,
+    player: u32,
+    command: Command,
+}
+
+/// The computer players' time on one machine.
+#[derive(Debug, Default)]
+pub struct Pacing {
+    turns: Turns,
+    /// In the order they were given.
+    waiting: Vec<Waiting>,
+}
+
+impl Pacing {
+    /// Has `computer` think for side `player` about `world`, at `now` in
+    /// real time, its orders waiting to go.
+    pub fn think(
+        &mut self,
+        computer: &mut dyn ComputerPlayer,
+        world: &World,
+        player: u32,
+        now: Instant,
+    ) {
+        for batch in computer.think(world, player, &mut self.turns) {
+            for k in 0..batch.orders.len() {
+                let after = Duration::from_secs_f32(batch.after(k).max(0.0));
+                self.waiting.push(Waiting {
+                    at: now + after,
+                    player,
+                    command: batch.orders[k].clone(),
+                });
+            }
+        }
+    }
+
+    /// The orders whose time has come by `now`, soonest first, each with
+    /// the side it's for.
+    pub fn due(&mut self, now: Instant) -> Vec<(u32, Command)> {
+        let (mut due, waiting) = std::mem::take(&mut self.waiting)
+            .into_iter()
+            .partition::<Vec<_>, _>(|w| w.at <= now);
+        self.waiting = waiting;
+        due.sort_by_key(|w| w.at);
+        due.into_iter().map(|w| (w.player, w.command)).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn moving(organization: usize) -> Command {
+        Command::Move {
+            organization,
+            to: [0.0, 0.0],
+            facing: None,
+        }
+    }
+
+    #[test]
+    fn a_batch_spreads_its_orders_by_the_step_or_less_if_they_would_take_too_long() {
+        let batch = |n: usize| Batch {
+            orders: (0..n).map(moving).collect(),
+            wait: 1.0,
+            step: 0.05,
+            most: 5.0,
+        };
+        assert_eq!(batch(10).after(0), 1.0);
+        assert!((batch(10).after(3) - 1.15).abs() < 1e-6);
+        assert!((batch(200).after(100) - 3.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn waiting_thinks_come_the_gap_apart_soonest_due_first() {
+        let mut gap = Gap::default();
+        assert!(gap.may(2, 0, 0, true, 0));
+        gap.came(2, 0);
+        // Another first think waits a tick.
+        assert!(!gap.may(3, 0, 0, true, 0));
+        assert!(gap.may(3, 0, 1, true, 0));
+        gap.came(3, 1);
+        // Both due by tick 5, but 3 sooner; the gap's 10 ticks.
+        assert!(!gap.may(2, 5, 5, false, 10));
+        assert!(!gap.may(3, 4, 5, false, 10));
+        assert!(!gap.may(2, 5, 11, false, 10));
+        assert!(gap.may(3, 4, 11, false, 10));
+        gap.came(3, 11);
+        assert!(!gap.may(2, 5, 12, false, 10));
+        assert!(gap.may(2, 5, 21, false, 10));
+    }
+
+    #[test]
+    fn one_that_stops_asking_holds_no_one_back() {
+        let mut gap = Gap::default();
+        gap.came(1, 0);
+        assert!(!gap.may(1, 1, 5, false, 10));
+        assert!(!gap.may(2, 2, 6, false, 10));
+        assert!(gap.may(2, 2, 10, false, 10));
+    }
+
+    #[test]
+    fn orders_go_once_their_time_comes_soonest_first() {
+        let start = Instant::now();
+        let mut pacing = Pacing::default();
+        let batch = |orders| Batch {
+            orders,
+            wait: 0.0,
+            step: 1.0,
+            most: 10.0,
+        };
+        let mut push = |batch: Batch, player, at: Instant| {
+            for k in 0..batch.orders.len() {
+                let after = Duration::from_secs_f32(batch.after(k));
+                let command = batch.orders[k].clone();
+                pacing.waiting.push(Waiting {
+                    at: at + after,
+                    player,
+                    command,
+                });
+            }
+        };
+        push(batch(vec![moving(0), moving(1), moving(2)]), 1, start);
+        let half = Duration::from_millis(500);
+        push(batch(vec![moving(10), moving(11)]), 2, start + half);
+        assert_eq!(pacing.due(start), [(1, moving(0))]);
+        let later = start + Duration::from_millis(1600);
+        assert_eq!(
+            pacing.due(later),
+            [(2, moving(10)), (1, moving(1)), (2, moving(11))]
+        );
+        assert_eq!(pacing.due(later), []);
+        assert_eq!(pacing.due(start + Duration::from_secs(3)), [(1, moving(2))]);
+    }
+}

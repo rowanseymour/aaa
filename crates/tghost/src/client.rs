@@ -212,6 +212,11 @@ impl<L: Link> Client<L> {
         self.clock = clock;
     }
 
+    /// The time by its clock.
+    pub fn now(&self) -> std::time::Instant {
+        self.clock.now()
+    }
+
     /// How everyone stood when the host last said, once it has.
     pub fn status(&self) -> Option<&Status> {
         self.status.as_ref()

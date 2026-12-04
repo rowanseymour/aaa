@@ -8,7 +8,7 @@ use tgmap::{Region, Regions};
 
 use super::planner::{Member, Wanted};
 use crate::testing::{self, kind, rate};
-use crate::{Command, ComputerPlayer, Planner, SECOND, World};
+use crate::{Command, ComputerPlayer, Planner, SECOND, Turns, World};
 
 /// Two regions, the left half of the map and the right, next to each
 /// other.
@@ -48,9 +48,26 @@ fn profile(moods: Vec<Ego>) -> Profile {
         ego_fuzziness: 0.0,
         max_ge_commands: 100,
         max_rai_commands: 40,
+        command_max_delay: 0.05,
+        command_max_total_delay: 5.0,
+        plan_gap: 2.0,
+        react_gap: 0.2,
         moods,
         sends_air_attacks: true,
         explored_share: 0.1,
+    }
+}
+
+/// Has a computer player think alone on its machine, giving its orders
+/// at once.
+trait Thinks {
+    fn thought(&mut self, w: &World, player: u32) -> Vec<Command>;
+}
+
+impl Thinks for Planner {
+    fn thought(&mut self, w: &World, player: u32) -> Vec<Command> {
+        let batches = self.think(w, player, &mut Turns::default());
+        batches.into_iter().flat_map(|b| b.orders).collect()
     }
 }
 
@@ -104,17 +121,75 @@ fn it_recruits_what_its_mood_asks_for() {
     let mut ego = mood();
     asks_for(&mut ego, "oil", 250.0);
     let mut p = planner(vec![ego]);
-    let orders = p.think(&w, 1);
+    let orders = p.thought(&w, 1);
     assert_eq!(orders, [testing::commission(0, "truck")]);
     // One at a time: the HQ's queue is full until it's out.
     w.apply(1, orders[0].clone()).unwrap();
     w.ticks += 30 * SECOND;
-    assert_eq!(p.think(&w, 1), []);
+    assert_eq!(p.thought(&w, 1), []);
+}
+
+/// The seconds each batch `p` gives at `w` for player `player` waits,
+/// sharing `turns`: 1 for a plan's, 0.5 for a reaction's.
+fn waits(p: &mut Planner, w: &World, player: u32, turns: &mut Turns) -> Vec<f32> {
+    (p.think(w, player, turns).iter()).map(|b| b.wait).collect()
+}
+
+/// A planner whose plans' orders wait a second and reactions' half one.
+fn waiting_planner() -> Planner {
+    let mut ego = mood();
+    ego.goal_engine.general_settings.reaction_time = 1.0;
+    ego.reactive_ai.reaction_time = 0.5;
+    planner(vec![ego])
+}
+
+#[test]
+fn computer_players_on_one_machine_think_first_a_tick_apart_then_a_gap_apart() {
+    let mut w = base();
+    let mut turns = Turns::default();
+    let (mut p, mut q) = (waiting_planner(), waiting_planner());
+    assert_eq!(waits(&mut p, &w, 1, &mut turns), [1.0, 0.5]);
+    assert_eq!(waits(&mut q, &w, 2, &mut turns), []);
+    w.ticks += 1;
+    assert_eq!(waits(&mut p, &w, 1, &mut turns), []);
+    assert_eq!(waits(&mut q, &w, 2, &mut turns), [1.0, 0.5]);
+    // Both react every 2 seconds, held 0.2 apart.
+    w.ticks += 2 * SECOND - 1;
+    assert_eq!(waits(&mut p, &w, 1, &mut turns), [0.5]);
+    assert_eq!(waits(&mut q, &w, 2, &mut turns), []);
+    w.ticks += crate::ticks_in(0.2) - 1;
+    assert_eq!(waits(&mut q, &w, 2, &mut turns), []);
+    w.ticks += 1;
+    assert_eq!(waits(&mut q, &w, 2, &mut turns), [0.5]);
+}
+
+#[test]
+fn a_plan_held_back_by_the_gap_moves_its_schedule_back() {
+    let mut w = base();
+    let mut turns = Turns::default();
+    let (mut p, mut q) = (waiting_planner(), waiting_planner());
+    let plans = |b: Vec<f32>| b.contains(&1.0);
+    assert!(plans(waits(&mut p, &w, 1, &mut turns)));
+    w.ticks += 1;
+    assert!(plans(waits(&mut q, &w, 2, &mut turns)));
+    // Both due again at 30 seconds, a tick apart; the second waits 2.
+    w.ticks += 30 * SECOND - 1;
+    assert!(plans(waits(&mut p, &w, 1, &mut turns)));
+    w.ticks += 1;
+    assert!(!plans(waits(&mut q, &w, 2, &mut turns)));
+    w.ticks += 2 * SECOND - 1;
+    assert!(plans(waits(&mut q, &w, 2, &mut turns)));
+    let held = w.ticks;
+    // Its next comes a period after it actually planned.
+    w.ticks = held + 30 * SECOND - 1;
+    assert!(!plans(waits(&mut q, &w, 2, &mut turns)));
+    w.ticks = held + 30 * SECOND;
+    assert!(plans(waits(&mut q, &w, 2, &mut turns)));
 }
 
 #[test]
 fn with_no_moods_it_does_nothing() {
-    assert_eq!(planner(vec![]).think(&base(), 1), []);
+    assert_eq!(planner(vec![]).thought(&base(), 1), []);
 }
 
 #[test]
@@ -122,7 +197,7 @@ fn it_recruits_nothing_its_mood_doesnt_like() {
     let w = base();
     let mut ego = mood();
     asks_for(&mut ego, "oil", -100.0);
-    assert_eq!(planner(vec![ego]).think(&w, 1), []);
+    assert_eq!(planner(vec![ego]).thought(&w, 1), []);
 }
 
 #[test]
@@ -133,7 +208,7 @@ fn it_saves_for_what_it_cant_yet_pay_for() {
     asks_for(&mut ego, "oil", 250.0);
     // It earns enough within the time it saves for.
     ego.goal_engine.resource_management.saving_time_limit = 3600.0;
-    assert_eq!(planner(vec![ego]).think(&w, 1), []);
+    assert_eq!(planner(vec![ego]).thought(&w, 1), []);
 }
 
 #[test]
@@ -143,11 +218,11 @@ fn it_plans_again_only_once_its_period_is_out() {
     asks_for(&mut ego, "oil", 250.0);
     ego.goal_engine.build_queue_max_items = 5;
     let mut p = planner(vec![ego]);
-    assert_eq!(p.think(&w, 1).len(), 1);
+    assert_eq!(p.thought(&w, 1).len(), 1);
     w.ticks += 29 * SECOND;
-    assert_eq!(p.think(&w, 1), []);
+    assert_eq!(p.thought(&w, 1), []);
     w.ticks += SECOND;
-    assert_eq!(p.think(&w, 1).len(), 1);
+    assert_eq!(p.thought(&w, 1).len(), 1);
 }
 
 #[test]
@@ -168,13 +243,13 @@ fn its_mood_changes_only_once_its_filters_fail() {
         filtered("poor", -100.0, 40.0),
         filtered("rich", 20.0, 100.0),
     ]);
-    p.think(&w, 1);
+    p.thought(&w, 1);
     assert_eq!(p.mood(), Some(&Id::from("poor")));
     let mut p = planner(vec![
         filtered("poor", -100.0, 10.0),
         filtered("rich", 20.0, 100.0),
     ]);
-    p.think(&w, 1);
+    p.thought(&w, 1);
     assert_eq!(p.mood(), Some(&Id::from("rich")));
 }
 
@@ -191,7 +266,7 @@ fn its_trucks_drive_off_to_unpack_away_from_the_enemy() {
     assert!(w.full_value(e) > 0.0);
     let mut ego = mood();
     ego.goal_engine.unpacking.num_random_regions = 0;
-    let orders = planner(vec![ego]).think(&w, 1);
+    let orders = planner(vec![ego]).thought(&w, 1);
     let [
         Command::Unpack {
             organization, at, ..
@@ -227,7 +302,7 @@ fn it_researches_what_its_mood_rates() {
         tech: Some(Id::from("tech_fast")),
         priority: 50.0,
     });
-    let orders = planner(vec![ego]).think(&w, 1);
+    let orders = planner(vec![ego]).thought(&w, 1);
     assert_eq!(
         orders,
         [Command::Research {
@@ -245,7 +320,7 @@ fn it_attacks_an_enemy_it_knows_of() {
     let mut ego = mood();
     likes(&mut ego, "squad", 500.0);
     ego.goal_engine.offensive_cv.min_cv_to_assign = 1.0;
-    let orders = planner(vec![ego]).think(&w, 1);
+    let orders = planner(vec![ego]).thought(&w, 1);
     assert!(
         orders.contains(&Command::Attack {
             organization: 0,
@@ -270,7 +345,7 @@ fn a_mood_weighs_its_goals() {
             ..Default::default()
         });
     }
-    assert_eq!(planner(vec![ego]).think(&w, 1), []);
+    assert_eq!(planner(vec![ego]).thought(&w, 1), []);
 }
 
 #[test]
@@ -300,10 +375,10 @@ fn it_gives_no_orders_while_triggers_have_switched_it_off() {
     asks_for(&mut ego, "oil", 250.0);
     let mut p = planner(vec![ego]);
     w.triggers.computer.off_for_sides.insert(1);
-    assert_eq!(p.think(&w, 1), []);
+    assert_eq!(p.thought(&w, 1), []);
     // Back on, it plans at once.
     w.triggers.computer.off_for_sides.remove(&1);
-    assert_eq!(p.think(&w, 1), [testing::commission(0, "truck")]);
+    assert_eq!(p.thought(&w, 1), [testing::commission(0, "truck")]);
 }
 
 #[test]
@@ -314,7 +389,7 @@ fn a_truck_answers_requests_by_its_own_properties_alone() {
     w.rules.kinds.insert(Id::from("depot"), kind(&["oil"]));
     let mut ego = mood();
     asks_for(&mut ego, "oil", 250.0);
-    assert_eq!(planner(vec![ego]).think(&w, 1), []);
+    assert_eq!(planner(vec![ego]).thought(&w, 1), []);
 }
 
 #[test]
@@ -334,7 +409,7 @@ fn a_thing_takes_the_best_of_the_entries_it_matches_not_their_sum() {
     likes(&mut ego, "truck", -1000.0);
     // 250, not 250 + 100 - 1000.
     assert_eq!(
-        planner(vec![ego]).think(&w, 1),
+        planner(vec![ego]).thought(&w, 1),
         [testing::commission(0, "truck")]
     );
 }
@@ -344,7 +419,7 @@ fn a_hurt_unit_out_of_supply_runs_back_into_it() {
     let w = hurt(0.1);
     let c = 1;
     assert!(!w.supplied(1, w.centre(c)) && w.supplied(1, [20.0, 25.0]));
-    let orders = planner(vec![mood()]).think(&w, 1);
+    let orders = planner(vec![mood()]).thought(&w, 1);
     let ran = orders.iter().find_map(|o| match *o {
         Command::Run {
             organization, to, ..
@@ -480,10 +555,10 @@ fn it_air_attacks_a_damaged_target_with_its_escort_on() {
     use crate::airfields::tests::BASE;
     // Whole, alone and in no region it attacks, the house isn't worth it.
     let w = airfield(100.0);
-    assert!(air_attacks(&planner(vec![likes_houses()]).think(&w, 1)).is_empty());
+    assert!(air_attacks(&planner(vec![likes_houses()]).thought(&w, 1)).is_empty());
     let w = airfield(60.0);
     let mut p = planner(vec![likes_houses()]);
-    let orders = p.think(&w, 1);
+    let orders = p.thought(&w, 1);
     let escort = Command::Escort {
         base: BASE,
         on: true,
@@ -501,12 +576,12 @@ fn it_air_attacks_a_damaged_target_with_its_escort_on() {
 fn it_waits_before_air_attacking_the_same_target_again() {
     let mut w = airfield(60.0);
     let mut p = planner(vec![likes_houses()]);
-    assert_eq!(air_attacks(&p.think(&w, 1)).len(), 1);
+    assert_eq!(air_attacks(&p.thought(&w, 1)).len(), 1);
     // Nothing went, but it plans again before 120 seconds are out.
     w.ticks += 90 * SECOND;
-    assert!(air_attacks(&p.think(&w, 1)).is_empty());
+    assert!(air_attacks(&p.thought(&w, 1)).is_empty());
     w.ticks += 30 * SECOND;
-    assert_eq!(air_attacks(&p.think(&w, 1)).len(), 1);
+    assert_eq!(air_attacks(&p.thought(&w, 1)).len(), 1);
 }
 
 #[test]
@@ -517,7 +592,7 @@ fn a_side_whose_game_has_no_air_attacks_sends_none() {
         ..profile(vec![likes_houses()])
     };
     let mut p = Planner::new(Arc::new(profile), 1, 0.0);
-    assert!(air_attacks(&p.think(&w, 1)).is_empty());
+    assert!(air_attacks(&p.thought(&w, 1)).is_empty());
 }
 
 #[test]
@@ -528,7 +603,7 @@ fn an_airfield_sends_nothing_else_while_its_attack_is_out() {
     w.buildings.push(other);
     let mut p = planner(vec![likes_houses()]);
     // One airfield, one attack.
-    let orders = p.think(&w, 1);
+    let orders = p.thought(&w, 1);
     assert_eq!(air_attacks(&orders).len(), 1);
     for order in orders {
         w.apply(1, order).unwrap();
@@ -536,7 +611,7 @@ fn an_airfield_sends_nothing_else_while_its_attack_is_out() {
     // The bomber and its escort.
     assert_eq!(w.sorties.len(), 3);
     w.ticks += 30 * SECOND;
-    assert!(air_attacks(&p.think(&w, 1)).is_empty());
+    assert!(air_attacks(&p.thought(&w, 1)).is_empty());
 }
 
 #[test]
@@ -548,12 +623,12 @@ fn an_air_attack_cut_from_its_orders_doesnt_count_as_sent() {
     };
     // Room for the escort, not the attack after it.
     let mut p = Planner::new(Arc::new(profile(1)), 1, 0.0);
-    assert!(air_attacks(&p.think(&w, 1)).is_empty());
+    assert!(air_attacks(&p.thought(&w, 1)).is_empty());
     w.ticks += 30 * SECOND;
     // With room again, it sends it at the next think.
     let mut q = Planner::new(Arc::new(profile(100)), 1, 0.0);
     std::mem::swap(&mut p.air, &mut q.air);
-    assert_eq!(air_attacks(&q.think(&w, 1)).len(), 1);
+    assert_eq!(air_attacks(&q.thought(&w, 1)).len(), 1);
 }
 
 /// Player 1's mortarman at 10,10 worth 50, its mortar reaching `range`, and
@@ -589,7 +664,7 @@ fn it_bombards_a_building_its_bombarder_already_reaches() {
     w.buildings[0].position = [50.0, 10.0];
     let mut ego = likes_houses();
     ego.goal_engine.combat.attack_commit_distance = 0;
-    let orders = planner(vec![ego]).think(&w, 1);
+    let orders = planner(vec![ego]).thought(&w, 1);
     let shell = Command::Bombard {
         organization: 0,
         target: Shelled::Thing(Piece::Building(0)),
@@ -600,7 +675,7 @@ fn it_bombards_a_building_its_bombarder_already_reaches() {
 #[test]
 fn it_never_moves_anything_to_bombard() {
     let w = mortar_and_house(10.0);
-    let orders = planner(vec![likes_houses()]).think(&w, 1);
+    let orders = planner(vec![likes_houses()]).thought(&w, 1);
     assert!(bombards(&orders).is_empty(), "{orders:?}");
 }
 
@@ -620,7 +695,7 @@ fn it_bombards_a_unit_only_while_its_fighting() {
     let mut ego = mood();
     likes(&mut ego, "squad", 500.0);
     assert!(!w.fighting(1));
-    let orders = planner(vec![ego]).think(&w, 1);
+    let orders = planner(vec![ego]).thought(&w, 1);
     assert!(bombards(&orders).is_empty(), "{orders:?}");
 }
 
@@ -715,7 +790,7 @@ fn it_uses_its_generals_operation_on_what_its_mood_aims_it_at() {
     let w = general(100.0, &[50.0]);
     let mut ego = mood();
     spies_on_buildings(&mut ego, "spy0", 200.0);
-    let orders = planner(vec![ego]).think(&w, 1);
+    let orders = planner(vec![ego]).thought(&w, 1);
     let spy = Command::Operate {
         operation: 0,
         at: [50.0, 10.0],
@@ -740,11 +815,11 @@ fn it_stops_at_the_first_operation_it_cant_afford() {
         ids: Some(Id::from("money")),
         amount: 100.0,
     });
-    let orders = planner(vec![ego.clone()]).think(&w, 1);
+    let orders = planner(vec![ego.clone()]).thought(&w, 1);
     assert!(operations(&orders).is_empty(), "{orders:?}");
     // With enough for the first, both are used.
     let w = general(60.0, &[50.0, 10.0]);
-    assert_eq!(operations(&planner(vec![ego]).think(&w, 1)).len(), 2);
+    assert_eq!(operations(&planner(vec![ego]).thought(&w, 1)).len(), 2);
 }
 
 #[test]
@@ -752,7 +827,7 @@ fn it_never_uses_an_operation_its_mood_doesnt_list() {
     let w = general(100.0, &[50.0]);
     let mut ego = mood();
     spies_on_buildings(&mut ego, "other", 200.0);
-    let orders = planner(vec![ego]).think(&w, 1);
+    let orders = planner(vec![ego]).thought(&w, 1);
     assert!(operations(&orders).is_empty(), "{orders:?}");
 }
 
@@ -790,9 +865,9 @@ fn a_place_is_ruled_out_by_a_factor_below_its_minimum() {
     };
     // An operation that reaches nothing round where it's aimed counts
     // nothing in reach.
-    let orders = planner(vec![near_its_own(0.0)]).think(&w, 1);
+    let orders = planner(vec![near_its_own(0.0)]).thought(&w, 1);
     assert_eq!(operations(&orders).len(), 1, "{orders:?}");
-    let orders = planner(vec![near_its_own(1.0)]).think(&w, 1);
+    let orders = planner(vec![near_its_own(1.0)]).thought(&w, 1);
     assert!(operations(&orders).is_empty(), "{orders:?}");
 }
 
@@ -829,7 +904,7 @@ fn it_drops_a_crate_aimed_by_its_own_man_where_theres_room() {
     });
     w.units[0].shape = Some(tgdata::Shape::Circle { radius: 1.0 });
     let man = w.units[0].position;
-    let orders = planner(vec![ego]).think(&w, 1);
+    let orders = planner(vec![ego]).thought(&w, 1);
     let [Command::Operate { at, .. }] = operations(&orders)[..] else {
         panic!("{orders:?}");
     };
@@ -889,11 +964,11 @@ fn it_defends_a_place_its_ally_flares_where_it_has_nothing() {
             facing: None,
         })
     };
-    assert!(!moves(p.think(&w, 1)));
+    assert!(!moves(p.thought(&w, 1)));
     w.apply(3, flare("team_defend", None, crate::FlareAim::Place(at)))
         .unwrap();
     w.ticks += 60 * SECOND;
-    let orders = p.think(&w, 1);
+    let orders = p.thought(&w, 1);
     assert!(moves(orders.clone()), "{orders:?}");
 }
 
@@ -904,7 +979,7 @@ fn it_goes_to_a_unit_its_ally_flares_for_defence() {
     let piece = crate::Piece::Organization(1);
     w.apply(3, flare("team_defend", None, crate::FlareAim::Thing(piece)))
         .unwrap();
-    let orders = planner(vec![mood()]).think(&w, 1);
+    let orders = planner(vec![mood()]).thought(&w, 1);
     let to = w.centre(1);
     assert!(
         orders.contains(&Command::Move {
@@ -929,11 +1004,11 @@ fn it_attacks_an_enemy_its_ally_flares() {
     };
     let mut p = planner(vec![ego]);
     // Its mood would rather leave the enemy be.
-    assert!(!p.think(&w, 1).contains(&attack));
+    assert!(!p.thought(&w, 1).contains(&attack));
     let on = crate::FlareAim::Thing(crate::Piece::Organization(1));
     w.apply(3, flare("team_attack", Some(1), on)).unwrap();
     w.ticks += 60 * SECOND;
-    let orders = p.think(&w, 1);
+    let orders = p.thought(&w, 1);
     assert!(orders.contains(&attack), "{orders:?}");
 }
 
@@ -960,7 +1035,7 @@ fn it_heeds_its_own_sides_flares_for_all_allies_but_not_for_one() {
         let mut w = allies();
         w.apply(1, flare("team_defend", to, crate::FlareAim::Place(at)))
             .unwrap();
-        let orders = planner(vec![mood()]).think(&w, 1);
+        let orders = planner(vec![mood()]).thought(&w, 1);
         orders.contains(&Command::Move {
             organization: 0,
             to: at,
@@ -979,7 +1054,7 @@ fn a_computer_player_that_begins_later_makes_no_goal_for_a_unit_flared_before() 
     w.apply(3, flare("team_defend", None, crate::FlareAim::Thing(piece)))
         .unwrap();
     w.ticks += 10 * SECOND;
-    let orders = planner(vec![mood()]).think(&w, 1);
+    let orders = planner(vec![mood()]).thought(&w, 1);
     let to = w.centre(1);
     assert!(
         !orders.contains(&Command::Move {
@@ -1010,13 +1085,13 @@ fn an_explore_flare_draws_its_explorer() {
     (deep.num_goals, deep.flare_region_bonus) = (1, 1000.0);
     // Without it, the unexplored half draws it.
     let mut p = planner(vec![ego.clone()]);
-    p.think(&w, 1);
+    p.thought(&w, 1);
     assert_eq!(p.fighting.exploring(0), Some(1));
     let here = w.centre(0);
     w.apply(3, flare("team_explore", None, crate::FlareAim::Place(here)))
         .unwrap();
     let mut p = planner(vec![ego]);
-    p.think(&w, 1);
+    p.thought(&w, 1);
     assert_eq!(p.fighting.exploring(0), Some(0));
 }
 
@@ -1032,11 +1107,11 @@ fn it_goes_to_defend_its_building_when_an_enemy_hits_it() {
             facing: None,
         })
     };
-    let orders = p.think(&w, 1);
+    let orders = p.thought(&w, 1);
     assert!(!defends(&orders), "{orders:?}");
     w.ticks += 60 * SECOND;
     w.buildings[0].struck = Some(testing::struck(2, None, w.ticks));
-    let orders = p.think(&w, 1);
+    let orders = p.thought(&w, 1);
     assert!(defends(&orders), "{orders:?}");
 }
 
@@ -1048,7 +1123,7 @@ fn an_attack_flare_on_a_target_draws_its_air_attack() {
     other.position = [80.0, 90.0];
     w.buildings.push(other);
     let struck = |w: &World| -> Vec<Option<Piece>> {
-        let orders = planner(vec![likes_houses()]).think(w, 1);
+        let orders = planner(vec![likes_houses()]).thought(w, 1);
         (air_attacks(&orders).into_iter())
             .map(|c| match c {
                 Command::AirAttack { on, .. } => *on,
@@ -1069,7 +1144,7 @@ fn an_attack_flare_doesnt_make_an_air_attack_of_a_target_worth_none() {
     let mut w = with_flares(airfield(100.0));
     let on = crate::FlareAim::Thing(Piece::Building(2));
     w.apply(1, flare("team_attack", None, on)).unwrap();
-    let orders = planner(vec![likes_houses()]).think(&w, 1);
+    let orders = planner(vec![likes_houses()]).thought(&w, 1);
     assert!(air_attacks(&orders).is_empty(), "{orders:?}");
 }
 
@@ -1089,11 +1164,11 @@ fn an_attack_flare_on_a_building_has_it_bombarded() {
         organization: 0,
         target: Shelled::Thing(Piece::Building(0)),
     };
-    let orders = planner(vec![ego.clone()]).think(&w, 1);
+    let orders = planner(vec![ego.clone()]).thought(&w, 1);
     assert!(bombards(&orders).is_empty(), "{orders:?}");
     let on = crate::FlareAim::Thing(Piece::Building(0));
     w.apply(1, flare("team_attack", None, on)).unwrap();
-    let orders = planner(vec![ego]).think(&w, 1);
+    let orders = planner(vec![ego]).thought(&w, 1);
     assert_eq!(bombards(&orders), [&shell], "{orders:?}");
 }
 
@@ -1140,9 +1215,9 @@ fn a_build_flare_on_a_hurt_unit_sends_it_to_recover() {
     let w = hurt_and_flared(0.3);
     let mut unflared = w.clone();
     unflared.flares.clear();
-    let orders = planner(vec![recovers_only_above_1000()]).think(&unflared, 1);
+    let orders = planner(vec![recovers_only_above_1000()]).thought(&unflared, 1);
     assert!(!runs(&orders, 1), "{orders:?}");
-    let orders = planner(vec![recovers_only_above_1000()]).think(&w, 1);
+    let orders = planner(vec![recovers_only_above_1000()]).thought(&w, 1);
     assert!(runs(&orders, 1), "{orders:?}");
 }
 
@@ -1151,7 +1226,7 @@ fn a_build_flare_alone_gives_no_recover_goal() {
     // Hurt, but not enough to want to recover.
     let w = hurt_and_flared(0.6);
     assert_eq!(w.flares.len(), 1);
-    let orders = planner(vec![mood()]).think(&w, 1);
+    let orders = planner(vec![mood()]).thought(&w, 1);
     assert!(!runs(&orders, 1), "{orders:?}");
 }
 
@@ -1178,16 +1253,16 @@ fn a_build_flare_on_a_place_raises_building_in_its_region() {
         minimum: 1000.0,
         ..Default::default()
     });
-    let orders = planner(vec![ego.clone()]).think(&w, 1);
+    let orders = planner(vec![ego.clone()]).thought(&w, 1);
     assert!(!builds(&orders), "{orders:?}");
     // In the other half, it adds nothing here.
     let away = crate::FlareAim::Place([60.0, 20.0]);
     w.apply(1, flare("team_build", None, away)).unwrap();
-    let orders = planner(vec![ego.clone()]).think(&w, 1);
+    let orders = planner(vec![ego.clone()]).thought(&w, 1);
     assert!(!builds(&orders), "{orders:?}");
     let here = crate::FlareAim::Place([20.0, 20.0]);
     w.apply(1, flare("team_build", None, here)).unwrap();
-    let orders = planner(vec![ego]).think(&w, 1);
+    let orders = planner(vec![ego]).thought(&w, 1);
     assert!(builds(&orders), "{orders:?}");
 }
 
@@ -1235,12 +1310,12 @@ fn an_enemy_building_on_the_way_keeps_a_unit_off_an_attack_and_is_flared() {
         to: w.centre(1),
     };
     let w = way_past(None);
-    let orders = planner(vec![ego.clone()]).think(&w, 1);
+    let orders = planner(vec![ego.clone()]).thought(&w, 1);
     assert!(orders.contains(&attack(&w)), "{orders:?}");
     // A house in the middle region blocks the way.
     let w = way_past(Some([0.5, 0.5]));
     let mut p = planner(vec![ego.clone()]);
-    let orders = p.think(&w, 1);
+    let orders = p.thought(&w, 1);
     assert!(!orders.contains(&attack(&w)), "{orders:?}");
     let centre = w.regions.regions[1].centre;
     assert_eq!(
@@ -1251,7 +1326,7 @@ fn an_enemy_building_on_the_way_keeps_a_unit_off_an_attack_and_is_flared() {
     );
     // One in the attacked region doesn't.
     let w = way_past(Some([0.85, 0.8]));
-    let orders = planner(vec![ego]).think(&w, 1);
+    let orders = planner(vec![ego]).thought(&w, 1);
     assert!(orders.contains(&attack(&w)), "{orders:?}");
 }
 
@@ -1417,7 +1492,7 @@ fn repairs(orders: &[Command]) -> Vec<&Command> {
 fn it_sends_its_engineer_to_repair_a_damaged_building() {
     let w = damaged_house(0.5);
     let house = w.buildings.len() - 1;
-    let orders = planner(vec![repairs_houses()]).think(&w, 1);
+    let orders = planner(vec![repairs_houses()]).thought(&w, 1);
     let piece = crate::Piece::Building(house);
     assert_eq!(
         repairs(&orders),
@@ -1431,12 +1506,12 @@ fn it_sends_its_engineer_to_repair_a_damaged_building() {
     w.apply(1, repairs(&orders)[0].clone()).unwrap();
     let mut p = planner(vec![repairs_houses()]);
     p.serve(Member::Organization(0), super::planner::Key::Repair(house));
-    assert_eq!(repairs(&p.think(&w, 1)), Vec::<&Command>::new());
+    assert_eq!(repairs(&p.thought(&w, 1)), Vec::<&Command>::new());
 }
 
 #[test]
 fn it_repairs_nothing_at_full_health() {
-    let orders = planner(vec![repairs_houses()]).think(&damaged_house(1.0), 1);
+    let orders = planner(vec![repairs_houses()]).thought(&damaged_house(1.0), 1);
     assert_eq!(repairs(&orders), Vec::<&Command>::new());
 }
 
@@ -1465,10 +1540,10 @@ fn packs(orders: &[Command]) -> Vec<&Command> {
 #[test]
 fn it_packs_a_building_out_of_supply_to_take_it_back_in() {
     let w = depot_at([60.0, 60.0]);
-    let orders = planner(vec![mood()]).think(&w, 1);
+    let orders = planner(vec![mood()]).thought(&w, 1);
     assert_eq!(packs(&orders), [&Command::Pack { building: 1 }]);
     // Not one in supply.
-    let orders = planner(vec![mood()]).think(&depot_at([30.0, 20.0]), 1);
+    let orders = planner(vec![mood()]).thought(&depot_at([30.0, 20.0]), 1);
     assert_eq!(packs(&orders), Vec::<&Command>::new());
 }
 
@@ -1477,7 +1552,7 @@ fn it_packs_nothing_while_its_side_has_no_source_of_supply() {
     let mut w = depot_at([60.0, 60.0]);
     // The HQ only relays, so gives no supply of its own.
     (w.rules.supplies).insert(Id::from("house"), testing::supply(30.0, true, 0.0));
-    let orders = planner(vec![mood()]).think(&w, 1);
+    let orders = planner(vec![mood()]).thought(&w, 1);
     assert_eq!(packs(&orders), Vec::<&Command>::new());
 }
 
@@ -1507,9 +1582,9 @@ fn sells(orders: &[Command]) -> bool {
 
 #[test]
 fn it_sells_a_building_for_its_price_only_once_its_money_runs_out() {
-    let orders = planner(vec![sells_by_sale_value()]).think(&sellable_hq(500.0), 1);
+    let orders = planner(vec![sells_by_sale_value()]).thought(&sellable_hq(500.0), 1);
     assert!(!sells(&orders), "{orders:?}");
-    let orders = planner(vec![sells_by_sale_value()]).think(&sellable_hq(0.0), 1);
+    let orders = planner(vec![sells_by_sale_value()]).thought(&sellable_hq(0.0), 1);
     assert!(sells(&orders), "{orders:?}");
 }
 
@@ -1519,7 +1594,7 @@ fn it_sells_nothing_whose_loss_would_leave_it_short() {
     // Two companies keep up more ammo than is made without the HQ.
     testing::company(&mut w, 1);
     testing::company(&mut w, 1);
-    let orders = planner(vec![sells_by_sale_value()]).think(&w, 1);
+    let orders = planner(vec![sells_by_sale_value()]).thought(&w, 1);
     assert!(!sells(&orders), "{orders:?}");
 }
 
@@ -1542,13 +1617,13 @@ fn disbands(orders: &[Command]) -> bool {
 fn it_disbands_a_new_thing_worth_nothing_where_the_enemy_is_stronger() {
     let mut w = rated_halves_with_truck_and_enemy();
     let mut p = planner(vec![denies()]);
-    let orders = p.think(&w, 1);
+    let orders = p.thought(&w, 1);
     assert!(disbands(&orders), "{orders:?}");
     // Held longer than it looks back, it keeps it.
     let mut p = planner(vec![denies()]);
-    p.think(&w, 1);
+    p.thought(&w, 1);
     w.ticks += 301 * SECOND;
-    let orders = p.think(&w, 1);
+    let orders = p.thought(&w, 1);
     assert!(!disbands(&orders), "{orders:?}");
 }
 
@@ -1575,7 +1650,7 @@ fn rated_halves_with_truck_and_enemy() -> World {
 /// again out.
 fn abandoned_site(p: &mut Planner) -> World {
     let mut w = builder();
-    let orders = p.think(&w, 1);
+    let orders = p.thought(&w, 1);
     let Some(build) = orders.iter().find(|o| matches!(o, Command::Build { .. })) else {
         panic!("{orders:?}");
     };
@@ -1609,7 +1684,7 @@ fn it_sends_its_engineer_back_to_a_site_left_unfinished() {
         minimum: f32::MAX,
         ..Default::default()
     });
-    let orders = planner(vec![ego]).think(&w, 1);
+    let orders = planner(vec![ego]).thought(&w, 1);
     let repair = Command::Repair {
         organization: 0,
         piece: site_of(&w),
@@ -1628,7 +1703,7 @@ fn its_construct_goal_works_on_the_site_it_settled_on_rather_than_building_again
     });
     let mut p = planner(vec![ego]);
     let w = abandoned_site(&mut p);
-    let orders = p.think(&w, 1);
+    let orders = p.thought(&w, 1);
     assert!(!builds(&orders), "{orders:?}");
     let repair = Command::Repair {
         organization: 0,

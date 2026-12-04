@@ -100,8 +100,17 @@ It thinks on two schedules, both in game time, so pausing stops it and game spee
 
 [[topic.rule]]
 id = "think-staggering"
+tags = ["code"]
+text = '''A new computer player plans and reacts straight away, without waiting on the gap below, so computer players that start together all make their first plan at once (at most one planning think and one reacting think per frame, so a frame apart each). After that its thinks are spread out so that computer players don't think together: the second think of the i-th of n computer players comes i ÷ (n + 1) of a period early, and from then on every period. Each next think is timed from when the last one actually finished, so a think held back by the gap moves the rest of that player's schedule back with it.'''
+
+[[topic.rule]]
+id = "think-gap"
 tags = ["code", "data"]
-text = '''A new computer player plans and reacts straight away. After that its thinks are spread out so that computer players don't think together: the second think of the i-th of n computer players comes i ÷ (n + 1) of a period early, and from then on every period. And no two planning thinks of the computer players one machine runs come closer than `GoalEngineThinkFrequencyMinOffset` (SVars, 2 seconds), nor two reacting thinks closer than `RAIThinkFrequencyMinOffset` (0.2): a think due sooner waits. The spacing is per machine: computer players thinking on different machines of a multiplayer match don't hold each other back.'''
+text = '''
+Thinks of the computer players one machine runs are held apart, in game time like the schedules: planning thinks by `GoalEngineThinkFrequencyMinOffset` (SVars, 2 seconds), reacting thinks by `RAIThinkFrequencyMinOffset` (0.2). The two are kept apart: a reacting think never holds back a planning think, nor the reverse. The spacing is per machine: computer players thinking on different machines of a multiplayer match don't hold each other back.
+- Whenever a planning think is put on the schedule (a player's next think as its think ends, an out-of-turn think, the strength refresh's next turn, which counts as a planning think here), every planning think waiting comes at least the gap after now, and each at least the gap after the one before it. Reacting thinks likewise among themselves.
+- So an out-of-turn plan ([early-immediate-thinks](#early-immediate-thinks)) comes the gap after the event at the soonest, not at once, and pushes the planning thinks queued behind it back too. One asked for while the player's planning think is already due by then changes nothing.
+'''
 
 [[topic.rule]]
 id = "early-immediate-thinks"
@@ -134,7 +143,28 @@ title = "Orders"
 [[topic.rule]]
 id = "order-spacing"
 tags = ["code", "data"]
-text = '''A think's orders go out spread over real time, not game time: the k-th of n leaves `reaction_time` (the mood's, for planning or reacting; 0 in all stock data) + k × the smaller of `command_max_delay` (0.05 seconds) and `command_max_total_delay` (5 seconds) ÷ n after the think. So at a higher game speed it answers more slowly in game time.'''
+text = '''A think's orders go out spread over real time, not game time: order k of n, counting from 0, leaves `reaction_time` (the mood's, for planning or reacting; 0 in all stock data) + k × the smaller of `command_max_delay` (0.05 seconds) and `command_max_total_delay` (5 seconds) ÷ n after the think. So with `reaction_time` 0 the first order goes out on the frame of the think itself, and the second 0.05 seconds after it. So at a higher game speed it answers more slowly in game time. A planning think and a reacting think are separate batches, each with its own n, even on the same frame.'''
+
+[[topic.rule]]
+id = "order-batches-overlap"
+tags = ["code"]
+text = '''Batches never wait for or replace one another: every order waiting, of every computer player and both kinds of think, goes out at its own time, so a new think's orders go out alongside the last one's still going out, interleaved by time. All waiting orders are checked once a frame, and every one whose time has come goes out then, oldest time first.'''
+
+[[topic.rule]]
+id = "orders-paused"
+tags = ["code"]
+text = '''While the game is paused (or frozen, or a cutscene plays) no order goes out, but their times keep running in real time: when play resumes, every order whose time passed meanwhile goes out at once, on the first frame.'''
+
+[[topic.rule]]
+id = "order-at-send"
+tags = ["code"]
+text = '''
+An order is checked only when it goes out:
+- the things it's for that have died or are going meanwhile are left out of the selection; with none left the order is dropped silently, with no message;
+- an order on a thing that has gone meanwhile is dropped silently;
+- the rest is sent as a person's order and meets a person's checks ([orders-as-person](#orders-as-person)).
+Nothing else stops it: its side being defeated, or computer control being switched off for the side, doesn't hold back orders already waiting.
+'''
 
 [[topic.rule]]
 id = "orders-per-think-cap"
@@ -1390,7 +1420,7 @@ intro = '''The effects are in [triggers](triggers.toml#computer-control).'''
 [[topic.rule]]
 id = "side-control-off"
 tags = ["code", "guess"]
-text = '''With computer control off for its side, it neither plans nor reacts, but forgets nothing: its goals, choices and units stay as they were, and when control comes back on it carries on at its next think. Orders from its last think that haven't gone out yet still go, up to `command_max_total_delay` (5 seconds) later.'''
+text = '''With computer control off for its side, it neither plans nor reacts, but forgets nothing: its goals, choices and units stay as they were, and when control comes back on it carries on at its next think. Orders from its last think that haven't gone out yet still go ([order-at-send](#order-at-send)).'''
 
 [[topic.rule]]
 id = "thing-control-off"
@@ -1429,6 +1459,11 @@ Loaded but never read, so they change nothing:
 - the explore actor scores `move_rate_*`, `sight_*`, `subtract_cv`, `cv_mult`, `cv_exp`, `unit_inertia`;
 - the special operations' `[GeneralRequirements]`. Not loaded at all: `region_retreat_*`, `halt_retreat_cv_ratio` and the special operations' `[ActorEconomy]`.
 '''
+
+[[open]]
+q = '''Whether orders still waiting when the match ends go out: sending stops with the match's thinking, but whether that happens before the last orders' times hasn't been traced.'''
+by = "analysis"
+asked = 2026-12-04
 
 [[open]]
 q = '''How an AA match actually opens: the order of the first recruits should be checked in the game. A computer player can only be added in the lobby, so it takes a skirmish started by hand; the game's `GoalPriorityCSV` user var (a file name, with `SAIDebug` on) then writes every goal's priority at each think, and `SinglePlayerAutoPause` off keeps it running unfocused.'''

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use log::debug;
 use tgdata::Install;
-use tgsim::{Action, ComputerPlayer, Outcome, Record, Schedule, World};
+use tgsim::{Action, ComputerPlayer, Outcome, Pacing, Record, Schedule, World};
 
 use crate::door::{Door, Refusal, other_data, other_version, refuse};
 use crate::pausing::{Pauses, Person};
@@ -124,6 +124,8 @@ pub struct Host<L> {
     /// The computer player of each side still in the match that no client
     /// plays, by player id, once the match has begun.
     computers: BTreeMap<u32, Box<dyn ComputerPlayer>>,
+    /// Their thinks' turns and the orders waiting to go.
+    pacing: Pacing,
 }
 
 /// A client as the host has it.
@@ -311,6 +313,7 @@ impl<L: Link> Host<L> {
             taker: Box::new(|_, _| (Box::new(tgsim::Idle), None)),
             profile_names: BTreeMap::new(),
             computers: BTreeMap::new(),
+            pacing: Pacing::default(),
         }
     }
 
@@ -766,10 +769,13 @@ impl<L: Link> Host<L> {
                 named.extend(name.map(|name| Action::NameComputer { player, name }));
             }
         }
-        let orders = self.computers.iter_mut().flat_map(|(&player, computer)| {
-            let order = move |command| Action::Order { player, command };
-            computer.think(world, player).into_iter().map(order)
-        });
+        for (&player, computer) in &mut self.computers {
+            self.pacing
+                .think(computer.as_mut(), world, player, self.now);
+        }
+        // What's waiting goes whatever's become of its side.
+        let due = self.pacing.due(self.now).into_iter();
+        let orders = due.map(|(player, command)| Action::Order { player, command });
         named.into_iter().chain(orders).collect()
     }
 
@@ -1293,7 +1299,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use tgmap::{Domain, Formation, Member, Organization, Pathing};
-    use tgsim::{Command, Given, Pausing, Record, Refused, Sides, Votes};
+    use tgsim::{Batch, Command, Given, Pausing, Record, Refused, Sides, Turns, Votes};
 
     use super::*;
     use crate::door::GREETED;
@@ -2544,17 +2550,18 @@ mod tests {
     type Thought = std::sync::Arc<std::sync::Mutex<Vec<u32>>>;
 
     impl ComputerPlayer for Marcher {
-        fn think(&mut self, _: &World, player: u32) -> Vec<Command> {
+        fn think(&mut self, _: &World, player: u32, _: &mut Turns) -> Vec<Batch> {
             self.0.lock().unwrap().push(player);
             let to = [30.0, 20.0];
-            (player == 2)
+            let orders = (player == 2)
                 .then_some(Command::Move {
                     organization: 1,
                     to,
                     facing: None,
                 })
                 .into_iter()
-                .collect()
+                .collect();
+            vec![Batch::at_once(orders)]
         }
     }
 
@@ -2608,6 +2615,49 @@ mod tests {
         Copy {
             client: Client::new(theirs),
             world: fresh(),
+        }
+    }
+
+    /// A computer player that, once, orders side 2's organization to three
+    /// places a second of real time apart.
+    struct Spreader(bool);
+
+    impl ComputerPlayer for Spreader {
+        fn think(&mut self, _: &World, player: u32, _: &mut Turns) -> Vec<Batch> {
+            if player != 2 || std::mem::replace(&mut self.0, true) {
+                return Vec::new();
+            }
+            let to = |x| Command::Move {
+                organization: 1,
+                to: [x, 20.0],
+                facing: None,
+            };
+            vec![Batch {
+                orders: vec![to(30.0), to(40.0), to(50.0)],
+                wait: 0.0,
+                step: 1.0,
+                most: 10.0,
+            }]
+        }
+    }
+
+    #[test]
+    fn a_computer_players_orders_go_out_over_real_time() {
+        let clock = Clock::stopped();
+        let (mut host, mut clients) = hosted_by(&clock, &[&[1]]);
+        host.computers_by(|_, _| Box::new(Spreader(false)));
+        let given = |host: &Host<Local>| asked(host.schedule().record()).len();
+        // However many ticks it plays while the clock stands still.
+        play(&mut host, &mut clients, 3);
+        assert_eq!(given(&host), 1);
+        clock.pass(Duration::from_secs(1));
+        play(&mut host, &mut clients, 1);
+        assert_eq!(given(&host), 2);
+        clock.pass(Duration::from_secs(5));
+        play(&mut host, &mut clients, 1);
+        assert_eq!(given(&host), 3);
+        for client in &clients {
+            assert_eq!(client.world().hash(), host.world().hash());
         }
     }
 
