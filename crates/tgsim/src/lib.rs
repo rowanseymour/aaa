@@ -753,9 +753,8 @@ pub struct Pending {
     /// turn to it once there.
     pub facing: [f32; 2],
     pub ordered: bool,
-    /// The tick the move it carries on from set off, for one that keeps
-    /// that move's time before it may give up; else that time runs from
-    /// when it's planned.
+    /// The tick its time before it may give up runs from: the order's, or
+    /// that of the move it carries on from; with none, when it's planned.
     pub since: Option<u64>,
 }
 

@@ -105,6 +105,17 @@ fn aimed(command: &Command, aim: [f32; 2]) -> Option<Command> {
     Some(command)
 }
 
+/// The point an order on a place is to, if it's one.
+fn order_to(command: &Command) -> Option<[f32; 2]> {
+    match *command {
+        Command::Move { to, .. }
+        | Command::Guard { to, .. }
+        | Command::Run { to, .. }
+        | Command::Attack { to, .. } => Some(to),
+        _ => None,
+    }
+}
+
 /// The thing `command` is on, if any.
 fn order_piece(command: &Command) -> Option<Piece> {
     match *command {
@@ -133,12 +144,7 @@ impl World {
         if orders.iter().any(|o| matches!(o, Command::Group { .. })) {
             return Err(Refused::Unable);
         }
-        let mut ordered: Vec<usize> = Vec::new();
-        for o in orders.iter().filter_map(crate::commands::ordered) {
-            if self.commands(player, o) && !ordered.contains(&o) {
-                ordered.push(o);
-            }
-        }
+        let ordered = self.grouped(player, &orders);
         if ordered.len() < 2 {
             return self.each_alone(player, orders);
         }
@@ -264,6 +270,51 @@ impl World {
         }
         self.group_mut(id).orders = taken;
         done
+    }
+
+    /// The regiments of `player`'s that `orders` are to, in order.
+    fn grouped(&self, player: u32, orders: &[Command]) -> Vec<usize> {
+        let mut ordered: Vec<usize> = Vec::new();
+        for o in orders.iter().filter_map(crate::commands::ordered) {
+            if self.commands(player, o) && !ordered.contains(&o) {
+                ordered.push(o);
+            }
+        }
+        ordered
+    }
+
+    /// Whether `orders` from `player` are to enough of its regiments to
+    /// make a group of.
+    pub(crate) fn group_sized(&self, player: u32, orders: &[Command]) -> bool {
+        self.grouped(player, orders).len() >= 2
+    }
+
+    /// The group a Shift-queued order from `player` to its current
+    /// `selection` group goes to: the one last made for it, while that has
+    /// regiments.
+    pub(crate) fn selections_group(&self, player: u32, selection: Option<u8>) -> Option<u32> {
+        let id = *self.last_groups.get(&(player, selection))?;
+        let g = self.find_group(id)?;
+        (g.owner == player && !g.organizations.is_empty()).then_some(id)
+    }
+
+    /// `orders` given to what's selected, as the group `id` takes them:
+    /// one for each of its regiments, whether selected or not, on the
+    /// orders' point (the middle of where they'd each have gone) or thing.
+    pub(crate) fn group_orders(&self, id: u32, orders: &[Command]) -> Vec<Command> {
+        let Some(first) = orders.first() else {
+            return Vec::new();
+        };
+        let points: Vec<[f32; 2]> = orders.iter().filter_map(order_to).collect();
+        let n = points.len().max(1) as f32;
+        let middle = (points.iter()).fold([0.0, 0.0], |[x, y], [a, b]| [x + a / n, y + b / n]);
+        let order = match points.is_empty() {
+            true => first.clone(),
+            false => aimed(first, middle).unwrap_or_else(|| first.clone()),
+        };
+        (self.group(id).organizations.iter())
+            .filter_map(|&r| order.to_organization(r))
+            .collect()
     }
 
     /// Has the group `id` take up `orders` it had queued.

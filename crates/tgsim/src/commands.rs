@@ -983,6 +983,37 @@ impl Command {
     pub fn organization(&self) -> Option<usize> {
         ordered(self)
     }
+
+    /// The same order to the organization at `r` instead, if it's an order
+    /// to one.
+    pub(crate) fn to_organization(&self, r: usize) -> Option<Command> {
+        let mut command = self.clone();
+        match &mut command {
+            Command::Move { organization, .. }
+            | Command::Attack { organization, .. }
+            | Command::Run { organization, .. }
+            | Command::Pursue { organization, .. }
+            | Command::Bombard { organization, .. }
+            | Command::Guard { organization, .. }
+            | Command::Explore { organization, .. }
+            | Command::GuardPiece { organization, .. }
+            | Command::MoveOnto { organization, .. }
+            | Command::MoveOntoFlare { organization, .. }
+            | Command::GuardFlare { organization, .. }
+            | Command::Stop { organization }
+            | Command::Unpack { organization, .. }
+            | Command::Build { organization, .. }
+            | Command::Repair { organization, .. }
+            | Command::Disband { organization }
+            | Command::Rout { organization }
+            | Command::Attach { organization }
+            | Command::Detach { organization }
+            | Command::AttachHero { organization, .. }
+            | Command::DetachHero { organization } => *organization = r,
+            _ => return None,
+        }
+        Some(command)
+    }
 }
 
 /// What a unit standing alone ordered to attack `enemy`, or its `unit`,
