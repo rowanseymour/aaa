@@ -6,6 +6,7 @@ mod choosing;
 mod economy;
 mod fighting;
 mod flares;
+mod keeping;
 mod liking;
 mod operations;
 mod picture;

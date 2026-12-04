@@ -1380,3 +1380,259 @@ fn a_target_is_worth_what_its_own_side_makes_of_it() {
     let reckoned = super::fighting::piece_worth(&ego, &picture, piece);
     assert_eq!(reckoned, worth(2) + liked);
 }
+
+/// [`mood`] boosting repairs as AA's does, liking houses by 100.
+fn repairs_houses() -> Ego {
+    let mut ego = mood();
+    likes(&mut ego, "house", 100.0);
+    ego.goal_engine.goal_priority.push(GoalPriority {
+        goal_ids: Some(Id::from("REPAIR")),
+        multiplier: 10.0,
+        bonus: 10000.0,
+        ..Default::default()
+    });
+    ego
+}
+
+/// [`builder`], its house one its engineer can repair, at `health` of
+/// its full health.
+fn damaged_house(health: f32) -> World {
+    let mut w = builder();
+    let house = w.buildings.len() - 1;
+    w.buildings[house]
+        .fighter
+        .flags
+        .push(Id::from("constructable"));
+    w.buildings[house].health = health * w.building_max_health(house);
+    w
+}
+
+fn repairs(orders: &[Command]) -> Vec<&Command> {
+    (orders.iter())
+        .filter(|o| matches!(o, Command::Repair { .. }))
+        .collect()
+}
+
+#[test]
+fn it_sends_its_engineer_to_repair_a_damaged_building() {
+    let w = damaged_house(0.5);
+    let house = w.buildings.len() - 1;
+    let orders = planner(vec![repairs_houses()]).think(&w, 1);
+    let piece = crate::Piece::Building(house);
+    assert_eq!(
+        repairs(&orders),
+        [&Command::Repair {
+            organization: 0,
+            piece
+        }]
+    );
+    // Already at it, it isn't told again.
+    let mut w = w;
+    w.apply(1, repairs(&orders)[0].clone()).unwrap();
+    let mut p = planner(vec![repairs_houses()]);
+    p.serve(Member::Organization(0), super::planner::Key::Repair(house));
+    assert_eq!(repairs(&p.think(&w, 1)), Vec::<&Command>::new());
+}
+
+#[test]
+fn it_repairs_nothing_at_full_health() {
+    let orders = planner(vec![repairs_houses()]).think(&damaged_house(1.0), 1);
+    assert_eq!(repairs(&orders), Vec::<&Command>::new());
+}
+
+/// [`testing::economy`]'s HQ supplying 30 round it, and a depot of
+/// player 1's that needs supply, packs and stands at `at`.
+fn depot_at(at: [f32; 2]) -> World {
+    let mut w = testing::economy();
+    (w.rules.supplies).insert(Id::from("house"), testing::supply(30.0, false, 0.0));
+    let mut depot = testing::building(7, 1, at);
+    depot.template = "depot".into();
+    w.add_buildings(&[depot]);
+    w.rules.packing.insert(Id::from("depot"), testing::packs());
+    let economy = w.rules.economies.get_mut(&Id::from("depot")).unwrap();
+    economy.supply_required = true;
+    halves(&mut w);
+    testing::run(&mut w, 1.0);
+    w
+}
+
+fn packs(orders: &[Command]) -> Vec<&Command> {
+    (orders.iter())
+        .filter(|o| matches!(o, Command::Pack { .. }))
+        .collect()
+}
+
+#[test]
+fn it_packs_a_building_out_of_supply_to_take_it_back_in() {
+    let w = depot_at([60.0, 60.0]);
+    let orders = planner(vec![mood()]).think(&w, 1);
+    assert_eq!(packs(&orders), [&Command::Pack { building: 1 }]);
+    // Not one in supply.
+    let orders = planner(vec![mood()]).think(&depot_at([30.0, 20.0]), 1);
+    assert_eq!(packs(&orders), Vec::<&Command>::new());
+}
+
+#[test]
+fn it_packs_nothing_while_its_side_has_no_source_of_supply() {
+    let mut w = depot_at([60.0, 60.0]);
+    // The HQ only relays, so gives no supply of its own.
+    (w.rules.supplies).insert(Id::from("house"), testing::supply(30.0, true, 0.0));
+    let orders = planner(vec![mood()]).think(&w, 1);
+    assert_eq!(packs(&orders), Vec::<&Command>::new());
+}
+
+/// [`mood`] weighing a thing's sale alone, with no random amount.
+fn sells_by_sale_value() -> Ego {
+    let mut ego = mood();
+    let d = &mut ego.goal_engine.destroy;
+    d.fuzzy_factor = 0.0;
+    d.economic_value_mult = 0.0;
+    ego
+}
+
+/// [`base`], its HQ costing 100 and one that can be sold, with player 1
+/// holding `money`.
+fn sellable_hq(money: f32) -> World {
+    let mut w = base();
+    w.rules.sellable.insert(Id::from("house"));
+    let house = w.rules.economies.get_mut(&Id::from("house")).unwrap();
+    house.cost = testing::amounts(&[("money", 100.0)]);
+    w.set_stockpile(1, money);
+    w
+}
+
+fn sells(orders: &[Command]) -> bool {
+    (orders.iter()).any(|o| matches!(o, Command::Sell { .. }))
+}
+
+#[test]
+fn it_sells_a_building_for_its_price_only_once_its_money_runs_out() {
+    let orders = planner(vec![sells_by_sale_value()]).think(&sellable_hq(500.0), 1);
+    assert!(!sells(&orders), "{orders:?}");
+    let orders = planner(vec![sells_by_sale_value()]).think(&sellable_hq(0.0), 1);
+    assert!(sells(&orders), "{orders:?}");
+}
+
+#[test]
+fn it_sells_nothing_whose_loss_would_leave_it_short() {
+    let mut w = sellable_hq(0.0);
+    // Two companies keep up more ammo than is made without the HQ.
+    testing::company(&mut w, 1);
+    testing::company(&mut w, 1);
+    let orders = planner(vec![sells_by_sale_value()]).think(&w, 1);
+    assert!(!sells(&orders), "{orders:?}");
+}
+
+/// [`mood`] rid of anything worth nothing that the enemy is stronger
+/// round, for the first 300 seconds it holds it.
+fn denies() -> Ego {
+    let mut ego = mood();
+    let d = &mut ego.goal_engine.destroy;
+    (d.base_priority, d.fuzzy_factor) = (-100.0, 0.0);
+    // Its trucks would rather unpack.
+    ego.goal_engine.unpacking.base_priority = -10000.0;
+    ego
+}
+
+fn disbands(orders: &[Command]) -> bool {
+    (orders.iter()).any(|o| matches!(o, Command::Disband { .. }))
+}
+
+#[test]
+fn it_disbands_a_new_thing_worth_nothing_where_the_enemy_is_stronger() {
+    let mut w = rated_halves_with_truck_and_enemy();
+    let mut p = planner(vec![denies()]);
+    let orders = p.think(&w, 1);
+    assert!(disbands(&orders), "{orders:?}");
+    // Held longer than it looks back, it keeps it.
+    let mut p = planner(vec![denies()]);
+    p.think(&w, 1);
+    w.ticks += 301 * SECOND;
+    let orders = p.think(&w, 1);
+    assert!(!disbands(&orders), "{orders:?}");
+}
+
+/// [`rated_halves`] with a truck of player 1's beside a rifleman of
+/// player 2's.
+fn rated_halves_with_truck_and_enemy() -> World {
+    let mut w = testing::headquarters();
+    let mut truck = testing::truck();
+    truck.owner = 1;
+    w.add_organization(&truck);
+    let fighter = testing::soldier(vec![testing::rifle(12.0, 10.0)]);
+    let mut enemy = testing::raised_company(&mut w, 2);
+    for m in &mut enemy.members {
+        m.fighter = Some(fighter.clone());
+        m.template = "soldier".into();
+    }
+    w.add_organization(&enemy);
+    rated_halves(&mut w);
+    w
+}
+
+/// [`builder`] with a bunker site its engineer started where `p`, liking
+/// bunkers, first had it build, and then left, with `p`'s period to plan
+/// again out.
+fn abandoned_site(p: &mut Planner) -> World {
+    let mut w = builder();
+    let orders = p.think(&w, 1);
+    let Some(build) = orders.iter().find(|o| matches!(o, Command::Build { .. })) else {
+        panic!("{orders:?}");
+    };
+    w.apply(1, build.clone()).unwrap();
+    testing::run_until(&mut w, 30.0, |w| w.buildings.iter().any(|b| b.constructing));
+    w.apply(1, Command::Stop { organization: 0 }).unwrap();
+    testing::run(&mut w, 31.0);
+    w
+}
+
+/// [`mood`] liking bunkers.
+fn likes_bunkers() -> Ego {
+    let mut ego = mood();
+    likes(&mut ego, "bunker", 100.0);
+    ego
+}
+
+fn site_of(w: &World) -> crate::Piece {
+    let b = (w.buildings.iter()).position(|b| b.constructing).unwrap();
+    crate::Piece::Building(b)
+}
+
+#[test]
+fn it_sends_its_engineer_back_to_a_site_left_unfinished() {
+    let w = abandoned_site(&mut planner(vec![likes_bunkers()]));
+    let mut ego = repairs_houses();
+    likes(&mut ego, "bunker", 100.0);
+    // Building, which would work on the site too, is left out.
+    ego.goal_engine.goal_priority.push(GoalPriority {
+        goal_ids: Some(Id::from("CONSTRUCT")),
+        minimum: f32::MAX,
+        ..Default::default()
+    });
+    let orders = planner(vec![ego]).think(&w, 1);
+    let repair = Command::Repair {
+        organization: 0,
+        piece: site_of(&w),
+    };
+    assert!(orders.contains(&repair), "{orders:?}");
+}
+
+#[test]
+fn its_construct_goal_works_on_the_site_it_settled_on_rather_than_building_again() {
+    let mut ego = likes_bunkers();
+    // Repairs, which would work on the site too, are left out.
+    ego.goal_engine.goal_priority.push(GoalPriority {
+        goal_ids: Some(Id::from("REPAIR")),
+        minimum: f32::MAX,
+        ..Default::default()
+    });
+    let mut p = planner(vec![ego]);
+    let w = abandoned_site(&mut p);
+    let orders = p.think(&w, 1);
+    assert!(!builds(&orders), "{orders:?}");
+    let repair = Command::Repair {
+        organization: 0,
+        piece: site_of(&w),
+    };
+    assert!(orders.contains(&repair), "{orders:?}");
+}

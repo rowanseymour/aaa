@@ -638,7 +638,7 @@ impl Giving<'_, '_> {
             organization: r,
             piece,
         };
-        if !self.give_all(given, repair) {
+        if crate::commanding::site(self.sim, piece) || !self.give_all(given, repair) {
             return self.refuse(About::from(piece), Some(Aim::Repair.into()));
         }
         Aimed::Done

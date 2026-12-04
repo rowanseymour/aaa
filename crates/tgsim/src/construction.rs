@@ -100,7 +100,7 @@ impl World {
     /// What of `piece` the organization at `r` works on: a building
     /// itself, or a regiment's damaged member nearest it that one of its
     /// members can repair; `None` once there's nothing left to work on.
-    fn mend_target(&self, r: usize, piece: Piece) -> Option<Target> {
+    pub(crate) fn mend_target(&self, r: usize, piece: Piece) -> Option<Target> {
         let workable = |t: Target| {
             self.damaged(t) && self.survivors(r).any(|u| self.repair_for(u, t).is_some())
         };
@@ -118,10 +118,11 @@ impl World {
         piece: Piece,
     ) -> Result<(), Refused> {
         self.may_command(player, organization)?;
-        // A site isn't damaged: it's still going up.
+        // A site is taken too, which a person's targeting won't pick but
+        // a computer player's order can name, resuming it.
         let there = match piece {
             Piece::Organization(g) => g < self.organizations.len() && g != organization,
-            Piece::Building(b) => b < self.buildings.len() && !self.buildings[b].constructing,
+            Piece::Building(b) => b < self.buildings.len(),
         };
         match there && self.mend_target(organization, piece).is_some() {
             true => Ok(()),
@@ -972,7 +973,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn sites_neither_fire_nor_can_be_repaired() {
+    fn sites_dont_fire() {
         let mut w = engineers();
         let mut site = w.rules.buildable[&Id::from("bunker")].clone();
         site.fighter.weapons.push(rifle(40.0, 10.0));
@@ -983,6 +984,22 @@ pub(crate) mod tests {
         w.buildings[0].noticed.push(Piece::Organization(1));
         run(&mut w, 3.0);
         assert_eq!(w.units[1].health, 100.0);
-        assert_eq!(w.check(1, &repair()), Err(Refused::Unable));
+    }
+
+    #[test]
+    fn a_repair_order_on_an_abandoned_site_finishes_it_at_no_further_cost() {
+        let mut w = engineers();
+        w.apply(1, build([10.0, 20.0])).unwrap();
+        run_until(&mut w, 10.0, |w| !w.buildings.is_empty());
+        run(&mut w, 2.0);
+        w.apply(1, Command::Stop { organization: 0 }).unwrap();
+        run(&mut w, 1.0);
+        let (health, money) = (w.buildings[0].health, w.stockpile(1));
+        run(&mut w, 5.0);
+        assert_eq!(w.buildings[0].health, health, "abandoned");
+        assert!(w.buildings[0].constructing);
+        w.apply(1, repair()).unwrap();
+        run_until(&mut w, 120.0, |w| !w.buildings[0].constructing);
+        assert_eq!(w.stockpile(1), money);
     }
 }

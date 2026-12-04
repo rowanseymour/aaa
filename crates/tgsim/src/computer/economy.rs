@@ -591,6 +591,34 @@ fn construct(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             .filter(|f| f.asks == Asks::Build && f.on.is_none() && f.region == Some(region));
         priority += strongest(flared);
         let facing = tgmap::UNPACKED_FACING;
+        // A site of it already standing where it settled is worked on
+        // rather than built again.
+        let site = (planner.economy.sites.get(&region))
+            .filter(|(t, _)| *t == template)
+            .and_then(|&(_, at)| site_at(picture, &template, at));
+        if let Some(b) = site {
+            let piece = Piece::Building(b);
+            let Some(&r) = builders
+                .iter()
+                .find(|&&r| world.mend_target(r, piece).is_some())
+            else {
+                continue;
+            };
+            out.push(Goal {
+                key: Key::Construct(region),
+                kind: "CONSTRUCT",
+                priority: priority + c.construct_in_progress_bonus,
+                cost: 0.0,
+                work: Work::Unit {
+                    organization: r,
+                    order: Some(Command::Repair {
+                        organization: r,
+                        piece,
+                    }),
+                },
+            });
+            continue;
+        }
         let needs_supply =
             c.construct_in_supply_only || world.economy_of(&template).supply_required;
         let fits = |at: [f32; 2]| {
@@ -626,4 +654,15 @@ fn construct(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         });
     }
     out
+}
+
+/// Its site of a building of `template` at `at`, if one stands there.
+fn site_at(picture: &Picture, template: &Id, at: [f32; 2]) -> Option<usize> {
+    let world = picture.world;
+    (picture.buildings.iter().copied()).find(|&b| {
+        let building = &world.buildings[b];
+        building.constructing
+            && building.template == *template
+            && crate::within(building.position, at, tgmap::pathing::CELL_SIZE / 2.0)
+    })
 }

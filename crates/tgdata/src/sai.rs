@@ -103,6 +103,7 @@ pub struct GoalEngine {
     pub construction: Construction,
     pub unpacking: Unpacking,
     pub packing: Packing,
+    pub destroy: Destroy,
     pub recover: Recover,
     pub recruiting: Recruiting,
     pub attach: Attach,
@@ -529,6 +530,56 @@ pub struct Unpacking {
 pub struct Packing {
     #[default(1000.0)]
     pub pack_out_of_supply_priority: f32,
+}
+
+/// When it sells, razes or disbands its own things.
+#[derive(SmartDefault, Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct Destroy {
+    #[default(-300.0)]
+    pub base_priority: f32,
+    #[default(100.0)]
+    pub fuzzy_factor: f32,
+    #[default(-9999.0)]
+    pub min_stockpilable_income: f32,
+    #[default(1.0)]
+    pub min_stockpile: f32,
+    #[default(60.0)]
+    pub min_seconds_solvency: f32,
+    #[default(0.85)]
+    pub economic_value_mult: f32,
+    #[default(50.0)]
+    pub sale_base_value: f32,
+    #[default(2.0)]
+    pub sale_price_multiplier: f32,
+    #[default(0.2)]
+    pub sale_cv_mult: f32,
+    #[default(-5.0)]
+    pub sale_resource_income_min: f32,
+    #[default(3.0)]
+    pub sale_resource_income_mult: f32,
+    #[default(10.0)]
+    pub sale_resource_income_max: f32,
+    #[default(0.8)]
+    pub denial_sale_min_cv_advantage: f32,
+    #[default(300.0)]
+    pub denial_sale_max_time_owned: f32,
+    #[default(200.0)]
+    pub denial_sale_max_priority: f32,
+    #[default(1.0)]
+    pub denial_sale_exponent: f32,
+    #[default(5.0)]
+    pub denial_sale_cv_mult: f32,
+    #[default(1.2)]
+    pub denial_raze_min_cv_advantage: f32,
+    #[default(300.0)]
+    pub denial_raze_max_time_owned: f32,
+    #[default(200.0)]
+    pub denial_raze_max_priority: f32,
+    #[default(1.0)]
+    pub denial_raze_exponent: f32,
+    #[default(5.0)]
+    pub denial_raze_cv_mult: f32,
 }
 
 #[derive(SmartDefault, Debug, Clone, Deserialize)]
