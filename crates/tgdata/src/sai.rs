@@ -831,6 +831,10 @@ pub struct Recruiting {
     pub building_bonus: f32,
     #[default(100.0)]
     pub location_fuzziness: f32,
+    /// The most combat value, as a share of a recruit's, of a thing it
+    /// disbands to make room for it.
+    #[default(0.6)]
+    pub replace_company_cv_mult: f32,
     #[default(0.2)]
     pub recruit_by_air_min_ratio: f32,
     #[default(5.0)]

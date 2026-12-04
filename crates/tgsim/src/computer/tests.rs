@@ -230,6 +230,133 @@ fn it_saves_for_what_it_cant_yet_pay_for() {
 }
 
 #[test]
+fn it_counts_on_losing_money_while_its_income_is_negative() {
+    let mut w = base();
+    // Just what a truck costs.
+    w.set_stockpile(1, 250.0);
+    let mut ego = mood();
+    asks_for(&mut ego, "oil", 250.0);
+    assert_eq!(planner(vec![ego.clone()]).thought(&w, 1).len(), 1);
+    // Short of ammo, the HQ buys it for more money than it earns.
+    let house = w.rules.economies.get_mut(&Id::from("house")).unwrap();
+    house.upkeep.set("ammo", 40.0);
+    assert!(planner(vec![ego.clone()]).thought(&w, 1).is_empty());
+}
+
+#[test]
+fn its_recruits_fit_the_limits_together() {
+    let mut w = base();
+    w.set_stockpile(1, 1000.0);
+    let mut ego = mood();
+    asks_for(&mut ego, "oil", 250.0);
+    ego.goal_engine.recruiting.specific_recruit_request[0].number_to_request = 2;
+    ego.goal_engine.recruiting.max_goals_per_think = 2;
+    ego.goal_engine.default_max_recruited_per_think = 2;
+    ego.goal_engine.build_queue_max_items = 5;
+    let trucks = |w: &World| {
+        let orders = planner(vec![ego.clone()]).thought(w, 1);
+        (orders.iter())
+            .filter(|&o| *o == testing::commission(0, "truck"))
+            .count()
+    };
+    assert_eq!(trucks(&w), 2);
+    // Room for one more building, taken by either alone.
+    let house = w.rules.economies.get_mut(&Id::from("house")).unwrap();
+    house.production.set("building_limit_provided", 2.0);
+    assert_eq!(trucks(&w), 1);
+}
+
+/// [`base`] whose HQ recruits companies of rated soldiers too, with room
+/// for one company, which player 1 has, of soldiers worth less.
+fn no_room_for_a_company() -> (World, usize) {
+    let mut w = base();
+    rate(&mut w, "soldier", 50.0);
+    rate(&mut w, "conscript", 5.0);
+    let company = testing::raised_company(&mut w, 1);
+    testing::recruits(&mut w, "house", company, 1.0);
+    let house = w.rules.economies.get_mut(&Id::from("house")).unwrap();
+    house.production.set("unit_limit_provided", 1.0);
+    let mut weak = testing::raised_company(&mut w, 1);
+    for m in &mut weak.members {
+        m.template = Id::from("conscript");
+    }
+    let r = w.add_organization(&weak);
+    (w, r)
+}
+
+#[test]
+fn it_disbands_a_weaker_company_to_make_room_for_fighting_strength() {
+    let (w, weak) = no_room_for_a_company();
+    let orders = planner(vec![mood()]).thought(&w, 1);
+    let disband = Command::Disband { organization: weak };
+    assert!(orders.contains(&disband), "{orders:?}");
+    assert!(
+        orders.contains(&testing::commission(0, "company")),
+        "{orders:?}"
+    );
+    // Not for one worth more than its share of the recruit.
+    let mut ego = mood();
+    ego.goal_engine.recruiting.replace_company_cv_mult = 0.05;
+    let orders = planner(vec![ego]).thought(&w, 1);
+    assert!(!orders.contains(&disband), "{orders:?}");
+    assert!(
+        !orders.contains(&testing::commission(0, "company")),
+        "{orders:?}"
+    );
+}
+
+/// [`base`] whose HQ recruits companies of rated engineers, who build
+/// bunkers, with room for them.
+fn engineers_offered() -> World {
+    let mut w = base();
+    rate(&mut w, "soldier", 50.0);
+    let mut engineer = testing::soldier(Vec::new());
+    engineer.builds = vec![Id::from("bunker")];
+    let mut company = testing::raised_company(&mut w, 1);
+    for m in &mut company.members {
+        m.fighter = Some(engineer.clone());
+    }
+    testing::recruits(&mut w, "house", company, 1.0);
+    let house = w.rules.economies.get_mut(&Id::from("house")).unwrap();
+    house.production.set("unit_limit_provided", 5.0);
+    w
+}
+
+#[test]
+fn it_recruits_a_builder_for_a_building_none_of_its_can_build() {
+    let w = engineers_offered();
+    let mut ego = mood();
+    ego.goal_engine.recruiting.num_military_goals = 0;
+    assert_eq!(planner(vec![ego.clone()]).thought(&w, 1), []);
+    likes(&mut ego, "bunker", 100.0);
+    let orders = planner(vec![ego]).thought(&w, 1);
+    assert_eq!(orders, [testing::commission(0, "company")]);
+}
+
+#[test]
+fn a_request_asks_for_each_thing_it_matches() {
+    let mut w = base();
+    w.set_stockpile(1, 1000.0);
+    let mut tanker = testing::truck();
+    tanker.template = Id::from("tanker");
+    w.rules.kinds.insert(Id::from("tanker"), kind(&["oil"]));
+    let truck = w.rules.economies[&Id::from("truck")].clone();
+    w.rules.economies.insert(Id::from("tanker"), truck);
+    testing::recruits(&mut w, "house", tanker, 1.0);
+    let mut ego = mood();
+    asks_for(&mut ego, "oil", 250.0);
+    ego.goal_engine.recruiting.max_goals_per_think = 2;
+    ego.goal_engine.build_queue_max_items = 5;
+    let mut orders = planner(vec![ego]).thought(&w, 1);
+    orders.sort_by_key(|o| format!("{o:?}"));
+    let both = [
+        testing::commission(0, "tanker"),
+        testing::commission(0, "truck"),
+    ];
+    assert_eq!(orders, both);
+}
+
+#[test]
 fn it_plans_again_only_once_its_period_is_out() {
     let mut w = base();
     let mut ego = mood();

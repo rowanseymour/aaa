@@ -9,7 +9,7 @@ use tgdata::sai::{Ego, RecruitRequest};
 use super::delivering::{self, Carried};
 use super::flares::{Asks, strongest};
 use super::liking;
-use super::picture::Picture;
+use super::picture::{Picture, combat_value};
 use super::planner::{Goal, Key, Planner, Work};
 use crate::economy::Change;
 use crate::{Command, Piece, Refused, Researchable};
@@ -34,11 +34,13 @@ pub(super) struct Memory {
 }
 
 pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
-    let mut out = recruit(planner, picture);
+    // Its construct goals ask for builders as it recruits.
+    let (construct, wanted) = construct(planner, picture);
+    let mut out = recruit(planner, picture, &wanted);
     out.extend(research(planner, picture));
     out.extend(unpack(planner, picture));
     out.extend(attach(planner, picture));
-    out.extend(construct(planner, picture));
+    out.extend(construct);
     out
 }
 
@@ -129,10 +131,8 @@ fn offers<'w>(ego: &Ego, picture: &Picture<'w>) -> Vec<Offer<'w>> {
             let Some(organization) = world.rules.raisable.get(template) else {
                 continue;
             };
-            let (_, after) = world.preview(picture.player, Change::Commission(b, organization));
-            if after.limits.iter().any(|l| l.used > l.provided) {
-                continue;
-            }
+            // Whether it fits the side's limits is weighed once its goals
+            // are made.
             let combat_value = (organization.members.iter())
                 .map(|m| world.side_template_value(picture.player, &m.template))
                 .sum();
@@ -163,12 +163,34 @@ fn queueing<'a>(ego: &Ego, picture: &'a Picture) -> impl Iterator<Item = usize> 
 
 /// What it's asking a recruit for.
 enum Asked<'a> {
-    Specific(&'a RecruitRequest),
+    /// What a request of the mood asks, for the thing it was made for.
+    Specific(&'a Id),
     Military,
+    /// A builder for a building a construct goal wants.
+    Builder(&'a Id),
 }
 
-/// Each think's recruit goals, made afresh from the mood's requests.
-fn recruit(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
+impl Asked<'_> {
+    /// Whether `offer` answers it.
+    fn answered_by(&self, offer: &Offer) -> bool {
+        match *self {
+            Asked::Specific(thing) => offer.templates().contains(&thing),
+            Asked::Military => offer.combat_value > 0.0,
+            Asked::Builder(building) => {
+                offer.organization.unpacks.is_some()
+                    || (offer.organization.members.iter()).any(|m| {
+                        m.fighter
+                            .as_ref()
+                            .is_some_and(|f| f.builds.contains(building))
+                    })
+            }
+        }
+    }
+}
+
+/// Each think's recruit goals, made afresh from the mood's requests and
+/// what its construct goals want built.
+fn recruit(planner: &mut Planner, picture: &Picture, wanted: &[Id]) -> Vec<Goal> {
     let ego = planner.held_ego();
     let world = picture.world;
     let recruiting = &ego.goal_engine.recruiting;
@@ -180,37 +202,33 @@ fn recruit(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     if offers.is_empty() {
         return Vec::new();
     }
-    // Requests by priority, the fighting ones at 0.
     let mut requests: Vec<(f32, Asked)> = Vec::new();
     for request in &recruiting.specific_recruit_request {
-        let fits: Vec<&Offer> = (offers.iter())
-            .filter(|o| answers(picture, request, o))
-            .collect();
-        let Some(first) = fits.first() else {
-            continue;
-        };
-        let property = request.property_ids.as_ref().filter(|p| !is_null(p));
-        let n = liking::owned(picture, &first.templates(), property);
-        let mut priority = request.base_priority
-            + first.worth(&ego, picture) * request.economic_value_multiplier
-            - request.repeat_penalty * n as f32;
-        if n == 0 {
-            priority += request.one_time_bonus;
+        // Each thing it answers, once whatever recruits it.
+        let mut things: Vec<&Offer> = Vec::new();
+        for offer in offers.iter().filter(|o| answers(picture, request, o)) {
+            if !things.iter().any(|t| t.template == offer.template) {
+                things.push(offer);
+            }
         }
-        if is_hq(picture, first) && !hq_with_room(picture, first) {
-            priority += request.hq_type_not_available_bonus;
-        }
-        for _ in 0..request.number_to_request.max(1) {
-            requests.push((priority, Asked::Specific(request)));
+        for thing in things {
+            let priority = request_priority(&ego, picture, request, thing);
+            if priority <= 0.0 && !thing.organization.lone() {
+                continue;
+            }
+            for _ in 0..request.number_to_request {
+                requests.push((priority, Asked::Specific(thing.template)));
+            }
         }
     }
     for _ in 0..recruiting.num_military_goals {
         requests.push((0.0, Asked::Military));
     }
+    requests.extend(wanted.iter().map(|b| (0.0, Asked::Builder(b))));
     requests.sort_by(|a, b| b.0.total_cmp(&a.0));
     let mut picked: HashMap<&Id, u32> = HashMap::new();
     let mut military_done = false;
-    let mut out: Vec<Goal> = Vec::new();
+    let mut made: Vec<Made> = Vec::new();
     for (priority, asked) in requests {
         let military = matches!(asked, Asked::Military);
         if military && military_done {
@@ -220,24 +238,23 @@ fn recruit(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         loop {
             let mut best: Option<(f32, &Offer)> = None;
             for offer in &offers {
-                let fits = match asked {
-                    Asked::Specific(r) => answers(picture, r, offer),
-                    Asked::Military => offer.combat_value > 0.0,
-                };
                 let templates = offer.templates();
                 let most = liking::most_per_think(&ego, world, &templates);
+                let fits = asked.answered_by(offer);
                 if !fits || picked.get(offer.template).copied().unwrap_or(0) >= most {
                     continue;
                 }
-                let score = candidate(planner, &ego, picture, offer, military);
+                let score = candidate(planner, &ego, picture, offer, &asked);
                 if score > 0.0 && best.is_none_or(|(b, _)| score > b) {
                     best = Some((score, offer));
                 }
             }
-            let Some((score, offer)) = best else {
+            let Some((_, offer)) = best else {
                 break;
             };
-            *picked.entry(offer.template).or_default() += 1;
+            let nth = picked.entry(offer.template).or_default();
+            *nth += 1;
+            let key = Key::Recruit(offer.template.clone(), *nth);
             // Among those that recruit it now, any will do.
             let at: Vec<&Offer> = (offers.iter())
                 .filter(|o| o.template == offer.template)
@@ -247,12 +264,18 @@ fn recruit(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             let Some((command, risk)) = delivered(planner, picture, chosen) else {
                 break;
             };
-            out.push(Goal {
-                key: Key::Recruit(offer.template.clone()),
-                kind: "RECRUIT",
-                priority: (priority + score) * risk,
-                cost: chosen.cost,
-                work: Work::Order(command),
+            // Its worth is weighed again, with a new random amount.
+            let worth = candidate(planner, &ego, picture, offer, &asked);
+            made.push(Made {
+                goal: Goal {
+                    key,
+                    kind: "RECRUIT",
+                    priority: (priority + worth) * risk,
+                    cost: chosen.cost,
+                    work: Work::Order(command),
+                },
+                offer: chosen,
+                military,
             });
             strength += offer.combat_value;
             if !military || strength >= MILITARY_REQUEST {
@@ -263,16 +286,107 @@ fn recruit(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             military_done = true;
         }
     }
-    out.sort_by(|a, b| b.priority.total_cmp(&a.priority));
-    out.truncate(recruiting.max_goals_per_think as usize);
-    // One goal per kind, which the planner tells apart by key.
-    let mut seen = Vec::new();
-    out.retain(|g| {
-        let fresh = !seen.contains(&g.key);
-        seen.push(g.key.clone());
-        fresh
-    });
+    made.sort_by(|a, b| b.goal.priority.total_cmp(&a.goal.priority));
+    made.truncate(recruiting.max_goals_per_think as usize);
+    within_limits(&ego, picture, made)
+}
+
+/// The priority of `request` for the thing `thing` recruits.
+fn request_priority(ego: &Ego, picture: &Picture, request: &RecruitRequest, thing: &Offer) -> f32 {
+    let property = request.property_ids.as_ref().filter(|p| !is_null(p));
+    let named: Vec<&Id> = request.recruit_ids.iter().collect();
+    let n = liking::owned(picture, &named, property);
+    let mut priority = request.base_priority
+        + thing.worth(ego, picture) * request.economic_value_multiplier
+        - request.repeat_penalty * n as f32;
+    if n == 0 {
+        priority += request.one_time_bonus;
+    }
+    if is_hq(picture, thing) && !hq_with_room(picture, thing) {
+        priority += request.hq_type_not_available_bonus;
+    }
+    priority
+}
+
+/// A recruit goal made, with what it recruits.
+struct Made<'o> {
+    goal: Goal,
+    offer: &'o Offer<'o>,
+    /// Whether it was made for fighting strength.
+    military: bool,
+}
+
+/// The goals of `made`, best first, that fit the side's limits along with
+/// those kept before them, or that make room by disbanding something.
+fn within_limits(ego: &Ego, picture: &Picture, made: Vec<Made>) -> Vec<Goal> {
+    let world = picture.world;
+    let fits = |changes: &[Change]| {
+        let (_, after) = world.preview_all(picture.player, changes);
+        after.limits.iter().all(|l| l.used <= l.provided)
+    };
+    let mut kept: Vec<Change> = Vec::new();
+    let mut held: Vec<usize> = Vec::new();
+    let mut out = Vec::new();
+    for Made {
+        mut goal,
+        offer,
+        military,
+    } in made
+    {
+        let recruit = Change::Commission(offer.building, offer.organization);
+        let mut with = kept.clone();
+        with.push(recruit);
+        if fits(&with) {
+            kept = with;
+            out.push(goal);
+            continue;
+        }
+        // Only a goal for fighting strength makes room: one born of a
+        // request would have to recruit what builds a settlement centre,
+        // which AA has none of.
+        if !military {
+            continue;
+        }
+        let most = ego.goal_engine.recruiting.replace_company_cv_mult * offer.combat_value;
+        let replaced = (picture.organizations.iter().copied())
+            .filter(|r| !held.contains(r) && replaceable(picture, *r))
+            .map(|r| (combat_value(world, Piece::Organization(r)), r))
+            .filter(|&(value, _)| value < most)
+            .filter(|&(_, r)| {
+                let mut with = kept.clone();
+                with.extend([Change::Disband(r), recruit]);
+                fits(&with)
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let Some((_, r)) = replaced else {
+            continue;
+        };
+        held.push(r);
+        kept.extend([Change::Disband(r), recruit]);
+        let Work::Order(command) = goal.work else {
+            unreachable!("a recruit goal gives an order");
+        };
+        goal.work = Work::Replace {
+            organization: r,
+            recruit: command,
+        };
+        out.push(goal);
+    }
     out
+}
+
+/// Whether the organization at `r` is one it would disband to make room:
+/// it can be disbanded now, and doesn't build, mend or recruit.
+fn replaceable(picture: &Picture, r: usize) -> bool {
+    let world = picture.world;
+    let o = &world.organizations[r];
+    let works = o.unpacks.is_some()
+        || (world.rules.recruit_lists).contains_key(&o.template)
+        || !world.buildable(r).is_empty()
+        || (world.survivors(r))
+            .any(|u| (world.units[u].fighter.as_ref()).is_some_and(|f| !f.repairs.is_empty()));
+    let disband = Command::Disband { organization: r };
+    !works && world.check(picture.player, &disband).is_ok()
 }
 
 /// The order recruiting `offer` and what its priority is multiplied by
@@ -341,16 +455,17 @@ fn hq_with_room(picture: &Picture, offer: &Offer) -> bool {
         .any(|h| world.free_places(h) > 0)
 }
 
-/// What recruiting `offer` is worth, for fighting strength or not.
+/// What recruiting `offer` is worth as an answer to `asked`.
 fn candidate(
     planner: &mut Planner,
     ego: &Ego,
     picture: &Picture,
     offer: &Offer,
-    military: bool,
+    asked: &Asked,
 ) -> f32 {
     let r = &ego.goal_engine.recruiting;
     let world = picture.world;
+    let military = matches!(asked, Asked::Military);
     let (cv_mult, ratio_mult) = match military {
         true => (r.core_cv_multiplier, r.core_cv_ratio_multiplier),
         false => (r.support_cv_multiplier, r.support_cv_ratio_multiplier),
@@ -359,6 +474,8 @@ fn candidate(
     let mut score = cv * cv_mult + cv / offer.cost.max(1.0) * ratio_mult;
     score += offer.worth(ego, picture) * r.economic_value_multiplier;
     score += liking::priority(ego, picture, &offer.templates(), false);
+    // The economy's preview counts ammo and oil the side would run short
+    // of at what buying them costs.
     let now = picture.money_rate();
     let (_, after) = world.preview(
         picture.player,
@@ -370,11 +487,15 @@ fn candidate(
     } else if after < now {
         score -= r.decreased_income_penalty;
     }
-    if military && offer.works() {
-        score -= r.mismatching_builder_penalty;
+    match asked {
+        Asked::Military if offer.works() => score -= r.mismatching_builder_penalty,
+        Asked::Builder(_) => score += r.matching_builder_bonus,
+        _ => {}
     }
-    let learnt = learnt(planner, ego, picture, offer);
-    (score + planner.fuzz(r.candidate_fuzziness)) * learnt
+    if score > 0.0 {
+        score += planner.fuzz(r.candidate_fuzziness);
+    }
+    score * learnt(planner, ego, picture, offer)
 }
 
 /// What it's learnt of recruiting `offer`: its members' kinds, each
@@ -601,22 +722,20 @@ fn attach(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
 
 /// A goal for each region where it builds: the building worth most there
 /// that a builder of its own, not busy, can put up.
-fn construct(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
+fn construct(planner: &mut Planner, picture: &Picture) -> (Vec<Goal>, Vec<Id>) {
     let ego = planner.held_ego();
     let c = &ego.goal_engine.construction;
     let world = picture.world;
-    let builders: Vec<usize> = (picture.organizations.iter().copied())
+    let has: Vec<usize> = (picture.organizations.iter().copied())
+        .filter(|&r| world.organizations[r].unpacks.is_none() && !world.buildable(r).is_empty())
+        .collect();
+    let builders: Vec<usize> = (has.iter().copied())
         .filter(|&r| {
-            let o = &world.organizations[r];
-            o.unpacks.is_none()
-                && o.task.build.is_none()
-                && o.task.mending.is_none()
-                && !world.buildable(r).is_empty()
+            let task = &world.organizations[r].task;
+            task.build.is_none() && task.mending.is_none()
         })
         .collect();
-    if builders.is_empty() {
-        return Vec::new();
-    }
+    let best = best_building(&ego, picture, &has);
     // The regions it builds in: those holding anything of its, or a
     // building it builds to defend, supplied or not, since supply is the
     // spot's to meet.
@@ -640,27 +759,17 @@ fn construct(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         }
         by_region.extend(picture.region(building.position));
     }
-    let mut out = Vec::new();
+    let (mut out, mut wanted) = (Vec::new(), Vec::new());
     for region in by_region {
-        let mut best: Option<(f32, usize, Id)> = None;
-        for &r in &builders {
-            for template in world.buildable(r) {
-                let value = world.side_template_value(picture.player, &template);
-                let templates = [&template];
-                let score = liking::worth(
-                    &ego,
-                    picture.world,
-                    &picture.balance,
-                    &templates,
-                    None,
-                    value,
-                ) + liking::priority(&ego, picture, &templates, false);
-                if score > 0.0 && best.as_ref().is_none_or(|(b, ..)| score > *b) {
-                    best = Some((score, r, template));
-                }
-            }
+        let Some((priority, template)) = best.clone() else {
+            continue;
+        };
+        // One no builder of its can build asks for a builder that can.
+        if !has.iter().any(|&r| world.buildable(r).contains(&template)) {
+            wanted.push(template);
+            continue;
         }
-        let Some((priority, r, template)) = best else {
+        let Some(&r) = (builders.iter()).find(|&&r| world.buildable(r).contains(&template)) else {
             continue;
         };
         let facing = tgmap::UNPACKED_FACING;
@@ -730,7 +839,34 @@ fn construct(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             },
         });
     }
-    out
+    (out, wanted)
+}
+
+/// The building it would best have built of all its side could: what its
+/// builders `has` can build, and what those its buildings offer now could,
+/// with its worth.
+fn best_building(ego: &Ego, picture: &Picture, has: &[usize]) -> Option<(f32, Id)> {
+    let world = picture.world;
+    let mut all: Vec<Id> = Vec::new();
+    let offered = (offers(ego, picture).into_iter())
+        .flat_map(|o| o.organization.members.iter())
+        .flat_map(|m| m.fighter.iter().flat_map(|f| f.builds.iter().cloned()));
+    for template in has.iter().flat_map(|&r| world.buildable(r)).chain(offered) {
+        if !all.contains(&template) && !world.barred(picture.player, &template) {
+            all.push(template);
+        }
+    }
+    let mut best: Option<(f32, Id)> = None;
+    for template in all {
+        let value = world.side_template_value(picture.player, &template);
+        let templates = [&template];
+        let score = liking::worth(ego, world, &picture.balance, &templates, None, value)
+            + liking::priority(ego, picture, &templates, false);
+        if score > 0.0 && best.as_ref().is_none_or(|(b, _)| score > *b) {
+            best = Some((score, template));
+        }
+    }
+    best
 }
 
 /// Its site of a building of `template` at `at`, if one stands there.
