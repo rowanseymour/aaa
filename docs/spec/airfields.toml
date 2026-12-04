@@ -289,7 +289,7 @@ id = "landing-approach"
 tags = ["code", "data"]
 text = '''
 It heads for a point at its operational height out beyond the runway it will land on ([Flying a leg](#flying-a-leg)):
-- An airfield's: from the runway's start, four times its `length` along the take-off direction (so three lengths past its end), arriving pointed back along the runway, against the take-off direction.
+- An airfield's: from the runway's start, four times its `length` along the take-off direction (so three lengths past its end), arriving pointed back along the runway, against the take-off direction. A `length` that isn't above 0 counts as 6 here, so the point is 24 out from the start.
 - A home with `has_landing_runway` (the carriers): three times `landing_length` back from `landing_offset`, against `landing_orientation`, arriving pointed along `landing_orientation`. A `landing_length` that isn't above 0 counts as 6 here.
 
 The offsets and directions are turned with the home's facing, as for take-off ([Taking off](#taking-off)). So a plane coming home to the US carrier (`landing_offset` −0.5, −10; `landing_orientation` 0, 1, the way the ship faces; `landing_length` 10) heads for a point 40 astern of the ship's centre, pointed the way the ship faces.
@@ -300,7 +300,7 @@ id = "approach-follows-home"
 tags = ["code", "data"]
 text = '''
 The approach point follows its home. While the plane flies there, the point is worked out again from where the home is now once the home has moved on from where it was when the point was last worked out:
-- while the plane is still far off, once the home is more than its soft shape's radius (`soft_radius` for a circle; the half diagonal for a square or rectangle) from there, measured in three dimensions;
+- while the plane is still far off, once the home is more than its soft shape's radius (`soft_radius` for a circle; the half diagonal for a square or rectangle) from there;
 - once the plane is within twice its `speed_max` of the point, by any amount.
 
 Stock carriers have soft circles of 11.1 (US, Japan) or 10.1 (Britain, Germany, Soviet Union). So a plane heading back to a moving US carrier re-aims each time the ship has gone more than 11.1, and every time it moves once the plane is close. It follows the carrier only as far as the approach point: the legs after it are fixed (below).
