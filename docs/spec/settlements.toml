@@ -76,6 +76,16 @@ tags = ["code"]
 text = '''Each place in the inventory is a denizen for good: it's inside, out in a company, or dead and growing back (Healing and replacing, below).'''
 
 [[topic.rule]]
+id = "denizens-upgraded"
+tags = ["code", "data"]
+text = '''
+When a building is upgraded into one that also houses denizens (every outpost into its fort, and some mines into their next level), its denizens move in:
+- Each living denizen of the old building (inside with some health, or out in a company) takes a place of the same unit in the new building that is empty (inside, at no health), keeping its health. One that's out stays in its company, which now goes home to the new building.
+- One that finds no such place: if it's out, its company still goes home to the new building; if it's inside, its health is added to the new building's most wounded denizen inside that has the same work (worker or not), up to that one's full health, and the rest is lost.
+- Dead places (no health) bring nothing.
+'''
+
+[[topic.rule]]
 id = "denizen-organizations"
 tags = ["data"]
 text = '''
@@ -248,3 +258,8 @@ asked = 2026-11-15
 q = '''Whether a wounded denizen that comes out short (under siege) comes out with its wounds or at full health.'''
 by = "analysis"
 asked = 2026-11-16
+
+[[open]]
+q = '''At an upgrade, does the new building start with its inventory full ([denizen-inventory](#denizen-inventory)) or empty? Only its empty places take the old building's denizens, so a full one takes none and gets only the top-ups.'''
+by = "analysis"
+asked = 2026-12-04
