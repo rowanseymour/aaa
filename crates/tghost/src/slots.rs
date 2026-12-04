@@ -82,8 +82,8 @@ impl Slots {
     /// Moves a person from side `from` to side `to`, none being to watch.
     /// Their nation and faction go with them. A computer player on `to`
     /// trades places with them, taking its profile, handicap, nation,
-    /// faction and machine to `from`, or goes where they come from no side; a side
-    /// they leave with nobody coming to it is left open.
+    /// faction and machine to `from`, or goes where they come from no side;
+    /// a side they leave with nobody coming to it is left open.
     pub fn seat(&mut self, from: Option<u32>, to: Option<u32>) {
         if from == to {
             return;

@@ -525,7 +525,7 @@ impl<L: Link> Lobby<L> {
         let taken = |name: &str| self.staging.guests.iter().any(|g| g.name == name);
         let name = crate::name(name).map(|n| crate::unique(&n, &self.naming.numbered, taken));
         let host = self.links.is_empty();
-        // Its name is what it asked with, so it didn't ask with a message.
+        // One with no name a person can go by is taken as lost.
         let refused = (name.is_none().then_some(Refusal::Lost))
             .or_else(|| self.staging.countdown.map(|_| Refusal::Begun))
             .or_else(|| other_version(own, install))

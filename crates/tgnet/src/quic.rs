@@ -56,8 +56,32 @@ const PARTING: Duration = Duration::from_secs(5);
 /// An end of a link to another machine.
 pub struct Remote {
     carried: Carried,
-    /// What keeps its connection.
-    runtime: Arc<Runtime>,
+    keeper: Arc<Keeper>,
+}
+
+/// What keeps connections, shared by a listener and the links it hands
+/// out, or held by a link that connected alone.
+struct Keeper {
+    runtime: Runtime,
+    /// What's sending for links that have been dropped.
+    parting: Mutex<Vec<JoinHandle<()>>>,
+}
+
+impl Drop for Keeper {
+    /// Waits, though not for long, for what was sent over links that have
+    /// been dropped to get there: so the last of a listener and its links
+    /// mustn't be dropped by anything asynchronous.
+    fn drop(&mut self) {
+        let parting = std::mem::take(self.parting.get_mut().unwrap_or_else(|e| e.into_inner()));
+        self.runtime.block_on(async {
+            let parted = async {
+                for task in parting {
+                    let _ = task.await;
+                }
+            };
+            let _ = tokio::time::timeout(PARTING, parted).await;
+        });
+    }
 }
 
 /// What a link's connection is carried by, as the threads keeping it make
@@ -95,12 +119,18 @@ impl Link for Remote {
 }
 
 impl Drop for Remote {
-    /// Waits, though not for long, for what was sent to get there: so an
-    /// end that connected mustn't be dropped by anything asynchronous.
+    /// Leaves what it sent to get there without waiting for it, which
+    /// what keeps its connection does as that goes.
     fn drop(&mut self) {
         self.carried.to = None;
         if let Some(sending) = self.carried.sending.take() {
-            let _ = (self.runtime).block_on(async { tokio::time::timeout(PARTING, sending).await });
+            let mut parting = self
+                .keeper
+                .parting
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            parting.retain(|task| !task.is_finished());
+            parting.push(sending);
         }
     }
 }
@@ -186,17 +216,18 @@ fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 
-fn runtime() -> Result<Arc<Runtime>, String> {
+fn keeper() -> Result<Arc<Keeper>, String> {
     let mut builder = tokio::runtime::Builder::new_multi_thread();
     let runtime = builder.worker_threads(1).enable_all().build();
     let runtime = runtime.map_err(|e| format!("no thread to keep connections: {e}"))?;
-    Ok(Arc::new(runtime))
+    let parting = Mutex::new(Vec::new());
+    Ok(Arc::new(Keeper { runtime, parting }))
 }
 
 /// Where clients connect to a host.
 pub struct Listener {
     /// What keeps its connections, shared with the links it hands out.
-    runtime: Arc<Runtime>,
+    keeper: Arc<Keeper>,
     endpoint: Endpoint,
     /// Behind a lock only so that it can be shared between threads.
     joined: Mutex<Receiver<Carried>>,
@@ -221,7 +252,8 @@ pub fn listen(at: SocketAddr) -> Result<Listener, String> {
     let mut config = quinn::ServerConfig::with_crypto(Arc::new(tls));
     config.transport_config(transport());
 
-    let runtime = runtime()?;
+    let keeper = keeper()?;
+    let runtime = &keeper.runtime;
     let endpoint = {
         let _entered = runtime.enter();
         Endpoint::server(config, at).map_err(|e| format!("{at}: {e}"))?
@@ -229,7 +261,7 @@ pub fn listen(at: SocketAddr) -> Result<Listener, String> {
     let (joining, joined) = std::sync::mpsc::channel();
     let accepting = runtime.spawn(accepting(endpoint.clone(), joining));
     Ok(Listener {
-        runtime,
+        keeper,
         endpoint,
         joined: Mutex::new(joined),
         accepting,
@@ -274,8 +306,8 @@ impl Listener {
     pub fn accept(&mut self) -> Option<Remote> {
         let joined = self.joined.get_mut().unwrap_or_else(|e| e.into_inner());
         let carried = joined.try_recv().ok()?;
-        let runtime = self.runtime.clone();
-        Some(Remote { carried, runtime })
+        let keeper = self.keeper.clone();
+        Some(Remote { carried, keeper })
     }
 }
 
@@ -354,8 +386,8 @@ fn connect_within(host: SocketAddr, wait: Duration) -> Result<Remote, String> {
         SocketAddr::V4(_) => ([0, 0, 0, 0], 0).into(),
         SocketAddr::V6(_) => ([0u16; 8], 0).into(),
     };
-    let runtime = runtime()?;
-    let connected = runtime.block_on(async {
+    let keeper = keeper()?;
+    let connected = keeper.runtime.block_on(async {
         let mut endpoint = Endpoint::client(from).map_err(|e| e.to_string())?;
         endpoint.set_default_client_config(config);
         let connecting = endpoint.connect(host, "host").map_err(|e| e.to_string())?;
@@ -367,7 +399,7 @@ fn connect_within(host: SocketAddr, wait: Duration) -> Result<Remote, String> {
         connected.await.map_err(|_| "no answer".to_string())?
     });
     let carried = connected.map_err(|e| format!("{host}: {e}"))?;
-    Ok(Remote { carried, runtime })
+    Ok(Remote { carried, keeper })
 }
 
 #[cfg(test)]
