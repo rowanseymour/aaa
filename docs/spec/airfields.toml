@@ -87,7 +87,12 @@ under = "Air attack"
 [[topic.rule]]
 id = "runway-takeoff"
 tags = ["code", "data"]
-text = '''Every plane an airfield sends out, whatever its job (attack, escort, recon, defence, or a plane its runway launches with a delivery, [deliveries](deliveries.toml)), waits its turn for the one runway. They take off in the order they were sent, the runway's `delay` seconds apart (stock 1): one goes as soon as `delay` seconds have passed since the last take-off, so the first after a quiet spell goes at once. A plane that dies while waiting is passed over. A runway whose `delay` isn't above 0 launches nothing; no shipped runway has one.'''
+text = '''Every plane an airfield sends out, whatever its job (attack, escort, recon, defence, or a plane its runway launches with a delivery, [deliveries](deliveries.toml)), waits its turn for the one runway. They take off in the order they were sent, the runway's `delay` seconds apart (stock 1): one goes as soon as `delay` seconds have passed since the last take-off, so the first after a quiet spell goes at once. A plane that dies while waiting is passed over.'''
+
+[[topic.rule]]
+id = "no-runway"
+tags = ["code", "data"]
+text = '''A runway whose `delay` isn't above 0 launches nothing, and a thing with a stock but no `[Runway]` counts as having one with `delay` 0 and every offset, direction and length 0. No shipped stock is like this: every airfield and carrier has a runway with a `delay` of 1. Such a thing still sends planes out for every job as above, paying for them and taking them from the stock, but they never take off: each appears where its runway would have it ([plane-appears](#plane-appears)), here at the thing's own position, and waits there until it's shot down or its home goes ([When the airfield goes](#when-the-airfield-goes)).'''
 
 [[topic.rule]]
 id = "plane-appears"
@@ -127,9 +132,28 @@ tags = ["code", "data"]
 text = '''Every height a plane flies at or is tested against is measured above the float-or-ground height under it ([terrain](terrain.toml#float-or-ground)): over water that's the water's surface, never the bed. This covers its operational height, the taxi heights of take-off and landing, a pass's dive and climb out, and the drawn-size scale. Only a plane falling once shot down goes by the bed ([combat](combat.toml#plane-impact-height)). So a stock fighter (operational height 15) cruises 15 above the waves, and one shot down there falls through the surface to 1 above the bed.'''
 
 [[topic.rule]]
+id = "turn-radius"
+tags = ["code", "data"]
+text = '''A plane turns along quarter circles: a quarter turn to one side is a curve ending one radius ahead of where it starts and one radius to that side, pointed to that side. The radius is its `turn_radius` × its speed at the start of the turn ÷ its `speed_max` (`[MoverComponent]`; stock bombers 18 and 7, fighters 8 and 11), so a plane flying slower turns tighter.'''
+
+[[topic.rule]]
 id = "leg-behind"
 tags = ["code"]
-text = '''A point it can't simply turn towards (more than 60° off its heading, or too near to turn onto) isn't skipped: the path first takes it round and then through the point. If no path can be made, it circles until it decides again.'''
+text = '''
+The path to a leg's point is made a piece at a time, from where the path so far ends (the plane itself if it has none). Each piece is decided from that position, heading and speed, the point being at the leg's height above the float-or-ground under it, with r the turn radius above. The point's side is the side of the line of flight it's on (on the line counts as left). Taking the first of these that applies:
+- The point is too near to turn onto: less than r from the centre of either circle of radius r that touches the line of flight there (the centres r to its left and right, at its height), measured in three dimensions. A quarter turn away from the point's side.
+- The leg asks to arrive pointed a certain way, and the point isn't ahead (behind or square to the side): a half turn, two quarter turns, towards the point's side, ending pointed back the way it was going.
+- The leg asks to arrive pointed a certain way, the point is ahead, and that way is more than 60° from its heading (the angle θ between them): a curve to a set-up point and no further. That point is back from the leg's point, against the asked way, by k = 2 × (1 − cos θ) × r, and k ÷ 2 across, towards the side of the line through the leg's point along the asked way that the plane is on.
+- The point is more than 60° off its heading, or not ahead: a quarter turn towards the point's side.
+- Otherwise the last piece: a smooth curve ending exactly at the point, pointed the asked way if there is one.
+
+While it's drawn smaller near the ground ([Drawn size](#drawn-size)), none of these tests is made: each leg is the last piece at once. If 99 pieces don't reach the point, no path is made ([Circling](#circling)).
+'''
+
+[[topic.rule]]
+id = "circling"
+tags = ["code", "data"]
+text = '''Whenever a plane has no path, because none could be made or it has reached the end of its last leg and hasn't been given another, it circles: a full circle to its right (clockwise seen from above) of radius `turn_radius` whatever its speed, made of four quarter turns at the height it was flying at, round and round. Finishing a circle isn't arriving anywhere. A new leg replaces the circle at once, its path starting from where the plane is then. A plane whose job has stopped deciding what it does next is made to decide again 2 seconds after it starts to circle.'''
 
 [[topic]]
 title = "The attack"
@@ -289,7 +313,7 @@ id = "landing-approach"
 tags = ["code", "data"]
 text = '''
 It heads for a point at its operational height out beyond the runway it will land on ([Flying a leg](#flying-a-leg)):
-- An airfield's: from the runway's start, four times its `length` along the take-off direction (so three lengths past its end), arriving pointed back along the runway, against the take-off direction.
+- An airfield's: from the runway's start, four times its `length` along the take-off direction (so three lengths past its end), arriving pointed back along the runway, against the take-off direction. A `length` that isn't above 0 counts as 6 here, so the point is 24 out from the start.
 - A home with `has_landing_runway` (the carriers): three times `landing_length` back from `landing_offset`, against `landing_orientation`, arriving pointed along `landing_orientation`. A `landing_length` that isn't above 0 counts as 6 here.
 
 The offsets and directions are turned with the home's facing, as for take-off ([Taking off](#taking-off)). So a plane coming home to the US carrier (`landing_offset` −0.5, −10; `landing_orientation` 0, 1, the way the ship faces; `landing_length` 10) heads for a point 40 astern of the ship's centre, pointed the way the ship faces.
@@ -300,7 +324,7 @@ id = "approach-follows-home"
 tags = ["code", "data"]
 text = '''
 The approach point follows its home. While the plane flies there, the point is worked out again from where the home is now once the home has moved on from where it was when the point was last worked out:
-- while the plane is still far off, once the home is more than its soft shape's radius (`soft_radius` for a circle; the half diagonal for a square or rectangle) from there, measured in three dimensions;
+- while the plane is still far off, once the home is more than its soft shape's radius (`soft_radius` for a circle; the half diagonal for a square or rectangle) from there;
 - once the plane is within twice its `speed_max` of the point, by any amount.
 
 Stock carriers have soft circles of 11.1 (US, Japan) or 10.1 (Britain, Germany, Soviet Union). So a plane heading back to a moving US carrier re-aims each time the ship has gone more than 11.1, and every time it moves once the plane is close. It follows the carrier only as far as the approach point: the legs after it are fixed (below).
@@ -408,6 +432,11 @@ tags = ["code"]
 text = '''Landing at a building that isn't the one it came from, a plane takes a place of its kind there that's empty (at home with no health, being rebuilt from nothing), keeping its own health as a share of its maximum. If there's no such place it's removed.'''
 
 [[topic.rule]]
+id = "airfield-disabled"
+tags = ["code"]
+text = '''Disabled (brought to no health but left standing, as a special operation leaves one that can be captured, [special ops](special-ops.toml)): nothing changes. It still notices intruders and sends out defenders, and those already up fight on; it still launches the planes waiting for its runway, takes Air Attack and Air Recon (their buttons showing as usual), sends escorts, takes planes home and builds and repairs them at the usual rate.'''
+
+[[topic.rule]]
 id = "airfield-captured"
 tags = ["code"]
 text = '''Captured: the airfield keeps its stock and its planes in the air, which on coming home go back into the stock, now the new owner's.'''
@@ -433,6 +462,6 @@ by = "analysis"
 asked = 2026-11-26
 
 [[open]]
-q = '''The shape of a plane's path through a leg's point: how tight its turns are (its `turn_radius`, or less), and how it goes round a point it can't turn straight towards.'''
+q = '''The exact curve of each piece of a plane's path (how it bends between its starting heading and where it ends), which sets how long a piece takes to fly.'''
 by = "analysis"
 asked = 2026-11-26
