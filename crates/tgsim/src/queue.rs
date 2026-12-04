@@ -170,7 +170,7 @@ impl World {
     /// [`World::stand_in`] has it.
     fn given_to_group(&self, player: u32, orders: Vec<Command>) -> Vec<Command> {
         (orders.into_iter())
-            .filter_map(|o| self.stand_in(player, o).map(|(o, _)| o))
+            .filter_map(|o| self.stand_in(player, o))
             .collect()
     }
 
