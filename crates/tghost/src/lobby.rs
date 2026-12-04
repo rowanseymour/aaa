@@ -18,7 +18,7 @@ use crate::protocol::{
     Gone, Hearers, LONGEST_HEARD, Said, ToClient, ToHost, Welcome, decode, encode,
 };
 use crate::slots::{Slots, chosen};
-use crate::{Clock, Host, Link, Lost, Naming, NotJoined, Refusal, Setup, ping, refuse};
+use crate::{Clock, Host, Link, Lost, Naming, NotJoined, Refusal, Setup, ping, refuse, typeable};
 
 /// The seconds a launch counts down, unless the game's data says
 /// otherwise.
@@ -172,7 +172,9 @@ impl Staging {
                 let setup = |r: &Option<tgmap::RandomMap>| r.as_ref().map(|r| r.setup.clone());
                 guest.host && random.is_some() && setup(random) == setup(&self.random)
             }
-            Choice::GameName(typed) | Choice::Password(typed) => guest.host && settable(typed),
+            Choice::GameName(typed) | Choice::Password(typed) => {
+                guest.host && typeable(typed, SETTING_LONGEST)
+            }
             Choice::Most(most) => guest.host && *most > 0,
             Choice::Observers(_) => guest.host,
             Choice::Kick(client) => guest.host && self.guest(*client).is_some_and(|g| !g.host),
@@ -401,12 +403,6 @@ pub enum Choice {
 
 /// The most characters a game's name or password takes.
 const SETTING_LONGEST: usize = 512;
-
-/// Whether `typed` will do as a game's name or password: not too long,
-/// and nothing but what can be typed.
-fn settable(typed: &str) -> bool {
-    typed.chars().count() <= SETTING_LONGEST && !typed.chars().any(char::is_control)
-}
 
 /// Something everyone in a game being set up is told, or the one it's
 /// about.
