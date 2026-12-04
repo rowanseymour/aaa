@@ -55,9 +55,10 @@ pub(super) struct Memory {
 }
 
 impl Memory {
-    /// Keeps the fights among `goals`, weighed.
+    /// Keeps the region fights among `goals`, weighed.
     pub fn remember(&mut self, goals: &[Goal]) {
         self.fights = (goals.iter())
+            .filter(|g| matches!(g.key, Key::Attack(_) | Key::Defend(_)))
             .filter_map(|g| match g.work {
                 Work::Force {
                     region,
@@ -207,8 +208,9 @@ fn need(r: &Recruiting, ratio: f32) -> f32 {
 /// for it, give or take.
 fn drop_region(planner: &mut Planner, picture: &Picture, to: usize, r: &Recruiting) -> usize {
     let regions = &picture.world.regions;
-    let island = regions.regions[to].island;
-    let steps = regions.steps_through(to, |n| regions.regions[n].island == island);
+    // Land joined to it, or for a fight over water, water.
+    let ground = |n: usize| (regions.regions[n].island, regions.kind(n));
+    let steps = regions.steps_through(to, |n| ground(n) == ground(to));
     let (min, max) = (
         r.recruit_by_air_target_search_min_ratio,
         r.recruit_by_air_target_search_max_ratio,

@@ -2141,3 +2141,43 @@ fn a_landing_from_the_water_is_on_the_shore_of_its_sea() {
     // Region 0 has the building, but only region 1 borders the water.
     assert_eq!(dropped(&mut p, &w, &[], [56.0, 40.0], none, none), Some(1));
 }
+
+#[test]
+fn a_carried_attack_is_weighed_by_the_strength_its_units_bring() {
+    use super::planner::Work;
+    let mut w = shores();
+    rate(&mut w, "soldier", 50.0);
+    let mut company = testing::raised_company(&mut w, 1);
+    company.place([36.0, 40.0], [0.0, 1.0]);
+    let ours = w.add_organization(&company);
+    let value = super::picture::combat_value(&w, crate::Piece::Organization(ours));
+    assert!(value > 0.0);
+    // Each attack wants just what the company brings.
+    let mut fights = [fight(0, true, 100.0, &w), fight(1, true, 100.0, &w)];
+    for f in &mut fights {
+        if let Work::Force { strength, .. } = &mut f.work {
+            strength.target = value;
+        }
+    }
+    let mut ego = dropping();
+    ego.goal_engine
+        .recruiting
+        .recruit_by_air_target_search_depth = 0;
+    ego.goal_engine.combat.linked_region_distance = 0;
+    let mut p = planner(vec![ego]);
+    p.carry(Key::Attack(0));
+    p.carry(Key::Attack(1));
+    let even = [1.0; 4];
+    // With nothing on either, both are at the least ratio, and the first
+    // wins.
+    assert_eq!(
+        dropped(&mut p, &w, &fights, [20.0, 20.0], even, even),
+        Some(0)
+    );
+    // The company on the attack on 1 brings it even, which wants help most.
+    p.serve(Member::Organization(ours), Key::Attack(1));
+    assert_eq!(
+        dropped(&mut p, &w, &fights, [20.0, 20.0], even, even),
+        Some(1)
+    );
+}
