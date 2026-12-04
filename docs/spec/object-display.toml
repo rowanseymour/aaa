@@ -1606,8 +1606,8 @@ under = "Formation buttons"
 
 [[topic.rule]]
 id = "formation-targeted-look"
-tags = ["code", "guess"]
-text = '''`FormationIconTargeted.tga` (the `TARGETED` child) draws only while the button is flashing for a trigger's `flash_ui_button` effect, on and off as a command button flashes ([commands](commands.toml)). The game never flashes them otherwise. The effect most likely names them by the hotkey files' names above.'''
+tags = ["code"]
+text = '''`FormationIconTargeted.tga` (the `TARGETED` child) draws only while the button is flashing for a trigger's `flash_ui_button` effect, on and off as a command button flashes ([commands](commands.toml)). The game never flashes them otherwise. The effect names a formation button by its command, `FormationChange <n> %i` ([commands](commands.toml#flash-targets)).'''
 
 [[open]]
 q = '''The formation buttons' tooltip for Aggressive and Column: their `ATTACK_EFFICIENCY_DESIRED` modifier has no `modifier_desc_multiply_attack_efficiency_desired` string, so is its line blank, the bare key, or left out? None of the formation buttons' behaviour has been watched in the game.'''
