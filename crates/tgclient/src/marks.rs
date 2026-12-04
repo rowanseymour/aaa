@@ -33,6 +33,101 @@ pub(crate) struct SelectionBox;
 #[derive(Component)]
 pub(crate) struct DrapedMark(pub(crate) usize, pub(crate) Vec2);
 
+/// The things flashing as targets, each with when it began on the real
+/// clock, and how many of the sim's scripted shows have been looked at.
+#[derive(Resource)]
+pub(crate) struct Flashes {
+    look: tgdata::TargetFlash,
+    things: Vec<(Flashed, f32)>,
+    seen: usize,
+}
+
+/// What flashes: an organization's banner, or a unit's or building's mark.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Flashed {
+    Organization(usize),
+    Unit(usize),
+    Building(usize),
+}
+
+impl Flashes {
+    fn new(look: tgdata::TargetFlash) -> Self {
+        Flashes {
+            look,
+            things: Vec::new(),
+            seen: 0,
+        }
+    }
+
+    /// Starts `thing` flashing at `now`, again if it already was.
+    fn start(&mut self, thing: Flashed, now: f32) {
+        self.things.retain(|(t, _)| *t != thing);
+        self.things.push((thing, now));
+    }
+
+    /// Ends the flashes run out at `now`, but for those still focused,
+    /// which blink on the same beat until they aren't.
+    fn end(&mut self, now: f32, focused: impl Fn(Flashed) -> bool) {
+        let length = self.look.toggle * self.look.toggles as f32;
+        self.things
+            .retain(|&(t, began)| now - began < length || focused(t));
+    }
+
+    /// Whether `thing`'s mark shows at `now`: on the flash's beat while
+    /// it flashes, otherwise while it's `focused`.
+    pub(crate) fn marked(&self, thing: Flashed, focused: bool, now: f32) -> bool {
+        match self.things.iter().find(|(t, _)| *t == thing) {
+            Some(&(_, began)) => (((now - began) / self.look.toggle) as u64).is_multiple_of(2),
+            None => focused,
+        }
+    }
+
+    fn flashing(&self) -> impl Iterator<Item = Flashed> + '_ {
+        self.things.iter().map(|&(t, _)| t)
+    }
+}
+
+/// Starts what triggers flash, and ends flashes that have run out.
+pub(crate) fn flash(
+    sim: Res<Sim>,
+    focus: Res<Focus>,
+    time: Res<Time<Real>>,
+    mut flashes: ResMut<Flashes>,
+) {
+    let now = time.elapsed_secs();
+    let shown = &sim.0.triggers.shown;
+    for s in shown.get(flashes.seen..).unwrap_or_default() {
+        if let tgsim::Scripted::Flash {
+            organization,
+            things,
+        } = &s.scripted
+        {
+            let things = things.iter().map(|t| match *t {
+                tgsim::Target::Unit(u) => Flashed::Unit(u),
+                tgsim::Target::Building(b) => Flashed::Building(b),
+            });
+            for thing in organization
+                .map(Flashed::Organization)
+                .into_iter()
+                .chain(things)
+            {
+                flashes.start(thing, now);
+            }
+        }
+    }
+    flashes.seen = shown.len();
+    flashes.end(now, |thing| focuses(&sim.0, *focus, thing));
+}
+
+/// Whether `focus` is on `thing`, a unit counting as its organization.
+fn focuses(sim: &World, focus: Focus, thing: Flashed) -> bool {
+    match thing {
+        Flashed::Organization(r) => focus == Focus::Organization(r),
+        Flashed::Unit(u) => focus == Focus::Organization(sim.units[u].organization),
+        Flashed::Building(b) => focus == Focus::Building(b),
+    }
+}
+
 /// One of the health bars drawn over the screen.
 #[derive(Component)]
 pub(crate) struct HealthBar;
@@ -57,6 +152,7 @@ pub(crate) fn setup_overlays(
         squares: tinted(&images.square),
     });
     commands.insert_resource(images);
+    commands.insert_resource(Flashes::new(loaded.game.target_flash()));
     commands.spawn((
         SelectionBox,
         Node {
@@ -109,7 +205,8 @@ pub(crate) fn show_focus(
     loaded: Res<Loaded>,
     local: Res<Local>,
     marks: Res<Marks>,
-    fixed: Res<Time<Fixed>>,
+    (fixed, real): (Res<Time<Fixed>>, Res<Time<Real>>),
+    (flashes, fog): (Res<Flashes>, Res<crate::fog::Fog>),
     units: Query<(&UnitView, Option<&Footprint>)>,
     buildings: Query<(&BuildingView, &MapObject, Option<&Footprint>)>,
     mut shown: Query<ShownMark, (With<Mark>, Without<DrapedMark>)>,
@@ -122,8 +219,9 @@ pub(crate) fn show_focus(
     const SMALLEST: Vec2 = Vec2::splat(0.4);
     let ground = &loaded.map.ground;
     let t = fixed.overstep_fraction();
+    let now = real.elapsed_secs();
     let mut wanted = Vec::new();
-    let mut square = None;
+    let mut squares = Vec::new();
     // A scripted scene shows no marks.
     let focus = match sim.0.triggers.cutscene {
         true => Focus::Nothing,
@@ -145,46 +243,78 @@ pub(crate) fn show_focus(
             wanted.push((transform, material.clone()));
         }
     }
+    // What's focused, and what flashes where the player can see it, each
+    // marked on the flash's beat while it flashes.
+    let cutscene = sim.0.triggers.cutscene;
+    let flashed = flashes.flashing().filter(|_| !cutscene);
+    let mut ringed: Vec<usize> = Vec::new();
+    let mut boxed: Vec<usize> = Vec::new();
     match focus {
+        Focus::Organization(r) => ringed.extend(&sim.0.organizations[r].units),
+        Focus::Building(b) => boxed.push(b),
         Focus::Nothing | Focus::Flare(_) => {}
-        Focus::Organization(r) => {
-            let material = &marks.rings[tint(&sim.0, local.0, sim.0.organizations[r].owner)];
-            for (view, footprint) in &units {
-                let unit = &sim.0.units[view.unit];
-                if unit.organization != r || !unit.alive() {
-                    continue;
-                }
-                let at = unit.drawn_at(t);
-                // An oval through the footprint's corners.
-                let size =
-                    footprint.map_or(SMALLEST, |f| f.0) * std::f32::consts::SQRT_2 / RING_FILL;
-                let transform = overlay::mark_transform(ground, at, unit.facing, size);
-                wanted.push((transform, material.clone()));
+    }
+    for thing in flashed {
+        match thing {
+            Flashed::Unit(u) if fog.shows_unit(u) && !ringed.contains(&u) => ringed.push(u),
+            Flashed::Building(b)
+                if fog.building(b) != crate::fog::Look::Hidden && !boxed.contains(&b) =>
+            {
+                boxed.push(b)
             }
-        }
-        Focus::Building(b) => {
-            let building = &sim.0.buildings[b];
-            let material = &marks.squares[tint(&sim.0, local.0, building.owner)];
-            if let Some((_, object, footprint)) = buildings.iter().find(|(v, ..)| v.building == b) {
-                let [fx, fy, _] = object.0.head.facing;
-                let size = claimed_size(building, footprint) / (1.0 - 2.0 * SQUARE_INSET);
-                square = Some((b, size, [fx, fy], material.clone()));
-            }
+            _ => {}
         }
     }
-    let mut kept = false;
+    for (view, footprint) in &units {
+        let u = view.unit;
+        let unit = &sim.0.units[u];
+        if !ringed.contains(&u) || !unit.alive() {
+            continue;
+        }
+        let focused = focus == Focus::Organization(unit.organization);
+        if !flashes.marked(Flashed::Unit(u), focused, now) {
+            continue;
+        }
+        let owner = sim.0.organizations[unit.organization].owner;
+        let material = &marks.rings[tint(&sim.0, local.0, owner)];
+        let at = unit.drawn_at(t);
+        // An oval through the footprint's corners.
+        let size = footprint.map_or(SMALLEST, |f| f.0) * std::f32::consts::SQRT_2 / RING_FILL;
+        let transform = overlay::mark_transform(ground, at, unit.facing, size);
+        wanted.push((transform, material.clone()));
+    }
+    for b in boxed {
+        let focused = focus == Focus::Building(b);
+        if !flashes.marked(Flashed::Building(b), focused, now) {
+            continue;
+        }
+        let building = &sim.0.buildings[b];
+        let material = &marks.squares[tint(&sim.0, local.0, building.owner)];
+        if let Some((_, object, footprint)) = buildings.iter().find(|(v, ..)| v.building == b) {
+            let [fx, fy, _] = object.0.head.facing;
+            let size = claimed_size(building, footprint) / (1.0 - 2.0 * SQUARE_INSET);
+            squares.push((b, size, [fx, fy], material.clone()));
+        }
+    }
+    // Each square keeps its mesh while its building and size stay.
+    let mut kept = vec![false; squares.len()];
     for (entity, mark, mut material) in &mut draped {
-        match &square {
-            Some((b, size, _, m)) if !kept && mark.0 == *b && mark.1 == *size => {
+        let same = |(i, (b, size, ..)): &(usize, &(usize, Vec2, [f32; 2], _))| {
+            !kept[*i] && mark.0 == *b && mark.1 == *size
+        };
+        match squares.iter().enumerate().find(same).map(|(i, _)| i) {
+            Some(i) => {
+                let m = &squares[i].3;
                 if material.0 != *m {
                     material.0 = m.clone();
                 }
-                kept = true;
+                kept[i] = true;
             }
-            _ => commands.entity(entity).despawn(),
+            None => commands.entity(entity).despawn(),
         }
     }
-    if !kept && let Some((b, size, facing, material)) = square {
+    let missing = squares.into_iter().zip(kept).filter(|(_, kept)| !kept);
+    for ((b, size, facing, material), _) in missing {
         let mesh = overlay::draped_square(ground, sim.0.buildings[b].position, facing, size);
         commands.spawn((
             Mark,
@@ -354,5 +484,53 @@ pub(crate) fn show_health(
             Pickable::IGNORE,
             DespawnOnExit(Screen::Match),
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn flashes() -> Flashes {
+        Flashes::new(tgdata::TargetFlash {
+            toggle: 0.25,
+            toggles: 8,
+        })
+    }
+
+    #[test]
+    fn a_flash_blinks_four_times_over_two_seconds_then_ends() {
+        let mut f = flashes();
+        let unit = Flashed::Unit(3);
+        f.start(unit, 10.0);
+        let beat: Vec<bool> = (0..8)
+            .map(|i| f.marked(unit, false, 10.1 + 0.25 * i as f32))
+            .collect();
+        assert_eq!(beat, [true, false, true, false, true, false, true, false]);
+        f.end(11.9, |_| false);
+        assert!(f.marked(unit, false, 11.6));
+        f.end(12.0, |_| false);
+        assert!(!f.marked(unit, false, 12.1));
+        // A focused thing that isn't flashing keeps its mark.
+        assert!(f.marked(unit, true, 12.1));
+    }
+
+    #[test]
+    fn a_new_flash_starts_again_and_a_focused_one_blinks_on_until_it_goes() {
+        let mut f = flashes();
+        let building = Flashed::Building(1);
+        f.start(building, 0.0);
+        f.start(building, 1.9);
+        f.end(3.0, |_| false);
+        assert!(f.marked(building, false, 3.0), "on its new beat");
+        assert!(
+            !f.marked(building, true, 3.2),
+            "off on the beat though focused"
+        );
+        f.end(9.0, |t| t == building);
+        // 7.1 s in, the 29th half-period: on.
+        assert!(f.marked(building, true, 9.0));
+        f.end(9.5, |_| false);
+        assert!(!f.marked(building, false, 9.5));
     }
 }

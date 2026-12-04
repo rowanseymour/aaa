@@ -442,6 +442,7 @@ pub fn show_banners(
     drawn: Res<Drawn>,
     local: Res<Local>,
     focus: Res<Focus>,
+    flashes: Res<crate::marks::Flashes>,
     fixed: Res<Time<Fixed>>,
     time: Res<Time<Real>>,
     ui: Res<UiScale>,
@@ -514,6 +515,8 @@ pub fn show_banners(
         // Its owner's colour, whoever that is now.
         let shown = [banner.plate, banner.shortage, banner.focus];
         let focused = *focus == Focus::Organization(banner.organization);
+        let flashed = crate::marks::Flashed::Organization(banner.organization);
+        let focused = flashes.marked(flashed, focused, time.elapsed_secs());
         let owner = organization.owner;
         show_layers(
             &mut layers,
