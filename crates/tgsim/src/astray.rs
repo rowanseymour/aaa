@@ -48,17 +48,19 @@ impl World {
         if !unit.alive() || unit.in_air() || unit.speed_max <= 0.0 {
             return false;
         }
-        let there = within(unit.position, to, ARRIVAL_REACH);
+        // Sent where it nearly is already, it has to get right there.
+        let exact = within(unit.position, to, ARRIVAL_REACH);
+        let there = within(unit.position, to, crate::EXACT_REACH);
         let route = match there {
             true => None,
-            false => match self.plan(u, to, false, true) {
+            false => match self.plan(u, to, exact, true) {
                 Some(route) => Some(route),
                 None => return false,
             },
         };
         let unit = &mut self.units[u];
         match route {
-            Some(route) => unit.take_route(route, to, false),
+            Some(route) => unit.take_route(route, to, exact),
             None => unit.halt(),
         }
         // A move is a new order, ending any other it had of its own.
@@ -190,12 +192,13 @@ impl World {
         }
     }
 
-    /// Sends the unit at `u` towards its regiment's own position.
+    /// Sends the unit at `u` towards its regiment's own position, which it
+    /// has to get right to.
     fn head_back(&mut self, u: usize) {
         let r = self.units[u].organization;
         let to = self.organizations[r].banner.at;
-        match self.plan(u, to, false, true) {
-            Some(route) => self.units[u].take_route(route, to, false),
+        match self.plan(u, to, true, true) {
+            Some(route) => self.units[u].take_route(route, to, true),
             None => self.units[u].errand = None,
         }
     }

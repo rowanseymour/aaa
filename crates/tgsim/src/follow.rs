@@ -68,7 +68,7 @@ impl World {
                 continue;
             }
             let (to, facing) = self.near(r, piece);
-            if drifted(self.organizations[r].position, to, here) {
+            if drifted(self.sent_to(r), to, here) {
                 self.send(r, to, facing);
             }
         }

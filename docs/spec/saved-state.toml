@@ -459,7 +459,7 @@ text = '''`move_unknown1` (an f4): the speed the group moves at, at most its ful
 [[topic.rule]]
 id = "group-path-plans"
 tags = ["code"]
-text = '''`move_unknown2`: how many times it has planned its path for this move. After the third plan, once `CAIMoveMinSecondsBeforeFail` (stock 5) seconds have passed since the move began, it gives up.'''
+text = '''`move_unknown2`: how many times it has planned its path for this move. After the third plan, once `CAIMoveMinSecondsBeforeFail` (stock 5) seconds have passed since it took up the move, it gives up ([movement](movement.toml#regiment-arrival)).'''
 
 [[topic.rule]]
 id = "group-bombard-target"

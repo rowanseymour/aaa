@@ -132,30 +132,46 @@ impl World {
     pub(crate) fn order_queued(&mut self, player: u32, command: Command) -> Result<(), Refused> {
         match command {
             Command::Queued { .. } => Err(Refused::Unable),
-            Command::Group { orders, .. } => match self.group_ordered(player, &orders) {
-                Some(id) => {
-                    let orders = self.given_to_group(player, orders);
-                    let g = self.groups.iter().position(|g| g.id == id).expect("found");
-                    match self.group_free(g) && self.groups[g].queue.is_empty() {
-                        true => self.take_up_queued(id, orders),
-                        false => {
-                            self.groups[g].queue.push(orders);
-                            Ok(())
+            Command::Group { orders, selection } => {
+                match self.selections_group(player, selection) {
+                    Some(id) => {
+                        let orders = self.group_orders(id, &orders);
+                        let orders = self.given_to_group(player, orders);
+                        // None of the group taking it, it's refused.
+                        if orders.is_empty() {
+                            return Err(Refused::Unable);
+                        }
+                        let g = self.groups.iter().position(|g| g.id == id).expect("found");
+                        match self.group_free(g) && self.groups[g].queue.is_empty() {
+                            true => self.take_up_queued(id, orders),
+                            false => {
+                                self.groups[g].queue.push(orders);
+                                Ok(())
+                            }
+                        }
+                    }
+                    // With that group gone, two or more make a fresh one,
+                    // ordered now; fewer each queue their own.
+                    None if self.group_sized(player, &orders) => {
+                        self.order_group(player, orders, selection)
+                    }
+                    None => {
+                        let done: Vec<_> = (orders.into_iter())
+                            .map(|o| {
+                                self.give_order(
+                                    player,
+                                    Command::Queued { command: o.into() },
+                                    false,
+                                )
+                            })
+                            .collect();
+                        match done.iter().any(Result::is_ok) {
+                            true => Ok(()),
+                            false => done.into_iter().next().unwrap_or(Err(Refused::Unable)),
                         }
                     }
                 }
-                None => {
-                    let done: Vec<_> = (orders.into_iter())
-                        .map(|o| {
-                            self.give_order(player, Command::Queued { command: o.into() }, false)
-                        })
-                        .collect();
-                    match done.iter().any(Result::is_ok) {
-                        true => Ok(()),
-                        false => done.into_iter().next().unwrap_or(Err(Refused::Unable)),
-                    }
-                }
-            },
+            }
             command => match queued_for(&command) {
                 Some(r) if !self.takes_queued(r) || !self.organizations[r].queue.is_empty() => {
                     self.organizations[r].queue.push(command);
@@ -172,22 +188,6 @@ impl World {
         (orders.into_iter())
             .filter_map(|o| self.stand_in(player, o))
             .collect()
-    }
-
-    /// The group `orders` are to, if they're to every regiment of one of
-    /// `player`'s groups and only those.
-    fn group_ordered(&self, player: u32, orders: &[Command]) -> Option<u32> {
-        let mut ordered: Vec<usize> = orders.iter().filter_map(queued_for).collect();
-        ordered.sort_unstable();
-        ordered.dedup();
-        let id = self.organizations.get(*ordered.first()?)?.group?;
-        let g = self
-            .groups
-            .iter()
-            .find(|g| g.id == id && g.owner == player)?;
-        let mut members = g.organizations.clone();
-        members.sort_unstable();
-        (members == ordered && orders.len() == ordered.len()).then_some(id)
     }
 
     /// Whether the regiment at `r` has run out of orders and would take
@@ -451,6 +451,55 @@ mod tests {
         assert!(r.queue.is_empty());
         assert_eq!(r.task.follow, Some(Piece::Organization(1)));
         assert_eq!(r.order, crate::Order::Move);
+    }
+
+    #[test]
+    fn a_shift_order_goes_to_the_group_last_made_for_the_selection_whatever_is_selected() {
+        let mut w = battle(
+            &[1, 1, 1],
+            vec![soldier(vec![]), soldier(vec![]), soldier(vec![])],
+            at_war(),
+        );
+        let move_to = |r: usize, at: [f32; 2]| Command::Move {
+            organization: r,
+            to: at,
+            facing: None,
+        };
+        w.apply(
+            1,
+            group(vec![move_to(0, [10.0, 40.0]), move_to(1, [12.0, 40.0])]),
+        )
+        .unwrap();
+        let id = w.organizations[0].group.unwrap();
+        // The second of the group and one outside it, Shift-ordered.
+        w.apply(
+            1,
+            queued(group(vec![
+                move_to(1, [30.0, 5.0]),
+                move_to(2, [32.0, 5.0]),
+            ])),
+        )
+        .unwrap();
+        let g = w.groups.iter().find(|g| g.id == id).unwrap();
+        let [orders] = &g.queue[..] else {
+            panic!("{:?}", g.queue);
+        };
+        let to: Vec<usize> = orders.iter().filter_map(Command::organization).collect();
+        assert_eq!(to, [0, 1]);
+        // The one outside it gets nothing.
+        assert!(w.organizations[2].queue.is_empty() && !w.underway(2));
+        assert_eq!(w.organizations[2].group, None);
+        // With no group made for a saved selection, it makes one, ordered
+        // now.
+        let saved = Command::Group {
+            orders: vec![move_to(0, [30.0, 5.0]), move_to(2, [32.0, 5.0])],
+            selection: Some(3),
+        };
+        w.apply(1, queued(saved)).unwrap();
+        let fresh = w.organizations[2].group;
+        assert!(fresh.is_some() && fresh != Some(id));
+        assert_eq!(w.organizations[0].group, fresh);
+        assert!(w.underway(2));
     }
 
     #[test]
