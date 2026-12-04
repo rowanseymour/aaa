@@ -1975,6 +1975,18 @@ pub struct AVars {
     pub application_ids: Option<String>,
     /// The language the install is in, as its data names it.
     pub language_ids: Option<String>,
+    /// The random map a lobby the player hosts falls back to, for
+    /// single-player and multiplayer: its setup, size and team setup.
+    pub staging_single_player_default_rmc_ids: Option<Id>,
+    pub staging_single_player_default_rmc_width: Option<f32>,
+    pub staging_single_player_default_rmc_height: Option<f32>,
+    pub staging_single_player_default_rmc_team_config: Option<String>,
+    pub staging_multi_player_default_rmc_ids: Option<Id>,
+    pub staging_multi_player_default_rmc_width: Option<f32>,
+    pub staging_multi_player_default_rmc_height: Option<f32>,
+    pub staging_multi_player_default_rmc_team_config: Option<String>,
+    /// The most team setups the lobby works out for a map.
+    pub multiplayer_team_configuration_visible_history: Option<usize>,
 }
 
 /// A screen of the interface.

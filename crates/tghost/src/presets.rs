@@ -156,6 +156,257 @@ impl Preset {
     }
 }
 
+/// A team setup as games advertise it: a count for each of a map's teams
+/// in order, then a 1 for each side to play on no team, e.g. `4v4` or
+/// `0v0v0v0v1v1`.
+type Written = Vec<usize>;
+
+/// What of a map's sides a team setup is fitted to: how many of its sides
+/// are on each of its teams, and how many are on none.
+struct Held {
+    teams: Vec<usize>,
+    free: usize,
+}
+
+impl Held {
+    fn of(players: &[Player], teams: usize) -> Held {
+        let on = |t| tgmap::sides(players).filter(|p| p.team == Some(t)).count();
+        Held {
+            teams: (0..teams).map(on).collect(),
+            free: tgmap::sides(players).filter(|p| p.team.is_none()).count(),
+        }
+    }
+
+    /// Whether `written` fits: no team given fewer sides than it holds,
+    /// nor more than the free sides make up, and only 0 or 1 where a side
+    /// plays on no team.
+    fn fit(&self, written: &[usize]) -> bool {
+        let mut wanted = 0;
+        for (i, &n) in written.iter().enumerate() {
+            match self.teams.get(i) {
+                Some(&held) if n < held => return false,
+                Some(&held) => wanted += n - held,
+                None if n > 1 => return false,
+                None => wanted += n,
+            }
+        }
+        // A team left off counts as 0.
+        let short = self.teams.iter().skip(written.len()).any(|&held| held > 0);
+        !short && wanted <= self.free
+    }
+
+    /// `written` with a count for each team and only the 1s after them.
+    fn split(&self, written: &[usize]) -> (Vec<usize>, usize) {
+        let t = self.teams.len();
+        let mut teams: Vec<usize> = written.iter().take(t).copied().collect();
+        teams.resize(t, 0);
+        (teams, written.iter().skip(t).sum())
+    }
+}
+
+fn read(written: &str) -> Option<Written> {
+    written.split('v').map(|n| n.trim().parse().ok()).collect()
+}
+
+/// As shown: without its 0s, and with no teams as so many for themselves.
+fn shown(held: &Held, written: &[usize]) -> String {
+    let (teams, alone) = held.split(written);
+    if teams.iter().all(|&n| n == 0) {
+        return Preset::FreeForAll(alone).label();
+    }
+    let counts = written.iter().filter(|&&n| n > 0);
+    counts.map(usize::to_string).collect::<Vec<_>>().join("v")
+}
+
+/// Whether every team in it, a side alone counting as a team of one, has
+/// as many sides.
+fn even(written: &[usize]) -> bool {
+    let mut counts = written.iter().filter(|&&n| n > 0);
+    let first = counts.next();
+    counts.all(|n| Some(n) == first)
+}
+
+/// How far its teams' counts, a side alone counting as a team of one,
+/// are from their average rounded up, all told.
+fn unevenness(written: &[usize]) -> usize {
+    let counts: Vec<usize> = written.iter().copied().filter(|&n| n > 0).collect();
+    if counts.is_empty() {
+        return 0;
+    }
+    let average = counts.iter().sum::<usize>().div_ceil(counts.len());
+    counts.iter().map(|&n| n.abs_diff(average)).sum()
+}
+
+/// The team setups worked out for a map, before ordering: with every side
+/// free, each way of filling its teams in order, two or more apiece and
+/// none bigger than the one before, then free-for-alls; with some held to
+/// teams, as many on every team, made up from the free sides.
+fn worked_out(held: &Held) -> Vec<Written> {
+    let t = held.teams.len();
+    let mut setups = Vec::new();
+    if held.teams.iter().all(|&n| n == 0) {
+        let all = held.free;
+        let mut fillings = Vec::new();
+        fill(t, all, all, &mut Vec::new(), &mut fillings);
+        for teams in fillings {
+            let over = all - teams.iter().sum::<usize>();
+            let alone = match over {
+                0 | 1 => 0..=0,
+                n => 2..=n,
+            };
+            for n in alone {
+                let mut written = teams.clone();
+                written.resize(t.max(teams.len()), 0);
+                written.extend(std::iter::repeat_n(1, n));
+                setups.push(written);
+            }
+        }
+        for n in 2..=all {
+            let mut written = vec![0; t];
+            written.extend(std::iter::repeat_n(1, n));
+            setups.push(written);
+        }
+        return setups;
+    }
+    let most = held.teams.iter().copied().max().unwrap_or(0);
+    for n in most.max(1).. {
+        let wanted: usize = held.teams.iter().map(|&h| n - h).sum();
+        if wanted > held.free {
+            break;
+        }
+        let mut written = vec![n; t];
+        written.extend(std::iter::repeat_n(1, held.free - wanted));
+        setups.push(written);
+    }
+    setups
+}
+
+/// Every way of filling up to `teams` more teams from `left` sides, two or
+/// more apiece and none bigger than `biggest`, after those in `so_far`.
+fn fill(
+    teams: usize,
+    left: usize,
+    biggest: usize,
+    so_far: &mut Vec<usize>,
+    all: &mut Vec<Written>,
+) {
+    if !so_far.is_empty() {
+        all.push(so_far.clone());
+    }
+    if teams == 0 {
+        return;
+    }
+    for n in (2..=biggest.min(left)).rev() {
+        so_far.push(n);
+        fill(teams - 1, left - n, n, so_far, all);
+        so_far.pop();
+    }
+}
+
+/// The team setups in the order the lobby lists them: the least uneven
+/// first, then the shorter, those without teams first among the same,
+/// then alphabetically, but one of a single character last.
+fn ordered(held: &Held, setups: Vec<Written>, most: usize) -> Vec<Written> {
+    let any_even = setups.iter().any(|w| even(w));
+    let mut setups: Vec<(String, Written)> = (setups.into_iter())
+        .filter(|w| !any_even || even(w))
+        .map(|w| (shown(held, &w), w))
+        .collect();
+    setups.sort_by(|(a, wa), (b, wb)| {
+        let key = |label: &String, w: &Written| {
+            (
+                label.chars().count() == 1,
+                unevenness(w),
+                label.len(),
+                label.contains('v'),
+            )
+        };
+        key(a, wa).cmp(&key(b, wb)).then_with(|| a.cmp(b))
+    });
+    setups.truncate(most);
+    setups.into_iter().map(|(_, w)| w).collect()
+}
+
+impl Preset {
+    /// The preset playing a map's `players`, with `teams` teams, as
+    /// `written` has them, if it fits the map and is one the lobby plays.
+    pub fn from_written(written: &str, players: &[Player], teams: usize) -> Option<Preset> {
+        let held = Held::of(players, teams);
+        let written = read(written)?;
+        if !held.fit(&written) {
+            return None;
+        }
+        Preset::from_fitting(&held, &written, players)
+    }
+
+    fn from_fitting(held: &Held, written: &[usize], players: &[Player]) -> Option<Preset> {
+        let (counts, alone) = held.split(written);
+        let preset = if counts == held.teams && alone == held.free {
+            return Some(Preset::made_for(players));
+        } else if counts.iter().all(|&n| n == 0) {
+            Preset::FreeForAll(alone)
+        } else {
+            let teams = counts.iter().take_while(|&&n| n > 0).count();
+            let size = counts[0];
+            let same = counts[..teams].iter().all(|&n| n == size);
+            let rest = counts[teams..].iter().all(|&n| n == 0);
+            if alone > 0 || !same || !rest {
+                return None;
+            }
+            Preset::Teams { teams, size }
+        };
+        let offered = Preset::offered(players).contains(&preset);
+        (offered && preset.arrange(players).is_some()).then_some(preset)
+    }
+
+    /// As games advertise it, for a map's `players` with `teams` teams.
+    pub fn written(self, players: &[Player], teams: usize) -> String {
+        let held = Held::of(players, teams);
+        let written: Written = match self {
+            Preset::Custom => {
+                let alone = std::iter::repeat_n(1, held.free);
+                held.teams.iter().copied().chain(alone).collect()
+            }
+            Preset::Teams { teams, size } => vec![size; teams],
+            Preset::FreeForAll(n) => {
+                let alone = std::iter::repeat_n(1, n);
+                std::iter::repeat_n(0, held.teams.len())
+                    .chain(alone)
+                    .collect()
+            }
+        };
+        let counts: Vec<String> = written.iter().map(usize::to_string).collect();
+        counts.join("v")
+    }
+
+    /// The preset a lobby falls back to for a map's `players`, with
+    /// `teams` teams, as nothing remembered fits: among the setups worked
+    /// out for it, at most `most` of them, in order, the first, or a later
+    /// one taking more sides before any that takes fewer.
+    pub fn fallback(players: &[Player], teams: usize, most: usize) -> Preset {
+        let held = Held::of(players, teams);
+        let setups = ordered(&held, worked_out(&held), most);
+        let mut playable = (setups.iter()).filter_map(|w| {
+            Some((
+                Preset::from_fitting(&held, w, players)?,
+                w.iter().sum::<usize>(),
+            ))
+        });
+        let Some(mut picked) = playable.next() else {
+            return Preset::made_for(players);
+        };
+        for (preset, sides) in playable {
+            if sides < picked.1 {
+                break;
+            }
+            if sides > picked.1 {
+                picked = (preset, sides);
+            }
+        }
+        picked.0
+    }
+}
+
 /// The sides on each of the map's teams that has any, by player id.
 fn groups(players: &[Player]) -> Vec<Vec<u32>> {
     let teams = players
@@ -308,6 +559,74 @@ mod tests {
         ];
         let pairs = Preset::Teams { teams: 2, size: 2 };
         assert_eq!(pairs.arrange(&three), Some(vec![vec![1, 2], vec![3, 4]]));
+    }
+
+    /// As AA's random maps have them: eight sides free to go on any of
+    /// four teams.
+    fn random() -> Vec<Player> {
+        (1..=8).map(|id| side(id, None)).collect()
+    }
+
+    #[test]
+    fn reads_team_setups_as_games_advertise_them() {
+        let random = random();
+        let read = |w| Preset::from_written(w, &random, 4);
+        assert_eq!(read("4v4"), Some(Preset::Teams { teams: 2, size: 4 }));
+        assert_eq!(read("2v2v2v2"), Some(Preset::Teams { teams: 4, size: 2 }));
+        assert_eq!(read("0v0v0v0v1v1"), Some(Preset::FreeForAll(2)));
+        // More sides than the map has, or more than one alone in a place.
+        assert_eq!(read("5v5"), None);
+        assert_eq!(read("0v0v0v0v2"), None);
+        assert_eq!(read("four"), None);
+        // Fits, but isn't one the lobby plays.
+        assert_eq!(read("3v3v1v1"), None);
+        // Berlin's teams hold two sides each, so no fewer.
+        let read = |w| Preset::from_written(w, &berlin(), 2);
+        assert_eq!(read("2v2"), Some(Preset::Teams { teams: 2, size: 2 }));
+        assert_eq!(read("1v1"), None);
+        assert_eq!(read("2"), None);
+    }
+
+    #[test]
+    fn writes_team_setups_as_they_read() {
+        let random = random();
+        for preset in [Preset::Teams { teams: 2, size: 4 }, Preset::FreeForAll(2)] {
+            let written = preset.written(&random, 4);
+            assert_eq!(Preset::from_written(&written, &random, 4), Some(preset));
+        }
+        assert_eq!(Preset::FreeForAll(2).written(&random, 4), "0v0v0v0v1v1");
+        assert_eq!(Preset::Custom.written(&berlin(), 2), "2v2");
+    }
+
+    #[test]
+    fn works_out_a_maps_team_setups_evenest_first() {
+        let held = Held::of(&random(), 4);
+        let labels: Vec<String> = (ordered(&held, worked_out(&held), 20).iter())
+            .map(|w| shown(&held, w))
+            .collect();
+        let free = (2..=8).map(|n| format!("{n} Free For All"));
+        let expected: Vec<String> = ["4v4", "2v2v2v2"]
+            .map(String::from)
+            .into_iter()
+            .chain(free)
+            .chain(["7", "8"].map(String::from))
+            .collect();
+        assert_eq!(labels, expected);
+        // Held to teams, every team gets as many.
+        let held = Held::of(&berlin(), 2);
+        assert_eq!(worked_out(&held), [vec![2, 2]]);
+    }
+
+    #[test]
+    fn falls_back_to_the_first_setup_taking_the_most_sides() {
+        assert_eq!(
+            Preset::fallback(&random(), 4, 20),
+            Preset::Teams { teams: 2, size: 4 }
+        );
+        assert_eq!(
+            Preset::fallback(&berlin(), 2, 20),
+            Preset::Teams { teams: 2, size: 2 }
+        );
     }
 
     #[test]

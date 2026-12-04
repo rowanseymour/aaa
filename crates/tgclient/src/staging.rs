@@ -599,7 +599,12 @@ fn enter_match(commands: &mut Commands, lobby: &Lobby, welcome: tghost::protocol
 
 /// Launches the game hosted here once its countdown has run out: what's
 /// played is as the lobby has it, its chances drawn afresh.
-fn launch_hosted(mut commands: Commands, hosting: Option<ResMut<Hosting>>, lobby: Res<Lobby>) {
+fn launch_hosted(
+    mut commands: Commands,
+    hosting: Option<ResMut<Hosting>>,
+    lobby: Res<Lobby>,
+    mut launches: ResMut<crate::last_launch::Launches>,
+) {
     let Some(mut hosting) = hosting.filter(|h| h.launch && h.lobby.is_some()) else {
         return;
     };
@@ -611,6 +616,7 @@ fn launch_hosted(mut commands: Commands, hosting: Option<ResMut<Hosting>>, lobby
         }
         return;
     };
+    launches.launched(&lobby, true);
     let lobby_host = hosting.lobby.take().expect("a lobby to launch");
     let host = lobby_host.launch(setup, lobby.sides());
     commands.insert_resource(Launched(Box::new(host)));

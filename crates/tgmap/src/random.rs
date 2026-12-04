@@ -135,8 +135,7 @@ impl RandomMap {
         for g in &setup.groups {
             if !groups.contains_key(&g.setting) {
                 let slid = sliders.groups.get(&g.setting).copied();
-                // So a slider showing a whole number gives that count.
-                let v = value(g.range, slid, g.shown && !g.locked) + 0.0001;
+                let v = value(g.range, slid, g.shown && !g.locked) + GROUP_NUDGE;
                 groups.insert(g.setting.clone(), v);
             }
         }
@@ -147,7 +146,22 @@ impl RandomMap {
             groups,
         }
     }
+
+    /// The settled values as the dialog offers them again.
+    pub fn sliders(&self) -> Sliders {
+        Sliders {
+            size: self.size,
+            terrain: self.terrain.clone(),
+            groups: (self.groups.iter())
+                .map(|(g, &v)| (g.clone(), v - GROUP_NUDGE))
+                .collect(),
+        }
+    }
 }
+
+/// Added to a group's settled value so a slider showing a whole number
+/// gives that count.
+const GROUP_NUDGE: f32 = 0.0001;
 
 /// What the match has settled for a random map's sides, by player id, as
 /// [`Brief::random`] numbers them.
@@ -221,9 +235,12 @@ impl Map {
                 }
             })
             .collect();
+        // A setup's teams are filled in its order; a side alone, as in a
+        // free-for-all, is on none.
         let team_of = |p: u32, k: &RandomMapKingdom| match &chosen.teams {
-            Some(teams) => (teams.iter().position(|t| t.contains(&p)))
-                .map(|t| Id::from(format!("chosen{t}").as_str())),
+            Some(teams) => (teams.iter().position(|t| t.contains(&p) && t.len() > 1))
+                .and_then(|t| setup.teams.get(t))
+                .map(|(id, _)| id.clone()),
             None => k.team.clone(),
         };
         let taking_part: Vec<Side> = (setup.kingdoms.iter().enumerate())
@@ -796,6 +813,19 @@ mod tests {
         // A hidden group is drawn whatever its slider says.
         assert_eq!(random.groups[&Id::from("trees")], 7.0001);
         assert_eq!(random.groups[&Id::from("rocks")], 6.0001);
+    }
+
+    #[test]
+    fn settled_values_offered_again_settle_the_same() {
+        let setup = setup();
+        let mut sliders = Sliders::middle(&setup);
+        sliders.terrain[0] = 5.0;
+        sliders.groups.insert(Id::from("trees"), 7.0);
+        let random = RandomMap::settle(&setup, &sliders, || 0.25);
+        let offered = random.sliders();
+        assert!(offered.fit(&setup));
+        assert_eq!(offered.groups[&Id::from("trees")], 7.0);
+        assert_eq!(RandomMap::settle(&setup, &offered, || 0.25), random);
     }
 
     #[test]

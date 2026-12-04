@@ -12,6 +12,7 @@ use tgdata::{Faction, Handicap, Id, Nation, RuleValues, Sai};
 use tgmap::{Brief, Player, RandomMap};
 
 use crate::lan::Staged;
+use crate::last_launch::{Launches, Start, hand_out, in_side_order};
 use crate::loading::Pending;
 use crate::menu::{MenuPage, open};
 use crate::presets::Preset;
@@ -264,6 +265,51 @@ impl Lobby {
         };
         lobby.keep_person_playing();
         lobby
+    }
+
+    /// A hosted lobby as it starts, with the person on `asked`'s side.
+    fn started(data: &Data, start: Start, asked: Side) -> Lobby {
+        let mut lobby = Lobby::new(data, start.map, start.random, asked);
+        lobby.preset = start.preset;
+        lobby.rules = start.rules;
+        lobby.keep_person_playing();
+        lobby
+    }
+
+    /// The team setup as games advertise it, e.g. `4v4`; none without a
+    /// map.
+    pub(crate) fn written_teams(&self) -> Option<String> {
+        let brief = self.brief.as_ref().ok()?;
+        Some(self.preset.written(&brief.players, brief.teams.len()))
+    }
+
+    /// The sides playing that a computer player holds, in side order, by
+    /// the profile each plays by.
+    fn computer_players(&self) -> Vec<Option<Id>> {
+        let Ok(brief) = &self.brief else {
+            return Vec::new();
+        };
+        let playing: Vec<u32> = self.teams().into_iter().flat_map(|(_, t)| t).collect();
+        (in_side_order(&brief.players, &playing).into_iter())
+            .filter(|&p| self.computer(p))
+            .map(|p| self.slots.computers.get(&p).cloned())
+            .collect()
+    }
+
+    /// Hands every side playing that the person doesn't hold to a computer
+    /// player, as a single-player lobby does: those in `had` first.
+    fn hand_out(&mut self, had: Vec<Option<Id>>) {
+        let Ok(brief) = &self.brief else {
+            return;
+        };
+        let playing: Vec<u32> = self.teams().into_iter().flat_map(|(_, t)| t).collect();
+        let open: Vec<u32> = (in_side_order(&brief.players, &playing).into_iter())
+            .filter(|&p| Some(p) != self.person)
+            .collect();
+        self.slots.computers.clear();
+        for (side, profile) in hand_out(had, &open) {
+            self.slots.computer(side, profile);
+        }
     }
 
     /// The map's archive path, or a random map's name.
@@ -545,19 +591,20 @@ pub struct LobbyPlugin;
 
 impl Plugin for LobbyPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            OnEnter(Screen::Lobby),
-            (load_pictures, enter, spawn).chain(),
-        )
-        .add_systems(
-            Update,
-            (show_presets, show_slots, show_about, mark_chosen)
-                .chain()
-                // Each its own: a launch can take the lobby away between
-                // them, as what one does is carried out before the next.
-                .distributive_run_if(in_state(Screen::Lobby))
-                .distributive_run_if(resource_exists_and_changed::<Lobby>),
-        );
+        app.init_resource::<Launches>()
+            .add_systems(
+                OnEnter(Screen::Lobby),
+                (load_pictures, enter, spawn).chain(),
+            )
+            .add_systems(
+                Update,
+                (show_presets, show_slots, show_about, mark_chosen)
+                    .chain()
+                    // Each its own: a launch can take the lobby away between
+                    // them, as what one does is carried out before the next.
+                    .distributive_run_if(in_state(Screen::Lobby))
+                    .distributive_run_if(resource_exists_and_changed::<Lobby>),
+            );
     }
 }
 
@@ -592,14 +639,16 @@ fn load_pictures(
     commands.insert_resource(Flags { nations, random });
 }
 
-/// Picks the first of the scenarios, unless the lobby has been here before;
-/// or for a game between machines, what its host says.
+/// Starts on what was last launched, else the data's default random map,
+/// unless the lobby has been here before; or for a game between machines,
+/// what its host says.
 fn enter(
     mut commands: Commands,
     data: Res<Data>,
     asked: Res<Side>,
     lobby: Option<ResMut<Lobby>>,
     staged: Option<Res<Staged>>,
+    launches: Res<Launches>,
 ) {
     if let Some(staged) = staged {
         let staging = staged.entry.staging();
@@ -611,12 +660,20 @@ fn enter(
     }
     if let Some(mut lobby) = lobby {
         lobby.open = Open::Nothing;
+        let had = lobby.computer_players();
+        lobby.hand_out(had);
         return;
     }
-    let Some(map) = scenarios(&data).into_iter().next() else {
-        return;
+    let lobby = match launches.start(&data, false) {
+        Some(start) => Lobby::started(&data, start, *asked),
+        None => {
+            let Some(map) = scenarios(&data).into_iter().next() else {
+                return;
+            };
+            Lobby::new(&data, map, None, *asked)
+        }
     };
-    commands.insert_resource(Lobby::new(&data, map, None, *asked));
+    commands.insert_resource(lobby);
 }
 
 /// The first map a custom game offers, by archive path.
@@ -647,6 +704,14 @@ pub(crate) fn opening(data: &Data, map: &str, random: Option<&RandomMap>) -> (Pr
     };
     let preset = Preset::made_for(&brief.players);
     (preset, shared_sides(&brief, preset))
+}
+
+/// The sides a person may take in a lobby as it `start`s.
+pub(crate) fn taken_sides(data: &Data, start: &Start) -> Vec<u32> {
+    match brief(&data.0, &start.map, start.random.as_ref()) {
+        Ok(brief) => shared_sides(&brief, start.preset),
+        Err(_) => Vec::new(),
+    }
 }
 
 /// The sides of `brief`'s map a person may take with them in teams as
@@ -825,6 +890,7 @@ pub(crate) fn play(
     (map, random): (String, Option<RandomMap>),
     rules: RuleValues,
 ) {
+    let had = (lobby.as_ref()).map_or_else(Vec::new, |l| l.computer_players());
     if let Some(mut lobby) = lobby {
         let setup = |r: Option<&RandomMap>| r.map(|r| r.setup.clone());
         if lobby.map == map && lobby.random == random {
@@ -857,6 +923,7 @@ pub(crate) fn play(
     if !share(staged, choice) {
         let mut lobby = Lobby::new(data, map, random, asked);
         lobby.rules = rules;
+        lobby.hand_out(had);
         commands.insert_resource(lobby);
     }
 }
@@ -1044,6 +1111,7 @@ fn choose_preset(
     choices: Query<&PresetChoice>,
     mut lobby: ResMut<Lobby>,
     staged: Option<ResMut<Staged>>,
+    mut launches: ResMut<Launches>,
 ) {
     if let Ok(PresetChoice(preset)) = choices.get(activate.entity) {
         lobby.open = Open::Nothing;
@@ -1052,11 +1120,18 @@ fn choose_preset(
             preset: *preset,
             sides: sides.unwrap_or_default(),
         };
+        if staged.as_ref().is_none_or(|s| s.hosting()) {
+            let was = std::mem::replace(&mut lobby.preset, *preset);
+            launches.chose_teams(&lobby);
+            lobby.preset = was;
+        }
         if share(staged, choice) {
             return;
         }
+        let had = lobby.computer_players();
         lobby.preset = *preset;
         lobby.keep_person_playing();
+        lobby.hand_out(had);
     }
 }
 
@@ -1064,6 +1139,7 @@ fn launch(
     _: On<Activate>,
     lobby: Option<Res<Lobby>>,
     seed: Res<Seed>,
+    mut launches: ResMut<Launches>,
     mut commands: Commands,
     mut next: ResMut<NextState<Screen>>,
 ) {
@@ -1073,6 +1149,7 @@ fn launch(
     let Some((setup, title, description)) = lobby.setup(seed.get()) else {
         return;
     };
+    launches.launched(&lobby, false);
     commands.insert_resource(Pending {
         title,
         description,
@@ -2166,6 +2243,25 @@ mod tests {
         let konev = Some(Id::from("konev_sai"));
         assert_eq!(setup.computers, BTreeMap::from([(10, konev)]));
         assert_eq!(setup.open, [13].into());
+    }
+
+    #[test]
+    fn a_single_player_lobby_hands_every_open_side_to_a_computer_player() {
+        let mut lobby = Lobby {
+            slots: tghost::Slots {
+                computers: [(13, Id::from("konev_sai"))].into(),
+                open: [10].into(),
+                ..Default::default()
+            },
+            ..field_lobby()
+        };
+        let had = lobby.computer_players();
+        assert_eq!(had, [Some(Id::from("konev_sai"))]);
+        lobby.hand_out(had);
+        // The one there was takes the first side, a new one the next.
+        assert_eq!(lobby.slots.computers, [(10, Id::from("konev_sai"))].into());
+        assert!(lobby.computer(13) && lobby.slots.open.is_empty());
+        assert!(!lobby.computer(12));
     }
 
     #[test]
