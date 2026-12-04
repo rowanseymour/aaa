@@ -1758,6 +1758,11 @@ pub struct SVars {
     /// The longest a unit waits, having picked a target while not
     /// fighting one, before it decides what to do about it.
     pub engage_reaction_time_range: Option<f32>,
+    /// The least game time, in seconds, between two plans, and two
+    /// reactions, of the computer players one machine runs.
+    pub goal_engine_think_frequency_min_offset: Option<f32>,
+    #[serde(rename = "RAIThinkFrequencyMinOffset")]
+    pub rai_think_frequency_min_offset: Option<f32>,
     /// How long a regiment that isn't moving keeps its list of what's
     /// near enough for its members to take on before looking again.
     #[serde(rename = "UAICachedORActorListTimeout")]

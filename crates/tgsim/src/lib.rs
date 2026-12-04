@@ -85,7 +85,7 @@ pub use attach::Hq;
 pub use badges::Badge;
 pub use bombard::{Bombardment, Shelled};
 pub use combat::{ShotAt, Struck};
-pub use computer::{ComputerPlayer, Idle, Planner};
+pub use computer::{Batch, ComputerPlayer, Gap, Idle, Pacing, Planner, Turns};
 pub use delivery::{Delivery, Descent};
 pub use economy::{Balance, Change, EconomyEffect, Ledger, Limit, Treasury};
 pub use experience::{Commander, Operated, SpecialOp};

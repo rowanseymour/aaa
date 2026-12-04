@@ -20,6 +20,14 @@ pub struct Profile {
     /// The most orders it gives in one plan, and in one reaction.
     pub max_ge_commands: usize,
     pub max_rai_commands: usize,
+    /// Seconds of real time each order of a think waits after the one
+    /// before, and the most all of a think's orders wait.
+    pub command_max_delay: f32,
+    pub command_max_total_delay: f32,
+    /// Seconds of play two plans, and two reactions, of the computer
+    /// players one machine runs are kept apart by.
+    pub plan_gap: f32,
+    pub react_gap: f32,
     pub moods: Vec<Ego>,
     /// Whether it sends air attacks, which the game decides for every
     /// profile.
@@ -40,6 +48,10 @@ pub(crate) struct SaiBlock {
     max_ge_commands: usize,
     #[default(40)]
     max_rai_commands: usize,
+    #[default(0.05)]
+    command_max_delay: f32,
+    #[default(5.0)]
+    command_max_total_delay: f32,
     initial_ego: Option<Id>,
     ego: Vec<Named>,
 }
@@ -185,6 +197,8 @@ pub struct GeneralSettings {
     /// Seconds of play between plans.
     #[default(30.0)]
     pub think_frequency: f32,
+    /// Seconds of real time a plan's orders wait before they begin to go.
+    pub reaction_time: f32,
     #[default(200.0)]
     pub fuzziness: f32,
     #[default(250.0)]
@@ -838,6 +852,9 @@ pub struct Reacting {
     /// Seconds of play between reactions.
     #[default(2.0)]
     pub think_frequency: f32,
+    /// Seconds of real time a reaction's orders wait before they begin to
+    /// go.
+    pub reaction_time: f32,
     #[default(0.3)]
     pub unit_retreat_max_health: f32,
     #[default(0.9)]
@@ -868,6 +885,8 @@ impl GameData {
         let files = scoped(&files);
         let sends_air_attacks = self.svar_or(|v| v.use_air_attacks, true);
         let explored_share = self.svar_or(|v| v.reset_white_fog_timer_percent, 0.1);
+        let plan_gap = self.svar_or(|v| v.goal_engine_think_frequency_min_offset, 2.0);
+        let react_gap = self.svar_or(|v| v.rai_think_frequency_min_offset, 0.2);
         let blocks: Vec<SaiBlock> = files.iter().flat_map(|f| f.read("SAI")).collect();
         let egos: Vec<Ego> = files.iter().flat_map(|f| f.read("Ego")).collect();
         ids.into_iter()
@@ -878,6 +897,10 @@ impl GameData {
                     ego_fuzziness: block.ego_fuzziness,
                     max_ge_commands: block.max_ge_commands,
                     max_rai_commands: block.max_rai_commands,
+                    command_max_delay: block.command_max_delay,
+                    command_max_total_delay: block.command_max_total_delay,
+                    plan_gap,
+                    react_gap,
                     moods: moods(block, &egos, id),
                     sends_air_attacks,
                     explored_share,
