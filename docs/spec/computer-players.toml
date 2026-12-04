@@ -143,7 +143,7 @@ title = "Orders"
 [[topic.rule]]
 id = "order-spacing"
 tags = ["code", "data"]
-text = '''A think's orders go out spread over real time, not game time: the k-th of n leaves `reaction_time` (the mood's, for planning or reacting; 0 in all stock data) + k × the smaller of `command_max_delay` (0.05 seconds) and `command_max_total_delay` (5 seconds) ÷ n after the think. So at a higher game speed it answers more slowly in game time. A planning think and a reacting think are separate batches, each with its own n, even on the same frame.'''
+text = '''A think's orders go out spread over real time, not game time: order k of n, counting from 0, leaves `reaction_time` (the mood's, for planning or reacting; 0 in all stock data) + k × the smaller of `command_max_delay` (0.05 seconds) and `command_max_total_delay` (5 seconds) ÷ n after the think. So with `reaction_time` 0 the first order goes out on the frame of the think itself, and the second 0.05 seconds after it. So at a higher game speed it answers more slowly in game time. A planning think and a reacting think are separate batches, each with its own n, even on the same frame.'''
 
 [[topic.rule]]
 id = "order-batches-overlap"
