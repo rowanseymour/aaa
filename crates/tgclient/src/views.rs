@@ -526,8 +526,10 @@ pub(crate) fn show_units(
         &mut Visibility,
         Option<&mut Playing>,
     )>,
+    mut scripted: bevy::prelude::Local<usize>,
 ) {
     let t = fixed.overstep_fraction();
+    let performs = performed(&sim.0, &mut scripted);
     for (mut view, mut transform, mut visibility, mut playing) in &mut views {
         let unit = &sim.0.units[view.unit];
         let owner = sim.0.organizations[unit.organization].owner;
@@ -576,6 +578,15 @@ pub(crate) fn show_units(
                 let into = sim.0.ticks.saturating_sub(died) as f32 * TICK;
                 p.die(unit.death.as_ref().map(|d| d.as_str()), into);
             }
+        }
+        if let (Some(p), Some((_, ids)), true) = (
+            playing.as_mut(),
+            performs
+                .iter()
+                .rfind(|(on, _)| *on == Target::Unit(view.unit)),
+            unit.alive(),
+        ) {
+            p.use_ability(ids.as_str());
         }
         // Its remains, till they're taken off.
         let sunk = match (unit.alive(), sim.0.unit_remains(view.unit)) {
@@ -834,10 +845,12 @@ pub(crate) fn show_buildings(
         &mut Visibility,
         Option<&mut Playing>,
     )>,
+    mut scripted: bevy::prelude::Local<usize>,
 ) {
     // The sound of a fall is for one seen to fall, not first seen fallen.
     const FRESH: f32 = 3.0;
     let lowered: Vec<Entity> = lowering.iter().map(|l| l.0).collect();
+    let performs = performed(&sim.0, &mut scripted);
     for (e, mut view, mut transform, mut visibility, mut playing) in &mut views {
         // Left as last seen until seen again.
         if fog.building(view.building) != fog::Look::Shown {
@@ -895,6 +908,12 @@ pub(crate) fn show_buildings(
         if transform.translation != at {
             transform.translation = at;
         }
+        let performing = performs
+            .iter()
+            .rfind(|(on, _)| *on == Target::Building(view.building));
+        if let (Some(p), Some((_, ids))) = (playing.as_mut(), performing) {
+            p.use_ability(ids.as_str());
+        }
         if let Some(p) = playing.as_mut() {
             let t = fixed.overstep_fraction();
             let drawn = &mut view.turrets;
@@ -941,6 +960,20 @@ pub(crate) fn show_buildings(
             }
         }
     }
+}
+
+/// The animations triggers have had things play since `seen` of what
+/// they've shown, which it's moved past.
+fn performed(sim: &tgsim::World, seen: &mut usize) -> Vec<(Target, tgdata::Id)> {
+    let shown = &sim.triggers.shown;
+    let fresh = shown.get(*seen..).unwrap_or_default();
+    *seen = shown.len();
+    (fresh.iter())
+        .filter_map(|s| match &s.scripted {
+            tgsim::Scripted::Animation { thing, animation } => Some((*thing, animation.clone())),
+            _ => None,
+        })
+        .collect()
 }
 
 #[cfg(test)]

@@ -256,6 +256,12 @@ pub struct Rules {
     pub sights: HashMap<Id, tgdata::Sight>,
     /// The templates whose things are props.
     pub props: HashMap<Id, tgmap::PropTemplate>,
+    /// What the map's triggers make that's a building, by template, each
+    /// standing anywhere and owned by nobody.
+    pub made_buildings: HashMap<Id, tgmap::Building>,
+    /// The animations each template's model can play, by template, for
+    /// triggers to have its things play.
+    pub animations: HashMap<Id, HashSet<Id>>,
     /// The blocking shape of each organization template, which it needs
     /// room for where it's made.
     pub organization_shapes: HashMap<Id, tgdata::Shape>,
@@ -372,6 +378,8 @@ impl Default for Rules {
             experience_per_second: 0.0,
             sights: HashMap::new(),
             props: HashMap::new(),
+            made_buildings: HashMap::new(),
+            animations: HashMap::new(),
             organization_shapes: HashMap::new(),
             numbered: HashSet::new(),
             sustaining: HashSet::new(),

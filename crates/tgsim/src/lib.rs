@@ -95,6 +95,7 @@ pub use fog::{Fog, Seen};
 pub use groups::Group;
 use hash::{Digest, Hasher, digest};
 pub use heroes::Pooled;
+pub use making::made_templates;
 pub use morale::Mind;
 pub use movement::Moved;
 pub use notices::Notice;

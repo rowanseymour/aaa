@@ -116,7 +116,21 @@ pub fn start(game: &GameData, setup: &Setup, mapped: impl FnOnce()) -> Result<St
     mapped();
     let starting = (rule(tgdata::STARTING_EXPERIENCE).and_then(tgdata::number))
         .map_or(game.experience_rules().starting, |s| s as f32);
-    let mut world = World::new(&map, rules(game, &raising, seed, &world_rules));
+    let mut rules = rules(game, &raising, seed, &world_rules);
+    let made = map.triggers.iter().flat_map(tgsim::made_templates);
+    // Units have bodies and fighters too, but are raised.
+    rules.made_buildings = (made.filter(|t| !rules.raisable.contains_key(t)))
+        .filter_map(|t| Some((t.clone(), raising.building(&t)?)))
+        .collect();
+    rules.animations = (game.views().into_iter())
+        .filter_map(|(template, view)| {
+            let view = view?;
+            let looks = view.looks.iter().flat_map(|(_, list)| list);
+            let all = view.animations.iter().chain(looks);
+            Some((template, all.map(|a| Id::from(a.ids.as_str())).collect()))
+        })
+        .collect();
+    let mut world = World::new(&map, rules);
     let fog = rule(tgdata::FOG_OF_WAR).and_then(FogSetting::named);
     world.set_fog(fog.unwrap_or_else(|| game.fog_setting()));
     let recharges = game.operation_recharges();
