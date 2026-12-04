@@ -19,7 +19,7 @@ use crate::{Clock, Link, Naming, Setup, majority, ping};
 
 /// Makes the computer player for a side of the match set up as given, by
 /// the side's player id.
-type MakeComputer = dyn Fn(&Setup, &World, u32) -> Box<dyn ComputerPlayer> + Send + Sync;
+type MakeComputer = dyn Fn(&Setup, u32) -> Box<dyn ComputerPlayer> + Send + Sync;
 
 /// What makes the computer player taking a side over mid-match, with the
 /// name of the profile it plays by, where it has one.
@@ -203,7 +203,7 @@ pub enum Event {
 
 /// Whether `words` are fit to pass on as chat: no longer than a chat
 /// line holds, and nothing but what can be typed.
-pub fn sayable(words: &str) -> bool {
+fn sayable(words: &str) -> bool {
     words.chars().count() <= tgsim::CHAT_LONGEST && !words.chars().any(char::is_control)
 }
 
@@ -298,7 +298,7 @@ impl<L: Link> Host<L> {
             departed: Vec::new(),
             taking_over: Vec::new(),
             pauses: None,
-            computer: Box::new(|_, _, _| Box::new(tgsim::Idle)),
+            computer: Box::new(|_, _| Box::new(tgsim::Idle)),
             taker: Box::new(|_, _| (Box::new(tgsim::Idle), None)),
             profile_names: BTreeMap::new(),
             computers: BTreeMap::new(),
@@ -347,11 +347,10 @@ impl<L: Link> Host<L> {
 
     /// Has computer players that `computer` makes play the sides nobody
     /// else does, rather than ones that give no orders. It's given how the
-    /// match was set up, the match as the side first needs one, and the
-    /// side's player id.
-    pub fn computers_by(
+    /// match was set up and the side's player id.
+    fn computers_by(
         &mut self,
-        computer: impl Fn(&Setup, &World, u32) -> Box<dyn ComputerPlayer> + Send + Sync + 'static,
+        computer: impl Fn(&Setup, u32) -> Box<dyn ComputerPlayer> + Send + Sync + 'static,
     ) {
         self.computer = Box::new(computer);
     }
@@ -362,14 +361,14 @@ impl<L: Link> Host<L> {
         self.profile_names.clone_from(profiles.names());
         let takers = profiles.clone();
         self.takers_by(move |setup, player| takers.taker(setup, player));
-        self.computers_by(move |setup, world, player| profiles.player(setup, world, player));
+        self.computers_by(move |setup, player| profiles.player(setup, player));
     }
 
     /// Has computer players that `taker` makes take sides over mid-match,
     /// rather than ones that give no orders. It's given how the match was
     /// set up and the side's player id, and gives the name of the profile
     /// the one it makes plays by, if there is one.
-    pub fn takers_by(
+    fn takers_by(
         &mut self,
         taker: impl Fn(&Setup, u32) -> (Box<dyn ComputerPlayer>, Option<String>) + Send + Sync + 'static,
     ) {
@@ -750,7 +749,7 @@ impl<L: Link> Host<L> {
         let mut named = Vec::new();
         for player in theirs {
             if let Entry::Vacant(made) = self.computers.entry(player) {
-                made.insert(make(setup, world, player));
+                made.insert(make(setup, player));
                 let name = self.profile_names.remove(&player);
                 named.extend(name.map(|name| Action::NameComputer { player, name }));
             }
@@ -1168,7 +1167,7 @@ impl<L: Link> Host<L> {
     }
 
     /// How everyone stands, as every client is told.
-    pub fn status(&self) -> Status {
+    fn status(&self) -> Status {
         let seats = (self.clients.iter())
             .map(|c| Seated {
                 client: c.id,
@@ -2516,7 +2515,7 @@ mod tests {
     fn marching(host: &mut Host<Local>) -> Thought {
         let thought = Thought::default();
         let noted = std::sync::Arc::clone(&thought);
-        host.computers_by(move |_, _, _| Box::new(Marcher(noted.clone())));
+        host.computers_by(move |_, _| Box::new(Marcher(noted.clone())));
         let noted = std::sync::Arc::clone(&thought);
         host.takers_by(move |_, _| (Box::new(Marcher(noted.clone())), Some("Marcher AI".into())));
         thought

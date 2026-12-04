@@ -84,7 +84,7 @@ impl Guest {
     /// Whether they count as ready, as launching takes: whoever runs the
     /// host and anyone watching always do, and anyone else once they've
     /// said so and have the map.
-    pub fn counts_ready(&self) -> bool {
+    fn counts_ready(&self) -> bool {
         self.host || self.side.is_none() || (self.ready && self.holds)
     }
 }
@@ -400,7 +400,7 @@ pub enum Choice {
 }
 
 /// The most characters a game's name or password takes.
-pub const SETTING_LONGEST: usize = 512;
+const SETTING_LONGEST: usize = 512;
 
 /// Whether `typed` will do as a game's name or password: not too long,
 /// and nothing but what can be typed.

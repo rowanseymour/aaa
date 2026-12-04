@@ -103,27 +103,28 @@ impl Advertiser {
         self.advert.seconds = seconds;
     }
 
-    /// Answers the queries that have come.
+    /// Answers the queries that have come, from any release, so that a
+    /// search can tell of games it can't join as well as those it can.
     pub fn answer(&mut self) {
+        let answer = [&MAGIC[..], &encode(&self.advert)].concat();
         let mut heard = [0; 64];
         loop {
             let from = match self.socket.recv_from(&mut heard) {
-                Ok((n, from)) if heard[..n] == query() => from,
+                Ok((n, from)) if is_query(&heard[..n]) => from,
                 Ok(_) => continue,
                 // Nothing more has come, or the socket has failed.
                 Err(_) => return,
             };
-            let mut answer = MAGIC.to_vec();
-            answer.extend(encode(&self.advert));
             let _ = self.socket.send_to(&answer, from);
         }
     }
 }
 
-fn query() -> Vec<u8> {
-    let mut query = MAGIC.to_vec();
-    query.extend(PROTOCOL.to_le_bytes());
-    query
+/// Whether `heard` is a query: [`MAGIC`], followed in older releases by
+/// the protocol they spoke. Never an answer, which says more, so that two
+/// hosts can't be set answering each other.
+fn is_query(heard: &[u8]) -> bool {
+    heard.starts_with(&MAGIC) && heard.len() <= MAGIC.len() + 4
 }
 
 /// A search for games on the local network.
@@ -149,7 +150,7 @@ impl Search {
         let here = SocketAddrV4::new(Ipv4Addr::LOCALHOST, QUERY_PORT).into();
         let mut search = Search::to(here)?;
         let everywhere = SocketAddrV4::new(Ipv4Addr::BROADCAST, QUERY_PORT);
-        if let Err(e) = search.socket.send_to(&query(), everywhere) {
+        if let Err(e) = search.socket.send_to(&MAGIC, everywhere) {
             log::warn!("can't search the local network for games: {e}");
         }
         search.sent = Instant::now();
@@ -167,7 +168,7 @@ impl Search {
         let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
         socket.set_broadcast(true)?;
         socket.set_nonblocking(true)?;
-        socket.send_to(&query(), at)?;
+        socket.send_to(&MAGIC, at)?;
         Ok(Search {
             socket,
             sent: Instant::now(),
@@ -244,6 +245,27 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         let ours = found.iter().find(|f| f.advert == advert).expect("answered");
+        // A query from an older release, which follows its magic with the
+        // protocol it spoke, is answered too.
+        let older = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let query = [&MAGIC[..], &(PROTOCOL - 1).to_le_bytes()].concat();
+        older
+            .send_to(&query, (Ipv4Addr::LOCALHOST, QUERY_PORT))
+            .unwrap();
+        older.set_nonblocking(true).unwrap();
+        let mut answer = [0; LONGEST];
+        let mut answered = 0;
+        for _ in 0..100 {
+            host.answer();
+            if let Ok((n, _)) = older.recv_from(&mut answer) {
+                answered = n;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(answer[..answered].starts_with(&MAGIC));
+        // Nor is an answer taken for a query.
+        assert!(!is_query(&answer[..answered]));
         assert_eq!(ours.at, SocketAddr::from(([127, 0, 0, 1], 7290)));
         assert!(ours.advert.compatible("1.0.5.0"));
         assert!(!ours.advert.compatible("1.0.4.0"));

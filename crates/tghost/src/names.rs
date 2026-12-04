@@ -7,7 +7,7 @@ pub const NAME_LONGEST: usize = 18;
 
 /// How a name that's taken is numbered, unless the game's data says
 /// otherwise: the name, then the number.
-pub const NUMBERED: &str = "%s (%d)";
+pub(crate) const NUMBERED: &str = "%s (%d)";
 
 /// What a person goes by who's never said, as the game's data has it.
 pub fn default_name(strings: &tgdata::Strings) -> String {
@@ -17,7 +17,7 @@ pub fn default_name(strings: &tgdata::Strings) -> String {
 
 /// What follows a person's name in that of a computer player taking their
 /// side over, unless the game's data says otherwise.
-pub const TAKEN_OVER: &str = " AI";
+pub(crate) const TAKEN_OVER: &str = " AI";
 
 /// How a match's host names those in it.
 #[derive(Debug, Clone)]
@@ -70,7 +70,7 @@ pub fn name(typed: &str) -> Option<String> {
 /// `name`, or if `taken` says it is, the first of it numbered from 1 by
 /// `numbered` (a `%s` for the name and a `%d` for the number) that isn't.
 /// One with no `%d` numbers nothing, so [`NUMBERED`] does instead.
-pub fn unique(name: &str, numbered: &str, taken: impl Fn(&str) -> bool) -> String {
+pub(crate) fn unique(name: &str, numbered: &str, taken: impl Fn(&str) -> bool) -> String {
     if !taken(name) {
         return name.to_string();
     }
