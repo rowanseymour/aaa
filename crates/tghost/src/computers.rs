@@ -33,12 +33,9 @@ impl Profiles {
         taking_over: &BTreeMap<u32, Id>,
         sais: &[Sai],
     ) -> Profiles {
-        let public = sais
-            .iter()
-            .filter(|s| s.public && !s.easiest)
-            .map(|s| &s.id);
+        let drawable: Vec<&Sai> = sais.iter().filter(|s| s.drawable()).collect();
         let ids: Vec<&Id> = (chosen_ids.values().chain(taking_over.values()))
-            .chain(public)
+            .chain(drawable.iter().map(|s| &s.id))
             .collect();
         let read: Vec<Arc<Profile>> = game
             .profiles(ids.iter().copied())
@@ -49,10 +46,7 @@ impl Profiles {
         let chosen = (chosen_ids.iter())
             .filter_map(|(&p, id)| Some((p, find(id)?)))
             .collect();
-        let others = (sais.iter())
-            .filter(|s| s.public && !s.easiest)
-            .filter_map(|s| find(&s.id))
-            .collect();
+        let others = drawable.iter().filter_map(|s| find(&s.id)).collect();
         let named = |id: &Id| sais.iter().find(|s| s.id == *id).map(|s| s.name.clone());
         let names = (chosen_ids.iter())
             .filter_map(|(&p, id)| Some((p, named(id)?)))
@@ -84,10 +78,7 @@ impl Profiles {
     /// gives no orders.
     pub fn player(&self, setup: &Setup, player: u32) -> Box<dyn ComputerPlayer> {
         let seed = seed(setup, player);
-        let Some(profile) = self.profile(seed, player) else {
-            return Box::new(tgsim::Idle);
-        };
-        Box::new(Planner::new(profile, seed, self.offset(player)))
+        self.planner(self.profile(seed, player), seed, player)
     }
 
     /// What the profile chosen at launch for each side with one goes by,
@@ -101,13 +92,23 @@ impl Profiles {
     /// profile it plays by; one that gives no orders, and no name, where
     /// the side has none.
     pub fn taker(&self, setup: &Setup, player: u32) -> (Box<dyn ComputerPlayer>, Option<String>) {
-        match self.taking_over.get(&player) {
-            Some((profile, name)) => {
-                let seed = seed(setup, player);
-                let planner = Planner::new(profile.clone(), seed, self.offset(player));
-                (Box::new(planner), Some(name.clone()))
-            }
-            None => (Box::new(tgsim::Idle), None),
+        let taking_over = self.taking_over.get(&player);
+        let profile = taking_over.map(|(profile, _)| profile.clone());
+        let name = taking_over.map(|(_, name)| name.clone());
+        (self.planner(profile, seed(setup, player), player), name)
+    }
+
+    /// Side `player`'s computer player, playing by `profile` and drawing
+    /// its chances from `seed`; one that gives no orders without one.
+    fn planner(
+        &self,
+        profile: Option<Arc<Profile>>,
+        seed: u64,
+        player: u32,
+    ) -> Box<dyn ComputerPlayer> {
+        match profile {
+            Some(profile) => Box::new(Planner::new(profile, seed, self.offset(player))),
+            None => Box::new(tgsim::Idle),
         }
     }
 

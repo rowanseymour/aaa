@@ -437,7 +437,7 @@ fn computers(
             let nation = nations.get(&p).map(|n| &n.id);
             let faction = factions.get(&p).map(|g| &g.id);
             let fitting: Vec<&Sai> = (sais.iter())
-                .filter(|s| s.public && !s.easiest && s.fits(nation, faction))
+                .filter(|s| s.drawable() && s.fits(nation, faction))
                 .collect();
             let any: Vec<&Sai> = sais.iter().collect();
             let from = if fitting.is_empty() { &any } else { &fitting };

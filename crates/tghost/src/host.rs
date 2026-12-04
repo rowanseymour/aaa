@@ -187,7 +187,7 @@ struct Heard {
     actions: Vec<(Option<u32>, Action)>,
     /// Each client's first action taken, by how many it had asked for
     /// before it.
-    first_taken: Vec<(u32, u64)>,
+    first_taken: BTreeMap<u32, u64>,
     /// Whether any vote for dropping those holding the match changed.
     votes_changed: bool,
     /// Each kick vote cast or taken back: by whom, against whom, and which.
@@ -666,7 +666,7 @@ impl<L: Link> Host<L> {
     /// `stood`, named after it unlike anyone else in the match.
     fn take_over(&mut self, player: u32, stood: &str) -> Action {
         let name = format!("{stood}{}", self.naming.taken_over);
-        let name = crate::unique(&name, &self.naming.numbered, |n| self.named(n));
+        let name = self.unnamed(&name);
         let (computer, by) = (self.taker)(&self.setup, player);
         self.computers.insert(player, computer);
         self.profile_names.remove(&player);
@@ -723,8 +723,13 @@ impl<L: Link> Host<L> {
         }
         // What the host would have named it is moot.
         self.profile_names.remove(&player);
-        let name = crate::unique(&name, &self.naming.numbered, |n| self.named(n));
+        let name = self.unnamed(&name);
         Some((client, Action::NameComputer { player, name }))
+    }
+
+    /// `name`, numbered if it must be to be unlike anyone's in the match.
+    fn unnamed(&self, name: &str) -> String {
+        crate::unique(name, &self.naming.numbered, |n| self.named(n))
     }
 
     /// Whether a client goes by `name`.
@@ -916,7 +921,7 @@ impl<L: Link> Host<L> {
     /// so unanswered until then, but for what's more than an asker may have
     /// waiting. `first_taken` is each client's first taken this turn, by
     /// how many it had asked for before it.
-    fn put_off(&mut self, asked: Vec<(Option<u32>, Action)>, first_taken: &[(u32, u64)]) {
+    fn put_off(&mut self, asked: Vec<(Option<u32>, Action)>, first_taken: &BTreeMap<u32, u64>) {
         for (client, action) in asked {
             let seat = client.and_then(|c| self.clients.iter_mut().find(|s| s.id == c));
             if let Some(seat) = seat {
@@ -930,8 +935,7 @@ impl<L: Link> Host<L> {
             self.put_off.push((client, action));
         }
         for seat in &mut self.clients {
-            let first = first_taken.iter().find(|&&(id, _)| id == seat.id);
-            seat.put_off_from = seat.put_off_from.or(first.map(|&(_, asked)| asked));
+            seat.put_off_from = seat.put_off_from.or(first_taken.get(&seat.id).copied());
         }
     }
 
@@ -992,9 +996,7 @@ impl<L: Link> Host<L> {
                 match message {
                     Some(ToHost::Ask(action)) => {
                         if seat.may(&action) {
-                            if !heard.first_taken.iter().any(|&(id, _)| id == seat.id) {
-                                heard.first_taken.push((seat.id, seat.asked));
-                            }
+                            heard.first_taken.entry(seat.id).or_insert(seat.asked);
                             heard.actions.push((Some(seat.id), action));
                         }
                         seat.asked += 1;

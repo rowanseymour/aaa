@@ -4,7 +4,7 @@
 //! has come to, and at launch hands each person's link on to the host of
 //! the match.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -298,11 +298,10 @@ impl Staging {
             Choice::Open(player) => slots.empty(player),
             Choice::Shift(from, to) => slots.exchange(from, to),
             Choice::Side(side) => {
-                let Some(guest) = self.guest_mut(client) else {
-                    return;
-                };
-                let left = std::mem::replace(&mut guest.side, side);
-                self.slots.seat(left, side);
+                if let Some(guest) = self.guest_mut(client) {
+                    let left = std::mem::replace(&mut guest.side, side);
+                    self.slots.seat(left, side);
+                }
             }
             Choice::Ready(ready) => {
                 if let Some(guest) = self.guest_mut(client) {
@@ -314,21 +313,27 @@ impl Staging {
             Choice::Answer(from, false) => _ = self.offers.remove(&(from, client)),
             Choice::Answer(from, true) => {
                 let side = |s: &Staging, c| s.guest(c).and_then(|g| g.side);
-                let (Some(theirs), Some(mine)) = (side(self, from), side(self, client)) else {
-                    return;
-                };
-                self.slots.trade(theirs, mine);
-                for (c, s) in [(from, mine), (client, theirs)] {
-                    if let Some(guest) = self.guest_mut(c) {
-                        guest.side = Some(s);
+                if let (Some(theirs), Some(mine)) = (side(self, from), side(self, client)) {
+                    self.slots.trade(theirs, mine);
+                    for (c, s) in [(from, mine), (client, theirs)] {
+                        if let Some(guest) = self.guest_mut(c) {
+                            guest.side = Some(s);
+                        }
                     }
+                    self.withdraw(from);
+                    self.withdraw(client);
                 }
-                self.withdraw(from);
-                self.withdraw(client);
             }
             // Whoever runs the host launches and puts people out.
             Choice::Launch(_) | Choice::Kick(_) | Choice::Name(_) => {}
         }
+        // An offer is for the places the two hold, so it goes once either
+        // holds none.
+        let seated: Vec<u32> = (self.guests.iter())
+            .filter(|g| g.side.is_some())
+            .map(|g| g.client)
+            .collect();
+        (self.offers).retain(|&(a, b)| seated.contains(&a) && seated.contains(&b));
     }
 }
 
@@ -429,7 +434,7 @@ pub enum Told {
 pub struct Lobby<L> {
     staging: Staging,
     /// The link to each guest, by what it knows them as.
-    links: Vec<(u32, L)>,
+    links: BTreeMap<u32, L>,
     /// Links to those that have yet to ask to come in.
     door: Door<L>,
     next: u32,
@@ -457,7 +462,7 @@ impl<L: Link> Lobby<L> {
                 countdown: None,
                 ..staging
             },
-            links: Vec::new(),
+            links: BTreeMap::new(),
             door: Door::default(),
             next: 1,
             password,
@@ -557,7 +562,7 @@ impl<L: Link> Lobby<L> {
             holds: host,
             ping: None,
         });
-        self.links.push((client, link));
+        self.links.insert(client, link);
         self.tell_staging();
         self.tell(&ToClient::Told(Told::Joined(name)));
         Ok(client)
@@ -588,10 +593,10 @@ impl<L: Link> Lobby<L> {
         let now = self.clock.now();
         let mut changed = false;
         let mut gone = Vec::new();
-        for at in 0..self.links.len() {
-            let client = self.links[at].0;
-            loop {
-                let heard = match self.links[at].1.receive() {
+        let clients: Vec<u32> = self.links.keys().copied().collect();
+        for client in clients {
+            while let Some(link) = self.links.get_mut(&client) {
+                let heard = match link.receive() {
                     Ok(None) => break,
                     Ok(Some(m)) if m.len() <= LONGEST_HEARD => decode::<ToHost>(&m),
                     Ok(Some(_)) | Err(_) => None,
@@ -615,9 +620,9 @@ impl<L: Link> Lobby<L> {
                 }
             }
         }
-        for (at, (_, link)) in self.links.iter().enumerate() {
-            let ping = ping(link);
-            changed |= std::mem::replace(&mut self.staging.guests[at].ping, ping) != ping;
+        for guest in &mut self.staging.guests {
+            let ping = self.links.get(&guest.client).and_then(ping);
+            changed |= std::mem::replace(&mut guest.ping, ping) != ping;
         }
         let left = !gone.is_empty();
         for (client, kicked) in gone {
@@ -681,15 +686,6 @@ impl<L: Link> Lobby<L> {
             }
             choice => {
                 self.staging.make(client, choice);
-                // An offer is for the places the two hold, so it goes
-                // once either holds none.
-                let staging = &self.staging;
-                let seated: Vec<u32> = (staging.guests.iter())
-                    .filter(|g| g.side.is_some())
-                    .map(|g| g.client)
-                    .collect();
-                let both = |&(a, b): &(u32, u32)| seated.contains(&a) && seated.contains(&b);
-                self.staging.offers.retain(both);
                 true
             }
         }
@@ -764,11 +760,14 @@ impl<L: Link> Lobby<L> {
     /// Lets go of the guest at `client`, telling everyone, the one put out
     /// too if it was. Whether there was one.
     fn part(&mut self, client: u32, kicked: bool) -> bool {
-        let Some(at) = self.links.iter().position(|(c, _)| *c == client) else {
+        let guests = &mut self.staging.guests;
+        let (Some(mut link), Some(at)) = (
+            self.links.remove(&client),
+            guests.iter().position(|g| g.client == client),
+        ) else {
             return false;
         };
-        let (_, mut link) = self.links.remove(at);
-        let guest = self.staging.guests.remove(at);
+        let guest = guests.remove(at);
         self.staging.withdraw(client);
         if let Some(side) = guest.side {
             self.staging.slots.empty(side);
@@ -804,13 +803,13 @@ impl<L: Link> Lobby<L> {
     /// is lost on the next turn.
     fn tell(&mut self, message: &ToClient) {
         let message = encode(message);
-        for (_, link) in &mut self.links {
+        for link in self.links.values_mut() {
             let _ = link.send(message.clone());
         }
     }
 
     fn tell_one(&mut self, client: u32, message: &ToClient) {
-        if let Some((_, link)) = self.links.iter_mut().find(|(c, _)| *c == client) {
+        if let Some(link) = self.links.get_mut(&client) {
             let _ = link.send(encode(message));
         }
     }
@@ -826,8 +825,11 @@ impl<L: Link> Lobby<L> {
         host.name_by(self.naming);
         host.installed(self.install);
         host.multiplayer();
-        let staging = &self.staging;
-        for ((_, link), guest) in self.links.into_iter().zip(&staging.guests) {
+        let (staging, mut links) = (&self.staging, self.links);
+        for guest in &staging.guests {
+            let Some(link) = links.remove(&guest.client) else {
+                continue;
+            };
             let players = guest.side.into_iter().collect();
             // The host's own run with the host, as do those of no machine.
             let theirs = |&(&p, &c): &(&u32, &u32)| c == guest.client && staging.owns(c, p);

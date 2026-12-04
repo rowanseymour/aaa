@@ -106,6 +106,12 @@ impl Sai {
         };
         nation && faction.is_none_or(|g| lists(&self.factions, g))
     }
+
+    /// Whether a side left to chance may be given it: one the lobby
+    /// offers, short of the easiest.
+    pub fn drawable(&self) -> bool {
+        self.public && !self.easiest
+    }
 }
 
 /// A special operation as a faction gives it.
