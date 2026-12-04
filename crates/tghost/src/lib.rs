@@ -33,11 +33,12 @@ pub use clock::Clock;
 pub use computers::Profiles;
 pub use door::{Refusal, refuse};
 pub use film::{Film, NotFilm};
-pub use host::{Event, Host, allows, sayable};
+pub use host::{Event, Host, allows};
 use link::ping;
 pub use link::{Link, Local, Lost, pair};
 pub use lobby::{COUNTDOWN, Choice, Entry, Guest, Lobby, Staging, Told, enter_lobby};
-pub use names::{NAME_LONGEST, NUMBERED, Naming, TAKEN_OVER, default_name, name, unique};
+pub(crate) use names::unique;
+pub use names::{NAME_LONGEST, Naming, default_name, name};
 pub use protocol::Hearers;
 pub use slots::Slots;
 
@@ -73,7 +74,6 @@ pub struct Setup {
     pub rules: RuleValues,
     /// The random map the match is played on in place of `map`, made from
     /// the match's seed.
-    #[serde(default)]
     pub random: Option<tgmap::RandomMap>,
 }
 

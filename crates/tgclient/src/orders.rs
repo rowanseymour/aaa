@@ -613,7 +613,7 @@ impl Orders {
                     if let Some(name) = profiles.names().get(&player).cloned() {
                         orders.push(Action::NameComputer { player, name });
                     }
-                    made.insert(profiles.player(&self.setup, world, player))
+                    made.insert(profiles.player(&self.setup, player))
                 }
             };
             let order = |command| Action::Order { player, command };

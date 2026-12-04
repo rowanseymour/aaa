@@ -111,7 +111,6 @@ pub struct Said {
     /// What that person goes by.
     pub name: String,
     pub words: String,
-    #[serde(default)]
     pub to: Hearers,
 }
 

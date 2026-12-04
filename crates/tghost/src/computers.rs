@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use tgdata::sai::Profile;
 use tgdata::{GameData, Id, Sai};
-use tgsim::{ComputerPlayer, Planner, World};
+use tgsim::{ComputerPlayer, Planner};
 
 use crate::Setup;
 
@@ -82,7 +82,7 @@ impl Profiles {
     /// The computer player for side `player` of the match `setup` set up:
     /// one by the profile chosen for it, else one at random, else one that
     /// gives no orders.
-    pub fn player(&self, setup: &Setup, _: &World, player: u32) -> Box<dyn ComputerPlayer> {
+    pub fn player(&self, setup: &Setup, player: u32) -> Box<dyn ComputerPlayer> {
         let seed = seed(setup, player);
         let Some(profile) = self.profile(seed, player) else {
             return Box::new(tgsim::Idle);
