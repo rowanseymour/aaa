@@ -8,7 +8,7 @@ use tgdata::Install;
 use tgsim::{Action, Refused, Schedule, World};
 
 use crate::protocol::{
-    Gone, Join, KickVote, PROTOCOL, Said, Status, ToClient, ToHost, Welcome, decode, encode,
+    Bundle, Gone, Join, KickVote, PROTOCOL, Said, Status, ToClient, ToHost, Welcome, decode, encode,
 };
 use crate::{Clock, Link, Lost, Refusal};
 
@@ -122,11 +122,23 @@ pub fn enter(
     }
 }
 
+/// What the host has said that waits for its copy to do all it said
+/// before.
+enum Queued {
+    Step(Bundle),
+    Diverged { client: u32, step: u64 },
+    Answered(u64),
+    Left(Gone),
+    Kicking(KickVote),
+    Ended,
+    Status(Status),
+}
+
 /// What plays a copy of a match as its host says.
 pub struct Client<L> {
     link: L,
     /// What the host has said that its copy has yet to do, in order.
-    heard: VecDeque<ToClient>,
+    heard: VecDeque<Queued>,
     /// How many of those play a tick.
     behind: usize,
     /// Whether nothing more will come from the host.
@@ -142,7 +154,7 @@ pub struct Client<L> {
     /// was last asked.
     kicking: Vec<KickVote>,
     /// What's been said for everyone since it was last asked.
-    said: Vec<Said>,
+    said: VecDeque<Said>,
     /// Whether its copy has heard the host end the match.
     ended: bool,
     refused: Vec<(u32, Refused)>,
@@ -185,7 +197,7 @@ impl<L: Link> Client<L> {
             diverged: Vec::new(),
             left: Vec::new(),
             kicking: Vec::new(),
-            said: Vec::new(),
+            said: VecDeque::new(),
             ended: false,
             refused: Vec::new(),
             asked: 0,
@@ -237,7 +249,7 @@ impl<L: Link> Client<L> {
     /// What's been said for everyone since this was last asked, as soon as
     /// it's heard: it waits for no step.
     pub fn take_said(&mut self) -> Vec<Said> {
-        std::mem::take(&mut self.said)
+        self.said.drain(..).collect()
     }
 
     /// Asks the host to pass `words` on to everyone at once.
@@ -331,45 +343,50 @@ impl<L: Link> Client<L> {
     fn hear(&mut self) {
         let now = self.clock.now();
         while !self.lost && self.heard.len() < TAKEN_IN {
-            let heard = self.link.receive().map(|m| m.map(|m| decode(&m)));
-            if let Ok(Some(_)) = heard {
-                self.heard_at = now;
-            }
-            match heard {
+            let message = match self.link.receive() {
                 Ok(None) => {
                     self.lost |= now >= self.heard_at.max(self.played_at) + UNHEARD;
                     break;
                 }
+                Ok(Some(message)) => {
+                    self.heard_at = now;
+                    decode(&message)
+                }
+                Err(Lost) => None,
+            };
+            let queued = match message {
                 // Nothing of a game being set up means anything once it's launched.
-                Ok(Some(Some(
+                Some(
                     ToClient::Alive
                     | ToClient::Entered { .. }
                     | ToClient::Staging(_)
                     | ToClient::Told(_),
-                ))) => {}
-                Ok(Some(Some(ToClient::Said(said)))) => {
+                ) => continue,
+                Some(ToClient::Said(said)) => {
                     // Only the latest are kept for one that never asks.
                     if self.said.len() == SAID_KEPT {
-                        self.said.remove(0);
+                        self.said.pop_front();
                     }
-                    self.said.push(said);
+                    self.said.push_back(said);
+                    continue;
                 }
-                Ok(Some(Some(ToClient::Step(bundle)))) => {
+                Some(ToClient::Step(bundle)) => {
                     self.behind += usize::from(bundle.tick);
-                    self.heard.push_back(ToClient::Step(bundle));
+                    Queued::Step(bundle)
                 }
-                Ok(Some(Some(
-                    said @ (ToClient::Diverged { .. }
-                    | ToClient::Answered(_)
-                    | ToClient::Left(_)
-                    | ToClient::Kicking(_)
-                    | ToClient::Ended
-                    | ToClient::Status(_)),
-                ))) => self.heard.push_back(said),
+                Some(ToClient::Diverged { client, step }) => Queued::Diverged { client, step },
+                Some(ToClient::Answered(asked)) => Queued::Answered(asked),
+                Some(ToClient::Left(gone)) => Queued::Left(gone),
+                Some(ToClient::Kicking(vote)) => Queued::Kicking(vote),
+                Some(ToClient::Ended) => Queued::Ended,
+                Some(ToClient::Status(status)) => Queued::Status(status),
                 // It's already been let in.
-                Ok(Some(Some(ToClient::Start(_) | ToClient::Refused(_)))) => self.lost = true,
-                Ok(Some(None)) | Err(Lost) => self.lost = true,
-            }
+                Some(ToClient::Start(_) | ToClient::Refused(_)) | None => {
+                    self.lost = true;
+                    continue;
+                }
+            };
+            self.heard.push_back(queued);
         }
     }
 
@@ -388,18 +405,19 @@ impl<L: Link> Client<L> {
             if self.heard.is_empty() {
                 self.hear();
             }
-            match self.heard.front() {
-                Some(ToClient::Step(bundle))
+            let next = match self.heard.pop_front() {
+                Some(Queued::Step(bundle))
                     if steps == 0 || world.is_none() || (bundle.tick && ticks == 0) =>
                 {
+                    self.heard.push_front(Queued::Step(bundle));
                     break;
                 }
-                Some(_) => {}
+                Some(next) => next,
                 None if self.lost => return Err(Lost),
                 None => break,
-            }
-            match self.heard.pop_front() {
-                Some(ToClient::Step(bundle)) => {
+            };
+            match next {
+                Queued::Step(bundle) => {
                     let world = (world.as_deref_mut()).expect("a step waits for a copy to play it");
                     steps -= 1;
                     for action in bundle.actions {
@@ -422,26 +440,14 @@ impl<L: Link> Client<L> {
                     }
                     self.checked = checks.len();
                 }
-                Some(ToClient::Diverged { client, step }) => self.diverged.push((client, step)),
-                Some(ToClient::Left(gone)) => self.left.push(gone),
-                Some(ToClient::Kicking(vote)) => self.kicking.push(vote),
-                Some(ToClient::Ended) => self.ended = true,
+                Queued::Diverged { client, step } => self.diverged.push((client, step)),
+                Queued::Left(gone) => self.left.push(gone),
+                Queued::Kicking(vote) => self.kicking.push(vote),
+                Queued::Ended => self.ended = true,
                 // As things stood once what came before it was done.
-                Some(ToClient::Status(status)) => self.status = Some(status),
+                Queued::Status(status) => self.status = Some(status),
                 // Never more than it's asked, whatever the host says.
-                Some(ToClient::Answered(asked)) => {
-                    self.answered = asked.clamp(self.answered, self.asked)
-                }
-                Some(
-                    ToClient::Start(_)
-                    | ToClient::Refused(_)
-                    | ToClient::Alive
-                    | ToClient::Said(_)
-                    | ToClient::Entered { .. }
-                    | ToClient::Staging(_)
-                    | ToClient::Told(_),
-                )
-                | None => {}
+                Queued::Answered(asked) => self.answered = asked.clamp(self.answered, self.asked),
             }
         }
         self.keep_up();

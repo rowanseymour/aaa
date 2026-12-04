@@ -169,6 +169,19 @@ struct Seat<L> {
     kicked: bool,
 }
 
+/// What a host's turn plays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Turn {
+    /// Nothing, the match not having begun.
+    Wait,
+    /// A tick, unless the match is held still.
+    Play,
+    /// No tick, only carrying out what's asked.
+    Relay,
+    /// A tick, whether or not the match is held still.
+    Tick,
+}
+
 /// What a turn hears from the clients.
 #[derive(Default)]
 struct Heard {
@@ -593,7 +606,7 @@ impl<L: Link> Host<L> {
     /// can be dropped, as in play. What's asked of the match before it
     /// begins is dropped, as the client is told.
     pub fn wait(&mut self) -> Vec<Event> {
-        self.go(None, false)
+        self.go(Turn::Wait)
     }
 
     /// Lets go of the clients that have gone, telling those left of each.
@@ -780,54 +793,34 @@ impl<L: Link> Host<L> {
     /// carry out what they asked that it lets them, and plays a tick
     /// unless the match is held still.
     pub fn turn(&mut self) -> Vec<Event> {
-        self.go(None, true)
+        self.go(Turn::Play)
     }
 
     /// As [`Host::turn`], but playing no tick: for carrying out what's
     /// asked sooner than the next tick.
     pub fn relay(&mut self) -> Vec<Event> {
-        self.go(Some(false), true)
+        self.go(Turn::Relay)
     }
 
     /// As [`Host::turn`], but playing a tick whether or not the match is
     /// held still: for what keeps the match's time itself.
     pub fn tick(&mut self) -> Vec<Event> {
-        self.go(Some(true), true)
+        self.go(Turn::Tick)
     }
 
-    /// A turn, beginning the match if `play` and it hasn't begun, and then
-    /// playing a tick as `tick` says, or by whether the match is held
-    /// still if it doesn't; or, unless `play`, one that plays nothing.
-    fn go(&mut self, tick: Option<bool>, play: bool) -> Vec<Event> {
+    /// A turn of the kind `turn` is, first beginning the match if it's yet
+    /// to begin and `turn` doesn't wait.
+    fn go(&mut self, turn: Turn) -> Vec<Event> {
+        let play = turn != Turn::Wait;
         assert!(
             self.built || !play,
             "a match begins once the host's copy is set up"
         );
         self.now = self.clock.now();
-        let mut actions = Vec::new();
-        if play && !self.begun {
-            // Every side a person plays goes by their name from the first.
-            for seat in &self.clients {
-                let name = |&player| Action::Name {
-                    player,
-                    name: seat.name.clone(),
-                };
-                actions.extend(seat.players.iter().map(name).map(|a| (None, a)));
-            }
-            // A side left before then is a computer player's from the
-            // first, unless someone let in since plays it. Its person is
-            // named unlike those let in since, who weren't numbered by them.
-            let departed = std::mem::take(&mut self.departed);
-            let departed: Vec<_> = (departed.into_iter())
-                .filter(|&(player, _)| !self.seated(player))
-                .collect();
-            for (player, name) in departed {
-                let name = crate::unique(&name, &self.naming.numbered, |n| self.client_named(n));
-                let taken_over = self.take_over(player, &name);
-                self.taking_over
-                    .extend([Action::Name { player, name }, taken_over]);
-            }
-        }
+        let mut actions = match play && !self.begun {
+            true => self.begin(),
+            false => Vec::new(),
+        };
         self.begun |= play;
         let mut heard = self.hear();
         for asked in std::mem::take(&mut heard.actions) {
@@ -842,54 +835,28 @@ impl<L: Link> Host<L> {
         for said in heard.said {
             self.tell(&ToClient::Said(said));
         }
-        // Whether anyone's side resigned, leaving them watching.
-        let mut resigned = false;
         let votes_changed = heard.votes_changed | self.kick(heard.kicks);
         let was_held = self.held;
         self.judge();
         // Nothing's carried out before the match begins.
         // Computer players take sides over whether or not the match is held.
         let mut given = std::mem::take(&mut self.taking_over);
-        // Whether to play a tick, if it's to be told, or else by whether
-        // the match is held still; none for a turn that plays nothing.
-        let ticking = if play && self.held {
-            // What's asked while the match is held waits for it to go on,
-            // and so isn't answered until it has.
-            for (client, action) in actions.drain(..) {
-                let seat = client.and_then(|c| self.clients.iter_mut().find(|s| s.id == c));
-                if let Some(seat) = seat {
-                    let bytes = encode(&action).len();
-                    if seat.put_off_bytes + bytes > HELD_LONGEST {
-                        debug!("client {}: dropped an action asked while held", seat.id);
-                        continue;
-                    }
-                    seat.put_off_bytes += bytes;
-                }
-                self.put_off.push((client, action));
+        if play {
+            match self.held {
+                true => self.put_off(actions, &heard.first_taken),
+                false => given.extend(self.let_go(actions)),
             }
-            for seat in &mut self.clients {
-                let first = heard.first_taken.iter().find(|&&(id, _)| id == seat.id);
-                seat.put_off_from = seat.put_off_from.or(first.map(|&(_, asked)| asked));
-            }
-            Some(Some(false))
-        } else if play {
-            for seat in &mut self.clients {
-                seat.put_off_from = None;
-                seat.put_off_bytes = 0;
-            }
-            let mut put_off = std::mem::take(&mut self.put_off);
-            put_off.append(&mut actions);
-            given.extend(self.rule(put_off));
-            Some(tick)
-        } else {
-            None
-        };
-        if ticking.is_some() {
             for action in &given {
                 self.schedule.act(action.clone());
             }
         }
-        let tick = ticking.map(|t| t.unwrap_or(!self.schedule.pausing()));
+        let tick = match turn {
+            Turn::Wait => None,
+            _ if self.held => Some(false),
+            Turn::Play => Some(!self.schedule.pausing()),
+            Turn::Relay => Some(false),
+            Turn::Tick => Some(true),
+        };
         // Judged once this turn's pausing is carried out, so orders aren't
         // decided for a match standing still, which would only have them
         // pile up or land on a stale match once it goes on.
@@ -900,22 +867,11 @@ impl<L: Link> Host<L> {
             }
             given.extend(orders);
         }
-        if let Some(tick) = tick.filter(|&tick| tick || !given.is_empty()) {
-            self.tell_steps(given, tick);
-            self.issued += u64::from(tick);
-            match tick {
-                true => _ = self.schedule.step(&mut self.world),
-                false => _ = self.schedule.carry_out(&mut self.world),
-            }
-            // Nobody reads them here, and they'd only mount up.
-            self.world.take_notices();
-            // Whoever played a side that's resigned only watches now.
-            for seat in &mut self.clients {
-                let sides = seat.players.len();
-                seat.players.retain(|&p| !self.world.resigned(p));
-                resigned |= seat.players.len() != sides;
-            }
-        }
+        // Whether anyone's side resigned, leaving them watching.
+        let resigned = match tick.filter(|&tick| tick || !given.is_empty()) {
+            Some(tick) => self.carry_out(given, tick),
+            None => false,
+        };
         self.answer();
         if self.held != was_held {
             events.push(Event::Held(self.held));
@@ -933,6 +889,89 @@ impl<L: Link> Host<L> {
         events.extend(self.part());
         self.keep_up();
         events
+    }
+
+    /// What the match is first asked as it begins: every side a person
+    /// plays goes by their name from the first, and a side left before
+    /// then is a computer player's from the first, unless someone let in
+    /// since plays it.
+    fn begin(&mut self) -> Vec<(Option<u32>, Action)> {
+        let mut actions = Vec::new();
+        for seat in &self.clients {
+            let name = |&player| Action::Name {
+                player,
+                name: seat.name.clone(),
+            };
+            actions.extend(seat.players.iter().map(name).map(|a| (None, a)));
+        }
+        let departed = std::mem::take(&mut self.departed);
+        let departed: Vec<_> = (departed.into_iter())
+            .filter(|&(player, _)| !self.seated(player))
+            .collect();
+        for (player, name) in departed {
+            // Named unlike those let in since, who weren't numbered by them.
+            let name = crate::unique(&name, &self.naming.numbered, |n| self.client_named(n));
+            let taken_over = self.take_over(player, &name);
+            self.taking_over
+                .extend([Action::Name { player, name }, taken_over]);
+        }
+        actions
+    }
+
+    /// Keeps what's `asked` while the match is held until it goes on, and
+    /// so unanswered until then, but for what's more than an asker may have
+    /// waiting. `first_taken` is each client's first taken this turn, by
+    /// how many it had asked for before it.
+    fn put_off(&mut self, asked: Vec<(Option<u32>, Action)>, first_taken: &[(u32, u64)]) {
+        for (client, action) in asked {
+            let seat = client.and_then(|c| self.clients.iter_mut().find(|s| s.id == c));
+            if let Some(seat) = seat {
+                let bytes = encode(&action).len();
+                if seat.put_off_bytes + bytes > HELD_LONGEST {
+                    debug!("client {}: dropped an action asked while held", seat.id);
+                    continue;
+                }
+                seat.put_off_bytes += bytes;
+            }
+            self.put_off.push((client, action));
+        }
+        for seat in &mut self.clients {
+            let first = first_taken.iter().find(|&&(id, _)| id == seat.id);
+            seat.put_off_from = seat.put_off_from.or(first.map(|&(_, asked)| asked));
+        }
+    }
+
+    /// What's to be carried out of what was put off while the match was
+    /// held and what's `asked` now, as the match goes on.
+    fn let_go(&mut self, mut asked: Vec<(Option<u32>, Action)>) -> Vec<Action> {
+        for seat in &mut self.clients {
+            seat.put_off_from = None;
+            seat.put_off_bytes = 0;
+        }
+        let mut put_off = std::mem::take(&mut self.put_off);
+        put_off.append(&mut asked);
+        self.rule(put_off)
+    }
+
+    /// Tells every client to carry out what's `given`, and to play a tick
+    /// if `tick`, and does so here; then has whoever played a side that's
+    /// resigned only watch, saying whether anyone does.
+    fn carry_out(&mut self, given: Vec<Action>, tick: bool) -> bool {
+        self.tell_steps(given, tick);
+        self.issued += u64::from(tick);
+        match tick {
+            true => _ = self.schedule.step(&mut self.world),
+            false => _ = self.schedule.carry_out(&mut self.world),
+        }
+        // Nobody reads them here, and they'd only mount up.
+        self.world.take_notices();
+        let mut resigned = false;
+        for seat in &mut self.clients {
+            let sides = seat.players.len();
+            seat.players.retain(|&p| !self.world.resigned(p));
+            resigned |= seat.players.len() != sides;
+        }
+        resigned
     }
 
     /// Takes what the clients have sent, as far as a turn takes from each.
