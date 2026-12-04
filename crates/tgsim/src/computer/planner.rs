@@ -9,8 +9,8 @@ use tgdata::sai::{Ego, Profile};
 
 use super::picture::{Known, Picture};
 use super::{
-    Batch, ComputerPlayer, Turns, air, bombarding, choosing, economy, fighting, flares, keeping,
-    learning, operations,
+    Batch, ComputerPlayer, Turns, air, bombarding, choosing, delivering, economy, fighting, flares,
+    keeping, learning, operations,
 };
 use crate::{Command, Piece, SECOND, World};
 
@@ -191,6 +191,7 @@ pub struct Planner {
     /// own module changes.
     pub(super) flares: flares::Flares,
     pub(super) economy: economy::Memory,
+    pub(super) delivering: delivering::Memory,
     pub(super) fighting: fighting::Memory,
     pub(super) air: air::Memory,
     pub(super) operations: operations::Memory,
@@ -220,6 +221,7 @@ impl Planner {
             known: Vec::new(),
             flares: Default::default(),
             economy: Default::default(),
+            delivering: Default::default(),
             fighting: Default::default(),
             air: Default::default(),
             operations: Default::default(),
@@ -251,6 +253,12 @@ impl Planner {
     #[cfg(test)]
     pub(super) fn serve(&mut self, m: Member, key: Key) {
         self.serving.insert(m, key);
+    }
+
+    /// Has goal `key` count as carried out at its last planning think.
+    #[cfg(test)]
+    pub(super) fn carry(&mut self, key: Key) {
+        self.carried.insert(key, 0.0);
     }
 
     /// Whether goal `key` was carried out at its last planning think.
@@ -371,6 +379,7 @@ impl Planner {
         goals.extend(operations::goals(self, &picture));
         goals.extend(keeping::goals(self, &picture));
         self.weigh(&mut goals);
+        self.delivering.remember(&goals);
         let mut orders = self.choose(&picture, goals);
         orders.truncate(self.profile.max_ge_commands);
         orders

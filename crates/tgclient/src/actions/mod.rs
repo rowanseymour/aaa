@@ -350,6 +350,8 @@ pub struct Shown {
     pub(crate) entries: [Option<Entry>; SLOTS],
     /// How each slot's button shows.
     pub faces: [Option<Face>; SLOTS],
+    /// The commands each slot's button sends, as the game names them.
+    pub(crate) carries: [Vec<String>; SLOTS],
     /// What the player lacks for each recruit the menu offers, and how
     /// each research it lists stands.
     lacks: Vec<Lacking>,
@@ -528,6 +530,20 @@ pub fn fill_slots(
             ready: true,
             tint: None,
         });
+    }
+    let menu = looks.menu(&sim.0, building);
+    let list = building.map_or(&[][..], |b| sim.0.research_list(b));
+    let builds = builds(&sim.0, &selected.0);
+    for slot in 0..SLOTS {
+        let entry = now.entries[slot]
+            .filter(|e| !matches!(e, Entry::Recruit(i) if *i >= menu.len()))
+            .filter(|e| !matches!(e, Entry::Research(i) if *i >= list.len()));
+        if let Some(entry) = entry {
+            let mut names = press::bound(entry, slot, *page, (menu, &builds, &looks.team), list);
+            // Leaving out its widget's name.
+            names.pop();
+            now.carries[slot] = names;
+        }
     }
     shown.set_if_neq(now);
 }

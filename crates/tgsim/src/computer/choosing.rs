@@ -699,9 +699,13 @@ impl<'a> Board<'a> {
 /// The building a goal queues something at.
 fn queue_at(goal: &Goal) -> Option<usize> {
     match &goal.work {
-        Work::Order(Command::Commission { building, .. } | Command::Research { building, .. })
+        Work::Order(
+            Command::Commission { building, .. }
+            | Command::Deliver { building, .. }
+            | Command::Research { building, .. },
+        )
         | Work::Replace {
-            recruit: Command::Commission { building, .. },
+            recruit: Command::Commission { building, .. } | Command::Deliver { building, .. },
             ..
         } => Some(*building),
         _ => None,

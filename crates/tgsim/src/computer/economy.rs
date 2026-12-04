@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use tgdata::Id;
 use tgdata::sai::{Ego, RecruitRequest};
 
+use super::delivering::{self, Carried};
 use super::flares::{Asks, strongest};
 use super::liking;
 use super::picture::{Picture, combat_value};
@@ -50,7 +51,9 @@ struct Offer<'w> {
     organization: &'w tgmap::Organization,
     cost: f32,
     combat_value: f32,
-    /// The order that recruits it.
+    carried: Carried,
+    /// The order that recruits it, or for one dropped from the air,
+    /// that would recruit it with nowhere to drop it.
     command: Command,
 }
 
@@ -102,17 +105,24 @@ fn offers<'w>(ego: &Ego, picture: &Picture<'w>) -> Vec<Offer<'w>> {
             continue;
         };
         for template in list {
-            // A settlement recruits at once; other buildings commission.
-            let command = match world.settlement_of(b) {
-                Some(settlement) => Command::Recruit {
-                    settlement,
-                    template: template.clone(),
-                    hero: None,
-                },
-                None => Command::Commission {
-                    building: b,
-                    template: template.clone(),
-                },
+            // A settlement recruits at once; other buildings commission,
+            // some to have it carried somewhere.
+            let (command, carried) = match world.settlement_of(b) {
+                Some(settlement) => {
+                    let recruit = Command::Recruit {
+                        settlement,
+                        template: template.clone(),
+                        hero: None,
+                    };
+                    (recruit, Carried::Out)
+                }
+                None => {
+                    let commission = Command::Commission {
+                        building: b,
+                        template: template.clone(),
+                    };
+                    (commission, Carried::of(&world.rules, template))
+                }
             };
             match world.check(picture.player, &command) {
                 Ok(()) | Err(Refused::Unaffordable) => {}
@@ -132,6 +142,7 @@ fn offers<'w>(ego: &Ego, picture: &Picture<'w>) -> Vec<Offer<'w>> {
                 organization,
                 cost: world.cost(b, organization),
                 combat_value,
+                carried,
                 command,
             });
         }
@@ -249,15 +260,19 @@ fn recruit(planner: &mut Planner, picture: &Picture, wanted: &[Id]) -> Vec<Goal>
                 .filter(|o| o.template == offer.template)
                 .collect();
             let chosen = *crate::pick(&at, planner.chance()).expect("it has an offer");
+            // One with nowhere to be dropped isn't recruited this think.
+            let Some((command, risk)) = delivered(planner, picture, chosen) else {
+                break;
+            };
             // Its worth is weighed again, with a new random amount.
             let worth = candidate(planner, &ego, picture, offer, &asked);
             made.push(Made {
                 goal: Goal {
                     key,
                     kind: "RECRUIT",
-                    priority: priority + worth,
+                    priority: (priority + worth) * risk,
                     cost: chosen.cost,
-                    work: Work::Order(chosen.command.clone()),
+                    work: Work::Order(command),
                 },
                 offer: chosen,
                 military,
@@ -372,6 +387,40 @@ fn replaceable(picture: &Picture, r: usize) -> bool {
             .any(|u| (world.units[u].fighter.as_ref()).is_some_and(|f| !f.repairs.is_empty()));
     let disband = Command::Disband { organization: r };
     !works && world.check(picture.player, &disband).is_ok()
+}
+
+/// The order recruiting `offer` and what its priority is multiplied by
+/// for the risk where it lands; none when it has nowhere to be dropped.
+fn delivered(planner: &mut Planner, picture: &Picture, offer: &Offer) -> Option<(Command, f32)> {
+    let world = picture.world;
+    let recruiter = world.buildings[offer.building].position;
+    match offer.carried {
+        Carried::Out => Some((offer.command.clone(), 1.0)),
+        Carried::Air => {
+            let to = delivering::drop_at(planner, picture, offer.template, recruiter);
+            let player = picture.player;
+            log::debug!("{player}: drops {} at {to:?}", offer.template);
+            let to = to?;
+            let order = Command::Deliver {
+                building: offer.building,
+                template: offer.template.clone(),
+                to,
+            };
+            Some((order, 1.0))
+        }
+        // Commissioned, as boats aren't yet sailed, but weighed as landed.
+        Carried::Boat => {
+            let r = &planner.ego().goal_engine.recruiting;
+            let landing = delivering::landing(picture, recruiter, r);
+            let harmless = offer.organization.unpacks.is_some() || offer.combat_value <= 0.0;
+            let risky = landing.is_some_and(|l| delivering::risky(picture, l, r));
+            let risk = match harmless && risky {
+                true => r.non_combat_landing_high_risk_multiplier,
+                false => 1.0,
+            };
+            Some((offer.command.clone(), risk))
+        }
+    }
 }
 
 /// Whether `offer` is what `request` asks for.
@@ -611,7 +660,7 @@ fn placement_step(shape: &tgdata::Shape) -> f32 {
 /// A spot in `region` where `fits`: the first that does of points in
 /// rings round its centre, `step` apart, from a ring and angle drawn at
 /// random, trying twice.
-fn find_spot(
+pub(super) fn find_spot(
     planner: &mut Planner,
     world: &crate::World,
     region: usize,

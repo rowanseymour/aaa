@@ -45,6 +45,7 @@ pub fn light_button(
             lit: paused,
             usable,
             restyle,
+            flashed: false,
         };
         light(look, lighting, &theme, &mut glyphs);
     }

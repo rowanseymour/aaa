@@ -244,7 +244,7 @@ The flash lands on the button found, wherever it is. For the commands the shippe
 - A grid command (`ActorCommand <command>` such as `ActorCommand recruit` or `ActorCommand move`; a menu entry, `ActorDataSelectCommand <template>` or `PropertyDataSelectCommand <technology>`; `GoToTeamCommands`): the grid button carrying it, in whatever slot it's placed. Seen: `ActorCommand move` in a tutorial puts the red targeted square over Move in slot 0.
 - `MessageLogToggle`: the control panel's message log button, which has its own targeted look (`MessageLogTargeted.tga`, a red ring). Seen in the tutorials.
 - `UseFactionAbility <n>`: the ability floater's button for the general's ability n (from 0, in the order the general's `[Faction]` block lists them).
-- `FormationChange <n> %i` (with `%i` written as it is): the formation button that showed formation n, in the regiment display or the group display ([object display](object-display.toml#formation-buttons)).
+- `FormationChange <n> %i` (with `%i` written as it is): the formation button that showed formation n in the display showing now, the regiment display or the group display ([object display](object-display.toml#formation-buttons)). Only the display put up for the current selection can be flashed: a display that isn't showing is out of reach, even if its button showed formation n earlier, so the two never both flash and the last to have shown it doesn't matter. With neither showing (nothing selected, or a lone thing that isn't a regiment), the effect fails.
 - `ShowFloater <n>`: a floater's show/hide toggle, 1 the group strip's, 2 the ability floater's.
 '''
 
@@ -639,11 +639,6 @@ asked = 2026-11-11
 q = '''Is a letter key's own character capital or small when the name is first searched in the same case? It only matters for a name that holds the letter in both cases, such as a key D on a name like "Defend", where it decides between the two. The bracket form has been read from the code and not watched in the game either.'''
 by = "implementer"
 asked = 2026-11-10
-
-[[open]]
-q = '''With both the regiment and the group display having shown a formation, which one's button does `FormationChange <n> %i` flash?'''
-by = "analysis"
-asked = 2026-12-04
 
 [[open]]
 q = '''Does a defeated ally still make the Team Commands button show, or does a defeated side leave the match's list of sides?'''

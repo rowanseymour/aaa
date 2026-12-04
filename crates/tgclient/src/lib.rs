@@ -38,6 +38,7 @@ mod actions;
 mod backdrop;
 mod banner;
 mod banners;
+mod button_flashes;
 mod campaigns;
 mod chat;
 mod cli;
@@ -718,6 +719,7 @@ pub fn run(program: Program) -> ExitCode {
                 banners::setup_banners,
                 (
                     minimap::setup,
+                    button_flashes::setup,
                     actions::setup,
                     object_display::setup,
                     resource_bar::setup,
@@ -800,6 +802,7 @@ pub fn run(program: Program) -> ExitCode {
                     actions::act.after(keys::send).before(carry_out),
                     actions::back_out,
                     actions::fill_slots,
+                    button_flashes::follow,
                     actions::sound_slots,
                     actions::hover,
                     actions::tell,

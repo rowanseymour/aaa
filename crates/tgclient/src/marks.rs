@@ -93,8 +93,15 @@ pub(crate) fn flash(
     focus: Res<Focus>,
     time: Res<Time<Real>>,
     mut flashes: ResMut<Flashes>,
+    orders: Option<ResMut<crate::orders::Orders>>,
 ) {
     let now = time.elapsed_secs();
+    // What an order's aimed at flashes once it's asked for.
+    for aimed in orders.map(|mut o| o.take_aimed()).unwrap_or_default() {
+        for thing in aimed_things(&sim.0, aimed) {
+            flashes.start(thing, now);
+        }
+    }
     let shown = &sim.0.triggers.shown;
     for s in shown.get(flashes.seen..).unwrap_or_default() {
         if let tgsim::Scripted::Flash {
@@ -117,6 +124,22 @@ pub(crate) fn flash(
     }
     flashes.seen = shown.len();
     flashes.end(now, |thing| focuses(&sim.0, *focus, thing));
+}
+
+/// What flashes for an order aimed at `aimed`: a regiment's banner with
+/// its units, or the one thing.
+fn aimed_things(sim: &World, aimed: tgsim::Shelled) -> Vec<Flashed> {
+    match aimed {
+        tgsim::Shelled::Thing(tgsim::Piece::Organization(r)) if r < sim.organizations.len() => {
+            let units = sim.survivors(r).map(Flashed::Unit);
+            std::iter::once(Flashed::Organization(r))
+                .chain(units)
+                .collect()
+        }
+        tgsim::Shelled::Thing(tgsim::Piece::Building(b)) => vec![Flashed::Building(b)],
+        tgsim::Shelled::Unit(u) => vec![Flashed::Unit(u)],
+        _ => Vec::new(),
+    }
 }
 
 /// Whether `focus` is on `thing`, a unit counting as its organization.
@@ -532,5 +555,20 @@ mod tests {
         assert!(f.marked(building, true, 9.0));
         f.end(9.5, |_| false);
         assert!(!f.marked(building, false, 9.5));
+    }
+
+    #[test]
+    fn an_aimed_at_regiment_flashes_its_banner_and_its_living_units() {
+        let mut sim = crate::orders::testing::fresh();
+        let unit = sim.organizations[0].units[0];
+        let aimed = tgsim::Shelled::Thing(tgsim::Piece::Organization(0));
+        let both = [Flashed::Organization(0), Flashed::Unit(unit)];
+        assert_eq!(aimed_things(&sim, aimed), both);
+        sim.units[unit].died = Some(1);
+        assert_eq!(aimed_things(&sim, aimed), [Flashed::Organization(0)]);
+        let building = tgsim::Shelled::Thing(tgsim::Piece::Building(5));
+        assert_eq!(aimed_things(&sim, building), [Flashed::Building(5)]);
+        let ground = tgsim::Shelled::Place([0.0, 0.0]);
+        assert!(aimed_things(&sim, ground).is_empty());
     }
 }

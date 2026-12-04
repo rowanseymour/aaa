@@ -835,6 +835,42 @@ pub struct Recruiting {
     /// disbands to make room for it.
     #[default(0.6)]
     pub replace_company_cv_mult: f32,
+    #[default(0.2)]
+    pub recruit_by_air_min_ratio: f32,
+    #[default(5.0)]
+    pub recruit_by_air_max_ratio: f32,
+    #[default(1.0)]
+    pub recruit_by_air_ratio_under_one_multiplier: f32,
+    #[default(1.0)]
+    pub recruit_by_air_ratio_over_one_multiplier: f32,
+    #[default(2.0)]
+    pub recruit_by_air_ratio_under_one_exponent: f32,
+    #[default(1.0)]
+    pub recruit_by_air_ratio_over_one_exponent: f32,
+    #[default(200.0)]
+    pub recruit_by_air_fuzziness: f32,
+    #[default(2)]
+    pub recruit_by_air_target_search_depth: u32,
+    #[default(0.2)]
+    pub recruit_by_air_target_search_min_ratio: f32,
+    #[default(5.0)]
+    pub recruit_by_air_target_search_max_ratio: f32,
+    #[default(100.0)]
+    pub recruit_by_air_target_search_ratio_multiplier: f32,
+    #[default(500.0)]
+    pub recruit_by_air_target_search_fuzziness: f32,
+    #[default(0.75)]
+    pub non_combat_landing_min_influence: f32,
+    #[default(0.001)]
+    pub non_combat_landing_high_risk_multiplier: f32,
+    #[default(1.0)]
+    pub landing_location_influence_multiplier: f32,
+    #[default(100.0)]
+    pub landing_location_influence_ceiling: f32,
+    #[default(-50.0)]
+    pub landing_location_influence_floor: f32,
+    #[default(150.0)]
+    pub landing_location_friendly_buildings_distance_modifier: f32,
     pub specific_recruit_request: Vec<RecruitRequest>,
 }
 

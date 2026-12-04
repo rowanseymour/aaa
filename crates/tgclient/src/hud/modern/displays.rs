@@ -8,6 +8,7 @@ use bevy::ui_widgets::Button;
 
 use super::minimap;
 use crate::Loaded;
+use crate::button_flashes::{Flashing, Sends};
 use crate::displays::{Displays, Icon, PANELS, Panel, icon};
 use crate::intent::Asks;
 use crate::keys::{Bindings, Named};
@@ -183,6 +184,7 @@ fn spawn_button(
         (Asks::new(panel.keys().0), Hint(help)),
         ui::called(panel.called()),
         PanelButton(panel),
+        Sends(crate::heard::runs(panel.keys().0).to_string()),
     ));
 }
 
@@ -236,6 +238,8 @@ pub struct Lighting {
     /// What lights it, or the theme, may have changed, so its glyph's
     /// recoloured.
     pub restyle: bool,
+    /// A trigger's flash shows its border now.
+    pub flashed: bool,
 }
 
 /// Lights a [`rim_button`] as `lighting` says, its edge while it's
@@ -246,6 +250,7 @@ pub fn light(
         lit,
         usable,
         restyle,
+        flashed,
     }: Lighting,
     theme: &Theme,
     glyphs: &mut Query<&mut ImageNode, With<Glyph>>,
@@ -254,8 +259,11 @@ pub fn light(
         true => Surface::Hovered,
         false => Surface::Clear,
     });
-    if restyle || hovered.is_changed() {
-        edge.set_if_neq(Edge::lit(lit, hovered.get() && usable, Edge::Border));
+    if restyle || hovered.is_changed() || flashed != (*edge == Edge::Accent) {
+        edge.set_if_neq(match flashed {
+            true => Edge::Accent,
+            false => Edge::lit(lit, hovered.get() && usable, Edge::Border),
+        });
     }
     if !restyle {
         return;
@@ -278,18 +286,55 @@ pub fn light(
 pub fn light_buttons(
     displays: Res<Displays>,
     theme: Res<Theme>,
-    mut buttons: Query<(Ref<PanelButton>, RimLook)>,
+    mut buttons: Query<(Ref<PanelButton>, &Sends, RimLook)>,
     mut glyphs: Query<&mut ImageNode, With<Glyph>>,
+    flashing: Flashing,
 ) {
     let restyle = displays.is_changed() || theme.is_changed();
-    for (button, look) in &mut buttons {
+    for (button, sends, look) in &mut buttons {
         let open = displays.is_open(button.0);
         let restyle = restyle || button.is_added();
         let lighting = Lighting {
             lit: open,
             usable: true,
             restyle,
+            flashed: flashing.sends(&sends.0),
         };
         light(look, lighting, &theme, &mut glyphs);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::button_flashes::ButtonFlashes;
+
+    #[test]
+    fn a_trigger_flashes_the_message_log_button() {
+        let mut app = App::new();
+        app.init_resource::<Displays>()
+            .init_resource::<Theme>()
+            .init_resource::<Time<Real>>()
+            .insert_resource(ButtonFlashes::sending("MessageLogToggle"))
+            .add_systems(Update, light_buttons);
+        let button = |app: &mut App, panel: Panel| {
+            let sends = crate::heard::runs(panel.keys().0).to_string();
+            (app.world_mut())
+                .spawn((
+                    PanelButton(panel),
+                    Sends(sends),
+                    Hovered(false),
+                    Edge::Border,
+                    Surface::Clear,
+                    Children::default(),
+                ))
+                .id()
+        };
+        let log = button(&mut app, Panel::MessageLog);
+        let objectives = button(&mut app, Panel::Objectives);
+        app.update();
+        let edge = |app: &App, e| *app.world().get::<Edge>(e).unwrap();
+        assert_eq!(edge(&app, log), Edge::Accent);
+        assert_eq!(edge(&app, objectives), Edge::Border);
     }
 }
