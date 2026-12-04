@@ -237,20 +237,15 @@ tags = ["code"]
 text = '''The effect names a button by its command: the text the button sends when pressed, compared whole and ignoring case (`ActorCommand recruit` doesn't match `ActorCommand recruit_location`). It succeeds when some in-match button carries that command, shown or not, and fails otherwise. A button keeps the command it was last given while it's hidden: a grid slot that showed Deploy still carries `ActorCommand recruit` after the selection changes, until that slot is given another command.'''
 
 [[topic.rule]]
-id = "flash-lands-by-name"
-tags = ["code"]
-text = '''The flash then lands on a button chosen by that button's name, not on the button itself. Where several buttons share a name, the one made last answers for all of them, and a button made without a name can't be flashed at all (the effect still succeeds).'''
-
-[[topic.rule]]
 id = "flash-targets"
-tags = ["code", "data"]
+tags = ["code", "game", "data"]
 text = '''
-Where each command the shipped maps use lands:
-- A grid command (`ActorCommand <command>` such as `ActorCommand recruit` or `ActorCommand move`; a menu entry, `ActorDataSelectCommand <template>` or `PropertyDataSelectCommand <technology>`; `GoToTeamCommands`): slot 11's button, at the bottom right, whichever slot carries the command. The twelve grid buttons share one name and slot 11 is made last. So the border shows only while slot 11 holds a button (a menu's Cancel, or a command placed there); with slot 11 empty, nothing is seen.
-- `MessageLogToggle`: the control panel's message log button.
-- `UseFactionAbility <n>`: the last button of the ability floater (the fourth, for every shipped general), whichever ability n is. The ability buttons share one name.
-- `FormationChange <n> %i` (with `%i` written as it is): the formation button that showed formation n, in the regiment display or the group display ([object display](object-display.toml#formation-buttons)). Each has its own name, so this one flashes where it is.
-- `ShowFloater <n>`: the floaters' show/hide toggles (1 the group strip, 2 the ability floater) have no name, so nothing flashes.
+The flash lands on the button found, wherever it is. For the commands the shipped maps use:
+- A grid command (`ActorCommand <command>` such as `ActorCommand recruit` or `ActorCommand move`; a menu entry, `ActorDataSelectCommand <template>` or `PropertyDataSelectCommand <technology>`; `GoToTeamCommands`): the grid button carrying it, in whatever slot it's placed. Seen: `ActorCommand move` in a tutorial puts the red targeted square over Move in slot 0.
+- `MessageLogToggle`: the control panel's message log button, which has its own targeted look (`MessageLogTargeted.tga`, a red ring). Seen in the tutorials.
+- `UseFactionAbility <n>`: the ability floater's button for the general's ability n (from 0, in the order the general's `[Faction]` block lists them).
+- `FormationChange <n> %i` (with `%i` written as it is): the formation button that showed formation n, in the regiment display or the group display ([object display](object-display.toml#formation-buttons)).
+- `ShowFloater <n>`: a floater's show/hide toggle, 1 the group strip's, 2 the ability floater's.
 '''
 
 [[topic.rule]]
@@ -646,7 +641,7 @@ by = "implementer"
 asked = 2026-11-10
 
 [[open]]
-q = '''Every grid flash landing on slot 11 is read from the code and is surprising: in Tutorial 1, when the trigger flashes Deploy with the HQ selected, does the border show on the Deploy button or the bottom-right slot? And with both the regiment and the group display having shown a formation, which one's button does `FormationChange <n> %i` flash?'''
+q = '''With both the regiment and the group display having shown a formation, which one's button does `FormationChange <n> %i` flash?'''
 by = "analysis"
 asked = 2026-12-04
 
