@@ -386,8 +386,13 @@ tags = ["code"]
 text = '''
 The fresh group is made of everything selected before any regiment is asked whether it takes the order:
 - An order refused at the click, by its target ([commands](commands.toml#command-targets)) or because no selected regiment has the command ([commands](commands.toml#order-to-selection)), isn't sent, so nothing changes: no group is made and no regiment leaves its group.
-- Otherwise everything selected (a lone unit too) leaves its old group for the new one, whether or not it has the command. Each is then given the order if it has the command; one that doesn't, for an order on a place or a thing (an attack, a guard, a bombard, a repair and the like), is given a plain Move to that place or onto that thing instead, by itself, if it has Move. One with neither carries on as it was, but in the new group. A Move it's given that way is an ordinary move: onto an enemy it can attack, it becomes an attack ([combat](combat.toml#move-onto-enemy)); nothing stands behind it in turn.
+- Otherwise everything selected (a lone unit too) leaves its old group for the new one, whether or not it has the command. Each is then given the order if it has the command; one that doesn't, for an order on a place or a thing (an attack, a guard, a bombard, a repair and the like), is given a plain Move to that place or onto that thing instead, if it has Move. One with neither carries on as it was, but in the new group. A Move it's given that way is an ordinary move: onto an enemy it can attack, it becomes an attack ([combat](combat.toml#move-onto-enemy)); nothing stands behind it in turn.
 '''
+
+[[topic.rule]]
+id = "group-stand-in-move"
+tags = ["code"]
+text = '''That stand-in Move is still part of the group's order, not one given to the regiment alone. It heads for the regiment's own place round the order's point, or round the thing as it moves, whatever the order was (a bombard or an attack on a place included), as the group's own move there would ([group-place-aim](#group-place-aim)); it doesn't go to the exact point clicked. It keeps pace with the group like the others ([arrival-timing](#arrival-timing)), if it takes part ([who-takes-part](#who-takes-part)), and the group's order isn't done until it too is at rest ([group-order-done](#group-order-done)). This is the same for an order given at once and for one queued with Shift, when the group takes it up, and again whenever the group gives its order again ([group-resends-order](#group-resends-order)).'''
 
 [[topic.rule]]
 id = "leaving-group"
