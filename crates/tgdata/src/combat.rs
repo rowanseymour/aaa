@@ -121,7 +121,7 @@ pub struct Turret {
 }
 
 /// An attack a fighter makes by itself on what comes in range.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Weapon {
     /// The id of its ability definition: the template it's made from, or
     /// else its own id.

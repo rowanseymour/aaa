@@ -321,6 +321,9 @@ pub struct Organization {
     pub experience: f32,
     /// Its attack efficiency, where the map keeps one.
     pub efficiency: Option<f32>,
+    /// Whether its layout has a locked slot it names a unit type with a
+    /// bombarding weapon for, which has it shell what it's told to attack.
+    pub locked_bombard: bool,
 }
 
 impl Organization {
@@ -560,6 +563,8 @@ pub(crate) fn organizations(
             organization.morale = stored.morale;
             organization.experience = t.experience().unwrap_or(0.0);
             organization.efficiency = stored.fighting.as_ref().map(|f| f.efficiency);
+            organization.locked_bombard =
+                layout.is_some_and(|l| locked_bombard(l, &stored.slots, fighters));
             Some(organization)
         })
         .collect()
@@ -644,6 +649,15 @@ fn whole<'a>(layout: &'a Layout, slots: &[String]) -> Places<'a> {
         filled: filled.collect(),
         formation: layout.default,
     }
+}
+
+/// Whether a locked slot of `layout` is named in `slots` for a unit type
+/// with a bombarding weapon, whatever it takes to use it.
+fn locked_bombard(layout: &Layout, slots: &[String], fighters: &HashMap<Id, Fighter>) -> bool {
+    let bombards = |s: &String| {
+        (fighters.get(&Id::from(s.as_str()))).is_some_and(|f| f.weapons.iter().any(|w| w.bombard))
+    };
+    (slots.iter().enumerate()).any(|(i, s)| layout.locked.get(i) == Some(&true) && bombards(s))
 }
 
 /// What `of_slot` gives each slot of the layout's starting formation, by
@@ -1011,6 +1025,7 @@ impl Recruits {
         )
         .ok_or_else(|| format!("{template} has no members"))?;
         organization.place(position, facing);
+        organization.locked_bombard = locked_bombard(layout, &slots, &self.fighters);
         self.give_unpacks(&mut organization);
         Ok(organization)
     }
@@ -1071,6 +1086,7 @@ fn one_place(ranges: Ranges) -> Organization {
         morale: 1.0,
         experience: 0.0,
         efficiency: None,
+        locked_bombard: false,
         unpacks: None,
     }
 }
@@ -1205,6 +1221,35 @@ mod tests {
             broken: Default::default(),
             broken_types: Vec::new(),
         }
+    }
+
+    #[test]
+    fn only_a_locked_slot_named_for_a_bombarding_type_counts() {
+        let armed = |bombard| Fighter {
+            weapons: vec![tgdata::Weapon {
+                bombard,
+                // Whatever it takes to use it.
+                choice: tgdata::Choice {
+                    requires: vec![Id::from("howitzers")],
+                    ..Default::default()
+                },
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let fighters = HashMap::from([
+            (Id::from("rifle"), armed(false)),
+            (Id::from("mortar"), armed(true)),
+        ]);
+        let locked = Layout {
+            locked: vec![false, false, true],
+            ..layout()
+        };
+        let slots = |s: [&str; 3]| s.map(String::from);
+        let counts = |l: &Layout, s| locked_bombard(l, &slots(s), &fighters);
+        assert!(counts(&locked, ["rifle", "", "mortar"]));
+        assert!(!counts(&locked, ["mortar", "", "rifle"]));
+        assert!(!counts(&layout(), ["rifle", "", "mortar"]));
     }
 
     #[test]

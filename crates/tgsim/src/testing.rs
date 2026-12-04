@@ -81,6 +81,7 @@ pub(crate) fn organization(
         morale: 1.0,
         experience: 0.0,
         efficiency: None,
+        locked_bombard: false,
         unpacks: None,
     }
 }
