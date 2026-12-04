@@ -1231,9 +1231,9 @@ text = '''Run (retreat) ends every engagement and starts none until the regiment
 id = "move-out-of-fight"
 tags = ["code"]
 text = '''
-A Move, a Stop, an attack order (on a thing or on the ground) or a bombard order given while the regiment is engaged ends the engagement at once, even one naming the very enemy it was fighting; the regiment then carries out the new order. Nothing looks again at enemies already in its zone: what starts an engagement ([engagement-triggers](#engagement-triggers)) applies afresh, the enemy it has just left included.
+A Move, a Stop, an attack order (on a thing or on the ground), a bombard order or a guard order given while the regiment is engaged ends the engagement at once, even one naming the very enemy it was fighting; the regiment then carries out the new order. Nothing looks again at enemies already in its zone: what starts an engagement ([engagement-triggers](#engagement-triggers)) applies afresh, the enemy it has just left included.
 - That enemy draws it straight back in if it hits the regiment from within `operational_range`, whatever the regiment's formation.
-- If the regiment is aggressive, it's also drawn back when that enemy comes into its control zone again, within `operational_range`: when the enemy steps onto another tile inside the zone, or when the zone, moving with the regiment, comes to cover a tile the enemy stands on ([objects](objects.toml#entering-zone)). An enemy standing still on tiles the zone covered all along brings nothing, so a regiment told to Stop, which doesn't move, is drawn back only by a hit or by that enemy moving. A Move and a Stop keep the formation's aggressiveness (in column, only hits draw it back); an attack or bombard order makes it aggressive ([formation-aggressiveness](#formation-aggressiveness), [bombarding-state](#bombarding-state)), and the attack order's own target draws it in whatever its formation.
+- If the regiment is aggressive, it's also drawn back when that enemy comes into its control zone again, within `operational_range`: when the enemy steps onto another tile inside the zone, or when the zone, moving with the regiment, comes to cover a tile the enemy stands on ([objects](objects.toml#entering-zone)). An enemy standing still on tiles the zone covered all along brings nothing, so a regiment told to Stop, which doesn't move, is drawn back only by a hit or by that enemy moving. A Move, a Stop and a guard order's walk to its post keep the formation's aggressiveness (in column, only hits draw it back); an attack or bombard order makes it aggressive ([formation-aggressiveness](#formation-aggressiveness), [bombarding-state](#bombarding-state)), and the attack order's own target draws it in whatever its formation.
 - An attack on a thing also engages its target once it's within the order's reach ([attack-thing](#attack-thing)), so an attack on the enemy it was fighting, close by, engages it again as soon as the order is carried out.
 - Once a new fight is over the order goes on. Run is the order that leaves without being drawn back ([run-ends-engagement](#run-ends-engagement)).
 '''
@@ -1410,7 +1410,12 @@ text = '''A regiment has Bombard when any of its units can bombard.'''
 [[topic.rule]]
 id = "locked-bombard-slot"
 tags = ["code", "data"]
-text = '''A regiment whose layout has a `locked` slot filled by a unit type with a `bombard` ability (the type the regiment names for that slot, whatever that type's `required_properties` or experience range, and whether or not such a unit is there and alive) instead turns Attack orders, and Move orders onto an enemy it can attack, into bombard orders, as long as one of its units can bombard now; and it has no Bombard button of its own while it has Attack. No shipped AA regiment has one: artillery sits in the open `support` slots, so in AA Attack stays Attack and an artillery regiment has both buttons.'''
+text = '''A regiment whose layout has a `locked` slot filled by a unit type with a `bombard` ability (the type the regiment names for that slot, whatever that type's `required_properties` or experience range, and whether or not such a unit is there and alive) instead turns Attack orders, on a thing or on the ground, and Move orders onto an enemy it can attack, into bombard orders on that thing or place, as long as one of its units can bombard now (otherwise they stay as they are); and it has no Bombard button of its own while it has Attack. No shipped AA regiment has one: artillery sits in the open `support` slots, so in AA Attack stays Attack and an artillery regiment has both buttons.'''
+
+[[topic.rule]]
+id = "locked-bombard-slot-refused"
+tags = ["code"]
+text = '''When the bombard order such an order becomes is refused ([Taking the order](#bombard-thing-accepted)), what follows depends on the target. An attack on a thing, or a move onto an enemy, is carried out as a plain move onto that thing, following it without attacking, as for [a thing it can't hit](#attack-thing-it-cannot-hit); it never falls back to an ordinary attack. An attack on the ground is refused outright, as a refused bombard order is ([bombard-refused](#bombard-refused)): the regiment carries on as it was, still in any fight it was in.'''
 
 [[topic]]
 title = "Taking the order"
@@ -1536,7 +1541,7 @@ text = '''The order takes either a point on the ground or a thing. Carrying it o
 [[topic.rule]]
 id = "repeat-guard-order"
 tags = ["code"]
-text = '''Giving the same guard order again (same thing, or same point while already guarding a point) changes nothing while the regiment is at its guard, except that a repeated point order brings its own facing. Given while a fight has interrupted the guard, it's taken as a new order, and the regiment leaves that engagement and goes back to its post. Closing in on an intruder isn't such a fight: until the regiment has engaged it, the same order again changes nothing and it carries on after the intruder.'''
+text = '''Giving the same guard order again (same thing, or same point while already guarding a point) changes nothing while the regiment is at its guard, except that a repeated point order brings its own facing. Given while a fight has interrupted the guard, it's taken as a new order, and the regiment leaves that engagement as a Move does ([move-out-of-fight](#move-out-of-fight)) and goes back to its post; a guard of a thing still goes after any enemy that is fighting that thing ([guard-intruders](#guard-intruders)). Closing in on an intruder isn't such a fight: until the regiment has engaged it, the same order again changes nothing and it carries on after the intruder.'''
 
 [[topic]]
 title = "Who can guard"
