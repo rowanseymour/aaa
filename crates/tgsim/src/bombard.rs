@@ -763,6 +763,56 @@ mod tests {
     }
 
     #[test]
+    fn a_locked_bombarding_slot_turns_attacks_on_the_ground_into_bombard_orders() {
+        let attack = |to| Command::Attack {
+            organization: 0,
+            to,
+        };
+        let mut w = shelling_with_rifleman(vec![mortar(30.0)]);
+        w.organizations[0].locked_bombard = true;
+        w.apply(1, attack([10.0, 30.0])).unwrap();
+        assert_eq!(
+            w.organizations[0].task.bombard.map(|b| b.target),
+            Some(Shelled::Place([10.0, 30.0]))
+        );
+        // One it can't shell is refused, as a bombard order would be.
+        let mut near = mortar(30.0);
+        near.min_range = 50.0;
+        let mut w = shelling_with_rifleman(vec![near]);
+        w.organizations[0].locked_bombard = true;
+        assert_eq!(w.apply(1, attack([10.0, 30.0])), Err(Refused::Unable));
+        // Without the slot it's a plain attack.
+        let mut w = shelling_with_rifleman(vec![mortar(30.0)]);
+        w.apply(1, attack([10.0, 30.0])).unwrap();
+        assert!(w.organizations[0].task.bombard.is_none());
+        assert_eq!(w.organizations[0].order, Order::Attack);
+    }
+
+    #[test]
+    fn a_locked_bombarding_slot_follows_what_it_cant_shell_without_attacking() {
+        let attack = Command::Pursue {
+            organization: 0,
+            enemy: Piece::Organization(1),
+            unit: None,
+        };
+        let onto = Command::MoveOnto {
+            organization: 0,
+            piece: Piece::Organization(1),
+        };
+        for order in [attack, onto] {
+            let mut near = mortar(30.0);
+            near.min_range = 50.0;
+            let mut w = shelling_with_rifleman(vec![near]);
+            w.organizations[0].locked_bombard = true;
+            w.apply(1, order).unwrap();
+            let r = &w.organizations[0];
+            assert!(r.task.bombard.is_none());
+            assert_eq!(r.order, Order::Move);
+            assert_eq!(r.task.follow, Some(Piece::Organization(1)));
+        }
+    }
+
+    #[test]
     fn the_same_thing_again_changes_nothing_but_the_same_place_starts_afresh() {
         // Given again once settled, its rifleman pushed off his place.
         let again = |target| {

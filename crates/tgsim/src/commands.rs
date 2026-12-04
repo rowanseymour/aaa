@@ -56,6 +56,9 @@ impl World {
                 target,
             } => self.may_bombard(player, organization, target),
             Command::Guard { organization, .. } => self.may_post(player, organization),
+            Command::Attack { organization, to } if self.shells_ground(organization) => {
+                self.may_shell(player, organization, Shelled::Place(to))
+            }
             Command::Move { organization, .. }
             | Command::Attack { organization, .. }
             | Command::Stop { organization }
@@ -206,7 +209,15 @@ impl World {
         let ordering = ordered(&command);
         let bombard = match command {
             Command::Bombard { .. } => true,
-            Command::Pursue { organization, .. } => self.shells_instead(organization),
+            Command::Attack { organization, .. } => self.shells_ground(organization),
+            Command::Pursue {
+                organization,
+                enemy,
+                unit,
+            } => {
+                self.shells_instead(organization)
+                    && self.attacks_as_ordered(organization, enemy, unit)
+            }
             Command::MoveOnto {
                 organization,
                 piece,
@@ -227,6 +238,9 @@ impl World {
                 to,
                 facing,
             } => self.order_move(organization, to, facing),
+            Command::Attack { organization, to } if bombard => {
+                self.order_bombard(organization, Shelled::Place(to))
+            }
             Command::Attack { organization, to } => self.order_attack(organization, to),
             Command::Run {
                 organization,
@@ -466,6 +480,8 @@ impl World {
             return Err(Refused::Unable);
         }
         match self.shells_instead(organization) {
+            // A regiment's is taken all the same, as a move onto the enemy.
+            true if !self.lone(organization) => Ok(()),
             true => self.may_shell(player, organization, shelled(enemy, unit)),
             false => Ok(()),
         }
@@ -513,6 +529,13 @@ impl World {
     /// while some unit of it can bombard.
     fn shells_instead(&self, r: usize) -> bool {
         (self.lone(r) || self.organizations[r].locked_bombard) && self.bombards_at_all(r)
+    }
+
+    /// Whether the organization at `r` shells a place it's ordered to
+    /// attack: a regiment with a locked bombarding slot, while some unit of
+    /// it can bombard.
+    fn shells_ground(&self, r: usize) -> bool {
+        self.organizations[r].locked_bombard && self.shells_instead(r)
     }
 
     /// Whether some weapon of a member of the organization at `r` is for
