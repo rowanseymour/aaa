@@ -88,9 +88,8 @@ impl Preset {
                 labels.free_for_all.replace("%d", &alone.to_string())
             }
             Preset::Setup { teams, alone } => {
-                let counts = teams.iter().filter(|&&n| n > 0);
-                let counts = counts.chain(std::iter::repeat_n(&1, *alone));
-                counts.map(usize::to_string).collect::<Vec<_>>().join("v")
+                let counts = teams.iter().copied().filter(|&n| n > 0);
+                write(counts.chain(std::iter::repeat_n(1, *alone)))
             }
         }
     }
@@ -140,12 +139,7 @@ impl Preset {
         let size = groups.first().map_or(0, Vec::len);
         let even = groups.iter().all(|g| g.len() == size);
         let teamed = tgmap::sides(players).all(|p| p.team.is_some());
-        let teams = players
-            .iter()
-            .filter_map(|p| p.team)
-            .max()
-            .map_or(0, |t| t + 1);
-        let counts = Held::of(players, teams).teams;
+        let counts = Held::of(players, team_count(players)).teams;
         match teamed && even && size > 0 {
             true => Preset::setup(counts, 0),
             false => Preset::Custom,
@@ -200,8 +194,7 @@ impl Preset {
                 (counts, *alone)
             }
         };
-        let written = counts.into_iter().chain(std::iter::repeat_n(1, alone));
-        written.map(|n| n.to_string()).collect::<Vec<_>>().join("v")
+        write(counts.into_iter().chain(std::iter::repeat_n(1, alone)))
     }
 
     /// The preset a lobby falls back to for a map's `players`, with
@@ -277,6 +270,16 @@ impl Held {
         let (teams, alone) = self.split(written);
         Preset::setup(teams, alone)
     }
+}
+
+/// `counts` as games write a team setup, e.g. `3v3v1v1`.
+fn write(counts: impl Iterator<Item = usize>) -> String {
+    counts.map(|n| n.to_string()).collect::<Vec<_>>().join("v")
+}
+
+/// How many teams a map's `players` make: up to the last any is on.
+fn team_count(players: &[Player]) -> usize {
+    (players.iter().filter_map(|p| p.team).max()).map_or(0, |t| t + 1)
 }
 
 fn read(written: &str) -> Option<Written> {
@@ -393,12 +396,7 @@ fn ordered(held: &Held, setups: Vec<Written>, most: usize) -> Vec<Written> {
 
 /// The sides on each of the map's teams that has any, by player id.
 fn groups(players: &[Player]) -> Vec<Vec<u32>> {
-    let teams = players
-        .iter()
-        .filter_map(|p| p.team)
-        .max()
-        .map_or(0, |t| t + 1);
-    (0..teams)
+    (0..team_count(players))
         .map(|t| {
             let members = tgmap::sides(players).filter(|p| p.team == Some(t));
             members.map(|p| p.id).collect::<Vec<_>>()
