@@ -245,7 +245,22 @@ impl GameData {
     /// The archive path of the image marking each template's objects on
     /// the minimap, by template id.
     pub fn minimap_icons(&self) -> HashMap<Id, String> {
-        self.by_template(|t| ui_path(t.view.as_ref()?.minimap_icon.as_deref()?))
+        // Invisible things, such as start locations, are hidden from all.
+        self.by_template(|t| match t.flags.iter().any(|f| f.invisible) {
+            true => None,
+            false => ui_path(t.view.as_ref()?.minimap_icon.as_deref()?),
+        })
+    }
+
+    /// The minimap blips each template's things blink as they're made.
+    pub fn created_blips(&self) -> HashMap<Id, Vec<Blip>> {
+        self.by_template(|t| {
+            let blips: Vec<Blip> = (t.view.as_ref()?.when_created.iter())
+                .filter(|c| c.kind.as_deref() == Some("CREATE_RFX"))
+                .filter_map(Blip::of)
+                .collect();
+            (!blips.is_empty()).then_some(blips)
+        })
     }
 
     /// The minimap's colours.
@@ -791,6 +806,31 @@ mod tests {
     }
 
     #[test]
+    fn a_blip_takes_its_template_s_defaults_where_its_command_leaves_them() {
+        let thing: defs::Thing = crate::tests::read(
+            "[Template FXC_CreateRFX]\n{\n\ttype = CREATE_RFX\n\tstring radar_icon\n\
+             \tstring at = SOURCE_GROUND\n\tPoint3 src_color = 1, 1, 0\n\
+             \tPoint3 dst_color = 1, 1, 1\n\tint blink_count = 3\n}\n\
+             [Thing]\n{\n\tIDS = marker\n\t[View]\n\t{\n\
+             \t\t[WhenCreated Template=FXC_CreateRFX]\n\t\t{\n\
+             \t\t\tradar_icon = /Minimap/Icons/IconRadar01.png\n\
+             \t\t\tdst_color = 0, 0, 0\n\t\t\tblink_count = 8\n\t\t}\n\t}\n}\n",
+            "Thing",
+        );
+        let created = &thing.view.unwrap().when_created;
+        assert_eq!(
+            Blip::of(&created[0]),
+            Some(Blip {
+                icon: "Minimap/Icons/IconRadar01.png".to_string(),
+                centred: false,
+                from: [1.0, 1.0, 0.0],
+                to: [0.0; 3],
+                blinks: 8,
+            })
+        );
+    }
+
+    #[test]
     fn an_action_button_is_found_by_name_among_the_layout_s_blocks() {
         let parsed = tgi::parse(
             "[ActionButtons Inherit=PanelWidget]\n{\n\t[GoToTeamCommands]\n\t{\n\t}\n\
@@ -836,4 +876,27 @@ pub struct Backup {
     pub face: Option<Typeface>,
     pub size: f32,
     pub below: f32,
+}
+
+/// A picture blinked on the minimap, between two colours.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Blip {
+    pub icon: String,
+    /// At the middle of the map rather than the thing.
+    pub centred: bool,
+    pub from: [f32; 3],
+    pub to: [f32; 3],
+    pub blinks: u32,
+}
+
+impl Blip {
+    fn of(fxc: &defs::Fxc) -> Option<Blip> {
+        Some(Blip {
+            icon: ui_path(fxc.radar_icon.as_deref()?)?,
+            centred: fxc.at.as_deref() == Some("MAP_CENTER"),
+            from: fxc.src_color.unwrap_or([1.0, 1.0, 0.0]),
+            to: fxc.dst_color.unwrap_or([1.0; 3]),
+            blinks: fxc.blink_count.unwrap_or(3),
+        })
+    }
 }

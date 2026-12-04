@@ -279,6 +279,12 @@ pub struct Fxc {
     pub health: Option<f32>,
     pub health_trigger_type: Option<String>,
     pub stop_on_destructed: Option<bool>,
+    /// For `CREATE_RFX`, the picture blinked on the minimap, the colours it
+    /// blinks between and how many times.
+    pub radar_icon: Option<String>,
+    pub src_color: Option<[f32; 3]>,
+    pub dst_color: Option<[f32; 3]>,
+    pub blink_count: Option<u32>,
     /// Run when this one's effect ends, and alongside it.
     #[serde(default)]
     pub chain: Vec<Fxc>,

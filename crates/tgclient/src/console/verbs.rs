@@ -8,7 +8,7 @@ use crate::{Orders, Screen, Sim};
 use super::camera::{camera, look_at, pitch, with_camera, yaw, zoom};
 use super::interface::{
     ask, click, drag, game_pause, game_speed, hover, mouse, pointer, press, resolution, screenshot,
-    skip_cutscene, slide, ui, ui_scale, ui_tint, wait,
+    set, skip_cutscene, slide, toggle_uvar, ui, ui_scale, ui_tint, wait,
 };
 use super::parse::commands;
 use super::play::{
@@ -543,6 +543,20 @@ pub(crate) const VERBS: &[Verb] = &[
         "[1/0]",
         "pauses or resumes the game; without, switches",
         |world, args, _| game_pause(world, args),
+    )
+    .original(),
+    verb(
+        "set",
+        "setting true|false",
+        "changes a user setting the console can, e.g. ViewShowSubtitles",
+        |world, args, _| set(world, args),
+    )
+    .original(),
+    verb(
+        "toggleuvar",
+        "setting",
+        "switches a user setting the console can, e.g. ViewShowSubtitles, from true to false or back",
+        |world, args, _| toggle_uvar(world, args),
     )
     .original(),
     verb(

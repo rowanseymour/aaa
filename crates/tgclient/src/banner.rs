@@ -33,9 +33,20 @@ impl Plugin for BannerPlugin {
     }
 }
 
-/// What a subtitle has the banner show this frame, which holds it.
-#[derive(Resource, Default)]
-pub(crate) struct Copied(pub(crate) Option<String>);
+/// What a subtitle has the banner do with its copy this frame.
+#[derive(Resource, Default, Debug, PartialEq)]
+pub(crate) enum Copied {
+    /// Nothing: a copy left up runs out its part's time and fades.
+    #[default]
+    None,
+    /// Show this part, with this long left of it, holding the banner.
+    Part { text: String, left: f32 },
+    /// The subtitle's run its course, the banner's copy having this long
+    /// left past it.
+    Ended { left: f32 },
+    /// The letterbox is up, which stops the copy where it is.
+    Held,
+}
 
 /// The banner: how many of the sim's it has looked at, the one up, and
 /// how long one takes to fade.
@@ -53,6 +64,8 @@ struct Up {
     text: String,
     held: Option<f32>,
     faded: f32,
+    /// It's a subtitle's copy.
+    copy: bool,
 }
 
 impl Up {
@@ -64,6 +77,7 @@ impl Up {
             text,
             held,
             faded: 0.0,
+            copy: false,
         }
     }
 
@@ -126,7 +140,7 @@ fn spawn(
     formats: Res<bevy::image::CompressedImageFormatSupport>,
     mut copied: ResMut<Copied>,
 ) {
-    copied.0 = None;
+    *copied = Copied::None;
     let game = &loaded.game;
     let Some((panel, label)) = layout(game) else {
         warn!("{FILE}: no {PANEL}");
@@ -226,11 +240,7 @@ fn run(
     orders: Option<Res<Orders>>,
     real: Res<Time<Real>>,
 ) {
-    if copied.0.is_some() {
-        banner.up = None;
-        return;
-    }
-    if orders.is_some_and(|o| o.paused()) {
+    if follow(&mut banner.up, &copied) || orders.is_some_and(|o| o.paused()) {
         return;
     }
     let fade = banner.fade;
@@ -241,16 +251,36 @@ fn run(
     }
 }
 
+/// Has `up` do what a subtitle's asked of its copy, saying whether it
+/// stands still this frame rather than running on.
+fn follow(up: &mut Option<Up>, copied: &Copied) -> bool {
+    let copy = up.as_ref().is_some_and(|u| u.copy);
+    match copied {
+        Copied::Part { text, left } => {
+            let mut part = Up::new(text.clone(), *left);
+            part.copy = true;
+            *up = Some(part);
+            true
+        }
+        Copied::Ended { left } if copy => {
+            // It shows out what the panel's parts didn't, then fades.
+            let ended = up.take().filter(|_| *left > 0.0);
+            *up = ended.map(|u| Up::new(u.text, *left));
+            false
+        }
+        Copied::Held => copy,
+        Copied::Ended { .. } | Copied::None => false,
+    }
+}
+
 fn draw(
     banner: Res<Banner>,
-    copied: Res<Copied>,
     mut panels: Query<(&mut Visibility, Option<&mut ImageNode>), With<Backdrop>>,
     mut words: Query<(&Words, &mut Text, &mut TextColor)>,
 ) {
-    let (says, opacity) = match (&copied.0, &banner.up) {
-        (Some(copy), _) => (Some(copy.as_str()), 1.0),
-        (None, Some(up)) => (Some(up.text.as_str()), up.opacity(banner.fade)),
-        (None, None) => (None, 0.0),
+    let (says, opacity) = match &banner.up {
+        Some(up) => (Some(up.text.as_str()), up.opacity(banner.fade)),
+        None => (None, 0.0),
     };
     for (mut visibility, image) in &mut panels {
         visibility.set_if_neq(crate::ui::visible(says.is_some()));
@@ -284,6 +314,42 @@ mod tests {
         assert!(up.run(1.0, 1.0));
         assert!((up.opacity(1.0) - 0.5).abs() < 1e-6, "half faded");
         assert!(!up.run(0.5, 1.0), "gone");
+    }
+
+    fn part(text: &str, left: f32) -> Copied {
+        Copied::Part {
+            text: text.into(),
+            left,
+        }
+    }
+
+    #[test]
+    fn a_subtitles_copy_goes_at_once_when_it_ends_unless_its_parts_run_longer() {
+        let mut up = None;
+        assert!(follow(&mut up, &part("Go", 0.5)));
+        assert!(!follow(&mut up, &Copied::Ended { left: 0.0 }));
+        assert_eq!(up, None, "no fade");
+        follow(&mut up, &part("Go", 0.5));
+        assert!(!follow(&mut up, &Copied::Ended { left: 0.004 }));
+        let up = up.as_mut().unwrap();
+        assert_eq!(up.held, Some(0.004));
+        assert!(up.run(0.5, 1.0) && up.opacity(1.0) < 1.0, "then fades");
+    }
+
+    #[test]
+    fn a_subtitles_copy_taken_away_runs_out_its_part_and_the_letterbox_holds_it() {
+        let mut up = None;
+        follow(&mut up, &part("Go", 2.0));
+        // Under the letterbox it stands still where it was.
+        assert!(follow(&mut up, &Copied::Held));
+        // Taken away, it runs on out of its part, then fades.
+        assert!(!follow(&mut up, &Copied::None));
+        let copy = up.as_mut().unwrap();
+        assert!(copy.run(1.5, 1.0) && copy.opacity(1.0) == 1.0);
+        assert!(copy.run(1.0, 1.0) && copy.opacity(1.0) < 1.0);
+        // A trigger's banner isn't held by the letterbox.
+        let mut banner = Some(Up::new("Banner".into(), 1.0));
+        assert!(!follow(&mut banner, &Copied::Held));
     }
 
     #[test]

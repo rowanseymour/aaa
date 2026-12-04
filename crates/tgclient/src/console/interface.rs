@@ -290,6 +290,40 @@ pub(crate) fn resolution(world: &mut World, args: &[&str]) -> Reply {
     }
 }
 
+/// Changes a user setting to true or false.
+pub(super) fn set(world: &mut World, args: &[&str]) -> Reply {
+    let [name, value] = args else {
+        return Err(usage("set"));
+    };
+    let on = match value.to_ascii_lowercase().as_str() {
+        "true" | "1" => true,
+        "false" | "0" => false,
+        _ => return Err(format!("{value:?} isn't true or false")),
+    };
+    setting(world, name, Some(on))
+}
+
+/// Switches a user setting from true to false, or back.
+pub(super) fn toggle_uvar(world: &mut World, args: &[&str]) -> Reply {
+    let [name] = args else {
+        return Err(usage("toggleuvar"));
+    };
+    setting(world, name, None)
+}
+
+/// Sets the user setting `name` to `on`, or switches it for `None`.
+fn setting(world: &mut World, name: &str, on: Option<bool>) -> Reply {
+    if name.eq_ignore_ascii_case(crate::subtitles::SETTING) {
+        crate::subtitles::turn(world, on);
+    } else if name.eq_ignore_ascii_case("DevMode") {
+        let mut dev_mode = world.resource_mut::<crate::DevMode>();
+        dev_mode.0 = on.unwrap_or(!dev_mode.0);
+    } else {
+        return Err(format!("can't set {name}"));
+    }
+    Ok(String::new())
+}
+
 pub(super) fn game_pause(world: &mut World, args: &[&str]) -> Reply {
     let mut orders = playing(world)?;
     let pause = match args {
