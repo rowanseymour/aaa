@@ -230,6 +230,9 @@ pub struct Rules {
     /// The aircraft that flies in each organization template that's
     /// delivered, by template.
     pub airlifts: HashMap<Id, tgdata::Airlift>,
+    /// The transport each template that's carried to where it's recruited
+    /// names, flown or not, by template.
+    pub transports: HashMap<Id, Id>,
     /// What each building with a stock of aircraft keeps and sends out,
     /// by template.
     pub airfields: HashMap<Id, tgdata::Airfield>,
@@ -373,6 +376,7 @@ impl Default for Rules {
             faction_groups: HashMap::new(),
             raisable: HashMap::new(),
             airlifts: HashMap::new(),
+            transports: HashMap::new(),
             airfields: HashMap::new(),
             aircraft: HashMap::new(),
             denizen_siege_rate: 0.25,

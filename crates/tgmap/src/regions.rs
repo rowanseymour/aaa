@@ -211,6 +211,12 @@ impl Regions {
     /// How many steps from region to region each region is from `from`;
     /// `None` for those it can't reach.
     pub fn steps(&self, from: usize) -> Vec<Option<u32>> {
+        self.steps_through(from, |_| true)
+    }
+
+    /// As [`Regions::steps`], going on only through the regions that
+    /// `open` lets in; those it doesn't are out of reach.
+    pub fn steps_through(&self, from: usize, open: impl Fn(usize) -> bool) -> Vec<Option<u32>> {
         let mut out = vec![None; self.regions.len()];
         let Some(first) = out.get_mut(from) else {
             return out;
@@ -220,7 +226,7 @@ impl Regions {
         while let Some(r) = queue.pop_front() {
             let next = out[r].map_or(0, |s| s + 1);
             for &(n, _) in &self.regions[r].neighbours {
-                if out[n].is_none() {
+                if out[n].is_none() && open(n) {
                     out[n] = Some(next);
                     queue.push_back(n);
                 }

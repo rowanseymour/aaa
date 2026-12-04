@@ -318,6 +318,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         recruit_lists,
         raisable,
         airlifts,
+        transports: game.transports(),
         airfields: game.airfields(),
         aircraft: game.aircraft(),
         falls: game.falls(),

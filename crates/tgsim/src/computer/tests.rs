@@ -1868,3 +1868,276 @@ fn reacting_takes_on_only_enemies_already_fighting_when_too_weak() {
     p.serve(Member::Organization(0), Key::Attack(0));
     assert_eq!(super::fighting::react(&mut p, &w, 1), []);
 }
+
+/// A map of four regions in a row, `M1`, `M2` on the main land mass, a
+/// strip of water `W`, and an islet `I`, with a company that's flown in.
+fn shores() -> World {
+    let mut w = testing::open_ground();
+    for x in 26..30 {
+        for y in 0..40 {
+            w.pathing.set(tgmap::Tile::new(x, y), tgmap::Domain::Naval);
+        }
+    }
+    let at = |x: f32, next: &[usize]| Region {
+        centre: [x, 40.0],
+        neighbours: next.iter().map(|&n| (n, 20.0)).collect(),
+        island: None,
+    };
+    let regions = vec![
+        at(12.0, &[1]),
+        at(36.0, &[0, 2]),
+        at(56.0, &[1, 3]),
+        at(70.0, &[2]),
+    ];
+    w.regions = Arc::new(Regions::laid_out(&w.pathing, regions));
+    let company = testing::raised_company(&mut w, 1);
+    testing::recruits(&mut w, "house", company, 1.0);
+    w.rules
+        .airlifts
+        .insert(Id::from("company"), testing::airlift());
+    w
+}
+
+/// A mood whose drops and landings go by their numbers alone.
+fn dropping() -> Ego {
+    let mut ego = mood();
+    let r = &mut ego.goal_engine.recruiting;
+    r.recruit_by_air_fuzziness = 0.0;
+    r.recruit_by_air_target_search_fuzziness = 0.0;
+    ego
+}
+
+/// Where `p` drops a company recruited at `from`, with `fights` those it
+/// weighed last think, with
+/// player 1's and its enemies' influence in each region set to `ours` and
+/// `theirs`.
+fn dropped(
+    p: &mut Planner,
+    w: &World,
+    fights: &[super::planner::Goal],
+    from: [f32; 2],
+    ours: [f32; 4],
+    theirs: [f32; 4],
+) -> Option<usize> {
+    let mut memory = Vec::new();
+    let mut picture = super::picture::Picture::new(w, 1, &mut memory);
+    picture.friendly = ours.to_vec();
+    picture.enemy = theirs.to_vec();
+    picture.friendly_static = vec![0.0; 4];
+    picture.enemy_static = vec![0.0; 4];
+    p.delivering.remember(fights);
+    let template = Id::from("company");
+    let to = super::delivering::drop_at(p, &picture, &template, from)?;
+    assert!(w.room_to_land(1, &template, to), "no room at {to:?}");
+    w.regions.at(to)
+}
+
+/// A company of player 1's at `at`, engaged with one of player 2's.
+fn engaged_at(w: &mut World, at: [f32; 2]) -> usize {
+    let mut company = testing::raised_company(w, 1);
+    company.place(at, [0.0, 1.0]);
+    let ours = w.add_organization(&company);
+    let enemy = testing::company(w, 2);
+    w.organizations[ours].engaged = vec![crate::Piece::Organization(enemy)];
+    ours
+}
+
+#[test]
+fn the_main_land_mass_and_the_islet_are_told_apart() {
+    let w = shores();
+    assert_eq!(w.regions.main_island(), [0, 1]);
+    assert_eq!(w.regions.regions[3].island, Some(1));
+}
+
+#[test]
+fn a_drop_reinforces_the_fight_where_its_units_are_engaged() {
+    let mut w = shores();
+    let ours = engaged_at(&mut w, [36.0, 40.0]);
+    let mut ego = dropping();
+    ego.goal_engine
+        .recruiting
+        .recruit_by_air_target_search_depth = 0;
+    let fights = [fight(1, false, 100.0, &w), fight(0, false, 500.0, &w)];
+    let mut p = planner(vec![ego]);
+    let even = [1.0; 4];
+    // Region 0's fight is worth more, but none of its units fights there.
+    assert_eq!(
+        dropped(&mut p, &w, &fights, [20.0, 20.0], even, even),
+        Some(1)
+    );
+    // Not engaged, there's no fight to reinforce, and the recruiter is
+    // on the main land mass, so nothing's dropped.
+    w.organizations[ours].engaged.clear();
+    assert_eq!(dropped(&mut p, &w, &fights, [20.0, 20.0], even, even), None);
+}
+
+#[test]
+fn a_drop_goes_to_the_fight_nearest_even() {
+    let mut w = shores();
+    for at in [[12.0, 40.0], [36.0, 40.0]] {
+        engaged_at(&mut w, at);
+    }
+    let mut ego = dropping();
+    ego.goal_engine
+        .recruiting
+        .recruit_by_air_target_search_depth = 0;
+    let fights = [fight(0, false, 100.0, &w), fight(1, true, 100.0, &w)];
+    let mut p = planner(vec![ego]);
+    // Losing badly at 0 (0.25 squared) is worth less than winning at 1
+    // (1 / 2).
+    let (ours, theirs) = ([1.0, 2.0, 0.0, 0.0], [4.0, 1.0, 0.0, 0.0]);
+    assert_eq!(
+        dropped(&mut p, &w, &fights, [20.0, 20.0], ours, theirs),
+        Some(1)
+    );
+    // With nothing of its own at 0 it counts as the least ratio, and with
+    // no enemy at 1 the most.
+    let (ours, theirs) = ([0.0, 2.0, 0.0, 0.0], [4.0, 0.0, 0.0, 0.0]);
+    let fights = [fight(0, false, 1000.0, &w), fight(1, true, 100.0, &w)];
+    // 1000 × 0.2² = 40 against 100 × 1/5 = 20.
+    assert_eq!(
+        dropped(&mut p, &w, &fights, [20.0, 20.0], ours, theirs),
+        Some(0)
+    );
+}
+
+#[test]
+fn an_attack_being_carried_out_is_reinforced_by_its_strength_against_what_it_wants() {
+    let w = shores();
+    let fights = [fight(1, true, 100.0, &w)];
+    let mut ego = dropping();
+    ego.goal_engine
+        .recruiting
+        .recruit_by_air_target_search_depth = 0;
+    let mut p = planner(vec![ego]);
+    let even = [1.0; 4];
+    // Not carried out at the last think, it's no fight to reinforce.
+    assert_eq!(dropped(&mut p, &w, &fights, [20.0, 20.0], even, even), None);
+    p.carry(Key::Attack(1));
+    assert_eq!(
+        dropped(&mut p, &w, &fights, [20.0, 20.0], even, even),
+        Some(1)
+    );
+}
+
+#[test]
+fn a_drop_lands_in_the_safest_region_near_the_fight() {
+    let mut w = shores();
+    engaged_at(&mut w, [36.0, 40.0]);
+    let fights = [fight(1, false, 100.0, &w)];
+    let mut p = planner(vec![dropping()]);
+    // Region 0, a step from the fight, is held by its side.
+    let (ours, theirs) = ([5.0, 1.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]);
+    assert_eq!(
+        dropped(&mut p, &w, &fights, [20.0, 20.0], ours, theirs),
+        Some(0)
+    );
+    // Nor in water or on the islet, however safe, off the fight's land.
+    let (ours, theirs) = ([2.0, 1.0, 9.0, 9.0], [1.0, 1.0, 0.0, 0.0]);
+    assert_eq!(
+        dropped(&mut p, &w, &fights, [20.0, 20.0], ours, theirs),
+        Some(0)
+    );
+}
+
+#[test]
+fn with_no_fight_to_reinforce_a_drop_from_off_the_main_land_lands_as_a_boat_would() {
+    let w = shores();
+    let mut p = planner(vec![dropping()]);
+    let none = [0.0; 4];
+    // Nearest the islet.
+    assert_eq!(dropped(&mut p, &w, &[], [70.0, 40.0], none, none), Some(1));
+    // Away from the enemy, held between the floor and the ceiling: 34 +
+    // 100 against 58.
+    let theirs = [0.0, 500.0, 0.0, 0.0];
+    assert_eq!(
+        dropped(&mut p, &w, &[], [70.0, 40.0], none, theirs),
+        Some(0)
+    );
+    // Where it's strongest the floor holds: 34 − 50 against 58 − 50.
+    let ours = [1000.0, 1000.0, 0.0, 0.0];
+    assert_eq!(dropped(&mut p, &w, &[], [70.0, 40.0], ours, none), Some(1));
+}
+
+#[test]
+fn a_landing_prefers_a_region_where_its_side_has_a_building() {
+    let mut w = shores();
+    let house = testing::building(9, 1, [12.0, 30.0]);
+    w.add_buildings(&[house]);
+    let mut p = planner(vec![dropping()]);
+    let none = [0.0; 4];
+    // 58 − 150 against 34.
+    assert_eq!(dropped(&mut p, &w, &[], [70.0, 40.0], none, none), Some(0));
+}
+
+#[test]
+fn it_has_what_it_recruits_by_air_dropped_where_its_units_fight() {
+    let mut w = shores();
+    let hq = testing::building(5, 1, [20.0, 20.0]);
+    w.pathing.block(hq.obstacle.as_ref().unwrap());
+    w.add_buildings(&[hq]);
+    w.set_stockpile(1, 500.0);
+    rate(&mut w, "soldier", 50.0);
+    engaged_at(&mut w, [36.0, 40.0]);
+    let mut ego = dropping();
+    ego.goal_engine
+        .recruiting
+        .recruit_by_air_target_search_depth = 0;
+    let mut p = planner(vec![ego]);
+    // Its first think has no fights of a think before to go by.
+    let first = p.thought(&w, 1);
+    assert!(
+        !first.iter().any(|o| matches!(o, Command::Deliver { .. })),
+        "{first:?}"
+    );
+    w.ticks += 30 * SECOND;
+    let orders = p.thought(&w, 1);
+    let to = orders.iter().find_map(|o| match o {
+        Command::Deliver { template, to, .. } if template.as_str() == "company" => Some(*to),
+        _ => None,
+    });
+    let to = to.unwrap_or_else(|| panic!("nothing dropped: {orders:?}"));
+    assert_eq!(w.regions.at(to), Some(1));
+    // Nothing commissions it to come out of the HQ.
+    assert!(!orders.contains(&testing::commission(0, "company")));
+}
+
+#[test]
+fn a_truck_landed_by_boat_where_the_enemy_is_stronger_is_hardly_wanted() {
+    let mut w = base();
+    w.rules
+        .transports
+        .insert(Id::from("truck"), Id::from("boat"));
+    let mut ego = mood();
+    asks_for(&mut ego, "oil", 250.0);
+    ego.goal_engine.goal_priority.push(GoalPriority {
+        goal_ids: Some(Id::from("RECRUIT")),
+        minimum: 1.0,
+        ..Default::default()
+    });
+    assert_eq!(
+        planner(vec![ego.clone()]).thought(&w, 1),
+        [testing::commission(0, "truck")]
+    );
+    // An enemy company lands in the way of where it would come ashore.
+    let mut enemy = testing::raised_company(&mut w, 2);
+    enemy.place([20.0, 40.0], [0.0, 1.0]);
+    w.add_organization(&enemy);
+    rate(&mut w, "soldier", 50.0);
+    let orders = planner(vec![ego]).thought(&w, 1);
+    assert!(
+        !orders.contains(&testing::commission(0, "truck")),
+        "{orders:?}"
+    );
+}
+
+#[test]
+fn a_landing_from_the_water_is_on_the_shore_of_its_sea() {
+    let mut w = shores();
+    let house = testing::building(9, 1, [12.0, 30.0]);
+    w.add_buildings(&[house]);
+    let mut p = planner(vec![dropping()]);
+    let none = [0.0; 4];
+    // Region 0 has the building, but only region 1 borders the water.
+    assert_eq!(dropped(&mut p, &w, &[], [56.0, 40.0], none, none), Some(1));
+}
