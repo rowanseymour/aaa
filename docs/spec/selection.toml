@@ -198,6 +198,21 @@ id = "mark-standing-colour"
 tags = ["code"]
 text = '''Both marks are tinted by the thing's standing towards the viewing player (self, ally, neutral, enemy), the same standing [Who goes together](#who-goes-together) ranks by.'''
 
+[[topic.rule]]
+id = "target-flash"
+tags = ["code", "data"]
+text = '''A thing flashes when the player gives an order with it as the target (a right-click on it, a targeted command's click on it, or a team command placed on it), once the order is sent, and when a trigger's `flash_actor` names it. Flashing shows its focus mark blinking: on for `UIVObjFlashToggleSeconds` (0.25 s), off as long, for `UIVObjFlashTogglesWhenTargeted` (8) half-periods, so four blinks over two seconds, kept by the real clock from when the flash began. The mark is tinted by standing as usual. A regiment flashes its banner's mark (`banner_focus_vfx`) and each of its units' marks together, all on the same beat. A new flash starts the two seconds again.'''
+
+[[topic.rule]]
+id = "target-flash-pointed"
+tags = ["code"]
+text = '''A thing already showing its focus mark (under the pointer, or in a drag box) blinks it during the flash too. If it's still showing it when the flash ends, the mark keeps blinking on the same beat until it goes (the pointer leaves).'''
+
+[[topic.rule]]
+id = "target-flash-hidden"
+tags = ["guess"]
+text = '''The mark is drawn with the thing, so a thing that isn't drawn for the viewing player (an enemy hidden by fog, [fog](fog.toml#enemy-things-shown)) shows no flash.'''
+
 [[topic]]
 title = "With someone else's thing selected"
 under = "Selection"

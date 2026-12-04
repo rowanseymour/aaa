@@ -27,6 +27,7 @@ pub(crate) struct Viewed {
     units: usize,
     buildings: usize,
     cleared: usize,
+    props: usize,
     /// The map's objects by id, for clearing scenery without searching.
     objects: HashMap<u32, Entity>,
 }
@@ -284,6 +285,8 @@ pub(crate) fn setup(
         units: sim.0.units.len(),
         buildings: sim.0.buildings.len(),
         cleared: sim.0.cleared.len(),
+        // The map's own are drawn with its scenery.
+        props: sim.0.props.len(),
         objects: HashMap::new(),
     });
     commands.insert_resource(Drawn(models));
@@ -423,6 +426,19 @@ pub(crate) fn spawn_views(
         }
     }
     viewed.buildings = sim.0.buildings.len();
+    // Drawn as scenery is, so each plays its effects as it's first seen.
+    for prop in &sim.0.props[viewed.props..] {
+        let (template, at) = (prop.template.as_str(), prop.position);
+        let thing = standing(&drawn.0, &map.ground, prop.id, template, at, prop.facing);
+        let mut models = assets.models();
+        if let Some(e) = drawn
+            .0
+            .spawn_object(&mut commands, &mut models, &thing, prop.owner)
+        {
+            commands.entity(e).insert(DespawnOnExit(Screen::Match));
+        }
+    }
+    viewed.props = sim.0.props.len();
 }
 
 /// The clock of a model spawned at game time `now` for what was made at
@@ -435,7 +451,8 @@ fn made_at(made: f32, now: f32) -> ModelClock {
     }
 }
 
-/// Takes away the scenery the sim has cleared from under new buildings.
+/// Takes away the scenery the sim has cleared from under new buildings,
+/// and the props it's taken off the map.
 pub(crate) fn clear_scenery(
     mut commands: Commands,
     sim: Res<Sim>,
@@ -452,6 +469,11 @@ pub(crate) fn clear_scenery(
         }
     }
     viewed.cleared = sim.0.cleared.len();
+    for prop in sim.0.props.iter().filter(|p| p.gone) {
+        if let Some(e) = viewed.objects.remove(&prop.id) {
+            commands.entity(e).despawn();
+        }
+    }
 }
 
 /// Plays a building's packing or unpacking model in its place while it

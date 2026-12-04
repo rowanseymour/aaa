@@ -885,12 +885,12 @@ title = "Pointing things out (the tutorial)"
 [[topic.rule]]
 id = "flash-actor"
 tags = ["code", "data"]
-text = '''`flash_actor` (`ma_actor`): the thing flashes as an order's target does when picked ([commands](commands.toml)); on a regiment, its units flash too. Fails if it names nothing. Tutorial 1 repeats it every second on its infantry regiment until it's selected.'''
+text = '''`flash_actor` (`ma_actor`): the thing flashes as an order's target does ([selection](selection.toml#target-flash)), for every player who can see it, whichever side the trigger belongs to. Fails if it names nothing. Tutorial 1 repeats it every second on its infantry regiment until it's selected.'''
 
 [[topic.rule]]
 id = "flash-ui-button"
 tags = ["code", "data"]
-text = '''`flash_ui_button` (`ma_script_command`, a button's script command such as `ActorCommand recruit`, `MessageLogToggle`, `GoToTeamCommands`, `UseFactionAbility 0`, `ShowFloater 2`): makes the in-match interface button that carries that command flash. Fails when no button on the interface carries it (for an action button, when nothing selected shows it).'''
+text = '''`flash_ui_button` (`ma_script_command`, a button's command such as `ActorCommand recruit`, `MessageLogToggle`, `GoToTeamCommands`, `UseFactionAbility 0`, `ShowFloater 2`): flashes an in-match interface button for eight seconds. Which button, and when it fails: [commands](commands.toml#flashing-buttons).'''
 
 [[topic.rule]]
 id = "ui-script-listen"

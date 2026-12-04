@@ -138,17 +138,22 @@ fn parts(text: &str, lines: usize, fits: impl Fn(&str) -> bool, length: f32) -> 
     out
 }
 
-/// The part of `parts` due `elapsed` seconds in; the last once they've
-/// all run.
-fn at(parts: &[Part], elapsed: f32) -> Option<&str> {
+/// The part of `parts` due `elapsed` seconds in, and how long it has
+/// left; the last, with none, once they've all run.
+fn at(parts: &[Part], elapsed: f32) -> Option<(&str, f32)> {
     let mut until = 0.0;
     for part in parts {
         until += part.seconds;
         if elapsed < until {
-            return Some(&part.text);
+            return Some((&part.text, until - elapsed));
         }
     }
-    parts.last().map(|p| p.text.as_str())
+    parts.last().map(|p| (p.text.as_str(), 0.0))
+}
+
+/// How long `parts` run past `elapsed` seconds in.
+fn beyond(parts: &[Part], elapsed: f32) -> f32 {
+    (parts.iter().map(|p| p.seconds).sum::<f32>() - elapsed).max(0.0)
 }
 
 /// Puts the panel up, empty, where the layouts have it.
@@ -276,11 +281,24 @@ fn start(
     }
 }
 
+/// The user setting that turns subtitles on and off.
+pub(crate) const SETTING: &str = "ViewShowSubtitles";
+
 /// Whether subtitles are on.
 fn shown(log: &MessageLog, chosen: Subtitles) -> bool {
     chosen
         .0
-        .unwrap_or_else(|| log.look.vars.flag("ViewShowSubtitles", true))
+        .unwrap_or_else(|| log.look.vars.flag(SETTING, true))
+}
+
+/// Turns subtitles on or off, or the other way from now for `None`.
+pub(crate) fn turn(world: &mut World, on: Option<bool>) {
+    let chosen = *world.resource::<Subtitles>();
+    let now = match world.get_resource::<MessageLog>() {
+        Some(log) => shown(log, chosen),
+        None => chosen.0.unwrap_or(true),
+    };
+    world.insert_resource(Subtitles(Some(on.unwrap_or(!now))));
 }
 
 /// Steps the subtitle on through its parts in real time, standing still
@@ -320,20 +338,25 @@ fn show(
             }
         }
     }
-    if panel
-        .showing
-        .as_ref()
-        .is_some_and(|s| s.at >= s.parts.len())
-    {
+    let ended = (panel.showing.as_ref())
+        .filter(|s| s.at >= s.parts.len())
+        .map(|s| beyond(&s.banner, s.elapsed));
+    if ended.is_some() {
         panel.showing = None;
     }
     let part = panel.showing.as_ref().map(|s| s.parts[s.at].text.as_str());
-    let banner = panel
-        .showing
-        .as_ref()
-        .and_then(|s| at(&s.banner, s.elapsed));
-    if copied.0.as_deref() != banner {
-        copied.0 = banner.map(str::to_string);
+    let showing = panel.showing.as_ref();
+    let copy = match (ended, showing.and_then(|s| at(&s.banner, s.elapsed))) {
+        _ if letterboxed => crate::banner::Copied::Held,
+        (Some(left), _) => crate::banner::Copied::Ended { left },
+        (None, Some((text, left))) => crate::banner::Copied::Part {
+            text: text.to_string(),
+            left,
+        },
+        (None, None) => crate::banner::Copied::None,
+    };
+    if *copied != copy {
+        *copied = copy;
     }
     for (mut text, mut visibility) in &mut words {
         let says = part.unwrap_or_default();
@@ -386,10 +409,15 @@ mod tests {
     fn the_banners_copy_shows_the_part_due_then_the_last() {
         let cut = parts("one two three four", 1, within(7), 4.0);
         assert_eq!(texts(&cut), ["one two", "three", "four"]);
-        assert_eq!(at(&cut, 0.0), Some("one two"));
-        assert_eq!(at(&cut, 2.5), Some("three"));
-        assert_eq!(at(&cut, 99.0), Some("four"));
+        let first = cut[0].seconds;
+        assert_eq!(at(&cut, 0.0), Some(("one two", first)));
+        let (text, left) = at(&cut, first + 0.5).unwrap();
+        assert_eq!(text, "three");
+        assert!((left - (cut[1].seconds - 0.5)).abs() < 1e-5);
+        assert_eq!(at(&cut, 99.0), Some(("four", 0.0)));
         assert_eq!(at(&[], 0.0), None);
+        assert!((beyond(&cut, 3.5) - 0.5).abs() < 1e-5);
+        assert_eq!(beyond(&cut, 99.0), 0.0);
     }
 
     #[test]

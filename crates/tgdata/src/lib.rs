@@ -85,8 +85,8 @@ pub use hotkeys::{Hotkey, HotkeyConfiguration};
 pub use id::Id;
 pub use install::Install;
 pub use interface::{
-    ActionButton, Backup, Command, CommandId, ConnectionLook, CursorLook, FontLook, FormationLook,
-    MinimapPeriods, SupplyBorder, Typeface,
+    ActionButton, Backup, Blip, Command, CommandId, ConnectionLook, CursorLook, FontLook,
+    FormationLook, MinimapPeriods, SupplyBorder, Typeface,
 };
 pub use messages::{GameEvent, InterfaceVars, MessageKind};
 pub use metagame::{

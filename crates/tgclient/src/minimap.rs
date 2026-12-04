@@ -57,6 +57,55 @@ pub struct Minimap {
     supply: Vec<(Vec2, Vec2)>,
     marks_clock: Clock,
     marks: Marks,
+    /// The blips each template's things blink as they're made.
+    created: HashMap<Id, Vec<Look>>,
+    /// How many of the world's props have been looked at for blips, and
+    /// which the player has seen, to keep marking where they were.
+    props: usize,
+    seen_props: Vec<bool>,
+    /// The blips blinking or about to, oldest first.
+    blips: Vec<Blinking>,
+}
+
+/// How a blip looks: its picture and the colours it blinks between.
+#[derive(Clone)]
+struct Look {
+    icon: Icon,
+    centred: bool,
+    from: [u8; 3],
+    to: [u8; 3],
+    blinks: u32,
+}
+
+/// A blip on the minimap, from the redraw of the marks after it starts.
+struct Blinking {
+    look: Look,
+    at: [f32; 2],
+    /// The redraws of the marks it's still shown for.
+    left: u32,
+    waiting: bool,
+}
+
+impl Blinking {
+    fn new(look: &Look, at: [f32; 2]) -> Self {
+        Blinking {
+            look: look.clone(),
+            at,
+            left: look.blinks,
+            waiting: true,
+        }
+    }
+}
+
+/// Counts a redraw of the marks against each blip, dropping those it ends.
+fn blink(blips: &mut Vec<Blinking>) {
+    for blip in blips.iter_mut() {
+        match blip.waiting {
+            true => blip.waiting = false,
+            false => blip.left = blip.left.saturating_sub(1),
+        }
+    }
+    blips.retain(|b| b.left > 0);
 }
 
 /// A layer's redraws, every `period` seconds of the wall clock from the
@@ -238,6 +287,7 @@ fn from_image(size: f32, p: Vec2) -> [f32; 2] {
 pub fn setup(
     mut commands: Commands,
     loaded: Res<Loaded>,
+    sim: Res<Sim>,
     mut images: ResMut<Assets<Image>>,
     formats: Res<CompressedImageFormatSupport>,
 ) {
@@ -245,13 +295,32 @@ pub fn setup(
     let palette = Colours::load(game);
     let mut by_path: HashMap<String, Option<Icon>> = HashMap::new();
     let mut icons = HashMap::new();
-    for (template, path) in game.minimap_icons() {
+    let mut decode = |path: &str| {
         let icon = by_path
-            .entry(path.clone())
-            .or_insert_with(|| decode_icon(game, &path, formats.0));
-        if let Some(icon) = icon {
-            icons.insert(template, icon.clone());
+            .entry(path.to_string())
+            .or_insert_with(|| decode_icon(game, path, formats.0));
+        icon.clone()
+    };
+    for (template, path) in game.minimap_icons() {
+        if let Some(icon) = decode(&path) {
+            icons.insert(template, icon);
         }
+    }
+    let mut created = HashMap::new();
+    for (template, blips) in game.created_blips() {
+        let looks: Vec<Look> = blips
+            .into_iter()
+            .filter_map(|b| {
+                Some(Look {
+                    icon: decode(&b.icon)?,
+                    centred: b.centred,
+                    from: rgb(b.from),
+                    to: rgb(b.to),
+                    blinks: b.blinks,
+                })
+            })
+            .collect();
+        created.insert(template, looks);
     }
     let variations = game.terrain_variations();
     let colours: Vec<[f32; 3]> = map
@@ -293,6 +362,11 @@ pub fn setup(
         supply: Vec::new(),
         marks_clock: Clock::new(periods.objects),
         marks: Marks::default(),
+        created,
+        // Those on the map from the start were made before the match.
+        props: sim.0.props.len(),
+        seen_props: Vec::new(),
+        blips: Vec::new(),
     };
     commands.insert_resource(minimap);
 }
@@ -430,7 +504,16 @@ pub fn update(
     if minimap.supply_clock.due(now) {
         minimap.supply = supply_lines(minimap.size, &outline.0);
     }
+    for prop in &sim.0.props[minimap.props.min(sim.0.props.len())..] {
+        let centre = [minimap.size / 2.0; 2];
+        for look in minimap.created.get(&prop.template).into_iter().flatten() {
+            let at = if look.centred { centre } else { prop.position };
+            minimap.blips.push(Blinking::new(look, at));
+        }
+    }
+    minimap.props = sim.0.props.len();
     if minimap.marks_clock.due(now) {
+        blink(&mut minimap.blips);
         minimap.marks = take_marks(
             minimap,
             &sim.0,
@@ -490,7 +573,7 @@ fn supply_lines(size: f32, paths: &[Vec<[f32; 2]>]) -> Vec<(Vec2, Vec2)> {
 
 /// Where each thing the player can see is marked, and in what.
 fn take_marks(
-    minimap: &Minimap,
+    minimap: &mut Minimap,
     sim: &tgsim::World,
     fog: &crate::fog::Fog,
     local: Option<u32>,
@@ -546,6 +629,23 @@ fn take_marks(
         match minimap.icons.contains_key(&building.template) {
             true => (marks.icons).push((picked, building.template.clone(), building.position, ink)),
             false => marks.squares.push((to_px(building.position), ink)),
+        }
+    }
+    // Props with icons, such as objective markers, are marked whoever's
+    // they are, as last seen.
+    minimap.seen_props.resize(sim.props.len(), false);
+    for (p, prop) in sim.props.iter().enumerate() {
+        if prop.gone || !minimap.icons.contains_key(&prop.template) {
+            continue;
+        }
+        let seen = &mut minimap.seen_props[p];
+        *seen |= revealed || fog.at(prop.position) == tgsim::Seen::Visible;
+        if *seen {
+            let ink = Ink {
+                rgb: neutral,
+                warning: None,
+            };
+            (marks.icons).push((false, prop.template.clone(), prop.position, ink));
         }
     }
     // A flare's marked as what it stands on: a footprint on a place or a
@@ -618,12 +718,44 @@ fn draw_marks(canvas: &mut Canvas, minimap: &Minimap, warn: bool) {
         canvas.square(at, 4.0, [0; 3]);
         canvas.square(at, 3.0, ink.now(warn));
     }
-    for (_, template, at, ink) in &marks.icons {
-        if let Some(icon) = minimap.icons.get(template) {
-            canvas.icon(minimap.size, icon, *at, ink.now(warn));
+    let icons = |canvas: &mut Canvas, only_warned: bool| {
+        for (_, template, at, ink) in &marks.icons {
+            if only_warned && ink.warning.is_none() {
+                continue;
+            }
+            if let Some(icon) = minimap.icons.get(template) {
+                canvas.icon(minimap.size, icon, *at, ink.now(warn));
+            }
         }
-    }
+    };
+    icons(canvas, false);
     canvas.dots(&inked(top));
+    if minimap.blips.is_empty() {
+        return;
+    }
+    // Blips go over the rest, the newest on top, but under marks blinking
+    // for their own reasons.
+    for blip in minimap.blips.iter().filter(|b| !b.waiting) {
+        let look = &blip.look;
+        let rgb = if warn { look.from } else { look.to };
+        canvas.blip(minimap.size, &look.icon, blip.at, rgb);
+    }
+    let warned = |&&(_, _, ink): &&(Vec2, bool, Ink)| ink.warning.is_some();
+    canvas.dots(&inked(marks.dots.iter().filter(warned).collect()));
+    for &(at, ink) in marks
+        .squares
+        .iter()
+        .filter(|(_, ink)| ink.warning.is_some())
+    {
+        canvas.square(at, 4.0, [0; 3]);
+        canvas.square(at, 3.0, ink.now(warn));
+    }
+    icons(canvas, true);
+}
+
+/// A texel's colour times a mark's, channel by channel.
+fn tint(texel: [u8; 3], rgb: [u8; 3]) -> [u8; 3] {
+    [0, 1, 2].map(|i| (texel[i] as u32 * rgb[i] as u32 / 255) as u8)
 }
 
 /// Where the corners of the camera's view meet the ground, taken as flat
@@ -665,7 +797,30 @@ impl Canvas<'_> {
     /// An icon tinted by `rgb`, centred on a world position, its texels
     /// [`ICON_TEXEL`] of the map's side apart along the map's axes. In pure
     /// white it's a white silhouette, its dark outlines included.
-    fn icon(&mut self, size: f32, icon: &Icon, [x, y]: [f32; 2], rgb: [u8; 3]) {
+    fn icon(&mut self, size: f32, icon: &Icon, at: [f32; 2], rgb: [u8; 3]) {
+        let flat = rgb == [255; 3];
+        self.picture(size, icon, at, 0, |texel| match flat {
+            true => rgb,
+            false => tint(texel, rgb),
+        });
+    }
+
+    /// A blip's picture tinted by `rgb`, laid like an icon but only where
+    /// it's more than half opaque.
+    fn blip(&mut self, size: f32, icon: &Icon, at: [f32; 2], rgb: [u8; 3]) {
+        self.picture(size, icon, at, 127, |texel| tint(texel, rgb));
+    }
+
+    /// A picture centred on a world position, each texel more opaque than
+    /// `alpha` drawn in the colour `colour` makes of it.
+    fn picture(
+        &mut self,
+        size: f32,
+        icon: &Icon,
+        [x, y]: [f32; 2],
+        alpha: u8,
+        colour: impl Fn([u8; 3]) -> [u8; 3],
+    ) {
         let texel = size * ICON_TEXEL;
         let (w, h) = (icon.width as f32, icon.height as f32);
         let (hw, hh) = (w * texel / 2.0, h * texel / 2.0);
@@ -683,13 +838,9 @@ impl Canvas<'_> {
                     continue;
                 }
                 let at = (v as usize * icon.width + u as usize) * 4;
-                let [r, g, b, a] = [0, 1, 2, 3].map(|i| icon.rgba[at + i] as u32);
-                let texel = match rgb {
-                    [255, 255, 255] => rgb,
-                    _ => [0, 1, 2].map(|i| ([r, g, b][i] * rgb[i] as u32 / 255) as u8),
-                };
-                if a > 0 {
-                    self.set(col, row, texel);
+                let [r, g, b, a] = [0, 1, 2, 3].map(|i| icon.rgba[at + i]);
+                if a > alpha {
+                    self.set(col, row, colour([r, g, b]));
                 }
             }
         }
@@ -919,6 +1070,51 @@ mod tests {
             let i = (p.y as usize * PIXELS + p.x as usize) * 4;
             assert_eq!(pixels[i..i + 3], [255; 3]);
         }
+    }
+
+    #[test]
+    fn blips_blink_from_the_next_redraw_for_their_count() {
+        let look = |blinks| Look {
+            icon: Icon {
+                width: 1,
+                height: 1,
+                rgba: Arc::from([255; 4].as_slice()),
+            },
+            centred: false,
+            from: [255, 255, 0],
+            to: [255; 3],
+            blinks,
+        };
+        let mut blips = vec![Blinking::new(&look(3), [0.0; 2])];
+        blips.push(Blinking::new(&look(0), [0.0; 2]));
+        assert!(blips.iter().all(|b| b.waiting));
+        let mut shown = 0;
+        while !blips.is_empty() {
+            blink(&mut blips);
+            shown += blips.len();
+        }
+        assert_eq!(shown, 3);
+    }
+
+    #[test]
+    fn blips_draw_only_their_more_than_half_opaque_texels_tinted() {
+        // An opaque white texel, then a faint one along the map's x axis.
+        let icon = Icon {
+            width: 2,
+            height: 1,
+            rgba: Arc::from([255, 255, 255, 255, 255, 255, 255, 100].as_slice()),
+        };
+        let mut pixels = vec![9; PIXELS * PIXELS * 4];
+        let size = 1.0 / ICON_TEXEL;
+        let centre = [size / 2.0; 2];
+        Canvas(&mut pixels).blip(size, &icon, centre, [255; 3]);
+        let at = |[x, y]: [f32; 2]| {
+            let p = to_image(size, [x, y]) * PIXELS as f32;
+            let i = (p.y as usize * PIXELS + p.x as usize) * 4;
+            pixels[i..i + 3].to_vec()
+        };
+        assert_eq!(at([centre[0] - 0.5, centre[1]]), [255; 3]);
+        assert_eq!(at([centre[0] + 0.5, centre[1]]), [9; 3]);
     }
 
     #[test]

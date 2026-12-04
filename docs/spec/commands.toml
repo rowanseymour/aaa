@@ -199,7 +199,7 @@ text = '''A button is held down while a mouse button (left or right) that went d
 [[topic.rule]]
 id = "flashing-button"
 tags = ["code", "data"]
-text = '''Flashing: a button flashes when a trigger's `flash_ui_button` effect names it. It shows the targeted border for `UIFlashToggleSeconds` (0.5), then hides it for as long, and so on, for `UIFlashTogglesWhenTargeted` (16) half-periods, eight seconds in all; then the border stays off. Nothing else shows it.'''
+text = '''Flashing: a button flashes when a trigger's `flash_ui_button` effect lands on it ([Flashing buttons](#flashing-buttons)). It shows the targeted border for `UIFlashToggleSeconds` (0.5), then hides it for as long, and so on, for `UIFlashTogglesWhenTargeted` (16) half-periods, eight seconds in all; then the border stays off. Nothing else flashes a grid button.'''
 
 [[topic.rule]]
 id = "greyed-command"
@@ -225,6 +225,48 @@ text = '''An empty slot has no button: nothing of its own is drawn, it takes no 
 id = "menu-entries-same-buttons"
 tags = ["code"]
 text = '''Recruit and research menu entries, Cancel and the other buttons the grid offers (the team commands, Command all) are the same 12 buttons with a different icon and tooltip, so they're placed, framed, pressed and greyed exactly as commands are. A menu's Cancel always goes in slot 11, whatever `index` its `ActionButtonInfo` gives.'''
+
+[[topic]]
+title = "Flashing buttons"
+under = "Command grid"
+intro = '''How a trigger's `flash_ui_button` effect ([triggers](triggers.toml#flash-ui-button)) finds the button it flashes, and how long the flash lasts. This covers every in-match button it can reach, not only the grid's.'''
+
+[[topic.rule]]
+id = "flash-found-by-command"
+tags = ["code"]
+text = '''The effect names a button by its command: the text the button sends when pressed, compared whole and ignoring case (`ActorCommand recruit` doesn't match `ActorCommand recruit_location`). It succeeds when some in-match button carries that command, shown or not, and fails otherwise. A button keeps the command it was last given while it's hidden: a grid slot that showed Deploy still carries `ActorCommand recruit` after the selection changes, until that slot is given another command.'''
+
+[[topic.rule]]
+id = "flash-targets"
+tags = ["code", "game", "data"]
+text = '''
+The flash lands on the button found, wherever it is. For the commands the shipped maps use:
+- A grid command (`ActorCommand <command>` such as `ActorCommand recruit` or `ActorCommand move`; a menu entry, `ActorDataSelectCommand <template>` or `PropertyDataSelectCommand <technology>`; `GoToTeamCommands`): the grid button carrying it, in whatever slot it's placed. Seen: `ActorCommand move` in a tutorial puts the red targeted square over Move in slot 0.
+- `MessageLogToggle`: the control panel's message log button, which has its own targeted look (`MessageLogTargeted.tga`, a red ring). Seen in the tutorials.
+- `UseFactionAbility <n>`: the ability floater's button for the general's ability n (from 0, in the order the general's `[Faction]` block lists them).
+- `FormationChange <n> %i` (with `%i` written as it is): the formation button that showed formation n, in the regiment display or the group display ([object display](object-display.toml#formation-buttons)).
+- `ShowFloater <n>`: a floater's show/hide toggle, 1 the group strip's, 2 the ability floater's.
+'''
+
+[[topic.rule]]
+id = "formation-numbers"
+tags = ["data", "guess"]
+text = '''Formations are numbered from 0 in the order the data defines them, so AA's are 0 Assault (`regiment_aggressive`), 1 Aggressive (`regiment_defensive`) and 2 Column (`regiment_column`).'''
+
+[[topic.rule]]
+id = "flash-timing"
+tags = ["code"]
+text = '''The flash keeps time from the moment the effect ran, on the real clock (a paused game doesn't hold it), whether or not the button is on screen. A button that comes on screen part-way through shows the border in step with that clock for what's left of the eight seconds; one hidden throughout shows nothing. A second flash on the same button starts its eight seconds again from the new moment.'''
+
+[[topic.rule]]
+id = "flash-cleared-grid"
+tags = ["code"]
+text = '''A grid button's flash ends early when the grid clears that button while it's showing: each time the grid's buttons are replaced (the selection's commands change, a menu opens or closes), every showing button is cleared first. A slot that's empty at that moment keeps its flash running.'''
+
+[[topic.rule]]
+id = "flash-no-targeted-look"
+tags = ["code"]
+text = '''A button whose layout has no targeted look shows its mouse-over look on the flash's beat instead.'''
 
 [[topic]]
 title = "Deploy menus"
@@ -599,9 +641,9 @@ by = "implementer"
 asked = 2026-11-10
 
 [[open]]
-q = '''What name `flash_ui_button` takes to flash a given grid button, and whether any shipped map does.'''
+q = '''With both the regiment and the group display having shown a formation, which one's button does `FormationChange <n> %i` flash?'''
 by = "analysis"
-asked = 2026-11-16
+asked = 2026-12-04
 
 [[open]]
 q = '''Does a defeated ally still make the Team Commands button show, or does a defeated side leave the match's list of sides?'''
