@@ -6,7 +6,7 @@ use tgmap::pathing::CELL_SIZE;
 use tgmap::triggers::{Parameter, Value};
 
 use crate::summons::{FACING, rings};
-use crate::{Prop, World, heading};
+use crate::{Prop, World};
 
 /// How many rings round the place a clear spot is looked for in, a half
 /// tile apart.
@@ -43,57 +43,76 @@ impl World {
     fn make(&mut self, template: &Id, owner: u32, at: [f32; 2]) -> Option<u32> {
         self.sides.player(owner)?;
         if let Some(kind) = self.rules.props.get(template).copied() {
-            let (to, facing) = self.made_spot(at, Some(kind.shape), Domain::Land)?;
+            let to = self.made_spot(at, Some(kind.shape), Domain::Land)?;
             let id = self.take_ids(1);
             self.props.push(Prop {
                 id,
                 template: template.clone(),
                 owner: kind.ownable.then_some(owner),
                 position: to,
-                facing,
+                facing: FACING,
                 died: None,
                 gone: false,
             });
             return Some(id);
         }
-        let mut organization = self.rules.raisable.get(template)?.clone();
+        let Some(organization) = self.rules.raisable.get(template) else {
+            let building = self.rules.made_buildings.get(template)?.clone();
+            return self.make_building(building, owner, at);
+        };
+        let mut organization = organization.clone();
         organization.owner = owner;
         let r = match organization.lone() {
             // Its own shape is tested whether it blocks or not.
             true => {
                 let member = &organization.members[0];
-                let body = self.rules.bodies.get(&member.template);
-                let shape = body.map(|f| f.shape).or(member.shape);
-                let domain = match body.is_some_and(|f| f.water) {
-                    true => Domain::Naval,
-                    false => Domain::Land,
-                };
-                let (to, facing) = self.made_spot(at, shape, domain)?;
-                organization.place(to, facing);
+                let (shape, domain) = self.made_body(&member.template);
+                let to = self.made_spot(at, shape.or(member.shape), domain)?;
+                organization.place(to, FACING);
                 self.add_new_organization(organization)
             }
             false => {
                 let shape = self.rules.organization_shapes.get(template).copied();
-                let (to, facing) = self.made_spot(at, shape, Domain::Land)?;
-                self.summon_regiment(organization, to, facing)?
+                let to = self.made_spot(at, shape, Domain::Land)?;
+                self.summon_regiment(organization, to, FACING)?
             }
         };
         Some(self.organizations[r].id)
     }
 
-    /// The first clear spot for something of `shape` at or round `at`,
-    /// and the way it faces there: the default way at `at`, else away
-    /// from it.
-    fn made_spot(
-        &self,
+    /// Puts `building` up for `owner` at the clear spot nearest `at`,
+    /// standing and finished, returning its id.
+    fn make_building(
+        &mut self,
+        mut building: tgmap::Building,
+        owner: u32,
         at: [f32; 2],
-        shape: Option<Shape>,
-        domain: Domain,
-    ) -> Option<([f32; 2], [f32; 2])> {
+    ) -> Option<u32> {
+        let (shape, domain) = self.made_body(&building.template);
+        let shape = shape.or(building.obstacle.as_ref().map(|o| o.shape));
+        let to = self.made_spot(at, shape, domain)?;
+        (building.id, building.owner) = (self.take_ids(1), owner);
+        self.set_down(&mut building, to, FACING);
+        self.add_buildings(std::slice::from_ref(&building));
+        Some(building.id)
+    }
+
+    /// The shape a thing of `template` needs room for where it's made,
+    /// whether or not it blocks, and the ground it stands on.
+    fn made_body(&self, template: &Id) -> (Option<Shape>, Domain) {
+        let body = self.rules.bodies.get(template);
+        let domain = match body.is_some_and(|b| b.water) {
+            true => Domain::Naval,
+            false => Domain::Land,
+        };
+        (body.map(|b| b.shape), domain)
+    }
+
+    /// The first clear spot for something of `shape` at or round `at`,
+    /// facing the default way, as it's made facing wherever it is.
+    fn made_spot(&self, at: [f32; 2], shape: Option<Shape>, domain: Domain) -> Option<[f32; 2]> {
         let spots = rings(at, FACING, CELL_SIZE / 2.0, RINGS);
-        let to = self.first_clear_on(spots, FACING, shape, domain, &self.blocking())?;
-        let away = heading(at, to);
-        Some((to, away.unwrap_or(FACING)))
+        self.first_clear_on(spots, FACING, shape, domain, &self.blocking())
     }
 
     /// Whether something still in the world bears `name`.
@@ -101,6 +120,27 @@ impl World {
         (self.triggers.names.iter())
             .any(|(n, id)| n.eq_ignore_ascii_case(name) && self.by_id(*id).is_some())
     }
+}
+
+/// The templates `triggers`' creating effects name, which a match needs
+/// to be able to make.
+pub fn made_templates(triggers: &tgmap::Triggers) -> impl Iterator<Item = Id> + '_ {
+    let creating = |e: &&tgmap::triggers::Element| {
+        use crate::triggers::elements::Effect as E;
+        matches!(
+            E::parse(&e.name),
+            Some(
+                E::ActorCreateNamed
+                    | E::UnitCreateNamed
+                    | E::OrganizationCreateNamed
+                    | E::BuildingCreateNamed
+            )
+        )
+    };
+    (triggers.triggers.iter())
+        .flat_map(|t| &t.effects)
+        .filter(creating)
+        .filter_map(|e| made_template(e.parameters.first()))
 }
 
 /// The template a creating effect's parameter names, whichever kind of

@@ -165,6 +165,13 @@ impl World {
             _ if organization.task.bombard.is_some_and(|b| b.moving) => "mind_moving",
             _ if organization.task.bombarding => "mind_bombard",
             _ if organization.task.explore.is_some() => "mind_exploring",
+            // Got where it was sent, it's unpacking until it has.
+            _ if organization.task.unpack_at.is_some()
+                && !self.underway(r)
+                && organization.route_end.is_none() =>
+            {
+                "mind_unpacking"
+            }
             _ if self.underway(r)
                 || organization.task.unpack_at.is_some()
                 || self.company_moving(r) =>

@@ -14,7 +14,7 @@ use crate::targets::Thing;
 use crate::views::{self, Pace, View};
 use crate::{Notice, Piece, Refused, SECOND, Standing, State, TICK, World, ticks_in};
 
-mod elements;
+pub(crate) mod elements;
 
 use elements::{Condition, Effect, Event, Kinds};
 
@@ -414,8 +414,10 @@ impl World {
             }
             // Effects that fail do nothing, and the rest still run.
             for (effect, k) in trigger.effects.iter().zip(&kinds.effects) {
-                if let Some(k) = k {
-                    self.carry_out(*k, effect);
+                if let Some(k) = k
+                    && self.carry_out(*k, effect).is_none()
+                {
+                    log::debug!("trigger {}: {} failed", trigger.name, effect.name);
                 }
             }
             log::debug!("trigger {} ran", trigger.name);
@@ -779,6 +781,9 @@ impl World {
                 };
                 !self.destroyed(r) && holds
             }
+            (Thing::Unit(u), _) if state.name().starts_with("mind_") => {
+                self.units[u].alive() && self.unit_activity(u) == state.name()
+            }
             (Thing::Organization(r), S::OutOfSupply) => !self.organizations[r].in_supply,
             (Thing::Organization(r), S::HqAttached) => self.organizations[r].hq.is_some(),
             (Thing::Organization(r), S::OrganizationEntrenched) => {
@@ -808,7 +813,12 @@ impl World {
             (Thing::Building(b), S::Construction) => self.buildings[b].constructing,
             (Thing::Building(b), S::StructureNormal) => {
                 let building = &self.buildings[b];
-                building.standing() && !building.constructing
+                // The structure states are one at a time, this the rest.
+                building.standing()
+                    && !building.constructing
+                    && building.packing.is_none()
+                    && building.unpacking.is_none()
+                    && building.queue.is_empty()
             }
             _ => {
                 log::debug!("trigger state {} isn't told of {t:?}", state.name());
@@ -1163,6 +1173,12 @@ impl World {
                     Thing::Organization(_) | Thing::Prop(_) => return None,
                 };
                 let animation = Id::from(name(p.get(1)).filter(|a| !a.is_empty())?);
+                let template = match thing {
+                    crate::Target::Unit(u) => &self.units[u].template,
+                    crate::Target::Building(b) => &self.buildings[b].template,
+                };
+                let has = self.rules.animations.get(template);
+                has.is_some_and(|a| a.contains(&animation)).then_some(())?;
                 self.show(Scripted::Animation { thing, animation })
             }
             Effect::ChangeWeather => {
@@ -2875,6 +2891,8 @@ mod tests {
         w.buildings[0].packing = Some((w.ticks, w.ticks + 10));
         assert!(w.in_trigger_state(hq, number("under_siege")));
         assert!(w.in_trigger_state(hq, number("structure_packing")));
+        // Packing, it's no longer in its normal state.
+        assert!(!w.in_trigger_state(hq, number("structure_normal")));
         w.buildings[0].state = crate::State::Disabled;
         assert!(w.in_trigger_state(hq, number("disabled")));
         let mut w = veterans();
@@ -2882,9 +2900,16 @@ mod tests {
         assert!(!w.in_trigger_state(unit, number("under_siege")));
         w.units[0].besieged = Some(w.ticks);
         assert!(w.in_trigger_state(unit, number("under_siege")));
+        // A unit's activity is its own.
+        assert!(w.in_trigger_state(unit, number("mind_resting")));
+        assert!(!w.in_trigger_state(unit, number("mind_moving")));
         let regiment = Thing::Organization(0);
         w.organizations[0].targeted = true;
         assert!(w.in_trigger_state(regiment, number("targeted")));
+        // Where it was sent to unpack, it's unpacking and not resting.
+        w.organizations[0].task.unpack_at = Some((w.organizations[0].position, [0.0, -1.0]));
+        assert!(w.in_trigger_state(regiment, number("mind_unpacking")));
+        assert!(!w.in_trigger_state(regiment, number("mind_resting")));
     }
 
     #[test]
@@ -3144,6 +3169,8 @@ mod tests {
             "actor_performs_animation",
             vec![actor_id(unit), string("mi_animation", "build1")],
         );
+        let template = w.units[0].template.clone();
+        (w.rules.animations).insert(template, [Id::from("build1")].into());
         assert!(w.run_effect(&build).is_some());
         let animation = Scripted::Animation {
             thing: crate::Target::Unit(0),
@@ -3164,10 +3191,20 @@ mod tests {
             tgmap::Pathing::uniform(40, tgmap::Domain::Land),
             &[truck],
         );
-        let build = element(
-            "actor_performs_animation",
-            vec![actor_id(6), string("mi_animation", "build1")],
-        );
+        let play = |name: &str| {
+            element(
+                "actor_performs_animation",
+                vec![actor_id(6), string("mi_animation", name)],
+            )
+        };
+        let (build, dance) = (play("build1"), play("dance"));
+        // Its model has to have it.
+        assert!(w.run_effect(&build).is_none());
+        let template = w.units[0].template.clone();
+        let animations = [Id::from("idle"), Id::from("Build1")].into();
+        w.rules.animations.insert(template, animations);
+        assert!(w.run_effect(&dance).is_none());
+        assert!(w.triggers.shown.is_empty());
         assert!(w.run_effect(&build).is_some());
         let shown = w.triggers.shown.last().map(|s| s.scripted.clone());
         let animation = Scripted::Animation {
@@ -3500,6 +3537,42 @@ mod tests {
         assert_eq!((made.owner, made.template.as_str()), (1, "company"));
         assert!(made.position[0] > 25.0 && made.position[1] > 25.0);
         assert!(count(&w, "found") >= 1.0);
+    }
+
+    #[test]
+    fn buildings_are_made_standing_and_finished_clear_of_others() {
+        let template = parameter(
+            "ma_actor_data",
+            "mi_actor_data_named",
+            Value::String("pole".into()),
+        );
+        let name = parameter("ma_string", "mi_string", Value::String("Pole".into()));
+        let make = element(
+            "actor_create_named",
+            vec![template, kingdom(1), place([40.0, 40.0]), name],
+        );
+        let mut w = with(
+            battle(&[1, 2], vec![soldier(vec![]), soldier(vec![])], at_war()),
+            vec![trigger(1, true, false, vec![], vec![make.clone(), make])],
+            &[],
+        );
+        let mut pole = crate::testing::building(0, 0, [0.0, 0.0]);
+        pole.template = "pole".into();
+        w.rules.made_buildings.insert("pole".into(), pole);
+        let before = w.buildings.len();
+        w.tick();
+        // The second is refused, the name being taken.
+        assert_eq!(w.buildings.len(), before + 1);
+        let b = &w.buildings[before];
+        assert_eq!((b.owner, b.position), (1, [40.0, 40.0]));
+        assert!(b.standing() && !b.constructing && b.unpacking.is_none());
+        assert_eq!(w.by_id(b.id), Some(Thing::Building(before)));
+        // Another made there goes beside it, clear of its footprint.
+        assert!(w.make_named(&"pole".into(), 1, [40.0, 40.0], ""));
+        let ring = &w.buildings[before + 1];
+        assert_ne!(ring.position, [40.0, 40.0]);
+        // It faces the default way wherever it's made.
+        assert_eq!(ring.facing, [0.0, -1.0]);
     }
 
     #[test]
