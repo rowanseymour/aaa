@@ -46,6 +46,9 @@ differences in what you can see or do are.
   the match still and takes another's place, rather than a panel left open
   beside the others, to keep it off the screen while playing. See
   [hud/modern/politics.rs](../crates/tgclient/src/hud/modern/politics.rs).
+- **Teams dropdown.** A team setup worked out more than one way is listed once,
+  where the original can list it twice (`7` on AA's random maps). See
+  [presets.rs](../crates/tghost/src/presets.rs).
 
 The original's own in-match interface can be chosen instead (see [New options](#new-options)),
 drawn from its layouts and its nations' skins. It and the view under it are kept at
