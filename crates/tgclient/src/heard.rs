@@ -48,14 +48,18 @@ fn tell_heard(
 
 /// The command what's asked for runs: a widget, where the interface asks
 /// by its name, runs the original's command for it.
-fn runs(asked: &str) -> &str {
+pub(crate) fn runs(asked: &str) -> &str {
     RUNS.iter()
         .find(|(widget, _)| asked.eq_ignore_ascii_case(widget))
         .map_or(asked, |&(_, command)| command)
 }
 
 /// The widgets the interface asks for by name, with the command each runs.
-const RUNS: &[(&str, &str)] = &[("ButtonMessageLog", "MessageLogToggle")];
+const RUNS: &[(&str, &str)] = &[
+    ("ButtonMessageLog", "MessageLogToggle"),
+    (crate::control_groups::TOGGLE_STRIP, "ShowFloater 1"),
+    (crate::special_ops::TOGGLE_COLUMN, "ShowFloater 2"),
+];
 
 /// Tells the triggers what's selected whenever it changes, while any
 /// trigger tests it.

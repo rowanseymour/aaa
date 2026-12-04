@@ -1137,6 +1137,7 @@ impl BuiltPressable {
         let at = self.at;
         let mut button = screen.spawn((
             Pressable::default(),
+            crate::button_flashes::Sends(crate::heard::runs(press.asks).to_string()),
             Asks::new(press.asks),
             crate::keys::Named::new(bindings, press.asks, self.name),
             crate::ui::Hint(self.help),
@@ -1213,11 +1214,22 @@ pub fn show_pressables(
         Has<bevy::ui::Pressed>,
         Has<bevy::ui::InteractionDisabled>,
         &Children,
+        Option<&crate::button_flashes::Sends>,
     )>,
     mut faces: Query<(&Drawn, &mut Visibility, &mut ImageNode)>,
+    flashing: crate::button_flashes::Flashing,
 ) {
-    for (button, hovered, pressed, disabled, children) in &buttons {
+    for (button, hovered, pressed, disabled, children, sends) in &buttons {
         let holding = holding(button.selected, hovered.get(), pressed, disabled);
+        let on = sends.is_some_and(|s| flashing.sends(&s.0));
+        let holding = match on {
+            true => {
+                let drawn = children.iter().filter_map(|c| faces.get(c).ok());
+                let targetable = targetable(drawn.flat_map(|(d, ..)| &d.when));
+                flashed(holding, on, targetable)
+            }
+            false => holding,
+        };
         for &child in children {
             let Ok((drawn, mut shown, mut image)) = faces.get_mut(child) else {
                 continue;
@@ -1233,6 +1245,26 @@ pub fn show_pressables(
             }
         }
     }
+}
+
+/// `holding` while a flash for a trigger has the button's border on:
+/// targeted, or focused where its layout has no targeted look.
+pub(super) fn flashed(
+    mut holding: [&'static str; 6],
+    on: bool,
+    targetable: bool,
+) -> [&'static str; 6] {
+    match (on, targetable) {
+        (false, _) => {}
+        (true, true) => holding[4] = "TARGETED",
+        (true, false) => holding[1] = "FOCUSED",
+    }
+    holding
+}
+
+/// Whether any of a button's pictures is drawn only while it's targeted.
+pub(super) fn targetable<'a>(elements: impl IntoIterator<Item = &'a ViewElement>) -> bool {
+    (elements.into_iter()).any(|e| e.when.iter().any(|w| w.eq_ignore_ascii_case("TARGETED")))
 }
 
 /// The states a button's held in, as its layout names them.
@@ -1376,6 +1408,7 @@ pub fn show_grid(
     mut frames: Query<(&Shows, &mut Visibility), Without<GridButton>>,
     mut icons: Query<(&GridIcon, &mut ImageNode, &mut Node), Without<Shows>>,
     greyed: Res<Greyed>,
+    flashing: crate::button_flashes::Flashing,
 ) {
     for (mut button, slot, hovered, children, mut visibility) in &mut buttons {
         if button.0.iter().any(|&b| !mouse.pressed(b)) {
@@ -1390,6 +1423,14 @@ pub fn show_grid(
         };
         // A grid button is never disabled, nor anything but toggled off.
         let holding = holding(false, hovered.get(), pressed, false);
+        let on = flashing.slot(slot.0);
+        let holding = match on {
+            true => {
+                let shows = children.iter().filter_map(|c| frames.get(c).ok());
+                flashed(holding, on, targetable(shows.map(|(s, _)| &s.0)))
+            }
+            false => holding,
+        };
         let icon = match (&face.icon, face.ready) {
             (Some(icon), true) => Some(icon.clone()),
             (Some(icon), false) => greyed.0.get(&icon.id()).cloned(),
@@ -1700,5 +1741,16 @@ mod tests {
             ["DISABLED", "UNFOCUSED", "UNPRESSED", "SELECTED"]
         );
         assert_eq!(holding(false, false, false, false), RESTING);
+    }
+
+    #[test]
+    fn a_flashed_button_shows_targeted_or_else_focused() {
+        let resting = holding(false, false, false, false);
+        assert_eq!(flashed(resting, false, true), resting);
+        assert_eq!(flashed(resting, true, true)[4], "TARGETED");
+        let focused = flashed(resting, true, false);
+        assert_eq!((focused[1], focused[4]), ("FOCUSED", "UNTARGETED"));
+        assert!(targetable(&[element(&["TARGETED"])]));
+        assert!(!targetable(&[element(&["FOCUSED"])]));
     }
 }

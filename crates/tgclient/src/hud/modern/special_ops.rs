@@ -290,13 +290,20 @@ fn pane(tray: &mut ChildSpawnerCommands, name: &Marked, op: &Operation) -> (Enti
 }
 
 /// Shows the tooltip of the operation under the pointer, and only that,
-/// and frames its button.
+/// and frames its button, as it is while a trigger flashes it.
 pub fn tips(
     mut buttons: Query<(&OperationButton, &Hovered, &mut Edge)>,
     mut nodes: Query<&mut Node>,
+    flashing: crate::button_flashes::Flashing,
 ) {
     for (button, hovered, mut edge) in &mut buttons {
-        edge.set_if_neq(Edge::lit(false, hovered.get(), Edge::Clear));
+        let command = crate::special_ops::action(button.index);
+        let flashed = flashing.sends(&command);
+        let frame = match flashed {
+            true => Edge::Accent,
+            false => Edge::lit(false, hovered.get(), Edge::Clear),
+        };
+        edge.set_if_neq(frame);
         if let Ok(mut node) = nodes.get_mut(button.tip) {
             crate::ui::show(&mut node, hovered.get());
         }

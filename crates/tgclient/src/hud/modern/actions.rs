@@ -135,6 +135,7 @@ type SlotParts<'a> = (
 
 /// Draws the grid's slots as [`fill_slots`](crate::actions::fill_slots) filled them, and in
 /// its box what [`tell`](crate::actions::tell) has the tooltip say.
+#[allow(clippy::too_many_arguments)]
 pub fn show(
     page: Res<Page>,
     shown: Res<Shown>,
@@ -143,6 +144,7 @@ pub fn show(
     mut slots: Query<SlotParts, Without<SlotIcon>>,
     mut icons: Query<(&mut ImageNode, &mut Shade, &mut Visibility), With<SlotIcon>>,
     mut tooltip: TipParts,
+    flashing: crate::button_flashes::Flashing,
 ) {
     tooltip.say(&said);
     // Others' things have no buttons of their own, nor, without allies, the
@@ -169,7 +171,11 @@ pub fn show(
         let ready = face.ready;
         let lit = lit(entry, *page);
         let icon = face.icon.clone();
-        border.set_if_neq(Edge::lit(lit, hover.get() && ready, Edge::Clear));
+        let frame = match flashing.slot(slot.0) {
+            true => Edge::Accent,
+            false => Edge::lit(lit, hover.get() && ready, Edge::Clear),
+        };
+        border.set_if_neq(frame);
         let shade = match ready {
             true => Shade::Full,
             false => Shade::Dimmed,

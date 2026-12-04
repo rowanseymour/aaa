@@ -1949,6 +1949,9 @@ pub struct AVars {
     /// many half-periods.
     pub ui_v_obj_flash_toggle_seconds: Option<f32>,
     pub ui_v_obj_flash_toggles_when_targeted: Option<u32>,
+    /// The same for an interface button.
+    pub ui_flash_toggle_seconds: Option<f32>,
+    pub ui_flash_toggles_when_targeted: Option<u32>,
     /// The font, by its `ids`, that a tooltip's title is in.
     pub text_font_ids_tool_tip_name: Option<String>,
     /// The side, in world units, of the squares the terrain is drawn in.

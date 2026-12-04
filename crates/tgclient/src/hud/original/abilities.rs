@@ -345,12 +345,25 @@ pub fn show(
     buttons: Query<(&Ability, &Hovered, Has<bevy::ui::Pressed>, &Children)>,
     mut frames: Query<(&AbilityFrame, &mut Visibility)>,
     mut icons: Query<(&AbilityIcon, &mut ImageNode)>,
+    flashing: crate::button_flashes::Flashing,
 ) {
     for (button, hovered, pressed, children) in &buttons {
         // The game keeps the frame of an operation that's recharging or
         // can't be afforded, though the button's disabled.
         let usable = button.usable;
         let holding = holding(false, hovered.get() && usable, pressed && usable, false);
+        let on = flashing.sends(&crate::special_ops::action(button.index));
+        let holding = match on {
+            true => {
+                let drawn = children.iter().filter_map(|c| frames.get(c).ok());
+                super::flashed(
+                    holding,
+                    on,
+                    super::targetable(drawn.flat_map(|(f, _)| &f.0)),
+                )
+            }
+            false => holding,
+        };
         for &child in children {
             if let Ok((frame, mut shown)) = frames.get_mut(child) {
                 let all = frame.0.iter().all(|e| e.shown(&holding));

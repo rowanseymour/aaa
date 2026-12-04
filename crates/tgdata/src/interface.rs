@@ -203,6 +203,9 @@ pub struct CursorLook {
 /// How a formation shows on its button.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FormationLook {
+    /// Its place among the formations, from 0, in the order the data
+    /// defines them, which scripts number them by.
+    pub number: usize,
     pub name: String,
     /// Archive path of its icon.
     pub icon: Option<String>,
@@ -222,7 +225,7 @@ pub struct MinimapPeriods {
     pub objects: f32,
 }
 
-/// How a thing flashes as a target: on for `toggle` seconds, off as
+/// How a thing or button flashes as a target: on for `toggle` seconds, off as
 /// long, for `toggles` half-periods.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TargetFlash {
@@ -332,6 +335,14 @@ impl GameData {
         TargetFlash {
             toggle: (self.avar(|v| v.ui_v_obj_flash_toggle_seconds)).unwrap_or(0.25),
             toggles: (self.avar(|v| v.ui_v_obj_flash_toggles_when_targeted)).unwrap_or(8),
+        }
+    }
+
+    /// How interface buttons flash as targets.
+    pub fn button_flash(&self) -> TargetFlash {
+        TargetFlash {
+            toggle: (self.avar(|v| v.ui_flash_toggle_seconds)).unwrap_or(0.5),
+            toggles: (self.avar(|v| v.ui_flash_toggles_when_targeted)).unwrap_or(16),
         }
     }
 
@@ -725,6 +736,7 @@ impl GameData {
         let files = self.parse_tgis(|n| n.starts_with("organizations/"));
         let files = scoped(&files);
         let mut out = HashMap::new();
+        let mut number = 0;
         for scope in &files {
             for block in scope.root.blocks_of("Formation") {
                 let Some(f) = scope.deserialize::<defs::Formation>(block) else {
@@ -743,11 +755,13 @@ impl GameData {
                     .flat_map(|p| &p.modifier)
                     .filter_map(|m| words.line(m));
                 let look = FormationLook {
+                    number,
                     name,
                     icon,
                     modifiers: modifiers.collect(),
                     properties: held.iter().filter_map(look).collect(),
                 };
+                number += 1;
                 out.insert(ids, look);
             }
         }
