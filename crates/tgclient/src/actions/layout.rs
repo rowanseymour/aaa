@@ -696,6 +696,7 @@ pub(crate) fn contents(
         faces,
         lacks,
         researches,
+        carries: Default::default(),
     }
 }
 

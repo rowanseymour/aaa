@@ -43,6 +43,7 @@ pub struct FormationButton(pub usize);
 pub fn button_bundle(n: usize) -> impl Bundle {
     (
         FormationButton(n),
+        crate::button_flashes::Sends::default(),
         crate::ui::called(format!("formation.{}", n + 1)),
         bevy::ui_widgets::Button,
         Pickable::default(),
@@ -370,6 +371,7 @@ type Parts<'a> = (
     Option<&'a mut Surface>,
     &'a Children,
     Has<StandIns>,
+    &'a mut crate::button_flashes::Sends,
 );
 
 /// Shows each interface's formation buttons as [`Formations`] has them:
@@ -386,6 +388,7 @@ pub fn show(
     mut images: ResMut<Assets<Image>>,
     mut buttons: Query<Parts>,
     mut icons: Query<(&mut ImageNode, Option<&mut Shade>), With<FormationIcon>>,
+    flashing: crate::button_flashes::Flashing,
 ) {
     for (
         place,
@@ -398,12 +401,22 @@ pub fn show(
         surface,
         children,
         stand_ins,
+        mut sends,
     ) in &mut buttons
     {
         let Some(formation) = formations.offered.get(place.0) else {
             shown.set_if_neq(Visibility::Hidden);
             continue;
         };
+        let look = looks.formation_looks.get(formation);
+        // Scripts name the formation by its number, `%i` as written.
+        if let Some(look) = look {
+            let command = format!("FormationChange {} %i", look.number);
+            if sends.0 != command {
+                sends.0 = command;
+            }
+        }
+        let flashed = flashing.sends(&sends.0);
         shown.set_if_neq(Visibility::Inherited);
         let lit = formations.lit.as_ref() == Some(formation);
         if let Some(mut pressable) = pressable {
@@ -422,6 +435,8 @@ pub fn show(
                 Shade::Full,
             ),
         };
+        // Ours frames it on a trigger's flash's beat.
+        let frame = if flashed { Edge::Accent } else { frame };
         if let Some(mut edge) = edge {
             edge.set_if_neq(frame);
         }
@@ -429,7 +444,6 @@ pub fn show(
             surface.set_if_neq(fill);
         }
         let name = button(place.0, formations.several);
-        let look = looks.formation_looks.get(formation);
         let called = look.map_or(formation.as_str(), |l| l.name.as_str());
         marked.set_if_neq(bindings.marked(&name, called));
         let icon = look.and_then(|l| l.icon.clone());
