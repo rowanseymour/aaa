@@ -6,7 +6,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use crate::actions::{SLOTS, Shown};
-use crate::{Loaded, Sim};
+use crate::{Loaded, Selected, Sim};
 
 /// The command a button other than the grid's sends, as the game names
 /// it, which a trigger flashes it by. It keeps the last it was given
@@ -26,6 +26,10 @@ pub(crate) struct ButtonFlashes {
     grid: [Option<f32>; SLOTS],
     /// Other buttons' flashes, by the command they send, in lower case.
     others: Vec<(String, f32)>,
+    /// Formation buttons' flashes, by the command they send, in lower
+    /// case, and whether it was the group display's rather than the
+    /// regiment display's: only the display up as the flash began has it.
+    formations: Vec<(String, bool, f32)>,
     /// How many of the sim's scripted shows have been looked at.
     seen: usize,
 }
@@ -38,8 +42,20 @@ impl ButtonFlashes {
             showing: [false; SLOTS],
             grid: [None; SLOTS],
             others: Vec::new(),
+            formations: Vec::new(),
             seen: 0,
         }
+    }
+
+    /// Flashes for a test: the button sending `command`, from the start.
+    #[cfg(test)]
+    pub(crate) fn sending(command: &str) -> Self {
+        let mut flashes = ButtonFlashes::new(tgdata::TargetFlash {
+            toggle: 0.5,
+            toggles: 16,
+        });
+        flashes.start(command, None, 0.0);
+        flashes
     }
 
     /// Whether a flash that began at `began` shows its border at `now`.
@@ -53,10 +69,24 @@ impl ButtonFlashes {
         self.grid[slot].is_some_and(|began| self.on(began, now))
     }
 
-    /// Whether the button sending `command` shows its border at `now`.
-    pub(crate) fn sends(&self, command: &str, now: f32) -> bool {
+    /// Whether the button sending `command` shows its border at `now`, a
+    /// formation button's in the group display if `several`, else the
+    /// regiment display.
+    pub(crate) fn sends(&self, command: &str, several: bool, now: f32) -> bool {
+        if (command.get(..FORMATION.len())).is_some_and(|c| c.eq_ignore_ascii_case(FORMATION)) {
+            return self.formation(command, several, now);
+        }
         (self.others.iter())
             .any(|(c, began)| c.eq_ignore_ascii_case(command) && self.on(*began, now))
+    }
+
+    /// Whether the formation button sending `command` in the group
+    /// display, if `several`, or else the regiment display, shows its
+    /// border at `now`.
+    fn formation(&self, command: &str, several: bool, now: f32) -> bool {
+        (self.formations.iter()).any(|(c, group, began)| {
+            *group == several && c.eq_ignore_ascii_case(command) && self.on(*began, now)
+        })
     }
 
     /// Takes in the grid's buttons as they are now: replacing them clears
@@ -94,9 +124,18 @@ impl ButtonFlashes {
 
     /// Flashes the button sending `command` from `now`, again if it
     /// already was: the grid slot carrying it, one showing before one
-    /// that's empty, or else whatever other button sends it.
-    fn start(&mut self, command: &str, now: f32) {
+    /// that's empty, a formation button of the display up now, `several`
+    /// for the group display's (none for neither), or else whatever other
+    /// button sends it.
+    fn start(&mut self, command: &str, display: Option<bool>, now: f32) {
         let command = command.to_lowercase();
+        if command.starts_with(FORMATION) {
+            if let Some(several) = display {
+                (self.formations).retain(|(c, group, _)| *c != command || *group != several);
+                self.formations.push((command, several, now));
+            }
+            return;
+        }
         let carrying = |s: &usize| self.carried[*s].contains(&command);
         let showing = (0..SLOTS).filter(|&s| self.showing[s]).find(carrying);
         match showing.or_else(|| (0..SLOTS).find(carrying)) {
@@ -116,14 +155,19 @@ impl ButtonFlashes {
             *flash = flash.filter(|&b| running(b));
         }
         self.others.retain(|&(_, b)| running(b));
+        self.formations.retain(|&(_, _, b)| running(b));
     }
 }
+
+/// How a formation button's command starts, in lower case.
+const FORMATION: &str = "formationchange ";
 
 /// The flashes as they show now, for whatever draws a button.
 #[derive(SystemParam)]
 pub(crate) struct Flashing<'w> {
     flashes: Option<Res<'w, ButtonFlashes>>,
     time: Option<Res<'w, Time<Real>>>,
+    formations: Option<Res<'w, crate::formations::Formations>>,
 }
 
 impl Flashing<'_> {
@@ -138,7 +182,8 @@ impl Flashing<'_> {
 
     /// Whether the button sending `command` shows its border.
     pub(crate) fn sends(&self, command: &str) -> bool {
-        (self.flashes.as_ref()).is_some_and(|f| f.sends(command, self.now()))
+        let several = (self.formations.as_ref()).is_some_and(|f| f.several);
+        (self.flashes.as_ref()).is_some_and(|f| f.sends(command, several, self.now()))
     }
 }
 
@@ -150,15 +195,18 @@ pub(crate) fn setup(mut commands: Commands, loaded: Res<Loaded>) {
 pub(crate) fn follow(
     sim: Res<Sim>,
     shown: Res<Shown>,
+    selected: Res<Selected>,
     time: Res<Time<Real>>,
     mut flashes: ResMut<ButtonFlashes>,
 ) {
     let now = time.elapsed_secs();
     flashes.regrid(&shown);
+    // The regiment display's up for one, the group display's for several.
+    let display = (!selected.0.is_empty()).then_some(selected.0.len() > 1);
     let scripted = &sim.0.triggers.shown;
     for s in scripted.get(flashes.seen..).unwrap_or_default() {
         if let tgsim::Scripted::FlashButton(command) = &s.scripted {
-            flashes.start(command, now);
+            flashes.start(command, display, now);
         }
     }
     flashes.seen = scripted.len();
@@ -190,13 +238,13 @@ mod tests {
     #[test]
     fn a_button_flashes_for_eight_seconds_on_the_real_clock() {
         let mut f = flashes();
-        f.start("MessageLogToggle", 1.0);
+        f.start("MessageLogToggle", None, 1.0);
         let beat: Vec<bool> = (0..4)
-            .map(|i| f.sends("messagelogtoggle", 1.1 + 0.5 * i as f32))
+            .map(|i| f.sends("messagelogtoggle", false, 1.1 + 0.5 * i as f32))
             .collect();
         assert_eq!(beat, [true, false, true, false]);
-        assert!(f.sends("MessageLogToggle", 8.1), "the last blink");
-        assert!(!f.sends("MessageLogToggle", 9.1), "over");
+        assert!(f.sends("MessageLogToggle", false, 8.1), "the last blink");
+        assert!(!f.sends("MessageLogToggle", false, 9.1), "over");
         f.end(9.1);
         assert!(f.others.is_empty());
     }
@@ -206,9 +254,9 @@ mod tests {
         let mut f = flashes();
         f.regrid(&grid(Some("ActorCommand move")));
         // Compared whole.
-        f.start("ActorCommand mov", 0.0);
+        f.start("ActorCommand mov", None, 0.0);
         assert!(!f.slot(0, 0.1));
-        f.start("actorcommand MOVE", 0.0);
+        f.start("actorcommand MOVE", None, 0.0);
         assert!(f.slot(0, 0.1));
         f.regrid(&grid(Some("ActorCommand move")));
         assert!(f.slot(0, 0.1), "unchanged");
@@ -221,7 +269,7 @@ mod tests {
         let mut f = flashes();
         f.regrid(&grid(Some("ActorCommand recruit")));
         f.regrid(&grid(None));
-        f.start("ActorCommand recruit", 0.0);
+        f.start("ActorCommand recruit", None, 0.0);
         assert!(f.slot(0, 0.1));
         f.regrid(&grid(None));
         assert!(f.slot(0, 1.1), "still running while empty");
@@ -237,7 +285,41 @@ mod tests {
         later.entries[3] = Some(Entry::Pack);
         later.carries[3] = vec!["ActorCommand pack".to_string()];
         f.regrid(&later);
-        f.start("ActorCommand pack", 0.0);
+        f.start("ActorCommand pack", None, 0.0);
         assert!(f.slot(3, 0.1) && !f.slot(0, 0.1));
+    }
+
+    #[test]
+    fn a_formation_flash_reaches_only_the_display_up_as_it_began() {
+        let mut f = flashes();
+        let command = "FormationChange 2 %i";
+        f.start(command, None, 0.0);
+        assert!(!f.sends(command, false, 0.1) && !f.sends(command, true, 0.1));
+        f.start(command, Some(false), 0.0);
+        assert!(f.sends("formationchange 2 %I", false, 0.1));
+        assert!(!f.sends(command, true, 0.1), "not the group display's");
+        assert!(!f.sends("FormationChange 1 %i", false, 0.1));
+        f.end(8.0);
+        assert!(f.formations.is_empty());
+    }
+
+    #[test]
+    fn a_formation_button_flashes_as_either_interface_asks_by_its_command() {
+        #[derive(Resource, Default)]
+        struct Seen(bool);
+        let mut flashes = flashes();
+        flashes.start("FormationChange 1 %i", Some(true), 0.0);
+        let mut app = App::new();
+        let mut formations = crate::formations::Formations::default();
+        formations.several = true;
+        app.insert_resource(flashes)
+            .insert_resource(formations)
+            .init_resource::<Time<Real>>()
+            .init_resource::<Seen>()
+            .add_systems(Update, |f: Flashing, mut seen: ResMut<Seen>| {
+                seen.0 = f.sends("FormationChange 1 %i");
+            });
+        app.update();
+        assert!(app.world().resource::<Seen>().0);
     }
 }

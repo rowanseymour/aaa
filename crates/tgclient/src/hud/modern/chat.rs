@@ -46,6 +46,7 @@ pub fn light_button(
             lit: chat.is_open(),
             usable: true,
             restyle,
+            flashed: false,
         };
         light(look, lighting, &theme, &mut glyphs);
     }
