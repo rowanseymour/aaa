@@ -454,7 +454,7 @@ text = '''Packed: the truck has no stock, so the stock is lost. The truck now ho
 [[topic.rule]]
 id = "airfield-upgraded"
 tags = ["code"]
-text = '''Upgraded or otherwise replaced by a building that has a stock of the same kinds of plane: each place's health and the planes in the air pass over to it.'''
+text = '''Upgraded into a building that also has a stock: its places pass over as Kohan II's denizens do ([settlements](settlements.toml#denizens-upgraded)), planes in the air counting as out. No shipped data does this to a stock of planes: AA's buildings have no upgrades, and Kohan II has no planes.'''
 
 [[open]]
 q = '''Which planes chase even a target on the ground, rather than making passes? It depends on their weapons, which hasn't been traced.'''
