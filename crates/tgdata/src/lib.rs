@@ -1152,6 +1152,17 @@ impl GameData {
         self.svar(|v| v.group_zone_range_min)
     }
 
+    /// The least speed a group hands a regiment, if the data says.
+    pub fn group_speed_minimum(&self) -> Option<f32> {
+        self.svar(|v| v.group_speed_minimum)
+    }
+
+    /// How far outside an enemy thing's guard zone a group times its
+    /// regiments' arrival, if the data says.
+    pub fn group_supply_zone_buffer(&self) -> Option<f32> {
+        self.svar(|v| v.group_supply_zone_buffer)
+    }
+
     /// The seconds after its order before which a regiment doesn't give up
     /// a move, if the data says.
     pub fn move_fail_seconds(&self) -> Option<f32> {

@@ -105,8 +105,14 @@ pub struct Rules {
     /// leader.
     pub banner_catchup_floor: f32,
     /// The longest a regiment's offset from the middle of several ordered
-    /// together is cut to.
+    /// together is cut to, and the least its group's zone reaches.
     pub group_zone_range_min: f32,
+    /// The least speed a group hands a regiment; one it would hand less
+    /// stands and waits for the rest.
+    pub group_speed_minimum: f32,
+    /// How far outside the guard zone of an enemy thing a group's order is
+    /// on its regiments time their arrival at.
+    pub group_supply_zone_buffer: f32,
     /// The seconds after its order before which a regiment doesn't give up
     /// a move it keeps failing to finish.
     pub move_fail_seconds: f32,
@@ -314,6 +320,8 @@ impl Default for Rules {
             reattach_seconds: 2.0,
             banner_catchup_floor: 0.5,
             group_zone_range_min: 18.0,
+            group_speed_minimum: 1.0,
+            group_supply_zone_buffer: 5.0,
             move_fail_seconds: 5.0,
             formationless_states: HashSet::new(),
             leg_reach: 0.1,

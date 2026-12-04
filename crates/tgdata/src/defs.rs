@@ -1786,6 +1786,12 @@ pub struct SVars {
     /// The longest a regiment's offset from the middle of several sent
     /// together is cut to, and the least its group's zone reaches.
     pub group_zone_range_min: Option<f32>,
+    /// The least speed a group hands a regiment; one it would hand less
+    /// stands and waits for the rest.
+    pub group_speed_minimum: Option<f32>,
+    /// How far outside an enemy thing's guard zone a group times its
+    /// regiments' arrival.
+    pub group_supply_zone_buffer: Option<f32>,
     /// The seconds after its order before which a regiment doesn't give up
     /// a move it keeps failing to finish.
     #[serde(rename = "CAIMoveMinSecondsBeforeFail")]

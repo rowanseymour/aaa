@@ -8,18 +8,6 @@ use crate::{BEAT, on_beat};
 use crate::{Command, Refused, World, distance, onto_map, within};
 use crate::{Piece, Shelled};
 
-/// The least radius of a group's zone, which the regiments taking part in
-/// its timing are inside.
-const ZONE_RANGE_MIN: f32 = 18.0;
-
-/// The least speed a group hands a regiment; one it would hand less stands
-/// and waits for the rest.
-const SPEED_MIN: f32 = 1.0;
-
-/// How far outside the guard zone of an enemy thing a group's order is on
-/// its regiments time their arrival at.
-const SUPPLY_ZONE_BUFFER: f32 = 5.0;
-
 /// Regiments ordered together as one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Group {
@@ -46,9 +34,9 @@ pub struct Group {
     pub aims: Vec<Option<[f32; 2]>>,
     /// Where it was put when it last finished an order.
     pub at: Option<[f32; 2]>,
-    /// Whether its regiments were all in one formation when it last
-    /// looked.
-    pub shared: bool,
+    /// The formation its regiments were all in when it last looked, if
+    /// they were in one.
+    pub shared: Option<String>,
     /// While it's in a fight, the tick it next sees to it.
     pub fight: Option<u64>,
     /// Whether it times every regiment that's moving, taking part or
@@ -167,7 +155,7 @@ impl World {
             self.organizations[r].group = Some(id);
             self.organizations[r].taking_part = true;
         }
-        let shared = self.shared_formation(&ordered).is_some();
+        let shared = self.shared_formation(&ordered).cloned();
         let times_all = self.sides.computers.contains_key(&player);
         self.groups.push(Group {
             id,
@@ -562,15 +550,15 @@ impl World {
     }
 
     /// Has the group `id`, when its regiments have just come to share a
-    /// formation, under a move or guard order give that order again, and
-    /// under any other or none send them to their new places round its
-    /// centre; in a fight, nothing.
+    /// formation they didn't before, under a move or guard order give that
+    /// order again, and under any other or none send them to their new
+    /// places round its centre; in a fight, nothing.
     fn reorder_on_sharing(&mut self, id: u32) {
         let g = self.group(id);
-        let shared = self.shared_formation(&g.organizations).is_some();
-        let before = g.shared;
+        let shared = self.shared_formation(&g.organizations).cloned();
+        let fresh = shared.is_some() && shared != g.shared;
         self.group_mut(id).shared = shared;
-        if !shared || before || self.group(id).fight.is_some() {
+        if !fresh || self.group(id).fight.is_some() {
             return;
         }
         self.work_out_places(id);
@@ -662,11 +650,12 @@ impl World {
     }
 
     /// The radius of the zone of a group of `organizations`: the widest
-    /// control zone among them, and no narrower than [`ZONE_RANGE_MIN`].
+    /// control zone among them, and no narrower than the data's least
+    /// [group zone range](crate::Rules::group_zone_range_min).
     fn zone_radius(&self, organizations: &[usize]) -> f32 {
         (organizations.iter())
             .map(|&r| self.organizations[r].control_range)
-            .fold(ZONE_RANGE_MIN, f32::max)
+            .fold(self.rules.group_zone_range_min, f32::max)
     }
 
     /// Marks those of the group `id`'s regiments inside its zone, round
@@ -852,6 +841,7 @@ impl World {
     fn time_group(&mut self, id: u32, sent: &[usize]) {
         let g = self.group(id);
         let zone = g.heading_for.and_then(|p| self.guard_range(p));
+        let buffer = self.rules.group_supply_zone_buffer;
         let times: Vec<(usize, f32, f32)> = (g.organizations.iter().enumerate())
             .filter(|&(_, &r)| {
                 (g.times_all || self.organizations[r].taking_part)
@@ -863,7 +853,7 @@ impl World {
                 let l = self.pacer_unit(r)?;
                 let mut left = self.units[l].route_left();
                 if let (Some(range), Some(&[_, ahead])) = (zone, g.places.get(i)) {
-                    left = (left - (range + SUPPLY_ZONE_BUFFER + ahead)).max(0.0);
+                    left = (left - (range + buffer + ahead)).max(0.0);
                 }
                 (speed > 0.0).then_some((r, speed, left / speed))
             })
@@ -893,12 +883,12 @@ impl World {
                 .get(&tgdata::Id::from(id.as_str()))
         });
         let centre = self.group_centre(organizations);
+        let least = self.rules.group_zone_range_min;
         let standing = |r: usize| {
             let at = tgmap::to_local(centre, facing, self.centre(r));
             match self.organizations[r].taking_part {
                 true => at,
-                false => crate::normalised(at)
-                    .map_or(at, |[x, y]| [x * ZONE_RANGE_MIN, y * ZONE_RANGE_MIN]),
+                false => crate::normalised(at).map_or(at, |[x, y]| [x * least, y * least]),
             }
         };
         let places: Vec<[f32; 2]> = (organizations.iter().enumerate())
@@ -917,7 +907,7 @@ impl World {
     pub(crate) fn waiting_for_group(&self, r: usize) -> bool {
         self.organizations[r]
             .group_speed
-            .is_some_and(|s| s < SPEED_MIN)
+            .is_some_and(|s| s < self.rules.group_speed_minimum)
     }
 }
 
@@ -1173,6 +1163,30 @@ mod tests {
     }
 
     #[test]
+    fn a_group_gives_its_order_again_once_its_regiments_all_switch_to_another_formation() {
+        let mut w = grouped();
+        w.apply(7, moves([[9.0, 50.0], [11.0, 50.0]])).unwrap();
+        run(&mut w, 1.0);
+        // The second stops short, as one whose move failed would.
+        let stopped = w.units[1].position;
+        w.units[1].course.goal = None;
+        w.units[1].course.path.clear();
+        put_organization(&mut w, 1, stopped);
+        w.drop_route(1);
+        run(&mut w, 1.0);
+        assert!(!w.underway(1));
+        for organization in [0, 1] {
+            let formation = Command::Formation {
+                organization,
+                formation: 1,
+            };
+            w.apply(7, formation).unwrap();
+        }
+        run(&mut w, 1.0);
+        assert!(w.underway(1));
+    }
+
+    #[test]
     fn a_regiment_handed_too_low_a_speed_waits() {
         let mut w = grouped();
         let order = moves([[9.0, 55.0], [11.0, 12.0]]);
@@ -1182,6 +1196,17 @@ mod tests {
         let at = w.units[1].position;
         run(&mut w, 1.0);
         assert_eq!(w.units[1].position, at);
+    }
+
+    #[test]
+    fn the_least_speed_a_group_hands_is_the_datas() {
+        let mut w = grouped();
+        // Higher than either regiment could go.
+        w.rules.group_speed_minimum = 100.0;
+        let order = moves([[9.0, 55.0], [11.0, 12.0]]);
+        w.apply(7, order).unwrap();
+        run(&mut w, 2.0);
+        assert!(w.waiting_for_group(0) && w.waiting_for_group(1));
     }
 
     #[test]

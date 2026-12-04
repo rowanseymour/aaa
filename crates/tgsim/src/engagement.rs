@@ -566,7 +566,7 @@ impl World {
     /// whether it was sent.
     pub(crate) fn chase(&mut self, r: usize, enemy: Piece, afresh: bool) -> bool {
         let (here, there) = (self.centre(r), self.pursued_at(r, enemy));
-        if !afresh && !drifted(self.organizations[r].position, there, here) {
+        if !afresh && !drifted(self.sent_to(r), there, here) {
             return false;
         }
         self.send_along(r, there);
