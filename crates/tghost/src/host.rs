@@ -746,8 +746,8 @@ impl<L: Link> Host<L> {
         self.clients.iter().any(|c| c.plays(player))
     }
 
-    /// The orders of the computer player of each side still in the match
-    /// that no client plays, making one for a side as it comes to need it.
+    /// The orders of the computer player of each side that no client
+    /// plays, lost or not, making one for a side as it comes to need it.
     /// A side whose person leaves is the computer's from the turn after.
     /// One made by a profile chosen at launch is first named after it.
     fn think(&mut self) -> Vec<Action> {
@@ -757,7 +757,7 @@ impl<L: Link> Host<L> {
         }
         let theirs: Vec<u32> = (tgmap::sides(&self.world.sides.players))
             .map(|p| p.id)
-            .filter(|&p| !self.seated(p) && self.world.outcome(p) == Outcome::Playing)
+            .filter(|&p| !self.seated(p))
             .collect();
         let (setup, world, make) = (&self.setup, &self.world, &self.computer);
         self.computers.retain(|p, _| theirs.contains(p));
@@ -2886,7 +2886,7 @@ mod tests {
     }
 
     #[test]
-    fn computer_players_stop_for_sides_out_of_the_match() {
+    fn computer_players_are_asked_to_think_for_sides_that_have_lost() {
         let (mut host, mut clients) = hosted(&[&[1]]);
         let thought = marching(&mut host);
         host.trust(1);
@@ -2894,7 +2894,8 @@ mod tests {
         play(&mut host, &mut clients, 1);
         thought.lock().unwrap().clear();
         play(&mut host, &mut clients, 1);
-        assert_eq!(*thought.lock().unwrap(), [2, 4]);
+        // Whether one stops is its own to decide.
+        assert_eq!(*thought.lock().unwrap(), [2, 3, 4]);
     }
 
     #[test]

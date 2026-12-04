@@ -32,6 +32,9 @@ pub struct Profile {
     /// Whether it sends air attacks, which the game decides for every
     /// profile.
     pub sends_air_attacks: bool,
+    /// Whether it stops once its side has lost, which the game decides
+    /// for every profile.
+    pub stops_when_lost: bool,
     /// The share of a region its side has to see for it to count as just
     /// explored.
     pub explored_share: f32,
@@ -517,9 +520,17 @@ pub struct DefendPriority {
     pub capture_risk_bonus: f32,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(SmartDefault, Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct Exploration {
+    /// Whether a settlement's buildings each count towards its side's
+    /// centre, rather than the settlement as one.
+    #[default(true)]
+    pub kingdom_center_count_settlement_bldgs: bool,
+    /// Seconds a building has to have been held to count towards its
+    /// side's centre.
+    #[default(120.0)]
+    pub kingdom_center_min_time_owned: f32,
     pub close_goals: Explore,
     pub deep_goals: Explore,
     pub air_recon_goals: Explore,
@@ -534,8 +545,123 @@ pub struct Explore {
     pub base_priority: f32,
     pub repeat_penalty: f32,
     pub min_priority: f32,
-    /// What a region with an explore flare scores as a place to explore.
+    /// The share of a region its side has to have explored for it to
+    /// count as explored.
+    #[default(0.8)]
+    pub percent_to_count_region_explored: f32,
+    #[default(500.0)]
+    pub black_fog_priority: f32,
+    #[default(100.0)]
+    pub grey_fog_priority: f32,
+    #[default(3)]
+    pub fog_search_depth: u32,
+    /// What a region scores as a place to explore for each reason it's
+    /// a candidate: the one it explored last, the explorer's, one with a
+    /// building of its, one with an explore flare.
+    pub current_region_bonus: f32,
+    pub actor_region_bonus: f32,
+    pub building_region_bonus: f32,
     pub flare_region_bonus: f32,
+    #[default(100.0)]
+    pub intuition_region_bonus: f32,
+    pub intuition_region_exponent: f32,
+    #[default(1.0)]
+    pub intuition_probability: f32,
+    /// In regions from its buildings; below 0 for anywhere.
+    #[default(-1)]
+    pub intuition_distance: i32,
+    #[default(true)]
+    pub intuition_count_settlements: bool,
+    pub intuition_count_other_buildings: bool,
+    #[default(10)]
+    pub num_random_candidates: u32,
+    #[default(1.0)]
+    pub random_candidate_bonus: f32,
+    pub consider_distance_to_kingdom_center: bool,
+    #[default(-1.0)]
+    pub kingdom_center_distance_cap: f32,
+    #[default(400.0)]
+    pub kingdom_center_distance_max: f32,
+    #[default(1.0)]
+    pub kingdom_center_distance_exp: f32,
+    #[default(1.0)]
+    pub kingdom_center_distance_ceil: f32,
+    #[default(0.7)]
+    pub kingdom_center_distance_floor: f32,
+    pub kingdom_center_distance_prefer_close: bool,
+    pub consider_distance_to_last_region: bool,
+    #[default(100.0)]
+    pub last_region_distance_cap: f32,
+    #[default(100.0)]
+    pub last_region_distance_max: f32,
+    #[default(1.0)]
+    pub last_region_distance_exp: f32,
+    #[default(1.0)]
+    pub last_region_distance_ceil: f32,
+    #[default(0.7)]
+    pub last_region_distance_floor: f32,
+    pub last_region_distance_prefer_close: bool,
+    pub consider_distance_to_actor: bool,
+    #[default(100.0)]
+    pub actor_distance_cap: f32,
+    #[default(100.0)]
+    pub actor_distance_max: f32,
+    #[default(1.0)]
+    pub actor_distance_exp: f32,
+    #[default(1.0)]
+    pub actor_distance_ceil: f32,
+    #[default(0.5)]
+    pub actor_distance_floor: f32,
+    pub actor_distance_prefer_close: bool,
+    #[default(200.0)]
+    pub fuzzy_factor: f32,
+}
+
+/// How a distance scales a region's worth as a place to explore.
+#[derive(Debug, Clone, Copy)]
+pub struct DistanceFactor {
+    /// Below 0 for no cap.
+    pub cap: f32,
+    pub max: f32,
+    pub exp: f32,
+    pub ceil: f32,
+    pub floor: f32,
+    pub prefer_close: bool,
+}
+
+impl Explore {
+    /// The distance factors it weighs: from its side's centre, from the
+    /// region it explored last and from the explorer.
+    pub fn distance_factors(&self) -> [Option<DistanceFactor>; 3] {
+        [
+            self.consider_distance_to_kingdom_center
+                .then_some(DistanceFactor {
+                    cap: self.kingdom_center_distance_cap,
+                    max: self.kingdom_center_distance_max,
+                    exp: self.kingdom_center_distance_exp,
+                    ceil: self.kingdom_center_distance_ceil,
+                    floor: self.kingdom_center_distance_floor,
+                    prefer_close: self.kingdom_center_distance_prefer_close,
+                }),
+            self.consider_distance_to_last_region
+                .then_some(DistanceFactor {
+                    cap: self.last_region_distance_cap,
+                    max: self.last_region_distance_max,
+                    exp: self.last_region_distance_exp,
+                    ceil: self.last_region_distance_ceil,
+                    floor: self.last_region_distance_floor,
+                    prefer_close: self.last_region_distance_prefer_close,
+                }),
+            self.consider_distance_to_actor.then_some(DistanceFactor {
+                cap: self.actor_distance_cap,
+                max: self.actor_distance_max,
+                exp: self.actor_distance_exp,
+                ceil: self.actor_distance_ceil,
+                floor: self.actor_distance_floor,
+                prefer_close: self.actor_distance_prefer_close,
+            }),
+        ]
+    }
 }
 
 #[derive(SmartDefault, Debug, Clone, Deserialize)]
@@ -936,6 +1062,7 @@ impl GameData {
         files.sort_by_key(|(n, _)| !crate::starts_with_ignore_case(n, "templates/"));
         let files = scoped(&files);
         let sends_air_attacks = self.svar_or(|v| v.use_air_attacks, true);
+        let stops_when_lost = self.svar_or(|v| v.disable_sai_when_game_lost, true);
         let explored_share = self.svar_or(|v| v.reset_white_fog_timer_percent, 0.1);
         let plan_gap = self.svar_or(|v| v.goal_engine_think_frequency_min_offset, 2.0);
         let react_gap = self.svar_or(|v| v.rai_think_frequency_min_offset, 0.2);
@@ -955,6 +1082,7 @@ impl GameData {
                     react_gap,
                     moods: moods(block, &egos, id),
                     sends_air_attacks,
+                    stops_when_lost,
                     explored_share,
                 })
             })

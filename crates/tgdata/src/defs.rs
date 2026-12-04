@@ -1686,6 +1686,8 @@ pub struct SVars {
     pub reset_white_fog_timer_percent: Option<f32>,
     /// Whether computer players send air attacks.
     pub use_air_attacks: Option<bool>,
+    /// Whether a computer player stops once its side has lost.
+    pub disable_sai_when_game_lost: Option<bool>,
     /// Whether the sides of a team win and lose together.
     pub team_victory: Option<bool>,
     /// How far up its target a projectile flying straight aims.

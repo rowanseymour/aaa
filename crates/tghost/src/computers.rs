@@ -151,6 +151,7 @@ mod tests {
             react_gap: 0.2,
             moods: Vec::new(),
             sends_air_attacks: true,
+            stops_when_lost: false,
             explored_share: 0.1,
         })
     }

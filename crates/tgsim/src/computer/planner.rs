@@ -488,7 +488,8 @@ impl ComputerPlayer for Planner {
             self.learning.watch(world, player, &ego.learning);
         }
         // Switched off, it forgets nothing, and carries on once it's back.
-        let off = !world.computer_may_play(player);
+        let lost = world.outcome(player) == crate::Outcome::Lost;
+        let off = !world.computer_may_play(player) || (lost && self.profile.stops_when_lost);
         if off || self.profile.moods.is_empty() || world.regions.regions.is_empty() {
             return Vec::new();
         }

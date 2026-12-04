@@ -38,6 +38,11 @@ struct Held {
 }
 
 impl Memory {
+    /// The tick it came to `piece`, or last saw it finished, if it has it.
+    pub fn held_since(&self, piece: Piece) -> Option<u64> {
+        self.held.get(&piece).map(|h| h.since)
+    }
+
     /// Notes the things of `player`'s that came to it since it last
     /// looked, and forgets those it no longer has.
     pub fn watch(&mut self, world: &World, player: u32) {
