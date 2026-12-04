@@ -230,7 +230,7 @@ under = "A regiment's speed"
 [[topic.rule]]
 id = "regiment-places"
 tags = ["code"]
-text = '''A regiment's places face the way the regiment faces. Each member's place is its position in the layout, set out from the regiment's position (which follows the leader's) and turned to the regiment's facing.'''
+text = '''A regiment's places face the way the regiment faces. Each member's place is its position in the layout, set out from the regiment's position (which follows the leader's) and turned to the regiment's facing. The position is the formation's `offset` for it as written, not measured from the leader's own `offset`; the leader's place, and the `PrimarySlot`'s, is the regiment's position itself whatever `offset` it's given. Every stock layout puts the `PrimarySlot` at 0,0, so the two agree.'''
 
 [[topic.rule]]
 id = "regiment-sets-off"
@@ -288,7 +288,7 @@ tags = ["code"]
 text = '''
 The leader drives the route at the regiment's speed R. Every other member heading for its place on its route (above) sets its own pace v each time it steers (when it takes up a leg, and on each look along the way, about once a second):
 - Mostly v = R + d ÷ 2, where d is how far its place is ahead of it:
-  - While it has as many route points left as the leader (it's on the same leg as the leader), d is the distance from the unit to its place, measured along the heading of the leg the unit is on: positive when its place is ahead of it (it has fallen behind), negative when it's ahead of its place. Its place here is the regiment's position plus its place in the formation, with the regiment facing along the leader's leg.
+  - While it has as many route points left as the leader (it's on the same leg as the leader), d is the distance from the unit to its place, measured along the heading of the leg the unit is on: positive when its place is ahead of it (it has fallen behind), negative when it's ahead of its place. Its place here is its place in the regiment ([regiment-places](#regiment-places)), set out from the regiment's own position, which trails the leader on the march ([regiment-position](#regiment-position)), not from where the leader is, with the regiment facing along the leader's leg.
   - Within 6 of the corner at the end of its own leg (its distance to its own next route point, when that point isn't its last), its place's sideways offset from the leader (its left or right distance, as the regiment faces) is counted in as well, from none 6 away to all of it at the corner: a place on the outside of the turn counts as that much further ahead, one on the inside as that much nearer, so the outer file speeds up and the inner slows down round the turn. The turn's direction is from its own next leg's heading.
   - With a different number of route points left from the leader, d is how much further it has to go than the leader along the leader's route, measured from each of them; but if that disagrees in sign with how many route points it is behind the leader (negative when it's ahead), d is half that number of points instead.
 '''
@@ -378,7 +378,7 @@ text = '''The button is in command grid slot 4 (row 1, second column), hotkey V 
 [[topic.rule]]
 id = "orders-to-group"
 tags = ["code"]
-text = '''An order counts as given to the group as one whenever two or more things are selected and the current group's switch is on, except `set_formation`, which always goes to each on its own. Each such order (not queued with Shift) makes a fresh group of what's selected, and each regiment leaves any group it was in for the new one; the fresh group starts with a facing as below ([group-facing](#group-facing)). An order queued with Shift goes to the group it already has, which takes it up when it's done with the orders before it (below).'''
+text = '''An order counts as given to the group as one whenever two or more things are selected and the current group's switch is on, except `set_formation`, which always goes to each on its own. Each such order (not queued with Shift) makes a fresh group of what's selected, and each regiment leaves any group it was in for the new one; the fresh group starts with a facing as below ([group-facing](#group-facing)). An order queued with Shift instead goes to the group last made for the selection's current group, if that group still has regiments, whatever is selected now. That group takes it up at once if it has no order, else when it's done with the orders before it (below); the selected regiments aren't given it one by one, and those outside that group get nothing. So a Shift order to exactly a saved group goes to the group made at its last order, and one to any other selection (some of a group's regiments, regiments from two groups, grouped and ungrouped regiments mixed) goes to the group made at the last order to any unsaved selection, since they share the stand-in ([group-behavior-switch](#group-behavior-switch)). Only when that group is gone does a Shift order make a fresh group of what's selected and give it the order at once, as an order without Shift does.'''
 
 [[topic.rule]]
 id = "group-order-refused"
@@ -606,7 +606,7 @@ text = '''If it hasn't arrived it plans again from where it stands and drives ag
 [[topic.rule]]
 id = "plan-limit"
 tags = ["code"]
-text = '''A move is planned at most 3 times; when a fourth would be needed the move is given up. The count starts again each time the unit finishes a stage of a long route, and when an actor it follows moves.'''
+text = '''A move is planned at most 3 times; when a fourth would be needed the move is given up. The count starts again each time the unit finishes a stage of a chain of areas ([area-stages](#area-stages)), and when an actor it follows moves; reaching the end of a route cut short ([tile-route-limit](#tile-route-limit)) isn't finishing a stage.'''
 
 [[topic.rule]]
 id = "stopping-facing"
@@ -632,7 +632,7 @@ text = '''A regiment's own position follows its leader's. While the regiment mov
 [[topic.rule]]
 id = "regiment-arrival"
 tags = ["code"]
-text = '''The regiment has arrived when its position is within 0.5 of where it was sent. If its leader has stopped and it hasn't arrived, it sends the leader again. Each plan or re-send counts as a try, except that on a move to another actor only re-sends count; from the third try on, the regiment gives up the move if `CAIMoveMinSecondsBeforeFail` (stock 5) seconds have passed since the order.'''
+text = '''The regiment has arrived when its position is within 0.5 of where it was sent. If its leader has stopped and it hasn't arrived, it sends the leader again. Each plan or re-send counts as a try, except that on a move to another actor only re-sends count; from the third try on, the regiment gives up the move if `CAIMoveMinSecondsBeforeFail` (stock 5) seconds have passed since it took up the move. That's the moment of the order, not its first plan at its next look; when something else took over for a while (a fight, say) and the regiment goes back to the move, the time runs afresh from then and its count of tries starts again. The count also starts again each time the regiment's position finishes a stage of a chain of areas, as a unit's does ([plan-limit](#plan-limit)), but the time doesn't.'''
 
 [[topic]]
 title = "Moves that can't be made"
@@ -723,7 +723,7 @@ text = '''Things that block tiles (buildings, mostly) don't split areas, so a de
 [[topic.rule]]
 id = "tile-route-limit"
 tags = ["code"]
-text = '''A route over tiles is at most 254 tile steps long, a diagonal step counting as one: once the search reaches tiles 255 steps from the start it stops and settles the same way, for the nearest tile reached so far. If that is still the tile the unit stands on, there is no route and the move fails at once. On open ground that cuts only a route longer than 254 tiles (508 units) along its longer axis; one that winds round obstacles reaches it sooner. The unit then plans the rest from where the cut route ends, and each such plan counts as a plan or try under [Arriving](#arriving).'''
+text = '''A route over tiles is at most 254 tile steps long, a diagonal step counting as one: once the search reaches tiles 255 steps from the start it stops and settles the same way, for the nearest tile reached so far. If that is still the tile the unit stands on, there is no route and the move fails at once. On open ground that cuts only a route longer than 254 tiles (508 units) along its longer axis; one that winds round obstacles reaches it sooner. The unit then plans the rest from where the cut route ends, and each such plan counts as a plan or try under [Arriving](#arriving): the count doesn't start again at the end of a cut route, only when a stage of a chain of areas is finished. So a move gives up when it would need a fourth plan, or a regiment's third try, after the 5 s, without having finished a stage since its count last started. A move only has no stages when a straight line to its destination crosses no tile closed to it (or without the area step, [region-path-planner-switch](#region-path-planner-switch)); on the largest random maps AA offers (640 square) such a line is at most 320 tiles along its longer axis, so it's cut at most once and the second plan reaches the destination. A stage, though, whose route over tiles winds round things past 254 steps can run out of plans.'''
 
 [[topic.rule]]
 id = "closed-in-gives-up"
