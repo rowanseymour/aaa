@@ -416,7 +416,7 @@ pub fn show(
                 sends.0 = command;
             }
         }
-        let flashed = flashing.formation(&sends.0, formations.several);
+        let flashed = flashing.sends(&sends.0);
         shown.set_if_neq(Visibility::Inherited);
         let lit = formations.lit.as_ref() == Some(formation);
         if let Some(mut pressable) = pressable {
