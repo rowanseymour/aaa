@@ -67,6 +67,58 @@ pub struct Ego {
     pub filters: Filters,
     pub goal_engine: GoalEngine,
     pub reactive_ai: Reacting,
+    pub learning: Learning,
+}
+
+/// What it learns from recent wins and losses goes by.
+#[derive(SmartDefault, Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct Learning {
+    #[default(1.0)]
+    pub learning_factor: f32,
+    #[default(180.0)]
+    pub recruit_duration: f32,
+    #[default(0.25)]
+    pub recruit_exponent: f32,
+    #[default(0.5)]
+    pub recruit_floor: f32,
+    #[default(1.0)]
+    pub recruit_ceiling: f32,
+    pub recruit_scale_over_duration: bool,
+    #[default(300.0)]
+    pub cv_duration: f32,
+    #[default(0.7)]
+    pub cv_exponent: f32,
+    #[default(3.0)]
+    pub cv_ceiling: f32,
+    #[default(true)]
+    pub cv_scale_over_duration: bool,
+    #[default(300.0)]
+    pub defend_duration: f32,
+    #[default(0.02)]
+    pub defend_multiplier: f32,
+    #[default(0.5)]
+    pub defend_exponent: f32,
+    #[default(2.0)]
+    pub defend_ceiling: f32,
+    /// Unused: departures weigh by `cv_scale_over_duration`.
+    #[default(true)]
+    pub defend_scale_over_duration: bool,
+    #[default(2)]
+    pub defend_depth: u32,
+}
+
+impl Learning {
+    /// A ceiling moved by `learning_factor`.
+    pub fn ceiling(&self, c: f32) -> f32 {
+        1.0 + (c - 1.0) * self.learning_factor.max(0.0)
+    }
+
+    /// A floor moved by `learning_factor`.
+    pub fn floor(&self, f: f32) -> f32 {
+        let k = self.learning_factor.max(0.0);
+        if k < 1.0 { 1.0 - (1.0 - f) * k } else { f / k }
+    }
 }
 
 /// The scoring statistics a mood needs to lie within.

@@ -25,6 +25,8 @@ impl World {
                 player: by,
             });
         } else if building.fighter.destructible {
+            self.note_death(Target::Building(b));
+            let building = &self.buildings[b];
             let (owner, struck) = (building.owner, building.struck);
             if let Some(by) = self.killer(struck, owner) {
                 self.credit_fall(b, by, false);

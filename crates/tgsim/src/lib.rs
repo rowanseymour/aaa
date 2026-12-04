@@ -18,6 +18,7 @@ mod commands;
 mod companies;
 mod computer;
 mod construction;
+mod deaths;
 mod delivery;
 mod disposal;
 pub mod economy;
@@ -86,6 +87,7 @@ pub use badges::Badge;
 pub use bombard::{Bombardment, Shelled};
 pub use combat::{ShotAt, Struck};
 pub use computer::{Batch, ComputerPlayer, Gap, Idle, Pacing, Planner, Turns};
+pub use deaths::Death;
 pub use delivery::{Delivery, Descent};
 pub use economy::{Balance, Change, EconomyEffect, Ledger, Limit, Treasury};
 pub use experience::{Commander, Operated, SpecialOp};
@@ -297,6 +299,10 @@ pub struct World {
     pub(crate) main_land: std::sync::OnceLock<Vec<bool>>,
     /// What sides have been told: see [`World::take_notices`].
     pub(crate) notices: Vec<Notice>,
+    /// The deaths of the last few seconds: see [`World::recent_deaths`].
+    pub(crate) deaths: Vec<Death>,
+    /// How many deaths came before those kept.
+    pub(crate) deaths_before: u64,
     /// What each side sees of the map.
     pub fog: Fog,
     /// Ticks played.
@@ -1816,6 +1822,7 @@ impl World {
 
     /// Plays one [`TICK`].
     pub fn tick(&mut self) {
+        self.forget_deaths();
         self.keep_pacers();
         self.keep_targeted();
         self.travel();
@@ -1932,6 +1939,8 @@ digest!(World {
     pathing, clearable, main_land,
     // Taken by whatever shows them, whenever it does.
     notices,
+    // Read by computer players, which only the host runs.
+    deaths, deaths_before,
 });
 
 digest!(Sides { names, computers } skip {

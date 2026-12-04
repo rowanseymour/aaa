@@ -10,7 +10,7 @@ use tgdata::sai::{Ego, Profile};
 use super::picture::{Known, Picture};
 use super::{
     Batch, ComputerPlayer, Turns, air, bombarding, choosing, economy, fighting, flares, keeping,
-    operations,
+    learning, operations,
 };
 use crate::{Command, Piece, SECOND, World};
 
@@ -188,6 +188,7 @@ pub struct Planner {
     pub(super) air: air::Memory,
     pub(super) operations: operations::Memory,
     pub(super) keeping: keeping::Memory,
+    pub(super) learning: learning::Memory,
     warned: bool,
 }
 
@@ -216,6 +217,7 @@ impl Planner {
             air: Default::default(),
             operations: Default::default(),
             keeping: Default::default(),
+            learning: Default::default(),
             warned: false,
         }
     }
@@ -339,7 +341,9 @@ impl Planner {
 
     /// One planning think's orders.
     fn plan(&mut self, world: &World, player: u32) -> Vec<Command> {
-        let picture = Picture::new(world, player, &mut self.known);
+        let (learnt, settings) = (&self.learning, &self.profile.moods[self.mood].learning);
+        let enemy = |p| learnt.enemy_factor(p, world.ticks, settings);
+        let picture = Picture::learnt(world, player, &mut self.known, &enemy);
         self.choose_mood(&picture);
         let since = self.since.unwrap_or(world.ticks);
         let obey = self.ego().goal_engine.team_commands.obey_flare_priority;
@@ -480,6 +484,9 @@ impl ComputerPlayer for Planner {
             .unwrap_or_default();
         self.flares.watch(world, player, &numbers);
         self.keeping.watch(world, player);
+        if let Some(ego) = ego {
+            self.learning.watch(world, player, &ego.learning);
+        }
         // Switched off, it forgets nothing, and carries on once it's back.
         let off = !world.computer_may_play(player);
         if off || self.profile.moods.is_empty() || world.regions.regions.is_empty() {

@@ -6,9 +6,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use tgdata::sai::Ego;
 
 use super::flares::{Asks, Heeded, mend_on, strongest};
-use super::liking;
 use super::picture::{Picture, combat_value, counted, health_share, morale_share, ours};
 use super::planner::{Goal, Key, Planner, STILL_HEADED, Wanted, Work};
+use super::{learning, liking};
 use crate::{Command, Order, Piece, Seen, World};
 
 /// How many regions at random each explore goal weighs.
@@ -183,12 +183,15 @@ fn defend(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let mut regions: Vec<usize> = most.keys().chain(flared.keys()).copied().collect();
     regions.sort_unstable();
     regions.dedup();
+    let enemy = learning::enemy_values(picture);
     let mut out = Vec::new();
     for region in regions {
         let flares = flared.get(&region).map_or(&[][..], Vec::as_slice);
         let (priority, to) = match most.get(&region) {
             Some(&worth) => {
-                let threat = defend_priority(picture, d, region, worth);
+                let learnt =
+                    (planner.learning).defend_factor(picture, region, &enemy, &ego.learning);
+                let threat = defend_priority(picture, d, region, worth) * learnt;
                 (threat, picture.centre(region))
             }
             None => {

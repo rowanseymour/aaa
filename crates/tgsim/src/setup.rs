@@ -167,6 +167,8 @@ impl World {
             flares: Vec::new(),
             main_land: std::sync::OnceLock::new(),
             notices: Vec::new(),
+            deaths: Vec::new(),
+            deaths_before: 0,
             fog,
             numbers: BTreeMap::new(),
         };
