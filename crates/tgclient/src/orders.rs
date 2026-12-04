@@ -59,6 +59,9 @@ pub(crate) struct Orders {
     /// game's own, and whether that was kicked out.
     left: Vec<Gone>,
     kicked: bool,
+    /// What the orders asked for since last looked at are aimed at, for
+    /// [`crate::marks`] to flash.
+    aimed: Vec<tgsim::Shelled>,
     /// The players each client the host has said of gives the orders of,
     /// and what the person at it goes by, kept once it's gone, for what's
     /// said of it after.
@@ -99,6 +102,33 @@ enum Hosted {
 fn queued(command: Command) -> Command {
     Command::Queued {
         command: Box::new(command),
+    }
+}
+
+/// Adds the things `command` is aimed at to `aimed`: its target, and
+/// those of the orders it carries.
+fn aim(command: &Command, aimed: &mut Vec<tgsim::Shelled>) {
+    use tgsim::Shelled;
+    match command {
+        Command::Pursue {
+            unit: Some(unit), ..
+        } => aimed.push(Shelled::Unit(*unit)),
+        Command::Pursue { enemy: piece, .. }
+        | Command::GuardPiece { piece, .. }
+        | Command::MoveOnto { piece, .. }
+        | Command::Repair { piece, .. }
+        | Command::Operate {
+            on: Some(piece), ..
+        }
+        | Command::AirAttack {
+            on: Some(piece), ..
+        } => aimed.push(Shelled::Thing(*piece)),
+        Command::Bombard { target, .. } if !matches!(target, Shelled::Place(_)) => {
+            aimed.push(*target)
+        }
+        Command::Group { orders, .. } => orders.iter().for_each(|o| aim(o, aimed)),
+        Command::Queued { command } => aim(command, aimed),
+        _ => {}
     }
 }
 
@@ -201,6 +231,7 @@ impl Orders {
             me,
             left: Vec::new(),
             kicked: false,
+            aimed: Vec::new(),
             seen: HashMap::new(),
             computers: Computers {
                 sides: computers,
@@ -410,8 +441,8 @@ impl Orders {
                     gathered.orders.push((command, checked.is_ok()));
                 }
             }
-            (None, action) => self.act(action),
-            (Some(_), _) => unreachable!("only orders are gathered"),
+            (None, Action::Order { player, command }) => self.ask_order(player, command),
+            (_, _) => unreachable!("only orders are given"),
         }
         checked
     }
@@ -458,6 +489,13 @@ impl Orders {
             true => queued(command),
             false => command,
         };
+        self.ask_order(player, command);
+    }
+
+    /// Asks for an order the game's player gave, noting what it's aimed
+    /// at: a computer player's isn't noted.
+    fn ask_order(&mut self, player: u32, command: Command) {
+        aim(&command, &mut self.aimed);
         self.act(Action::Order { player, command });
     }
 
@@ -482,6 +520,11 @@ impl Orders {
         if self.client.ask(action).is_ok() {
             self.asked.extend(clock.map(|c| (self.client.asked(), c)));
         }
+    }
+
+    /// Takes what the orders asked for since last called are aimed at.
+    pub(crate) fn take_aimed(&mut self) -> Vec<tgsim::Shelled> {
+        std::mem::take(&mut self.aimed)
     }
 
     /// Whether the match is held still.
@@ -955,6 +998,46 @@ mod tests {
                 (!moved).then_some(order).into_iter().collect(),
             )]
         }
+    }
+
+    #[test]
+    fn an_order_the_player_gives_notes_what_it_and_those_it_carries_are_aimed_at() {
+        use tgsim::{Piece, Shelled};
+        let mut orders = Orders::default();
+        let onto = |piece| Command::MoveOnto {
+            organization: 0,
+            piece,
+        };
+        let pursue = Command::Pursue {
+            organization: 1,
+            enemy: Piece::Organization(4),
+            unit: Some(7),
+        };
+        let bombard_ground = Command::Bombard {
+            organization: 2,
+            target: Shelled::Place([1.0, 1.0]),
+        };
+        let group = Command::Group {
+            orders: vec![
+                onto(Piece::Building(2)),
+                queued(pursue),
+                bombard_ground,
+                Command::Stop { organization: 3 },
+            ],
+            selection: None,
+        };
+        orders.act(Action::Order {
+            player: 1,
+            command: group.clone(),
+        });
+        assert!(orders.take_aimed().is_empty(), "not the player's own");
+        orders.ask_order(1, group);
+        let aimed = orders.take_aimed();
+        assert_eq!(
+            aimed,
+            [Shelled::Thing(Piece::Building(2)), Shelled::Unit(7)]
+        );
+        assert!(orders.take_aimed().is_empty(), "taken");
     }
 
     #[test]
