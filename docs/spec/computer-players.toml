@@ -1055,7 +1055,7 @@ text = '''The mood sets how many explore goals of each kind (`[Exploration]`): c
 [[topic.rule]]
 id = "explore-priority"
 tags = ["code", "data"]
-text = '''Priority: `base_priority` − `repeat_penalty` per earlier goal of the kind, sliding towards `min_priority` as more of the main island's regions count as explored (at least `percent_to_count_region_explored`, 0.8, of a region seen); + the strongest explore flare for its side, wherever it is, on every explore goal of every kind. In AA base and minimum are equal, so exploring never tails off.'''
+text = '''Priority: `base_priority` − `repeat_penalty` per earlier goal of the kind, sliding towards `min_priority` as more of the main island's regions count as explored (more than `percent_to_count_region_explored`, 0.8, of a region seen); + the strongest explore flare for its side, wherever it is, on every explore goal of every kind. In AA base and minimum are equal, so exploring never tails off.'''
 
 [[topic.rule]]
 id = "explorer-choice"
@@ -1069,8 +1069,22 @@ text = '''Which region, each think: candidates are the explorer's region (`actor
 
 [[topic.rule]]
 id = "explore-region-score"
-tags = ["code", "guess"]
-text = '''Score: the bonus + a fog score from `black_fog_priority` down to `grey_fog_priority` by how many regions (up to `fog_search_depth`) away the nearest unexplored region is; × the distance factors from its centre, its last region and the explorer, each between its `_floor` and `_ceil` by (distance ÷ `_max`)^`_exp`, reversed when `…_prefer_close`, and 0 beyond `_cap`; × the time since it last saw an explored region, capped at `time_since_last_scouted_max`, when `use_time_since_last_scouted`; + a random amount up to `fuzzy_factor`. The best wins.'''
+tags = ["code", "data"]
+text = '''
+Each candidate is scored; a region off the main island scores 0, and so does every region while the goal has no explorer.
+
+1. **Fog.** The bonus + a fog score. Looking out from the region through its neighbours, up to `fog_search_depth` steps, d is the number of steps to the nearest region of the main island its side hasn't explored (the region itself being 0 steps), and n = depth + 1; d = n when there's none in reach. The fog score is `black_fog_priority` − (`black_fog_priority` − `grey_fog_priority`) × d ÷ n. A negative depth looks at nothing, not even the region itself: n = d = 1, so every candidate gets `grey_fog_priority`. (AA's styles set −1 with black and grey equal, so it's a flat 200 for deep goals, 100 or 250 for air recon.)
+2. **Distance.** × a factor for each distance whose `consider_distance_to_…` flag is set: from its side's centre ([Worth](#worth-factors)), from the region it explored last (once there is one), and from the explorer, each measured to the region's centre. With x = min(distance, `_max`) ÷ `_max`, or 1 − that when `_prefer_close`, the factor is `_floor` + (`_ceil` − `_floor`) × x^`_exp`. A region farther than `_cap` scores 0 outright; a cap of 0 or less is no cap. Stock values: from the centre max 400, floor 0.7 and no cap; from the last region and the explorer max 100 and cap 100, floor 0.7 and 0.5; ceil 1 and exp 1 for all.
+3. **Time since scouted**, when `use_time_since_last_scouted` ([below](#explore-time-since-scouted)).
+4. **Fuzz.** + a random amount from 0 up to `fuzzy_factor` (200), not scaled by the above.
+
+The highest score above 0 wins, the first in the map's order of regions on a tie. When none scores above 0 the goal keeps the region it had; with none ever picked it explores the explorer's own region, and failing that the explorer stops.
+'''
+
+[[topic.rule]]
+id = "explore-time-since-scouted"
+tags = ["code", "data"]
+text = '''The time-since-scouted factor of [a region's score](#explore-region-score) applies to each candidate whose fog search put d above 0: one not itself unexplored, and with a negative depth every candidate. t is the seconds since its side last saw at least `ResetWhiteFogTimerPecent` (10%) of the region at once, the same clock as [`[TimeSinceExplored]`](#score-factors): from the match's start for a region never seen that well, and from the match's start again for every region after loading a save. While the side sees that much of it, t is 0 and the score is left as it is. Otherwise it's × (min(t, `time_since_last_scouted_max`) ÷ `time_since_last_scouted_max`)^`time_since_last_scouted_exp`: a share of the max, not the seconds. With AA's 300 and 1, a region last seen a minute ago scores a fifth of one unseen for 5 minutes or more, and one just lost from view almost nothing.'''
 
 [[topic.rule]]
 id = "explore-orders"
