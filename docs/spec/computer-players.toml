@@ -632,7 +632,12 @@ text = '''The best region wins (the first of equals); the goal's priority is its
 [[topic.rule]]
 id = "packing-for-supply"
 tags = ["code"]
-text = '''It packs a building only to bring it back into supply: a packable building that needs supply and stands out of its side's supply, while the side has supply somewhere, has priority `pack_out_of_supply_priority` (1000). It never packs a building just to move it somewhere better.'''
+text = '''It packs a building only to bring it back into supply: a packable building that needs supply and whose spot is in no supply zone of its side or an ally's, while the side has supply somewhere, has priority `pack_out_of_supply_priority` (1000). It never packs a building just to move it somewhere better.'''
+
+[[topic.rule]]
+id = "supply-somewhere"
+tags = ["code"]
+text = '''The side has supply somewhere when it or an ally has a standing source ([supply](supply.toml#sources-and-relays)): a building or other thing that gives supply and isn't a relay, such as a Corps HQ or a held city. Relays (Division HQs, depots) never count, however well connected, nor do trucks. A standing source counts whatever it's doing: whether it's giving supply right now (unpacking, packing, sabotaged) isn't looked at.'''
 
 [[topic]]
 title = "Building"
@@ -670,7 +675,17 @@ under = "Building up"
 [[topic.rule]]
 id = "repair-goal"
 tags = ["code", "data"]
-text = '''Every building has a repair goal. It has a priority only while the building belongs to the computer player's side or an ally's and is below full health, by any amount: (its worth ([Worth](#worth)) + its `[ActorPriority]`) × (1 − its health share), + repair flares on it (a build flare on a damaged thing). AA's mood then makes it × 10 + 10000, so a repair outranks nearly everything else.'''
+text = '''Every building has a repair goal. It has a priority only while the building belongs to the computer player's side or an ally's and is below full health, by any amount, the same test for both: (its worth ([Worth](#worth)) + its `[ActorPriority]`) × (1 − its health share), + repair flares on it (a build flare on a damaged thing). AA's mood then makes it × 10 + 10000, so a repair outranks nearly everything else.'''
+
+[[topic.rule]]
+id = "repair-sites"
+tags = ["code"]
+text = '''A building site still going up counts too, since it's below full health: its repair goal sends a builder to it just as the construct goal sends builders to a site already standing ([Finding a spot](#builders-sent)), and the builder works it up to finished.'''
+
+[[topic.rule]]
+id = "repair-ally-worth"
+tags = ["code"]
+text = '''An ally's building is worth what it is to the ally: its economic worth is reckoned from the ally's net income of each resource, though with the computer player's own need numbers.'''
 
 [[topic.rule]]
 id = "repair-builder"
@@ -752,14 +767,24 @@ id = "sale-term"
 tags = ["code"]
 text = '''
 Sale term, added to the economic term only while the economy is in trouble, for a building that can be sold and has production or upkeep of its own:
-- it's skipped if selling would leave the side's net income of any non-stockpiled resource (net income less what the building produces of it, net of its upkeep) below `sale_resource_income_min` (−5), or if the building's worth (its cost, with its members' for a thing made of several) is 0 or less in any stockpiled resource;
-- else it's `sale_base_value` (50) + its worth in each stockpiled resource × `sale_price_multiplier` (2) + its combat value × `sale_cv_mult` (0.2; added, though the template's comment says subtracted) + for each non-stockpiled resource, its net production of it, less however far the side's net income of it is above `sale_resource_income_max` (10), × `sale_resource_income_mult` (3) where that's above 0; and never below 0.
+- it's skipped if, for any non-stockpiled resource, the side's net income less the building's net production of it (production net of its upkeep) is below `sale_resource_income_min` (−5). Every non-stockpiled resource is checked, not only those the building makes or uses, so while the side's net income of some resource is already below −5 it never gets a sale term. It's also skipped if the building's worth (its cost, with its members' for a thing made of several) is 0 or less in any stockpiled resource;
+- else it's `sale_base_value` (50) + its worth in each stockpiled resource × `sale_price_multiplier` (2) + its combat value × `sale_cv_mult` (0.2; added, though the template's comment says subtracted) + for each non-stockpiled resource, `sale_resource_income_mult` (3) × p, where p is its net production of that resource less however far the side's net income of it is above `sale_resource_income_max` (10), and only where p is above 0: a resource it uses more of than it makes adds nothing, and doesn't subtract. The whole term is never below 0.
 '''
+
+[[topic.rule]]
+id = "sale-production-record"
+tags = ["code"]
+text = '''The building's net production in the sale term is taken once, when the thing comes to the computer player (built, recruited or captured; a site counts from when it's placed), and isn't refreshed. Each think the sale term is worked out with the side's net income of a resource above `sale_resource_income_max`, that excess is taken off the recorded production for good. So while income stays high, a building's recorded production of that resource shrinks think by think, and both its share of the sale term and the income-min test above go on using the shrunken figure.'''
 
 [[topic.rule]]
 id = "denial-term"
 tags = ["code", "data"]
-text = '''Denial term, from the strength picture ([Regions and strength](#regions-and-strength)) in the thing's region: its own side's influence there (mobile and static, allies not counted) and every enemy's. For a thing it can sell, with the `denial_sale_*` numbers, else for one it can raze or disband, with the `denial_raze_*` ones: when the enemy's influence is more than its own × `…_min_cv_advantage` (0.8 for selling, 1.2 for razing), and the time since the thing came to the computer player (built, recruited or captured) is at most `…_max_time_owned` (300 seconds), the term is ((max time − time owned) ÷ max time)^`…_exponent` (1) × `…_max_priority` (200) − its combat value × `…_cv_mult` (5), and never below 0; otherwise 0.'''
+text = '''Denial term, from the strength picture ([Regions and strength](#regions-and-strength)) in the thing's region: its own side's influence there (mobile and static, allies not counted) and every enemy's. For a thing it can sell, with the `denial_sale_*` numbers, else for one it can raze or disband, with the `denial_raze_*` ones: when the enemy's influence is more than its own × `…_min_cv_advantage` (0.8 for selling, 1.2 for razing), and the time it has been held (below) is at most `…_max_time_owned` (300 seconds), the term is ((max time − time owned) ÷ max time)^`…_exponent` (1) × `…_max_priority` (200) − its combat value × `…_cv_mult` (5), and never below 0; otherwise 0.'''
+
+[[topic.rule]]
+id = "time-held"
+tags = ["code"]
+text = '''The time held runs from the latest of: the match's start, for things the computer player starts with; the thing being made (a regiment when its recruiting finishes and it appears; a truck when packing makes it); its capture; a building finishing construction (not the site's placing); a building finishing unpacking. Each of these starts the clock again from 0.'''
 
 [[topic.rule]]
 id = "aa-when-destroying"
