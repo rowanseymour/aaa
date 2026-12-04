@@ -63,8 +63,13 @@ impl Naming {
 pub fn name(typed: &str) -> Option<String> {
     let cut: String = typed.chars().take(NAME_LONGEST).collect();
     let name = cut.trim_matches(' ');
-    let fit = !name.is_empty() && !name.chars().any(char::is_control);
-    fit.then(|| name.to_string())
+    (!name.is_empty() && typeable(name, NAME_LONGEST)).then(|| name.to_string())
+}
+
+/// Whether `text` is no more than `longest` characters, all of which can
+/// be typed.
+pub(crate) fn typeable(text: &str, longest: usize) -> bool {
+    text.chars().count() <= longest && !text.chars().any(char::is_control)
 }
 
 /// `name`, or if `taken` says it is, the first of it numbered from 1 by

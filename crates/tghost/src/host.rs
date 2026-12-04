@@ -15,7 +15,7 @@ use crate::protocol::{
     Bundle, Gone, Hearers, KickVote, LONGEST_HEARD, Said, Seated, Standing, Status, ToClient,
     ToHost, Welcome, decode, encode,
 };
-use crate::{Clock, Link, Naming, Setup, majority, ping};
+use crate::{Clock, Link, Naming, Setup, majority, ping, typeable};
 
 /// Makes the computer player for a side of the match set up as given, by
 /// the side's player id.
@@ -99,9 +99,6 @@ pub struct Host<L> {
     /// if one did.
     held: bool,
     put_off: Vec<(Option<u32>, Action)>,
-    /// Whether any client's standing holds the match, rather than it
-    /// waiting only on the rest catching up.
-    holding: bool,
     /// How many ticks it's had every copy of the match play.
     issued: u64,
     /// Whether anyone has left since the kick votes were last counted,
@@ -217,7 +214,7 @@ pub enum Event {
 /// Whether `words` are fit to pass on as chat: no longer than a chat
 /// line holds, and nothing but what can be typed.
 fn sayable(words: &str) -> bool {
-    words.chars().count() <= tgsim::CHAT_LONGEST && !words.chars().any(char::is_control)
+    typeable(words, tgsim::CHAT_LONGEST)
 }
 
 /// Whether `words` are worth passing on as chat: [sayable](sayable), and
@@ -293,7 +290,6 @@ impl<L: Link> Host<L> {
             told: None,
             held: false,
             put_off: Vec::new(),
-            holding: false,
             issued: 0,
             parted: false,
             setup,
@@ -721,9 +717,7 @@ impl<L: Link> Host<L> {
         let naming = |(_, a): &(_, Action)| matches!(a, Action::NameComputer { player: p, .. } if *p == player);
         let named = self.world.sides.computers.contains_key(&player)
             || self.put_off.iter().chain(before).any(naming);
-        let fit = !name.trim().is_empty()
-            && !name.chars().any(char::is_control)
-            && name.chars().count() <= COMPUTER_NAME_LONGEST;
+        let fit = !name.trim().is_empty() && typeable(&name, COMPUTER_NAME_LONGEST);
         if named || !fit {
             return None;
         }
@@ -1134,25 +1128,39 @@ impl<L: Link> Host<L> {
 
     /// How `seat` stands at this turn.
     fn standing(&self, seat: &Seat<L>) -> Standing {
+        let behind = self.held && !self.holding() && seat.played < self.issued;
+        (self.stalled(seat)).unwrap_or(match behind {
+            true => Standing::CatchingUp,
+            false => Standing::Ok,
+        })
+    }
+
+    /// How `seat` stands at this turn where that's of its own making,
+    /// rather than the match being held for others.
+    fn stalled(&self, seat: &Seat<L>) -> Option<Standing> {
         // The client of whoever runs the host is never lost to it.
         // One yet to say anything since it was let in is still starting
         // up, and is found gone only if its link is.
         let unheard = seat.heard.is_some_and(|heard| self.now >= heard + UNHEARD);
         if !seat.trusted && unheard {
-            Standing::Disconnected
+            Some(Standing::Disconnected)
         } else if seat.diverged {
-            Standing::OutOfSync
-        } else if self.held && !self.holding && seat.played < self.issued {
-            Standing::CatchingUp
+            Some(Standing::OutOfSync)
         } else {
-            Standing::Ok
+            None
         }
     }
 
     /// Whether `seat` holds the match. Whoever runs the host is never
     /// dropped, so nor does its client hold the match for good.
     fn holds(&self, seat: &Seat<L>) -> bool {
-        !seat.trusted && self.standing(seat).holds()
+        !seat.trusted && self.stalled(seat).is_some_and(Standing::holds)
+    }
+
+    /// Whether any client holds the match, rather than it waiting only on
+    /// the rest catching up.
+    fn holding(&self) -> bool {
+        self.clients.iter().any(|c| self.holds(c))
     }
 
     /// How many of those still heard from are for dropping those holding
@@ -1181,14 +1189,13 @@ impl<L: Link> Host<L> {
         let passed = self.counted.map_or(Duration::ZERO, |c| self.now - c);
         self.counted = Some(self.now);
         let holding: Vec<bool> = self.clients.iter().map(|c| self.holds(c)).collect();
-        self.holding = holding.contains(&true);
         for (seat, &holds) in self.clients.iter_mut().zip(&holding) {
             seat.allowance = match holds {
                 true => seat.allowance.saturating_sub(passed),
                 false => (seat.allowance + passed / REFILLED).min(ALLOWANCE),
             };
         }
-        if self.holding {
+        if holding.contains(&true) {
             self.held = true;
             let (votes, needed) = self.votes();
             let run_out = self.countdown().is_some_and(|left| left <= RUN_OUT);
