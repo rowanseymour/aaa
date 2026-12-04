@@ -1115,6 +1115,11 @@ id = "computer-player-open-slots-only"
 tags = ["code"]
 text = '''Only open slots offer it, so a computer player never goes in a closed slot from the lobby. Adding is refused during the countdown.'''
 
+[[topic.rule]]
+id = "single-player-fills-open-sides"
+tags = ["code", "data"]
+text = '''In the single-player custom game, the sides are handed out again whenever the lobby opens or what's played or the team setup changes. Everyone gives up their side. Computer players are then added until there's one more player than there are open sides; each new one is named "Random" (`staging_and_session_random_sai_name`) and has its profile left to launch. Players then take open sides in turn, and any computer player left without one is removed. So each open side the player doesn't hold gets exactly one computer player (all of them if the player is observing), and computer players already there are kept before new ones are made.'''
+
 [[topic]]
 title = "The slot action panel"
 under = "The multiplayer lobby"
@@ -1645,10 +1650,5 @@ asked = 2026-11-30
 
 [[open]]
 q = '''When neither the last launch's team setup nor the remembered one fits the map, which of the Teams dropdown's setups does a hosted lobby start on?'''
-by = "analysis"
-asked = 2026-12-03
-
-[[open]]
-q = '''How many computer players does the single-player custom game add to fill its open sides: one for each open side the player doesn't hold, or one more?'''
 by = "analysis"
 asked = 2026-12-03
