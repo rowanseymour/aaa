@@ -461,7 +461,7 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let explore_flares = || (planner.flares.heeded().iter()).filter(|f| f.asks == Asks::Explore);
     let flare = strongest(explore_flares());
     let flared: Vec<usize> = explore_flares().filter_map(|f| f.region).collect();
-    let unexplored = unexplored(picture, kind.percent_to_count_region_explored);
+    let unexplored = unexplored(picture, &island, kind.percent_to_count_region_explored);
     let hidden = hidden(picture, kind);
     let centre = kingdom_centre(planner, picture, &ego.goal_engine.exploration);
     let [from_centre, from_last, from_explorer] = kind.distance_factors();
@@ -504,11 +504,11 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         }
         let mut best: Option<(f32, usize)> = None;
         for (region, bonus) in bonuses {
-            if bonus <= 0.0 {
+            if bonus <= 0.0 || !island.contains(&region) {
                 continue;
             }
             let at = picture.centre(region);
-            let fog = fog_score(world, kind, &unexplored, region);
+            let (fog, reached) = fog_score(world, kind, &unexplored, region);
             let distance =
                 |factor: Option<tgdata::sai::DistanceFactor>, from: Option<[f32; 2]>| match (
                     factor, from,
@@ -523,15 +523,20 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                 distance(from_last, last),
                 distance(from_explorer, actor),
             ];
-            let Some(factor) = factors.into_iter().try_fold(1.0, |f, g| Some(f * g?)) else {
+            let Some(mut factor) = factors.into_iter().try_fold(1.0, |f, g| Some(f * g?)) else {
                 continue;
             };
+            if kind.use_time_since_last_scouted && !reached {
+                factor *= scouted_factor(planner, world, kind, region);
+            }
             let score = (bonus + fog) * factor + planner.fuzz(kind.fuzzy_factor);
-            if best.is_none_or(|(b, _)| score > b) {
+            if score > 0.0 && best.is_none_or(|(b, _)| score > b) {
                 best = Some((score, region));
             }
         }
-        let Some((_, region)) = best else {
+        // With none worth it, it stays where it was, or where its explorer is.
+        let fallback = || before.or_else(|| explorer.and_then(|r| picture.region_of(r)));
+        let Some(region) = best.map(|(_, r)| r).or_else(fallback) else {
             continue;
         };
         planner.fighting.exploring.insert(n, region);
@@ -551,7 +556,7 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
 /// What a distance multiplies a region's worth as a place to explore by:
 /// between the factor's floor and ceiling, or `None` beyond its cap.
 fn distance_factor(f: &tgdata::sai::DistanceFactor, distance: f32) -> Option<f32> {
-    if f.cap >= 0.0 && distance > f.cap {
+    if f.cap > 0.0 && distance > f.cap {
         return None;
     }
     let mut base = distance.min(f.max) / f.max.max(f32::EPSILON);
@@ -561,8 +566,9 @@ fn distance_factor(f: &tgdata::sai::DistanceFactor, distance: f32) -> Option<f32
     Some(f.floor + libm::powf(base, f.exp) * (f.ceil - f.floor))
 }
 
-/// Which regions its side has explored less than `share` of.
-fn unexplored(picture: &Picture, share: f32) -> Vec<bool> {
+/// Which regions of the main island its side has explored no more than
+/// `share` of.
+fn unexplored(picture: &Picture, island: &[usize], share: f32) -> Vec<bool> {
     let world = picture.world;
     let regions = world.regions.regions.len();
     let sharing = world.sharing_sight(picture.player);
@@ -581,32 +587,54 @@ fn unexplored(picture: &Picture, share: f32) -> Vec<bool> {
         }
     }
     (0..regions)
-        .map(|r| all[r] > 0 && (explored[r] as f32) < share * all[r] as f32)
+        .map(|r| all[r] > 0 && (explored[r] as f32) <= share * all[r] as f32 && island.contains(&r))
         .collect()
 }
 
 /// How a region scores for the fog near it: from `black_fog_priority`,
 /// itself unexplored, down towards `grey_fog_priority` the more regions
 /// away the nearest unexplored one is, and that with none within
-/// `fog_search_depth`.
+/// `fog_search_depth`; and whether it's itself unexplored.
 fn fog_score(
     world: &World,
     kind: &tgdata::sai::Explore,
     unexplored: &[bool],
     region: usize,
-) -> f32 {
-    let depth = kind.fog_search_depth;
+) -> (f32, bool) {
+    let (black, grey) = (kind.black_fog_priority, kind.grey_fog_priority);
+    let Ok(depth) = u32::try_from(kind.fog_search_depth) else {
+        return (grey, false);
+    };
     let steps = world.regions.steps(region);
     let nearest = (0..unexplored.len())
         .filter(|&r| unexplored[r])
         .filter_map(|r| steps[r])
         .filter(|&s| s <= depth)
         .min();
-    let (black, grey) = (kind.black_fog_priority, kind.grey_fog_priority);
     match nearest {
-        Some(s) => black + (grey - black) * s as f32 / (depth + 1) as f32,
-        None => grey,
+        Some(s) => (
+            black + (grey - black) * s as f32 / (depth + 1) as f32,
+            s == 0,
+        ),
+        None => (grey, false),
     }
+}
+
+/// What the time since its side last saw enough of a region multiplies
+/// its worth as a place to explore by: nothing while it still does.
+fn scouted_factor(
+    planner: &Planner,
+    world: &World,
+    kind: &tgdata::sai::Explore,
+    region: usize,
+) -> f32 {
+    let at = planner.operations.explored_at(region).unwrap_or(0);
+    if at == world.ticks {
+        return 1.0;
+    }
+    let since = world.ticks.saturating_sub(at) as f32 * crate::TICK;
+    let most = kind.time_since_last_scouted_max.max(f32::EPSILON);
+    libm::powf(since.min(most) / most, kind.time_since_last_scouted_exp)
 }
 
 /// How many things its side has no picture of each region of the main
@@ -958,5 +986,7 @@ mod tests {
         };
         assert_eq!(distance_factor(&close, 0.0), Some(1.0));
         assert_eq!(distance_factor(&close, 101.0), None);
+        let uncapped = DistanceFactor { cap: 0.0, ..close };
+        assert_eq!(distance_factor(&uncapped, 500.0), Some(0.7));
     }
 }

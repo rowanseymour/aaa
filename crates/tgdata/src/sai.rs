@@ -554,7 +554,7 @@ pub struct Explore {
     #[default(100.0)]
     pub grey_fog_priority: f32,
     #[default(3)]
-    pub fog_search_depth: u32,
+    pub fog_search_depth: i32,
     /// What a region scores as a place to explore for each reason it's
     /// a candidate: the one it explored last, the explorer's, one with a
     /// building of its, one with an explore flare.
@@ -613,6 +613,11 @@ pub struct Explore {
     #[default(0.5)]
     pub actor_distance_floor: f32,
     pub actor_distance_prefer_close: bool,
+    pub use_time_since_last_scouted: bool,
+    #[default(300.0)]
+    pub time_since_last_scouted_max: f32,
+    #[default(1.0)]
+    pub time_since_last_scouted_exp: f32,
     #[default(200.0)]
     pub fuzzy_factor: f32,
 }
@@ -1124,6 +1129,7 @@ mod tests {
             \t\t[GoalPriority]\n\t\t{\n\t\t\tgoal_IDS = RECRUIT\n\t\t\tmultiplier = 0.4\n\t\t}\n\
             \t\t[Recruiting]\n\t\t{\n\t\t\tnum_military_goals = 2\n\
             \t\t\t[SpecificRecruitRequest]\n\t\t\t{\n\t\t\t\tproperty_ids = oil\n\t\t\t}\n\t\t}\n\
+            \t\t[Exploration]\n\t\t{\n\t\t\t[DeepGoals]\n\t\t\t{\n\t\t\t\tfog_search_depth = -1\n\t\t\t}\n\t\t}\n\
             \t}\n}\n\
             [template Low template = Base]\n{\n\t[Filters]\n\t{\n\t\t[Item]\n\t\tstat = money_rate\n\
             \t\tmin = -100\n\t\tmax = 40\n\t}\n\t[GoalEngine]\n\t{\n\
@@ -1197,6 +1203,7 @@ mod tests {
         let air = &engine.combat.air_attacks;
         assert_eq!(air.min_time_between_attacks, 90.0);
         assert_eq!(air.engaged_bonus, 2.0);
+        assert_eq!(engine.exploration.deep_goals.fog_search_depth, -1);
         assert!(moods[1].filters.item.is_empty());
     }
 }

@@ -1797,6 +1797,42 @@ fn its_construct_goal_works_on_the_site_it_settled_on_rather_than_building_again
     assert!(orders.contains(&repair), "{orders:?}");
 }
 
+#[test]
+fn a_build_flare_raises_building_but_not_work_on_its_site() {
+    let mut ego = likes_bunkers();
+    ego.goal_engine.construction.construct_in_progress_bonus = 0.0;
+    ego.goal_engine.goal_priority.push(GoalPriority {
+        goal_ids: Some(Id::from("CONSTRUCT")),
+        minimum: 1000.0,
+        ..Default::default()
+    });
+    // Repairs, which would work on the site too, are left out.
+    ego.goal_engine.goal_priority.push(GoalPriority {
+        goal_ids: Some(Id::from("REPAIR")),
+        minimum: f32::MAX,
+        ..Default::default()
+    });
+    let mut p = planner(vec![ego]);
+    let mut w = builder();
+    let here = crate::FlareAim::Place([20.0, 20.0]);
+    w.apply(1, flare("team_build", None, here)).unwrap();
+    let orders = p.thought(&w, 1);
+    let Some(build) = orders.iter().find(|o| matches!(o, Command::Build { .. })) else {
+        panic!("{orders:?}");
+    };
+    w.apply(1, build.clone()).unwrap();
+    testing::run_until(&mut w, 30.0, |w| w.buildings.iter().any(|b| b.constructing));
+    w.apply(1, Command::Stop { organization: 0 }).unwrap();
+    testing::run(&mut w, 31.0);
+    let orders = p.thought(&w, 1);
+    let repair = Command::Repair {
+        organization: 0,
+        piece: site_of(&w),
+    };
+    assert!(!orders.contains(&repair), "{orders:?}");
+    assert!(!builds(&orders), "{orders:?}");
+}
+
 /// [`testing::skirmish`] in halves, fogged, with player 1 sent to attack
 /// the half player 2's rifleman is in, which it can't see.
 fn unseen_enemy() -> (World, Planner) {

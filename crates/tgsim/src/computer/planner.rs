@@ -355,6 +355,7 @@ impl Planner {
             world.stockpile(player),
             picture.money_rate()
         );
+        operations::keep_explored(self, &picture);
         let mut goals = Vec::new();
         goals.extend(economy::goals(self, &picture));
         goals.extend(fighting::goals(self, &picture));

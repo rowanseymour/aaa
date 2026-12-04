@@ -34,17 +34,6 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let Some(budget) = world.experience(player) else {
         return Vec::new();
     };
-    // Kept whatever the mood, for the moods that look at it.
-    let timed = (planner.moods().iter()).any(|m| {
-        m.goal_engine
-            .general_powers
-            .power
-            .iter()
-            .any(times_exploring)
-    });
-    if timed {
-        note_explored(planner, picture);
-    }
     let powers = planner.ego().goal_engine.general_powers.power.clone();
     if powers.is_empty() {
         return Vec::new();
@@ -146,7 +135,28 @@ fn times_exploring(power: &GeneralPower) -> bool {
     t.multiplier != 0.0 || t.minimum > 0.0
 }
 
-/// Notes the regions its side sees enough of now as explored now.
+impl Memory {
+    /// The tick its side last saw enough of `region`, the match's start if
+    /// never.
+    pub(super) fn explored_at(&self, region: usize) -> Option<u64> {
+        self.explored.get(region).copied()
+    }
+}
+
+/// Notes the regions its side sees enough of now as explored now, kept
+/// whatever the mood for the moods that look at it: those that weigh
+/// operations, or places to explore, by it.
+pub(super) fn keep_explored(planner: &mut Planner, picture: &Picture) {
+    let timed = (planner.moods().iter()).any(|m| {
+        let engine = &m.goal_engine;
+        engine.general_powers.power.iter().any(times_exploring)
+            || engine.exploration.deep_goals.use_time_since_last_scouted
+    });
+    if timed {
+        note_explored(planner, picture);
+    }
+}
+
 fn note_explored(planner: &mut Planner, picture: &Picture) {
     let world = picture.world;
     let regions = world.regions.regions.len();
