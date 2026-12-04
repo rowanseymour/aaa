@@ -6,7 +6,7 @@ use tgdata::sai::{
 };
 use tgmap::{Region, Regions};
 
-use super::planner::{Member, Wanted};
+use super::planner::{Key, Member, Wanted};
 use crate::testing::{self, kind, rate};
 use crate::{Command, ComputerPlayer, Planner, SECOND, Turns, World};
 
@@ -31,6 +31,7 @@ fn mood() -> Ego {
     settings.goal_inertia = 0.0;
     ego.goal_engine.recruiting.candidate_fuzziness = 0.0;
     ego.goal_engine.unpacking.fuzzy_factor = 0.0;
+    ego.goal_engine.exploration.deep_goals.fuzzy_factor = 0.0;
     // However little it earns.
     ego.goal_engine.recruiting.insufficient_income_level = f32::MIN;
     ego
@@ -54,6 +55,7 @@ fn profile(moods: Vec<Ego>) -> Profile {
         react_gap: 0.2,
         moods,
         sends_air_attacks: true,
+        stops_when_lost: false,
         explored_share: 0.1,
     }
 }
@@ -141,6 +143,22 @@ fn waiting_planner() -> Planner {
     ego.goal_engine.general_settings.reaction_time = 1.0;
     ego.reactive_ai.reaction_time = 0.5;
     planner(vec![ego])
+}
+
+#[test]
+fn a_side_that_has_lost_plays_on_unless_the_game_stops_it() {
+    let mut w = base();
+    w.lose(1);
+    let mut ego = mood();
+    asks_for(&mut ego, "oil", 250.0);
+    let mut p = planner(vec![ego.clone()]);
+    assert_eq!(p.thought(&w, 1), [testing::commission(0, "truck")]);
+    let stops = Profile {
+        stops_when_lost: true,
+        ..profile(vec![ego])
+    };
+    let mut p = Planner::new(Arc::new(stops), 1, 0.0);
+    assert_eq!(p.thought(&w, 1), []);
 }
 
 #[test]
@@ -589,6 +607,7 @@ fn a_side_whose_game_has_no_air_attacks_sends_none() {
     let w = airfield(60.0);
     let profile = Profile {
         sends_air_attacks: false,
+        stops_when_lost: false,
         ..profile(vec![likes_houses()])
     };
     let mut p = Planner::new(Arc::new(profile), 1, 0.0);
@@ -1067,9 +1086,52 @@ fn a_computer_player_that_begins_later_makes_no_goal_for_a_unit_flared_before() 
 }
 
 #[test]
+fn it_explores_where_an_enemy_building_it_has_never_seen_stands() {
+    let mut w = testing::with_buildings(allies(), &[testing::building(50, 2, [60.0, 60.0])]);
+    let sight = tgdata::Sight {
+        range: 15.0,
+        remote: 0.0,
+    };
+    w.rules.sights.insert(Id::from("squad"), sight);
+    w.set_fog(tgdata::FogSetting::Full);
+    w.tick();
+    let mut ego = mood();
+    let deep = &mut ego.goal_engine.exploration.deep_goals;
+    deep.num_goals = 1;
+    deep.percent_to_count_region_explored = 0.01;
+    // Only intuition makes candidates, with the fog weighing nothing.
+    (
+        deep.num_random_candidates,
+        deep.black_fog_priority,
+        deep.grey_fog_priority,
+    ) = (0, 0.0, 0.0);
+    (
+        deep.intuition_region_bonus,
+        deep.intuition_count_other_buildings,
+    ) = (200.0, true);
+    let mut p = planner(vec![ego.clone()]);
+    p.thought(&w, 1);
+    assert_eq!(p.fighting.exploring(0), Some(1));
+    // Counting none of it, it has nowhere to go.
+    ego.goal_engine
+        .exploration
+        .deep_goals
+        .intuition_count_other_buildings = false;
+    let mut p = planner(vec![ego]);
+    p.thought(&w, 1);
+    assert_eq!(p.fighting.exploring(0), None);
+}
+
+#[test]
 fn an_explore_flare_draws_its_explorer() {
     let mut w = allies();
-    w.fog.setting = tgdata::FogSetting::Full;
+    let sight = tgdata::Sight {
+        range: 15.0,
+        remote: 0.0,
+    };
+    w.rules.sights.insert(Id::from("squad"), sight);
+    w.set_fog(tgdata::FogSetting::Full);
+    w.tick();
     w.rules.flares.insert(
         "explore_flare".into(),
         tgdata::Flare {
@@ -1083,6 +1145,8 @@ fn an_explore_flare_draws_its_explorer() {
     let mut ego = mood();
     let deep = &mut ego.goal_engine.exploration.deep_goals;
     (deep.num_goals, deep.flare_region_bonus) = (1, 1000.0);
+    // Its half counts as explored with what little its units see of it.
+    deep.percent_to_count_region_explored = 0.01;
     // Without it, the unexplored half draws it.
     let mut p = planner(vec![ego.clone()]);
     p.thought(&w, 1);
@@ -1264,6 +1328,27 @@ fn a_build_flare_on_a_place_raises_building_in_its_region() {
     w.apply(1, flare("team_build", None, here)).unwrap();
     let orders = planner(vec![ego]).thought(&w, 1);
     assert!(builds(&orders), "{orders:?}");
+}
+
+#[test]
+fn it_builds_wherever_its_units_are_when_it_builds_in_all_regions() {
+    let mut w = with_flares(crate::construction::tests::engineers());
+    halves(&mut w);
+    let here = crate::FlareAim::Place([20.0, 20.0]);
+    w.apply(1, flare("team_build", None, here)).unwrap();
+    let mut ego = mood();
+    likes(&mut ego, "bunker", 100.0);
+    ego.goal_engine.goal_priority.push(GoalPriority {
+        goal_ids: Some(Id::from("CONSTRUCT")),
+        minimum: 1000.0,
+        ..Default::default()
+    });
+    let orders = planner(vec![ego.clone()]).thought(&w, 1);
+    assert!(builds(&orders), "{orders:?}");
+    // Otherwise only where it has something to defend.
+    ego.goal_engine.construction.construct_in_all_regions = false;
+    let orders = planner(vec![ego]).thought(&w, 1);
+    assert!(!builds(&orders), "{orders:?}");
 }
 
 /// Player 1's rifleman and player 2's at either end of a row of three
@@ -1710,4 +1795,76 @@ fn its_construct_goal_works_on_the_site_it_settled_on_rather_than_building_again
         piece: site_of(&w),
     };
     assert!(orders.contains(&repair), "{orders:?}");
+}
+
+#[test]
+fn a_build_flare_raises_building_but_not_work_on_its_site() {
+    let mut ego = likes_bunkers();
+    ego.goal_engine.construction.construct_in_progress_bonus = 0.0;
+    ego.goal_engine.goal_priority.push(GoalPriority {
+        goal_ids: Some(Id::from("CONSTRUCT")),
+        minimum: 1000.0,
+        ..Default::default()
+    });
+    // Repairs, which would work on the site too, are left out.
+    ego.goal_engine.goal_priority.push(GoalPriority {
+        goal_ids: Some(Id::from("REPAIR")),
+        minimum: f32::MAX,
+        ..Default::default()
+    });
+    let mut p = planner(vec![ego]);
+    let mut w = builder();
+    let here = crate::FlareAim::Place([20.0, 20.0]);
+    w.apply(1, flare("team_build", None, here)).unwrap();
+    let orders = p.thought(&w, 1);
+    let Some(build) = orders.iter().find(|o| matches!(o, Command::Build { .. })) else {
+        panic!("{orders:?}");
+    };
+    w.apply(1, build.clone()).unwrap();
+    testing::run_until(&mut w, 30.0, |w| w.buildings.iter().any(|b| b.constructing));
+    w.apply(1, Command::Stop { organization: 0 }).unwrap();
+    testing::run(&mut w, 31.0);
+    let orders = p.thought(&w, 1);
+    let repair = Command::Repair {
+        organization: 0,
+        piece: site_of(&w),
+    };
+    assert!(!orders.contains(&repair), "{orders:?}");
+    assert!(!builds(&orders), "{orders:?}");
+}
+
+/// [`testing::skirmish`] in halves, fogged, with player 1 sent to attack
+/// the half player 2's rifleman is in, which it can't see.
+fn unseen_enemy() -> (World, Planner) {
+    let mut w = testing::skirmish();
+    halves(&mut w);
+    let sight = tgdata::Sight {
+        range: 5.0,
+        remote: 0.0,
+    };
+    w.rules.sights.insert(Id::from("squad"), sight);
+    w.set_fog(tgdata::FogSetting::Explored);
+    w.tick();
+    assert!(!w.sees_units(1)[1]);
+    rate(&mut w, "soldier", 50.0);
+    let mut p = planner(vec![mood()]);
+    p.serve(Member::Organization(0), Key::Attack(0));
+    (w, p)
+}
+
+#[test]
+fn reacting_sets_units_on_enemies_near_their_fight_seen_or_not() {
+    let (w, mut p) = unseen_enemy();
+    let orders = super::fighting::react(&mut p, &w, 1);
+    assert_eq!(orders, [testing::pursue(0, 1)]);
+}
+
+#[test]
+fn reacting_takes_on_only_enemies_already_fighting_when_too_weak() {
+    let (w, _) = unseen_enemy();
+    let mut ego = mood();
+    ego.reactive_ai.min_attack_advantage = 100.0;
+    let mut p = planner(vec![ego]);
+    p.serve(Member::Organization(0), Key::Attack(0));
+    assert_eq!(super::fighting::react(&mut p, &w, 1), []);
 }

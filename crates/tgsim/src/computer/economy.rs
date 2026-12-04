@@ -568,8 +568,14 @@ fn construct(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     if builders.is_empty() {
         return Vec::new();
     }
-    // The buildings each region holds that it builds to defend.
+    // The regions it builds in: those holding anything of its, or a
+    // building it builds to defend, supplied or not, since supply is the
+    // spot's to meet.
     let mut by_region: std::collections::BTreeSet<usize> = Default::default();
+    if c.construct_in_all_regions {
+        let organizations = picture.organizations.iter();
+        by_region.extend(organizations.filter_map(|&r| picture.region_of(r)));
+    }
     for &b in &picture.buildings {
         let building = &world.buildings[b];
         let template = &building.template;
@@ -581,9 +587,6 @@ fn construct(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             || (c.construct_to_defend_research && researches)
             || (c.construct_to_defend_cities && city);
         if !defended {
-            continue;
-        }
-        if c.construct_in_supply_only && !world.supplied(picture.player, building.position) {
             continue;
         }
         by_region.extend(picture.region(building.position));
@@ -608,13 +611,9 @@ fn construct(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
                 }
             }
         }
-        let Some((mut priority, r, template)) = best else {
+        let Some((priority, r, template)) = best else {
             continue;
         };
-        // Build flares on places in the region raise whichever it builds.
-        let flared = (planner.flares.heeded().iter())
-            .filter(|f| f.asks == Asks::Build && f.on.is_none() && f.region == Some(region));
-        priority += strongest(flared);
         let facing = tgmap::UNPACKED_FACING;
         // A site of it already standing where it settled is worked on
         // rather than built again.
@@ -662,10 +661,14 @@ fn construct(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
             continue;
         };
         planner.economy.sites.insert(region, (template.clone(), at));
+        // Build flares on places in the region raise whichever it builds,
+        // until its site stands.
+        let flared = (planner.flares.heeded().iter())
+            .filter(|f| f.asks == Asks::Build && f.on.is_none() && f.region == Some(region));
         out.push(Goal {
             key: Key::Construct(region),
             kind: "CONSTRUCT",
-            priority,
+            priority: priority + strongest(flared),
             cost: world.site_cost(&template),
             work: Work::Unit {
                 organization: r,

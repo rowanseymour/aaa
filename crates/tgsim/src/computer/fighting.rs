@@ -9,10 +9,7 @@ use super::flares::{Asks, Heeded, mend_on, strongest};
 use super::picture::{Picture, combat_value, counted, health_share, morale_share, ours};
 use super::planner::{Goal, Key, Planner, STILL_HEADED, Wanted, Work};
 use super::{learning, liking};
-use crate::{Command, Order, Piece, Seen, World};
-
-/// How many regions at random each explore goal weighs.
-const EXPLORE_CANDIDATES: usize = 12;
+use crate::{Command, Order, Piece, Relation, Seen, World};
 
 /// What its fighting goals and reactions keep from think to think.
 #[derive(Debug, Default)]
@@ -448,57 +445,98 @@ fn recover_order(planner: &mut Planner, picture: &Picture, r: usize) -> Option<C
     }
 }
 
-/// The mood's deep explore goals, each sent to a region it knows least
-/// about.
+/// The mood's deep explore goals, each sent to the region that comes out
+/// best of those it has a reason to explore.
 fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
     let world = picture.world;
     if world.fog.setting == tgdata::FogSetting::None {
         return Vec::new();
     }
-    let kind = planner.ego().goal_engine.exploration.deep_goals.clone();
+    let ego = planner.held_ego();
+    let kind = &ego.goal_engine.exploration.deep_goals;
     let island = world.regions.main_island().to_vec();
     if island.is_empty() {
         return Vec::new();
     }
     let explore_flares = || (planner.flares.heeded().iter()).filter(|f| f.asks == Asks::Explore);
     let flare = strongest(explore_flares());
-    // Explored or not, a flared region is a candidate.
-    let mut flared: Vec<usize> = match kind.flare_region_bonus > 0.0 {
-        true => explore_flares().filter_map(|f| f.region).collect(),
-        false => Vec::new(),
-    };
-    flared.sort_unstable();
-    flared.dedup();
+    let flared: Vec<usize> = explore_flares().filter_map(|f| f.region).collect();
+    let unexplored = unexplored(picture, &island, kind.percent_to_count_region_explored);
+    let hidden = hidden(picture, kind);
+    let centre = kingdom_centre(planner, picture, &ego.goal_engine.exploration);
+    let [from_centre, from_last, from_explorer] = kind.distance_factors();
     let mut out = Vec::new();
     for n in 0..kind.num_goals {
         let priority =
             (kind.base_priority - kind.repeat_penalty * n as f32).max(kind.min_priority) + flare;
         let before = planner.fighting.exploring.get(&n).copied();
-        let mut candidates: Vec<usize> = (0..EXPLORE_CANDIDATES)
-            .map(|_| *crate::pick(&island, planner.chance()).expect("not empty"))
-            .collect();
-        candidates.extend(before);
-        candidates.extend(&flared);
+        let explorer = (planner.serving_organizations())
+            .filter(|&r| planner.serving_of(r) == Some(&Key::Explore(n)))
+            .filter(|&r| ours(world, picture.player, r))
+            .min();
+        // Each candidate with the largest of its reasons' bonuses.
+        let mut bonuses: BTreeMap<usize, f32> = BTreeMap::new();
+        let mut offer = |region: usize, bonus: f32| {
+            let b = bonuses.entry(region).or_insert(f32::MIN);
+            *b = b.max(bonus);
+        };
+        if let Some(r) = explorer.and_then(|r| picture.region_of(r)) {
+            offer(r, kind.actor_region_bonus);
+        }
+        if let Some(r) = before {
+            offer(r, kind.current_region_bonus);
+        }
+        for &r in &flared {
+            offer(r, kind.flare_region_bonus);
+        }
+        for _ in 0..kind.num_random_candidates {
+            let r = *crate::pick(&island, planner.chance()).expect("not empty");
+            offer(r, kind.random_candidate_bonus);
+        }
+        for (&r, &count) in &hidden {
+            if planner.chance() < kind.intuition_probability {
+                let scale = match kind.intuition_region_exponent > 0.0 {
+                    true => libm::powf(count as f32, kind.intuition_region_exponent),
+                    false => 1.0,
+                };
+                offer(r, kind.intuition_region_bonus * scale);
+            }
+        }
         let mut best: Option<(f32, usize)> = None;
-        for region in candidates {
-            let centre = picture.centre(region);
-            let mut score = match world.seen(picture.player, centre) {
-                Seen::Unexplored => 2.0,
-                Seen::Explored => 1.0,
-                Seen::Visible => 0.0,
+        for (region, bonus) in bonuses {
+            if bonus <= 0.0 || !island.contains(&region) {
+                continue;
+            }
+            let at = picture.centre(region);
+            let (fog, reached) = fog_score(world, kind, &unexplored, region);
+            let distance =
+                |factor: Option<tgdata::sai::DistanceFactor>, from: Option<[f32; 2]>| match (
+                    factor, from,
+                ) {
+                    (Some(f), Some(from)) => distance_factor(&f, crate::distance(at, from)),
+                    _ => Some(1.0),
+                };
+            let last = before.map(|r| picture.centre(r));
+            let actor = explorer.map(|r| world.centre(r));
+            let factors = [
+                distance(from_centre, centre),
+                distance(from_last, last),
+                distance(from_explorer, actor),
+            ];
+            let Some(mut factor) = factors.into_iter().try_fold(1.0, |f, g| Some(f * g?)) else {
+                continue;
             };
-            if before == Some(region) && score > 0.0 {
-                score += 1.0;
+            if kind.use_time_since_last_scouted && !reached {
+                factor *= scouted_factor(planner, world, kind, region);
             }
-            if flared.contains(&region) {
-                score += kind.flare_region_bonus;
-            }
-            score += planner.chance();
-            if best.is_none_or(|(b, _)| score > b) {
+            let score = (bonus + fog) * factor + planner.fuzz(kind.fuzzy_factor);
+            if score > 0.0 && best.is_none_or(|(b, _)| score > b) {
                 best = Some((score, region));
             }
         }
-        let Some((_, region)) = best else {
+        // With none worth it, it stays where it was, or where its explorer is.
+        let fallback = || before.or_else(|| explorer.and_then(|r| picture.region_of(r)));
+        let Some(region) = best.map(|(_, r)| r).or_else(fallback) else {
             continue;
         };
         planner.fighting.exploring.insert(n, region);
@@ -513,6 +551,171 @@ fn explore(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         });
     }
     out
+}
+
+/// What a distance multiplies a region's worth as a place to explore by:
+/// between the factor's floor and ceiling, or `None` beyond its cap.
+fn distance_factor(f: &tgdata::sai::DistanceFactor, distance: f32) -> Option<f32> {
+    if f.cap > 0.0 && distance > f.cap {
+        return None;
+    }
+    let mut base = distance.min(f.max) / f.max.max(f32::EPSILON);
+    if f.prefer_close {
+        base = 1.0 - base;
+    }
+    Some(f.floor + libm::powf(base, f.exp) * (f.ceil - f.floor))
+}
+
+/// Which regions of the main island its side has explored no more than
+/// `share` of.
+fn unexplored(picture: &Picture, island: &[usize], share: f32) -> Vec<bool> {
+    let world = picture.world;
+    let regions = world.regions.regions.len();
+    let sharing = world.sharing_sight(picture.player);
+    let (mut explored, mut all) = (vec![0u32; regions], vec![0u32; regions]);
+    let side = world.pathing.side as i32;
+    for y in 0..side {
+        for x in 0..side {
+            let at = crate::Tile { x, y }.centre();
+            let Some(region) = world.regions.at(at) else {
+                continue;
+            };
+            all[region] += 1;
+            if world.seen_with(&sharing, at) != Seen::Unexplored {
+                explored[region] += 1;
+            }
+        }
+    }
+    (0..regions)
+        .map(|r| all[r] > 0 && (explored[r] as f32) <= share * all[r] as f32 && island.contains(&r))
+        .collect()
+}
+
+/// How a region scores for the fog near it: from `black_fog_priority`,
+/// itself unexplored, down towards `grey_fog_priority` the more regions
+/// away the nearest unexplored one is, and that with none within
+/// `fog_search_depth`; and whether it's itself unexplored.
+fn fog_score(
+    world: &World,
+    kind: &tgdata::sai::Explore,
+    unexplored: &[bool],
+    region: usize,
+) -> (f32, bool) {
+    let (black, grey) = (kind.black_fog_priority, kind.grey_fog_priority);
+    let Ok(depth) = u32::try_from(kind.fog_search_depth) else {
+        return (grey, false);
+    };
+    let steps = world.regions.steps(region);
+    let nearest = (0..unexplored.len())
+        .filter(|&r| unexplored[r])
+        .filter_map(|r| steps[r])
+        .filter(|&s| s <= depth)
+        .min();
+    match nearest {
+        Some(s) => (
+            black + (grey - black) * s as f32 / (depth + 1) as f32,
+            s == 0,
+        ),
+        None => (grey, false),
+    }
+}
+
+/// What the time since its side last saw enough of a region multiplies
+/// its worth as a place to explore by: nothing while it still does.
+fn scouted_factor(
+    planner: &Planner,
+    world: &World,
+    kind: &tgdata::sai::Explore,
+    region: usize,
+) -> f32 {
+    let at = planner.operations.explored_at(region).unwrap_or(0);
+    if at == world.ticks {
+        return 1.0;
+    }
+    let since = world.ticks.saturating_sub(at) as f32 * crate::TICK;
+    let most = kind.time_since_last_scouted_max.max(f32::EPSILON);
+    libm::powf(since.min(most) / most, kind.time_since_last_scouted_exp)
+}
+
+/// How many things its side has no picture of each region of the main
+/// island holds, of those the goal's kind counts, within
+/// `intuition_distance` regions of its buildings when that's 0 or more.
+fn hidden(picture: &Picture, kind: &tgdata::sai::Explore) -> BTreeMap<usize, u32> {
+    let world = picture.world;
+    let island = world.regions.main_island();
+    let near: Option<Vec<bool>> = u32::try_from(kind.intuition_distance).ok().map(|most| {
+        let mut near = vec![false; world.regions.regions.len()];
+        for &b in &picture.buildings {
+            let Some(from) = world.regions.at(world.buildings[b].position) else {
+                continue;
+            };
+            for (r, s) in world.regions.steps(from).into_iter().enumerate() {
+                near[r] |= s.is_some_and(|s| s <= most);
+            }
+        }
+        near
+    });
+    let mut counted_settlements = HashSet::new();
+    let mut out = BTreeMap::new();
+    for (b, building) in world.buildings.iter().enumerate() {
+        if !building.standing() || world.sides.friendly(picture.player, building.owner) {
+            continue;
+        }
+        // It remembers the enemy things it's seen; others it knows by the
+        // ground they stand on.
+        let pictured = match picture.enemy_of(building.owner) {
+            true => picture.known.iter().any(|k| k.piece == Piece::Building(b)),
+            false => world.seen(picture.player, building.position) != Seen::Unexplored,
+        };
+        if pictured {
+            continue;
+        }
+        let counts = match world.settlement_of(b) {
+            Some(s) => kind.intuition_count_settlements && counted_settlements.insert(s),
+            None => kind.intuition_count_other_buildings,
+        };
+        let Some(region) = world.regions.at(building.position) else {
+            continue;
+        };
+        let reachable = near.as_ref().is_none_or(|near| near[region]);
+        if counts && reachable && island.contains(&region) {
+            *out.entry(region).or_default() += 1;
+        }
+    }
+    out
+}
+
+/// Where its side's centre is: the middle of the buildings it has held
+/// for long enough, a settlement's as one unless they each count.
+fn kingdom_centre(
+    planner: &Planner,
+    picture: &Picture,
+    e: &tgdata::sai::Exploration,
+) -> Option<[f32; 2]> {
+    let world = picture.world;
+    let long_enough = crate::ticks_in(e.kingdom_center_min_time_owned);
+    let mut settlements = HashSet::new();
+    let mut at: Vec<[f32; 2]> = Vec::new();
+    for &b in &picture.buildings {
+        let since = planner.keeping.held_since(Piece::Building(b));
+        if since.is_none_or(|t| world.ticks < t + long_enough) {
+            continue;
+        }
+        if let Some(s) = world.settlement_of(b)
+            && !e.kingdom_center_count_settlement_bldgs
+            && !settlements.insert(s)
+        {
+            continue;
+        }
+        at.push(world.buildings[b].position);
+    }
+    let n = at.len() as f32;
+    (n > 0.0).then(|| {
+        let sum = at
+            .iter()
+            .fold([0.0, 0.0], |s, p| [s[0] + p[0], s[1] + p[1]]);
+        [sum[0] / n, sum[1] / n]
+    })
 }
 
 /// The reactions between plans: pulling back from losing fights and
@@ -595,63 +798,195 @@ fn retreats(planner: &mut Planner, world: &World, player: u32, fighting: &[usize
     orders
 }
 
-/// Orders setting those of `fighting` sent to attack or defend, and idle,
-/// on the nearest enemy they can see near the fight they were sent to.
+/// Orders setting those of `fighting` on enemy things near the fights
+/// they were sent to, seen or not.
 fn pursuits(planner: &Planner, world: &World, player: u32, fighting: &[usize]) -> Vec<Command> {
-    let attack_distance = planner.ego().reactive_ai.attack_distance;
-    let seen = world.sees_units(player);
-    let mut orders = Vec::new();
+    let reacting = &planner.ego().reactive_ai;
+    let mut by_goal: BTreeMap<&Key, Vec<usize>> = BTreeMap::new();
     for &r in fighting {
-        let o = &world.organizations[r];
-        if planner.fighting.retreating(r) || !o.engaged.is_empty() {
+        if planner.fighting.retreating(r) {
             continue;
         }
-        if matches!(o.order, Order::Pursue(_)) {
-            continue;
+        if let Some(key) = planner.serving_of(r) {
+            by_goal.entry(key).or_default().push(r);
         }
-        let key = planner.serving_of(r);
-        // A thing it was sent to attack is what it takes on.
-        if let Some(&Key::AttackThing(Piece::Organization(e))) = key
-            && enemy(world, player, e)
-        {
-            let pursue = Command::Pursue {
-                organization: r,
-                enemy: Piece::Organization(e),
-                unit: None,
-            };
-            if world.check(player, &pursue).is_ok() {
-                orders.push(pursue);
-                continue;
-            }
-        }
-        let Some(region) = key.and_then(|k| fight_region(world, k)) else {
+    }
+    let mut orders = Vec::new();
+    for (key, units) in by_goal {
+        let Some(region) = fight_region(world, key) else {
             continue;
         };
         let steps = world.regions.steps(region);
-        let near = |e: usize| {
-            let at = world.centre(e);
+        let near = |at: [f32; 2]| {
             (world.regions.at(at))
                 .and_then(|g| steps[g])
-                .is_some_and(|s| s <= attack_distance)
+                .is_some_and(|s| s <= reacting.attack_distance)
         };
-        let from = world.centre(r);
-        let target = (0..world.organizations.len())
-            .filter(|&e| enemy(world, player, e) && world.survivors(e).any(|u| seen[u]) && near(e))
-            .filter(|&e| world.organizations[e].unpacks.is_none() || world.full_value(e) > 0.0)
-            .min_by(|&a, &b| {
-                crate::distance(world.centre(a), from)
-                    .total_cmp(&crate::distance(world.centre(b), from))
-            });
-        if let Some(enemy) = target {
-            let pursue = Command::Pursue {
-                organization: r,
-                enemy: Piece::Organization(enemy),
-                unit: None,
-            };
-            if world.check(player, &pursue).is_ok() {
-                orders.push(pursue);
+        // A thing it was sent to attack is what those near it take on.
+        if let Key::AttackThing(piece) = *key {
+            if world.left(piece)
+                || world.sides.relation(player, world.piece_owner(piece)) != Relation::Enemy
+            {
+                continue;
+            }
+            for &r in units.iter().filter(|&&r| near(world.centre(r))) {
+                orders.extend(pursue(world, player, r, piece));
+            }
+            continue;
+        }
+        let targets = targets(world, player, &units, &near, reacting);
+        let centre = world.regions.regions[region].centre;
+        let chosen = share_out(world, &units, &targets, reacting);
+        for &r in &units {
+            match chosen.get(&r) {
+                Some(&piece) => orders.extend(pursue(world, player, r, piece)),
+                // The rest go back to the region from targets of before.
+                None if matches!(world.organizations[r].order, Order::Pursue(_)) => {
+                    let to = Command::Attack {
+                        organization: r,
+                        to: centre,
+                    };
+                    orders.extend(Some(to).filter(|c| world.check(player, c).is_ok()));
+                }
+                None => {}
             }
         }
     }
     orders
+}
+
+/// The order setting the organization at `r` on `enemy`, unless it's on
+/// it already or the match wouldn't take it.
+fn pursue(world: &World, player: u32, r: usize, enemy: Piece) -> Option<Command> {
+    let o = &world.organizations[r];
+    if o.order == Order::Pursue(enemy) || o.engaged.contains(&enemy) {
+        return None;
+    }
+    let pursue = Command::Pursue {
+        organization: r,
+        enemy,
+        unit: None,
+    };
+    world.check(player, &pursue).is_ok().then_some(pursue)
+}
+
+/// The enemy things a goal's `units` may be set on, with their combat
+/// values, nearest the units first: every one `near` the fight that can be
+/// taken, seen or not, or only those already fighting when the units are
+/// too weak for them all.
+fn targets(
+    world: &World,
+    player: u32,
+    units: &[usize],
+    near: &dyn Fn([f32; 2]) -> bool,
+    reacting: &tgdata::sai::Reacting,
+) -> Vec<(Piece, f32)> {
+    let mut out: Vec<(Piece, f32, bool)> = Vec::new();
+    for e in 0..world.organizations.len() {
+        if enemy(world, player, e) && near(world.centre(e)) {
+            let fighting = !world.organizations[e].engaged.is_empty();
+            out.push((
+                Piece::Organization(e),
+                combat_value(world, Piece::Organization(e)),
+                fighting,
+            ));
+        }
+    }
+    for (b, building) in world.buildings.iter().enumerate() {
+        let theirs = world.sides.relation(player, building.owner) == Relation::Enemy;
+        if !theirs || !building.standing() || !world.can_be_taken(crate::Target::Building(b)) {
+            continue;
+        }
+        if near(building.position) {
+            let fighting = building.target.is_some();
+            out.push((
+                Piece::Building(b),
+                combat_value(world, Piece::Building(b)),
+                fighting,
+            ));
+        }
+    }
+    let ours: f32 = (units.iter())
+        .map(|&r| combat_value(world, Piece::Organization(r)))
+        .sum();
+    let theirs: f32 = out.iter().map(|t| t.1).sum();
+    if ours < reacting.min_attack_advantage * theirs {
+        out.retain(|t| t.2);
+    }
+    let from = world.average(
+        &units
+            .iter()
+            .flat_map(|&r| world.survivors(r))
+            .collect::<Vec<_>>(),
+    );
+    let distance = |p: Piece| crate::distance(world.middle(p), from);
+    out.sort_by(|a, b| distance(a.0).total_cmp(&distance(b.0)));
+    out.into_iter().map(|(p, v, _)| (p, v)).collect()
+}
+
+/// Which of `units` goes after which of `targets`: each target gets the
+/// nearest free units until it faces `min_attack_advantage` times its
+/// combat value, then each again up to `max_attack_advantage`, units
+/// already fighting only once no free ones are left.
+fn share_out(
+    world: &World,
+    units: &[usize],
+    targets: &[(Piece, f32)],
+    reacting: &tgdata::sai::Reacting,
+) -> HashMap<usize, Piece> {
+    let mut chosen: HashMap<usize, Piece> = HashMap::new();
+    let mut facing = vec![0.0f32; targets.len()];
+    for advantage in [reacting.min_attack_advantage, reacting.max_attack_advantage] {
+        for (t, &(piece, value)) in targets.iter().enumerate() {
+            let at = world.middle(piece);
+            while facing[t] < advantage * value {
+                let next = (units.iter().copied())
+                    .filter(|r| !chosen.contains_key(r))
+                    .min_by(|&a, &b| {
+                        let busy = |r: usize| !world.organizations[r].engaged.is_empty();
+                        let far = |r: usize| crate::distance(world.centre(r), at);
+                        (busy(a), far(a))
+                            .partial_cmp(&(busy(b), far(b)))
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    });
+                let Some(r) = next else {
+                    return chosen;
+                };
+                chosen.insert(r, piece);
+                facing[t] += combat_value(world, Piece::Organization(r));
+            }
+        }
+    }
+    chosen
+}
+
+#[cfg(test)]
+mod tests {
+    use tgdata::sai::DistanceFactor;
+
+    use super::distance_factor;
+
+    #[test]
+    fn distance_scales_a_region_between_floor_and_ceiling() {
+        let far = DistanceFactor {
+            cap: -1.0,
+            max: 400.0,
+            exp: 1.0,
+            ceil: 1.0,
+            floor: 0.7,
+            prefer_close: false,
+        };
+        assert_eq!(distance_factor(&far, 0.0), Some(0.7));
+        assert_eq!(distance_factor(&far, 200.0), Some(0.85));
+        assert_eq!(distance_factor(&far, 800.0), Some(1.0));
+        let close = DistanceFactor {
+            prefer_close: true,
+            cap: 100.0,
+            ..far
+        };
+        assert_eq!(distance_factor(&close, 0.0), Some(1.0));
+        assert_eq!(distance_factor(&close, 101.0), None);
+        let uncapped = DistanceFactor { cap: 0.0, ..close };
+        assert_eq!(distance_factor(&uncapped, 500.0), Some(0.7));
+    }
 }

@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use bevy::prelude::*;
 use tghost::protocol::{Gone, KickVote, Said, Status, Welcome};
 use tghost::{Client, Event, Host, Link, Local, Setup};
-use tgsim::{Action, Command, ComputerPlayer, Outcome, Pacing, Record, Refused, SPEEDS, World};
+use tgsim::{Action, Command, ComputerPlayer, Pacing, Record, Refused, SPEEDS, World};
 
 /// The most ticks a joined match plays as one falls due: more than one
 /// only to catch its host up, a part at a time so the window keeps
@@ -591,8 +591,8 @@ impl Orders {
     }
 
     /// Has the computer players the game runs think about `world`, the
-    /// game's copy of the match, as a host does for its own: for sides
-    /// still in it, while it goes on, asking the host for their orders.
+    /// game's copy of the match, as a host does for its own, while it goes
+    /// on, asking the host for their orders.
     /// One made by a profile is first named after it, for every machine.
     fn think(&mut self, world: &World) {
         let held = self.status().is_some_and(|s| s.held);
@@ -608,9 +608,8 @@ impl Orders {
             pacing,
         } = &mut self.computers;
         let now = self.client.now();
-        let playing = |p: &u32| world.outcome(*p) == Outcome::Playing;
         let mut orders = Vec::new();
-        for &player in sides.iter().filter(|p| playing(p)) {
+        for &player in sides.iter() {
             let computer = match players.entry(player) {
                 Entry::Occupied(made) => made.into_mut(),
                 Entry::Vacant(made) => {
