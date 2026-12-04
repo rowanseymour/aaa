@@ -22,9 +22,10 @@ impl World {
         facing: Option<[f32; 2]>,
     ) {
         let from = of.map_or(post, |of| self.middle(of));
+        // It leaves any fight as a move does.
+        self.leave_fight(organization);
         let r = &mut self.organizations[organization];
         r.take_order(Order::Move);
-        r.engaged.clear();
         r.task.guard = Some(Guard {
             of,
             post,
@@ -319,7 +320,8 @@ mod tests {
     use tgmap::Tile;
 
     use crate::{
-        ARRIVAL_REACH, Command, Order, Piece, Refused, Shelled, State, World, distance, within,
+        ARRIVAL_REACH, Command, Order, Piece, Refused, Shelled, State, Target, World, distance,
+        within,
     };
 
     /// A guard of player 1's, an ally's organization for it to guard and an
@@ -407,9 +409,14 @@ mod tests {
         w.apply(1, guard([10.0, 12.0])).unwrap();
         run(&mut w, 1.5);
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
-        // The same order again is taken afresh.
+        // The same order again is taken afresh, leaving the enemy behind
+        // as a move does.
         w.apply(1, guard([10.0, 12.0])).unwrap();
         assert!(w.organizations[0].engaged.is_empty());
+        let left: Vec<_> = (w.organizations[0].left_behind.iter())
+            .map(|(t, _)| *t)
+            .collect();
+        assert_eq!(left, [Target::Unit(1)]);
         assert_eq!(w.organizations[0].task.guard.unwrap().post, [10.0, 12.0]);
         run(&mut w, 1.0);
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
