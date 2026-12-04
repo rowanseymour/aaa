@@ -4,6 +4,7 @@
 mod client;
 mod clock;
 mod computers;
+mod door;
 mod film;
 mod host;
 mod link;
@@ -30,8 +31,9 @@ use tgsim::World;
 pub use client::{Client, NotJoined, enter, join, welcome};
 pub use clock::Clock;
 pub use computers::Profiles;
+pub use door::{Refusal, refuse};
 pub use film::{Film, NotFilm};
-pub use host::{Event, Host, Refusal, allows, refuse, sayable};
+pub use host::{Event, Host, allows, sayable};
 use link::ping;
 pub use link::{Link, Local, Lost, pair};
 pub use lobby::{COUNTDOWN, Choice, Entry, Guest, Lobby, Staging, Told, enter_lobby};

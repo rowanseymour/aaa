@@ -345,8 +345,7 @@ enum Step {
 }
 
 /// The game hosted here, while it's being set up and then played: the
-/// listener, which its links go with, its lobby until launch, and its
-/// answer to searches.
+/// listener, its lobby until launch, and its answer to searches.
 #[derive(Resource)]
 pub(crate) struct Hosting {
     listener: tgnet::quic::Listener,

@@ -5,7 +5,8 @@
 //! What crosses is encrypted, but nothing vouches for the host: it makes
 //! itself a certificate as it starts, and a client takes whatever it's
 //! shown. The connections are kept by threads of their own, so that
-//! neither end of a link ever waits.
+//! neither end of a link ever waits, and those threads last as long as
+//! any link or listener using them.
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -54,29 +55,34 @@ const PARTING: Duration = Duration::from_secs(5);
 
 /// An end of a link to another machine.
 pub struct Remote {
+    carried: Carried,
+    /// What keeps its connection.
+    runtime: Arc<Runtime>,
+}
+
+/// What a link's connection is carried by, as the threads keeping it make
+/// it, before it's handed out.
+struct Carried {
     /// `None` only as it's dropped.
     to: Option<UnboundedSender<Vec<u8>>>,
     from: tokio::sync::mpsc::Receiver<Vec<u8>>,
     /// Whether nothing more will come, and so nothing more is sent.
     lost: Arc<AtomicBool>,
-    /// For an end that connected: what keeps its connection, and what's
-    /// sending for it.
-    own: Option<(Runtime, JoinHandle<()>)>,
+    /// What's sending for it; `None` only as it's dropped.
+    sending: Option<JoinHandle<()>>,
     connection: Connection,
 }
 
 impl Link for Remote {
     fn send(&mut self, message: Vec<u8>) -> Result<(), Lost> {
-        let to = self
-            .to
-            .as_ref()
-            .filter(|_| !self.lost.load(Ordering::Relaxed));
+        let carried = &self.carried;
+        let to = (carried.to.as_ref()).filter(|_| !carried.lost.load(Ordering::Relaxed));
         to.ok_or(Lost)?.send(message).map_err(|_| Lost)
     }
 
     fn receive(&mut self) -> Result<Option<Vec<u8>>, Lost> {
         use tokio::sync::mpsc::error::TryRecvError;
-        match self.from.try_recv() {
+        match self.carried.from.try_recv() {
             Ok(message) => Ok(Some(message)),
             Err(TryRecvError::Empty) => Ok(None),
             Err(TryRecvError::Disconnected) => Err(Lost),
@@ -84,7 +90,7 @@ impl Link for Remote {
     }
 
     fn round_trip(&self) -> Option<Duration> {
-        Some(self.connection.rtt())
+        Some(self.carried.connection.rtt())
     }
 }
 
@@ -92,18 +98,17 @@ impl Drop for Remote {
     /// Waits, though not for long, for what was sent to get there: so an
     /// end that connected mustn't be dropped by anything asynchronous.
     fn drop(&mut self) {
-        self.to = None;
-        if let Some((runtime, sending)) = self.own.take() {
-            let _ = runtime.block_on(async { tokio::time::timeout(PARTING, sending).await });
+        self.carried.to = None;
+        if let Some(sending) = self.carried.sending.take() {
+            let _ = (self.runtime).block_on(async { tokio::time::timeout(PARTING, sending).await });
         }
     }
 }
 
 /// Carries messages over `connection`'s streams, on the runtime this is
-/// called in: the end to send and receive them by, and what's sending
-/// for it, which ends once the end is dropped and what it sent has got
+/// called in, until the end it makes is dropped and what it sent has got
 /// there.
-fn carry(connection: Connection, send: SendStream, recv: RecvStream) -> (Remote, JoinHandle<()>) {
+fn carry(connection: Connection, send: SendStream, recv: RecvStream) -> Carried {
     let (to, outgoing) = unbounded_channel();
     let (incoming, from) = tokio::sync::mpsc::channel(HELD);
     let lost = Arc::new(AtomicBool::new(false));
@@ -113,14 +118,13 @@ fn carry(connection: Connection, send: SendStream, recv: RecvStream) -> (Remote,
         ended.store(true, Ordering::Relaxed);
     });
     let sending = tokio::spawn(sending(connection.clone(), send, outgoing));
-    let remote = Remote {
+    Carried {
         to: Some(to),
         from,
         lost,
-        own: None,
+        sending: Some(sending),
         connection,
-    };
-    (remote, sending)
+    }
 }
 
 /// Passes on each message that comes until the stream ends, the other
@@ -182,25 +186,24 @@ fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 
-fn runtime() -> Result<Runtime, String> {
+fn runtime() -> Result<Arc<Runtime>, String> {
     let mut builder = tokio::runtime::Builder::new_multi_thread();
     let runtime = builder.worker_threads(1).enable_all().build();
-    runtime.map_err(|e| format!("no thread to keep connections: {e}"))
+    let runtime = runtime.map_err(|e| format!("no thread to keep connections: {e}"))?;
+    Ok(Arc::new(runtime))
 }
 
 /// Where clients connect to a host.
 pub struct Listener {
-    /// What keeps its connections; `None` only as it's dropped.
-    runtime: Option<Runtime>,
+    /// What keeps its connections, shared with the links it hands out.
+    runtime: Arc<Runtime>,
     endpoint: Endpoint,
     /// Behind a lock only so that it can be shared between threads.
-    joined: Mutex<Receiver<Remote>>,
-    /// What's sending for each end it's handed out.
-    sending: Arc<Mutex<Vec<JoinHandle<()>>>>,
+    joined: Mutex<Receiver<Carried>>,
+    accepting: JoinHandle<()>,
 }
 
-/// Starts taking connections at `at`. The links it hands out last only as
-/// long as it does.
+/// Starts taking connections at `at`.
 pub fn listen(at: SocketAddr) -> Result<Listener, String> {
     let made = rcgen::generate_simple_self_signed(vec!["host".to_string()]);
     let made = made.map_err(|e| format!("no certificate: {e}"))?;
@@ -219,35 +222,31 @@ pub fn listen(at: SocketAddr) -> Result<Listener, String> {
     config.transport_config(transport());
 
     let runtime = runtime()?;
-    let _entered = runtime.enter();
-    let endpoint = Endpoint::server(config, at).map_err(|e| format!("{at}: {e}"))?;
+    let endpoint = {
+        let _entered = runtime.enter();
+        Endpoint::server(config, at).map_err(|e| format!("{at}: {e}"))?
+    };
     let (joining, joined) = std::sync::mpsc::channel();
-    let sending = Arc::new(Mutex::new(Vec::new()));
-    runtime.spawn(accepting(endpoint.clone(), joining, sending.clone()));
-    drop(_entered);
+    let accepting = runtime.spawn(accepting(endpoint.clone(), joining));
     Ok(Listener {
-        runtime: Some(runtime),
+        runtime,
         endpoint,
         joined: Mutex::new(joined),
-        sending,
+        accepting,
     })
 }
 
 /// Hands on a link for each connection that comes, once its client has
 /// said something: only so many are waited for at once, and none for
 /// long.
-async fn accepting(
-    endpoint: Endpoint,
-    joining: Sender<Remote>,
-    sending: Arc<Mutex<Vec<JoinHandle<()>>>>,
-) {
+async fn accepting(endpoint: Endpoint, joining: Sender<Carried>) {
     let unheard = Arc::new(Semaphore::new(UNHEARD));
     while let Some(incoming) = endpoint.accept().await {
         let Ok(waiting) = unheard.clone().try_acquire_owned() else {
             incoming.refuse();
             continue;
         };
-        let (joining, sending) = (joining.clone(), sending.clone());
+        let joining = joining.clone();
         tokio::spawn(async move {
             let heard = tokio::time::timeout(CONNECTING, async {
                 let connection = incoming.await.ok()?;
@@ -258,11 +257,8 @@ async fn accepting(
                 return;
             };
             drop(waiting);
-            let (remote, task) = carry(connection, send, recv);
-            let mut sending = sending.lock().unwrap_or_else(|e| e.into_inner());
-            sending.retain(|task: &JoinHandle<()>| !task.is_finished());
-            sending.push(task);
-            let _ = joining.send(remote);
+            // One nobody takes is closed as it's dropped.
+            let _ = joining.send(carry(connection, send, recv));
         });
     }
 }
@@ -277,28 +273,18 @@ impl Listener {
     /// A link to the next client to have connected, if one has.
     pub fn accept(&mut self) -> Option<Remote> {
         let joined = self.joined.get_mut().unwrap_or_else(|e| e.into_inner());
-        joined.try_recv().ok()
+        let carried = joined.try_recv().ok()?;
+        let runtime = self.runtime.clone();
+        Some(Remote { carried, runtime })
     }
 }
 
 impl Drop for Listener {
-    /// Waits, though not for long, for what was sent over the links it
-    /// handed out that have since been dropped to get there; those still
-    /// held are lost.
+    /// Takes no more connections, leaving those it handed out to last as
+    /// long as they're held.
     fn drop(&mut self) {
-        let Some(runtime) = self.runtime.take() else {
-            return;
-        };
-        let sending = std::mem::take(&mut *self.sending.lock().unwrap_or_else(|e| e.into_inner()));
-        runtime.block_on(async {
-            let parted = async {
-                for task in sending {
-                    let _ = task.await;
-                }
-            };
-            let _ = tokio::time::timeout(PARTING, parted).await;
-        });
-        self.endpoint.close(0u32.into(), b"done");
+        self.endpoint.set_server_config(None);
+        self.accepting.abort();
     }
 }
 
@@ -380,9 +366,8 @@ fn connect_within(host: SocketAddr, wait: Duration) -> Result<Remote, String> {
         });
         connected.await.map_err(|_| "no answer".to_string())?
     });
-    let (mut remote, sending) = connected.map_err(|e| format!("{host}: {e}"))?;
-    remote.own = Some((runtime, sending));
-    Ok(remote)
+    let carried = connected.map_err(|e| format!("{host}: {e}"))?;
+    Ok(Remote { carried, runtime })
 }
 
 #[cfg(test)]
@@ -421,6 +406,10 @@ mod tests {
             assert!(began.elapsed() < Duration::from_secs(20), "nobody came");
             std::thread::sleep(Duration::from_millis(5));
         };
+        // Links last as long as they're held, whatever becomes of the
+        // listener that handed them out.
+        drop(listener);
+        assert!(connect_within(at, Duration::from_millis(300)).is_err());
         assert_eq!(next(&mut host), Ok(b"hello".to_vec()));
         assert_eq!(next(&mut host), Ok(Vec::new()));
         assert_eq!(next(&mut host), Ok(big));
