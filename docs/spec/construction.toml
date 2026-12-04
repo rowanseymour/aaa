@@ -254,7 +254,7 @@ text = '''Repair (`repair`) is offered by a regiment with a member that has a re
 [[topic.rule]]
 id = "abandoned-site"
 tags = ["code"]
-text = '''Neither Repair nor Build accepts a site under construction as a target, so a site the builders left can't be resumed by ordering a regiment onto it: it stays at the health it reached until it's finished some other way, cancelled or destroyed.'''
+text = '''A person's Repair and Build targeting won't take a site under construction ([commands](commands.toml#repair-targets)), so a person can't send a regiment back to a site the builders left: it stays at the health it reached until it's finished some other way, cancelled or destroyed. The refusal is only in picking the target. A repair order that names a site is carried out: the regiment closes in and works the site up to finished exactly as its builders did, in a shortage too, and nothing is charged again. The computer player gives such orders ([computer players](computer-players.toml#repair-sites)).'''
 
 [[topic]]
 title = "Cancelling and losing a site"

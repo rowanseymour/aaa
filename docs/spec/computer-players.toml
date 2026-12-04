@@ -680,7 +680,7 @@ text = '''Every building has a repair goal. It has a priority only while the bui
 [[topic.rule]]
 id = "repair-sites"
 tags = ["code"]
-text = '''A building site still going up counts too, since it's below full health: its repair goal sends a builder to it just as the construct goal sends builders to a site already standing ([Finding a spot](#builders-sent)), and the builder works it up to finished.'''
+text = '''A building site still going up counts too, since it's below full health, abandoned ones included. Its repair goal gives a builder a repair order on the site, the same order the construct goal gives builders for a site already standing ([Finding a spot](#builders-sent)). It's carried out as builders build: the builder closes in and works the site up to finished, and nothing is charged again ([construction](construction.toml#abandoned-site)).'''
 
 [[topic.rule]]
 id = "repair-ally-worth"
@@ -727,7 +727,7 @@ text = '''A building that must stand on a given object (`required_object_ids`) t
 [[topic.rule]]
 id = "builders-sent"
 tags = ["code"]
-text = '''To build, its builders are sent to a site of that building already standing on the spot, if there is one, else ordered to build it there.'''
+text = '''To build, its builders are given a repair order on a site of that building already standing on the spot, if there is one (abandoned or not; see [construction](construction.toml#abandoned-site)), else ordered to build it there.'''
 
 [[topic]]
 title = "Attaching"
@@ -1360,7 +1360,7 @@ title = "What it knows and gets"
 [[topic.rule]]
 id = "no-cheating"
 tags = ["code"]
-text = '''It gets nothing a person doesn't: no extra money, no cheaper or faster recruiting, building or research, no different limits or sight. The rules of play never ask whether a computer plays a side.'''
+text = '''It gets nothing a person doesn't: no extra money, no cheaper or faster recruiting, building or research, no different limits or sight. The rules of play never ask whether a computer plays a side. It sends its orders as a person's are sent, but without a person's targeting, so it can give an order the targeting wouldn't let a person pick: a repair order on a building site, which resumes an abandoned site ([construction](construction.toml#abandoned-site)).'''
 
 [[topic.rule]]
 id = "follows-side-fog"
