@@ -790,6 +790,10 @@ pub(crate) fn repair(world: &mut World, args: &[&str]) -> Reply {
     let (organization, owner) = owned_organization(sim, id)?;
     let b = building_by_id(sim, building).ok_or_else(|| format!("no building {building}"))?;
     let piece = tgsim::Piece::Building(b);
+    // As aiming does: a site isn't taken, though the order would be.
+    if crate::commanding::site(sim, piece) {
+        return Err(format!("building {building} is a site"));
+    }
     give(
         world,
         owner,

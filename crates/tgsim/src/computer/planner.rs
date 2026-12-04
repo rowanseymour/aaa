@@ -8,7 +8,9 @@ use tgdata::Id;
 use tgdata::sai::{Ego, Profile};
 
 use super::picture::{Known, Picture};
-use super::{ComputerPlayer, air, bombarding, choosing, economy, fighting, flares, operations};
+use super::{
+    ComputerPlayer, air, bombarding, choosing, economy, fighting, flares, keeping, operations,
+};
 use crate::{Command, Piece, SECOND, World};
 
 /// How near a unit already sent somewhere has to be headed to the place a
@@ -39,6 +41,18 @@ pub(super) enum Key {
     AirAttack(Piece),
     Bombard(Piece),
     GeneralPower,
+    Repair(usize),
+    Pack(usize),
+    Destroy(Piece),
+}
+
+impl Key {
+    /// Whether a goal carried out last think keeps its random amount and
+    /// gets the inertia: all but a destroy goal, weighed afresh each
+    /// think.
+    fn keeps_inertia(&self) -> bool {
+        !matches!(self, Key::Destroy(_))
+    }
 }
 
 /// What serves a goal: an organization, or an airfield's attack group.
@@ -98,6 +112,9 @@ pub(super) enum Work {
         at: [f32; 2],
         seen: bool,
     },
+    /// A builder that can repair `piece`, which stands at `at`, given the
+    /// repair order on it.
+    Repair { piece: Piece, at: [f32; 2] },
 }
 
 /// How much strength a fight wants, and how much its worth grows with it.
@@ -168,6 +185,7 @@ pub struct Planner {
     pub(super) fighting: fighting::Memory,
     pub(super) air: air::Memory,
     pub(super) operations: operations::Memory,
+    pub(super) keeping: keeping::Memory,
     warned: bool,
 }
 
@@ -194,6 +212,7 @@ impl Planner {
             fighting: Default::default(),
             air: Default::default(),
             operations: Default::default(),
+            keeping: Default::default(),
             warned: false,
         }
     }
@@ -335,6 +354,7 @@ impl Planner {
         goals.extend(air::goals(self, &picture));
         goals.extend(bombarding::goals(self, &picture));
         goals.extend(operations::goals(self, &picture));
+        goals.extend(keeping::goals(self, &picture));
         self.weigh(&mut goals);
         let mut orders = self.choose(&picture, goals);
         orders.truncate(self.profile.max_ge_commands);
@@ -367,7 +387,8 @@ impl Planner {
             }
             // A goal carried out last think keeps its random amount, with
             // the inertia on top.
-            let (random, kept) = match self.carried.get(&goal.key) {
+            let carried = (self.carried.get(&goal.key)).filter(|_| goal.key.keeps_inertia());
+            let (random, kept) = match carried {
                 Some(&kept) => (kept, inertia),
                 None => (self.fuzz(fuzziness), 0.0),
             };
@@ -445,6 +466,7 @@ impl ComputerPlayer for Planner {
             .map(|e| e.goal_engine.internal_flares.clone())
             .unwrap_or_default();
         self.flares.watch(world, player, &numbers);
+        self.keeping.watch(world, player);
         // Switched off, it forgets nothing, and carries on once it's back.
         let off = !world.computer_may_play(player);
         if off || self.profile.moods.is_empty() || world.regions.regions.is_empty() {

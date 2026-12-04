@@ -360,7 +360,7 @@ pub(crate) fn onto(
     }
     let mut moving = organizations.to_vec();
     if let Some(piece) = focus.piece() {
-        if repair {
+        if repair && !site(sim, piece) {
             (_, moving) = give_each(sim, orders, player, &moving, |r| tgsim::Command::Repair {
                 organization: r,
                 piece,
@@ -564,6 +564,12 @@ pub(crate) fn choose_formation(
     crate::formations::give_formation(&sim.0, &mut orders, player, &selected.0, |offered| {
         (f < offered.len()).then_some(f)
     });
+}
+
+/// Whether `piece` is a building site, which a person's repair targeting
+/// won't take, though the match would carry out a repair order on it.
+pub(crate) fn site(sim: &World, piece: tgsim::Piece) -> bool {
+    matches!(piece, tgsim::Piece::Building(b) if sim.buildings[b].constructing)
 }
 
 #[cfg(test)]

@@ -171,7 +171,8 @@ impl<'a> Board<'a> {
             Work::Force { .. }
             | Work::Explore { .. }
             | Work::AirAttack { .. }
-            | Work::Bombard { .. } => self.fit(g, r).serves,
+            | Work::Bombard { .. }
+            | Work::Repair { .. } => self.fit(g, r).serves,
         }
     }
 
@@ -217,7 +218,7 @@ impl<'a> Board<'a> {
             }
             // What one unit alone carries out is worth what the best on it
             // makes it.
-            Work::Explore { .. } | Work::AirAttack { .. } => {
+            Work::Explore { .. } | Work::AirAttack { .. } | Work::Repair { .. } => {
                 self.best_single(g, set, |_| goal.priority)
             }
             Work::Force { strength, .. } => {
@@ -338,7 +339,8 @@ impl<'a> Board<'a> {
             Work::Unit { .. }
             | Work::Explore { .. }
             | Work::AirAttack { .. }
-            | Work::Bombard { .. } => self.members[g].is_empty(),
+            | Work::Bombard { .. }
+            | Work::Repair { .. } => self.members[g].is_empty(),
             Work::Force { strength, .. } => {
                 let on: f32 = self.members[g].iter().map(|&r| self.strength(r)).sum();
                 on + self.linked_strength(g, &[]) + strength.given < strength.target
@@ -580,6 +582,16 @@ impl<'a> Board<'a> {
                         organization: r,
                         target,
                     });
+                }
+            }
+            Work::Repair { piece, .. } => {
+                for (_, r) in organizations(&self.members[g]) {
+                    if world.organizations[r].task.mending != Some(*piece) {
+                        given.push(Command::Repair {
+                            organization: r,
+                            piece: *piece,
+                        });
+                    }
                 }
             }
             Work::AirAttack { target, at, seen } => {
@@ -828,9 +840,40 @@ fn goal_fits(
                     .map(|&m| bombard_fit(planner, picture, goal, shelled, *at, reaches, m))
                     .collect()
             }
+            Work::Repair { piece, at } => (all.iter())
+                .map(|&m| repair_fit(planner, picture, goal, *piece, *at, m))
+                .collect(),
             _ => Vec::new(),
         })
         .collect()
+}
+
+/// How unit `m` fits repair `goal` on `piece`, at `at`: a builder that can
+/// repair it, by how long it takes to get there.
+fn repair_fit(
+    planner: &Planner,
+    picture: &Picture,
+    goal: &Goal,
+    piece: Piece,
+    at: [f32; 2],
+    m: Member,
+) -> Fit {
+    let Member::Organization(r) = m else {
+        return Fit::default();
+    };
+    let world = picture.world;
+    let o = &world.organizations[r];
+    if o.unpacks.is_some() || world.mend_target(r, piece).is_none() {
+        return Fit::default();
+    }
+    let (value, multiplier) = liking::preference(planner.ego(), world, goal.kind, r);
+    Fit {
+        serves: true,
+        seconds: crate::distance(world.centre(r), at) / o.speed.max(0.1),
+        value,
+        multiplier,
+        combat: 0.0,
+    }
 }
 
 /// How far a thing can be from each of its side's organizations that
