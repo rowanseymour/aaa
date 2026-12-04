@@ -324,7 +324,32 @@ fn candidate(
     if military && offer.works() {
         score -= r.mismatching_builder_penalty;
     }
-    score + planner.fuzz(r.candidate_fuzziness)
+    let learnt = learnt(planner, ego, picture, offer);
+    (score + planner.fuzz(r.candidate_fuzziness)) * learnt
+}
+
+/// What it's learnt of recruiting `offer`: its members' kinds, each
+/// counting by its share of the combat value, and its own kind.
+fn learnt(planner: &Planner, ego: &Ego, picture: &Picture, offer: &Offer) -> f32 {
+    let world = picture.world;
+    let factor = |kind: &Id| (planner.learning).recruit_factor(kind, world.ticks, &ego.learning);
+    let o = offer.organization;
+    if o.lone() {
+        return o.members.first().map_or(1.0, |m| factor(&m.template));
+    }
+    let values: Vec<(f32, f32)> = (o.members.iter())
+        .map(|m| {
+            let value = world.side_template_value(picture.player, &m.template);
+            (value, factor(&m.template))
+        })
+        .collect();
+    let total: f32 = values.iter().map(|(v, _)| v).sum();
+    let members = match total > 0.0 {
+        true => values.iter().map(|(v, f)| v * f).sum::<f32>() / total,
+        false if values.is_empty() => 1.0,
+        false => values.iter().map(|(_, f)| f).sum::<f32>() / values.len() as f32,
+    };
+    members * factor(&o.template)
 }
 
 /// A goal for each technology its research buildings could start now.

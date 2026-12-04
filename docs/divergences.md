@@ -128,6 +128,12 @@ See [campaigns.rs](../crates/tgclient/src/campaigns.rs).
   end of its list, which some of AA's scenery lists can do on rare draws, the original
   quits with a fatal error; here nothing is picked and generation carries on. See
   `pick` in [placement.rs](../crates/tgmap/src/generator/placement.rs).
+- **Learning's scale-over-duration settings.** A computer player weighs its notes by
+  its current mood's `recruit_scale_over_duration` and `cv_scale_over_duration`. The
+  original reads them once from the first mood that needs them and keeps those values
+  for every computer player until the program closes. Every shipped mood has the same
+  values, so stock data plays out the same either way. See
+  [learning.rs](../crates/tgsim/src/computer/learning.rs).
 
 ## Multiplayer
 

@@ -7,6 +7,7 @@ mod economy;
 mod fighting;
 mod flares;
 mod keeping;
+mod learning;
 mod liking;
 mod operations;
 mod pacing;

@@ -287,7 +287,7 @@ The reach:
 [[topic.rule]]
 id = "friendly-enemy-influence"
 tags = ["code"]
-text = '''Friendly influence is the sum over itself and its allies, enemy influence over the sides it's at war with. A unit's combat value is scaled by what it has learnt of that kind of unit ([Learning](#learning)); things with no combat value spread nothing.'''
+text = '''Friendly influence is the sum over itself and its allies, enemy influence over the sides it's at war with. An enemy thing's combat value is scaled by what it has learnt of that thing ([learning-enemy-strength](#learning-enemy-strength)); things with no combat value spread nothing.'''
 
 [[topic.rule]]
 id = "influence-ignores-fog"
@@ -497,7 +497,7 @@ tags = ["code"]
 text = '''
 Requests are taken in order of priority (the fighting-strength ones count as 0). For each, the computer player picks the best thing to recruit:
 - for a specific request only what it names; for a builder request a builder that can build what's wanted (an engineer, or a truck that unpacks into it); for fighting strength, anything with combat value;
-- a candidate is worth its combat value × `core_cv_multiplier` (for fighting strength) or `support_cv_multiplier` (otherwise), plus its combat value ÷ its cost × the matching `…_cv_ratio_multiplier`, plus its economic worth × `[Recruiting]` `economic_value_multiplier` (0.2), plus its `[ActorPriority]` ([Liking](#liking)); a regiment adds up its members;
+- a candidate is worth its combat value × `core_cv_multiplier` (for fighting strength) or `support_cv_multiplier` (otherwise), plus its combat value ÷ its cost × the matching `…_cv_ratio_multiplier`, plus its economic worth × `[Recruiting]` `economic_value_multiplier` (0.2), plus its `[ActorPriority]` ([Liking](#liking)); a regiment adds up its members; all of it × what it has learnt of the kind ([learning-recruit-applied](#learning-recruit-applied));
 - minus `insufficient_income_level`'s `insufficient_income_penalty` (350) if recruiting it would take its money income below that level, else minus `decreased_income_penalty` (20) if it would lower it at all (oil and ammo it would use count at what buying them costs when it's short of them);
 - builders and trucks lose `mismatching_builder_penalty` (500) as fighting strength, and gain `matching_builder_bonus` (500) for a builder request they answer;
 - then a random amount up to `candidate_fuzziness` (50). The best above 0 wins; with none above 0 the request gives nothing. So a thing whose `repeat_penalty` outweighs its value (AA's corps headquarters: 1000, less 10000 per one owned) is never recruited twice.
@@ -634,7 +634,7 @@ A thing that can't move: nothing unless it has strength, its combat value plus t
 - q is 0 when below `military_value_influence_ratio_min` (0.5); above `…_max` (2) it's held at 2 for a building that stands, and 0 for one only being considered for building; then f = q^`…_exponent` (2). So a new defence is worth nothing where the enemy is weak, or more than twice as strong;
 - + f × the worth of each of its side's things within r × `military_value_radius_mult` (0.6) of it, apart from itself and the rest of its own regiment or settlement;
 - + f × `military_value_marker_value` (200) for each marker in its region (the whole region, not only within reach) that nothing is built on, other than one at its own spot;
-- + `military_value_enemy_traffic_value` (20) for each time an enemy unit left its region within the last `defend_duration` (300 seconds, from `[Learning]`), without f;
+- + `military_value_enemy_traffic_value` (20) for each note of an enemy thing leaving its region ([learning-departures](#learning-departures)), without f;
 - + f × `military_value_bottleneck_value` (200) if the region is a bottleneck, one that must be crossed to go between two of its neighbours ([How the map is cut](#how-the-map-is-cut)).
 '''
 
@@ -676,7 +676,7 @@ under = "Building up"
 [[topic.rule]]
 id = "construct-goal"
 tags = ["code", "data"]
-text = '''Each region has a construct goal. With `construct_in_all_regions` off (AA), it builds only in regions holding one of its things that researches, recruits or is a city (`construct_to_defend_research`, `…_recruiters`, `…_cities`), and with `construct_in_supply_only` (AA) only in supply.'''
+text = '''Each region it holds anything in has a construct goal. With `construct_in_all_regions` off (AA), it builds only in regions holding one of its things that researches, recruits or is a city (`construct_to_defend_research`, `…_recruiters`, `…_cities`), whether or not that thing is in supply. `construct_in_supply_only` (AA) is a test on the spot, not on the region or the thing defended: only spots in its side's supply will do ([spot-test](#spot-test)), so a region whose recruiter stands out of supply still gets buildings on its supplied ground.'''
 
 [[topic.rule]]
 id = "building-choice"
@@ -839,29 +839,13 @@ under = "Building up"
 id = "aa-opening"
 tags = ["guess"]
 text = '''
-Derived from the rules and the armour style's low-income mood, not seen in the game:
-- It starts with its corps headquarters and money, and its income puts it in the low-income mood.
+What the rules above come to in an AA match for the armour style's low-income mood, worked out from them and the data, not seen in the game:
+- it starts with its corps headquarters and money, and its income puts it in the low-income mood;
+- nothing its corps headquarters recruits has combat value, so there's no fighting recruit at first: it recruits a mechanised and an infantry headquarters, then oil and ammo depots, one at a time, saving up when it must. Engineers are ruled out (−10000) in this mood, and armour headquarters aren't asked for until the main game;
+- each truck drives out and unpacks near its base, away from the enemy;
+- once a regiment headquarters stands, it recruits a regiment a think (tanks first, for the armour style), attaches companies to headquarters, and spends what's left on research. Its exploring units head out from the start;
+- with more income come the main game's airfield, engineer brigade, motor pool, artillery brigade, one engineer and bunkers.
 '''
-
-[[topic.rule]]
-id = "opening-recruits"
-tags = []
-text = '''Nothing its corps headquarters recruits has combat value, so there's no fighting recruit at first. It recruits a mechanised and an infantry headquarters, then oil and ammo depots, one at a time, saving up when it must. Engineers are ruled out (−10000) in this mood, and armour headquarters aren't asked for until the main game.'''
-
-[[topic.rule]]
-id = "opening-unpacking"
-tags = []
-text = '''Each truck drives out and unpacks near its base, away from the enemy.'''
-
-[[topic.rule]]
-id = "opening-regiments"
-tags = []
-text = '''Once a regiment headquarters stands, it recruits a regiment a think (tanks first, for the armour style), attaches companies to headquarters, and spends what's left on research. Its exploring units head out from the start.'''
-
-[[topic.rule]]
-id = "main-game-buildup"
-tags = []
-text = '''With more income come the main game's airfield, engineer brigade, motor pool, artillery brigade, one engineer and bunkers.'''
 
 [[topic]]
 title = "Fighting"
@@ -892,7 +876,7 @@ under = "Fighting"
 [[topic.rule]]
 id = "region-defend-priority"
 tags = ["code", "guess"]
-text = '''A region's defend goal looks at its own and its allies' things there. For the most valuable, priority = (its worth)^`economic_value_exponent` (0.5) × `economic_value_multiplier` (2) + enemy influence^…exponent × `enemy_influence_multiplier` (0.5) + enemy border influence × 0.2 + friendly border influence × 0; × `enemy_forces_bonus` (3) when an enemy unit it can see is within `enemy_forces_threat_distance` (80) of the region's centre; × `capture_risk_bonus` (2) when the enemy is at least `capture_risk_ratio` (1) times as strong there (or it has no strength there); × what it has learnt of losses there ([Learning](#learning)); × `defend_friendly_kingdom_actor_multiplier` (0.2) for an ally's thing. Then + defend flares.'''
+text = '''A region's defend goal looks at its own and its allies' things there. For the most valuable, priority = (its worth)^`economic_value_exponent` (0.5) × `economic_value_multiplier` (2) + enemy influence^…exponent × `enemy_influence_multiplier` (0.5) + enemy border influence × 0.2 + friendly border influence × 0; × `enemy_forces_bonus` (3) when an enemy unit it can see is within `enemy_forces_threat_distance` (80) of the region's centre; × `capture_risk_bonus` (2) when the enemy is at least `capture_risk_ratio` (1) times as strong there (or it has no strength there); × its learnt defend factor ([learning-defend](#learning-defend)); × `defend_friendly_kingdom_actor_multiplier` (0.2) for an ally's thing. Then + defend flares.'''
 
 [[topic.rule]]
 id = "thing-defend-goal"
@@ -1378,11 +1362,111 @@ Until such a tidy, a flare whose time is up still counts. Additive flares are ne
 
 [[topic]]
 title = "Learning"
+intro = '''The computer player learns from deaths: what its own and the enemy's units have won and lost lately. It uses what it has learnt three ways: to like recruiting a kind less (`recruit_*`), to rate a particular enemy thing as stronger (`cv_*`) and to want to defend a region more (`defend_*`). The settings are the `[Learning]` block of its current mood; every shipped mood in both games takes the template's values.'''
 
 [[topic.rule]]
-id = "learning-scales-liking"
-tags = ["code", "guess"]
-text = '''`[Learning]` is used: from recent wins and losses it scales how much it likes recruiting a kind of unit (`recruit_*`), how strong it rates an enemy kind (`cv_*`, the combat value in its strength picture) and how much it wants to defend a region (`defend_*`). `learning_factor` moves each floor and ceiling towards 1 (0 switches learning off).'''
+id = "learning-from-deaths"
+tags = ["code"]
+text = '''
+When a unit or building dies, the units attacking it at that moment (those that had it as their attack target, whether ordered to or not) are credited with it. With A the sum of their combat values and D the dead thing's, both at full health ([What it counts](#what-it-counts)), the death is worth v = 0.5 + 0.5 × D ÷ A. If nothing was attacking it, or what was has no combat value, nothing is learnt from it: something killed by a special operation's strike or a mine teaches nothing. Each attacker is credited as the thing the computer player counts on the map: the settlement for a unit in one, the regiment for a regiment's member, else the unit itself; each such thing once per death. Then, at the time of the death:
+- the dead thing's owner, if a computer player, notes a loss for the dead thing's own kind (a regiment member's unit kind, not its regiment's) and an enemy victory for each credited thing (that very regiment, unit or building, not its kind);
+- each credited thing's owner, if a computer player, notes a victory for that thing's kind (the regiment's kind, for a regiment).
+Only the two owners learn; their allies don't.
+'''
+
+[[topic.rule.example]]
+given = { attackers_cv = [30, 10], dead_cv = 20 }
+then = { worth = 0.75 }
+
+[[topic.rule]]
+id = "learning-regiment-death"
+tags = ["guess"]
+text = '''A regiment that dies as a whole (its last member gone) teaches nothing of its own: units attack its members, never the regiment, so nothing is crediting it. Its members' deaths have already been noted.'''
+
+[[topic.rule]]
+id = "learning-age-weight"
+tags = ["code"]
+text = '''
+A note counts in full, or, where the setting below is true, by 1 − its age ÷ the duration, falling straight to 0. Notes older than the duration are forgotten. Which duration and setting go with which notes:
+- victories and losses of a kind: `recruit_duration`, `recruit_scale_over_duration`;
+- enemy victories: `recruit_duration` too, with `cv_scale_over_duration`. `cv_duration` only drops a thing's victories older than it when it notes a new one for that thing, so as long as it's longer than `recruit_duration` (300 and 600 against 180 in AA and Kohan II) it changes nothing;
+- departures from a region ([learning-departures](#learning-departures)): `defend_duration`, with `cv_scale_over_duration`; `defend_scale_over_duration` is never used.
+`recruit_scale_over_duration` and `cv_scale_over_duration` are read once, from the first mood that needs them after the game program starts, and then hold for every computer player and every match until it's closed. With every mood on the template's values, that's false and true.
+'''
+
+[[topic.rule.example]]
+given = { worth = 0.8, age = 90, duration = 180, scale_over_duration = true }
+then = { counts = 0.4 }
+
+[[topic.rule]]
+id = "learning-factor-bounds"
+tags = ["code"]
+text = '''
+`learning_factor` k moves only the bounds, not the sums or exponents (nor `defend_multiplier`):
+- a ceiling c becomes 1 + (c − 1) × k;
+- a floor f stays f when k is 1, becomes 1 − (1 − f) × k when k is below 1, and f ÷ k when k is above 1.
+So k = 0 makes every bound 1, which switches learning off, and k = 2 takes `recruit_floor` 0.5 to 0.25 and `cv_ceiling` 3 to 5.
+'''
+
+[[topic.rule.example]]
+given = { learning_factor = 0.5, floor = 0.5, ceiling = 3 }
+then = { floor = 0.75, ceiling = 2 }
+
+[[topic.rule]]
+id = "learning-recruit"
+tags = ["code"]
+text = '''
+For a kind, with W the weighted sum of its victories and L of its losses ([learning-age-weight](#learning-age-weight)), its recruit factor is:
+- 1 with neither noted;
+- `recruit_ceiling` (as moved by `learning_factor`) with victories but no losses, or losses summing to 0;
+- `recruit_floor` (moved) with losses but no victories;
+- otherwise (W ÷ L)^`recruit_exponent` (0.25), held between the two.
+Whether a kind has victories or losses at all goes by notes still kept, so a nearly forgotten note, weighing almost 0, still counts as one.
+'''
+
+[[topic.rule.example]]
+given = { victories = 0.6, losses = 2.4, recruit_exponent = 0.25, recruit_floor = 0.5, recruit_ceiling = 1 }
+then = { factor = 0.7071 }
+
+[[topic.rule]]
+id = "learning-recruit-applied"
+tags = ["code"]
+text = '''The recruit factor multiplies a candidate's whole worth when it picks what to recruit ([recruit-choice](#recruit-choice)), its random amount included. A regiment's worth adds up its members' worths, each already multiplied by its own kind's factor, and the total is multiplied by the regiment kind's factor. Since losses go to unit kinds and victories to regiment kinds, a unit kind seldom has any victories: in the stock data, a kind that has lost a unit in the last 180 seconds counts half (`recruit_floor` 0.5) in its regiments' worth, and a regiment kind's victories change nothing (`recruit_ceiling` 1).'''
+
+[[topic.rule]]
+id = "learning-enemy-strength"
+tags = ["code"]
+text = '''An enemy thing that has killed its units is rated stronger: with S the weighted sum of its victories, its factor is (1 + S)^`cv_exponent` (0.7 in AA, 1 in Kohan II), held between 1 and `cv_ceiling` (3, moved by `learning_factor`). It goes by the thing itself (that regiment, lone unit or building), not its kind, and a thing with no victories counts at 1. It multiplies the thing's combat value in its strength picture only ([friendly-enemy-influence](#friendly-enemy-influence)), not where it counts forces against forces ([What it counts](#what-it-counts)).'''
+
+[[topic.rule.example]]
+given = { victories = [0.75, 1.5], cv_exponent = 0.7, cv_ceiling = 3 }
+then = { factor = 2.282 }
+note = "(1 + 2.25)^0.7, both victories counted in full"
+
+[[topic.rule]]
+id = "learning-departures"
+tags = ["code"]
+text = '''When a thing with combat value moves from one region into another, the region it left notes, for each side, its combat value and the time; when it comes back, that note is struck out. A side's notes in a region are forgotten all together, once the newest is older than `defend_duration` (300). Until then the older ones are kept, and weighed by age ([learning-age-weight](#learning-age-weight)) they count less than nothing: steady traffic through a region keeps lowering what it learns there. They are also what [static-military-worth](#static-military-worth) counts as enemy traffic.'''
+
+[[topic.rule]]
+id = "learning-defend"
+tags = ["code"]
+text = '''A region's defend factor starts from E = the full-health combat value of the enemy things in it now (every one, seen or not, counted as [What it counts](#what-it-counts) does) + the weighted departures of enemy sides from it ([learning-departures](#learning-departures)) − its friendly influence there ([Regions and strength](#regions-and-strength)), and E is 0 if that's below 0. Then m = (1 + `defend_multiplier` × E)^`defend_exponent`, held between 1 and `defend_ceiling` (2, moved by `learning_factor`). The region's factor is the highest m of itself and every region within `defend_depth` (2) steps of neighbours, each worked out the same way. It multiplies the region's defend goal ([region-defend-goal](#region-defend-priority)).'''
+
+[[topic.rule.example]]
+given = { enemy_cv = 250, departed = 0, friendly_influence = 100, defend_multiplier = 0.02, defend_exponent = 0.5, defend_ceiling = 2 }
+then = { factor = 2 }
+note = "(1 + 0.02 × 150)^0.5 = 2, at the ceiling"
+
+[[topic.rule]]
+id = "learning-kept"
+tags = ["code"]
+text = '''What a computer player has learnt is its own and stays through its mood changes; the mood in force when a factor is worked out gives the settings. Factors aren't kept but worked out whenever they're used: each time it values a candidate to recruit, each strength picture (every 10 seconds) and each time it weighs a region's defence.'''
+
+[[topic.rule]]
+id = "learning-not-saved"
+tags = ["guess"]
+text = '''What it has learnt isn't kept in a saved game: after loading, it starts again from nothing, as its times since exploring do.'''
 
 [[topic]]
 title = "What it knows and gets"
@@ -1437,7 +1521,7 @@ text = '''
 Kohan II's computer player plays by the same rules; the differences are in its data:
 - its moods are built around recruiting companies (with `[RecruitPreference]`, `[CompanyTemplate]`), settlements and what to build in them (`[SettlementTemplate]`), research, wall strength (`[WallStrength]`) and heroes (`[Heroes]`), none of which AA's data uses;
 - its template adds `attack_camps_only_until_time`, `…_num_settlements` and `…_priority_multiplier`: early on it attacks nothing but camps;
-- its learning holds on longer (`cv_duration` 600, `cv_exponent` 1);
+- it rates enemy things that have beaten it higher (`cv_exponent` 1); its longer `cv_duration` (600) changes nothing ([learning-age-weight](#learning-age-weight));
 - it has no air attacks (`UseAirAttacks` false) and stops once defeated (`DisableSAIWhenGameLost` true);
 - its profiles go by race, with an easy profile (`general_easy`, with its own easy mood) beside the hard ones, so in Kohan II a difficulty is a choice of profile.
 '''

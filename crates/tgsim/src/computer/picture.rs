@@ -75,7 +75,19 @@ pub(super) struct Picture<'w> {
 impl<'w> Picture<'w> {
     /// The match as `player` sees it, with `memory` the enemy things it saw
     /// before, which this brings up to date.
+    #[cfg(test)]
     pub fn new(world: &'w World, player: u32, memory: &mut Vec<Known>) -> Picture<'w> {
+        Picture::learnt(world, player, memory, &|_| 1.0)
+    }
+
+    /// The match as [`Picture::new`] has it, with each enemy thing's
+    /// strength multiplied by what `learnt` gives for it.
+    pub fn learnt(
+        world: &'w World,
+        player: u32,
+        memory: &mut Vec<Known>,
+        learnt: &dyn Fn(Piece) -> f32,
+    ) -> Picture<'w> {
         let organizations: Vec<usize> = (0..world.organizations.len())
             .filter(|&r| ours(world, player, r))
             .collect();
@@ -106,7 +118,7 @@ impl<'w> Picture<'w> {
         };
         let own = picture.balance.clone().into();
         picture.balances.get_mut().insert(player, own);
-        picture.weigh();
+        picture.weigh(learnt);
         picture.know(memory);
         picture
     }
@@ -120,8 +132,8 @@ impl<'w> Picture<'w> {
     }
 
     /// Spreads every unit's and building's strength over the regions
-    /// around it, seen or not.
-    fn weigh(&mut self) {
+    /// around it, seen or not, an enemy's by what it's `learnt` of it.
+    fn weigh(&mut self, learnt: &dyn Fn(Piece) -> f32) {
         let world = self.world;
         for r in 0..world.organizations.len() {
             if !counted(world, r) {
@@ -129,7 +141,10 @@ impl<'w> Picture<'w> {
             }
             let o = &world.organizations[r];
             let (friend, enemy) = (self.friend_of(o.owner), self.enemy_of(o.owner));
-            let value = combat_value(world, Piece::Organization(r));
+            let mut value = combat_value(world, Piece::Organization(r));
+            if enemy {
+                value *= learnt(Piece::Organization(r));
+            }
             let region = self.region_of(r);
             let (Some(region), true, true) = (region, friend || enemy, value > 0.0) else {
                 continue;
@@ -157,7 +172,10 @@ impl<'w> Picture<'w> {
                 continue;
             }
             let owner = building.owner;
-            let value = combat_value(world, Piece::Building(b));
+            let mut value = combat_value(world, Piece::Building(b));
+            if self.enemy_of(owner) {
+                value *= learnt(Piece::Building(b));
+            }
             let region = world.regions.at(building.position);
             let sided = self.friend_of(owner) || self.enemy_of(owner);
             let (Some(region), true, true) = (region, sided, value > 0.0) else {
