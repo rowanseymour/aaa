@@ -792,6 +792,7 @@ pub(crate) mod testing {
             morale: 1.0,
             experience: 0.0,
             efficiency: None,
+            locked_bombard: false,
             unpacks: None,
         };
         let sides = Sides {
@@ -843,6 +844,7 @@ pub(crate) mod testing {
             morale: 1.0,
             experience: 0.0,
             efficiency: None,
+            locked_bombard: false,
             unpacks: None,
         };
         w.add_buildings(&[tgmap::Building {

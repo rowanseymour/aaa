@@ -394,6 +394,9 @@ pub struct Organization {
     /// `captain`, which its member holds; none where its layout doesn't
     /// say.
     pub slots: Vec<Id>,
+    /// Whether its layout has a locked slot it names a unit type with a
+    /// bombarding weapon for, which has it shell what it's told to attack.
+    pub locked_bombard: bool,
     /// The building it unpacked into, by index into [`World::buildings`].
     pub unpacked_into: Option<usize>,
     /// The place in `units` of its leader, whose position is the
@@ -1958,7 +1961,7 @@ digest!(Organization {
     left_behind, queue,
 } skip {
     // Its template's.
-    formations, unpacks, primary, slots,
+    formations, unpacks, primary, slots, locked_bombard,
     // Follows from where it stands.
     terrain,
 });

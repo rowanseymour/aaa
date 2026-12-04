@@ -29,8 +29,8 @@ pub enum Shelled {
     /// An organization or building.
     Thing(Piece),
     /// One unit, by index into [`World::units`]: as one of a regiment's
-    /// units ordered alone shells it, or a unit standing alone ordered to
-    /// attack it.
+    /// units ordered alone shells it, or what shells instead of attacking
+    /// is ordered to attack it.
     Unit(usize),
     /// A spot on the ground.
     Place([f32; 2]),
@@ -79,6 +79,13 @@ impl World {
     /// gives it Bombard.
     pub fn bombards_at_all(&self, r: usize) -> bool {
         self.survivors(r).any(|u| self.can_bombard(u))
+    }
+
+    /// Whether the organization at `r` has Bombard of its own: it can
+    /// bombard, and its Attack doesn't already shell for a locked
+    /// bombarding slot.
+    pub fn offers_bombard(&self, r: usize) -> bool {
+        self.bombards_at_all(r) && (!self.organizations[r].locked_bombard || self.only_bombards(r))
     }
 
     /// Whether the organization at `r` is a lone unit whose weapons, at
@@ -185,7 +192,7 @@ impl World {
         target: Shelled,
     ) -> Result<(), Refused> {
         // One unit is shelled only by a regiment's unit ordered alone, or
-        // by a unit standing alone ordered to attack it.
+        // by what shells instead of attacking ordered to attack it.
         if let Shelled::Unit(_) = target {
             return Err(Refused::Unable);
         }
@@ -714,6 +721,45 @@ mod tests {
         needy.choice.requires = vec![Id::from("howitzers")];
         let mut w = shelling(vec![needy]);
         assert_eq!(w.apply(1, bombard(ENEMY)), Err(Refused::Unable));
+    }
+
+    #[test]
+    fn a_locked_bombarding_slot_turns_attacks_into_bombard_orders() {
+        let attack = Command::Pursue {
+            organization: 0,
+            enemy: Piece::Organization(1),
+            unit: None,
+        };
+        let onto = Command::MoveOnto {
+            organization: 0,
+            piece: Piece::Organization(1),
+        };
+        for order in [attack.clone(), onto] {
+            let mut w = shelling_with_rifleman(vec![mortar(30.0)]);
+            assert!(w.offers_bombard(0));
+            w.apply(1, order.clone()).unwrap();
+            assert!(w.organizations[0].task.bombard.is_none());
+            let mut w = shelling_with_rifleman(vec![mortar(30.0)]);
+            w.organizations[0].locked_bombard = true;
+            // Attack does what Bombard would.
+            assert!(!w.offers_bombard(0));
+            w.apply(1, order).unwrap();
+            assert_eq!(
+                w.organizations[0].task.bombard.map(|b| b.target),
+                Some(ENEMY)
+            );
+        }
+        // With none that can bombard now, an attack stays one.
+        let mut needy = mortar(30.0);
+        needy.choice.requires = vec![Id::from("howitzers")];
+        let mut w = shelling_with_rifleman(vec![needy]);
+        w.organizations[0].locked_bombard = true;
+        w.apply(1, attack).unwrap();
+        assert!(w.organizations[0].task.bombard.is_none());
+        assert_eq!(
+            w.organizations[0].order,
+            Order::Pursue(Piece::Organization(1))
+        );
     }
 
     #[test]

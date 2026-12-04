@@ -508,10 +508,11 @@ impl World {
         }
     }
 
-    /// Whether the organization at `r` is a unit standing alone that can
-    /// bombard, which shells what it's ordered to attack.
+    /// Whether the organization at `r` shells what it's ordered to attack:
+    /// a unit standing alone, or a regiment with a locked bombarding slot,
+    /// while some unit of it can bombard.
     fn shells_instead(&self, r: usize) -> bool {
-        self.lone(r) && self.bombards_at_all(r)
+        (self.lone(r) || self.organizations[r].locked_bombard) && self.bombards_at_all(r)
     }
 
     /// Whether some weapon of a member of the organization at `r` is for
