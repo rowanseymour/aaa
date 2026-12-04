@@ -6,13 +6,13 @@ use std::collections::btree_map::Entry;
 use std::time::{Duration, Instant};
 
 use log::debug;
-use serde::{Deserialize, Serialize};
 use tgdata::Install;
 use tgsim::{Action, ComputerPlayer, Outcome, Record, Schedule, World};
 
+use crate::door::{Door, Refusal, other_data, other_version, refuse};
 use crate::pausing::{Pauses, Person};
 use crate::protocol::{
-    Bundle, Gone, Hearers, Join, KickVote, PROTOCOL, Said, Seated, Standing, Status, ToClient,
+    Bundle, Gone, Hearers, KickVote, LONGEST_HEARD, Said, Seated, Standing, Status, ToClient,
     ToHost, Welcome, decode, encode,
 };
 use crate::{Clock, Link, Naming, Setup, majority, ping};
@@ -29,19 +29,6 @@ type MakeTaker = dyn Fn(&Setup, u32) -> (Box<dyn ComputerPlayer>, Option<String>
 /// without end holds nobody else up and puts only so much in a turn; the
 /// rest wait for the next.
 const HEARD_A_TURN: usize = 64;
-
-/// The most clients waiting to say what they want that it keeps links
-/// to.
-pub(crate) const GREETED: usize = 32;
-
-/// How long one greeted has to ask to come in, which a machine does as
-/// soon as it's connected, before it's let go to make room.
-pub(crate) const JOINING: Duration = Duration::from_secs(10);
-
-/// The longest message taken from a client, in bytes, which is well over
-/// what anything it has to say comes to. A longer one is taken as
-/// nonsense, so that what every copy of the match keeps of it is small.
-pub(crate) const LONGEST_HEARD: usize = 1024;
 
 /// The most bytes of actions a client may have waiting while the match is
 /// held, well over what a person gives in a hold; what it asks beyond
@@ -83,8 +70,8 @@ pub struct Host<L> {
     world: World,
     schedule: Schedule,
     clients: Vec<Seat<L>>,
-    /// Links to those that have yet to ask to be let in.
-    greeted: Vec<(L, Instant)>,
+    /// Those that have yet to ask to be let in.
+    door: Door<L>,
     /// What the next client let in is known as.
     next: u32,
     /// How many clients it's to have before the match begins, and the
@@ -202,90 +189,6 @@ struct Heard {
     diverged: Vec<(u32, u64)>,
 }
 
-/// Why a client wasn't let in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Refusal {
-    /// The match has begun, and what it's been given so far isn't passed
-    /// on.
-    Begun,
-    /// The match hasn't this player.
-    NoPlayer(u32),
-    /// Another client gives this player's orders.
-    Taken(u32),
-    /// Its link was lost, or it asked with what isn't a message.
-    Lost,
-    /// It speaks another version of the protocol than the host's, which
-    /// is this one.
-    Protocol(u32),
-    /// The host has as many clients, or as many waiting to ask, as it
-    /// will have.
-    Full,
-    /// It asked without the game's password.
-    Password,
-    /// It was put out of the game being set up.
-    Kicked,
-    /// Its install is another release or game than the host's.
-    Version,
-    /// Its install reads from other data sources than the host's.
-    Sources,
-    /// Its install has other mods than the host's.
-    Mods,
-    /// Its install defines what's played otherwise than the host's.
-    Data,
-}
-
-/// Why a machine with the install `theirs` can't join one with `own`, on
-/// the checks made before the password's.
-pub(crate) fn other_version(own: &Install, theirs: &Install) -> Option<Refusal> {
-    (own.version != theirs.version || own.game != theirs.game).then_some(Refusal::Version)
-}
-
-/// Why a machine with the install `theirs` can't join one with `own`, on
-/// the checks made after the password's.
-pub(crate) fn other_data(own: &Install, theirs: &Install) -> Option<Refusal> {
-    if own.sources != theirs.sources {
-        Some(Refusal::Sources)
-    } else if own.mods != theirs.mods {
-        Some(Refusal::Mods)
-    } else {
-        (own.data != theirs.data).then_some(Refusal::Data)
-    }
-}
-
-/// Tells whoever is at the other end of `link` they're not let in, and
-/// why.
-pub fn refuse(link: &mut impl Link, refusal: Refusal) {
-    let _ = link.send(encode(&ToClient::Refused(refusal)));
-}
-
-/// Keeps `link` among those `greeted` that have yet to ask to come in,
-/// with when it came, `now`, unless there are as many as are kept, when
-/// it's refused.
-pub(crate) fn greet<L: Link>(greeted: &mut Vec<(L, Instant)>, mut link: L, now: Instant) {
-    match greeted.len() < GREETED {
-        true => greeted.push((link, now)),
-        false => refuse(&mut link, Refusal::Full),
-    }
-}
-
-/// What `message`, the first from someone greeted, asks to come in as, if
-/// it's a join this host can take.
-pub(crate) fn joining(message: &[u8]) -> Result<Join, Refusal> {
-    if message.len() > LONGEST_HEARD {
-        return Err(Refusal::Lost);
-    }
-    match decode::<Join>(message) {
-        Some(join) if join.protocol == PROTOCOL => Ok(join),
-        Some(_) => Err(Refusal::Protocol(PROTOCOL)),
-        // Another protocol's join may be laid out otherwise, but starts
-        // with which it is.
-        None => match postcard::take_from_bytes::<u32>(message) {
-            Ok((protocol, _)) if protocol != PROTOCOL => Err(Refusal::Protocol(PROTOCOL)),
-            _ => Err(Refusal::Lost),
-        },
-    }
-}
-
 /// Something a turn brought that those running the host may want to know.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
@@ -384,7 +287,7 @@ impl<L: Link> Host<L> {
             world,
             schedule: Schedule::default(),
             clients: Vec::new(),
-            greeted: Vec::new(),
+            door: Door::default(),
             next: 1,
             wanted: None,
             gathering: false,
@@ -657,43 +560,31 @@ impl<L: Link> Host<L> {
     /// Takes a link to a client that has yet to say what it wants, which
     /// [`Host::seat`] lets in once it has.
     pub fn greet(&mut self, link: L) {
-        greet(&mut self.greeted, link, self.clock.now());
+        self.door.greet(link, self.clock.now());
     }
 
     /// Lets in the clients greeted that have since asked to join, each as
     /// [`Host::admit`] would, returning what became of each that asked.
     pub fn seat(&mut self) -> Vec<Result<u32, Refusal>> {
-        let mut seated = Vec::new();
-        let now = self.clock.now();
-        for (mut link, at) in std::mem::take(&mut self.greeted) {
-            let asked = match link.receive() {
-                Ok(None) if !self.begun && now < at + JOINING => {
-                    self.greeted.push((link, at));
-                    continue;
-                }
-                Ok(None) if !self.begun => Err(Refusal::Lost),
-                // Too late to ask, as it's told on not being let in.
-                Ok(None) => Ok((Vec::new(), String::new())),
-                Ok(Some(message)) => joining(&message).and_then(|j| {
-                    let own = &self.install;
-                    let other = || other_version(own, &j.install).or(other_data(own, &j.install));
-                    // Too late is said before what's wrong with its install.
-                    match other().filter(|_| !self.begun) {
-                        Some(refusal) => Err(refusal),
-                        None => Ok((j.players, j.name)),
+        let asked = self.door.asked(self.clock.now(), self.begun);
+        (asked.into_iter())
+            .map(|asked| {
+                let (mut link, join) = asked?;
+                let own = &self.install;
+                // Too late is said before what's wrong with its install.
+                let refused = match self.begun {
+                    true => Some(Refusal::Begun),
+                    false => other_version(own, &join.install).or(other_data(own, &join.install)),
+                };
+                match refused {
+                    Some(refusal) => {
+                        refuse(&mut link, refusal);
+                        Err(refusal)
                     }
-                }),
-                Err(_) => Err(Refusal::Lost),
-            };
-            seated.push(match asked {
-                Ok((players, name)) => self.admit(link, players, &name),
-                Err(refusal) => {
-                    refuse(&mut link, refusal);
-                    Err(refusal)
+                    None => self.admit(link, join.players, &join.name),
                 }
-            });
-        }
-        seated
+            })
+            .collect()
     }
 
     /// Hears from the clients let in before the match has begun, without
@@ -1358,6 +1249,8 @@ mod tests {
     use tgsim::{Command, Given, Pausing, Record, Refused, Sides, Votes};
 
     use super::*;
+    use crate::door::GREETED;
+    use crate::protocol::{Join, PROTOCOL};
     use crate::testing::player;
     use crate::{Client, Link, Local, NotJoined, pair, welcome};
 

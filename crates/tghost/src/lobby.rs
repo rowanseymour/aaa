@@ -4,19 +4,20 @@
 //! has come to, and at launch hands each person's link on to the host of
 //! the match.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tgdata::{Id, Install, RuleValues};
 
 use crate::client::{ask_in, first_answer};
-use crate::host::{
-    JOINING, LONGEST_HEARD, greet, joining, other_data, other_version, worth_saying,
-};
+use crate::door::{Door, other_data, other_version};
+use crate::host::worth_saying;
 use crate::presets::Preset;
-use crate::protocol::{Gone, Hearers, Said, ToClient, ToHost, Welcome, decode, encode};
-use crate::slots::Slots;
+use crate::protocol::{
+    Gone, Hearers, LONGEST_HEARD, Said, ToClient, ToHost, Welcome, decode, encode,
+};
+use crate::slots::{Slots, chosen};
 use crate::{Clock, Host, Link, Lost, Naming, NotJoined, Refusal, Setup, ping, refuse};
 
 /// The seconds a launch counts down, unless the game's data says
@@ -50,9 +51,6 @@ pub struct Staging {
     pub rules: RuleValues,
     /// What's chosen for each side.
     pub slots: Slots,
-    /// The machine each computer player belongs to, by player id, as the
-    /// host knows it; whoever runs the host's where none is.
-    pub owners: BTreeMap<u32, u32>,
     /// Everyone in the game, in the order they came in.
     pub guests: Vec<Guest>,
     /// Offers to trade sides that stand, from one person to another, by
@@ -109,7 +107,7 @@ impl Staging {
     /// known as.
     pub fn owner(&self, player: u32) -> Option<u32> {
         let host = || self.guests.iter().find(|g| g.host).map(|g| g.client);
-        self.owners.get(&player).copied().or_else(host)
+        self.slots.owners.get(&player).copied().or_else(host)
     }
 
     /// Whether a computer player belonging to `client`'s machine plays side
@@ -230,7 +228,6 @@ impl Staging {
         for &side in self.sides.iter().filter(|s| !sides.contains(s)) {
             self.slots.empty(side);
             self.slots.open.remove(&side);
-            self.owners.remove(&side);
         }
         self.sides = sides;
         for guest in &mut self.guests {
@@ -240,10 +237,6 @@ impl Staging {
 
     /// Makes `choice`, which it allows, for the person at `client`.
     fn make(&mut self, client: u32, choice: Choice) {
-        let chosen = |map: &mut BTreeMap<u32, Id>, player: u32, id: Option<Id>| match id {
-            Some(id) => _ = map.insert(player, id),
-            None => _ = map.remove(&player),
-        };
         let slots = &mut self.slots;
         match choice {
             Choice::Map {
@@ -260,7 +253,6 @@ impl Staging {
                 // the new one's, and each machine has yet to say whether it
                 // has the new one.
                 *slots = Slots::left_open(&sides);
-                self.owners.clear();
                 for guest in &mut self.guests {
                     guest.holds = guest.host;
                 }
@@ -299,35 +291,16 @@ impl Staging {
             Choice::Handicap(player, id) => chosen(&mut slots.handicaps, player, id),
             Choice::Computer(player, id) => {
                 slots.computer(player, id);
-                self.owners.insert(player, client);
+                slots.owners.insert(player, client);
             }
-            Choice::Open(player) => {
-                slots.empty(player);
-                self.owners.remove(&player);
-            }
-            Choice::Shift(from, to) => {
-                slots.exchange(from, to);
-                let (on_from, on_to) = (self.owners.remove(&from), self.owners.remove(&to));
-                for (player, owner) in [(from, on_to), (to, on_from)] {
-                    if let Some(owner) = owner {
-                        self.owners.insert(player, owner);
-                    }
-                }
-            }
+            Choice::Open(player) => slots.empty(player),
+            Choice::Shift(from, to) => slots.exchange(from, to),
             Choice::Side(side) => {
                 let Some(guest) = self.guest_mut(client) else {
                     return;
                 };
                 let left = std::mem::replace(&mut guest.side, side);
-                // A computer player they trade places with goes on
-                // belonging to its machine.
-                let owner = side.and_then(|s| self.owners.remove(&s));
                 self.slots.seat(left, side);
-                if let (Some(left), Some(owner)) = (left, owner)
-                    && !self.slots.is_open(left)
-                {
-                    self.owners.insert(left, owner);
-                }
             }
             Choice::Ready(ready) => {
                 if let Some(guest) = self.guest_mut(client) {
@@ -462,7 +435,7 @@ pub struct Lobby<L> {
     /// The link to each guest, by what it knows them as.
     links: Vec<(u32, L)>,
     /// Links to those that have yet to ask to come in.
-    greeted: Vec<(L, Instant)>,
+    door: Door<L>,
     next: u32,
     password: String,
     /// What a joiner's install must match.
@@ -489,7 +462,7 @@ impl<L: Link> Lobby<L> {
                 ..staging
             },
             links: Vec::new(),
-            greeted: Vec::new(),
+            door: Door::default(),
             next: 1,
             password,
             install: Install::default(),
@@ -552,22 +525,20 @@ impl<L: Link> Lobby<L> {
         let taken = |name: &str| self.staging.guests.iter().any(|g| g.name == name);
         let name = crate::name(name).map(|n| crate::unique(&n, &self.naming.numbered, taken));
         let host = self.links.is_empty();
-        let refused = match &name {
-            None => Some(Refusal::Lost),
-            Some(_) if self.staging.countdown.is_some() => Some(Refusal::Begun),
-            Some(_) if other_version(own, install).is_some() => other_version(own, install),
-            Some(_) if !host && password != self.password => Some(Refusal::Password),
-            Some(_) if other_data(own, install).is_some() => other_data(own, install),
-            Some(_) if !host && !self.staging.room() => Some(Refusal::Full),
-            Some(name) => {
-                let name = name.clone();
+        // One with no name a person can go by is taken as lost.
+        let refused = (name.is_none().then_some(Refusal::Lost))
+            .or_else(|| self.staging.countdown.map(|_| Refusal::Begun))
+            .or_else(|| other_version(own, install))
+            .or_else(|| (!host && password != self.password).then_some(Refusal::Password))
+            .or_else(|| other_data(own, install))
+            .or_else(|| (!host && !self.staging.room()).then_some(Refusal::Full))
+            .or_else(|| {
                 let entered = link.send(encode(&ToClient::Entered {
                     client: self.next,
-                    name,
+                    name: name.clone().unwrap_or_default(),
                 }));
                 entered.err().map(|_| Refusal::Lost)
-            }
-        };
+            });
         if let Some(refusal) = refused {
             refuse(&mut link, refusal);
             return Err(refusal);
@@ -599,33 +570,19 @@ impl<L: Link> Lobby<L> {
     /// Takes a link to someone who has yet to say what they want, which
     /// [`Lobby::seat`] lets in once they have.
     pub fn greet(&mut self, link: L) {
-        greet(&mut self.greeted, link, self.clock.now());
+        self.door.greet(link, self.clock.now());
     }
 
     /// Lets in those greeted that have since asked to come in, each as
     /// [`Lobby::admit`] would, returning what became of each that asked.
     pub fn seat(&mut self) -> Vec<Result<u32, Refusal>> {
-        let mut seated = Vec::new();
-        let now = self.clock.now();
-        for (mut link, at) in std::mem::take(&mut self.greeted) {
-            let asked = match link.receive() {
-                Ok(None) if now < at + JOINING => {
-                    self.greeted.push((link, at));
-                    continue;
-                }
-                Ok(None) => Err(Refusal::Lost),
-                Ok(Some(message)) => joining(&message),
-                Err(_) => Err(Refusal::Lost),
-            };
-            seated.push(match asked {
-                Ok(join) => self.take_in(link, &join.name, &join.password, &join.install),
-                Err(refusal) => {
-                    refuse(&mut link, refusal);
-                    Err(refusal)
-                }
-            });
-        }
-        seated
+        let asked = self.door.asked(self.clock.now(), false);
+        (asked.into_iter())
+            .map(|asked| {
+                let (link, join) = asked?;
+                self.take_in(link, &join.name, &join.password, &join.install)
+            })
+            .collect()
     }
 
     /// Hears from everyone in the game, making what they choose that
@@ -821,13 +778,13 @@ impl<L: Link> Lobby<L> {
             self.staging.slots.empty(side);
         }
         // Their machine's computer players go with them.
-        let theirs: Vec<u32> = (self.staging.owners.iter())
+        let slots = &mut self.staging.slots;
+        let theirs: Vec<u32> = (slots.owners.iter())
             .filter(|&(_, &c)| c == client)
             .map(|(&p, _)| p)
             .collect();
         for player in theirs {
-            self.staging.owners.remove(&player);
-            self.staging.slots.empty(player);
+            slots.empty(player);
         }
         let left = ToClient::Left(Gone {
             client,
@@ -881,6 +838,7 @@ impl<L: Link> Lobby<L> {
             let computers = match guest.host {
                 true => Vec::new(),
                 false => staging
+                    .slots
                     .owners
                     .iter()
                     .filter(theirs)
@@ -1303,7 +1261,7 @@ mod tests {
         bob.leave();
         lobby.turn();
         let staging = lobby.staging();
-        assert!(staging.slots.nations.is_empty() && staging.owners.is_empty());
+        assert!(staging.slots.nations.is_empty() && staging.slots.owners.is_empty());
         assert!(staging.slots.is_open(1) && staging.slots.is_open(2));
     }
 
@@ -1395,14 +1353,14 @@ mod tests {
         );
         let nations = [(1, Id::from("usa")), (2, Id::from("japan"))];
         assert_eq!(staging.slots.nations, nations.into());
-        assert_eq!(staging.owners, [(2, 2)].into());
+        assert_eq!(staging.slots.owners, [(2, 2)].into());
         // Left for nobody, a side has nothing chosen.
         bob.choose(Choice::Open(2)).unwrap();
         turn(&mut lobby, &mut [&mut host, &mut bob]);
         let staging = bob.staging();
         assert_eq!(staging.slots.nations, [(1, Id::from("usa"))].into());
         assert!(staging.slots.is_open(2) && staging.slots.computers.is_empty());
-        assert!(staging.owners.is_empty());
+        assert!(staging.slots.owners.is_empty());
         // A new map's sides are chosen afresh.
         let map = Choice::Map {
             map: "hills".into(),
@@ -1609,7 +1567,7 @@ mod tests {
         host.choose(narrower).unwrap();
         turn(&mut lobby, &mut [&mut host, &mut bob]);
         let staging = bob.staging();
-        assert!(staging.owners.is_empty() && !staging.slots.is_open(1));
+        assert!(staging.slots.owners.is_empty() && !staging.slots.is_open(1));
         assert_eq!(staging.guest(2).unwrap().side, Some(2));
     }
 
@@ -1719,7 +1677,7 @@ mod tests {
         turn(&mut lobby, &mut [&mut host, &mut bob]);
         let computers = [(1, Id::from("konev_sai")), (2, Id::from("rommel_sai"))];
         assert_eq!(bob.staging().slots.computers, computers.into());
-        assert_eq!(bob.staging().owners, [(1, 1), (2, 1), (3, 2)].into());
+        assert_eq!(bob.staging().slots.owners, [(1, 1), (2, 1), (3, 2)].into());
     }
 
     #[test]
@@ -1854,7 +1812,7 @@ mod tests {
         let (ours, _theirs) = pair();
         lobby.greet(ours);
         assert_eq!(lobby.seat(), []);
-        clock.pass(JOINING);
+        clock.pass(crate::door::JOINING);
         assert_eq!(lobby.seat(), [Err(Refusal::Lost)]);
         assert_eq!(lobby.seat(), []);
     }

@@ -14,7 +14,12 @@ use crate::{Refusal, Setup};
 
 /// The version of all this that this build speaks: a host lets in only
 /// clients that speak its own.
-pub const PROTOCOL: u32 = 38;
+pub const PROTOCOL: u32 = 39;
+
+/// The longest message taken from a client, in bytes, which is well over
+/// what anything it has to say comes to. A longer one is taken as
+/// nonsense, so that what every copy of the match keeps of it is small.
+pub(crate) const LONGEST_HEARD: usize = 1024;
 
 /// What a client first says to a host: that it wants in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

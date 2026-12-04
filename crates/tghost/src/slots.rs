@@ -19,6 +19,9 @@ pub struct Slots {
     pub computers: BTreeMap<u32, Id>,
     /// The sides nobody holds.
     pub open: BTreeSet<u32>,
+    /// The machine each computer player belongs to, by player id, as the
+    /// host knows it; whoever runs the host's where none is.
+    pub owners: BTreeMap<u32, u32>,
 }
 
 impl Slots {
@@ -48,32 +51,25 @@ impl Slots {
         self.factions.remove(&player);
         self.handicaps.remove(&player);
         self.computers.remove(&player);
+        self.owners.remove(&player);
         self.open.insert(player);
     }
 
     /// Has the people on sides `a` and `b` trade places, each taking their
     /// nation and faction along; anything else stays with the side.
     pub fn trade(&mut self, a: u32, b: u32) {
-        for map in [&mut self.nations, &mut self.factions] {
-            let (on_a, on_b) = (map.remove(&a), map.remove(&b));
-            put(map, a, on_b);
-            put(map, b, on_a);
-        }
+        swap(&mut self.nations, a, b);
+        swap(&mut self.factions, a, b);
     }
 
     /// Has whatever plays sides `a` and `b` trade places, taking all that's
     /// chosen for it along, or leaving its old side open if the other was.
     pub fn exchange(&mut self, a: u32, b: u32) {
-        for map in [
-            &mut self.nations,
-            &mut self.factions,
-            &mut self.handicaps,
-            &mut self.computers,
-        ] {
-            let (on_a, on_b) = (map.remove(&a), map.remove(&b));
-            put(map, a, on_b);
-            put(map, b, on_a);
-        }
+        swap(&mut self.nations, a, b);
+        swap(&mut self.factions, a, b);
+        swap(&mut self.handicaps, a, b);
+        swap(&mut self.computers, a, b);
+        swap(&mut self.owners, a, b);
         let (open_a, open_b) = (self.open.remove(&a), self.open.remove(&b));
         if open_b {
             self.open.insert(a);
@@ -85,16 +81,17 @@ impl Slots {
 
     /// Moves a person from side `from` to side `to`, none being to watch.
     /// Their nation and faction go with them. A computer player on `to`
-    /// trades places with them, taking its profile, handicap, nation and
-    /// faction to `from`, or goes where they come from no side; a side
-    /// they leave with nobody coming to it is left open.
+    /// trades places with them, taking its profile, handicap, nation,
+    /// faction and machine to `from`, or goes where they come from no side;
+    /// a side they leave with nobody coming to it is left open.
     pub fn seat(&mut self, from: Option<u32>, to: Option<u32>) {
         if from == to {
             return;
         }
         let computer = to.filter(|&t| !self.is_open(t));
-        let took =
-            |map: &mut BTreeMap<u32, Id>, side: Option<u32>| side.and_then(|s| map.remove(&s));
+        fn took<V>(map: &mut BTreeMap<u32, V>, side: Option<u32>) -> Option<V> {
+            side.and_then(|s| map.remove(&s))
+        }
         let mine = (
             took(&mut self.nations, from),
             took(&mut self.factions, from),
@@ -102,6 +99,7 @@ impl Slots {
         let theirs = (took(&mut self.nations, to), took(&mut self.factions, to));
         let sai = took(&mut self.computers, computer);
         let handicap = took(&mut self.handicaps, to);
+        let owner = took(&mut self.owners, to);
         if let Some(to) = to {
             self.open.remove(&to);
             put(&mut self.nations, to, mine.0);
@@ -118,22 +116,30 @@ impl Slots {
         put(&mut self.factions, from, theirs.1);
         put(&mut self.computers, from, sai);
         put(&mut self.handicaps, from, handicap);
+        put(&mut self.owners, from, owner);
     }
 }
 
 /// Sets `map`'s entry for `player` to `id`, or clears it with none.
-fn chosen(map: &mut BTreeMap<u32, Id>, player: u32, id: Option<Id>) {
+pub(crate) fn chosen(map: &mut BTreeMap<u32, Id>, player: u32, id: Option<Id>) {
     match id {
         Some(id) => _ = map.insert(player, id),
         None => _ = map.remove(&player),
     }
 }
 
-/// Sets `map`'s entry for `player` to `id` where there's one.
-fn put(map: &mut BTreeMap<u32, Id>, player: u32, id: Option<Id>) {
-    if let Some(id) = id {
-        map.insert(player, id);
+/// Sets `map`'s entry for `player` to `value` where there's one.
+fn put<V>(map: &mut BTreeMap<u32, V>, player: u32, value: Option<V>) {
+    if let Some(value) = value {
+        map.insert(player, value);
     }
+}
+
+/// Has `map`'s entries for `a` and `b` trade places.
+fn swap<V>(map: &mut BTreeMap<u32, V>, a: u32, b: u32) {
+    let (on_a, on_b) = (map.remove(&a), map.remove(&b));
+    put(map, a, on_b);
+    put(map, b, on_a);
 }
 
 #[cfg(test)]
@@ -153,6 +159,7 @@ mod tests {
             handicaps: [(2, id("easy"))].into(),
             computers: [(2, id("konev_sai"))].into(),
             open: BTreeSet::from([3]),
+            owners: [(2, 7)].into(),
         }
     }
 
@@ -164,6 +171,7 @@ mod tests {
         assert_eq!(slots.factions, [(1, id("konev")), (2, id("patton"))].into());
         assert_eq!(slots.handicaps, [(1, id("easy"))].into());
         assert_eq!(slots.computers, [(1, id("konev_sai"))].into());
+        assert_eq!(slots.owners, [(1, 7)].into());
         assert_eq!(slots.open, BTreeSet::from([3]));
     }
 
@@ -184,6 +192,7 @@ mod tests {
         let mut slots = slots();
         slots.seat(None, Some(2));
         assert!(slots.computers.is_empty() && slots.handicaps.is_empty());
+        assert!(slots.owners.is_empty());
         assert_eq!(slots.nations, [(1, id("usa"))].into());
     }
 
@@ -205,6 +214,7 @@ mod tests {
         assert_eq!(slots.factions, [(1, id("patton")), (3, id("konev"))].into());
         assert_eq!(slots.handicaps, [(3, id("easy"))].into());
         assert_eq!(slots.computers, [(3, id("konev_sai"))].into());
+        assert_eq!(slots.owners, [(3, 7)].into());
         assert_eq!(slots.open, BTreeSet::from([2]));
         slots.computer(2, Some(id("rommel_sai")));
         slots.exchange(2, 3);
