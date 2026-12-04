@@ -765,7 +765,7 @@ pub fn run(program: Program) -> ExitCode {
                 clear_scenery,
                 sunlight::follow,
                 selection_sounds,
-                show_focus,
+                (marks::flash, show_focus).chain(),
                 (supply::show_border, supply::tint_buildings),
                 idle::refresh,
                 (

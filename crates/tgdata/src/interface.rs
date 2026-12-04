@@ -222,6 +222,14 @@ pub struct MinimapPeriods {
     pub objects: f32,
 }
 
+/// How a thing flashes as a target: on for `toggle` seconds, off as
+/// long, for `toggles` half-periods.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TargetFlash {
+    pub toggle: f32,
+    pub toggles: u32,
+}
+
 /// How the supply border is drawn.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SupplyBorder {
@@ -316,6 +324,14 @@ impl GameData {
             fog: period(|v| v.minimap_period_update_fog),
             supply: period(|v| v.minimap_period_update_supply),
             objects: period(|v| v.minimap_period_update_objects),
+        }
+    }
+
+    /// How things flash as targets.
+    pub fn target_flash(&self) -> TargetFlash {
+        TargetFlash {
+            toggle: (self.avar(|v| v.ui_v_obj_flash_toggle_seconds)).unwrap_or(0.25),
+            toggles: (self.avar(|v| v.ui_v_obj_flash_toggles_when_targeted)).unwrap_or(8),
         }
     }
 

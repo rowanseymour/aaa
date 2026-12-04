@@ -178,9 +178,12 @@ pub enum Scripted {
     /// A visual effect played once on the ground at a place, turned
     /// `degrees` about the vertical.
     Vfx { vfx: Id, at: [f32; 2], degrees: f32 },
-    /// Things flashing as an order's target does: a regiment's units with
-    /// it.
-    Flash(Vec<crate::Target>),
+    /// Things flashing as an order's target does: an organization, whose
+    /// banner flashes with its units, or a unit or building.
+    Flash {
+        organization: Option<usize>,
+        things: Vec<crate::Target>,
+    },
     /// The interface button that carries this script command flashing.
     FlashButton(String),
     /// A thing's model playing one of its animations.
@@ -1150,13 +1153,19 @@ impl World {
                 self.show(Scripted::Vfx { vfx, at, degrees })
             }
             Effect::FlashActor => {
-                let flashed = match self.thing(p.first())? {
-                    Thing::Organization(r) => self.survivors(r).map(crate::Target::Unit).collect(),
-                    Thing::Unit(u) => vec![crate::Target::Unit(u)],
-                    Thing::Building(b) => vec![crate::Target::Building(b)],
-                    Thing::Prop(_) => Vec::new(),
+                let (organization, things) = match self.thing(p.first())? {
+                    Thing::Organization(r) => (
+                        Some(r),
+                        self.survivors(r).map(crate::Target::Unit).collect(),
+                    ),
+                    Thing::Unit(u) => (None, vec![crate::Target::Unit(u)]),
+                    Thing::Building(b) => (None, vec![crate::Target::Building(b)]),
+                    Thing::Prop(_) => (None, Vec::new()),
                 };
-                self.show(Scripted::Flash(flashed))
+                self.show(Scripted::Flash {
+                    organization,
+                    things,
+                })
             }
             Effect::FlashUiButton => {
                 let command = name(p.first()).filter(|c| !c.is_empty())?;
@@ -3150,7 +3159,11 @@ mod tests {
             .units
             .iter()
             .map(|&u| crate::Target::Unit(u));
-        assert_eq!(shown(&w), Some(Scripted::Flash(units.collect())));
+        let flash = Scripted::Flash {
+            organization: Some(0),
+            things: units.collect(),
+        };
+        assert_eq!(shown(&w), Some(flash));
         assert!(
             w.run_effect(&element("flash_actor", vec![named("nobody")]))
                 .is_none()
