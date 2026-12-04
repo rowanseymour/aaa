@@ -470,15 +470,15 @@ id = "recruit-requests"
 tags = ["code"]
 text = '''
 Each planning think it throws away last think's recruit goals and makes new ones from requests of three kinds:
-- one for each `[SpecificRecruitRequest]` in the mood, for each thing it could recruit that matches (`number_to_request` of each): the thing named by `recruit_ids`, or anything with the property `property_ids`, or a regiment with such a thing in it. A thing matches by its own properties only: a truck by the truck's, not those of the building it unpacks into. (AA's engineer brigade building has `oil` and `ammo`, but its truck has only `engineer_brigade`, so it answers neither the oil nor the ammo request.) This is how AA's computer players get their headquarters, depots and other mobile buildings: AA's base mood asks for oil, ammo, a corps headquarters and the regiment headquarters each mood allows;
+- specific requests: for each `[SpecificRecruitRequest]` in the mood, and each thing it could recruit now that matches it, `number_to_request` requests, each for that one thing. A thing matches when it's the thing named by `recruit_ids`, or has the property `property_ids`, or is a regiment with such a thing among its members; so a request that matches two things, with `number_to_request` 2, makes four requests. A thing matches by its own properties only: a truck by the truck's, not those of the building it unpacks into. (AA's engineer brigade building has `oil` and `ammo`, but its truck has only `engineer_brigade`, so it answers neither the oil nor the ammo request.) This is how AA's computer players get their headquarters, depots and other mobile buildings: AA's base mood asks for oil, ammo, a corps headquarters and the regiment headquarters each mood allows;
 '''
 
 [[topic.rule]]
 id = "num-military-goals"
-tags = []
+tags = ["code"]
 text = '''
-`num_military_goals` requests for fighting strength, each for 10 combat value;
-- one for a builder whenever a construct goal ([Building](#building)) finds a building worth building that no builder it has can build. This is how it gets engineers.
+- `num_military_goals` requests for fighting strength, each for 10 combat value;
+- builder requests, from construct goals ([Building](#building)). Each construct goal weighs every building its side could have built: those its own things can build, and those that things its recruiting buildings offer now could build, as far as each one's requirements are met now. When the best of all of them isn't one a builder it has can build, the goal makes one builder request for that building; so at most one per construct goal, which is one per region it holds anything in, each think. This is how it gets engineers.
 '''
 
 [[topic.rule]]
@@ -489,18 +489,32 @@ text = '''What can be recruited is whatever its recruiting buildings (not full, 
 [[topic.rule]]
 id = "specific-request-priority"
 tags = ["code", "data"]
-text = '''A specific request's priority is its `base_priority` + the thing's economic worth ([Worth](#worth)) × `economic_value_multiplier`, − `repeat_penalty` for each it already has, + `one_time_bonus` if it has none, + `hq_type_not_available_bonus` if the thing is a headquarters and the side has none of that kind with a free place.'''
+text = '''
+A request's own priority:
+- specific: its `base_priority` + the worth ([Worth](#worth)) of the thing it was made for × its `economic_value_multiplier`, − `repeat_penalty` for each thing the side already has of the request's `recruit_ids`, or with its `property_ids`; + `one_time_bonus` if it has none; + `hq_type_not_available_bonus` if the thing is a headquarters and the side has none of that kind with a free place. A request for a regiment is dropped when that comes to 0 or less; one for a single thing is kept however low;
+- fighting strength and builder requests: 0. A construct goal works out a priority for its builder request, but it is never used.
+'''
 
 [[topic.rule]]
 id = "recruit-choice"
-tags = ["code"]
+tags = ["code", "data"]
 text = '''
-Requests are taken in order of priority (the fighting-strength ones count as 0). For each, the computer player picks the best thing to recruit:
-- for a specific request only what it names; for a builder request a builder that can build what's wanted (an engineer, or a truck that unpacks into it); for fighting strength, anything with combat value;
-- a candidate is worth its combat value × `core_cv_multiplier` (for fighting strength) or `support_cv_multiplier` (otherwise), plus its combat value ÷ its cost × the matching `…_cv_ratio_multiplier`, plus its economic worth × `[Recruiting]` `economic_value_multiplier` (0.2), plus its `[ActorPriority]` ([Liking](#liking)); a regiment adds up its members; all of it × what it has learnt of the kind ([learning-recruit-applied](#learning-recruit-applied));
-- minus `insufficient_income_level`'s `insufficient_income_penalty` (350) if recruiting it would take its money income below that level, else minus `decreased_income_penalty` (20) if it would lower it at all (oil and ammo it would use count at what buying them costs when it's short of them);
-- builders and trucks lose `mismatching_builder_penalty` (500) as fighting strength, and gain `matching_builder_bonus` (500) for a builder request they answer;
-- then a random amount up to `candidate_fuzziness` (50). The best above 0 wins; with none above 0 the request gives nothing. So a thing whose `repeat_penalty` outweighs its value (AA's corps headquarters: 1000, less 10000 per one owned) is never recruited twice.
+Requests are taken in order of priority. For each, the computer player picks the best thing to recruit among what it could recruit now:
+- candidates: for a specific request, the thing it was made for or a regiment with that thing among its members; for a builder request, an engineer that can build the building, any truck that unpacks into a building (whatever building that is), or a regiment with either among its members; for fighting strength, anything with combat value;
+- a candidate is worth its combat value × `core_cv_multiplier` (for fighting strength) or `support_cv_multiplier` (otherwise), plus its combat value ÷ its cost × the matching `…_cv_ratio_multiplier`, plus its economic worth × `[Recruiting]` `economic_value_multiplier` (0.2), plus its `[ActorPriority]` ([Liking](#liking)); a regiment adds up its members;
+- minus the income penalty ([below](#recruit-income-test));
+- engineers, trucks that unpack and regiments with either among their members lose `mismatching_builder_penalty` (500) as fighting strength. For a builder request every candidate gains `matching_builder_bonus` (500), so it sets none apart from another. Specific requests get neither;
+- then, if still above 0, a random amount up to `candidate_fuzziness` (50); all of it × what it has learnt of the kind ([learning-recruit-applied](#learning-recruit-applied)). The best above 0 wins; with none above 0 the request gives nothing. So a thing whose `repeat_penalty` outweighs its value (AA's corps headquarters: 1000, less 10000 per one owned) is never recruited twice.
+'''
+
+[[topic.rule]]
+id = "recruit-income-test"
+tags = ["code", "data"]
+text = '''
+The income test weighs what recruiting the thing would do to its side's money each minute, from its production less its upkeep:
+- money counts as it is;
+- ammo and oil count in money at their `[PurchaseCost]` ([economy](economy.toml#shortfall-charge)), and only as far as they change the shortfall charge. While the side makes more than it uses, only what the recruit would use beyond that surplus counts. While it's short already, what the recruit would use counts in full, and what it would make counts only up to the shortfall.
+- If the side's money income (production less upkeep, shortfall charge included) + that change would be below `insufficient_income_level`, the candidate loses `insufficient_income_penalty` (350). Otherwise it loses `decreased_income_penalty` (20) if the change is below 0 at all. AA's styles set the level to 10, 30 and 80 in the low-income, main and end-game moods.
 '''
 
 [[topic.rule]]
@@ -532,7 +546,7 @@ Making room: a recruit goal that doesn't fit the limits looks for one of its sid
 [[topic.rule]]
 id = "recruit-goal-priority"
 tags = ["code", "data"]
-text = '''A recruit goal's priority is the request's plus the winner's worth, then the mood's `RECRUIT` weights. A thing that would come ashore by boat where its side is weaker than `non_combat_landing_min_influence` (0.75 of the enemy) is worth × `non_combat_landing_high_risk_multiplier` (0.001).'''
+text = '''A recruit goal's priority is the request's own priority + the winner's whole worth as a candidate ([above](#recruit-choice)), worked out again with a new random amount; then the mood's `RECRUIT` weights. A thing delivered by boat whose landing region ([below](#delivered-recruit-landing)) has any enemy influence (above 0), where its side's influence ÷ the enemy's is below `non_combat_landing_min_influence` (0.75), has the priority × `non_combat_landing_high_risk_multiplier` (0.001), before the mood's weights (so a `RECRUIT` bonus isn't scaled), if it is a truck that unpacks into a building or has no combat value. In AA that's the amphibious corps headquarters truck, and only for a side that has a battleship to recruit it from ([deliveries](deliveries.toml#water-transports)).'''
 
 [[topic.rule]]
 id = "recruiter-choice"
@@ -546,14 +560,29 @@ text = '''It never has more than `build_queue_max_items` of its own items queued
 
 [[topic.rule]]
 id = "delivered-recruit-drop"
+tags = ["code", "data"]
+text = '''
+A recruit that is delivered to a spot ([deliveries](deliveries.toml)) is weighed like any other; its place is picked when its recruit goal is made, after the thing and the recruiter. Recruit goals are made at the start of a planning think, before its other goals are weighed, so whatever this uses of the attack and defend goals is as the last planning think left it. "Influence" here is the strength picture's ([Regions and strength](#regions-and-strength)), units and buildings together, friendly counting its allies'. For a recruit delivered by air (AA's paratroopers and airborne headquarters):
+- the region to reinforce, from two sets, every candidate scored separately:
+  - each region where one of its units or regiments is fighting (attacking or being attacked), by the region its centre is in: once per region, from the higher of its attack goal's and defend goal's priority for that region, as last worked out (the mood's weights, random amount and inertia included). A region where neither is above 0 is skipped. Here r = its side's influence ÷ the enemy's in the region;
+  - each region of the main island whose attack goal was chosen to be carried out at the last planning think, from that goal's priority, with r = the strength its units bring ÷ the strength wanted T ([How much strength it sends](#strength-wanted)). The strength its units bring is the combat value of the units on that goal and on its linked goals ([strength-assigned](#strength-assigned)), builders at their share, without the buildings' or allies' part;
+  - the score is the priority × (r × `recruit_by_air_ratio_under_one_multiplier`)^`…_under_one_exponent` below 1, × ((1 ÷ r) × `…_over_one_multiplier`)^`…_over_one_exponent` above 1, × 1 at 1; + a random amount up to `recruit_by_air_fuzziness`. No friendly strength counts as r = `recruit_by_air_min_ratio`, friendly but no enemy as `recruit_by_air_max_ratio`; otherwise r isn't held between them. The best above 0 wins;
+- with no region to reinforce, it lands as a boat would ([below](#delivered-recruit-landing)) when the recruiter isn't on the main island, and otherwise isn't recruited this think;
+- with one, it drops in or near it ([below](#delivered-recruit-spot)).
+'''
+
+[[topic.rule]]
+id = "delivered-recruit-spot"
 tags = ["code"]
 text = '''
-Recruits that can be delivered to a spot ([deliveries](deliveries.toml)) are dropped:
-- in a region where its units are fighting, or one it's attacking, scored by that region's attack or defend priority × a factor that is highest for an even fight: the friendly ÷ enemy ratio r squared below 1 (`recruit_by_air_ratio_under_one_*`), 1 ÷ r above (`…_over_one_*`), + a random amount up to `recruit_by_air_fuzziness` (200); a side with no strength there counts as `recruit_by_air_min_ratio` or `…_max_ratio`;
-- then on a region within `recruit_by_air_target_search_depth` (2) of that one, scored by its ratio held between `recruit_by_air_target_search_min_ratio` and `…_max_ratio`, × `…_ratio_multiplier` + a random amount up to `…_fuzziness`; on a free spot there, else the region's centre;
-- with no such region, when the recruiter is on another island, on the main island where it costs least: distance from the recruiter,
-  + 10000 if it can't be reached, + (enemy − friendly influence) × `landing_location_influence_multiplier` held between −50 and 100, − `landing_location_friendly_buildings_distance_modifier` (150) where it has a building.
+- The region to drop in: the region it reinforces and each within `recruit_by_air_target_search_depth` steps of it, stepping only through neighbouring regions of the same island (so from a land region, only land regions joined to it; water is reached only if the reinforced region is itself water, where an aircraft was fighting). Each is scored by its influence ratio held between `recruit_by_air_target_search_min_ratio` and `…_max_ratio` (no friendly influence, or none on either side, counts as the min; friendly with no enemy as the max) × `…_ratio_multiplier`, + a random amount up to `…_fuzziness`; the best above 0 wins.
+- The spot: a free spot in that region for the thing, found by the same ring search as for building and unpacking ([Finding a spot](#spot-rings)). It must pass the placement test there ([spot-test](#spot-test)), with no test of enemy guard zones and of supply only if the thing needs supply; nothing about explored ground or room for each member. With no spot, the region's centre, untested. Either way the order is given with that place.
 '''
+
+[[topic.rule]]
+id = "delivered-recruit-landing"
+tags = ["code", "data"]
+text = '''A recruit delivered by boat, or by air with no region to reinforce, lands at the centre of the region of the main island where it costs least: the straight-line distance from the recruiter to the region's centre; + 10000 unless one of the region's neighbours is on the recruiter's own island or body of water (for a battleship, a region on the shore of its sea); + (enemy − friendly influence) × `landing_location_influence_multiplier` held between `landing_location_influence_floor` and `…_ceiling`; − `landing_location_friendly_buildings_distance_modifier` where its side has a building. The first in the map's order wins a tie; no free spot is looked for. AA's moods keep the template's numbers for air drops and landings (in `[Recruiting]`): min ratio 0.2, max 5, under-one 1 and 2, over-one 1 and 1, fuzziness 200; search depth 2, min 0.2, max 5, multiplier 100, fuzziness 500; landing multiplier 1, floor −50, ceiling 100, buildings 150.'''
 
 [[topic]]
 title = "Liking"

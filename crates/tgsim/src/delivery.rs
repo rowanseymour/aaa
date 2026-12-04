@@ -352,6 +352,12 @@ impl World {
             .all(|(position, shape)| self.room_seen(player, &spot(position, [0.0, -1.0], shape)))
     }
 
+    /// Whether the point `at` is on the map, on land, and clear of
+    /// everything that blocks.
+    pub(crate) fn clear_at(&self, at: [f32; 2]) -> bool {
+        self.clear(&spot(at, [0.0, -1.0], None))
+    }
+
     /// Whether `spot` is on ground `player` has explored, with room to
     /// stand there as far as it can tell: what stands where it can't see
     /// now doesn't count against it.
