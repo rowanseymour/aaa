@@ -93,11 +93,13 @@ impl ButtonFlashes {
     }
 
     /// Flashes the button sending `command` from `now`, again if it
-    /// already was: the first grid slot carrying it, or else whatever other
-    /// button sends it.
+    /// already was: the grid slot carrying it, one showing before one
+    /// that's empty, or else whatever other button sends it.
     fn start(&mut self, command: &str, now: f32) {
         let command = command.to_lowercase();
-        match (0..SLOTS).find(|&s| self.carried[s].contains(&command)) {
+        let carrying = |s: &usize| self.carried[*s].contains(&command);
+        let showing = (0..SLOTS).filter(|&s| self.showing[s]).find(carrying);
+        match showing.or_else(|| (0..SLOTS).find(carrying)) {
             Some(slot) => self.grid[slot] = Some(now),
             None => {
                 self.others.retain(|(c, _)| *c != command);
@@ -225,5 +227,17 @@ mod tests {
         assert!(f.slot(0, 1.1), "still running while empty");
         f.regrid(&grid(Some("ActorCommand recruit")));
         assert!(f.slot(0, 1.1), "shown again part-way through");
+    }
+
+    #[test]
+    fn a_showing_slot_carrying_the_command_is_flashed_before_an_empty_one() {
+        let mut f = flashes();
+        f.regrid(&grid(Some("ActorCommand pack")));
+        let mut later = Shown::default();
+        later.entries[3] = Some(Entry::Pack);
+        later.carries[3] = vec!["ActorCommand pack".to_string()];
+        f.regrid(&later);
+        f.start("ActorCommand pack", 0.0);
+        assert!(f.slot(3, 0.1) && !f.slot(0, 0.1));
     }
 }

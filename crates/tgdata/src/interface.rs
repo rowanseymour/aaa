@@ -736,6 +736,7 @@ impl GameData {
         let files = self.parse_tgis(|n| n.starts_with("organizations/"));
         let files = scoped(&files);
         let mut out = HashMap::new();
+        let mut number = 0;
         for scope in &files {
             for block in scope.root.blocks_of("Formation") {
                 let Some(f) = scope.deserialize::<defs::Formation>(block) else {
@@ -754,12 +755,13 @@ impl GameData {
                     .flat_map(|p| &p.modifier)
                     .filter_map(|m| words.line(m));
                 let look = FormationLook {
-                    number: out.len(),
+                    number,
                     name,
                     icon,
                     modifiers: modifiers.collect(),
                     properties: held.iter().filter_map(look).collect(),
                 };
+                number += 1;
                 out.insert(ids, look);
             }
         }
