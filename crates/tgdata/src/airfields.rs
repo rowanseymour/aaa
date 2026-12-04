@@ -14,7 +14,8 @@ pub struct Airfield {
     /// each plane.
     pub stock: Vec<Id>,
     pub groups: Vec<AirGroup>,
-    pub runway: Runway,
+    /// Its runway, if its data gives it one.
+    pub runway: Option<Runway>,
     /// What sending out an air attack costs, by resource.
     pub attack_cost: BTreeMap<Id, f32>,
     /// What sending out air recon costs, by resource.
@@ -168,7 +169,7 @@ fn airfield(denizens: &defs::DenizenComponent) -> Option<Airfield> {
             }
         })
         .collect();
-    let runway = denizens.runway.as_ref().map_or_else(Runway::default, |r| {
+    let runway = denizens.runway.as_ref().map(|r| {
         let [x, y, z] = r.offset.unwrap_or([0.0; 3]);
         // Planes wait at the runway's start where it sets no hangar.
         let [hx, hy, hz] = r.hangar_offset.unwrap_or([x, y, z]);
@@ -299,17 +300,15 @@ mod tests {
         assert_eq!(recon.jobs, [AirJob::Defensive, AirJob::Recon]);
         assert_eq!((recon.fewest, recon.most), (1, 2));
         assert!(found.group(AirJob::Escort).is_none());
-        assert_eq!(found.runway.offset, [0.0, 5.0]);
-        assert_eq!(
-            (found.runway.height, found.runway.hangar_height),
-            (-0.75, -0.75)
-        );
-        assert_eq!(found.runway.orientation, [-1.0, 0.0]);
-        assert_eq!(found.runway.delay, 1.0);
-        assert_eq!(found.runway.length, 4.8);
-        assert_eq!(found.runway.hangar_offset, [2.5, 1.0]);
-        assert_eq!(found.runway.hangar_orientation, [0.0, 1.0]);
-        assert_eq!(found.runway.hangar_length, 2.45);
+        let runway = found.runway.unwrap();
+        assert_eq!(runway.offset, [0.0, 5.0]);
+        assert_eq!((runway.height, runway.hangar_height), (-0.75, -0.75));
+        assert_eq!(runway.orientation, [-1.0, 0.0]);
+        assert_eq!(runway.delay, 1.0);
+        assert_eq!(runway.length, 4.8);
+        assert_eq!(runway.hangar_offset, [2.5, 1.0]);
+        assert_eq!(runway.hangar_orientation, [0.0, 1.0]);
+        assert_eq!(runway.hangar_length, 2.45);
         assert_eq!(found.attack_cost.get(&Id::from("money")), Some(&100.0));
         assert_eq!(found.recon_cost.get(&Id::from("money")), Some(&25.0));
         assert_eq!(
@@ -334,13 +333,11 @@ mod tests {
              \t\tdelay = 1\n\t}\n}\n",
         ))
         .expect("an airfield");
-        let landing = found.runway.landing.expect("a landing runway");
+        let runway = found.runway.unwrap();
+        let landing = runway.landing.expect("a landing runway");
         assert_eq!((landing.offset, landing.height), ([-0.5, -10.0], 1.5));
         assert_eq!(landing.hangar_height, 1.5);
-        assert_eq!(
-            (found.runway.height, found.runway.hangar_height),
-            (1.5, 1.5)
-        );
+        assert_eq!((runway.height, runway.hangar_height), (1.5, 1.5));
         assert_eq!(landing.orientation, [0.0, 1.0]);
         assert_eq!(landing.length, 10.0);
         assert_eq!(landing.hangar_offset, [-0.5, 0.0]);
@@ -350,7 +347,7 @@ mod tests {
             "[DenizenComponent]\n{\n\t[Inventory]\n\tactor_ids = bomber\n\tcount = 2\n}\n",
         ))
         .expect("an airfield");
-        assert_eq!(field.runway.landing, None);
+        assert_eq!(field.runway, None);
     }
 
     #[test]
@@ -366,7 +363,8 @@ mod tests {
              \t[Runway]\n\t{\n\t\toffset = 0, 5, 0\n\t}\n}\n",
         ))
         .expect("an airfield");
-        assert_eq!((found.runway.length, found.runway.delay), (4.0, 0.5));
+        let runway = found.runway.unwrap();
+        assert_eq!((runway.length, runway.delay), (4.0, 0.5));
         assert_eq!(
             (found.guard_range, found.guard_operational_range),
             (10.0, 0.0)

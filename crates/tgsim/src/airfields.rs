@@ -4,7 +4,8 @@
 //! What keeps a stock is a base: a building such as an airfield, or a
 //! unit such as a carrier.
 
-use std::f32::consts::FRAC_PI_4;
+use std::collections::BTreeMap;
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 
 use tgdata::{AirJob, Id, Weapon};
 use tgmap::Tile;
@@ -14,8 +15,8 @@ use crate::combat::Aimed;
 use crate::delivery::Plunge;
 use crate::targets::User;
 use crate::{
-    Left, Notice, Piece, Refused, Relation, State, TICK, Target, World, ahead, bounding_radius,
-    distance, dot, rotated, ticks_in, turn_between, within, within_strictly,
+    Footing, Left, Notice, Piece, Refused, Relation, State, TICK, Target, World, ahead,
+    bounding_radius, distance, dot, rotated, ticks_in, turn_between, within, within_strictly,
 };
 
 /// How far short of its target a plane starts its run in, as a share of
@@ -34,9 +35,9 @@ const RUNNING: f32 = 0.5;
 const CLIMB_OUT: f32 = 2.0;
 const CLIMB_ON: f32 = 3.0;
 
-/// How far past a runway's start a plane has its height after taking off,
-/// and the point it lands from, in the runway's lengths; and the first
-/// for a runway without a length.
+/// How far past a runway's end a plane has its height after taking off,
+/// and past its start the point it lands from, in the runway's lengths;
+/// and how far past its start both are for a runway without a length.
 const CLIMB_LENGTHS: f32 = 4.0;
 const CLIMB_UNSIZED: f32 = 24.0;
 
@@ -77,8 +78,8 @@ pub struct Airbase {
     pub escort: bool,
     /// The enemies it has noticed near it, in the order it noticed them.
     pub intruders: Vec<Piece>,
-    /// Where its guard zone was laid round it, while it is.
-    pub guarded: Option<[f32; 2]>,
+    /// What's in its guard zone, by the tile each is on and whose it is.
+    pub(crate) inside: BTreeMap<Target, Footing>,
 }
 
 /// A plane an airfield has sent out.
@@ -214,76 +215,238 @@ struct Plan {
     speed: f32,
 }
 
-/// The way a plane flies a leg: a smooth curve from where it was through
-/// the leg's point, how far along it it's come, and the height and speed
-/// it started it with.
+/// One piece of a plane's path: a smooth curve, the way it points at its
+/// end, its length, and the height and speed the plane has at its start
+/// and its end.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Path {
-    plan: Plan,
+struct Bend {
     curve: [[f32; 2]; 4],
+    way: [f32; 2],
     length: f32,
-    along: f32,
-    height: f32,
-    speed: f32,
+    height: [f32; 2],
+    speed: [f32; 2],
 }
 
-/// How many straight pieces a path's length is measured over.
-const PIECES: usize = 16;
-
-impl Path {
-    /// From `at`, pointed `facing`, at `height` and `speed`, through
-    /// `plan`'s point, going no tighter than `radius` at either end.
-    fn new(
-        at: [f32; 2],
-        facing: [f32; 2],
-        height: f32,
-        speed: f32,
-        plan: Plan,
-        radius: f32,
-    ) -> Path {
-        let off = distance(at, plan.to);
-        let end = (plan.heading)
-            .or_else(|| crate::heading(at, plan.to))
-            .unwrap_or(facing);
-        // A point more than 60° off its heading has it go round first.
-        let towards = crate::heading(at, plan.to);
-        let behind = towards.is_some_and(|w| dot(w, facing) < RUNNING);
-        let reach = match behind {
-            true => (off / 3.0).max(radius),
-            false => off / 3.0,
-        };
-        let curve = [
-            at,
-            ahead(at, facing, reach),
-            ahead(plan.to, end, -reach),
-            plan.to,
-        ];
+impl Bend {
+    /// From `at`, pointed `facing`, to `to`, pointed `end` there, leaving
+    /// and arriving along handles `reach` long.
+    fn new(at: [f32; 2], facing: [f32; 2], to: [f32; 2], end: [f32; 2], reach: f32) -> Bend {
+        let curve = [at, ahead(at, facing, reach), ahead(to, end, -reach), to];
         let mut length = 0.0;
         let mut last = at;
-        for i in 1..=PIECES {
-            let p = bezier(&curve, i as f32 / PIECES as f32);
+        for i in 1..=SAMPLES {
+            let p = bezier(&curve, i as f32 / SAMPLES as f32);
             length += distance(last, p);
             last = p;
         }
-        Path {
-            plan,
-            curve: match off > 1e-4 {
-                true => curve,
-                false => [at; 4],
-            },
-            length: if off > 1e-4 { length } else { 0.0 },
-            along: 0.0,
-            height,
-            speed,
+        Bend {
+            curve,
+            way: end,
+            length,
+            height: [0.0; 2],
+            speed: [0.0; 2],
         }
     }
 
-    /// How far through it is, from 0 to 1.
-    fn share(&self) -> f32 {
-        match self.length > 0.0 {
-            true => (self.along / self.length).min(1.0),
-            false => 1.0,
+    /// A quarter circle of `radius` from `at`, pointed `facing`, to `side`
+    /// (1 for the left), ending pointed that way.
+    fn quarter(at: [f32; 2], facing: [f32; 2], side: f32, radius: f32) -> Bend {
+        let across = rotated(facing, side * FRAC_PI_2);
+        let to = ahead(ahead(at, facing, radius), across, radius);
+        Bend::new(at, facing, to, across, QUARTER * radius)
+    }
+
+    /// The smooth curve from `at`, pointed `facing`, through `to`, pointed
+    /// `end` there if that's given.
+    fn last(at: [f32; 2], facing: [f32; 2], to: [f32; 2], end: Option<[f32; 2]>) -> Bend {
+        let off = distance(at, to);
+        if off <= 1e-4 {
+            return Bend::new(at, facing, at, facing, 0.0);
         }
+        let end = end.or_else(|| crate::heading(at, to)).unwrap_or(facing);
+        Bend::new(at, facing, to, end, off / 3.0)
+    }
+
+    /// Where it ends and the way it points there, kept as it was built
+    /// since a turn of no radius has no curve to read it off.
+    fn end(&self) -> ([f32; 2], [f32; 2]) {
+        (self.curve[3], self.way)
+    }
+}
+
+/// How tight a plane turns: its `turn_radius` at its top speed.
+#[derive(Debug, Clone, Copy)]
+struct Turns {
+    radius: f32,
+    speed_max: f32,
+}
+
+impl Turns {
+    /// The radius it turns in at `speed`.
+    fn at(self, speed: f32) -> f32 {
+        match self.speed_max > 0.0 {
+            true => self.radius * speed / self.speed_max,
+            false => self.radius,
+        }
+    }
+}
+
+/// The way a plane flies a leg: the pieces from where it was to the leg's
+/// point, or for want of any, a circle to its right since the tick it
+/// started it; and how far along it it's come.
+#[derive(Debug, Clone, PartialEq)]
+struct Path {
+    plan: Plan,
+    bends: Vec<Bend>,
+    along: f32,
+    circling: Option<u64>,
+}
+
+/// How many straight pieces a curve's length is measured over.
+const SAMPLES: usize = 16;
+
+/// The most pieces a path has; with more needed, there's none.
+const MOST_BENDS: usize = 99;
+
+/// How long a quarter circle's handles are, as a share of its radius.
+const QUARTER: f32 = 0.552_284_8;
+
+/// Seconds a plane circles for before deciding again.
+const CIRCLE_FOR: f32 = 2.0;
+
+impl Path {
+    /// From `at`, pointed `facing`, at `height` and `speed`, through
+    /// `plan`'s point, a piece at a time; or for one drawn small near the
+    /// ground (`direct`), in one piece.
+    fn new(
+        at: [f32; 2],
+        facing: [f32; 2],
+        [height, speed]: [f32; 2],
+        plan: Plan,
+        turns: Turns,
+        direct: bool,
+        ticks: u64,
+    ) -> Path {
+        let mut bends = Vec::new();
+        let (mut p, mut h) = (at, facing);
+        let mut start = [height, speed];
+        // Each piece takes the plane from where it was to the leg's height
+        // and speed.
+        let mut add = |bend: Bend, start: &mut [f32; 2]| {
+            let [height, speed] = *start;
+            bends.push(Bend {
+                height: [height, plan.height],
+                speed: [speed, plan.speed],
+                ..bend
+            });
+            *start = [plan.height, plan.speed];
+            bend.end()
+        };
+        let reached = direct
+            || (0..MOST_BENDS).any(|_| {
+                let r = turns.at(start[1]);
+                let left = rotated(h, FRAC_PI_2);
+                let d = [plan.to[0] - p[0], plan.to[1] - p[1]];
+                // On the line of flight counts as left.
+                let side = if h[0] * d[1] - h[1] * d[0] >= 0.0 {
+                    1.0
+                } else {
+                    -1.0
+                };
+                let Some(towards) = crate::heading(p, plan.to) else {
+                    return true;
+                };
+                let off = dot(h, towards);
+                let rise = plan.height - start[0];
+                let near = |s: f32| {
+                    let c = ahead(p, left, s * r);
+                    let flat = distance(c, plan.to);
+                    flat * flat + rise * rise < r * r
+                };
+                let asked = plan.heading.filter(|_| off > 0.0);
+                let (end_at, end_way) = if near(1.0) || near(-1.0) {
+                    add(Bend::quarter(p, h, -side, r), &mut start)
+                } else if plan.heading.is_some() && off <= 0.0 {
+                    let (q, w) = add(Bend::quarter(p, h, side, r), &mut start);
+                    add(Bend::quarter(q, w, side, r), &mut start)
+                } else if let Some(way) = asked.filter(|&w| dot(h, w) < RUNNING) {
+                    let k = 2.0 * (1.0 - dot(h, way)) * r;
+                    let from = [p[0] - plan.to[0], p[1] - plan.to[1]];
+                    let across = match way[0] * from[1] - way[1] * from[0] >= 0.0 {
+                        true => rotated(way, FRAC_PI_2),
+                        false => rotated(way, -FRAC_PI_2),
+                    };
+                    let setup = ahead(ahead(plan.to, way, -k), across, k / 2.0);
+                    add(Bend::last(p, h, setup, Some(way)), &mut start)
+                } else if off < RUNNING {
+                    add(Bend::quarter(p, h, side, r), &mut start)
+                } else {
+                    return true;
+                };
+                (p, h) = (end_at, end_way);
+                false
+            });
+        if !reached {
+            return Path::circle(at, facing, [height, speed], plan, turns.radius, ticks);
+        }
+        add(Bend::last(p, h, plan.to, plan.heading), &mut start);
+        Path::of(plan, bends, None)
+    }
+
+    /// A circle to the right of `radius` from `at`, pointed `facing`, four
+    /// quarter turns at `height` and `speed`, for want of a path to
+    /// `plan`'s point.
+    fn circle(
+        at: [f32; 2],
+        facing: [f32; 2],
+        [height, speed]: [f32; 2],
+        plan: Plan,
+        radius: f32,
+        ticks: u64,
+    ) -> Path {
+        let (mut p, mut h) = (at, facing);
+        let mut bends = Vec::new();
+        for _ in 0..4 {
+            let bend = Bend {
+                height: [height; 2],
+                speed: [speed; 2],
+                ..Bend::quarter(p, h, -1.0, radius)
+            };
+            (p, h) = bend.end();
+            bends.push(bend);
+        }
+        Path::of(plan, bends, Some(ticks))
+    }
+
+    fn of(plan: Plan, bends: Vec<Bend>, circling: Option<u64>) -> Path {
+        Path {
+            plan,
+            bends,
+            along: 0.0,
+            circling,
+        }
+    }
+
+    fn length(&self) -> f32 {
+        self.bends.iter().map(|b| b.length).sum()
+    }
+
+    /// The piece it's on and how far through that it is, from 0 to 1.
+    fn on(&self) -> (&Bend, f32) {
+        let mut along = self.along;
+        for bend in &self.bends {
+            if along < bend.length {
+                return (bend, along / bend.length);
+            }
+            along -= bend.length;
+        }
+        (self.bends.last().expect("a path has a piece"), 1.0)
+    }
+
+    /// Whether it's a circle flown long enough to decide again.
+    fn stale(&self, ticks: u64) -> bool {
+        self.circling
+            .is_some_and(|t| ticks >= t + ticks_in(CIRCLE_FOR))
     }
 }
 
@@ -343,9 +506,17 @@ impl Strip {
         ahead(self.start, self.way, along)
     }
 
-    /// How far past its start planes climb to, and come in to land from
-    /// where it has no landing way of its own.
+    /// How far past its start planes taking off have their height.
     fn climb(&self) -> f32 {
+        match self.length > 0.0 {
+            true => self.length + CLIMB_LENGTHS * self.length,
+            false => CLIMB_UNSIZED,
+        }
+    }
+
+    /// How far past its start planes come in to land from, where it has
+    /// no landing way of its own.
+    fn come_in(&self) -> f32 {
         match self.length > 0.0 {
             true => CLIMB_LENGTHS * self.length,
             false => CLIMB_UNSIZED,
@@ -356,7 +527,7 @@ impl Strip {
     /// there: out beyond the runway it lands on.
     fn approach(&self) -> ([f32; 2], [f32; 2]) {
         match &self.landing {
-            None => (self.along(self.climb()), against(self.way)),
+            None => (self.along(self.come_in()), against(self.way)),
             Some(l) => {
                 let length = match l.length > 0.0 {
                     true => l.length,
@@ -408,10 +579,12 @@ impl World {
     }
 
     /// Whether `base` is there to send planes out and take them in: a
-    /// standing building, or a living unit.
+    /// standing building, disabled or not, or a living unit.
     fn base_standing(&self, base: Target) -> bool {
         match base {
-            Target::Building(b) => self.buildings[b].standing(),
+            Target::Building(b) => {
+                matches!(self.buildings[b].state, State::Standing | State::Disabled)
+            }
             Target::Unit(u) => self.units[u].alive(),
         }
     }
@@ -502,10 +675,16 @@ impl World {
     }
 
     /// Whether `base` is `player`'s and there to take orders: a standing
-    /// building or a living unit.
+    /// building, disabled or not, or a living unit.
     fn base_for(&self, player: u32, base: Target) -> Result<(), Refused> {
         match base {
-            Target::Building(b) => self.standing_for(player, b).map(|_| ()),
+            Target::Building(b) if b < self.buildings.len() => {
+                match self.base_standing(base) && self.owner(base) == player {
+                    true => Ok(()),
+                    false => Err(Refused::NotYours),
+                }
+            }
+            Target::Building(_) => Err(Refused::NotYours),
             Target::Unit(u) if u < self.units.len() => {
                 match self.units[u].alive() && self.owner(base) == player {
                     true => Ok(()),
@@ -768,7 +947,10 @@ impl World {
 
     /// `base`'s runway and hangar on the map.
     fn strip(&self, base: Target) -> Strip {
-        let runway = self.airfield(base).map(|a| a.runway).unwrap_or_default();
+        let runway = self
+            .airfield(base)
+            .and_then(|a| a.runway)
+            .unwrap_or_default();
         let (at, facing) = self.base_place(base);
         let way = |w: [f32; 2]| {
             crate::normalised(tgmap::from_local([0.0; 2], facing, w)).unwrap_or(facing)
@@ -867,7 +1049,7 @@ impl World {
     /// Sends the first plane waiting at `base` down its
     /// runway, once its delay has passed since the last took off.
     fn launch_next(&mut self, base: Target) {
-        let delay = self.airfield(base).map_or(0.0, |a| a.runway.delay);
+        let delay = (self.airfield(base).and_then(|a| a.runway)).map_or(0.0, |r| r.delay);
         if delay <= 0.0 || !self.base_standing(base) {
             return;
         }
@@ -945,34 +1127,46 @@ impl World {
     }
 
     /// Flies the plane of sortie `s`, at `u`, a tick along its path for
-    /// `plan`, laying one from where it is if it's on none for it;
-    /// whether it's at the end of it.
+    /// `plan`, laying one from where it is if it's on none for it, or has
+    /// circled long enough to decide again; whether it's at the end of it.
     fn fly_plan(&mut self, s: usize, u: usize, plan: Plan) -> bool {
-        let radius = self.turn_radius(u);
+        let turns = Turns {
+            radius: self.turn_radius(u),
+            speed_max: self.units[u].speed_max,
+        };
+        let direct = self.drawn_small(s);
+        let ticks = self.ticks;
         let unit = &self.units[u];
         let (at, facing) = (unit.position, unit.facing);
         let sortie = &mut self.sorties[s];
-        let mut path = match sortie.path {
-            Some(p) if p.plan == plan => p,
-            _ => Path::new(at, facing, sortie.height, sortie.speed, plan, radius),
+        let mut path = match sortie.path.take() {
+            Some(p) if p.plan == plan && !p.stale(ticks) => p,
+            _ => {
+                let now = [sortie.height, sortie.speed];
+                Path::new(at, facing, now, plan, turns, direct, ticks)
+            }
         };
-        let speed = path.speed + (plan.speed - path.speed) * path.share();
-        path.along += speed.max(f32::MIN_POSITIVE) * TICK;
-        let t = path.share();
-        let (on, way) = match t >= 1.0 {
-            true => (plan.to, plan.heading.or(bezier_way(&path.curve, 1.0))),
-            false => (bezier(&path.curve, t), bezier_way(&path.curve, t)),
+        path.along += sortie.speed.max(f32::MIN_POSITIVE) * TICK;
+        let length = path.length();
+        if path.circling.is_some() && length > 0.0 {
+            path.along %= length;
+        }
+        let done = path.circling.is_none() && path.along >= length;
+        let (bend, t) = path.on();
+        let (on, way) = match done {
+            true => (plan.to, Some(plan.heading.unwrap_or(bend.way))),
+            false => (bezier(&bend.curve, t), bezier_way(&bend.curve, t)),
         };
-        sortie.height = path.height + (plan.height - path.height) * t;
-        sortie.speed = path.speed + (plan.speed - path.speed) * t;
-        sortie.path = (t < 1.0).then_some(path);
+        sortie.height = bend.height[0] + (bend.height[1] - bend.height[0]) * t;
+        sortie.speed = bend.speed[0] + (bend.speed[1] - bend.speed[0]) * t;
+        sortie.path = (!done).then_some(path);
         let speed = sortie.speed;
         let on = self.pathing.inside(on);
         let unit = &mut self.units[u];
         (unit.previous, unit.position) = (at, on);
         unit.facing = way.unwrap_or(facing);
         unit.speed = speed;
-        t >= 1.0
+        done
     }
 
     /// Flies sortie `s`'s plane at `u` a tick along the legs it has left,
@@ -1311,9 +1505,9 @@ impl World {
     /// finished its pass.
     fn fly_defence(&mut self, s: usize, u: usize) {
         let base = self.sorties[s].airfield;
-        let intruders = match self.base_standing(base) {
-            true => self.airbase(base).intruders.clone(),
-            false => Vec::new(),
+        let intruders = match self.base_left(base) {
+            false => self.airbase(base).intruders.clone(),
+            true => Vec::new(),
         };
         let on = match self.sorties[s].job {
             Job::Defend { on } => on.filter(|p| intruders.contains(p)),
@@ -1377,64 +1571,45 @@ impl World {
         }
     }
 
-    /// Forgets `base`'s intruders that no longer are, and
-    /// notices enemies its side sees coming into its guard zone.
+    /// Forgets `base`'s intruders that no longer are, and notices enemies
+    /// its side sees coming into its guard zone: stepping onto one of its
+    /// tiles, the zone coming to cover theirs, or changing sides in it.
     fn watch_for_intruders(&mut self, base: Target) {
         let defends = self.airfield(base).and_then(|a| a.group(AirJob::Defensive));
-        if defends.is_none() || !self.base_standing(base) {
+        if defends.is_none() || self.base_left(base) {
             let airbase = self.airbase_mut(base);
-            (airbase.intruders, airbase.guarded) = (Vec::new(), None);
+            (airbase.intruders, airbase.inside) = (Vec::new(), BTreeMap::new());
             return;
         }
         let range = self.airfield(base).map_or(0.0, |a| a.guard_range);
         let mut intruders = std::mem::take(&mut self.airbase_mut(base).intruders);
         intruders.retain(|&p| self.still_intruding(base, p));
         let (owner, (at, _)) = (self.owner(base), self.base_place(base));
-        // The zone's laid again round a base that's moved onto another
-        // tile.
-        let was = self.airbase(base).guarded;
-        let relaid = was.is_none_or(|w| Tile::at(w) != Tile::at(at));
-        let laid_at = if relaid { at } else { was.unwrap_or(at) };
-        // Only lay the zone with an enemy near enough to be in it.
-        let near = self.targets().any(|t| {
-            self.sides.relation(owner, self.owner(t)) == Relation::Enemy
-                && self.reach(laid_at, t) <= range + 2.0 * tgmap::pathing::CELL_SIZE
-        });
-        if !near {
-            let airbase = self.airbase_mut(base);
-            (airbase.intruders, airbase.guarded) = (intruders, Some(laid_at));
-            return;
-        }
-        let zone = self.pathing.zone(laid_at, range);
-        // What the zone comes to cover as it's laid comes in with it, all
-        // of it the first time.
-        let before = (was.filter(|_| relaid)).map(|w| self.pathing.zone(w, range));
-        let covered = |t: Target| relaid && before.as_ref().is_none_or(|z| !self.in_zone(z, t));
-        let came = |t: Target| match t {
-            Target::Unit(v) => {
-                let unit = &self.units[v];
-                covered(t) || Tile::at(unit.previous) != Tile::at(unit.position)
-            }
-            Target::Building(_) => covered(t),
-        };
+        let zone = self.pathing.zone(at, range);
+        let inside: BTreeMap<Target, Footing> = (self.targets())
+            .filter(|&t| self.in_zone(&zone, t))
+            .map(|t| (t, (Tile::at(self.position(t)), self.owner(t))))
+            .collect();
+        let was = &self.airbase(base).inside;
         let seen = |t: Target| match t {
             Target::Unit(v) => self.sees_unit(owner, v),
             Target::Building(x) => self.sees_building(owner, x),
         };
-        let noticed = self.targets().filter(|&t| {
-            self.sides.relation(owner, self.owner(t)) == Relation::Enemy
-                && self.in_zone(&zone, t)
-                && came(t)
-                && seen(t)
-        });
-        for t in noticed {
-            let piece = self.piece(t);
+        let noticed: Vec<Piece> = (inside.iter())
+            .filter(|&(t, footing)| {
+                was.get(t) != Some(footing)
+                    && self.sides.relation(owner, footing.1) == Relation::Enemy
+                    && seen(*t)
+            })
+            .map(|(&t, _)| self.piece(t))
+            .collect();
+        for piece in noticed {
             if !intruders.contains(&piece) && self.still_intruding(base, piece) {
                 intruders.push(piece);
             }
         }
         let airbase = self.airbase_mut(base);
-        (airbase.intruders, airbase.guarded) = (intruders, Some(laid_at));
+        (airbase.intruders, airbase.inside) = (intruders, inside);
     }
 
     /// Sends out `base`'s defensive group, free, again and
@@ -1485,9 +1660,9 @@ impl World {
     }
 
     /// Lays sortie `s`'s legs in to land at its airfield; or with that
-    /// gone, at the nearest of its side's buildings with places for it,
-    /// and with none, or its airfield packed into a truck with no runway,
-    /// has it die where it is.
+    /// gone, at the nearest of its side's bases with places for it. With
+    /// none, or one without a runway, as a truck its airfield was packed
+    /// into is, has it die where it is.
     fn find_home(&mut self, s: usize) {
         let sortie = &self.sorties[s];
         let base = sortie.airfield;
@@ -1496,7 +1671,8 @@ impl World {
             _ if self.airfield_gone(base) => self.another_home(s),
             _ => Some(base),
         };
-        let Some(home) = home else {
+        let runway = |home: Target| self.airfield(home).is_some_and(|a| a.runway.is_some());
+        let Some(home) = home.filter(|&h| runway(h)) else {
             return self.lose_plane(s);
         };
         if home != base {
@@ -1900,14 +2076,24 @@ impl World {
         Some((d.taxi_height(), d.dive()))
     }
 
+    /// Whether sortie `s`'s plane is drawn smaller near the ground: while
+    /// it's waiting, taking off, landing or on a run in. On its way home
+    /// it's landing once it's past the point it comes in from.
+    fn drawn_small(&self, s: usize) -> bool {
+        let sortie = &self.sorties[s];
+        let landing = sortie.stage == Stage::Home && sortie.approached_from.is_none();
+        landing
+            || matches!(
+                (sortie.stage, sortie.leg),
+                (Stage::Waiting | Stage::TakingOff, _) | (Stage::Out, Leg::Run(_))
+            )
+    }
+
     /// What sortie `s`'s plane is drawn at, of its size: smaller near the
-    /// ground while it's waiting, taking off, landing or on a run in.
+    /// ground, growing to full size at its operational height.
     pub fn flight_scale(&self, s: usize) -> f32 {
         let sortie = &self.sorties[s];
-        let low = matches!(
-            (sortie.stage, sortie.leg),
-            (Stage::Waiting | Stage::TakingOff | Stage::Home, _) | (Stage::Out, Leg::Run(_))
-        );
+        let low = self.drawn_small(s);
         let taxi = self.taxi(&sortie.template);
         let span = taxi.height - taxi.taxi_height;
         match (low, span > 0.0) {
@@ -1936,7 +2122,7 @@ crate::hash::digest!(Airbase {
     hangar,
     escort,
     intruders,
-    guarded
+    inside
 });
 
 crate::hash::digest!(Sortie {
@@ -1974,9 +2160,15 @@ crate::hash::digest!(Plan {
 
 crate::hash::digest!(Path {
     plan,
-    curve,
-    length,
+    bends,
     along,
+    circling
+});
+
+crate::hash::digest!(Bend {
+    curve,
+    way,
+    length,
     height,
     speed
 });
@@ -2060,7 +2252,7 @@ pub(crate) mod tests {
                     group("fighter", [1, 1], &[AirJob::Defensive, AirJob::Recon]),
                     group("fighter", [1, 2], &[AirJob::Escort]),
                 ],
-                runway: Runway {
+                runway: Some(Runway {
                     offset: [0.0, 5.0],
                     height: 0.0,
                     orientation: [-1.0, 0.0],
@@ -2071,7 +2263,7 @@ pub(crate) mod tests {
                     hangar_length: 2.45,
                     delay: 1.0,
                     landing: None,
-                },
+                }),
                 attack_cost: [(Id::from("money"), 150.0)].into(),
                 recon_cost: [(Id::from("money"), 25.0)].into(),
                 guard_range: 30.0,
@@ -2511,18 +2703,136 @@ pub(crate) mod tests {
         w.tick();
         let u = w.sorties[0].plane.unwrap();
         // Out of the hangar, onto the runway's start, along it and up to
-        // its height four lengths past its start.
+        // its height four lengths past its end.
         let legs: Vec<_> = w.sorties[0].legs.iter().map(|p| (p.to, p.height)).collect();
-        let ends = [[17.5, 46.55], [20.0, 45.0], [24.8, 45.0], [39.2, 45.0]];
+        let ends = [[17.5, 46.55], [20.0, 45.0], [24.8, 45.0], [44.0, 45.0]];
         for (i, (to, height)) in legs.iter().enumerate() {
             assert!(near(*to, ends[i]), "{i}: {to:?}");
             let want = if i < 3 { 1.0 } else { 17.0 };
             assert_eq!(*height, want);
         }
         run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
-        assert!(near(w.units[u].position, [39.2, 45.0]));
+        assert!(near(w.units[u].position, [44.0, 45.0]));
         assert_eq!(w.flight_height(u), Some(17.0));
         assert_eq!(w.flight_scale(0), 1.0);
+    }
+
+    /// Where each piece of the path from the origin, pointed up the map at
+    /// height 10 and speed 11, to `to` (pointed `heading`) ends, with a
+    /// `turn_radius` of 8 at a top speed of 11.
+    fn bends_to(
+        to: [f32; 2],
+        heading: Option<[f32; 2]>,
+        direct: bool,
+    ) -> Vec<([f32; 2], [f32; 2])> {
+        let plan = Plan {
+            to,
+            heading,
+            height: 10.0,
+            speed: 11.0,
+        };
+        let turns = Turns {
+            radius: 8.0,
+            speed_max: 11.0,
+        };
+        let path = Path::new([0.0; 2], [0.0, 1.0], [10.0, 11.0], plan, turns, direct, 0);
+        assert!(path.circling.is_none());
+        path.bends.iter().map(|b| b.end()).collect()
+    }
+
+    fn ends_near(found: &[([f32; 2], [f32; 2])], want: &[([f32; 2], [f32; 2])]) -> bool {
+        found.len() == want.len()
+            && (found.iter().zip(want)).all(|((at, way), (to, w))| near(*at, *to) && near(*way, *w))
+    }
+
+    #[test]
+    fn a_plane_turns_tighter_the_slower_it_flies() {
+        // `airfields#turn-radius`
+        let turns = Turns {
+            radius: 8.0,
+            speed_max: 11.0,
+        };
+        assert_eq!(turns.at(11.0), 8.0);
+        assert_eq!(turns.at(5.5), 4.0);
+    }
+
+    #[test]
+    fn a_path_is_made_a_piece_at_a_time() {
+        // `airfields#leg-behind`
+        // Straight ahead, one piece.
+        let found = bends_to([0.0, 50.0], None, false);
+        assert!(ends_near(&found, &[([0.0, 50.0], [0.0, 1.0])]), "{found:?}");
+        // Too near to turn onto, on its right: a quarter turn left first.
+        let found = bends_to([1.0, 0.0], None, false);
+        assert!(
+            near(found[0].0, [-8.0, 8.0]) && near(found[0].1, [-1.0, 0.0]),
+            "{found:?}"
+        );
+        assert!(near(found.last().unwrap().0, [1.0, 0.0]));
+        // More than 60° off to its right: a quarter turn right first.
+        let found = bends_to([50.0, 10.0], None, false);
+        assert!(
+            near(found[0].0, [8.0, 8.0]) && near(found[0].1, [1.0, 0.0]),
+            "{found:?}"
+        );
+        // Behind it, asked to arrive pointed somewhere: a half turn round
+        // to its side.
+        let found = bends_to([30.0, -40.0], Some([0.0, -1.0]), false);
+        assert!(
+            near(found[1].0, [16.0, 0.0]) && near(found[1].1, [0.0, -1.0]),
+            "{found:?}"
+        );
+        // Ahead but asked to arrive pointed 90° off: to a set-up point back
+        // 2 radii from it and one across, on its side of the line.
+        let found = bends_to([0.0, 100.0], Some([1.0, 0.0]), false);
+        assert!(near(found[0].0, [-16.0, 92.0]), "{found:?}");
+        let (at, way) = *found.last().unwrap();
+        assert!(near(at, [0.0, 100.0]) && near(way, [1.0, 0.0]));
+        // Drawn small near the ground, it goes in one piece whatever.
+        let found = bends_to([30.0, -40.0], Some([0.0, -1.0]), true);
+        assert_eq!(found.len(), 1);
+    }
+
+    #[test]
+    fn a_plane_with_no_turn_radius_turns_where_it_is() {
+        // `airfields#leg-behind`
+        let plan = Plan {
+            to: [0.0, -40.0],
+            heading: Some([0.0, -1.0]),
+            height: 10.0,
+            speed: 11.0,
+        };
+        let turns = Turns {
+            radius: 0.0,
+            speed_max: 11.0,
+        };
+        let path = Path::new([0.0; 2], [0.0, 1.0], [10.0, 11.0], plan, turns, false, 0);
+        assert!(path.circling.is_none());
+        let (at, way) = path.bends.last().unwrap().end();
+        assert!(near(at, [0.0, -40.0]) && near(way, [0.0, -1.0]));
+    }
+
+    #[test]
+    fn with_no_path_a_plane_circles_right_and_decides_again() {
+        // `airfields#circling`
+        let plan = Plan {
+            to: [0.0, 50.0],
+            heading: None,
+            height: 10.0,
+            speed: 11.0,
+        };
+        let path = Path::circle([0.0; 2], [0.0, 1.0], [12.0, 11.0], plan, 8.0, 100);
+        let ends: Vec<_> = path.bends.iter().map(|b| b.end()).collect();
+        let want = [
+            ([8.0, 8.0], [1.0, 0.0]),
+            ([16.0, 0.0], [0.0, -1.0]),
+            ([8.0, -8.0], [-1.0, 0.0]),
+            ([0.0, 0.0], [0.0, 1.0]),
+        ];
+        assert!(ends_near(&ends, &want), "{ends:?}");
+        assert!(path.bends.iter().all(|b| b.height == [12.0; 2]));
+        assert!(!path.stale(100 + ticks_in(1.9)));
+        assert!(path.stale(100 + ticks_in(2.0)));
     }
 
     #[test]
@@ -2721,8 +3031,8 @@ pub(crate) mod tests {
         let r = intruder(&mut w, [20.0, 85.0]);
         let u = w.organizations[r].units[0];
         // Standing inside isn't coming in; stepping onto another tile is.
-        let unit = &mut w.units[u];
-        (unit.previous, unit.position) = ([20.0, 72.0], [20.0, 72.0]);
+        step(&mut w, u, [20.0, 72.0]);
+        w.buildings[FIELD].airbase.intruders.clear();
         w.watch_for_intruders(BASE);
         assert!(w.buildings[FIELD].airbase.intruders.is_empty());
         step(&mut w, u, [20.0, 75.0]);
@@ -2741,6 +3051,61 @@ pub(crate) mod tests {
         // Beyond the zone, coming nearer isn't coming in.
         step(&mut w, u, [20.0, 90.0]);
         assert!(w.buildings[FIELD].airbase.intruders.is_empty());
+    }
+
+    #[test]
+    fn what_turns_enemy_in_the_guard_zone_comes_into_it() {
+        // `airfields#guard-range`, `objects#entering-zone`
+        let mut w = field();
+        let r = intruder(&mut w, [20.0, 72.0]);
+        w.organizations[r].owner = 1;
+        w.watch_for_intruders(BASE);
+        assert!(w.buildings[FIELD].airbase.intruders.is_empty());
+        w.organizations[r].owner = 2;
+        w.watch_for_intruders(BASE);
+        assert_eq!(
+            w.buildings[FIELD].airbase.intruders,
+            [Piece::Organization(r)]
+        );
+    }
+
+    #[test]
+    fn a_captured_airfield_doesnt_notice_what_stands_in_its_zone() {
+        // `airfields#guard-range`, `objects#entering-zone`
+        let mut w = field();
+        let r = intruder(&mut w, [20.0, 72.0]);
+        w.organizations[r].owner = 1;
+        w.watch_for_intruders(BASE);
+        w.buildings[FIELD].owner = 2;
+        w.watch_for_intruders(BASE);
+        assert!(w.buildings[FIELD].airbase.intruders.is_empty());
+    }
+
+    #[test]
+    fn a_disabled_airfield_works_as_ever() {
+        // `airfields#airfield-disabled`, `airfields#defender-targets`
+        let mut w = field();
+        w.buildings[FIELD].state = State::Disabled;
+        w.apply(1, on_house()).unwrap();
+        assert!(matches!(w.sorties[0].job, Job::Attack(_)));
+        w.tick();
+        assert_eq!(w.sorties[0].stage, Stage::TakingOff);
+        let mut w = field();
+        w.buildings[FIELD].state = State::Disabled;
+        w.buildings[FIELD].airbase.hangar[0].health = 0.5;
+        run(&mut w, 1.0);
+        assert!(w.buildings[FIELD].airbase.hangar[0].health > 0.5);
+        let mut w = field();
+        let r = intruder(&mut w, [30.0, 70.0]);
+        let u = w.organizations[r].units[0];
+        run_until(&mut w, 30.0, |w| w.units[u].health < 100.0);
+        w.buildings[FIELD].state = State::Disabled;
+        run(&mut w, 1.0);
+        assert_eq!(
+            w.buildings[FIELD].airbase.intruders,
+            [Piece::Organization(r)]
+        );
+        assert!(w.sorties.iter().any(|s| s.stage == Stage::Out));
     }
 
     #[test]
@@ -2815,7 +3180,7 @@ pub(crate) mod tests {
         assert_eq!(took(2) - took(0), delay);
         let mut w = field();
         let airfield = w.rules.airfields.get_mut(&Id::from("airfield")).unwrap();
-        airfield.runway.delay = 0.0;
+        airfield.runway.as_mut().unwrap().delay = 0.0;
         w.apply(1, on_house()).unwrap();
         run(&mut w, 5.0);
         assert_eq!(w.sorties[0].stage, Stage::Waiting);
@@ -2924,6 +3289,9 @@ pub(crate) mod tests {
         let (to, height, heading) = approach[0];
         assert!(near(to, [39.2, 45.0]) && height == 17.0);
         assert!(near(heading.unwrap(), [-1.0, 0.0]));
+        // Drawn full size on the way, whatever its height
+        // (`airfields#drawn-size`).
+        assert_eq!(w.flight_scale(0), 1.0);
         // Its legs onto the runway are laid once it's there.
         run_until(&mut w, 60.0, |w| w.sorties[0].legs.len() > 1);
         let speed = w.sorties[0].speed;
@@ -2940,6 +3308,9 @@ pub(crate) mod tests {
         for ((to, height), (want, h)) in legs.into_iter().zip(ends) {
             assert!(near(to, want) && height == h, "{to:?} {height}");
         }
+        // Down on the runway it's drawn small again.
+        run_until(&mut w, 60.0, |w| w.sorties[0].legs.len() < 4);
+        assert_eq!(w.flight_scale(0), 0.4);
         let u = w.sorties[0].plane.unwrap();
         run_until(&mut w, 60.0, |w| w.sorties[0].stage.over());
         assert!(near(w.units[u].position, [17.5, 49.0]));
@@ -2973,6 +3344,27 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_plane_whose_new_home_has_no_runway_dies_where_it_is() {
+        // `airfields#airfield-destroyed`, `airfields#carrier-airfield-exchange`
+        let mut w = field();
+        let mut other = w.buildings[FIELD].clone();
+        other.template = Id::from("strip");
+        other.position = [20.0, 100.0];
+        other.airbase.hangar = w.hangar(&Id::from("airfield"), true);
+        w.buildings.push(other);
+        let mut strip = w.rules.airfields[&Id::from("airfield")].clone();
+        strip.runway = None;
+        w.rules.airfields.insert(Id::from("strip"), strip);
+        w.apply(1, attack(None, [70.0, 80.0])).unwrap();
+        run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
+        let u = w.sorties[0].plane.unwrap();
+        w.buildings[FIELD].state = State::Destroyed(w.ticks);
+        w.sorties[0].mana = 0.0;
+        w.tick();
+        assert!(!w.units[u].alive());
+    }
+
+    #[test]
     fn defenders_that_cant_be_put_on_the_map_dont_hold_the_airfield_up() {
         // `airfields#defensive-group`
         let mut w = field();
@@ -2994,7 +3386,7 @@ pub(crate) mod tests {
         let mut carrier = w.rules.airfields[&Id::from("airfield")].clone();
         carrier.stock = ["bomber", "fighter", "fighter"].map(Id::from).to_vec();
         carrier.attack_cost = [(Id::from("money"), 100.0)].into();
-        carrier.runway = Runway {
+        carrier.runway = Some(Runway {
             offset: [-0.5, 0.0],
             height: 1.5,
             orientation: [0.0, 1.0],
@@ -3014,7 +3406,7 @@ pub(crate) mod tests {
                 hangar_orientation: [0.0, 1.0],
                 hangar_length: 10.0,
             }),
-        };
+        });
         w.rules.airfields.insert(Id::from("carrier"), carrier);
         let mut m = crate::testing::member(50, [60.0, 20.0], 2.0);
         (m.template, m.facing) = ("carrier".into(), [1.0, 0.0]);
@@ -3064,7 +3456,7 @@ pub(crate) mod tests {
             ([60.0, 20.5], 2.5),
             ([60.0, 20.5], 2.5),
             ([70.0, 20.5], 2.5),
-            ([100.0, 20.5], 17.0),
+            ([110.0, 20.5], 17.0),
         ];
         let flown = w.sorties[0].legs.len();
         assert!(legs_end(&w, 0, &ends[ends.len() - flown..]), "{flown}");
@@ -3167,11 +3559,11 @@ pub(crate) mod tests {
         assert!(near(w.units[waiting].position, [50.0, 20.5]));
         // The first took off from where the deck was.
         let flown = w.sorties[0].legs.len();
-        assert!(near(w.sorties[0].legs[flown - 1].to, [100.0, 20.5]));
+        assert!(near(w.sorties[0].legs[flown - 1].to, [110.0, 20.5]));
         // The next takes off from where it is now.
         run_until(&mut w, 5.0, |w| w.sorties[1].stage == Stage::TakingOff);
         let last = *w.sorties[1].legs.last().unwrap();
-        assert!(near(last.to, [100.0, 40.5]));
+        assert!(near(last.to, [110.0, 40.5]));
     }
 
     #[test]
