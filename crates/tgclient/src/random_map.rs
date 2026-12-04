@@ -93,29 +93,21 @@ impl Setups {
     }
 }
 
-/// Each setup's settings as the dialog was last confirmed with them, and
-/// the setup it was, which the player's options keep.
+/// Each setup's settings as the dialog last settled them, which the
+/// player's options keep.
 #[derive(Resource, Debug, Default, Clone, PartialEq)]
 pub(crate) struct Remembered {
-    last: Option<Id>,
     setups: BTreeMap<Id, Sliders>,
 }
 
 impl Remembered {
-    /// What's offered for `setup`: what was last confirmed for it, unless
+    /// What's offered for `setup`: what was last settled for it, unless
     /// it has changed since.
     fn offered(&self, setup: &RandomMapSetup) -> Sliders {
         (self.setups.get(&setup.id))
             .filter(|s| s.fit(setup))
             .cloned()
             .unwrap_or_else(|| Sliders::middle(setup))
-    }
-
-    /// The setup the dialog opens on: the one confirmed last, else the
-    /// first listed.
-    fn opening<'s>(&self, setups: &'s Setups) -> Option<&'s RandomMapSetup> {
-        let last = self.last.as_ref().and_then(|id| setups.find(id));
-        last.filter(|s| s.listed).or_else(|| setups.listed().next())
     }
 
     /// As the options keep it.
@@ -133,16 +125,12 @@ impl Remembered {
                 (id.to_string(), kept)
             })
             .collect();
-        crate::saved::RandomMaps {
-            last: self.last.as_ref().map(Id::to_string),
-            setups,
-        }
+        crate::saved::RandomMaps { setups }
     }
 
     /// Starts as `kept` has it; what no longer fits its setup is passed
     /// over as it's offered.
     pub(crate) fn take(&mut self, kept: &crate::saved::RandomMaps) {
-        self.last = kept.last.as_deref().map(Id::from);
         self.setups = (kept.setups.iter())
             .map(|(id, k)| {
                 let sliders = Sliders {
@@ -229,8 +217,8 @@ fn setup_rules(data: &Data, setup: &Id) -> (tgdata::RuleValues, Vec<Id>) {
     }
 }
 
-/// Puts the dialog up over the lobby, on the lobby's random map if it's
-/// one, else the type confirmed last.
+/// Puts the dialog up over the lobby, on the lobby's random map type if
+/// it's one listed, else the first.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn open(
     _: On<Activate>,
@@ -244,15 +232,14 @@ pub(crate) fn open(
 ) {
     let playing = (lobby.as_ref())
         .and_then(|l| l.random())
-        .and_then(|r| setups.find(&r.setup));
-    let Some(setup) = playing.or_else(|| remembered.opening(&setups)) else {
+        .and_then(|r| setups.find(&r.setup))
+        .filter(|s| s.listed);
+    let Some(setup) = playing.or_else(|| setups.listed().next()) else {
         warn!("there are no random map types to offer");
         return;
     };
-    let (mut values, fixed) = setup_rules(&data, &setup.id);
-    if let Some(lobby) = lobby.as_ref().filter(|_| playing.is_some()) {
-        values.clone_from(lobby.rules());
-    }
+    // Never what was picked before, even for the lobby's own type.
+    let (values, fixed) = setup_rules(&data, &setup.id);
     let choices = RuleChoices {
         values,
         fixed,
@@ -554,8 +541,7 @@ fn confirm(
     // The values not offered are this machine's own draw, not the match's.
     let mut numbers = crate::random::Random::of_launch();
     let random = RandomMap::settle(setup, &rolling.sliders, || numbers.next());
-    remembered.last = Some(setup.id.clone());
-    (remembered.setups).insert(setup.id.clone(), rolling.sliders.clone());
+    (remembered.setups).insert(setup.id.clone(), random.sliders());
     let rules = choices.settled(&world_rules, &typed);
     let map = (setup.name.clone(), Some(random));
     lobby::play(&mut commands, &data, (*asked, lobby), staged, map, rules);
@@ -804,7 +790,6 @@ mod tests {
             groups: BTreeMap::from([(Id::from("trees"), 4.5)]),
         };
         let remembered = Remembered {
-            last: Some(Id::from("rmc_france")),
             setups: BTreeMap::from([(Id::from("rmc_france"), sliders)]),
         };
         let text = toml::to_string(&remembered.kept()).unwrap();

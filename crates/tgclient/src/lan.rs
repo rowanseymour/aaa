@@ -1632,6 +1632,7 @@ fn create(
     confirm: Res<confirm::Words>,
     nickname: Res<Nickname>,
     data: Res<Data>,
+    launches: Res<crate::last_launch::Launches>,
     mut next: ResMut<NextState<Screen>>,
 ) {
     made.most = choosing.most;
@@ -1649,14 +1650,25 @@ fn create(
         notice(&mut commands, &confirm, filled(bind, &[&PORT.to_string()]));
         return;
     };
-    let map = crate::lobby::first_scenario(&data).unwrap_or_default();
-    let (preset, sides) = crate::lobby::opening(&data, &map, None);
+    let start = launches.start(&data, true).unwrap_or_else(|| {
+        let map = crate::lobby::first_scenario(&data).unwrap_or_default();
+        let (preset, _) = crate::lobby::opening(&data, &map, None);
+        crate::last_launch::Start {
+            map,
+            random: None,
+            rules: Default::default(),
+            preset,
+        }
+    });
+    let sides = crate::lobby::taken_sides(&data, &start);
     let staging = Staging {
         name,
         most: made.most,
         observers: made.observers,
-        map,
-        preset,
+        map: start.map,
+        random: start.random,
+        preset: start.preset,
+        rules: start.rules,
         slots: tghost::Slots::left_open(&sides),
         sides,
         ..default()

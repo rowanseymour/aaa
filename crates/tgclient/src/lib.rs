@@ -65,6 +65,7 @@ mod idle;
 mod intent;
 mod keys;
 mod lan;
+mod last_launch;
 mod leaving;
 mod loading;
 mod lobby;

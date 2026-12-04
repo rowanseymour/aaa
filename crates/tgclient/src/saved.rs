@@ -64,18 +64,51 @@ pub struct Chosen {
     pub lan: Lan,
     #[serde(skip_serializing_if = "unset")]
     pub random_map: RandomMaps,
+    #[serde(skip_serializing_if = "unset")]
+    pub lobby: LobbiesKept,
+}
+
+/// What was last launched from a lobby the player hosted, single-player
+/// and multiplayer apart, and the team setup last used while hosting.
+#[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct LobbiesKept {
+    pub single_player: Option<LaunchKept>,
+    pub multiplayer: Option<LaunchKept>,
+    pub teams: Option<String>,
+}
+
+/// What a match was launched on.
+#[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct LaunchKept {
+    /// The map's archive path, or a random map's name.
+    pub map: String,
+    pub random: Option<LaunchedRandom>,
+    /// Each world rule's value, by id.
+    pub rules: std::collections::BTreeMap<String, String>,
+    /// The team setup, as games advertise it.
+    pub teams: String,
+}
+
+/// The random map a match was launched on, as settled.
+#[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
+pub struct LaunchedRandom {
+    pub setup: String,
+    pub size: [f64; 2],
+    pub terrain: Vec<f64>,
+    pub groups: std::collections::BTreeMap<String, f64>,
 }
 
 /// The Random Map dialog's settings for each type, by its setup's id, as
-/// last confirmed, and the type confirmed last.
+/// last confirmed.
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
 #[serde(default)]
 pub struct RandomMaps {
-    pub last: Option<String>,
     pub setups: std::collections::BTreeMap<String, RandomMapKept>,
 }
 
-/// One type's settings, as the dialog's sliders had them.
+/// One type's settings, as confirming the dialog settled them.
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
 pub struct RandomMapKept {
     pub size: [f64; 2],
@@ -240,14 +273,37 @@ impl Saved {
         }
         world.resource_mut::<Made>().take(&chosen.lan);
         (world.resource_mut::<crate::random_map::Remembered>()).take(&chosen.random_map);
+        (world.resource_mut::<crate::last_launch::Launches>()).take(&chosen.lobby);
     }
 
     /// Keeps what's in `now` that differs from `before`. What's unset in
     /// `now`, as the window is once it's closed, unsets nothing. Whether
     /// anything kept changed.
     fn note(&mut self, before: &Chosen, now: &Chosen) -> bool {
+        // A launch is kept whole, as what one leaves out, e.g. a random
+        // map, isn't left from the one before.
+        let mut replaced = false;
+        let (was, launched) = (&before.lobby, &now.lobby);
+        let kept = &mut self.chosen.lobby;
+        for (was, now, kept) in [
+            (
+                &was.single_player,
+                &launched.single_player,
+                &mut kept.single_player,
+            ),
+            (
+                &was.multiplayer,
+                &launched.multiplayer,
+                &mut kept.multiplayer,
+            ),
+        ] {
+            if now.is_some() && was != now && kept != now {
+                kept.clone_from(now);
+                replaced = true;
+            }
+        }
         let [mut kept, was, now] = [&self.chosen, before, now].map(table);
-        if !merge(&mut kept, &was, &now) {
+        if !merge(&mut kept, &was, &now) && !replaced {
             return false;
         }
         match toml::Value::Table(kept).try_into() {
@@ -419,6 +475,7 @@ struct Now<'w, 's> {
     sounds: Res<'w, Sounds>,
     made: Res<'w, Made>,
     random_maps: Res<'w, crate::random_map::Remembered>,
+    launches: Res<'w, crate::last_launch::Launches>,
     window: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
     /// What [`Now::shown`] last was.
     shown: Local<'s, Option<Shown>>,
@@ -449,6 +506,7 @@ impl Now<'_, '_> {
             || self.sounds.is_changed()
             || self.made.is_changed()
             || self.random_maps.is_changed()
+            || self.launches.is_changed()
     }
 
     fn shown(&self) -> Shown {
@@ -495,6 +553,7 @@ impl Now<'_, '_> {
             },
             lan: self.made.kept(),
             random_map: self.random_maps.kept(),
+            lobby: self.launches.kept(),
         }
     }
 }
@@ -636,6 +695,35 @@ mod tests {
             (None, Some(0.5), Some(0.25))
         );
         assert!(!saved.note(&level(0.25), &level(0.25)));
+    }
+
+    #[test]
+    fn a_launch_is_kept_whole() {
+        let mut saved = Saved::none();
+        let random = LaunchKept {
+            map: "France".into(),
+            random: Some(LaunchedRandom {
+                setup: "rmc_france".into(),
+                ..default()
+            }),
+            teams: "4v4".into(),
+            ..default()
+        };
+        saved.chosen.lobby.single_player = Some(random.clone());
+        let launched = |launch: LaunchKept| Chosen {
+            lobby: LobbiesKept {
+                single_player: Some(launch),
+                ..default()
+            },
+            ..default()
+        };
+        let scenario = LaunchKept {
+            map: "Maps/(2v2)Berlin.map".into(),
+            teams: "2v2".into(),
+            ..default()
+        };
+        assert!(saved.note(&launched(random), &launched(scenario.clone())));
+        assert_eq!(saved.chosen.lobby.single_player, Some(scenario));
     }
 
     #[test]

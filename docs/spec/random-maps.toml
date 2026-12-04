@@ -137,7 +137,7 @@ text = '''A random map's settings are the setup, the map size, one value for eac
 [[topic.rule]]
 id = "settings-remembered"
 tags = ["code"]
-text = '''Each setup's last settings are remembered in the player's preferences and offered again. The first time, or when the setup has changed since, every value is the middle of its range and the hero count is `random_heroes_min` + (`random_heroes_max` − `random_heroes_min`) ÷ 2, rounded down; the size is the first.'''
+text = '''The player's preferences keep one set of settings per setup, the last one the host took for that setup (a change sent while the launch countdown runs is refused and not kept): its size, the settled values (Ok's, below: what was sent, drawn values included, not where the sliders were left) and its hero count, as well as its world rules, which the dialog doesn't offer again ([world-rules-panel](#world-rules-panel)). They are written to disk when the game closes normally, so they last between runs. The first time, or when the setup has changed since, every value is the middle of its range and the hero count is `random_heroes_min` + (`random_heroes_max` − `random_heroes_min`) ÷ 2, rounded down; the size is the first.'''
 
 [[topic.rule]]
 id = "slider-values-on-ok"
@@ -205,12 +205,12 @@ title = "The Random Map dialog"
 [[topic.rule]]
 id = "types-list"
 tags = ["code", "data"]
-text = '''Types lists every setup whose `list_in_staging` is true, by `name`, in load order (AA: Alaska, France, Germany, India, North Africa, Philippines, Southern Europe, Ukraine; the metagame's `mg_rmc_*` setups are hidden). It opens on the setup chosen last, else the first.'''
+text = '''Types lists every setup whose `list_in_staging` is true, by `name`, in load order (AA: Alaska, France, Germany, India, North Africa, Philippines, Southern Europe, Ukraine; the metagame's `mg_rmc_*` setups are hidden). It opens on the setup the lobby is set to when that is one of them (which can carry over from an earlier run: [multiplayer](multiplayer.toml#lobby-starts-with-last-launch)), else the first. Choosing a type, this first one included, fills the rest of the dialog from that setup's remembered settings ([settings-remembered](#settings-remembered)).'''
 
 [[topic.rule]]
 id = "size-dropdown"
 tags = ["code"]
-text = '''Map Size lists the setup's sizes (Map sizes and scaling) and opens on the remembered size if the setup offers it, else the first.'''
+text = '''Map Size lists the setup's sizes (Map sizes and scaling) and opens on the remembered size if the setup offers it, else the first. Each shown slider opens at its remembered value.'''
 
 [[topic.rule]]
 id = "terrain-sliders"
@@ -230,7 +230,12 @@ text = '''A Heroes dropdown (labelled with the `[Heroes]` `name`) lists `random_
 [[topic.rule]]
 id = "world-rules-panel"
 tags = ["code"]
-text = '''World Rules starts from the setup's `[Rules]` defaults; a rule with `show_ui = false` is not shown.'''
+text = '''World Rules starts from the setup's `[Rules]` defaults whenever a type is chosen or the dialog opens: what was picked before, in this run or an earlier one, isn't offered again, and it makes no difference whether the lobby is already on that type. A rule with `show_ui = false` is not shown.'''
+
+[[topic.rule]]
+id = "no-sides-choice"
+tags = ["code", "game", "data"]
+text = '''The dialog offers no choice of how many sides: the layout's Sides dropdown (`MaxKingdomsPanel`) isn't shown in play and its value is never read when Ok is pressed. How many sides take part is the lobby's business ([setup-sides](#setup-sides)); the dialog only shows the recommended range ([description-pane](#description-pane)). Only the map editor's own random map dialog reads it.'''
 
 [[topic.rule]]
 id = "description-pane"

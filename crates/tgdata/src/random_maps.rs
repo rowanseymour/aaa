@@ -8,6 +8,16 @@ use crate::strings::localized;
 use crate::terrain::terrain_kind;
 use crate::{GameData, Id, Strings, TerrainKind, defs};
 
+/// The random map a lobby the player hosts starts on when it has nothing
+/// else to: the setup, if one is named, the size if it offers that, and
+/// the team setup as games advertise it, e.g. `4v4`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LobbyRandomMap {
+    pub setup: Option<Id>,
+    pub size: [f32; 2],
+    pub teams: String,
+}
+
 /// A random map setup, such as France or Alaska.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RandomMapSetup {
@@ -517,6 +527,46 @@ impl GameData {
             }
         }
         out
+    }
+
+    /// The random map a lobby the player hosts falls back to, in a
+    /// `multiplayer` game or not.
+    pub fn lobby_random_map(&self, multiplayer: bool) -> LobbyRandomMap {
+        type Vars = defs::AVars;
+        let pick = |single: fn(&Vars) -> Option<f32>, multi: fn(&Vars) -> Option<f32>| {
+            self.avar(if multiplayer { multi } else { single })
+                .unwrap_or(0.0)
+        };
+        let width = pick(
+            |v| v.staging_single_player_default_rmc_width,
+            |v| v.staging_multi_player_default_rmc_width,
+        );
+        let height = pick(
+            |v| v.staging_single_player_default_rmc_height,
+            |v| v.staging_multi_player_default_rmc_height,
+        );
+        let (setup, teams) = match multiplayer {
+            false => (
+                self.avar(|v| v.staging_single_player_default_rmc_ids.clone()),
+                self.avar(|v| v.staging_single_player_default_rmc_team_config.clone()),
+            ),
+            true => (
+                self.avar(|v| v.staging_multi_player_default_rmc_ids.clone()),
+                self.avar(|v| v.staging_multi_player_default_rmc_team_config.clone()),
+            ),
+        };
+        LobbyRandomMap {
+            setup,
+            size: [width, height],
+            teams: teams
+                .filter(|t| !t.trim().is_empty())
+                .unwrap_or("4v4".into()),
+        }
+    }
+
+    /// The most team setups a lobby works out for a map.
+    pub fn team_setups_listed(&self) -> usize {
+        (self.avar(|v| v.multiplayer_team_configuration_visible_history)).unwrap_or(20)
     }
 
     /// The random map setups, in the order their files are read.

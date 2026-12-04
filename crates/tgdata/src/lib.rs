@@ -102,10 +102,10 @@ pub use objectives::{ObjectiveLook, ObjectiveLooks};
 pub use organizations::{Formation, Layout, OrganizationComponent, Ranges};
 pub use properties::PropertyLook;
 pub use random_maps::{
-    Around, Attach, BalanceRules, BlobShape, BrushKind, HeightNoise, MicroBlobs, ObjectGroup,
-    PaintedTerrain, Placing, PlacingBiome, RandomMapHeroes, RandomMapKingdom, RandomMapRule,
-    RandomMapRules, RandomMapSetup, RandomMapSize, RequiredObject, Restriction, Search,
-    StreakShape, TerrainBrush,
+    Around, Attach, BalanceRules, BlobShape, BrushKind, HeightNoise, LobbyRandomMap, MicroBlobs,
+    ObjectGroup, PaintedTerrain, Placing, PlacingBiome, RandomMapHeroes, RandomMapKingdom,
+    RandomMapRule, RandomMapRules, RandomMapSetup, RandomMapSize, RequiredObject, Restriction,
+    Search, StreakShape, TerrainBrush,
 };
 pub use reads::BY_HAND as READ_BY_HAND;
 pub use recruiting::{
