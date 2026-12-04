@@ -184,32 +184,20 @@ impl World {
             fight: None,
             times_all,
         });
-        let (mut given, mut moves) = (Vec::new(), Vec::new());
-        for order in orders {
-            match self.stand_in(player, order) {
-                Some((order, true)) => given.push(order),
-                Some((order, false)) => moves.push(order),
-                None => {}
-            }
-        }
-        let done = self.take_up(id, given, false);
-        let mut moved = false;
-        for order in moves {
-            moved |= self.give_order(player, order, true).is_ok();
-        }
-        match moved {
-            true => Ok(()),
-            false => done,
-        }
+        // A stand-in move is the group's order like the rest: it heads for
+        // its regiment's place and keeps pace.
+        let given = (orders.into_iter())
+            .filter_map(|o| self.stand_in(player, o))
+            .collect();
+        self.take_up(id, given, false)
     }
 
-    /// What the regiment `order` is to takes of it as one of a group, and
-    /// whether that's the order itself: the order if it may be given,
-    /// else for one on a place or a thing a plain move to there, if it can
-    /// take that.
-    pub(crate) fn stand_in(&self, player: u32, order: Command) -> Option<(Command, bool)> {
+    /// What the regiment `order` is to takes of it as one of a group: the
+    /// order if it may be given, else for one on a place or a thing a
+    /// plain move to there, if it can take that.
+    pub(crate) fn stand_in(&self, player: u32, order: Command) -> Option<Command> {
         if self.check(player, &order).is_ok() {
-            return Some((order, true));
+            return Some(order);
         }
         let organization = crate::commands::ordered(&order)?;
         let moving = match crate::queue::marked(&order)?.at {
@@ -223,9 +211,7 @@ impl World {
                 piece,
             },
         };
-        self.check(player, &moving)
-            .is_ok()
-            .then_some((moving, false))
+        self.check(player, &moving).is_ok().then_some(moving)
     }
 
     /// Gives each of `orders` on its own.
@@ -1068,7 +1054,7 @@ mod tests {
     }
 
     #[test]
-    fn a_regiment_without_the_command_joins_the_group_and_moves_there_instead() {
+    fn a_regiment_without_the_command_joins_the_group_and_moves_to_its_place_instead() {
         let mut w = grouped();
         // The second is a unit standing alone, which has no Guard.
         w.organizations[1].template = w.units[1].template.clone();
@@ -1084,11 +1070,13 @@ mod tests {
         assert_eq!(w.organizations[1].group, id);
         assert!(w.organizations[0].task.guard.is_some());
         assert!(w.organizations[1].task.guard.is_none());
-        assert!(
-            near(w.destination(1), [30.0, 50.0]),
-            "{:?}",
-            w.destination(1)
-        );
+        // Its move is the group's order too, to its own place round the
+        // point, not the point itself.
+        let g = w.group(id.unwrap());
+        assert_eq!(g.orders.len(), 2);
+        let place = g.aims[1].expect("aimed at its place");
+        assert!(near(w.destination(1), place), "{:?}", w.destination(1));
+        assert_ne!(place, [30.0, 50.0]);
     }
 
     #[test]
