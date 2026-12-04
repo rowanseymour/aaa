@@ -96,6 +96,7 @@ pub use groups::Group;
 use hash::{Digest, Hasher, digest};
 pub use heroes::Pooled;
 pub use morale::Mind;
+pub use movement::Moved;
 pub use notices::Notice;
 pub use objectives::{Objective, Objectives, Standing};
 pub use outcome::Fate;
@@ -811,7 +812,7 @@ pub struct Unit {
     pub domain: Domain,
     /// In world units.
     pub position: [f32; 2],
-    /// Where it was a tick ago; see [`Unit::drawn_at`].
+    /// Where it was a tick ago; see [`Moved::drawn_at`].
     pub previous: [f32; 2],
     /// The way it faces, a unit vector.
     pub facing: [f32; 2],

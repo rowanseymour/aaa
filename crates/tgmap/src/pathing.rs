@@ -55,7 +55,7 @@ pub(crate) fn spans_meet((low, high): (Tile, Tile), (other_low, other_high): (Ti
 }
 
 /// What a diagonal step between tiles costs, in steps straight across.
-const DIAGONAL: f32 = std::f32::consts::SQRT_2;
+pub const DIAGONAL: f32 = std::f32::consts::SQRT_2;
 
 /// The whole tiles near something, as [`Pathing::zone`] finds them.
 #[derive(Debug, Clone, PartialEq)]

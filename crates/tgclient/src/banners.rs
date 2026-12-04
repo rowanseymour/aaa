@@ -15,6 +15,7 @@ use tgmap::Division;
 use tgrender::camera::RtsCamera;
 use tgrender::overlay::BannerImages;
 use tgrender::space::world;
+use tgsim::Moved;
 
 use crate::marks::tint;
 use crate::ui::visible;
