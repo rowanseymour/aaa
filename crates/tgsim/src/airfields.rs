@@ -4,6 +4,7 @@
 //! What keeps a stock is a base: a building such as an airfield, or a
 //! unit such as a carrier.
 
+use std::collections::BTreeMap;
 use std::f32::consts::FRAC_PI_4;
 
 use tgdata::{AirJob, Id, Weapon};
@@ -14,8 +15,8 @@ use crate::combat::Aimed;
 use crate::delivery::Plunge;
 use crate::targets::User;
 use crate::{
-    Left, Notice, Piece, Refused, Relation, State, TICK, Target, World, ahead, bounding_radius,
-    distance, dot, rotated, ticks_in, turn_between, within, within_strictly,
+    Footing, Left, Notice, Piece, Refused, Relation, State, TICK, Target, World, ahead,
+    bounding_radius, distance, dot, rotated, ticks_in, turn_between, within, within_strictly,
 };
 
 /// How far short of its target a plane starts its run in, as a share of
@@ -34,9 +35,9 @@ const RUNNING: f32 = 0.5;
 const CLIMB_OUT: f32 = 2.0;
 const CLIMB_ON: f32 = 3.0;
 
-/// How far past a runway's start a plane has its height after taking off,
-/// and the point it lands from, in the runway's lengths; and the first
-/// for a runway without a length.
+/// How far past a runway's end a plane has its height after taking off,
+/// and past its start the point it lands from, in the runway's lengths;
+/// and how far past its start both are for a runway without a length.
 const CLIMB_LENGTHS: f32 = 4.0;
 const CLIMB_UNSIZED: f32 = 24.0;
 
@@ -77,8 +78,8 @@ pub struct Airbase {
     pub escort: bool,
     /// The enemies it has noticed near it, in the order it noticed them.
     pub intruders: Vec<Piece>,
-    /// Where its guard zone was laid round it, while it is.
-    pub guarded: Option<[f32; 2]>,
+    /// What's in its guard zone, by the tile each is on and whose it is.
+    pub(crate) inside: BTreeMap<Target, Footing>,
 }
 
 /// A plane an airfield has sent out.
@@ -343,9 +344,17 @@ impl Strip {
         ahead(self.start, self.way, along)
     }
 
-    /// How far past its start planes climb to, and come in to land from
-    /// where it has no landing way of its own.
+    /// How far past its start planes taking off have their height.
     fn climb(&self) -> f32 {
+        match self.length > 0.0 {
+            true => self.length + CLIMB_LENGTHS * self.length,
+            false => CLIMB_UNSIZED,
+        }
+    }
+
+    /// How far past its start planes come in to land from, where it has
+    /// no landing way of its own.
+    fn come_in(&self) -> f32 {
         match self.length > 0.0 {
             true => CLIMB_LENGTHS * self.length,
             false => CLIMB_UNSIZED,
@@ -356,7 +365,7 @@ impl Strip {
     /// there: out beyond the runway it lands on.
     fn approach(&self) -> ([f32; 2], [f32; 2]) {
         match &self.landing {
-            None => (self.along(self.climb()), against(self.way)),
+            None => (self.along(self.come_in()), against(self.way)),
             Some(l) => {
                 let length = match l.length > 0.0 {
                     true => l.length,
@@ -768,7 +777,10 @@ impl World {
 
     /// `base`'s runway and hangar on the map.
     fn strip(&self, base: Target) -> Strip {
-        let runway = self.airfield(base).map(|a| a.runway).unwrap_or_default();
+        let runway = self
+            .airfield(base)
+            .and_then(|a| a.runway)
+            .unwrap_or_default();
         let (at, facing) = self.base_place(base);
         let way = |w: [f32; 2]| {
             crate::normalised(tgmap::from_local([0.0; 2], facing, w)).unwrap_or(facing)
@@ -867,7 +879,7 @@ impl World {
     /// Sends the first plane waiting at `base` down its
     /// runway, once its delay has passed since the last took off.
     fn launch_next(&mut self, base: Target) {
-        let delay = self.airfield(base).map_or(0.0, |a| a.runway.delay);
+        let delay = (self.airfield(base).and_then(|a| a.runway)).map_or(0.0, |r| r.delay);
         if delay <= 0.0 || !self.base_standing(base) {
             return;
         }
@@ -1308,12 +1320,12 @@ impl World {
     /// A tick of a defender: attacking the intruder it's fighting while
     /// that's still one, else the nearest it can attack; home with none
     /// left, its airfield gone, or once it's out of shots and has
-    /// finished its pass.
+    /// finished its pass. A disabled airfield is still there.
     fn fly_defence(&mut self, s: usize, u: usize) {
         let base = self.sorties[s].airfield;
-        let intruders = match self.base_standing(base) {
-            true => self.airbase(base).intruders.clone(),
-            false => Vec::new(),
+        let intruders = match self.base_left(base) {
+            false => self.airbase(base).intruders.clone(),
+            true => Vec::new(),
         };
         let on = match self.sorties[s].job {
             Job::Defend { on } => on.filter(|p| intruders.contains(p)),
@@ -1377,64 +1389,45 @@ impl World {
         }
     }
 
-    /// Forgets `base`'s intruders that no longer are, and
-    /// notices enemies its side sees coming into its guard zone.
+    /// Forgets `base`'s intruders that no longer are, and notices enemies
+    /// its side sees coming into its guard zone: stepping onto one of its
+    /// tiles, the zone coming to cover theirs, or changing sides in it.
     fn watch_for_intruders(&mut self, base: Target) {
         let defends = self.airfield(base).and_then(|a| a.group(AirJob::Defensive));
-        if defends.is_none() || !self.base_standing(base) {
+        if defends.is_none() || self.base_left(base) {
             let airbase = self.airbase_mut(base);
-            (airbase.intruders, airbase.guarded) = (Vec::new(), None);
+            (airbase.intruders, airbase.inside) = (Vec::new(), BTreeMap::new());
             return;
         }
         let range = self.airfield(base).map_or(0.0, |a| a.guard_range);
         let mut intruders = std::mem::take(&mut self.airbase_mut(base).intruders);
         intruders.retain(|&p| self.still_intruding(base, p));
         let (owner, (at, _)) = (self.owner(base), self.base_place(base));
-        // The zone's laid again round a base that's moved onto another
-        // tile.
-        let was = self.airbase(base).guarded;
-        let relaid = was.is_none_or(|w| Tile::at(w) != Tile::at(at));
-        let laid_at = if relaid { at } else { was.unwrap_or(at) };
-        // Only lay the zone with an enemy near enough to be in it.
-        let near = self.targets().any(|t| {
-            self.sides.relation(owner, self.owner(t)) == Relation::Enemy
-                && self.reach(laid_at, t) <= range + 2.0 * tgmap::pathing::CELL_SIZE
-        });
-        if !near {
-            let airbase = self.airbase_mut(base);
-            (airbase.intruders, airbase.guarded) = (intruders, Some(laid_at));
-            return;
-        }
-        let zone = self.pathing.zone(laid_at, range);
-        // What the zone comes to cover as it's laid comes in with it, all
-        // of it the first time.
-        let before = (was.filter(|_| relaid)).map(|w| self.pathing.zone(w, range));
-        let covered = |t: Target| relaid && before.as_ref().is_none_or(|z| !self.in_zone(z, t));
-        let came = |t: Target| match t {
-            Target::Unit(v) => {
-                let unit = &self.units[v];
-                covered(t) || Tile::at(unit.previous) != Tile::at(unit.position)
-            }
-            Target::Building(_) => covered(t),
-        };
+        let zone = self.pathing.zone(at, range);
+        let inside: BTreeMap<Target, Footing> = (self.targets())
+            .filter(|&t| self.in_zone(&zone, t))
+            .map(|t| (t, (Tile::at(self.position(t)), self.owner(t))))
+            .collect();
+        let was = &self.airbase(base).inside;
         let seen = |t: Target| match t {
             Target::Unit(v) => self.sees_unit(owner, v),
             Target::Building(x) => self.sees_building(owner, x),
         };
-        let noticed = self.targets().filter(|&t| {
-            self.sides.relation(owner, self.owner(t)) == Relation::Enemy
-                && self.in_zone(&zone, t)
-                && came(t)
-                && seen(t)
-        });
-        for t in noticed {
-            let piece = self.piece(t);
+        let noticed: Vec<Piece> = (inside.iter())
+            .filter(|&(t, footing)| {
+                was.get(t) != Some(footing)
+                    && self.sides.relation(owner, footing.1) == Relation::Enemy
+                    && seen(*t)
+            })
+            .map(|(&t, _)| self.piece(t))
+            .collect();
+        for piece in noticed {
             if !intruders.contains(&piece) && self.still_intruding(base, piece) {
                 intruders.push(piece);
             }
         }
         let airbase = self.airbase_mut(base);
-        (airbase.intruders, airbase.guarded) = (intruders, Some(laid_at));
+        (airbase.intruders, airbase.inside) = (intruders, inside);
     }
 
     /// Sends out `base`'s defensive group, free, again and
@@ -1485,9 +1478,9 @@ impl World {
     }
 
     /// Lays sortie `s`'s legs in to land at its airfield; or with that
-    /// gone, at the nearest of its side's buildings with places for it,
-    /// and with none, or its airfield packed into a truck with no runway,
-    /// has it die where it is.
+    /// gone, at the nearest of its side's bases with places for it. With
+    /// none, or one without a runway, as a truck its airfield was packed
+    /// into is, has it die where it is.
     fn find_home(&mut self, s: usize) {
         let sortie = &self.sorties[s];
         let base = sortie.airfield;
@@ -1496,7 +1489,8 @@ impl World {
             _ if self.airfield_gone(base) => self.another_home(s),
             _ => Some(base),
         };
-        let Some(home) = home else {
+        let runway = |home: Target| self.airfield(home).is_some_and(|a| a.runway.is_some());
+        let Some(home) = home.filter(|&h| runway(h)) else {
             return self.lose_plane(s);
         };
         if home != base {
@@ -1901,13 +1895,16 @@ impl World {
     }
 
     /// What sortie `s`'s plane is drawn at, of its size: smaller near the
-    /// ground while it's waiting, taking off, landing or on a run in.
+    /// ground while it's waiting, taking off, landing or on a run in. On
+    /// its way home it's landing once it's past the point it comes in from.
     pub fn flight_scale(&self, s: usize) -> f32 {
         let sortie = &self.sorties[s];
-        let low = matches!(
-            (sortie.stage, sortie.leg),
-            (Stage::Waiting | Stage::TakingOff | Stage::Home, _) | (Stage::Out, Leg::Run(_))
-        );
+        let landing = sortie.stage == Stage::Home && sortie.approached_from.is_none();
+        let low = landing
+            || matches!(
+                (sortie.stage, sortie.leg),
+                (Stage::Waiting | Stage::TakingOff, _) | (Stage::Out, Leg::Run(_))
+            );
         let taxi = self.taxi(&sortie.template);
         let span = taxi.height - taxi.taxi_height;
         match (low, span > 0.0) {
@@ -1936,7 +1933,7 @@ crate::hash::digest!(Airbase {
     hangar,
     escort,
     intruders,
-    guarded
+    inside
 });
 
 crate::hash::digest!(Sortie {
@@ -2060,7 +2057,7 @@ pub(crate) mod tests {
                     group("fighter", [1, 1], &[AirJob::Defensive, AirJob::Recon]),
                     group("fighter", [1, 2], &[AirJob::Escort]),
                 ],
-                runway: Runway {
+                runway: Some(Runway {
                     offset: [0.0, 5.0],
                     height: 0.0,
                     orientation: [-1.0, 0.0],
@@ -2071,7 +2068,7 @@ pub(crate) mod tests {
                     hangar_length: 2.45,
                     delay: 1.0,
                     landing: None,
-                },
+                }),
                 attack_cost: [(Id::from("money"), 150.0)].into(),
                 recon_cost: [(Id::from("money"), 25.0)].into(),
                 guard_range: 30.0,
@@ -2511,16 +2508,16 @@ pub(crate) mod tests {
         w.tick();
         let u = w.sorties[0].plane.unwrap();
         // Out of the hangar, onto the runway's start, along it and up to
-        // its height four lengths past its start.
+        // its height four lengths past its end.
         let legs: Vec<_> = w.sorties[0].legs.iter().map(|p| (p.to, p.height)).collect();
-        let ends = [[17.5, 46.55], [20.0, 45.0], [24.8, 45.0], [39.2, 45.0]];
+        let ends = [[17.5, 46.55], [20.0, 45.0], [24.8, 45.0], [44.0, 45.0]];
         for (i, (to, height)) in legs.iter().enumerate() {
             assert!(near(*to, ends[i]), "{i}: {to:?}");
             let want = if i < 3 { 1.0 } else { 17.0 };
             assert_eq!(*height, want);
         }
         run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
-        assert!(near(w.units[u].position, [39.2, 45.0]));
+        assert!(near(w.units[u].position, [44.0, 45.0]));
         assert_eq!(w.flight_height(u), Some(17.0));
         assert_eq!(w.flight_scale(0), 1.0);
     }
@@ -2721,8 +2718,8 @@ pub(crate) mod tests {
         let r = intruder(&mut w, [20.0, 85.0]);
         let u = w.organizations[r].units[0];
         // Standing inside isn't coming in; stepping onto another tile is.
-        let unit = &mut w.units[u];
-        (unit.previous, unit.position) = ([20.0, 72.0], [20.0, 72.0]);
+        step(&mut w, u, [20.0, 72.0]);
+        w.buildings[FIELD].airbase.intruders.clear();
         w.watch_for_intruders(BASE);
         assert!(w.buildings[FIELD].airbase.intruders.is_empty());
         step(&mut w, u, [20.0, 75.0]);
@@ -2741,6 +2738,50 @@ pub(crate) mod tests {
         // Beyond the zone, coming nearer isn't coming in.
         step(&mut w, u, [20.0, 90.0]);
         assert!(w.buildings[FIELD].airbase.intruders.is_empty());
+    }
+
+    #[test]
+    fn what_turns_enemy_in_the_guard_zone_comes_into_it() {
+        // `airfields#guard-range`, `objects#entering-zone`
+        let mut w = field();
+        let r = intruder(&mut w, [20.0, 72.0]);
+        w.organizations[r].owner = 1;
+        w.watch_for_intruders(BASE);
+        assert!(w.buildings[FIELD].airbase.intruders.is_empty());
+        w.organizations[r].owner = 2;
+        w.watch_for_intruders(BASE);
+        assert_eq!(
+            w.buildings[FIELD].airbase.intruders,
+            [Piece::Organization(r)]
+        );
+    }
+
+    #[test]
+    fn a_captured_airfield_doesnt_notice_what_stands_in_its_zone() {
+        // `airfields#guard-range`, `objects#entering-zone`
+        let mut w = field();
+        let r = intruder(&mut w, [20.0, 72.0]);
+        w.organizations[r].owner = 1;
+        w.watch_for_intruders(BASE);
+        w.buildings[FIELD].owner = 2;
+        w.watch_for_intruders(BASE);
+        assert!(w.buildings[FIELD].airbase.intruders.is_empty());
+    }
+
+    #[test]
+    fn a_disabled_airfields_defenders_fight_on() {
+        // `airfields#defender-targets`
+        let mut w = field();
+        let r = intruder(&mut w, [30.0, 70.0]);
+        let u = w.organizations[r].units[0];
+        run_until(&mut w, 30.0, |w| w.units[u].health < 100.0);
+        w.buildings[FIELD].state = State::Disabled;
+        run(&mut w, 1.0);
+        assert_eq!(
+            w.buildings[FIELD].airbase.intruders,
+            [Piece::Organization(r)]
+        );
+        assert!(w.sorties.iter().any(|s| s.stage == Stage::Out));
     }
 
     #[test]
@@ -2815,7 +2856,7 @@ pub(crate) mod tests {
         assert_eq!(took(2) - took(0), delay);
         let mut w = field();
         let airfield = w.rules.airfields.get_mut(&Id::from("airfield")).unwrap();
-        airfield.runway.delay = 0.0;
+        airfield.runway.as_mut().unwrap().delay = 0.0;
         w.apply(1, on_house()).unwrap();
         run(&mut w, 5.0);
         assert_eq!(w.sorties[0].stage, Stage::Waiting);
@@ -2924,6 +2965,9 @@ pub(crate) mod tests {
         let (to, height, heading) = approach[0];
         assert!(near(to, [39.2, 45.0]) && height == 17.0);
         assert!(near(heading.unwrap(), [-1.0, 0.0]));
+        // Drawn full size on the way, whatever its height
+        // (`airfields#drawn-size`).
+        assert_eq!(w.flight_scale(0), 1.0);
         // Its legs onto the runway are laid once it's there.
         run_until(&mut w, 60.0, |w| w.sorties[0].legs.len() > 1);
         let speed = w.sorties[0].speed;
@@ -2940,6 +2984,9 @@ pub(crate) mod tests {
         for ((to, height), (want, h)) in legs.into_iter().zip(ends) {
             assert!(near(to, want) && height == h, "{to:?} {height}");
         }
+        // Down on the runway it's drawn small again.
+        run_until(&mut w, 60.0, |w| w.sorties[0].legs.len() < 4);
+        assert_eq!(w.flight_scale(0), 0.4);
         let u = w.sorties[0].plane.unwrap();
         run_until(&mut w, 60.0, |w| w.sorties[0].stage.over());
         assert!(near(w.units[u].position, [17.5, 49.0]));
@@ -2973,6 +3020,27 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_plane_whose_new_home_has_no_runway_dies_where_it_is() {
+        // `airfields#airfield-destroyed`, `airfields#carrier-airfield-exchange`
+        let mut w = field();
+        let mut other = w.buildings[FIELD].clone();
+        other.template = Id::from("strip");
+        other.position = [20.0, 100.0];
+        other.airbase.hangar = w.hangar(&Id::from("airfield"), true);
+        w.buildings.push(other);
+        let mut strip = w.rules.airfields[&Id::from("airfield")].clone();
+        strip.runway = None;
+        w.rules.airfields.insert(Id::from("strip"), strip);
+        w.apply(1, attack(None, [70.0, 80.0])).unwrap();
+        run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
+        let u = w.sorties[0].plane.unwrap();
+        w.buildings[FIELD].state = State::Destroyed(w.ticks);
+        w.sorties[0].mana = 0.0;
+        w.tick();
+        assert!(!w.units[u].alive());
+    }
+
+    #[test]
     fn defenders_that_cant_be_put_on_the_map_dont_hold_the_airfield_up() {
         // `airfields#defensive-group`
         let mut w = field();
@@ -2994,7 +3062,7 @@ pub(crate) mod tests {
         let mut carrier = w.rules.airfields[&Id::from("airfield")].clone();
         carrier.stock = ["bomber", "fighter", "fighter"].map(Id::from).to_vec();
         carrier.attack_cost = [(Id::from("money"), 100.0)].into();
-        carrier.runway = Runway {
+        carrier.runway = Some(Runway {
             offset: [-0.5, 0.0],
             height: 1.5,
             orientation: [0.0, 1.0],
@@ -3014,7 +3082,7 @@ pub(crate) mod tests {
                 hangar_orientation: [0.0, 1.0],
                 hangar_length: 10.0,
             }),
-        };
+        });
         w.rules.airfields.insert(Id::from("carrier"), carrier);
         let mut m = crate::testing::member(50, [60.0, 20.0], 2.0);
         (m.template, m.facing) = ("carrier".into(), [1.0, 0.0]);
@@ -3064,7 +3132,7 @@ pub(crate) mod tests {
             ([60.0, 20.5], 2.5),
             ([60.0, 20.5], 2.5),
             ([70.0, 20.5], 2.5),
-            ([100.0, 20.5], 17.0),
+            ([110.0, 20.5], 17.0),
         ];
         let flown = w.sorties[0].legs.len();
         assert!(legs_end(&w, 0, &ends[ends.len() - flown..]), "{flown}");
@@ -3167,11 +3235,11 @@ pub(crate) mod tests {
         assert!(near(w.units[waiting].position, [50.0, 20.5]));
         // The first took off from where the deck was.
         let flown = w.sorties[0].legs.len();
-        assert!(near(w.sorties[0].legs[flown - 1].to, [100.0, 20.5]));
+        assert!(near(w.sorties[0].legs[flown - 1].to, [110.0, 20.5]));
         // The next takes off from where it is now.
         run_until(&mut w, 5.0, |w| w.sorties[1].stage == Stage::TakingOff);
         let last = *w.sorties[1].legs.last().unwrap();
-        assert!(near(last.to, [100.0, 40.5]));
+        assert!(near(last.to, [110.0, 40.5]));
     }
 
     #[test]
