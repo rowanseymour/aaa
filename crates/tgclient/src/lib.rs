@@ -917,6 +917,7 @@ pub fn run(program: Program) -> ExitCode {
         .insert_resource(lobby::Handicaps::new(game.handicaps()))
         .insert_resource(lobby::Sais(game.sais()))
         .insert_resource(lobby::Leaving::of(&strings))
+        .insert_resource(lobby::TeamLabels::of(&strings))
         .insert_resource(confirm::Words::of(&strings))
         .insert_resource(outcome::Words::of(&strings))
         .insert_resource(connection::Words::of(&strings))

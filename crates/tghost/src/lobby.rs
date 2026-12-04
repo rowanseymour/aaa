@@ -1316,7 +1316,7 @@ mod tests {
             .unwrap();
         // Not the host's to choose, nor a side someone else takes.
         let free_for_all = Choice::Preset {
-            preset: Preset::FreeForAll(2),
+            preset: Preset::free_for_all(2),
             sides: vec![1, 2],
         };
         bob.choose(free_for_all.clone()).unwrap();
@@ -1572,7 +1572,7 @@ mod tests {
         bob.choose(Choice::Holds("field".into(), true)).unwrap();
         turn(&mut lobby, &mut [&mut host, &mut bob]);
         let narrower = Choice::Preset {
-            preset: Preset::FreeForAll(2),
+            preset: Preset::free_for_all(2),
             sides: vec![1],
         };
         host.choose(narrower).unwrap();
@@ -1603,7 +1603,7 @@ mod tests {
         turn(&mut lobby, &mut [&mut host, &mut bob]);
         assert!(bob.staging().owns(2, 1));
         let narrower = Choice::Preset {
-            preset: Preset::FreeForAll(2),
+            preset: Preset::free_for_all(2),
             sides: vec![2],
         };
         host.choose(narrower).unwrap();

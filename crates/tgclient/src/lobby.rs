@@ -104,6 +104,21 @@ impl Leaving {
     }
 }
 
+/// What the Teams dropdown calls the setups it can't write as counts.
+#[derive(Resource, Default)]
+pub struct TeamLabels(pub crate::presets::Labels);
+
+impl TeamLabels {
+    pub fn of(strings: &tgdata::Strings) -> Self {
+        let words = crate::presets::Labels::default();
+        let said = |key: &str, or: String| strings.get(key).cloned().unwrap_or(or);
+        TeamLabels(crate::presets::Labels {
+            custom: said("team_format_custom", words.custom),
+            free_for_all: said("team_management_ffa_label", words.free_for_all),
+        })
+    }
+}
+
 /// The nations sides can play as.
 #[derive(Resource)]
 pub struct Nations(pub Vec<Nation>);
@@ -341,7 +356,7 @@ impl Lobby {
                 .map(|(i, t)| (n(i), t))
                 .collect()
         };
-        match self.preset {
+        match &self.preset {
             Preset::Custom => {
                 let on = |t| {
                     brief
@@ -359,11 +374,25 @@ impl Lobby {
                 }
                 named
             }
-            Preset::FreeForAll(_) => {
-                let all = self.preset.arrange(&brief.players).unwrap_or_default();
-                vec![("Free For All".into(), all.concat())]
+            Preset::Setup { teams, .. } => {
+                let arranged = self.preset.arrange(&brief.players).unwrap_or_default();
+                let (on_teams, alone) = arranged.split_at(teams.len().min(arranged.len()));
+                // Named by the map's teams they're on.
+                let mut named: Vec<(String, Vec<u32>)> = (on_teams.iter().enumerate())
+                    .filter(|(_, t)| !t.is_empty())
+                    .map(|(i, t)| (format!("Team {}", i + 1), t.clone()))
+                    .collect();
+                let alone = alone.concat();
+                if !alone.is_empty() {
+                    let heading = if named.is_empty() {
+                        "Free For All"
+                    } else {
+                        "No team"
+                    };
+                    named.push((heading.into(), alone));
+                }
+                named
             }
-            Preset::Teams { .. } => named(self.preset.arrange(&brief.players).unwrap_or_default()),
         }
     }
 
@@ -375,7 +404,7 @@ impl Lobby {
             self.random.clone_from(&staging.random);
             self.brief = brief(&data.0, &staging.map, staging.random.as_ref());
         }
-        self.preset = staging.preset;
+        self.preset.clone_from(&staging.preset);
         self.rules.clone_from(&staging.rules);
         self.person = staging.guest(me).and_then(|g| g.side);
         let others = staging.guests.iter().filter(|g| g.client != me);
@@ -703,20 +732,21 @@ pub(crate) fn opening(data: &Data, map: &str, random: Option<&RandomMap>) -> (Pr
         return (Preset::Custom, Vec::new());
     };
     let preset = Preset::made_for(&brief.players);
-    (preset, shared_sides(&brief, preset))
+    let sides = shared_sides(&brief, &preset);
+    (preset, sides)
 }
 
 /// The sides a person may take in a lobby as it `start`s.
 pub(crate) fn taken_sides(data: &Data, start: &Start) -> Vec<u32> {
     match brief(&data.0, &start.map, start.random.as_ref()) {
-        Ok(brief) => shared_sides(&brief, start.preset),
+        Ok(brief) => shared_sides(&brief, &start.preset),
         Err(_) => Vec::new(),
     }
 }
 
 /// The sides of `brief`'s map a person may take with them in teams as
 /// `preset` has them, by player id: those it plays that a person may.
-fn shared_sides(brief: &Brief, preset: Preset) -> Vec<u32> {
+fn shared_sides(brief: &Brief, preset: &Preset) -> Vec<u32> {
     let playing: Option<Vec<u32>> = preset.arrange(&brief.players).map(|t| t.concat());
     let sides = brief.sides().filter(|p| p.playable);
     sides
@@ -1115,13 +1145,13 @@ fn choose_preset(
 ) {
     if let Ok(PresetChoice(preset)) = choices.get(activate.entity) {
         lobby.open = Open::Nothing;
-        let sides = lobby.brief.as_ref().map(|b| shared_sides(b, *preset));
+        let sides = lobby.brief.as_ref().map(|b| shared_sides(b, preset));
         let choice = tghost::Choice::Preset {
-            preset: *preset,
+            preset: preset.clone(),
             sides: sides.unwrap_or_default(),
         };
         if staged.as_ref().is_none_or(|s| s.hosting()) {
-            let was = std::mem::replace(&mut lobby.preset, *preset);
+            let was = std::mem::replace(&mut lobby.preset, preset.clone());
             launches.chose_teams(&lobby);
             lobby.preset = was;
         }
@@ -1129,7 +1159,7 @@ fn choose_preset(
             return;
         }
         let had = lobby.computer_players();
-        lobby.preset = *preset;
+        lobby.preset = preset.clone();
         lobby.keep_person_playing();
         lobby.hand_out(had);
     }
@@ -1172,8 +1202,15 @@ pub(crate) fn side_mark(gem: &crate::ui::Gem, player: &Player) -> impl Bundle {
     crate::ui::side_mark(gem, player.rgb, node)
 }
 
-/// Shows the preset, and the others the map can be played as while picking.
-fn show_presets(mut commands: Commands, lobby: Res<Lobby>, presets: Single<Entity, With<Presets>>) {
+/// Shows the team setup, and while picking, those worked out for the map,
+/// with the one chosen among them.
+fn show_presets(
+    mut commands: Commands,
+    lobby: Res<Lobby>,
+    presets: Single<Entity, With<Presets>>,
+    (data, labels): (Res<Data>, Res<TeamLabels>),
+) {
+    let labels = &labels.0;
     let presets = *presets;
     commands.entity(presets).despawn_children();
     let row = Node {
@@ -1186,7 +1223,7 @@ fn show_presets(mut commands: Commands, lobby: Res<Lobby>, presets: Single<Entit
             opener(row.clone()),
             called("lobby.preset"),
             Opener(Open::Presets),
-            children![text(lobby.preset.label(), Font::Body)],
+            children![text(lobby.preset.label(labels), Font::Body)],
         ))
         .observe(open_list);
     let picking = lobby.open == Open::Presets;
@@ -1194,14 +1231,20 @@ fn show_presets(mut commands: Commands, lobby: Res<Lobby>, presets: Single<Entit
         return;
     };
     let list = commands.spawn((ChildOf(presets), dropdown())).id();
-    for preset in Preset::offered(&brief.players) {
+    let most = data.0.team_setups_listed();
+    let mut offered = Preset::offered(&brief.players, brief.teams.len(), most);
+    if !offered.contains(&lobby.preset) {
+        offered.push(lobby.preset.clone());
+    }
+    for preset in offered {
+        let label = preset.label(labels);
         commands
             .spawn((
                 ChildOf(list),
                 clickable(row.clone()),
-                called(format!("lobby.preset.{}", slug(&preset.label()))),
+                called(format!("lobby.preset.{}", slug(&label))),
                 PresetChoice(preset),
-                children![text(preset.label(), Font::Body)],
+                children![text(label, Font::Body)],
             ))
             .observe(choose_preset);
     }
@@ -1976,6 +2019,7 @@ mod tests {
             .add_sub_state::<MenuPage>()
             .insert_resource(confirm::Words::default())
             .insert_resource(Leaving::of(&tgdata::Strings::default()))
+            .init_resource::<TeamLabels>()
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<crate::console::Console>();
         app.world_mut()
@@ -2195,8 +2239,11 @@ mod tests {
         assert!(!lobby.hears_team(None, Some(12)) && !lobby.hears_team(Some(12), None));
         // On no team, not even themselves.
         assert!(!lobby.hears_team(Some(11), Some(11)));
-        // Each on their own in a free for all.
-        lobby.preset = Preset::FreeForAll(2);
+        // Each on their own in a free for all, on a map with no teams.
+        if let Ok(brief) = &mut lobby.brief {
+            brief.players.iter_mut().for_each(|p| p.team = None);
+        }
+        lobby.preset = Preset::free_for_all(2);
         assert!(!lobby.hears_team(Some(10), Some(12)));
     }
 
