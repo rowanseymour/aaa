@@ -1924,6 +1924,11 @@ pub struct UVars {
     pub view_show_vfx_object_name: Option<bool>,
     /// Whether the strip of control groups starts open.
     pub ui_group_floater_is_open: Option<bool>,
+    /// How fast the view scrolls: see [`CameraScroll`](crate::CameraScroll).
+    pub camera_scroll_speed: Option<f32>,
+    pub camera_scroll_acceleration: Option<f32>,
+    pub camera_scroll_speed_max: Option<f32>,
+    pub camera_scale_pan: Option<f32>,
 }
 
 /// A set of hotkeys players can choose.

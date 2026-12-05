@@ -85,8 +85,8 @@ pub use hotkeys::{Hotkey, HotkeyConfiguration};
 pub use id::Id;
 pub use install::Install;
 pub use interface::{
-    ActionButton, Backup, Blip, Command, CommandId, ConnectionLook, CursorLook, FontLook,
-    FormationLook, MinimapPeriods, SupplyBorder, TargetFlash, Typeface,
+    ActionButton, Backup, Blip, CameraScroll, Command, CommandId, ConnectionLook, CursorLook,
+    FontLook, FormationLook, MinimapPeriods, SupplyBorder, TargetFlash, Typeface,
 };
 pub use messages::{GameEvent, InterfaceVars, MessageKind};
 pub use metagame::{
@@ -3027,6 +3027,17 @@ mod tests {
         let mut game = empty();
         game.add_depot(&dir).unwrap();
         assert_eq!(game.interface_vars().get::<u8>("borderwidth"), Some(3));
+    }
+
+    #[test]
+    fn scroll_speeds_are_held_to_their_ranges() {
+        let vars = "[Vars]\n{\n\tfloat CameraScrollSpeed = 0.5\n\tfloat CameraScrollAcceleration = 4\n\tfloat CameraScrollSpeedMax = 40\n\tfloat CameraScalePan = 10\n}\n";
+        let dir = folder("scroll-speeds", &[("UVars.tgi", vars)]);
+        let mut game = empty();
+        game.add_depot(&dir).unwrap();
+        let scroll = game.camera_scroll();
+        assert_eq!((scroll.speed, scroll.acceleration), (1.0, 4.0));
+        assert_eq!((scroll.top, scroll.scale), (30.0, 10.0));
     }
 
     #[test]
