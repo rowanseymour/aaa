@@ -467,6 +467,9 @@ pub struct Organization {
     /// For one on its own, the speed it was last given, which a rise in
     /// its top speed doesn't take it past until its next move.
     pub given_speed: f32,
+    /// The speed it handed its members last tick: a change hands them
+    /// the new one, ending a returning member's catch-up speed.
+    pub handed: f32,
     /// The place in `units` of the member the rest follow on the move:
     /// its leader while that's present, else the one that took over.
     pub pacer: Option<usize>,
@@ -1966,7 +1969,7 @@ digest!(Organization {
     group, group_speed, taking_part,
     id, template, task, number, owner, units, speed, position, banner, facing, formation, combat, retreat,
     operational_range, control_range, order, engaged, joined_tiers, unpacked_into, leader, hq, in_supply, replacing, bombarded, properties,
-    arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, targeted, given_speed, pacer, checked_as, stage, resend_places, turn_to, entrenched, morale, morale_max,
+    arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, targeted, given_speed, handed, pacer, checked_as, stage, resend_places, turn_to, entrenched, morale, morale_max,
     mind, engaged_before, experience, level, engaging_before, efficiency, struck, broken_places,
     left_behind, queue,
 } skip {

@@ -1710,6 +1710,21 @@ impl World {
         }
     }
 
+    /// Has each organization whose speed has changed hand its members
+    /// the new one: one making its way back drops its catch-up speed for
+    /// it.
+    fn hand_speeds(&mut self, tops: &[f32]) {
+        for (r, &top) in tops.iter().enumerate() {
+            if self.organizations[r].handed == top {
+                continue;
+            }
+            self.organizations[r].handed = top;
+            for &u in &self.organizations[r].units {
+                self.units[u].returning = false;
+            }
+        }
+    }
+
     /// Moves every unit on along its path. One that's run out of path
     /// short of where it was to stop finds another way from where it is,
     /// until it's tried enough. One that's arrived faces its regiment's
@@ -1723,6 +1738,7 @@ impl World {
         let tops: Vec<f32> = (0..self.organizations.len())
             .map(|r| self.handed_speed(r))
             .collect();
+        self.hand_speeds(&tops);
         self.keep_places(&tops);
         let ticks = self.ticks;
         // Members judged with their regiments this tick share its zone.
@@ -3011,10 +3027,16 @@ mod tests {
         assert!(unit.returning);
         assert!((unit.speed - 1.75 * 2.0).abs() < 1e-4, "{}", unit.speed);
         // Back with it, it's handed the regiment's speed with a fresh copy.
+        let mut back = w.clone();
         run(&mut w, 10.0);
         let unit = &w.units[1];
         assert!(!unit.returning && unit.with == Some(true));
         assert!((unit.speed - 2.0).abs() < 1e-4, "{}", unit.speed);
+        // Handed a new speed on the way, it drops its catch-up speed for it.
+        back.rules.formation_effects.insert("line".into(), speeding(-0.25));
+        back.tick();
+        assert!(!back.units[1].returning);
+        assert_eq!(back.organizations[0].handed, 1.5);
     }
 
     /// The regiment routing, each member keeping where it stood from the

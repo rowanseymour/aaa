@@ -295,6 +295,7 @@ impl World {
             hand_out: false,
             targeted: false,
             given_speed: f32::INFINITY,
+            handed: 0.0,
             // With no primary slot, the first member leads.
             pacer: (organization.primary)
                 .or((!organization.members.is_empty()).then_some(0)),
