@@ -37,7 +37,18 @@ impl Plugin for UiPlugin {
             // from its first frame.
             .add_systems(
                 PostUpdate,
-                (paint, ink, edge, shade, fill, place_thumbs).before(bevy::ui::UiSystems::Prepare),
+                (
+                    // After Update, where switches are set, so a box is
+                    // ticked from the frame its switch is.
+                    tick.before(paint).before(ink).before(edge),
+                    paint,
+                    ink,
+                    edge,
+                    shade,
+                    fill,
+                    place_thumbs,
+                )
+                    .before(bevy::ui::UiSystems::Prepare),
             )
             .add_observer(click);
     }
@@ -131,6 +142,7 @@ impl Theme {
             Surface::Button => lit(0.12),
             Surface::Hovered => lit(0.3),
             Surface::Chosen => mix(self.tint, self.accent, 1.0 / 3.0),
+            Surface::Accent => self.accent,
             Surface::Inert => lit(0.12).with_alpha(0.5),
             Surface::Flash => FLASH.with_alpha(0.6),
             Surface::Clear => Color::NONE,
@@ -215,6 +227,8 @@ pub enum Surface {
     Hovered,
     /// A button that's the current choice.
     Chosen,
+    /// Stands out from the surfaces, such as a [`checkbox`]'s tick.
+    Accent,
     /// Laid out like a button, but for something not there yet.
     Inert,
     /// A button a trigger flashes to point the player at it.
@@ -1311,6 +1325,98 @@ pub fn toggle(words: impl Into<String>, size: Font) -> impl Bundle {
     (switch(card(padded())), Card, children![text(words, size)])
 }
 
+/// How far a [`checkbox`]'s box is in from its left, which its hover
+/// lights.
+pub const CHECKBOX_PAD: f32 = 8.0;
+
+/// A [`switch`] laid out as `node`: a box, ticked while the switch is
+/// [`Chosen`], with `words` beside it. While it can't be pressed, its words
+/// are muted.
+pub fn checkbox(node: Node, words: impl Into<String>, size: Font) -> impl Bundle {
+    let row = Node {
+        align_items: AlignItems::Center,
+        column_gap: px(10),
+        padding: UiRect::axes(px(CHECKBOX_PAD), px(4)),
+        border_radius: BorderRadius::all(px(4)),
+        ..node
+    };
+    let square = Node {
+        width: px(18),
+        height: px(18),
+        padding: UiRect::all(px(4)),
+        border: UiRect::all(px(1)),
+        border_radius: BorderRadius::all(px(3)),
+        ..default()
+    };
+    let tick = Node {
+        flex_grow: 1.0,
+        border_radius: BorderRadius::all(px(1)),
+        ..default()
+    };
+    (
+        switch(row),
+        Checkbox,
+        children![
+            (
+                square,
+                Surface::Track,
+                Edge::Border,
+                Pickable::IGNORE,
+                children![(Tick, tick, Surface::Clear, Pickable::IGNORE)],
+            ),
+            text(words, size),
+        ],
+    )
+}
+
+/// A [`checkbox`], which lights only as it's hovered: its box says whether
+/// it's on.
+#[derive(Component)]
+pub struct Checkbox;
+
+/// What fills a [`checkbox`]'s box while it's on.
+#[derive(Component)]
+struct Tick;
+
+/// Fills each [`checkbox`]'s box while it's on, and dims it and mutes its
+/// words while it can't be pressed.
+fn tick(
+    checkboxes: Query<(&Chosen, Has<bevy::ui::InteractionDisabled>, &Children), With<Checkbox>>,
+    mut squares: Query<(&Children, &mut Surface, &mut Edge), Without<Tick>>,
+    mut ticks: Query<&mut Surface, With<Tick>>,
+    mut inks: Query<&mut Ink>,
+) {
+    for (chosen, disabled, children) in &checkboxes {
+        let fill = match (chosen.0, disabled) {
+            (false, _) => Surface::Clear,
+            (true, false) => Surface::Accent,
+            (true, true) => Surface::Inert,
+        };
+        let (ground, frame) = match disabled {
+            false => (Surface::Track, Edge::Border),
+            true => (Surface::Inert, Edge::Card),
+        };
+        let mut squares = squares.iter_many_mut(children);
+        while let Some(square) = squares.fetch_next() {
+            let Ok((square, mut surface, mut edge)) = square else {
+                continue;
+            };
+            surface.set_if_neq(ground);
+            edge.set_if_neq(frame);
+            let mut ticks = ticks.iter_many_mut(square);
+            while let Some(each) = ticks.fetch_next() {
+                each.map(|mut each| each.set_if_neq(fill)).ok();
+            }
+        }
+        let ink = if disabled { Ink::Muted } else { Ink::Body };
+        // Past its box, which has none.
+        let mut inks = inks.iter_many_mut(children);
+        while let Some(each) = inks.fetch_next() {
+            each.map(|mut each| each.set_if_neq(ink)).ok();
+        }
+    }
+}
+
 /// Laid out like a [`button`], but for something not there yet.
 pub fn disabled(words: impl Into<String>, size: Font) -> impl Bundle {
     (
@@ -1436,13 +1542,15 @@ type Lighting<'a> = (
     Option<&'a mut Edge>,
     Has<Card>,
     Has<bevy::ui::InteractionDisabled>,
+    Has<Checkbox>,
 );
 
 /// Lights buttons, and the frames of [`Card`]s only, leaving any other
 /// button's frame to whatever sets it.
 fn highlight(mut buttons: Query<Lighting, With<MenuButton>>) {
-    for (hovered, chosen, mut surface, edge, card, disabled) in &mut buttons {
+    for (hovered, chosen, mut surface, edge, card, disabled, checkbox) in &mut buttons {
         let (fill, frame) = match (hovered.get(), chosen.0) {
+            _ if checkbox && (disabled || !hovered.get()) => (Surface::Clear, Edge::Card),
             _ if disabled => (Surface::Inert, Edge::Card),
             (true, _) => (Surface::Hovered, Edge::Hovered),
             (false, true) => (Surface::Chosen, Edge::Accent),
@@ -1807,6 +1915,36 @@ mod tests {
         let button = button.id();
         app.update();
         *app.world().get::<Edge>(button).unwrap()
+    }
+
+    #[test]
+    fn a_checkbox_is_ticked_while_on_and_muted_while_it_cant_be_pressed() {
+        let mut app = App::new();
+        app.add_systems(Update, (highlight, tick).chain());
+        let checkbox = (app.world_mut())
+            .spawn(checkbox(Node::default(), "Names", Font::Body))
+            .id();
+        let seen = |app: &mut App| {
+            let world = app.world_mut();
+            let fill = *world
+                .query_filtered::<&Surface, With<Tick>>()
+                .single(world)
+                .unwrap();
+            let ink = *world.query::<&Ink>().single(world).unwrap();
+            (fill, ink, *world.get::<Surface>(checkbox).unwrap())
+        };
+        app.update();
+        assert_eq!(seen(&mut app), (Surface::Clear, Ink::Body, Surface::Clear));
+        app.world_mut().entity_mut(checkbox).insert(Chosen(true));
+        app.update();
+        assert_eq!(seen(&mut app), (Surface::Accent, Ink::Body, Surface::Clear));
+        let disabled = bevy::ui::InteractionDisabled;
+        app.world_mut().entity_mut(checkbox).insert(disabled);
+        app.update();
+        assert_eq!(seen(&mut app), (Surface::Inert, Ink::Muted, Surface::Clear));
+        let world = app.world_mut();
+        let square = world.get::<Children>(checkbox).unwrap()[0];
+        assert_eq!(world.get::<Edge>(square), Some(&Edge::Card));
     }
 
     #[test]
