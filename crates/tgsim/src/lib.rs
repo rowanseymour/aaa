@@ -103,7 +103,6 @@ pub use movement::Moved;
 pub use notices::Notice;
 pub use objectives::{Objective, Objectives, Standing};
 pub use outcome::Fate;
-pub use packing::unpack_site;
 pub use properties::Held;
 pub use props::Prop;
 pub use queue::{Aimed, Marked};
@@ -376,6 +375,8 @@ pub struct Organization {
     pub formation: usize,
     /// Index into `formations` of the one it fights in once engaged.
     pub combat: Option<usize>,
+    /// Index into `formations` of the one it retreats in.
+    pub retreat: Option<usize>,
     /// How far from where it stands it takes on enemies that fire on it.
     pub operational_range: f32,
     /// Its zone of control's radius.
@@ -461,12 +462,18 @@ pub struct Organization {
     /// Whether it hands its members fresh routes at its next look, for an
     /// order given while it was on its way.
     pub hand_out: bool,
+    /// The formation it last handed its members routes in; members joining
+    /// on the way are handed copies only while it's still in it.
+    pub moving_in: usize,
     /// Whether, when it last checked, another regiment was engaging it
     /// without its engaging back.
     pub targeted: bool,
     /// For one on its own, the speed it was last given, which a rise in
     /// its top speed doesn't take it past until its next move.
     pub given_speed: f32,
+    /// The speed it handed its members last tick: a change hands them
+    /// the new one, ending a returning member's catch-up speed.
+    pub handed: f32,
     /// The place in `units` of the member the rest follow on the move:
     /// its leader while that's present, else the one that took over.
     pub pacer: Option<usize>,
@@ -633,9 +640,16 @@ impl Organization {
     }
 
     /// The member at `p`'s place in the formation it's in now, from its
-    /// middle; the middle for one the formation has no place for.
+    /// position: the formation's offset for it as written, but the
+    /// position itself for its leader, or whoever leads in its place,
+    /// and for its primary slot's member, whatever offset those are
+    /// given; the position too for one the formation has no place for.
     pub fn offset_of(&self, p: usize) -> [f32; 2] {
-        self.offsets().get(p).copied().unwrap_or_default()
+        let leads = [self.primary, self.leader, self.pacer].contains(&Some(p));
+        match leads {
+            true => [0.0, 0.0],
+            false => self.offsets().get(p).copied().unwrap_or_default(),
+        }
     }
 
     /// Where the member at `p`'s place in its formation is on the map.
@@ -674,7 +688,8 @@ impl Organization {
     }
 
     /// Index into `formations` of the one it's in: its combat formation
-    /// while engaged, attacking or bombarding.
+    /// while engaged, attacking or bombarding, and its retreat formation
+    /// while retreating.
     pub fn current_formation(&self) -> usize {
         let fighting = !self.engaged.is_empty()
             || self.task.bombard.is_some()
@@ -682,6 +697,7 @@ impl Organization {
             || matches!(self.order, Order::Pursue(_)) && !self.task.onto_enemy;
         match fighting || self.guarding() {
             true => self.combat.unwrap_or(self.formation),
+            false if self.order == Order::Run => self.retreat.unwrap_or(self.formation),
             false => self.formation,
         }
     }
@@ -874,6 +890,8 @@ pub struct Unit {
     /// While it's left its place to go after its target, the range it's
     /// going to be within of it.
     closing: Option<f32>,
+    /// What it set off for while closing in, until that walk ends.
+    approaching: Option<Target>,
     /// When it last found no way to its target while closing in.
     unreached: Option<Unreached>,
     /// For one ordered alone after a thing, how many plans in a row have
@@ -972,6 +990,9 @@ pub struct Unit {
     pub aloft: bool,
     /// The tick it came down on, for one that died in the air.
     pub landed: Option<u64>,
+    /// The tick a unit come down by parachute ends playing its landing,
+    /// till which a stop doesn't drop its use.
+    pub summoning_till: u64,
     /// The properties it has for a time, such as an operation's.
     pub properties: Vec<Held>,
     /// The terrain it's on, as [`tgmap::TileTerrains::get`] takes it: its
@@ -1438,7 +1459,7 @@ pub enum Command {
     /// average, and drops where it was headed, so that once done with any
     /// engagement it stays put.
     Stop { organization: usize },
-    /// Sends a packed building to unpack at [`unpack_site`] for `at`, the
+    /// Sends a packed building to unpack at `at`, the
     /// building facing `facing`. Refused where it can't unpack or the
     /// building wouldn't fit.
     Unpack {
@@ -1958,9 +1979,9 @@ digest!(Sides { names, computers } skip {
 
 digest!(Organization {
     group, group_speed, taking_part,
-    id, template, task, number, owner, units, speed, position, banner, facing, formation, combat,
+    id, template, task, number, owner, units, speed, position, banner, facing, formation, combat, retreat,
     operational_range, control_range, order, engaged, joined_tiers, unpacked_into, leader, hq, in_supply, replacing, bombarded, properties,
-    arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, targeted, given_speed, pacer, checked_as, stage, resend_places, turn_to, entrenched, morale, morale_max,
+    arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, targeted, given_speed, handed, moving_in, pacer, checked_as, stage, resend_places, turn_to, entrenched, morale, morale_max,
     mind, engaged_before, experience, level, engaging_before, efficiency, struck, broken_places,
     left_behind, queue,
 } skip {
@@ -2030,12 +2051,12 @@ digest!(Leg {
 
 digest!(Unit {
     id, template, organization, position, previous, facing, end_facing, course, from,
-    exact, ways, look, speed, with, judged_with, astray, errand, returning, stage_done, acceleration, turn_radius, trailer, closing, unreached, short, busy, decided, met, afresh, using, used_till, told,
+    exact, ways, look, speed, with, judged_with, astray, errand, returning, stage_done, acceleration, turn_radius, trailer, closing, approaching, unreached, short, busy, decided, met, afresh, using, used_till, told,
     turrets, health,
     health_factor,
     fired_ago, target, handed, shelling, shot, shot_at, applied, mended_ago, mended, died, death, dying, stance, stance_due,
     stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, walking_out, descent,
-    aloft, landed, properties, airbase, defender,
+    aloft, landed, summoning_till, properties, airbase, defender,
 } skip {
     // Its template's.
     speed_max, ethereal,

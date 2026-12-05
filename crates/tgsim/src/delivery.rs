@@ -916,9 +916,7 @@ impl World {
         let organization = &self.organizations[r];
         let leads = organization.leader_unit() == Some(u);
         if leads && organization.position == target {
-            let [right, ahead] = organization.offset_of(organization.leader.unwrap_or(0));
-            let around = tgmap::from_local(lands, organization.facing, [-right, -ahead]);
-            self.organizations[r].position = around;
+            self.organizations[r].position = lands;
             self.take_places(r);
         }
     }
@@ -1062,7 +1060,14 @@ impl World {
                 self.set_off_death(crate::Target::Unit(u));
                 continue;
             }
-            // Down, it makes for its place in its organization's formation.
+            // Down, it plays its landing, and makes for its place in its
+            // organization's formation.
+            let summon =
+                (self.animations_in(u, self.units[u].stance.as_ref())).and_then(|set| set.summon);
+            if let Some(seconds) = summon {
+                self.units[u].summoning_till = ticks + crate::ticks_in(seconds.max(0.0));
+            }
+            let unit = &self.units[u];
             let organization = &self.organizations[unit.organization];
             let p = organization.slot_of(u).unwrap_or(0);
             let (place, facing) = (organization.place_of(p), organization.facing);
@@ -1119,8 +1124,8 @@ mod tests {
     fn airfield() -> World {
         let mut w = headquarters();
         let mut company = raised_company(&mut w, 1);
-        // Three abreast, led by the last one out.
-        company.formations[0].offsets = vec![[-1.0, 0.0], [0.0, 0.0], [1.0, 0.0]];
+        // Three abreast, led by the last one out on the right.
+        company.formations[0].offsets = vec![[-2.0, 0.0], [-1.0, 0.0], [0.0, 0.0]];
         company.primary = Some(2);
         recruits(&mut w, "house", company, 1.0);
         w.rules.airlifts.insert(Id::from("company"), airlift());
@@ -1464,6 +1469,22 @@ mod tests {
     }
 
     #[test]
+    fn a_man_down_plays_his_landing_from_the_moment_he_touches_down() {
+        let mut w = airfield();
+        w.apply(1, deliver([40.0, 20.0])).unwrap();
+        while w.units.first().is_none_or(|u| u.descent.is_none()) {
+            w.tick();
+        }
+        let mut sets = plays(Vec::new());
+        sets[0].summon = Some(1.0);
+        w.rules.animation_sets.insert("soldier".into(), sets);
+        while w.units[0].descent.is_some() {
+            w.tick();
+        }
+        assert_eq!(w.units[0].summoning_till, w.ticks - 1 + ticks_in(1.0));
+    }
+
+    #[test]
     fn a_man_down_before_his_death_ends_sets_off_his_on_death_ability_again_as_it_does() {
         // `combat#paratrooper-death-animation`
         let length = 60.0;
@@ -1660,8 +1681,8 @@ mod tests {
         assert!(!r.arriving && r.facing == line);
         assert!(w.units.iter().all(|u| u.alive()));
         let led = tgmap::from_local(to, line, landed[2]);
-        assert!(near(r.position, tgmap::from_local(led, line, [-1.0, 0.0])));
-        for (u, right) in [(0, -1.0), (1, 0.0), (2, 1.0)] {
+        assert!(near(r.position, led));
+        for (u, right) in [(0, -2.0), (1, -1.0), (2, 0.0)] {
             let place = tgmap::from_local(r.position, line, [right, 0.0]);
             let unit = &w.units[u];
             assert!(distance(unit.position, place) < 0.6 && unit.facing == line);
@@ -1743,7 +1764,7 @@ mod tests {
         run(&mut w, 45.0);
         let at: Vec<_> = w.units.iter().map(|u| (u.alive(), u.position)).collect();
         assert!(
-            at.iter().all(|&(alive, p)| alive && distance(p, to) < 1.5),
+            at.iter().all(|&(alive, p)| alive && distance(p, to) < 2.5),
             "{at:?}"
         );
     }

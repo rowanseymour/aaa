@@ -86,8 +86,8 @@ pub use hotkeys::{Hotkey, HotkeyConfiguration};
 pub use id::Id;
 pub use install::Install;
 pub use interface::{
-    ActionButton, Backup, Blip, Command, CommandId, ConnectionLook, CursorLook, FontLook,
-    FormationLook, MinimapPeriods, SupplyBorder, TargetFlash, Typeface,
+    ActionButton, Backup, Blip, CameraScroll, Command, CommandId, ConnectionLook, CursorLook,
+    FontLook, FormationLook, MinimapPeriods, SupplyBorder, TargetFlash, Typeface,
 };
 pub use messages::{GameEvent, InterfaceVars, MessageKind};
 pub use metagame::{
@@ -116,7 +116,7 @@ pub use remains::{ANY_DAMAGE, AnimationSet, BLEEDING, Death};
 pub use research::{Grant, Research};
 pub use special_ops::{EffectLine, ExperienceRules, Marker, OperationCues, SpecialOperation};
 pub use stances::Stance;
-pub use strikes::{Affliction, Lookout, Strike};
+pub use strikes::{Affliction, Lookout, Strike, StrikeHit};
 pub use strings::{PingLook, Strings};
 pub use supply::{Enchantment, Kind, Operation, Summon, SupplyEffect, SupplyRules};
 pub use terrain::{
@@ -1816,6 +1816,38 @@ mod tests {
     }
 
     #[test]
+    fn a_renamed_template_has_a_profile_under_both_ids_but_is_one_template() {
+        let thing = |id: &str| {
+            format!(
+                "[Thing]\n{{\n\tIDS = {id}\n\t[BodyComponent]\n\t{{\n\t\thealth = 10\n\t}}\n}}\n"
+            )
+        };
+        let dir = folder(
+            "renamed-profiles",
+            &[
+                ("index.lst", "things.tgi\ntranslate.tgi\n"),
+                ("things.tgi", &(thing("tank") + &thing("jeep"))),
+                (
+                    "translate.tgi",
+                    "[Translate]\nnode = Thing\nids_old = old_tank\nids_new = tank\n",
+                ),
+            ],
+        );
+        let mut game = empty();
+        game.add_depot(&dir).unwrap();
+        let mut by_id: Vec<_> = game.combat_profiles().into_keys().collect();
+        by_id.sort();
+        assert_eq!(
+            by_id,
+            [Id::from("jeep"), Id::from("old_tank"), Id::from("tank")]
+        );
+        let mut templates: Vec<_> = game.template_combat_profiles().into_keys().collect();
+        templates.sort();
+        assert_eq!(templates, [Id::from("jeep"), Id::from("tank")]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn a_value_missing_its_closing_quote_rejects_its_file() {
         let dir = folder(
             "missing-quote",
@@ -3053,6 +3085,17 @@ mod tests {
         assert_eq!(vars.get::<u8>("borderheight"), Some(2), "the user's file");
         assert_eq!(vars.get::<u8>("depth"), Some(1), "the data's");
         assert!(!game.shows_object_names(), "given, read as its type");
+    }
+
+    #[test]
+    fn scroll_speeds_are_held_to_their_ranges() {
+        let vars = "[Vars]\n{\n\tfloat CameraScrollSpeed = 0.5\n\tfloat CameraScrollAcceleration = 4\n\tfloat CameraScrollSpeedMax = 40\n\tfloat CameraScalePan = 10\n}\n";
+        let dir = folder("scroll-speeds", &[("UVars.tgi", vars)]);
+        let mut game = empty();
+        game.add_depot(&dir).unwrap();
+        let scroll = game.camera_scroll();
+        assert_eq!((scroll.speed, scroll.acceleration), (1.0, 4.0));
+        assert_eq!((scroll.top, scroll.scale), (30.0, 10.0));
     }
 
     #[test]

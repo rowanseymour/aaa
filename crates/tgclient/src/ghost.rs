@@ -51,9 +51,8 @@ pub fn show(
     };
     let point = pointer.at(&loaded.map.ground).map(Pointing::point);
     let unpacking = unpacks.zip(point).map(|(u, p)| {
-        let at = p.map(f32::round);
         let facing = actions::UNPACK_FACING;
-        (&u.building, at, facing, sim.0.room_to_unpack(u, at, facing))
+        (&u.building, p, facing, sim.0.room_to_unpack(u, p, facing))
     });
     let ground_point = pointer.at(&loaded.map.ground).and_then(Pointing::ground);
     let placing =

@@ -751,8 +751,7 @@ pub(crate) fn unpack(world: &mut World, args: &[&str]) -> Reply {
         facing,
     };
     give(world, player, command)?;
-    let at = tgsim::unpack_site(point);
-    Ok(format!("unpacking at {:.0} {:.0}", at[0], at[1]))
+    Ok(format!("unpacking at {:.1} {:.1}", point[0], point[1]))
 }
 
 pub(crate) fn build(world: &mut World, args: &[&str]) -> Reply {

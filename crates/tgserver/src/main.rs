@@ -229,7 +229,7 @@ fn run(dir: &str, asked: Asked) -> Result<(World, u64), String> {
             let found = game.find_map(&setup.map);
             let map = found.ok_or_else(|| format!("no map \"{}\"", setup.map))?;
             let setup = Setup { map, ..*setup };
-            let started = tghost::start(&game, &setup, || {})?;
+            let started = tghost::start(&game, &setup, |_| {}, || {})?;
             let ticks = (seconds / TICK).round() as u64;
             let (world, record) = match hosting {
                 Some(hosting) => {
@@ -277,7 +277,7 @@ fn run(dir: &str, asked: Asked) -> Result<(World, u64), String> {
             // Kept in touch with the host while it's set up, which would
             // otherwise take the client for lost.
             let setup = welcome.setup.clone();
-            let starting = std::thread::spawn(move || tghost::start(&game, &setup, || {}));
+            let starting = std::thread::spawn(move || tghost::start(&game, &setup, |_| {}, || {}));
             while !starting.is_finished() {
                 client.wait().map_err(gone)?;
                 std::thread::sleep(IDLE);
@@ -311,7 +311,7 @@ fn run(dir: &str, asked: Asked) -> Result<(World, u64), String> {
             if steps > (LONGEST / TICK) as u64 {
                 return Err(format!("{path}: {steps} ticks is too long a film"));
             }
-            let mut world = tghost::start(&game, &film.setup, || {})?.world;
+            let mut world = tghost::start(&game, &film.setup, |_| {}, || {})?.world;
             let replayed = film.record.replay(&mut world);
             replayed.map_err(|d| format!("{path}: plays out another way from step {}", d.step))?;
             Ok((world, film.setup.seed))

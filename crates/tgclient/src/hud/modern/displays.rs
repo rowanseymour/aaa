@@ -238,7 +238,7 @@ pub struct Lighting {
     /// What lights it, or the theme, may have changed, so its glyph's
     /// recoloured.
     pub restyle: bool,
-    /// A trigger's flash shows its border now.
+    /// A trigger's flash fills it now.
     pub flashed: bool,
 }
 
@@ -255,15 +255,13 @@ pub fn light(
     theme: &Theme,
     glyphs: &mut Query<&mut ImageNode, With<Glyph>>,
 ) {
-    surface.set_if_neq(match pressed && usable {
-        true => Surface::Hovered,
-        false => Surface::Clear,
+    surface.set_if_neq(match (flashed, pressed && usable) {
+        (true, _) => Surface::Flash,
+        (false, true) => Surface::Hovered,
+        (false, false) => Surface::Clear,
     });
-    if restyle || hovered.is_changed() || flashed != (*edge == Edge::Accent) {
-        edge.set_if_neq(match flashed {
-            true => Edge::Accent,
-            false => Edge::lit(lit, hovered.get() && usable, Edge::Border),
-        });
+    if restyle || hovered.is_changed() {
+        edge.set_if_neq(Edge::lit(lit, hovered.get() && usable, Edge::Border));
     }
     if !restyle {
         return;
@@ -333,8 +331,8 @@ mod tests {
         let log = button(&mut app, Panel::MessageLog);
         let objectives = button(&mut app, Panel::Objectives);
         app.update();
-        let edge = |app: &App, e| *app.world().get::<Edge>(e).unwrap();
-        assert_eq!(edge(&app, log), Edge::Accent);
-        assert_eq!(edge(&app, objectives), Edge::Border);
+        let fill = |app: &App, e| *app.world().get::<Surface>(e).unwrap();
+        assert_eq!(fill(&app, log), Surface::Flash);
+        assert_eq!(fill(&app, objectives), Surface::Clear);
     }
 }

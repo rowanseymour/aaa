@@ -132,6 +132,7 @@ impl Theme {
             Surface::Hovered => lit(0.3),
             Surface::Chosen => mix(self.tint, self.accent, 1.0 / 3.0),
             Surface::Inert => lit(0.12).with_alpha(0.5),
+            Surface::Flash => FLASH.with_alpha(0.6),
             Surface::Clear => Color::NONE,
         }
     }
@@ -165,6 +166,9 @@ impl Theme {
             Shade::Dimmed => Color::srgb(0.35, 0.35, 0.35),
             Shade::Dark => Color::srgb(0.2, 0.2, 0.2),
             Shade::Faint => Color::srgb(0.6, 0.6, 0.6),
+            // Over full brightness, to wash the picture out towards the
+            // flash's colour.
+            Shade::Flash => Color::srgb(1.8, 1.5, 0.6),
         }
     }
 
@@ -213,6 +217,8 @@ pub enum Surface {
     Chosen,
     /// Laid out like a button, but for something not there yet.
     Inert,
+    /// A button a trigger flashes to point the player at it.
+    Flash,
     /// Nothing, over a backdrop drawn with what's around it so the two
     /// don't darken each other.
     Clear,
@@ -318,6 +324,8 @@ pub enum Shade {
     Dark,
     /// A choice that isn't the current one.
     Faint,
+    /// A button's picture that covers it, while a trigger flashes it.
+    Flash,
 }
 
 /// A bar on a [`Surface::Track`], filled to a share of its width in a
@@ -1482,6 +1490,10 @@ fn ink(theme: Res<Theme>, mut texts: Query<(Ref<Ink>, &mut TextColor)>) {
     }
 }
 
+/// The colour of [`Surface::Flash`], whatever the theme: it's to catch the
+/// eye.
+const FLASH: Color = Color::srgb(1.0, 0.78, 0.1);
+
 fn edge(theme: Res<Theme>, mut nodes: Query<(Ref<Edge>, &mut BorderColor)>) {
     for (edge, mut colour) in &mut nodes {
         if theme.is_changed() || edge.is_changed() {
@@ -1580,6 +1592,13 @@ pub(crate) fn rgba8(image: &Image) -> Option<Image> {
         TextureFormat::Rgba8UnormSrgb | TextureFormat::Rgba8Unorm => Some(image.clone()),
         _ => image.convert(TextureFormat::Rgba8UnormSrgb),
     }
+}
+
+/// Whether every pixel of `image` is see-through, as some of the data's
+/// pictures are where there's nothing to show.
+pub(crate) fn clear(image: &Image) -> bool {
+    let pixels = rgba8(image).and_then(|i| i.data);
+    pixels.is_some_and(|p| p.as_chunks::<4>().0.iter().all(|p| p[3] == 0))
 }
 
 /// Each resource's glyph, by the resource's id.

@@ -118,8 +118,8 @@ text = '''Units falling or dying land on the ground, aircraft shot down included
 
 [[topic.rule]]
 id = "conform-to-terrain"
-tags = ["guess"]
-text = '''Things flagged `conform_to_terrain` tilt to the ground's shape, sampling this same ground height.'''
+tags = ["code", "data"]
+text = '''Things flagged `conform_to_terrain` (AA's vehicles, `AAUnitVehicle`, and trailers, `AATrailer`) are drawn tilted to the ground under them, sampling this same ground height; only the drawing tilts. The ground is sampled at the four corners of the thing's `soft_shape` (a `RECT` as its width and length turned to the thing's heading, a `CIRCLE` as the square around it, sides twice its radius) and at its centre. The tilt is the sum of the upward unit normals of two triangles, the left half (back-left, centre, front-left) and the right half (back-right, front-right, centre), normalised. A plane with that tilt is raised until none of the five samples is above it; the model stands on that plane at its centre, points along its heading tilted into the plane, and has the plane's normal as its up. So it pitches and rolls with the ground across its footprint, and on a hump it rests on the highest points rather than sinking into them.'''
 
 [[topic.rule]]
 id = "stored-heights"

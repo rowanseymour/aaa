@@ -127,6 +127,7 @@ mod tests {
             formations: Vec::new(),
             default: 0,
             combat: None,
+            retreat: None,
             primary,
             locked: Vec::new(),
             kinds: Vec::new(),

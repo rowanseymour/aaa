@@ -5,6 +5,9 @@ use std::collections::{HashMap, HashSet};
 
 use crate::{GameData, Id, beside, defs, not_null, scoped, strings::localized, ui_path};
 
+/// The loading screen's layout, which names its default pictures.
+const LOADING_SCREEN: &str = "UI/Loading/loading_screen.tgi";
+
 /// A nation a side can play as.
 #[derive(Debug, Clone)]
 pub struct Nation {
@@ -27,6 +30,9 @@ pub struct Nation {
     /// Whether the lobby offers it, and a side left to chance can be
     /// given it.
     pub selectable: bool,
+    /// The archive paths of the pictures its player's loading screen
+    /// shows side by side, where it names both and both are there.
+    pub loading_pictures: Option<[String; 2]>,
 }
 
 /// A bonus or penalty the lobby can give a side the computer plays.
@@ -370,6 +376,10 @@ impl GameData {
                         .map(str::to_string)
                         .collect(),
                     selectable: n.selectable != Some(false),
+                    loading_pictures: self.pictures(
+                        "Nations/",
+                        [&n.loading_texture_left, &n.loading_texture_right],
+                    ),
                 })
             })
             .collect()
@@ -404,6 +414,28 @@ impl GameData {
             })
             .collect();
         handicaps
+    }
+
+    /// The pictures a loading screen shows side by side when nothing else
+    /// names any, by archive path.
+    pub fn loading_pictures(&self) -> Option<[String; 2]> {
+        let files = self.parse_named([LOADING_SCREEN]);
+        let screen = (files.iter())
+            .flat_map(|(_, p)| p.root.blocks_of("LoadingScreen"))
+            .next()?;
+        let [left, right] = ["LoadingTextureLeft", "LoadingTextureRight"]
+            .map(|k| screen.value(k).map(str::to_string));
+        self.pictures("", [&left, &right])
+    }
+
+    /// Two pictures' archive paths, from paths relative to `folder`, where
+    /// both are named and there.
+    fn pictures(&self, folder: &str, paths: [&Option<String>; 2]) -> Option<[String; 2]> {
+        let [left, right] = paths.map(|p| {
+            let path = format!("{folder}{}", ui_path(p.as_deref()?)?);
+            self.exists(&path).then_some(path)
+        });
+        Some([left?, right?])
     }
 
     /// The archive path of the flag the lobby shows for a side whose nation

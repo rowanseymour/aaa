@@ -435,8 +435,8 @@ pub fn show(
                 Shade::Full,
             ),
         };
-        // Ours frames it on a trigger's flash's beat.
-        let frame = if flashed { Edge::Accent } else { frame };
+        // Ours fills it on a trigger's flash's beat.
+        let fill = if flashed { Surface::Flash } else { fill };
         if let Some(mut edge) = edge {
             edge.set_if_neq(frame);
         }

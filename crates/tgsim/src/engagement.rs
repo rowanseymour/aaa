@@ -1,7 +1,6 @@
 //! Organizations taking on enemies: engaging, closing in, pursuing and
 //! breaking off.
 
-use tgmap::pathing::CELL_SIZE;
 use tgmap::{Tile, Zone};
 
 use crate::astray::Errand;
@@ -10,6 +9,10 @@ use crate::{
     CONTACT, Mind, Order, Piece, Relation, SECOND, Step, TICK, Target, Unreached, World, distance,
     drifted, heading, within, within_strictly,
 };
+
+/// How far inside its reach a man closing in on a thing has to come
+/// before he stops, so that he's within it despite rounding.
+const STOP_SHORT: f32 = 0.0001;
 
 /// How far a unit that found no way to its target has to move for it to
 /// look again.
@@ -386,10 +389,16 @@ impl World {
                 continue;
             };
             let s = Target::Unit(u);
-            let gap = match self.gap(s, t) {
-                Some(gap) if gap > range => gap,
+            // Within reach by its soft shape, less a hair, or by as far as
+            // it came this step if that's more.
+            let step = distance(unit.previous, unit.position);
+            let reach = (range - STOP_SHORT).max(step);
+            let gap = match self.soft_gap(s, t) {
+                Some(gap) if gap > reach => gap,
                 _ => {
-                    self.units[u].halt();
+                    let unit = &mut self.units[u];
+                    unit.halt();
+                    unit.approaching = None;
                     continue;
                 }
             };
@@ -409,22 +418,18 @@ impl World {
             if on_course || stuck {
                 continue;
             }
-            let mut way = self.way(u, goal);
-            // Standing in the open tile its way to a thing that blocks tiles
-            // ends in, within a tile of reach, it goes straight on at the
-            // thing, until in reach. Further off, nothing nearer can be got
-            // to, and a straight leg would cross whatever's between.
-            let blocks = match t {
-                Target::Building(b) => self.buildings[b].obstacle.is_some(),
-                Target::Unit(_) => false,
-            };
-            if way.is_empty()
-                && blocks
-                && gap - range <= CELL_SIZE
-                && !self.pathing.passable(Tile::at(goal), unit.domain)
-            {
-                way = vec![goal];
+            // His walk over short of reach, he stands till he's next given
+            // the work, and sets off afresh from there.
+            if unit.course.path.is_empty() && unit.approaching == Some(t) {
+                let unit = &mut self.units[u];
+                (unit.closing, unit.approaching) = (None, None);
+                unit.halt();
+                continue;
             }
+            // Planned as any move to the thing's own position, the thing
+            // itself no obstacle to it.
+            let route = self.plan_onto(u, goal, t, true).unwrap_or_default();
+            let way = route.points.clone();
             // Alone, or ordered alone after it, it gives up once there's
             // no way there.
             let lone = self.lone(r);
@@ -444,8 +449,9 @@ impl World {
                 tick: ticks,
             });
             // Going to another thing, it has to get right there.
-            unit.take(way, true);
+            unit.take_route(route, goal, true);
             unit.course.onto = Some(t);
+            unit.approaching = (!way.is_empty()).then_some(t);
         }
     }
 
@@ -471,7 +477,8 @@ impl World {
     /// or the third plan in a row to leave it short. A plan that gets it
     /// further on than the best before doesn't count towards the three.
     fn no_way(&mut self, u: usize, way: &[[f32; 2]], goal: [f32; 2], gap: f32, range: f32) -> bool {
-        let Some(&end) = way.last() else {
+        // Last waypoint first.
+        let Some(&end) = way.first() else {
             return true;
         };
         let unit = &mut self.units[u];
@@ -1155,6 +1162,7 @@ mod tests {
             start: std::f32::consts::PI,
             reset: None,
             offset: [0.0; 2],
+            node: None,
         }];
         run(&mut w, 1.0);
         assert!(w.organizations[0].engaged.is_empty());
@@ -1576,6 +1584,50 @@ mod tests {
     }
 
     #[test]
+    fn a_unit_closing_in_stops_once_its_soft_shape_is_within_reach() {
+        let mut w = skirmish();
+        let at = w.units[1].position;
+        // Its soft shape bigger than the outline ranges run to.
+        w.units[1].fighter_mut().soft = tgdata::Shape::Circle { radius: 3.0 };
+        w.units[0].target = Some(Target::Unit(1));
+        let close = |w: &mut crate::World, apart: f32, range: f32, step: f32| {
+            let from = [at[0], at[1] - apart];
+            w.units[0].position = from;
+            w.units[0].previous = [from[0], from[1] - step];
+            (w.units[0].closing, w.units[0].approaching) = (Some(range), None);
+            w.units[0].halt();
+            w.close_in();
+            w.units[0].course.goal.is_none()
+        };
+        assert!(close(&mut w, 6.9, 4.0, 0.0));
+        assert!(!close(&mut w, 7.1, 4.0, 0.0));
+        // Not stopped short by a hair of its reach.
+        assert!(!close(&mut w, 7.0, 4.0, 0.0));
+        // With a reach under the step it's just taken, that step.
+        assert!(close(&mut w, 3.4, 0.1, 0.5));
+        assert!(!close(&mut w, 3.6, 0.1, 0.5));
+    }
+
+    #[test]
+    fn a_unit_whose_walk_ends_short_of_reach_stands_till_given_the_work_again() {
+        let mut w = skirmish();
+        w.units[0].target = Some(Target::Unit(1));
+        w.units[0].closing = Some(4.0);
+        w.close_in();
+        assert!(!w.units[0].course.path.is_empty());
+        // Kept off, his walk ends where he is.
+        w.units[0].halt();
+        w.close_in();
+        assert!(w.units[0].closing.is_none() && w.units[0].course.path.is_empty());
+        w.close_in();
+        assert!(w.units[0].course.path.is_empty());
+        // Given it again, he sets off afresh.
+        w.units[0].closing = Some(4.0);
+        w.close_in();
+        assert!(!w.units[0].course.path.is_empty());
+    }
+
+    #[test]
     fn a_unit_with_no_way_to_its_target_tries_again_after_a_while() {
         let mut w = skirmish();
         let open = w.pathing.clone();
@@ -1885,15 +1937,16 @@ mod tests {
 
     #[test]
     fn stopped_organizations_form_up_where_they_are() {
-        let mut w = world(Pathing::uniform(20, Domain::Land));
+        let mut w = led_from_its_place(Pathing::uniform(20, Domain::Land));
         move_to(&mut w, 7, 0, [10.0, 20.0]);
         w.plan_pending();
         run(&mut w, 1.0);
         order(&mut w, 7, Command::Stop { organization: 0 });
         run(&mut w, 5.0);
-        assert!(near(w.organizations[0].position, [10.0, 12.0]));
-        assert!(near(w.units[0].position, [9.0, 12.0]));
-        assert!(near(w.units[1].position, [11.0, 12.0]));
+        // Under way, it stops round where its members stand on average.
+        assert!(near(w.organizations[0].position, [10.5, 12.0]));
+        assert!(near(w.units[0].position, [10.5, 12.0]));
+        assert!(distance(w.units[1].position, [11.5, 12.0]) < 0.01);
         assert!(!w.units.iter().any(Unit::moving));
         assert!(
             w.apply(1, crate::Command::Stop { organization: 0 })
@@ -1942,6 +1995,11 @@ mod tests {
         // One that gets it there starts the count again.
         assert!(!short(&mut w, [19.0, 0.0]));
         assert!(!short(&mut w, [10.0, 0.0]));
+        // A way is judged by where it ends, its last waypoint first.
+        let way = [[19.0, 0.0], [5.0, 0.0]];
+        for _ in 0..3 {
+            assert!(!w.no_way(0, &way, goal, 20.0, 2.0));
+        }
     }
 
     #[test]

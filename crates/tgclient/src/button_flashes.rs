@@ -58,18 +58,18 @@ impl ButtonFlashes {
         flashes
     }
 
-    /// Whether a flash that began at `began` shows its border at `now`.
+    /// Whether a flash that began at `began` is lit at `now`.
     fn on(&self, began: f32, now: f32) -> bool {
         let half = (now - began) / self.look.toggle;
         (0.0..self.look.toggles as f32).contains(&half) && (half as u64).is_multiple_of(2)
     }
 
-    /// Whether the grid's button in `slot` shows its border at `now`.
+    /// Whether the grid's button in `slot` is lit at `now`.
     pub(crate) fn slot(&self, slot: usize, now: f32) -> bool {
         self.grid[slot].is_some_and(|began| self.on(began, now))
     }
 
-    /// Whether the button sending `command` shows its border at `now`, a
+    /// Whether the button sending `command` is lit at `now`, a
     /// formation button's in the group display if `several`, else the
     /// regiment display.
     pub(crate) fn sends(&self, command: &str, several: bool, now: f32) -> bool {
@@ -81,8 +81,8 @@ impl ButtonFlashes {
     }
 
     /// Whether the formation button sending `command` in the group
-    /// display, if `several`, or else the regiment display, shows its
-    /// border at `now`.
+    /// display, if `several`, or else the regiment display, is lit at
+    /// `now`.
     fn formation(&self, command: &str, several: bool, now: f32) -> bool {
         (self.formations.iter()).any(|(c, group, began)| {
             *group == several && c.eq_ignore_ascii_case(command) && self.on(*began, now)
@@ -175,12 +175,12 @@ impl Flashing<'_> {
         self.time.as_ref().map_or(0.0, |t| t.elapsed_secs())
     }
 
-    /// Whether the grid's button in `slot` shows its border.
+    /// Whether the grid's button in `slot` is lit.
     pub(crate) fn slot(&self, slot: usize) -> bool {
         (self.flashes.as_ref()).is_some_and(|f| f.slot(slot, self.now()))
     }
 
-    /// Whether the button sending `command` shows its border.
+    /// Whether the button sending `command` is lit.
     pub(crate) fn sends(&self, command: &str) -> bool {
         let several = (self.formations.as_ref()).is_some_and(|f| f.several);
         (self.flashes.as_ref()).is_some_and(|f| f.sends(command, several, self.now()))

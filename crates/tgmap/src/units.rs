@@ -301,6 +301,8 @@ pub struct Organization {
     pub formation: usize,
     /// Index into `formations` of the one it fights in once engaged.
     pub combat: Option<usize>,
+    /// Index into `formations` of the one it retreats in.
+    pub retreat: Option<usize>,
     /// How far from where it stands it takes on enemies that fire on it.
     pub operational_range: Option<f32>,
     /// Its zone of control's radius.
@@ -308,6 +310,8 @@ pub struct Organization {
     /// The member whose position is the organization's; without one, the
     /// members' average position is.
     pub primary: Option<usize>,
+    /// The member a map records as leading it, where that's one standing.
+    pub leader: Option<usize>,
     /// The property of the slot each member fills, such as `captain`, in
     /// the members' order; none where a layout doesn't place them.
     pub slots: Vec<Id>,
@@ -332,7 +336,13 @@ impl Organization {
     pub fn place(&mut self, position: [f32; 2], facing: [f32; 2]) {
         self.facing = facing;
         let offsets = &self.formations[self.formation].offsets;
-        for (m, &offset) in self.members.iter_mut().zip(offsets) {
+        for (i, (m, &offset)) in self.members.iter_mut().zip(offsets).enumerate() {
+            // The primary slot's member stands at the position itself.
+            let offset = if Some(i) == self.primary {
+                [0.0, 0.0]
+            } else {
+                offset
+            };
             m.position = crate::from_local(position, facing, offset);
             m.facing = facing;
         }
@@ -560,6 +570,7 @@ pub(crate) fn organizations(
                 ranges,
             )?;
             organization.hq = attached.get(&t.head.id).copied();
+            organization.leader = stored_leader(stored, &held);
             organization.morale = stored.morale;
             organization.experience = t.experience().unwrap_or(0.0);
             organization.efficiency = stored.fighting.as_ref().map(|f| f.efficiency);
@@ -627,6 +638,14 @@ fn raw_member(
         fighter: fighters.get(&key).cloned(),
         template: key,
     })
+}
+
+/// The member a map's organization records as leading it, from which of
+/// its positions `held` a member: none where that position is empty.
+fn stored_leader(o: &tgck::map::Organization, held: &[bool]) -> Option<usize> {
+    let l = usize::try_from(o.leader).ok()?;
+    let standing = o.positions.get(l)?.index >= 0 && held.get(l) == Some(&true);
+    standing.then(|| held[..l].iter().filter(|&&h| h).count())
 }
 
 /// Which of a layout's places an organization's members fill, and the formation
@@ -733,6 +752,7 @@ fn organization(
     });
     // The layout's formations keep their order once arranged.
     let combat = arranged.as_ref().and_then(|(l, _, _)| l.combat);
+    let retreat = arranged.as_ref().and_then(|(l, _, _)| l.retreat);
     let (slots, (formations, formation, primary)) = match arranged {
         Some((_, slots, a)) => (slots, a),
         None => (Vec::new(), (vec![as_placed(&members, facing)], 0, None)),
@@ -746,6 +766,7 @@ fn organization(
         formations,
         formation,
         combat,
+        retreat,
         primary,
         slots,
         ..one_place(ranges)
@@ -1079,9 +1100,11 @@ fn one_place(ranges: Ranges) -> Organization {
         }],
         formation: 0,
         combat: None,
+        retreat: None,
         operational_range: ranges.operational,
         control_range: ranges.control,
         primary: Some(0),
+        leader: None,
         slots: Vec::new(),
         morale: 1.0,
         experience: 0.0,
@@ -1215,6 +1238,7 @@ mod tests {
             formations: vec![formation("aggressive", 2.0), formation("defensive", 1.0)],
             default: 1,
             combat: Some(0),
+            retreat: Some(1),
             primary: Some(2),
             locked: Vec::new(),
             kinds: Vec::new(),
@@ -1283,6 +1307,11 @@ mod tests {
     /// A squad of `layout()` placed on a map, with a rifle in the front
     /// slot's first place and the captain, in formation `formation`.
     fn squad(formation: i32, positions: &[i32]) -> Vec<Organization> {
+        led(formation, positions, -1)
+    }
+
+    /// `squad`, recording the member in position `leader` as leading it.
+    fn led(formation: i32, positions: &[i32], leader: i32) -> Vec<Organization> {
         use crate::fixtures::{placed, stored_organization};
         let members = vec![
             placed(2, "rifle", 0, None, None),
@@ -1299,6 +1328,7 @@ mod tests {
             })
             .collect();
         o.formation = formation;
+        o.leader = leader;
         let moves = Body {
             speed: Some(3.0),
             ..Body::default()
@@ -1314,6 +1344,15 @@ mod tests {
             &HashMap::new(),
             &mut (1000..),
         )
+    }
+
+    #[test]
+    fn the_leader_a_map_records_is_kept_where_its_position_has_a_member() {
+        assert_eq!(led(1, &[0, -1, -1, 3], 3)[0].leader, Some(1));
+        assert_eq!(led(1, &[0, -1, -1, 3], 0)[0].leader, Some(0));
+        // An empty position, or none, leads nothing.
+        assert_eq!(led(1, &[0, -1, -1, 3], 1)[0].leader, None);
+        assert_eq!(squad(1, &[0, -1, -1, 3])[0].leader, None);
     }
 
     #[test]

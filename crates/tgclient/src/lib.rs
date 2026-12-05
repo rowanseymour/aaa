@@ -96,6 +96,7 @@ mod resource_bar;
 mod saved;
 mod scenario;
 mod scripted_camera;
+mod scrolling;
 mod selection;
 mod sound;
 mod special_ops;
@@ -802,6 +803,8 @@ pub fn run(program: Program) -> ExitCode {
                     .before(actions::aim)
                     .run_if(takes_input),
                 minimap::update.after(camera::Controls).after(fog::look),
+                scrolling::edges.before(camera::Controls),
+                scrolling::pause.run_if(not(takes_input)),
                 (
                     actions::act.after(keys::send).before(carry_out),
                     actions::back_out,
@@ -984,6 +987,7 @@ pub fn run(program: Program) -> ExitCode {
             app.insert_resource(Pending {
                 title: tgdata::map_title(&setup.map).to_string(),
                 description: String::new(),
+                pictures: None,
                 person: None,
                 from_menu: false,
                 back: None,

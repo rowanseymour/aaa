@@ -1339,6 +1339,8 @@ mod tests {
             }],
             formation: 0,
             combat: None,
+            retreat: None,
+            leader: None,
             operational_range: None,
             control_range: None,
             primary: None,
@@ -2581,7 +2583,8 @@ mod tests {
     fn computer_players_give_the_orders_of_the_sides_nobody_else_plays() {
         let (mut host, mut clients) = hosted(&[&[1], &[]]);
         let thought = marching(&mut host);
-        play(&mut host, &mut clients, 2);
+        // None thinks before the first tick.
+        play(&mut host, &mut clients, 3);
         // Each side but the person's, every turn.
         assert_eq!(*thought.lock().unwrap(), [2, 3, 4, 2, 3, 4]);
         let ordered = Action::Order {
@@ -2670,7 +2673,7 @@ mod tests {
             running(&mut host, &[1], &[]),
             running(&mut host, &[3], &[2]),
         ];
-        play(&mut host, &mut clients, 1);
+        play(&mut host, &mut clients, 2);
         // The host thinks only for the side no machine plays.
         assert_eq!(*thought.lock().unwrap(), [4]);
         let to = |x| Command::Move {
@@ -2860,7 +2863,7 @@ mod tests {
     fn computer_players_think_only_while_the_match_goes_on() {
         let (mut host, mut clients) = hosted(&[&[1]]);
         let thought = marching(&mut host);
-        play(&mut host, &mut clients, 1);
+        play(&mut host, &mut clients, 2);
         // Not on the turn it's paused, nor while it is.
         clients[0].ask(Action::Pause(true)).unwrap();
         play(&mut host, &mut clients, 3);

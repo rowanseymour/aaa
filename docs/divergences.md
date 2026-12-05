@@ -66,6 +66,10 @@ differ a little in shape and hinting.
   shows the map as play begins, so depending on timing it can flash a frame of how
   it stood before play began (Berlin's daylight before its trigger turns it to
   night). See [loading.rs](../crates/tgclient/src/loading.rs).
+- **Loading pictures.** The loading screen's pictures keep their shape, centred
+  between the black bars above and below, where the original stretches them across
+  a wider window. The space either side takes a very dark shade of the picture beside
+  it. See [loading.rs](../crates/tgclient/src/loading.rs).
 - **Widescreen.** The original always renders a 4:3 view, stretched to fill wider
   screens. With our own interface, we keep the window's true aspect, with the same vertical view as the
   original, so a wider window sees more of the map to each side rather than stretching

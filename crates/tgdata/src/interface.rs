@@ -357,6 +357,19 @@ impl GameData {
         self.avar(|v| v.banner_fade_duration_ms).unwrap_or(1000.0) / 1000.0
     }
 
+    /// How fast the view scrolls, by `UVars.tgi`.
+    pub fn camera_scroll(&self) -> CameraScroll {
+        let var = |of: fn(&defs::UVars) -> Option<f32>, or: f32, [lo, hi]: [f32; 2]| {
+            self.uvar(of).unwrap_or(or).clamp(lo, hi)
+        };
+        CameraScroll {
+            speed: var(|v| v.camera_scroll_speed, 2.0, [1.0, 20.0]),
+            acceleration: var(|v| v.camera_scroll_acceleration, 4.0, [0.0, 20.0]),
+            top: var(|v| v.camera_scroll_speed_max, 10.0, [1.0, 30.0]),
+            scale: self.uvar(|v| v.camera_scale_pan).unwrap_or(10.0),
+        }
+    }
+
     /// Whether the elapsed game time is shown as the options start.
     pub fn shows_elapsed_game_time(&self) -> bool {
         self.uvar(|v| v.view_show_elapsed_game_time)
@@ -935,5 +948,23 @@ impl Blip {
             to: fxc.dst_color.unwrap_or([1.0; 3]),
             blinks: fxc.blink_count.unwrap_or(3),
         })
+    }
+}
+
+/// How fast the view scrolls, by edge or key: `scale` × s map units a
+/// second, where s starts at `speed`, grows by `acceleration` each second
+/// it keeps scrolling and stops at `top`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CameraScroll {
+    pub speed: f32,
+    pub acceleration: f32,
+    pub top: f32,
+    pub scale: f32,
+}
+
+impl CameraScroll {
+    /// Map units a second, `seconds` into scrolling.
+    pub fn rate(&self, seconds: f32) -> f32 {
+        self.scale * (self.speed + self.acceleration * seconds).min(self.top)
     }
 }

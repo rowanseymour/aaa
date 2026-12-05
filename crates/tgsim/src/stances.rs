@@ -395,6 +395,16 @@ mod tests {
         w
     }
 
+    #[test]
+    fn a_stances_property_counts_toward_what_an_ability_requires() {
+        let mut w = kneeling();
+        let mut grenade = rifle(12.0, 30.0);
+        grenade.choice.requires = vec![Id::from("infantry_kneel")];
+        assert!(!w.has(0, &grenade));
+        w.units[0].stance = Some(Id::from("kneel"));
+        assert!(w.has(0, &grenade));
+    }
+
     /// Has the soldier at 0 fire on the one at 1 and be fired on.
     fn under_fire(w: &mut crate::World) {
         w.units[0].target = Some(Target::Unit(1));

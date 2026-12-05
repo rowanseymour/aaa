@@ -275,6 +275,7 @@ pub(crate) fn setup(
     let cam = RtsCamera {
         letter_keys: false,
         planes: game.camera_planes(),
+        scroll: Some(game.camera_scroll()),
         ..cam
     };
     let camera = camera::spawn(&mut commands, cam);
@@ -779,9 +780,10 @@ pub(crate) fn show_wrecks(
     }
 }
 
-/// Turns the nodes `fighter`'s weapons name as their turrets to where
-/// `aims` points them at `ticks` from the thing's facing, which each is
-/// modelled pointing along, blended from the tick before by `t`.
+/// Turns the node each of `fighter`'s turrets names to where `aims`
+/// points it at `ticks` from the thing's facing, which each is modelled
+/// pointing along, blended from the tick before by `t`. One no weapon
+/// aims, or not yet turned, is drawn at its start.
 fn turn_turrets(
     playing: &mut Playing,
     fighter: &tgdata::Fighter,
@@ -790,18 +792,31 @@ fn turn_turrets(
     ticks: u64,
     t: f32,
 ) {
-    // One not yet turned is at its start.
-    let yaws = (fighter.turrets.iter().enumerate())
-        .map(|(i, turret)| aims.get(i).map_or(turret.start, |aim| aim.yaw));
-    drawn.update(ticks, yaws.collect());
-    for weapon in &fighter.weapons {
-        let (Some(i), Some(node)) = (weapon.aimed_by, &weapon.turret_point) else {
-            continue;
-        };
-        if let Some(yaw) = drawn.at(i, t) {
-            playing.turn(node.as_str(), yaw);
-        }
+    let aims: Vec<f32> = aims.iter().map(|aim| aim.yaw).collect();
+    drawn.update(ticks, turret_yaws(fighter, &aims));
+    for (node, yaw) in turret_turns(fighter, drawn, t) {
+        playing.turn(node.as_str(), yaw);
     }
+}
+
+/// Where each of `fighter`'s turrets points, as `aims` has them; one not
+/// yet turned is at its start.
+fn turret_yaws(fighter: &tgdata::Fighter, aims: &[f32]) -> Vec<f32> {
+    (fighter.turrets.iter().enumerate())
+        .map(|(i, turret)| aims.get(i).copied().unwrap_or(turret.start))
+        .collect()
+}
+
+/// Each of `fighter`'s turrets' nodes with the yaw it's `drawn` at, a
+/// fraction `t` into the tick.
+fn turret_turns<'a>(
+    fighter: &'a tgdata::Fighter,
+    drawn: &TurretYaws,
+    t: f32,
+) -> Vec<(&'a tgdata::Id, f32)> {
+    (fighter.turrets.iter().enumerate())
+        .filter_map(|(i, turret)| Some((turret.node.as_ref()?, drawn.at(i, t)?)))
+        .collect()
 }
 
 /// A thing's turrets' directions over the last two ticks it was drawn
@@ -1001,6 +1016,30 @@ fn performed(sim: &tgsim::World, seen: &mut usize) -> Vec<(Target, tgdata::Id)> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_turret_is_drawn_from_its_start_whether_a_weapon_aims_it_or_not() {
+        let turret = |node: &str, start: f32| tgdata::Turret {
+            turn_rate: 1.0,
+            sweep: TAU,
+            start,
+            reset: None,
+            offset: [0.0; 2],
+            node: Some(tgdata::Id::from(node)),
+        };
+        let fighter = tgdata::Fighter {
+            turrets: vec![turret("gun", 0.5), turret("light", 1.5)],
+            ..Default::default()
+        };
+        let mut drawn = TurretYaws::default();
+        // Neither turned yet, the gun turned later.
+        drawn.update(1, turret_yaws(&fighter, &[]));
+        let turns = turret_turns(&fighter, &drawn, 0.5);
+        assert_eq!(turns, [(&"gun".into(), 0.5), (&"light".into(), 1.5)]);
+        drawn.update(2, turret_yaws(&fighter, &[1.0]));
+        let turns = turret_turns(&fighter, &drawn, 1.0);
+        assert_eq!(turns, [(&"gun".into(), 1.0), (&"light".into(), 1.5)]);
+    }
 
     #[test]
     fn turrets_are_drawn_blended_between_their_last_two_ticks_the_short_way_round() {

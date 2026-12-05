@@ -27,6 +27,8 @@ pub(crate) struct Pending {
     pub(crate) title: String,
     /// What the loading screen says of it.
     pub(crate) description: String,
+    /// The pictures side by side behind the loading screen, by archive path.
+    pub(crate) pictures: Option<[String; 2]>,
     /// The player the person plays, or none to watch, when launched from
     /// the lobby.
     pub(crate) person: Option<u32>,
@@ -53,6 +55,21 @@ pub(crate) enum HostedAt {
 /// The loading screen, which stays over the match while it's set up.
 #[derive(Component)]
 pub(crate) struct LoadingScreen;
+
+/// Where the loading screen puts its pictures.
+#[derive(Component)]
+struct LoadingPictures;
+
+/// The space beside the loading screen's pictures, left (0) or right (1),
+/// on a window wider than they are, which takes a dark shade of the
+/// picture it's beside.
+#[derive(Component)]
+struct PictureFill(usize);
+
+/// The height of the layout the loading screen's laid out in, and of the
+/// bars above and below its pictures.
+const SCREEN_HEIGHT: f32 = 768.0;
+const BAR: f32 = 128.0;
 
 /// What the loading screen says it's doing.
 #[derive(Component)]
@@ -132,10 +149,18 @@ pub(crate) struct Preparing {
     thread: std::thread::JoinHandle<Result<Prepared, String>>,
     /// Where the thread has got to.
     stage: Arc<Mutex<Stage>>,
+    /// The pictures for the loading screen, once the thread knows them.
+    pictures: Arc<Mutex<Option<[String; 2]>>>,
     /// What the loading screen last said.
     shown: Stage,
     from_menu: bool,
     back: Option<Screen>,
+}
+
+/// What [`prepare`] tells the loading screen as it goes.
+pub(crate) struct Progress {
+    stage: Arc<Mutex<Stage>>,
+    pictures: Arc<Mutex<Option<[String; 2]>>>,
 }
 
 /// What [`prepare`] sets a match up with.
@@ -191,13 +216,14 @@ pub(crate) fn prepare(
     joined: Option<(Vec<u32>, String)>,
     side: Side,
     name: String,
-    stage: &Mutex<Stage>,
+    progress: &Progress,
 ) -> Result<Prepared, String> {
-    let reached = |s| *stage.lock().unwrap_or_else(|e| e.into_inner()) = s;
+    let reached = |s| *progress.stage.lock().unwrap_or_else(|e| e.into_inner()) = s;
     let Pending {
         mut setup,
         mut person,
         from_menu,
+        pictures,
         ..
     } = pending;
     let elsewhere = joined.is_some();
@@ -227,7 +253,25 @@ pub(crate) fn prepare(
         factions,
         computers,
         profiles,
-    } = tghost::start(&game, &setup, || reached(Stage::Objects))?;
+    } = tghost::start(
+        &game,
+        &setup,
+        |nations| {
+            // A mission's own pictures are up already.
+            if pictures.is_some() {
+                return;
+            }
+            let playing = match &joined {
+                Some((players, _)) => players.first().copied(),
+                None => person,
+            };
+            let nation = playing.and_then(|p| nations.get(&p));
+            let pictures = (nation.and_then(|n| n.loading_pictures.clone()))
+                .or_else(|| game.loading_pictures());
+            *progress.pictures.lock().unwrap_or_else(|e| e.into_inner()) = pictures;
+        },
+        || reached(Stage::Objects),
+    )?;
     let person = match (&joined, from_menu) {
         // Its host says who the game plays.
         (Some((players, _)), _) => players.first().copied(),
@@ -316,8 +360,8 @@ pub(crate) fn begin(world: &mut bevy::ecs::world::World, prepared: Prepared) {
     world.insert_resource(loaded);
 }
 
-/// Shows the map being loaded, as the game does: its name over what it's
-/// about, and how loading goes.
+/// Shows the map being loaded, as the game does: its name over the
+/// pictures, what it's about over the left one, and how loading goes.
 pub(crate) fn open_screen(mut commands: Commands, pending: Res<Pending>, words: Res<StageWords>) {
     use ui::{Edge, Font, Ink, Surface, label, text};
     // After the map's camera, which is set up behind the screen and draws
@@ -335,43 +379,88 @@ pub(crate) fn open_screen(mut commands: Commands, pending: Res<Pending>, words: 
                 width: percent(100),
                 height: percent(100),
                 flex_direction: FlexDirection::Column,
-                padding: UiRect::all(px(40)),
-                row_gap: px(24),
                 ..default()
             },
-            Surface::Solid,
+            BackgroundColor(Color::BLACK),
             GlobalZIndex(ui::layer::PAGE),
         ))
         .id();
-    commands.spawn((ChildOf(root), text(pending.title.clone(), Font::Title)));
-    if !pending.description.is_empty() {
-        commands.spawn((
+    // The pictures' band takes the middle of the height, as at 1024x768,
+    // the bars above and below the rest.
+    let bar = |justify| Node {
+        height: percent(100.0 * BAR / SCREEN_HEIGHT),
+        padding: UiRect::axes(px(40), px(16)),
+        align_items: justify,
+        justify_content: JustifyContent::SpaceBetween,
+        ..default()
+    };
+    commands.spawn((
+        ChildOf(root),
+        bar(AlignItems::End),
+        children![text(pending.title.clone(), Font::Title)],
+    ));
+    let band = commands
+        .spawn((
             ChildOf(root),
             Node {
-                width: percent(50),
-                min_height: percent(40),
+                height: percent(100.0 * (SCREEN_HEIGHT - 2.0 * BAR) / SCREEN_HEIGHT),
+                ..default()
+            },
+        ))
+        .id();
+    let fill = |side| {
+        (
+            ChildOf(band),
+            PictureFill(side),
+            Node {
+                flex_grow: 1.0,
+                ..default()
+            },
+            BackgroundColor(Color::BLACK),
+        )
+    };
+    commands.spawn(fill(0));
+    // The pictures at their own shape, two squares, whatever the window's.
+    let pictures = commands
+        .spawn((
+            ChildOf(band),
+            LoadingPictures,
+            Node {
+                height: percent(100),
+                aspect_ratio: Some(2.0),
+                flex_shrink: 0.0,
+                ..default()
+            },
+        ))
+        .id();
+    commands.spawn(fill(1));
+    if let Some(paths) = pending.pictures.clone() {
+        commands.queue(move |world: &mut bevy::ecs::world::World| show_pictures(world, &paths));
+    }
+    if !pending.description.is_empty() {
+        // Over the left picture, where the game has it at 1024x768.
+        let of = |x: f32, whole: f32| percent(100.0 * x / whole);
+        commands.spawn((
+            ChildOf(pictures),
+            Node {
+                position_type: PositionType::Absolute,
+                left: of(21.0, 1024.0),
+                top: of(12.0, 512.0),
+                width: of(481.0, 1024.0),
+                height: of(313.0, 512.0),
                 padding: UiRect::all(px(16)),
                 border: UiRect::all(px(2)),
                 ..default()
             },
+            ZIndex(1),
+            Surface::Popup,
             Edge::Accent,
             children![text(pending.description.clone(), Font::Body)],
         ));
     }
     commands.spawn((
         ChildOf(root),
-        Node {
-            flex_grow: 1.0,
-            ..default()
-        },
-    ));
-    commands.spawn((
-        ChildOf(root),
-        Node {
-            justify_content: JustifyContent::SpaceBetween,
-            align_items: AlignItems::Center,
-            ..default()
-        },
+        bar(AlignItems::Center),
         children![
             (
                 LoadingStatus,
@@ -414,17 +503,29 @@ pub(crate) fn load(world: &mut bevy::ecs::world::World) {
             own
         });
         let stage = Arc::new(Mutex::new(Stage::Data));
-        let reached = stage.clone();
+        let pictures = Arc::new(Mutex::new(None));
+        let progress = Progress {
+            stage: stage.clone(),
+            pictures: pictures.clone(),
+        };
         let thread =
-            std::thread::spawn(move || prepare(game, pending, joined, side, name, &reached));
+            std::thread::spawn(move || prepare(game, pending, joined, side, name, &progress));
         world.insert_resource(Preparing {
             thread,
             stage,
+            pictures,
             shown: Stage::Data,
             from_menu,
             back,
         });
         return;
+    }
+    let Some(preparing) = world.get_resource::<Preparing>() else {
+        return;
+    };
+    let pictures = (preparing.pictures.lock().unwrap_or_else(|e| e.into_inner())).take();
+    if let Some(pictures) = pictures {
+        show_pictures(world, &pictures);
     }
     let Some(mut preparing) = world.get_resource_mut::<Preparing>() else {
         return;
@@ -489,6 +590,81 @@ fn show_stage(world: &mut bevy::ecs::world::World, stage: Stage) {
     for mut text in status.iter_mut(world) {
         text.0.clone_from(&said);
     }
+}
+
+/// Puts the pictures at `paths` on the loading screen, unless it has some.
+fn show_pictures(world: &mut bevy::ecs::world::World, paths: &[String; 2]) {
+    let mut places = world.query_filtered::<Entity, With<LoadingPictures>>();
+    let Some(place) = places.iter(world).next() else {
+        return;
+    };
+    let mut shown = world.query_filtered::<&ChildOf, With<ImageNode>>();
+    if shown.iter(world).any(|c| c.parent() == place) {
+        return;
+    }
+    let game = world.resource::<Data>().0.clone();
+    let formats = world
+        .resource::<bevy::image::CompressedImageFormatSupport>()
+        .0;
+    let [left, right] = paths.each_ref().map(|p| {
+        let image = ui::read_image(&game, p, formats);
+        if image.is_none() {
+            warn!("{p}: can't read the loading picture");
+        }
+        image
+    });
+    let (Some(left), Some(right)) = (left, right) else {
+        return;
+    };
+    let shades = [&left, &right].map(dark_shade);
+    let mut fills = world.query::<(&PictureFill, &mut BackgroundColor)>();
+    for (fill, mut colour) in fills.iter_mut(world) {
+        colour.0 = shades[fill.0];
+    }
+    for image in [left, right] {
+        let image = world.resource_mut::<Assets<Image>>().add(image);
+        world.spawn((
+            ChildOf(place),
+            ImageNode::new(image),
+            Node {
+                width: percent(50),
+                height: percent(100),
+                ..default()
+            },
+        ));
+    }
+}
+
+/// A very dark shade of a picture's overall hue.
+fn dark_shade(image: &Image) -> Color {
+    let (w, h) = (image.width(), image.height());
+    // A grid of samples is enough for an average.
+    const SAMPLES: u32 = 16;
+    let mut sum = LinearRgba::NONE;
+    let mut count = 0.0;
+    for y in 0..SAMPLES {
+        for x in 0..SAMPLES {
+            let at = (x * w / SAMPLES, y * h / SAMPLES);
+            if let Ok(c) = image.get_color_at(at.0, at.1) {
+                let c = c.to_linear();
+                sum = LinearRgba::rgb(sum.red + c.red, sum.green + c.green, sum.blue + c.blue);
+                count += 1.0;
+            }
+        }
+    }
+    if count == 0.0 {
+        return Color::BLACK;
+    }
+    let average = Color::from(LinearRgba::rgb(
+        sum.red / count,
+        sum.green / count,
+        sum.blue / count,
+    ));
+    let hsl = Hsla::from(average);
+    Color::from(
+        hsl.with_lightness(0.07)
+            .with_saturation(hsl.saturation.min(0.5)),
+    )
 }
 
 /// Once the match is set up, says so and holds it until the person

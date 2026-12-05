@@ -827,6 +827,9 @@ pub struct Property {
     pub duration: Option<f32>,
     /// What immunities to an enchantment name it by.
     pub enchantment_type: Option<Id>,
+    /// Added to each ability's combat value of the thing holding it.
+    #[serde(default)]
+    pub performer_cv_bias: f32,
     #[serde(default)]
     pub modifier: Vec<Modifier>,
     /// Run on each thing as it gains it.
@@ -874,6 +877,8 @@ pub struct PerformerComponent {
     /// The most mana it holds, which its abilities' `mana_cost` is paid
     /// from.
     pub mana_max: Option<f32>,
+    /// Added to each of its abilities' combat value.
+    pub cv_bias: f32,
 }
 
 /// A part of an object that turns to aim its abilities. Left-out fields
@@ -1037,6 +1042,8 @@ pub struct AbilityFlags {
     pub center_on_source: bool,
     /// It's aimed at a spot on the ground.
     pub target_location: bool,
+    /// It enchants: it waits rather than give what its target holds.
+    pub enchantment: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1297,6 +1304,8 @@ pub struct OrganizationLayout {
     pub default_formation_ids: Option<Id>,
     /// The one it fights in once engaged.
     pub combat_formation_ids: Option<Id>,
+    /// The one it retreats in; the last organized one when not set.
+    pub retreat_formation_ids: Option<Id>,
     /// Held while it has no formation.
     pub broken_property: Option<Property>,
     #[serde(default)]
@@ -1419,6 +1428,9 @@ pub struct Nation {
     pub depot_name: Option<String>,
     /// False for one the lobby doesn't offer.
     pub selectable: Option<bool>,
+    /// The pictures its player's loading screen shows, beside the nations.
+    pub loading_texture_left: Option<String>,
+    pub loading_texture_right: Option<String>,
 }
 
 /// A nation's emblem, as this project's own interface draws it.
@@ -1939,6 +1951,11 @@ pub struct UVars {
     pub view_show_vfx_object_name: Option<bool>,
     /// Whether the strip of control groups starts open.
     pub ui_group_floater_is_open: Option<bool>,
+    /// How fast the view scrolls: see [`CameraScroll`](crate::CameraScroll).
+    pub camera_scroll_speed: Option<f32>,
+    pub camera_scroll_acceleration: Option<f32>,
+    pub camera_scroll_speed_max: Option<f32>,
+    pub camera_scale_pan: Option<f32>,
 }
 
 /// A set of hotkeys players can choose.
@@ -2240,6 +2257,9 @@ pub struct Formation {
     /// come within its operational range, or runs into.
     #[serde(default)]
     pub aggressive: bool,
+    /// Whether its members keep their places in it.
+    #[serde(default)]
+    pub organized: bool,
     /// The [`GroupFormation`] a group of regiments all in it takes.
     pub group_formation_ids: Option<Id>,
 }

@@ -585,6 +585,7 @@ fn enter_match(commands: &mut Commands, lobby: &Lobby, welcome: tghost::protocol
         world.insert_resource(Pending {
             title,
             description,
+            pictures: None,
             person: welcome.players.first().copied(),
             from_menu: false,
             back: Some(Screen::Lan),

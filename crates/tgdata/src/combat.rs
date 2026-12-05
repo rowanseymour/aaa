@@ -118,6 +118,8 @@ pub struct Turret {
     pub reset: Option<f32>,
     /// Where it stands from its fighter: ahead, then to the left.
     pub offset: [f32; 2],
+    /// The model's node it turns, which its `[Turret]` block names.
+    pub node: Option<Id>,
 }
 
 /// An attack a fighter makes by itself on what comes in range.
@@ -185,6 +187,9 @@ pub struct Weapon {
     pub vorpal: bool,
     /// Its main damage ignores its user's attack efficiency.
     pub spell: bool,
+    /// It's an enchanting ability: one that waits while its target holds
+    /// any property it gives, and is refused on it.
+    pub enchanting: bool,
     pub choice: Choice,
     pub shown: WeaponShown,
 }
@@ -815,7 +820,8 @@ pub(crate) fn fighter(
             });
             continue;
         }
-        // Whatever kind of ability it is, if it does damage.
+        // Whatever kind of ability it is, damaging or not: how it rates
+        // against a target decides whether it's used.
         if let Some(weapon) = weapon_of(a, d, d.range) {
             fighter.weapons.push(Weapon {
                 performed,
@@ -831,8 +837,8 @@ pub(crate) fn fighter(
     Some(fighter)
 }
 
-/// The weapon ability `a`, defined by `d`, is, if it does damage and has a
-/// range: one of `name`'s, which has `turrets` and plays `animations`.
+/// The weapon ability `a`, defined by `d`, is, if it has a range: one of
+/// `name`'s, which has `turrets` and plays `animations`.
 fn weapon(
     name: &str,
     a: &defs::Ability,
@@ -842,8 +848,7 @@ fn weapon(
     turrets: &[(Option<&Id>, Turret)],
 ) -> Option<Weapon> {
     let hits = weapon_hits(&d.effect);
-    let damages = (hits.iter()).any(|h| matches!(h.does, Does::Main(_) | Does::Add(_)));
-    let range = range.filter(|_| damages)?;
+    let range = range?;
     let turret_point = not_null(a.turret_ids.as_deref().map(Id::from));
     let choice = choice(a, animations);
     Some(Weapon {
@@ -887,6 +892,7 @@ fn weapon(
         bombard: d.has(|f| f.bombard),
         vorpal: d.has(|f| f.vorpal),
         spell: d.has(|f| f.spell),
+        enchanting: d.has(|f| f.enchantment),
         choice,
         shown: WeaponShown {
             icon: d.icon.as_deref().and_then(crate::ui_path),
@@ -976,6 +982,7 @@ fn turret(thing: &str, t: &defs::Turret) -> Turret {
         start: degrees(t.yaw_start_degrees),
         reset: t.can_reset.then_some(t.reset_time),
         offset: t.offset.unwrap_or_default(),
+        node: not_null(t.turret_ids.clone()),
     }
 }
 
@@ -1205,7 +1212,8 @@ mod tests {
             seconds: 60.0,
         };
         assert_eq!(saboteur.weapons[0].hits[1].does, given);
-        // Giving a property alone doesn't make an ability a weapon.
+        // Giving a property alone is as much a weapon: how it rates decides
+        // whether it's used.
         let only = read_fighter(
             "[Thing]
 {
@@ -1233,7 +1241,8 @@ mod tests {
 }
 ",
         );
-        assert!(only.weapons.is_empty());
+        assert_eq!(only.weapons.len(), 1);
+        assert_eq!(only.weapons[0].hits[0].does, given);
     }
 
     #[test]
@@ -1407,6 +1416,7 @@ mod tests {
             start: 0.0,
             reset: Some(10.0),
             offset: [0.0; 2],
+            node: Some(Id::from("Other")),
         };
         let turret = Turret {
             turn_rate: 60f32.to_radians(),
@@ -1414,6 +1424,7 @@ mod tests {
             start: full,
             reset: None,
             offset: [1.0, -2.0],
+            node: Some(Id::from("Turret")),
         };
         assert_eq!(hq.turrets, [other, turret]);
     }

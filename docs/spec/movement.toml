@@ -251,7 +251,7 @@ In a formation that is `organized` (every formation a player's regiment can have
 [[topic.rule]]
 id = "joining-member-route"
 tags = ["code"]
-text = '''A member that joins the regiment, or comes back to it (back inside its control zone after being cut off), while the regiment is moving is handed a copy at the regiment's next look, about once a second, made the same way from what is left of the route and the regiment's facing then. That holds in any formation, `organized` or not, as long as the regiment is moving in the formation it would choose and its leader is still driving: the copy is fitted to the member's place, which for a regiment with no `organized` formation is where it last stood from the leader.'''
+text = '''A member that joins the regiment, or comes back to it (back inside its control zone after being cut off), while the regiment is moving is handed a copy at the regiment's next look, about once a second, made as for an `organized` formation (above) from what is left of the route and the regiment's facing then. It is fitted to the member's place in the formation the regiment is in at that moment, whatever the order: the player's formation on a plain move, the combat formation on an attack, the retreat formation while retreating. A routing or Exhausted regiment has no formation, and the place is the offset on the map the member was last given from the leader ([unorganized-regiment-routes](#unorganized-regiment-routes)), read as so far ahead and to the side by the regiment's facing at that look; the copy is still laid out leg by leg with clean corners, so unlike the routes the others were handed at set-off it turns with the route. This holds only while the leader is still driving and the regiment is in the formation it set off in; if its formation has changed since, the whole regiment sets off afresh from where it is ([regiment-sets-off](#regiment-sets-off)), every member handed a new route.'''
 
 [[topic.rule]]
 id = "unorganized-regiment-routes"
@@ -585,18 +585,18 @@ id = "stopping-in-range"
 tags = ["code", "data"]
 text = '''
 A man going to a thing to use an ability on it (the approach of his attack, the walk to a building he builds or repairs) stops as soon as he's within that ability's reach, wherever he is on his route:
-- His route is planned to the thing's own position, as for any move to a thing: the destination is made standable and a close one gets a straight leg, as above, and the arrival tests above still apply when his route runs out.
+- His route is planned to the thing's own position, as for any move to a thing: the destination is made standable and a close one gets a straight leg, as above, and the arrival tests above still apply when his route runs out. The thing itself is no obstacle to that route ([destination-made-standable](#destination-made-standable)), so for a building his route runs onto its footprint and ends at its centre.
 - At every step of his drive, his soft shape's gap to the thing's soft shape ([objects](objects.toml#gap-between-two-shapes)) is tested against the ability's `range` less 0.0001 (or the distance he covers in that step, if that's more). Once it's within, the move ends there, mid-route or not, and he decides again what to do ([combat](combat.toml#rating-outcomes)), which is now to use the ability.
 - As each leg of his route ends, his centre's distance to the thing's centre is tested against the same reach as well.
 - It's the soft shapes that stop him, even for a thing whose template gives it a `target_shape` of its own (AA's battleships and carriers), though range itself is measured between target shapes ([combat](combat.toml#range-edge-to-edge)). For everything else in AA the two are the same.
 
-So an engineer (soft circle 0.5) walking to a bunker site (soft circle 2.1) with his range of 1 stops on the step that brings his centre within 3.6 of the site's, short of where his route ends, which lies nearer the site.
+So an engineer (soft circle 0.5) walking to a bunker site (soft circle 2.1) with his range of 1 stops on the step that brings his centre within 3.6 of the site's, short of where his route ends, at the site's centre.
 '''
 
 [[topic.rule]]
 id = "out-of-range-after-move"
-tags = ["code", "guess"]
-text = '''If his move ends without bringing him within reach (it arrived, failed, or ran out of plans), he doesn't walk straight at the thing. He sets off again from where he stands when he's next given the work: for builders and repairers, the regiment hands it out again each time it looks at the building ([construction](construction.toml#closing-in)). That each such hand-out restarts his walk afresh, with its plan count reset, is a guess.'''
+tags = ["code"]
+text = '''If his move ends without bringing him within reach (it arrived, failed, or ran out of plans), he doesn't walk straight at the thing. Since the thing itself never stands in his way, that happens only when something else keeps him off: other buildings or units round it, or ground he can't cross. When his move fails, his work on the thing ends with it and he stands where he stopped. He sets off again only when he's next given the work: for builders and repairers, the regiment hands it out again each time it looks at the building ([construction](construction.toml#closing-in)). That hand-out starts his walk afresh from where he stands, with a new route and his count of plans back to none, so he tries again at every look for as long as the regiment works on the building. Handed the same work while he's still at it on that building (walking or working), he carries on and nothing restarts.'''
 
 [[topic.rule]]
 id = "replan-if-not-arrived"
@@ -650,7 +650,7 @@ under = "Moves that can't be made"
 [[topic.rule]]
 id = "destination-made-standable"
 tags = ["code"]
-text = '''Before planning, the destination is made a spot the unit could stand on: on the map, on a tile open to it (for a land unit, not water and not ground closed to everything), and not on a tile a thing blocks ([objects](objects.toml#blocked-tiles)). A destination that isn't one is pulled back along the straight line towards the unit, a tile (2) at a time, until it is. At each spot on the way that falls on a thing, the spot one tile out from that thing along its facing axis, on the unit's side, is tried as well.'''
+text = '''Before planning, the destination is made a spot the unit could stand on: on the map, on a tile open to it (for a land unit, not water and not ground closed to everything), and not on a tile a thing blocks ([objects](objects.toml#blocked-tiles)). A destination that isn't one is pulled back along the straight line towards the unit, a tile (2) at a time, until it is. At each spot on the way that falls on a thing, the spot one tile out from that thing along its facing axis, on the unit's side, is tried as well. On a move to a thing, that thing is left out, here and in planning the route: the tiles it blocks count as open unless something else blocks them too, and the unit may overlap its shape.'''
 
 [[topic.rule]]
 id = "destination-pulled-back"
@@ -803,7 +803,7 @@ text = '''Nothing about the truck's facing, or its trailer, is tested. The only 
 [[topic.rule]]
 id = "cannot-unpack"
 tags = ["code"]
-text = '''At each of its looks while the truck is neither unpacking nor unpacked, the regiment tells it to unpack, up to twice; at the look after the second, the player is told "Cannot unpack" with the truck's name (string `tai_error_unpack`) and the order is dropped. So a building with no room is asked for twice. The message comes at once instead, with no try, when the member in the truck's place can't take an unpack order at that look: the truck was lost on the way, so the regiment is led by a unit that isn't a truck, or the truck can't be ordered at all just then.'''
+text = '''At each of its looks while the truck is neither unpacking nor unpacked, the regiment tells it to unpack, up to twice; at the look after the second, the player is told "Cannot unpack" with the truck's name (string `tai_error_unpack`) and the order is dropped. So a building with no room is asked for twice. The message comes at once instead, with no try, when the member in the truck's place isn't a truck: the truck was lost on the way and another unit holds its place. A truck in that place always takes the order: whether the player or a computer player controls it makes no difference, and nothing else about it (its health, its regiment's morale, a trigger's lock) is tested. A regiment that routs or becomes Exhausted drops the unpack order for that ([morale](morale.toml#routing)), and `actors_lock` stops every regiment ([triggers](triggers.toml#actors-lock)), so neither brings the message.'''
 
 [[topic.rule]]
 id = "unpack-move-given-up"
@@ -987,7 +987,7 @@ title = "Trailers"
 [[topic.rule]]
 id = "trailer-hitch"
 tags = ["code", "data"]
-text = '''A truck with a `trailer_actor` tows it by the truck's `TrailerHitch` `node_offset` (x to the truck's right, y ahead, so stock trucks' 0, -0.7 to 0, -2.2 are behind the cab). The trailer has a `TrailerHitch` offset of its own (stock 0, 0.5 to 0, 1.6, mostly 1.4 or 1.5: ahead of its centre). Each offset also has a height, so the trailer's facing tilts with the ground between the two.'''
+text = '''A truck with a `trailer_actor` tows it by the truck's `TrailerHitch` `node_offset` (x to the truck's right, y ahead, so stock trucks' 0, -0.7 to 0, -2.2 are behind the cab). The trailer has a `TrailerHitch` offset of its own (stock 0, 0.5 to 0, 1.6, mostly 1.4 or 1.5: ahead of its centre). Only each offset's x and y place the trailer; the third value, a height, is unused. The trailer's pitch and roll come from the ground under it alone, as for any `conform_to_terrain` thing ([terrain](terrain.toml#conform-to-terrain)): AA's trailers have the flag (`AATrailer`), with a `soft_shape` rectangle 1.5 wide and 2.5 long. The line from the truck's hitch plays no part, so over a crest the truck and its trailer tilt their own ways and the hitch points needn't meet in height.'''
 
 [[topic.rule]]
 id = "trailer-follows-hitch"
@@ -1036,10 +1036,5 @@ asked = 2026-11-22
 
 [[open]]
 q = '''Which formation does a retreating regiment take, when its layout names no retreat formation? The data's own description says the last organized one, which is Column in every stock layout.'''
-by = "analysis"
-asked = 2026-11-27
-
-[[open]]
-q = '''Does a man whose walk to a building he builds or repairs ended out of reach set off again when his regiment next hands out the work, or stand where he is (out-of-range-after-move)?'''
 by = "analysis"
 asked = 2026-11-27

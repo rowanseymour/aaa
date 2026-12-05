@@ -26,7 +26,7 @@ title = "What the player sees as play begins"
 [[topic.rule]]
 id = "loading-screen"
 tags = ["code", "data"]
-text = '''From launch until play begins the loading screen fills the window: its splash art, the map's name and description and a status line. The map isn't drawn behind it or anywhere else. Game time stands still at 0 throughout ([multiplayer](multiplayer.toml#loading)): everything in Order of events above is done, but no tick has played and no trigger has been tested.'''
+text = '''From launch until play begins the loading screen fills the window: its splash art ([Loading pictures](#loading-pictures)), the map's name and description and a status line. The map isn't drawn behind it or anywhere else. Game time stands still at 0 throughout ([multiplayer](multiplayer.toml#loading)): everything in Order of events above is done, but no tick has played and no trigger has been tested.'''
 
 [[topic.rule]]
 id = "continue-button"
@@ -52,6 +52,47 @@ text = '''The player never sees the map as it stood before that tick. After Cont
 id = "black-second"
 tags = []
 text = '''What keeps the screen black for that second hasn't been traced, nor whether multiplayer shows the same black second (see Open questions).'''
+
+[[topic]]
+title = "Loading pictures"
+under = "What the player sees as play begins"
+intro = '''The loading screen's splash art is two pictures side by side (`LoadingTextureLeft` and `LoadingTextureRight` in `UI/Loading/loading_screen.tgi`). Each machine picks its own, for its own player, so players in one multiplayer match can see different pictures.'''
+
+[[topic.rule]]
+id = "loading-pictures-choice"
+tags = ["code", "data"]
+text = '''
+The first of these that applies gives both pictures:
+- a World War II campaign battle: `DynamicCampaignLoadingTextureLeft` and `DynamicCampaignLoadingTextureRight` from `loading_screen.tgi`, whoever the player is and whatever their nation (a player who only watches the battle included);
+- a scripted campaign mission that names both its pictures: those ([campaigns](campaigns.toml#loading-screen));
+- the player's side's nation, if it names both `loading_texture_left` and `loading_texture_right` (every shipped nation does, its own or the nation template's `Default/SplashScreenLeft.tga` and `Default/SplashScreenRight.tga`): the nation's two;
+- otherwise `LoadingTextureLeft` and `LoadingTextureRight` from `loading_screen.tgi` (`UI/Loading/Textures/SplashScreenLeft.tga` and `...Right.tga`), which are not the same pictures as the nation template's.
+'''
+
+[[topic.rule]]
+id = "loading-pictures-random-nation"
+tags = ["code"]
+text = '''The nation is the one the side plays, so a side left on "Random" in the lobby shows the nation drawn for it at launch ([multiplayer](multiplayer.toml#choosing-a-profile-at-launch)), never a random-looking default.'''
+
+[[topic.rule]]
+id = "loading-pictures-observer"
+tags = ["code", "guess"]
+text = '''A person with no side (an observer) has no nation, so outside a World War II battle they see the `loading_screen.tgi` pictures.'''
+
+[[topic.rule]]
+id = "loading-picture-paths-nation"
+tags = ["data"]
+text = '''A nation's picture paths are relative to `Nations/`: `RUS/RUSSplashScreenLeft.png` is `Nations/RUS/RUSSplashScreenLeft.PNG` (file names match whatever their case). The `loading_screen.tgi` paths are from the data's root. Neither takes a screen-width folder.'''
+
+[[topic.rule]]
+id = "loading-pictures-layout"
+tags = ["game", "data"]
+text = '''Each picture fills its box in the 1024 by 768 layout: the left one x 0–512, the right one x 512–1024, both y 128–640, so every shipped picture (512 by 512) is drawn at its own size at 1024×768. At other window sizes the boxes stretch with the layout ([interface](interface.toml)), pictures and all, so on a 16:9 window they're wider than square. The rest of the screen is black.'''
+
+[[topic.rule]]
+id = "loading-pictures-under-panels"
+tags = ["game"]
+text = '''The map's description panel (`MapDescriptionLabel`, x 21–502, y 140–453) sits over the left picture, which shows dimmed through the panel's background; the map's name sits above the pictures.'''
 
 [[topic]]
 title = "Placeholders"

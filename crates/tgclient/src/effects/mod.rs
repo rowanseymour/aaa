@@ -1081,6 +1081,7 @@ mod tests {
             bombard: false,
             vorpal: false,
             spell: false,
+            enchanting: false,
             choice: Default::default(),
             shown: Default::default(),
         }

@@ -2,7 +2,7 @@
 //! them and the speed it holds them to.
 
 use tgdata::{Id, TerrainEffect};
-use tgmap::{TerrainIndex, Zone};
+use tgmap::TerrainIndex;
 
 use crate::{Target, World};
 
@@ -11,10 +11,11 @@ const MOBILE: &str = "mobile";
 
 impl World {
     /// Looks at the terrain under every organization that can move and under
-    /// its members. An organization's is that under its leader, and a member
-    /// with it shares that: only one straggling outside its control zone
-    /// has that of its own tile. What an organization can't move for, such as
-    /// being unpacked, keeps what it had.
+    /// its members. A regiment's is that under its own position, which
+    /// trails its leader on the march, and a member with it, as supply
+    /// judges that, shares it: only a straggler has that of its own tile.
+    /// What an organization can't move for, such as being unpacked, keeps
+    /// what it had.
     pub(crate) fn stand(&mut self) {
         for r in 0..self.organizations.len() {
             let organization = &self.organizations[r];
@@ -24,27 +25,25 @@ impl World {
             {
                 continue;
             }
-            let at = self.leader_position(r);
+            let at = match self.lone(r) {
+                true => self.leader_position(r),
+                false => organization.banner.at,
+            };
             let under = self.tile_terrains.at(at);
             // Again every time: who's left to qualify changes too.
             let gained = self.gained(r, under);
             let organization = &mut self.organizations[r];
             organization.terrain = under;
             organization.terrain_properties = gained;
-            let mut zone: Option<Zone> = None;
             for p in 0..self.organizations[r].units.len() {
                 let organization = &self.organizations[r];
                 let u = organization.units[p];
                 if !self.units[u].alive() {
                     continue;
                 }
-                let position = self.units[u].position;
-                let own = self.tile_terrains.at(position);
-                let with = own == under || Some(p) == organization.leader || {
-                    let reach = organization.control(&self.rules.guard_rules);
-                    let zone = zone.get_or_insert_with(|| self.pathing.zone(at, reach));
-                    zone.holds(position)
-                };
+                let own = self.tile_terrains.at(self.units[u].position);
+                let leads = Some(p) == organization.pacer;
+                let with = own == under || leads || self.judged_with(u);
                 self.units[u].terrain = if with { under } else { own };
             }
         }
@@ -292,6 +291,20 @@ mod tests {
     }
 
     #[test]
+    fn a_regiments_terrain_is_under_its_own_position_not_its_leader() {
+        let mut w = world(Pathing::uniform(20, Domain::Land));
+        let (forest, rules) = forest();
+        w.rules.terrain_rules = rules;
+        w.tile_terrains = tgmap::TileTerrains::uniform(20, tgmap::TileTerrain::default());
+        w.organizations[0].control_range = 10.0;
+        w.tile_terrains.set(Tile::at(w.units[0].position), forest);
+        // Trailing its leader, the regiment's position is off the forest.
+        w.organizations[0].banner.at = [10.0, 6.0];
+        w.stand();
+        assert_eq!((w.speed_limit(0), w.speed_limit(1)), (None, None));
+    }
+
+    #[test]
     fn members_share_their_organizations_terrain_unless_they_straggle() {
         let mut w = world(Pathing::uniform(20, Domain::Land));
         let (forest, rules) = forest();
@@ -300,25 +313,29 @@ mod tests {
         w.rules
             .kinds
             .insert(Id::from("soldier"), kind(&["infantry"]));
-        // Under the first only, who with no control range is on his own.
+        // Under the second only, who with no control range is on his own:
+        // the leader always counts as with it.
+        w.units[1].position = [13.0, 10.0];
         w.tile_terrains
-            .set(Tile::at(w.units[0].position), forest.clone());
+            .set(Tile::at(w.units[1].position), forest.clone());
         w.stand();
         let held = |w: &World, u| w.terrain_effects(Target::Unit(u)).len();
-        assert_eq!((held(&w, 0), held(&w, 1)), (1, 0));
+        assert_eq!((held(&w, 0), held(&w, 1)), (0, 1));
         // What it holds adds to its defence.
         for unit in &mut w.units {
             unit.fighter = Some(soldier(vec![]));
         }
         let raised = |u| (w.defense(Target::Unit(u))).map(|(now, plain)| now - plain);
-        assert_eq!((raised(0), raised(1)), (Some(4.0), Some(0.0)));
+        assert_eq!((raised(0), raised(1)), (Some(0.0), Some(4.0)));
         assert!(w.organizations[0].terrain_properties.is_empty());
-        assert_eq!((w.speed_limit(0), w.speed_limit(1)), (Some(1.0), None));
+        assert_eq!((w.speed_limit(0), w.speed_limit(1)), (None, Some(1.0)));
         w.organizations[0].control_range = 10.0;
         w.stand();
-        assert_eq!((held(&w, 0), w.speed_limit(0)), (0, None));
-        // Under the organization, which gains only what a member can.
-        w.tile_terrains.set(Tile::at(w.leader_position(0)), forest);
+        assert_eq!((held(&w, 1), w.speed_limit(1)), (0, None));
+        // Under the organization's own position, which gains only what a
+        // member can.
+        let at = w.organizations[0].banner.at;
+        w.tile_terrains.set(Tile::at(at), forest);
         w.stand();
         assert_eq!((held(&w, 0), held(&w, 1)), (1, 1));
         assert_eq!(

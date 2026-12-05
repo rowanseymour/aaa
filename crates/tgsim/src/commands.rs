@@ -7,7 +7,7 @@ use crate::flares::FlareAim;
 use crate::packing::unpack_facing;
 use crate::{
     Building, Command, Commission, NotYours, Notice, Order, Piece, Refused, Target, Work, World,
-    heading, normalised, ticks_in, unpack_site,
+    heading, normalised, ticks_in,
 };
 
 impl World {
@@ -504,7 +504,7 @@ impl World {
     /// Whether the organization at `r` can attack `enemy`, or its `unit`,
     /// there to be attacked: it's armed, not only for bombarding, `enemy`
     /// is its enemy and one of its weapons is for it.
-    fn attacks(&self, r: usize, enemy: Piece, unit: Option<usize>) -> bool {
+    pub(crate) fn attacks(&self, r: usize, enemy: Piece, unit: Option<usize>) -> bool {
         self.armed(r)
             && !self.only_bombards(r)
             && self.hostile(r, enemy)
@@ -632,7 +632,7 @@ impl World {
             return Err(Refused::Unable);
         };
         // A trigger's truck sets off anyway, to give up there.
-        if !self.triggers.ordering && !self.room_to_unpack(unpacks, unpack_site(at), facing) {
+        if !self.triggers.ordering && !self.room_to_unpack(unpacks, at, facing) {
             return Err(Refused::NoRoom);
         }
         Ok(unpacks.offset)
@@ -887,7 +887,6 @@ impl World {
     ) -> Result<[f32; 2], Refused> {
         let unpacks = self.organizations[organization].unpacks.as_ref();
         let offset = unpacks.ok_or(Refused::Unable)?.offset;
-        let at = unpack_site(at);
         let stop = [at[0] + offset[0], at[1] + offset[1]];
         let unpack_at = Some((at, unpack_facing(facing)));
         self.advance(organization, stop, Order::Move, unpack_at, None);

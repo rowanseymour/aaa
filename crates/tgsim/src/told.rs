@@ -84,11 +84,14 @@ impl World {
     }
 
     /// Stops `s` as a trigger's Stop would: a unit's regiment, and the
-    /// unit's use under way. A building has nothing to stop.
+    /// unit's use under way, unless it's still playing its landing. A
+    /// building has nothing to stop.
     fn stop_thing(&mut self, s: Target) {
         if let Target::Unit(u) = s {
-            self.told.retain(|x| x.by != s);
-            self.units[u].drop_use();
+            if self.ticks >= self.units[u].summoning_till {
+                self.told.retain(|x| x.by != s);
+                self.units[u].drop_use();
+            }
             self.stop_by_trigger(self.units[u].organization);
         }
     }
