@@ -23,6 +23,7 @@ use crate::effects::ObjectNames;
 use crate::fields::{Entered, Field, Focused, field};
 use crate::hud::Hud;
 use crate::messages::{self, LogSettings, Notification};
+use crate::scrolling::CameraRotation;
 use crate::sound::{Channel, Sounds, Volumes};
 use crate::supply::Border;
 use crate::times::Elapsed;
@@ -38,6 +39,7 @@ const HOTKEYS: &str = "options_dialog_Child_text_6";
 const BORDER: &str = "options_dialog_Child_text_15";
 const ELAPSED: &str = "options_dialog_Child_text_16";
 const NAMES: &str = "options_dialog_Child_text_17";
+const ROTATION: &str = "options_dialog_Child_text_7";
 const TOOLTIPS: &str = "options_dialog_Child_text_8";
 const CONFIRMATIONS: &str = "options_dialog_Child_text_9";
 const UI_TITLE: &str = "options_dialog_GamePlayPage_UITitle_Label_Text";
@@ -83,8 +85,10 @@ pub struct Options {
     /// What the game calls the choice to show names over things, where
     /// it offers one.
     names_label: Option<String>,
-    /// What the game calls the choices to show tooltips and to be asked
-    /// before what can't be undone, and the group they're in.
+    /// What the game calls the choices to let the view turn, to show
+    /// tooltips and to be asked before what can't be undone, and the group
+    /// they're in.
+    rotation_label: String,
     tooltips_label: String,
     confirmations_label: String,
     ui_title: String,
@@ -166,6 +170,7 @@ impl Options {
             border_label: said(BORDER, "Supply Border"),
             elapsed_label: said(ELAPSED, "Elapsed Game Time"),
             names_label: Some(said(NAMES, "Names")),
+            rotation_label: said(ROTATION, "Camera Rotation"),
             tooltips_label: said(TOOLTIPS, "Tooltips"),
             confirmations_label: said(CONFIRMATIONS, "Confirmation Dialogs"),
             ui_title: said(UI_TITLE, "UI"),
@@ -569,6 +574,18 @@ trait Switched: Resource<Mutability = Mutable> {
     fn label(options: &Options) -> &str;
 }
 
+impl Switched for CameraRotation {
+    fn on(&self) -> bool {
+        self.0
+    }
+    fn flip(&mut self) {
+        self.0 = !self.0;
+    }
+    fn label(options: &Options) -> &str {
+        &options.rotation_label
+    }
+}
+
 impl Switched for Tooltips {
     fn on(&self) -> bool {
         self.0
@@ -682,6 +699,7 @@ impl Plugin for OptionsPlugin {
             .init_resource::<AntiAliasing>()
             .init_resource::<WindowedSize>()
             .init_resource::<LogSettings>()
+            .init_resource::<CameraRotation>()
             .init_resource::<Tooltips>()
             .init_resource::<Confirming>()
             .add_systems(OnEnter(Screen::Options), screen)
@@ -702,13 +720,16 @@ impl Plugin for OptionsPlugin {
                     show_ui_scale,
                     show_listed::<Hud, HudHolder>,
                     mark_chosen,
-                    show_switches::<Border>,
-                    show_switches::<Elapsed>,
-                    show_switches::<ObjectNames>,
-                    show_switches::<Tooltips>,
-                    show_switches::<Confirming>,
-                    show_switches::<Sounds>,
-                    show_switches::<LogSettings>,
+                    (
+                        show_switches::<Border>,
+                        show_switches::<Elapsed>,
+                        show_switches::<ObjectNames>,
+                        show_switches::<CameraRotation>,
+                        show_switches::<Tooltips>,
+                        show_switches::<Confirming>,
+                        show_switches::<Sounds>,
+                        show_switches::<LogSettings>,
+                    ),
                     type_nickname,
                     show_volumes,
                     show_log_levels,
@@ -916,6 +937,8 @@ fn show_body(
             }
             let ui = section(&mut commands, left, &options.ui_title);
             let opts = &options;
+            let id = "options.camera-rotation";
+            switch_button::<CameraRotation>(&mut commands, opts, ui, id);
             switch_button::<Tooltips>(&mut commands, opts, ui, "options.tooltips");
             let id = "options.confirmation-dialogs";
             switch_button::<Confirming>(&mut commands, opts, ui, id);
@@ -1919,6 +1942,14 @@ mod tests {
         let mut app = app();
         press_id(&mut app, "options.names");
         assert!(!app.world().resource::<ObjectNames>().0);
+    }
+
+    #[test]
+    fn the_camera_rotation_switch_lets_the_view_turn() {
+        let mut app = app();
+        assert!(!app.world().resource::<CameraRotation>().0);
+        press_id(&mut app, "options.camera-rotation");
+        assert!(app.world().resource::<CameraRotation>().0);
     }
 
     #[test]

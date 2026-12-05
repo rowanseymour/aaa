@@ -8,7 +8,7 @@ use std::f32::consts::FRAC_PI_4;
 
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
-use tgdata::CameraScroll;
+use tgdata::{CameraScroll, CameraTurn};
 use tgmap::Ground;
 
 use crate::space::{map_point, world};
@@ -58,11 +58,20 @@ pub struct RtsCamera {
     pub edges: IVec2,
     /// Whether scrolling, by keys and edges alike, is held off.
     pub held: bool,
+    /// Whether a drag on the map, such as a box, holds off turning by key.
+    pub dragging: bool,
+    /// Whether the middle button was pressed on the map, not the
+    /// interface, and is still held: only such a drag turns it.
+    pub grabbed: bool,
     /// How long it has been scrolling, in seconds, while it is.
     pub scrolling: Option<f32>,
     /// Where on the map, in game space's x and y, the point it looks at
     /// may go; anywhere without, as the editor's does.
     pub bounds: Option<Rect>,
+    /// How fast the game's camera turns, where it may: dragging with the
+    /// middle button and the numpad's left and right. Without, it keeps
+    /// to the game's heading, and the middle button pans it.
+    pub turn: Option<CameraTurn>,
 }
 
 /// The game camera's distance from its focus at zoom 1.
@@ -90,8 +99,11 @@ impl RtsCamera {
             scroll: None,
             edges: IVec2::ZERO,
             held: false,
+            dragging: false,
+            grabbed: false,
             scrolling: None,
             bounds: None,
+            turn: None,
         }
     }
 
@@ -128,8 +140,28 @@ impl RtsCamera {
             planes: self.planes,
             scroll: self.scroll,
             bounds: self.bounds,
+            turn: self.turn,
             ..RtsCamera::new(self.focus)
         };
+    }
+
+    /// Looks at `focus` instead. Turned while it may no longer turn, it
+    /// faces the game's heading again.
+    pub fn send_to(&mut self, focus: Vec3) {
+        self.focus = focus;
+        if !self.free && self.turn.is_none() {
+            self.yaw = GAME_YAW;
+        }
+    }
+
+    /// Turns it as `turn` has the middle button's drag sideways by
+    /// `dragged` pixels, and the numpad's left and right turn it,
+    /// `keyed` (left less right) over `dt` real seconds.
+    fn turn_by(&mut self, turn: CameraTurn, dragged: f32, keyed: f32, dt: f32) {
+        // The data's degrees a pixel turn clockwise, seen from above.
+        let speed = self.scroll.map_or(2.0, |s| s.speed);
+        let degrees = keyed * turn.scale * speed * dt - dragged * turn.per_pixel;
+        self.yaw += degrees.to_radians();
     }
 
     /// Lets the game's camera zoom as near and far as a free one can.
@@ -244,8 +276,24 @@ pub fn update(
             }
             None => pan = ways(directions(IVec2::ZERO)).as_vec2() * cam.distance * dt,
         }
-        if buttons.pressed(MouseButton::Middle) {
+        let turn = cam.turn.filter(|_| !cam.free);
+        let middle = buttons.pressed(MouseButton::Middle);
+        if middle && turn.is_none() {
             pan -= motion.delta * cam.distance * 0.002;
+        }
+        if let Some(turn) = turn {
+            let dragged = if middle && cam.grabbed {
+                motion.delta.x
+            } else {
+                0.0
+            };
+            let numpad = |code: KeyCode| (on && !cam.dragging && keys.pressed(code)) as i32 as f32;
+            let keyed = numpad(KeyCode::Numpad4) - numpad(KeyCode::Numpad6);
+            cam.turn_by(turn, dragged, keyed, real.delta_secs());
+        }
+        // The game's camera, turned or not, goes back to its own view.
+        if on && cam.scroll.is_some() && !cam.free && keys.just_pressed(KeyCode::Numpad5) {
+            cam.default_angles();
         }
         let rotation = Quat::from_rotation_y(cam.yaw);
         cam.focus += rotation * Vec3::new(pan.x, 0.0, pan.y);
@@ -432,5 +480,44 @@ mod tests {
             panic!("not a perspective");
         };
         assert_eq!(p.far, 10_000.0);
+    }
+
+    const TURN: CameraTurn = CameraTurn {
+        per_pixel: 0.5,
+        scale: 10.0,
+    };
+
+    #[test]
+    fn a_drag_right_turns_clockwise_by_its_pixels() {
+        let mut cam = RtsCamera::new(Vec3::ZERO);
+        cam.turn_by(TURN, 90.0, 0.0, 0.1);
+        let turned = (cam.yaw - GAME_YAW).to_degrees();
+        assert!((turned + 45.0).abs() < 1e-3, "{turned}");
+    }
+
+    #[test]
+    fn the_keys_turn_by_the_scroll_speed() {
+        let mut cam = RtsCamera {
+            scroll: Some(SCROLL),
+            ..RtsCamera::new(Vec3::ZERO)
+        };
+        // 10 × 2 degrees a second, for half a second.
+        cam.turn_by(TURN, 0.0, 1.0, 0.5);
+        let turned = (cam.yaw - GAME_YAW).to_degrees();
+        assert!((turned - 10.0).abs() < 1e-3, "{turned}");
+    }
+
+    #[test]
+    fn sent_elsewhere_it_faces_the_game_way_again_only_once_it_may_not_turn() {
+        let mut cam = RtsCamera {
+            turn: Some(TURN),
+            yaw: 1.0,
+            ..RtsCamera::new(Vec3::ZERO)
+        };
+        cam.send_to(Vec3::X);
+        assert_eq!((cam.focus, cam.yaw), (Vec3::X, 1.0));
+        cam.turn = None;
+        cam.send_to(Vec3::Z);
+        assert_eq!((cam.focus, cam.yaw), (Vec3::Z, GAME_YAW));
     }
 }

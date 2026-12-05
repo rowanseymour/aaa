@@ -1961,6 +1961,11 @@ pub struct UVars {
     pub camera_scroll_acceleration: Option<f32>,
     pub camera_scroll_speed_max: Option<f32>,
     pub camera_scale_pan: Option<f32>,
+    /// How fast the view turns: see [`CameraTurn`](crate::CameraTurn).
+    pub camera_scale_yaw: Option<f32>,
+    pub camera_rotate_speed: Option<f32>,
+    /// Whether the options' Camera Rotation starts on.
+    pub camera_rotate: Option<bool>,
     /// How far in from the map's edges the view's focus stays: see
     /// [`GameData::camera_edge_padding`](crate::GameData::camera_edge_padding).
     pub camera_scroll_edge_padding: Option<f32>,

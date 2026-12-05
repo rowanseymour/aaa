@@ -198,6 +198,11 @@ fn key(name: &str) -> Option<KeyCode> {
         "down" => KeyCode::ArrowDown,
         "left" => KeyCode::ArrowLeft,
         "right" => KeyCode::ArrowRight,
+        "numpad-up" => KeyCode::Numpad8,
+        "numpad-down" => KeyCode::Numpad2,
+        "numpad-left" => KeyCode::Numpad4,
+        "numpad-right" => KeyCode::Numpad6,
+        "numpad-5" => KeyCode::Numpad5,
         "home" => KeyCode::Home,
         "end" => KeyCode::End,
         "pageup" => KeyCode::PageUp,
@@ -514,6 +519,8 @@ mod tests {
         assert_eq!(chord("mousewheel"), None);
         assert_eq!(chord("+left"), None);
         assert_eq!(chord("numpad-minus"), None);
+        assert_eq!(chord("numpad-left").map(|c| c.3), Some(KeyCode::Numpad4));
+        assert_eq!(chord("numpad-5").map(|c| c.3), Some(KeyCode::Numpad5));
     }
 
     #[test]

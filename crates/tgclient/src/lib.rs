@@ -819,6 +819,8 @@ pub fn run(program: Program) -> ExitCode {
                     .run_if(takes_input),
                 minimap::update.after(camera::Controls).after(fog::look),
                 scrolling::edges.before(camera::Controls),
+                scrolling::turning.before(camera::Controls),
+                scrolling::grab.before(camera::Controls),
                 scrolling::pause.run_if(not(takes_input)),
                 (
                     actions::act.after(keys::send).before(carry_out),
@@ -965,6 +967,7 @@ pub fn run(program: Program) -> ExitCode {
         .insert_resource(times::Elapsed(game.shows_elapsed_game_time()))
         .insert_resource(effects::ObjectNames(game.shows_object_names()))
         .insert_resource(ui::Tooltips(game.shows_tooltips()))
+        .insert_resource(scrolling::CameraRotation(game.turns_camera()))
         .insert_resource(confirm::Confirming(game.confirms_commands()))
         .insert_resource(sound::Sounds::new(&game, &ui::CLICKS))
         .insert_resource(music::Music::new(&game))
