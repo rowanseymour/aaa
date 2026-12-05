@@ -428,7 +428,7 @@ impl World {
             }
             // Planned as any move to the thing's own position, the thing
             // itself no obstacle to it.
-            let route = self.plan_onto(u, goal, t).unwrap_or_default();
+            let route = self.plan_onto(u, goal, t, true).unwrap_or_default();
             let way = route.points.clone();
             // Alone, or ordered alone after it, it gives up once there's
             // no way there.
@@ -477,7 +477,8 @@ impl World {
     /// or the third plan in a row to leave it short. A plan that gets it
     /// further on than the best before doesn't count towards the three.
     fn no_way(&mut self, u: usize, way: &[[f32; 2]], goal: [f32; 2], gap: f32, range: f32) -> bool {
-        let Some(&end) = way.last() else {
+        // Last waypoint first.
+        let Some(&end) = way.first() else {
             return true;
         };
         let unit = &mut self.units[u];
@@ -1993,6 +1994,11 @@ mod tests {
         // One that gets it there starts the count again.
         assert!(!short(&mut w, [19.0, 0.0]));
         assert!(!short(&mut w, [10.0, 0.0]));
+        // A way is judged by where it ends, its last waypoint first.
+        let way = [[19.0, 0.0], [5.0, 0.0]];
+        for _ in 0..3 {
+            assert!(!w.no_way(0, &way, goal, 20.0, 2.0));
+        }
     }
 
     #[test]

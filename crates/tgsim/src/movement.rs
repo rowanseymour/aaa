@@ -1432,10 +1432,16 @@ impl World {
         })
     }
 
-    /// As [`plan`](Self::plan), for the unit at `u` going to the thing `t`
-    /// at `to`, exactly and afresh: `t` is no obstacle to it, the tiles it
-    /// alone blocks counting as open.
-    pub(crate) fn plan_onto(&mut self, u: usize, to: [f32; 2], t: crate::Target) -> Option<Route> {
+    /// As [`plan`](Self::plan), for the unit at `u` going exactly to the
+    /// thing `t` at `to`: `t` is no obstacle to it, the tiles it alone
+    /// blocks counting as open.
+    pub(crate) fn plan_onto(
+        &mut self,
+        u: usize,
+        to: [f32; 2],
+        t: crate::Target,
+        fresh: bool,
+    ) -> Option<Route> {
         let freed = match t {
             crate::Target::Building(b) => {
                 (self.buildings[b].obstacle.as_ref()).map(|o| self.pathing.without([o]))
@@ -1443,10 +1449,10 @@ impl World {
             crate::Target::Unit(_) => None,
         };
         let Some(freed) = freed else {
-            return self.plan(u, to, true, true);
+            return self.plan(u, to, true, fresh);
         };
         let kept = std::mem::replace(&mut self.pathing, freed);
-        let route = self.plan(u, to, true, true);
+        let route = self.plan(u, to, true, fresh);
         self.pathing = kept;
         route
     }
@@ -1874,6 +1880,8 @@ impl World {
             return;
         };
         let (exact, ways) = (unit.exact, unit.ways);
+        // Going to a thing, another way there is still to that thing.
+        let (onto, approaching) = (unit.course.onto, unit.approaching);
         let there = self.got_to(u, goal, arrival_reach(exact));
         // A stage over areas done, once it's in or beside the area, the
         // next is planned afresh. The end of a tile route cut short isn't
@@ -1881,7 +1889,10 @@ impl World {
         let done = unit.stage_done;
         let ways = if done { 0 } else { ways };
         let again = (!there && ways < WAYS_TRIED)
-            .then(|| self.plan(u, goal, exact, false))
+            .then(|| match onto {
+                Some(t) => self.plan_onto(u, goal, t, false),
+                None => self.plan(u, goal, exact, false),
+            })
             .flatten();
         let unit = &mut self.units[u];
         match again {
@@ -1897,6 +1908,7 @@ impl World {
                 let shelling = unit.shelling;
                 unit.take_route(route, goal, exact);
                 (unit.ways, unit.shelling) = (ways + 1, shelling);
+                (unit.course.onto, unit.approaching) = (onto, approaching);
             }
         }
     }
@@ -4047,6 +4059,23 @@ mod tests {
         run(&mut w, 20.0);
         assert!(w.units[0].moving() || w.units[0].course.stage_area != Some(area));
         assert_eq!(w.organizations[0].tries, 1);
+    }
+
+    #[test]
+    fn a_unit_going_to_a_thing_keeps_going_to_it_on_another_way_there() {
+        let mut w = lone_vehicle();
+        let house = building(5, 7, [10.0, 30.0]);
+        w.add_buildings(&[house]);
+        let b = w.buildings.len() - 1;
+        let t = crate::Target::Building(b);
+        w.units[0].course.goal = Some([10.0, 30.0]);
+        (w.units[0].course.onto, w.units[0].approaching) = (Some(t), Some(t));
+        w.arrive_or_try_again(0, None);
+        let unit = &w.units[0];
+        assert!(!unit.course.path.is_empty());
+        assert_eq!((unit.course.onto, unit.approaching), (Some(t), Some(t)));
+        // Onto the house itself, it being no obstacle to it.
+        assert_eq!(unit.course.path[0], [10.0, 30.0]);
     }
 
     #[test]
