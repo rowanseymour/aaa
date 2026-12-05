@@ -16,6 +16,13 @@ use crate::{
 /// before he stops, so that he's within it despite rounding.
 const STOP_SHORT: f32 = 0.0001;
 
+/// Whether a thing whose footing in a zone was `was` and is now `now` has
+/// come in: onto a tile of the zone it wasn't on, by moving or by the
+/// zone newly covering it, or by changing sides.
+pub(crate) fn came_in(was: Option<&Footing>, (tiles, owner): &Footing) -> bool {
+    was.is_none_or(|(had, by)| by != owner || tiles.iter().any(|t| !had.contains(t)))
+}
+
 /// How far a unit that found no way to its target has to move for it to
 /// look again.
 const UNMOVED: f32 = 0.5;
@@ -32,8 +39,9 @@ impl World {
     /// Ends the engagements whose enemies are gone, then engages organizations
     /// with what `fired_on` says fired on them, by organization, where it's in
     /// their operational range, [`World::aggressive`] ones with enemies
-    /// that come within their control range and enemy units their moving
-    /// units run into, and those on [`Order::Pursue`] with their enemy once
+    /// that come within their control range and enemies their moving
+    /// units run into, any with the enemy its attack order names coming
+    /// within its control range, and those on [`Order::Pursue`] with their enemy once
     /// near enough. Organizations on [`Order::Run`], or routing, engage
     /// nothing. On its beat an organization breaks off to chase the enemy
     /// it's pursuing as that moves out of its control zone, and stops once
@@ -213,24 +221,30 @@ impl World {
                 continue;
             }
             let (inside, came) = self.look_round_zone(r);
-            if self.aggressive(r) {
-                meetings.extend(self.in_control(r, &came).into_iter().map(|e| (r, e)));
-            }
+            let (aggressive, target) = (self.aggressive(r), self.named_enemy(r));
+            let takes = |e: &Piece| aggressive || target == Some(*e);
+            let found = self.in_control(r, &came).into_iter().filter(takes);
+            meetings.extend(found.map(|e| (r, e)).collect::<Vec<_>>());
             self.organizations[r].zone_inside = inside;
         }
         meetings
     }
 
-    /// The enemy unit or building the unit at `u`'s next step would run
-    /// into, its blocking shape against the enemy's, if it has a weapon
-    /// for it.
+    /// The enemy unit or building the unit at `u` runs into, if it has a
+    /// weapon for it: its blocking shape against the enemy's, where this
+    /// step takes it or, as it looks at its move, swept ahead.
     fn run_into(&self, u: usize) -> Option<Target> {
-        let body = self.units[u].next_step()?;
-        let r = self.units[u].organization;
-        let reach = bounding_radius(body.shape);
+        let unit = &self.units[u];
+        let bodies: Vec<Obstacle> = unit.next_step().into_iter().chain(unit.sweep()).collect();
+        if bodies.is_empty() {
+            return None;
+        }
+        let r = unit.organization;
         let blocks = |o: &Obstacle| {
-            distance(body.position, o.position) <= reach + bounding_radius(o.shape)
-                && o.overlaps(&body)
+            bodies.iter().any(|body| {
+                let reach = bounding_radius(body.shape) + bounding_radius(o.shape);
+                distance(body.position, o.position) <= reach && o.overlaps(body)
+            })
         };
         let can = |t: Target| {
             self.hostile(r, self.piece(t)) && self.wielded(u).any(|w| self.bears_on(u, w, t))
@@ -249,47 +263,57 @@ impl World {
         units.chain(buildings).find(|&t| can(t))
     }
 
+    /// The enemy the organization at `r`'s attack order names, if it
+    /// names a whole regiment or a building: an order naming one unit of
+    /// a regiment makes that regiment no attack target.
+    fn named_enemy(&self, r: usize) -> Option<Piece> {
+        let organization = &self.organizations[r];
+        match organization.order {
+            Order::Pursue(e) if organization.task.quarry.is_none() => Some(e),
+            _ => None,
+        }
+    }
+
     /// What stands in the control zone of the organization at `r` now, by
-    /// the tile each is on and whose it is, and what of that has come in
-    /// since its last look.
+    /// its footing there, and what of that has come in since its last
+    /// look.
     fn look_round_zone(&self, r: usize) -> (BTreeMap<Target, Footing>, Vec<Target>) {
-        let zone = self.control_zone(r);
+        let inside = self.footings(&self.control_zone(r));
         let was = &self.organizations[r].zone_inside;
-        let inside: BTreeMap<Target, Footing> = (self.targets())
-            .filter(|&t| self.in_zone(&zone, t))
-            .map(|t| (t, (Tile::at(self.position(t)), self.owner(t))))
-            .collect();
         let came = (inside.iter())
-            .filter(|(t, at)| was.get(t) != Some(at))
+            .filter(|&(t, at)| came_in(was.get(t), at))
             .map(|(&t, _)| t)
             .collect();
         (inside, came)
     }
 
+    /// What stands in `zone`, by the tiles of it each stands on and whose
+    /// it is.
+    pub(crate) fn footings(&self, zone: &Zone) -> BTreeMap<Target, Footing> {
+        (self.targets())
+            .filter_map(|t| {
+                let tiles = self.zone_tiles(zone, t);
+                (!tiles.is_empty()).then(|| (t, (tiles, self.owner(t))))
+            })
+            .collect()
+    }
+
     /// Engages each organization with what it meets, unless it can't.
     fn join_fights(&mut self, meetings: Vec<(usize, Piece)>) {
-        let mut started = Vec::new();
         for (r, enemy) in meetings {
             let organization = &self.organizations[r];
             // What's already gone or out of reach would only be dropped
-            // again, such as what fired the tick it died; and as a fight
-            // starts, what's outside its control zone, unless one's
-            // attacking the other.
-            let starting = organization.engaged.is_empty() || started.contains(&r);
+            // again, such as what fired the tick it died.
             if organization.order == Order::Run
                 || organization.routing()
                 || organization.engaged.contains(&enemy)
                 || !self.within_range(r, enemy)
                 || self.destroyed(r)
                 || !self.can_engage(r, enemy)
-                || starting && !self.kept_as_started(r, enemy)
             {
                 continue;
             }
             let (first, chasing) = (organization.engaged.is_empty(), organization.chasing());
-            if first {
-                started.push(r);
-            }
             self.join(r, enemy);
             // A fight ends a chase, the attack order going on beneath it.
             self.organizations[r].task.chased = None;
@@ -299,38 +323,6 @@ impl World {
             if first {
                 self.hold(r, enemy);
                 self.hand_out_target(r, true);
-            }
-        }
-    }
-
-    /// Whether an engagement of the organization at `r` that's starting
-    /// keeps `enemy`: something of it is in its control zone, or one of
-    /// them is attacking the other.
-    fn kept_as_started(&self, r: usize, enemy: Piece) -> bool {
-        let zone = self.control_zone(r);
-        (self.targets_of(enemy)).any(|t| self.in_zone(&zone, t))
-            || self.attacking(r, enemy)
-            || self.attacking_from(enemy, r)
-    }
-
-    /// Whether the organization at `r`, or one of its units, is attacking
-    /// `enemy` as its own target.
-    fn attacking(&self, r: usize, enemy: Piece) -> bool {
-        self.organizations[r].order == Order::Pursue(enemy)
-            || (self.survivors(r))
-                .any(|u| self.units[u].target.is_some_and(|t| self.piece(t) == enemy))
-    }
-
-    /// Whether `enemy`, or one of its units, is attacking the organization
-    /// at `r` or one of its units.
-    fn attacking_from(&self, enemy: Piece, r: usize) -> bool {
-        let at_r = |t: &Target| self.piece(*t) == Piece::Organization(r);
-        match enemy {
-            Piece::Organization(e) => self.attacking(e, Piece::Organization(r)),
-            Piece::Building(b) => {
-                let building = &self.buildings[b];
-                let aimed = building.aimed.iter().flatten();
-                building.target.iter().chain(aimed).any(at_r)
             }
         }
     }
@@ -883,12 +875,13 @@ impl World {
 #[cfg(test)]
 mod tests {
 
+    use super::came_in;
     use crate::testing::*;
 
     use tgdata::Id;
     use tgmap::{Domain, Pathing, Tile};
 
-    use crate::{CONTACT, Command, Order, Piece, Refused, State, Target, Unit, distance};
+    use crate::{Command, Order, Piece, Refused, State, Target, Unit, distance};
 
     #[test]
     fn regiments_standing_in_a_fight_stay_where_they_stand() {
@@ -1142,7 +1135,8 @@ mod tests {
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
         w.tick();
         assert!(!w.units[0].moving());
-        assert!(distance(w.units[0].position, w.units[1].position) <= CONTACT);
+        // Seen in its way as it looked at its move, short of touching.
+        assert!(distance(w.units[0].position, w.units[1].position) <= 5.0);
         run(&mut w, 20.0);
         assert!(!w.units[1].alive());
         assert!(near(w.units[0].position, [10.0, 50.0]));
@@ -1932,6 +1926,7 @@ mod tests {
             unit.shape = Some(tgdata::Shape::Circle { radius: 0.5 });
         }
         w.units[0].take(vec![[10.0, 30.0]], false);
+        w.units[0].speed = 2.0;
         let ran_into =
             |w: &mut crate::World| w.meetings(&[]).contains(&(0, Piece::Organization(1)));
         assert!(!ran_into(&mut w));
@@ -1952,6 +1947,7 @@ mod tests {
         }
         w.units[0].position = [10.0, 19.0];
         w.units[0].take(vec![[30.0, 19.0]], false);
+        w.units[0].speed = 2.0;
         let ran_into =
             |w: &mut crate::World| w.meetings(&[]).contains(&(0, Piece::Organization(1)));
         // Passing alongside, a step clear of it.
@@ -1960,7 +1956,10 @@ mod tests {
         w.units[0].facing = [0.0, 1.0];
         assert!(ran_into(&mut w));
         assert_eq!(w.units[0].met, Some(Target::Unit(1)));
-        // Standing, it runs into nothing.
+        // Not yet under way, it runs into nothing; nor does one standing.
+        w.units[0].speed = 0.0;
+        assert!(!ran_into(&mut w));
+        w.units[0].speed = 2.0;
         w.units[0].halt();
         assert!(!ran_into(&mut w));
     }
@@ -1977,7 +1976,7 @@ mod tests {
         w.units[0].shape = Some(tgdata::Shape::Circle { radius: 0.5 });
         w.units[0].position = [10.0, 19.0];
         w.units[0].take(vec![[10.0, 30.0]], false);
-        w.units[0].facing = [0.0, 1.0];
+        (w.units[0].facing, w.units[0].speed) = ([0.0, 1.0], 2.0);
         let ran_into = |w: &mut crate::World| w.meetings(&[]).contains(&(0, Piece::Building(0)));
         // Its edge is at 20, just beyond the step.
         assert!(!ran_into(&mut w));
@@ -1987,7 +1986,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fight_starts_only_with_what_is_in_the_zone_or_attacking() {
+    fn a_fight_takes_on_what_hits_it_from_outside_its_zone() {
         let mut w = battle(
             &[1, 2],
             vec![soldier(vec![rifle(12.0, 10.0)]), soldier(Vec::new())],
@@ -1996,23 +1995,43 @@ mod tests {
         w.organizations[0].formations[0].aggressive = false;
         // Within its operational range, outside its control zone.
         shift(&mut w, 1, [10.0, 40.0]);
-        let meeting = vec![(0, Piece::Organization(1))];
-        w.join_fights(meeting.clone());
-        assert!(w.organizations[0].engaged.is_empty());
-        // Firing on one of its men, it's kept.
-        w.units[1].target = Some(Target::Unit(0));
-        w.join_fights(meeting.clone());
+        w.join_fights(vec![(0, Piece::Organization(1))]);
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
-        // So is one the regiment's attacking.
-        let mut w2 = battle(
+    }
+
+    #[test]
+    fn an_attack_target_coming_into_the_zone_is_engaged_whatever_the_formation() {
+        let mut w = battle(
             &[1, 2],
             vec![soldier(vec![rifle(12.0, 10.0)]), soldier(Vec::new())],
             at_war(),
         );
-        shift(&mut w2, 1, [10.0, 40.0]);
-        w2.organizations[0].order = Order::Pursue(Piece::Organization(1));
-        w2.join_fights(meeting);
-        assert_eq!(w2.organizations[0].engaged, [Piece::Organization(1)]);
+        // Moving onto it in column, not aggressive.
+        w.organizations[0].formations[0].aggressive = false;
+        let enemy = Piece::Organization(1);
+        (w.organizations[0].order, w.organizations[0].task.onto_enemy) =
+            (Order::Pursue(enemy), true);
+        assert!(!w.aggressive(0));
+        shift(&mut w, 1, [10.0, 40.0]);
+        assert!(!w.meetings(&[]).contains(&(0, enemy)));
+        shift(&mut w, 1, [10.0, 25.0]);
+        assert!(w.meetings(&[]).contains(&(0, enemy)));
+        // An order naming one of its men doesn't make the regiment count.
+        w.organizations[0].task.quarry = Some(1);
+        shift(&mut w, 1, [10.0, 27.0]);
+        assert!(!w.meetings(&[]).contains(&(0, enemy)));
+    }
+
+    #[test]
+    fn a_building_comes_in_again_as_the_zone_takes_in_another_of_its_tiles() {
+        let had = (vec![Tile::new(3, 3)], 2);
+        let more = (vec![Tile::new(3, 3), Tile::new(4, 3)], 2);
+        assert!(came_in(None, &had));
+        assert!(!came_in(Some(&had), &had));
+        assert!(came_in(Some(&had), &more));
+        // Losing a tile of it isn't coming in.
+        assert!(!came_in(Some(&more), &had));
+        assert!(came_in(Some(&had), &(had.0.clone(), 3)));
     }
 
     #[test]
