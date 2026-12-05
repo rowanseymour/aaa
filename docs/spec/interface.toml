@@ -169,6 +169,40 @@ tags = ["code"]
 text = '''The scroll keys and the edges feed the same directions: a direction is on while its key is held or the pointer is at its edge. A key and the edge on the same side scroll no faster than either alone, and opposite directions (left key held, pointer at the right edge) cancel on that axis. The keys go at exactly the edge's speed, with the same speed-up.'''
 
 [[topic.rule]]
+id = "camera-scroll-edge-padding"
+tags = ["code", "guess"]
+text = '''`CameraScrollEdgePadding` (10) isn't the width of an edge-scroll zone: it keeps the point the camera looks at inside the map, half of it in from each edge (the guess: in map units).'''
+
+[[topic.rule]]
+id = "edge-scroll-full-screen-only"
+tags = ["code", "data"]
+text = '''Edge scrolling works only when the game fills the screen: full screen, or the borderless screen-sized window `ResolutionCoopFullscreenMode` gives. In an ordinary window (`ResolutionWindowed` without that flag) it never starts, at any edge; the keys still scroll there.'''
+
+[[topic.rule]]
+id = "pointer-not-held"
+tags = ["code"]
+text = '''The game never holds the pointer inside its window. Outside it (in a window, or on another screen), nothing scrolls, by keys or edge, until the pointer comes back over the window.'''
+
+[[topic.rule]]
+id = "scroll-off"
+tags = ["code"]
+text = '''
+Scrolling stops (by edge and keys alike), and picks up again where it applies once the cause is gone:
+- while the game's window isn't the active one (another program has the focus);
+- while a box selection or an order's facing drag is held, even with the pointer at an edge;
+- while a cutscene plays (the map view takes no input).
+'''
+
+[[topic.rule]]
+id = "edge-scroll-modal"
+tags = ["code", "guess"]
+text = '''Edge scrolling doesn't start while a window that takes the game's input is open over the match, such as the game menu (the guess: which windows do).'''
+
+[[topic]]
+title = "How fast the view scrolls"
+under = "Scrolling the view"
+
+[[topic.rule]]
 id = "scroll-speed"
 tags = ["code", "data"]
 text = '''While scrolling, the view moves at `CameraScalePan` × s map units per real second, where s = min(`CameraScrollSpeed` + `CameraScrollAcceleration` × t, `CameraScrollSpeedMax`) and t is how long it has been scrolling, in seconds. All four are in `UVars.tgi`; with its values (10, 2, 4 and 10) the view starts at 20 map units a second, gains 40 a second each second, and reaches its top speed of 100 after 2 seconds.'''
@@ -202,43 +236,18 @@ text = '''Each frame moves the view by the real time since the last frame, held 
 
 [[topic.rule]]
 id = "scroll-speed-option"
-tags = ["code"]
-text = '''The options' Camera Scroll Speed slider ("Slow" to "Fast", `CameraScrollSlider` in `UI/Shared/options_dialog.tgi`, step 0.1) is the top speed: it shows `CameraScrollSpeedMax` and sets it. Applying it also scales `CameraScrollSpeed` and `CameraScrollAcceleration` by the same proportion against `UVars.tgi`'s values: with the slider at v, they become 2 × v / 10 and 4 × v / 10, so the curve keeps its shape (still 2 seconds to top speed) and every speed scales with v.'''
+tags = ["code", "game"]
+text = '''The options' Camera Scroll Speed slider (`CameraScrollSlider` in `UI/Shared/options_dialog.tgi`, step 0.1) is the top speed, `CameraScrollSpeedMax`: it runs from 1 at "Slow" to 30 at "Fast", so `UVars.tgi`'s 10 puts the grip about a third of the way along. Pressing Ok also scales `CameraScrollSpeed` and `CameraScrollAcceleration` by the same proportion against `UVars.tgi`'s values: with the slider at v, they become 2 × v / 10 and 4 × v / 10, so the curve keeps its shape (still 2 seconds to top speed) and every speed scales with v, except where a setting's limits (below) hold it.'''
 
 [[topic.rule]]
 id = "scroll-setting-ranges"
 tags = ["code"]
-text = '''Values the settings are held to, whatever sets them: `CameraScrollSpeed` 1 to 20, `CameraScrollAcceleration` 0 to 20, `CameraScrollSpeedMax` 1 to 30.'''
+text = '''Values the settings are held to, whatever sets them: `CameraScrollSpeed` 1 to 20, `CameraScrollAcceleration` 0 to 20, `CameraScrollSpeedMax` 1 to 30. So at the slider's slowest (1) the view starts at 1 (not 0.2), gains 0.4 a second each second, and tops out at 1: a steady `CameraScalePan` map units a second.'''
 
 [[topic.rule]]
-id = "camera-scroll-edge-padding"
-tags = ["code", "guess"]
-text = '''`CameraScrollEdgePadding` (10) isn't the width of an edge-scroll zone: it keeps the point the camera looks at inside the map, half of it in from each edge (the guess: in map units).'''
-
-[[topic.rule]]
-id = "edge-scroll-full-screen-only"
-tags = ["code", "data"]
-text = '''Edge scrolling works only when the game fills the screen: full screen, or the borderless screen-sized window `ResolutionCoopFullscreenMode` gives. In an ordinary window (`ResolutionWindowed` without that flag) it never starts, at any edge; the keys still scroll there.'''
-
-[[topic.rule]]
-id = "pointer-not-held"
-tags = ["code"]
-text = '''The game never holds the pointer inside its window. Outside it (in a window, or on another screen), nothing scrolls, by keys or edge, until the pointer comes back over the window.'''
-
-[[topic.rule]]
-id = "scroll-off"
-tags = ["code"]
-text = '''
-Scrolling stops (by edge and keys alike), and picks up again where it applies once the cause is gone:
-- while the game's window isn't the active one (another program has the focus);
-- while a box selection or an order's facing drag is held, even with the pointer at an edge;
-- while a cutscene plays (the map view takes no input).
-'''
-
-[[topic.rule]]
-id = "edge-scroll-modal"
-tags = ["code", "guess"]
-text = '''Edge scrolling doesn't start while a window that takes the game's input is open over the match, such as the game menu (the guess: which windows do).'''
+id = "scroll-speed-not-kept"
+tags = ["game"]
+text = '''The slider's setting lasts until the game is quit: the next time the game starts, scrolling is back to `UVars.tgi`'s speeds.'''
 
 [[topic]]
 title = "What the screen is made of"
@@ -698,11 +707,6 @@ text = '''The skin is put on when the match's interface comes up, and in AA also
 id = "skin-contents"
 tags = ["data"]
 text = '''The skins hold `UI/Game/ControlPanel`, `UI/Game/Panel` and (AA) `UI/Game/ListBox` images, with their `UI/800` and `UI/1280` versions; AA's also hold the campaign map's (`MetaGame/UI/...`), and Kohan II's `UI/Default/Briefing`.'''
-
-[[open]]
-q = '''The Camera Scroll Speed slider's own range: its ends ("Slow", "Fast") weren't found being set. Reading the slider's value at each end in the real game would settle it.'''
-by = "analysis"
-asked = 2026-12-05
 
 [[open]]
 q = '''How the minimap's view outline is worked out: the whole window's view of the ground, or something else?'''
