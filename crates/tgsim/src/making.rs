@@ -44,6 +44,9 @@ impl World {
         self.sides.player(owner)?;
         if let Some(kind) = self.rules.props.get(template).copied() {
             let to = self.made_spot(at, Some(kind.shape), Domain::Land)?;
+            if kind.blocks && !self.stays(to, kind.shape, Domain::Land) {
+                return None;
+            }
             let id = self.take_ids(1);
             self.props.push(Prop {
                 id,
@@ -91,10 +94,24 @@ impl World {
         let (shape, domain) = self.made_body(&building.template);
         let shape = shape.or(building.obstacle.as_ref().map(|o| o.shape));
         let to = self.made_spot(at, shape, domain)?;
+        let blocks = building.obstacle.as_ref().map(|o| o.shape);
+        if blocks.is_some_and(|shape| !self.stays(to, shape, domain)) {
+            return None;
+        }
         (building.id, building.owner) = (self.take_ids(1), owner);
         self.set_down(&mut building, to, FACING);
         self.add_buildings(std::slice::from_ref(&building));
         Some(building.id)
+    }
+
+    /// Whether something static that blocks with `shape` can stay at `to`,
+    /// where it was found room: the spot's looked at again with the room
+    /// buildings keep round them, so one set down beside a building is
+    /// dropped rather than moved on.
+    fn stays(&self, to: [f32; 2], shape: Shape, domain: Domain) -> bool {
+        let padded = shape.padded(self.rules.building_padding);
+        let room = crate::delivery::spot(to, FACING, Some(padded));
+        (self.pathing).room_for(&room, domain, &self.blocking())
     }
 
     /// The shape a thing of `template` needs room for where it's made,
@@ -208,5 +225,28 @@ mod tests {
         let at = [x + 1.2, y];
         assert!(w.make_named(&Id::from("ghost"), 1, at, ""));
         assert_ne!(w.units.last().unwrap().position, at);
+    }
+
+    #[test]
+    fn a_blocking_prop_set_down_too_near_something_is_dropped() {
+        let mut w = battle(&[1, 2], vec![soldier(vec![]), soldier(vec![])], at_war());
+        w.units[0].shape = Some(Shape::Circle { radius: 0.5 });
+        let marker = |blocks| tgmap::PropTemplate {
+            ownable: false,
+            health: Some(500.0),
+            shape: Shape::Circle { radius: 0.5 },
+            blocks,
+        };
+        w.rules.props.insert("compass".into(), marker(true));
+        w.rules.props.insert("flag".into(), marker(false));
+        let [x, y] = w.units[0].position;
+        // Room for its own shape, but not for the room kept round it.
+        let at = [x + 2.5, y];
+        assert!(!w.make_named(&Id::from("compass"), 1, at, "Compass"));
+        assert!(w.props.is_empty());
+        assert!(!w.name_taken("Compass"));
+        // What doesn't block stays where it's found room.
+        assert!(w.make_named(&Id::from("flag"), 1, at, "Flag"));
+        assert_eq!(w.props[0].position, at);
     }
 }

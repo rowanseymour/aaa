@@ -14,7 +14,15 @@ impl Plugin for HeardPlugin {
     fn build(&self, app: &mut App) {
         app.init_per_match::<Said>().add_systems(
             Update,
-            (tell_heard, tell_selected).run_if(in_state(Screen::Match)),
+            (
+                // Hearing a press on the grid it was pressed on, as it's
+                // carried out.
+                tell_heard
+                    .after(crate::keys::send)
+                    .before(crate::actions::act),
+                tell_selected,
+            )
+                .run_if(in_state(Screen::Match)),
         );
     }
 }
@@ -28,21 +36,29 @@ fn tell_heard(
     mut intents: MessageReader<Intent>,
     sim: Res<Sim>,
     local: Res<Local>,
+    shown: Option<Res<crate::actions::Shown>>,
     orders: Option<ResMut<Orders>>,
 ) {
     let asked: Vec<&Intent> = intents.read().collect();
     let (Some(player), Some(mut orders)) = (local.0, orders) else {
         return;
     };
-    let listening = &sim.0.triggers.listening;
     for Intent(asked) in asked {
-        let command = runs(asked);
-        if listening.contains(&command.to_lowercase()) {
-            let heard = Command::Heard {
-                command: command.to_string(),
-            };
-            _ = orders.give(&sim.0, player, heard);
-        }
+        let command = shown
+            .as_deref()
+            .and_then(|shown| in_grid(asked, shown))
+            .unwrap_or_else(|| runs(asked));
+        hear(&sim.0, &mut orders, player, command);
+    }
+}
+
+/// Tells the triggers `player` ran `command`, if they listen for it.
+pub(crate) fn hear(sim: &tgsim::World, orders: &mut Orders, player: u32, command: &str) {
+    if sim.triggers.listening.contains(&command.to_lowercase()) {
+        let heard = Command::Heard {
+            command: command.to_string(),
+        };
+        _ = orders.give(sim, player, heard);
     }
 }
 
@@ -52,6 +68,14 @@ pub(crate) fn runs(asked: &str) -> &str {
     RUNS.iter()
         .find(|(widget, _)| asked.eq_ignore_ascii_case(widget))
         .map_or(asked, |&(_, command)| command)
+}
+
+/// The command a grid button runs, where `asked` presses one by its
+/// widget's name: whatever its slot holds now.
+fn in_grid<'a>(asked: &str, shown: &'a crate::actions::Shown) -> Option<&'a str> {
+    let slot = (0..crate::actions::SLOTS)
+        .find(|&s| asked.eq_ignore_ascii_case(&crate::actions::widget(s)))?;
+    shown.carries[slot].first().map(String::as_str)
 }
 
 /// The widgets the interface asks for by name, with the command each runs.
@@ -109,6 +133,17 @@ mod tests {
     fn a_widget_runs_its_command_and_a_command_itself() {
         assert_eq!(runs("ButtonMessageLog"), "MessageLogToggle");
         assert_eq!(runs("ActorCommand move"), "ActorCommand move");
+    }
+
+    #[test]
+    fn a_grid_button_runs_what_its_slot_holds_now() {
+        let mut shown = crate::actions::Shown::default();
+        shown.carries[10] = vec!["ActorCommand hq_attach".to_string()];
+        let pressed = crate::actions::widget(10);
+        assert_eq!(in_grid(&pressed, &shown), Some("ActorCommand hq_attach"));
+        // An empty slot runs nothing, and a command is no widget.
+        assert_eq!(in_grid(&crate::actions::widget(11), &shown), None);
+        assert_eq!(in_grid("ActorCommand move", &shown), None);
     }
 
     #[test]

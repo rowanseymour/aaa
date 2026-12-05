@@ -28,6 +28,8 @@ pub struct PropTemplate {
     pub health: Option<f32>,
     /// The blocking shape it needs room for where it's made.
     pub shape: Shape,
+    /// It keeps others off its ground, so needs room kept round it too.
+    pub blocks: bool,
 }
 
 /// The templates that make props: those that never move, fight nothing
@@ -45,6 +47,7 @@ pub fn prop_templates(
                 ownable: b.ownable,
                 health: fighters.get(t).map(|f| f.health),
                 shape: b.shape,
+                blocks: b.blocking.is_some() && !b.ethereal,
             };
             (t.clone(), template)
         })
