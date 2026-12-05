@@ -1,7 +1,7 @@
 //! Special operations that do damage round where they land, what they
 //! leave on what they hit, and the ground they show their user meanwhile.
 
-use tgdata::{Id, Operation, Strike};
+use tgdata::{Id, Operation, Strike, StrikeHit};
 
 use crate::combat::{Hit, added, attenuated, caught, damage};
 use crate::targets::{Thing, User};
@@ -143,23 +143,24 @@ impl World {
         let mut units = Vec::new();
         let things = self.targetable_circles();
         let fits = |t| self.strikes(player, &strike.targets, t);
-        for (target, d) in caught(at, strike.area, 0, things, fits) {
+        for (target, d) in caught(at, strike.area, strike.max_targets, things, fits) {
             let f = self.fighter(target).expect("targets can fight");
             let shelter = self.shelter(target);
             let ground = self.protection(target, &shelter);
             let falloff = attenuated([strike.full_within, strike.area], strike.edge_damage, d);
             let blow = self.blow(None, None, target);
-            // Each effect that reaches it is a hit of its own.
-            for d in &strike.damage {
-                let amount = damage(d, f, &ground, falloff, blow);
-                hits.push(Hit::strike(target, amount, player, Some(d.kind.clone())));
-            }
+            // Each effect that reaches it is a hit of its own, in the
+            // order the operation lists them.
             let user = User::side(player);
-            for (targets, d) in &strike.extra {
-                if self.reaches(user, targets, target) {
-                    let amount = added(d, f, &ground);
-                    hits.push(Hit::strike(target, amount, player, Some(d.kind.clone())));
-                }
+            for h in &strike.hits {
+                let (amount, d) = match h {
+                    StrikeHit::Main(d) => (damage(d, f, &ground, falloff, blow), d),
+                    StrikeHit::Add(targets, d) if self.reaches(user, targets, target) => {
+                        (added(d, f, &ground), d)
+                    }
+                    StrikeHit::Add(..) => continue,
+                };
+                hits.push(Hit::strike(target, amount, player, Some(d.kind.clone())));
             }
             if let Target::Unit(u) = target {
                 units.push(u);
@@ -219,14 +220,17 @@ mod tests {
             area: 16.0,
             full_within: 4.0,
             edge_damage: 0.25,
-            damage: vec![explosive(400.0)],
-            extra: vec![(
-                Targets {
-                    required: vec![Id::from("building")],
-                    excluded: Vec::new(),
-                },
-                explosive(1200.0),
-            )],
+            max_targets: 0,
+            hits: vec![
+                StrikeHit::Main(explosive(400.0)),
+                StrikeHit::Add(
+                    Targets {
+                        required: vec![Id::from("building")],
+                        excluded: Vec::new(),
+                    },
+                    explosive(1200.0),
+                ),
+            ],
             delay: 3.0,
             sight: Some(Lookout {
                 range: 30.0,
@@ -286,6 +290,37 @@ mod tests {
         let house: Vec<f32> = on(Target::Building(0)).collect();
         assert_eq!(house, [400.0, 1200.0]);
         assert!(on(Target::Unit(0)).all(|amount| amount < 1200.0));
+    }
+
+    #[test]
+    fn a_strikes_effects_land_in_the_order_it_lists_them() {
+        let mut house = building(40, 1, [30.0, 20.0]);
+        house.fighter.health = 5000.0;
+        let w = with_buildings(bombing(), &[house]);
+        let Some(Operation::Strike(mut strike)) = w.rules.operations.values().next().cloned()
+        else {
+            panic!("bombing has a strike");
+        };
+        strike.hits.reverse();
+        let mut hits = Vec::new();
+        w.blast(1, &strike, [26.5, 20.0], &mut hits);
+        let house: Vec<f32> = (hits.iter())
+            .filter(|h| h.target() == Target::Building(0))
+            .map(Hit::amount)
+            .collect();
+        assert_eq!(house, [1200.0, 400.0]);
+    }
+
+    #[test]
+    fn a_strike_hits_no_more_than_its_most_targets_the_nearest_first() {
+        let mut w = bombing();
+        if let Some(Operation::Strike(s)) = w.rules.operations.get_mut(&Id::from("bomb")) {
+            s.max_targets = 1;
+        }
+        w.apply(1, bomb([10.0, 22.0], None)).unwrap();
+        run(&mut w, 3.1);
+        let health: Vec<f32> = w.units.iter().map(|u| u.health).collect();
+        assert_eq!(health, [1000.0, 600.0, 1000.0]);
     }
 
     #[test]

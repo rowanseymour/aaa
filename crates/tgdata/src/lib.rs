@@ -115,7 +115,7 @@ pub use remains::{ANY_DAMAGE, AnimationSet, BLEEDING, Death};
 pub use research::{Grant, Research};
 pub use special_ops::{EffectLine, ExperienceRules, Marker, OperationCues, SpecialOperation};
 pub use stances::Stance;
-pub use strikes::{Affliction, Lookout, Strike};
+pub use strikes::{Affliction, Lookout, Strike, StrikeHit};
 pub use strings::{PingLook, Strings};
 pub use supply::{Enchantment, Kind, Operation, Summon, SupplyEffect, SupplyRules};
 pub use terrain::{
