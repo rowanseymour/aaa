@@ -946,8 +946,8 @@ impl World {
     }
 
     /// Turns the unit at `u` toward `at` for its weapon `w`: the weapon's
-    /// turret by a tick's worth, or else the unit itself at once, if it can
-    /// move. Returns whether it's ready to fire there.
+    /// turret by a tick's worth, or else the unit itself at once, whether
+    /// or not it can move. Returns whether it's ready to fire there.
     pub(crate) fn turn_to_use(&mut self, u: usize, w: usize, at: [f32; 2]) -> bool {
         let turret = self.turret_for(u, w);
         let unit = &mut self.units[u];
@@ -955,9 +955,6 @@ impl World {
             return false;
         };
         let Some(i) = turret else {
-            if unit.speed_max <= 0.0 {
-                return true;
-            }
             if let Some(to) = crate::heading(unit.position, at) {
                 unit.facing = to;
             }
@@ -1751,10 +1748,20 @@ impl World {
             .map(|t| (t, (Tile::at(self.position(t)), self.owner(t))))
             .collect();
         let weapons = self.weapons(s);
+        // A weapon whose range something modifies also needs the thing
+        // within that range, centre to centre.
+        let boost = self.effect(s);
+        let from = self.position(s);
+        let reaches = |w: &Weapon, t: Target| {
+            let projectile = w.projectile.is_some() || w.flight.is_some();
+            let range = crate::value::boosted_range(w.range, projectile, w.bombard, &boost);
+            range == w.range || distance(from, self.position(t)) <= range
+        };
         let seen: Vec<Piece> = (inside.iter())
             .filter(|(t, at)| was.get(t) != Some(at))
             .filter(|&&(t, _)| {
-                (weapons.iter()).any(|w| defends_with(s, w) && self.could_aim(s, w, t))
+                (weapons.iter())
+                    .any(|w| defends_with(s, w) && self.could_aim(s, w, t) && reaches(w, t))
             })
             .map(|&(t, _)| self.piece(t))
             .collect();
@@ -2915,10 +2922,10 @@ mod tests {
         });
         assert_eq!(w.units[1].health, 80.0);
         assert!(near(w.units[0].facing, [0.0, 1.0]));
-        // One that can't move fires as it faces.
+        // So does one that can't move.
         (w.units[0].facing, w.units[0].speed_max) = ([1.0, 0.0], 0.0);
         assert!(w.turn_to_use(0, 0, w.units[1].position));
-        assert_eq!(w.units[0].facing, [1.0, 0.0]);
+        assert!(near(w.units[0].facing, [0.0, 1.0]));
     }
 
     #[test]
@@ -2937,7 +2944,11 @@ mod tests {
         w.units[0].facing = [1.0, 0.0];
         run(&mut w, 2.0);
         assert_eq!(w.units[1].health, 100.0);
+        // Turned to it, it takes the enemy on once that comes onto
+        // another tile of its zone.
         w.units[0].facing = [0.0, 1.0];
+        let at = w.units[1].position;
+        shift(&mut w, 1, [at[0], at[1] - 2.0]);
         run_until(&mut w, 1.0, |w| w.units[1].health == 90.0);
     }
 
@@ -3203,6 +3214,27 @@ mod tests {
     }
 
     #[test]
+    fn defenders_notice_only_within_a_range_something_modifies() {
+        let mut w = sentry(&["infantry"]);
+        w.buildings[0].fighter.weapons[0].bombard = true;
+        w.rules.kinds.insert("house".into(), kind(&["sights"]));
+        let sights = CombatEffect {
+            bombard_range: -5.0,
+            ..Default::default()
+        };
+        w.rules.combat_effects.insert("sights".into(), sights);
+        run(&mut w, 1.0);
+        // In its zone, 16 from its centre, beyond the 7 it reaches, as is
+        // the other man 14 off.
+        w.units[1].position = [10.0, 40.0];
+        run(&mut w, 1.0);
+        assert!(w.buildings[0].noticed.is_empty());
+        w.units[1].position = [10.0, 30.0];
+        w.tick();
+        assert_eq!(w.buildings[0].noticed, [Piece::Organization(1)]);
+    }
+
+    #[test]
     fn defenders_dont_notice_what_stands_inside_their_weapons_min_range() {
         let mut w = sentry(&["infantry"]);
         w.buildings[0].fighter.weapons[0].min_range = 10.0;
@@ -3371,6 +3403,8 @@ mod tests {
         assert!(w.organizations[0].engaged.is_empty());
         w.units[1].fighter = Some(soldier(vec![rifle(20.0, 10.0)]));
         w.units[1].fired_ago = vec![f32::INFINITY];
+        // Armed, the man takes the ship on as he steps onto another tile.
+        shift(&mut w, 1, [12.0, 20.0]);
         run(&mut w, 2.0);
         assert!(w.units[0].health < 100.0);
         assert!(w.organizations[0].engaged.is_empty());

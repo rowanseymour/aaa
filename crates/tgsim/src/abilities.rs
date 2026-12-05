@@ -569,7 +569,9 @@ impl World {
                 .collect(),
             None => self.targets().filter(|&t| near(t)).collect(),
         };
-        let candidates = (candidates.into_iter()).filter(|&t| self.hostile(r, self.piece(t)));
+        let targetable = |t: Target| self.fighter(t).is_some_and(|f| f.targetable);
+        let candidates =
+            (candidates.into_iter()).filter(|&t| targetable(t) && self.hostile(r, self.piece(t)));
         // The lowest tier is only ever kept, never taken up afresh.
         let current = |t: Target| {
             unit.target == Some(t) || unit.handed == Some(self.piece(t)) && self.engaged_with(r, t)
@@ -1060,6 +1062,22 @@ mod tests {
         assert!(w.decide_attack(0, &mut 0).is_none());
         // It counts once its soft shape reaches within the 34.
         w.units[1].fighter_mut().soft = tgdata::Shape::Circle { radius: 4.0 };
+        let decided = w.decide_attack(0, &mut 0).map(|(t, _)| t);
+        assert_eq!(decided, Some(Target::Unit(1)));
+    }
+
+    #[test]
+    fn units_pass_over_what_isnt_targetable() {
+        let mut w = battle(
+            &[1, 2],
+            vec![soldier(vec![rifle(30.0, 10.0)]), soldier(Vec::new())],
+            at_war(),
+        );
+        w.organizations[1].formations[0].aggressive = false;
+        engage(&mut w, 0, vec![Piece::Organization(1)]);
+        w.units[1].fighter_mut().targetable = false;
+        assert!(w.decide_attack(0, &mut 0).is_none());
+        w.units[1].fighter_mut().targetable = true;
         let decided = w.decide_attack(0, &mut 0).map(|(t, _)| t);
         assert_eq!(decided, Some(Target::Unit(1)));
     }

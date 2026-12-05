@@ -52,7 +52,11 @@ impl World {
     /// kept on the map.
     fn post_beside(&self, organization: usize, piece: Piece, away: [f32; 2]) -> [f32; 2] {
         let radius = match piece {
-            Piece::Organization(_) => 0.0,
+            Piece::Organization(o) => {
+                let template = &self.organizations[o].template;
+                let soft = self.triggers.organization_soft.get(template);
+                soft.map_or(0.0, |&s| crate::geometry::bounding_radius(s))
+            }
             Piece::Building(b) => self.buildings[b].radius(),
         };
         let off = radius + self.organizations[organization].control_range / 2.0;
@@ -328,6 +332,12 @@ mod tests {
     /// enemy out of range, 10 apart in a row, the guard noticing nothing
     /// for itself.
     fn escort() -> World {
+        escort_of(None)
+    }
+
+    /// As [`escort`], the guarded organization's template having `soft` as
+    /// its soft shape.
+    fn escort_of(soft: Option<tgdata::Shape>) -> World {
         let mut w = battle(
             &[1, 3, 2],
             vec![
@@ -340,6 +350,10 @@ mod tests {
         w.organizations[0].control_range = 4.0;
         // The enemy takes on nothing unless told to.
         w.organizations[2].formations[0].aggressive = false;
+        if let Some(soft) = soft {
+            let template = w.organizations[1].template.clone();
+            w.triggers.organization_soft = std::sync::Arc::new([(template, soft)].into());
+        }
         let guard = Command::GuardPiece {
             organization: 0,
             piece: Piece::Organization(1),
@@ -493,6 +507,14 @@ mod tests {
     }
 
     #[test]
+    fn guards_of_a_regiment_stand_off_its_soft_radius() {
+        let mut w = escort_of(Some(tgdata::Shape::Circle { radius: 1.0 }));
+        run(&mut w, 5.0);
+        // Its soft radius and half the guard's control range off.
+        assert!(within(w.units[0].position, [10.0, 17.0], ARRIVAL_REACH));
+    }
+
+    #[test]
     fn guards_trail_what_they_guard_as_it_moves() {
         let mut w = escort();
         run(&mut w, 5.0);
@@ -641,6 +663,7 @@ mod tests {
             },
         )
         .unwrap();
+        engage(&mut w, 2, vec![Piece::Organization(1)]);
         w.tick();
         assert!(w.organizations[2].engaged.contains(&Piece::Organization(1)));
         assert_eq!(
@@ -750,8 +773,8 @@ mod tests {
     }
 
     #[test]
-    fn organizations_guard_anything_still_there_but_themselves() {
-        let mut w = escort();
+    fn organizations_guard_anything_but_themselves() {
+        let w = escort();
         let guard = |organization, piece| Command::GuardPiece {
             organization,
             piece,
@@ -761,8 +784,30 @@ mod tests {
         assert_eq!(w.check(1, &guard(0, Piece::Organization(0))), unable);
         assert_eq!(w.check(1, &guard(0, Piece::Organization(9))), unable);
         assert_eq!(w.check(1, &guard(0, Piece::Building(0))), unable);
-        w.destroy(2);
-        assert_eq!(w.check(1, &guard(0, Piece::Organization(2))), unable);
+    }
+
+    #[test]
+    fn guarding_what_is_gone_is_taken_and_ends_at_once() {
+        let mut w = escort();
+        run(&mut w, 1.0);
+        engage(&mut w, 0, vec![Piece::Organization(2)]);
+        w.destroy(1);
+        let guard = Command::GuardPiece {
+            organization: 0,
+            piece: Piece::Organization(1),
+        };
+        w.apply(1, guard).unwrap();
+        // It left its fight for the order.
+        assert!(w.organizations[0].engaged.is_empty());
+        w.tick();
+        assert!(w.organizations[0].task.guard.is_none());
+        assert_eq!(w.organizations[0].order, Order::Move);
+        // Moving onto it is still refused.
+        let onto = Command::MoveOnto {
+            organization: 0,
+            piece: Piece::Organization(1),
+        };
+        assert_eq!(w.check(1, &onto), Err(Refused::Unable));
     }
 
     /// [`escort`] with a second enemy 10 beyond the first, and the guard's

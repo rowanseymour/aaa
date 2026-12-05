@@ -837,3 +837,11 @@ pub(crate) fn put_organization(w: &mut World, r: usize, at: [f32; 2]) {
     w.organizations[r].position = at;
     w.organizations[r].banner = crate::Banner::at(at);
 }
+
+/// Moves the unit at `u` to `at` at once, its organization with it.
+pub(crate) fn shift(w: &mut World, u: usize, at: [f32; 2]) {
+    let unit = &mut w.units[u];
+    (unit.position, unit.previous) = (at, at);
+    let r = unit.organization;
+    put_organization(w, r, at);
+}

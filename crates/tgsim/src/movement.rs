@@ -176,6 +176,23 @@ fn length_along(from: [f32; 2], points: &[[f32; 2]]) -> f32 {
 }
 
 impl Unit {
+    /// Its blocking shape where its next step along its way takes it, if
+    /// it's stepping and takes up ground.
+    pub(crate) fn next_step(&self) -> Option<Obstacle> {
+        let shape = self.shape?;
+        if self.course.path.is_empty() || self.course.pace <= 0.0 {
+            return None;
+        }
+        // One setting off steps at least as far as its top speed takes it.
+        let speed = if self.speed > 0.0 {
+            self.speed
+        } else {
+            self.speed_max
+        };
+        let at = ahead(self.position, self.facing, speed * self.course.pace * TICK);
+        Some(Obstacle::new(at, self.facing, shape))
+    }
+
     pub fn moving(&self) -> bool {
         !self.course.path.is_empty()
     }

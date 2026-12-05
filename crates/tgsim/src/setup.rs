@@ -321,6 +321,7 @@ impl World {
             struck: None,
             broken_places: Vec::new(),
             left_behind: Vec::new(),
+            zone_inside: Default::default(),
         });
         self.set_experience(r, organization.experience);
         self.organizations[r].morale_max = self.maximum_morale(r);

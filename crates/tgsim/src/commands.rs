@@ -77,11 +77,14 @@ impl World {
                 self.may_post(player, organization)?;
                 self.may_guard(player, organization, piece)
             }
-            // What can be guarded can be moved onto.
+            // What can be guarded can be moved onto, while it's there.
             Command::MoveOnto {
                 organization,
                 piece,
-            } => self.may_guard(player, organization, piece),
+            } => match self.piece_exists(piece) && self.left(piece) {
+                true => Err(Refused::Unable),
+                false => self.may_guard(player, organization, piece),
+            },
             Command::Unpack {
                 organization,
                 at,
@@ -516,9 +519,9 @@ impl World {
         let gone = |piece: Piece| !self.piece_exists(piece) || self.left(piece);
         match *command {
             Command::Pursue { enemy, unit, .. } => self.quarry_gone(enemy, unit),
-            Command::MoveOnto { piece, .. }
-            | Command::GuardPiece { piece, .. }
-            | Command::Repair { piece, .. } => gone(piece),
+            Command::MoveOnto { piece, .. } | Command::Repair { piece, .. } => gone(piece),
+            // Guarding what's gone is taken, and ends at once.
+            Command::GuardPiece { piece, .. } => !self.piece_exists(piece),
             Command::Bombard { target, .. } => self.shelled_gone(target),
             _ => false,
         }
@@ -589,13 +592,15 @@ impl World {
             .any(|u| self.wielded(u).next().is_some())
     }
 
+    /// Whether `player` may have `organization` guard `piece`: anything
+    /// but itself, even what's gone, which ends the guard at once.
     fn may_guard(&self, player: u32, organization: usize, piece: Piece) -> Result<(), Refused> {
         self.may_command(player, organization)?;
         let there = match piece {
             Piece::Organization(g) => g != organization && g < self.organizations.len(),
             Piece::Building(b) => b < self.buildings.len(),
         };
-        match there && !self.left(piece) {
+        match there {
             true => Ok(()),
             false => Err(Refused::Unable),
         }
