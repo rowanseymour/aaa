@@ -288,8 +288,9 @@ impl Schedule {
     }
 
     /// Plays scripted scenes at normal speed as the match switches them
-    /// on, and gives the speed back as it switches them off.
-    fn follow_film(&mut self, world: &World) {
+    /// on, and gives the speed back as it switches them off. Then takes
+    /// up the speed a trigger set, if one did.
+    fn follow_film(&mut self, world: &mut World) {
         match (self.film, world.triggers.cutscene) {
             (None, true) => {
                 self.film = Some(Film {
@@ -304,6 +305,17 @@ impl Schedule {
                 self.film = None;
             }
             _ => {}
+        }
+        if let Some(asked) = world.triggers.speed.take() {
+            let [slowest, fastest] = world.rules.game_speeds;
+            let fastest = match self.film {
+                Some(_) => world.rules.film_speed,
+                None => fastest,
+            };
+            self.speed = asked.clamp(slowest, fastest.max(slowest));
+            if self.film.is_none() {
+                world.notices.push(crate::Notice::Speed(self.speed));
+            }
         }
     }
 
@@ -524,6 +536,24 @@ mod tests {
             })
             .collect();
         assert_eq!(speeds, [2.0], "a scene's speeds aren't told");
+    }
+
+    #[test]
+    fn a_trigger_sets_the_speed_within_the_limits() {
+        let (mut w, mut s) = (fresh(), Schedule::default());
+        let asked = |w: &mut World, s: &mut Schedule, speed| {
+            w.triggers.speed = Some(speed);
+            s.step(w);
+            s.speed()
+        };
+        assert_eq!(asked(&mut w, &mut s, 2.0), 2.0);
+        assert_eq!(asked(&mut w, &mut s, 9.0), 4.0);
+        assert_eq!(asked(&mut w, &mut s, 0.1), 0.25);
+        // A scene's limit is higher.
+        w.triggers.cutscene = true;
+        s.step(&mut w);
+        assert_eq!(asked(&mut w, &mut s, 9.0), 9.0);
+        assert_eq!(asked(&mut w, &mut s, 40.0), 16.0);
     }
 
     #[test]

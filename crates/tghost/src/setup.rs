@@ -195,6 +195,7 @@ macro_rules! given {
 fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValues) -> tgsim::Rules {
     let rule = |id: &str| world_rules.get(&Id::from(id)).map(String::as_str);
     let mut operations = game.operations();
+    let operation_ranges = game.ability_ranges();
     let raisable = raising.raisable();
     let airlifts = game.airlifts();
     // Only summons of regiments and units can be carried out.
@@ -310,6 +311,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         heroes,
         faction_groups: game.faction_groups(),
         operations,
+        operation_ranges,
         drops,
         buildable,
         axis_locked: game.axis_locked(),
@@ -350,6 +352,8 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         recruit_search_step, siege_seconds, kill_credit_seconds, attacker_bonus,
         trigger_flare_priority, attack_target_first, engage_reaction, candidates_kept,
     );
+    let speeds = game.game_speeds();
+    rules.game_speeds = [speeds.start().exp2(), speeds.end().exp2()];
     if let Some(tweak) = game.plane_fall_gravity_tweak() {
         rules.plane_fall_tweak = tweak;
     }

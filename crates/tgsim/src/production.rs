@@ -56,9 +56,12 @@ impl World {
                     continue;
                 }
             };
-            if let Some(to) = done.to
-                && self.dispatch(b, organization.clone(), to)
-            {
+            // One whose transport can't be made is refunded, unheard.
+            if let Some(to) = done.to {
+                if !self.dispatch(b, organization, to) {
+                    let owner = self.buildings[b].owner;
+                    self.refund(owner, done.paid);
+                }
                 continue;
             }
             let building = &self.buildings[b];

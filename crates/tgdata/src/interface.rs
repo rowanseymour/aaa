@@ -648,9 +648,16 @@ impl GameData {
         self.uvars().iter().find_map(of)
     }
 
-    /// The interface's settings, the last read first.
+    /// The interface's settings, the user's own then the data's last read
+    /// first.
     pub(crate) fn uvars(&self) -> Arc<Vec<defs::UVars>> {
-        self.kept("uvars", || self.settings("UVars"))
+        self.kept("uvars", || {
+            let user = self.user_settings();
+            let user = crate::scoped(&user);
+            let mut vars: Vec<defs::UVars> = user.iter().flat_map(|f| f.read("Vars")).collect();
+            vars.extend(self.settings::<defs::UVars>("UVars"));
+            vars
+        })
     }
 
     /// The orders the player can give, in the order the files list them.

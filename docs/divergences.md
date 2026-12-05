@@ -84,6 +84,10 @@ differ a little in shape and hinting.
   lit wholly by the sun, and a fitted model wholly by the white light, since one view's
   light can't be kept to some of its shapes. So an officer's breath and snow take the
   night's colours too. See [portrait.rs](../crates/tgrender/src/portrait.rs).
+- **Dimming.** The sun's dimmer, and the darkening while paused, dim skinned units
+  as they do everything else, where the original leaves skinned units at full light:
+  the sun is one light here, which can't be kept from some models. See
+  [sunlight.rs](../crates/tgclient/src/sunlight.rs).
 - **Fidgets.** Idle men always fidget. The original lets the `CharacterFidget` game
   variable turn them off, which the stock data never does. See
   [stances.rs](../crates/tgsim/src/stances.rs).
@@ -110,6 +114,10 @@ leaves to a data file's variable. See [saved.rs](../crates/tgclient/src/saved.rs
   reached, so the mission after it starts at once. A video a trigger plays during a
   match isn't shown either, and ends as it starts. See `play_cutscene` in
   [triggers.rs](../crates/tgsim/src/triggers.rs).
+- **Reorganization by trigger.** A trigger using an operation that can be summoned
+  only once at a time, such as Reorganization, does nothing, where the original
+  crashes. See `operate_by_trigger` in
+  [experience.rs](../crates/tgsim/src/experience.rs).
 - **The last mission.** Winning a campaign's last mission goes to its debriefing,
   where the original cuts to the credits.
 - **Progress.** Kept beside the options file in a file of this project's own, rather

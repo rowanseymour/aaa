@@ -151,12 +151,30 @@ impl World {
         Ok(())
     }
 
-    /// Has `player` carry out the special operation `id` at `at` as a
-    /// trigger does: without paying for it or waiting on its recharge,
-    /// whether or not its side has it. Only one aimed at a place works.
-    pub(crate) fn operate_by_trigger(&mut self, player: u32, id: &Id, at: [f32; 2]) -> bool {
+    /// Has `player` carry out the special operation `id` at `at`, used
+    /// from `from`, as a trigger does: without paying for it or waiting on
+    /// its recharge, whether or not its side has it. Only one that works
+    /// on a place does anything, and only within its range of `from`.
+    pub(crate) fn operate_by_trigger(
+        &mut self,
+        player: u32,
+        id: &Id,
+        from: [f32; 2],
+        at: [f32; 2],
+    ) -> bool {
+        let range = self.rules.operation_ranges.get(id).copied().unwrap_or(1.0);
+        if crate::geometry::distance(from, at) > range {
+            return false;
+        }
         match self.rules.operations.get(id) {
-            None | Some(Operation::Reveal { .. }) => return false,
+            // What would go to its user, or needs a thing to work on, or
+            // can be summoned only once, does nothing.
+            None
+            | Some(Operation::Reveal { .. })
+            | Some(Operation::Summon(tgdata::Summon {
+                unique: Some(_), ..
+            })) => return false,
+            Some(Operation::Enchant(e)) if e.area <= 0.0 => return false,
             Some(_) => {}
         }
         if self.operate(player, id, at, None).is_err() {
@@ -665,13 +683,48 @@ mod tests {
     fn a_trigger_carries_out_an_operation_for_nothing() {
         let mut w = operating(0.0);
         let resupply = Id::from("resupply");
-        assert!(w.operate_by_trigger(1, &resupply, [4.0, 4.0]));
+        w.rules.operation_ranges.insert(resupply.clone(), 10.0);
+        let at = [4.0, 4.0];
+        assert!(w.operate_by_trigger(1, &resupply, [10.0, 12.0], at));
         assert_eq!(w.experience(1), Some(0.0));
         assert_eq!(w.special_op(1, 0).unwrap().charged(), 1.0);
         assert_eq!(w.operated.len(), 1);
         // Even for a side without it, but never one that names nothing.
-        assert!(w.operate_by_trigger(2, &resupply, [4.0, 4.0]));
-        assert!(!w.operate_by_trigger(1, &Id::from("code_breaker"), [4.0, 4.0]));
+        assert!(w.operate_by_trigger(2, &resupply, at, at));
+        assert!(!w.operate_by_trigger(1, &Id::from("code_breaker"), at, at));
+        // Only within its range of where it's used from.
+        assert!(!w.operate_by_trigger(1, &resupply, [14.0, 14.0], at));
+        assert_eq!(w.operated.len(), 2);
+    }
+
+    #[test]
+    fn a_trigger_carries_out_only_what_works_on_a_place() {
+        let mut w = operating(0.0);
+        let at = [4.0, 4.0];
+        let Some(tgdata::Operation::Enchant(mut on_a_thing)) =
+            w.rules.operations.get(&Id::from("resupply")).cloned()
+        else {
+            panic!("resupply enchants");
+        };
+        let mut aimed = |id: &str, operation| {
+            w.rules.operations.insert(Id::from(id), operation);
+            w.operate_by_trigger(1, &Id::from(id), at, at)
+        };
+        let reveal = tgdata::Operation::Reveal { seconds: 10.0 };
+        assert!(!aimed("radar_scan", reveal));
+        on_a_thing.area = 0.0;
+        assert!(!aimed("courage", tgdata::Operation::Enchant(on_a_thing)));
+        let summon = |unique| tgdata::Summon {
+            template: Id::from("squad"),
+            main_land: false,
+            one_at_a_time: false,
+            unique,
+        };
+        let reorganization = summon(Some(Id::from("reorganized")));
+        assert!(!aimed(
+            "reorganization",
+            tgdata::Operation::Summon(reorganization)
+        ));
     }
 
     #[test]

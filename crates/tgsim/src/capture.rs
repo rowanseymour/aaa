@@ -68,8 +68,8 @@ impl World {
         })
     }
 
-    /// Gives a building, and the rest of its city if it's one's centre, to
-    /// `owner`.
+    /// Has `owner` capture a building, and the rest of its city if it's
+    /// one's centre, telling both sides.
     pub(crate) fn change_hands(&mut self, b: usize, owner: u32) {
         let taken = &self.buildings[b];
         log::debug!("{} {} taken by player {owner}", taken.template, taken.id);
@@ -81,6 +81,16 @@ impl World {
             building: b,
             by: owner,
         });
+        self.hand_over(b, owner);
+        self.notices.push(Notice::Captured {
+            player: owner,
+            building: b,
+        });
+    }
+
+    /// Gives a building, and the rest of its city if it's one's centre, to
+    /// `owner`, as a capture does but telling no one.
+    pub(crate) fn hand_over(&mut self, b: usize, owner: u32) {
         let ids = &self.buildings[b].members;
         let members: Vec<usize> = (0..self.buildings.len())
             .filter(|&i| i != b && ids.contains(&self.buildings[i].id))
@@ -99,10 +109,6 @@ impl World {
             // A relay has to connect on its new side.
             building.supply.judged = false;
         }
-        self.notices.push(Notice::Captured {
-            player: owner,
-            building: b,
-        });
     }
 
     /// Hands each city to whoever holds its zone, as long as the side

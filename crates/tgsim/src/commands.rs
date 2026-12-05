@@ -24,7 +24,8 @@ impl World {
     /// Whether anyone may give `player`'s orders: nobody plays a side
     /// that's resigned.
     fn playable(&self, player: u32) -> Result<(), Refused> {
-        match self.resigned(player) {
+        // A trigger's orders need no one playing the side.
+        match self.resigned(player) && !self.triggers.ordering {
             true => Err(Refused::NotYours),
             false => Ok(()),
         }
@@ -527,7 +528,7 @@ impl World {
     /// Whether the organization at `r` shells what it's ordered to attack:
     /// a unit standing alone, or a regiment with a locked bombarding slot,
     /// while some unit of it can bombard.
-    fn shells_instead(&self, r: usize) -> bool {
+    pub(crate) fn shells_instead(&self, r: usize) -> bool {
         (self.lone(r) || self.organizations[r].locked_bombard) && self.bombards_at_all(r)
     }
 

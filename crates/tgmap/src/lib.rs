@@ -65,6 +65,9 @@ pub struct Map {
     /// Which organization members' records depend on.
     pub world_version: u32,
     pub sun: Sun,
+    /// The weather falling as the match starts, by id: the map's own, or
+    /// a random map's pick.
+    pub weather: Option<Id>,
     pub players: Vec<Player>,
     pub teams: Vec<Team>,
     pub organizations: Vec<Organization>,
@@ -216,6 +219,11 @@ impl Map {
                 primary: o.primary,
             })
             .collect();
+        // A map too old to keep its own has none.
+        let weather = (map.misc_data().ok())
+            .map(|m| m.active_weather)
+            .filter(|w| !w.is_empty())
+            .map(Id::from);
         let parts = Parts {
             title: tgdata::map_title(name).to_string(),
             heights: map.height_map().map_err(err)?,
@@ -225,6 +233,7 @@ impl Map {
             defenders: map.updatables().ok().map(|u| u.count),
             world_version: map.world_version().map_err(err)?,
             sun: map.sun().map_err(err)?,
+            weather,
             players,
             teams,
             rules: StoredRules::new(game, &stored_rules),
@@ -254,6 +263,7 @@ impl Map {
             defenders,
             world_version,
             sun,
+            weather,
             mut players,
             teams,
             rules,
@@ -434,6 +444,7 @@ impl Map {
             things,
             world_version,
             sun,
+            weather,
             crowded,
             warnings,
             triggers,
@@ -461,6 +472,8 @@ struct Parts {
     defenders: Option<u32>,
     world_version: u32,
     sun: Sun,
+    /// The weather it starts with, by id.
+    weather: Option<Id>,
     players: Vec<Player>,
     teams: Vec<Team>,
     rules: StoredRules,
