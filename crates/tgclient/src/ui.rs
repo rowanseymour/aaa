@@ -1112,6 +1112,9 @@ pub mod layer {
     /// What takes the clicks meant for the interface while a scripted
     /// scene plays.
     pub const FILM: i32 = 90;
+    /// A video a map's triggers play, over the match's interface but under
+    /// the menus and questions that open over it.
+    pub const MATCH_VIDEO: i32 = 95;
     /// A menu over the match, on a [`scrim`](super::scrim).
     pub const DIALOG: i32 = 100;
     /// A page over the whole screen, such as the options or the loading
@@ -1123,7 +1126,7 @@ pub mod layer {
     pub const QUESTION: i32 = 250;
     /// The box that says what the cursor is over.
     pub const HINT: i32 = 300;
-    /// A video playing, over everything.
+    /// A video playing outside a match, over everything.
     pub const VIDEO: i32 = 400;
     /// The console.
     pub const CONSOLE: i32 = 1000;
