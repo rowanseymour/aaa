@@ -144,6 +144,15 @@ impl GameData {
     pub fn combat_profiles(&self) -> HashMap<crate::Id, CombatProfile> {
         self.by_template(profile)
     }
+
+    /// As [`combat_profiles`](Self::combat_profiles), but each template
+    /// once, by its own id: what the means are taken over, so a renamed
+    /// template isn't counted again under its old id.
+    pub fn template_combat_profiles(&self) -> HashMap<crate::Id, CombatProfile> {
+        (self.definitions().things.iter())
+            .filter_map(|t| Some((t.id.clone(), profile(&t.thing)?)))
+            .collect()
+    }
 }
 
 #[cfg(test)]

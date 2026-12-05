@@ -1788,6 +1788,38 @@ mod tests {
     }
 
     #[test]
+    fn a_renamed_template_has_a_profile_under_both_ids_but_is_one_template() {
+        let thing = |id: &str| {
+            format!(
+                "[Thing]\n{{\n\tIDS = {id}\n\t[BodyComponent]\n\t{{\n\t\thealth = 10\n\t}}\n}}\n"
+            )
+        };
+        let dir = folder(
+            "renamed-profiles",
+            &[
+                ("index.lst", "things.tgi\ntranslate.tgi\n"),
+                ("things.tgi", &(thing("tank") + &thing("jeep"))),
+                (
+                    "translate.tgi",
+                    "[Translate]\nnode = Thing\nids_old = old_tank\nids_new = tank\n",
+                ),
+            ],
+        );
+        let mut game = empty();
+        game.add_depot(&dir).unwrap();
+        let mut by_id: Vec<_> = game.combat_profiles().into_keys().collect();
+        by_id.sort();
+        assert_eq!(
+            by_id,
+            [Id::from("jeep"), Id::from("old_tank"), Id::from("tank")]
+        );
+        let mut templates: Vec<_> = game.template_combat_profiles().into_keys().collect();
+        templates.sort();
+        assert_eq!(templates, [Id::from("jeep"), Id::from("tank")]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn a_value_missing_its_closing_quote_rejects_its_file() {
         let dir = folder(
             "missing-quote",
