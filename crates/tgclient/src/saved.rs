@@ -15,6 +15,7 @@ use bevy::window::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::confirm::Confirming;
 use crate::effects::ObjectNames;
 use crate::hud::Hud;
 use crate::lan::Made;
@@ -26,6 +27,7 @@ use crate::sound::{Channel, Sounds, Volumes};
 use crate::subtitles::Subtitles;
 use crate::supply::Border;
 use crate::times::Elapsed;
+use crate::ui::Tooltips;
 use crate::ui_scale::{UI_SCALES, UiScaleSetting};
 use crate::{Nickname, NicknameSet};
 
@@ -48,6 +50,8 @@ pub struct Chosen {
     pub supply_border: Option<bool>,
     pub elapsed_game_time: Option<bool>,
     pub object_names: Option<bool>,
+    pub tooltips: Option<bool>,
+    pub confirmation_dialogs: Option<bool>,
     pub display: Option<Display>,
     /// The window's size while windowed.
     pub resolution: Option<[u32; 2]>,
@@ -283,6 +287,12 @@ impl Saved {
         if let Some(on) = chosen.object_names {
             world.insert_resource(ObjectNames(on));
         }
+        if let Some(on) = chosen.tooltips {
+            world.insert_resource(Tooltips(on));
+        }
+        if let Some(on) = chosen.confirmation_dialogs {
+            world.insert_resource(Confirming(on));
+        }
         if let Some(aa) = chosen.anti_aliasing {
             world.insert_resource(aa);
         }
@@ -502,6 +512,8 @@ struct Now<'w, 's> {
     border: Res<'w, Border>,
     elapsed: Res<'w, Elapsed>,
     names: Res<'w, ObjectNames>,
+    tooltips: Res<'w, Tooltips>,
+    confirming: Res<'w, Confirming>,
     anti_aliasing: Res<'w, AntiAliasing>,
     ui_scale: Res<'w, UiScaleSetting>,
     hud: Res<'w, Hud>,
@@ -534,6 +546,8 @@ impl Now<'_, '_> {
             || self.border.is_changed()
             || self.elapsed.is_changed()
             || self.names.is_changed()
+            || self.tooltips.is_changed()
+            || self.confirming.is_changed()
             || self.anti_aliasing.is_changed()
             || self.ui_scale.is_changed()
             || self.hud.is_changed()
@@ -571,6 +585,8 @@ impl Now<'_, '_> {
             supply_border: Some(self.border.0),
             elapsed_game_time: Some(self.elapsed.0),
             object_names: Some(self.names.0),
+            tooltips: Some(self.tooltips.0),
+            confirmation_dialogs: Some(self.confirming.0),
             display,
             resolution,
             position,

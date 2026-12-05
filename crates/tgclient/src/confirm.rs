@@ -48,10 +48,21 @@ impl Plugin for ConfirmPlugin {
         // Ahead of everything else that reads Escape, so the press that
         // cancels a question doesn't also close what it was asked over; but
         // not under the console, whose Escape it is.
-        app.add_systems(
+        app.init_resource::<Confirming>().add_systems(
             PreUpdate,
             cancel.after(InputSystems).run_if(crate::console::closed),
         );
+    }
+}
+
+/// Whether the commands that can't be undone ask first, as the options
+/// have it.
+#[derive(Resource, Clone, Copy, PartialEq, Debug)]
+pub struct Confirming(pub bool);
+
+impl Default for Confirming {
+    fn default() -> Self {
+        Confirming(true)
     }
 }
 
