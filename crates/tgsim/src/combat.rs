@@ -1013,12 +1013,13 @@ impl World {
     }
 
     /// Moves where each projectile flying at a thing lands to where that
-    /// thing is now, led by how far it goes in the flight time left. One
-    /// whose target has gone keeps where it last aimed.
+    /// thing is now, led by how far it goes in the flight time left, dead
+    /// or alive. One whose target has left the map keeps where it last
+    /// aimed.
     fn follow_targets(&mut self) {
         let mut flying = std::mem::take(&mut self.flying);
         for p in &mut flying {
-            let Some(t) = p.target.filter(|&t| self.fighter(t).is_some()) else {
+            let Some(t) = p.target.filter(|&t| self.target_on_map(t)) else {
                 continue;
             };
             // One that never lands, a bomb from what stands still, has no
@@ -1030,6 +1031,14 @@ impl World {
             p.at = ahead(self.aim_on(t, p.set_off), self.velocity(t), left);
         }
         self.flying = flying;
+    }
+
+    /// Whether `t` is still on the map, its body or remains included.
+    fn target_on_map(&self, t: Target) -> bool {
+        match t {
+            Target::Unit(u) => self.unit_on_map(u),
+            Target::Building(b) => self.building_on_map(b),
+        }
     }
 
     /// Where a projectile setting off from `from` aims on `t` where it is:
@@ -2300,6 +2309,36 @@ mod tests {
         assert!(w.flying.is_empty());
         assert_eq!((w.units[1].health, w.units[2].health), (70.0, 100.0));
         assert_eq!(w.landings[0].at, [10.0, 28.0]);
+    }
+
+    #[test]
+    fn a_projectile_follows_its_target_dead_while_its_body_lies_there() {
+        let mut shell = rifle(12.0, 30.0);
+        let flight = tgdata::Flight {
+            kind: tgdata::FlightKind::Straight,
+            speed: 4.0,
+            life: 0.0,
+        };
+        shell.flight = Some(flight);
+        shell.area = 2.5;
+        let mut w = battle(
+            &[1, 2, 2],
+            vec![soldier(vec![]), soldier(vec![]), soldier(vec![])],
+            at_war(),
+        );
+        w.rules.remains.insert("soldier".into(), [10.0, 10.0]);
+        w.units[2].position = [10.0, 30.0];
+        let t = Target::Unit(1);
+        let fired = w.launch(Target::Unit(0), 1, 0, &shell, flight, Aimed::Thing(t));
+        w.flying.push(fired);
+        // Killed and carried on to fall by the other, it's still aimed at.
+        w.units[1].die(w.ticks);
+        w.units[1].position = [10.0, 30.0];
+        w.units[1].previous = [10.0, 30.0];
+        run(&mut w, 2.6);
+        assert!(w.flying.is_empty());
+        assert_eq!(w.landings[0].at, [10.0, 30.0]);
+        assert_eq!(w.units[2].health, 70.0);
     }
 
     #[test]
