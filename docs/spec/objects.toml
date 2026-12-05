@@ -338,7 +338,7 @@ The zone starts from the tile under its owner's centre. A tile belongs to it whe
 [[topic.rule]]
 id = "inside-zone"
 tags = ["code"]
-text = '''What's inside: a thing that blocks no tiles ([Blocked tiles](#blocked-tiles): units, mostly) is in the zone when the tile under its centre is. A thing that blocks tiles is in when any tile under its footprint's bounding box is.'''
+text = '''What's inside: a thing that blocks no tiles ([Blocked tiles](#blocked-tiles): units, mostly) is in the zone when the tile under its centre is. A thing that blocks tiles is in when any tile under its blocking shape's bounding box is.'''
 
 [[topic.rule]]
 id = "entering-zone"
@@ -346,6 +346,7 @@ tags = ["code"]
 text = '''
 A thing comes into a zone either by moving onto one of its tiles or by the zone coming to cover the tile it's on, which includes the moment the zone is first laid down: what's already there counts as coming in.
 - Moving from one of the zone's tiles onto another of its tiles counts as coming in again, and so does a thing inside changing sides; so a thing comes in many times while it walks about inside. Rules that keep a list of what came in ignore repeats.
+- Which of a thing's tiles count: for a thing that blocks no tiles, only the tile under its centre. A thing that blocks tiles counts every tile it spans, and comes in again each time the zone newly covers one of them, though others were covered already. When the zone moves, the tiles it spans are those under its soft shape's bounding box ([shapes](#shapes)); when the thing itself moves onto tiles or changes sides, those under its blocking shape's bounding box. So a large building at the edge of a regiment's zone comes in again each time the moving zone takes in another of its tiles.
 - The zone being laid again over tiles it already covered doesn't bring in what stands on those tiles; only things on tiles new to it come in. That holds while a map loads too, though a defending building doesn't act on it until later ([combat](combat.toml), Defending buildings).
 '''
 
@@ -401,11 +402,6 @@ text = '''Its height is set afresh by the placement rule in [terrain](terrain.to
 q = '''Do maps store units inside a building or transport as things of their own, and if so are they placed (and so checked for room) at load like any other thing?'''
 by = "implementer"
 asked = 2026-11-08
-
-[[open]]
-q = '''A tile-blocking thing's footprint for being in a zone: is it the box of its blocking shape or of its soft shape? Both turn up, depending on whether the thing moved or the zone did.'''
-by = "analysis"
-asked = 2026-11-09
 
 [[open]]
 q = '''Is the ground eased round a levelled building gentler close to the building than further out, and the same from one placement to the next? Watching buildings placed on slopes in the editor would settle it.'''
