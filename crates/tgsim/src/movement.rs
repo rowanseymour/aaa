@@ -1005,8 +1005,16 @@ impl World {
             return;
         }
         // A long way's next stage, once the last is done, is tried afresh,
-        // and every member handed a route for it.
+        // and every member handed a route for it. It's done once the
+        // regiment's own position, trailing its stopped leader, is in or
+        // beside the stage's area.
         if organization.stage && self.units[l].stage_done && !alone {
+            let area = self.units[l].course.stage_area;
+            let paths = self.pathing.path_areas();
+            if area.is_some_and(|a| !paths.in_or_beside(a, organization.banner.at)) {
+                return;
+            }
+            self.units[l].course.stage_area = None;
             self.organizations[r].tries = 0;
             self.take_places(r);
             return;
@@ -1859,9 +1867,10 @@ impl World {
             && self.organizations[r].route_end.is_some()
             && self.pacer_unit(r) == Some(u);
         let unit = &mut self.units[u];
+        // It keeps the area for its regiment to judge the stage by.
         if leads {
             unit.halt();
-            unit.stage_done = true;
+            (unit.course.stage_area, unit.stage_done) = (Some(area), true);
             return;
         }
         // Planned again at once, as when it's run out of route.
@@ -3914,6 +3923,32 @@ mod tests {
             let at = w.units[u].position;
             assert!(within(at, place, ARRIVAL_REACH), "{at:?} {place:?}");
         }
+    }
+
+    #[test]
+    fn a_regiments_stage_is_done_once_its_own_position_reaches_the_area() {
+        let mut w = world(round_a_lake());
+        move_to(&mut w, 7, 0, [10.0, 70.0]);
+        w.plan_pending();
+        let start = w.organizations[0].banner.at;
+        assert!((0..(60.0 / crate::TICK) as usize).any(|_| {
+            w.tick();
+            w.units[0].stage_done
+        }));
+        let area = w.units[0].course.stage_area.expect("kept");
+        // Held back out of the area, the regiment waits for its position.
+        assert!(!w.pathing.path_areas().in_or_beside(area, start));
+        let tries = w.organizations[0].tries;
+        for _ in 0..(3.0 / crate::TICK) as usize {
+            (w.organizations[0].banner.at, w.organizations[0].banner.aim) = (start, start);
+            w.tick();
+        }
+        assert!(w.units[0].stage_done && !w.units[0].moving());
+        assert_eq!(w.organizations[0].tries, tries);
+        // Let go, it catches its leader up and hands out the next stage.
+        run(&mut w, 20.0);
+        assert!(w.units[0].moving() || w.units[0].course.stage_area != Some(area));
+        assert_eq!(w.organizations[0].tries, 1);
     }
 
     #[test]
