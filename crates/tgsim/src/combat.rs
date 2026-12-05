@@ -90,6 +90,9 @@ pub(crate) struct Hit {
     on_user: bool,
     /// A property it gives what it lands on, for so many seconds.
     gives: Option<(Id, f32)>,
+    /// The side what it lands on was on as the hit was made, if a shot
+    /// made it.
+    was: Option<u32>,
 }
 
 /// Whether a weapon fired `ago` seconds since, at `rate`, has recharged
@@ -99,9 +102,11 @@ pub(crate) fn recharged(ago: f32, rate: f32, recharge: f32) -> bool {
 }
 
 impl Hit {
-    /// Whether it leaves `building` be: a side's own fire spares its own.
+    /// Whether it leaves `building` be: a shot made at another side's that
+    /// its own side has taken over since, earlier in the tick. One that
+    /// was its own as the shot was made, caught in its area, is hit.
     fn spares(&self, building: &crate::Building) -> bool {
-        building.owner == self.by && self.from.is_some()
+        building.owner == self.by && self.was.is_some_and(|was| was != building.owner)
     }
 
     #[cfg(test)]
@@ -127,6 +132,7 @@ impl Hit {
             kind,
             on_user: false,
             gives: None,
+            was: None,
         }
     }
 }
@@ -1376,7 +1382,7 @@ impl World {
             }
             let target = hit.target;
             // Only on what the hit itself lands on: a living unit, or a
-            // standing building not of the shooter's own side.
+            // standing building its shot hasn't been spared.
             let takes = match target {
                 Target::Unit(u) => self.units[u].alive(),
                 Target::Building(b) => {
@@ -1496,8 +1502,8 @@ impl World {
                 let held = (hit.bombard.zip(hit.from))
                     .map_or(0.0, |(recharge, from)| self.bombard_hold(from, recharge));
                 let building = &mut self.buildings[b];
-                // Nothing a side fires hurts its own, such as what it took
-                // over earlier in the tick; its special operations do.
+                // What a side took over earlier in the tick isn't hurt by
+                // its shots made at it before.
                 let own = hit.spares(building);
                 if !building.standing() || own {
                     return false;
@@ -1947,6 +1953,7 @@ impl World {
                     bombard,
                     morale,
                     gives: given(h),
+                    was: Some(self.owner(target)),
                     ..Hit::strike(target, amount, by, kind)
                 });
             }
@@ -1955,6 +1962,7 @@ impl World {
                 hits.push(Hit {
                     from: Some(from),
                     bombard,
+                    was: Some(self.owner(target)),
                     ..Hit::strike(target, added(d, f, &ground), by, Some(d.kind.clone()))
                 });
             }
@@ -3604,6 +3612,35 @@ mod tests {
         put_organization(&mut w, 1, [10.0, 40.0]);
         w.tick();
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
+    }
+
+    #[test]
+    fn area_shots_hurt_their_own_sides_buildings_where_their_targets_match() {
+        let mut house = building(20, 1, [10.0, 20.0]);
+        house.fighter.health = 100.0;
+        let mut w = siege(&[house]);
+        w.buildings[0].health = 100.0;
+        let blast = Weapon {
+            area: 6.0,
+            targets: tgdata::Targets {
+                required: vec![Id::from("building")],
+                excluded: Vec::new(),
+            },
+            ..rifle(30.0, 40.0)
+        };
+        let mut hits = Vec::new();
+        let s = Target::Unit(0);
+        w.strike(&blast, [10.0, 20.0], None, (s, 1), false, &mut hits);
+        w.land_all(hits, &mut Vec::new());
+        assert_eq!(w.buildings[0].health, 60.0);
+        // But one made at it while another side's spares it once its own
+        // side has taken it over.
+        let mut hits = Vec::new();
+        w.buildings[0].owner = 2;
+        w.strike(&blast, [10.0, 20.0], None, (s, 1), false, &mut hits);
+        w.buildings[0].owner = 1;
+        w.land_all(hits, &mut Vec::new());
+        assert_eq!(w.buildings[0].health, 60.0);
     }
 
     #[test]
