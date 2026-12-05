@@ -663,6 +663,26 @@ impl GameData {
         localized(&strings, Some(text))
     }
 
+    /// The options dialog's switches for which game events the player is
+    /// told of, in its order: each one's name in the dialog, such as
+    /// `ToggleEventFilterProduction`, and what it says. Those the dialog
+    /// hides are left out.
+    pub fn notification_switches(&self) -> Vec<(String, Option<String>)> {
+        // Not in the load lists.
+        let files = self.parse_named(["UI/Shared/options_dialog.tgi"]);
+        let strings = self.strings();
+        let mut out = Vec::new();
+        for (_, file) in files.iter() {
+            switches(&file.root, &mut |b| {
+                let name = b.kind().unwrap_or_default().to_string();
+                if !out.iter().any(|(n, _)| *n == name) {
+                    out.push((name, localized(&strings, labelled(b))));
+                }
+            });
+        }
+        out
+    }
+
     /// The interface setting that `of` finds, as the last file to set it
     /// sets it.
     pub(crate) fn uvar<T>(&self, of: impl Fn(&defs::UVars) -> Option<T>) -> Option<T> {
@@ -806,6 +826,24 @@ fn descendant<'a>(
         true => Some(b),
         false => descendant(b, matches),
     })
+}
+
+/// Calls `found` with each notification switch under `block` that's
+/// shown, as is all it's in.
+fn switches(block: &tgi::Block, found: &mut impl FnMut(&tgi::Block)) {
+    for b in block.blocks() {
+        let named = b
+            .kind()
+            .is_some_and(|k| crate::starts_with_ignore_case(k, "ToggleEventFilter"));
+        let hidden = b
+            .value("visible")
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("false"));
+        match (hidden, named) {
+            (true, _) => {}
+            (false, true) => found(b),
+            (false, false) => switches(b, found),
+        }
+    }
 }
 
 /// The first text under `block`, however deep.

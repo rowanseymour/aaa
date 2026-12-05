@@ -263,19 +263,27 @@ pub struct MessageLog {
 
 impl MessageLog {
     pub(crate) fn new(look: Look) -> MessageLog {
-        let vars = &look.vars;
-        MessageLog {
-            shown: vars.get("UIMessageLogMaximumLines").unwrap_or(SHOWN),
-            up: vars.get::<f32>("UIMessageLogFadeTime").unwrap_or(UP_MS) / 1000.0,
-            kept: vars.get("MessageLogMaximumLines").unwrap_or(KEPT),
-            cycle_timeout: vars
-                .get("UIMessageLogCycleTimeout")
-                .unwrap_or(CYCLE_TIMEOUT),
+        let mut log = MessageLog {
+            shown: SHOWN,
+            up: UP_MS / 1000.0,
+            kept: KEPT,
+            cycle_timeout: CYCLE_TIMEOUT,
             look,
             lines: VecDeque::new(),
             next: 0,
             cycled: None,
-        }
+        };
+        log.keep_to_vars();
+        log
+    }
+
+    /// Takes its settings from its look's, as they are now.
+    pub(super) fn keep_to_vars(&mut self) {
+        let vars = &self.look.vars;
+        self.shown = vars.get("UIMessageLogMaximumLines").unwrap_or(SHOWN);
+        self.up = vars.get::<f32>("UIMessageLogFadeTime").unwrap_or(UP_MS) / 1000.0;
+        self.kept = vars.get("MessageLogMaximumLines").unwrap_or(KEPT);
+        self.cycle_timeout = (vars.get("UIMessageLogCycleTimeout")).unwrap_or(CYCLE_TIMEOUT);
     }
 
     /// Posts a line of `kind`, unless its filter hides that kind; whether
@@ -367,15 +375,27 @@ impl MessageLog {
         let Some(e) = self.look.events.get(&Id::from(event)) else {
             return false;
         };
-        // Event filters the files don't set are off.
-        let off = |f: &Option<String>| f.as_deref().is_some_and(|f| !self.look.vars.flag(f, false));
-        if off(&e.filter) || off(&e.message_filter) {
+        if self.off(&e.filter) || self.off(&e.message_filter) {
             return false;
         }
         let (Some(text), Some(kind)) = (e.message.clone(), e.kind.clone()) else {
             return false;
         };
         self.post(kind.as_str(), fill_all(&text, with), place, now)
+    }
+
+    /// The sound `event` plays, unless its filter drops it. Its line's
+    /// own filter leaves the sound.
+    pub fn event_sound(&self, event: &str) -> Option<&str> {
+        let e = self.look.events.get(&Id::from(event))?;
+        (!self.off(&e.filter)).then_some(e.sound.as_deref()?)
+    }
+
+    /// Whether a filter is set off; those the files don't set are.
+    fn off(&self, filter: &Option<String>) -> bool {
+        filter
+            .as_deref()
+            .is_some_and(|f| !self.look.vars.flag(f, false))
     }
 
     /// The lines on screen at `now`, oldest first, with how opaque each is:

@@ -748,6 +748,7 @@ pub fn run(program: Program) -> ExitCode {
         )
         .add_plugins((HoldFirstTick, InTouch))
         .configure_sets(Update, Telling.after(carry_out).before(messages::show))
+        .add_systems(Update, messages::keep_to.before(messages::tell))
         .add_systems(
             FixedUpdate,
             step.in_set(Ticks).run_if(in_state(Screen::Match)),
@@ -926,6 +927,7 @@ pub fn run(program: Program) -> ExitCode {
         .then(|| game.interface_vars().flag(subtitles::SETTING, true));
     // Nobody is at a run without a window to hear it.
     let volumes = sound::Volumes::from(game.volumes()).muted(windowless);
+    let notifications = messages::Notification::all(game.notification_switches());
     app.insert_resource(lobby::Nations(game.nations()))
         .insert_resource(lobby::Handicaps::new(game.handicaps()))
         .insert_resource(lobby::Sais(game.sais()))
@@ -941,7 +943,11 @@ pub fn run(program: Program) -> ExitCode {
         .insert_resource(staging::Words::of(&strings))
         .insert_resource(random_map::Words::of(&strings))
         .insert_resource(StageWords::of(&strings))
-        .insert_resource(options::Options::new(&game))
+        .insert_resource(messages::LogSettings::of(
+            &game.interface_vars(),
+            &notifications,
+        ))
+        .insert_resource(options::Options::new(&game, notifications))
         .insert_resource(times::Elapsed(game.shows_elapsed_game_time()))
         .insert_resource(effects::ObjectNames(game.shows_object_names()))
         .insert_resource(sound::Sounds::new(&game, &ui::CLICKS))
