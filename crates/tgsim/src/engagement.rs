@@ -329,7 +329,8 @@ impl World {
             Piece::Organization(e) => self.attacking(e, Piece::Organization(r)),
             Piece::Building(b) => {
                 let building = &self.buildings[b];
-                building.target.iter().chain(building.aimed.iter().flatten()).any(at_r)
+                let aimed = building.aimed.iter().flatten();
+                building.target.iter().chain(aimed).any(at_r)
             }
         }
     }
