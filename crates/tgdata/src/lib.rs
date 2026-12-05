@@ -3038,6 +3038,16 @@ mod tests {
         let scroll = game.camera_scroll();
         assert_eq!((scroll.speed, scroll.acceleration), (1.0, 4.0));
         assert_eq!((scroll.top, scroll.scale), (30.0, 10.0));
+        assert_eq!(game.camera_edge_padding(), 10.0);
+    }
+
+    #[test]
+    fn the_views_edge_padding_comes_from_the_vars() {
+        let vars = "[Vars]\n{\n\tfloat CameraScrollEdgePadding = 6\n}\n";
+        let mut game = empty();
+        game.add_depot(&folder("edge-padding", &[("UVars.tgi", vars)]))
+            .unwrap();
+        assert_eq!(game.camera_edge_padding(), 6.0);
     }
 
     #[test]

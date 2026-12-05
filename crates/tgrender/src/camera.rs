@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use tgdata::CameraScroll;
 use tgmap::Ground;
 
-use crate::space::world;
+use crate::space::{map_point, world};
 
 const GAME_YAW: f32 = FRAC_PI_4;
 const GAME_PITCH: f32 = 40f32.to_radians();
@@ -60,6 +60,9 @@ pub struct RtsCamera {
     pub held: bool,
     /// How long it has been scrolling, in seconds, while it is.
     pub scrolling: Option<f32>,
+    /// Where on the map, in game space's x and y, the point it looks at
+    /// may go; anywhere without, as the editor's does.
+    pub bounds: Option<Rect>,
 }
 
 /// The game camera's distance from its focus at zoom 1.
@@ -88,7 +91,26 @@ impl RtsCamera {
             edges: IVec2::ZERO,
             held: false,
             scrolling: None,
+            bounds: None,
         }
+    }
+
+    /// The map `ground` covers, `padding` in all told: half of it in from
+    /// each edge.
+    pub fn map_bounds(ground: &Ground, padding: f32) -> Rect {
+        let (inset, size) = (padding / 2.0, ground.size());
+        // A map narrower than its padding holds the focus at its middle.
+        let inset = inset.min(size / 2.0);
+        Rect::new(inset, inset, size - inset, size - inset)
+    }
+
+    /// Brings the point it looks at back inside its bounds.
+    fn keep_in_bounds(&mut self) {
+        let Some(bounds) = self.bounds else {
+            return;
+        };
+        let at = Vec2::from(map_point(self.focus)).clamp(bounds.min, bounds.max);
+        self.focus = world(at.x, at.y, self.focus.y);
     }
 
     /// The game's view of the middle of a map.
@@ -105,6 +127,7 @@ impl RtsCamera {
             freeable: self.freeable,
             planes: self.planes,
             scroll: self.scroll,
+            bounds: self.bounds,
             ..RtsCamera::new(self.focus)
         };
     }
@@ -226,6 +249,7 @@ pub fn update(
         }
         let rotation = Quat::from_rotation_y(cam.yaw);
         cam.focus += rotation * Vec3::new(pan.x, 0.0, pan.y);
+        cam.keep_in_bounds();
 
         if cam.free {
             let turn = |code: KeyCode| letter(code) as i32 as f32;
@@ -312,6 +336,83 @@ mod tests {
         assert!(cam.scrolling.is_some_and(|t| (t - 0.3).abs() < 1e-6));
         cam.scroll_by(SCROLL, IVec2::ZERO, false, 0.1);
         assert_eq!(cam.scrolling, None);
+    }
+
+    /// Where `cam`'s focus is, on the map, after `frames` frames of
+    /// the right and down arrows held.
+    fn held_down_right(cam: RtsCamera, frames: usize) -> Vec2 {
+        let mut app = App::new();
+        let mut keys = ButtonInput::<KeyCode>::default();
+        keys.press(KeyCode::ArrowRight);
+        keys.press(KeyCode::ArrowDown);
+        app.insert_resource(keys)
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<AccumulatedMouseMotion>()
+            .init_resource::<AccumulatedMouseScroll>()
+            .init_resource::<Time>()
+            .init_resource::<Time<Real>>()
+            .add_systems(Update, update);
+        let camera = app
+            .world_mut()
+            .spawn((cam, Transform::default(), Projection::default()))
+            .id();
+        for _ in 0..frames {
+            app.update();
+        }
+        let cam = app.world().get::<RtsCamera>(camera).unwrap();
+        map_point(cam.focus).into()
+    }
+
+    /// A camera facing north over the middle of `ground`.
+    fn over(ground: &Ground, bounds: Option<Rect>) -> RtsCamera {
+        RtsCamera {
+            yaw: 0.0,
+            scroll: Some(SCROLL),
+            bounds,
+            ..RtsCamera::centred(ground)
+        }
+    }
+
+    fn flat_map() -> Ground {
+        Ground::from_heights(vec![0.0; 33 * 33])
+    }
+
+    #[test]
+    fn scrolling_holds_the_focus_inside_the_map() {
+        let ground = flat_map();
+        let size = ground.size();
+        let bounds = RtsCamera::map_bounds(&ground, 10.0);
+        assert_eq!(bounds, Rect::new(5.0, 5.0, size - 5.0, size - 5.0));
+        // Right and down the screen, facing north, is east and south.
+        let at = held_down_right(over(&ground, Some(bounds)), 200);
+        assert_eq!(at, Vec2::new(size - 5.0, 5.0));
+    }
+
+    #[test]
+    fn a_camera_without_bounds_roams_off_the_map() {
+        // As the editor's does.
+        let ground = flat_map();
+        let at = held_down_right(over(&ground, None), 200);
+        assert!(at.x > ground.size() && at.y < 0.0, "{at}");
+    }
+
+    #[test]
+    fn a_map_narrower_than_its_padding_holds_the_focus_at_its_middle() {
+        let ground = Ground::from_heights(vec![0.0; 4]);
+        let middle = ground.size() / 2.0;
+        let bounds = RtsCamera::map_bounds(&ground, 4.0 * ground.size());
+        assert_eq!(bounds, Rect::new(middle, middle, middle, middle));
+    }
+
+    #[test]
+    fn going_back_to_the_games_angles_keeps_the_bounds() {
+        let bounds = Some(Rect::new(1.0, 1.0, 2.0, 2.0));
+        let mut cam = RtsCamera {
+            bounds,
+            ..RtsCamera::new(Vec3::ZERO)
+        };
+        cam.default_angles();
+        assert_eq!(cam.bounds, bounds);
     }
 
     #[test]

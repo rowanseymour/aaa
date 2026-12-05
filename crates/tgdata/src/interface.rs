@@ -370,6 +370,14 @@ impl GameData {
         }
     }
 
+    /// How far in from the map's edges, all told, the point the view
+    /// looks at is kept: half of it from each edge.
+    pub fn camera_edge_padding(&self) -> f32 {
+        self.uvar(|v| v.camera_scroll_edge_padding)
+            .unwrap_or(10.0)
+            .max(0.0)
+    }
+
     /// Whether the elapsed game time is shown as the options start.
     pub fn shows_elapsed_game_time(&self) -> bool {
         self.uvar(|v| v.view_show_elapsed_game_time)
