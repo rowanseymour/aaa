@@ -1348,12 +1348,22 @@ impl World {
     /// [`EXACT_REACH`] of that thing's.
     fn got_to(&self, u: usize, goal: [f32; 2], reach: f32) -> bool {
         let unit = &self.units[u];
+        // Units don't block tiles, however much ground they cover.
         let blocking = |t: crate::Target| match t {
             crate::Target::Building(b) => self.buildings[b].obstacle.is_some(),
-            crate::Target::Unit(o) => self.units[o].shape.is_some(),
+            crate::Target::Unit(_) => false,
+        };
+        // Its own errand's thing, else the building its regiment, which it
+        // leads, was moved onto.
+        let r = unit.organization;
+        let moved_onto = match self.organizations[r].task.follow {
+            Some(crate::Piece::Building(b)) if self.pacer_unit(r) == Some(u) => {
+                Some(crate::Target::Building(b))
+            }
+            _ => None,
         };
         within(unit.position, goal, reach)
-            || (unit.course.onto.filter(|&t| blocking(t)))
+            || (unit.course.onto.or(moved_onto).filter(|&t| blocking(t)))
                 .and_then(|t| self.gap(crate::Target::Unit(u), t))
                 .is_some_and(|gap| gap <= EXACT_REACH)
     }
@@ -3780,6 +3790,23 @@ mod tests {
         // Going nowhere in particular, only its position counts.
         w.units[0].position = [10.0, 12.95];
         w.units[0].course.onto = None;
+        assert!(!w.got_to(0, [10.0, 16.0], EXACT_REACH));
+        // Moved onto the building, it goes by its outline too.
+        w.organizations[0].task.follow = Some(crate::Piece::Building(b));
+        assert!(w.got_to(0, [10.0, 16.0], EXACT_REACH));
+        // Going to a unit, however much ground that covers, only its
+        // position counts.
+        w.organizations[0].task.follow = None;
+        let mut other = w.units[0].clone();
+        other.id = 99;
+        w.units.push(other);
+        let v = w.units.len() - 1;
+        w.units[v].position = [10.0, 16.0];
+        w.units[v].shape = Some(Shape::Rect {
+            width: 4.0,
+            height: 4.0,
+        });
+        w.units[0].course.onto = Some(crate::Target::Unit(v));
         assert!(!w.got_to(0, [10.0, 16.0], EXACT_REACH));
     }
 
