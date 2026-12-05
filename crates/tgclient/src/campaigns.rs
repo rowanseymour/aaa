@@ -342,10 +342,7 @@ fn spawn(
             commands
                 .entity(entry)
                 .insert_children(0, &[picture])
-                .insert(Node {
-                    align_items: AlignItems::Center,
-                    ..crate::ui::card(crate::ui::padded())
-                });
+                .insert(crate::ui::card(crate::ui::padded()));
         }
     }
 
