@@ -4,7 +4,7 @@ use tgdata::{Does, Id, Ratings, Weapon};
 
 use crate::astray::Errand;
 use crate::combat::recharged;
-use crate::combat::resistance;
+use crate::combat::{ShotAt, resistance};
 use crate::{CONTACT, Order, TICK, Target, UseOn, World, distance, next_chance};
 
 /// How one of a unit's abilities rates against a target it can be used
@@ -208,23 +208,31 @@ impl World {
     }
 
     /// Whether another unit of the unit at `u`'s regiment is in the middle
-    /// of using the enchanting ability `weapon` on `t`.
+    /// of using the enchanting ability `weapon` on `t`: turning to it, or
+    /// with its shot gone off and the use not yet over.
     fn mate_enchanting(&self, u: usize, weapon: &Weapon, t: Target) -> bool {
-        let r = self.units[u].organization;
+        let unit = &self.units[u];
+        let r = unit.organization;
+        // The same ability: by its definition, or for one with none, the
+        // same weapon of the same template.
+        let mine = (unit.fighter.as_ref()).and_then(|f| f.weapons.iter().position(|w| w == weapon));
         let same = |v: usize, w: usize| {
-            let theirs = self.units[v]
-                .fighter
-                .as_ref()
-                .and_then(|f| f.weapons.get(w));
-            theirs.is_some_and(|theirs| theirs.definition == weapon.definition)
-        };
-        weapon.enchanting
-            && (self.organizations[r].units.iter()).any(|&v| {
-                v != u
-                    && self.units[v].using.as_ref().is_some_and(|using| {
-                        using.target == UseOn::Thing(t) && same(v, using.weapon)
-                    })
+            let theirs = (self.units[v].fighter.as_ref()).and_then(|f| f.weapons.get(w));
+            theirs.is_some_and(|theirs| match &weapon.definition {
+                Some(d) => theirs.definition.as_ref() == Some(d),
+                None => self.units[v].template == unit.template && mine == Some(w),
             })
+        };
+        let on_it = |v: usize| {
+            let mate = &self.units[v];
+            let turning = (mate.using.as_ref())
+                .is_some_and(|using| using.target == UseOn::Thing(t) && same(v, using.weapon));
+            let shooting = self.ticks < mate.used_till
+                && mate.shot_at == Some(ShotAt::Thing(t))
+                && mate.shot.is_some_and(|(_, w)| same(v, w));
+            turning || shooting
+        };
+        weapon.enchanting && (self.organizations[r].units.iter()).any(|&v| v != u && on_it(v))
     }
 
     /// What the unit at `u`'s weapon `w`, rating `rating` against `t`,
@@ -1222,6 +1230,14 @@ mod tests {
         });
         assert_eq!(w.rate(0, 0, 30.0, enemy), Some(Rating::Wait));
         assert_eq!(w.rate(0, 0, 30.0, Target::Unit(3)), Some(Rating::UseNow));
+        // Or once its shot's gone off, till its use is over.
+        w.units[1].using = None;
+        w.units[1].shot = Some((w.ticks, 0));
+        w.units[1].shot_at = Some(crate::ShotAt::Thing(enemy));
+        w.units[1].used_till = w.ticks + 5;
+        assert_eq!(w.rate(0, 0, 30.0, enemy), Some(Rating::Wait));
+        w.units[1].used_till = w.ticks;
+        assert_eq!(w.rate(0, 0, 30.0, enemy), Some(Rating::UseNow));
     }
 
     fn pair_against_two() -> crate::World {
