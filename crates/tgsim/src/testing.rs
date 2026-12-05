@@ -192,6 +192,7 @@ pub(crate) fn rifle(range: f32, amount: f32) -> Weapon {
         bombard: false,
         vorpal: false,
         spell: false,
+        enchanting: false,
         choice: Default::default(),
         shown: Default::default(),
     }

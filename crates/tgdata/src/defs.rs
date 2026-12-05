@@ -1015,6 +1015,8 @@ pub struct AbilityFlags {
     pub center_on_source: bool,
     /// It's aimed at a spot on the ground.
     pub target_location: bool,
+    /// It enchants: it waits rather than give what its target holds.
+    pub enchantment: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]

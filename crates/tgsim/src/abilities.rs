@@ -1,11 +1,11 @@
 //! Units choosing what to fight and which of their abilities to use on it.
 
-use tgdata::{Id, Ratings, Weapon};
+use tgdata::{Does, Id, Ratings, Weapon};
 
 use crate::astray::Errand;
 use crate::combat::recharged;
 use crate::combat::resistance;
-use crate::{CONTACT, Order, TICK, Target, World, distance, next_chance};
+use crate::{CONTACT, Order, TICK, Target, UseOn, World, distance, next_chance};
 
 /// How one of a unit's abilities rates against a target it can be used
 /// on, worst first.
@@ -82,7 +82,8 @@ impl World {
     }
 
     /// Whether the unit at `u` holds property `p`: from its template, its
-    /// side's technologies, its organization's level or what its
+    /// side's technologies, its organization's level, its own as a hero,
+    /// its stance, its organization's entrenchment or what it or its
     /// organization holds for a time.
     pub(crate) fn unit_holds(&self, u: usize, p: &Id) -> bool {
         let unit = &self.units[u];
@@ -94,6 +95,9 @@ impl World {
             || (self.holds(organization.owner, p)
                 && self.keeps_side_copy(organization.owner, &on, p))
             || self.level_property(r) == Some(p)
+            || self.hero_level_property(u) == Some(p)
+            || self.stance_property(u) == Some(p)
+            || self.entrenched_on(u).any(|e| e == p)
             || self.handed_down(r).any(|h| &h.property == p)
             || unit.properties.iter().any(|h| &h.property == p)
     }
@@ -183,9 +187,44 @@ impl World {
             return self.can_close(u).then_some(Rating::MoveIntoRange);
         }
         Some(match self.ready(u, w) {
+            true if self.nothing_to_give(weapon, t) || self.mate_enchanting(u, weapon, t) => {
+                Rating::Wait
+            }
             true => Rating::UseNow,
             false => Rating::Wait,
         })
+    }
+
+    /// Whether `t` would refuse `weapon` as an enchanting ability: it
+    /// already holds one of the properties it gives.
+    pub(crate) fn nothing_to_give(&self, weapon: &Weapon, t: Target) -> bool {
+        let holds = |p: &Id| match t {
+            Target::Unit(v) => self.unit_holds(v, p),
+            Target::Building(b) => self.building_holds(b, p),
+        };
+        weapon.enchanting
+            && (weapon.hits.iter())
+                .any(|h| matches!(&h.does, Does::Give { property, .. } if holds(property)))
+    }
+
+    /// Whether another unit of the unit at `u`'s regiment is in the middle
+    /// of using the enchanting ability `weapon` on `t`.
+    fn mate_enchanting(&self, u: usize, weapon: &Weapon, t: Target) -> bool {
+        let r = self.units[u].organization;
+        let same = |v: usize, w: usize| {
+            let theirs = self.units[v]
+                .fighter
+                .as_ref()
+                .and_then(|f| f.weapons.get(w));
+            theirs.is_some_and(|theirs| theirs.definition == weapon.definition)
+        };
+        weapon.enchanting
+            && (self.organizations[r].units.iter()).any(|&v| {
+                v != u
+                    && self.units[v].using.as_ref().is_some_and(|using| {
+                        using.target == UseOn::Thing(t) && same(v, using.weapon)
+                    })
+            })
     }
 
     /// What the unit at `u`'s weapon `w`, rating `rating` against `t`,
@@ -1145,6 +1184,46 @@ mod tests {
     /// Player 1's pair of riflemen reaching 30 at 9,10 and 11,10, and
     /// player 2's riflemen in regiments of their own, aggressive, at 10,20
     /// and 10,30.
+    #[test]
+    fn an_enchanting_ability_waits_while_it_has_nothing_to_give() {
+        let mut w = pair_against_two();
+        let stun = tgdata::Does::Give {
+            property: Id::from("stunned"),
+            seconds: 5.0,
+        };
+        for u in [0, 1] {
+            let gun = &mut w.units[u].fighter_mut().weapons[0];
+            gun.hits.push(tgdata::WeaponHit {
+                targets: Default::default(),
+                on_user: false,
+                does: stun.clone(),
+            });
+        }
+        let enemy = Target::Unit(2);
+        assert_eq!(w.rate(0, 0, 30.0, enemy), Some(Rating::UseNow));
+        w.units[2].properties.push(crate::Held {
+            property: Id::from("stunned"),
+            until: u64::MAX,
+            by: None,
+        });
+        // An ability that only gives it as an effect fires all the same.
+        assert_eq!(w.rate(0, 0, 30.0, enemy), Some(Rating::UseNow));
+        for u in [0, 1] {
+            w.units[u].fighter_mut().weapons[0].enchanting = true;
+        }
+        assert_eq!(w.rate(0, 0, 30.0, enemy), Some(Rating::Wait));
+        // Nor while a regiment-mate is in the middle of using it on it.
+        w.units[2].properties.clear();
+        assert_eq!(w.rate(0, 0, 30.0, enemy), Some(Rating::UseNow));
+        w.units[1].using = Some(crate::Use {
+            weapon: 0,
+            target: crate::UseOn::Thing(enemy),
+            at: w.units[2].position,
+        });
+        assert_eq!(w.rate(0, 0, 30.0, enemy), Some(Rating::Wait));
+        assert_eq!(w.rate(0, 0, 30.0, Target::Unit(3)), Some(Rating::UseNow));
+    }
+
     fn pair_against_two() -> crate::World {
         let man = |id, at| {
             let mut m = member(id, at, 2.0);

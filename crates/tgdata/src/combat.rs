@@ -185,6 +185,9 @@ pub struct Weapon {
     pub vorpal: bool,
     /// Its main damage ignores its user's attack efficiency.
     pub spell: bool,
+    /// It's an enchanting ability: one that waits while its target holds
+    /// any property it gives, and is refused on it.
+    pub enchanting: bool,
     pub choice: Choice,
     pub shown: WeaponShown,
 }
@@ -887,6 +890,7 @@ fn weapon(
         bombard: d.has(|f| f.bombard),
         vorpal: d.has(|f| f.vorpal),
         spell: d.has(|f| f.spell),
+        enchanting: d.has(|f| f.enchantment),
         choice,
         shown: WeaponShown {
             icon: d.icon.as_deref().and_then(crate::ui_path),

@@ -1080,11 +1080,15 @@ impl World {
                 player: p.by,
                 thing: Some(p.from),
             };
-            // What's still there but no longer fit to be fired on takes
-            // nothing, nor does anything round it.
+            // What's still there but no longer fit to be fired on, or that
+            // would refuse it now, takes nothing, nor does anything round
+            // it.
             let unfit = p.target.is_some_and(|t| {
-                self.fighter(t)
-                    .is_some_and(|f| !f.targetable || !self.reaches(user, &p.shot.targets, t))
+                self.fighter(t).is_some_and(|f| {
+                    !f.targetable
+                        || !self.reaches(user, &p.shot.targets, t)
+                        || self.nothing_to_give(&p.shot, t)
+                })
             });
             let applied = match unfit {
                 true => Vec::new(),
@@ -2277,6 +2281,40 @@ mod tests {
         // Neither it nor what's round it is hit.
         assert_eq!(landed(|f| f.targetable = false), (100.0, 100.0));
         assert_eq!(landed(|f| f.flags.push(Id::from("air"))), (100.0, 100.0));
+    }
+
+    #[test]
+    fn an_enchanting_projectile_does_nothing_to_what_already_holds_what_it_gives() {
+        let mut shell = rifle(12.0, 30.0);
+        shell.flight = Some(tgdata::Flight {
+            kind: tgdata::FlightKind::Straight,
+            speed: 25.0,
+            life: 0.0,
+        });
+        shell.enchanting = true;
+        let stun = Does::Give {
+            property: Id::from("stunned"),
+            seconds: 5.0,
+        };
+        shell.hits.push(hit("", false, stun));
+        let mut w = battle(
+            &[1, 2],
+            vec![soldier(vec![shell]), soldier(vec![])],
+            at_war(),
+        );
+        w.tick();
+        w.tick();
+        assert_eq!(w.flying.len(), 1);
+        // Stunned by another while it flies.
+        w.units[1].properties.push(crate::Held {
+            property: Id::from("stunned"),
+            until: u64::MAX,
+            by: None,
+        });
+        run(&mut w, 0.5);
+        assert!(w.flying.is_empty());
+        assert_eq!(w.units[1].health, 100.0);
+        assert!(w.landings[0].applied.is_empty());
     }
 
     #[test]
