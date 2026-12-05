@@ -218,7 +218,7 @@ text = '''
 id = "actor-destroys-actor"
 tags = ["code"]
 text = '''
-`actor_destroys_actor` (`ma_actor` the killer, `ma_actor` the destroyed): a thing died since the last pass. Every death counts, regiments' included (a regiment dies with its last unit). The killer is whatever last damaged the dying thing; a death with no damager (no one ever hit it) has no killer.
+`actor_destroys_actor` (`ma_actor` the killer, `ma_actor` the destroyed): a thing died since the last pass. Every death counts, regiments' included (a regiment dies with its last unit). The killer is the enemy that last hit the dying thing, however long ago, even if that killer is gone by then; a regiment's is the enemy that last hit any of its units. Hits from its own side or allies don't count, and a thing no enemy ever hit has no killer. That holds for an `object_destroyed` death too, and unlike the kill credit ([special operations](special-ops.toml#kill-gains)) there's no 2-second limit.
 - Destroyed named, killer any (the form the campaigns use): fires if the named thing is now dying or gone and it was killed by something; the event thing is the killer.
 - Both named: fires if the destroyed thing is dying or gone, the named killer still exists, and the killer was that thing or, when it's a regiment, one of its units. The event thing is the thing credited with the kill (the unit, when it was one of the named regiment's).
 - Killer named, destroyed any: fires if the named thing killed anything; the event thing is the killer itself (not what it killed). Here a regiment doesn't stand for its units: the kill must be credited to exactly that thing.
@@ -843,7 +843,7 @@ id = "subtitle-outside-letterbox"
 tags = ["code", "data"]
 text = '''
 A line that starts while the letterbox is off is subtitled in the same panel and, at the same time, in both of these, so the same text is in the banner and the message log at once:
-- by one line in the message log with the whole text, posted once as the line starts: kind `TUTORIAL` (white, `IconGenericEvent.png`), with no speaker or other prefix and no location. It's posted like any other line, so it stays in the message log's history and fades from the screen as other lines do ([messages](messages.toml)); with the Tutorial message filter (`UIMessageFilterTutorial`, `UVars.tgi`, on by default) off it isn't posted at all.
+- by one line in the message log with the whole text, posted once as the line starts: kind `TUTORIAL` (white, `IconGenericEvent.png`), with no speaker or other prefix and no location. It goes into the message log's history like any other line, but never shows in the log on screen ([messages](messages.toml#tutorial-lines-off-screen)), so on screen the text is only in the panel and the banner; with the Tutorial message filter (`UIMessageFilterTutorial`, `UVars.tgi`, on by default) off it isn't posted at all.
 - by the banner panel (where `display_banner_text_fade` shows), which shows the same text, opaque, a part at a time in step with the panel, for as long as the letterbox stays off. Its parts are cut to fit the banner's label (535 by 50), so they can be shorter and more than the panel's, each still shown for its share by characters, and the banner fits its height to each part as it does any text.
 '''
 
@@ -1001,7 +1001,7 @@ text = '''`actor_create_transported_named` (`ma_actor_data`, `ma_kingdom`, `ma_l
 [[topic.rule]]
 id = "object-destroyed"
 tags = ["code", "data"]
-text = '''`object_destroyed` (`ma_actor`): the thing dies as if killed (its death, remains and "lost" line; no one is credited). `invulnerable` doesn't stop it. A thing with no health of its own (an objective marker, a sight-giver) is taken off the map straight away, leaving no remains. One with health lies dead for its `rot_time` and `sink_time` as [combat](combat.toml) describes: `objective_compass`'s are 9999 and 5 seconds, so its remains stay for the rest of any mission. The "lost" line goes only to the thing's owner, so a thing with no owner posts none. Destroying a thing that's already dead does nothing more.'''
+text = '''`object_destroyed` (`ma_actor`): the thing dies as if killed: its death, remains and "lost" line, and the kill is credited as for any death ([special operations](special-ops.toml#kill-gains)). Whatever last hit it also stays its killer for [`actor_destroys_actor`](#actor-destroys-actor). `invulnerable` doesn't stop it. A thing with no health of its own (an objective marker, a sight-giver) is taken off the map straight away, leaving no remains. One with health lies dead for its `rot_time` and `sink_time` as [combat](combat.toml) describes: `objective_compass`'s are 9999 and 5 seconds, so its remains stay for the rest of any mission. The "lost" line goes only to the thing's owner, so a thing with no owner posts none. Destroying a thing that's already dead does nothing more.'''
 
 [[topic.rule]]
 id = "object-removed"
