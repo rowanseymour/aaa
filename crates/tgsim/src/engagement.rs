@@ -11,6 +11,10 @@ use crate::{
     drifted, heading, within, within_strictly,
 };
 
+/// How far inside its reach a man closing in on a thing has to come
+/// before he stops, so that he's within it despite rounding.
+const STOP_SHORT: f32 = 0.0001;
+
 /// How far a unit that found no way to its target has to move for it to
 /// look again.
 const UNMOVED: f32 = 0.5;
@@ -386,8 +390,12 @@ impl World {
                 continue;
             };
             let s = Target::Unit(u);
-            let gap = match self.gap(s, t) {
-                Some(gap) if gap > range => gap,
+            // Within reach by its soft shape, less a hair, or by as far as
+            // it came this step if that's more.
+            let step = distance(unit.previous, unit.position);
+            let reach = (range - STOP_SHORT).max(step);
+            let gap = match self.soft_gap(s, t) {
+                Some(gap) if gap > reach => gap,
                 _ => {
                     self.units[u].halt();
                     continue;
@@ -1573,6 +1581,31 @@ mod tests {
         w.units[0].position[0] += 1.0;
         w.close_in();
         assert!(!w.units[0].course.path.is_empty() && w.units[0].unreached.is_none());
+    }
+
+    #[test]
+    fn a_unit_closing_in_stops_once_its_soft_shape_is_within_reach() {
+        let mut w = skirmish();
+        let at = w.units[1].position;
+        // Its soft shape bigger than the outline ranges run to.
+        w.units[1].fighter_mut().soft = tgdata::Shape::Circle { radius: 3.0 };
+        w.units[0].target = Some(Target::Unit(1));
+        let close = |w: &mut crate::World, apart: f32, range: f32, step: f32| {
+            let from = [at[0], at[1] - apart];
+            w.units[0].position = from;
+            w.units[0].previous = [from[0], from[1] - step];
+            w.units[0].closing = Some(range);
+            w.units[0].halt();
+            w.close_in();
+            w.units[0].course.goal.is_none()
+        };
+        assert!(close(&mut w, 6.9, 4.0, 0.0));
+        assert!(!close(&mut w, 7.1, 4.0, 0.0));
+        // Not stopped short by a hair of its reach.
+        assert!(!close(&mut w, 7.0, 4.0, 0.0));
+        // With a reach under the step it's just taken, that step.
+        assert!(close(&mut w, 3.4, 0.1, 0.5));
+        assert!(!close(&mut w, 3.6, 0.1, 0.5));
     }
 
     #[test]

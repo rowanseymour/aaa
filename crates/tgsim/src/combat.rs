@@ -1836,6 +1836,19 @@ impl World {
         gap_between(self.ranged_outline(s), self.ranged_outline(t))
     }
 
+    /// How far apart `s` and `t`'s soft shapes are, edge to edge, as
+    /// [`gap`](Self::gap) measures target shapes: what a man closing in
+    /// on `t` stops by.
+    pub(crate) fn soft_gap(&self, s: Target, t: Target) -> Option<f32> {
+        let soft = |t: Target| {
+            let mut outline = self.outline(t);
+            outline.shape = self.any_fighter(t).map_or(Shape::Point, |f| f.soft);
+            outline.soft = outline.shape;
+            (outline, false)
+        };
+        gap_between(soft(s), soft(t))
+    }
+
     /// As [`gap`](Self::gap), from `s` to the spot `at` on the ground.
     pub(crate) fn gap_to_spot(&self, s: Target, at: [f32; 2]) -> Option<f32> {
         let spot = Obstacle::new(at, [0.0, -1.0], Shape::Point);
@@ -2297,7 +2310,12 @@ mod tests {
     #[test]
     fn a_projectile_aims_at_a_rectangle_out_by_its_soft_radius_pulled_onto_it() {
         // A house 6 square, its soft square 7, so its soft radius 7/√2.
-        let mut w = siege(&[building(20, 2, [10.0, 25.0])]);
+        let mut house = building(20, 2, [10.0, 25.0]);
+        house.fighter.soft = Shape::Rect {
+            width: 7.0,
+            height: 7.0,
+        };
+        let mut w = siege(&[house]);
         let t = Target::Building(0);
         let out = 3.5 * std::f32::consts::SQRT_2;
         let near = |a: [f32; 2], b: [f32; 2]| distance(a, b) < 1e-4;
