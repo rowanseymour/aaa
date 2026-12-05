@@ -200,7 +200,7 @@ text = '''The pictures are relative to `Campaign/`. A `%s` in the path stands fo
 [[topic.rule]]
 id = "loading-picture-fallback"
 tags = ["code"]
-text = '''A mission without both pictures shows the map's own loading pictures, or failing that the default ones.'''
+text = '''A mission without both pictures shows the ones any other match would: the player's nation's, or failing that the loading screen's own ([match start](match-start.toml#loading-pictures)).'''
 
 [[topic]]
 title = "Debriefing"
