@@ -786,7 +786,7 @@ impl World {
             }
             match (lead, route.points.is_empty()) {
                 (Some((l, _)), false) => {
-                    self.take_copy(organization, l, u, &route.points, (place, exact));
+                    self.take_copy(organization, l, u, &route.points, (place, exact), false);
                 }
                 _ => self.take_place(u, place, facing, exact),
             }
@@ -946,7 +946,7 @@ impl World {
                         let unit = &mut self.units[u];
                         (unit.errand, unit.closing, unit.shelling) = (None, None, None);
                         unit.target = None;
-                        self.take_copy(r, l, u, &route, (place, exact));
+                        self.take_copy(r, l, u, &route, (place, exact), true);
                     }
                     continue;
                 }
@@ -958,7 +958,7 @@ impl World {
                     Some(was) => inside && !was,
                 };
                 if due && !route.is_empty() {
-                    self.take_copy(r, l, u, &route, (place, exact));
+                    self.take_copy(r, l, u, &route, (place, exact), true);
                 }
                 let unit = &mut self.units[u];
                 unit.with = Some(inside);
@@ -1067,10 +1067,12 @@ impl World {
     /// member's place is from the leader's, laid along the point's own
     /// heading, and all but the last slid to meet the next leg's line, so
     /// its legs run alongside the leader's; without one, the route is
-    /// moved bodily by where the member stands from the leader, and one
-    /// away from the regiment is sent on its own to the route's first
-    /// point, moved by where it last stood from the leader. A point it
-    /// can't drive to straight is pulled back towards the leader's.
+    /// moved bodily by where the member stands from the leader, or, for
+    /// one `joining` on the way, by where it last stood from the leader,
+    /// and one away from the regiment is sent on its own to the route's
+    /// first point, moved by where it last stood from the leader. A point
+    /// it can't drive to straight it pulls back towards the leader's at
+    /// its looks.
     fn take_copy(
         &mut self,
         r: usize,
@@ -1078,6 +1080,7 @@ impl World {
         u: usize,
         route: &[[f32; 2]],
         (place, exact): ([f32; 2], bool),
+        joining: bool,
     ) {
         let organization = &self.organizations[r];
         let leader = &self.units[l];
@@ -1090,7 +1093,8 @@ impl World {
             from = p;
         }
         let unit = &self.units[u];
-        let mut moved: Vec<[f32; 2]> = match self.unorganized(r) {
+        let unorganized = self.unorganized(r);
+        let mut moved: Vec<[f32; 2]> = match unorganized {
             true => {
                 let stood = |m: usize| {
                     let p = organization.units.iter().position(|&x| x == m);
@@ -1110,7 +1114,10 @@ impl World {
                     self.units[u].with = Some(false);
                     return;
                 }
-                let [dx, dy] = displacement(leader.position, unit.position);
+                let [dx, dy] = match (joining, stood(u), stood(l)) {
+                    (true, Some(a), Some(b)) => [a[0] - b[0], a[1] - b[1]],
+                    _ => displacement(leader.position, unit.position),
+                };
                 points.iter().map(|p| [p[0] + dx, p[1] + dy]).collect()
             }
             false => {
@@ -1135,7 +1142,9 @@ impl World {
                 moved
             }
         };
-        if let Some(end) = moved.last_mut() {
+        // Without a formation, a member ends where the route moved bodily
+        // ends.
+        if let Some(end) = moved.last_mut().filter(|_| !unorganized) {
             *end = place;
         }
         let first = (moved.first().copied()).zip(headings.first().copied());
@@ -1152,9 +1161,6 @@ impl World {
         }
         unit.closing = None;
         unit.end_facing = facing;
-        // Nothing stops it driving into what it can't pass, so it looks
-        // the moment it sets off rather than a second on.
-        self.check_point(u);
     }
 
     /// Has the member at `u`, on a copy of its leader's route, look at the
@@ -1231,7 +1237,7 @@ impl World {
     /// its members keeping where they stood from the leader as it broke.
     pub(crate) fn unorganized(&self, r: usize) -> bool {
         let r = &self.organizations[r];
-        (r.routing() || r.chasing()) && r.broken_places.len() == r.units.len()
+        r.broken() && r.broken_places.len() == r.units.len()
     }
 
     /// Where each of an organization's members has its place, by unit: set
@@ -2448,7 +2454,7 @@ mod tests {
         w.organizations[0].travelling = true;
         // North to 9,30, then east to 29,30: a right turn.
         let route = vec![[29.0, 30.0], [9.0, 30.0]];
-        w.take_copy(0, 0, 1, &route, ([29.0, 28.0], false));
+        w.take_copy(0, 0, 1, &route, ([29.0, 28.0], false), false);
         // 2 to the leader's right, it turns inside the corner, before it.
         let unit = &w.units[1];
         assert_eq!(unit.course.path.len(), 2);
@@ -2476,13 +2482,17 @@ mod tests {
         let mut w = world(pathing);
         w.organizations[0].travelling = true;
         let route = vec![[9.0, 50.0], [9.0, 30.0]];
-        w.take_copy(0, 0, 1, &route, ([11.0, 50.0], false));
-        // Its first point, 2 right of the leader's at 9,30, is behind the
-        // wall: it goes for the first spot back that it can reach.
+        w.take_copy(0, 0, 1, &route, ([11.0, 50.0], false), false);
+        // Nothing tests its points as the copy is made.
+        assert_eq!(w.units[1].course.path[1], [10.0, 30.0]);
+        // Its first point, 1 right of the leader's at 9,30, is behind the
+        // wall: at its look it goes for the first spot back that it can
+        // reach.
+        w.check_point(1);
         let unit = &w.units[1];
         let next = unit.course.path[1];
         assert!(
-            next[0] < 11.0 && next[0] >= 9.0 && next[1] == 30.0,
+            next[0] < 10.0 && next[0] >= 9.0 && next[1] == 30.0,
             "{next:?}"
         );
         assert!(path::clear(&w.pathing, Domain::Land, unit.position, next));
@@ -3085,7 +3095,35 @@ mod tests {
         w.units[1].halt();
         w.units[1].with = None;
         run(&mut w, crate::LOOK as f32 * crate::TICK);
-        assert!(!w.units[1].course.sources.is_empty());
+        let unit = &w.units[1];
+        assert!(!unit.course.sources.is_empty());
+        // Moved by where it last stood from the leader, 2 to its right,
+        // not where it stands now.
+        let (end, from) = (unit.course.goal.unwrap(), unit.course.sources[0]);
+        assert!(near([end[0] - from[0], end[1] - from[1]], [2.0, 0.0]));
+    }
+
+    #[test]
+    fn a_member_of_a_regiment_with_no_formation_ends_where_its_route_moved_bodily_does() {
+        let mut w = world(Pathing::uniform(40, Domain::Land));
+        routing(&mut w);
+        // 3 right of the leader, not where it stood as the rout began.
+        w.organizations[0].control_range = 10.0;
+        w.units[1].position = [12.0, 10.0];
+        w.take_places(0);
+        assert_eq!(w.units[1].course.goal, Some([13.0, 30.0]));
+    }
+
+    #[test]
+    fn an_exhausted_regiment_has_no_formation() {
+        let mut w = world(Pathing::uniform(40, Domain::Land));
+        w.organizations[0].broken_places = vec![[0.0, 0.0], [2.0, 0.0]];
+        assert!(!w.unorganized(0));
+        w.organizations[0].mind = crate::Mind::Exhausted;
+        assert!(w.unorganized(0));
+        // Fighting, it's in its combat formation.
+        w.organizations[0].engaged.push(crate::Piece::Organization(0));
+        assert!(!w.unorganized(0));
     }
 
     #[test]
@@ -3100,10 +3138,12 @@ mod tests {
         w.units[0].position = [9.0, 25.0];
         let route = vec![[9.0, 30.0], [9.0, 24.0]];
         w.units[1].position = [11.0, 16.0];
-        w.take_copy(0, 0, 1, &route, ([11.0, 30.0], false));
-        // Nothing back towards the leader's point is clear, so it's
-        // passed at once, and its last, out of reach too, ends its move
-        // where it stands, as it faces.
+        w.take_copy(0, 0, 1, &route, ([11.0, 30.0], false), false);
+        assert!(w.units[1].course.goal.is_some());
+        // At its look, nothing back towards the leader's point is clear,
+        // so it's passed at once, and its last, out of reach too, ends its
+        // move where it stands, as it faces.
+        w.check_point(1);
         let unit = &w.units[1];
         assert!(unit.course.goal.is_none() && !unit.moving());
         assert_eq!(unit.facing, [0.0, 1.0]);
