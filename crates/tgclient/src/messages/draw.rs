@@ -399,7 +399,7 @@ impl Viewer<'_, '_> {
         let [x, y] = place.now(&self.sim.0, self.local.0);
         let height = self.loaded.map.ground.height_at([x, y]);
         for mut camera in &mut self.cameras {
-            camera.focus = world(x, y, height);
+            camera.send_to(world(x, y, height));
         }
     }
 }

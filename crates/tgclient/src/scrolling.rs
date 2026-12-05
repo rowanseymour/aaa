@@ -1,7 +1,9 @@
-//! Scrolling the match's view with the pointer at the window's edges, and
-//! when scrolling, by edge or key, is held off.
+//! Scrolling the match's view with the pointer at the window's edges,
+//! when scrolling, by edge or key, is held off, and whether the view may
+//! be turned.
 
 use bevy::prelude::*;
+use bevy::ui::RelativeCursorPosition;
 use bevy::window::{PrimaryWindow, WindowMode};
 use tgrender::camera::RtsCamera;
 
@@ -12,7 +14,8 @@ use crate::scripted_camera::Scripted;
 /// Tells the match's camera which edges the pointer is at, none while a
 /// video plays over the match, and holds its scrolling off while the
 /// window isn't the active one, the pointer is off it, or a box or an
-/// order's facing is being dragged.
+/// order's facing is being dragged, and turning by key off while a drag
+/// is.
 pub(crate) fn edges(
     windows: Query<&Window, With<PrimaryWindow>>,
     videos: Query<(), With<crate::video::Playing>>,
@@ -23,7 +26,8 @@ pub(crate) fn edges(
     let window = windows.single().ok();
     let at = window.and_then(|w| w.physical_cursor_position().map(|at| (w, at)));
     let boxing = boxes.iter().any(|v| *v != Visibility::Hidden);
-    let held = window.is_none_or(|w| !w.focused) || at.is_none() || boxing || dragging.0.is_some();
+    let dragging = boxing || dragging.0.is_some();
+    let held = window.is_none_or(|w| !w.focused) || at.is_none() || dragging;
     let edges = match at {
         Some((w, at)) if fills_screen(w.mode) && videos.is_empty() => {
             at_edges(at, w.physical_size().as_vec2())
@@ -32,7 +36,45 @@ pub(crate) fn edges(
     };
     for mut cam in &mut cameras {
         cam.held = held;
+        cam.dragging = dragging;
         cam.edges = edges;
+    }
+}
+
+/// Whether the match's view may be turned, as the options have it.
+#[derive(Resource, Clone, Copy, PartialEq, Debug, Default)]
+pub struct CameraRotation(pub bool);
+
+/// Lets the match's camera turn, as fast as the data has it, while the
+/// options allow it.
+pub(crate) fn turning(
+    rotation: Res<CameraRotation>,
+    loaded: Res<crate::Loaded>,
+    mut cameras: Query<&mut RtsCamera, With<Scripted>>,
+) {
+    let turn = rotation.0.then(|| loaded.game.camera_turn());
+    for mut cam in &mut cameras {
+        if cam.turn != turn {
+            cam.turn = turn;
+        }
+    }
+}
+
+/// Marks a middle-button press as the match's camera's to turn by, while
+/// it's held, when it began on the map rather than the interface.
+pub(crate) fn grab(
+    buttons: Res<ButtonInput<MouseButton>>,
+    minimap: Query<&RelativeCursorPosition, With<crate::minimap::MinimapView>>,
+    panels: crate::ui::Panels,
+    mut cameras: Query<&mut RtsCamera, With<Scripted>>,
+) {
+    let grabbed = match buttons.just_pressed(MouseButton::Middle) {
+        true => Some(crate::minimap::pointer_away(minimap) && crate::ui::pointer_away(panels)),
+        false => None,
+    };
+    let held = buttons.pressed(MouseButton::Middle);
+    for mut cam in &mut cameras {
+        cam.grabbed = grabbed.unwrap_or(cam.grabbed) && held;
     }
 }
 

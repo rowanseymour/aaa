@@ -370,6 +370,19 @@ impl GameData {
         }
     }
 
+    /// How fast the view turns, by `UVars.tgi`.
+    pub fn camera_turn(&self) -> CameraTurn {
+        CameraTurn {
+            per_pixel: self.uvar(|v| v.camera_rotate_speed).unwrap_or(0.5),
+            scale: self.uvar(|v| v.camera_scale_yaw).unwrap_or(10.0),
+        }
+    }
+
+    /// Whether the view may be turned as the options start.
+    pub fn turns_camera(&self) -> bool {
+        self.uvar(|v| v.camera_rotate).unwrap_or(false)
+    }
+
     /// How far in from the map's edges, all told, the point the view
     /// looks at is kept: half of it from each edge.
     pub fn camera_edge_padding(&self) -> f32 {
@@ -1016,6 +1029,15 @@ pub struct CameraScroll {
     pub speed: f32,
     pub acceleration: f32,
     pub top: f32,
+    pub scale: f32,
+}
+
+/// How fast the view turns: `per_pixel` degrees clockwise for each pixel
+/// the pointer moves right while dragging, and by key `scale` × the
+/// scroll's starting speed in degrees a second.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CameraTurn {
+    pub per_pixel: f32,
     pub scale: f32,
 }
 

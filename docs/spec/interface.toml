@@ -260,6 +260,60 @@ tags = ["game"]
 text = '''The slider's setting lasts until the game is quit: the next time the game starts, scrolling is back to `UVars.tgi`'s speeds.'''
 
 [[topic]]
+title = "Turning the view"
+under = "The map view"
+intro = '''Traced in AA; Kohan II runs the same rules with the same data (`UVars.tgi`, `hotkeys_core.txt`).'''
+
+[[topic.rule]]
+id = "usual-heading"
+tags = ["code", "data"]
+text = '''In a match the camera faces `CameraYaw` (−45 degrees; `AVars.tgi` leaves it commented out, so it's the built-in value) and looks down at `CameraPitch` (40 degrees). The tilt is always that: the tilt keys (numpad up and down, `+pitchup` and `+pitchdown`) do nothing in a match. Zoom is held to `CameraZoomGameplayMin` and `CameraZoomGameplayMax` (built-in 0.7 and 1.4). These hold whatever the Camera Rotation switch says.'''
+
+[[topic.rule]]
+id = "camera-rotation-switch"
+tags = ["code", "data"]
+text = '''The heading can change only while `CameraRotate` (the options' Camera Rotation switch, off in `UVars.tgi`) is on. Off, the camera keeps to `CameraYaw` and neither way of turning below does anything. It changes the heading only, not the tilt or zoom.'''
+
+[[topic.rule]]
+id = "turn-by-mouse"
+tags = ["code", "data"]
+text = '''Holding the middle mouse button (`begincamerarotate` on `button3`) and moving the pointer sideways turns the view `CameraRotateSpeed` (0.5) degrees per pixel moved; up and down movement does nothing. The angle is free, with no steps, and it stays where it's left when the button comes up. It turns about the point the camera looks at, the screen's middle ([camera centre](#camera-centre)), so that point stays put.'''
+
+[[topic.rule]]
+id = "turn-by-keys"
+tags = ["code", "guess"]
+text = '''Numpad left and right (`+yawleft`, `+yawright`) turn it while held, at `CameraScaleYaw` (10) times `CameraScrollSpeed` degrees a second: 20 degrees a second at the stock scroll speed, faster or slower with the scroll speed setting. They don't turn it while a box drag or a facing drag is under way.'''
+
+[[topic.rule]]
+id = "default-angles"
+tags = ["code", "data"]
+text = '''Numpad 5 (`DefaultAngles`) puts the heading back to `CameraYaw`, the tilt to `CameraPitch` and the zoom to `CameraZoomGameplayDefault` (built-in 1.0), switch on or off.'''
+
+[[topic.rule]]
+id = "switch-off-while-turned"
+tags = ["code"]
+text = '''Turning the switch off with the view turned doesn't swing it back at once: it goes back to `CameraYaw` the next time the camera's heading, tilt or zoom is set or the camera is sent to a place (centring on a unit, numpad 5).'''
+
+[[topic.rule]]
+id = "turned-view-follows"
+tags = ["code"]
+text = '''With the view turned, scrolling by keys or the screen edges goes by the view, not the map ([scroll directions](#scroll-directions)). The minimap doesn't turn: its picture is laid out the same way whatever the heading ([minimap](minimap.toml#picture-size)). Nothing else, the panel and the other keys included, works differently.'''
+
+[[topic.rule]]
+id = "heading-elsewhere"
+tags = ["code"]
+text = '''The switch only matters in a match. The World War campaign map always faces `CameraMetaGameYaw`, and during a cutscene the camera is the script's.'''
+
+[[topic]]
+title = "Camera Rotation option"
+under = "Turning the view"
+
+[[topic.rule]]
+id = "camera-rotation-switch-option"
+tags = ["code", "data", "guess"]
+text = '''The options screen's game play page has the Camera Rotation switch (`ToggleCameraRotate`), setting `CameraRotate`. Like the rest of the page it shows the setting when the window opens and changes it when Ok is pressed. It's a user setting, written to `User/UVars.tgi` when it differs from `UVars.tgi`'s, so it should last between runs. Its tooltip is the data's own placeholder, "Set by code": nothing replaces it.'''
+
+[[topic]]
 title = "What the screen is made of"
 
 [[topic.rule]]
@@ -812,3 +866,8 @@ asked = 2026-11-27
 q = '''Does the tooltip label's `T = 1` move the text down by a layout unit inside the padding? A close look at where the first line's glyphs sit in a capture would settle it.'''
 by = "analysis"
 asked = 2026-11-27
+
+[[open]]
+q = '''Does Camera Rotation stay on after quitting and restarting? The scroll speed setting is lost on restart though it's saved the same way; turning the switch on, Ok, quitting and looking in `User/UVars.tgi` would settle it.'''
+by = "analysis"
+asked = 2026-12-05

@@ -144,7 +144,7 @@ impl CycleParts<'_, '_> {
         self.chosen.0 = None;
         let [x, y] = self.sim.0.leader_position(r);
         for mut camera in &mut self.cameras {
-            camera.focus = world(x, y, self.loaded.map.ground.height_at([x, y]));
+            camera.send_to(world(x, y, self.loaded.map.ground.height_at([x, y])));
         }
     }
 }

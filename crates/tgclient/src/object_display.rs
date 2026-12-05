@@ -370,7 +370,7 @@ fn centre(
     };
     let height = loaded.map.ground.height_at([x, y]);
     for mut camera in &mut cameras {
-        camera.focus = tgrender::space::world(x, y, height);
+        camera.send_to(tgrender::space::world(x, y, height));
     }
 }
 

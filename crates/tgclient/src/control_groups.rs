@@ -258,7 +258,7 @@ impl Recall<'_, '_> {
                 });
             let [x, y] = at;
             for mut camera in &mut self.cameras {
-                camera.focus = world(x, y, self.loaded.map.ground.height_at([x, y]));
+                camera.send_to(world(x, y, self.loaded.map.ground.height_at([x, y])));
             }
         } else {
             self.selected.0 = group.organizations.clone();

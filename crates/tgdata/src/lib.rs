@@ -86,8 +86,8 @@ pub use hotkeys::{Hotkey, HotkeyConfiguration};
 pub use id::Id;
 pub use install::Install;
 pub use interface::{
-    ActionButton, Backup, Blip, CameraScroll, Command, CommandId, ConnectionLook, CursorLook,
-    FontLook, FormationLook, MinimapPeriods, SupplyBorder, TargetFlash, Typeface,
+    ActionButton, Backup, Blip, CameraScroll, CameraTurn, Command, CommandId, ConnectionLook,
+    CursorLook, FontLook, FormationLook, MinimapPeriods, SupplyBorder, TargetFlash, Typeface,
 };
 pub use messages::{GameEvent, InterfaceVars, MessageKind};
 pub use metagame::{
@@ -3097,6 +3097,18 @@ mod tests {
         assert_eq!((scroll.speed, scroll.acceleration), (1.0, 4.0));
         assert_eq!((scroll.top, scroll.scale), (30.0, 10.0));
         assert_eq!(game.camera_edge_padding(), 10.0);
+    }
+
+    #[test]
+    fn turning_the_view_comes_from_the_vars() {
+        let vars = "[Vars]\n{\n\tfloat CameraScaleYaw = 5\n\tfloat CameraRotateSpeed = 0.25\n\tflag CameraRotate = true\n}\n";
+        let mut game = empty();
+        assert!(!game.turns_camera());
+        game.add_depot(&folder("turning", &[("UVars.tgi", vars)]))
+            .unwrap();
+        let turn = game.camera_turn();
+        assert_eq!((turn.per_pixel, turn.scale), (0.25, 5.0));
+        assert!(game.turns_camera());
     }
 
     #[test]

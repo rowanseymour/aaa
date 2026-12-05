@@ -1000,7 +1000,7 @@ pub fn steer(
         return;
     };
     for mut cam in &mut cameras {
-        cam.focus = world(x, y, loaded.map.ground.height_at([x, y]));
+        cam.send_to(world(x, y, loaded.map.ground.height_at([x, y])));
     }
 }
 
