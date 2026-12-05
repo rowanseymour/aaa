@@ -114,6 +114,11 @@ leaves to a data file's variable. See [saved.rs](../crates/tgclient/src/saved.rs
   only once at a time, such as Reorganization, does nothing, where the original
   crashes. See `operate_by_trigger` in
   [experience.rs](../crates/tgsim/src/experience.rs).
+- **Subtitles without sound.** A spoken line's subtitle lasts as long as its sound
+  file, measured from the file itself, so subtitles show with no sound device too,
+  `--headless` included. The original measures through its sound output, so with no
+  device every such line measures nothing and shows no subtitle. See
+  [subtitles.rs](../crates/tgclient/src/subtitles.rs).
 - **The last mission.** Winning a campaign's last mission goes to its debriefing,
   where the original cuts to the credits.
 - **Progress.** Kept beside the options file in a file of this project's own, rather
