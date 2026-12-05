@@ -21,6 +21,7 @@ pub(super) fn with_camera(
         let (mut cam, mut transform, mut projection) =
             cameras.single_mut(world).map_err(|_| "no camera")?;
         let reply = f(&mut cam, &loaded.map.ground)?;
+        cam.keep_in_bounds();
         *transform = cam.transform();
         *projection = cam.projection();
         Ok(reply)

@@ -105,7 +105,7 @@ impl RtsCamera {
     }
 
     /// Brings the point it looks at back inside its bounds.
-    fn keep_in_bounds(&mut self) {
+    pub fn keep_in_bounds(&mut self) {
         let Some(bounds) = self.bounds else {
             return;
         };
