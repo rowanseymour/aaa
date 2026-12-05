@@ -595,8 +595,8 @@ So an engineer (soft circle 0.5) walking to a bunker site (soft circle 2.1) with
 
 [[topic.rule]]
 id = "out-of-range-after-move"
-tags = ["code", "guess"]
-text = '''If his move ends without bringing him within reach (it arrived, failed, or ran out of plans), he doesn't walk straight at the thing. Since the thing itself never stands in his way, that happens only when something else keeps him off: other buildings or units round it, or ground he can't cross. He sets off again from where he stands when he's next given the work: for builders and repairers, the regiment hands it out again each time it looks at the building ([construction](construction.toml#closing-in)). That each such hand-out restarts his walk afresh, with its plan count reset, is a guess.'''
+tags = ["code"]
+text = '''If his move ends without bringing him within reach (it arrived, failed, or ran out of plans), he doesn't walk straight at the thing. Since the thing itself never stands in his way, that happens only when something else keeps him off: other buildings or units round it, or ground he can't cross. When his move fails, his work on the thing ends with it and he stands where he stopped. He sets off again only when he's next given the work: for builders and repairers, the regiment hands it out again each time it looks at the building ([construction](construction.toml#closing-in)). That hand-out starts his walk afresh from where he stands, with a new route and his count of plans back to none, so he tries again at every look for as long as the regiment works on the building. Handed the same work while he's still at it on that building (walking or working), he carries on and nothing restarts.'''
 
 [[topic.rule]]
 id = "replan-if-not-arrived"
@@ -1036,10 +1036,5 @@ asked = 2026-11-22
 
 [[open]]
 q = '''Which formation does a retreating regiment take, when its layout names no retreat formation? The data's own description says the last organized one, which is Column in every stock layout.'''
-by = "analysis"
-asked = 2026-11-27
-
-[[open]]
-q = '''Does a man whose walk to a building he builds or repairs ended out of reach set off again when his regiment next hands out the work, or stand where he is (out-of-range-after-move)?'''
 by = "analysis"
 asked = 2026-11-27
