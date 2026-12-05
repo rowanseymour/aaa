@@ -139,19 +139,106 @@ tags = ["code"]
 text = '''A box-drag selection runs from where the button went down to where the pointer is, in screen terms; its corners are carried onto the map through the whole-window projection, and it's neither clipped to nor stopped by the control panel.'''
 
 [[topic.rule]]
+id = "minimap-view-outline"
+tags = ["game", "guess"]
+text = '''The minimap's outline of the camera's view is a trapezoid. With the match's start position in the middle of the screen, it sits about in the middle of the outline, which fits the outline being the whole window's view.'''
+
+[[topic]]
+title = "Scrolling the view"
+under = "The map view"
+intro = '''AA traced. Edge scrolling and the scroll keys (`BeginScrollLeft` and the like) move the view the same way, with one shared speed.'''
+
+[[topic.rule]]
 id = "edge-scrolling"
 tags = ["code"]
-text = '''Edge scrolling starts only with the pointer on the window's outermost row or column of pixels (it can't go further), at any edge, the bottom one under the control panel included.'''
+text = '''Edge scrolling starts only with the pointer on the window's outermost row or column of pixels (it can't go further), at any edge, the bottom one under the control panel included. It doesn't matter what the pointer is over there: a panel at the edge doesn't stop it.'''
+
+[[topic.rule]]
+id = "scroll-directions"
+tags = ["code"]
+text = '''Left, right, top and bottom each give a direction, and a corner pixel gives two. Directions are relative to the screen: top moves the view the way the camera faces, left moves it to the camera's left, whatever way the camera has been turned.'''
+
+[[topic.rule]]
+id = "scroll-diagonal-unnormalised"
+tags = ["code"]
+text = '''Two directions at once are added without normalising: in a corner the view moves one full step along each axis, so it goes about 1.41 times as fast as along one edge.'''
+
+[[topic.rule]]
+id = "scroll-keys-combine"
+tags = ["code"]
+text = '''The scroll keys and the edges feed the same directions: a direction is on while its key is held or the pointer is at its edge. A key and the edge on the same side scroll no faster than either alone, and opposite directions (left key held, pointer at the right edge) cancel on that axis. The keys go at exactly the edge's speed, with the same speed-up.'''
+
+[[topic.rule]]
+id = "scroll-speed"
+tags = ["code", "data"]
+text = '''While scrolling, the view moves at `CameraScalePan` × s map units per real second, where s = min(`CameraScrollSpeed` + `CameraScrollAcceleration` × t, `CameraScrollSpeedMax`) and t is how long it has been scrolling, in seconds. All four are in `UVars.tgi`; with its values (10, 2, 4 and 10) the view starts at 20 map units a second, gains 40 a second each second, and reaches its top speed of 100 after 2 seconds.'''
+
+[[topic.rule.example]]
+given = { seconds_scrolling = 0.0 }
+then = { map_units_per_second = 20.0 }
+
+[[topic.rule.example]]
+given = { seconds_scrolling = 1.0 }
+then = { map_units_per_second = 60.0 }
+
+[[topic.rule.example]]
+given = { seconds_scrolling = 3.0 }
+then = { map_units_per_second = 100.0 }
+
+[[topic.rule]]
+id = "scroll-no-delay"
+tags = ["code"]
+text = '''There's no delay: the view moves from the first frame the pointer reaches the edge or the key goes down. t starts from 0 only when scrolling starts from none; turning a corner or adding a key while scrolling keeps the speed built up so far.'''
+
+[[topic.rule]]
+id = "scroll-speed-independent"
+tags = ["code"]
+text = '''The speed doesn't depend on zoom, camera height or game speed: it runs on real time, so it's the same paused, at any game speed and at any zoom (when zoomed out the same ground distance looks slower on screen).'''
+
+[[topic.rule]]
+id = "scroll-frame-time"
+tags = ["code"]
+text = '''Each frame moves the view by the real time since the last frame, held between 10 and 100 milliseconds, and that held time is what t grows by too. So below 10 frames a second scrolling slows down, and above 100 a second it speeds up in proportion (at 200 frames a second, twice as fast); between the two, frame rate makes no difference.'''
+
+[[topic.rule]]
+id = "scroll-speed-option"
+tags = ["code"]
+text = '''The options' Camera Scroll Speed slider ("Slow" to "Fast", `CameraScrollSlider` in `UI/Shared/options_dialog.tgi`, step 0.1) is the top speed: it shows `CameraScrollSpeedMax` and sets it. Applying it also scales `CameraScrollSpeed` and `CameraScrollAcceleration` by the same proportion against `UVars.tgi`'s values: with the slider at v, they become 2 × v / 10 and 4 × v / 10, so the curve keeps its shape (still 2 seconds to top speed) and every speed scales with v.'''
+
+[[topic.rule]]
+id = "scroll-setting-ranges"
+tags = ["code"]
+text = '''Values the settings are held to, whatever sets them: `CameraScrollSpeed` 1 to 20, `CameraScrollAcceleration` 0 to 20, `CameraScrollSpeedMax` 1 to 30.'''
 
 [[topic.rule]]
 id = "camera-scroll-edge-padding"
 tags = ["code", "guess"]
-text = '''`CameraScrollEdgePadding` (10) isn't the width of an edge-scroll zone: it keeps the point the camera looks at inside the map, half of it in from each edge.'''
+text = '''`CameraScrollEdgePadding` (10) isn't the width of an edge-scroll zone: it keeps the point the camera looks at inside the map, half of it in from each edge (the guess: in map units).'''
 
 [[topic.rule]]
-id = "minimap-view-outline"
-tags = ["game", "guess"]
-text = '''The minimap's outline of the camera's view is a trapezoid. With the match's start position in the middle of the screen, it sits about in the middle of the outline, which fits the outline being the whole window's view.'''
+id = "edge-scroll-full-screen-only"
+tags = ["code", "data"]
+text = '''Edge scrolling works only when the game fills the screen: full screen, or the borderless screen-sized window `ResolutionCoopFullscreenMode` gives. In an ordinary window (`ResolutionWindowed` without that flag) it never starts, at any edge; the keys still scroll there.'''
+
+[[topic.rule]]
+id = "pointer-not-held"
+tags = ["code"]
+text = '''The game never holds the pointer inside its window. Outside it (in a window, or on another screen), nothing scrolls, by keys or edge, until the pointer comes back over the window.'''
+
+[[topic.rule]]
+id = "scroll-off"
+tags = ["code"]
+text = '''
+Scrolling stops (by edge and keys alike), and picks up again where it applies once the cause is gone:
+- while the game's window isn't the active one (another program has the focus);
+- while a box selection or an order's facing drag is held, even with the pointer at an edge;
+- while a cutscene plays (the map view takes no input).
+'''
+
+[[topic.rule]]
+id = "edge-scroll-modal"
+tags = ["code", "guess"]
+text = '''Edge scrolling doesn't start while a window that takes the game's input is open over the match, such as the game menu (the guess: which windows do).'''
 
 [[topic]]
 title = "What the screen is made of"
@@ -611,6 +698,11 @@ text = '''The skin is put on when the match's interface comes up, and in AA also
 id = "skin-contents"
 tags = ["data"]
 text = '''The skins hold `UI/Game/ControlPanel`, `UI/Game/Panel` and (AA) `UI/Game/ListBox` images, with their `UI/800` and `UI/1280` versions; AA's also hold the campaign map's (`MetaGame/UI/...`), and Kohan II's `UI/Default/Briefing`.'''
+
+[[open]]
+q = '''The Camera Scroll Speed slider's own range: its ends ("Slow", "Fast") weren't found being set. Reading the slider's value at each end in the real game would settle it.'''
+by = "analysis"
+asked = 2026-12-05
 
 [[open]]
 q = '''How the minimap's view outline is worked out: the whole window's view of the ground, or something else?'''
