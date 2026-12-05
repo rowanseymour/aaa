@@ -1070,14 +1070,83 @@ pub fn dropdown() -> impl Bundle {
             max_height: vh(50),
             overflow: Overflow::scroll_y(),
             flex_direction: FlexDirection::Column,
+            margin: UiRect::top(px(4)),
+            padding: UiRect::all(px(4)),
             border: UiRect::all(px(1)),
+            border_radius: BorderRadius::all(px(8)),
             ..default()
         },
         bevy::ui_widgets::ScrollArea,
         Edge::Border,
         Surface::Panel,
+        // Lifts it off what it's drawn over, which is often more of the
+        // same panel.
+        BoxShadow::new(Color::BLACK.with_alpha(0.5), px(0), px(4), px(0), px(12)),
     )
 }
+
+/// What opens a [`dropdown`], laid out as `node`: a [`Card`] with an
+/// arrow at its right end saying which way the list goes from it, so it's
+/// put after the opener's other children.
+pub fn dropdown_opener(node: Node) -> impl Bundle {
+    (opener(card(node)), Card)
+}
+
+/// A [`dropdown_opener`]'s arrow, pointing down, or up while its list is
+/// `open`, at the opener's right end and in its middle.
+pub fn arrow(open: bool) -> impl Bundle {
+    // A square's corner, its right and bottom sides, turned to point.
+    let (turn, lift) = match open {
+        false => (45.0, -2.0),
+        true => (225.0, 2.0),
+    };
+    let point = (
+        Node {
+            width: px(7),
+            height: px(7),
+            border: UiRect {
+                right: px(2),
+                bottom: px(2),
+                ..default()
+            },
+            ..default()
+        },
+        UiTransform {
+            translation: Val2::px(0.0, lift),
+            rotation: Rot2::degrees(turn),
+            ..default()
+        },
+        Edge::Border,
+        Pickable::IGNORE,
+    );
+    // Held apart from what's beside it however tight the opener is.
+    let holder = Node {
+        margin: UiRect::left(auto()),
+        padding: UiRect {
+            left: px(8),
+            right: px(2),
+            ..default()
+        },
+        align_self: AlignSelf::Center,
+        flex_shrink: 0.0,
+        ..default()
+    };
+    (holder, Pickable::IGNORE, children![point])
+}
+
+/// A choice in a [`dropdown`], laid out as `node`, which shows its ground
+/// only as it's hovered or chosen, so the list reads as one surface.
+pub fn list_item(node: Node) -> impl Bundle {
+    let rounded = Node {
+        border_radius: BorderRadius::all(px(4)),
+        ..node
+    };
+    (clickable(rounded), ListItem)
+}
+
+/// A [`list_item`].
+#[derive(Component)]
+pub struct ListItem;
 
 /// Where what's drawn stacks, lowest first, spaced so one can go
 /// between two. A node given none is at 0 with a screen's own content,
@@ -1278,6 +1347,8 @@ pub fn padded() -> Node {
     Node {
         padding: UiRect::axes(px(12), px(6)),
         justify_content: JustifyContent::Center,
+        // In its middle, however tall what it's in makes it.
+        align_items: AlignItems::Center,
         ..default()
     }
 }
@@ -1526,13 +1597,14 @@ impl Dropdown {
         let label = commands
             .spawn((
                 ChildOf(holder),
-                opener(cell.clone()),
+                dropdown_opener(cell.clone()),
                 opener_marker,
                 called(self.id.clone()),
             ))
             .observe(on_open)
             .id();
         self.label.spawn(commands, label);
+        commands.spawn((ChildOf(label), arrow(self.open)));
         if !self.open {
             return;
         }
@@ -1542,7 +1614,7 @@ impl Dropdown {
         for (key, choice, shown) in choices {
             let id = called(format!("{}.{key}", self.id));
             let item = commands
-                .spawn((ChildOf(list), clickable(cell.clone()), choice, id))
+                .spawn((ChildOf(list), list_item(cell.clone()), choice, id))
                 .observe(on_choose)
                 .id();
             shown.into().spawn(commands, item);
@@ -1558,14 +1630,16 @@ type Lighting<'a> = (
     Has<Card>,
     Has<bevy::ui::InteractionDisabled>,
     Has<Checkbox>,
+    Has<ListItem>,
 );
 
 /// Lights buttons, and the frames of [`Card`]s only, leaving any other
 /// button's frame to whatever sets it.
 fn highlight(mut buttons: Query<Lighting, With<MenuButton>>) {
-    for (hovered, chosen, mut surface, edge, card, disabled, checkbox) in &mut buttons {
+    for (hovered, chosen, mut surface, edge, card, disabled, checkbox, item) in &mut buttons {
         let (fill, frame) = match (hovered.get(), chosen.0) {
             _ if checkbox && (disabled || !hovered.get()) => (Surface::Clear, Edge::Card),
+            (false, false) if item && !disabled => (Surface::Clear, Edge::Card),
             _ if disabled => (Surface::Inert, Edge::Card),
             (true, _) => (Surface::Hovered, Edge::Hovered),
             (false, true) => (Surface::Chosen, Edge::Accent),
@@ -1990,6 +2064,24 @@ mod tests {
         let world = app.world_mut();
         let square = world.get::<Children>(checkbox).unwrap()[0];
         assert_eq!(world.get::<Edge>(square), Some(&Edge::Card));
+    }
+
+    #[test]
+    fn a_list_item_shows_its_ground_only_while_hovered_or_chosen() {
+        let ground = |hovered: bool, chosen: bool| {
+            let mut app = App::new();
+            app.add_systems(Update, highlight);
+            let world = app.world_mut();
+            let item = world.spawn(list_item(Node::default())).id();
+            world
+                .entity_mut(item)
+                .insert((Hovered(hovered), Chosen(chosen)));
+            app.update();
+            *app.world().get::<Surface>(item).unwrap()
+        };
+        assert_eq!(ground(false, false), Surface::Clear);
+        assert_eq!(ground(true, false), Surface::Hovered);
+        assert_eq!(ground(false, true), Surface::Chosen);
     }
 
     #[test]
