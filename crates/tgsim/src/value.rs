@@ -126,7 +126,7 @@ pub(crate) fn combat_value(
             false => rules.defense_weight,
         };
         let defense_factor = 1.0 + (ratio - 1.0) * weight;
-        defense_factor * offense_factor * movement
+        defense_factor * offense_factor * movement + boost.cv_bias + profile.bias
     };
     // What it can't use yet counts for nothing.
     let usable = |a: &&CombatAbility| a.requires.iter().all(holds);
@@ -199,9 +199,7 @@ impl World {
         (self.organizations[r].units.iter())
             .map(|&u| match present(u) {
                 true => self.unit_value(u),
-                false => {
-                    self.template_value(&self.units[u].template)
-                }
+                false => self.template_value(&self.units[u].template),
             })
             .sum()
     }
@@ -265,6 +263,7 @@ mod tests {
                 bombard: false,
                 requires: Vec::new(),
             }],
+            bias: 0.0,
         }
     }
 
@@ -468,6 +467,44 @@ mod tests {
         assert_eq!(value(&grenadier, &none, &|_| false), plain);
         assert!(value(&grenadier, &none, &all) > plain);
     }
+    #[test]
+    fn biases_add_to_each_abilitys_value() {
+        let means = CombatMeans {
+            attack: 10.0,
+            defense: 1.0,
+            speed: 2.0,
+            health: 100.0,
+        };
+        let rules = rules();
+        let all = |_: &Id| true;
+        let plain = combat_value(
+            &rifleman(10.0),
+            &CombatEffect::default(),
+            &all,
+            &rules,
+            &means,
+        );
+        let biased = CombatProfile {
+            bias: 2.0,
+            ..rifleman(10.0)
+        };
+        let held = CombatEffect {
+            cv_bias: 0.5,
+            ..Default::default()
+        };
+        let value = combat_value(&biased, &held, &all, &rules, &means);
+        assert!((value - (plain + 2.5)).abs() < 1e-4, "{value} {plain}");
+        // Biased below nothing, it counts for nothing.
+        let sunk = CombatProfile {
+            bias: -plain - 1.0,
+            ..rifleman(10.0)
+        };
+        assert_eq!(
+            combat_value(&sunk, &CombatEffect::default(), &all, &rules, &means),
+            0.0
+        );
+    }
+
     #[test]
     fn a_templates_value_counts_every_ability_whatever_it_requires() {
         use crate::testing::{building, rate, siege};

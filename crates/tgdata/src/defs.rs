@@ -800,6 +800,9 @@ pub struct Property {
     pub duration: Option<f32>,
     /// What immunities to an enchantment name it by.
     pub enchantment_type: Option<Id>,
+    /// Added to each ability's combat value of the thing holding it.
+    #[serde(default)]
+    pub performer_cv_bias: f32,
     #[serde(default)]
     pub modifier: Vec<Modifier>,
     /// Run on each thing as it gains it.
@@ -847,6 +850,8 @@ pub struct PerformerComponent {
     /// The most mana it holds, which its abilities' `mana_cost` is paid
     /// from.
     pub mana_max: Option<f32>,
+    /// Added to each of its abilities' combat value.
+    pub cv_bias: f32,
 }
 
 /// A part of an object that turns to aim its abilities. Left-out fields
