@@ -1515,7 +1515,7 @@ fn options(
     commands
         .spawn((
             ChildOf(dialog),
-            ui::toggle("Observers", Font::Body),
+            ui::checkbox(Node::default(), "Observers", Font::Body),
             ObserversShown,
             called(format!("{id}.observers")),
         ))
