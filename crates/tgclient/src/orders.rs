@@ -798,11 +798,17 @@ pub(crate) mod testing {
 
     /// A [`fresh`] match played by `rules`.
     pub(crate) fn fresh_by(rules: tgsim::Rules) -> World {
+        fresh_of(rules, &[1, 2])
+    }
+
+    /// As [`fresh_by`], with an organization of one soldier for each of
+    /// `owners`, 10 apart up the map.
+    pub(crate) fn fresh_of(rules: tgsim::Rules, owners: &[u32]) -> World {
         let organization = |i: u32| Organization {
             hq: None,
             id: i * 2 + 1,
             template: "squad".into(),
-            owner: i + 1,
+            owner: owners[i as usize],
             facing: [0.0, 1.0],
             members: vec![Member {
                 id: i * 2 + 2,
@@ -846,7 +852,7 @@ pub(crate) mod testing {
             teams: Vec::new(),
         };
         let pathing = Pathing::uniform(40, Domain::Land);
-        let organizations = [organization(0), organization(1)];
+        let organizations: Vec<_> = (0..owners.len() as u32).map(organization).collect();
         World::from_organizations_by(sides, pathing, rules, &organizations)
     }
 

@@ -673,14 +673,11 @@ impl Giving<'_, '_> {
                 Aimed::Done
             }
             Struck::Enemy(e) => {
-                let (pursuing, rest) =
-                    crate::commanding::pursue(self.sim, self.orders, self.player, given, e);
                 // An enemy none of them can attack is no target either.
-                if pursuing.is_empty() {
+                let (sim, player) = (self.sim, self.player);
+                if !crate::commanding::attack_enemy(sim, self.orders, player, given, e) {
                     return self.refuse(About::from(e), None);
                 }
-                // Those with nothing to fire go there as they would anywhere.
-                self.send(&rest, point, Aim::Attack);
                 self.acknowledge(given);
                 Aimed::Done
             }

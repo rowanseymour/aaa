@@ -406,6 +406,28 @@ pub(crate) fn pursue(
     })
 }
 
+/// Orders each of `organizations` to attack `enemy`, those with nothing
+/// for it moving onto it instead, to follow it without attacking, as long
+/// as one of them can attack it. Returns whether one could.
+pub(crate) fn attack_enemy(
+    sim: &World,
+    orders: &mut Orders,
+    player: u32,
+    organizations: &[usize],
+    enemy: tgsim::Piece,
+) -> bool {
+    let (pursuing, rest) = pursue(sim, orders, player, organizations, enemy);
+    if pursuing.is_empty() {
+        return false;
+    }
+    let onto = |r| tgsim::Command::MoveOnto {
+        organization: r,
+        piece: enemy,
+    };
+    give_each(sim, orders, player, &rest, onto);
+    true
+}
+
 /// Gives each organization the command `command` makes for it. Returns
 /// those that took it and those that didn't.
 pub(crate) fn give_each(
@@ -596,6 +618,34 @@ mod tests {
         assert_eq!(at, point);
         let (rest, at) = onto(&sim, &mut orders, 1, &[0], Focus::Nothing, point, false);
         assert_eq!((rest, at), (vec![0], point));
+    }
+
+    #[test]
+    fn attackers_with_nothing_for_an_enemy_move_onto_it_as_long_as_one_can_attack() {
+        // Player 1's organizations 0 and 2 against player 2's 1.
+        let mut sim = crate::orders::testing::fresh_of(Default::default(), &[1, 2, 1]);
+        let enemy = tgsim::Piece::Organization(1);
+        let mut orders = Orders::hosting(Default::default(), sim.clone(), Some(1), "Player");
+        // Neither can attack it, so neither is sent anywhere.
+        sim.units[1].fighter = Some(tgdata::Fighter {
+            health: 1.0,
+            ..Default::default()
+        });
+        assert!(!attack_enemy(&sim, &mut orders, 1, &[0, 2], enemy));
+        sim.units[0].fighter = Some(tgdata::Fighter {
+            weapons: vec![tgdata::Weapon {
+                range: 10.0,
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        let mut orders = Orders::hosting(Default::default(), sim.clone(), Some(1), "Player");
+        assert!(attack_enemy(&sim, &mut orders, 1, &[0, 2], enemy));
+        for _ in 0..3 {
+            orders.step(&mut sim);
+        }
+        assert_eq!(sim.organizations[0].order, tgsim::Order::Pursue(enemy));
+        assert_eq!(sim.organizations[2].task.follow, Some(enemy));
     }
 
     #[test]

@@ -40,8 +40,9 @@ pub enum Shelled {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bombardment {
     pub target: Shelled,
-    /// Where a thing stood as the order was given, never updated, or the
-    /// place: where members out of reach drive to.
+    /// Where a thing stood as the order was given, or the place. A
+    /// member's copy has where it stood as the member was last told, which
+    /// it drives to while out of reach.
     pub spot: [f32; 2],
     /// Whether the organization itself is moving towards it, none of its
     /// members having it in reach.
@@ -495,12 +496,19 @@ impl World {
             self.drop_route(r);
             self.send_now(r, here, facing);
         }
+        // Each is told afresh where the thing stands now, out of reach
+        // driving there.
+        let told = Bombardment {
+            spot: self.spot(now.target),
+            ..now
+        };
         for u in self.survivors(r).collect::<Vec<_>>() {
             if !self.can_bombard(u) {
                 continue;
             }
-            self.units[u].shelling = Some(now);
-            self.close_on(u, now);
+            let was = self.units[u].shelling.map(|s| s.spot);
+            self.units[u].shelling = Some(told);
+            self.close_on(u, told, was);
         }
     }
 
@@ -558,8 +566,9 @@ impl World {
     /// Sends the unit at `u`, if `b` is out of its reach, towards `b`'s
     /// spot; one that can't move gives the order up instead. One that
     /// finds no way there stays where it is, the order going on for the
-    /// rest.
-    fn close_on(&mut self, u: usize, b: Bombardment) {
+    /// rest. `was` is the spot it was last told, which it may be on its
+    /// way to.
+    fn close_on(&mut self, u: usize, b: Bombardment, was: Option<[f32; 2]>) {
         let unit = &self.units[u];
         let weapons = (self.shell_aim(u, b)).map_or(Vec::new(), |a| self.shelling_weapons(u, a, b));
         let near = weapons.iter().any(|&(_, n)| n);
@@ -567,10 +576,10 @@ impl World {
             self.units[u].shelling = None;
             return;
         }
-        // One on its way is left to get there; one stopped short is sent
-        // on again.
+        // One on its way there is left to get there; one stopped short,
+        // or headed where the thing no longer stands, is sent on again.
         if near
-            || unit.moving()
+            || (unit.moving() && was == Some(b.spot))
             || within(unit.position, b.spot, ARRIVAL_REACH)
             || self.no_route(u, b.spot)
         {
@@ -635,9 +644,17 @@ impl World {
     }
 
     /// Ends the organization at `r`'s bombard order, telling its side if
-    /// it lost its target in fog. Its members aren't stopped: one shelling
-    /// a place goes on till it's sent somewhere.
+    /// it lost its target in fog. One on its way towards the target stands
+    /// where it is. Its members aren't stopped: one shelling a place goes
+    /// on till it's sent somewhere.
     pub(crate) fn end_bombard(&mut self, r: usize, why: Ended) {
+        let organization = &self.organizations[r];
+        let moving = organization.task.bombard.is_some_and(|b| b.moving);
+        if moving && organization.engaged.is_empty() && self.underway(r) {
+            let (here, facing) = (self.standing_point(r), organization.facing);
+            self.drop_route(r);
+            self.send_now(r, here, facing);
+        }
         let organization = &mut self.organizations[r];
         organization.task.bombard = None;
         organization.task.bombarding = false;
@@ -1161,6 +1178,22 @@ mod tests {
     }
 
     #[test]
+    fn a_regiment_on_its_way_stands_where_it_is_once_the_order_ends() {
+        let mut w = shelling(vec![mortar(15.0)]);
+        w.organizations[0].control_range = 4.0;
+        w.apply(1, bombard(ENEMY)).unwrap();
+        run(&mut w, 1.5);
+        assert!(w.organizations[0].task.bombard.unwrap().moving && w.underway(0));
+        w.destroy(1);
+        run(&mut w, 1.5);
+        assert!(w.organizations[0].task.bombard.is_none());
+        let here = w.units[0].position;
+        run(&mut w, 3.0);
+        assert!(distance(w.units[0].position, here) < 1.0);
+        assert!(w.units[0].position[1] < 20.0);
+    }
+
+    #[test]
     fn a_regiment_is_in_reach_where_its_own_position_is() {
         let mut w = battle(
             &[1, 2],
@@ -1364,6 +1397,47 @@ mod tests {
         }
         run_until(&mut w, 1.1, |w| w.units[1].moving());
         assert!(w.units[1].moving());
+    }
+
+    /// As [`shelling_with_rifleman`], the rifleman's place holding a
+    /// mortar too short to reach the enemy, the mortarman's reaching it.
+    fn shelling_with_short_mortar() -> World {
+        let mut w = shelling_with_rifleman(vec![mortar(30.0)]);
+        w.units[1].fighter_mut().weapons = vec![mortar(5.0)];
+        w
+    }
+
+    /// Moves player 2's man, and his regiment, to `at`.
+    fn shift_enemy(w: &mut World, at: [f32; 2]) {
+        let unit = &mut w.units[2];
+        (unit.position, unit.previous) = (at, at);
+        put_organization(w, 1, at);
+    }
+
+    #[test]
+    fn members_out_of_reach_drive_to_where_the_thing_stands_each_second() {
+        let mut w = shelling_with_short_mortar();
+        w.apply(1, bombard(ENEMY)).unwrap();
+        run(&mut w, 1.5);
+        assert_eq!(w.units[1].course.path.last(), Some(&[10.0, 35.0]));
+        // Still in the mortarman's reach, but somewhere else.
+        shift_enemy(&mut w, [22.0, 35.0]);
+        run(&mut w, 1.1);
+        assert_eq!(w.units[1].course.path.last(), Some(&[22.0, 35.0]));
+    }
+
+    #[test]
+    fn a_member_at_its_spot_still_out_of_reach_is_sent_on_a_second_later() {
+        let mut w = shelling_with_short_mortar();
+        w.apply(1, bombard(ENEMY)).unwrap();
+        run(&mut w, 1.5);
+        // There, but the thing has moved on.
+        let unit = &mut w.units[1];
+        (unit.position, unit.previous) = ([10.0, 35.0], [10.0, 35.0]);
+        unit.halt();
+        shift_enemy(&mut w, [22.0, 35.0]);
+        run(&mut w, 1.1);
+        assert_eq!(w.units[1].course.path.last(), Some(&[22.0, 35.0]));
     }
 
     #[test]

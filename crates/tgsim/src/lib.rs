@@ -425,6 +425,11 @@ pub struct Organization {
     /// newly covering one, has it take that thing on as being within its
     /// control range; standing where it was all along doesn't.
     pub left_behind: Vec<(Target, Vec<Tile>)>,
+    /// What stood in its control zone at its last look, by the tile each
+    /// was on and whose it was: only what's come in since, onto another
+    /// tile, by the zone newly covering it or by changing sides, is taken
+    /// on as being within its control range.
+    pub zone_inside: BTreeMap<Target, Footing>,
     /// The properties it has for a time, such as an operation's.
     pub properties: Vec<Held>,
     /// Orders queued behind what it's doing, first first: see
@@ -1983,7 +1988,7 @@ digest!(Organization {
     operational_range, control_range, order, engaged, joined_tiers, unpacked_into, leader, hq, in_supply, replacing, bombarded, properties,
     arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, targeted, given_speed, handed, moving_in, pacer, checked_as, stage, resend_places, turn_to, entrenched, morale, morale_max,
     mind, engaged_before, experience, level, engaging_before, efficiency, struck, broken_places,
-    left_behind, queue,
+    left_behind, zone_inside, queue,
 } skip {
     // Its template's.
     formations, unpacks, primary, slots, locked_bombard,
