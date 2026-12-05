@@ -1,0 +1,76 @@
+//! Scrolling the match's view with the pointer at the window's edges, and
+//! when scrolling, by edge or key, is held off.
+
+use bevy::prelude::*;
+use bevy::window::{PrimaryWindow, WindowMode};
+use tgrender::camera::RtsCamera;
+
+use crate::facing::Dragging;
+use crate::marks::SelectionBox;
+use crate::scripted_camera::Scripted;
+
+/// Tells the match's camera which edges the pointer is at, and holds its
+/// scrolling off while the window isn't the active one, the pointer is
+/// off it, or a box or an order's facing is being dragged.
+pub(crate) fn edges(
+    windows: Query<&Window, With<PrimaryWindow>>,
+    dragging: Res<Dragging>,
+    boxes: Query<&Visibility, With<SelectionBox>>,
+    mut cameras: Query<&mut RtsCamera, With<Scripted>>,
+) {
+    let window = windows.single().ok();
+    let at = window.and_then(|w| w.physical_cursor_position().map(|at| (w, at)));
+    let boxing = boxes.iter().any(|v| *v != Visibility::Hidden);
+    let held = window.is_none_or(|w| !w.focused) || at.is_none() || boxing || dragging.0.is_some();
+    let edges = match at {
+        Some((w, at)) if fills_screen(w.mode) => at_edges(at, w.physical_size().as_vec2()),
+        _ => IVec2::ZERO,
+    };
+    for mut cam in &mut cameras {
+        cam.held = held;
+        cam.edges = edges;
+    }
+}
+
+/// Starts the speed-up over while the camera's controls are paused, such
+/// as by the console, so scrolling afterwards starts from its slowest.
+pub(crate) fn pause(mut cameras: Query<&mut RtsCamera, With<Scripted>>) {
+    for mut cam in &mut cameras {
+        cam.scrolling = None;
+    }
+}
+
+/// Edge scrolling is for a game that fills the screen, so that the pointer
+/// can't go past the edges; in an ordinary window it would just leave.
+fn fills_screen(mode: WindowMode) -> bool {
+    !matches!(mode, WindowMode::Windowed)
+}
+
+/// Which edges `at` is on, of a window `size` across, both in physical
+/// pixels: only its outermost row or column counts.
+fn at_edges(at: Vec2, size: Vec2) -> IVec2 {
+    let side = |at: f32, size: f32| (at >= size - 1.0) as i32 - (at < 1.0) as i32;
+    IVec2::new(side(at.x, size.x), side(at.y, size.y))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_outermost_pixels_are_edges() {
+        let size = Vec2::new(1024.0, 768.0);
+        assert_eq!(at_edges(Vec2::new(0.0, 400.0), size), IVec2::new(-1, 0));
+        assert_eq!(at_edges(Vec2::new(1.0, 400.0), size), IVec2::ZERO);
+        assert_eq!(at_edges(Vec2::new(1023.5, 767.0), size), IVec2::new(1, 1));
+        assert_eq!(at_edges(Vec2::new(500.0, 0.0), size), IVec2::new(0, -1));
+        assert_eq!(at_edges(Vec2::new(1022.0, 766.0), size), IVec2::ZERO);
+    }
+
+    #[test]
+    fn edges_scroll_only_a_game_filling_the_screen() {
+        assert!(!fills_screen(WindowMode::Windowed));
+        let on = bevy::window::MonitorSelection::Primary;
+        assert!(fills_screen(WindowMode::BorderlessFullscreen(on)));
+    }
+}

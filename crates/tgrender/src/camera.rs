@@ -8,6 +8,7 @@ use std::f32::consts::FRAC_PI_4;
 
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
+use tgdata::CameraScroll;
 use tgmap::Ground;
 
 use crate::space::world;
@@ -47,6 +48,18 @@ pub struct RtsCamera {
     pub keys: bool,
     /// The nearest and furthest it sees.
     pub planes: [f32; 2],
+    /// How fast the keys and the window's edges scroll it, with a
+    /// speed-up; without, the keys move it by its distance each second, as
+    /// the editor's do.
+    pub scroll: Option<CameraScroll>,
+    /// Which ways the pointer at the window's edges scrolls it, as the
+    /// arrow keys would (x right, y down the screen); set each frame by
+    /// whoever knows where the pointer is.
+    pub edges: IVec2,
+    /// Whether scrolling, by keys and edges alike, is held off.
+    pub held: bool,
+    /// How long it has been scrolling, in seconds, while it is.
+    pub scrolling: Option<f32>,
 }
 
 /// The game camera's distance from its focus at zoom 1.
@@ -71,6 +84,10 @@ impl RtsCamera {
             letter_keys: true,
             keys: true,
             planes: WIDE_PLANES,
+            scroll: None,
+            edges: IVec2::ZERO,
+            held: false,
+            scrolling: None,
         }
     }
 
@@ -87,6 +104,7 @@ impl RtsCamera {
             keys: self.keys,
             freeable: self.freeable,
             planes: self.planes,
+            scroll: self.scroll,
             ..RtsCamera::new(self.focus)
         };
     }
@@ -109,6 +127,24 @@ impl RtsCamera {
         let offset = Quat::from_euler(EulerRot::YXZ, self.yaw, -self.pitch, 0.0)
             * Vec3::new(0.0, 0.0, self.distance);
         Transform::from_translation(self.focus + offset).looking_at(self.focus, Vec3::Y)
+    }
+
+    /// Scrolls it `dt` real seconds the ways `ways` asks (x right, y down
+    /// the screen, each -1, 0 or 1), at [`RtsCamera::scroll`]'s speed for
+    /// how long it has been scrolling, which only stops with no direction
+    /// on: opposite ones cancel without starting the speed-up over. Frame
+    /// times are held between 10 and 100 milliseconds, as the game's are.
+    fn scroll_by(&mut self, scroll: CameraScroll, ways: IVec2, on: bool, dt: f32) {
+        if !on {
+            self.scrolling = None;
+            return;
+        }
+        let dt = dt.clamp(0.01, 0.1);
+        let seconds = self.scrolling.unwrap_or(0.0);
+        // Not normalised: a corner goes along both axes at full speed.
+        let step = ways.as_vec2() * scroll.rate(seconds) * dt;
+        self.focus += Quat::from_rotation_y(self.yaw) * Vec3::new(step.x, 0.0, step.y);
+        self.scrolling = Some(seconds + dt);
     }
 
     pub fn projection(&self) -> Projection {
@@ -144,6 +180,7 @@ pub fn update(
     motion: Res<AccumulatedMouseMotion>,
     scroll: Res<AccumulatedMouseScroll>,
     time: Res<Time>,
+    real: Res<Time<Real>>,
     mut cameras: Query<(&mut RtsCamera, &mut Transform, &mut Projection)>,
 ) {
     let dt = time.delta_secs();
@@ -160,15 +197,30 @@ pub fn update(
         let on = cam.keys;
         let letters = on && cam.letter_keys;
         let letter = |code: KeyCode| letters && keys.pressed(code);
-        let either = |code: KeyCode, arrow: KeyCode| {
-            let down = letter(code) || (on && keys.pressed(arrow));
-            down as i32 as f32
+        let either = |code: KeyCode, arrow: KeyCode| letter(code) || (on && keys.pressed(arrow));
+        let way = |plus: bool, minus: bool| plus as i32 - minus as i32;
+        let edge = |e: i32, sign: i32| e == sign;
+        // Right, left, down and up, by key or edge.
+        let directions = |edges: IVec2| {
+            [
+                either(KeyCode::KeyD, KeyCode::ArrowRight) || edge(edges.x, 1),
+                either(KeyCode::KeyA, KeyCode::ArrowLeft) || edge(edges.x, -1),
+                either(KeyCode::KeyS, KeyCode::ArrowDown) || edge(edges.y, 1),
+                either(KeyCode::KeyW, KeyCode::ArrowUp) || edge(edges.y, -1),
+            ]
         };
-        let mut pan = Vec2::new(
-            either(KeyCode::KeyD, KeyCode::ArrowRight) - either(KeyCode::KeyA, KeyCode::ArrowLeft),
-            either(KeyCode::KeyS, KeyCode::ArrowDown) - either(KeyCode::KeyW, KeyCode::ArrowUp),
-        ) * cam.distance
-            * dt;
+        let ways = |[r, l, d, u]: [bool; 4]| IVec2::new(way(r, l), way(d, u));
+        let mut pan = Vec2::ZERO;
+        match cam.scroll {
+            Some(scroll) => {
+                let on = match cam.held {
+                    true => [false; 4],
+                    false => directions(cam.edges),
+                };
+                cam.scroll_by(scroll, ways(on), on.contains(&true), real.delta_secs());
+            }
+            None => pan = ways(directions(IVec2::ZERO)).as_vec2() * cam.distance * dt,
+        }
         if buttons.pressed(MouseButton::Middle) {
             pan -= motion.delta * cam.distance * 0.002;
         }
@@ -200,6 +252,67 @@ pub fn update(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const SCROLL: CameraScroll = CameraScroll {
+        speed: 2.0,
+        acceleration: 4.0,
+        top: 10.0,
+        scale: 10.0,
+    };
+
+    /// Scrolls a camera facing north `ways` for `frames` frames of `dt`,
+    /// and says how far it went, on the map.
+    fn scrolled(ways: IVec2, frames: usize, dt: f32) -> Vec2 {
+        let mut cam = RtsCamera {
+            yaw: 0.0,
+            ..RtsCamera::new(Vec3::ZERO)
+        };
+        for _ in 0..frames {
+            cam.scroll_by(SCROLL, ways, true, dt);
+        }
+        crate::space::map_point(cam.focus).into()
+    }
+
+    #[test]
+    fn scrolling_speeds_up_to_its_top_speed() {
+        // 20 a second at first, gaining 40 a second each second, to 100.
+        assert_eq!(SCROLL.rate(0.0), 20.0);
+        assert_eq!(SCROLL.rate(1.0), 60.0);
+        assert_eq!(SCROLL.rate(3.0), 100.0);
+        // The first frame goes at the starting speed, with no delay.
+        let first = scrolled(IVec2::new(0, -1), 1, 0.05);
+        assert!((first - Vec2::new(0.0, 1.0)).length() < 1e-4, "{first}");
+        // Up the screen goes the way the camera faces, and keeps speeding.
+        let further = scrolled(IVec2::new(0, -1), 40, 0.05);
+        let expected = 20.0 * 2.0 + 0.5 * 40.0 * 2.0 * 2.0;
+        assert!((further.y - expected).abs() < 3.0, "{further}");
+    }
+
+    #[test]
+    fn a_corner_scrolls_along_both_axes_at_full_speed() {
+        let corner = scrolled(IVec2::new(1, 1), 1, 0.05);
+        assert!((corner - Vec2::new(1.0, -1.0)).length() < 1e-4, "{corner}");
+    }
+
+    #[test]
+    fn frame_times_are_held_between_10_and_100_milliseconds() {
+        let fast = scrolled(IVec2::X, 1, 0.001);
+        assert!((fast.x - 0.2).abs() < 1e-4, "{fast}");
+        let slow = scrolled(IVec2::X, 1, 1.0);
+        assert!((slow.x - 2.0).abs() < 1e-4, "{slow}");
+    }
+
+    #[test]
+    fn stopping_starts_the_speed_up_over() {
+        let mut cam = RtsCamera::new(Vec3::ZERO);
+        cam.scroll_by(SCROLL, IVec2::X, true, 0.1);
+        cam.scroll_by(SCROLL, IVec2::Y, true, 0.1);
+        // Opposite directions cancel, but it's still scrolling.
+        cam.scroll_by(SCROLL, IVec2::ZERO, true, 0.1);
+        assert!(cam.scrolling.is_some_and(|t| (t - 0.3).abs() < 1e-6));
+        cam.scroll_by(SCROLL, IVec2::ZERO, false, 0.1);
+        assert_eq!(cam.scrolling, None);
+    }
 
     #[test]
     fn a_camera_sees_between_its_planes_whatever_its_angles() {

@@ -275,6 +275,7 @@ pub(crate) fn setup(
     let cam = RtsCamera {
         letter_keys: false,
         planes: game.camera_planes(),
+        scroll: Some(game.camera_scroll()),
         ..cam
     };
     let camera = camera::spawn(&mut commands, cam);
