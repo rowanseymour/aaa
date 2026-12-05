@@ -1386,3 +1386,8 @@ asked = 2026-11-27
 q = '''Are the regiments' banners on the map hidden during scripted scenes (cutscene mode or letterbox), as health bars are in cutscene mode?'''
 by = "implementer"
 asked = 2026-11-26
+
+[[open]]
+q = '''Confirm in the game that Esc during a `play_cutscene` video over a match opens the game menu and leaves the video playing ([play-cutscene-input](#play-cutscene-input)); a campaign video's Esc skip is confirmed.'''
+by = "analysis"
+asked = 2026-12-05
