@@ -172,7 +172,7 @@ pub fn show(
         let lit = lit(entry, *page);
         let icon = face.icon.clone();
         let frame = match flashing.slot(slot.0) {
-            true => Edge::Accent,
+            true => Edge::Flash,
             false => Edge::lit(lit, hover.get() && ready, Edge::Clear),
         };
         border.set_if_neq(frame);

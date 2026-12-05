@@ -259,9 +259,9 @@ pub fn light(
         true => Surface::Hovered,
         false => Surface::Clear,
     });
-    if restyle || hovered.is_changed() || flashed != (*edge == Edge::Accent) {
+    if restyle || hovered.is_changed() || flashed != (*edge == Edge::Flash) {
         edge.set_if_neq(match flashed {
-            true => Edge::Accent,
+            true => Edge::Flash,
             false => Edge::lit(lit, hovered.get() && usable, Edge::Border),
         });
     }
@@ -334,7 +334,7 @@ mod tests {
         let objectives = button(&mut app, Panel::Objectives);
         app.update();
         let edge = |app: &App, e| *app.world().get::<Edge>(e).unwrap();
-        assert_eq!(edge(&app, log), Edge::Accent);
+        assert_eq!(edge(&app, log), Edge::Flash);
         assert_eq!(edge(&app, objectives), Edge::Border);
     }
 }
