@@ -1045,7 +1045,14 @@ impl World {
                 self.set_off_death(crate::Target::Unit(u));
                 continue;
             }
-            // Down, it makes for its place in its organization's formation.
+            // Down, it plays its landing, and makes for its place in its
+            // organization's formation.
+            let summon =
+                (self.animations_in(u, self.units[u].stance.as_ref())).and_then(|set| set.summon);
+            if let Some(seconds) = summon {
+                self.units[u].summoning_till = ticks + crate::ticks_in(seconds.max(0.0));
+            }
+            let unit = &self.units[u];
             let organization = &self.organizations[unit.organization];
             let p = organization.slot_of(u).unwrap_or(0);
             let (place, facing) = (organization.place_of(p), organization.facing);
@@ -1444,6 +1451,22 @@ mod tests {
             };
             assert_eq!(health, expected, "{since} ticks after his death");
         }
+    }
+
+    #[test]
+    fn a_man_down_plays_his_landing_from_the_moment_he_touches_down() {
+        let mut w = airfield();
+        w.apply(1, deliver([40.0, 20.0])).unwrap();
+        while w.units.first().is_none_or(|u| u.descent.is_none()) {
+            w.tick();
+        }
+        let mut sets = plays(Vec::new());
+        sets[0].summon = Some(1.0);
+        w.rules.animation_sets.insert("soldier".into(), sets);
+        while w.units[0].descent.is_some() {
+            w.tick();
+        }
+        assert_eq!(w.units[0].summoning_till, w.ticks - 1 + ticks_in(1.0));
     }
 
     #[test]
