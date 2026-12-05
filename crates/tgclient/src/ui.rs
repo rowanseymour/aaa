@@ -1606,6 +1606,13 @@ pub(crate) fn rgba8(image: &Image) -> Option<Image> {
     }
 }
 
+/// Whether every pixel of `image` is see-through, as some of the data's
+/// pictures are where there's nothing to show.
+pub(crate) fn clear(image: &Image) -> bool {
+    let pixels = rgba8(image).and_then(|i| i.data);
+    pixels.is_some_and(|p| p.as_chunks::<4>().0.iter().all(|p| p[3] == 0))
+}
+
 /// Each resource's glyph, by the resource's id.
 pub(crate) fn glyphs(
     game: &GameData,

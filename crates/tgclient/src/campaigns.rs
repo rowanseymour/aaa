@@ -323,17 +323,22 @@ fn spawn(
             .observe(choose_campaign)
             .id();
         if let Some(image) = image {
+            // A clear picture still sets the button's height, so it matches
+            // the others, but takes no width, so the name stays centred.
+            let shown = !crate::ui::clear(&image);
             let picture = commands
-                .spawn((
-                    ImageNode::new(images.add(image)),
-                    Node {
-                        width: px(48),
-                        height: px(48),
-                        margin: UiRect::right(px(8)),
-                        ..default()
-                    },
-                ))
+                .spawn(Node {
+                    width: px(if shown { 48 } else { 0 }),
+                    height: px(48),
+                    margin: UiRect::right(px(if shown { 8 } else { 0 })),
+                    ..default()
+                })
                 .id();
+            if shown {
+                commands
+                    .entity(picture)
+                    .insert(ImageNode::new(images.add(image)));
+            }
             commands
                 .entity(entry)
                 .insert_children(0, &[picture])
