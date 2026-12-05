@@ -28,8 +28,8 @@ use crate::sound::{Channel, Sounds, Volumes};
 use crate::supply::Border;
 use crate::times::Elapsed;
 use crate::ui::{
-    Card, Chosen, Dropdown, Font, Hint, Ink, SpawnButton, Surface, Tooltips, called, card, label,
-    layer, padded, slider, slug, switch, text, toggle,
+    CHECKBOX_PAD, Card, Chosen, Dropdown, Font, Hint, Ink, SpawnButton, Surface, Tooltips, called,
+    checkbox, label, layer, slider, slug, text, toggle,
 };
 use crate::ui_scale::{UI_SCALES, UiScaleSetting};
 use crate::{Nickname, NicknameSet, Screen, Sim, menu};
@@ -470,10 +470,6 @@ enum Sound {
     Replies,
 }
 
-/// The button switching a [`Sound`].
-#[derive(Component)]
-struct SoundToggle(Sound);
-
 impl Options {
     fn sound_label(&self, sound: Sound) -> &str {
         match sound {
@@ -484,10 +480,17 @@ impl Options {
 }
 
 impl Sound {
-    fn on(self, switches: &mut SoundSwitches) -> &mut bool {
+    fn on(self, switches: &SoundSwitches) -> bool {
         match self {
-            Sound::Chat => &mut switches.chat,
-            Sound::Replies => &mut switches.replies,
+            Sound::Chat => switches.chat,
+            Sound::Replies => switches.replies,
+        }
+    }
+
+    fn flip(self, switches: &mut SoundSwitches) {
+        match self {
+            Sound::Chat => switches.chat = !switches.chat,
+            Sound::Replies => switches.replies = !switches.replies,
         }
     }
 }
@@ -545,9 +548,28 @@ struct LogSliderOf(LogSlider);
 #[derive(Component)]
 struct LogLevel(LogSlider);
 
-/// The button for a notification switch, by its place in the options'.
+/// A notification's [`Switch`], by its place in the options'.
 #[derive(Component)]
-struct NotificationToggle(usize);
+struct NotificationSwitch(usize);
+
+/// A checkbox for something switched on or off in `R`.
+#[derive(Component)]
+struct Switch<R: Resource> {
+    on: Box<dyn Fn(&R) -> bool + Send + Sync>,
+    flip: Box<dyn Fn(&mut R) + Send + Sync>,
+}
+
+impl<R: Resource> Switch<R> {
+    fn new(
+        on: impl Fn(&R) -> bool + Send + Sync + 'static,
+        flip: impl Fn(&mut R) + Send + Sync + 'static,
+    ) -> Self {
+        Switch {
+            on: Box::new(on),
+            flip: Box::new(flip),
+        }
+    }
+}
 
 /// A setting that's on or off, as the options switch it.
 trait Switched: Resource<Mutability = Mutable> {
@@ -617,40 +639,15 @@ impl Switched for ObjectNames {
     }
 }
 
-/// The button switching a [`Switched`] setting.
-#[derive(Component)]
-struct SwitchOf<T>(std::marker::PhantomData<T>);
-
-impl<T> Default for SwitchOf<T> {
-    fn default() -> Self {
-        SwitchOf(std::marker::PhantomData)
-    }
-}
-
-/// Says whether each button's setting is on.
-fn show_switch<T: Switched>(
-    options: Res<Options>,
-    setting: Res<T>,
-    toggles: Query<(&Children, Ref<SwitchOf<T>>)>,
-    mut texts: Query<&mut Text>,
+/// Puts a checkbox switching `T` in `parent`, called `id` for the console.
+fn switch_button<T: Switched>(
+    commands: &mut Commands,
+    options: &Options,
+    parent: Entity,
+    id: &str,
 ) {
-    for (children, added) in &toggles {
-        if setting.is_changed() || added.is_added() {
-            say_switched(children, &mut texts, T::label(&options), setting.on());
-        }
-    }
-}
-
-/// Puts a button switching `T` in `parent`, called `id` for the console.
-fn switch_button<T: Switched>(commands: &mut Commands, parent: Entity, id: &str) {
-    commands
-        .spawn((
-            SwitchOf::<T>::default(),
-            ChildOf(parent),
-            switched(),
-            called(id),
-        ))
-        .observe(|_: On<Activate>, mut on: ResMut<T>| on.flip());
+    let switch = Switch::new(T::on, T::flip);
+    spawn_switch(commands, parent, T::label(options), 0.0, id, switch);
 }
 
 /// The sizes offered for the window, of those the screen has room for
@@ -716,17 +713,17 @@ impl Plugin for OptionsPlugin {
                     show_ui_scale,
                     show_listed::<Hud, HudHolder>,
                     mark_chosen,
-                    show_switch::<Border>,
-                    show_switch::<Elapsed>,
-                    show_switch::<ObjectNames>,
-                    show_switch::<Tooltips>,
-                    show_switch::<Confirming>,
+                    show_switches::<Border>,
+                    show_switches::<Elapsed>,
+                    show_switches::<ObjectNames>,
+                    show_switches::<Tooltips>,
+                    show_switches::<Confirming>,
+                    show_switches::<Sounds>,
+                    show_switches::<LogSettings>,
                     type_nickname,
                     show_volumes,
-                    show_sound_switches,
-                    show_log_levels,
-                    show_speed,
-                    show_notifications,
+                    (show_log_levels, show_speed),
+                    usable_notifications,
                 )
                     .chain()
                     .run_if(any_with_component::<Page>),
@@ -951,31 +948,36 @@ fn show_body(
                 choice(&mut commands, message_log, name, holder);
             }
             let ui = section(&mut commands, left, &options.ui_title);
-            switch_button::<Tooltips>(&mut commands, ui, "options.tooltips");
-            switch_button::<Confirming>(&mut commands, ui, "options.confirmation-dialogs");
+            let opts = &options;
+            switch_button::<Tooltips>(&mut commands, opts, ui, "options.tooltips");
+            let id = "options.confirmation-dialogs";
+            switch_button::<Confirming>(&mut commands, opts, ui, id);
             if options.names_label.is_some() {
-                switch_button::<ObjectNames>(&mut commands, ui, "options.names");
+                switch_button::<ObjectNames>(&mut commands, opts, ui, "options.names");
             }
             if !options.notifications.is_empty() {
                 let told = section(&mut commands, right, &options.notifications_title);
-                for (i, switch) in options.notifications.iter().enumerate() {
-                    let switch = switch.clone();
-                    let indent = if switch.under.is_some() { INDENT } else { 0.0 };
-                    commands
-                        .spawn((
-                            NotificationToggle(i),
-                            ChildOf(told),
-                            switched_in(indent),
-                            called(format!("options.notification.{}", slug(&switch.label))),
-                        ))
-                        .observe(move |_: On<Activate>, mut log: ResMut<LogSettings>| {
-                            log.flip(&switch);
-                        });
+                for (i, notification) in options.notifications.iter().enumerate() {
+                    let indent = if notification.under.is_some() {
+                        INDENT
+                    } else {
+                        0.0
+                    };
+                    let (on, flip) = (notification.clone(), notification.clone());
+                    let switch = Switch::new(
+                        move |log: &LogSettings| log.on(&on),
+                        move |log: &mut LogSettings| log.flip(&flip),
+                    );
+                    let id = format!("options.notification.{}", slug(&notification.label));
+                    let label = &notification.label;
+                    spawn_switch(&mut commands, told, label, indent, id, switch)
+                        .insert(NotificationSwitch(i));
                 }
             }
             let extras = section(&mut commands, right, &options.extras_title);
-            switch_button::<Border>(&mut commands, extras, "options.supply-border");
-            switch_button::<Elapsed>(&mut commands, extras, "options.elapsed-game-time");
+            let opts = &options;
+            switch_button::<Border>(&mut commands, opts, extras, "options.supply-border");
+            switch_button::<Elapsed>(&mut commands, opts, extras, "options.elapsed-game-time");
         }
         Tab::Video => {
             let basic = section(&mut commands, body, &options.basic_title);
@@ -1004,68 +1006,65 @@ fn show_body(
             }
             let switches = section(&mut commands, body, &options.sounds_title);
             for sound in [Sound::Chat, Sound::Replies] {
-                commands
-                    .spawn((
-                        SoundToggle(sound),
-                        ChildOf(switches),
-                        switched(),
-                        called(match sound {
-                            Sound::Chat => "options.sound.chat",
-                            Sound::Replies => "options.sound.replies",
-                        }),
-                    ))
-                    .observe(move |_: On<Activate>, mut sounds: ResMut<Sounds>| {
-                        let on = sound.on(&mut sounds.switches);
-                        *on = !*on;
-                    });
+                let id = match sound {
+                    Sound::Chat => "options.sound.chat",
+                    Sound::Replies => "options.sound.replies",
+                };
+                let switch = Switch::new(
+                    move |s: &Sounds| sound.on(&s.switches),
+                    move |s: &mut Sounds| sound.flip(&mut s.switches),
+                );
+                let name = options.sound_label(sound);
+                spawn_switch(&mut commands, switches, name, 0.0, id, switch);
             }
         }
     }
 }
 
-/// A button switching something on or off, as wide as an option's name
-/// and its list beside it, saying which it is once [`say_switched`].
-fn switched() -> impl Bundle {
-    switched_in(0.0)
-}
-
 /// How far in a switch that matters only while another's on is set.
 const INDENT: f32 = 24.0;
 
-/// A [`switched`] button set `indent` in from the others' left.
-fn switched_in(indent: f32) -> impl Bundle {
-    let width = Node {
-        width: px(NAME_WIDTH + NAME_GAP + LIST_WIDTH - indent),
-        margin: UiRect::left(px(indent)),
-        justify_content: JustifyContent::Start,
-        ..padded()
+/// Spawns a checkbox in `section` for `switch`, named `name` and set
+/// `indent` in from the others' left.
+fn spawn_switch<'a, R: Resource<Mutability = Mutable>>(
+    commands: &'a mut Commands,
+    section: Entity,
+    name: &str,
+    indent: f32,
+    id: impl Into<String>,
+    switch: Switch<R>,
+) -> EntityCommands<'a> {
+    // Its box under the options' names, which its hover reaches out past.
+    let node = Node {
+        margin: UiRect::left(px(indent - CHECKBOX_PAD)),
+        ..default()
     };
-    (switch(card(width)), Card, children![text("", Font::Body)])
+    let mut spawned = commands.spawn((
+        checkbox(node, name, Font::Body),
+        switch,
+        called(id),
+        ChildOf(section),
+    ));
+    spawned.observe(flip::<R>);
+    spawned
 }
 
-/// Has a [`switched`] button say what it switches and whether it's on.
-fn say_switched(children: &Children, texts: &mut Query<&mut Text>, name: &str, on: bool) {
-    let state = match on {
-        true => "On",
-        false => "Off",
-    };
-    let mut texts = texts.iter_many_mut(children);
-    if let Some(Ok(mut text)) = texts.fetch_next() {
-        text.0 = format!("{name}: {state}");
+/// Switches what a [`Switch`] pressed is for.
+fn flip<R: Resource<Mutability = Mutable>>(
+    activate: On<Activate>,
+    switches: Query<&Switch<R>>,
+    mut r: ResMut<R>,
+) {
+    if let Ok(switch) = switches.get(activate.entity) {
+        (switch.flip)(&mut *r);
     }
 }
 
-/// Says whether each sound switch is on.
-fn show_sound_switches(
-    options: Res<Options>,
-    sounds: Res<Sounds>,
-    toggles: Query<(&Children, Ref<SoundToggle>)>,
-    mut texts: Query<&mut Text>,
-) {
-    for (children, toggle) in &toggles {
-        if sounds.is_changed() || toggle.is_added() {
-            let on = *toggle.0.on(&mut sounds.switches.clone());
-            say_switched(children, &mut texts, options.sound_label(toggle.0), on);
+/// Ticks each [`Switch`] for what's on in `R`.
+fn show_switches<R: Resource>(r: Res<R>, mut switches: Query<(Ref<Switch<R>>, &mut Chosen)>) {
+    for (switch, mut chosen) in &mut switches {
+        if r.is_changed() || switch.is_added() {
+            chosen.set_if_neq(Chosen((switch.on)(&r)));
         }
     }
 }
@@ -1213,25 +1212,20 @@ fn show_log_levels(log: Res<LogSettings>, mut levels: Query<(&mut Text, Ref<LogL
     }
 }
 
-/// Says whether each notification switch is on, and lets one be switched
-/// only while what it's under is on.
-fn show_notifications(
+/// Lets each notification switch be switched only while what it's under
+/// is on.
+fn usable_notifications(
     mut commands: Commands,
     options: Res<Options>,
     log: Res<LogSettings>,
-    toggles: Query<(Entity, &Children, Ref<NotificationToggle>)>,
-    mut texts: Query<&mut Text>,
-    mut inks: Query<&mut Ink>,
+    switches: Query<(Entity, Ref<NotificationSwitch>)>,
 ) {
-    for (button, children, toggle) in &toggles {
-        if !log.is_changed() && !toggle.is_added() {
+    for (button, switch) in &switches {
+        if !log.is_changed() && !switch.is_added() {
             continue;
         }
-        let Some(switch) = options.notifications.get(toggle.0) else {
-            continue;
-        };
-        say_switched(children, &mut texts, &switch.label, log.on(switch));
-        let usable = (switch.under)
+        let usable = (options.notifications.get(switch.0))
+            .and_then(|n| n.under)
             .and_then(|u| options.notifications.get(u))
             .is_none_or(|over| log.on(over));
         match usable {
@@ -1242,11 +1236,6 @@ fn show_notifications(
                 .entity(button)
                 .insert(bevy::ui::InteractionDisabled),
         };
-        let ink = if usable { Ink::Body } else { Ink::Muted };
-        let mut inks = inks.iter_many_mut(children);
-        while let Some(Ok(mut each)) = inks.fetch_next() {
-            each.set_if_neq(ink);
-        }
     }
 }
 
@@ -1994,59 +1983,90 @@ mod tests {
         assert!(said.contains(&(Channel::Speech, "95%".into())));
     }
 
+    /// Presses the button called `id`.
+    fn press_id(app: &mut App, id: &str) {
+        let world = app.world_mut();
+        let mut buttons = world.query::<(Entity, &crate::ui::ButtonId)>();
+        let found = buttons.iter(world).find(|(_, b)| b.0 == id);
+        let (entity, _) = found.expect("no such button");
+        world.trigger(Activate { entity });
+        app.update();
+    }
+
+    /// Whether the switch called `id` is ticked.
+    fn ticked(app: &mut App, id: &str) -> bool {
+        let world = app.world_mut();
+        let mut buttons = world.query::<(&crate::ui::ButtonId, &Chosen)>();
+        let found = buttons.iter(world).find(|(b, _)| b.0 == id);
+        found.expect("no such switch").1.0
+    }
+
     #[test]
-    fn a_sound_switch_turns_its_sound_off_and_says_so() {
+    fn a_sound_switch_turns_its_sound_off_and_is_unticked() {
         let mut app = app();
         activate::<TabButton>(&mut app, |t| t.0 == Tab::Audio);
-        let said = |app: &mut App, sound: Sound| {
-            let world = app.world_mut();
-            let mut toggles = world.query::<(&SoundToggle, &Children)>();
-            let (_, children) = toggles.iter(world).find(|(t, _)| t.0 == sound).unwrap();
-            world.get::<Text>(children[0]).unwrap().0.clone()
-        };
-        assert_eq!(said(&mut app, Sound::Replies), "Unit Acknowledgement: On");
-        activate::<SoundToggle>(&mut app, |t| t.0 == Sound::Replies);
-        assert_eq!(said(&mut app, Sound::Replies), "Unit Acknowledgement: Off");
-        assert_eq!(said(&mut app, Sound::Chat), "Chat Notification: On");
+        assert!(ticked(&mut app, "options.sound.replies"));
+        press_id(&mut app, "options.sound.replies");
+        assert!(!ticked(&mut app, "options.sound.replies"));
+        assert!(ticked(&mut app, "options.sound.chat"));
         let switches = app.world().resource::<Sounds>().switches;
         assert!(!switches.replies && switches.chat);
     }
 
     #[test]
-    fn the_border_toggle_says_which_it_is() {
+    fn the_border_switch_is_ticked_while_it_shows() {
         let mut app = app();
-        let said = |app: &mut App| {
-            let world = app.world_mut();
-            let mut toggles = world.query_filtered::<&Children, With<SwitchOf<Border>>>();
-            let child = toggles.single(world).unwrap()[0];
-            world.get::<Text>(child).unwrap().0.clone()
-        };
-        let before = said(&mut app);
-        activate::<SwitchOf<Border>>(&mut app, |_| true);
-        assert_ne!(said(&mut app), before);
-        assert!(said(&mut app).starts_with("Supply Border: "));
+        let before = app.world().resource::<Border>().0;
+        assert_eq!(ticked(&mut app, "options.supply-border"), before);
+        press_id(&mut app, "options.supply-border");
+        assert_eq!(app.world().resource::<Border>().0, !before);
+        assert_eq!(ticked(&mut app, "options.supply-border"), !before);
     }
 
     #[test]
-    fn the_elapsed_time_toggle_switches_it() {
+    fn the_elapsed_time_switch_switches_it() {
         let mut app = app();
-        activate::<SwitchOf<Elapsed>>(&mut app, |_| true);
+        press_id(&mut app, "options.elapsed-game-time");
         assert!(app.world().resource::<Elapsed>().0);
     }
 
     #[test]
-    fn the_names_toggle_hides_names_over_things() {
+    fn a_notification_switch_can_be_pressed_only_while_what_its_under_is_on() {
         let mut app = app();
-        activate::<SwitchOf<ObjectNames>>(&mut app, |_| true);
+        let named = [("ToggleEngage", None), ("ToggleEngageAudioOnly", None)];
+        let named = named.map(|(n, l)| (n.to_string(), l)).to_vec();
+        app.world_mut().resource_mut::<Options>().notifications = Notification::all(named);
+        activate::<TabButton>(&mut app, |t| t.0 == Tab::Audio);
+        activate::<TabButton>(&mut app, |t| t.0 == Tab::Game);
+        let usable = |app: &mut App| {
+            let world = app.world_mut();
+            let mut buttons =
+                world.query::<(&crate::ui::ButtonId, Has<bevy::ui::InteractionDisabled>)>();
+            let found = buttons
+                .iter(world)
+                .find(|(b, _)| b.0.ends_with("engageaudioonly"));
+            !found.expect("no audio-only switch").1
+        };
+        let engage = "options.notification.toggleengage";
+        let on = ticked(&mut app, engage);
+        assert_eq!(usable(&mut app), on);
+        press_id(&mut app, engage);
+        assert_eq!(usable(&mut app), !on);
+    }
+
+    #[test]
+    fn the_names_switch_hides_names_over_things() {
+        let mut app = app();
+        press_id(&mut app, "options.names");
         assert!(!app.world().resource::<ObjectNames>().0);
     }
 
     #[test]
     fn the_tooltips_and_confirmation_switches_turn_them_off() {
         let mut app = app();
-        activate::<SwitchOf<Tooltips>>(&mut app, |_| true);
+        press_id(&mut app, "options.tooltips");
         assert!(!app.world().resource::<Tooltips>().0);
-        activate::<SwitchOf<Confirming>>(&mut app, |_| true);
+        press_id(&mut app, "options.confirmation-dialogs");
         assert!(!app.world().resource::<Confirming>().0);
     }
 

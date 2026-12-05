@@ -820,13 +820,19 @@ pub(crate) fn marks(
         (false, Some(_), true) => "Ready",
         (false, Some(_), false) => "Not Ready",
     };
-    commands.spawn((ChildOf(row), label(mark, Font::Body, Ink::Muted)));
+    let middle = Node {
+        align_self: AlignSelf::Center,
+        ..default()
+    };
+    let mark = label(mark, Font::Body, Ink::Muted);
+    commands.spawn((ChildOf(row), mark, middle.clone()));
     // The host's own measure, so its own slot is always quick.
     let ping = guest.ping.unwrap_or(0);
     if let Some(glyph) = look.ping_glyph(ping) {
         commands.spawn((
             ChildOf(row),
             ImageNode::new(glyph),
+            middle,
             ui::Hint(format!("Ping: {ping}")),
         ));
     }

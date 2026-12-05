@@ -130,12 +130,51 @@ title = "Videos"
 [[topic.rule]]
 id = "video-playback"
 tags = ["code", "data"]
-text = '''Playing a `CINEMATIC` mission plays its video full screen with its sound, over everything.'''
+text = '''Playing a `CINEMATIC` mission plays its video full screen with its sound, over everything. Every full-screen video plays the same way, whatever starts it (a `CINEMATIC` mission, [`play_cutscene`](triggers.toml#play-cutscene) over a match, the World War II campaign's videos), so the rules in this topic hold for all of them.'''
 
 [[topic.rule]]
-id = "esc-stops-video"
+id = "video-esc-skips"
+tags = ["code", "game"]
+text = '''
+A campaign video can be ended early with Esc, at once. It then counts as having ended just as if it had played out: it's marked watched and what follows it happens (below), so the next mission starts. No other key and no click ends it; they do nothing while it plays.
+- A video file that can't be opened ends at once in the same way.
+- Over a match it's different: Esc doesn't reach the video ([triggers](triggers.toml#play-cutscene-input)).
+'''
+
+[[topic.rule]]
+id = "video-pointer-hidden"
+tags = ["code"]
+text = '''The mouse pointer is hidden while a video plays and comes back when it ends.'''
+
+[[topic.rule]]
+id = "video-real-time"
+tags = ["code"]
+text = '''A video plays at its own frame rate in real time: the game speed doesn't change it, and pausing the game doesn't stop it.'''
+
+[[topic.rule]]
+id = "video-shape"
+tags = ["code", "data"]
+text = '''The picture is stretched to fill the whole screen, whatever the video's own size and the screen's shape: no bars, and its aspect ratio isn't kept. AA's campaign videos are 512 × 384, so they fill a 4:3 screen exactly and are widened on a wider one.'''
+
+[[topic.rule]]
+id = "video-covers-screen"
+tags = ["code"]
+text = '''The picture is opaque, so nothing of what's beneath (the campaign screen, or the match) shows through or around it.'''
+
+[[topic.rule]]
+id = "video-before-first-frame"
 tags = ["guess"]
-text = '''Esc stops the video, and it then counts as having ended.'''
+text = '''Until its first frame is ready, a moment at most, the screen is black.'''
+
+[[topic.rule]]
+id = "video-sound-pauses"
+tags = ["code"]
+text = '''When a video starts, every sound already playing is paused: music, speech and other sounds alike. Each picks up again from where it stopped when the video ends. Sounds that start while the video plays (over a match, the match's own) aren't held and play as usual.'''
+
+[[topic.rule]]
+id = "video-volume"
+tags = ["code"]
+text = '''A video's sound plays at Main volume × Music volume, the options sliders music also follows ([music](music.toml#music-volume)); FX and Speech don't affect it. Either slider at zero silences it; there's no other way to mute it.'''
 
 [[topic.rule]]
 id = "video-end"
@@ -150,11 +189,6 @@ When it ends it counts as watched and is marked complete, and then:
 id = "video-from-next-mission"
 tags = ["code"]
 text = '''The same goes for a video reached by Next Mission from a debriefing: it plays, then the mission after it starts.'''
-
-[[topic.rule]]
-id = "video-skip-unsettled"
-tags = ["guess"]
-text = '''Whether a key or click ends a video early is unsettled; the video widget plays to its end unless told to stop.'''
 
 [[topic]]
 title = "Who plays which side"

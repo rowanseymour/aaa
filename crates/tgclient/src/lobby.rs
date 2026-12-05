@@ -18,8 +18,8 @@ use crate::menu::{MenuPage, open};
 use crate::presets::Preset;
 use crate::ui::GLYPH_DIR;
 use crate::ui::{
-    Chosen, Dropdown, Font, Hint, Ink, Shown, SpawnButton, Surface, called, clickable, disabled,
-    dropdown, inert, label, opener, padded, panel, slug, text,
+    Chosen, Dropdown, Font, Hint, Ink, Shown, SpawnButton, Surface, arrow, called, disabled,
+    dropdown, dropdown_opener, inert, label, list_item, padded, panel, slug, text,
 };
 use crate::{Data, Screen, Seed, Side, confirm};
 
@@ -1199,6 +1199,7 @@ pub(crate) fn side_mark(gem: &crate::ui::Gem, player: &Player) -> impl Bundle {
     let node = Node {
         width: px(crate::ui::GEM),
         height: px(crate::ui::GEM),
+        align_self: AlignSelf::Center,
         ..default()
     };
     crate::ui::side_mark(gem, player.rgb, node)
@@ -1222,10 +1223,13 @@ fn show_presets(
     commands
         .spawn((
             ChildOf(presets),
-            opener(row.clone()),
+            dropdown_opener(row.clone()),
             called("lobby.preset"),
             Opener(Open::Presets),
-            children![text(lobby.preset.label(labels), Font::Body)],
+            children![
+                text(lobby.preset.label(labels), Font::Body),
+                arrow(lobby.open == Open::Presets),
+            ],
         ))
         .observe(open_list);
     let picking = lobby.open == Open::Presets;
@@ -1243,7 +1247,7 @@ fn show_presets(
         commands
             .spawn((
                 ChildOf(list),
-                clickable(row.clone()),
+                list_item(row.clone()),
                 called(format!("lobby.preset.{}", slug(&label))),
                 PresetChoice(preset),
                 children![text(label, Font::Body)],
@@ -1331,7 +1335,7 @@ impl SlotsView<'_> {
     }
 }
 
-/// A line of the slots list.
+/// A line of the slots list, its contents in its middle.
 fn slot_line() -> Node {
     Node {
         column_gap: px(SLOT_GAP),
@@ -1399,10 +1403,17 @@ fn side_row(commands: &mut Commands, view: &SlotsView, i: usize) {
     let computer = holder.is_none() && lobby.computer(id);
     let empty = lobby.empty(id);
     let profile = lobby.profile(view.sais, id);
+    // Its controls all as tall as its tallest, whether they show words, a
+    // picture or nothing, and framed or not; what isn't one is in its
+    // middle.
+    let line = Node {
+        align_items: AlignItems::Stretch,
+        ..slot_line()
+    };
     let row = commands
         .spawn((
             ChildOf(view.slots),
-            slot_line(),
+            line,
             children![side_mark(view.gem, player)],
             SlotRow {
                 id,
@@ -1653,9 +1664,14 @@ fn offers(
     let them = guest.client;
     if staging.offered(me, them) {
         let pending = label("Swap Pending", Font::Body, Ink::Muted);
+        let middle = Node {
+            align_self: AlignSelf::Center,
+            ..default()
+        };
         commands.spawn((
             ChildOf(row),
             pending,
+            middle,
             Hint("Slot Swap Offer Pending".into()),
         ));
     }
@@ -1712,8 +1728,9 @@ fn key(id: Option<&Id>) -> String {
     id.map_or("random".into(), |id| slug(id.as_str()))
 }
 
-/// How wide a side's nation is shown: its flag, padded.
-const NATION_WIDTH: f32 = 60.0;
+/// How wide a side's nation is shown: its flag and its list's arrow,
+/// padded.
+const NATION_WIDTH: f32 = 76.0;
 
 /// How wide who plays a side is shown.
 const WHO_WIDTH: f32 = 180.0;

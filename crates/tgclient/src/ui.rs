@@ -38,7 +38,18 @@ impl Plugin for UiPlugin {
             // from its first frame.
             .add_systems(
                 PostUpdate,
-                (paint, ink, edge, shade, fill, place_thumbs).before(bevy::ui::UiSystems::Prepare),
+                (
+                    // After Update, where switches are set, so a box is
+                    // ticked from the frame its switch is.
+                    tick.before(paint).before(ink).before(edge),
+                    paint,
+                    ink,
+                    edge,
+                    shade,
+                    fill,
+                    place_thumbs,
+                )
+                    .before(bevy::ui::UiSystems::Prepare),
             )
             .add_observer(click);
     }
@@ -132,6 +143,7 @@ impl Theme {
             Surface::Button => lit(0.12),
             Surface::Hovered => lit(0.3),
             Surface::Chosen => mix(self.tint, self.accent, 1.0 / 3.0),
+            Surface::Accent => self.accent,
             Surface::Inert => lit(0.12).with_alpha(0.5),
             Surface::Flash => FLASH.with_alpha(0.6),
             Surface::Clear => Color::NONE,
@@ -216,6 +228,8 @@ pub enum Surface {
     Hovered,
     /// A button that's the current choice.
     Chosen,
+    /// Stands out from the surfaces, such as a [`checkbox`]'s tick.
+    Accent,
     /// Laid out like a button, but for something not there yet.
     Inert,
     /// A button a trigger flashes to point the player at it.
@@ -1056,14 +1070,83 @@ pub fn dropdown() -> impl Bundle {
             max_height: vh(50),
             overflow: Overflow::scroll_y(),
             flex_direction: FlexDirection::Column,
+            margin: UiRect::top(px(4)),
+            padding: UiRect::all(px(4)),
             border: UiRect::all(px(1)),
+            border_radius: BorderRadius::all(px(8)),
             ..default()
         },
         bevy::ui_widgets::ScrollArea,
         Edge::Border,
         Surface::Panel,
+        // Lifts it off what it's drawn over, which is often more of the
+        // same panel.
+        BoxShadow::new(Color::BLACK.with_alpha(0.5), px(0), px(4), px(0), px(12)),
     )
 }
+
+/// What opens a [`dropdown`], laid out as `node`: a [`Card`] with an
+/// arrow at its right end saying which way the list goes from it, so it's
+/// put after the opener's other children.
+pub fn dropdown_opener(node: Node) -> impl Bundle {
+    (opener(card(node)), Card)
+}
+
+/// A [`dropdown_opener`]'s arrow, pointing down, or up while its list is
+/// `open`, at the opener's right end and in its middle.
+pub fn arrow(open: bool) -> impl Bundle {
+    // A square's corner, its right and bottom sides, turned to point.
+    let (turn, lift) = match open {
+        false => (45.0, -2.0),
+        true => (225.0, 2.0),
+    };
+    let point = (
+        Node {
+            width: px(7),
+            height: px(7),
+            border: UiRect {
+                right: px(2),
+                bottom: px(2),
+                ..default()
+            },
+            ..default()
+        },
+        UiTransform {
+            translation: Val2::px(0.0, lift),
+            rotation: Rot2::degrees(turn),
+            ..default()
+        },
+        Edge::Border,
+        Pickable::IGNORE,
+    );
+    // Held apart from what's beside it however tight the opener is.
+    let holder = Node {
+        margin: UiRect::left(auto()),
+        padding: UiRect {
+            left: px(8),
+            right: px(2),
+            ..default()
+        },
+        align_self: AlignSelf::Center,
+        flex_shrink: 0.0,
+        ..default()
+    };
+    (holder, Pickable::IGNORE, children![point])
+}
+
+/// A choice in a [`dropdown`], laid out as `node`, which shows its ground
+/// only as it's hovered or chosen, so the list reads as one surface.
+pub fn list_item(node: Node) -> impl Bundle {
+    let rounded = Node {
+        border_radius: BorderRadius::all(px(4)),
+        ..node
+    };
+    (clickable(rounded), ListItem)
+}
+
+/// A [`list_item`].
+#[derive(Component)]
+pub struct ListItem;
 
 /// Where what's drawn stacks, lowest first, spaced so one can go
 /// between two. A node given none is at 0 with a screen's own content,
@@ -1098,6 +1181,9 @@ pub mod layer {
     /// What takes the clicks meant for the interface while a scripted
     /// scene plays.
     pub const FILM: i32 = 90;
+    /// A video a map's triggers play, over the match's interface but under
+    /// the menus and questions that open over it.
+    pub const MATCH_VIDEO: i32 = 95;
     /// A menu over the match, on a [`scrim`](super::scrim).
     pub const DIALOG: i32 = 100;
     /// A page over the whole screen, such as the options or the loading
@@ -1109,7 +1195,7 @@ pub mod layer {
     pub const QUESTION: i32 = 250;
     /// The box that says what the cursor is over.
     pub const HINT: i32 = 300;
-    /// A video playing, over everything.
+    /// A video playing outside a match, over everything.
     pub const VIDEO: i32 = 400;
     /// The console.
     pub const CONSOLE: i32 = 1000;
@@ -1264,6 +1350,8 @@ pub fn padded() -> Node {
     Node {
         padding: UiRect::axes(px(12), px(6)),
         justify_content: JustifyContent::Center,
+        // In its middle, however tall what it's in makes it.
+        align_items: AlignItems::Center,
         ..default()
     }
 }
@@ -1324,6 +1412,98 @@ pub fn shaped_button(words: impl Into<String>, size: Font, node: Node) -> impl B
 /// A [`switch`] with words on it.
 pub fn toggle(words: impl Into<String>, size: Font) -> impl Bundle {
     (switch(card(padded())), Card, children![text(words, size)])
+}
+
+/// How far a [`checkbox`]'s box is in from its left, which its hover
+/// lights.
+pub const CHECKBOX_PAD: f32 = 8.0;
+
+/// A [`switch`] laid out as `node`: a box, ticked while the switch is
+/// [`Chosen`], with `words` beside it. While it can't be pressed, its words
+/// are muted.
+pub fn checkbox(node: Node, words: impl Into<String>, size: Font) -> impl Bundle {
+    let row = Node {
+        align_items: AlignItems::Center,
+        column_gap: px(10),
+        padding: UiRect::axes(px(CHECKBOX_PAD), px(4)),
+        border_radius: BorderRadius::all(px(4)),
+        ..node
+    };
+    let square = Node {
+        width: px(18),
+        height: px(18),
+        padding: UiRect::all(px(4)),
+        border: UiRect::all(px(1)),
+        border_radius: BorderRadius::all(px(3)),
+        ..default()
+    };
+    let tick = Node {
+        flex_grow: 1.0,
+        border_radius: BorderRadius::all(px(1)),
+        ..default()
+    };
+    (
+        switch(row),
+        Checkbox,
+        children![
+            (
+                square,
+                Surface::Track,
+                Edge::Border,
+                Pickable::IGNORE,
+                children![(Tick, tick, Surface::Clear, Pickable::IGNORE)],
+            ),
+            text(words, size),
+        ],
+    )
+}
+
+/// A [`checkbox`], which lights only as it's hovered: its box says whether
+/// it's on.
+#[derive(Component)]
+pub struct Checkbox;
+
+/// What fills a [`checkbox`]'s box while it's on.
+#[derive(Component)]
+struct Tick;
+
+/// Fills each [`checkbox`]'s box while it's on, and dims it and mutes its
+/// words while it can't be pressed.
+fn tick(
+    checkboxes: Query<(&Chosen, Has<bevy::ui::InteractionDisabled>, &Children), With<Checkbox>>,
+    mut squares: Query<(&Children, &mut Surface, &mut Edge), Without<Tick>>,
+    mut ticks: Query<&mut Surface, With<Tick>>,
+    mut inks: Query<&mut Ink>,
+) {
+    for (chosen, disabled, children) in &checkboxes {
+        let fill = match (chosen.0, disabled) {
+            (false, _) => Surface::Clear,
+            (true, false) => Surface::Accent,
+            (true, true) => Surface::Inert,
+        };
+        let (ground, frame) = match disabled {
+            false => (Surface::Track, Edge::Border),
+            true => (Surface::Inert, Edge::Card),
+        };
+        let mut squares = squares.iter_many_mut(children);
+        while let Some(square) = squares.fetch_next() {
+            let Ok((square, mut surface, mut edge)) = square else {
+                continue;
+            };
+            surface.set_if_neq(ground);
+            edge.set_if_neq(frame);
+            let mut ticks = ticks.iter_many_mut(square);
+            while let Some(each) = ticks.fetch_next() {
+                each.map(|mut each| each.set_if_neq(fill)).ok();
+            }
+        }
+        let ink = if disabled { Ink::Muted } else { Ink::Body };
+        // Past its box, which has none.
+        let mut inks = inks.iter_many_mut(children);
+        while let Some(each) = inks.fetch_next() {
+            each.map(|mut each| each.set_if_neq(ink)).ok();
+        }
+    }
 }
 
 /// Laid out like a [`button`], but for something not there yet.
@@ -1420,13 +1600,14 @@ impl Dropdown {
         let label = commands
             .spawn((
                 ChildOf(holder),
-                opener(cell.clone()),
+                dropdown_opener(cell.clone()),
                 opener_marker,
                 called(self.id.clone()),
             ))
             .observe(on_open)
             .id();
         self.label.spawn(commands, label);
+        commands.spawn((ChildOf(label), arrow(self.open)));
         if !self.open {
             return;
         }
@@ -1436,7 +1617,7 @@ impl Dropdown {
         for (key, choice, shown) in choices {
             let id = called(format!("{}.{key}", self.id));
             let item = commands
-                .spawn((ChildOf(list), clickable(cell.clone()), choice, id))
+                .spawn((ChildOf(list), list_item(cell.clone()), choice, id))
                 .observe(on_choose)
                 .id();
             shown.into().spawn(commands, item);
@@ -1451,13 +1632,17 @@ type Lighting<'a> = (
     Option<&'a mut Edge>,
     Has<Card>,
     Has<bevy::ui::InteractionDisabled>,
+    Has<Checkbox>,
+    Has<ListItem>,
 );
 
 /// Lights buttons, and the frames of [`Card`]s only, leaving any other
 /// button's frame to whatever sets it.
 fn highlight(mut buttons: Query<Lighting, With<MenuButton>>) {
-    for (hovered, chosen, mut surface, edge, card, disabled) in &mut buttons {
+    for (hovered, chosen, mut surface, edge, card, disabled, checkbox, item) in &mut buttons {
         let (fill, frame) = match (hovered.get(), chosen.0) {
+            _ if checkbox && (disabled || !hovered.get()) => (Surface::Clear, Edge::Card),
+            (false, false) if item && !disabled => (Surface::Clear, Edge::Card),
             _ if disabled => (Surface::Inert, Edge::Card),
             (true, _) => (Surface::Hovered, Edge::Hovered),
             (false, true) => (Surface::Chosen, Edge::Accent),
@@ -1852,6 +2037,54 @@ mod tests {
         let button = button.id();
         app.update();
         *app.world().get::<Edge>(button).unwrap()
+    }
+
+    #[test]
+    fn a_checkbox_is_ticked_while_on_and_muted_while_it_cant_be_pressed() {
+        let mut app = App::new();
+        app.add_systems(Update, (highlight, tick).chain());
+        let checkbox = (app.world_mut())
+            .spawn(checkbox(Node::default(), "Names", Font::Body))
+            .id();
+        let seen = |app: &mut App| {
+            let world = app.world_mut();
+            let fill = *world
+                .query_filtered::<&Surface, With<Tick>>()
+                .single(world)
+                .unwrap();
+            let ink = *world.query::<&Ink>().single(world).unwrap();
+            (fill, ink, *world.get::<Surface>(checkbox).unwrap())
+        };
+        app.update();
+        assert_eq!(seen(&mut app), (Surface::Clear, Ink::Body, Surface::Clear));
+        app.world_mut().entity_mut(checkbox).insert(Chosen(true));
+        app.update();
+        assert_eq!(seen(&mut app), (Surface::Accent, Ink::Body, Surface::Clear));
+        let disabled = bevy::ui::InteractionDisabled;
+        app.world_mut().entity_mut(checkbox).insert(disabled);
+        app.update();
+        assert_eq!(seen(&mut app), (Surface::Inert, Ink::Muted, Surface::Clear));
+        let world = app.world_mut();
+        let square = world.get::<Children>(checkbox).unwrap()[0];
+        assert_eq!(world.get::<Edge>(square), Some(&Edge::Card));
+    }
+
+    #[test]
+    fn a_list_item_shows_its_ground_only_while_hovered_or_chosen() {
+        let ground = |hovered: bool, chosen: bool| {
+            let mut app = App::new();
+            app.add_systems(Update, highlight);
+            let world = app.world_mut();
+            let item = world.spawn(list_item(Node::default())).id();
+            world
+                .entity_mut(item)
+                .insert((Hovered(hovered), Chosen(chosen)));
+            app.update();
+            *app.world().get::<Surface>(item).unwrap()
+        };
+        assert_eq!(ground(false, false), Surface::Clear);
+        assert_eq!(ground(true, false), Surface::Hovered);
+        assert_eq!(ground(false, true), Surface::Chosen);
     }
 
     #[test]

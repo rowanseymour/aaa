@@ -9,10 +9,10 @@ use crate::facing::Dragging;
 use crate::marks::SelectionBox;
 use crate::scripted_camera::Scripted;
 
-/// Tells the match's camera which edges the pointer is at, and holds its
-/// scrolling off while the window isn't the active one, the pointer is
-/// off it, a box or an order's facing is being dragged, or a video plays
-/// over the match.
+/// Tells the match's camera which edges the pointer is at, none while a
+/// video plays over the match, and holds its scrolling off while the
+/// window isn't the active one, the pointer is off it, or a box or an
+/// order's facing is being dragged.
 pub(crate) fn edges(
     windows: Query<&Window, With<PrimaryWindow>>,
     videos: Query<(), With<crate::video::Playing>>,
@@ -23,13 +23,11 @@ pub(crate) fn edges(
     let window = windows.single().ok();
     let at = window.and_then(|w| w.physical_cursor_position().map(|at| (w, at)));
     let boxing = boxes.iter().any(|v| *v != Visibility::Hidden);
-    let held = window.is_none_or(|w| !w.focused)
-        || at.is_none()
-        || boxing
-        || dragging.0.is_some()
-        || !videos.is_empty();
+    let held = window.is_none_or(|w| !w.focused) || at.is_none() || boxing || dragging.0.is_some();
     let edges = match at {
-        Some((w, at)) if fills_screen(w.mode) => at_edges(at, w.physical_size().as_vec2()),
+        Some((w, at)) if fills_screen(w.mode) && videos.is_empty() => {
+            at_edges(at, w.physical_size().as_vec2())
+        }
         _ => IVec2::ZERO,
     };
     for mut cam in &mut cameras {

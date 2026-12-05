@@ -133,6 +133,11 @@ id = "ducking-recovery"
 tags = ["code", "data"]
 text = '''Ducking lifts once no `CAUSEFADE` sound has played for `AudioRecoverFromFadeTime` (2 s): everything then rises back to full over `AudioFadeTime` (1 s). A new one during the wait cancels it, and the wait starts again when that one ends.'''
 
+[[topic.rule]]
+id = "music-during-video"
+tags = ["code"]
+text = '''A full-screen video pauses the music, which isn't ducked or restarted: it picks up from where it stopped when the video ends ([campaigns](campaigns.toml#video-sound-pauses)).'''
+
 [[topic]]
 title = "Menus and other screens"
 
@@ -186,11 +191,6 @@ text = '''Map triggers can change it: `play_music` plays the named entry (as mus
 
 [[open]]
 q = '''Does a match loaded from a save start its match music, or does the menu music carry on into it?'''
-by = "analysis"
-asked = 2026-11-12
-
-[[open]]
-q = '''Does music play during the Bink cutscene videos, and is it ducked or stopped for them?'''
 by = "analysis"
 asked = 2026-11-12
 
