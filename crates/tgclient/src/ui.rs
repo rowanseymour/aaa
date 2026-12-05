@@ -1435,13 +1435,15 @@ type Lighting<'a> = (
     &'a mut Surface,
     Option<&'a mut Edge>,
     Has<Card>,
+    Has<bevy::ui::InteractionDisabled>,
 );
 
 /// Lights buttons, and the frames of [`Card`]s only, leaving any other
 /// button's frame to whatever sets it.
 fn highlight(mut buttons: Query<Lighting, With<MenuButton>>) {
-    for (hovered, chosen, mut surface, edge, card) in &mut buttons {
+    for (hovered, chosen, mut surface, edge, card, disabled) in &mut buttons {
         let (fill, frame) = match (hovered.get(), chosen.0) {
+            _ if disabled => (Surface::Inert, Edge::Card),
             (true, _) => (Surface::Hovered, Edge::Hovered),
             (false, true) => (Surface::Chosen, Edge::Accent),
             (false, false) => (Surface::Button, Edge::Card),

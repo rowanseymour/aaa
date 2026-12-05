@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use bevy::ecs::system::If;
 use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::{Activate, ScrollArea, SliderValue, ValueChange};
@@ -490,7 +491,8 @@ fn slide(
     change: On<ValueChange<f32>>,
     mut commands: Commands,
     sliders: Query<(Option<&TerrainSlider>, Option<&GroupSlider>)>,
-    setups: Res<Setups>,
+    // Before any lobby there's no slider of its, nor setups.
+    If(setups): If<Res<Setups>>,
     mut rolling: Single<&mut Rolling>,
 ) {
     let Ok((terrain, group)) = sliders.get(change.source) else {

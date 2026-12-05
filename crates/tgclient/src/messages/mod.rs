@@ -5,10 +5,12 @@
 
 mod draw;
 mod log;
+mod settings;
 mod told;
 
 pub(crate) use draw::{LogBox, Shade, WholeLog, cycle, list, log_node, relist, show, spawn};
 pub(crate) use log::{About, MessageLog, filled, start};
+pub(crate) use settings::{FADE_MS, LINES, LogSettings, Notification, keep_to};
 pub(crate) use told::{By, Failed, Refused, refuse, tell, tell_leaving};
 
 use bevy::prelude::*;
@@ -82,7 +84,8 @@ mod tests {
                 message: Some(message.into()),
                 kind: Some(Id::from(kind)),
                 filter: filter.map(Into::into),
-                message_filter: None,
+                message_filter: filter.map(|f| format!("{f}Messages")),
+                sound: filter.map(|_| format!("{id}_sfx")),
             };
             (Id::from(id), e)
         };
@@ -386,26 +389,76 @@ mod tests {
     }
 
     #[test]
-    fn only_the_player_here_hears_buildings_change_hands() {
-        let lost = |player, by| Notice::Lost {
-            player,
-            building: 0,
-            by,
-        };
-        let captured = |player| Notice::Captured {
-            player,
-            building: 0,
-        };
+    fn an_event_sounds_unless_its_filter_drops_it_whatever_its_line_does() {
+        let log = MessageLog::new(look(&[]));
+        assert_eq!(log.event_sound("engaged"), None);
+        assert_eq!(log.event_sound("hq_attach"), None);
+
+        let mut log = MessageLog::new(look(&[("UIEventFilterEngagement", "true")]));
+        assert_eq!(log.event_sound("engaged"), Some("engaged_sfx"));
+        assert!(!log.event("engaged", &["Regiment"], None, 0.0));
+        log.look.vars.set("UIEventFilterEngagementMessages", true);
+        assert!(log.event("engaged", &["Regiment"], None, 0.0));
+    }
+
+    #[test]
+    fn the_options_switches_come_from_the_dialogs_names() {
+        let named = |n: &str| (n.to_string(), Some(n.to_lowercase()));
+        let switches = Notification::all(vec![
+            named("ToggleEventFilterEngagement"),
+            named("ToggleEventFilterEngagementAudioOnly"),
+            named("ToggleEventFilterProduction"),
+        ]);
+        let settings: Vec<_> = (switches.iter())
+            .map(|s| (s.setting.as_str(), s.inverted, s.under))
+            .collect();
         assert_eq!(
-            sound(&lost(1, 2), Some(1)),
-            Some("actor_captured_by_enemy_sfx")
+            settings,
+            [
+                ("UIEventFilterEngagement", false, None),
+                ("UIEventFilterEngagementMessages", true, Some(0)),
+                ("UIEventFilterProduction", false, None),
+            ]
         );
-        assert_eq!(sound(&captured(1), Some(1)), Some("actor_captured_sfx"));
-        // One AI taking from another.
-        assert_eq!(sound(&lost(2, 3), Some(1)), None);
-        assert_eq!(sound(&captured(3), Some(1)), None);
-        assert_eq!(sound(&captured(1), None), None);
-        assert_eq!(sound(&Notice::Repaired { player: 1 }, Some(1)), None);
+        // As the stock files have them: engagement off, so its lines would
+        // be too, and production on.
+        let vars = vars_of(&[
+            ("UIEventFilterEngagement", "false"),
+            ("UIEventFilterProduction", "true"),
+            ("UIMessageLogMaximumLines", "40"),
+        ]);
+        let mut settings = LogSettings::of(&vars, &switches);
+        let on: Vec<_> = switches.iter().map(|s| settings.on(s)).collect();
+        assert_eq!(on, [false, true, true]);
+        assert_eq!(settings.lines, 15);
+        assert_eq!(settings.fade_ms, 10000.0);
+        settings.flip(&switches[1]);
+        assert!(!settings.on(&switches[1]));
+        assert!(settings.switched["UIEventFilterEngagementMessages"]);
+    }
+
+    #[test]
+    fn the_log_keeps_to_its_settings_at_once() {
+        let mut log = MessageLog::new(look(&[]));
+        for n in 0..4 {
+            log.post("GENERIC_ERROR", format!("line {n}"), None, 0.0);
+        }
+        assert_eq!(log.on_screen(0.0).len(), 4);
+        let settings = LogSettings {
+            lines: 2,
+            fade_ms: 1000.0,
+            switched: Default::default(),
+        };
+        settings.apply(&mut log);
+        let shown: Vec<_> = log
+            .on_screen(0.0)
+            .iter()
+            .map(|(l, _)| l.text.clone())
+            .collect();
+        assert_eq!(shown, ["line 2", "line 3"]);
+        // Up a second, then a second fading.
+        assert_eq!(log.on_screen(1.5)[0].1, 0.5);
+        assert!(log.on_screen(2.0).is_empty());
     }
 
     #[test]

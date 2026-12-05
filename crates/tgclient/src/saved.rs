@@ -5,6 +5,7 @@
 //! line, or never changed, is left as the file has it, so the game's own
 //! choice still applies where the file says nothing.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
@@ -17,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use crate::effects::ObjectNames;
 use crate::hud::Hud;
 use crate::lan::Made;
+use crate::messages::LogSettings;
 use crate::options::{
     AntiAliasing, Display, Options, Page, WindowedSize, fitting, on_wayland, room, size_of,
 };
@@ -57,6 +59,11 @@ pub struct Chosen {
     pub hud: Option<Hud>,
     pub subtitles: Option<bool>,
     #[serde(skip_serializing_if = "unset")]
+    pub message_log: LogKept,
+    /// The notification switches' settings, by name.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub notifications: BTreeMap<String, bool>,
+    #[serde(skip_serializing_if = "unset")]
     pub volume: Levels,
     #[serde(skip_serializing_if = "unset")]
     pub sounds: Switches,
@@ -66,6 +73,33 @@ pub struct Chosen {
     pub random_map: RandomMaps,
     #[serde(skip_serializing_if = "unset")]
     pub lobby: LobbiesKept,
+}
+
+impl Chosen {
+    /// Has `log` as kept, as far as the options allow.
+    fn log(&self, log: &mut LogSettings) {
+        if let Some(lines) = self.message_log.lines {
+            log.lines = lines;
+        }
+        if let Some(ms) = self.message_log.fade_ms {
+            log.fade_ms = ms as f32;
+        }
+        for (setting, on) in &self.notifications {
+            // Only those the game has switches for.
+            if let Some(set) = log.switched.get_mut(setting) {
+                *set = *on;
+            }
+        }
+        *log = log.clone().clamped();
+    }
+}
+
+/// How the message log shows its lines.
+#[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct LogKept {
+    pub lines: Option<usize>,
+    pub fade_ms: Option<u32>,
 }
 
 /// What was last launched from a lobby the player hosted, single-player
@@ -252,6 +286,7 @@ impl Saved {
         if let Some(aa) = chosen.anti_aliasing {
             world.insert_resource(aa);
         }
+        chosen.log(&mut world.resource_mut::<LogSettings>());
         if let Some(hud) = chosen.hud {
             world.insert_resource(hud);
         }
@@ -470,6 +505,7 @@ struct Now<'w, 's> {
     anti_aliasing: Res<'w, AntiAliasing>,
     ui_scale: Res<'w, UiScaleSetting>,
     hud: Res<'w, Hud>,
+    log: Res<'w, LogSettings>,
     subtitles: Res<'w, Subtitles>,
     volumes: Res<'w, Volumes>,
     sounds: Res<'w, Sounds>,
@@ -501,6 +537,7 @@ impl Now<'_, '_> {
             || self.anti_aliasing.is_changed()
             || self.ui_scale.is_changed()
             || self.hud.is_changed()
+            || self.log.is_changed()
             || self.subtitles.is_changed()
             || self.volumes.is_changed()
             || self.sounds.is_changed()
@@ -541,6 +578,11 @@ impl Now<'_, '_> {
             ui_scale: Some(self.ui_scale.0),
             hud: Some(*self.hud),
             subtitles: self.subtitles.0,
+            message_log: LogKept {
+                lines: Some(self.log.lines),
+                fade_ms: Some(self.log.fade_ms.round() as u32),
+            },
+            notifications: self.log.switched.clone(),
             volume: Levels {
                 main: level(Channel::Main),
                 fx: level(Channel::Fx),
@@ -621,6 +663,11 @@ mod tests {
                 music: Some(0.25),
                 ..default()
             },
+            message_log: LogKept {
+                lines: Some(8),
+                fade_ms: Some(2500),
+            },
+            notifications: BTreeMap::from([("UIEventFilterEngagement".into(), true)]),
             ..default()
         };
         saved.write();
@@ -734,6 +781,40 @@ mod tests {
         let text = toml::to_string(&chosen).unwrap();
         assert!(text.contains("music = 0.73\n"), "{text}");
         assert!(text.contains("fx = 0.73\n"), "{text}");
+    }
+
+    #[test]
+    fn the_log_takes_what_is_kept_of_it_as_far_as_the_options_allow() {
+        let mut log = LogSettings {
+            lines: 5,
+            fade_ms: 10000.0,
+            switched: BTreeMap::from([
+                ("UIEventFilterEngagement".into(), false),
+                ("UIEventFilterProduction".into(), true),
+            ]),
+        };
+        let chosen = Chosen {
+            message_log: LogKept {
+                lines: Some(40),
+                fade_ms: Some(2500),
+            },
+            notifications: BTreeMap::from([
+                ("UIEventFilterEngagement".into(), true),
+                ("UIEventFilterSiege".into(), false),
+            ]),
+            ..default()
+        };
+        chosen.log(&mut log);
+        assert_eq!((log.lines, log.fade_ms), (15, 2500.0));
+        let switched: Vec<_> = log.switched.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+        assert_eq!(
+            switched,
+            [
+                ("UIEventFilterEngagement", true),
+                ("UIEventFilterProduction", true),
+            ],
+            "one the game has no switch for is passed over"
+        );
     }
 
     #[test]

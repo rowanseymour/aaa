@@ -2,6 +2,7 @@
 //! is, and the world rules to play it under, taken back to the lobby on
 //! Load.
 
+use bevy::ecs::system::If;
 use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, ScrollArea, SliderValue, ValueChange};
 use tgdata::{Id, LobbyRule, RuleKind, RuleValues};
@@ -545,7 +546,8 @@ fn slide(
     change: On<ValueChange<f32>>,
     mut commands: Commands,
     sliders: Query<&RuleSlider>,
-    world_rules: Res<WorldRules>,
+    // Before any lobby there's no slider of its, nor rules.
+    If(world_rules): If<Res<WorldRules>>,
     mut choices: Single<&mut RuleChoices>,
 ) {
     let Ok(RuleSlider(id)) = sliders.get(change.source) else {

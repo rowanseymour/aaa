@@ -21,6 +21,7 @@ use tgrender::camera::RtsCamera;
 use crate::effects::ObjectNames;
 use crate::fields::{Entered, Field, Focused, field};
 use crate::hud::Hud;
+use crate::messages::{self, LogSettings, Notification};
 use crate::sound::{Channel, Sounds, Volumes};
 use crate::supply::Border;
 use crate::times::Elapsed;
@@ -52,6 +53,10 @@ const VOLUMES: [(&str, &str); 4] = [
     ("options_dialog_Child_text_30", "Music Volume"),
 ];
 const GAME: &str = "options_dialog_GamePlayPage_GameTitle_Label_Text";
+const MESSAGE_LOG: &str = "options_dialog_GamePlayPage_MessageLogTitle_Label_Text";
+const FADE: &str = "options_dialog_Child_text";
+const LINES: &str = "options_dialog_Child_text_2";
+const NOTIFICATIONS: &str = "options_dialog_GamePlayPage_MessagesTitle_Label_Text";
 const EXTRAS: &str = "options_dialog_GamePlayPage_MapTitle_Label_Text";
 const BASIC: &str = "options_dialog_VideoPage_BasicTitle_Label_Text";
 const OK: &str = "options_dialog_OptionsButtonOK_Client_View_text";
@@ -94,6 +99,15 @@ pub struct Options {
     basic_title: String,
     volume_title: String,
     sounds_title: String,
+    /// What the game calls the message log's options, and what each of
+    /// its two sliders sets.
+    message_log_title: String,
+    fade_label: String,
+    lines_label: String,
+    /// What the game calls its switches for which game events the player
+    /// is told of, and the switches.
+    notifications_title: String,
+    notifications: Vec<Notification>,
     /// What the game calls each [`Sound`] switch.
     chat_label: String,
     replies_label: String,
@@ -105,11 +119,12 @@ pub struct Options {
 
 impl Options {
     /// The game's own choices.
-    pub fn new(game: &GameData) -> Self {
+    pub fn new(game: &GameData, notifications: Vec<Notification>) -> Self {
         let strings = game.strings();
         let configurations = game.hotkey_configurations(&strings);
         let named = game.default_hotkey_configuration();
         let mut options = Options::of(configurations, named, &strings);
+        options.notifications = notifications;
         if !game.offers_object_names() {
             options.names_label = None;
         }
@@ -153,6 +168,11 @@ impl Options {
             video_tab: tab(VIDEO_TAB, "Video"),
             audio_tab: tab(AUDIO_TAB, "Audio"),
             game_title: said(GAME, "Game"),
+            message_log_title: said(MESSAGE_LOG, "Message Log"),
+            fade_label: said(FADE, "Message Log Fade"),
+            lines_label: said(LINES, "Maximum Message Lines"),
+            notifications_title: said(NOTIFICATIONS, "Notifications"),
+            notifications: Vec::new(),
             extras_title: said(EXTRAS, "Auxiliaries"),
             basic_title: said(BASIC, "Basic"),
             volume_title: said(VOLUME, "Volume"),
@@ -450,6 +470,63 @@ impl Sound {
     }
 }
 
+/// What a slider of the message log's options sets.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum LogSlider {
+    Fade,
+    Lines,
+}
+
+impl LogSlider {
+    /// Where along the slider `settings` put its grip, from 0 to 1.
+    fn share(self, settings: &LogSettings) -> f32 {
+        match self {
+            LogSlider::Fade => share(&messages::FADE_MS, settings.fade_ms),
+            LogSlider::Lines => share(&lines_range(), settings.lines as f32),
+        }
+    }
+
+    /// Sets in `settings` what the grip at `share` chooses.
+    fn set(self, settings: &mut LogSettings, share: f32) {
+        match self {
+            LogSlider::Fade => settings.fade_ms = along(&messages::FADE_MS, share).round(),
+            LogSlider::Lines => settings.lines = along(&lines_range(), share).round() as usize,
+        }
+    }
+
+    /// What `settings` has it at, as it's shown beside it.
+    fn level(self, settings: &LogSettings) -> String {
+        match self {
+            LogSlider::Fade if settings.fade_ms < 100.0 => format!("{:.0} ms", settings.fade_ms),
+            LogSlider::Fade => format!("{:.1} s", settings.fade_ms / 1000.0),
+            LogSlider::Lines => settings.lines.to_string(),
+        }
+    }
+}
+
+fn lines_range() -> std::ops::RangeInclusive<f32> {
+    *messages::LINES.start() as f32..=*messages::LINES.end() as f32
+}
+
+fn share(range: &std::ops::RangeInclusive<f32>, value: f32) -> f32 {
+    ((value - range.start()) / (range.end() - range.start())).clamp(0.0, 1.0)
+}
+
+fn along(range: &std::ops::RangeInclusive<f32>, share: f32) -> f32 {
+    range.start() + (range.end() - range.start()) * share
+}
+
+/// The slider for one of the message log's options, and what it's at.
+#[derive(Component)]
+struct LogSliderOf(LogSlider);
+
+#[derive(Component)]
+struct LogLevel(LogSlider);
+
+/// The button for a notification switch, by its place in the options'.
+#[derive(Component)]
+struct NotificationToggle(usize);
+
 /// The button that shows or hides the supply border.
 #[derive(Component)]
 struct BorderToggle;
@@ -503,8 +580,10 @@ impl Plugin for OptionsPlugin {
             .init_resource::<Tab>()
             .init_resource::<AntiAliasing>()
             .init_resource::<WindowedSize>()
+            .init_resource::<LogSettings>()
             .add_systems(OnEnter(Screen::Options), screen)
             .add_observer(set_volume)
+            .add_observer(set_log)
             .add_observer(enter_nickname)
             .add_systems(PreUpdate, follow_window)
             .add_systems(PostUpdate, anti_alias)
@@ -526,6 +605,8 @@ impl Plugin for OptionsPlugin {
                     type_nickname,
                     show_volumes,
                     show_sound_switches,
+                    show_log_levels,
+                    show_notifications,
                 )
                     .chain()
                     .run_if(any_with_component::<Page>),
@@ -660,6 +741,7 @@ fn choice(commands: &mut Commands, section: Entity, name: &str, holder: impl Bun
 fn show_body(
     mut commands: Commands,
     options: Res<Options>,
+    log: Res<LogSettings>,
     volumes: Res<Volumes>,
     nickname: Res<Nickname>,
     tab: Res<Tab>,
@@ -687,6 +769,42 @@ fn show_body(
             let name = &options.nickname_label;
             let holder = children![nickname_box];
             choice(&mut commands, game, name, holder);
+            let message_log = section(&mut commands, body, &options.message_log_title);
+            for (which, name) in [
+                (LogSlider::Fade, &options.fade_label),
+                (LogSlider::Lines, &options.lines_label),
+            ] {
+                let id = match which {
+                    LogSlider::Fade => "options.message-log.fade",
+                    LogSlider::Lines => "options.message-log.lines",
+                };
+                let holder = leveled(
+                    (
+                        LogSliderOf(which),
+                        slider(slid(), which.share(&log)),
+                        called(id),
+                    ),
+                    LogLevel(which),
+                );
+                choice(&mut commands, message_log, name, holder);
+            }
+            if !options.notifications.is_empty() {
+                let told = section(&mut commands, body, &options.notifications_title);
+                for (i, switch) in options.notifications.iter().enumerate() {
+                    let switch = switch.clone();
+                    let indent = if switch.under.is_some() { INDENT } else { 0.0 };
+                    commands
+                        .spawn((
+                            NotificationToggle(i),
+                            ChildOf(told),
+                            switched_in(indent),
+                            called(format!("options.notification.{}", slug(&switch.label))),
+                        ))
+                        .observe(move |_: On<Activate>, mut log: ResMut<LogSettings>| {
+                            log.flip(&switch);
+                        });
+                }
+            }
             let extras = section(&mut commands, body, &options.extras_title);
             commands
                 .spawn((
@@ -734,23 +852,10 @@ fn show_body(
         Tab::Audio => {
             let volume = section(&mut commands, body, &options.volume_title);
             for (channel, name) in Channel::ALL.into_iter().zip(&options.volume_labels) {
-                let row = Node {
-                    width: px(LIST_WIDTH),
-                    align_items: AlignItems::Center,
-                    column_gap: px(NAME_GAP),
-                    ..default()
-                };
-                let level = Node {
-                    width: px(SLIDER_WIDTH),
-                    ..default()
-                };
-                let holder = children![(
-                    row,
-                    children![
-                        (VolumeSlider(channel), slider(level, volumes.get(channel))),
-                        (VolumeLevel(channel), text("", Font::Body)),
-                    ],
-                )];
+                let holder = leveled(
+                    (VolumeSlider(channel), slider(slid(), volumes.get(channel))),
+                    VolumeLevel(channel),
+                );
                 choice(&mut commands, volume, name, holder);
             }
             let switches = section(&mut commands, body, &options.sounds_title);
@@ -777,8 +882,17 @@ fn show_body(
 /// A button switching something on or off, as wide as an option's name
 /// and its list beside it, saying which it is once [`say_switched`].
 fn switched() -> impl Bundle {
+    switched_in(0.0)
+}
+
+/// How far in a switch that matters only while another's on is set.
+const INDENT: f32 = 24.0;
+
+/// A [`switched`] button set `indent` in from the others' left.
+fn switched_in(indent: f32) -> impl Bundle {
     let width = Node {
-        width: px(NAME_WIDTH + NAME_GAP + LIST_WIDTH),
+        width: px(NAME_WIDTH + NAME_GAP + LIST_WIDTH - indent),
+        margin: UiRect::left(px(indent)),
         justify_content: JustifyContent::Start,
         ..padded()
     };
@@ -812,8 +926,89 @@ fn show_sound_switches(
     }
 }
 
-/// How wide a volume's slider is, leaving room in its row for its level.
+/// How wide a slider is, leaving room in its row for its level.
 const SLIDER_WIDTH: f32 = 180.0;
+
+/// A slider's node.
+fn slid() -> Node {
+    Node {
+        width: px(SLIDER_WIDTH),
+        ..default()
+    }
+}
+
+/// What an option's chosen by: a `slider`, and where what it's at is
+/// shown, marked `level`.
+fn leveled(slider: impl Bundle, level: impl Component) -> impl Bundle {
+    let row = Node {
+        width: px(LIST_WIDTH),
+        align_items: AlignItems::Center,
+        column_gap: px(NAME_GAP),
+        ..default()
+    };
+    children![(row, children![slider, (level, text("", Font::Body))])]
+}
+
+/// Sets the message log's option a slider's moved to.
+fn set_log(
+    change: On<ValueChange<f32>>,
+    mut commands: Commands,
+    sliders: Query<&LogSliderOf>,
+    mut log: ResMut<LogSettings>,
+) {
+    if let Ok(LogSliderOf(which)) = sliders.get(change.source) {
+        which.set(&mut log, change.value);
+        commands
+            .entity(change.source)
+            .insert(SliderValue(which.share(&log)));
+    }
+}
+
+/// Says what each of the message log's options is at.
+fn show_log_levels(log: Res<LogSettings>, mut levels: Query<(&mut Text, Ref<LogLevel>)>) {
+    for (mut text, level) in &mut levels {
+        if log.is_changed() || level.is_added() {
+            text.0 = level.0.level(&log);
+        }
+    }
+}
+
+/// Says whether each notification switch is on, and lets one be switched
+/// only while what it's under is on.
+fn show_notifications(
+    mut commands: Commands,
+    options: Res<Options>,
+    log: Res<LogSettings>,
+    toggles: Query<(Entity, &Children, Ref<NotificationToggle>)>,
+    mut texts: Query<&mut Text>,
+    mut inks: Query<&mut Ink>,
+) {
+    for (button, children, toggle) in &toggles {
+        if !log.is_changed() && !toggle.is_added() {
+            continue;
+        }
+        let Some(switch) = options.notifications.get(toggle.0) else {
+            continue;
+        };
+        say_switched(children, &mut texts, &switch.label, log.on(switch));
+        let usable = (switch.under)
+            .and_then(|u| options.notifications.get(u))
+            .is_none_or(|over| log.on(over));
+        match usable {
+            true => commands
+                .entity(button)
+                .remove::<bevy::ui::InteractionDisabled>(),
+            false => commands
+                .entity(button)
+                .insert(bevy::ui::InteractionDisabled),
+        };
+        let ink = if usable { Ink::Body } else { Ink::Muted };
+        let mut inks = inks.iter_many_mut(children);
+        while let Some(Ok(mut each)) = inks.fetch_next() {
+            each.set_if_neq(ink);
+        }
+    }
+}
 
 /// Sets the volume a slider's moved to.
 fn set_volume(
