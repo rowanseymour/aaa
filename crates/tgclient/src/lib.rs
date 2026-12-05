@@ -108,6 +108,7 @@ mod supply;
 mod technologies;
 mod times;
 mod ui;
+mod video;
 mod waypoints;
 mod weather;
 mod world_war;
@@ -718,6 +719,7 @@ pub fn run(program: Program) -> ExitCode {
             campaigns::CampaignsPlugin,
             world_war::WorldWarPlugin,
             heard::HeardPlugin,
+            video::VideoPlugin,
         ))
         .add_systems(OnEnter(Screen::MainMenu), console::start_scripts)
         .add_systems(

@@ -145,6 +145,7 @@ impl World {
             }
             Command::Escort { base, .. } => self.may_set_escort(player, base),
             Command::Heard { ref command } => self.may_hear(command),
+            Command::CutsceneEnded { ref video } => self.may_end_cutscene(video),
             Command::Ability { .. } => Ok(()),
             Command::Select { ref pieces } => self.may_select(pieces),
             Command::Flare {
@@ -364,6 +365,7 @@ impl World {
             Command::Group { orders, selection } => self.order_group(player, orders, selection)?,
             Command::Queued { command } => self.order_queued(player, *command)?,
             Command::Heard { command } => self.hear(&command)?,
+            Command::CutsceneEnded { video } => self.end_cutscene(&video)?,
             Command::Flare { command, to, aimed } => {
                 self.place_flare(player, &command, to, aimed)?
             }

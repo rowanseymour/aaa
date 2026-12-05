@@ -520,9 +520,9 @@ fn play_picked(world: &mut World) {
     play(world, picked.campaign, mission, replay);
 }
 
-/// Plays mission `mission` of campaign `campaign`. A video can't be shown,
-/// so it counts as watched at once; then, unless `replay`ed, the mission
-/// after it is played, or else it's back to the campaign screen.
+/// Plays mission `mission` of campaign `campaign`. A video counts as
+/// watched once it ends; then, unless `replay`ed, the mission after it is
+/// played, or else it's back to the campaign screen.
 pub(crate) fn play(world: &mut World, campaign: usize, mission: usize, replay: bool) {
     let campaigns = world.resource::<Campaigns>();
     let Some(c) = campaigns.list.get(campaign).cloned() else {
@@ -530,80 +530,78 @@ pub(crate) fn play(world: &mut World, campaign: usize, mission: usize, replay: b
     };
     let difficulty =
         (world.resource::<Progress>().difficulty(&c.id)).unwrap_or(campaigns.default.clone());
-    let mut at = mission;
-    loop {
-        let Some(m) = c.missions.get(at) else {
-            world
-                .resource_mut::<NextState<Screen>>()
-                .set_if_different(Screen::Campaign);
-            return;
-        };
-        let map = match &m.kind {
-            MissionKind::Cinematic(video) => {
-                info!("{video}: videos aren't shown, so it counts as watched");
-                world.resource_mut::<Progress>().completed(&c.id, at);
-                if replay {
-                    world
-                        .resource_mut::<NextState<Screen>>()
-                        .set_if_different(Screen::Campaign);
-                    return;
-                }
-                at += 1;
-                continue;
-            }
-            MissionKind::Playable(map) | MissionKind::Cutscene(map) => map,
-        };
-        let game = world.resource::<Data>().0.clone();
-        let Some(found) = game.find_map(map) else {
-            error!("{}: no such map", map);
-            world
-                .resource_mut::<NextState<Screen>>()
-                .set_if_different(Screen::Campaign);
-            return;
-        };
-        let brief = match tgmap::Brief::load(&game, &found) {
-            Ok(brief) => brief,
-            Err(e) => {
-                error!("{e}");
-                world
-                    .resource_mut::<NextState<Screen>>()
-                    .set_if_different(Screen::Campaign);
-                return;
-            }
-        };
-        let person = brief
-            .local
-            .or_else(|| crate::lobby::default_person(&brief.players, crate::Side(None)));
-        let seed = world.resource::<Seed>().get();
-        let setup = tghost::Setup {
-            map: found,
-            seed,
-            computers: crate::lobby::computer_sides(&brief.players, person),
-            rules: [(Id::from(DIFFICULTY), difficulty.to_string())]
-                .into_iter()
-                .collect(),
-            ..Default::default()
-        };
-        world.insert_resource(Pending {
-            title: brief.name,
-            description: brief.description,
-            pictures: m.loading_pictures.clone(),
-            person,
-            from_menu: true,
-            mission: true,
-            back: Some(Screen::Campaign),
-            joined: None,
-            setup,
-        });
-        world.insert_resource(Playing {
-            campaign,
-            mission: at,
-        });
+    let at = mission;
+    let Some(m) = c.missions.get(at) else {
         world
             .resource_mut::<NextState<Screen>>()
-            .set(Screen::Loading);
+            .set_if_different(Screen::Campaign);
         return;
-    }
+    };
+    let map = match &m.kind {
+        MissionKind::Cinematic(video) => {
+            let id = c.id.clone();
+            crate::video::play(world, video, false, move |world| {
+                world.resource_mut::<Progress>().completed(&id, at);
+                match replay {
+                    true => world
+                        .resource_mut::<NextState<Screen>>()
+                        .set_if_different(Screen::Campaign),
+                    false => play(world, campaign, at + 1, false),
+                }
+            });
+            return;
+        }
+        MissionKind::Playable(map) | MissionKind::Cutscene(map) => map,
+    };
+    let game = world.resource::<Data>().0.clone();
+    let Some(found) = game.find_map(map) else {
+        error!("{}: no such map", map);
+        world
+            .resource_mut::<NextState<Screen>>()
+            .set_if_different(Screen::Campaign);
+        return;
+    };
+    let brief = match tgmap::Brief::load(&game, &found) {
+        Ok(brief) => brief,
+        Err(e) => {
+            error!("{e}");
+            world
+                .resource_mut::<NextState<Screen>>()
+                .set_if_different(Screen::Campaign);
+            return;
+        }
+    };
+    let person = brief
+        .local
+        .or_else(|| crate::lobby::default_person(&brief.players, crate::Side(None)));
+    let seed = world.resource::<Seed>().get();
+    let setup = tghost::Setup {
+        map: found,
+        seed,
+        computers: crate::lobby::computer_sides(&brief.players, person),
+        rules: [(Id::from(DIFFICULTY), difficulty.to_string())]
+            .into_iter()
+            .collect(),
+        ..Default::default()
+    };
+    world.insert_resource(Pending {
+        title: brief.name,
+        description: brief.description,
+        pictures: m.loading_pictures.clone(),
+        person,
+        from_menu: true,
+        mission: true,
+        back: Some(Screen::Campaign),
+        joined: None,
+        setup,
+    });
+    world.insert_resource(Playing {
+        campaign,
+        mission: at,
+    });
+    world
+        .resource_mut::<NextState<Screen>>()
+        .set(Screen::Loading);
 }
 
 #[cfg(test)]
