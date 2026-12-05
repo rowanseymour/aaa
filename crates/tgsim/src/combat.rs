@@ -2101,6 +2101,7 @@ mod tests {
             start: start.to_radians(),
             reset: None,
             offset: [0.0; 2],
+            node: None,
         }];
         let mut w = siege(&[pillbox]);
         w.units[0].fighter = Some(soldier(Vec::new()));
@@ -2628,6 +2629,7 @@ mod tests {
                 start: start.to_radians(),
                 reset: None,
                 offset: [0.0; 2],
+                node: None,
             }];
         }
         fighter.weapons = vec![rifle];
@@ -3524,6 +3526,7 @@ mod tests {
             start: 0.0,
             reset: None,
             offset: [0.0, 2.0],
+            node: None,
         };
         let mut w = siege(&[building(20, 2, [0.0, 0.0])]);
         w.buildings[0].facing = [0.0, 1.0];

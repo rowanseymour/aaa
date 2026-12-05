@@ -118,6 +118,8 @@ pub struct Turret {
     pub reset: Option<f32>,
     /// Where it stands from its fighter: ahead, then to the left.
     pub offset: [f32; 2],
+    /// The model's node it turns, which its `[Turret]` block names.
+    pub node: Option<Id>,
 }
 
 /// An attack a fighter makes by itself on what comes in range.
@@ -980,6 +982,7 @@ fn turret(thing: &str, t: &defs::Turret) -> Turret {
         start: degrees(t.yaw_start_degrees),
         reset: t.can_reset.then_some(t.reset_time),
         offset: t.offset.unwrap_or_default(),
+        node: not_null(t.turret_ids.clone()),
     }
 }
 
@@ -1413,6 +1416,7 @@ mod tests {
             start: 0.0,
             reset: Some(10.0),
             offset: [0.0; 2],
+            node: Some(Id::from("Other")),
         };
         let turret = Turret {
             turn_rate: 60f32.to_radians(),
@@ -1420,6 +1424,7 @@ mod tests {
             start: full,
             reset: None,
             offset: [1.0, -2.0],
+            node: Some(Id::from("Turret")),
         };
         assert_eq!(hq.turrets, [other, turret]);
     }

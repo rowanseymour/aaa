@@ -1584,6 +1584,7 @@ mod tests {
             start: std::f32::consts::PI,
             reset: None,
             offset: [0.0; 2],
+            node: None,
         }];
         w.apply(1, pursue(0, 1)).unwrap();
         w.tick();

@@ -34,6 +34,7 @@ fn bunker(start: f32, sweep: f32, bombard: bool) -> World {
         start: start.to_radians(),
         reset: None,
         offset: [0.0; 2],
+        node: None,
     }];
     let mut w = siege(&[bunker]);
     w.units[0].fighter = Some(soldier(Vec::new()));
@@ -331,6 +332,7 @@ fn a_told_unit_turns_its_turret_to_the_target_before_the_shot() {
         start: 180f32.to_radians(),
         reset: None,
         offset: [0.0; 2],
+        node: None,
     }];
     tell(&mut w, 2, "Rifle", 4);
     run(&mut w, 1.5);
@@ -354,6 +356,7 @@ fn a_told_unit_decides_nothing_else_while_its_turret_turns() {
         start: 180f32.to_radians(),
         reset: None,
         offset: [0.0; 2],
+        node: None,
     }];
     w.tick();
     tell(&mut w, 2, "Rifle", 4);
@@ -620,6 +623,7 @@ fn turreted_skirmish() -> World {
         start: 180f32.to_radians(),
         reset: None,
         offset: [0.0; 2],
+        node: None,
     }];
     w
 }
