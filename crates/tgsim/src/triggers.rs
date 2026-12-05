@@ -3133,6 +3133,18 @@ mod tests {
         run(&mut w, 1.0);
         let truck = Thing::Unit(0);
         assert!(w.in_trigger_state(truck, unloading));
+        // Another way to the same place is the same walk; elsewhere isn't.
+        let place = w.units[0].course.goal.unwrap();
+        let way = |to| {
+            let mut route = crate::movement::Route::default();
+            route.points = vec![to];
+            route
+        };
+        let mut unit = w.units[0].clone();
+        unit.take_route(way(place), place, true);
+        assert!(unit.walking_out);
+        unit.take_route(way([0.0, 0.0]), [0.0, 0.0], true);
+        assert!(!unit.walking_out);
         // Not the regiment, only its units.
         assert!(!w.in_trigger_state(Thing::Organization(0), unloading));
         run(&mut w, 3.0);
