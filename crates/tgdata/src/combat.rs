@@ -818,7 +818,8 @@ pub(crate) fn fighter(
             });
             continue;
         }
-        // Whatever kind of ability it is, if it does damage.
+        // Whatever kind of ability it is, damaging or not: how it rates
+        // against a target decides whether it's used.
         if let Some(weapon) = weapon_of(a, d, d.range) {
             fighter.weapons.push(Weapon {
                 performed,
@@ -834,8 +835,8 @@ pub(crate) fn fighter(
     Some(fighter)
 }
 
-/// The weapon ability `a`, defined by `d`, is, if it does damage and has a
-/// range: one of `name`'s, which has `turrets` and plays `animations`.
+/// The weapon ability `a`, defined by `d`, is, if it has a range: one of
+/// `name`'s, which has `turrets` and plays `animations`.
 fn weapon(
     name: &str,
     a: &defs::Ability,
@@ -845,8 +846,7 @@ fn weapon(
     turrets: &[(Option<&Id>, Turret)],
 ) -> Option<Weapon> {
     let hits = weapon_hits(&d.effect);
-    let damages = (hits.iter()).any(|h| matches!(h.does, Does::Main(_) | Does::Add(_)));
-    let range = range.filter(|_| damages)?;
+    let range = range?;
     let turret_point = not_null(a.turret_ids.as_deref().map(Id::from));
     let choice = choice(a, animations);
     Some(Weapon {
@@ -1209,7 +1209,8 @@ mod tests {
             seconds: 60.0,
         };
         assert_eq!(saboteur.weapons[0].hits[1].does, given);
-        // Giving a property alone doesn't make an ability a weapon.
+        // Giving a property alone is as much a weapon: how it rates decides
+        // whether it's used.
         let only = read_fighter(
             "[Thing]
 {
@@ -1237,7 +1238,8 @@ mod tests {
 }
 ",
         );
-        assert!(only.weapons.is_empty());
+        assert_eq!(only.weapons.len(), 1);
+        assert_eq!(only.weapons[0].hits[0].does, given);
     }
 
     #[test]
