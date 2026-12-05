@@ -594,6 +594,51 @@ tags = ["code", "data"]
 text = '''A player who has lost can stay as an observer, and the lobby can allow observers from the start; observers have their own chat filter.'''
 
 [[topic]]
+title = "Where speed starts"
+under = "Pause, speed, chat, votes"
+intro = '''AA traced.'''
+
+[[topic.rule]]
+id = "speed-starts-normal"
+tags = ["code", "data"]
+text = '''The game starts at normal speed (100%). The speed isn't a user setting and isn't kept between runs; `GameSpeed` in `Game/SVars.tgi` (0) isn't where a match's speed comes from: the options' Defaults button is all that reads it ([below](#game-speed-slider-defaults)).'''
+
+[[topic.rule]]
+id = "speed-carries-over"
+tags = ["code", "guess"]
+text = '''Starting a match doesn't reset the speed: a match runs at whatever the speed last was in this run of the game, so a match left at 200% makes the next one start at 200%. Cutscenes are the exception, as always: a cutscene plays at normal speed and the speed before it comes back when it ends ([triggers](triggers.toml)).'''
+
+[[topic]]
+title = "Game Speed option"
+under = "Pause, speed, chat, votes"
+intro = '''The options screen's game play page has a Game Speed slider (`GameSpeedSlider` in `UI/Shared/options_dialog.tgi`) with its two ends labelled and a box showing its value. AA traced.'''
+
+[[topic.rule]]
+id = "game-speed-slider-shows"
+tags = ["code"]
+text = '''The slider only shows the speed; it never changes it. Moving it and pressing Ok (or Cancel) leaves the match's speed as it was, and posts no "Game speed changed" line. Each time the options window opens, the slider is set afresh from the current speed, so a change made by the speed keys, the panel's buttons, a trigger or the host shows the next time it opens.'''
+
+[[topic.rule]]
+id = "game-speed-slider-live"
+tags = ["code"]
+text = '''It's usable (not greyed) while this machine could change the speed itself: in a match, in a match the scenario editor is testing, in the multiplayer lobby, or on the World War campaign map, when this machine is the host (always, in single player) and no cutscene is playing. Anywhere else (the main menu, a joined player's machine, a cutscene) it's greyed, showing 100% between 25% and 400%.'''
+
+[[topic.rule]]
+id = "game-speed-slider-range"
+tags = ["code", "data"]
+text = '''Usable, its ends are the speed limits that apply now: `GameSpeedMin` and `GameSpeedMax` (25% and 400%), or `GameSpeedFilmMin` and `GameSpeedFilmMax` (6% and 1600%) while watching a film in single player. The data's own -4 and 4 are replaced every time the window opens.'''
+
+[[topic.rule]]
+id = "game-speed-slider-steps"
+tags = ["code", "data"]
+text = '''It moves in steps of 0.5 (`step_size`), a factor of about 1.41 each, and the speed it shows is rounded to the nearest step too: a trigger's 1.5 times normal shows as 141%. Each value is shown as 2^value as a whole percentage, rounded to nearest ("%d%%"): 25%, 35%, 50%, 71%, 100%, 141%, 200%, 283%, 400%, and the ends are labelled the same way.'''
+
+[[topic.rule]]
+id = "game-speed-slider-defaults"
+tags = ["code", "data"]
+text = '''The options' Defaults button moves it to `GameSpeed` (`Game/SVars.tgi`, 0: 100%); like any other move, that changes nothing.'''
+
+[[topic]]
 title = "Chat in a match"
 
 [[topic]]
@@ -962,7 +1007,12 @@ text = '''A hosted lobby starts on the first of these that fits the map: the tea
 [[topic.rule]]
 id = "teams-dropdown-setups"
 tags = ["code"]
-text = '''The Teams dropdown lists "Custom" (`team_format_custom`) first, then the setups worked out for the map. The current setup is added if it isn't among them. When every playable side of the map can go on any team, the setups are as follows. First, every way of filling the map's teams in order with at least two sides each, each team no bigger than the one before. Fewer than two sides left over are left out; two or more left over play on no team, as two, three and so on up to all of them (`4v4`, `3v3v1v1`, `4v2v1v1`). Second, free-for-alls with no teams, from two sides up to all of them. When some sides already belong to a team, the setups give every team the same number of sides: at least as many as it holds, made up from the free sides, with free sides left over playing on no team. There are at most `MultiplayerTeamConfigurationVisibleHistory` (20) of these. If any setup is even (every team in it has the same number of sides), only the even ones are listed. A setup shows as written without its 0s, except one with no teams, which shows as "%d Free For All" (`team_management_ffa_label`).'''
+text = '''The Teams dropdown lists "Custom" (`team_format_custom`) first, then the setups worked out for the map. The current setup is added if it isn't among them. When every playable side of the map can go on any team, the setups are as follows. First, every way of filling the map's teams in order with at least two sides each, each team no bigger than the one before. Fewer than two sides left over are left out; two or more left over play on no team, as two, three and so on up to all of them (`4v4`, `3v3v1v1`, `4v2v1v1`). Second, free-for-alls with no teams, from two sides up to all of them. When some sides already belong to a team, see teams-dropdown-fixed-teams. If any setup is even (every team in it has the same number of sides), only the even ones are listed. A setup shows as written without its 0s, except one with no teams, which shows as "%d Free For All" (`team_management_ffa_label`).'''
+
+[[topic.rule]]
+id = "teams-dropdown-fixed-teams"
+tags = ["code"]
+text = '''When some of the map's playable sides already belong to a team, each listed setup gives every one of the map's teams the same number of sides. A team keeps its own sides up to that number and closes the rest, though never below its sides the map marks `required`. It makes up any shortfall from the free sides: those with no team that aren't required. After the teams come the sides on no team: those that are required always, then none, one, two and so on of the free sides still unused. Setups are made in order of size, counting each team as one and each side on no team as one. Size starts at the place of the last team holding a required side, or, when only sides on no team are required, the number of teams plus those sides. For each size, the team size runs from the most required sides any team holds up to that plus the number of free sides. The list stops at `MultiplayerTeamConfigurationVisibleHistory` (20) entries, and the same setup can come up more than once. A map whose playable sides all belong to teams gets none, so its dropdown has only "Custom" and the current setup.'''
 
 [[topic.rule]]
 id = "teams-dropdown-order"
@@ -1662,3 +1712,8 @@ asked = 2026-11-23
 q = '''While the joining box is up, can the LAN list still be clicked (Game Info, right-click), or does the box take all input?'''
 by = "implementer"
 asked = 2026-11-30
+
+[[open]]
+q = '''Does a skirmish really start at the speed the last match was left at? Setting 200% in one skirmish, leaving, and starting another in the same run would settle it.'''
+by = "analysis"
+asked = 2026-12-05
