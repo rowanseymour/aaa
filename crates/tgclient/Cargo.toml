@@ -9,6 +9,7 @@ description = "Plays the matches of games on TimeGate's engine, such as Axis & A
 publish = false
 
 [dependencies]
+bink = { path = "../bink" }
 tgdata = { path = "../tgdata" }
 tgmap = { path = "../tgmap" }
 tgrender = { path = "../tgrender" }

@@ -1096,6 +1096,8 @@ pub mod layer {
     pub const QUESTION: i32 = 250;
     /// The box that says what the cursor is over.
     pub const HINT: i32 = 300;
+    /// A video playing, over everything.
+    pub const VIDEO: i32 = 400;
     /// The console.
     pub const CONSOLE: i32 = 1000;
 }

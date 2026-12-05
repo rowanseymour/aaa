@@ -1618,6 +1618,9 @@ pub enum Command {
     /// Tells the map's triggers the player ran this interface command,
     /// such as `ActorCommand move`, which they're listening for.
     Heard { command: String },
+    /// Tells the map's triggers that a video one played has finished
+    /// playing for the player, or been stopped.
+    CutsceneEnded { video: String },
     /// Tells the map's triggers what the player has selected: organizations,
     /// or a building.
     Select { pieces: Vec<Piece> },
