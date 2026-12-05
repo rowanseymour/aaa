@@ -29,9 +29,6 @@ const BESIDE: &str = "Label";
 /// How many pixels the portrait is drawn with for each of the layouts'.
 const PORTRAIT_DENSITY: f32 = 2.0;
 
-/// The kind of message a subtitle's line in the message log is.
-const KIND: &str = "TUTORIAL";
-
 pub(crate) struct SubtitlesPlugin;
 
 impl Plugin for SubtitlesPlugin {
@@ -395,7 +392,8 @@ fn start(
             portrait,
         });
     }
-    if crate::curtains::interface_up(sim, fixed) && log.post(KIND, text, None, time.elapsed_secs())
+    if crate::curtains::interface_up(sim, fixed)
+        && log.post(crate::messages::TUTORIAL, text, None, time.elapsed_secs())
     {
         log.sound(&time, &mut sounds);
     }

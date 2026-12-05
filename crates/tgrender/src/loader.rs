@@ -141,7 +141,19 @@ impl<'a> Loader<'a, '_> {
             .property::<nif::Stencil>(props)
             .is_some_and(|s| s.double_sided());
         let opacity = material.map_or(1.0, |m| m.alpha);
-        let alpha_mode = alpha_mode(alpha, opacity);
+        // A shape with nothing to say of depth tests and writes it.
+        let writes_depth = nif
+            .property::<nif::ZBuffer>(props)
+            .is_none_or(|z| z.write());
+        let alpha_mode = match alpha_mode(alpha, opacity) {
+            // Blending puts it with the blended shapes whatever it tests,
+            // and without depth to keep, what the test would drop is all
+            // but clear anyway. Cut out instead, faint specks turn solid.
+            AlphaMode::Mask(_) if alpha.is_some_and(|a| a.blend()) && !writes_depth => {
+                AlphaMode::Blend
+            }
+            mode => mode,
+        };
         let emissive = material.map_or([0.0; 3], |m| m.emissive);
         // Shapes no light reaches show their emissive colour alone, such
         // as the glow of a lit window.
@@ -173,10 +185,6 @@ impl<'a> Loader<'a, '_> {
             reflectance: 0.2,
             ..default()
         };
-        // A shape with nothing to say of depth tests and writes it.
-        let writes_depth = nif
-            .property::<nif::ZBuffer>(props)
-            .is_none_or(|z| z.write());
         let reflects = material.filter(|_| !unlit).map(|m| (m.ambient, m.diffuse));
         let glow = (alpha.filter(|_| alpha_mode == AlphaMode::Add))
             .zip(material)

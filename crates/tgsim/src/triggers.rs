@@ -1443,23 +1443,12 @@ impl World {
         if self.dying(t) {
             return false;
         }
+        // Whatever last hit it keeps the credit, as for any death.
         match t {
-            Thing::Unit(u) => {
-                self.units[u].struck = None;
-                self.kill(u);
-            }
-            Thing::Organization(r) => {
-                self.organizations[r].struck = None;
-                for &u in &self.organizations[r].units {
-                    self.units[u].struck = None;
-                }
-                self.destroy(r);
-            }
+            Thing::Unit(u) => self.kill(u),
+            Thing::Organization(r) => self.destroy(r),
             // Brought down as in a fight, with no one to take it.
-            Thing::Building(b) => {
-                self.buildings[b].struck = None;
-                self.fall(b, None);
-            }
+            Thing::Building(b) => self.fall(b, None),
             Thing::Prop(p) => return self.destroy_prop(p),
         }
         true
@@ -3312,6 +3301,29 @@ mod tests {
         // Never heard again, or by the triggers before.
         assert_eq!((count(&w, "before"), count(&w, "after")), (0.0, 2.0));
         assert!(w.units[1].died.is_none() && w.units[1].left.is_some());
+    }
+
+    #[test]
+    fn a_thing_a_trigger_destroys_keeps_whatever_last_hit_it_as_its_killer() {
+        // Player 2's regiment (id 77), hit long before the trigger destroys it.
+        let destroyed = element("object_destroyed", vec![actor_id(77)]);
+        let killed = element("actor_destroys_actor", vec![any(), actor_id(77)]);
+        let mut w = with(
+            veterans(),
+            vec![
+                trigger(1, false, false, Vec::new(), vec![destroyed]),
+                heard(2, true, vec![killed], vec![incr("kills")]),
+            ],
+            &[("kills", 0.0)],
+        );
+        w.organizations[1].id = 77;
+        crate::testing::hit_by(&mut w, 1, 0);
+        run(&mut w, 5.0);
+        assert_eq!(count(&w, "kills"), 0.0);
+        w.triggers.switches[0].active = true;
+        w.tick();
+        assert!(w.destroyed(1));
+        assert_eq!(count(&w, "kills"), 1.0);
     }
 
     #[test]

@@ -121,6 +121,7 @@ impl Plugin for MapRenderPlugin {
                     portrait::layer
                         .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility),
                     rig::face_camera.before(bevy::transform::TransformSystems::Propagate),
+                    rig::turn_to_camera.before(bevy::transform::TransformSystems::Propagate),
                     rig::carry_skins.after(bevy::transform::TransformSystems::Propagate),
                     screen::judge_on_screen
                         .after(bevy::camera::visibility::VisibilitySystems::UpdateFrusta),
