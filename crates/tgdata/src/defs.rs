@@ -1392,6 +1392,9 @@ pub struct Nation {
     pub depot_name: Option<String>,
     /// False for one the lobby doesn't offer.
     pub selectable: Option<bool>,
+    /// The pictures its player's loading screen shows, beside the nations.
+    pub loading_texture_left: Option<String>,
+    pub loading_texture_right: Option<String>,
 }
 
 /// A nation's emblem, as this project's own interface draws it.

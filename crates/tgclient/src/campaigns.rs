@@ -582,6 +582,7 @@ pub(crate) fn play(world: &mut World, campaign: usize, mission: usize, replay: b
         world.insert_resource(Pending {
             title: brief.name,
             description: brief.description,
+            pictures: m.loading_pictures.clone(),
             person,
             from_menu: true,
             back: Some(Screen::Campaign),

@@ -973,6 +973,7 @@ pub fn run(program: Program) -> ExitCode {
             app.insert_resource(Pending {
                 title: tgdata::map_title(&setup.map).to_string(),
                 description: String::new(),
+                pictures: None,
                 person: None,
                 from_menu: false,
                 back: None,

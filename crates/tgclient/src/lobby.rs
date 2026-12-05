@@ -1183,6 +1183,7 @@ fn launch(
     commands.insert_resource(Pending {
         title,
         description,
+        pictures: None,
         person: lobby.person,
         from_menu: true,
         back: Some(Screen::Lobby),
