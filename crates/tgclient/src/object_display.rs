@@ -3203,6 +3203,7 @@ mod tests {
             formation: 0,
             combat: None,
             retreat: None,
+            leader: None,
             operational_range: None,
             control_range: None,
             primary: None,

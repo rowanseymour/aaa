@@ -293,11 +293,15 @@ impl World {
             tries: 0,
             sent: 0,
             hand_out: false,
+            moving_in: organization.formation,
             targeted: false,
             given_speed: f32::INFINITY,
             handed: 0.0,
-            // With no primary slot, the first member leads.
-            pacer: (organization.primary).or((!organization.members.is_empty()).then_some(0)),
+            // The leader the map records, else the primary slot's member,
+            // else, with no primary slot, the first.
+            pacer: (organization.leader)
+                .or(organization.primary)
+                .or((!organization.members.is_empty()).then_some(0)),
             checked_as: None,
             stage: false,
             resend_places: false,
@@ -439,6 +443,7 @@ impl World {
             acceleration: m.acceleration,
             trailer: m.trailer.as_ref().map(|t| Trailer::new(t, [x, y], facing)),
             closing: None,
+            approaching: None,
             unreached: None,
             short: None,
             shelling: None,
@@ -548,6 +553,21 @@ mod tests {
     use crate::testing::*;
 
     use std::collections::HashSet;
+
+    #[test]
+    fn a_regiment_starts_led_by_the_member_its_map_records() {
+        let mut w = world(Pathing::uniform(20, Domain::Land));
+        let mut o = organization(50, "squad", 7, member(51, [5.0, 5.0], 2.0));
+        o.members.push(member(52, [6.0, 5.0], 2.0));
+        o.formations[0].offsets.push([1.0, 0.0]);
+        let r = w.add_organization(&o);
+        assert_eq!(w.organizations[r].pacer, Some(0));
+        o.leader = Some(1);
+        let r = w.add_organization(&o);
+        assert_eq!(w.organizations[r].pacer, Some(1));
+        w.keep_pacers();
+        assert_eq!(w.organizations[r].pacer, Some(1));
+    }
 
     #[test]
     fn a_match_draws_its_chances_from_its_seed() {

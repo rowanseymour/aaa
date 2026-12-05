@@ -103,7 +103,6 @@ pub use movement::Moved;
 pub use notices::Notice;
 pub use objectives::{Objective, Objectives, Standing};
 pub use outcome::Fate;
-pub use packing::unpack_site;
 pub use properties::Held;
 pub use props::Prop;
 pub use queue::{Aimed, Marked};
@@ -461,6 +460,9 @@ pub struct Organization {
     /// Whether it hands its members fresh routes at its next look, for an
     /// order given while it was on its way.
     pub hand_out: bool,
+    /// The formation it last handed its members routes in; members joining
+    /// on the way are handed copies only while it's still in it.
+    pub moving_in: usize,
     /// Whether, when it last checked, another regiment was engaging it
     /// without its engaging back.
     pub targeted: bool,
@@ -886,6 +888,8 @@ pub struct Unit {
     /// While it's left its place to go after its target, the range it's
     /// going to be within of it.
     closing: Option<f32>,
+    /// What it set off for while closing in, until that walk ends.
+    approaching: Option<Target>,
     /// When it last found no way to its target while closing in.
     unreached: Option<Unreached>,
     /// For one ordered alone after a thing, how many plans in a row have
@@ -1450,7 +1454,7 @@ pub enum Command {
     /// average, and drops where it was headed, so that once done with any
     /// engagement it stays put.
     Stop { organization: usize },
-    /// Sends a packed building to unpack at [`unpack_site`] for `at`, the
+    /// Sends a packed building to unpack at `at`, the
     /// building facing `facing`. Refused where it can't unpack or the
     /// building wouldn't fit.
     Unpack {
@@ -1972,7 +1976,7 @@ digest!(Organization {
     group, group_speed, taking_part,
     id, template, task, number, owner, units, speed, position, banner, facing, formation, combat, retreat,
     operational_range, control_range, order, engaged, joined_tiers, unpacked_into, leader, hq, in_supply, replacing, bombarded, properties,
-    arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, targeted, given_speed, handed, pacer, checked_as, stage, resend_places, turn_to, entrenched, morale, morale_max,
+    arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, targeted, given_speed, handed, moving_in, pacer, checked_as, stage, resend_places, turn_to, entrenched, morale, morale_max,
     mind, engaged_before, experience, level, engaging_before, efficiency, struck, broken_places,
     left_behind, queue,
 } skip {
@@ -2042,7 +2046,7 @@ digest!(Leg {
 
 digest!(Unit {
     id, template, organization, position, previous, facing, end_facing, course, from,
-    exact, ways, look, speed, with, judged_with, astray, errand, returning, stage_done, acceleration, turn_radius, trailer, closing, unreached, short, busy, decided, met, afresh, using, used_till, told,
+    exact, ways, look, speed, with, judged_with, astray, errand, returning, stage_done, acceleration, turn_radius, trailer, closing, approaching, unreached, short, busy, decided, met, afresh, using, used_till, told,
     turrets, health,
     health_factor,
     fired_ago, target, handed, shelling, shot, shot_at, applied, mended_ago, mended, died, death, dying, stance, stance_due,

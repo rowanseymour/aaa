@@ -83,6 +83,7 @@ pub(crate) fn organization(
         formation: 0,
         combat: None,
         retreat: None,
+        leader: None,
         operational_range: None,
         control_range: None,
         primary: None,
@@ -313,9 +314,10 @@ pub(crate) fn building(id: u32, owner: u32, position: [f32; 2]) -> tgmap::Buildi
         fighter: Fighter {
             flags: vec![Id::from("building")],
             destructible: true,
+            // As in AA, its soft shape is its target shape.
             soft: Shape::Rect {
-                width: 7.0,
-                height: 7.0,
+                width: 6.0,
+                height: 6.0,
             },
             target: Shape::Rect {
                 width: 6.0,

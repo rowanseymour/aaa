@@ -489,6 +489,7 @@ pub(crate) mod tests {
         let mut engineer = soldier(Vec::new());
         engineer.builds = vec![Id::from("bunker")];
         engineer.target = tgdata::Shape::Circle { radius: 1.0 };
+        engineer.soft = engineer.target;
         engineer.repairs = vec![
             ability(
                 &["constructable", "under_construction", "friend"],
@@ -672,9 +673,11 @@ pub(crate) mod tests {
             tgdata::Shape::Circle { radius: 2.1 },
         );
         site.fighter.target = tgdata::Shape::Circle { radius: 2.1 };
+        site.fighter.soft = site.fighter.target;
         let engineer = &mut w.units[0];
         engineer.shape = Some(tgdata::Shape::Circle { radius: 0.5 });
         engineer.fighter_mut().target = tgdata::Shape::Circle { radius: 0.5 };
+        engineer.fighter_mut().soft = tgdata::Shape::Circle { radius: 0.5 };
         // From the north-east, its way ends at the middle of the open
         // tile beside the site, short of the site's own position.
         engineer.position = [11.4, 28.0];
@@ -682,6 +685,23 @@ pub(crate) mod tests {
         w.apply(1, build([10.0, 20.0])).unwrap();
         run_until(&mut w, 10.0, |w| !w.buildings.is_empty());
         run_until(&mut w, 10.0, |w| w.units[0].mended.is_some());
+        // He stopped on the step that brought his centre within 3.6 of
+        // the site's.
+        let apart = crate::distance(w.units[0].position, [10.0, 20.0]);
+        assert!(apart <= 3.6 && apart > 3.4, "{apart}");
+    }
+
+    #[test]
+    fn an_engineers_way_to_a_site_runs_onto_it_and_ends_at_its_centre() {
+        let mut w = engineers();
+        w.units[0].position = [10.0, 30.0];
+        put_organization(&mut w, 0, [10.0, 30.0]);
+        w.apply(1, build([10.0, 20.0])).unwrap();
+        run_until(&mut w, 10.0, |w| !w.buildings.is_empty());
+        run_until(&mut w, 10.0, |w| !w.units[0].course.path.is_empty());
+        let unit = &w.units[0];
+        assert_eq!(unit.course.path[0], [10.0, 20.0]);
+        assert_eq!(unit.course.goal, Some([10.0, 20.0]));
     }
 
     #[test]
@@ -784,6 +804,7 @@ pub(crate) mod tests {
         let mut engineer = soldier(Vec::new());
         engineer.builds = vec![Id::from("bunker")];
         engineer.target = tgdata::Shape::Circle { radius: 1.0 };
+        engineer.soft = engineer.target;
         engineer.repairs = vec![Repair {
             recharge: 0.0,
             lasts: 1.0,

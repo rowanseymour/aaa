@@ -134,6 +134,25 @@ fn coupled(hitch: [f32; 2], facing: [f32; 2], [x, y]: [f32; 2]) -> [f32; 2] {
     tgmap::from_local(hitch, facing, [-x, -y])
 }
 
+/// `points`, each taken along its leg's heading in `headings`, moved by
+/// `local` (x to the right and y ahead), each corner where the legs so
+/// moved meet.
+fn fitted(points: &[[f32; 2]], headings: &[[f32; 2]], local: [f32; 2]) -> Vec<[f32; 2]> {
+    let mut moved: Vec<[f32; 2]> = (points.iter().zip(headings))
+        .map(|(&p, &h)| tgmap::from_local(p, h, local))
+        .collect();
+    for i in 0..moved.len().saturating_sub(1) {
+        let (a, h) = (moved[i], headings[i]);
+        let (b, k) = (moved[i + 1], headings[i + 1]);
+        let cross = h[0] * k[1] - h[1] * k[0];
+        if cross.abs() > 1e-4 {
+            let t = ((b[0] - a[0]) * k[1] - (b[1] - a[1]) * k[0]) / cross;
+            moved[i] = ahead(a, h, t);
+        }
+    }
+    moved
+}
+
 /// How near its destination a unit has to come to have got there, for a
 /// move that has to end right there if `exact`.
 fn arrival_reach(exact: bool) -> f32 {
@@ -217,6 +236,7 @@ impl Unit {
         self.look = 0;
         self.returning = false;
         self.stage_done = false;
+        self.approaching = None;
     }
 
     /// Sets it off along `route` to stop at `goal`, which is where it's
@@ -707,7 +727,8 @@ impl World {
     /// each other member a copy of it fitted to its place; on the way it
     /// faces along the leg its leader is on.
     pub(crate) fn take_places(&mut self, organization: usize) {
-        self.organizations[organization].hand_out = false;
+        let r = &mut self.organizations[organization];
+        (r.hand_out, r.moving_in) = (false, r.current_formation());
         // The regiment's own move replaces its members' moves; what else
         // they were ordered alone its next order ends.
         for &u in &self.organizations[organization].units {
@@ -917,7 +938,11 @@ impl World {
                 self.resend_places(r);
                 continue;
             }
-            if self.organizations[r].hand_out {
+            // In another formation than it set off in, it sets off afresh.
+            let organization = &self.organizations[r];
+            let changed =
+                !self.unorganized(r) && organization.current_formation() != organization.moving_in;
+            if organization.hand_out || changed {
                 self.take_places(r);
                 continue;
             }
@@ -1005,8 +1030,16 @@ impl World {
             return;
         }
         // A long way's next stage, once the last is done, is tried afresh,
-        // and every member handed a route for it.
+        // and every member handed a route for it. It's done once the
+        // regiment's own position, trailing its stopped leader, is in or
+        // beside the stage's area.
         if organization.stage && self.units[l].stage_done && !alone {
+            let area = self.units[l].course.stage_area;
+            let paths = self.pathing.path_areas();
+            if area.is_some_and(|a| !paths.in_or_beside(a, organization.banner.at)) {
+                return;
+            }
+            self.units[l].course.stage_area = None;
             self.organizations[r].tries = 0;
             self.take_places(r);
             return;
@@ -1116,11 +1149,20 @@ impl World {
                     self.units[u].with = Some(false);
                     return;
                 }
-                let [dx, dy] = match (joining, stood(u), stood(l)) {
-                    (true, Some(a), Some(b)) => [a[0] - b[0], a[1] - b[1]],
-                    _ => displacement(leader.position, unit.position),
-                };
-                points.iter().map(|p| [p[0] + dx, p[1] + dy]).collect()
+                match (joining, stood(u), stood(l)) {
+                    // One joining is laid out leg by leg as in a formation,
+                    // its offset on the map read by the regiment's facing.
+                    (true, Some(a), Some(b)) => {
+                        let off = [a[0] - b[0], a[1] - b[1]];
+                        let facing = self.regiment_facing(r);
+                        let local = tgmap::to_local([0.0, 0.0], facing, off);
+                        fitted(&points, &headings, local)
+                    }
+                    _ => {
+                        let [dx, dy] = displacement(leader.position, unit.position);
+                        points.iter().map(|p| [p[0] + dx, p[1] + dy]).collect()
+                    }
+                }
             }
             false => {
                 let offset = |m: usize| {
@@ -1128,20 +1170,7 @@ impl World {
                     p.map_or([0.0, 0.0], |p| organization.offset_of(p))
                 };
                 let ([mx, my], [lx, ly]) = (offset(u), offset(l));
-                let local = [mx - lx, my - ly];
-                let mut moved: Vec<[f32; 2]> = (points.iter().zip(&headings))
-                    .map(|(&p, &h)| tgmap::from_local(p, h, local))
-                    .collect();
-                for i in 0..moved.len().saturating_sub(1) {
-                    let (a, h) = (moved[i], headings[i]);
-                    let (b, k) = (moved[i + 1], headings[i + 1]);
-                    let cross = h[0] * k[1] - h[1] * k[0];
-                    if cross.abs() > 1e-4 {
-                        let t = ((b[0] - a[0]) * k[1] - (b[1] - a[1]) * k[0]) / cross;
-                        moved[i] = ahead(a, h, t);
-                    }
-                }
-                moved
+                fitted(&points, &headings, [mx - lx, my - ly])
             }
         };
         // Without a formation, a member ends where the route moved bodily
@@ -1340,12 +1369,22 @@ impl World {
     /// [`EXACT_REACH`] of that thing's.
     fn got_to(&self, u: usize, goal: [f32; 2], reach: f32) -> bool {
         let unit = &self.units[u];
+        // Units don't block tiles, however much ground they cover.
         let blocking = |t: crate::Target| match t {
             crate::Target::Building(b) => self.buildings[b].obstacle.is_some(),
-            crate::Target::Unit(o) => self.units[o].shape.is_some(),
+            crate::Target::Unit(_) => false,
+        };
+        // Its own errand's thing, else the building its regiment, which it
+        // leads, was moved onto.
+        let r = unit.organization;
+        let moved_onto = match self.organizations[r].task.follow {
+            Some(crate::Piece::Building(b)) if self.pacer_unit(r) == Some(u) => {
+                Some(crate::Target::Building(b))
+            }
+            _ => None,
         };
         within(unit.position, goal, reach)
-            || (unit.course.onto.filter(|&t| blocking(t)))
+            || (unit.course.onto.or(moved_onto).filter(|&t| blocking(t)))
                 .and_then(|t| self.gap(crate::Target::Unit(u), t))
                 .is_some_and(|gap| gap <= EXACT_REACH)
     }
@@ -1391,6 +1430,31 @@ impl World {
             straight: false,
             area,
         })
+    }
+
+    /// As [`plan`](Self::plan), for the unit at `u` going exactly to the
+    /// thing `t` at `to`: `t` is no obstacle to it, the tiles it alone
+    /// blocks counting as open.
+    pub(crate) fn plan_onto(
+        &mut self,
+        u: usize,
+        to: [f32; 2],
+        t: crate::Target,
+        fresh: bool,
+    ) -> Option<Route> {
+        let freed = match t {
+            crate::Target::Building(b) => {
+                (self.buildings[b].obstacle.as_ref()).map(|o| self.pathing.without([o]))
+            }
+            crate::Target::Unit(_) => None,
+        };
+        let Some(freed) = freed else {
+            return self.plan(u, to, true, fresh);
+        };
+        let kept = std::mem::replace(&mut self.pathing, freed);
+        let route = self.plan(u, to, true, fresh);
+        self.pathing = kept;
+        route
     }
 
     /// Where the unit at `u` sent to `to` heads now: where it
@@ -1816,6 +1880,8 @@ impl World {
             return;
         };
         let (exact, ways) = (unit.exact, unit.ways);
+        // Going to a thing, another way there is still to that thing.
+        let (onto, approaching) = (unit.course.onto, unit.approaching);
         let there = self.got_to(u, goal, arrival_reach(exact));
         // A stage over areas done, once it's in or beside the area, the
         // next is planned afresh. The end of a tile route cut short isn't
@@ -1823,7 +1889,10 @@ impl World {
         let done = unit.stage_done;
         let ways = if done { 0 } else { ways };
         let again = (!there && ways < WAYS_TRIED)
-            .then(|| self.plan(u, goal, exact, false))
+            .then(|| match onto {
+                Some(t) => self.plan_onto(u, goal, t, false),
+                None => self.plan(u, goal, exact, false),
+            })
             .flatten();
         let unit = &mut self.units[u];
         match again {
@@ -1839,6 +1908,7 @@ impl World {
                 let shelling = unit.shelling;
                 unit.take_route(route, goal, exact);
                 (unit.ways, unit.shelling) = (ways + 1, shelling);
+                (unit.course.onto, unit.approaching) = (onto, approaching);
             }
         }
     }
@@ -1859,9 +1929,10 @@ impl World {
             && self.organizations[r].route_end.is_some()
             && self.pacer_unit(r) == Some(u);
         let unit = &mut self.units[u];
+        // It keeps the area for its regiment to judge the stage by.
         if leads {
             unit.halt();
-            unit.stage_done = true;
+            (unit.course.stage_area, unit.stage_done) = (Some(area), true);
             return;
         }
         // Planned again at once, as when it's run out of route.
@@ -3094,6 +3165,37 @@ mod tests {
     }
 
     #[test]
+    fn a_member_joining_a_regiment_with_no_formation_turns_its_offset_with_the_route() {
+        let mut w = world(Pathing::uniform(40, Domain::Land));
+        routing(&mut w);
+        let r = &mut w.organizations[0];
+        // 2 south of the leader on the map, to its right facing east.
+        (r.broken_places, r.facing) = (vec![[0.0, 0.0], [0.0, -2.0]], [1.0, 0.0]);
+        w.units[0].position = [10.0, 10.0];
+        w.units[1].position = [10.0, 8.0];
+        // East, then north.
+        let route = [[30.0, 30.0], [30.0, 10.0]];
+        w.take_copy(0, 0, 1, &route, ([32.0, 30.0], false), true);
+        let path = &w.units[1].course.path;
+        assert!(near(path[0], [32.0, 30.0]), "{path:?}");
+        assert!(near(path[1], [32.0, 8.0]), "{path:?}");
+    }
+
+    #[test]
+    fn a_regiment_in_another_formation_than_it_set_off_in_sets_off_afresh() {
+        let mut w = world(Pathing::uniform(40, Domain::Land));
+        move_to(&mut w, 7, 0, [10.0, 30.0]);
+        w.plan_pending();
+        assert_eq!(w.organizations[0].moving_in, 0);
+        // Its order now a retreat, in its retreat formation.
+        (w.organizations[0].retreat, w.organizations[0].order) = (Some(1), crate::Order::Run);
+        run(&mut w, crate::LOOK as f32 * crate::TICK);
+        assert_eq!(w.organizations[0].moving_in, 1);
+        let places = w.destination_places(0);
+        assert!(near(w.units[1].course.goal.unwrap(), places[1].1));
+    }
+
+    #[test]
     fn a_member_joining_a_regiment_with_no_formation_is_handed_a_copy() {
         let mut w = world(Pathing::uniform(40, Domain::Land));
         routing(&mut w);
@@ -3772,6 +3874,23 @@ mod tests {
         w.units[0].position = [10.0, 12.95];
         w.units[0].course.onto = None;
         assert!(!w.got_to(0, [10.0, 16.0], EXACT_REACH));
+        // Moved onto the building, it goes by its outline too.
+        w.organizations[0].task.follow = Some(crate::Piece::Building(b));
+        assert!(w.got_to(0, [10.0, 16.0], EXACT_REACH));
+        // Going to a unit, however much ground that covers, only its
+        // position counts.
+        w.organizations[0].task.follow = None;
+        let mut other = w.units[0].clone();
+        other.id = 99;
+        w.units.push(other);
+        let v = w.units.len() - 1;
+        w.units[v].position = [10.0, 16.0];
+        w.units[v].shape = Some(Shape::Rect {
+            width: 4.0,
+            height: 4.0,
+        });
+        w.units[0].course.onto = Some(crate::Target::Unit(v));
+        assert!(!w.got_to(0, [10.0, 16.0], EXACT_REACH));
     }
 
     #[test]
@@ -3914,6 +4033,49 @@ mod tests {
             let at = w.units[u].position;
             assert!(within(at, place, ARRIVAL_REACH), "{at:?} {place:?}");
         }
+    }
+
+    #[test]
+    fn a_regiments_stage_is_done_once_its_own_position_reaches_the_area() {
+        let mut w = world(round_a_lake());
+        move_to(&mut w, 7, 0, [10.0, 70.0]);
+        w.plan_pending();
+        let start = w.organizations[0].banner.at;
+        assert!((0..(60.0 / crate::TICK) as usize).any(|_| {
+            w.tick();
+            w.units[0].stage_done
+        }));
+        let area = w.units[0].course.stage_area.expect("kept");
+        // Held back out of the area, the regiment waits for its position.
+        assert!(!w.pathing.path_areas().in_or_beside(area, start));
+        let tries = w.organizations[0].tries;
+        for _ in 0..(3.0 / crate::TICK) as usize {
+            (w.organizations[0].banner.at, w.organizations[0].banner.aim) = (start, start);
+            w.tick();
+        }
+        assert!(w.units[0].stage_done && !w.units[0].moving());
+        assert_eq!(w.organizations[0].tries, tries);
+        // Let go, it catches its leader up and hands out the next stage.
+        run(&mut w, 20.0);
+        assert!(w.units[0].moving() || w.units[0].course.stage_area != Some(area));
+        assert_eq!(w.organizations[0].tries, 1);
+    }
+
+    #[test]
+    fn a_unit_going_to_a_thing_keeps_going_to_it_on_another_way_there() {
+        let mut w = lone_vehicle();
+        let house = building(5, 7, [10.0, 30.0]);
+        w.add_buildings(&[house]);
+        let b = w.buildings.len() - 1;
+        let t = crate::Target::Building(b);
+        w.units[0].course.goal = Some([10.0, 30.0]);
+        (w.units[0].course.onto, w.units[0].approaching) = (Some(t), Some(t));
+        w.arrive_or_try_again(0, None);
+        let unit = &w.units[0];
+        assert!(!unit.course.path.is_empty());
+        assert_eq!((unit.course.onto, unit.approaching), (Some(t), Some(t)));
+        // Onto the house itself, it being no obstacle to it.
+        assert_eq!(unit.course.path[0], [10.0, 30.0]);
     }
 
     #[test]
