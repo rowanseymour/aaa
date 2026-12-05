@@ -49,6 +49,9 @@ struct Request {
     at: Option<Spot>,
     /// The player whose object set it off; none for the interface's.
     owner: Option<u32>,
+    /// A game event's, which, like an object's, is dropped while as many
+    /// copies as may play are playing, rather than cutting one off.
+    event: bool,
 }
 
 /// How loud each kind of audio plays, as the options set it.
@@ -515,6 +518,7 @@ impl Sounds {
                 audio: a.audio.clone(),
                 at: None,
                 owner: Some(player),
+                event: false,
             })
             .collect::<Vec<_>>();
         let now = time.elapsed_secs_f64();
@@ -576,6 +580,7 @@ impl Sounds {
                     _ => at(cue),
                 },
                 owner: Some(owner),
+                event: false,
             };
             let due = time.elapsed_secs_f64() + f64::from(cue.delay);
             self.queued.push((due, request));
@@ -588,6 +593,7 @@ impl Sounds {
             audio: audio.clone(),
             at: None,
             owner: None,
+            event: false,
         };
         self.queued.push((time.elapsed_secs_f64(), request));
     }
@@ -599,6 +605,18 @@ impl Sounds {
             audio: audio.clone(),
             at: at.map(Spot::Ground),
             owner: None,
+            event: false,
+        };
+        self.queued.push((time.elapsed_secs_f64(), request));
+    }
+
+    /// Queues the sound a game event plays.
+    pub fn event(&mut self, time: &Time, audio: &str) {
+        let request = Request {
+            audio: Id::from(audio),
+            at: None,
+            owner: None,
+            event: true,
         };
         self.queued.push((time.elapsed_secs_f64(), request));
     }
@@ -609,6 +627,7 @@ impl Sounds {
             audio: Id::from(audio),
             at: None,
             owner: None,
+            event: false,
         };
         self.queued.push((time.elapsed_secs_f64(), request));
     }
@@ -828,7 +847,7 @@ fn play(
         if plays.len() >= audio.limit as usize {
             // The interface's own cut off its oldest, as the game's
             // interface audio template has them do.
-            if !audio.control.interrupt && request.owner.is_some() {
+            if !audio.control.interrupt && (request.owner.is_some() || request.event) {
                 continue;
             }
             plays.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -1128,6 +1147,45 @@ mod tests {
     }
 
     #[test]
+    fn an_event_sound_asked_for_again_while_playing_is_dropped() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, SoundPlugin))
+            .init_resource::<Assets<AudioSource>>()
+            .insert_resource(Volumes::from(tgdata::Volumes {
+                main: 1.0,
+                fx: 1.0,
+                speech: 1.0,
+                music: 1.0,
+            }));
+        let mut audio = click();
+        audio.limit = 1;
+        audio.control.interrupt = false;
+        let audio = HashMap::from([(Id::from("click"), audio)]);
+        let mut sounds = Sounds::of(Arc::new(audio), &["click.wav"]);
+        let time = *app.world().resource::<Time>();
+        sounds.event(&time, "click");
+        sounds.event(&time, "click");
+        app.insert_resource(sounds).update();
+        let world = app.world_mut();
+        let first: Vec<_> = world
+            .query_filtered::<Entity, With<AudioPlayer>>()
+            .iter(world)
+            .collect();
+        assert_eq!(first.len(), 1);
+        let time = *app.world().resource::<Time>();
+        app.world_mut()
+            .resource_mut::<Sounds>()
+            .event(&time, "click");
+        app.update();
+        let world = app.world_mut();
+        let now: Vec<_> = world
+            .query_filtered::<Entity, With<AudioPlayer>>()
+            .iter(world)
+            .collect();
+        assert_eq!(now, first, "the first carries on");
+    }
+
+    #[test]
     fn muted_audio_isnt_read_or_played() {
         assert_eq!(click_at(0.5, true), (0, false));
     }
@@ -1344,6 +1402,7 @@ mod tests {
                 audio: Id::from("boom"),
                 at: Some(Spot::At(at)),
                 owner: None,
+                event: false,
             };
             sounds.queued.push((now, request));
         }

@@ -94,6 +94,11 @@ tags = ["code"]
 text = '''A billboard node that always faces the camera (billboard mode 0, such as `Plane01` in `SpotLight02Bright.NIF`) has its rotation replaced every frame, whatever its file and animation give: in the world its z axis points back along the camera's viewing direction (towards the viewer), its y axis along the camera's up, and its x axis is y × z, to the right on screen.'''
 
 [[topic.rule]]
+id = "billboard-about-up"
+tags = ["code", "data"]
+text = '''A billboard node that turns about its up axis (billboard mode 1, such as the rain sheets in `Weather/rain/RainLight.nif`) is turned every frame about its parent's y axis so that its z axis points towards the camera's position as seen across that axis (in the parent's x–z plane). Unlike mode 0, it's aimed from where the camera is, so each such node turns by its own amount, and it never tips towards or away from the camera along that axis.'''
+
+[[topic.rule]]
 id = "shared-billboard-rotation"
 tags = ["code"]
 text = '''It's the same rotation for every such node in view, taken from the camera's direction rather than aimed at each node from the camera's position. The node keeps its own place and scale, and what hangs below it keeps its own transforms relative to it.'''

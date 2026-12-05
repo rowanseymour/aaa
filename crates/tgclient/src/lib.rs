@@ -291,9 +291,14 @@ impl Seed {
 }
 
 /// The faction that leads each side, by player id, none for sides without a
-/// nation; and the sides the person here plays, with what they go by.
+/// nation; the sides the person here plays, with what they go by; and
+/// whether it's a campaign mission, whose sides keep the map's names.
 #[derive(Resource, Default)]
-struct Leaders(HashMap<u32, tgdata::Faction>, Option<(Vec<u32>, String)>);
+struct Leaders(
+    HashMap<u32, tgdata::Faction>,
+    Option<(Vec<u32>, String)>,
+    bool,
+);
 
 impl Leaders {
     /// The banner, by id, the faction leading `player`'s side flies.
@@ -306,8 +311,17 @@ impl Leaders {
     /// by the name `sides` has for it, or the person here's by theirs
     /// until the match gives it, the computer's after the computer player
     /// of its faction, such as `Kesselring AI`, and the rest by the name
-    /// the map gives them.
+    /// the map gives them. In a campaign mission every side goes by the
+    /// map's name.
     fn owner(&self, player: &tgmap::Player, sides: &tgsim::Sides, map: &tgdata::Strings) -> String {
+        let by_map = || {
+            map.get(&player.name)
+                .cloned()
+                .unwrap_or_else(|| player.name.clone())
+        };
+        if self.2 {
+            return by_map();
+        }
         let named = sides.names.get(&player.id);
         if let Some(name) = named.or_else(|| sides.computers.get(&player.id)) {
             return name.clone();
@@ -319,9 +333,7 @@ impl Leaders {
         if let Some(name) = faction.and_then(|g| g.computer_name.clone()) {
             return name;
         }
-        map.get(&player.name)
-            .cloned()
-            .unwrap_or_else(|| player.name.clone())
+        by_map()
     }
 }
 
@@ -750,6 +762,7 @@ pub fn run(program: Program) -> ExitCode {
         )
         .add_plugins((HoldFirstTick, InTouch))
         .configure_sets(Update, Telling.after(carry_out).before(messages::show))
+        .add_systems(Update, messages::keep_to.before(messages::tell))
         .add_systems(
             FixedUpdate,
             step.in_set(Ticks).run_if(in_state(Screen::Match)),
@@ -928,6 +941,7 @@ pub fn run(program: Program) -> ExitCode {
         .then(|| game.interface_vars().flag(subtitles::SETTING, true));
     // Nobody is at a run without a window to hear it.
     let volumes = sound::Volumes::from(game.volumes()).muted(windowless);
+    let notifications = messages::Notification::all(game.notification_switches());
     app.insert_resource(lobby::Nations(game.nations()))
         .insert_resource(lobby::Handicaps::new(game.handicaps()))
         .insert_resource(lobby::Sais(game.sais()))
@@ -943,7 +957,11 @@ pub fn run(program: Program) -> ExitCode {
         .insert_resource(staging::Words::of(&strings))
         .insert_resource(random_map::Words::of(&strings))
         .insert_resource(StageWords::of(&strings))
-        .insert_resource(options::Options::new(&game))
+        .insert_resource(messages::LogSettings::of(
+            &game.interface_vars(),
+            &notifications,
+        ))
+        .insert_resource(options::Options::new(&game, notifications))
         .insert_resource(times::Elapsed(game.shows_elapsed_game_time()))
         .insert_resource(effects::ObjectNames(game.shows_object_names()))
         .insert_resource(sound::Sounds::new(&game, &ui::CLICKS))
@@ -992,6 +1010,7 @@ pub fn run(program: Program) -> ExitCode {
                 pictures: None,
                 person: None,
                 from_menu: false,
+                mission: false,
                 back: None,
                 setup,
                 joined,
@@ -1135,6 +1154,7 @@ mod tests {
                 (3, faction("patton_tutorial", None)),
             ]),
             None,
+            false,
         );
         let map: tgdata::Strings = [("kingdom_4".into(), "Civilian (Aggressive)".into())]
             .into_iter()
@@ -1159,5 +1179,12 @@ mod tests {
         leaders.1 = Some((vec![1, 2], "Ann".into()));
         assert_eq!(leaders.owner(&player(2), &sides, &map), "Ann");
         assert_eq!(leaders.owner(&player(1), &sides, &map), "Bob");
+        // A campaign mission's sides keep the map's names.
+        leaders.2 = true;
+        assert_eq!(leaders.owner(&player(1), &sides, &map), "kingdom_1");
+        assert_eq!(
+            leaders.owner(&player(4), &sides, &map),
+            "Civilian (Aggressive)"
+        );
     }
 }

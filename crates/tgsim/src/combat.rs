@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use tgdata::{
     CombatEffect, Damage, Does, Fighter, Id, Shape, TerrainEffect, Turret, Weapon, WeaponHit,
 };
-use tgmap::{Obstacle, Tile};
+use tgmap::Obstacle;
 
 use crate::abilities::{AtRegiment, Rating};
 use crate::astray::Errand;
@@ -1742,11 +1742,7 @@ impl World {
         was: &BTreeMap<Target, Footing>,
     ) -> (BTreeMap<Target, Footing>, Vec<Piece>) {
         let zone = self.pathing.zone(self.position(s), near);
-        let inside: Vec<(Target, Footing)> = self
-            .targets()
-            .filter(|&t| self.in_zone(&zone, t))
-            .map(|t| (t, (Tile::at(self.position(t)), self.owner(t))))
-            .collect();
+        let inside = self.footings(&zone);
         let weapons = self.weapons(s);
         // A weapon whose range something modifies also needs the thing
         // within that range, centre to centre.
@@ -1758,14 +1754,14 @@ impl World {
             range == w.range || distance(from, self.position(t)) <= range
         };
         let seen: Vec<Piece> = (inside.iter())
-            .filter(|(t, at)| was.get(t) != Some(at))
-            .filter(|&&(t, _)| {
+            .filter(|&(t, at)| crate::engagement::came_in(was.get(t), at))
+            .filter(|&(&t, _)| {
                 (weapons.iter())
                     .any(|w| defends_with(s, w) && self.could_aim(s, w, t) && reaches(w, t))
             })
-            .map(|&(t, _)| self.piece(t))
+            .map(|(&t, _)| self.piece(t))
             .collect();
-        (inside.into_iter().collect(), seen)
+        (inside, seen)
     }
 
     /// What `s` has noticed, if it defends itself.
@@ -2143,6 +2139,7 @@ mod tests {
 
     use crate::{Piece, Target, World};
     use tgdata::CombatEffect;
+    use tgmap::Tile;
 
     /// A player 2 pillbox at (10, 24), noticing within 20, whose rifle
     /// can't hit aircraft, and unarmed soldiers of two of player 1's

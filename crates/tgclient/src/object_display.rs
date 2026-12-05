@@ -133,6 +133,8 @@ pub(crate) struct Detail {
     pub(crate) stockpile: bool,
     /// The thing shown alone, as the fog tells whether it's seen now.
     pub(crate) seen_as: Option<Target>,
+    /// Who holds what's shown, which a trigger's hand-over changes.
+    pub(crate) owners: Vec<u32>,
 }
 
 /// What a property's icon is tinted by: where its holder has it from.
@@ -1088,6 +1090,11 @@ fn detail(
         Some(&Actor::Unit(_, u)) => Some(Target::Unit(u)),
         Some(&Actor::Flare(_)) | None => None,
     };
+    let owners = match mode.actor() {
+        Some(&Actor::Building(b, _)) => vec![sim.buildings[b].owner],
+        Some(&Actor::Unit(r, _)) => vec![sim.organizations[r].owner],
+        _ => own.iter().map(|&r| sim.organizations[r].owner).collect(),
+    };
     Detail {
         slots,
         banners,
@@ -1095,6 +1102,7 @@ fn detail(
         members,
         stockpile,
         seen_as,
+        owners,
     }
 }
 
@@ -1152,6 +1160,7 @@ pub fn choose(
                     && was.stockpile == now.stockpile
                     && was.members == now.members
                     && was.seen_as == now.seen_as
+                    && was.owners == now.owners
             }
             _ => false,
         };

@@ -45,6 +45,9 @@ const OFF_LINE: f32 = 1.0;
 /// The fewest and most ticks between a driving unit's looks at its move,
 /// and on a leg it's driving straight for a spot of its own.
 const LOOKS: [u32; 2] = [10, 13];
+/// How far ahead, in seconds at its speed, a unit looking at its move
+/// sweeps its shape for enemies it would run into.
+pub(crate) const SWEEP: f32 = 1.5;
 const LOOKS_STRAIGHT: [u32; 2] = [3, 6];
 
 /// The pace, in world units a second, at or below which a member ahead of
@@ -176,21 +179,62 @@ fn length_along(from: [f32; 2], points: &[[f32; 2]]) -> f32 {
 }
 
 impl Unit {
-    /// Its blocking shape where its next step along its way takes it, if
-    /// it's stepping and takes up ground.
+    /// Its blocking shape where this step's travel takes it, if it's
+    /// driving and takes up ground.
     pub(crate) fn next_step(&self) -> Option<Obstacle> {
         let shape = self.shape?;
-        if self.course.path.is_empty() || self.course.pace <= 0.0 {
+        let travel = self.step_travel();
+        // Only its own driving runs into anything.
+        if self.course.path.is_empty() || travel <= 0.0 {
             return None;
         }
-        // One setting off steps at least as far as its top speed takes it.
-        let speed = if self.speed > 0.0 {
-            self.speed
-        } else {
-            self.speed_max
-        };
-        let at = ahead(self.position, self.facing, speed * self.course.pace * TICK);
+        let at = ahead(self.position, self.facing, travel);
         Some(Obstacle::new(at, self.facing, shape))
+    }
+
+    /// Its blocking shape swept ahead along its leg as far as it would go
+    /// in [`SWEEP`] at its speed, at least a step's travel and no further
+    /// than its next route point, as it looks at its move while driving
+    /// straight along the leg: a band and the shape at each end.
+    pub(crate) fn sweep(&self) -> Vec<Obstacle> {
+        let (Some(shape), Some(leg), Some(&next)) =
+            (self.shape, self.course.leg, self.course.path.last())
+        else {
+            return Vec::new();
+        };
+        let step = self.step_travel();
+        if self.look != 0 || step <= 0.0 || self.facing != leg.heading {
+            return Vec::new();
+        }
+        let far = (step / TICK * SWEEP)
+            .min(distance(self.position, next))
+            .max(step);
+        let end = ahead(self.position, leg.heading, far);
+        let mid = ahead(self.position, leg.heading, far / 2.0);
+        let band = match shape {
+            Shape::Rect { width, height } => Shape::Rect {
+                width,
+                height: height + far,
+            },
+            Shape::Circle { radius } => Shape::Rect {
+                width: 2.0 * radius,
+                height: far,
+            },
+            Shape::Point => Shape::Rect {
+                width: 0.0,
+                height: far,
+            },
+        };
+        vec![
+            Obstacle::new(self.position, leg.heading, shape),
+            Obstacle::new(mid, leg.heading, band),
+            Obstacle::new(end, leg.heading, shape),
+        ]
+    }
+
+    /// How far it travels this step at its speed.
+    fn step_travel(&self) -> f32 {
+        self.speed * self.course.pace * TICK
     }
 
     pub fn moving(&self) -> bool {
@@ -428,7 +472,7 @@ impl Unit {
             true => (self.speed + self.acceleration * TICK).min(top),
             false => top,
         };
-        let step = self.speed * self.course.pace * TICK;
+        let step = self.step_travel();
         let left = left_to(self.position, leg.aim, leg.heading);
         let ends = left <= step;
         // Only one going straight along the leg stops level with its end.
@@ -2100,6 +2144,40 @@ mod tests {
     use crate::{
         ARRIVAL_REACH, Command, EXACT_REACH, Sides, Unit, World, distance, heading, path, within,
     };
+
+    #[test]
+    fn units_looking_at_their_move_sweep_their_shape_a_second_and_a_half_ahead() {
+        let mut w = battle(&[1], vec![soldier(Vec::new())], at_war());
+        let unit = &mut w.units[0];
+        (unit.position, unit.facing) = ([10.0, 10.0], [0.0, 1.0]);
+        unit.shape = Some(Shape::Circle { radius: 0.5 });
+        let send = |unit: &mut Unit, to: [f32; 2]| {
+            unit.take(vec![to], false);
+            unit.take_leg(0.5);
+            (unit.speed, unit.look) = (2.0, 0);
+        };
+        let blocked = |unit: &Unit, at: [f32; 2]| {
+            let enemy = Obstacle::new(at, [0.0, 1.0], Shape::Circle { radius: 0.5 });
+            unit.sweep().iter().any(|o| o.overlaps(&enemy))
+        };
+        send(unit, [10.0, 30.0]);
+        // 3 ahead at 2 a second, its front at 13.5.
+        assert!(blocked(unit, [10.0, 13.8]));
+        assert!(!blocked(unit, [10.0, 14.2]));
+        assert!(!blocked(unit, [11.2, 12.0]));
+        // No further than its next point.
+        send(unit, [10.0, 11.0]);
+        assert!(!blocked(unit, [10.0, 12.2]));
+        // Only as it looks, driving straight along its leg.
+        send(unit, [10.0, 30.0]);
+        unit.look = 3;
+        assert!(unit.sweep().is_empty());
+        (unit.look, unit.facing) = (0, [0.6, 0.8]);
+        assert!(unit.sweep().is_empty());
+        // Nor while it stands, its route still set.
+        (unit.facing, unit.speed) = ([0.0, 1.0], 0.0);
+        assert!(unit.sweep().is_empty() && unit.next_step().is_none());
+    }
 
     #[test]
     fn units_stood_somewhere_afresh_keep_nothing_of_what_they_were_doing() {

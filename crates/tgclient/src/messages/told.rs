@@ -267,12 +267,14 @@ pub fn tell(
     // A scripted scene raises no game events, nor their sounds.
     let film = sim.0.triggers.cutscene;
     for notice in notices {
-        if let Some(sound) = sound(&notice, local.0).filter(|_| !film) {
-            sounds.interface(&time, sound);
-        }
         let posted = match told(&sim.0, local.0, &leaders, &log.look, notice) {
             Some(Told::Event(..)) if film => false,
-            Some(Told::Event(event, with, place)) => log.event(event, &with, place, now),
+            Some(Told::Event(event, with, place)) => {
+                if let Some(sound) = log.event_sound(event) {
+                    sounds.event(&time, sound);
+                }
+                log.event(event, &with, place, now)
+            }
             Some(Told::Line(kind, text, place)) => log.post(kind, text, place, now),
             Some(Told::Words(kind, words)) => log.post(kind, words, None, now),
             // Chat sounds whether or not its line shows, and as itself
@@ -289,16 +291,6 @@ pub fn tell(
         if posted {
             log.sound(&time, &mut sounds);
         }
-    }
-}
-
-/// The sound `local`, the player here, hears for a notice: none for one
-/// told to anyone else.
-pub(crate) fn sound(notice: &Notice, local: Option<u32>) -> Option<&'static str> {
-    match *notice {
-        Notice::Lost { player, .. } if Some(player) == local => Some("actor_captured_by_enemy_sfx"),
-        Notice::Captured { player, .. } if Some(player) == local => Some("actor_captured_sfx"),
-        _ => None,
     }
 }
 

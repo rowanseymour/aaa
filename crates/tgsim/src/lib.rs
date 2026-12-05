@@ -425,9 +425,9 @@ pub struct Organization {
     /// newly covering one, has it take that thing on as being within its
     /// control range; standing where it was all along doesn't.
     pub left_behind: Vec<(Target, Vec<Tile>)>,
-    /// What stood in its control zone at its last look, by the tile each
-    /// was on and whose it was: only what's come in since, onto another
-    /// tile, by the zone newly covering it or by changing sides, is taken
+    /// What stood in its control zone at its last look, by the tiles of
+    /// it each was on and whose it was: only what's come in since, onto a
+    /// tile new to it, by the zone newly covering one or by changing sides, is taken
     /// on as being within its control range.
     pub zone_inside: BTreeMap<Target, Footing>,
     /// The properties it has for a time, such as an operation's.
@@ -1721,8 +1721,8 @@ pub struct TurretAim {
     idle: f32,
 }
 
-/// The tile something stands on and whose side it's on.
-type Footing = (Tile, u32);
+/// The tiles of a zone something stands on, and whose side it's on.
+type Footing = (Vec<Tile>, u32);
 
 /// Something a weapon can fire on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

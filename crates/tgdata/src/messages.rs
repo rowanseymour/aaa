@@ -38,6 +38,8 @@ pub struct GameEvent {
     pub filter: Option<String>,
     /// The setting that drops only its line while false, if any.
     pub message_filter: Option<String>,
+    /// The sound it plays, if any.
+    pub sound: Option<String>,
 }
 
 /// The interface's settings, by lower-case name, as the files write their
@@ -73,6 +75,11 @@ impl InterfaceVars {
     /// `1,1,0`.
     pub fn rgb(&self, name: &str) -> Option<[f32; 3]> {
         colour(self.0.get(&name.to_ascii_lowercase())?)
+    }
+
+    /// Sets `name` to `value`, over what the files set.
+    pub fn set(&mut self, name: &str, value: impl ToString) {
+        self.0.insert(name.to_ascii_lowercase(), value.to_string());
     }
 
     /// Whether a flag is on; `default` for one the files don't set.
@@ -154,6 +161,8 @@ impl GameData {
                 kind: named(block.value("message_type")).map(|k| Id::from(k.as_str())),
                 filter: named(block.value("filter")),
                 message_filter: named(block.value("message_filter")),
+                sound: (block.blocks_of("AdditionalFX"))
+                    .find_map(|fx| named(fx.value("audio_ids"))),
             });
         }
         out
