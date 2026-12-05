@@ -503,7 +503,7 @@ impl World {
     /// Whether the organization at `r` can attack `enemy`, or its `unit`,
     /// there to be attacked: it's armed, not only for bombarding, `enemy`
     /// is its enemy and one of its weapons is for it.
-    fn attacks(&self, r: usize, enemy: Piece, unit: Option<usize>) -> bool {
+    pub(crate) fn attacks(&self, r: usize, enemy: Piece, unit: Option<usize>) -> bool {
         self.armed(r)
             && !self.only_bombards(r)
             && self.hostile(r, enemy)

@@ -136,13 +136,14 @@ impl World {
                 match self.selections_group(player, selection) {
                     Some(id) => {
                         let orders = self.group_orders(id, &orders);
-                        let orders = self.given_to_group(player, orders);
                         // None of the group taking it, it's refused.
-                        if orders.is_empty() {
+                        if !self.given_to_group(player, &orders) {
                             return Err(Refused::Unable);
                         }
+                        // One with no order takes it up at once.
                         let g = self.groups.iter().position(|g| g.id == id).expect("found");
-                        match self.group_free(g) && self.groups[g].queue.is_empty() {
+                        let group = &self.groups[g];
+                        match group.orders.is_empty() && group.queue.is_empty() {
                             true => self.take_up_queued(id, orders),
                             false => {
                                 self.groups[g].queue.push(orders);
@@ -182,12 +183,10 @@ impl World {
         }
     }
 
-    /// What a group's regiments take of `orders` from `player`, each as
-    /// [`World::stand_in`] has it.
-    fn given_to_group(&self, player: u32, orders: Vec<Command>) -> Vec<Command> {
-        (orders.into_iter())
-            .filter_map(|o| self.stand_in(player, o))
-            .collect()
+    /// Whether a group's regiments take any of `orders` from `player`,
+    /// each as [`World::stand_in`] has it.
+    fn given_to_group(&self, player: u32, orders: &[Command]) -> bool {
+        (orders.iter()).any(|o| self.stand_in(player, o.clone()).is_some())
     }
 
     /// Whether the regiment at `r` has run out of orders and would take
@@ -204,13 +203,6 @@ impl World {
             && !self.locked(organization.id)
             && !fighting
             && self.doing_nothing(r)
-    }
-
-    /// Whether the group at `g` is done with its order and its regiments
-    /// have all run out of theirs.
-    fn group_free(&self, g: usize) -> bool {
-        let group = &self.groups[g];
-        group.orders.is_empty() && group.organizations.iter().all(|&r| self.takes_queued(r))
     }
 
     /// Has each regiment that's run out of orders take those it has
@@ -235,12 +227,14 @@ impl World {
         }
     }
 
-    /// Has each group done with its order whose regiments have all run
-    /// out of orders take up the next it has queued, carried out together
-    /// and timed as one; what's left queued stays the group's.
+    /// Has each group done with its order take up the next it has queued
+    /// at its next look, carried out together and timed as one; what's
+    /// left queued stays the group's.
     fn take_group_queued(&mut self) {
         for g in 0..self.groups.len() {
-            if self.groups[g].queue.is_empty() || !self.group_free(g) {
+            let group = &self.groups[g];
+            let look = crate::on_beat(self.ticks, group.id as usize);
+            if group.queue.is_empty() || !group.orders.is_empty() || !look {
                 continue;
             }
             let group = &self.groups[g];

@@ -2072,7 +2072,9 @@ mod tests {
     #[test]
     fn a_retreating_regiment_takes_its_retreat_formation() {
         let mut w = world(Pathing::uniform(20, Domain::Land));
-        w.rules.formation_effects.insert("file".into(), speeding(0.25));
+        w.rules
+            .formation_effects
+            .insert("file".into(), speeding(0.25));
         w.organizations[0].retreat = Some(1);
         assert_eq!(w.regiment_speed(0), 2.0);
         let run = crate::Command::Run {
@@ -3045,7 +3047,9 @@ mod tests {
         assert!(!unit.returning && unit.with == Some(true));
         assert!((unit.speed - 2.0).abs() < 1e-4, "{}", unit.speed);
         // Handed a new speed on the way, it drops its catch-up speed for it.
-        back.rules.formation_effects.insert("line".into(), speeding(-0.25));
+        back.rules
+            .formation_effects
+            .insert("line".into(), speeding(-0.25));
         back.tick();
         assert!(!back.units[1].returning);
         assert_eq!(back.organizations[0].handed, 1.5);
@@ -3124,7 +3128,9 @@ mod tests {
         w.organizations[0].mind = crate::Mind::Exhausted;
         assert!(w.unorganized(0));
         // Fighting, it's in its combat formation.
-        w.organizations[0].engaged.push(crate::Piece::Organization(0));
+        w.organizations[0]
+            .engaged
+            .push(crate::Piece::Organization(0));
         assert!(!w.unorganized(0));
     }
 

@@ -336,7 +336,11 @@ impl Organization {
         let offsets = &self.formations[self.formation].offsets;
         for (i, (m, &offset)) in self.members.iter_mut().zip(offsets).enumerate() {
             // The primary slot's member stands at the position itself.
-            let offset = if Some(i) == self.primary { [0.0, 0.0] } else { offset };
+            let offset = if Some(i) == self.primary {
+                [0.0, 0.0]
+            } else {
+                offset
+            };
             m.position = crate::from_local(position, facing, offset);
             m.facing = facing;
         }

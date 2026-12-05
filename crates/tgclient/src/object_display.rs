@@ -3202,6 +3202,7 @@ mod tests {
             formations: Vec::new(),
             formation: 0,
             combat: None,
+            retreat: None,
             operational_range: None,
             control_range: None,
             primary: None,
