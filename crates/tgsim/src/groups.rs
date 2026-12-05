@@ -1636,6 +1636,28 @@ mod tests {
     }
 
     #[test]
+    fn a_group_holds_its_queued_orders_while_a_trigger_locks_one_of_it() {
+        let mut w = in_line();
+        w.apply(7, moves([[10.0, 30.0], [10.0, 30.0]])).unwrap();
+        let id = w.organizations[0].group.unwrap();
+        assert!((0..60 * SECOND).any(|_| {
+            w.tick();
+            w.group(id).at.is_some()
+        }));
+        let locked = w.organizations[1].id;
+        w.triggers.locks.things.insert(locked);
+        let queued = crate::Command::Queued {
+            command: Box::new(moves([[40.0, 30.0], [40.0, 30.0]])),
+        };
+        w.apply(7, queued).unwrap();
+        run(&mut w, 2.0);
+        assert_eq!(w.group(id).queue.len(), 1);
+        w.triggers.locks.things.remove(&locked);
+        run(&mut w, 2.0);
+        assert!(w.group(id).queue.is_empty() && !w.group(id).orders.is_empty());
+    }
+
+    #[test]
     fn a_group_done_with_its_order_is_put_at_its_point_and_takes_up_the_next_from_there() {
         let mut w = in_line();
         w.apply(7, moves([[10.0, 30.0], [10.0, 30.0]])).unwrap();

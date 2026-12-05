@@ -143,7 +143,10 @@ impl World {
                         // One with no order takes it up at once.
                         let g = self.groups.iter().position(|g| g.id == id).expect("found");
                         let group = &self.groups[g];
-                        match group.orders.is_empty() && group.queue.is_empty() {
+                        match group.orders.is_empty()
+                            && group.queue.is_empty()
+                            && !self.group_locked(g)
+                        {
                             true => self.take_up_queued(id, orders),
                             false => {
                                 self.groups[g].queue.push(orders);
@@ -234,22 +237,29 @@ impl World {
         for g in 0..self.groups.len() {
             let group = &self.groups[g];
             let look = crate::on_beat(self.ticks, group.id as usize);
-            if group.queue.is_empty() || !group.orders.is_empty() || !look {
+            if group.queue.is_empty() || !group.orders.is_empty() || !look || self.group_locked(g) {
                 continue;
             }
-            let group = &self.groups[g];
             let (id, members) = (group.id, group.organizations.clone());
-            let mut queue = std::mem::take(&mut self.groups[g].queue);
-            while !queue.is_empty() {
-                let orders: Vec<Command> = (queue.remove(0).into_iter())
+            // Tried from the group's own queue, so one none can take
+            // doesn't send them to their places while more wait.
+            while let Some(g) = self.groups.iter().position(|g| g.id == id)
+                && !self.groups[g].queue.is_empty()
+            {
+                let orders: Vec<Command> = (self.groups[g].queue.remove(0).into_iter())
                     .filter(|o| queued_for(o).is_some_and(|r| members.contains(&r)))
                     .collect();
                 if self.take_up_queued(id, orders).is_ok() {
                     break;
                 }
             }
-            self.groups[g].queue = queue;
         }
+    }
+
+    /// Whether a trigger has locked any of the group at `g`'s regiments,
+    /// which holds what it has queued.
+    fn group_locked(&self, g: usize) -> bool {
+        (self.groups[g].organizations.iter()).any(|&r| self.locked(self.organizations[r].id))
     }
 }
 
