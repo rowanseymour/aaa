@@ -114,6 +114,10 @@ leaves to a data file's variable. See [saved.rs](../crates/tgclient/src/saved.rs
 An option takes effect as soon as it's changed, and the options have no Cancel,
 where the original applies the whole page when its Ok is pressed.
 
+The Game Speed slider sets the match's speed, as the speed keys do, where the
+original's only shows it and moving it changes nothing. See
+[options.rs](../crates/tgclient/src/options.rs).
+
 ## Campaigns
 
 - **Reorganization by trigger.** A trigger using an operation that can be summoned
