@@ -489,6 +489,7 @@ pub(crate) mod tests {
         let mut engineer = soldier(Vec::new());
         engineer.builds = vec![Id::from("bunker")];
         engineer.target = tgdata::Shape::Circle { radius: 1.0 };
+        engineer.soft = engineer.target;
         engineer.repairs = vec![
             ability(
                 &["constructable", "under_construction", "friend"],
@@ -790,6 +791,7 @@ pub(crate) mod tests {
         let mut engineer = soldier(Vec::new());
         engineer.builds = vec![Id::from("bunker")];
         engineer.target = tgdata::Shape::Circle { radius: 1.0 };
+        engineer.soft = engineer.target;
         engineer.repairs = vec![Repair {
             recharge: 0.0,
             lasts: 1.0,
