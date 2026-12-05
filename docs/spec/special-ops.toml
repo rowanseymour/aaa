@@ -217,7 +217,7 @@ title = "What an operation reaches"
 [[topic.rule]]
 id = "operation-centre"
 tags = ["code", "data"]
-text = '''An operation works around its centre: the clicked point, or the clicked thing's centre when the click lands on a thing that matches its `targets`. `range` (10 in the template) plays no part: an operation can be given anywhere on the map.'''
+text = '''An operation works around its centre: the clicked point, or the clicked thing's centre when the click lands on a thing that matches its `targets`. `range` plays no part: an operation can be given anywhere on the map (a trigger's use is different, [triggers](triggers.toml#ability-used-by-kingdom)).'''
 
 [[topic.rule]]
 id = "target-matching"
