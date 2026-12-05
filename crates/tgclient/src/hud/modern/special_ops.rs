@@ -394,7 +394,7 @@ mod tests {
 
     #[test]
     fn what_shares_the_corner_starts_clear_under_the_strip() {
-        let corner = corner(&Local(None), &Leaders(Default::default(), None));
+        let corner = corner(&Local(None), &Leaders(Default::default(), None, false));
         // The strip hangs from the top edge, so its bottom is its height.
         assert!(corner.y >= super::super::groups::HEIGHT + GAP);
         assert_eq!(corner.x, crate::ui_scale::MARGIN);

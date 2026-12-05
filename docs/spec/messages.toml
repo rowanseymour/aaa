@@ -443,6 +443,11 @@ tags = ["code", "data"]
 text = '''Each line stays fully visible for `UIMessageLogFadeTime` milliseconds after it appears (`UVars.tgi`, stock 10000; options 1 to 20000), then fades out evenly over one second, icon and text together, and is gone. The lines below it move up to close the gap.'''
 
 [[topic.rule]]
+id = "tutorial-lines-off-screen"
+tags = ["code", "game"]
+text = '''`TUTORIAL` lines never show in the log on screen: they're posted and kept like any other line, so they're in the Message Log page and its history, but the on-screen log skips them, and they take no place among its lines. Every other kind shows there unless its own filter setting is off.'''
+
+[[topic.rule]]
 id = "line-count-change"
 tags = ["code"]
 text = '''Changing the number of lines in the options takes effect at once, dropping the oldest lines or making room for more.'''

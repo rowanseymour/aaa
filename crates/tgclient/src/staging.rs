@@ -588,6 +588,7 @@ fn enter_match(commands: &mut Commands, lobby: &Lobby, welcome: tghost::protocol
             pictures: None,
             person: welcome.players.first().copied(),
             from_menu: false,
+            mission: false,
             back: Some(Screen::Lan),
             setup: welcome.setup.clone(),
             joined: Some((entry.into_link(), welcome, at)),

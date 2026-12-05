@@ -570,7 +570,22 @@ text = '''Where it comes from: the map's own weather (the map file's active weat
 [[topic.rule]]
 id = "weather-drops"
 tags = ["code", "data"]
-text = '''The weather is drawn as copies of its `resource` model, each a sheet of streaks or flakes, falling over the part of the map on screen. Each copy is dropped at a random spot over a random block that's in view or near ([models](models.toml#on-screen-test)), and falls in a straight line at `fall_speed` units a second (a random 0.9 to 1.1 times it, drawn per copy), pushed sideways by the wind (below) and tilted from straight down by a random angle up to `fall_angle_range` degrees, turned to point along its fall. The tilt is drawn evenly from 0 to `fall_angle_range` degrees, and the way it leans evenly all round the fall line, both per copy as it's dropped. Heavy rain falls at 40 with up to 5° of tilt, heavy snow at 6 with up to 25°.'''
+text = '''The weather is drawn as copies of its `resource` model, each a sheet of streaks or flakes, falling over the part of the map on screen. Each copy is dropped at a random spot over a random block that's in view or near ([models](models.toml#on-screen-test)), and falls in a straight line at `fall_speed` units a second (a random 0.9 to 1.1 times it, drawn per copy), pushed sideways by the wind (below) and tilted from straight down by a random angle up to `fall_angle_range` degrees. The copy is turned only about the map's y axis, so that its up axis leans back along its fall's slant in x; the fall's slant in y doesn't turn it. The tilt is drawn evenly from 0 to `fall_angle_range` degrees, and the way it leans evenly all round the fall line, both per copy as it's dropped. Heavy rain falls at 40 with up to 5° of tilt, heavy snow at 6 with up to 25°.'''
+
+[[topic.rule]]
+id = "weather-look"
+tags = ["code"]
+text = '''Each copy is drawn as an ordinary model standing in the world, by the same rules as any other ([models](models.toml), [lighting](lighting.toml#models)): its shapes are lit by the sun from their own materials, its billboard nodes turn to the camera, its textures, blending, alpha test and depth settings are as the file holds them, and its own animations play. So its size on screen is its size in the world seen from the camera, shrinking with distance and zoom, not a fixed number of pixels. It isn't a thing on the map: fog of war neither hides nor dims it, and nothing about it depends on who is playing.'''
+
+[[topic.rule]]
+id = "weather-stock-models"
+tags = ["data"]
+text = '''
+What the stock models hold, and so how each weather looks (`Weather/snow/`, `Weather/rain/`). The light snow and rain models also hold a hidden `SelectionBox`, never drawn. All their shapes blend source alpha over one minus source alpha, test depth without writing it, and are lit with no glow.
+- `SnowLight.nif` (`snow_light`): six squares about 5.2 by 5.5 units, a few units apart within about 8 by 10 and 6 high, on billboard nodes (four facing the camera, two turning about their parent's y axis), each swaying 0.75 to 2.25 units sideways and back over a 5-second loop. Five carry `SnowLight.DDS`, a 128 by 128 white texture that's clear apart from about ten specks of one to three texels (alpha from 0.07 to 1, the 3-texel ones peaking at 0.4), so each speck is only 0.04 to 0.12 units across; their material is a mid grey (ambient 0.47, diffuse 0.49, alpha 1) and the alpha test drops texels at or below 15 of 255. The sixth carries `SnowLightBlurry.dds`, the same specks softened (alpha at most 0.53), at material alpha 0.4. So light snow is a sparse scatter of tiny, faint flecks, pale grey in daylight and darker at night, mostly smaller than a pixel at a normal zoom; the texture's own smaller mip levels fade them further.
+- `SnowHeavy.nif` (`snow_heavy`): four larger camera-facing sheets, 13 to 49 units across, carrying the same two textures (the blurry one at material alpha fading between 0.4 and 0.8 over 7 seconds).
+- `RainLight.nif` and `RainHeavy.nif`: three or four sheets turning about their parent's y axis, carrying `RainStreaksSharp.DDS` and `RainStreaksBlurry.DDS` (grey streaks, alpha up to 0.8 and 0.2), material ambient about 0.6 with no diffuse, so they take the sun's ambient only; the longest streak sheets fade in and out with an animated material alpha.
+'''
 
 [[topic.rule]]
 id = "weather-wind"

@@ -590,6 +590,7 @@ pub(crate) fn play(world: &mut World, campaign: usize, mission: usize, replay: b
             pictures: m.loading_pictures.clone(),
             person,
             from_menu: true,
+            mission: true,
             back: Some(Screen::Campaign),
             joined: None,
             setup,
