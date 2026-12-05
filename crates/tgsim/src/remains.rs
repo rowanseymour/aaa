@@ -89,9 +89,12 @@ impl World {
     /// the stance it's drawn in. If that's one it's leaving, it takes the
     /// stance it dies into as the death starts, playing that stance's
     /// namesake of it, or failing one its first; with no death to start,
-    /// it never does.
+    /// it never does. An aircraft plays none, whatever its data gives it.
     pub(crate) fn pick_death(&mut self, u: usize) {
         (self.units[u].death, self.units[u].dying) = (None, 0);
+        if self.rules.aircraft.contains_key(&self.units[u].template) {
+            return;
+        }
         let (filter, damage) =
             (self.units[u].struck).map_or((BLEEDING, 0.0), |s| (s.filter, s.damage));
         let (into, now) = self.dying_stance(u);
@@ -212,6 +215,24 @@ mod tests {
         // Those as good as each other are picked between.
         let even = vec![death(2, 0.0, 1.0), death(2, 0.0, 2.0)];
         assert!([SECOND, 2 * SECOND].contains(&dies(even, Some((2, 5.0)))));
+    }
+
+    #[test]
+    fn an_aircraft_plays_no_death_whatever_its_data_gives_it() {
+        let mut w = battle(&[1, 2], vec![soldier(vec![]), soldier(vec![])], at_war());
+        w.rules
+            .animation_sets
+            .insert("soldier".into(), plays(vec![death(ANY_DAMAGE, 0.0, 4.0)]));
+        let plane = tgdata::Aircraft {
+            height: 15.0,
+            taxi_height: 1.0,
+            taxi_speed: 3.0,
+            taxi_scale: 0.4,
+            turn_radius: 8.0,
+        };
+        w.rules.aircraft.insert("soldier".into(), plane);
+        w.pick_death(0);
+        assert_eq!((w.units[0].death.clone(), w.units[0].dying), (None, 0));
     }
 
     #[test]

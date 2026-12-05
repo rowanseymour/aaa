@@ -18,16 +18,27 @@ pub struct Strike {
     pub full_within: f32,
     /// ...falling to this fraction of it at the area's edge.
     pub edge_damage: f32,
-    pub damage: Vec<Damage>,
-    /// Damage it adds to what each one's own targets match, with no
-    /// falloff, defence or least.
-    pub extra: Vec<(Targets, Damage)>,
+    /// The most it hits, the nearest its centre; 0 for all it reaches.
+    pub max_targets: u32,
+    /// What it does to each thing it hits, in the order the ability lists
+    /// its effects.
+    pub hits: Vec<StrikeHit>,
     /// Seconds from its use to its landing.
     pub delay: f32,
     /// What it shows its user round its centre from its use.
     pub sight: Option<Lookout>,
     /// What it leaves on each unit it hits.
     pub affliction: Option<Affliction>,
+}
+
+/// One of a strike's effects on each thing it hits.
+#[derive(Debug, Clone, PartialEq)]
+pub enum StrikeHit {
+    /// Main damage, with falloff, defence and a least.
+    Main(Damage),
+    /// Damage added to what its own targets match, with no falloff,
+    /// defence or least.
+    Add(Targets, Damage),
 }
 
 /// A property a strike leaves on each unit it hits for a while, such as
@@ -88,12 +99,14 @@ pub(crate) fn strike(
     if a.area <= 0.0 || mains.is_empty() || mains.iter().any(own) {
         return None;
     }
-    let main = mains.into_iter().filter_map(Damage::of).collect();
-    let extra = (a.effect.iter())
-        .filter(|e| is(&e.kind, "ADD_DAMAGE"))
-        .filter_map(|e| {
-            let targets = Targets::of(e.targets.as_deref());
-            Some((targets, Damage::of(e)?))
+    let hits = (a.effect.iter())
+        .filter_map(|e| match () {
+            _ if is(&e.kind, "MAIN_DAMAGE") => Some(StrikeHit::Main(Damage::of(e)?)),
+            _ if is(&e.kind, "ADD_DAMAGE") => {
+                let targets = Targets::of(e.targets.as_deref());
+                Some(StrikeHit::Add(targets, Damage::of(e)?))
+            }
+            _ => None,
         })
         .collect();
     let sight = (a.effect.iter())
@@ -107,8 +120,8 @@ pub(crate) fn strike(
         area: a.area,
         full_within: a.attenuation_range_min.unwrap_or(1.0),
         edge_damage: a.attenuation_factor_max.unwrap_or(1.0),
-        damage: main,
-        extra,
+        max_targets: a.max_targets.unwrap_or(0),
+        hits,
         delay: landing_delay(a, flights),
         sight,
         affliction,
@@ -148,7 +161,7 @@ mod tests {
     #[test]
     fn a_strike_lands_when_its_projectile_does_with_its_damage_and_sight() {
         let bomb = definition(
-            "[AbilityDefinition]\n{\n\tIDS = bomb\n\ttargets = +ACTOR -AIR\n\tarea = 16\n\
+            "[AbilityDefinition]\n{\n\tIDS = bomb\n\ttargets = +ACTOR -AIR\n\tarea = 16\n\tmax_targets = 36\n\
              \tattenuation_range_min = 4\n\tattenuation_factor_max = 0.25\n\
              \tprojectile_ids = shell\n\
              \t[Effect]\n\t{\n\t\ttype = MAIN_DAMAGE\n\t\tdamage_type_IDS = explosive\n\t\tamount = 400\n\t}\n\
@@ -172,9 +185,15 @@ mod tests {
             kind: Id::from("explosive"),
             amount,
         };
-        assert_eq!(s.damage, [explosive(400.0)]);
-        assert_eq!(s.extra, [(Targets::parse("building"), explosive(1200.0))]);
+        assert_eq!(
+            s.hits,
+            [
+                StrikeHit::Main(explosive(400.0)),
+                StrikeHit::Add(Targets::parse("building"), explosive(1200.0))
+            ]
+        );
         assert_eq!((s.area, s.full_within, s.edge_damage), (16.0, 4.0, 0.25));
+        assert_eq!(s.max_targets, 36);
         assert_eq!((s.delay, s.sight), (3.0, Some(eye)));
         assert_eq!(s.targets, Targets::parse("+ACTOR -AIR"));
         // Without a projectile it lands at once; without damage it's none.

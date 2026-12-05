@@ -54,6 +54,8 @@ pub struct CombatProfile {
     pub speed: Option<f32>,
     /// Its abilities and its defender's.
     pub abilities: Vec<CombatAbility>,
+    /// Its `cv_bias`, added to each ability's value.
+    pub bias: f32,
 }
 
 /// One of a template's abilities, as its combat value sees it.
@@ -111,6 +113,7 @@ fn profile(t: &defs::Thing) -> Option<CombatProfile> {
         defense: body.defense.unwrap_or(0.0),
         speed,
         abilities: abilities.collect(),
+        bias: t.performer_component.as_ref().map_or(0.0, |p| p.cv_bias),
     })
 }
 
@@ -140,6 +143,15 @@ impl GameData {
     /// The figures of each template that can be hurt, by template id.
     pub fn combat_profiles(&self) -> HashMap<crate::Id, CombatProfile> {
         self.by_template(profile)
+    }
+
+    /// As [`combat_profiles`](Self::combat_profiles), but each template
+    /// once, by its own id: what the means are taken over, so a renamed
+    /// template isn't counted again under its old id.
+    pub fn template_combat_profiles(&self) -> HashMap<crate::Id, CombatProfile> {
+        (self.definitions().things.iter())
+            .filter_map(|t| Some((t.id.clone(), profile(&t.thing)?)))
+            .collect()
     }
 }
 
@@ -186,6 +198,7 @@ mod tests {
             defense: 2.0,
             speed: Some(5.0),
             abilities: vec![gun, flak],
+            bias: 0.0,
         };
         assert_eq!(profile(&t), Some(expected));
     }
@@ -216,5 +229,14 @@ mod tests {
              \t}\n}\n",
         );
         assert_eq!(profile(&t).unwrap().abilities[0].played, 1.5);
+    }
+
+    #[test]
+    fn a_performers_combat_value_bias_is_read() {
+        let t = thing(
+            "[Thing]\n{\n\t[BodyComponent]\n\t{\n\t\thealth = 100\n\t}\n\
+             \t[PerformerComponent]\n\t{\n\t\tcv_bias = -2\n\t}\n}\n",
+        );
+        assert_eq!(profile(&t).unwrap().bias, -2.0);
     }
 }

@@ -34,6 +34,7 @@ fn bunker(start: f32, sweep: f32, bombard: bool) -> World {
         start: start.to_radians(),
         reset: None,
         offset: [0.0; 2],
+        node: None,
     }];
     let mut w = siege(&[bunker]);
     w.units[0].fighter = Some(soldier(Vec::new()));
@@ -331,6 +332,7 @@ fn a_told_unit_turns_its_turret_to_the_target_before_the_shot() {
         start: 180f32.to_radians(),
         reset: None,
         offset: [0.0; 2],
+        node: None,
     }];
     tell(&mut w, 2, "Rifle", 4);
     run(&mut w, 1.5);
@@ -354,6 +356,7 @@ fn a_told_unit_decides_nothing_else_while_its_turret_turns() {
         start: 180f32.to_radians(),
         reset: None,
         offset: [0.0; 2],
+        node: None,
     }];
     w.tick();
     tell(&mut w, 2, "Rifle", 4);
@@ -590,6 +593,23 @@ fn a_units_stop_drops_its_use_under_way_whether_or_not_its_told_one_is_taken() {
 }
 
 #[test]
+fn a_unit_playing_its_landing_keeps_its_use_through_a_stop() {
+    let mut w = performing_skirmish();
+    w.units[0].fighter_mut().weapons[0].choice.lasts = 5.0;
+    tell(&mut w, 2, "Rifle", 4);
+    w.tick();
+    let used_till = w.units[0].used_till;
+    // Just down by parachute, a second of landing still to play.
+    w.units[0].summoning_till = w.ticks + crate::SECOND;
+    tell(&mut w, 2, "Mortar", 4);
+    assert_eq!(w.units[0].used_till, used_till);
+    // Once it's played, the stop drops it.
+    w.units[0].summoning_till = w.ticks;
+    tell(&mut w, 2, "Mortar", 4);
+    assert_eq!(w.units[0].used_till, 0);
+}
+
+#[test]
 fn a_buildings_use_goes_on_past_a_refused_one_and_gives_way_to_a_taken_one() {
     // A quarter turn from the soldier, a second's turning.
     let mut w = bunker(90.0, 360.0, false);
@@ -620,6 +640,7 @@ fn turreted_skirmish() -> World {
         start: 180f32.to_radians(),
         reset: None,
         offset: [0.0; 2],
+        node: None,
     }];
     w
 }

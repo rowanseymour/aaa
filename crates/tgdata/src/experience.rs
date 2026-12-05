@@ -107,6 +107,9 @@ pub struct CombatEffect {
     /// For a technology, the properties a thing of the side needs for it
     /// to be on it.
     pub requires: Vec<Id>,
+    /// `performer_cv_bias`: added to each of its holder's abilities'
+    /// combat values.
+    pub cv_bias: f32,
 }
 
 impl CombatEffect {
@@ -129,6 +132,7 @@ impl CombatEffect {
             extra: [self.extra, other.extra.clone()].concat(),
             immune: [self.immune, other.immune.clone()].concat(),
             requires: Vec::new(),
+            cv_bias: self.cv_bias + other.cv_bias,
         }
     }
 
@@ -176,7 +180,10 @@ impl Efficiency {
 }
 
 pub(crate) fn combat_effect(p: &defs::Property) -> Option<CombatEffect> {
-    let mut out = CombatEffect::default();
+    let mut out = CombatEffect {
+        cv_bias: p.performer_cv_bias,
+        ..Default::default()
+    };
     for m in &p.modifier {
         let amount = m.amount.unwrap_or(0.0);
         let add = is(&m.kind, "ADD");
@@ -374,5 +381,13 @@ mod tests {
             desired: None,
         };
         assert_eq!(effect.efficiency.with(actual).value(), Some(1.0));
+    }
+
+    #[test]
+    fn a_property_with_only_a_combat_value_bias_still_has_an_effect() {
+        let parsed = tgi::parse("[Property]\n{\n\tperformer_cv_bias = 3\n}\n");
+        let block = parsed.root.blocks_of("Property").next().unwrap();
+        let p: defs::Property = tgi::from_block(block).unwrap();
+        assert_eq!(combat_effect(&p).map(|e| e.cv_bias), Some(3.0));
     }
 }

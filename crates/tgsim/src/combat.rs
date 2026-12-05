@@ -90,6 +90,9 @@ pub(crate) struct Hit {
     on_user: bool,
     /// A property it gives what it lands on, for so many seconds.
     gives: Option<(Id, f32)>,
+    /// The side what it lands on was on as the hit was made, if a shot
+    /// made it.
+    was: Option<u32>,
 }
 
 /// Whether a weapon fired `ago` seconds since, at `rate`, has recharged
@@ -99,9 +102,11 @@ pub(crate) fn recharged(ago: f32, rate: f32, recharge: f32) -> bool {
 }
 
 impl Hit {
-    /// Whether it leaves `building` be: a side's own fire spares its own.
+    /// Whether it leaves `building` be: a shot made at another side's that
+    /// its own side has taken over since, earlier in the tick. One that
+    /// was its own as the shot was made, caught in its area, is hit.
     fn spares(&self, building: &crate::Building) -> bool {
-        building.owner == self.by && self.from.is_some()
+        building.owner == self.by && self.was.is_some_and(|was| was != building.owner)
     }
 
     #[cfg(test)]
@@ -127,6 +132,7 @@ impl Hit {
             kind,
             on_user: false,
             gives: None,
+            was: None,
         }
     }
 }
@@ -1007,12 +1013,13 @@ impl World {
     }
 
     /// Moves where each projectile flying at a thing lands to where that
-    /// thing is now, led by how far it goes in the flight time left. One
-    /// whose target has gone keeps where it last aimed.
+    /// thing is now, led by how far it goes in the flight time left, dead
+    /// or alive. One whose target has left the map keeps where it last
+    /// aimed.
     fn follow_targets(&mut self) {
         let mut flying = std::mem::take(&mut self.flying);
         for p in &mut flying {
-            let Some(t) = p.target.filter(|&t| self.fighter(t).is_some()) else {
+            let Some(t) = p.target.filter(|&t| self.target_on_map(t)) else {
                 continue;
             };
             // One that never lands, a bomb from what stands still, has no
@@ -1024,6 +1031,14 @@ impl World {
             p.at = ahead(self.aim_on(t, p.set_off), self.velocity(t), left);
         }
         self.flying = flying;
+    }
+
+    /// Whether `t` is still on the map, its body or remains included.
+    fn target_on_map(&self, t: Target) -> bool {
+        match t {
+            Target::Unit(u) => self.unit_on_map(u),
+            Target::Building(b) => self.building_on_map(b),
+        }
     }
 
     /// Where a projectile setting off from `from` aims on `t` where it is:
@@ -1065,11 +1080,15 @@ impl World {
                 player: p.by,
                 thing: Some(p.from),
             };
-            // What's still there but no longer fit to be fired on takes
-            // nothing, nor does anything round it.
+            // What's still there but no longer fit to be fired on, or that
+            // would refuse it now, takes nothing, nor does anything round
+            // it.
             let unfit = p.target.is_some_and(|t| {
-                self.fighter(t)
-                    .is_some_and(|f| !f.targetable || !self.reaches(user, &p.shot.targets, t))
+                self.fighter(t).is_some_and(|f| {
+                    !f.targetable
+                        || !self.reaches(user, &p.shot.targets, t)
+                        || self.nothing_to_give(&p.shot, t)
+                })
             });
             let applied = match unfit {
                 true => Vec::new(),
@@ -1249,6 +1268,9 @@ impl World {
     ) -> Vec<Target> {
         let by = self.owner(s);
         self.use_on_user(weapon, (s, by), &mut fired.hits);
+        if weapon.volley_area > 0.0 {
+            return self.volley_of(s, w, weapon, aimed, bombard, fired);
+        }
         match weapon.flight {
             Some(flight) => {
                 fired.launched.push(Projectile {
@@ -1262,6 +1284,58 @@ impl World {
                 self.strike(weapon, at, aimed.thing(), (s, by), bombard, &mut fired.hits)
             }
         }
+    }
+
+    /// What a volley by `s` with its `weapon`, its `w`th, aimed at
+    /// `aimed`, does as it's fired: each valid target within its volley
+    /// area of where it's aimed, up to its most, the nearest first, is
+    /// struck as though the weapon were aimed at it alone, whatever its
+    /// range. Gives the things it's applied to then: none for a
+    /// projectile's, whose strikes land with them.
+    fn volley_of(
+        &self,
+        s: Target,
+        w: usize,
+        weapon: &Weapon,
+        aimed: Aimed,
+        bombard: bool,
+        fired: &mut Fired,
+    ) -> Vec<Target> {
+        let by = self.owner(s);
+        let user = self.user(s);
+        let at = self.impact(s, weapon, self.aimed_point(aimed));
+        let fits = |t| self.reaches(user, &weapon.targets, t);
+        let picked = caught(
+            at,
+            weapon.volley_area,
+            weapon.max_targets,
+            self.targetable_circles(),
+            fits,
+        );
+        let mut applied = Vec::new();
+        for (t, _) in picked {
+            if let Some(flight) = weapon.flight {
+                // Each lands on its own target, as a single shot does.
+                fired.launched.push(Projectile {
+                    bombard,
+                    ..self.launch(s, by, w, weapon, flight, Aimed::Thing(t))
+                });
+                continue;
+            }
+            // One that would refuse it takes its place and gets nothing.
+            if self.nothing_to_give(weapon, t) {
+                continue;
+            }
+            // Without a projectile, an area blast is centred where the
+            // volley's aimed, once for each target.
+            let strike_at = match weapon.area > 0.0 {
+                true => at,
+                false => self.position(t),
+            };
+            let hits = &mut fired.hits;
+            applied.extend(self.strike(weapon, strike_at, Some(t), (s, by), bombard, hits));
+        }
+        applied
     }
 
     /// Where the area of `s`'s `weapon` is centred for a shot landing at
@@ -1376,7 +1450,7 @@ impl World {
             }
             let target = hit.target;
             // Only on what the hit itself lands on: a living unit, or a
-            // standing building not of the shooter's own side.
+            // standing building its shot hasn't been spared.
             let takes = match target {
                 Target::Unit(u) => self.units[u].alive(),
                 Target::Building(b) => {
@@ -1496,8 +1570,8 @@ impl World {
                 let held = (hit.bombard.zip(hit.from))
                     .map_or(0.0, |(recharge, from)| self.bombard_hold(from, recharge));
                 let building = &mut self.buildings[b];
-                // Nothing a side fires hurts its own, such as what it took
-                // over earlier in the tick; its special operations do.
+                // What a side took over earlier in the tick isn't hurt by
+                // its shots made at it before.
                 let own = hit.spares(building);
                 if !building.standing() || own {
                     return false;
@@ -1947,6 +2021,7 @@ impl World {
                     bombard,
                     morale,
                     gives: given(h),
+                    was: Some(self.owner(target)),
                     ..Hit::strike(target, amount, by, kind)
                 });
             }
@@ -1955,6 +2030,7 @@ impl World {
                 hits.push(Hit {
                     from: Some(from),
                     bombard,
+                    was: Some(self.owner(target)),
                     ..Hit::strike(target, added(d, f, &ground), by, Some(d.kind.clone()))
                 });
             }
@@ -2080,6 +2156,7 @@ mod tests {
             start: start.to_radians(),
             reset: None,
             offset: [0.0; 2],
+            node: None,
         }];
         let mut w = siege(&[pillbox]);
         w.units[0].fighter = Some(soldier(Vec::new()));
@@ -2263,6 +2340,40 @@ mod tests {
     }
 
     #[test]
+    fn an_enchanting_projectile_does_nothing_to_what_already_holds_what_it_gives() {
+        let mut shell = rifle(12.0, 30.0);
+        shell.flight = Some(tgdata::Flight {
+            kind: tgdata::FlightKind::Straight,
+            speed: 25.0,
+            life: 0.0,
+        });
+        shell.enchanting = true;
+        let stun = Does::Give {
+            property: Id::from("stunned"),
+            seconds: 5.0,
+        };
+        shell.hits.push(hit("", false, stun));
+        let mut w = battle(
+            &[1, 2],
+            vec![soldier(vec![shell]), soldier(vec![])],
+            at_war(),
+        );
+        w.tick();
+        w.tick();
+        assert_eq!(w.flying.len(), 1);
+        // Stunned by another while it flies.
+        w.units[1].properties.push(crate::Held {
+            property: Id::from("stunned"),
+            until: u64::MAX,
+            by: None,
+        });
+        run(&mut w, 0.5);
+        assert!(w.flying.is_empty());
+        assert_eq!(w.units[1].health, 100.0);
+        assert!(w.landings[0].applied.is_empty());
+    }
+
+    #[test]
     fn a_projectile_aims_at_the_near_edge_and_follows_its_target() {
         let mut shell = rifle(12.0, 30.0);
         let flight = tgdata::Flight {
@@ -2292,6 +2403,36 @@ mod tests {
         assert!(w.flying.is_empty());
         assert_eq!((w.units[1].health, w.units[2].health), (70.0, 100.0));
         assert_eq!(w.landings[0].at, [10.0, 28.0]);
+    }
+
+    #[test]
+    fn a_projectile_follows_its_target_dead_while_its_body_lies_there() {
+        let mut shell = rifle(12.0, 30.0);
+        let flight = tgdata::Flight {
+            kind: tgdata::FlightKind::Straight,
+            speed: 4.0,
+            life: 0.0,
+        };
+        shell.flight = Some(flight);
+        shell.area = 2.5;
+        let mut w = battle(
+            &[1, 2, 2],
+            vec![soldier(vec![]), soldier(vec![]), soldier(vec![])],
+            at_war(),
+        );
+        w.rules.remains.insert("soldier".into(), [10.0, 10.0]);
+        w.units[2].position = [10.0, 30.0];
+        let t = Target::Unit(1);
+        let fired = w.launch(Target::Unit(0), 1, 0, &shell, flight, Aimed::Thing(t));
+        w.flying.push(fired);
+        // Killed and carried on to fall by the other, it's still aimed at.
+        w.units[1].die(w.ticks);
+        w.units[1].position = [10.0, 30.0];
+        w.units[1].previous = [10.0, 30.0];
+        run(&mut w, 2.6);
+        assert!(w.flying.is_empty());
+        assert_eq!(w.landings[0].at, [10.0, 30.0]);
+        assert_eq!(w.units[2].health, 70.0);
     }
 
     #[test]
@@ -2543,6 +2684,7 @@ mod tests {
                 start: start.to_radians(),
                 reset: None,
                 offset: [0.0; 2],
+                node: None,
             }];
         }
         fighter.weapons = vec![rifle];
@@ -3439,6 +3581,7 @@ mod tests {
             start: 0.0,
             reset: None,
             offset: [0.0, 2.0],
+            node: None,
         };
         let mut w = siege(&[building(20, 2, [0.0, 0.0])]);
         w.buildings[0].facing = [0.0, 1.0];
@@ -3607,6 +3750,35 @@ mod tests {
     }
 
     #[test]
+    fn area_shots_hurt_their_own_sides_buildings_where_their_targets_match() {
+        let mut house = building(20, 1, [10.0, 20.0]);
+        house.fighter.health = 100.0;
+        let mut w = siege(&[house]);
+        w.buildings[0].health = 100.0;
+        let blast = Weapon {
+            area: 6.0,
+            targets: tgdata::Targets {
+                required: vec![Id::from("building")],
+                excluded: Vec::new(),
+            },
+            ..rifle(30.0, 40.0)
+        };
+        let mut hits = Vec::new();
+        let s = Target::Unit(0);
+        w.strike(&blast, [10.0, 20.0], None, (s, 1), false, &mut hits);
+        w.land_all(hits, &mut Vec::new());
+        assert_eq!(w.buildings[0].health, 60.0);
+        // But one made at it while another side's spares it once its own
+        // side has taken it over.
+        let mut hits = Vec::new();
+        w.buildings[0].owner = 2;
+        w.strike(&blast, [10.0, 20.0], None, (s, 1), false, &mut hits);
+        w.buildings[0].owner = 1;
+        w.land_all(hits, &mut Vec::new());
+        assert_eq!(w.buildings[0].health, 60.0);
+    }
+
+    #[test]
     fn area_shots_reach_the_circle_round_a_targets_soft_shape() {
         let shell = Weapon {
             area: 6.0,
@@ -3756,6 +3928,115 @@ mod tests {
         run(&mut w, 10.0);
         assert!(!w.units[1].alive());
         assert_eq!(w.units[0].target, Some(Target::Building(0)));
+    }
+
+    /// Player 1's soldier at 10,10 with `weapon`, a friend of its at
+    /// 10,21.5 and enemies at 10,20, 11,20, 10,22.5 and 10,26, close
+    /// enough to fire on.
+    fn volleyed(weapon: Weapon) -> World {
+        let mut w = battle(
+            &[1, 1, 2, 2, 2, 2],
+            vec![
+                soldier(vec![weapon]),
+                soldier(Vec::new()),
+                soldier(Vec::new()),
+                soldier(Vec::new()),
+                soldier(Vec::new()),
+                soldier(Vec::new()),
+            ],
+            at_war(),
+        );
+        let at = [
+            [10.0, 21.5],
+            [10.0, 20.0],
+            [11.0, 20.0],
+            [10.0, 22.5],
+            [10.0, 26.0],
+        ];
+        for (u, at) in at.into_iter().enumerate() {
+            w.units[u + 1].position = at;
+            w.units[u + 1].previous = at;
+        }
+        w
+    }
+
+    fn volley_gun() -> Weapon {
+        Weapon {
+            volley_area: 3.0,
+            max_targets: 2,
+            ..rifle(30.0, 40.0)
+        }
+    }
+
+    fn healths(w: &World) -> Vec<f32> {
+        w.units.iter().map(|u| u.health).collect()
+    }
+
+    #[test]
+    fn a_volley_strikes_its_nearest_valid_targets_each_on_its_own() {
+        let mut gun = volley_gun();
+        gun.hits.push(hit("self", true, Does::Morale(0.5)));
+        let mut w = volleyed(gun.clone());
+        let mut fired = Fired::default();
+        let aimed = Aimed::Thing(Target::Unit(2));
+        let applied = w.shoot(Target::Unit(0), 0, &gun, aimed, false, &mut fired);
+        // The one aimed at and the nearest other enemy, at full strength,
+        // and the user's own effect once.
+        assert_eq!(applied, [Target::Unit(2), Target::Unit(3)]);
+        let on_user = fired.hits.iter().filter(|h| h.on_user).count();
+        assert_eq!(on_user, 1);
+        w.land_all(fired.hits, &mut Vec::new());
+        assert_eq!(healths(&w), [100.0, 100.0, 60.0, 60.0, 100.0, 100.0]);
+        // With no limit, all within 3 of it: not the friend, nor the one
+        // 6 off.
+        let unlimited = Weapon {
+            max_targets: 0,
+            ..gun
+        };
+        let w = volleyed(unlimited.clone());
+        let mut fired = Fired::default();
+        let applied = w.shoot(Target::Unit(0), 0, &unlimited, aimed, false, &mut fired);
+        assert_eq!(applied.len(), 3);
+        assert!(!applied.contains(&Target::Unit(1)) && !applied.contains(&Target::Unit(5)));
+    }
+
+    #[test]
+    fn a_volley_with_a_projectile_fires_one_at_each_target() {
+        let gun = Weapon {
+            flight: Some(tgdata::Flight {
+                kind: tgdata::FlightKind::Straight,
+                speed: 25.0,
+                life: 0.0,
+            }),
+            ..volley_gun()
+        };
+        let mut w = volleyed(gun.clone());
+        let mut fired = Fired::default();
+        let aimed = Aimed::Thing(Target::Unit(2));
+        let applied = w.shoot(Target::Unit(0), 0, &gun, aimed, false, &mut fired);
+        assert!(applied.is_empty());
+        let targets: Vec<_> = fired.launched.iter().map(|p| p.target).collect();
+        assert_eq!(targets, [Some(Target::Unit(2)), Some(Target::Unit(3))]);
+        w.flying = fired.launched;
+        // Fired just now, it doesn't fire again meanwhile.
+        w.units[0].fired_ago[0] = 0.0;
+        run(&mut w, 1.0);
+        assert_eq!(healths(&w), [100.0, 100.0, 60.0, 60.0, 100.0, 100.0]);
+    }
+
+    #[test]
+    fn a_volley_with_an_area_and_no_projectile_blasts_its_aim_once_a_target() {
+        let gun = Weapon {
+            area: 1.0,
+            ..volley_gun()
+        };
+        let mut w = volleyed(gun.clone());
+        let mut fired = Fired::default();
+        let aimed = Aimed::Thing(Target::Unit(2));
+        w.shoot(Target::Unit(0), 0, &gun, aimed, false, &mut fired);
+        w.land_all(fired.hits, &mut Vec::new());
+        // Two blasts round 10,20, each catching both enemies there.
+        assert_eq!(healths(&w), [100.0, 100.0, 20.0, 20.0, 100.0, 100.0]);
     }
 
     fn hit(targets: &str, on_user: bool, does: Does) -> WeaponHit {

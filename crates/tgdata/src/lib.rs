@@ -115,7 +115,7 @@ pub use remains::{ANY_DAMAGE, AnimationSet, BLEEDING, Death};
 pub use research::{Grant, Research};
 pub use special_ops::{EffectLine, ExperienceRules, Marker, OperationCues, SpecialOperation};
 pub use stances::Stance;
-pub use strikes::{Affliction, Lookout, Strike};
+pub use strikes::{Affliction, Lookout, Strike, StrikeHit};
 pub use strings::{PingLook, Strings};
 pub use supply::{Enchantment, Kind, Operation, Summon, SupplyEffect, SupplyRules};
 pub use terrain::{
@@ -1784,6 +1784,38 @@ mod tests {
         assert_eq!(suns.len(), 1);
         assert_eq!(suns[0].diffuse, [1.0, 0.0, 0.0]);
         assert_eq!(suns[0].ambient, [0.8, 0.8, 0.8]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_renamed_template_has_a_profile_under_both_ids_but_is_one_template() {
+        let thing = |id: &str| {
+            format!(
+                "[Thing]\n{{\n\tIDS = {id}\n\t[BodyComponent]\n\t{{\n\t\thealth = 10\n\t}}\n}}\n"
+            )
+        };
+        let dir = folder(
+            "renamed-profiles",
+            &[
+                ("index.lst", "things.tgi\ntranslate.tgi\n"),
+                ("things.tgi", &(thing("tank") + &thing("jeep"))),
+                (
+                    "translate.tgi",
+                    "[Translate]\nnode = Thing\nids_old = old_tank\nids_new = tank\n",
+                ),
+            ],
+        );
+        let mut game = empty();
+        game.add_depot(&dir).unwrap();
+        let mut by_id: Vec<_> = game.combat_profiles().into_keys().collect();
+        by_id.sort();
+        assert_eq!(
+            by_id,
+            [Id::from("jeep"), Id::from("old_tank"), Id::from("tank")]
+        );
+        let mut templates: Vec<_> = game.template_combat_profiles().into_keys().collect();
+        templates.sort();
+        assert_eq!(templates, [Id::from("jeep"), Id::from("tank")]);
         let _ = std::fs::remove_dir_all(dir);
     }
 
