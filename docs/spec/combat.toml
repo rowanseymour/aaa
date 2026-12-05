@@ -210,7 +210,7 @@ title = "Target filters"
 [[topic.rule]]
 id = "targets-field"
 tags = ["code"]
-text = '''An ability, and each effect in it, can carry `targets`: target types a thing must or mustn't have. Projectile chains' `target_flags` are written and matched the same way.'''
+text = '''An ability, and each effect in it, can carry `targets`: target types a thing must or mustn't have. The visual and sound commands that abilities, projectiles and properties play take a `target_flags` written and matched the same way ([effects](effects.toml#target-flags)); it picks only what is seen and heard (a puff on infantry, a spark on a vehicle), never what happens in play.'''
 
 [[topic.rule]]
 id = "targets-syntax"
@@ -363,7 +363,7 @@ A unit standing alone, outside any regiment, has no engagement and nothing hands
 - An attack order on an enemy: it takes that enemy as its target at once and goes after it, as above. An order naming a whole regiment makes the regiment itself its target, not one of its members: it closes in on the regiment's position and fires at that. A regiment has no health, so those shots do nothing, apart from area effects catching members near that spot, and the regiment stays its target until it's gone (its last unit dead) or can no longer be attacked; it never moves on to a member. The regiment is a thing like any other target here, not a spot: each use aimed at it is started and seen through as any use is ([Firing and moving](#firing-and-moving)), its turret following where the regiment's position is at each moment, and the shot tested again as it goes off. A hit from one of the regiment's own members draws it off as a hit from any other enemy does ([early-target-change](#early-target-change)): the member is compared with the regiment, and taken if it comes out better. One that can bombard shells it instead, the very thing named, even a single unit of a regiment (a unit bombarding on its own aims at what it was given, not at the regiment as [Bombard orders](#bombard-orders) on a regiment describe); one with no ability for it walks onto it.
 - An enemy merely coming near starts nothing, and nor does running into one.
 - Taking up a fight, from a hit or an order, clears whatever the unit was doing before. So when its target dies or can't be attacked any more it stops fighting and stands where it is; it doesn't pick another, or go back to a move or an earlier target.
-- When it can't find a way to its target, it gives up the fight the same way and stands. One drawn off to a second enemy has forgotten the first, so it doesn't go back to that one either, even if the first was named by an attack order. Only a unit that was already fighting with its regiment when it came to stand alone picks afresh, and then only among enemies within twice its distance to its current target, measured from the unit.
+- When it can't find a way to its target, it gives up the fight the same way and stands. One drawn off to a second enemy has forgotten the first, so it doesn't go back to that one either, even if the first was named by an attack order. Only a unit that was already fighting with its regiment when it came to stand alone picks afresh, and then only among enemies within twice its distance to its current target, measured from the unit. Only Kohan II has such a unit: a hero detached from its company ([companies](companies.toml)). In AA a unit leaves its regiment only by dying or by leaving the map, so none picks afresh.
 '''
 
 [[topic.rule]]
@@ -393,7 +393,7 @@ Candidates are ranked by tier, then score, then nearest centre:
 
 - Tier 6 only exists while `KillTargetIsHighestPriority` (an SVar, true in AA) is set; without it the attack target falls to tier 5 if armed and tier 4 if not. So in AA tier 4 never comes up.
 - An enemy is aggressive when its regiment is, at the moment the unit picks (the same aggressiveness that decides what starts an engagement, below):
-  - always while it's attacking, engaged, bombarding, chasing, guarding, regrouping, reforming or razing;
+  - always while it's attacking, engaged, bombarding, chasing, guarding, regrouping, reforming or razing ([joining-and-razing](#joining-and-razing));
   - never while it's routing, joining, building or repairing;
   - otherwise (moving, resting, and the rest) by its formation: aggressive or defensive formation yes, column no.
 
@@ -401,6 +401,11 @@ Candidates are ranked by tier, then score, then nearest centre:
 - Whether an enemy is armed doesn't depend on what its weapons do. It's armed when it has an available ability of its own ([available-abilities](#available-abilities)), whatever its effects, or any `[DefenderComponent]` weapon, whatever its `targets`. So AA's `search_light`, whose one weapon is a defender ability aimed at `+air` that does no damage, is armed, here and when a defending building ranks it ([weapon-target-pick](#weapon-target-pick)).
 - Tier 1 is never picked as a new target, only kept as the current one, which includes the target its regiment handed it. So a tier 1 enemy on its own (an unarmed thing with health that can be neither captured nor destroyed) is still attacked by the units that have an ability for it, once their regiment has engaged it; a higher-tier candidate takes their attention first.
 '''
+
+[[topic.rule]]
+id = "joining-and-razing"
+tags = ["code", "data"]
+text = '''Joining and razing are Kohan II's; no AA regiment ever does either. Joining is a regiment going into a thing that takes it in: it walks there, not aggressive, and once it arrives its units go in and leave the map (a company going back into the settlement building it came out of, or through a portal; AA has neither). Razing is a regiment pulling down a building it was sent to as a job by the settlement it belongs to; AA's regiments belong to no settlement, and the player's and computer players' repair orders never raze.'''
 
 [[topic.rule]]
 id = "target-score"
@@ -1192,8 +1197,8 @@ tags = ["code", "data"]
 text = '''
 What starts one:
 - being hit by an enemy within its `operational_range` (34 for all ground regiments), unless it's retreating or routing; it answers fire whether or not it's aggressive, but not a hit from a bombardment or a commander's ability;
-- an enemy coming within its `control_range` (18), if the regiment is aggressive or that enemy is its attack target;
-- a moving unit running into an enemy it can attack, if aggressive.
+- an enemy coming within its `control_range` (18), if the regiment is aggressive or that enemy is its attack target. The attack target counts whatever the regiment's formation, so on an attack order's approach, a move onto an enemy in column included, the target is engaged as soon as it comes into the control zone, before the regiment is within the order's own closing distance ([attack-thing](#attack-thing)), which engages it only if it hasn't come in by then (it was already inside the zone when the order was given and hasn't moved onto another tile since, say). An enemy counts as the attack target when the order names it, or names the regiment it's with; an order naming one unit of a regiment doesn't make that unit's coming near count (only an aggressive regiment engages it then, as any enemy);
+- a moving unit running into an enemy it can attack ([running-into](#running-into)), if aggressive.
 '''
 
 [[topic.rule]]
@@ -1212,8 +1217,13 @@ How those distances are measured:
 - `operational_range` is centre to centre: from the regiment's position to the other thing's position, and strictly less than the range. No shape or radius comes into it. For an enemy regiment, it's enough that the regiment itself or any one of its units with it is that close.
 - `control_range` is the radius of a zone around the regiment's position ([objects](objects.toml), Zones): the enemy has come within it when it comes into that zone, and it must be within `operational_range` as well.
 - The regiment's position is where it stands now ([movement](movement.toml#regiment-position)), not where it's headed.
-- Running into an enemy is the unit's own next step being blocked by that enemy, as it would be by any obstacle: blocking shape against blocking shape, as real shapes. An enemy building counts like an enemy unit when its footprint blocks the step; passing close by without being blocked doesn't count. When it doesn't lead to a fight, the enemy is simply an obstacle: the unit steers round or waits for an enemy unit as for any other unit, and goes round an enemy building as round any building ([movement](movement.toml)).
+- Running into an enemy: [running-into](#running-into).
 '''
+
+[[topic.rule]]
+id = "running-into"
+tags = ["code"]
+text = '''A unit runs into an enemy when its own driving is blocked by that enemy, as it would be by any obstacle: its blocking shape against the enemy's blocking shape, as real shapes (for a building, its footprint shape, not the tiles it blocks). It's tested two ways. Each simulation step, the unit's blocking shape is put where this step's travel (its current speed for one step, along its facing) would take it; an enemy it would overlap there has run into it. And at each look along its route ([movement](movement.toml#look-interval)), a unit driving straight along its leg sweeps its blocking shape ahead along its heading as far as it would go in 1.5 seconds at its current speed (at least one step's travel, no further than its next route point); an enemy in that sweep counts too. Only the unit's own driving counts: being placed, snapped to a spot or moved any other way runs into nothing. Passing close by without being blocked doesn't count. When it doesn't lead to a fight, the enemy is simply an obstacle: the unit steers round or waits for an enemy unit as for any other unit, and goes round an enemy building as round any building ([movement](movement.toml)).'''
 
 [[topic.rule]]
 id = "joining-engagement"
@@ -1228,7 +1238,7 @@ text = '''While engaged a regiment stops at its centre, takes up its combat form
 [[topic.rule]]
 id = "engagement-targets-drop"
 tags = ["code"]
-text = '''Targets drop out when dead, no longer enemies or beyond `operational_range` (centre to centre, as above). Each time the engagement starts or resumes (after something that interrupted it ends), it also drops every enemy that is outside its control zone (`control_range`), unless the regiment, or one of its units, is attacking that enemy as its own target, or that enemy, or one of its units, is attacking the regiment. Going into fog doesn't drop one: engaging and attacking don't depend on sight ([fog](fog.toml)). What else drops one is open.'''
+text = '''Targets drop out when dead, no longer enemies or beyond `operational_range` (centre to centre, as above). Leaving the control zone doesn't drop one, and nor does going into fog: engaging and attacking don't depend on sight ([fog](fog.toml)). What else drops one is open. An engagement is never paused to be picked up again later: what takes the regiment away from it ends it outright, with its targets: an order ([move-out-of-fight](#move-out-of-fight)), Run ([run-ends-engagement](#run-ends-engagement)), routing ([morale](morale.toml)), or a chase of its attack target ([chase-start](#chase-start)). Each new engagement starts with only the enemy that started it.'''
 
 [[topic.rule]]
 id = "run-ends-engagement"
@@ -1263,7 +1273,7 @@ intro = '''Two states show that a regiment or unit is in a fight. Either makes t
 [[topic.rule]]
 id = "engaged-regiment-state"
 tags = ["code"]
-text = '''Engaged (state "Engaged"), on the regiment as a whole: from when it engages (Engagement, above) until the engagement ends, that is for exactly as long as the engagement is what the regiment is doing. An attack order's approach isn't engaged; the regiment becomes engaged once it reaches the target and engages it. Chasing, bombarding, moving and standing aren't engaged.'''
+text = '''Engaged (state "Engaged"), on the regiment as a whole: from when it engages (Engagement, above) until the engagement ends, that is for exactly as long as the engagement is what the regiment is doing. An attack order's approach isn't engaged; the regiment becomes engaged once it engages the target (as it comes into the control zone, or within the order's closing distance, [engagement-triggers](#engagement-triggers)). Chasing, bombarding, moving and standing aren't engaged.'''
 
 [[topic.rule]]
 id = "engaged-unit-state"
@@ -1296,7 +1306,7 @@ title = "Attack orders"
 [[topic.rule]]
 id = "attack-thing"
 tags = ["code"]
-text = '''Attacking a unit or building: the regiment moves toward the target (in the formation its order gives it, [above](#formation-aggressiveness)), re-pathing whenever the target has drifted more than about 38% (sin 22.5°) of the remaining distance. Once its centre is within `CAITargetInRangeZOCMultiplier` (0.6) times `control_range` of the target's centre (10.8 for ground regiments; the boundary counts) and the target is inside the regiment's control zone ([objects](objects.toml), Zones), it engages that target. Buildings are measured the same way, to their centre.'''
+text = '''Attacking a unit or building: the regiment moves toward the target (in the formation its order gives it, [above](#formation-aggressiveness)), re-pathing whenever the target has drifted more than about 38% (sin 22.5°) of the remaining distance. Once its centre is within `CAITargetInRangeZOCMultiplier` (0.6) times `control_range` of the target's centre (10.8 for ground regiments; the boundary counts) and the target is inside the regiment's control zone ([objects](objects.toml), Zones), it engages that target. Buildings are measured the same way, to their centre. Mostly the target has been engaged before that, as it came into the control zone ([engagement-triggers](#engagement-triggers)).'''
 
 [[topic.rule]]
 id = "move-onto-enemy"

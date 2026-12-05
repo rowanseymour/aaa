@@ -8,7 +8,6 @@ use std::collections::BTreeMap;
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 
 use tgdata::{AirJob, Id, Weapon};
-use tgmap::Tile;
 
 use crate::abilities::Rating;
 use crate::combat::Aimed;
@@ -1586,10 +1585,7 @@ impl World {
         intruders.retain(|&p| self.still_intruding(base, p));
         let (owner, (at, _)) = (self.owner(base), self.base_place(base));
         let zone = self.pathing.zone(at, range);
-        let inside: BTreeMap<Target, Footing> = (self.targets())
-            .filter(|&t| self.in_zone(&zone, t))
-            .map(|t| (t, (Tile::at(self.position(t)), self.owner(t))))
-            .collect();
+        let inside = self.footings(&zone);
         let was = &self.airbase(base).inside;
         let seen = |t: Target| match t {
             Target::Unit(v) => self.sees_unit(owner, v),
@@ -1597,7 +1593,7 @@ impl World {
         };
         let noticed: Vec<Piece> = (inside.iter())
             .filter(|&(t, footing)| {
-                was.get(t) != Some(footing)
+                crate::engagement::came_in(was.get(t), footing)
                     && self.sides.relation(owner, footing.1) == Relation::Enemy
                     && seen(*t)
             })
