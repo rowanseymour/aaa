@@ -254,8 +254,8 @@ text = '''
 
 [[topic.rule]]
 id = "cutscene-complete"
-tags = ["code", "guess"]
-text = '''`cutscene_complete` (`mi_cutscene`): the named video, started by `play_cutscene`, has finished playing (players' machines report it as an order). No shipped AA map uses it.'''
+tags = ["code"]
+text = '''`cutscene_complete` (`mi_cutscene`): the named video, started by `play_cutscene`, has finished on some player's machine. Each machine reports its own video's end as an order; the event holds from the tick the first of those reports is carried out, whoever's it was, and goes on holding for the rest of the match. Later reports change nothing. No shipped AA map uses it.'''
 
 [[topic]]
 title = "Parameter values"
@@ -767,10 +767,16 @@ text = '''`kingdom_display_message`: in [messages](messages.toml).'''
 
 [[topic.rule]]
 id = "play-cutscene"
-tags = ["code", "data", "guess"]
+tags = ["code", "data"]
+text = '''`play_cutscene` (`ma_string`, a video path such as `/Video/Campaign/AxisVictory.bik`): plays the video full screen on every human player's machine, as any full-screen video plays ([campaigns](campaigns.toml#videos)), in real time. The player can't end it early (below), so it always plays to its end. The match isn't paused and carries on underneath at its own speed, computer players included. When it ends, `cutscene_complete` names it (above). The two final missions use it after victory and wait out its length with `activation_time` (58 seconds) before `kingdom_mission_won`.'''
+
+[[topic.rule]]
+id = "play-cutscene-input"
+tags = ["code", "data"]
 text = '''
-`play_cutscene` (`ma_string`, a video path such as `/Video/Campaign/AxisVictory.bik`): plays the video full screen over the match, which carries on underneath, unpaused; when it ends, a `cutscene_complete` event naming it is raised. The two final missions use it after victory and wait out its length with `activation_time` (58 seconds) before `kingdom_mission_won`.
-- Esc stops the video early, which counts as its end and raises the event too. A mission that waits by `activation_time` still waits the full time after a skipped video.
+While the video is up, the mouse reaches only the video, which covers the whole screen: clicks on the map or on the in-match interface beneath it do nothing (no selecting, no orders, no buttons). Keys bound in the match work as if the video weren't there: hotkeys still press the interface's buttons, so they give orders to what's selected, and selection-group keys work. Other keys and clicks do nothing.
+- Esc keeps its match meaning and never reaches the video: it opens the game menu (or closes it), or skips a scripted scene while cutscene mode is on ([above](#cutscene-mode)). So unlike a campaign video, a `play_cutscene` video can't be skipped.
+- Anything put up after the video started, such as the game menu or a message box, is drawn over it and takes clicks as usual.
 '''
 
 [[topic.rule]]
