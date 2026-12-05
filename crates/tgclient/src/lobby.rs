@@ -1186,6 +1186,7 @@ fn launch(
         pictures: None,
         person: lobby.person,
         from_menu: true,
+        mission: false,
         back: Some(Screen::Lobby),
         joined: None,
         setup,

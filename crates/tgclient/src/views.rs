@@ -156,6 +156,13 @@ pub(crate) fn show_trailers(
     }
 }
 
+/// Draws one of the simulation's props.
+#[derive(Component)]
+pub(crate) struct PropView {
+    /// Index into the sim's props.
+    prop: usize,
+}
+
 /// Draws one of the simulation's buildings.
 #[derive(Component)]
 pub(crate) struct BuildingView {
@@ -465,8 +472,19 @@ pub(crate) fn clear_scenery(
     added: Query<(Entity, &MapObject), Added<MapObject>>,
 ) {
     let viewed = &mut *viewed;
+    // Props come both with the map's scenery and as the sim makes them.
+    let props: HashMap<u32, usize> = match added.is_empty() {
+        true => HashMap::new(),
+        false => (sim.0.props.iter().enumerate())
+            .map(|(i, p)| (p.id, i))
+            .collect(),
+    };
     for (e, object) in &added {
-        viewed.objects.insert(object.0.head.id, e);
+        let id = object.0.head.id;
+        viewed.objects.insert(id, e);
+        if let Some(&prop) = props.get(&id) {
+            commands.entity(e).insert(PropView { prop });
+        }
     }
     for id in &sim.0.cleared[viewed.cleared..] {
         if let Some(e) = viewed.objects.remove(id) {
@@ -759,16 +777,18 @@ pub(crate) fn show_wrecks(
         &Children,
         Option<&UnitView>,
         Option<&BuildingView>,
+        Option<&PropView>,
     )>,
     mut visibilities: Query<&mut Visibility, Without<tgrender::models::Wreck>>,
 ) {
     let mut models = assets.models();
-    for (root, mut wreck, object, children, unit, building) in &mut wrecks {
-        let dead = match (unit, building) {
-            (Some(view), _) => sim.0.units[view.unit].died.is_some(),
-            (None, Some(view)) if fog.building(view.building) == fog::Look::Shown => {
+    for (root, mut wreck, object, children, unit, building, prop) in &mut wrecks {
+        let dead = match (unit, building, prop) {
+            (Some(view), _, _) => sim.0.units[view.unit].died.is_some(),
+            (_, Some(view), _) if fog.building(view.building) == fog::Look::Shown => {
                 matches!(sim.0.buildings[view.building].state, State::Destroyed(_))
             }
+            (_, _, Some(view)) => sim.0.props[view.prop].died.is_some(),
             _ => continue,
         };
         drawn.0.show_wreck(

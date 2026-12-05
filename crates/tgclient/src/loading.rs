@@ -36,6 +36,8 @@ pub(crate) struct Pending {
     /// back to and which waits for the person to continue once it's loaded,
     /// rather than given on the command line, which it exits or starts.
     pub(crate) from_menu: bool,
+    /// Whether it's a campaign mission, played from the campaign screen.
+    pub(crate) mission: bool,
     /// The screen a failed load goes back to; none to exit.
     pub(crate) back: Option<Screen>,
     /// The link to its host, what the host let the game in with, and
@@ -223,6 +225,7 @@ pub(crate) fn prepare(
         mut setup,
         mut person,
         from_menu,
+        mission,
         pictures,
         ..
     } = pending;
@@ -283,7 +286,7 @@ pub(crate) fn prepare(
         Some(own) => own,
         None => (person.into_iter().collect(), name.clone()),
     };
-    let leaders = Leaders(factions, Some(own));
+    let leaders = Leaders(factions, Some(own), mission);
     // Side 0 is nobody's.
     if !from_menu && side.0.is_some_and(|n| n > 0) && person.is_none() {
         warn!("{}: no such side to play", map.title);

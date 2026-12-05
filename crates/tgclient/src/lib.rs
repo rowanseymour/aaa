@@ -290,9 +290,14 @@ impl Seed {
 }
 
 /// The faction that leads each side, by player id, none for sides without a
-/// nation; and the sides the person here plays, with what they go by.
+/// nation; the sides the person here plays, with what they go by; and
+/// whether it's a campaign mission, whose sides keep the map's names.
 #[derive(Resource, Default)]
-struct Leaders(HashMap<u32, tgdata::Faction>, Option<(Vec<u32>, String)>);
+struct Leaders(
+    HashMap<u32, tgdata::Faction>,
+    Option<(Vec<u32>, String)>,
+    bool,
+);
 
 impl Leaders {
     /// The banner, by id, the faction leading `player`'s side flies.
@@ -305,8 +310,17 @@ impl Leaders {
     /// by the name `sides` has for it, or the person here's by theirs
     /// until the match gives it, the computer's after the computer player
     /// of its faction, such as `Kesselring AI`, and the rest by the name
-    /// the map gives them.
+    /// the map gives them. In a campaign mission every side goes by the
+    /// map's name.
     fn owner(&self, player: &tgmap::Player, sides: &tgsim::Sides, map: &tgdata::Strings) -> String {
+        let by_map = || {
+            map.get(&player.name)
+                .cloned()
+                .unwrap_or_else(|| player.name.clone())
+        };
+        if self.2 {
+            return by_map();
+        }
         let named = sides.names.get(&player.id);
         if let Some(name) = named.or_else(|| sides.computers.get(&player.id)) {
             return name.clone();
@@ -318,9 +332,7 @@ impl Leaders {
         if let Some(name) = faction.and_then(|g| g.computer_name.clone()) {
             return name;
         }
-        map.get(&player.name)
-            .cloned()
-            .unwrap_or_else(|| player.name.clone())
+        by_map()
     }
 }
 
@@ -990,6 +1002,7 @@ pub fn run(program: Program) -> ExitCode {
                 pictures: None,
                 person: None,
                 from_menu: false,
+                mission: false,
                 back: None,
                 setup,
                 joined,
@@ -1133,6 +1146,7 @@ mod tests {
                 (3, faction("patton_tutorial", None)),
             ]),
             None,
+            false,
         );
         let map: tgdata::Strings = [("kingdom_4".into(), "Civilian (Aggressive)".into())]
             .into_iter()
@@ -1157,5 +1171,12 @@ mod tests {
         leaders.1 = Some((vec![1, 2], "Ann".into()));
         assert_eq!(leaders.owner(&player(2), &sides, &map), "Ann");
         assert_eq!(leaders.owner(&player(1), &sides, &map), "Bob");
+        // A campaign mission's sides keep the map's names.
+        leaders.2 = true;
+        assert_eq!(leaders.owner(&player(1), &sides, &map), "kingdom_1");
+        assert_eq!(
+            leaders.owner(&player(4), &sides, &map),
+            "Civilian (Aggressive)"
+        );
     }
 }
