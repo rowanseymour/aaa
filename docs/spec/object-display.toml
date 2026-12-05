@@ -1563,6 +1563,11 @@ tags = ["code"]
 text = '''With nothing lit (a mixed group), a press gives the order and lights the button; if they're still in different formations afterwards, it goes out again.'''
 
 [[topic.rule]]
+id = "formation-press-command"
+tags = ["code", "data"]
+text = '''A press that gives the order runs the interface command `FormationChange <n> 1`, which is what a trigger listening for it hears ([triggers](triggers.toml#event-script-heard)). `n` is the formation's own number: its place among all formations in the order the data defines them, counted from 0. AA defines them in one file, `Organizations/Formations/regiment_formations.tgi`: `regiment_aggressive` 0, `regiment_defensive` 1, `regiment_column` 2, `regiment_herding` 3, `regiment_hq` 4. It doesn't depend on the button's place or on the display: the same formation sends the same number from the regiment display and the group display (in AA, where every layout lists the same three, it happens to equal the button's place from the top). The second number is always 1. A press that gives no order (on the lit button) runs nothing, so nothing is heard; whether the regiment is already in that formation doesn't matter, only whether the button was lit.'''
+
+[[topic.rule]]
 id = "formation-press-sound"
 tags = ["code", "data"]
 text = '''The press plays the button's `toggle_button` sound, the lit one's included ([sounds](sounds.toml)). The game lighting a button by itself makes no sound. No message is posted. A right press does nothing.'''

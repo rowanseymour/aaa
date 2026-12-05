@@ -250,6 +250,7 @@ text = '''
 - A map listens with `effect_ui_script_listen` (the command, and on or off); the commands listened for are kept with the saved match.
 - The command is the text an interface button or key runs (`ActorCommand move`, `ActorDataSelectCommand regiment_rus_infantry`, `FormationChange 0 1`, `MessageLogToggle`, `UseFactionAbility 0`). It must match the listened text whole, ignoring case.
 - A listened-for command is sent to every machine as an order before it's heard, so it's heard on the tick that order is carried out. It still runs as usual.
+- A formation button's command is `FormationChange <formation number> 1`, run only when its press gives an order ([object display](object-display.toml#formation-press-command)); a flash target's `%i` ([commands](commands.toml#flash-targets)) is never what's heard.
 '''
 
 [[topic.rule]]
@@ -947,7 +948,10 @@ It fails, making nothing, when:
 - the template names nothing (an empty template, say; the place it gives doesn't matter);
 - the side names nothing. That includes `mi_kingdom_id` with id 0: no thing ever has id 0. A side is needed even for a template that can't be owned (below);
 - no clear spot is found;
-- the name isn't empty and a thing still in the world already bears it (matched regardless of case; a dying thing and a remembered building still bear it, [Parameter values](#things-after-death)). A name whose last bearer is no longer in the world is free again.
+- the name isn't empty and a thing still in the world already bears it (matched regardless of case; a dying thing and a remembered building still bear it, [Parameter values](#things-after-death)). A name whose last bearer is no longer in the world is free again.;
+- the thing hasn't [room to stand](objects.toml#room-conditions) at the spot found, checked again as it's put down, this time with the [padded shape](objects.toml#building-padding) and with units counting as obstacles. The search below tests only the plain shape, so a static `blocking` template set within about 2 of a building or another blocking thing gets a spot and is then dropped there; nothing is made, and no other spot is tried. Things that aren't `blocking`, or are `ethereal` (sight-givers, `thing_objective_*`), are checked only for being on the map, so this never stops them.
+
+Nothing made means no name taken: a later effect naming it (`object_destroyed`, say) names nothing and fails, so there are no remains either. Tutorial 1 runs into this: its step-two `objective_compass`, `ObjectiveMarker02`, is set 0.9 in front of the Corps HQ, so it never appears; the step-one compass, placed with the map, is unaffected.
 '''
 
 [[topic.rule]]

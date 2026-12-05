@@ -3915,12 +3915,14 @@ mod tests {
         assert_eq!((b.owner, b.position), (1, [40.0, 40.0]));
         assert!(b.standing() && !b.constructing && b.unpacking.is_none());
         assert_eq!(w.by_id(b.id), Some(Thing::Building(before)));
-        // Another made there goes beside it, clear of its footprint.
-        assert!(w.make_named(&"pole".into(), 1, [40.0, 40.0], ""));
-        let ring = &w.buildings[before + 1];
-        assert_ne!(ring.position, [40.0, 40.0]);
         // It faces the default way wherever it's made.
-        assert_eq!(ring.facing, [0.0, -1.0]);
+        assert_eq!(b.facing, [0.0, -1.0]);
+        // Another made there finds a spot just clear of its footprint, but
+        // without the room buildings keep apart, so it's dropped.
+        assert!(!w.make_named(&"pole".into(), 1, [40.0, 40.0], ""));
+        assert_eq!(w.buildings.len(), before + 1);
+        // Far enough off, it stands.
+        assert!(w.make_named(&"pole".into(), 1, [60.0, 40.0], ""));
     }
 
     #[test]
@@ -3974,6 +3976,7 @@ mod tests {
             ownable,
             health,
             shape: tgdata::Shape::Circle { radius: 0.2 },
+            blocks: false,
         };
         w.rules.props.insert("eye".into(), prop(true, None));
         w.rules

@@ -281,6 +281,7 @@ pub fn press(
     mut orders: ResMut<Orders>,
     mut sounds: ResMut<crate::sound::Sounds>,
     time: Res<Time>,
+    looks: Option<Res<crate::object_display::Looks>>,
 ) {
     let several = formations.several;
     let asked = intents
@@ -302,6 +303,14 @@ pub fn press(
     give_formation(sim, &mut orders, player, &selected.0, |offered| {
         offered.iter().position(|f| f.id == formation.as_str())
     });
+    // Whichever display it's pressed in, the formation names itself.
+    let look = looks
+        .as_ref()
+        .and_then(|l| l.formation_looks.get(&formation));
+    if let Some(look) = look {
+        let command = format!("FormationChange {} 1", look.number);
+        crate::heard::hear(sim, &mut orders, player, &command);
+    }
     formations.lit = Some(formation);
     formations.pressed = Some(sim.ticks);
 }
