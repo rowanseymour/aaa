@@ -23,6 +23,7 @@ use crate::effects::ObjectNames;
 use crate::fields::{Entered, Field, Focused, field};
 use crate::hud::Hud;
 use crate::messages::{self, LogSettings, Notification};
+use crate::orders::Orders;
 use crate::scrolling::CameraRotation;
 use crate::sound::{Channel, Sounds, Volumes};
 use crate::supply::Border;
@@ -32,14 +33,16 @@ use crate::ui::{
     checkbox, label, layer, slider, slug, text, toggle,
 };
 use crate::ui_scale::{UI_SCALES, UiScaleSetting};
-use crate::{Nickname, NicknameSet, Screen, menu};
+use crate::{Nickname, NicknameSet, Screen, Sim, menu};
 use bevy::ecs::component::Mutable;
+use tgsim::Action;
 
 const HOTKEYS: &str = "options_dialog_Child_text_6";
 const BORDER: &str = "options_dialog_Child_text_15";
 const ELAPSED: &str = "options_dialog_Child_text_16";
 const NAMES: &str = "options_dialog_Child_text_17";
 const ROTATION: &str = "options_dialog_Child_text_7";
+const SPEED: &str = "options_dialog_Child_text_5";
 const TOOLTIPS: &str = "options_dialog_Child_text_8";
 const CONFIRMATIONS: &str = "options_dialog_Child_text_9";
 const UI_TITLE: &str = "options_dialog_GamePlayPage_UITitle_Label_Text";
@@ -85,6 +88,10 @@ pub struct Options {
     /// What the game calls the choice to show names over things, where
     /// it offers one.
     names_label: Option<String>,
+    /// What the game calls the choice of how fast a match is played, and
+    /// the speeds it may be, as powers of two.
+    speed_label: String,
+    speeds: std::ops::RangeInclusive<f32>,
     /// What the game calls the choices to let the view turn, to show
     /// tooltips and to be asked before what can't be undone, and the group
     /// they're in.
@@ -138,6 +145,7 @@ impl Options {
         let named = game.default_hotkey_configuration();
         let mut options = Options::of(configurations, named, &strings);
         options.notifications = notifications;
+        options.speeds = game.game_speeds();
         if !game.offers_object_names() {
             options.names_label = None;
         }
@@ -171,6 +179,8 @@ impl Options {
             elapsed_label: said(ELAPSED, "Elapsed Game Time"),
             names_label: Some(said(NAMES, "Names")),
             rotation_label: said(ROTATION, "Camera Rotation"),
+            speed_label: said(SPEED, "Game Speed"),
+            speeds: -2.0..=2.0,
             tooltips_label: said(TOOLTIPS, "Tooltips"),
             confirmations_label: said(CONFIRMATIONS, "Confirmation Dialogs"),
             ui_title: said(UI_TITLE, "UI"),
@@ -705,6 +715,7 @@ impl Plugin for OptionsPlugin {
             .add_systems(OnEnter(Screen::Options), screen)
             .add_observer(set_volume)
             .add_observer(set_log)
+            .add_observer(set_speed)
             .add_observer(enter_nickname)
             .add_systems(PreUpdate, follow_window)
             .add_systems(PostUpdate, anti_alias)
@@ -732,7 +743,7 @@ impl Plugin for OptionsPlugin {
                     ),
                     type_nickname,
                     show_volumes,
-                    show_log_levels,
+                    (show_log_levels, show_speed),
                     usable_notifications,
                 )
                     .chain()
@@ -903,6 +914,28 @@ fn show_body(
             // window; they stack again where both don't fit across.
             let [left, right] = columns(&mut commands, body);
             let game = section(&mut commands, left, &options.game_title);
+            let ends = |at: f32| text(percentage(at.exp2()), Font::Body);
+            let speeds = &options.speeds;
+            let row = Node {
+                width: px(LIST_WIDTH),
+                align_items: AlignItems::Center,
+                column_gap: px(NAME_GAP),
+                ..default()
+            };
+            let holder = children![(
+                row,
+                children![
+                    ends(*speeds.start()),
+                    (
+                        SpeedSlider,
+                        slider(slid(), 0.5),
+                        called("options.game-speed")
+                    ),
+                    ends(*speeds.end()),
+                    (SpeedLevel, text("", Font::Body)),
+                ]
+            )];
+            choice(&mut commands, game, &options.speed_label, holder);
             choice(&mut commands, game, &options.hotkeys_label, Hotkeys);
             let nickname_box = (
                 NicknameBox(nickname.0.clone()),
@@ -1094,6 +1127,102 @@ fn set_log(
         commands
             .entity(change.source)
             .insert(SliderValue(which.share(&log)));
+    }
+}
+
+/// The slider for how fast the match is played, and where what it's at
+/// is shown.
+#[derive(Component)]
+struct SpeedSlider;
+
+#[derive(Component)]
+struct SpeedLevel;
+
+/// What the speed slider moves in, as a power of two.
+const SPEED_STEP: f32 = 0.5;
+
+/// `power`, a speed as a power of two, to the slider's nearest step
+/// within `speeds`.
+fn stepped(power: f32, speeds: &std::ops::RangeInclusive<f32>) -> f32 {
+    ((power / SPEED_STEP).round() * SPEED_STEP).clamp(*speeds.start(), *speeds.end())
+}
+
+/// The match whose speed the slider sets, while this machine may set it.
+fn speed_set_by<'a>(
+    screen: &State<Screen>,
+    orders: Option<&'a Orders>,
+    sim: Option<&Sim>,
+) -> Option<&'a Orders> {
+    let scene = sim.is_some_and(|sim| sim.0.triggers.cutscene);
+    let screen = *screen.get() == Screen::Match;
+    orders.filter(|o| screen && !scene && o.may(&Action::Speed(1.0)))
+}
+
+/// Keeps the speed slider at how fast the match is played, to its
+/// nearest step, and lets it be moved only while that's this machine's to
+/// set; otherwise it rests at normal.
+fn show_speed(
+    mut commands: Commands,
+    options: Res<Options>,
+    screen: Res<State<Screen>>,
+    orders: Option<Res<Orders>>,
+    sim: Option<Res<Sim>>,
+    sliders: Query<(Entity, &SliderValue, Has<bevy::ui::InteractionDisabled>), With<SpeedSlider>>,
+    mut levels: Query<&mut Text, With<SpeedLevel>>,
+) {
+    let set_by = speed_set_by(&screen, orders.as_deref(), sim.as_deref());
+    let speeds = &options.speeds;
+    let power = stepped(set_by.map_or(0.0, |o| o.speeding().log2()), speeds);
+    for (slider, value, disabled) in &sliders {
+        let at = share(speeds, power);
+        if value.0 != at {
+            commands.entity(slider).insert(SliderValue(at));
+        }
+        match (set_by.is_some(), disabled) {
+            (true, true) => {
+                commands
+                    .entity(slider)
+                    .remove::<bevy::ui::InteractionDisabled>();
+            }
+            (false, false) => {
+                commands
+                    .entity(slider)
+                    .insert(bevy::ui::InteractionDisabled);
+            }
+            _ => {}
+        }
+    }
+    let said = percentage(power.exp2());
+    for mut level in &mut levels {
+        if level.0 != said {
+            level.0 = said.clone();
+        }
+    }
+}
+
+/// Asks for the speed the slider's moved to, to its nearest step.
+fn set_speed(
+    change: On<ValueChange<f32>>,
+    options: Res<Options>,
+    screen: Res<State<Screen>>,
+    sliders: Query<(), With<SpeedSlider>>,
+    mut orders: Option<ResMut<Orders>>,
+    sim: Option<Res<Sim>>,
+    mut displays: Option<ResMut<crate::displays::Displays>>,
+) {
+    if !sliders.contains(change.source) {
+        return;
+    }
+    let Some(orders) = orders.as_deref_mut() else {
+        return;
+    };
+    if speed_set_by(&screen, Some(orders), sim.as_deref()).is_none() {
+        return;
+    }
+    let power = stepped(along(&options.speeds, change.value), &options.speeds);
+    if (orders.speeding().log2() - power).abs() > f32::EPSILON {
+        let asked = vec![Action::Speed(power.exp2())];
+        crate::clock::ask(orders, displays.as_deref_mut(), asked);
     }
 }
 
@@ -1595,6 +1724,11 @@ mod tests {
     }
 
     fn app() -> App {
+        app_on(Screen::Options)
+    }
+
+    /// As [`app`], with the options over `screen`.
+    fn app_on(screen: Screen) -> App {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
@@ -1603,7 +1737,7 @@ mod tests {
             OptionsPlugin,
             crate::fields::FieldsPlugin,
         ))
-        .insert_state(Screen::Options)
+        .insert_state(screen)
         .insert_resource(options(Some("classic")))
         .insert_resource(Nickname("Player".into()))
         .init_resource::<NicknameSet>()
@@ -1620,6 +1754,12 @@ mod tests {
         .insert_resource(UiScaleSetting(1.0))
         .init_resource::<Hud>()
         .add_message::<WindowResized>();
+        if screen != Screen::Options {
+            let over = |mut commands: Commands, options: Res<Options>| {
+                page(&mut commands, &options);
+            };
+            app.world_mut().run_system_cached(over).unwrap();
+        }
         app.update();
         app
     }
@@ -1959,5 +2099,48 @@ mod tests {
         assert!(!app.world().resource::<Tooltips>().0);
         press_id(&mut app, "options.confirmation-dialogs");
         assert!(!app.world().resource::<Confirming>().0);
+    }
+
+    /// The speed slider, where it's at, whether it's greyed and what it
+    /// says the speed is.
+    fn speed_slider(app: &mut App) -> (Entity, f32, bool, String) {
+        let world = app.world_mut();
+        let mut sliders = world.query_filtered::<
+            (Entity, &SliderValue, Has<bevy::ui::InteractionDisabled>),
+            With<SpeedSlider>,
+        >();
+        let (slider, value, greyed) = sliders.single(world).unwrap();
+        let (value, greyed) = (value.0, greyed);
+        let mut levels = world.query_filtered::<&Text, With<SpeedLevel>>();
+        let said = levels.single(world).unwrap().0.clone();
+        (slider, value, greyed, said)
+    }
+
+    #[test]
+    fn the_game_speed_rests_greyed_at_normal_outside_a_match() {
+        let mut app = app();
+        app.update();
+        let (_, at, greyed, said) = speed_slider(&mut app);
+        assert_eq!((at, greyed, said.as_str()), (0.5, true, "100%"));
+    }
+
+    #[test]
+    fn the_game_speed_slider_sets_the_speed_to_its_nearest_step() {
+        let mut app = app_on(Screen::Match);
+        app.insert_resource(Orders::default());
+        app.update();
+        let (source, at, greyed, said) = speed_slider(&mut app);
+        assert_eq!((at, greyed, said.as_str()), (0.5, false, "100%"));
+        // 1.2 of the way from -2 to 2 is nearest 1, twice as fast.
+        let world = app.world_mut();
+        world.trigger(ValueChange {
+            source,
+            value: 0.8f32,
+            is_final: true,
+        });
+        app.update();
+        assert_eq!(app.world().resource::<Orders>().speeding(), 2.0);
+        let (_, at, _, said) = speed_slider(&mut app);
+        assert_eq!((at, said.as_str()), (0.75, "200%"));
     }
 }
