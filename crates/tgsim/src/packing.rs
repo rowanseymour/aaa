@@ -8,12 +8,6 @@ use crate::{
     within,
 };
 
-/// Where a packed building ordered to unpack at `at` is sent: the nearest
-/// whole units to it.
-pub fn unpack_site(at: [f32; 2]) -> [f32; 2] {
-    at.map(f32::round)
-}
-
 /// The way a building ordered to unpack facing `facing` faces, as a unit
 /// vector.
 pub(crate) fn unpack_facing(facing: [f32; 2]) -> [f32; 2] {
@@ -435,7 +429,12 @@ mod tests {
         assert_eq!((depot.template.as_str(), depot.owner), ("depot", 1));
         // It takes over the truck's id.
         assert_eq!(depot.id, 9);
-        assert_eq!(depot.position, [30.0, 40.0]);
+        // Where it was sent, not rounded to whole units.
+        assert!(
+            crate::distance(depot.position, [30.2, 39.6]) < 0.1,
+            "{:?}",
+            depot.position
+        );
         let (from, to) = depot.unpacking.unwrap();
         assert_eq!(to - from, 70);
         assert!(!w.pathing.passable(Tile::new(15, 20), Domain::Land));

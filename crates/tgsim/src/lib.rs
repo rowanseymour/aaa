@@ -103,7 +103,6 @@ pub use movement::Moved;
 pub use notices::Notice;
 pub use objectives::{Objective, Objectives, Standing};
 pub use outcome::Fate;
-pub use packing::unpack_site;
 pub use properties::Held;
 pub use props::Prop;
 pub use queue::{Aimed, Marked};
@@ -1447,7 +1446,7 @@ pub enum Command {
     /// average, and drops where it was headed, so that once done with any
     /// engagement it stays put.
     Stop { organization: usize },
-    /// Sends a packed building to unpack at [`unpack_site`] for `at`, the
+    /// Sends a packed building to unpack at `at`, the
     /// building facing `facing`. Refused where it can't unpack or the
     /// building wouldn't fit.
     Unpack {
