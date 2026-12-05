@@ -108,6 +108,7 @@ mod technologies;
 mod times;
 mod ui;
 mod waypoints;
+mod weather;
 mod world_war;
 
 use std::collections::HashMap;
@@ -451,6 +452,7 @@ pub fn run(program: Program) -> ExitCode {
         join: joining,
         name,
         random,
+        settings,
     }) = cli::parse(&mut args)
     else {
         eprintln!("{}", usage(&program));
@@ -482,6 +484,7 @@ pub fn run(program: Program) -> ExitCode {
     };
     let opened = GameData::open(&PathBuf::from(dir)).and_then(|mut game| {
         own_game(&game, program.tag).map_err(|e| format!("{dir}: {e}"))?;
+        game.give_user_settings(&settings);
         for depot in own_data(program.tag)? {
             game.add_depot(&depot)?;
         }
@@ -617,6 +620,7 @@ pub fn run(program: Program) -> ExitCode {
         .add_plugins(curtains::CurtainsPlugin)
         .add_plugins(speech::SpeechPlugin)
         .add_plugins(subtitles::SubtitlesPlugin)
+        .add_plugins(weather::WeatherPlugin)
         .add_plugins(banner::BannerPlugin)
         .insert_resource(console)
         .insert_resource(UiScaleSetting(ui_scale))
@@ -914,6 +918,9 @@ pub fn run(program: Program) -> ExitCode {
         app.insert_resource(remote);
     }
     let strings = game.strings();
+    let subtitles_given = (settings.iter())
+        .any(|(n, _)| n.eq_ignore_ascii_case(subtitles::SETTING))
+        .then(|| game.interface_vars().flag(subtitles::SETTING, true));
     // Nobody is at a run without a window to hear it.
     let volumes = sound::Volumes::from(game.volumes()).muted(windowless);
     app.insert_resource(lobby::Nations(game.nations()))
@@ -952,6 +959,10 @@ pub fn run(program: Program) -> ExitCode {
             }),
         );
     saved.apply(app.world_mut());
+    // One given on the command line stands over the options kept.
+    if let Some(on) = subtitles_given {
+        app.insert_resource(subtitles::Subtitles(Some(on)));
+    }
     // Beside where the options belong, whether or not they could be read.
     app.insert_resource(campaigns::Progress::beside(options.as_deref()))
         .insert_resource(saved)

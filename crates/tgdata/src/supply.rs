@@ -381,6 +381,15 @@ impl GameData {
         })
     }
 
+    /// How far each ability reaches, by id, the template's 1 for one that
+    /// sets no `range`.
+    pub fn ability_ranges(&self) -> HashMap<Id, f32> {
+        let definitions = self.definitions();
+        (definitions.abilities.iter())
+            .map(|(id, a)| (id.clone(), a.range.unwrap_or(1.0)))
+            .collect()
+    }
+
     /// The special operations the match carries out, by id.
     pub fn operations(&self) -> HashMap<Id, Operation> {
         let definitions = self.definitions();

@@ -1702,6 +1702,18 @@ mod tests {
     }
 
     #[test]
+    fn a_trigger_flies_a_crate_in_and_names_it() {
+        let (mut w, _) = dropping();
+        let built = w.buildings.len();
+        let provisions = Id::from("provisions");
+        assert!(w.fly_in_named(1, &provisions, [5.0, 5.0], [64.0, 80.0], "Rations"));
+        run_until(&mut w, 60.0, |w| w.buildings.len() > built);
+        let named = ("Rations".to_string(), w.buildings[built].id);
+        assert!(w.triggers.names.contains(&named));
+        assert_eq!(w.buildings[built].owner, 1);
+    }
+
+    #[test]
     fn supply_drops_are_flown_in_and_supply_on_the_way_down() {
         let (mut w, drop) = dropping();
         let (built, aimed) = (w.buildings.len(), [64.0, 80.0]);

@@ -548,6 +548,7 @@ fn parts(
             last_update_time: 0.0,
             overlays: None,
         },
+        weather: shaped.weather.clone(),
         players,
         teams,
         rules: stored_rules(setup),

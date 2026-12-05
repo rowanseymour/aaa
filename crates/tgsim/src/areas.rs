@@ -9,11 +9,16 @@ use crate::World;
 use crate::targets::Thing;
 use crate::triggers::Happening;
 
+/// The most ids the game hands out before using freed ones again.
+const FRESH_IDS: u32 = 65_535;
+
 impl World {
     /// Rechecks who is in each area, posting an entry for each thing newly
     /// in one. A thing that leaves is dropped, so it enters again on coming
     /// back. One handed the id of a thing that was in and is gone, as a
-    /// truck's building is, takes its place rather than entering.
+    /// truck's building is, takes its place rather than entering. A thing
+    /// whose id the game would have used again is never recognised as on
+    /// the list, so it enters on every check while it's in.
     pub(crate) fn check_areas(&mut self) {
         let areas = Arc::clone(&self.triggers.areas);
         if areas.is_empty() {
@@ -32,7 +37,9 @@ impl World {
                 .collect();
             for &thing in &now {
                 let was = &self.triggers.inside[i];
-                if !was.contains(&thing) && !handed.contains(&self.thing_id(thing)) {
+                let id = self.thing_id(thing);
+                let listed = was.contains(&thing) && id <= FRESH_IDS;
+                if !listed && !handed.contains(&id) {
                     let area = area.id;
                     self.triggers
                         .happened
@@ -53,8 +60,9 @@ impl World {
     }
 
     /// `t`'s soft shape where it stands, if it can be in an area: a living
-    /// unit that fights, a building with health, or a regiment with members
-    /// on the map, which stands where its leader does.
+    /// unit that fights, a building with health, either targetable, or a
+    /// regiment with members on the map, which stands where its leader
+    /// does.
     pub(crate) fn soft_place(&self, t: Thing) -> Option<Obstacle> {
         let (position, facing, soft) = match t {
             // Found by name alone, and taken as where it stands.
@@ -64,12 +72,12 @@ impl World {
             }
             Thing::Unit(u) => {
                 let unit = &self.units[u];
-                let fighter = unit.fighter.as_ref().filter(|_| unit.alive())?;
+                let fighter = (unit.fighter.as_ref()).filter(|f| unit.alive() && f.targetable)?;
                 (unit.position, unit.facing, fighter.soft)
             }
             Thing::Building(b) => {
                 let building = &self.buildings[b];
-                if building.gone() || building.health <= 0.0 {
+                if building.gone() || building.health <= 0.0 || !building.fighter.targetable {
                     return None;
                 }
                 (building.position, building.facing, building.fighter.soft)

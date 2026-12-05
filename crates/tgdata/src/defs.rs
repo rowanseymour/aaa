@@ -79,6 +79,33 @@ pub struct Biome {
     /// The terrains it has, in the order it lists them.
     #[serde(default)]
     pub terrain: Vec<BiomeTerrain>,
+    pub cloud_info: Option<CloudInfo>,
+}
+
+/// How a biome's cloud shadows drift, which is the wind weather is
+/// blown by.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CloudInfo {
+    pub cloud_scale: Option<[f32; 2]>,
+    pub cloud_movement_direction: Option<[f32; 2]>,
+    pub cloud_min_velocity: Option<f32>,
+    pub cloud_max_velocity: Option<f32>,
+    pub cloud_max_delta_velocity_per_sec: Option<f32>,
+}
+
+/// A weather a map can have falling, from `Weather/*.tgi`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Weather {
+    pub ids: Option<Id>,
+    /// The model each copy falling is, from the file's folder.
+    pub resource: Option<String>,
+    /// Copies falling per block in view.
+    pub density: Option<f32>,
+    pub fall_height: Option<f32>,
+    /// The most a copy is tilted from straight down, in degrees.
+    pub fall_angle_range: Option<f32>,
+    pub fall_speed: Option<f32>,
+    pub wind_affect_percentage: Option<f32>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -2278,6 +2305,8 @@ pub struct Subtitle {
     pub duration: Option<f32>,
     /// A localisation key, e.g. `#sounds_speech_tutorial_Subtitle_text`.
     pub text: Option<String>,
+    /// The portrait shown beside it, if any.
+    pub portrait_ids: Option<Id>,
 }
 
 /// A random map setup, from which a map is generated.

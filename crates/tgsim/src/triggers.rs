@@ -43,6 +43,11 @@ pub struct Triggers {
     pub(crate) names: Vec<(String, u32)>,
     /// The changes of the sun's colours triggers have made, oldest first.
     pub suns: Vec<SunChange>,
+    /// The moves of the sun's dimmer triggers have made, oldest first.
+    pub dimmers: Vec<DimmerChange>,
+    /// The game speed a trigger last asked for, times normal, until the
+    /// match's schedule takes it.
+    pub speed: Option<f32>,
     /// The countdown a trigger has put on screen, for every side to see.
     pub counter: Option<Counter>,
     /// The moves of sides' views triggers have made, oldest first.
@@ -76,8 +81,13 @@ pub struct Triggers {
     /// The soft shape of each organization template, which places a
     /// regiment in an area.
     pub(crate) organization_soft: Arc<HashMap<Id, Shape>>,
-    /// What's happened since the last pass that the world doesn't keep.
+    /// What's happened since the last pass, which the pass's triggers
+    /// hear of, and what happens during it, which later ones in the list
+    /// do.
     pub(crate) happened: Vec<Happening>,
+    /// The things whose deaths the last pass heard of as they happened
+    /// during it, so the next doesn't hear of them again.
+    pub(crate) dealt: Vec<Thing>,
     /// The interface commands the map listens for, in lower case.
     pub listening: BTreeSet<String>,
     /// What each side's player has selected, as their orders last said.
@@ -118,10 +128,13 @@ pub(crate) enum Happening {
     Entered { area: u32, thing: Thing },
     /// A video a trigger played has ended, by its path.
     CutsceneEnded { video: String },
+    /// A thing died, with what last damaged it.
+    Died(Death),
 }
 
-/// A thing that died since the last pass, with what last damaged it.
-struct Death {
+/// A thing that died, with what last damaged it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Death {
     dead: Thing,
     killer: Option<Thing>,
 }
@@ -220,6 +233,18 @@ pub struct SunChange {
 
 crate::hash::digest!(SunChange { sun, at, seconds });
 
+/// A trigger moving the sun's dimmer to `value`, from whatever it is at
+/// `at`, over `seconds` of game time.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DimmerChange {
+    pub value: f32,
+    /// The tick it was made.
+    pub at: u64,
+    pub seconds: f32,
+}
+
+crate::hash::digest!(DimmerChange { value, at, seconds });
+
 impl Triggers {
     pub fn new(triggers: Option<&tgmap::Triggers>) -> Triggers {
         let Some(t) = triggers else {
@@ -267,6 +292,9 @@ impl crate::hash::Digest for Triggers {
         self.names.digest(h);
         self.variables.digest(h);
         self.suns.digest(h);
+        self.dimmers.digest(h);
+        // The speed asked for is the schedule's to take, which a replay
+        // has none of, and changes nothing in the match.
         self.counter.digest(h);
         self.views.digest(h);
         self.cutscene.digest(h);
@@ -274,6 +302,7 @@ impl crate::hash::Digest for Triggers {
         self.banners.digest(h);
         self.shown.digest(h);
         format!("{:?}", self.later).digest(h);
+        self.dealt.digest(h);
         self.letterbox.digest(h);
         self.screenfade.digest(h);
         self.event_kingdom.digest(h);
@@ -366,10 +395,16 @@ impl World {
     /// Tests each active trigger in the map's order, running those that go
     /// ahead, then forgets what its events heard of.
     pub(crate) fn run_triggers(&mut self) {
-        let deaths = self.deaths();
+        // Deaths on the tick before, but for those the last pass dealt.
+        let dealt = std::mem::take(&mut self.triggers.dealt);
+        if let Some(at) = self.ticks.checked_sub(1) {
+            let deaths = self.deaths(at).into_iter();
+            let fresh = deaths.filter(|d| !dealt.contains(&d.dead));
+            (self.triggers.happened).extend(fresh.map(Happening::Died));
+        }
         for t in 0..self.triggers.list.len() {
-            if self.triggers.switches[t].active {
-                self.test(t, &deaths);
+            if self.triggers.switches[t].active && self.test(t) {
+                self.hear_dealt();
             }
         }
         self.triggers.happened.clear();
@@ -377,10 +412,30 @@ impl World {
         self.triggers.happened.extend(later);
     }
 
+    /// Hears of the deaths the triggers have caused so far this pass, for
+    /// the triggers after.
+    fn hear_dealt(&mut self) {
+        for death in self.deaths(self.ticks) {
+            if !self.triggers.dealt.contains(&death.dead) {
+                self.triggers.dealt.push(death.dead);
+                self.triggers.happened.push(Happening::Died(death));
+            }
+        }
+    }
+
+    /// The deaths heard of this pass so far.
+    fn heard_deaths(&self) -> Vec<Death> {
+        let died = |h: &Happening| match h {
+            Happening::Died(death) => Some(*death),
+            _ => None,
+        };
+        self.triggers.happened.iter().filter_map(died).collect()
+    }
+
     /// Tests the trigger at `t`, running it once for each of its event
     /// things, or once if it has none, until a run goes ahead if it doesn't
-    /// repeat.
-    fn test(&mut self, t: usize, deaths: &[Death]) {
+    /// repeat. Returns whether it ran.
+    fn test(&mut self, t: usize) -> bool {
         let list = Arc::clone(&self.triggers.list);
         let trigger = &list[t];
         let kinds = Arc::clone(&self.triggers.kinds);
@@ -390,10 +445,10 @@ impl World {
             // Every event is heard, to gather all their things.
             let heard: Vec<_> = (trigger.events.iter())
                 .zip(&kinds.events)
-                .map(|(e, k)| k.and_then(|k| self.heard(k, e, deaths)))
+                .map(|(e, k)| k.and_then(|k| self.heard(k, e)))
                 .collect();
             if heard.iter().all(Option::is_none) {
-                return;
+                return false;
             }
             let things: Vec<Thing> = heard.into_iter().flatten().flatten().collect();
             if !things.is_empty() {
@@ -432,7 +487,7 @@ impl World {
         self.triggers.event_thing = None;
         self.triggers.condition_thing = None;
         if !ran {
-            return;
+            return false;
         }
         let ticks = self.ticks;
         let switch = &mut self.triggers.switches[t];
@@ -440,14 +495,11 @@ impl World {
             true => switch.activated = ticks,
             false => switch.active = false,
         }
+        true
     }
 
-    /// The things that died since the last pass: on the tick before it, or
-    /// on that pass itself, by a trigger.
-    fn deaths(&self) -> Vec<Death> {
-        let Some(at) = self.ticks.checked_sub(1) else {
-            return Vec::new();
-        };
+    /// The things that died on tick `at`.
+    fn deaths(&self, at: u64) -> Vec<Death> {
         let from = |struck: Option<crate::Struck>| struck?.from.map(Thing::from);
         let units = (0..self.units.len())
             .filter(|&u| self.units[u].died == Some(at))
@@ -476,7 +528,7 @@ impl World {
 
     /// Whether the event `e` happened since the last pass and, if so, the
     /// things it was run for.
-    fn heard(&mut self, event: Event, e: &Element, deaths: &[Death]) -> Option<Vec<Thing>> {
+    fn heard(&mut self, event: Event, e: &Element) -> Option<Vec<Thing>> {
         let p = &e.parameters;
         match event {
             Event::ActorCapturedByKingdom => {
@@ -495,7 +547,7 @@ impl World {
                 });
                 (latest == Some(k)).then(|| vec![Thing::Building(b)])
             }
-            Event::ActorDestroysActor => self.destroys(p, deaths),
+            Event::ActorDestroysActor => self.destroys(p, &self.heard_deaths()),
             Event::ActorEntersArea => {
                 let id = int(p.get(1))?;
                 let any = any_actor(p.first());
@@ -581,8 +633,9 @@ impl World {
                     (Thing::Organization(r), Thing::Unit(u)) => self.units[u].organization == r,
                     _ => false,
                 };
-                let credited = death.killer.is_some_and(|k| k == by || unit_of(k));
-                credited.then(|| vec![by])?
+                // The thing credited, the unit where it was the regiment's.
+                let credited = death.killer.filter(|&k| k == by || unit_of(k))?;
+                vec![credited]
             }
         };
         (!things.is_empty()).then_some(things)
@@ -669,6 +722,10 @@ impl World {
             }
             Condition::ActorVisibleToKingdom => match (thing(self), kingdom(self, 1)) {
                 (Some(t), Some(k)) => self.sees_thing(k, t),
+                _ => false,
+            },
+            Condition::ActorExploredToKingdom => match (thing(self), kingdom(self, 1)) {
+                (Some(t), Some(k)) => self.explored_by(k, t),
                 _ => false,
             },
             Condition::DifficultyCompareDifficulty => {
@@ -842,6 +899,26 @@ impl World {
         }
     }
 
+    /// Whether the ground `t` stands on has been explored by `player` or
+    /// its allies: for a regiment, any of its units' ground; for a unit,
+    /// its own or, as its regiment, any of theirs.
+    fn explored_by(&self, player: u32, t: Thing) -> bool {
+        let allies = self.sharing_sight(player);
+        let explored = |at: [f32; 2]| self.seen_with(&allies, at) >= crate::Seen::Explored;
+        let regiment = |r: usize| {
+            let units = self.organizations[r].units.iter();
+            units.map(|&u| self.units[u].position).any(explored)
+        };
+        match t {
+            Thing::Organization(r) => regiment(r),
+            Thing::Unit(u) => {
+                explored(self.units[u].position) || regiment(self.units[u].organization)
+            }
+            Thing::Building(b) => explored(self.buildings[b].position),
+            Thing::Prop(p) => explored(self.props[p].position),
+        }
+    }
+
     /// The place among the difficulty levels of the one a parameter gives:
     /// the match's, or one it names.
     fn difficulty(&self, p: Option<&Parameter>) -> Option<usize> {
@@ -971,6 +1048,17 @@ impl World {
                 });
                 true
             }
+            Effect::GlobalAdjustSunDimmer => {
+                let value = self.number(p.first())?;
+                let seconds = self.number(p.get(1)).unwrap_or(0.0).max(0.0);
+                let at = self.ticks;
+                (self.triggers.dimmers).push(DimmerChange { value, at, seconds });
+                true
+            }
+            Effect::GameSpeedSet => {
+                self.triggers.speed = Some(self.number(p.first()).filter(|&v| v > 0.0)?);
+                true
+            }
             Effect::GameCounterShow => {
                 let seconds = self.number(p.first()).filter(|&s| s > 0.0)?;
                 let at = self.ticks;
@@ -1017,11 +1105,14 @@ impl World {
                 self.triggers.banners.push(banner);
                 true
             }
+            // A line naming nothing plays nothing, but is carried out.
             Effect::PlaySpeech => {
-                let line = name(p.first()).filter(|line| !line.is_empty())?;
-                let at = self.ticks;
-                let audio = Id::from(line);
-                self.triggers.speech.push(Speech { audio, at });
+                let line = name(p.first())?;
+                if !line.is_empty() {
+                    let at = self.ticks;
+                    let audio = Id::from(line);
+                    self.triggers.speech.push(Speech { audio, at });
+                }
                 true
             }
             Effect::GlobalToggleCutsceneMode => {
@@ -1115,13 +1206,12 @@ impl World {
                 let seconds = self.number(p.get(3))?;
                 self.flare_by_trigger(k, &template, aimed, seconds)
             }
-            // Nothing limits where an operation can be aimed from, so the
-            // place it's used from plays no part.
             Effect::AbilityUsedByKingdomFromLocationAtLocation => {
                 let operation = name(p.first()).filter(|o| !o.is_empty())?;
                 let k = self.kingdom(p.get(1))?;
+                let from = crate::making::location(p.get(2))?;
                 let at = crate::making::location(p.get(3))?;
-                self.operate_by_trigger(k, &Id::from(operation), at)
+                self.operate_by_trigger(k, &Id::from(operation), from, at)
             }
             // Videos aren't shown, so one ends as soon as it starts.
             Effect::PlayCutscene => {
@@ -1322,11 +1412,11 @@ impl World {
         true
     }
 
-    /// Hands `t` to side `k` as a capture would, though it isn't heard as
-    /// one: a unit with its regiment.
+    /// Hands `t` to side `k` as a capture would, though it isn't heard or
+    /// told of as one: a unit with its regiment.
     fn transfer(&mut self, t: Thing, k: u32) -> bool {
         match t {
-            Thing::Building(b) => self.change_hands(b, k),
+            Thing::Building(b) => self.hand_over(b, k),
             Thing::Prop(p) => {
                 let template = &self.props[p].template;
                 if !self.rules.props.get(template).is_some_and(|t| t.ownable) {
@@ -1438,10 +1528,10 @@ impl World {
             ("mi_actor_event", _) => self.triggers.event_thing,
             ("mi_actor_condition", _) => self.triggers.condition_thing,
             ("mi_actor_id", Value::Int(id)) => self.found_by_id(*id),
-            // The one that came into being last.
+            // The one that came into being last, if it's still there.
             ("mi_actor_named", Value::String(n)) => (self.triggers.names.iter().rev())
-                .filter(|(name, _)| name.eq_ignore_ascii_case(n))
-                .find_map(|&(_, id)| self.found_by_id(id)),
+                .find(|(name, _)| name.eq_ignore_ascii_case(n))
+                .and_then(|&(_, id)| self.found_by_id(id)),
             _ => None,
         }
     }
@@ -1492,13 +1582,21 @@ impl World {
             .or_else(|| prop().map(Thing::Prop))
     }
 
-    /// The thing triggers find by the map id `id`: one on the map, or a
-    /// regiment killed during this trigger pass, which later triggers
-    /// still find.
-    fn found_by_id(&self, id: u32) -> Option<Thing> {
+    /// The thing triggers find by the map id `id`: one still in the world,
+    /// dying or not, until it's taken off the map, or a building a side
+    /// still remembers. A regiment leaves with its last unit's death, but
+    /// one killed during this pass is found by the pass's later triggers;
+    /// a unit standing alone is there while its unit is.
+    pub(crate) fn found_by_id(&self, id: u32) -> Option<Thing> {
         self.by_id(id).or_else(|| {
             (0..self.organizations.len())
-                .find(|&r| self.organizations[r].id == id && self.last_died(r) == Some(self.ticks))
+                .find(|&r| {
+                    let organization = &self.organizations[r];
+                    let dying_alone =
+                        || self.lone(r) && organization.units.iter().any(|&u| self.unit_on_map(u));
+                    organization.id == id
+                        && (self.last_died(r) == Some(self.ticks) || dying_alone())
+                })
                 .map(Thing::Organization)
         })
     }
@@ -1514,13 +1612,24 @@ impl World {
             .max()
     }
 
-    /// The thing `p` names, or else a regiment it names that's gone, as
+    /// The thing `p` names, or else one it names that's gone, as
     /// `actor_destroys_actor` looks for what was destroyed.
     fn thing_or_gone(&self, p: Option<&Parameter>) -> Option<Thing> {
         let gone = |id: u32| {
-            (0..self.organizations.len())
+            let organization = (0..self.organizations.len())
                 .find(|&r| self.organizations[r].id == id)
-                .map(Thing::Organization)
+                .map(Thing::Organization);
+            let unit = || {
+                (0..self.units.len())
+                    .find(|&u| self.units[u].id == id)
+                    .map(Thing::Unit)
+            };
+            let building = || {
+                (0..self.buildings.len())
+                    .find(|&b| self.buildings[b].id == id)
+                    .map(Thing::Building)
+            };
+            organization.or_else(unit).or_else(building)
         };
         self.thing(p)
             .or_else(|| match (p?.source.as_str(), &p?.value) {
@@ -1711,8 +1820,8 @@ mod tests {
         }
 
         /// [`World::heard`] for an event read from its name.
-        fn hear_event(&mut self, e: &Element, deaths: &[super::Death]) -> Option<Vec<Thing>> {
-            self.heard(super::Event::parse(&e.name)?, e, deaths)
+        fn hear_event(&mut self, e: &Element) -> Option<Vec<Thing>> {
+            self.heard(super::Event::parse(&e.name)?, e)
         }
     }
 
@@ -2038,6 +2147,38 @@ mod tests {
     }
 
     #[test]
+    fn a_trigger_moves_the_dimmer_and_asks_for_a_game_speed() {
+        let mut w = veterans();
+        let dimmer = element("global_adjust_sun_dimmer", vec![fixed(0.4), fixed(3.0)]);
+        assert!(w.run_effect(&dimmer).is_some());
+        let at = w.ticks;
+        let change = super::DimmerChange {
+            value: 0.4,
+            at,
+            seconds: 3.0,
+        };
+        assert_eq!(w.triggers.dimmers, [change]);
+        let speed = |v| element("game_speed_set", vec![fixed(v)]);
+        assert!(w.run_effect(&speed(0.0)).is_none());
+        assert!(w.run_effect(&speed(2.0)).is_some());
+        assert_eq!(w.triggers.speed, Some(2.0));
+    }
+
+    #[test]
+    fn explored_ground_is_the_sides_and_its_allies() {
+        let explored = element("actor_explored_to_kingdom", vec![actor_id(3), kingdom(1)]);
+        let mut w = veterans();
+        let at = w.units[1].position;
+        w.fog = crate::fog::Fog::new(w.pathing.side, tgdata::FogSetting::Full);
+        assert!(!w.test_condition(0, &explored));
+        w.fog.see(1, at, 2.0);
+        assert!(w.test_condition(0, &explored));
+        // Off, everything is.
+        w.fog = crate::fog::Fog::new(w.pathing.side, tgdata::FogSetting::None);
+        assert!(w.test_condition(0, &explored));
+    }
+
+    #[test]
     fn a_trigger_turns_the_sun_to_a_definition_over_its_seconds() {
         let sun = parameter("ma_sun", "mi_sun", Value::String("sun_night".into()));
         let set = element("global_set_sun_colors", vec![sun, int(3600)]);
@@ -2209,6 +2350,8 @@ mod tests {
         run(&mut w, 0.5);
         let asked: Vec<_> = w.triggers.speech.iter().map(|s| s.audio.as_str()).collect();
         assert_eq!(asked, ["allies01_intro"], "a line needs an id");
+        // One with none is carried out all the same.
+        assert!(w.run_effect(&line("")).is_some());
     }
 
     #[test]
@@ -2574,6 +2717,33 @@ mod tests {
         assert_eq!(dead.organizations[1].experience, 0.0);
     }
 
+    #[test]
+    fn a_name_finds_only_its_latest_bearer() {
+        let mut w = veterans();
+        // Regiment 1 took the name after regiment 0, and is gone.
+        w.triggers.names = vec![("ivan".to_string(), 1), ("Ivan".to_string(), 3)];
+        assert_eq!(w.thing(Some(&named("IVAN"))), Some(Thing::Organization(1)));
+        w.units[1].died = Some(0);
+        w.ticks = 5;
+        assert_eq!(w.thing(Some(&named("Ivan"))), None);
+    }
+
+    #[test]
+    fn a_dying_unit_standing_alone_still_bears_its_name() {
+        let mut w = veterans();
+        w.organizations[1].template = w.units[1].template.clone();
+        assert!(w.lone(1));
+        w.triggers.names = vec![("ivan".to_string(), 3)];
+        // Its remains lie a second.
+        w.rules.remains.insert("soldier".into(), [0.5, 0.5]);
+        w.units[1].died = Some(0);
+        w.ticks = 1;
+        assert!(w.name_taken("Ivan"));
+        assert_eq!(w.thing(Some(&named("ivan"))), Some(Thing::Organization(1)));
+        w.ticks = crate::SECOND;
+        assert!(!w.name_taken("Ivan"));
+    }
+
     fn heard(id: u32, repeats: bool, events: Vec<Element>, effects: Vec<Element>) -> Trigger {
         Trigger {
             events,
@@ -2673,11 +2843,12 @@ mod tests {
     fn a_named_killer_is_heard_of_for_its_kills() {
         let killer = element("actor_destroys_actor", vec![actor_id(2), any()]);
         let regiment = element("actor_destroys_actor", vec![actor_id(1), actor_id(4)]);
+        let flash = element("flash_actor", vec![event_thing()]);
         let mut w = with(
             veterans(),
             vec![
                 heard(1, true, vec![killer], vec![incr("unit")]),
-                heard(2, true, vec![regiment], vec![incr("regiment")]),
+                heard(2, true, vec![regiment], vec![incr("regiment"), flash]),
             ],
             &[("unit", 0.0), ("regiment", 0.0)],
         );
@@ -2687,8 +2858,32 @@ mod tests {
         w.units[1].die(ticks);
         w.tick();
         assert_eq!(count(&w, "unit"), 1.0);
-        // Named both ways, a regiment stands for its units.
+        // Named both ways, a regiment stands for its units, and the unit
+        // credited is the event thing.
         assert_eq!(count(&w, "regiment"), 1.0);
+        let flashed = w.triggers.shown.last().map(|s| &s.scripted);
+        let unit = Scripted::Flash {
+            organization: None,
+            things: vec![crate::Target::Unit(0)],
+        };
+        assert_eq!(flashed, Some(&unit));
+    }
+
+    #[test]
+    fn a_named_unit_is_heard_dying_once_off_the_map() {
+        let destroyed = element("actor_destroys_actor", vec![any(), actor_id(4)]);
+        let mut w = with(
+            veterans(),
+            vec![heard(1, true, vec![destroyed], vec![incr("deaths")])],
+            &[("deaths", 0.0)],
+        );
+        crate::testing::hit_by(&mut w, 1, 0);
+        let ticks = w.ticks;
+        w.units[1].die(ticks);
+        w.units[1].left = Some(crate::Left::Disbanded(ticks));
+        assert!(!w.unit_on_map(1));
+        w.tick();
+        assert_eq!(count(&w, "deaths"), 1.0);
     }
 
     #[test]
@@ -2716,7 +2911,7 @@ mod tests {
             building: 0,
             player: 1,
         });
-        assert!(w.hear_event(&event, &[]).is_none());
+        assert!(w.hear_event(&event).is_none());
         // Handed over by a trigger, it isn't heard as captured.
         let back = element(
             "actor_transfer_control_to_kingdom",
@@ -2735,10 +2930,14 @@ mod tests {
             };
             2
         ];
+        w.notices.clear();
         w.tick();
         w.tick();
         assert_eq!(w.buildings[0].owner, 2);
         assert_eq!(count(&w, "theirs"), 0.0);
+        // Nor told of as one, to either side.
+        let told = |n: &Notice| matches!(n, Notice::Lost { .. } | Notice::Captured { .. });
+        assert!(!w.notices.iter().any(told));
     }
 
     #[test]
@@ -3052,25 +3251,46 @@ mod tests {
     }
 
     #[test]
-    fn a_thing_a_trigger_destroys_is_heard_of_next_tick_and_one_removed_never() {
+    fn a_thing_a_trigger_destroys_is_heard_only_by_later_triggers_and_one_removed_never() {
         let destroyed = element("object_destroyed", vec![actor_id(1)]);
         let removed = element("object_removed", vec![actor_id(3)]);
-        let killed = element("actor_destroys_actor", vec![any(), any()]);
+        let killed = || element("actor_destroys_actor", vec![any(), any()]);
         let mut w = with(
             veterans(),
             vec![
-                heard(1, true, vec![killed], vec![incr("deaths")]),
+                heard(1, true, vec![killed()], vec![incr("before")]),
                 trigger(2, true, false, Vec::new(), vec![destroyed, removed]),
+                heard(3, true, vec![killed()], vec![incr("after")]),
             ],
-            &[("deaths", 0.0)],
+            &[("before", 0.0), ("after", 0.0)],
         );
         w.tick();
         assert!(w.destroyed(0) && w.destroyed(1));
-        assert_eq!(count(&w, "deaths"), 0.0);
-        w.tick();
-        // Its unit and the regiment, on the tick after.
-        assert_eq!(count(&w, "deaths"), 2.0);
+        // Its unit and the regiment, that pass.
+        assert_eq!(count(&w, "after"), 2.0);
+        assert_eq!(count(&w, "before"), 0.0);
+        run(&mut w, 1.0);
+        // Never heard again, or by the triggers before.
+        assert_eq!((count(&w, "before"), count(&w, "after")), (0.0, 2.0));
         assert!(w.units[1].died.is_none() && w.units[1].left.is_some());
+    }
+
+    #[test]
+    fn a_death_in_the_fight_is_heard_by_every_trigger_once() {
+        let killed = || element("actor_destroys_actor", vec![any(), any()]);
+        let mut w = with(
+            veterans(),
+            vec![
+                heard(1, true, vec![killed()], vec![incr("first")]),
+                heard(2, true, vec![killed()], vec![incr("second")]),
+            ],
+            &[("first", 0.0), ("second", 0.0)],
+        );
+        w.tick();
+        // As the next tick's fight kills it, before that tick's pass.
+        w.kill(1);
+        run(&mut w, 1.0);
+        assert_eq!((count(&w, "first"), count(&w, "second")), (2.0, 2.0));
     }
 
     #[test]
@@ -3442,6 +3662,30 @@ mod tests {
     }
 
     #[test]
+    fn what_cant_be_targeted_is_never_in_an_area() {
+        let mut w = among(vec![circle(7, [10.0, 10.0], 2.0)], Vec::new(), &[]);
+        w.units[0].fighter_mut().targetable = false;
+        w.tick();
+        assert_eq!(w.triggers.inside[0], [Thing::Organization(0)]);
+    }
+
+    #[test]
+    fn a_thing_with_an_id_used_again_enters_on_every_check() {
+        let entered = element("actor_enters_area", vec![any(), area(7)]);
+        let mut w = among(
+            vec![circle(7, [10.0, 10.0], 2.0)],
+            vec![heard(1, true, vec![entered], vec![incr("any")])],
+            &[("any", 0.0)],
+        );
+        w.units[0].id = 70_000;
+        w.tick();
+        w.tick();
+        w.tick();
+        // The regiment once, its unit every time.
+        assert_eq!(count(&w, "any"), 4.0);
+    }
+
+    #[test]
     fn a_truck_and_its_building_are_the_same_thing_to_an_area() {
         let entered = element("actor_enters_area", vec![any(), area(7)]);
         let mut w = with(
@@ -3798,8 +4042,10 @@ mod tests {
                 vec![actor_id(3), order(c), place([30.0, 10.0])],
             )
         };
+        // Killing at a place is a plain move there.
         assert!(w.run_effect(&at("kill")).is_some());
-        assert_eq!(w.organizations[1].order, crate::Order::Attack);
+        assert_eq!(w.organizations[1].order, crate::Order::Move);
+        assert_eq!(w.destination(1), [30.0, 10.0]);
         assert!(w.run_effect(&at("guard")).is_some());
         assert!(w.organizations[1].task.guard.is_some());
         assert!(w.run_effect(&at("move")).is_some());
@@ -4043,6 +4289,83 @@ mod tests {
         );
         assert!(w.run_effect(&bombard).is_some());
         assert_eq!(w.organizations[1].task.bombard, None);
+    }
+
+    #[test]
+    fn a_mortar_standing_alone_bombards_where_its_told_to_kill() {
+        let mortar = tgdata::Weapon {
+            bombard: true,
+            area: 2.0,
+            ..crate::testing::rifle(30.0, 10.0)
+        };
+        let mut w = battle(
+            &[1, 2],
+            vec![soldier(vec![mortar]), soldier(vec![])],
+            at_war(),
+        );
+        w.organizations[0].template = w.units[0].template.clone();
+        assert!(w.lone(0));
+        let kill = element(
+            "actor_performs_command_at_location",
+            vec![actor_id(1), order("kill"), place([20.0, 20.0])],
+        );
+        assert!(w.run_effect(&kill).is_some());
+        let shelled = w.organizations[0].task.bombard.map(|b| b.target);
+        assert_eq!(shelled, Some(crate::Shelled::Place([20.0, 20.0])));
+    }
+
+    #[test]
+    fn killing_a_plain_map_thing_goes_to_it() {
+        let mut w = foes();
+        w.props.push(crate::props::Prop {
+            id: 70,
+            template: "objective_marker".into(),
+            owner: None,
+            position: [20.0, 25.0],
+            facing: [0.0, 1.0],
+            died: None,
+            gone: false,
+        });
+        let marker = w.props.len() - 1;
+        let kill = element(
+            "actor_performs_command_on_actor",
+            vec![actor_id(3), order("kill"), actor_id(70)],
+        );
+        assert!(w.run_effect(&kill).is_some());
+        let to = w.props[marker].position;
+        assert_eq!(w.destination(1), to);
+    }
+
+    #[test]
+    fn a_resigned_sides_things_still_take_trigger_orders() {
+        let mut w = foes();
+        w.fates.get_mut(&2).expect("a side").resigned = true;
+        assert!(w.resigned(2));
+        let moves = element(
+            "actor_performs_command_at_location",
+            vec![actor_id(3), order("move"), place([20.0, 10.0])],
+        );
+        assert!(w.run_effect(&moves).is_some());
+        assert_eq!(w.destination(1), [20.0, 10.0]);
+    }
+
+    #[test]
+    fn a_regiments_truck_named_alone_unpacks_it() {
+        let mut w = crate::testing::headquarters();
+        let mut convoy = crate::testing::truck();
+        convoy.template = "convoy".into();
+        convoy.owner = 1;
+        convoy.renumber(9);
+        convoy.place([30.0, 30.0], [0.0, 1.0]);
+        let r = w.add_organization(&convoy);
+        assert!(!w.lone(r));
+        let truck = w.units[w.organizations[r].units[0]].id;
+        let unpack = element(
+            "actor_performs_command_at_location",
+            vec![actor_id(truck), order("unpack"), place([60.0, 60.0])],
+        );
+        assert!(w.run_effect(&unpack).is_some());
+        assert!(w.organizations[r].task.unpack_at.is_some());
     }
 
     #[test]

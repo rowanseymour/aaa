@@ -185,6 +185,9 @@ pub struct Rules {
     pub difficulty: Option<Id>,
     /// The special operations that bear on supply, by id.
     pub operations: HashMap<Id, tgdata::Operation>,
+    /// How far each of `operations` reaches from where it's used, by id,
+    /// which counts only when a trigger uses one.
+    pub operation_ranges: HashMap<Id, f32>,
     /// What those operations drop, by template, each standing anywhere and
     /// owned by nobody.
     pub drops: HashMap<Id, tgmap::Building>,
@@ -243,6 +246,10 @@ pub struct Rules {
     pub denizen_siege_rate: f32,
     /// How many times as fast a scripted scene plays while it's skipped.
     pub film_speed: f32,
+    /// The slowest and fastest a trigger can set the game speed to, times
+    /// normal, outside a scripted scene; during one the fastest is
+    /// `film_speed`.
+    pub game_speeds: [f32; 2],
     /// How each template falls when it's dropped, by template.
     pub falls: HashMap<Id, tgdata::Fall>,
     /// World units a second each second that what falls gains.
@@ -360,6 +367,7 @@ impl Default for Rules {
             difficulties: Vec::new(),
             difficulty: None,
             operations: HashMap::new(),
+            operation_ranges: HashMap::new(),
             drops: HashMap::new(),
             buildable: HashMap::new(),
             axis_locked: HashSet::new(),
@@ -381,6 +389,7 @@ impl Default for Rules {
             aircraft: HashMap::new(),
             denizen_siege_rate: 0.25,
             film_speed: 16.0,
+            game_speeds: [0.25, 4.0],
             falls: HashMap::new(),
             gravity: 49.05,
             plane_fall_tweak: 0.005,

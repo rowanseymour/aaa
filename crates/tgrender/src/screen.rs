@@ -110,6 +110,22 @@ impl Blocks {
         }
     }
 
+    /// World units across a block.
+    pub fn size(&self) -> f32 {
+        self.size
+    }
+
+    /// The corner nearest the map's of each block in view or near at the
+    /// last test, in game space.
+    pub fn seen(&self) -> Vec<[f32; 2]> {
+        (self.standing.iter().enumerate())
+            .filter(|(_, s)| s.tested())
+            .map(|(i, _)| {
+                [(i % self.across) as f32, (i / self.across) as f32].map(|b| b * self.size)
+            })
+            .collect()
+    }
+
     /// Whether any block a square `radius` either side of `at` touches
     /// stood to be tested this frame or the one before; the square is kept
     /// to the map.
@@ -396,6 +412,16 @@ mod tests {
 
     fn blocks() -> Blocks {
         Blocks::new(&ground(0.0), 8.0, [-10.0, 14.0])
+    }
+
+    #[test]
+    fn the_blocks_seen_are_those_in_view_or_near() {
+        let mut blocks = blocks();
+        blocks.standing.fill(Standing::Out);
+        blocks.standing[3 * 8 + 1] = Standing::Near;
+        blocks.standing[0] = Standing::InView;
+        assert_eq!(blocks.seen(), [[0.0, 0.0], [8.0, 24.0]]);
+        assert_eq!(blocks.size(), 8.0);
     }
 
     /// The blocks of `blocks` with each standing, as rows of `#` (in

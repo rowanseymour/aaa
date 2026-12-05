@@ -150,6 +150,8 @@ pub struct AudioSubtitle {
     /// Seconds the audio is noted to play for, which it shows for when the
     /// audio can't be played.
     pub noted: Option<f32>,
+    /// The portrait shown beside the text, by id.
+    pub portrait: Option<Id>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -481,6 +483,7 @@ fn audio(
                 text: s.text.clone()?,
                 duration: s.duration.unwrap_or(0.0),
                 noted: a.ldf_length,
+                portrait: crate::not_null(s.portrait_ids.clone()),
             })
         }),
     })
@@ -651,7 +654,8 @@ mod tests {
              \tstring who_flags = NULL\n\tpoint2 range = 4, 64\n\
              \tint simultaneous_limit = 2\n\tfloat volume = 80%\n\
              \tpoint2 pitch_adjust = 0%, 0%\n\tpoint2 delay_ms = 0, 0\n\
-             \t[optional Subtitle]\n\t{\n\t\tfixed duration = 0\n\t\tlocalized text\n\t}\n}\n\
+             \t[optional Subtitle]\n\t{\n\t\tfixed duration = 0\n\t\tlocalized text\n\
+             \t\tstring portrait_IDS = null\n\t}\n}\n\
              [Template AudioSound inherit=Audio]\n{\n\tcategory = SOUND\n}\n\
              [Audio Template=AudioSound]\n{\n\tIDS = tank_select\n\
              \tfiles = Sounds/a.wav, sounds/B.wav,/Audio/Default/c.wav, Sounds/gone.wav\n\
@@ -659,7 +663,7 @@ mod tests {
              \twho_flags = LOCAL, EVERYONE\n\tvolume = 125%\n\
              \tpitch_adjust = -5%, 5%\n\tdelay_ms = 0, 250\n}\n\
              [Audio Template=AudioSound]\n{\n\tIDS = quiet\n\
-             \t[Subtitle]\n\ttext = \"#quiet_text\"\n}\n",
+             \t[Subtitle]\n\ttext = \"#quiet_text\"\n\tportrait_IDS = general_patton\n}\n",
             "Audio",
         );
         let archive = [
@@ -707,8 +711,9 @@ mod tests {
         let subtitle = quiet
             .subtitle
             .as_ref()
-            .map(|s| (s.text.as_str(), s.duration));
-        assert_eq!(subtitle, Some(("#quiet_text", 0.0)));
+            .map(|s| (s.text.as_str(), s.duration, s.portrait.clone()));
+        let portrait = Some(Id::from("general_patton"));
+        assert_eq!(subtitle, Some(("#quiet_text", 0.0, portrait)));
     }
 
     #[test]

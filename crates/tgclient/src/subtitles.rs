@@ -1,25 +1,33 @@
 //! The subtitles of the lines of speech the map's triggers play: shown a
 //! part at a time in the layouts' subtitle panel, over the bottom
-//! letterbox bar, and as a line in the message log when the letterbox is
-//! off.
+//! letterbox bar, beside the line's portrait where it has one, and as a
+//! line in the message log when the letterbox is off.
 
 use bevy::prelude::*;
 use bevy::text::Font as Face;
 use tgdata::Id;
-use tgdata::widgets::Rect;
+use tgdata::widgets::{Rect, Widget};
+use tgrender::MapAssets;
+use tgrender::portrait::{Sitter, Stage};
 
 use crate::hud::original::lettering::Letters;
 use crate::messages::MessageLog;
 use crate::paused::LayoutFont;
 use crate::sound::Sounds;
-use crate::{Loaded, Orders, Screen, Sim};
+use crate::{Drawn, Loaded, Orders, Screen, Sim};
 
 /// The layout file the panel's in, the widget that holds it there, and
-/// its name and the label without a portrait within it.
+/// its name; within it, the label without a portrait, and the portrait's
+/// slot and the label beside it.
 const FILE: &str = "UI/Game/game_interface.tgi";
 const HOLDER: &str = "Game";
 const PANEL: &str = "Subtitles";
 const LABEL: &str = "LabelNoModel";
+const MODEL: &str = "Model";
+const BESIDE: &str = "Label";
+
+/// How many pixels the portrait is drawn with for each of the layouts'.
+const PORTRAIT_DENSITY: f32 = 2.0;
 
 /// The kind of message a subtitle's line in the message log is.
 const KIND: &str = "TUTORIAL";
@@ -59,21 +67,31 @@ pub(crate) struct Started {
     pub(crate) played: bool,
 }
 
-/// The panel's text box, in the layouts' pixels, and the font it's in.
+/// The panel's text boxes, and where a line's portrait is drawn.
 #[derive(Resource)]
 struct Panel {
+    /// Across the panel, for a line without a portrait.
+    plain: TextBox,
+    /// Beside the portrait, for a line with one.
+    beside: Option<TextBox>,
+    /// The banner's label, which a subtitle is copied to outside the
+    /// letterbox, cut to its own size.
+    banner: Option<TextBox>,
+    letters: Letters,
+    showing: Option<Showing>,
+    stage: Option<Stage>,
+}
+
+/// A label's text box, in the layouts' pixels, and the font it's in.
+struct TextBox {
     width: f32,
     height: f32,
     font: String,
-    /// The banner's label, which a subtitle is copied to outside the
-    /// letterbox, cut to its own size: its width, height and font.
-    banner: Option<(f32, f32, String)>,
-    letters: Letters,
-    showing: Option<Showing>,
 }
 
 /// A subtitle on screen: its parts, the one showing, how long that one
-/// has left, and whether its line is playing rather than unplayed.
+/// has left, whether its line is playing rather than unplayed, and
+/// whether its portrait sits beside it.
 struct Showing {
     parts: Vec<Part>,
     /// Its parts as cut for the banner, and how long it's been showing.
@@ -82,6 +100,7 @@ struct Showing {
     at: usize,
     left: f32,
     played: bool,
+    portrait: bool,
 }
 
 /// Some of a subtitle's text, shown for its share of the subtitle's time.
@@ -91,9 +110,29 @@ struct Part {
     seconds: f32,
 }
 
-/// The panel's text.
+/// The panel's text: across it, or beside the portrait.
 #[derive(Component)]
-struct Words;
+struct Words {
+    beside: bool,
+}
+
+/// The panel's portrait slot.
+#[derive(Component)]
+struct Portrait;
+
+type Portraits<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut ImageNode, &'static mut Visibility),
+    (With<Portrait>, Without<Words>),
+>;
+
+/// Which of the panel's text across it, text beside the portrait and the
+/// portrait show: only under the letterbox, and only with a part to show.
+fn showing_of(part: bool, letterboxed: bool, portrait: bool) -> [bool; 3] {
+    let up = part && letterboxed;
+    [up && !portrait, up && portrait, up && portrait]
+}
 
 /// Splits `text` into the parts shown in turn: as much as fits `lines`
 /// lines, each as long as `fits` lets it be, ending after the last full
@@ -157,71 +196,120 @@ fn beyond(parts: &[Part], elapsed: f32) -> f32 {
 }
 
 /// Puts the panel up, empty, where the layouts have it.
-fn spawn(mut commands: Commands, loaded: Res<Loaded>, mut faces: ResMut<Assets<Face>>) {
+fn spawn(
+    mut commands: Commands,
+    loaded: Res<Loaded>,
+    mut faces: ResMut<Assets<Face>>,
+    mut images: ResMut<Assets<Image>>,
+) {
     let game = &loaded.game;
-    let panel = game.screen_widget(FILE, HOLDER).and_then(|holder| {
-        let panel = holder.children.into_iter().find(|w| w.name == PANEL)?;
-        let bounds = panel.bounds(Rect::SCREEN);
-        let label = panel.children.into_iter().find(|w| w.name == LABEL)?;
-        let at = label.bounds(bounds);
-        let text = label.label_part()?;
-        Some((text.bounds.place(at), text.clone()))
-    });
-    let Some((at, label)) = panel else {
+    let panel = (game.screen_widget(FILE, HOLDER))
+        .and_then(|holder| holder.children.into_iter().find(|w| w.name == PANEL));
+    let Some(panel) = panel else {
         warn!("{FILE}: no {PANEL} panel");
         return;
     };
+    let bounds = panel.bounds(Rect::SCREEN);
     let mut letters = Letters::default();
-    let font = label.font.clone().unwrap_or_default();
-    let Some((text_font, size)) = letters.layout_font(game, &mut faces, &font) else {
+    let stage = crate::paused::spawn_stage(&mut commands, crate::ui::layer::SUBTITLES);
+    let mut label = |name: &str, beside: bool| {
+        let (at, label) = text_box(&panel, name, bounds)?;
+        let font = label.font.clone().unwrap_or_default();
+        let (text_font, size) = letters.layout_font(game, &mut faces, &font)?;
+        let holder = commands
+            .spawn((
+                Node {
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..crate::hud::original::on_screen(at)
+                },
+                Pickable::IGNORE,
+                ChildOf(stage),
+            ))
+            .id();
+        commands.spawn((
+            Words { beside },
+            LayoutFont(size),
+            Text::default(),
+            text_font,
+            TextColor(Color::srgb_from_array(label.colour)),
+            TextLayout::new(Justify::Center, LineBreak::WordBoundary),
+            Visibility::Hidden,
+            Pickable::IGNORE,
+            ChildOf(holder),
+        ));
+        Some(TextBox {
+            width: at.width(),
+            height: at.height(),
+            font,
+        })
+    };
+    let Some(plain) = label(LABEL, false) else {
+        warn!("{FILE}: no {LABEL} in {PANEL}");
         return;
     };
-    let stage = crate::paused::spawn_stage(&mut commands, crate::ui::layer::SUBTITLES);
-    let holder = commands
-        .spawn((
-            Node {
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..crate::hud::original::on_screen(at)
-            },
+    let beside = label(BESIDE, true);
+    let slot = panel.child(MODEL).map(|m| m.bounds(bounds));
+    let portraits = slot.filter(|_| beside.is_some()).map(|at| {
+        commands.spawn((
+            Portrait,
+            crate::object_display::picture_node(None),
+            crate::hud::original::on_screen(at),
+            Visibility::Hidden,
             Pickable::IGNORE,
             ChildOf(stage),
-        ))
-        .id();
-    commands.spawn((
-        Words,
-        LayoutFont(size),
-        Text::default(),
-        text_font,
-        TextColor(Color::srgb_from_array(label.colour)),
-        TextLayout::new(Justify::Center, LineBreak::WordBoundary),
-        Visibility::Hidden,
-        Pickable::IGNORE,
-        ChildOf(holder),
-    ));
+        ));
+        let width = (at.width() * PORTRAIT_DENSITY).round().max(1.0) as u32;
+        let portraits = Stage::apart(&mut commands, &mut images, width);
+        commands
+            .entity(portraits.camera())
+            .insert(DespawnOnExit(Screen::Match));
+        portraits
+    });
     let banner = crate::banner::layout(game).map(|(panel, label)| {
         let at = crate::banner::label_bounds(&panel, &label);
         let font = label.font.unwrap_or_default();
         letters.read(game, &mut faces, &font);
-        (at.width(), at.height(), font)
+        TextBox {
+            width: at.width(),
+            height: at.height(),
+            font,
+        }
     });
     commands.insert_resource(Panel {
-        width: at.width(),
-        height: at.height(),
-        font,
+        plain,
+        beside,
         banner,
         letters,
         showing: None,
+        stage: portraits,
     });
 }
 
+/// The bounds of the text in `panel`'s label `name`, its panel at `bounds`,
+/// and how it's written.
+fn text_box(
+    panel: &Widget,
+    name: &str,
+    bounds: Rect,
+) -> Option<(Rect, tgdata::widgets::ViewElement)> {
+    let label = panel.child(name)?;
+    let at = label.bounds(bounds);
+    let text = label.label_part()?;
+    Some((text.bounds.place(at), text.clone()))
+}
+
 /// Starts the subtitle of a line that's started playing, in place of any
-/// showing, and posts its line in the message log outside the letterbox.
+/// showing, with its portrait beside it where it has one, and posts its
+/// line in the message log outside the letterbox.
 #[allow(clippy::too_many_arguments)]
 fn start(
+    mut commands: Commands,
     mut started: MessageReader<Started>,
     mut panel: ResMut<Panel>,
     loaded: Res<Loaded>,
+    mut drawn: ResMut<Drawn>,
+    mut assets: MapAssets,
     mut sounds: ResMut<Sounds>,
     mut log: ResMut<MessageLog>,
     chosen: Res<Subtitles>,
@@ -255,14 +343,45 @@ fn start(
         warn!("{}: no length for its subtitle", audio.files.join(", "));
         return;
     };
-    let cut = |width: f32, height: f32, font: &str| {
-        let (_, line) = panel.letters.measure(font, "");
-        let lines = ((height / line.max(1.0)) as usize).max(1);
-        let fits = |words: &str| panel.letters.measure(font, words).0 <= width;
+    let panel = &mut *panel;
+    let portrait = match (&mut panel.stage, &subtitle.portrait) {
+        (Some(stage), Some(id)) if panel.beside.is_some() => {
+            let sun = &loaded.map.sun;
+            stage.sun(&mut commands, sun.diffuse, sun.ambient);
+            let towards = Dir3::new(tgrender::space::in_world(sun.direction));
+            let sitter = Sitter::Face(id.clone());
+            let (models, assets) = (&mut drawn.0, &mut assets.models());
+            let sat = models.sit(
+                &mut commands,
+                assets,
+                stage,
+                &sitter,
+                false,
+                towards.unwrap_or(Dir3::NEG_Y),
+            );
+            if !sat {
+                warn!("{}: no portrait {id} to show", audio.files.join(", "));
+            }
+            for spawned in stage.spawned() {
+                commands
+                    .entity(spawned)
+                    .insert(DespawnOnExit(Screen::Match));
+            }
+            sat
+        }
+        _ => false,
+    };
+    let cut = |b: &TextBox| {
+        let (_, line) = panel.letters.measure(&b.font, "");
+        let lines = ((b.height / line.max(1.0)) as usize).max(1);
+        let fits = |words: &str| panel.letters.measure(&b.font, words).0 <= b.width;
         parts(&text, lines, fits, length)
     };
-    let shown = cut(panel.width, panel.height, &panel.font);
-    let banner = (panel.banner.as_ref()).map_or_else(Vec::new, |(w, h, font)| cut(*w, *h, font));
+    let shown = match (portrait, &panel.beside) {
+        (true, Some(beside)) => cut(beside),
+        _ => cut(&panel.plain),
+    };
+    let banner = panel.banner.as_ref().map_or_else(Vec::new, cut);
     if let Some(first) = shown.first() {
         let left = first.seconds;
         let played = *played;
@@ -273,6 +392,7 @@ fn start(
             at: 0,
             left,
             played,
+            portrait,
         });
     }
     if crate::curtains::interface_up(sim, fixed) && log.post(KIND, text, None, time.elapsed_secs())
@@ -302,10 +422,11 @@ pub(crate) fn turn(world: &mut World, on: Option<bool>) {
 }
 
 /// Steps the subtitle on through its parts in real time, standing still
-/// while the match is paused, and shows the part it's at while the
-/// letterbox is up.
+/// while the match is paused, and shows the part it's at, and its portrait,
+/// while the letterbox is up.
 #[allow(clippy::too_many_arguments)]
 fn show(
+    mut commands: Commands,
     mut panel: ResMut<Panel>,
     mut copied: ResMut<crate::banner::Copied>,
     log: Res<MessageLog>,
@@ -314,7 +435,8 @@ fn show(
     sim: Option<Res<Sim>>,
     fixed: Res<Time<Fixed>>,
     real: Res<Time<Real>>,
-    mut words: Query<(&mut Text, &mut Visibility), With<Words>>,
+    mut words: Query<(&Words, &mut Text, &mut Visibility)>,
+    mut portraits: Portraits,
 ) {
     let paused = orders.as_ref().is_some_and(|o| o.paused());
     let skipping = orders.is_some_and(|o| o.skipping());
@@ -358,12 +480,30 @@ fn show(
     if *copied != copy {
         *copied = copy;
     }
-    for (mut text, mut visibility) in &mut words {
+    let portrait = showing.is_some_and(|s| s.portrait);
+    let [plain, beside, sitter] = showing_of(part.is_some(), letterboxed, portrait);
+    for (words, mut text, mut visibility) in &mut words {
         let says = part.unwrap_or_default();
         if text.0 != says {
             text.0 = says.to_string();
         }
-        visibility.set_if_neq(crate::ui::visible(part.is_some() && letterboxed));
+        let shown = if words.beside { beside } else { plain };
+        visibility.set_if_neq(crate::ui::visible(shown));
+    }
+    let panel = &mut *panel;
+    if let Some(stage) = &mut panel.stage {
+        if !portrait {
+            stage.clear(&mut commands);
+        }
+        let picture = stage.picture().map(|(image, _)| image);
+        for (mut node, mut visibility) in &mut portraits {
+            if let Some(image) = &picture
+                && node.image != *image
+            {
+                node.image = image.clone();
+            }
+            visibility.set_if_neq(crate::ui::visible(sitter && picture.is_some()));
+        }
     }
 }
 
@@ -418,6 +558,15 @@ mod tests {
         assert_eq!(at(&[], 0.0), None);
         assert!((beyond(&cut, 3.5) - 0.5).abs() < 1e-5);
         assert_eq!(beyond(&cut, 99.0), 0.0);
+    }
+
+    #[test]
+    fn a_portrait_shows_beside_the_text_in_place_of_the_text_across() {
+        assert_eq!(showing_of(true, true, false), [true, false, false]);
+        assert_eq!(showing_of(true, true, true), [false, true, true]);
+        // Only under the letterbox, and only with something to say.
+        assert_eq!(showing_of(true, false, true), [false; 3]);
+        assert_eq!(showing_of(false, true, true), [false; 3]);
     }
 
     #[test]
