@@ -227,7 +227,12 @@ text = '''There's no delay: the view moves from the first frame the pointer reac
 [[topic.rule]]
 id = "scroll-speed-independent"
 tags = ["code"]
-text = '''The speed doesn't depend on zoom, camera height or game speed: it runs on real time, so it's the same paused, at any game speed and at any zoom (when zoomed out the same ground distance looks slower on screen).'''
+text = '''The speed doesn't depend on zoom, camera height or game speed: it runs on real time, so it's the same at any game speed and at any zoom (when zoomed out the same ground distance looks slower on screen).'''
+
+[[topic.rule]]
+id = "scroll-while-paused"
+tags = ["guess"]
+text = '''Scrolling works while the game is paused, at the same speed: nothing in it looks at the pause, but whether the check that starts edge scrolling keeps running while paused wasn't traced.'''
 
 [[topic.rule]]
 id = "scroll-frame-time"
@@ -237,12 +242,17 @@ text = '''Each frame moves the view by the real time since the last frame, held 
 [[topic.rule]]
 id = "scroll-speed-option"
 tags = ["code", "game"]
-text = '''The options' Camera Scroll Speed slider (`CameraScrollSlider` in `UI/Shared/options_dialog.tgi`, step 0.1) is the top speed, `CameraScrollSpeedMax`: it runs from 1 at "Slow" to 30 at "Fast", so `UVars.tgi`'s 10 puts the grip about a third of the way along. Pressing Ok also scales `CameraScrollSpeed` and `CameraScrollAcceleration` by the same proportion against `UVars.tgi`'s values: with the slider at v, they become 2 × v / 10 and 4 × v / 10, so the curve keeps its shape (still 2 seconds to top speed) and every speed scales with v, except where a setting's limits (below) hold it.'''
+text = '''The options' Camera Scroll Speed slider (`CameraScrollSlider` in `UI/Shared/options_dialog.tgi`, step 0.1) is the top speed, `CameraScrollSpeedMax`: it runs from 1 at "Slow" to 30 at "Fast", so `UVars.tgi`'s 10 puts the grip about a third of the way along.'''
+
+[[topic.rule]]
+id = "scroll-speed-option-scaling"
+tags = ["code", "guess"]
+text = '''Pressing Ok also scales `CameraScrollSpeed` and `CameraScrollAcceleration` by the same proportion, so the curve keeps its shape (still 2 seconds to top speed), except where a setting's limits (below) hold it. The guess: the proportion is taken against `UVars.tgi`'s values, so with the slider at v they become 2 × v / 10 and 4 × v / 10.'''
 
 [[topic.rule]]
 id = "scroll-setting-ranges"
 tags = ["code"]
-text = '''Values the settings are held to, whatever sets them: `CameraScrollSpeed` 1 to 20, `CameraScrollAcceleration` 0 to 20, `CameraScrollSpeedMax` 1 to 30. So at the slider's slowest (1) the view starts at 1 (not 0.2), gains 0.4 a second each second, and tops out at 1: a steady `CameraScalePan` map units a second.'''
+text = '''Values the settings are held to, whatever sets them: `CameraScrollSpeed` 1 to 20, `CameraScrollAcceleration` 0 to 20, `CameraScrollSpeedMax` 1 to 30. So at the slider's slowest (1) the top speed is 1 and the starting speed can't go below it: the view moves at a steady `CameraScalePan` map units a second from the start.'''
 
 [[topic.rule]]
 id = "scroll-speed-not-kept"
@@ -707,6 +717,11 @@ text = '''The skin is put on when the match's interface comes up, and in AA also
 id = "skin-contents"
 tags = ["data"]
 text = '''The skins hold `UI/Game/ControlPanel`, `UI/Game/Panel` and (AA) `UI/Game/ListBox` images, with their `UI/800` and `UI/1280` versions; AA's also hold the campaign map's (`MetaGame/UI/...`), and Kohan II's `UI/Default/Briefing`.'''
+
+[[open]]
+q = '''What the options' scroll speed slider scales the starting speed and acceleration against: `UVars.tgi`'s values, or the current ones (which would compound over repeated changes)? Moving the slider to 1, Ok, then back to the middle, Ok, and timing a scroll in a match would settle it.'''
+by = "analysis"
+asked = 2026-12-05
 
 [[open]]
 q = '''How the minimap's view outline is worked out: the whole window's view of the ground, or something else?'''
