@@ -384,6 +384,17 @@ impl GameData {
             .unwrap_or(false)
     }
 
+    /// Whether tooltips are shown as the options start.
+    pub fn shows_tooltips(&self) -> bool {
+        self.uvar(|v| v.tooltips_show).unwrap_or(true)
+    }
+
+    /// Whether the commands that can't be undone ask first as the options
+    /// start.
+    pub fn confirms_commands(&self) -> bool {
+        self.uvar(|v| v.message_box_confirmation).unwrap_or(true)
+    }
+
     /// Whether names over things are shown as the options start.
     pub fn shows_object_names(&self) -> bool {
         self.uvar(|v| v.view_show_vfx_object_name).unwrap_or(true)

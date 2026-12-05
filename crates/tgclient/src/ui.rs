@@ -30,6 +30,7 @@ impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Theme>()
             .init_resource::<Hinted>()
+            .init_resource::<Tooltips>()
             .add_systems(Startup, (faces, spawn_hint))
             .add_systems(Update, (highlight, hint))
             // Before layout, which a meter's fill width and a slider's
@@ -733,6 +734,16 @@ pub fn stretches(hint: &str) -> Vec<(String, Option<Color>)> {
     out
 }
 
+/// Whether [`Hint`]s are said at all, as the options have it.
+#[derive(Resource, Clone, Copy, PartialEq, Debug)]
+pub struct Tooltips(pub bool);
+
+impl Default for Tooltips {
+    fn default() -> Self {
+        Tooltips(true)
+    }
+}
+
 /// On a pane, the [`hint_box`] that the [`Hint`]s inside it are said in.
 #[derive(Component)]
 pub struct Docks(pub Entity);
@@ -832,12 +843,14 @@ fn hint(
     mut spans: Query<(&HintSpan, &mut TextSpan)>,
     words: Query<(), With<HintWord>>,
     mut hinted: ResMut<Hinted>,
+    tooltips: Res<Tooltips>,
     mut commands: Commands,
 ) {
     // A part counts as hovered with everything it's in, so of those with
     // something to say, the innermost.
     let hovered = hints
         .iter()
+        .filter(|_| tooltips.0)
         .filter(|(_, h, name, on, shown)| {
             on.get() && shown.get() && !(h.0.is_empty() && name.is_none())
         })
@@ -1759,6 +1772,7 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<UiScale>()
             .init_resource::<Hinted>()
+            .init_resource::<Tooltips>()
             .add_systems(Startup, spawn_hint)
             .add_systems(Update, hint);
         let world = app.world_mut();
@@ -1788,6 +1802,35 @@ mod tests {
         assert_eq!(
             hinted.map(|h| (h.dock, h.hint)),
             Some((docked, "Entrenched".into()))
+        );
+    }
+
+    #[test]
+    fn no_hint_is_said_while_tooltips_are_off() {
+        let mut app = App::new();
+        app.init_resource::<UiScale>()
+            .init_resource::<Hinted>()
+            .insert_resource(Tooltips(false))
+            .add_systems(Startup, spawn_hint)
+            .add_systems(Update, hint);
+        let world = app.world_mut();
+        let docked = world.spawn(hint_box(Node::default(), Val::Auto)).id();
+        let pane = world.spawn(Docks(docked)).id();
+        let on = (Hint("Entrenched".into()), Hovered(true));
+        world.spawn((on, InheritedVisibility::VISIBLE, ChildOf(pane)));
+        app.update();
+        let world = app.world();
+        assert_eq!(
+            world.get::<Node>(docked).map(|n| n.display),
+            Some(Display::None)
+        );
+        assert_eq!(world.resource::<Hinted>().0, None);
+        app.world_mut().resource_mut::<Tooltips>().0 = true;
+        app.update();
+        let world = app.world();
+        assert_eq!(
+            world.get::<Node>(docked).map(|n| n.display),
+            Some(Display::Flex)
         );
     }
 

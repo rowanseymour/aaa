@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use tgdata::{GameData, HotkeyConfiguration, Id, SoundSwitches};
 use tgrender::camera::RtsCamera;
 
+use crate::confirm::Confirming;
 use crate::effects::ObjectNames;
 use crate::fields::{Entered, Field, Focused, field};
 use crate::hud::Hud;
@@ -26,8 +27,8 @@ use crate::sound::{Channel, Sounds, Volumes};
 use crate::supply::Border;
 use crate::times::Elapsed;
 use crate::ui::{
-    Card, Chosen, Dropdown, Font, Hint, Ink, SpawnButton, Surface, called, card, label, layer,
-    padded, slider, slug, switch, text, toggle,
+    Card, Chosen, Dropdown, Font, Hint, Ink, SpawnButton, Surface, Tooltips, called, card, label,
+    layer, padded, slider, slug, switch, text, toggle,
 };
 use crate::ui_scale::{UI_SCALES, UiScaleSetting};
 use crate::{Nickname, NicknameSet, Screen, menu};
@@ -37,6 +38,9 @@ const HOTKEYS: &str = "options_dialog_Child_text_6";
 const BORDER: &str = "options_dialog_Child_text_15";
 const ELAPSED: &str = "options_dialog_Child_text_16";
 const NAMES: &str = "options_dialog_Child_text_17";
+const TOOLTIPS: &str = "options_dialog_Child_text_8";
+const CONFIRMATIONS: &str = "options_dialog_Child_text_9";
+const UI_TITLE: &str = "options_dialog_GamePlayPage_UITitle_Label_Text";
 const RESOLUTION: &str = "options_dialog_Child_text_18";
 const GAME_TAB: &str = "options_dialog_ShowGameplayButton_Tooltip";
 const VIDEO_TAB: &str = "options_dialog_ShowVideoButton_Tooltip";
@@ -79,6 +83,11 @@ pub struct Options {
     /// What the game calls the choice to show names over things, where
     /// it offers one.
     names_label: Option<String>,
+    /// What the game calls the choices to show tooltips and to be asked
+    /// before what can't be undone, and the group they're in.
+    tooltips_label: String,
+    confirmations_label: String,
+    ui_title: String,
     /// What the game calls the choice of the window's size.
     resolution_label: String,
     /// What the choices of [`Display`], [`AntiAliasing`], the interface's
@@ -157,6 +166,9 @@ impl Options {
             border_label: said(BORDER, "Supply Border"),
             elapsed_label: said(ELAPSED, "Elapsed Game Time"),
             names_label: Some(said(NAMES, "Names")),
+            tooltips_label: said(TOOLTIPS, "Tooltips"),
+            confirmations_label: said(CONFIRMATIONS, "Confirmation Dialogs"),
+            ui_title: said(UI_TITLE, "UI"),
             resolution_label: said(RESOLUTION, "Resolution"),
             display_label: "Window".into(),
             anti_aliasing_label: "Anti-aliasing".into(),
@@ -527,17 +539,109 @@ struct LogLevel(LogSlider);
 #[derive(Component)]
 struct NotificationToggle(usize);
 
-/// The button that shows or hides the supply border.
-#[derive(Component)]
-struct BorderToggle;
+/// A setting that's on or off, as the options switch it.
+trait Switched: Resource<Mutability = Mutable> {
+    fn on(&self) -> bool;
+    fn flip(&mut self);
+    /// What the options call it.
+    fn label(options: &Options) -> &str;
+}
 
-/// The button that shows or hides the elapsed game time.
-#[derive(Component)]
-struct ElapsedToggle;
+impl Switched for Tooltips {
+    fn on(&self) -> bool {
+        self.0
+    }
+    fn flip(&mut self) {
+        self.0 = !self.0;
+    }
+    fn label(options: &Options) -> &str {
+        &options.tooltips_label
+    }
+}
 
-/// The button that shows or hides names over things.
+impl Switched for Confirming {
+    fn on(&self) -> bool {
+        self.0
+    }
+    fn flip(&mut self) {
+        self.0 = !self.0;
+    }
+    fn label(options: &Options) -> &str {
+        &options.confirmations_label
+    }
+}
+
+impl Switched for Border {
+    fn on(&self) -> bool {
+        self.0
+    }
+    fn flip(&mut self) {
+        self.0 = !self.0;
+    }
+    fn label(options: &Options) -> &str {
+        &options.border_label
+    }
+}
+
+impl Switched for Elapsed {
+    fn on(&self) -> bool {
+        self.0
+    }
+    fn flip(&mut self) {
+        self.0 = !self.0;
+    }
+    fn label(options: &Options) -> &str {
+        &options.elapsed_label
+    }
+}
+
+impl Switched for ObjectNames {
+    fn on(&self) -> bool {
+        self.0
+    }
+    fn flip(&mut self) {
+        self.0 = !self.0;
+    }
+    fn label(options: &Options) -> &str {
+        options.names_label.as_deref().unwrap_or_default()
+    }
+}
+
+/// The button switching a [`Switched`] setting.
 #[derive(Component)]
-struct NamesToggle;
+struct SwitchOf<T>(std::marker::PhantomData<T>);
+
+impl<T> Default for SwitchOf<T> {
+    fn default() -> Self {
+        SwitchOf(std::marker::PhantomData)
+    }
+}
+
+/// Says whether each button's setting is on.
+fn show_switch<T: Switched>(
+    options: Res<Options>,
+    setting: Res<T>,
+    toggles: Query<(&Children, Ref<SwitchOf<T>>)>,
+    mut texts: Query<&mut Text>,
+) {
+    for (children, added) in &toggles {
+        if setting.is_changed() || added.is_added() {
+            say_switched(children, &mut texts, T::label(&options), setting.on());
+        }
+    }
+}
+
+/// Puts a button switching `T` in `parent`, called `id` for the console.
+fn switch_button<T: Switched>(commands: &mut Commands, parent: Entity, id: &str) {
+    commands
+        .spawn((
+            SwitchOf::<T>::default(),
+            ChildOf(parent),
+            switched(),
+            called(id),
+        ))
+        .observe(|_: On<Activate>, mut on: ResMut<T>| on.flip());
+}
 
 /// The sizes offered for the window, of those the screen has room for
 /// with its frame.
@@ -581,6 +685,8 @@ impl Plugin for OptionsPlugin {
             .init_resource::<AntiAliasing>()
             .init_resource::<WindowedSize>()
             .init_resource::<LogSettings>()
+            .init_resource::<Tooltips>()
+            .init_resource::<Confirming>()
             .add_systems(OnEnter(Screen::Options), screen)
             .add_observer(set_volume)
             .add_observer(set_log)
@@ -599,9 +705,11 @@ impl Plugin for OptionsPlugin {
                     show_ui_scale,
                     show_listed::<Hud, HudHolder>,
                     mark_chosen,
-                    show_border,
-                    show_elapsed,
-                    show_names,
+                    show_switch::<Border>,
+                    show_switch::<Elapsed>,
+                    show_switch::<ObjectNames>,
+                    show_switch::<Tooltips>,
+                    show_switch::<Confirming>,
                     type_nickname,
                     show_volumes,
                     show_sound_switches,
@@ -703,6 +811,23 @@ const NAME_WIDTH: f32 = 160.0;
 const NAME_GAP: f32 = 12.0;
 const LIST_WIDTH: f32 = 240.0;
 
+/// Two columns side by side in a [`Body`], for [`section`]s.
+fn columns(commands: &mut Commands, body: Entity) -> [Entity; 2] {
+    let row = Node {
+        flex_wrap: FlexWrap::Wrap,
+        column_gap: px(48),
+        row_gap: px(24),
+        ..default()
+    };
+    let row = commands.spawn((ChildOf(body), row)).id();
+    let column = || Node {
+        flex_direction: FlexDirection::Column,
+        row_gap: px(24),
+        ..default()
+    };
+    [(); 2].map(|_| commands.spawn((ChildOf(row), column())).id())
+}
+
 /// A group of options under a `title`, for a [`Body`].
 fn section(commands: &mut Commands, body: Entity, title: &str) -> Entity {
     let section = Node {
@@ -755,7 +880,10 @@ fn show_body(
     commands.insert_resource(Open::Nothing);
     match *tab {
         Tab::Game => {
-            let game = section(&mut commands, body, &options.game_title);
+            // Two columns, as there are too many for one to fit a small
+            // window; they stack again where both don't fit across.
+            let [left, right] = columns(&mut commands, body);
+            let game = section(&mut commands, left, &options.game_title);
             choice(&mut commands, game, &options.hotkeys_label, Hotkeys);
             let nickname_box = (
                 NicknameBox(nickname.0.clone()),
@@ -769,7 +897,7 @@ fn show_body(
             let name = &options.nickname_label;
             let holder = children![nickname_box];
             choice(&mut commands, game, name, holder);
-            let message_log = section(&mut commands, body, &options.message_log_title);
+            let message_log = section(&mut commands, left, &options.message_log_title);
             for (which, name) in [
                 (LogSlider::Fade, &options.fade_label),
                 (LogSlider::Lines, &options.lines_label),
@@ -788,8 +916,14 @@ fn show_body(
                 );
                 choice(&mut commands, message_log, name, holder);
             }
+            let ui = section(&mut commands, left, &options.ui_title);
+            switch_button::<Tooltips>(&mut commands, ui, "options.tooltips");
+            switch_button::<Confirming>(&mut commands, ui, "options.confirmation-dialogs");
+            if options.names_label.is_some() {
+                switch_button::<ObjectNames>(&mut commands, ui, "options.names");
+            }
             if !options.notifications.is_empty() {
-                let told = section(&mut commands, body, &options.notifications_title);
+                let told = section(&mut commands, right, &options.notifications_title);
                 for (i, switch) in options.notifications.iter().enumerate() {
                     let switch = switch.clone();
                     let indent = if switch.under.is_some() { INDENT } else { 0.0 };
@@ -805,33 +939,9 @@ fn show_body(
                         });
                 }
             }
-            let extras = section(&mut commands, body, &options.extras_title);
-            commands
-                .spawn((
-                    BorderToggle,
-                    ChildOf(extras),
-                    switched(),
-                    called("options.supply-border"),
-                ))
-                .observe(|_: On<Activate>, mut border: ResMut<Border>| border.0 = !border.0);
-            commands
-                .spawn((
-                    ElapsedToggle,
-                    ChildOf(extras),
-                    switched(),
-                    called("options.elapsed-game-time"),
-                ))
-                .observe(|_: On<Activate>, mut shown: ResMut<Elapsed>| shown.0 = !shown.0);
-            if options.names_label.is_some() {
-                commands
-                    .spawn((
-                        NamesToggle,
-                        ChildOf(extras),
-                        switched(),
-                        called("options.names"),
-                    ))
-                    .observe(|_: On<Activate>, mut shown: ResMut<ObjectNames>| shown.0 = !shown.0);
-            }
+            let extras = section(&mut commands, right, &options.extras_title);
+            switch_button::<Border>(&mut commands, extras, "options.supply-border");
+            switch_button::<Elapsed>(&mut commands, extras, "options.elapsed-game-time");
         }
         Tab::Video => {
             let basic = section(&mut commands, body, &options.basic_title);
@@ -1445,51 +1555,6 @@ fn enter_nickname(
     }
 }
 
-/// Says whether the supply border is showing.
-fn show_border(
-    options: Res<Options>,
-    border: Res<Border>,
-    toggles: Query<(&Children, Ref<BorderToggle>)>,
-    mut texts: Query<&mut Text>,
-) {
-    for (children, added) in &toggles {
-        if border.is_changed() || added.is_added() {
-            say_switched(children, &mut texts, &options.border_label, border.0);
-        }
-    }
-}
-
-/// Says whether the elapsed game time is showing.
-fn show_elapsed(
-    options: Res<Options>,
-    elapsed: Res<Elapsed>,
-    toggles: Query<(&Children, Ref<ElapsedToggle>)>,
-    mut texts: Query<&mut Text>,
-) {
-    for (children, added) in &toggles {
-        if elapsed.is_changed() || added.is_added() {
-            say_switched(children, &mut texts, &options.elapsed_label, elapsed.0);
-        }
-    }
-}
-
-/// Says whether names over things are showing.
-fn show_names(
-    options: Res<Options>,
-    names: Res<ObjectNames>,
-    toggles: Query<(&Children, Ref<NamesToggle>)>,
-    mut texts: Query<&mut Text>,
-) {
-    let Some(label) = &options.names_label else {
-        return;
-    };
-    for (children, added) in &toggles {
-        if names.is_changed() || added.is_added() {
-            say_switched(children, &mut texts, label, names.0);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use bevy::state::app::StatesPlugin;
@@ -1811,12 +1876,12 @@ mod tests {
         let mut app = app();
         let said = |app: &mut App| {
             let world = app.world_mut();
-            let mut toggles = world.query_filtered::<&Children, With<BorderToggle>>();
+            let mut toggles = world.query_filtered::<&Children, With<SwitchOf<Border>>>();
             let child = toggles.single(world).unwrap()[0];
             world.get::<Text>(child).unwrap().0.clone()
         };
         let before = said(&mut app);
-        activate::<BorderToggle>(&mut app, |_| true);
+        activate::<SwitchOf<Border>>(&mut app, |_| true);
         assert_ne!(said(&mut app), before);
         assert!(said(&mut app).starts_with("Supply Border: "));
     }
@@ -1824,14 +1889,23 @@ mod tests {
     #[test]
     fn the_elapsed_time_toggle_switches_it() {
         let mut app = app();
-        activate::<ElapsedToggle>(&mut app, |_| true);
+        activate::<SwitchOf<Elapsed>>(&mut app, |_| true);
         assert!(app.world().resource::<Elapsed>().0);
     }
 
     #[test]
     fn the_names_toggle_hides_names_over_things() {
         let mut app = app();
-        activate::<NamesToggle>(&mut app, |_| true);
+        activate::<SwitchOf<ObjectNames>>(&mut app, |_| true);
         assert!(!app.world().resource::<ObjectNames>().0);
+    }
+
+    #[test]
+    fn the_tooltips_and_confirmation_switches_turn_them_off() {
+        let mut app = app();
+        activate::<SwitchOf<Tooltips>>(&mut app, |_| true);
+        assert!(!app.world().resource::<Tooltips>().0);
+        activate::<SwitchOf<Confirming>>(&mut app, |_| true);
+        assert!(!app.world().resource::<Confirming>().0);
     }
 }

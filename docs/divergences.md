@@ -108,6 +108,9 @@ game's folder: the original, installed alongside, keeps its own options, which o
 needn't match. The file can also turn subtitles on or off, which the original
 leaves to a data file's variable. See [saved.rs](../crates/tgclient/src/saved.rs).
 
+An option takes effect as soon as it's changed, and the options have no Cancel,
+where the original applies the whole page when its Ok is pressed.
+
 ## Campaigns
 
 - **Videos.** Campaign videos aren't shown: each counts as watched the moment it's
