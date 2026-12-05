@@ -504,11 +504,22 @@ impl World {
         to: [f32; 2],
         name: &str,
     ) -> bool {
-        let Some(mut organization) = self.rules.raisable.get(template).cloned() else {
-            return false;
+        let cargo = match self.rules.raisable.get(template).cloned() {
+            Some(mut organization) => {
+                organization.owner = player;
+                Cargo::Organization(Box::new(organization))
+            }
+            // A single thing, such as a crate.
+            None => {
+                let made = self.rules.drops.get(template);
+                let made = made.or_else(|| self.rules.made_buildings.get(template));
+                let Some(mut building) = made.cloned() else {
+                    return false;
+                };
+                building.id = self.take_ids(1);
+                Cargo::Building(Box::new(building))
+            }
         };
-        organization.owner = player;
-        let cargo = Cargo::Organization(Box::new(organization));
         let facing = crate::summons::FACING;
         let Some(d) = self.airlift(player, cargo, from, to, facing, None) else {
             return false;
@@ -925,6 +936,10 @@ impl World {
         // Its zone waits for its own beat.
         self.buildings[b].supply.judged = true;
         self.buildings[b].descent = Some(Descent::new(from, at, lands));
+        let name = std::mem::take(&mut self.deliveries[d].name);
+        if !name.is_empty() {
+            self.triggers.names.push((name, self.buildings[b].id));
+        }
         let delivery = &mut self.deliveries[d];
         delivery.load = Load::Building(b, footprint);
         log::debug!(
@@ -1573,6 +1588,26 @@ mod tests {
             template: Id::from("company"),
             to,
         }
+    }
+
+    #[test]
+    fn a_delivery_whose_transport_cant_be_made_is_refunded_unheard() {
+        let mut w = airfield();
+        w.apply(1, deliver([40.0, 20.0])).unwrap();
+        w.buildings[0].queue[0].paid = 30.0;
+        let money = w.stockpile(1) + 30.0;
+        // Nothing flies it after all.
+        w.rules.airlifts.clear();
+        let heard = |w: &World| {
+            (w.triggers.happened.iter())
+                .any(|h| matches!(h, crate::triggers::Happening::Recruited { .. }))
+        };
+        while !w.buildings[0].queue.is_empty() {
+            w.produce();
+            assert!(!heard(&w));
+        }
+        assert_eq!(w.stockpile(1), money);
+        assert!(w.deliveries.is_empty() && w.organizations.is_empty());
     }
 
     #[test]

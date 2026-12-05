@@ -116,6 +116,12 @@ impl World {
         }
         let organization = match self.taker(t) {
             Some(Taker::Organization(r)) => r,
+            // The truck that leads a regiment unpacks with it.
+            Some(Taker::Member(u))
+                if command == ScriptCommand::Unpack && self.leads_unpacking(u) =>
+            {
+                self.units[u].organization
+            }
             // A member of a regiment that takes no orders takes none alone.
             Some(Taker::Member(u)) => {
                 if self.may_steer(self.units[u].organization).is_err() {
@@ -129,14 +135,31 @@ impl World {
                 return false;
             }
         };
-        let Some(order) = self.trigger_command(organization, command, aim) else {
-            log::debug!("{t:?} refused {} {aim:?} from triggers", command.id());
-            return false;
-        };
-        let player = self.organizations[organization].owner;
-        // A trigger's order leaves a regiment in its group.
+        // A trigger's order is checked as one, and leaves a regiment in
+        // its group.
         self.triggers.ordering = true;
-        let given = self.give_order(player, order, true);
+        let player = self.organizations[organization].owner;
+        let given = match self.trigger_command(organization, command, aim) {
+            // What can't bombard the place it's told to kill at goes there.
+            Some(Command::Bombard {
+                target: Shelled::Place(to),
+                ..
+            }) if command == ScriptCommand::Kill => {
+                let bombard = Command::Bombard {
+                    organization,
+                    target: Shelled::Place(to),
+                };
+                let to = Command::Move {
+                    organization,
+                    to,
+                    facing: None,
+                };
+                (self.give_order(player, bombard, true))
+                    .or_else(|_| self.give_order(player, to, true))
+            }
+            Some(order) => self.give_order(player, order, true),
+            None => Err(crate::Refused::Unable),
+        };
         self.triggers.ordering = false;
         match given {
             Ok(()) => true,
@@ -169,7 +192,10 @@ impl World {
             at,
             on,
         };
-        match self.give_order(player, attack, true) {
+        self.triggers.ordering = true;
+        let given = self.give_order(player, attack, true);
+        self.triggers.ordering = false;
+        match given {
             Ok(()) => true,
             Err(e) => {
                 log::debug!("building {b} refused air_attack from triggers: {e:?}");
@@ -296,6 +322,13 @@ impl World {
         }
     }
 
+    /// Whether the unit at `u` is the truck its regiment unpacks from.
+    fn leads_unpacking(&self, u: usize) -> bool {
+        let organization = &self.organizations[self.units[u].organization];
+        let primary = organization.primary.and_then(|p| organization.units.get(p));
+        organization.unpacks.is_some() && primary == Some(&u)
+    }
+
     /// Where `t` stands.
     fn thing_at(&self, t: Thing) -> [f32; 2] {
         match t {
@@ -323,11 +356,29 @@ impl World {
                 organization,
                 piece: self.piece_of(t)?,
             },
-            (ScriptCommand::Kill, Aim::At(to)) => Command::Attack { organization, to },
+            // A plain move there, but for what shells instead of attacking.
+            (ScriptCommand::Kill, Aim::At(to)) => match self.shells_instead(organization) {
+                true => Command::Bombard {
+                    organization,
+                    target: Shelled::Place(to),
+                },
+                false => Command::Move {
+                    organization,
+                    to,
+                    facing: None,
+                },
+            },
             // As a player's Attack on it: after an enemy, and onto anything
             // else.
             (ScriptCommand::Kill, Aim::On(t)) => {
-                let piece = self.piece_of(t)?;
+                // A plain map thing is just gone to.
+                let Some(piece) = self.piece_of(t) else {
+                    return Some(Command::Move {
+                        organization,
+                        to: self.thing_at(t),
+                        facing: None,
+                    });
+                };
                 // A unit is the target itself, not its regiment.
                 let unit = match t {
                     Thing::Unit(u) => Some(u),
@@ -488,7 +539,10 @@ impl World {
     pub(crate) fn stop_by_trigger(&mut self, organization: usize) {
         let player = self.organizations[organization].owner;
         let stop = Command::Stop { organization };
-        if let Err(e) = self.give_order(player, stop, false) {
+        self.triggers.ordering = true;
+        let given = self.give_order(player, stop, false);
+        self.triggers.ordering = false;
+        if let Err(e) = given {
             log::debug!("organization {organization} wouldn't stop for triggers: {e:?}");
         }
     }

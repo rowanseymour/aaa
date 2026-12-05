@@ -219,6 +219,7 @@ impl Unit {
     pub(crate) fn take(&mut self, path: Vec<[f32; 2]>, exact: bool) {
         // Being sent somewhere is a new order, which bombarding gives way to.
         self.shelling = None;
+        self.walking_out = false;
         // Setting off cuts short what it's using, rather than waiting on it.
         if !path.is_empty() {
             self.drop_use();
@@ -242,7 +243,10 @@ impl Unit {
     /// Sets it off along `route` to stop at `goal`, which is where it's
     /// judged to have got to, wherever the route ends.
     pub(crate) fn take_route(&mut self, route: Route, goal: [f32; 2], exact: bool) {
+        // Another way to the same place is the same move.
+        let walking_out = self.walking_out && self.course.goal == Some(goal);
         self.take(route.points, exact);
+        self.walking_out = walking_out;
         self.course.goal = Some(goal);
         (self.course.stage, self.course.straight) = (route.stage, route.straight);
         self.course.stage_area = route.area;

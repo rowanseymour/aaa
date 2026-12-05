@@ -17,7 +17,7 @@ use crate::shot;
 use crate::space::{bevy_transform, column, world};
 
 /// The layer sitters are drawn in, which the map's camera and lights
-/// leave alone.
+/// leave alone; a stage [apart](Stage::apart) has the one after.
 const LAYER: usize = 1;
 
 /// Where sitters stand, well under any map, so that nothing of theirs that
@@ -61,6 +61,8 @@ pub struct Stage {
     /// A fitted model's picture, [`FIT_ASPECT`] times as wide as high.
     fitted: Handle<Image>,
     camera: Entity,
+    /// The layer its sitter, camera and light are in.
+    layer: usize,
     /// What shines on the sitter, from the first to sit.
     light: Option<Entity>,
     /// The map's sun as it shows now, its diffuse and ambient colours.
@@ -89,6 +91,21 @@ impl Stage {
     /// A stage whose pictures are `width` pixels across, with nobody on
     /// it. Its [`Stage::camera`] lasts until it's despawned.
     pub fn new(commands: &mut Commands, images: &mut Assets<Image>, width: u32) -> Stage {
+        Stage::on_layer(commands, images, width, LAYER)
+    }
+
+    /// A stage like [`Stage::new`]'s that neither sees nor is seen by the
+    /// one that makes, for a second portrait on screen at once.
+    pub fn apart(commands: &mut Commands, images: &mut Assets<Image>, width: u32) -> Stage {
+        Stage::on_layer(commands, images, width, LAYER + 1)
+    }
+
+    fn on_layer(
+        commands: &mut Commands,
+        images: &mut Assets<Image>,
+        width: u32,
+        layer: usize,
+    ) -> Stage {
         let high = (width as f32 / FIT_ASPECT).round() as u32;
         let face = images.add(shot::target(UVec2::splat(width)));
         let fitted = images.add(shot::target(UVec2::new(width, high)));
@@ -104,13 +121,14 @@ impl Stage {
                     ..default()
                 },
                 RenderTarget::from(face.clone()),
-                RenderLayers::layer(LAYER),
+                RenderLayers::layer(layer),
             ))
             .id();
         Stage {
             face,
             fitted,
             camera,
+            layer,
             light: None,
             sun: [[1.0; 3]; 2],
             sunlit: false,
@@ -196,10 +214,10 @@ impl Stage {
     }
 }
 
-/// A sitter's root: everything under it is drawn in the portrait's layer,
+/// A sitter's root: everything under it is drawn in its stage's layer,
 /// and it plays on while the game is paused.
 #[derive(Component)]
-pub struct Sitting;
+pub struct Sitting(usize);
 
 /// Breaks a face's idling up with its fidgets.
 #[derive(Component)]
@@ -265,14 +283,16 @@ impl Models {
         stage.sat = stage.sat.wrapping_add(1);
         stage.light.get_or_insert_with(|| {
             let shining = Transform::default().looking_to(sun, Vec3::Y);
-            let layer = RenderLayers::layer(LAYER);
+            let layer = RenderLayers::layer(stage.layer);
             commands.spawn((shining, layer)).id()
         });
         stage.sunlit = matches!(sitter, Sitter::Face(_));
         stage.shine(commands);
         let placed = match sitter {
             Sitter::Face(id) => self.sit_face(commands, assets, stage, id, greeting),
-            Sitter::Model { template, owner } => self.sit_model(commands, assets, template, *owner),
+            Sitter::Model { template, owner } => {
+                self.sit_model(commands, assets, stage.layer, template, *owner)
+            }
         };
         let Some((root, seen)) = placed else {
             return false;
@@ -318,7 +338,10 @@ impl Models {
         };
         let model = self.model(assets, &path, view, plays)?;
         let root = commands
-            .spawn((root(path, Transform::from_translation(AT)), Sitting))
+            .spawn((
+                root(path, Transform::from_translation(AT)),
+                Sitting(stage.layer),
+            ))
             .id();
         // Lit by the sun as on the map, each material reflecting alike.
         self.spawn_meshes(commands, assets, root, model, Paint::default(), 0.0);
@@ -357,6 +380,7 @@ impl Models {
         &mut self,
         commands: &mut Commands,
         assets: &mut ModelAssets,
+        layer: usize,
         template: &str,
         owner: Option<u32>,
     ) -> Option<(Entity, Seen)> {
@@ -365,7 +389,7 @@ impl Models {
         let extent = self.measures(&path)?.extent?;
         let model = self.model(assets, &path, &view, Plays::unit(&view, None))?;
         let root = commands
-            .spawn((root(path, Transform::from_translation(AT)), Sitting))
+            .spawn((root(path, Transform::from_translation(AT)), Sitting(layer)))
             .id();
         let colour = self.colour_of(owner);
         self.spawn_meshes(commands, assets, root, model, staged(colour), 0.0);
@@ -439,18 +463,18 @@ fn fitted(height: f32, reach: f32, furthest: f32) -> Seen {
     }
 }
 
-/// Draws everything under a sitter in the portrait's layer, as it's
+/// Draws everything under a sitter in its stage's layer, as it's
 /// spawned. Runs before what's visible is worked out.
 pub fn layer(
     mut commands: Commands,
-    sitters: Query<Entity, With<Sitting>>,
+    sitters: Query<(Entity, &Sitting)>,
     children: Query<&Children>,
     layered: Query<(), With<RenderLayers>>,
 ) {
-    for root in &sitters {
+    for (root, &Sitting(layer)) in &sitters {
         for entity in children.iter_descendants(root) {
             if !layered.contains(entity) {
-                commands.entity(entity).insert(RenderLayers::layer(LAYER));
+                commands.entity(entity).insert(RenderLayers::layer(layer));
             }
         }
     }

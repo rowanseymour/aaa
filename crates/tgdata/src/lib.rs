@@ -54,6 +54,7 @@ mod supply;
 mod terrain;
 mod towns;
 mod views;
+mod weather;
 pub mod widgets;
 mod world_rules;
 
@@ -123,6 +124,7 @@ pub use terrain::{
 };
 pub use towns::{BaseTerrain, Town, TownObject};
 pub use views::{Animation, AnimationKind, Footing, Portrait, View};
+pub use weather::{Weather, Wind};
 pub use world_rules::{
     CITY_VICTORY_RATIO, DIFFICULTY_LEVEL, FOG_OF_WAR, LobbyRule, RuleChoice, RuleKind, RuleValues,
     STARTING_EXPERIENCE, STOCKPILE, SUN, number,
@@ -165,6 +167,8 @@ pub struct GameData {
     parsed: Mutex<HashMap<String, Arc<tgi::Parsed>>>,
     /// What [`GameData::kept`] has built, by name.
     tables: Mutex<HashMap<&'static str, Arc<dyn Any + Send + Sync>>>,
+    /// The user settings given on the command line, by name.
+    given: Vec<(String, String)>,
 }
 
 /// A lock that a thread panicking while holding it leaves usable: the maps
@@ -770,6 +774,7 @@ impl GameData {
             tag: None,
             parsed: Mutex::default(),
             tables: Mutex::default(),
+            given: Vec::new(),
         }
     }
 
@@ -886,6 +891,29 @@ impl GameData {
         (names.into_iter())
             .filter_map(|n| Some((n.to_string(), self.parsed(n)?)))
             .collect()
+    }
+
+    /// Has the user settings `given`, by name, such as on the command line,
+    /// stand over those the user's settings file and the data set: before
+    /// anything has read them.
+    pub fn give_user_settings(&mut self, given: &[(String, String)]) {
+        self.given = given.to_vec();
+    }
+
+    /// The user's own settings, parsed, the one that wins first: those
+    /// [given](GameData::give_user_settings), then those of `User/UVars.tgi`
+    /// in the install's folder. Both stand over the data's `UVars` files.
+    pub(crate) fn user_settings(&self) -> Vec<(String, Arc<tgi::Parsed>)> {
+        let lines: String = (self.given.iter())
+            .map(|(name, value)| format!("\t{name} = {value}\n"))
+            .collect();
+        let given = tgi::parse(&format!("[Vars]\n{{\n{lines}}}\n"));
+        let file = find_path(&self.dir, "User/UVars.tgi")
+            .and_then(|path| std::fs::read(path).ok())
+            .map(|bytes| tgi::parse(&tgi::decode(&bytes)));
+        let given = ("given".to_string(), Arc::new(given));
+        let file = file.map(|f| ("user/uvars.tgi".to_string(), Arc::new(f)));
+        [given].into_iter().chain(file).collect()
     }
 
     /// Every `<stem>*.tgi` at the root, parsed, in the order the game reads
@@ -3027,6 +3055,36 @@ mod tests {
         let mut game = empty();
         game.add_depot(&dir).unwrap();
         assert_eq!(game.interface_vars().get::<u8>("borderwidth"), Some(3));
+    }
+
+    #[test]
+    fn user_settings_given_then_the_users_file_stand_over_the_datas() {
+        let dir = folder(
+            "user-settings",
+            &[
+                (
+                    "UVars.tgi",
+                    "[Vars]\n{\n\tint BorderWidth = 1\n\tint BorderHeight = 1\n\
+                     \tflag ViewShowVFXObjectName = true\n\tint Depth = 1\n}\n",
+                ),
+                (
+                    "User/UVars.tgi",
+                    "[Vars]\n{\n\tint BorderWidth = 2\n\tint BorderHeight = 2\n}\n",
+                ),
+            ],
+        );
+        let mut game = GameData::without_depots(&dir);
+        game.add_depot(&dir).unwrap();
+        let given = [
+            ("BorderWidth".to_string(), "3".to_string()),
+            ("ViewShowVFXObjectName".to_string(), "false".to_string()),
+        ];
+        game.give_user_settings(&given);
+        let vars = game.interface_vars();
+        assert_eq!(vars.get::<u8>("borderwidth"), Some(3), "given");
+        assert_eq!(vars.get::<u8>("borderheight"), Some(2), "the user's file");
+        assert_eq!(vars.get::<u8>("depth"), Some(1), "the data's");
+        assert!(!game.shows_object_names(), "given, read as its type");
     }
 
     #[test]

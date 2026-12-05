@@ -570,7 +570,7 @@ text = '''Where it comes from: the map's own weather (the map file's active weat
 [[topic.rule]]
 id = "weather-drops"
 tags = ["code", "data"]
-text = '''The weather is drawn as copies of its `resource` model, each a sheet of streaks or flakes, falling over the part of the map on screen. Each copy is dropped at a random spot over a random block that's in view or near ([models](models.toml#on-screen-test)), and falls in a straight line at `fall_speed` units a second (a random 0.9 to 1.1 times it, drawn per copy), pushed sideways by the wind (below) and tilted from straight down by a random angle up to `fall_angle_range` degrees, turned to point along its fall. Heavy rain falls at 40 with up to 5° of tilt, heavy snow at 6 with up to 25°.'''
+text = '''The weather is drawn as copies of its `resource` model, each a sheet of streaks or flakes, falling over the part of the map on screen. Each copy is dropped at a random spot over a random block that's in view or near ([models](models.toml#on-screen-test)), and falls in a straight line at `fall_speed` units a second (a random 0.9 to 1.1 times it, drawn per copy), pushed sideways by the wind (below) and tilted from straight down by a random angle up to `fall_angle_range` degrees, turned to point along its fall. The tilt is drawn evenly from 0 to `fall_angle_range` degrees, and the way it leans evenly all round the fall line, both per copy as it's dropped. Heavy rain falls at 40 with up to 5° of tilt, heavy snow at 6 with up to 25°.'''
 
 [[topic.rule]]
 id = "weather-wind"
@@ -585,7 +585,7 @@ The wind is the drift of the terrain's cloud shadows, from the `[CloudInfo]` of 
 [[topic.rule]]
 id = "weather-density"
 tags = ["code", "data"]
-text = '''How many fall at once: `density` copies per block in view or near, at most 128, so it thins only when little of the map is on screen. Heavy rain has density 2 and so reaches 128 with 64 blocks on screen; heavy snow has 1 (light snow 1.5, light rain 1).'''
+text = '''How many fall at once: `density` × the number of blocks in view or near, rounded down, at most 128, so it thins only when little of the map is on screen. Heavy rain has density 2 and so reaches 128 with 64 blocks on screen; heavy snow has 1 (light snow 1.5, light rain 1).'''
 
 [[topic.rule]]
 id = "weather-heights"
@@ -596,6 +596,11 @@ text = '''Heights are the map's own levels, not above the ground: a copy starts 
 id = "weather-at-once"
 tags = ["code"]
 text = '''It's there at full density from the first frame: when a weather starts (the match opening or a switch), the old one's copies vanish and the new one's are dropped at random heights from 0 up to `fall_height` plus the model's height, so the whole column is filled straight away. Copies made up as the view moves are dropped the same way.'''
+
+[[topic.rule]]
+id = "weather-game-time"
+tags = ["code"]
+text = '''It falls by game time, as the match's clock runs: faster at a higher game speed (and while a cutscene is skipped), and not at all while the game is paused. Paused, each copy hangs where it was and is still drawn; none is dropped afresh until the game runs again, though copies that leave the view (the camera moving) are still taken away.'''
 
 [[topic.rule]]
 id = "weather-silent"

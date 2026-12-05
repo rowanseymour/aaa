@@ -757,9 +757,13 @@ mod tests {
             assert!(!s.connected && s.zone.is_some() && s.stockpile > 0.0);
             assert!(!w.out_of_supply(b));
         }
+        // Out of supply (19) to triggers only once judged so.
+        let out = |w: &World, b| w.in_trigger_state(crate::targets::Thing::Building(b), 19);
+        assert!(!out(&w, 0));
         run(&mut w, 3.0);
         for b in 0..2 {
             assert!(w.out_of_supply(b) && w.buildings[b].supply.zone.is_none());
+            assert!(out(&w, b));
         }
         assert!(!w.supplied(1, [64.0, 20.0]));
         w.buildings[2].state = State::Standing;
@@ -1699,6 +1703,18 @@ mod tests {
         };
         w.rules.falls.insert(Id::from("provisions"), fall);
         (w, drop)
+    }
+
+    #[test]
+    fn a_trigger_flies_a_crate_in_and_names_it() {
+        let (mut w, _) = dropping();
+        let built = w.buildings.len();
+        let provisions = Id::from("provisions");
+        assert!(w.fly_in_named(1, &provisions, [5.0, 5.0], [64.0, 80.0], "Rations"));
+        run_until(&mut w, 60.0, |w| w.buildings.len() > built);
+        let named = ("Rations".to_string(), w.buildings[built].id);
+        assert!(w.triggers.names.contains(&named));
+        assert_eq!(w.buildings[built].owner, 1);
     }
 
     #[test]

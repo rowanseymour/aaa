@@ -118,7 +118,7 @@ impl World {
     /// Whether something still in the world bears `name`.
     pub(crate) fn name_taken(&self, name: &str) -> bool {
         (self.triggers.names.iter())
-            .any(|(n, id)| n.eq_ignore_ascii_case(name) && self.by_id(*id).is_some())
+            .any(|(n, id)| n.eq_ignore_ascii_case(name) && self.found_by_id(*id).is_some())
     }
 }
 

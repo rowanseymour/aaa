@@ -51,7 +51,9 @@ options:
   --log <filter>            what to log, as for RUST_LOG, e.g. \"debug\" or
                             \"tgclient=debug\"; RUST_LOG still applies on top
   --dev                     let the console's verbs for developing the game run,
-                            in a match no other machine shares"
+                            in a match no other machine shares
+  <name>=<value>            a user setting, over the one User/UVars.tgi or the
+                            data gives, e.g. ViewShowSubtitles=false"
     )
 }
 
@@ -75,6 +77,19 @@ fn take_flag(args: &mut Vec<String>, flag: &str) -> bool {
     at.map(|at| args.remove(at)).is_some()
 }
 
+/// Removes the user settings, each written `<name>=<value>`, from `args`.
+fn take_settings(args: &mut Vec<String>) -> Vec<(String, String)> {
+    let setting = |a: &String| {
+        let (name, value) = a.split_once('=')?;
+        let named = name.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        named.then(|| (name.to_string(), value.to_string()))
+    };
+    let settings = args.iter().filter_map(setting).collect();
+    args.retain(|a| setting(a).is_none());
+    settings
+}
+
 /// What the command line asks for besides the game and map.
 pub(crate) struct Options {
     pub(crate) side: Option<usize>,
@@ -96,10 +111,13 @@ pub(crate) struct Options {
     pub(crate) name: Option<String>,
     /// The random map setup to play a map of, with any size asked for.
     pub(crate) random: Option<(String, Option<f32>)>,
+    /// The user settings given, by name.
+    pub(crate) settings: Vec<(String, String)>,
 }
 
 /// Takes the options out of `args`; `None` if any is malformed.
 pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
+    let settings = take_settings(args);
     let side = match take_option(args, "--side")? {
         Some(n) => Some(n.parse().ok()?),
         None => None,
@@ -173,12 +191,24 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
         join,
         name,
         random,
+        settings,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn user_settings_are_named_and_given_a_value() {
+        let mut args: Vec<String> = ["game", "ViewShowSubtitles=false", "(2v2)Berlin"]
+            .map(String::from)
+            .to_vec();
+        let options = parse(&mut args).unwrap();
+        let given = [("ViewShowSubtitles".to_string(), "false".to_string())];
+        assert_eq!(options.settings, given);
+        assert_eq!(args, ["game", "(2v2)Berlin"]);
+    }
 
     #[test]
     fn a_match_to_join_is_asked_for_by_its_hosts_address() {
