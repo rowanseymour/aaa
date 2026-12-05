@@ -36,6 +36,8 @@ pub struct Layout {
     pub default: usize,
     /// Index into `formations` of the one it fights in once engaged.
     pub combat: Option<usize>,
+    /// Index into `formations` of the one it retreats in.
+    pub retreat: Option<usize>,
     /// The slot whose member the organization's position follows.
     pub primary: Option<usize>,
     /// Which slots are locked, whose members stand for the organization.
@@ -107,15 +109,21 @@ impl GameData {
             self.parse_tgis(|n| n.starts_with("organizations/") || n.starts_with("templates/"));
         let files = scoped(&files);
         let mut aggressive = HashSet::new();
+        let mut organized = HashSet::new();
         let mut effects = HashMap::new();
         for scope in &files {
             for block in scope.root.blocks_of("Formation") {
                 let formation = scope.deserialize::<defs::Formation>(block);
                 let ids = formation.as_ref().and_then(|f| f.ids.clone());
                 if let Some(ids) = &ids
-                    && formation.is_some_and(|f| f.aggressive)
+                    && formation.as_ref().is_some_and(|f| f.aggressive)
                 {
                     aggressive.insert(ids.clone());
+                }
+                if let Some(ids) = &ids
+                    && formation.is_some_and(|f| f.organized)
+                {
+                    organized.insert(ids.clone());
                 }
                 let held = scope.deserialize::<defs::FormationProperties>(block);
                 let held = held.map_or_else(Vec::new, |h| h.property);
@@ -131,6 +139,7 @@ impl GameData {
         }
         let known = Known {
             aggressive: &aggressive,
+            organized: &organized,
             effects: &effects,
         };
         files
@@ -203,6 +212,7 @@ impl GameData {
 #[derive(Clone, Copy)]
 struct Known<'a> {
     aggressive: &'a HashSet<Id>,
+    organized: &'a HashSet<Id>,
     effects: &'a HashMap<Id, Gives>,
 }
 
@@ -243,10 +253,13 @@ fn layout(l: &defs::OrganizationLayout, known: Known) -> Option<Layout> {
     // Layouts may inherit a default they don't define.
     let default = index(&l.default_formation_ids).unwrap_or(0);
     let combat = index(&l.combat_formation_ids);
+    let retreat = index(&l.retreat_formation_ids)
+        .or_else(|| (formations.iter()).rposition(|f| known.organized.contains(&f.id)));
     (!formations.is_empty()).then(|| Layout {
         formations,
         default,
         combat,
+        retreat,
         primary: l.slot.iter().position(|s| s.primary),
         locked: l.slot.iter().map(|s| s.locked).collect(),
         kinds: (l.slot.iter())
@@ -323,6 +336,7 @@ mod tests {
         let effects = [(Id::from("line"), gives)].into();
         let known = Known {
             aggressive: &HashSet::new(),
+            organized: &HashSet::new(),
             effects: &effects,
         };
         let layout = layout(&l, known).unwrap();
@@ -342,5 +356,45 @@ mod tests {
             layout.formations[0].slots,
             [vec![[-1.0, 1.0], [1.0, 1.0]], vec![[0.0, 0.0]]]
         );
+    }
+
+    /// A layout of three formations, `wedge`, `column` and `herd`, with
+    /// `extra` after the formations line.
+    fn three(extra: &str) -> defs::OrganizationLayout {
+        let formation = |id: &str| {
+            format!(
+                "\t[Formation]\n\t{{\n\t\tformation_IDS = {id}\n\
+                 \t\t[Position]\n\t\tproperty_IDS = captain\n\t\toffset = 0,0\n\t}}\n"
+            )
+        };
+        let text = format!(
+            "[OrganizationLayout]\n{{\n\tIDS = squad\n{extra}\
+             \t[Slot]\n\tproperty_IDS = captain\n\tprimary = true\n{}{}{}}}\n",
+            formation("wedge"),
+            formation("column"),
+            formation("herd"),
+        );
+        let parsed = tgi::parse(&text);
+        let block = parsed.root.blocks_of("OrganizationLayout").next().unwrap();
+        tgi::from_block(block).unwrap()
+    }
+
+    #[test]
+    fn regiments_retreat_in_the_named_formation_or_the_last_organized_one() {
+        let organized: HashSet<Id> = [Id::from("wedge"), Id::from("column")].into();
+        let effects = HashMap::new();
+        let known = Known {
+            aggressive: &HashSet::new(),
+            organized: &organized,
+            effects: &effects,
+        };
+        assert_eq!(layout(&three(""), known).unwrap().retreat, Some(1));
+        let named = three("\tretreat_formation_IDS = wedge\n");
+        assert_eq!(layout(&named, known).unwrap().retreat, Some(0));
+        let none = Known {
+            organized: &HashSet::new(),
+            ..known
+        };
+        assert_eq!(layout(&three(""), none).unwrap().retreat, None);
     }
 }

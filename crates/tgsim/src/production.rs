@@ -180,13 +180,8 @@ impl World {
         let around = rings_round(at, facing, RING_STEP, count);
         // With nowhere clear round it, it's still made at the start point.
         let stand = (self.first_clear(around, facing, shape, &self.blocking())).unwrap_or(at);
-        // The leader stands there, the company's position wherever that
-        // puts it.
-        let offset = (organization.formations.get(organization.formation))
-            .and_then(|f| f.offsets.get(leader).copied())
-            .unwrap_or([0.0, 0.0]);
-        let shift = tgmap::from_local([0.0, 0.0], facing, offset);
-        organization.place([stand[0] - shift[0], stand[1] - shift[1]], facing);
+        // The leader stands there, at the company's position.
+        organization.place(stand, facing);
         let r = self.add_new_organization(organization);
         self.await_followers(r);
         Some(r)
@@ -231,8 +226,8 @@ impl World {
         let r = &mut self.organizations[organization];
         r.position = to;
         r.facing = facing;
-        let offsets = r.offsets();
-        for (&u, &offset) in r.units.iter().zip(offsets) {
+        let offsets: Vec<[f32; 2]> = (0..r.offsets().len()).map(|p| r.offset_of(p)).collect();
+        for (&u, &offset) in r.units.iter().zip(&offsets) {
             let unit = &mut self.units[u];
             if unit.awaited {
                 continue;

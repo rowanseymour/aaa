@@ -598,7 +598,9 @@ mod tests {
         );
         assert!(w.units[1].astray.is_none());
         run(&mut w, 20.0);
-        assert!(near(w.centre(0), [20.0, 10.0]));
+        // Facing east, the leader at the regiment's position and the other
+        // 1 to its right.
+        assert!(distance(w.centre(0), [20.0, 9.5]) < 0.1);
     }
 
     #[test]

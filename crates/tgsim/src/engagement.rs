@@ -1885,15 +1885,16 @@ mod tests {
 
     #[test]
     fn stopped_organizations_form_up_where_they_are() {
-        let mut w = world(Pathing::uniform(20, Domain::Land));
+        let mut w = led_from_its_place(Pathing::uniform(20, Domain::Land));
         move_to(&mut w, 7, 0, [10.0, 20.0]);
         w.plan_pending();
         run(&mut w, 1.0);
         order(&mut w, 7, Command::Stop { organization: 0 });
         run(&mut w, 5.0);
-        assert!(near(w.organizations[0].position, [10.0, 12.0]));
-        assert!(near(w.units[0].position, [9.0, 12.0]));
-        assert!(near(w.units[1].position, [11.0, 12.0]));
+        // Under way, it stops round where its members stand on average.
+        assert!(near(w.organizations[0].position, [10.5, 12.0]));
+        assert!(near(w.units[0].position, [10.5, 12.0]));
+        assert!(distance(w.units[1].position, [11.5, 12.0]) < 0.01);
         assert!(!w.units.iter().any(Unit::moving));
         assert!(
             w.apply(1, crate::Command::Stop { organization: 0 })

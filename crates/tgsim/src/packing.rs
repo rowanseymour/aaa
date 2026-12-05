@@ -311,8 +311,8 @@ impl World {
         r.engaged.clear();
         r.position = position;
         r.facing = facing;
-        let offsets = r.offsets();
-        for (&u, &offset) in r.units.iter().zip(offsets) {
+        let offsets: Vec<[f32; 2]> = (0..r.offsets().len()).map(|p| r.offset_of(p)).collect();
+        for (&u, &offset) in r.units.iter().zip(&offsets) {
             let unit = &mut self.units[u];
             if !matches!(unit.left, Some(Left::Unpacked(_))) {
                 continue;

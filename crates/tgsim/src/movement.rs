@@ -450,8 +450,9 @@ impl World {
         }
     }
 
-    /// Has each organization check whether it's targeted, once a second
-    /// and whenever what it's doing changes.
+    /// Has each regiment check whether it's targeted, by another regiment
+    /// engaging it while it engages nothing, once a second and whenever
+    /// what it's doing changes.
     pub(crate) fn keep_targeted(&mut self) {
         for r in 0..self.organizations.len() {
             let doing = self.activity(r);
@@ -460,7 +461,9 @@ impl World {
             if !beat && organization.checked_as == Some(doing) {
                 continue;
             }
-            let targeted = organization.engaged.is_empty() && self.engaged_by_enemy(r);
+            let targeted = organization.engaged.is_empty()
+                && !self.lone(r)
+                && self.engagers(r).any(|e| !self.lone(e));
             let organization = &mut self.organizations[r];
             (organization.targeted, organization.checked_as) = (targeted, Some(doing));
         }
@@ -1034,19 +1037,14 @@ impl World {
         unit.end_facing = facing;
     }
 
-    /// Where the organization at `r` is: on its way, where its own
-    /// position, trailing its leader, has its formation's middle; else
-    /// where it stands or was sent.
+    /// Where the organization at `r` is: on its way, its own position,
+    /// trailing its leader; else where it stands or was sent.
     pub fn regiment_position(&self, r: usize) -> [f32; 2] {
         let organization = &self.organizations[r];
-        if organization.route_end.is_none() {
-            return organization.position;
+        match organization.route_end {
+            Some(_) => organization.banner.at,
+            None => organization.position,
         }
-        let at = organization.banner.at;
-        let lead = self.pacer(r).filter(|_| !self.unorganized(r));
-        let offset = lead.and_then(|p| self.offset(r, p)).unwrap_or([0.0, 0.0]);
-        let [x, y] = tgmap::from_local([0.0, 0.0], self.regiment_facing(r), offset);
-        [at[0] - x, at[1] - y]
     }
 
     /// The longest an organization's offset from the middle of several
@@ -1060,16 +1058,6 @@ impl World {
     pub fn regiment_facing(&self, r: usize) -> [f32; 2] {
         let organization = &self.organizations[r];
         organization.heading.unwrap_or(organization.facing)
-    }
-
-    /// The place at `p` in the formation of the organization at `r`, from
-    /// its middle with 0,1 straight ahead.
-    fn offset(&self, r: usize, p: usize) -> Option<[f32; 2]> {
-        let organization = &self.organizations[r];
-        let formation = organization
-            .formations
-            .get(organization.current_formation())?;
-        formation.offsets.get(p).copied()
     }
 
     /// Sets the member at `u` of the organization at `r` off along a copy
@@ -1262,8 +1250,9 @@ impl World {
         let at = self.regiment_position(organization);
         match self.unorganized(organization) {
             true => (r.broken_places.get(slot)).map(|&[dx, dy]| [at[0] + dx, at[1] + dy]),
-            false => (r.offsets().get(slot))
-                .map(|&o| tgmap::from_local(at, self.regiment_facing(organization), o)),
+            false => (slot < r.offsets().len()).then(|| {
+                tgmap::from_local(at, self.regiment_facing(organization), r.offset_of(slot))
+            }),
         }
     }
 
@@ -1291,9 +1280,9 @@ impl World {
                 .zip(&r.broken_places)
                 .map(|(&u, &[dx, dy])| (u, [x + dx, y + dy]))
                 .collect(),
-            false => (r.units.iter())
-                .zip(r.offsets())
-                .map(|(&u, &offset)| (u, tgmap::from_local(at, facing, offset)))
+            false => (r.units.iter().enumerate())
+                .take(r.offsets().len())
+                .map(|(p, &u)| (u, tgmap::from_local(at, facing, r.offset_of(p))))
                 .collect(),
         }
     }
@@ -2018,15 +2007,15 @@ mod tests {
 
     #[test]
     fn organizations_move_at_their_slowest_members_speed() {
-        let mut w = world(Pathing::uniform(20, Domain::Land));
+        let mut w = led_from_its_place(Pathing::uniform(20, Domain::Land));
         move_to(&mut w, 7, 0, [10.0, 20.0]);
         w.plan_pending();
         run(&mut w, 1.0);
-        assert!(near(w.units[0].position, [9.0, 12.0]));
+        assert!(near(w.units[0].position, [10.0, 12.0]));
         assert!(near(w.units[1].position, [11.0, 12.0]));
         assert!(w.units.iter().all(Unit::moving));
         run(&mut w, 5.0);
-        assert!(near(w.units[0].position, [9.0, 20.0]));
+        assert!(near(w.units[0].position, [10.0, 20.0]));
         assert!(!w.units.iter().any(Unit::moving));
     }
 
@@ -2054,6 +2043,44 @@ mod tests {
             speed: amount,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_retreating_regiment_takes_its_retreat_formation() {
+        let mut w = world(Pathing::uniform(20, Domain::Land));
+        w.rules.formation_effects.insert("file".into(), speeding(0.25));
+        w.organizations[0].retreat = Some(1);
+        assert_eq!(w.regiment_speed(0), 2.0);
+        let run = crate::Command::Run {
+            organization: 0,
+            to: [10.0, 30.0],
+            facing: None,
+        };
+        w.apply(7, run).unwrap();
+        assert_eq!(w.organizations[0].current_formation(), 1);
+        assert_eq!(w.regiment_speed(0), 2.5);
+        // Its members take their places in it: the other behind the leader.
+        let places = w.destination_places(0);
+        assert!(near(places[1].1, [10.0, 9.0]), "{places:?}");
+        // Without one, it keeps the formation it's in.
+        let mut w = world(Pathing::uniform(20, Domain::Land));
+        w.organizations[0].order = crate::Order::Run;
+        assert_eq!(w.organizations[0].current_formation(), 0);
+    }
+
+    #[test]
+    fn a_regiments_leader_has_its_position_for_its_place_whatever_its_offset() {
+        let mut w = world(Pathing::uniform(20, Domain::Land));
+        w.organizations[0].position = [10.0, 30.0];
+        // The leader's offset is -1,0; the other's 1,0 as written.
+        let places = w.destination_places(0);
+        assert_eq!(places, [(0, [10.0, 30.0]), (1, [11.0, 30.0])]);
+        // One that takes over has it too, and the place left keeps its
+        // offset.
+        w.units[0].die(0);
+        w.keep_pacers();
+        let places = w.destination_places(0);
+        assert_eq!(places, [(0, [9.0, 30.0]), (1, [10.0, 30.0])]);
     }
 
     #[test]
@@ -2233,11 +2260,12 @@ mod tests {
     #[test]
     fn formations_turn_to_face_the_way_they_go() {
         let mut w = world(Pathing::uniform(20, Domain::Land));
-        // Facing +x now, so the left-hand man ends up on the +y side.
+        // Facing +x now, so the right-hand man ends up on the -y side of
+        // the leader, who stands at the regiment's position.
         move_to(&mut w, 7, 0, [30.0, 10.0]);
         run(&mut w, 20.0);
         assert!(
-            near(w.units[0].position, [30.0, 11.0]),
+            near(w.units[0].position, [30.0, 10.0]),
             "{:?}",
             w.units[0].position
         );
@@ -2265,7 +2293,7 @@ mod tests {
         let (leader, behind) = (w.units[0].position[1], w.units[1].position[1]);
         assert!(leader - behind < 1.5, "{leader} {behind}");
         run(&mut w, 10.0);
-        assert!(near(w.units[0].position, [9.0, 30.0]));
+        assert!(near(w.units[0].position, [10.0, 30.0]));
         // A leg ends within a hundredth of its end.
         assert!(distance(w.units[1].position, [11.0, 30.0]) <= 0.01);
     }
@@ -2320,7 +2348,10 @@ mod tests {
 
     #[test]
     fn a_member_catches_up_no_faster_than_its_catchup_speed() {
-        let mut w = moved_with_the_right_hand_man_at([11.0, 1.0]);
+        let mut w = led_from_its_place(Pathing::uniform(20, Domain::Land));
+        w.units[1].position = [11.0, 1.0];
+        move_to(&mut w, 7, 0, [10.0, 30.0]);
+        w.plan_pending();
         w.rules.catchup_speed = 1.25;
         run(&mut w, 1.2);
         let from = w.units[1].position[1];
@@ -2397,6 +2428,7 @@ mod tests {
     #[test]
     fn members_follow_the_leaders_route_alongside_it_meeting_its_corners() {
         let mut w = world(Pathing::uniform(20, Domain::Land));
+        w.organizations[0].pacer = None;
         w.organizations[0].travelling = true;
         // North to 9,30, then east to 29,30: a right turn.
         let route = vec![[29.0, 30.0], [9.0, 30.0]];
@@ -2448,7 +2480,7 @@ mod tests {
             pathing.set_blocked(Tile::new(x, 10));
         }
         let mut w = world(pathing.clone());
-        move_to(&mut w, 7, 0, [10.0, 30.0]);
+        move_to(&mut w, 7, 0, [9.0, 30.0]);
         // It stands, trying, then gives its place up while the leader goes
         // on; once the leader's there it's sent round on its own.
         for _ in 0..(20.0 / crate::TICK) as usize {
@@ -2461,28 +2493,28 @@ mod tests {
             );
         }
         let at = w.units[1].position;
-        assert!(within(at, [11.0, 30.0], ARRIVAL_REACH), "{at:?}");
+        assert!(within(at, [10.0, 30.0], ARRIVAL_REACH), "{at:?}");
     }
 
     #[test]
     fn members_go_back_to_their_places_after_being_kept_from_them() {
         let mut pathing = Pathing::uniform(20, Domain::Land);
-        // The right-hand man's place at 11,20 is blocked.
+        // The right-hand man's place at 10.5,20 is blocked.
         pathing.set_blocked(Tile::new(5, 10));
         let mut w = world(pathing);
-        move_to(&mut w, 7, 0, [10.0, 20.0]);
+        move_to(&mut w, 7, 0, [9.5, 20.0]);
         run(&mut w, 10.0);
-        assert!(!near(w.units[1].position, [11.0, 20.0]));
+        assert!(!near(w.units[1].position, [10.5, 20.0]));
         move_to(&mut w, 7, 0, [10.0, 30.0]);
         run(&mut w, 10.0);
         // Facing along the last leg of a way from just off the line.
-        assert!(distance(w.units[0].position, [9.0, 30.0]) < 0.2);
+        assert!(distance(w.units[0].position, [10.0, 30.0]) < 0.2);
         assert!(distance(w.units[1].position, [11.0, 30.0]) < 0.2);
     }
 
     #[test]
     fn changing_formation_rearranges_them_where_they_stand() {
-        let mut w = world(Pathing::uniform(20, Domain::Land));
+        let mut w = led_from_its_place(Pathing::uniform(20, Domain::Land));
         w.apply(
             7,
             Command::Formation {
@@ -2492,7 +2524,7 @@ mod tests {
         )
         .unwrap();
         run(&mut w, 5.0);
-        assert!(near(w.units[0].position, [10.0, 11.0]));
+        assert!(near(w.units[0].position, [10.0, 10.0]));
         assert!(near(w.units[1].position, [10.0, 9.0]));
         assert!(near(w.units[1].facing, [0.0, 1.0]));
     }
@@ -2518,7 +2550,7 @@ mod tests {
         for u in &w.units {
             assert!(!u.moving() && near(u.facing, facing));
             let off = distance(u.position, [10.0, 30.0]);
-            assert!((off - 1.0).abs() <= ARRIVAL_REACH, "{off}");
+            assert!(off <= 1.0 + ARRIVAL_REACH, "{off}");
         }
     }
 
@@ -2538,7 +2570,7 @@ mod tests {
         move_to(&mut w, 7, 0, [10.0, 30.0]);
         w.plan_pending();
         run(&mut w, 10.0);
-        assert!(near(w.units[0].position, [9.0, 30.0]));
+        assert!(distance(w.units[0].position, [10.0, 30.0]) < 0.05);
     }
 
     #[test]
@@ -2565,7 +2597,7 @@ mod tests {
         move_to(&mut w, 7, 0, [10.0, 30.0]);
         w.plan_pending();
         run(&mut w, 10.0);
-        assert!(near(w.units[0].position, [9.0, 30.0]));
+        assert!(distance(w.units[0].position, [10.0, 30.0]) < 0.05);
         assert!(w.units[1].position[1] < 12.0);
     }
 
@@ -2580,8 +2612,9 @@ mod tests {
         w.apply(7, order(Some([2.0, 0.0]))).unwrap();
         run(&mut w, 15.0);
         assert!(near(w.organizations[0].facing, [1.0, 0.0]));
-        // Its left-hand man, facing east, is to the north.
-        assert!(distance(w.units[0].position, [10.0, 31.0]) < 0.5);
+        // Its leader at its position, the right-hand man to the south.
+        assert!(distance(w.units[0].position, [10.0, 30.0]) < 0.5);
+        assert!(distance(w.units[1].position, [10.0, 29.0]) < 0.5);
         // Without one, it faces along its last leg.
         let mut w = world(Pathing::uniform(20, Domain::Land));
         w.apply(7, order(None)).unwrap();
@@ -2605,8 +2638,8 @@ mod tests {
         assert!(r.route_end.is_none() && r.tries == 0 && r.turn_to.is_none());
         assert!(distance(r.position, [10.0, 30.0]) < 1e-3);
         run(&mut w, 2.0);
-        // Its left-hand man, facing east, is to the north.
-        assert!(distance(w.units[0].position, [10.0, 31.0]) < 0.5);
+        // Its leader at its position, the right-hand man to the south.
+        assert!(distance(w.units[0].position, [10.0, 30.0]) < 0.5);
         assert!(distance(w.units[1].position, [10.0, 29.0]) < 0.5);
         assert!(
             w.units
@@ -2707,17 +2740,17 @@ mod tests {
 
     #[test]
     fn a_regiments_places_are_set_out_from_its_trailing_position_on_the_way() {
-        let mut w = world(Pathing::uniform(20, Domain::Land));
+        let mut w = led_from_its_place(Pathing::uniform(20, Domain::Land));
         move_to(&mut w, 7, 0, [10.0, 30.0]);
         run(&mut w, 3.0);
         let r = &w.organizations[0];
         let at = w.regiment_position(0);
-        // The leader's place is 1 to the left of the regiment's position,
-        // which trails it rather than standing where it was sent.
+        // The leader's place is the regiment's position, whatever its
+        // offset, which trails it rather than standing where it was sent.
         let [(_, leads), (_, right)] = w.formation_places(0)[..] else {
             panic!();
         };
-        assert!(near(leads, [at[0] - 1.0, at[1]]));
+        assert!(near(leads, at));
         assert!(near(right, [at[0] + 1.0, at[1]]));
         assert!(distance(at, r.position) > 5.0);
         assert!(distance(leads, w.units[0].position) < 4.0);
@@ -2884,7 +2917,7 @@ mod tests {
     }
 
     #[test]
-    fn a_regiment_a_building_fires_on_is_targeted_and_in_a_fight() {
+    fn a_regiment_a_building_fires_on_is_in_a_fight_but_not_targeted() {
         let mut pillbox = building(20, 2, [16.0, 10.0]);
         pillbox.fighter.weapons = vec![rifle(12.0, 1.0)];
         let mut w = with_buildings(
@@ -2896,8 +2929,33 @@ mod tests {
         w.buildings[0].aimed = vec![Some(crate::Target::Unit(0))];
         assert!(w.fighting(0));
         run(&mut w, 1.0);
+        assert_eq!(w.fight_state(0), None);
+        assert_eq!(w.regiment_speed(0), 2.0);
+    }
+
+    #[test]
+    fn only_a_regiment_engaged_by_another_regiment_is_targeted() {
+        let mut w = battle(
+            &[1, 2],
+            vec![soldier(Vec::new()), soldier(Vec::new())],
+            at_war(),
+        );
+        w.organizations[1]
+            .engaged
+            .push(crate::Piece::Organization(0));
+        run(&mut w, 1.0);
         assert_eq!(w.fight_state(0), Some(tgdata::TARGETED));
-        assert!((w.regiment_speed(0) - 1.8).abs() < 1e-5);
+        // Not by a unit on its own.
+        w.units[1].template = "squad".into();
+        assert!(w.lone(1));
+        run(&mut w, 1.0);
+        assert_eq!(w.fight_state(0), None);
+        // Nor is a unit on its own.
+        w.units[1].template = "soldier".into();
+        w.units[0].template = "squad".into();
+        w.organizations[0].checked_as = None;
+        run(&mut w, 1.0);
+        assert_eq!(w.fight_state(0), None);
     }
 
     #[test]
@@ -2930,9 +2988,9 @@ mod tests {
     fn a_member_well_ahead_of_its_place_ends_its_move_once_its_leader_has_stopped() {
         let mut w = world(Pathing::uniform(40, Domain::Land));
         let r = &mut w.organizations[0];
-        (r.route_end, r.facing, r.task.ordered_speed) =
-            (Some([10.0, 20.0]), [1.0, 0.0], Some(0.15));
-        // Its leader stands, and it's level with the leader's point.
+        (r.route_end, r.position, r.facing, r.task.ordered_speed) =
+            (Some([10.0, 20.0]), [10.0, 20.0], [1.0, 0.0], Some(0.15));
+        // Its leader stands short, and it's level with the leader's point.
         w.units[1].take(vec![[11.0, 20.0]], false);
         w.units[1].position = [11.0, 20.0 - 1e-3];
         w.units[1].course.sources = vec![[11.0, 20.0 - 1e-3]];
@@ -3056,6 +3114,7 @@ mod tests {
         let mut w = world(Pathing::uniform(20, Domain::Land));
         w.organizations[0].heading = Some([1.0, 0.0]);
         w.organizations[0].route_end = Some([10.0, 20.0]);
+        w.organizations[0].position = [10.0, 20.0];
         w.units[1].take(vec![[11.0, 10.5]], false);
         run(&mut w, 1.0);
         assert_eq!(w.units[1].facing, [1.0, 0.0]);
@@ -3196,7 +3255,7 @@ mod tests {
 
     #[test]
     fn a_regiment_sent_into_a_lake_tries_from_the_shore_until_it_may_give_up() {
-        let mut w = world(lake(20, 8));
+        let mut w = led_from_its_place(lake(20, 8));
         move_to(&mut w, 7, 0, [10.0, 20.0]);
         // At the shore by now, it tries again until 5 seconds are up.
         run(&mut w, 4.5);
@@ -3324,7 +3383,7 @@ mod tests {
                 pathing.set(Tile::new(x, y), Domain::Land);
             }
         }
-        let mut w = world(pathing);
+        let mut w = led_from_its_place(pathing);
         w.rules.terrain_rules.areas = true;
         w
     }
@@ -3573,7 +3632,7 @@ mod tests {
     #[test]
     fn a_regiment_once_there_sends_every_member_right_into_its_place() {
         let nudged = || {
-            let mut w = world(Pathing::uniform(20, Domain::Land));
+            let mut w = led_from_its_place(Pathing::uniform(20, Domain::Land));
             let (u, place) = w.formation_places(0)[0];
             w.units[u].position = [place[0] + 0.3, place[1]];
             (w, u, place)

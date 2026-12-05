@@ -301,6 +301,8 @@ pub struct Organization {
     pub formation: usize,
     /// Index into `formations` of the one it fights in once engaged.
     pub combat: Option<usize>,
+    /// Index into `formations` of the one it retreats in.
+    pub retreat: Option<usize>,
     /// How far from where it stands it takes on enemies that fire on it.
     pub operational_range: Option<f32>,
     /// Its zone of control's radius.
@@ -332,7 +334,9 @@ impl Organization {
     pub fn place(&mut self, position: [f32; 2], facing: [f32; 2]) {
         self.facing = facing;
         let offsets = &self.formations[self.formation].offsets;
-        for (m, &offset) in self.members.iter_mut().zip(offsets) {
+        for (i, (m, &offset)) in self.members.iter_mut().zip(offsets).enumerate() {
+            // The primary slot's member stands at the position itself.
+            let offset = if Some(i) == self.primary { [0.0, 0.0] } else { offset };
             m.position = crate::from_local(position, facing, offset);
             m.facing = facing;
         }
@@ -733,6 +737,7 @@ fn organization(
     });
     // The layout's formations keep their order once arranged.
     let combat = arranged.as_ref().and_then(|(l, _, _)| l.combat);
+    let retreat = arranged.as_ref().and_then(|(l, _, _)| l.retreat);
     let (slots, (formations, formation, primary)) = match arranged {
         Some((_, slots, a)) => (slots, a),
         None => (Vec::new(), (vec![as_placed(&members, facing)], 0, None)),
@@ -746,6 +751,7 @@ fn organization(
         formations,
         formation,
         combat,
+        retreat,
         primary,
         slots,
         ..one_place(ranges)
@@ -1079,6 +1085,7 @@ fn one_place(ranges: Ranges) -> Organization {
         }],
         formation: 0,
         combat: None,
+        retreat: None,
         operational_range: ranges.operational,
         control_range: ranges.control,
         primary: Some(0),
@@ -1215,6 +1222,7 @@ mod tests {
             formations: vec![formation("aggressive", 2.0), formation("defensive", 1.0)],
             default: 1,
             combat: Some(0),
+            retreat: Some(1),
             primary: Some(2),
             locked: Vec::new(),
             kinds: Vec::new(),

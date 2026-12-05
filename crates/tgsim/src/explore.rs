@@ -46,7 +46,6 @@ impl World {
     /// match has fog.
     pub fn explores(&self, organization: usize) -> bool {
         self.fog.setting != FogSetting::None
-            && self.organizations[organization].unpacks.is_none()
             && !self.lone(organization)
             && self
                 .survivors(organization)
@@ -385,6 +384,20 @@ mod tests {
         lone.units[0].template = "tank".into();
         lone.set_fog(FogSetting::Full);
         assert!(!lone.explores(0));
+    }
+
+    #[test]
+    fn a_regiment_led_by_a_packed_truck_explores_too() {
+        let mut w = explorer(FogSetting::Full);
+        let mut hq = truck();
+        hq.template = "regiment_hq".into();
+        hq.owner = 7;
+        hq.renumber(50);
+        hq.place([20.0, 20.0], [0.0, 1.0]);
+        let r = w.add_organization(&hq);
+        assert!(!w.lone(r));
+        assert!(w.explores(r));
+        assert_eq!(explore(&mut w, r, [30.0, 30.0]), Ok(()));
     }
 
     #[test]

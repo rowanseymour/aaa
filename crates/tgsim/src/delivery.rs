@@ -905,9 +905,7 @@ impl World {
         let organization = &self.organizations[r];
         let leads = organization.leader_unit() == Some(u);
         if leads && organization.position == target {
-            let [right, ahead] = organization.offset_of(organization.leader.unwrap_or(0));
-            let around = tgmap::from_local(lands, organization.facing, [-right, -ahead]);
-            self.organizations[r].position = around;
+            self.organizations[r].position = lands;
             self.take_places(r);
         }
     }
@@ -1104,8 +1102,8 @@ mod tests {
     fn airfield() -> World {
         let mut w = headquarters();
         let mut company = raised_company(&mut w, 1);
-        // Three abreast, led by the last one out.
-        company.formations[0].offsets = vec![[-1.0, 0.0], [0.0, 0.0], [1.0, 0.0]];
+        // Three abreast, led by the last one out on the right.
+        company.formations[0].offsets = vec![[-2.0, 0.0], [-1.0, 0.0], [0.0, 0.0]];
         company.primary = Some(2);
         recruits(&mut w, "house", company, 1.0);
         w.rules.airlifts.insert(Id::from("company"), airlift());
@@ -1625,8 +1623,8 @@ mod tests {
         assert!(!r.arriving && r.facing == line);
         assert!(w.units.iter().all(|u| u.alive()));
         let led = tgmap::from_local(to, line, landed[2]);
-        assert!(near(r.position, tgmap::from_local(led, line, [-1.0, 0.0])));
-        for (u, right) in [(0, -1.0), (1, 0.0), (2, 1.0)] {
+        assert!(near(r.position, led));
+        for (u, right) in [(0, -2.0), (1, -1.0), (2, 0.0)] {
             let place = tgmap::from_local(r.position, line, [right, 0.0]);
             let unit = &w.units[u];
             assert!(distance(unit.position, place) < 0.6 && unit.facing == line);
@@ -1708,7 +1706,7 @@ mod tests {
         run(&mut w, 45.0);
         let at: Vec<_> = w.units.iter().map(|u| (u.alive(), u.position)).collect();
         assert!(
-            at.iter().all(|&(alive, p)| alive && distance(p, to) < 1.5),
+            at.iter().all(|&(alive, p)| alive && distance(p, to) < 2.5),
             "{at:?}"
         );
     }

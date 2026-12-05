@@ -615,6 +615,7 @@ mod tests {
             }],
             default: 0,
             combat: None,
+            retreat: None,
             primary: None,
             locked: Vec::new(),
             kinds: Vec::new(),
