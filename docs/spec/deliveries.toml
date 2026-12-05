@@ -287,7 +287,7 @@ text = '''`fall_drag` only shortens the lead. It doesn't slow the fall.'''
 [[topic.rule]]
 id = "touchdown"
 tags = ["code", "data"]
-text = '''When it reaches the ground the `falling` state ends. A unit with a character then plays its `SUMMON` animation (`summon1`, the `Landing.kf` of its character component) and is in the `summoning` state while it plays.'''
+text = '''When it reaches the ground the `falling` state ends. A unit with a character then plays its `SUMMON` animation (`summon1`, the `Landing.kf` of its character component) and is in the `summoning` state while it plays: from the moment it reaches the ground, for the `[Animation]`'s `length` in seconds (1 when the data leaves it out), not the `.kf` file's own length. No AA `SummonAnimation` sets `length`, so it's 1 second.'''
 
 [[topic.rule]]
 id = "falling-not-with-regiment"
