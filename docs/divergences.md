@@ -70,6 +70,9 @@ differ a little in shape and hinting.
   between the black bars above and below, where the original stretches them across
   a wider window. The space either side takes a very dark shade of the picture beside
   it. See [loading.rs](../crates/tgclient/src/loading.rs).
+- **Videos.** A video keeps its shape, as large as fits and centred between black
+  bars, where the original stretches it across a wider window. See
+  [video.rs](../crates/tgclient/src/video.rs).
 - **Widescreen.** The original always renders a 4:3 view, stretched to fill wider
   screens. With our own interface, we keep the window's true aspect, with the same vertical view as the
   original, so a wider window sees more of the map to each side rather than stretching
@@ -108,12 +111,11 @@ game's folder: the original, installed alongside, keeps its own options, which o
 needn't match. The file can also turn subtitles on or off, which the original
 leaves to a data file's variable. See [saved.rs](../crates/tgclient/src/saved.rs).
 
+An option takes effect as soon as it's changed, and the options have no Cancel,
+where the original applies the whole page when its Ok is pressed.
+
 ## Campaigns
 
-- **Videos.** Campaign videos aren't shown: each counts as watched the moment it's
-  reached, so the mission after it starts at once. A video a trigger plays during a
-  match isn't shown either, and ends as it starts. See `play_cutscene` in
-  [triggers.rs](../crates/tgsim/src/triggers.rs).
 - **Reorganization by trigger.** A trigger using an operation that can be summoned
   only once at a time, such as Reorganization, does nothing, where the original
   crashes. See `operate_by_trigger` in

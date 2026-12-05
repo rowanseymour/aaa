@@ -147,11 +147,11 @@ impl Weather {
     }
 }
 
-/// Where a copy at `at` in game space stands, turned to point along its
-/// `fall`.
+/// Where a copy at `at` in game space stands, turned about the map's y
+/// axis alone to lean along its `fall`'s slant in x.
 fn placed(at: Vec3, fall: Vec3) -> Transform {
     let down = world(0.0, 0.0, -1.0);
-    let along = world(fall.x, fall.y, fall.z).normalize_or(down);
+    let along = world(fall.x, 0.0, fall.z).normalize_or(down);
     Transform::from_translation(world(at.x, at.y, at.z))
         .with_rotation(Quat::from_rotation_arc(down, along))
 }
@@ -383,6 +383,15 @@ mod tests {
             assert!(fell.angle_between(Vec3::NEG_Z) <= 5f32.to_radians() + 1e-4);
         }
         assert!(weather.drop(&rain(), 2.0, &[], 8.0, false).is_none());
+    }
+
+    #[test]
+    fn a_copy_turns_only_about_the_y_axis() {
+        let t = placed(Vec3::ZERO, Vec3::new(3.0, 5.0, -4.0));
+        let down = t.rotation * world(0.0, 0.0, -1.0);
+        assert!(down.distance(world(0.6, 0.0, -0.8)) < 1e-5, "{down}");
+        let y = t.rotation * world(0.0, 1.0, 0.0);
+        assert!(y.distance(world(0.0, 1.0, 0.0)) < 1e-5, "{y}");
     }
 
     #[test]

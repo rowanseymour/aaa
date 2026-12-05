@@ -108,6 +108,7 @@ mod supply;
 mod technologies;
 mod times;
 mod ui;
+mod video;
 mod waypoints;
 mod weather;
 mod world_war;
@@ -718,6 +719,7 @@ pub fn run(program: Program) -> ExitCode {
             campaigns::CampaignsPlugin,
             world_war::WorldWarPlugin,
             heard::HeardPlugin,
+            video::VideoPlugin,
         ))
         .add_systems(OnEnter(Screen::MainMenu), console::start_scripts)
         .add_systems(
@@ -962,6 +964,8 @@ pub fn run(program: Program) -> ExitCode {
         .insert_resource(options::Options::new(&game, notifications))
         .insert_resource(times::Elapsed(game.shows_elapsed_game_time()))
         .insert_resource(effects::ObjectNames(game.shows_object_names()))
+        .insert_resource(ui::Tooltips(game.shows_tooltips()))
+        .insert_resource(confirm::Confirming(game.confirms_commands()))
         .insert_resource(sound::Sounds::new(&game, &ui::CLICKS))
         .insert_resource(music::Music::new(&game))
         .insert_resource(volumes)

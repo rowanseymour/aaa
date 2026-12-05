@@ -60,6 +60,9 @@ pub struct Triggers {
     pub banners: Vec<BannerText>,
     /// What triggers have shown or played for the players, oldest first.
     pub shown: Vec<Shown>,
+    /// The videos triggers have played that no player has yet said have
+    /// ended, by path.
+    pub playing: Vec<String>,
     /// What's happened that the triggers' next pass but one hears of.
     pub(crate) later: Vec<Happening>,
     /// The letterbox and screen fade, once a trigger has switched them.
@@ -203,6 +206,8 @@ pub enum Scripted {
     Animation { thing: crate::Target, animation: Id },
     /// The map's weather turning to this.
     Weather(Id),
+    /// A video played full screen over the match, by its path.
+    Cutscene(String),
 }
 
 /// What a trigger showed or played, with the tick it did.
@@ -301,6 +306,7 @@ impl crate::hash::Digest for Triggers {
         self.speech.digest(h);
         self.banners.digest(h);
         self.shown.digest(h);
+        self.playing.digest(h);
         format!("{:?}", self.later).digest(h);
         self.dealt.digest(h);
         self.letterbox.digest(h);
@@ -377,6 +383,28 @@ impl World {
         let command = command.to_lowercase();
         self.happen(Happening::Heard { command });
         Ok(())
+    }
+
+    /// Refused for a video no trigger is playing, or one a player has
+    /// already said has ended.
+    pub(crate) fn may_end_cutscene(&self, video: &str) -> Result<(), Refused> {
+        match self.playing_cutscene(video) {
+            Some(_) => Ok(()),
+            None => Err(Refused::Unable),
+        }
+    }
+
+    /// Has the triggers hear a video a trigger played has ended, as the
+    /// first player to finish or stop it says.
+    pub(crate) fn end_cutscene(&mut self, video: &str) -> Result<(), Refused> {
+        let at = self.playing_cutscene(video).ok_or(Refused::Unable)?;
+        let video = self.triggers.playing.remove(at);
+        self.happen(Happening::CutsceneEnded { video });
+        Ok(())
+    }
+
+    fn playing_cutscene(&self, video: &str) -> Option<usize> {
+        (self.triggers.playing.iter()).position(|v| v.eq_ignore_ascii_case(video))
     }
 
     /// Refused for a selection naming what the match doesn't have.
@@ -1218,11 +1246,10 @@ impl World {
                 let at = crate::making::location(p.get(3))?;
                 self.operate_by_trigger(k, &Id::from(operation), from, at)
             }
-            // Videos aren't shown, so one ends as soon as it starts.
             Effect::PlayCutscene => {
                 let video = name(p.first()).filter(|v| !v.is_empty())?.to_string();
-                self.triggers.later.push(Happening::CutsceneEnded { video });
-                true
+                self.triggers.playing.push(video.clone());
+                self.show(Scripted::Cutscene(video))
             }
             Effect::PlaySound | Effect::PlaySoundAtLocation => {
                 let audio = Id::from(name(p.first())?);
@@ -1443,23 +1470,12 @@ impl World {
         if self.dying(t) {
             return false;
         }
+        // Whatever last hit it keeps the credit, as for any death.
         match t {
-            Thing::Unit(u) => {
-                self.units[u].struck = None;
-                self.kill(u);
-            }
-            Thing::Organization(r) => {
-                self.organizations[r].struck = None;
-                for &u in &self.organizations[r].units {
-                    self.units[u].struck = None;
-                }
-                self.destroy(r);
-            }
+            Thing::Unit(u) => self.kill(u),
+            Thing::Organization(r) => self.destroy(r),
             // Brought down as in a fight, with no one to take it.
-            Thing::Building(b) => {
-                self.buildings[b].struck = None;
-                self.fall(b, None);
-            }
+            Thing::Building(b) => self.fall(b, None),
             Thing::Prop(p) => return self.destroy_prop(p),
         }
         true
@@ -3315,6 +3331,29 @@ mod tests {
     }
 
     #[test]
+    fn a_thing_a_trigger_destroys_keeps_whatever_last_hit_it_as_its_killer() {
+        // Player 2's regiment (id 77), hit long before the trigger destroys it.
+        let destroyed = element("object_destroyed", vec![actor_id(77)]);
+        let killed = element("actor_destroys_actor", vec![any(), actor_id(77)]);
+        let mut w = with(
+            veterans(),
+            vec![
+                trigger(1, false, false, Vec::new(), vec![destroyed]),
+                heard(2, true, vec![killed], vec![incr("kills")]),
+            ],
+            &[("kills", 0.0)],
+        );
+        w.organizations[1].id = 77;
+        crate::testing::hit_by(&mut w, 1, 0);
+        run(&mut w, 5.0);
+        assert_eq!(count(&w, "kills"), 0.0);
+        w.triggers.switches[0].active = true;
+        w.tick();
+        assert!(w.destroyed(1));
+        assert_eq!(count(&w, "kills"), 1.0);
+    }
+
+    #[test]
     fn a_death_in_the_fight_is_heard_by_every_trigger_once() {
         let killed = || element("actor_destroys_actor", vec![any(), any()]);
         let mut w = with(
@@ -3520,7 +3559,7 @@ mod tests {
     }
 
     #[test]
-    fn a_video_played_has_ended_by_the_next_pass() {
+    fn a_video_played_ends_when_a_player_says_so() {
         let video = || string("mi_string", "/Video/Campaign/AxisVictory.bik");
         let ended = element("cutscene_complete", vec![video()]);
         let mut w = with(
@@ -3537,8 +3576,21 @@ mod tests {
             ],
             &[("ended", 0.0)],
         );
+        let end = || crate::Command::CutsceneEnded {
+            video: "/video/campaign/axisvictory.BIK".into(),
+        };
+        assert!(w.apply(1, end()).is_err());
+        w.tick();
+        let played = w.triggers.shown.iter().map(|s| &s.scripted);
+        assert!(played.eq([&Scripted::Cutscene(
+            "/Video/Campaign/AxisVictory.bik".into()
+        )]));
         w.tick();
         assert_eq!(count(&w, "ended"), 0.0);
+        w.apply(1, end()).unwrap();
+        // Another player's machine says so too, too late to count twice.
+        assert!(w.apply(2, end()).is_err());
+        w.tick();
         w.tick();
         assert_eq!(count(&w, "ended"), 1.0);
         w.tick();

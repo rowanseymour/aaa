@@ -9,7 +9,7 @@ mod settings;
 mod told;
 
 pub(crate) use draw::{LogBox, Shade, WholeLog, cycle, list, log_node, relist, show, spawn};
-pub(crate) use log::{About, MessageLog, filled, start};
+pub(crate) use log::{About, MessageLog, TUTORIAL, filled, start};
 pub(crate) use settings::{FADE_MS, LINES, LogSettings, Notification, keep_to};
 pub(crate) use told::{By, Failed, Refused, refuse, tell, tell_leaving};
 
@@ -459,6 +459,25 @@ mod tests {
         // Up a second, then a second fading.
         assert_eq!(log.on_screen(1.5)[0].1, 0.5);
         assert!(log.on_screen(2.0).is_empty());
+    }
+
+    #[test]
+    fn tutorial_lines_are_kept_but_never_take_a_place_on_screen() {
+        let mut log = MessageLog::new(look(&[]));
+        LogSettings {
+            lines: 2,
+            fade_ms: 10000.0,
+            switched: Default::default(),
+        }
+        .apply(&mut log);
+        log.post("GENERIC_ERROR", "first".to_string(), None, 0.0);
+        log.post(TUTORIAL, "said".to_string(), None, 0.0);
+        log.post("GENERIC_ERROR", "second".to_string(), None, 0.0);
+        let shown: Vec<_> = (log.on_screen(0.0).iter())
+            .map(|(l, _)| l.text.clone())
+            .collect();
+        assert_eq!(shown, ["first", "second"]);
+        assert!(log.lines.iter().any(|l| l.text == "said"));
     }
 
     #[test]

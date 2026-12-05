@@ -134,6 +134,9 @@ impl Place {
     }
 }
 
+/// The kind of a line a subtitle posts.
+pub(crate) const TUTORIAL: &str = "TUTORIAL";
+
 /// A line the player was told.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
@@ -399,9 +402,11 @@ impl MessageLog {
     }
 
     /// The lines on screen at `now`, oldest first, with how opaque each is:
-    /// the newest still up, as many as show at once.
+    /// the newest still up, as many as show at once. Tutorial lines are
+    /// kept for the Message Log page alone.
     pub(crate) fn on_screen(&self, now: f32) -> Vec<(&Line, f32)> {
         let mut out: Vec<(&Line, f32)> = (self.lines.iter().rev())
+            .filter(|l| l.kind != Id::from(TUTORIAL))
             .map(|l| (l, self.opacity(l, now)))
             .take_while(|&(_, a)| a > 0.0)
             .take(self.shown.max(1))

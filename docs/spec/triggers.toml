@@ -219,10 +219,12 @@ id = "actor-destroys-actor"
 tags = ["code"]
 text = '''
 `actor_destroys_actor` (`ma_actor` the killer, `ma_actor` the destroyed): a thing died since the last pass. Every death counts, regiments' included (a regiment dies with its last unit). The killer is the enemy that last hit the dying thing, however long ago, even if that killer is gone by then; a regiment's is the enemy that last hit any of its units. Hits from its own side or allies don't count, and a thing no enemy ever hit has no killer. That holds for an `object_destroyed` death too, and unlike the kill credit ([special operations](special-ops.toml#kill-gains)) there's no 2-second limit.
-- Destroyed named, killer any (the form the campaigns use): fires if the named thing is now dying or gone and it was killed by something; the event thing is the killer.
-- Both named: fires if the destroyed thing is dying or gone, the named killer still exists, and the killer was that thing or, when it's a regiment, one of its units. The event thing is the thing credited with the kill (the unit, when it was one of the named regiment's).
+- Destroyed named, killer any (the form the campaigns use): fires if the named thing died since the last pass (so it's dying or gone) and it was killed by something; the event thing is the killer.
+- Both named: fires if the destroyed thing died since the last pass, the named killer still exists, and the killer was that thing or, when it's a regiment, one of its units. The event thing is the thing credited with the kill (the unit, when it was one of the named regiment's).
 - Killer named, destroyed any: fires if the named thing killed anything; the event thing is the killer itself (not what it killed). Here a regiment doesn't stand for its units: the kill must be credited to exactly that thing.
 - Both any: fires on any death; every killer and every destroyed thing of the tick become event things.
+
+In every form a death is heard by one pass only (the next, or the rest of the pass it happened in: [above](#happenings-during-pass)), never again however long the thing stays dead: a repeating trigger fires for it once, and a trigger switched on after the death never hears it ([events-while-off-lost](#events-while-off-lost)).
 '''
 
 [[topic.rule]]

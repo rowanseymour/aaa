@@ -1951,6 +1951,11 @@ pub struct UVars {
     pub view_show_vfx_object_name: Option<bool>,
     /// Whether the strip of control groups starts open.
     pub ui_group_floater_is_open: Option<bool>,
+    /// Whether the options' Tooltips and Confirmation Dialogs start on.
+    #[serde(rename = "UIToolTipsShow")]
+    pub tooltips_show: Option<bool>,
+    #[serde(rename = "UIMessageBoxConfirmation")]
+    pub message_box_confirmation: Option<bool>,
     /// How fast the view scrolls: see [`CameraScroll`](crate::CameraScroll).
     pub camera_scroll_speed: Option<f32>,
     pub camera_scroll_acceleration: Option<f32>,

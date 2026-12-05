@@ -139,6 +139,7 @@ pub fn tell(
         Res<crate::Leaders>,
         Option<Res<crate::messages::MessageLog>>,
     ),
+    tooltips: Res<crate::ui::Tooltips>,
     mut said: ResMut<Said>,
 ) {
     // The ally page's buttons are named for the sides they're for.
@@ -187,6 +188,8 @@ pub fn tell(
                 };
                 tip.of(slot, entry)
             });
+            // What an order being aimed wants is said whatever the option.
+            let hovered = hovered.filter(|_| tooltips.0);
             prompted(hovered, *page, &sim.0, selection, local.0, *focus)
         }
         false => None,

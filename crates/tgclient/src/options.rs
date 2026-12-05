@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use tgdata::{GameData, HotkeyConfiguration, Id, SoundSwitches};
 use tgrender::camera::RtsCamera;
 
+use crate::confirm::Confirming;
 use crate::effects::ObjectNames;
 use crate::fields::{Entered, Field, Focused, field};
 use crate::hud::Hud;
@@ -26,8 +27,8 @@ use crate::sound::{Channel, Sounds, Volumes};
 use crate::supply::Border;
 use crate::times::Elapsed;
 use crate::ui::{
-    CHECKBOX_PAD, Card, Chosen, Dropdown, Font, Hint, Ink, SpawnButton, Surface, called, checkbox,
-    label, layer, slider, slug, text, toggle,
+    CHECKBOX_PAD, Card, Chosen, Dropdown, Font, Hint, Ink, SpawnButton, Surface, Tooltips, called,
+    checkbox, label, layer, slider, slug, text, toggle,
 };
 use crate::ui_scale::{UI_SCALES, UiScaleSetting};
 use crate::{Nickname, NicknameSet, Screen, menu};
@@ -37,6 +38,9 @@ const HOTKEYS: &str = "options_dialog_Child_text_6";
 const BORDER: &str = "options_dialog_Child_text_15";
 const ELAPSED: &str = "options_dialog_Child_text_16";
 const NAMES: &str = "options_dialog_Child_text_17";
+const TOOLTIPS: &str = "options_dialog_Child_text_8";
+const CONFIRMATIONS: &str = "options_dialog_Child_text_9";
+const UI_TITLE: &str = "options_dialog_GamePlayPage_UITitle_Label_Text";
 const RESOLUTION: &str = "options_dialog_Child_text_18";
 const GAME_TAB: &str = "options_dialog_ShowGameplayButton_Tooltip";
 const VIDEO_TAB: &str = "options_dialog_ShowVideoButton_Tooltip";
@@ -79,6 +83,11 @@ pub struct Options {
     /// What the game calls the choice to show names over things, where
     /// it offers one.
     names_label: Option<String>,
+    /// What the game calls the choices to show tooltips and to be asked
+    /// before what can't be undone, and the group they're in.
+    tooltips_label: String,
+    confirmations_label: String,
+    ui_title: String,
     /// What the game calls the choice of the window's size.
     resolution_label: String,
     /// What the choices of [`Display`], [`AntiAliasing`], the interface's
@@ -157,6 +166,9 @@ impl Options {
             border_label: said(BORDER, "Supply Border"),
             elapsed_label: said(ELAPSED, "Elapsed Game Time"),
             names_label: Some(said(NAMES, "Names")),
+            tooltips_label: said(TOOLTIPS, "Tooltips"),
+            confirmations_label: said(CONFIRMATIONS, "Confirmation Dialogs"),
+            ui_title: said(UI_TITLE, "UI"),
             resolution_label: said(RESOLUTION, "Resolution"),
             display_label: "Window".into(),
             anti_aliasing_label: "Anti-aliasing".into(),
@@ -549,6 +561,85 @@ impl<R: Resource> Switch<R> {
     }
 }
 
+/// A setting that's on or off, as the options switch it.
+trait Switched: Resource<Mutability = Mutable> {
+    fn on(&self) -> bool;
+    fn flip(&mut self);
+    /// What the options call it.
+    fn label(options: &Options) -> &str;
+}
+
+impl Switched for Tooltips {
+    fn on(&self) -> bool {
+        self.0
+    }
+    fn flip(&mut self) {
+        self.0 = !self.0;
+    }
+    fn label(options: &Options) -> &str {
+        &options.tooltips_label
+    }
+}
+
+impl Switched for Confirming {
+    fn on(&self) -> bool {
+        self.0
+    }
+    fn flip(&mut self) {
+        self.0 = !self.0;
+    }
+    fn label(options: &Options) -> &str {
+        &options.confirmations_label
+    }
+}
+
+impl Switched for Border {
+    fn on(&self) -> bool {
+        self.0
+    }
+    fn flip(&mut self) {
+        self.0 = !self.0;
+    }
+    fn label(options: &Options) -> &str {
+        &options.border_label
+    }
+}
+
+impl Switched for Elapsed {
+    fn on(&self) -> bool {
+        self.0
+    }
+    fn flip(&mut self) {
+        self.0 = !self.0;
+    }
+    fn label(options: &Options) -> &str {
+        &options.elapsed_label
+    }
+}
+
+impl Switched for ObjectNames {
+    fn on(&self) -> bool {
+        self.0
+    }
+    fn flip(&mut self) {
+        self.0 = !self.0;
+    }
+    fn label(options: &Options) -> &str {
+        options.names_label.as_deref().unwrap_or_default()
+    }
+}
+
+/// Puts a checkbox switching `T` in `parent`, called `id` for the console.
+fn switch_button<T: Switched>(
+    commands: &mut Commands,
+    options: &Options,
+    parent: Entity,
+    id: &str,
+) {
+    let switch = Switch::new(T::on, T::flip);
+    spawn_switch(commands, parent, T::label(options), 0.0, id, switch);
+}
+
 /// The sizes offered for the window, of those the screen has room for
 /// with its frame.
 const RESOLUTIONS: [(u32, u32); 9] = [
@@ -591,6 +682,8 @@ impl Plugin for OptionsPlugin {
             .init_resource::<AntiAliasing>()
             .init_resource::<WindowedSize>()
             .init_resource::<LogSettings>()
+            .init_resource::<Tooltips>()
+            .init_resource::<Confirming>()
             .add_systems(OnEnter(Screen::Options), screen)
             .add_observer(set_volume)
             .add_observer(set_log)
@@ -612,6 +705,8 @@ impl Plugin for OptionsPlugin {
                     show_switches::<Border>,
                     show_switches::<Elapsed>,
                     show_switches::<ObjectNames>,
+                    show_switches::<Tooltips>,
+                    show_switches::<Confirming>,
                     show_switches::<Sounds>,
                     show_switches::<LogSettings>,
                     type_nickname,
@@ -714,6 +809,23 @@ const NAME_WIDTH: f32 = 160.0;
 const NAME_GAP: f32 = 12.0;
 const LIST_WIDTH: f32 = 240.0;
 
+/// Two columns side by side in a [`Body`], for [`section`]s.
+fn columns(commands: &mut Commands, body: Entity) -> [Entity; 2] {
+    let row = Node {
+        flex_wrap: FlexWrap::Wrap,
+        column_gap: px(48),
+        row_gap: px(24),
+        ..default()
+    };
+    let row = commands.spawn((ChildOf(body), row)).id();
+    let column = || Node {
+        flex_direction: FlexDirection::Column,
+        row_gap: px(24),
+        ..default()
+    };
+    [(); 2].map(|_| commands.spawn((ChildOf(row), column())).id())
+}
+
 /// A group of options under a `title`, for a [`Body`].
 fn section(commands: &mut Commands, body: Entity, title: &str) -> Entity {
     let section = Node {
@@ -766,7 +878,10 @@ fn show_body(
     commands.insert_resource(Open::Nothing);
     match *tab {
         Tab::Game => {
-            let game = section(&mut commands, body, &options.game_title);
+            // Two columns, as there are too many for one to fit a small
+            // window; they stack again where both don't fit across.
+            let [left, right] = columns(&mut commands, body);
+            let game = section(&mut commands, left, &options.game_title);
             choice(&mut commands, game, &options.hotkeys_label, Hotkeys);
             let nickname_box = (
                 NicknameBox(nickname.0.clone()),
@@ -780,7 +895,7 @@ fn show_body(
             let name = &options.nickname_label;
             let holder = children![nickname_box];
             choice(&mut commands, game, name, holder);
-            let message_log = section(&mut commands, body, &options.message_log_title);
+            let message_log = section(&mut commands, left, &options.message_log_title);
             for (which, name) in [
                 (LogSlider::Fade, &options.fade_label),
                 (LogSlider::Lines, &options.lines_label),
@@ -799,8 +914,16 @@ fn show_body(
                 );
                 choice(&mut commands, message_log, name, holder);
             }
+            let ui = section(&mut commands, left, &options.ui_title);
+            let opts = &options;
+            switch_button::<Tooltips>(&mut commands, opts, ui, "options.tooltips");
+            let id = "options.confirmation-dialogs";
+            switch_button::<Confirming>(&mut commands, opts, ui, id);
+            if options.names_label.is_some() {
+                switch_button::<ObjectNames>(&mut commands, opts, ui, "options.names");
+            }
             if !options.notifications.is_empty() {
-                let told = section(&mut commands, body, &options.notifications_title);
+                let told = section(&mut commands, right, &options.notifications_title);
                 for (i, notification) in options.notifications.iter().enumerate() {
                     let indent = if notification.under.is_some() {
                         INDENT
@@ -818,24 +941,10 @@ fn show_body(
                         .insert(NotificationSwitch(i));
                 }
             }
-            let extras = section(&mut commands, body, &options.extras_title);
-            let border = Switch::new(|b: &Border| b.0, |b: &mut Border| b.0 = !b.0);
-            let id = "options.supply-border";
-            spawn_switch(
-                &mut commands,
-                extras,
-                &options.border_label,
-                0.0,
-                id,
-                border,
-            );
-            let elapsed = Switch::new(|e: &Elapsed| e.0, |e: &mut Elapsed| e.0 = !e.0);
-            let (name, id) = (&options.elapsed_label, "options.elapsed-game-time");
-            spawn_switch(&mut commands, extras, name, 0.0, id, elapsed);
-            if let Some(name) = &options.names_label {
-                let names = Switch::new(|n: &ObjectNames| n.0, |n: &mut ObjectNames| n.0 = !n.0);
-                spawn_switch(&mut commands, extras, name, 0.0, "options.names", names);
-            }
+            let extras = section(&mut commands, right, &options.extras_title);
+            let opts = &options;
+            switch_button::<Border>(&mut commands, opts, extras, "options.supply-border");
+            switch_button::<Elapsed>(&mut commands, opts, extras, "options.elapsed-game-time");
         }
         Tab::Video => {
             let basic = section(&mut commands, body, &options.basic_title);
@@ -1810,5 +1919,14 @@ mod tests {
         let mut app = app();
         press_id(&mut app, "options.names");
         assert!(!app.world().resource::<ObjectNames>().0);
+    }
+
+    #[test]
+    fn the_tooltips_and_confirmation_switches_turn_them_off() {
+        let mut app = app();
+        press_id(&mut app, "options.tooltips");
+        assert!(!app.world().resource::<Tooltips>().0);
+        press_id(&mut app, "options.confirmation-dialogs");
+        assert!(!app.world().resource::<Confirming>().0);
     }
 }

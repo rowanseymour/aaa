@@ -663,6 +663,46 @@ then = { text_px = "19 + 22 + 22 = 63", text_layout = 53.76, pane_layout = 84.26
 note = "The deploy tooltip's frame runs from about 512 to 610; each further body line adds 22 pixels."
 
 [[topic]]
+title = "When a tooltip shows"
+under = "Tooltips"
+intro = '''These hold on every screen, menus and lobby as well as the match, for the anchored pane as for a tooltip at the pointer. AA traced.'''
+
+[[topic.rule]]
+id = "tooltip-delay"
+tags = ["code", "data"]
+text = '''A tooltip shows once the pointer has been over its widget for `UIToolTipsDelay` seconds (`UVars.tgi`, 0.5); moving about within the widget doesn't restart the wait. Moving onto another widget with a tooltip less than that long after the last tooltip was on screen shows the new one at once, so running the pointer along a row of buttons shows each in turn without waiting.'''
+
+[[topic.rule]]
+id = "tooltip-max-width"
+tags = ["code", "data"]
+text = '''A tooltip at the pointer is as wide as its text on one line, unless that's more than `UIToolTipsMaxWidth` (0.5) of the layout's width, 512 of 1024 layout units: then the text wraps at that width. The anchored pane doesn't use it; it wraps at its own width ([padding](#anchored-tooltip-padding)). `UVars.tgi` lists it as `UiTooltipsMaxWidth`, at the default's value, so it's 0.5 either way.'''
+
+[[topic]]
+title = "Tooltip options"
+under = "Tooltips"
+intro = '''The options screen's game play page has one tooltip setting, saved like any other setting. AA traced; Kohan II's exception checked in AA's program, which holds its company editor.'''
+
+[[topic.rule]]
+id = "tooltips-switch"
+tags = ["code", "data"]
+text = '''Tooltips: a switch setting `UIToolTipsShow` (on in `UVars.tgi`). Off, no tooltip shows anywhere: not on the menus, the lobby or the options screen, nor in a match, the anchored pane included. What only a tooltip carries goes with it, such as a command's hotkey letter, a recruit's cost and upkeep, why a button is greyed out and a resource figure's breakdown; what the widgets draw themselves (labels, the bars' figures, a greyed-out button's look) stays.'''
+
+[[topic.rule]]
+id = "tooltips-switch-applies"
+tags = ["code"]
+text = '''Like the rest of the page, the switch takes effect when the options window's Ok is pressed, from then on, on whatever screen it was opened from; Cancel leaves it as it was. A tooltip already on screen when it goes off stays until the pointer moves onto another widget.'''
+
+[[topic.rule]]
+id = "tooltips-switch-company-editor"
+tags = ["code"]
+text = '''Kohan II: while the company editor is open, its tooltips show even with the switch off.'''
+
+[[topic.rule]]
+id = "tooltip-delay-width-not-options"
+tags = ["code", "data"]
+text = '''The delay and the width aren't in the options window. They change only as user settings: on the command line, in `User/UVars.tgi`, or with the console's `set`.'''
+
+[[topic]]
 title = "Images"
 
 [[topic]]

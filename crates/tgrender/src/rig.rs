@@ -51,6 +51,8 @@ struct RigNode {
     /// It's turned square-on to the camera, whatever its file and
     /// animation turn it to.
     faces_camera: bool,
+    /// It's turned about its parent's up axis towards the camera.
+    turns_to_camera: bool,
 }
 
 struct RigMesh {
@@ -234,6 +236,7 @@ impl Nodes {
                     parent,
                     rest: av.transform,
                     faces_camera: node.billboard == Some(0),
+                    turns_to_camera: node.billboard == Some(1),
                 });
                 self.index.insert(i, at);
                 for &c in &node.children {
@@ -281,7 +284,9 @@ impl Nodes {
     /// Whether any node is turned to face the camera, which only a rig
     /// can do.
     pub fn face_camera(&self) -> bool {
-        self.nodes.iter().any(|n| n.faces_camera)
+        self.nodes
+            .iter()
+            .any(|n| n.faces_camera || n.turns_to_camera)
     }
 
     /// The nif index of rig node `node`.
@@ -579,6 +584,9 @@ impl Rig {
                 .id();
             if node.faces_camera {
                 commands.entity(id).insert(FacesCamera);
+            }
+            if node.turns_to_camera {
+                commands.entity(id).insert(TurnsToCamera);
             }
             joints.push(id);
         }
@@ -1001,6 +1009,40 @@ pub fn play(
 #[derive(Component)]
 pub struct FacesCamera;
 
+/// A node turned every frame about its parent's up axis towards where the
+/// world's camera is.
+#[derive(Component)]
+pub struct TurnsToCamera;
+
+/// Turns every [`TurnsToCamera`] node about its parent's game y axis so
+/// that its game z axis points at the camera's position as seen across
+/// that axis. Each is aimed from where it stands, by where its parent was
+/// last frame.
+pub fn turn_to_camera(
+    cameras: Query<&Transform, With<crate::camera::RtsCamera>>,
+    mut nodes: Query<(&mut Transform, &ChildOf), (With<TurnsToCamera>, NotCamera)>,
+    parents: Query<&GlobalTransform>,
+) {
+    let Some(camera) = cameras.iter().next() else {
+        return;
+    };
+    for (mut transform, parent) in &mut nodes {
+        let Ok(above) = parents.get(parent.parent()) else {
+            continue;
+        };
+        let seen = above
+            .affine()
+            .inverse()
+            .transform_point3(camera.translation);
+        // Game y is Bevy's -z, so its x–z plane is Bevy's x–y.
+        let d = seen - transform.translation;
+        if d.x == 0.0 && d.y == 0.0 {
+            continue;
+        }
+        transform.rotation = Quat::from_rotation_z((-d.x).atan2(d.y));
+    }
+}
+
 /// What [`face_camera`] reads of a node and the nodes above it.
 type Above = (
     &'static Transform,
@@ -1209,6 +1251,7 @@ mod tests {
                 ..nif::Transform::IDENTITY
             },
             faces_camera: false,
+            turns_to_camera: false,
         }
     }
 
@@ -1249,6 +1292,29 @@ mod tests {
         close(rotation * Vec3::Y, camera.back().into());
         close(rotation * Vec3::NEG_Z, camera.up().into());
         close(rotation * Vec3::X, camera.right().into());
+    }
+
+    #[test]
+    fn nodes_turning_to_the_camera_turn_only_about_their_parents_up() {
+        let mut world = World::new();
+        let camera = Transform::from_xyz(30.0, 50.0, 40.0).looking_at(Vec3::ZERO, Vec3::Y);
+        world.spawn((camera, crate::camera::RtsCamera::new(Vec3::ZERO)));
+        // A parent lying in the world as models do: its game y is Bevy's -z.
+        let parent = Transform::from_xyz(2.0, 0.0, 0.0);
+        let root = world.spawn((parent, GlobalTransform::from(parent))).id();
+        let start = Transform::from_xyz(0.0, 0.0, 1.0).with_rotation(Quat::from_rotation_x(0.4));
+        let node = world.spawn((start, TurnsToCamera, ChildOf(root))).id();
+        world.run_system_once(turn_to_camera).expect("runs");
+        let local = *world.get::<Transform>(node).expect("node");
+        let close = |a: Vec3, b: Vec3| assert!(a.abs_diff_eq(b, 1e-5), "{a} vs {b}");
+        // Its game y (Bevy's -z) is left where its parent's is.
+        close(local.rotation * Vec3::NEG_Z, Vec3::NEG_Z);
+        // Its game z (Bevy's y) points at the camera across that axis.
+        let to = camera.translation - parent.translation - start.translation;
+        close(
+            local.rotation * Vec3::Y,
+            Vec3::new(to.x, to.y, 0.0).normalize(),
+        );
     }
 
     #[test]

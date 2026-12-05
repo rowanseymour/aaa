@@ -99,6 +99,7 @@ pub struct Presser<'w, 's> {
     /// For the names of what's refused.
     log: Option<Res<'w, crate::messages::MessageLog>>,
     words: Res<'w, crate::confirm::Words>,
+    confirming: Res<'w, crate::confirm::Confirming>,
     questions: Query<'w, 's, (), With<crate::confirm::Question>>,
     commands: Commands<'w, 's>,
 }
@@ -403,15 +404,22 @@ impl Presser<'_, '_> {
         self.shown.faces[slot].as_ref().is_some_and(|f| f.ready)
     }
 
-    /// Asks the player whether they're sure, then gives `command` if it
-    /// can still be given. What can't be given now is refused at once, and
-    /// a press while a question's up is ignored.
+    /// Asks the player whether they're sure, unless the options have it
+    /// not ask, then gives `command` if it can still be given. What can't be
+    /// given now is refused at once, and a press while a question's up is
+    /// ignored.
     fn ask(&mut self, slot: usize, player: u32, command: tgsim::Command) {
         if !self.questions.is_empty() {
             return;
         }
         if let Err(e) = self.sim.0.check(player, &command) {
             self.refusal.0 = Some((slot, e));
+            return;
+        }
+        if !self.confirming.0 {
+            if let Err(e) = self.orders.give(&self.sim.0, player, command.clone()) {
+                debug!("can't {command:?}: {e:?}");
+            }
             return;
         }
         let ok = move |_: On<Activate>, mut orders: ResMut<Orders>, sim: Res<Sim>| {
