@@ -63,8 +63,14 @@ pub struct Started {
 }
 
 /// Sets up the match `setup` describes from the game's data, calling
-/// `mapped` once its map is read and before its objects are.
-pub fn start(game: &GameData, setup: &Setup, mapped: impl FnOnce()) -> Result<Started, String> {
+/// `drawn` with each side's nation as soon as they're settled, and `mapped`
+/// once its map is read and before its objects are.
+pub fn start(
+    game: &GameData,
+    setup: &Setup,
+    drawn: impl FnOnce(&HashMap<u32, Nation>),
+    mapped: impl FnOnce(),
+) -> Result<Started, String> {
     let (name, seed) = (&setup.map, setup.seed);
     let all = game.nations();
     let raising = Recruits::new(game);
@@ -73,6 +79,7 @@ pub fn start(game: &GameData, setup: &Setup, mapped: impl FnOnce()) -> Result<St
             let map = generate(game, &raising, setup, random)?;
             // The sides' nations were settled as the map was made.
             let chosen = nations(&map.players, &BTreeMap::new(), &all, seed);
+            drawn(&chosen);
             (map, chosen)
         }
         None => {
@@ -83,6 +90,7 @@ pub fn start(game: &GameData, setup: &Setup, mapped: impl FnOnce()) -> Result<St
                 },
                 |b| nations(&b.players, &setup.nations, &all, seed),
             );
+            drawn(&chosen);
             (
                 Map::load_as(game, &raising, name, &chosen, map_seed(seed))?,
                 chosen,
@@ -604,6 +612,7 @@ mod tests {
             music: None,
             skin: Vec::new(),
             selectable: true,
+            loading_pictures: None,
         };
         let faction = |id: &str| Faction {
             id: Id::from(id),
@@ -659,6 +668,7 @@ mod tests {
             music: None,
             skin: Vec::new(),
             selectable: true,
+            loading_pictures: None,
         };
         let all = [nation("nation_usa"), nation("nation_ger")];
         let mut players = players();
@@ -684,6 +694,7 @@ mod tests {
             music: None,
             skin: Vec::new(),
             selectable: true,
+            loading_pictures: None,
         };
         // Listed by name, as the game's data gives them, in two languages.
         let english = [nation("nation_ger", "Germany"), nation("nation_usa", "USA")];
@@ -743,6 +754,7 @@ mod tests {
             music: None,
             skin: Vec::new(),
             selectable: true,
+            loading_pictures: None,
         };
         let usa = nation("nation_usa", &["patton", "patton_tutorial", "nimitz"]);
         let nations = HashMap::from([
