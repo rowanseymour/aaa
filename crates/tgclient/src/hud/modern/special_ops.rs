@@ -290,20 +290,19 @@ fn pane(tray: &mut ChildSpawnerCommands, name: &Marked, op: &Operation) -> (Enti
 }
 
 /// Shows the tooltip of the operation under the pointer, and only that,
-/// and frames its button, as it is while a trigger flashes it.
+/// and frames its button, as it is, filling it while a trigger flashes it.
 pub fn tips(
-    mut buttons: Query<(&OperationButton, &Hovered, &mut Edge)>,
+    mut buttons: Query<(&OperationButton, &Hovered, &mut Edge, &mut Surface)>,
     mut nodes: Query<&mut Node>,
     flashing: crate::button_flashes::Flashing,
 ) {
-    for (button, hovered, mut edge) in &mut buttons {
+    for (button, hovered, mut edge, mut surface) in &mut buttons {
         let command = crate::special_ops::action(button.index);
-        let flashed = flashing.sends(&command);
-        let frame = match flashed {
-            true => Edge::Flash,
-            false => Edge::lit(false, hovered.get(), Edge::Clear),
-        };
-        edge.set_if_neq(frame);
+        surface.set_if_neq(match flashing.sends(&command) {
+            true => Surface::Flash,
+            false => Surface::Slot,
+        });
+        edge.set_if_neq(Edge::lit(false, hovered.get(), Edge::Clear));
         if let Ok(mut node) = nodes.get_mut(button.tip) {
             crate::ui::show(&mut node, hovered.get());
         }
@@ -497,10 +496,10 @@ mod tests {
         let on = Hovered(true);
         let line = Entity::PLACEHOLDER;
         app.world_mut()
-            .spawn((button(0, tips[0], line), on, Edge::Clear));
+            .spawn((button(0, tips[0], line), on, Edge::Clear, Surface::Slot));
         let off = Hovered(false);
         app.world_mut()
-            .spawn((button(1, tips[1], line), off, Edge::Clear));
+            .spawn((button(1, tips[1], line), off, Edge::Clear, Surface::Slot));
         app.update();
         let shown = |e: Entity| app.world().get::<Node>(e).map(|n| n.display);
         assert_eq!(shown(tips[0]), Some(Display::Flex));
@@ -511,5 +510,26 @@ mod tests {
             .collect::<std::collections::HashMap<_, _>>();
         assert_eq!(framed[&0], Edge::Hovered);
         assert_eq!(framed[&1], Edge::Clear);
+    }
+
+    #[test]
+    fn a_trigger_fills_the_operation_it_flashes() {
+        let mut app = App::new();
+        app.init_resource::<Time<Real>>()
+            .insert_resource(crate::button_flashes::ButtonFlashes::sending(&action(1)))
+            .add_systems(Update, tips);
+        let tip = app.world_mut().spawn(Node::default()).id();
+        let line = Entity::PLACEHOLDER;
+        for index in 0..2 {
+            let off = Hovered(false);
+            (app.world_mut()).spawn((button(index, tip, line), off, Edge::Clear, Surface::Slot));
+        }
+        app.update();
+        let filled = (app.world_mut().query::<(&OperationButton, &Surface)>())
+            .iter(app.world())
+            .map(|(b, s)| (b.index, *s))
+            .collect::<std::collections::HashMap<_, _>>();
+        assert_eq!(filled[&0], Surface::Slot);
+        assert_eq!(filled[&1], Surface::Flash);
     }
 }
