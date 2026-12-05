@@ -236,6 +236,7 @@ impl Unit {
         self.look = 0;
         self.returning = false;
         self.stage_done = false;
+        self.approaching = None;
     }
 
     /// Sets it off along `route` to stop at `goal`, which is where it's

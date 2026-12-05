@@ -449,9 +449,9 @@ impl World {
                 tick: ticks,
             });
             // Going to another thing, it has to get right there.
-            unit.approaching = (!way.is_empty()).then_some(t);
             unit.take_route(route, goal, true);
             unit.course.onto = Some(t);
+            unit.approaching = (!way.is_empty()).then_some(t);
         }
     }
 
