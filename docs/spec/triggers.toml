@@ -250,12 +250,13 @@ text = '''
 - A map listens with `effect_ui_script_listen` (the command, and on or off); the commands listened for are kept with the saved match.
 - The command is the text an interface button or key runs (`ActorCommand move`, `ActorDataSelectCommand regiment_rus_infantry`, `FormationChange 0 1`, `MessageLogToggle`, `UseFactionAbility 0`). It must match the listened text whole, ignoring case.
 - A listened-for command is sent to every machine as an order before it's heard, so it's heard on the tick that order is carried out. It still runs as usual.
+- A formation button's command is `FormationChange <formation number> 1`, run only when its press gives an order ([object display](object-display.toml#formation-press-command)); a flash target's `%i` ([commands](commands.toml#flash-targets)) is never what's heard.
 '''
 
 [[topic.rule]]
 id = "cutscene-complete"
-tags = ["code", "guess"]
-text = '''`cutscene_complete` (`mi_cutscene`): the named video, started by `play_cutscene`, has finished playing (players' machines report it as an order). No shipped AA map uses it.'''
+tags = ["code"]
+text = '''`cutscene_complete` (`mi_cutscene`): the named video, started by `play_cutscene`, has finished on some player's machine. Each machine reports its own video's end as an order; the event holds from the tick the first of those reports is carried out, whoever's it was, and goes on holding for the rest of the match. Later reports change nothing. No shipped AA map uses it.'''
 
 [[topic]]
 title = "Parameter values"
@@ -767,10 +768,16 @@ text = '''`kingdom_display_message`: in [messages](messages.toml).'''
 
 [[topic.rule]]
 id = "play-cutscene"
-tags = ["code", "data", "guess"]
+tags = ["code", "data"]
+text = '''`play_cutscene` (`ma_string`, a video path such as `/Video/Campaign/AxisVictory.bik`): plays the video full screen on every human player's machine, as any full-screen video plays ([campaigns](campaigns.toml#videos)), in real time. The player can't end it early (below), so it always plays to its end. The match isn't paused and carries on underneath at its own speed, computer players included. When it ends, `cutscene_complete` names it (above). The two final missions use it after victory and wait out its length with `activation_time` (58 seconds) before `kingdom_mission_won`.'''
+
+[[topic.rule]]
+id = "play-cutscene-input"
+tags = ["code", "data"]
 text = '''
-`play_cutscene` (`ma_string`, a video path such as `/Video/Campaign/AxisVictory.bik`): plays the video full screen over the match, which carries on underneath, unpaused; when it ends, a `cutscene_complete` event naming it is raised. The two final missions use it after victory and wait out its length with `activation_time` (58 seconds) before `kingdom_mission_won`.
-- Esc stops the video early, which counts as its end and raises the event too. A mission that waits by `activation_time` still waits the full time after a skipped video.
+While the video is up, the mouse reaches only the video, which covers the whole screen: clicks on the map or on the in-match interface beneath it do nothing (no selecting, no orders, no buttons). Keys bound in the match work as if the video weren't there: hotkeys still press the interface's buttons, so they give orders to what's selected, and selection-group keys work. Other keys and clicks do nothing.
+- Esc keeps its match meaning and never reaches the video: it opens the game menu (or closes it), or skips a scripted scene while cutscene mode is on ([above](#cutscene-mode)). So unlike a campaign video, a `play_cutscene` video can't be skipped.
+- Anything put up after the video started, such as the game menu or a message box, is drawn over it and takes clicks as usual.
 '''
 
 [[topic.rule]]
@@ -941,7 +948,10 @@ It fails, making nothing, when:
 - the template names nothing (an empty template, say; the place it gives doesn't matter);
 - the side names nothing. That includes `mi_kingdom_id` with id 0: no thing ever has id 0. A side is needed even for a template that can't be owned (below);
 - no clear spot is found;
-- the name isn't empty and a thing still in the world already bears it (matched regardless of case; a dying thing and a remembered building still bear it, [Parameter values](#things-after-death)). A name whose last bearer is no longer in the world is free again.
+- the name isn't empty and a thing still in the world already bears it (matched regardless of case; a dying thing and a remembered building still bear it, [Parameter values](#things-after-death)). A name whose last bearer is no longer in the world is free again.;
+- the thing hasn't [room to stand](objects.toml#room-conditions) at the spot found, checked again as it's put down, this time with the [padded shape](objects.toml#building-padding) and with units counting as obstacles. The search below tests only the plain shape, so a static `blocking` template set within about 2 of a building or another blocking thing gets a spot and is then dropped there; nothing is made, and no other spot is tried. Things that aren't `blocking`, or are `ethereal` (sight-givers, `thing_objective_*`), are checked only for being on the map, so this never stops them.
+
+Nothing made means no name taken: a later effect naming it (`object_destroyed`, say) names nothing and fails, so there are no remains either. Tutorial 1 runs into this: its step-two `objective_compass`, `ObjectiveMarker02`, is set 0.9 in front of the Corps HQ, so it never appears; the step-one compass, placed with the map, is unaffected.
 '''
 
 [[topic.rule]]
@@ -1380,3 +1390,8 @@ asked = 2026-11-27
 q = '''Are the regiments' banners on the map hidden during scripted scenes (cutscene mode or letterbox), as health bars are in cutscene mode?'''
 by = "implementer"
 asked = 2026-11-26
+
+[[open]]
+q = '''Confirm in the game that Esc during a `play_cutscene` video over a match opens the game menu and leaves the video playing ([play-cutscene-input](#play-cutscene-input)); a campaign video's Esc skip is confirmed.'''
+by = "analysis"
+asked = 2026-12-05

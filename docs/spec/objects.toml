@@ -74,12 +74,12 @@ Within a quarter of a tile:
 
 [[topic]]
 title = "Room to stand"
-intro = '''The same check decides whether a building can be placed or unpacked and whether a stored thing survives a map load.'''
+intro = '''The same check decides whether a building can be placed or unpacked, whether a stored thing survives a map load, and whether a thing a trigger makes can stay where it's put.'''
 
 [[topic.rule]]
 id = "building-padding"
 tags = ["code"]
-text = '''The shape checked is the blocking shape, grown by `BuildingPaddingMeters` (stock 2) on every side for templates flagged `blocking`: a `CIRCLE`'s radius grows by 2, a rectangle by 2 each side, and a `POINT` becomes a circle of radius 2. Unpacking always pads; things placed while a map loads use the plain blocking shape.'''
+text = '''The shape checked is the blocking shape, grown by `BuildingPaddingMeters` (stock 2) on every side for **static** templates flagged `blocking` (a unit or regiment isn't padded): a `CIRCLE`'s radius grows by 2, a rectangle by 2 each side, and a `POINT` becomes a circle of radius 2. In play it's padded (placing or unpacking a building, a thing a trigger makes); only things placed while a map loads use the plain blocking shape.'''
 
 [[topic.rule]]
 id = "room-conditions"
