@@ -825,7 +825,7 @@ impl World {
     }
 
     /// Whether `t` is itself in the state the game numbers `state`.
-    fn in_trigger_state(&self, t: Thing, state: u32) -> bool {
+    pub(crate) fn in_trigger_state(&self, t: Thing, state: u32) -> bool {
         use TriggerState as S;
         let Some(state) = TriggerState::numbered(state) else {
             return false;
@@ -845,6 +845,11 @@ impl World {
                 self.units[u].alive() && self.unit_activity(u) == state.name()
             }
             (Thing::Organization(r), S::OutOfSupply) => !self.organizations[r].in_supply,
+            (Thing::Building(b), S::OutOfSupply) => self.out_of_supply(b),
+            (Thing::Unit(u), S::Unloading) => {
+                let unit = &self.units[u];
+                unit.alive() && unit.walking_out && unit.moving()
+            }
             (Thing::Organization(r), S::HqAttached) => self.organizations[r].hq.is_some(),
             (Thing::Organization(r), S::OrganizationEntrenched) => {
                 self.organizations[r].entrenched.is_some()
@@ -3118,6 +3123,28 @@ mod tests {
         w.organizations[0].task.unpack_at = Some((w.organizations[0].position, [0.0, -1.0]));
         assert!(w.in_trigger_state(regiment, number("mind_unpacking")));
         assert!(!w.in_trigger_state(regiment, number("mind_resting")));
+    }
+
+    #[test]
+    fn a_recruit_is_unloading_until_it_walks_out_to_its_place() {
+        let unloading = 38;
+        let mut w = crate::testing::headquarters();
+        w.apply(1, crate::testing::commission(0, "truck")).unwrap();
+        run(&mut w, 1.0);
+        let truck = Thing::Unit(0);
+        assert!(w.in_trigger_state(truck, unloading));
+        // Not the regiment, only its units.
+        assert!(!w.in_trigger_state(Thing::Organization(0), unloading));
+        run(&mut w, 3.0);
+        assert!(!w.in_trigger_state(truck, unloading));
+        // Sent elsewhere on the way, it isn't any more.
+        w.apply(1, crate::testing::commission(0, "truck")).unwrap();
+        run(&mut w, 2.0);
+        assert!(w.in_trigger_state(Thing::Unit(1), unloading));
+        w.apply(1, crate::Command::Stop { organization: 1 })
+            .unwrap();
+        run(&mut w, 0.5);
+        assert!(!w.in_trigger_state(Thing::Unit(1), unloading));
     }
 
     #[test]

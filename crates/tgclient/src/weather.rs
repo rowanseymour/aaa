@@ -166,7 +166,7 @@ fn fall(
     blocks: Res<Blocks>,
     mut drawn: ResMut<Drawn>,
     mut assets: MapAssets,
-    time: Res<Time>,
+    time: Res<Time<Virtual>>,
     cameras: Query<(&Camera, &Frustum), With<RtsCamera>>,
     mut drops: Query<(Entity, &mut Drop, &mut Transform)>,
 ) {
@@ -184,6 +184,8 @@ fn fall(
         weather.drawn = None;
     }
     let seconds = time.delta_secs();
+    // Paused, it hangs still, and none is dropped afresh.
+    let paused = time.is_paused();
     if weather.gusts {
         let r = weather.rng.next();
         weather.speed = gust(&weather.wind, weather.speed, seconds, r);
@@ -238,6 +240,11 @@ fn fall(
                 falling -= 1;
                 continue;
             }
+            if gone && paused {
+                commands.entity(e).despawn();
+                falling -= 1;
+                continue;
+            }
             if landed || gone {
                 let Some((fresh, fall)) = weather.drop(&kind, height, &seen, size, gone) else {
                     continue;
@@ -248,6 +255,9 @@ fn fall(
             }
             *transform = placed(at, drop.fall);
         }
+    }
+    if paused {
+        return;
     }
     let mut models = assets.models();
     for _ in falling..wanted {

@@ -263,12 +263,16 @@ mod tests {
         run(&mut w, 2.0);
         assert!(!w.building_on_map(0));
         assert_eq!(w.by_id(9), Some(crate::targets::Thing::Building(0)));
+        // Its name stays taken while it's remembered.
+        w.triggers.names.push(("Barn".into(), 9));
+        assert!(w.name_taken("barn"));
         // Its owner saw it go; the side that didn't, and its ally sharing
         // its sight, remember it.
         assert_eq!(w.buildings[0].pictured, [1, 3].into());
         sight(&mut w, 40.0);
         w.tick();
         assert_eq!(w.by_id(9), None);
+        assert!(!w.name_taken("barn"));
     }
 
     #[test]

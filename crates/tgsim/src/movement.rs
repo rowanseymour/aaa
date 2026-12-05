@@ -200,6 +200,7 @@ impl Unit {
     pub(crate) fn take(&mut self, path: Vec<[f32; 2]>, exact: bool) {
         // Being sent somewhere is a new order, which bombarding gives way to.
         self.shelling = None;
+        self.walking_out = false;
         // Setting off cuts short what it's using, rather than waiting on it.
         if !path.is_empty() {
             self.drop_use();

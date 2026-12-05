@@ -962,6 +962,9 @@ pub struct Unit {
     /// Whether it's yet to join its organization, as a recruit's members are
     /// until supply brings them.
     pub awaited: bool,
+    /// Whether it's walking out of the building that made it to its
+    /// place, until it gets there or is sent elsewhere.
+    pub walking_out: bool,
     /// Its fall, for one coming down by parachute.
     pub descent: Option<Descent>,
     /// Whether it's in the air under its own power, as an aircraft
@@ -2031,7 +2034,7 @@ digest!(Unit {
     turrets, health,
     health_factor,
     fired_ago, target, handed, shelling, shot, shot_at, applied, mended_ago, mended, died, death, dying, stance, stance_due,
-    stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, descent,
+    stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, walking_out, descent,
     aloft, landed, properties, airbase, defender,
 } skip {
     // Its template's.

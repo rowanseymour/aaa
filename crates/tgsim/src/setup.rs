@@ -396,6 +396,7 @@ impl World {
             left: None,
             // One its organization has lost comes back as a recruit's do.
             awaited: m.lost.is_some(),
+            walking_out: false,
             descent: None,
             aloft: false,
             landed: None,
