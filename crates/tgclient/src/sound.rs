@@ -139,6 +139,11 @@ impl Volumes {
 #[derive(Component)]
 pub struct Fades;
 
+/// Paused while a full-screen video plays, to go on from where it was once
+/// it ends: nothing else pauses or resumes it meanwhile.
+#[derive(Component)]
+pub(crate) struct Held;
+
 /// One play of an [`Audio`].
 #[derive(Component)]
 pub(crate) struct Playing {
@@ -385,6 +390,10 @@ impl Place {
 }
 
 impl Playing {
+    pub(crate) fn category(&self) -> AudioCategory {
+        self.category
+    }
+
     /// How loud it's heard by a `listener`, its category's volume at `set`
     /// and sounds ducked to `duck`.
     fn level(&self, listener: Option<Ear>, set: f32, duck: f32) -> f32 {
@@ -965,7 +974,10 @@ pub(crate) fn hush_speech(mut commands: Commands, playing: Query<(Entity, &Playi
 
 /// Holds speech still while the match is paused, to go on from where it
 /// was.
-fn pause_speech(orders: Option<Res<Orders>>, playing: Query<(&Playing, &AudioSink)>) {
+fn pause_speech(
+    orders: Option<Res<Orders>>,
+    playing: Query<(&Playing, &AudioSink), Without<Held>>,
+) {
     let paused = orders.is_some_and(|o| o.paused());
     for (p, sink) in &playing {
         if p.category != AudioCategory::Speech || sink.is_paused() == paused {

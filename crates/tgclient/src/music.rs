@@ -9,7 +9,7 @@ use bevy::audio::Volume;
 use bevy::prelude::*;
 use tgdata::{Audio, AudioCategory, GameData, Id, MusicSettings};
 
-use crate::sound::{Fades, Sounds, Volumes, game_data};
+use crate::sound::{Fades, Held, Sounds, Volumes, game_data};
 use crate::{Data, Loaded, Local, Screen, Sim, lobby};
 
 /// How many files music and speech can stream at once; music on its way
@@ -256,7 +256,7 @@ fn play(
     volumes: Res<Volumes>,
     time: Res<Time<Real>>,
     faders: Query<(), With<Fades>>,
-    mut sinks: Query<&mut AudioSink>,
+    mut sinks: Query<(&mut AudioSink, Has<Held>)>,
 ) {
     let now = time.elapsed_secs_f64();
     let game = game_data(loaded.as_deref(), data.as_deref());
@@ -299,7 +299,7 @@ fn play(
     let mut leaving = std::mem::take(&mut music.leaving);
     leaving.retain(|l| {
         let loudness = music.leaving_loudness(options, l, now);
-        let sink = sinks.get_mut(l.playing);
+        let sink = sinks.get_mut(l.playing).map(|(sink, _)| sink);
         let ended = sink.as_ref().is_ok_and(|s| s.empty());
         let Some(loudness) = loudness.filter(|_| !ended && !silent) else {
             commands.entity(l.playing).try_despawn();
@@ -323,13 +323,14 @@ fn play(
     let loudness = music.loudness(options, current.audio.volume, fade);
     if let Some((e, set_going)) = current.playing {
         match sinks.get_mut(e) {
-            Ok(sink) if sink.empty() => {
+            Ok((sink, _)) if sink.empty() => {
                 commands.entity(e).despawn();
                 current.playing = None;
             }
-            Ok(mut sink) => {
+            Ok((mut sink, held)) => {
                 sink.set_volume(Volume::Linear(loudness));
                 match (silent, sink.is_paused()) {
+                    _ if held => {}
                     (true, false) => sink.pause(),
                     (false, true) => sink.play(),
                     _ => {}

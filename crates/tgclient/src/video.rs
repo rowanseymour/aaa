@@ -1,6 +1,9 @@
-//! Playing the game's Bink videos full screen, over everything, with their
+//! Playing the game's Bink videos full screen, with their
 //! sound: a campaign's video missions, and those a map's triggers play over
-//! the match. Esc stops one, which counts as its end.
+//! the match. What was already playing pauses until it ends, and the pointer
+//! is hidden. Esc stops a campaign's video, which counts as its end; over a
+//! match it can't be stopped, and keys go on reaching the match, but clicks
+//! don't.
 
 use std::time::Duration;
 
@@ -9,11 +12,14 @@ use bevy::audio::Volume;
 use bevy::input::InputSystems;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input::mouse::AccumulatedMouseScroll;
+use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use bevy::window::{CursorOptions, PrimaryWindow};
+use tgdata::AudioCategory;
 use tgsim::{Command, Scripted};
 
-use crate::sound::{Channel, Volumes};
+use crate::sound::{Held, Volumes};
 use crate::{Data, Local, Orders, PerMatch, Screen, Sim};
 
 pub struct VideoPlugin;
@@ -27,10 +33,15 @@ impl Plugin for VideoPlugin {
                     .after(InputSystems)
                     .run_if(crate::console::closed),
             )
-            .add_systems(Update, show)
+            .add_observer(release)
+            .add_systems(Update, (show, hide_pointer))
             .add_systems(Update, play_from_triggers.run_if(in_state(Screen::Match)));
     }
 }
+
+/// A video's own sound, which another video starting doesn't pause.
+#[derive(Component)]
+struct VideoSound;
 
 /// What happens once a video ends.
 type Then = Box<dyn FnOnce(&mut World) + Send + Sync>;
@@ -50,6 +61,9 @@ pub(crate) struct Playing {
     started: Option<Duration>,
     image: Handle<Image>,
     sound: Option<Entity>,
+    over_match: bool,
+    /// What it paused.
+    held: Vec<Entity>,
     stopped: bool,
     then: Option<Then>,
 }
@@ -119,17 +133,30 @@ fn start(
     let aspect = video.width as f32 / video.height as f32;
     let frames = video.frame_count();
 
-    let volumes = *world.resource::<Volumes>();
-    let loudness = if volumes.is_muted() {
-        0.0
-    } else {
-        volumes.get(Channel::Main)
-    };
+    let mut playing =
+        world.query_filtered::<(Entity, &AudioSink), (Without<Held>, Without<VideoSound>)>();
+    let held: Vec<Entity> = playing
+        .iter(world)
+        .filter(|(_, sink)| !sink.is_paused())
+        .map(|(e, sink)| {
+            sink.pause();
+            e
+        })
+        .collect();
+    for &e in &held {
+        world.entity_mut(e).insert(Held);
+    }
+    if !held.is_empty() {
+        debug!("{path}: {} sounds paused", held.len());
+    }
+
+    let loudness = world.resource::<Volumes>().of(AudioCategory::Music);
     let sound = sound.map(|wav| {
         let source = world
             .resource_mut::<Assets<AudioSource>>()
             .add(AudioSource { bytes: wav.into() });
         let mut e = world.spawn((
+            VideoSound,
             AudioPlayer::new(source),
             PlaybackSettings::ONCE.with_volume(Volume::Linear(loudness)),
         ));
@@ -149,7 +176,12 @@ fn start(
             ..default()
         },
         BackgroundColor(Color::BLACK),
-        GlobalZIndex(crate::ui::layer::VIDEO),
+        crate::ui::Covers,
+        Hovered::default(),
+        GlobalZIndex(match over_match {
+            true => crate::ui::layer::MATCH_VIDEO,
+            false => crate::ui::layer::VIDEO,
+        }),
         Playing {
             path: path.to_string(),
             data,
@@ -160,6 +192,8 @@ fn start(
             started: None,
             image: image.clone(),
             sound,
+            over_match,
+            held,
             stopped: false,
             then: Some(then),
         },
@@ -223,10 +257,10 @@ fn wav(samples: &[f32], channels: u16, rate: u32) -> Vec<u8> {
     out
 }
 
-/// While a video plays, Esc stops it and nothing else hears the keys or
-/// the mouse, typing included.
+/// While a video plays nothing else hears the mouse, but for what opens
+/// over it. A campaign's video takes the keys too, and Esc stops it.
 fn hold_input(
-    mut playing: Query<&mut Playing>,
+    mut playing: Query<(&mut Playing, &Hovered)>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut typed: ResMut<Messages<KeyboardInput>>,
     mut buttons: ResMut<ButtonInput<MouseButton>>,
@@ -235,13 +269,36 @@ fn hold_input(
     if playing.is_empty() {
         return;
     }
+    // A menu open over a match's video takes the mouse as usual.
+    if playing
+        .iter()
+        .any(|(p, hovered)| !p.over_match || hovered.get())
+    {
+        buttons.reset_all();
+        *scrolled = AccumulatedMouseScroll::default();
+    }
+    if playing.iter().all(|(p, _)| p.over_match) {
+        return;
+    }
     if keys.just_pressed(KeyCode::Escape) {
-        playing.iter_mut().for_each(|mut p| p.stopped = true);
+        (playing.iter_mut())
+            .filter(|(p, _)| !p.over_match)
+            .for_each(|(mut p, _)| p.stopped = true);
     }
     keys.reset_all();
     typed.clear();
-    buttons.reset_all();
-    *scrolled = AccumulatedMouseScroll::default();
+}
+
+fn hide_pointer(
+    playing: Query<(), With<Playing>>,
+    mut windows: Query<&mut CursorOptions, With<PrimaryWindow>>,
+) {
+    let visible = playing.is_empty();
+    for mut cursor in &mut windows {
+        if cursor.visible != visible {
+            cursor.visible = visible;
+        }
+    }
 }
 
 /// Draws each video's frame for the time, and ends those played out or
@@ -286,6 +343,39 @@ fn show(
             if let Some(then) = p.then.take() {
                 commands.queue(then);
             }
+        }
+    }
+}
+
+/// Lets what a video paused go on, however it went: ended, stopped, or
+/// gone with the match.
+fn release(
+    gone: On<Remove<Playing>>,
+    playing: Query<&Playing>,
+    sinks: Query<(&AudioSink, Option<&crate::sound::Playing>), With<Held>>,
+    orders: Option<Res<Orders>>,
+    volumes: Res<Volumes>,
+    mut commands: Commands,
+) {
+    let Ok(p) = playing.get(gone.entity) else {
+        return;
+    };
+    debug!("{}: {} sounds go on", p.path, p.held.len());
+    // Speech stays still while the match is paused, and music while it's
+    // turned all the way down.
+    let match_paused = orders.is_some_and(|o| o.paused());
+    let music_silent = volumes.of(AudioCategory::Music) <= 0.0;
+    for &e in &p.held {
+        if let Ok((sink, sound)) = sinks.get(e) {
+            let stays = match sound.map(|s| s.category()) {
+                Some(AudioCategory::Speech) => match_paused,
+                Some(_) => false,
+                None => music_silent,
+            };
+            if !stays {
+                sink.play();
+            }
+            commands.entity(e).remove::<Held>();
         }
     }
 }
