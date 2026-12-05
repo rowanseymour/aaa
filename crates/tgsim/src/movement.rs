@@ -343,7 +343,9 @@ impl Unit {
                 continue;
             }
             let aim = ahead(next, heading, -lead);
-            let left = left_to(self.position, aim, heading);
+            // Level with or past the point itself, not its aim, it's
+            // skipped.
+            let left = left_to(self.position, next, heading);
             if left <= 0.0 || within(self.position, aim, reach) {
                 self.pass();
                 continue;
@@ -3604,6 +3606,24 @@ mod tests {
             "{:?}",
             u.course.leg
         );
+    }
+
+    #[test]
+    fn a_point_is_skipped_only_once_the_unit_is_level_with_it() {
+        let mut w = lone_vehicle();
+        let u = &mut w.units[0];
+        // North to 10,15 then east, round a radius of 8: the corner's lead
+        // puts its aim behind the unit, but the point is still ahead.
+        u.turn_radius = 8.0;
+        u.course.path = vec![[20.0, 15.0], [10.0, 15.0]];
+        u.take_leg(0.1);
+        assert_eq!(u.course.path.len(), 2);
+        assert!(u.course.leg.is_some_and(|l| l.aim[1] < 10.0));
+        // Level with it, it's skipped.
+        u.course.leg = None;
+        u.position = [10.0, 15.0];
+        u.take_leg(0.1);
+        assert_eq!(u.course.path.len(), 1);
     }
 
     #[test]
