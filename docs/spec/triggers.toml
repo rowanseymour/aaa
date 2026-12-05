@@ -289,9 +289,17 @@ id = "thing-parameters"
 tags = ["code"]
 text = '''
 Things (`ma_actor`): `mi_actor_event`, the trigger's current event thing (Events); `mi_actor_condition`, the thing a condition picked. `mi_actor_any` only means something to events.
-- `mi_actor_id`: the thing whose `id` (the one in its own saved record) is stored. A regiment is a thing with an id of its own, as is each of its units, so the id names exactly one of them. It's found as long as the thing is still in the world, even while it's dying; once it has been taken off the map the parameter names nothing ([combat](combat.toml#leaving-the-map) says when that is). A new thing takes over an old one's id only by packing, unpacking or upgrading into it.
-- `mi_actor_named`: the thing that bears that name: the `name` in its saved record (empty for most things), or the one an effect such as `actor_create_transported_named` gave it as it was made. Names match regardless of case. When two things bear the same name, the one that came into being last (later in the map's list, or made later in play) is the one found. Only actors are found (units, regiments, buildings; not areas or cameras), dying or not, until taken off the map like an id. A name nobody bears names nothing. `actor_create_named` won't give a name that a thing in the world already bears ([Making and removing things](#making-and-removing-things)).
+- `mi_actor_id`: the thing whose `id` (the one in its own saved record) is stored. A regiment is a thing with an id of its own, as is each of its units, so the id names exactly one of them. It's found as long as the thing is still in the world: on the map, dying or not, or a destroyed building that some side still remembers under the fog ([combat](combat.toml#remembered-building)). Once it's neither, the parameter names nothing ([combat](combat.toml#leaving-the-map) says when that is). A new thing takes over an old one's id only by packing, unpacking or upgrading into it.
+- `mi_actor_named`: the thing that bears that name: the `name` in its saved record (empty for most things), or the one an effect such as `actor_create_transported_named` gave it as it was made. Names match regardless of case. When two things bear the same name, the one that came into being last (later in the map's list, or made later in play) is the one found. Only actors are found (units, regiments, buildings; not areas or cameras), for as long as an id would be. A name nobody bears names nothing. `actor_create_named` won't give a name that a thing in the world already bears ([Making and removing things](#making-and-removing-things)).
 - A thing that hasn't come into being yet can't be named either way: a regiment still on its way in a transport exists only once the transport starts putting it down ([deliveries](deliveries.toml#special-operations-and-triggers)).
+'''
+
+[[topic.rule]]
+id = "things-after-death"
+tags = ["code"]
+text = '''
+- A destroyed building that some side remembers is found by its id and name until the last such side has seen the spot again. Every element sees it as dead and off the map: `actor_is_dead` is true for it and it's in no area. Its name stays taken meanwhile, so `actor_create_named` can't give it.
+- A lone unit (one in no regiment, such as a truck) bears its own id and name and is found by them while it's dying, like any unit. A regiment whose last unit died before the pass has already left the map when the pass begins; one whose last unit an effect kills during the pass is still found by later triggers in that pass ([morale effects](#morale-effects-anywhere)).
 '''
 
 [[topic.rule]]
@@ -561,7 +569,17 @@ tags = ["code", "data"]
 text = '''
 `actor_has_state` (`ma_actor`, `ma_state`): the thing is in that state now; `actor_does_not_have_state` is its opposite. Only the thing's own states count: a regiment's are its own, not its units'.
 - `mi_state` is a number, fixed by the game. The states, by number: 0 `mind_attacking`, 1 `mind_bombard`, 2 `mind_building`, 3 `mind_chasing`, 4 `mind_engaged`, 5 `mind_exhausted`, 6 `mind_guarding`, 7 `mind_joining`, 8 `mind_moving`, 9 `mind_reattaching`, 10 `mind_regrouping`, 11 `mind_repairing`, 12 `mind_resting`, 13 `mind_retreating`, 14 `mind_routing`, 15 `mind_reforming`, 16 `mind_exploring`, 17 `mind_rampaging`, 18 `mind_razing`, 19 `out_of_supply`, 20 `under_siege`, 21 `construction`, 22 `organization_entrenched`, 23 `dead`, 24 `falling`, 25 `structure_packing`, 26 `structure_unpacking`, 27 `structure_normal`, 28 `structure_researching`, 29 `structure_upgrading`, 30 `structure_razing`, 31 `structure_recruiting`, 32 `active_construction`, 33 `summoning`, 34 `unpacked`, 35 `mind_packing`, 36 `mind_unpacking`, 37 `missing_primary`, 38 `unloading`, 39 `disabled`, 40 `targeted`, 41 `hq_attached`. The names are the `IDS` of `Game/actor_states.tgi`, whose own order differs.
-- The campaigns test attacking (0), engaged (4), moving (8), retreating (13), routing (14), out of supply (19) and attached to an HQ (41).
+- The campaigns test attacking (0), engaged (4), moving (8), retreating (13), routing (14), out of supply (19) and attached to an HQ (41). No campaign map tests any other state.
+'''
+
+[[topic.rule]]
+id = "state-holders"
+tags = ["code", "data"]
+text = '''
+Who holds some of the states that aren't an activity:
+- `out_of_supply` (19) is held by whatever supply is judged for, while it's judged out ([supply](supply.toml#what-is-judged)): a regiment, or a building that gives supply or has `supply_required`. A regiment's units never hold it, whatever their regiment's state. A unit in no regiment would be judged only if its body had a `unit_shortfall_damage_rate` above 0, which no stock thing has, so in AA it never holds it either.
+- `hq_attached` (41): a regiment attached to an HQ ([supply](supply.toml)), and a transport bringing a regiment in to an HQ's free place, until it hands that place to the regiment.
+- `unloading` (38), in AA: a unit an HQ has just made walking out of it, from its `creation_offset` to its `deployment_offset` ([recruiting](recruiting.toml#deployment-info)), from being made until it gets there or is given another order. Nothing else holds it in AA: a transport putting down its regiment doesn't, nor do the units it puts down.
 '''
 
 [[topic.rule]]
@@ -632,7 +650,7 @@ id = "cutscene-mode"
 tags = ["code", "game", "data"]
 text = '''
 `global_toggle_cutscene_mode` (`ma_boolean`):
-- On: the game speed goes to normal (100%), whatever the player had set, and the speed the player had is remembered; off: that speed is restored. Switching to the state it's already in changes nothing.
+- On: the game speed goes to normal (100%), whatever the player had set, and the speed the player had is remembered; off: that speed is restored. So a speed `game_speed_set` gives while it's on lasts only until it's switched off. Switching to the state it's already in changes nothing.
 - While on: the player can't change the game speed or pause; computer players don't think (they give no new orders; their things carry on with what they were doing and still fight for themselves); no game events are raised, so no alert lines or event sounds ([game-events](game-events.toml)); visual effects marked `show_in_cutscene = false` (the speed and resupply decals, and the floating city names, `city_name_vfx`) are hidden; the camera is free of its usual height limits.
 - Switching it off also puts the camera back to its default zoom and angle, keeping where it looks.
 - While on, the player's input goes to the cutscene alone: clicks on the map or the interface and every key do nothing, except Esc (skip), Print Screen (screenshot) and Pause, which does nothing because pausing isn't allowed. So the player can't give orders during a cutscene, letterbox or not.
@@ -789,8 +807,11 @@ A line's subtitle starts when the line starts playing, not when it's asked for, 
 
 [[topic.rule]]
 id = "subtitle-length"
-tags = ["code", "data"]
-text = '''A subtitle lasts its `duration` in seconds. A `duration` of 0, which every shipped entry has, means the length of the line's sound file, measured when the data loads; so the subtitle lasts exactly as long as the speech. `ldf_length` is used only for a line that can't be played (above).'''
+tags = ["code", "game", "data"]
+text = '''
+A subtitle lasts its `duration` in seconds. A `duration` of 0, which every shipped entry has, means the length of the line's sound file, measured when the data loads; so the subtitle lasts exactly as long as the speech. `ldf_length` is used only for a line that can't be played (above).
+- The measuring needs the game's sound output. When the game starts with no sound device to play on (no audio driver, as under Wine set up without one), each such line's file measures as 0 seconds. Lines still start as usual (silently), so they count as played, and show no subtitle at all: no panel, banner or message log line. Only lines that can't be played (while skipping) still show theirs, for their `ldf_length`. With sound, the shipped lines all measure above 0 and are subtitled.
+'''
 
 [[topic.rule]]
 id = "subtitle-parts"
@@ -821,8 +842,8 @@ The subtitle shows in the `Subtitles` panel of `UI/Game/game_interface.tgi`: 615
 id = "subtitle-outside-letterbox"
 tags = ["code", "data"]
 text = '''
-A line that starts while the letterbox is off is subtitled in the same panel and, as well:
-- by one line in the message log with the whole text, posted once as the line starts: kind `TUTORIAL` (white, `IconGenericEvent.png`), with no speaker or other prefix and no location. It's posted like any other line, so it stays in the message log's history and fades from the screen as other lines do ([messages](messages.toml)); with the Tutorial message filter (`UIMessageFilterTutorial`) off it isn't posted at all.
+A line that starts while the letterbox is off is subtitled in the same panel and, at the same time, in both of these, so the same text is in the banner and the message log at once:
+- by one line in the message log with the whole text, posted once as the line starts: kind `TUTORIAL` (white, `IconGenericEvent.png`), with no speaker or other prefix and no location. It's posted like any other line, so it stays in the message log's history and fades from the screen as other lines do ([messages](messages.toml)); with the Tutorial message filter (`UIMessageFilterTutorial`, `UVars.tgi`, on by default) off it isn't posted at all.
 - by the banner panel (where `display_banner_text_fade` shows), which shows the same text, opaque, a part at a time in step with the panel, for as long as the letterbox stays off. Its parts are cut to fit the banner's label (535 by 50), so they can be shorter and more than the panel's, each still shown for its share by characters, and the banner fits its height to each part as it does any text.
 '''
 
@@ -918,7 +939,7 @@ It fails, making nothing, when:
 - the template names nothing (an empty template, say; the place it gives doesn't matter);
 - the side names nothing. That includes `mi_kingdom_id` with id 0: no thing ever has id 0. A side is needed even for a template that can't be owned (below);
 - no clear spot is found;
-- the name isn't empty and a thing still in the world already bears it (matched regardless of case; a dying thing still bears it). A name whose last bearer has been taken off the map is free again.
+- the name isn't empty and a thing still in the world already bears it (matched regardless of case; a dying thing and a remembered building still bear it, [Parameter values](#things-after-death)). A name whose last bearer is no longer in the world is free again.
 '''
 
 [[topic.rule]]
