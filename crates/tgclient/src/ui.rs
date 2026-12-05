@@ -132,6 +132,7 @@ impl Theme {
             Surface::Hovered => lit(0.3),
             Surface::Chosen => mix(self.tint, self.accent, 1.0 / 3.0),
             Surface::Inert => lit(0.12).with_alpha(0.5),
+            Surface::Flash => FLASH.with_alpha(0.6),
             Surface::Clear => Color::NONE,
         }
     }
@@ -156,7 +157,6 @@ impl Theme {
             Edge::Clear => Color::NONE,
             Edge::Hovered => self.light,
             Edge::Lit => self.lit,
-            Edge::Flash => FLASH,
         }
     }
 
@@ -166,6 +166,9 @@ impl Theme {
             Shade::Dimmed => Color::srgb(0.35, 0.35, 0.35),
             Shade::Dark => Color::srgb(0.2, 0.2, 0.2),
             Shade::Faint => Color::srgb(0.6, 0.6, 0.6),
+            // Over full brightness, to wash the picture out towards the
+            // flash's colour.
+            Shade::Flash => Color::srgb(1.8, 1.5, 0.6),
         }
     }
 
@@ -214,6 +217,8 @@ pub enum Surface {
     Chosen,
     /// Laid out like a button, but for something not there yet.
     Inert,
+    /// A button a trigger flashes to point the player at it.
+    Flash,
     /// Nothing, over a backdrop drawn with what's around it so the two
     /// don't darken each other.
     Clear,
@@ -255,9 +260,6 @@ pub enum Edge {
     Hovered,
     /// Frames what's switched on.
     Lit,
-    /// Frames a button a trigger flashes to point the player at it, with a
-    /// thick glow around it as well, to be seen at a glance.
-    Flash,
 }
 
 impl Edge {
@@ -322,6 +324,8 @@ pub enum Shade {
     Dark,
     /// A choice that isn't the current one.
     Faint,
+    /// A button's picture that covers it, while a trigger flashes it.
+    Flash,
 }
 
 /// A bar on a [`Surface::Track`], filled to a share of its width in a
@@ -1486,30 +1490,14 @@ fn ink(theme: Res<Theme>, mut texts: Query<(Ref<Ink>, &mut TextColor)>) {
     }
 }
 
-/// The colour of [`Edge::Flash`], whatever the theme: it's to catch the
+/// The colour of [`Surface::Flash`], whatever the theme: it's to catch the
 /// eye.
 const FLASH: Color = Color::srgb(1.0, 0.78, 0.1);
 
-fn edge(
-    theme: Res<Theme>,
-    mut nodes: Query<(Entity, Ref<Edge>, &mut BorderColor, Has<Outline>)>,
-    mut commands: Commands,
-) {
-    for (entity, edge, mut colour, glows) in &mut nodes {
+fn edge(theme: Res<Theme>, mut nodes: Query<(Ref<Edge>, &mut BorderColor)>) {
+    for (edge, mut colour) in &mut nodes {
         if theme.is_changed() || edge.is_changed() {
             colour.set_if_neq(BorderColor::all(theme.edge(*edge)));
-        }
-        match (*edge == Edge::Flash, glows) {
-            (true, false) => {
-                let glow = FLASH.with_alpha(0.7);
-                commands
-                    .entity(entity)
-                    .try_insert(Outline::new(Val::Px(3.0), Val::Px(1.0), glow));
-            }
-            (false, true) => {
-                commands.entity(entity).try_remove::<Outline>();
-            }
-            _ => {}
         }
     }
 }
@@ -1860,18 +1848,6 @@ mod tests {
         app.update();
         let background = app.world().get::<BackgroundColor>(card).unwrap();
         assert_eq!(background.0, tint);
-    }
-
-    #[test]
-    fn a_flashed_edge_glows_until_it_stops() {
-        let mut app = App::new();
-        app.init_resource::<Theme>().add_systems(Update, edge);
-        let button = app.world_mut().spawn((Node::default(), Edge::Flash)).id();
-        app.update();
-        assert!(app.world().get::<Outline>(button).is_some());
-        *app.world_mut().get_mut::<Edge>(button).unwrap() = Edge::Clear;
-        app.update();
-        assert!(app.world().get::<Outline>(button).is_none());
     }
 
     /// Spawns a node the cursor is on, `stack` deep in the UI.

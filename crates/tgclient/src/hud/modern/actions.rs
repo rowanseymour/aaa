@@ -171,14 +171,12 @@ pub fn show(
         let ready = face.ready;
         let lit = lit(entry, *page);
         let icon = face.icon.clone();
-        let frame = match flashing.slot(slot.0) {
-            true => Edge::Flash,
-            false => Edge::lit(lit, hover.get() && ready, Edge::Clear),
-        };
-        border.set_if_neq(frame);
-        let shade = match ready {
-            true => Shade::Full,
-            false => Shade::Dimmed,
+        border.set_if_neq(Edge::lit(lit, hover.get() && ready, Edge::Clear));
+        // Its picture covers it, so a trigger's flash tints that.
+        let shade = match (flashing.slot(slot.0), ready) {
+            (true, _) => Shade::Flash,
+            (false, true) => Shade::Full,
+            (false, false) => Shade::Dimmed,
         };
         set_icon(children, &mut icons, icon.map(|i| (i, shade)));
     }
