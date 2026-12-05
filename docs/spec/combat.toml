@@ -252,7 +252,7 @@ text = '''An effect without `self` that excludes it (`-self`) skips the user whe
 [[topic.rule]]
 id = "ground-target-effects"
 tags = ["code"]
-text = '''When an ability without an `area` lands with no thing as its target, only its effects whose `targets` require no type apply; types they exclude don't matter. Only an ability that can be aimed at the ground (`target_location`) lands that way: aimed at a spot, or with a target that died before it landed, when it lands where the target was. Any other ability without an `area` that ends up with no target, as when its projectile's target dies in flight, does nothing on landing (a `volley_area` doesn't change that: each shot of a volley has its own target). (With an `area`, a dead target's spot is still the impact point and the blast hits what's round it, as above.)'''
+text = '''When an ability without an `area` lands with no thing as its target, only its effects whose `targets` require no type apply; types they exclude don't matter. Of those, only a summon does anything: its thing appears at the spot ([special operations](special-ops.toml#summon-placement)). Damage, healing, morale, properties and taking resources all need a thing to land on, so with none they do nothing, though the ability's own visuals and sounds for landing still play there. Only an ability that can be aimed at the ground (`target_location`) lands that way: aimed at a spot, or with a target that died before it landed, when it lands where the target was. Any other ability without an `area` that ends up with no target, as when its projectile's target dies in flight, does nothing on landing (a `volley_area` doesn't change that: each shot of a volley has its own target). (With an `area`, a dead target's spot is still the impact point and the blast hits what's round it, as above.)'''
 
 [[topic]]
 title = "A thing's target types"
@@ -1574,7 +1574,7 @@ text = '''The regiment moves to the point as a plain move would: in the player's
 [[topic.rule]]
 id = "guard-facing"
 tags = ["code"]
-text = '''If the order carries a facing the regiment turns to it on arrival. Whether the player can give one is open.'''
+text = '''A guard order on a place carries the facing the player drags out, if any ([commands](commands.toml#order-facing)), and the regiment turns to it on arrival. One on a thing never carries a facing: a click on a thing sends the order at once, with no drag, and the guard orders the game gives regiments itself have none.'''
 
 [[topic.rule]]
 id = "guard-rest"
@@ -1598,7 +1598,7 @@ under = "Guard orders"
 [[topic.rule]]
 id = "guard-thing-post"
 tags = ["code"]
-text = '''The post is a point beside the thing: from the thing's centre, the thing's radius plus half the regiment's own `control_range` (9 for a ground regiment's 18), out along the order's facing if it has one, otherwise along the line from the thing toward the regiment (so each guard stops on the side it came from, and several ring the thing). Resting there, the regiment faces along that line, away from the thing.'''
+text = '''The post is a point beside the thing: from the thing's centre, the thing's `soft_radius` (`[Size]`, not scaled; 1 for a regiment, from the organization template) plus half the regiment's own `control_range` (9 for a ground regiment's 18), out along the line from the thing toward the regiment (so each guard stops on the side it came from, and several ring the thing). Resting there, the regiment faces along that line, away from the thing.'''
 
 [[topic.rule]]
 id = "guard-post-follows"
@@ -1749,7 +1749,7 @@ text = '''It's worked out when the thing appears and again whenever it gains or 
 [[topic.rule]]
 id = "template-value"
 tags = ["code"]
-text = '''A template's value, for a slot with nobody in it, is the same formula on the template's own figures with no modifiers.'''
+text = '''A template's value, for a slot with nobody in it, is the same formula on the template's own figures with no modifiers. Every ability the template lists counts except `ignore_for_cv` ones: `required_properties` and experience limits aren't looked at, so an ability that needs a technology counts whether or not the side has researched it.'''
 
 [[topic.rule]]
 id = "regiment-values"

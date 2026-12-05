@@ -449,16 +449,18 @@ pub(crate) fn acknowledge(
 }
 
 /// Where each of `organizations` goes for an order at `[px, py]` on a map
-/// `size` across: the point plus its own offset from their centre, cut to
-/// the rules' group zone range at most, so they keep roughly how they
-/// stood.
+/// `size` across: the point plus its own position's offset from the
+/// average of theirs, cut to the rules' group zone range at most, so they
+/// keep roughly how they stood.
 pub(crate) fn spread(
     sim: &World,
     organizations: &[usize],
     [px, py]: [f32; 2],
     size: f32,
 ) -> Vec<[f32; 2]> {
-    let centres: Vec<[f32; 2]> = organizations.iter().map(|&r| sim.centre(r)).collect();
+    let centres: Vec<[f32; 2]> = (organizations.iter())
+        .map(|&r| sim.regiment_position(r))
+        .collect();
     let n = centres.len() as f32;
     let [cx, cy] = centres
         .iter()
@@ -605,6 +607,17 @@ mod tests {
         // Kept on the map.
         let spots = spread(&sim, &[0, 1], [30.0, 2.0], 100.0);
         assert_eq!(spots, [[30.0, 0.0], [30.0, 7.0]]);
+    }
+
+    #[test]
+    fn organizations_spread_by_their_own_positions_not_their_members() {
+        let mut sim = crate::orders::testing::fresh();
+        // Its members off to one side of the first's position.
+        for u in sim.organizations[0].units.clone() {
+            sim.units[u].position[0] += 5.0;
+        }
+        let spots = spread(&sim, &[0, 1], [30.0, 30.0], 100.0);
+        assert_eq!(spots, [[30.0, 25.0], [30.0, 35.0]]);
     }
 
     #[test]

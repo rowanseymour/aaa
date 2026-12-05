@@ -2529,9 +2529,9 @@ mod tests {
     }
 
     /// A rifleman of player 1 facing an unarmed soldier of player 2 10 to
-    /// his north, his regiment's combat formation standing him 2 to the
-    /// side, with his rifle on a turret turning `turn` degrees a second
-    /// and starting `start` degrees round, or on none.
+    /// his north, whose regiment fights in a formation of its own, with
+    /// his rifle on a turret turning `turn` degrees a second and starting
+    /// `start` degrees round, or on none.
     fn taking_places(turret: Option<(f32, f32)>) -> World {
         let mut rifle = rifle(12.0, 10.0);
         let mut fighter = soldier(Vec::new());
@@ -2550,7 +2550,7 @@ mod tests {
         let r = &mut w.organizations[0];
         r.formations.push(tgmap::Formation {
             id: "wide".into(),
-            offsets: vec![[2.0, 0.0]],
+            offsets: vec![[0.0, 0.0]],
             aggressive: true,
         });
         r.combat = Some(1);
@@ -2560,6 +2560,8 @@ mod tests {
     #[test]
     fn units_stop_where_they_stand_to_fire_and_walk_on_once_the_use_is_over() {
         let mut w = taking_places(None);
+        // Off its place, to the west.
+        w.units[0].position = [8.0, 10.0];
         let fighter = w.units[0].fighter_mut();
         fighter.weapons[0].choice.lasts = 1.0;
         run_until(&mut w, 1.0, |w| w.units[1].health == 90.0);
@@ -2576,6 +2578,8 @@ mod tests {
     #[test]
     fn units_with_turrets_stop_where_they_stand_while_the_turret_turns() {
         let mut w = taking_places(Some((90.0, 180.0)));
+        // Off its place, to the west.
+        w.units[0].position = [8.0, 10.0];
         run_until(&mut w, 1.0, |w| w.units[0].using.is_some());
         assert!(w.units[0].moving());
         let (at, from) = (w.units[0].position, w.ticks);

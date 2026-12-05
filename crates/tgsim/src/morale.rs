@@ -645,6 +645,8 @@ impl World {
         self.organizations[r].mind = match () {
             _ if self.organizations[r].morale <= 0.0 => {
                 self.stand_still(r);
+                // Still without a formation, each keeps where it stands.
+                self.break_formation(r);
                 Mind::Exhausted
             }
             _ if arrived => {

@@ -393,7 +393,7 @@ text = '''`play_sound_at_location` (`ma_sound`, `ma_location`): the same, placed
 [[topic.rule]]
 id = "sounds-heard-by-all"
 tags = ["code", "data"]
-text = '''Either way every player hears it, whatever the sound's `who_flags`: a trigger's sound belongs to no side. How loud it is follows the sound's own definition ([sounds](sounds.toml)): one without `WORLD` in its `control_flags` (the shipped ambient beds, `company_engaged_sfx`) plays at its volume for everyone, wherever they look; a `WORLD` sound at a place is heard only by a player whose view is within the far end of its `range` of that place, quieter with distance, unless its `world_flags` has `GLOBAL`.'''
+text = '''Either way every player hears it, whatever the sound's `who_flags`: a trigger's sound belongs to no side. How loud it is follows the sound's own definition ([sounds](sounds.toml)): one without `WORLD` in its `control_flags` (the shipped ambient beds, `company_engaged_sfx`) plays at its volume for everyone, wherever they look; a `WORLD` sound at a place is heard only by a player whose view is within the far end of its `range` of that place, quieter with distance, unless its `world_flags` has `GLOBAL`. Plain `play_sound` gives a `WORLD` sound without `GLOBAL` no place, so it's placed at the map's (0, 0) corner, at height 0: only a player whose view is within its `range` of that corner hears it, so in practice nobody.'''
 
 [[topic.rule]]
 id = "objective-gain-effects"
@@ -1132,8 +1132,16 @@ text = '''`actor_performs_animation` (`ma_actor`, `ma_animation`): the thing pla
 
 [[topic.rule]]
 id = "ability-used-by-kingdom"
-tags = ["code", "guess"]
-text = '''`ability_used_by_kingdom_from_location_at_location` (`ma_ability`, `ma_kingdom`, `ma_location` from, `ma_location` at): the side uses that special operation (`v_weapons`) at the second place, as if from the first, without paying for it or waiting for its recharge; nothing happens if the place is out of its range. Only operations aimed at an area work.'''
+tags = ["code", "data"]
+text = '''
+`ability_used_by_kingdom_from_location_at_location` (`ma_ability`, `ma_kingdom`, `ma_location` from, `ma_location` at): the side uses that special operation (`v_weapons`) at the second place, without paying for it or waiting for its recharge, and without starting the side's own recharge of it. No thing of the side uses it and it's aimed at no thing, so:
+- Unlike a player's use ([special operations](special-ops.toml#operation-centre)), the operation's `range` counts: nothing happens unless the second place is within `range` of the first, measured flat. Stock operations' ranges are 10 (most that work on an area, such as Courage), 0 (the summons, such as Supply Drop, and the economic ones: the two places must be the same point), or the template's 1 where an operation sets none (Carpet Bomb).
+- An operation with an `area` works on whatever it catches round the second place, as when used on the ground.
+- One without an area but with `target_location` only summons: its summon appears at the second place, and its other effects need a thing and do nothing ([combat](combat.toml#ground-target-effects)).
+- One with neither does nothing.
+- An effect that would go to the user (Radar Scan's) does nothing.
+- One with `summon_unique` (Reorganization) crashes the game.
+'''
 
 [[topic]]
 title = "A regiment's unit ordered alone"

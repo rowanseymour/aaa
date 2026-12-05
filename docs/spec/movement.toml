@@ -176,7 +176,7 @@ Formations: the formation the regiment is in decides, moving or standing:
 - Attacking (the approach of an attack order or attack-ground), engaged, and guarding are in the combat formation, Assault, whatever the player chose ([combat](combat.toml#attack-orders)): −0.25.
 - Engaged also gives `actor_state_engaged` +0.25, which cancels Assault's −0.25: an engaged regiment's units are at their full `speed_max`, stances aside. On the approach of an attack order the regiment isn't engaged yet, so it closes in at 0.75.
 - A regiment in a state whose `formation_required` is `BROKEN` has no formation and holds the Broken Formation property instead: +0.25. In AA's data that's routing and Exhausted, and also chasing a lost attack target (`mind_chasing`), regrouping, reattaching, building, repairing and razing.
-- Retreating (`mind_retreating`) takes the layout's retreat formation; no stock layout names one.
+- Retreating (`mind_retreating`) takes the layout's `retreat_formation_IDS`, or, where it names none (no stock layout does), the last formation in the layout's list that is `organized`, whatever the player chose: Column (+0.25) for every stock regiment layout but the HQs', whose only formation, `regiment_hq`, has no speed modifier. Routing is in no formation, as above.
 '''
 
 [[topic.rule]]

@@ -1270,6 +1270,8 @@ pub struct OrganizationLayout {
     pub default_formation_ids: Option<Id>,
     /// The one it fights in once engaged.
     pub combat_formation_ids: Option<Id>,
+    /// The one it retreats in; the last organized one when not set.
+    pub retreat_formation_ids: Option<Id>,
     /// Held while it has no formation.
     pub broken_property: Option<Property>,
     #[serde(default)]
@@ -2216,6 +2218,9 @@ pub struct Formation {
     /// come within its operational range, or runs into.
     #[serde(default)]
     pub aggressive: bool,
+    /// Whether its members keep their places in it.
+    #[serde(default)]
+    pub organized: bool,
     /// The [`GroupFormation`] a group of regiments all in it takes.
     pub group_formation_ids: Option<Id>,
 }

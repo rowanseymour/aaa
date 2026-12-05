@@ -52,6 +52,14 @@ pub(crate) fn world(pathing: Pathing) -> World {
     World::from_organizations(Sides::default(), pathing, &[o])
 }
 
+/// [`world`], its leader standing at the regiment's position, which is
+/// its place.
+pub(crate) fn led_from_its_place(pathing: Pathing) -> World {
+    let mut w = world(pathing);
+    w.units[0].position = w.organizations[0].position;
+    w
+}
+
 /// An organization of `owner`'s of the one member `m`, facing +y in a
 /// one-place formation with id "line".
 pub(crate) fn organization(
@@ -74,6 +82,7 @@ pub(crate) fn organization(
         }],
         formation: 0,
         combat: None,
+        retreat: None,
         operational_range: None,
         control_range: None,
         primary: None,

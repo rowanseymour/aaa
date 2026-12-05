@@ -259,6 +259,7 @@ impl World {
             formations: organization.formations.clone(),
             formation: organization.formation,
             combat: organization.combat,
+            retreat: organization.retreat,
             operational_range: organization.operational_range.unwrap_or(0.0),
             control_range: organization.control_range.unwrap_or(0.0),
             order: Order::Move,
@@ -294,7 +295,9 @@ impl World {
             hand_out: false,
             targeted: false,
             given_speed: f32::INFINITY,
-            pacer: organization.primary,
+            handed: 0.0,
+            // With no primary slot, the first member leads.
+            pacer: (organization.primary).or((!organization.members.is_empty()).then_some(0)),
             checked_as: None,
             stage: false,
             resend_places: false,
