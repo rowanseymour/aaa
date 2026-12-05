@@ -1,7 +1,6 @@
 //! Organizations taking on enemies: engaging, closing in, pursuing and
 //! breaking off.
 
-use tgmap::pathing::CELL_SIZE;
 use tgmap::{Tile, Zone};
 
 use crate::astray::Errand;
@@ -397,7 +396,9 @@ impl World {
             let gap = match self.soft_gap(s, t) {
                 Some(gap) if gap > reach => gap,
                 _ => {
-                    self.units[u].halt();
+                    let unit = &mut self.units[u];
+                    unit.halt();
+                    unit.approaching = None;
                     continue;
                 }
             };
@@ -417,22 +418,18 @@ impl World {
             if on_course || stuck {
                 continue;
             }
-            let mut way = self.way(u, goal);
-            // Standing in the open tile its way to a thing that blocks tiles
-            // ends in, within a tile of reach, it goes straight on at the
-            // thing, until in reach. Further off, nothing nearer can be got
-            // to, and a straight leg would cross whatever's between.
-            let blocks = match t {
-                Target::Building(b) => self.buildings[b].obstacle.is_some(),
-                Target::Unit(_) => false,
-            };
-            if way.is_empty()
-                && blocks
-                && gap - range <= CELL_SIZE
-                && !self.pathing.passable(Tile::at(goal), unit.domain)
-            {
-                way = vec![goal];
+            // His walk over short of reach, he stands till he's next given
+            // the work, and sets off afresh from there.
+            if unit.course.path.is_empty() && unit.approaching == Some(t) {
+                let unit = &mut self.units[u];
+                (unit.closing, unit.approaching) = (None, None);
+                unit.halt();
+                continue;
             }
+            // Planned as any move to the thing's own position, the thing
+            // itself no obstacle to it.
+            let route = self.plan_onto(u, goal, t).unwrap_or_default();
+            let way = route.points.clone();
             // Alone, or ordered alone after it, it gives up once there's
             // no way there.
             let lone = self.lone(r);
@@ -452,7 +449,8 @@ impl World {
                 tick: ticks,
             });
             // Going to another thing, it has to get right there.
-            unit.take(way, true);
+            unit.approaching = (!way.is_empty()).then_some(t);
+            unit.take_route(route, goal, true);
             unit.course.onto = Some(t);
         }
     }
@@ -1594,7 +1592,7 @@ mod tests {
             let from = [at[0], at[1] - apart];
             w.units[0].position = from;
             w.units[0].previous = [from[0], from[1] - step];
-            w.units[0].closing = Some(range);
+            (w.units[0].closing, w.units[0].approaching) = (Some(range), None);
             w.units[0].halt();
             w.close_in();
             w.units[0].course.goal.is_none()
@@ -1606,6 +1604,25 @@ mod tests {
         // With a reach under the step it's just taken, that step.
         assert!(close(&mut w, 3.4, 0.1, 0.5));
         assert!(!close(&mut w, 3.6, 0.1, 0.5));
+    }
+
+    #[test]
+    fn a_unit_whose_walk_ends_short_of_reach_stands_till_given_the_work_again() {
+        let mut w = skirmish();
+        w.units[0].target = Some(Target::Unit(1));
+        w.units[0].closing = Some(4.0);
+        w.close_in();
+        assert!(!w.units[0].course.path.is_empty());
+        // Kept off, his walk ends where he is.
+        w.units[0].halt();
+        w.close_in();
+        assert!(w.units[0].closing.is_none() && w.units[0].course.path.is_empty());
+        w.close_in();
+        assert!(w.units[0].course.path.is_empty());
+        // Given it again, he sets off afresh.
+        w.units[0].closing = Some(4.0);
+        w.close_in();
+        assert!(!w.units[0].course.path.is_empty());
     }
 
     #[test]

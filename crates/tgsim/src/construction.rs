@@ -692,6 +692,19 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn an_engineers_way_to_a_site_runs_onto_it_and_ends_at_its_centre() {
+        let mut w = engineers();
+        w.units[0].position = [10.0, 30.0];
+        put_organization(&mut w, 0, [10.0, 30.0]);
+        w.apply(1, build([10.0, 20.0])).unwrap();
+        run_until(&mut w, 10.0, |w| !w.buildings.is_empty());
+        run_until(&mut w, 10.0, |w| !w.units[0].course.path.is_empty());
+        let unit = &w.units[0];
+        assert_eq!(unit.course.path[0], [10.0, 20.0]);
+        assert_eq!(unit.course.goal, Some([10.0, 20.0]));
+    }
+
+    #[test]
     fn engineers_cut_off_from_a_site_keep_off_the_ground_between() {
         let mut w = engineers();
         w.apply(1, build([10.0, 20.0])).unwrap();

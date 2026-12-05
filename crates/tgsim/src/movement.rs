@@ -1431,6 +1431,25 @@ impl World {
         })
     }
 
+    /// As [`plan`](Self::plan), for the unit at `u` going to the thing `t`
+    /// at `to`, exactly and afresh: `t` is no obstacle to it, the tiles it
+    /// alone blocks counting as open.
+    pub(crate) fn plan_onto(&mut self, u: usize, to: [f32; 2], t: crate::Target) -> Option<Route> {
+        let freed = match t {
+            crate::Target::Building(b) => {
+                (self.buildings[b].obstacle.as_ref()).map(|o| self.pathing.without([o]))
+            }
+            crate::Target::Unit(_) => None,
+        };
+        let Some(freed) = freed else {
+            return self.plan(u, to, true, true);
+        };
+        let kept = std::mem::replace(&mut self.pathing, freed);
+        let route = self.plan(u, to, true, true);
+        self.pathing = kept;
+        route
+    }
+
     /// Where the unit at `u` sent to `to` heads now: where it
     /// [aims](Self::aimed_at) or, where that's over areas it can't see
     /// across, the next stage's area and the spot it aims at in it. None

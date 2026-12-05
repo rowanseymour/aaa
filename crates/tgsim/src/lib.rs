@@ -888,6 +888,8 @@ pub struct Unit {
     /// While it's left its place to go after its target, the range it's
     /// going to be within of it.
     closing: Option<f32>,
+    /// What it set off for while closing in, until that walk ends.
+    approaching: Option<Target>,
     /// When it last found no way to its target while closing in.
     unreached: Option<Unreached>,
     /// For one ordered alone after a thing, how many plans in a row have
@@ -2041,7 +2043,7 @@ digest!(Leg {
 
 digest!(Unit {
     id, template, organization, position, previous, facing, end_facing, course, from,
-    exact, ways, look, speed, with, judged_with, astray, errand, returning, stage_done, acceleration, turn_radius, trailer, closing, unreached, short, busy, decided, met, afresh, using, used_till, told,
+    exact, ways, look, speed, with, judged_with, astray, errand, returning, stage_done, acceleration, turn_radius, trailer, closing, approaching, unreached, short, busy, decided, met, afresh, using, used_till, told,
     turrets, health,
     health_factor,
     fired_ago, target, handed, shelling, shot, shot_at, applied, mended_ago, mended, died, death, dying, stance, stance_due,

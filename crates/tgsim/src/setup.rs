@@ -442,6 +442,7 @@ impl World {
             acceleration: m.acceleration,
             trailer: m.trailer.as_ref().map(|t| Trailer::new(t, [x, y], facing)),
             closing: None,
+            approaching: None,
             unreached: None,
             short: None,
             shelling: None,
