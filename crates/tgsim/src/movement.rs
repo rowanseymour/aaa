@@ -134,6 +134,25 @@ fn coupled(hitch: [f32; 2], facing: [f32; 2], [x, y]: [f32; 2]) -> [f32; 2] {
     tgmap::from_local(hitch, facing, [-x, -y])
 }
 
+/// `points`, each taken along its leg's heading in `headings`, moved by
+/// `local` (x to the right and y ahead), each corner where the legs so
+/// moved meet.
+fn fitted(points: &[[f32; 2]], headings: &[[f32; 2]], local: [f32; 2]) -> Vec<[f32; 2]> {
+    let mut moved: Vec<[f32; 2]> = (points.iter().zip(headings))
+        .map(|(&p, &h)| tgmap::from_local(p, h, local))
+        .collect();
+    for i in 0..moved.len().saturating_sub(1) {
+        let (a, h) = (moved[i], headings[i]);
+        let (b, k) = (moved[i + 1], headings[i + 1]);
+        let cross = h[0] * k[1] - h[1] * k[0];
+        if cross.abs() > 1e-4 {
+            let t = ((b[0] - a[0]) * k[1] - (b[1] - a[1]) * k[0]) / cross;
+            moved[i] = ahead(a, h, t);
+        }
+    }
+    moved
+}
+
 /// How near its destination a unit has to come to have got there, for a
 /// move that has to end right there if `exact`.
 fn arrival_reach(exact: bool) -> f32 {
@@ -707,7 +726,8 @@ impl World {
     /// each other member a copy of it fitted to its place; on the way it
     /// faces along the leg its leader is on.
     pub(crate) fn take_places(&mut self, organization: usize) {
-        self.organizations[organization].hand_out = false;
+        let r = &mut self.organizations[organization];
+        (r.hand_out, r.moving_in) = (false, r.current_formation());
         // The regiment's own move replaces its members' moves; what else
         // they were ordered alone its next order ends.
         for &u in &self.organizations[organization].units {
@@ -917,7 +937,11 @@ impl World {
                 self.resend_places(r);
                 continue;
             }
-            if self.organizations[r].hand_out {
+            // In another formation than it set off in, it sets off afresh.
+            let organization = &self.organizations[r];
+            let changed =
+                !self.unorganized(r) && organization.current_formation() != organization.moving_in;
+            if organization.hand_out || changed {
                 self.take_places(r);
                 continue;
             }
@@ -1124,11 +1148,20 @@ impl World {
                     self.units[u].with = Some(false);
                     return;
                 }
-                let [dx, dy] = match (joining, stood(u), stood(l)) {
-                    (true, Some(a), Some(b)) => [a[0] - b[0], a[1] - b[1]],
-                    _ => displacement(leader.position, unit.position),
-                };
-                points.iter().map(|p| [p[0] + dx, p[1] + dy]).collect()
+                match (joining, stood(u), stood(l)) {
+                    // One joining is laid out leg by leg as in a formation,
+                    // its offset on the map read by the regiment's facing.
+                    (true, Some(a), Some(b)) => {
+                        let off = [a[0] - b[0], a[1] - b[1]];
+                        let facing = self.regiment_facing(r);
+                        let local = tgmap::to_local([0.0, 0.0], facing, off);
+                        fitted(&points, &headings, local)
+                    }
+                    _ => {
+                        let [dx, dy] = displacement(leader.position, unit.position);
+                        points.iter().map(|p| [p[0] + dx, p[1] + dy]).collect()
+                    }
+                }
             }
             false => {
                 let offset = |m: usize| {
@@ -1136,20 +1169,7 @@ impl World {
                     p.map_or([0.0, 0.0], |p| organization.offset_of(p))
                 };
                 let ([mx, my], [lx, ly]) = (offset(u), offset(l));
-                let local = [mx - lx, my - ly];
-                let mut moved: Vec<[f32; 2]> = (points.iter().zip(&headings))
-                    .map(|(&p, &h)| tgmap::from_local(p, h, local))
-                    .collect();
-                for i in 0..moved.len().saturating_sub(1) {
-                    let (a, h) = (moved[i], headings[i]);
-                    let (b, k) = (moved[i + 1], headings[i + 1]);
-                    let cross = h[0] * k[1] - h[1] * k[0];
-                    if cross.abs() > 1e-4 {
-                        let t = ((b[0] - a[0]) * k[1] - (b[1] - a[1]) * k[0]) / cross;
-                        moved[i] = ahead(a, h, t);
-                    }
-                }
-                moved
+                fitted(&points, &headings, [mx - lx, my - ly])
             }
         };
         // Without a formation, a member ends where the route moved bodily
@@ -3110,6 +3130,37 @@ mod tests {
         run(&mut w, 1.0);
         assert!(w.units[1].moving());
         assert_eq!(w.units[1].course.pace, 1.0);
+    }
+
+    #[test]
+    fn a_member_joining_a_regiment_with_no_formation_turns_its_offset_with_the_route() {
+        let mut w = world(Pathing::uniform(40, Domain::Land));
+        routing(&mut w);
+        let r = &mut w.organizations[0];
+        // 2 south of the leader on the map, to its right facing east.
+        (r.broken_places, r.facing) = (vec![[0.0, 0.0], [0.0, -2.0]], [1.0, 0.0]);
+        w.units[0].position = [10.0, 10.0];
+        w.units[1].position = [10.0, 8.0];
+        // East, then north.
+        let route = [[30.0, 30.0], [30.0, 10.0]];
+        w.take_copy(0, 0, 1, &route, ([32.0, 30.0], false), true);
+        let path = &w.units[1].course.path;
+        assert!(near(path[0], [32.0, 30.0]), "{path:?}");
+        assert!(near(path[1], [32.0, 8.0]), "{path:?}");
+    }
+
+    #[test]
+    fn a_regiment_in_another_formation_than_it_set_off_in_sets_off_afresh() {
+        let mut w = world(Pathing::uniform(40, Domain::Land));
+        move_to(&mut w, 7, 0, [10.0, 30.0]);
+        w.plan_pending();
+        assert_eq!(w.organizations[0].moving_in, 0);
+        // Its order now a retreat, in its retreat formation.
+        (w.organizations[0].retreat, w.organizations[0].order) = (Some(1), crate::Order::Run);
+        run(&mut w, crate::LOOK as f32 * crate::TICK);
+        assert_eq!(w.organizations[0].moving_in, 1);
+        let places = w.destination_places(0);
+        assert!(near(w.units[1].course.goal.unwrap(), places[1].1));
     }
 
     #[test]

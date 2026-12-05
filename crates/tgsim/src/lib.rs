@@ -460,6 +460,9 @@ pub struct Organization {
     /// Whether it hands its members fresh routes at its next look, for an
     /// order given while it was on its way.
     pub hand_out: bool,
+    /// The formation it last handed its members routes in; members joining
+    /// on the way are handed copies only while it's still in it.
+    pub moving_in: usize,
     /// Whether, when it last checked, another regiment was engaging it
     /// without its engaging back.
     pub targeted: bool,
@@ -1968,7 +1971,7 @@ digest!(Organization {
     group, group_speed, taking_part,
     id, template, task, number, owner, units, speed, position, banner, facing, formation, combat, retreat,
     operational_range, control_range, order, engaged, joined_tiers, unpacked_into, leader, hq, in_supply, replacing, bombarded, properties,
-    arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, targeted, given_speed, handed, pacer, checked_as, stage, resend_places, turn_to, entrenched, morale, morale_max,
+    arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, targeted, given_speed, handed, moving_in, pacer, checked_as, stage, resend_places, turn_to, entrenched, morale, morale_max,
     mind, engaged_before, experience, level, engaging_before, efficiency, struck, broken_places,
     left_behind, queue,
 } skip {

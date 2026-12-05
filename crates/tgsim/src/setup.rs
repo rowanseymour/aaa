@@ -293,6 +293,7 @@ impl World {
             tries: 0,
             sent: 0,
             hand_out: false,
+            moving_in: organization.formation,
             targeted: false,
             given_speed: f32::INFINITY,
             handed: 0.0,
