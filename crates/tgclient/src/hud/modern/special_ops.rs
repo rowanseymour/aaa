@@ -300,7 +300,7 @@ pub fn tips(
         let command = crate::special_ops::action(button.index);
         let flashed = flashing.sends(&command);
         let frame = match flashed {
-            true => Edge::Accent,
+            true => Edge::Flash,
             false => Edge::lit(false, hovered.get(), Edge::Clear),
         };
         edge.set_if_neq(frame);

@@ -112,6 +112,11 @@ impl Pacing {
         player: u32,
         now: Instant,
     ) {
+        // Not before the first tick, so the map's opening triggers (which
+        // can switch it off) have run.
+        if world.ticks == 0 {
+            return;
+        }
         for batch in computer.think(world, player, &mut self.turns) {
             for k in 0..batch.orders.len() {
                 let after = Duration::from_secs_f32(batch.after(k).max(0.0));
@@ -221,5 +226,27 @@ mod tests {
         );
         assert_eq!(pacing.due(later), []);
         assert_eq!(pacing.due(start + Duration::from_secs(3)), [(1, moving(2))]);
+    }
+
+    /// Orders one move whenever it's asked to think.
+    struct Eager;
+
+    impl ComputerPlayer for Eager {
+        fn think(&mut self, _: &World, _: u32, _: &mut Turns) -> Vec<Batch> {
+            vec![Batch::at_once(vec![moving(0)])]
+        }
+    }
+
+    #[test]
+    fn none_thinks_before_the_first_tick() {
+        let now = Instant::now();
+        let mut pacing = Pacing::default();
+        let mut world = crate::testing::skirmish();
+        world.ticks = 0;
+        pacing.think(&mut Eager, &world, 2, now);
+        assert_eq!(pacing.due(now), []);
+        world.ticks = 1;
+        pacing.think(&mut Eager, &world, 2, now);
+        assert_eq!(pacing.due(now), [(2, moving(0))]);
     }
 }

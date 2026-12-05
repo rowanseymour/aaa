@@ -436,7 +436,7 @@ pub fn show(
             ),
         };
         // Ours frames it on a trigger's flash's beat.
-        let frame = if flashed { Edge::Accent } else { frame };
+        let frame = if flashed { Edge::Flash } else { frame };
         if let Some(mut edge) = edge {
             edge.set_if_neq(frame);
         }

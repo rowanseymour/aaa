@@ -156,6 +156,7 @@ impl Theme {
             Edge::Clear => Color::NONE,
             Edge::Hovered => self.light,
             Edge::Lit => self.lit,
+            Edge::Flash => FLASH,
         }
     }
 
@@ -254,6 +255,9 @@ pub enum Edge {
     Hovered,
     /// Frames what's switched on.
     Lit,
+    /// Frames a button a trigger flashes to point the player at it, with a
+    /// thick glow around it as well, to be seen at a glance.
+    Flash,
 }
 
 impl Edge {
@@ -1482,10 +1486,30 @@ fn ink(theme: Res<Theme>, mut texts: Query<(Ref<Ink>, &mut TextColor)>) {
     }
 }
 
-fn edge(theme: Res<Theme>, mut nodes: Query<(Ref<Edge>, &mut BorderColor)>) {
-    for (edge, mut colour) in &mut nodes {
+/// The colour of [`Edge::Flash`], whatever the theme: it's to catch the
+/// eye.
+const FLASH: Color = Color::srgb(1.0, 0.78, 0.1);
+
+fn edge(
+    theme: Res<Theme>,
+    mut nodes: Query<(Entity, Ref<Edge>, &mut BorderColor, Has<Outline>)>,
+    mut commands: Commands,
+) {
+    for (entity, edge, mut colour, glows) in &mut nodes {
         if theme.is_changed() || edge.is_changed() {
             colour.set_if_neq(BorderColor::all(theme.edge(*edge)));
+        }
+        match (*edge == Edge::Flash, glows) {
+            (true, false) => {
+                let glow = FLASH.with_alpha(0.7);
+                commands
+                    .entity(entity)
+                    .try_insert(Outline::new(Val::Px(3.0), Val::Px(1.0), glow));
+            }
+            (false, true) => {
+                commands.entity(entity).try_remove::<Outline>();
+            }
+            _ => {}
         }
     }
 }
@@ -1829,6 +1853,18 @@ mod tests {
         app.update();
         let background = app.world().get::<BackgroundColor>(card).unwrap();
         assert_eq!(background.0, tint);
+    }
+
+    #[test]
+    fn a_flashed_edge_glows_until_it_stops() {
+        let mut app = App::new();
+        app.init_resource::<Theme>().add_systems(Update, edge);
+        let button = app.world_mut().spawn((Node::default(), Edge::Flash)).id();
+        app.update();
+        assert!(app.world().get::<Outline>(button).is_some());
+        *app.world_mut().get_mut::<Edge>(button).unwrap() = Edge::Clear;
+        app.update();
+        assert!(app.world().get::<Outline>(button).is_none());
     }
 
     /// Spawns a node the cursor is on, `stack` deep in the UI.
