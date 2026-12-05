@@ -50,6 +50,9 @@ pub struct AnimationSet {
     /// takes, such as an attack's, by ids. A look's set has those of the
     /// character's own set it doesn't list itself.
     pub lengths: HashMap<Id, f32>,
+    /// Seconds its `SUMMON` animation, the landing one coming down by
+    /// parachute, takes, if it has one.
+    pub summon: Option<f32>,
     /// Seconds one loop of the idle it plays standing still takes: its
     /// first `IDLE`'s, or for a look without one, the character's own.
     pub idle: f32,
@@ -97,6 +100,8 @@ fn animation_sets(t: &defs::Thing) -> Option<Vec<AnimationSet>> {
             .filter_map(|a| Some((Id::from(a.ids.as_deref()?), a.length.unwrap_or(1.0))))
             .collect();
         let idle = (animations.iter().find(|a| kind(a, "idle"))).map(|a| a.length.unwrap_or(1.0));
+        let summon =
+            (animations.iter().find(|a| kind(a, "summon"))).map(|a| a.length.unwrap_or(1.0));
         let fidgets = (animations.iter().filter(|a| kind(a, "fidget")))
             .filter_map(|a| Some((Id::from(a.ids.as_deref()?), a.weight.unwrap_or(1.0))))
             .collect();
@@ -104,6 +109,7 @@ fn animation_sets(t: &defs::Thing) -> Option<Vec<AnimationSet>> {
             look,
             deaths,
             lengths,
+            summon,
             idle: idle.unwrap_or(0.0),
             idle_loops: [least, most],
             fidgets,
@@ -116,6 +122,7 @@ fn animation_sets(t: &defs::Thing) -> Option<Vec<AnimationSet>> {
         for (ids, length) in &own.lengths {
             set.lengths.entry(ids.clone()).or_insert(*length);
         }
+        set.summon = set.summon.or(own.summon);
         let theirs: Vec<(Id, f32)> = (own.fidgets.iter())
             .filter(|(ids, _)| !set.fidgets.iter().any(|(f, _)| f == ids))
             .cloned()
@@ -190,5 +197,23 @@ mod tests {
         // It idles and fidgets as the character does.
         assert_eq!(kneel.idle, 3.0);
         assert_eq!(kneel.fidgets, [(Id::from("fidget1"), 5.0)]);
+    }
+
+    #[test]
+    fn a_landing_takes_a_second_unless_its_animation_says() {
+        let landing = |length: &str| {
+            let thing: defs::Thing = crate::tests::read(
+                &format!(
+                    "[Thing]\n{{\n\t[CharacterComponent]\n\t{{\n\
+                     \t\t[Animation]\n\t\t{{\n\t\t\ttype = SUMMON\n\t\t\tIDS = summon1\n{length}\t\t}}\n\
+                     \t\t[AspectAnimationSet]\n\t\t{{\n\t\t\taspect_ids = kneel\n\t\t}}\n\t}}\n}}\n"
+                ),
+                "Thing",
+            );
+            let sets = animation_sets(&thing).unwrap();
+            (sets[0].summon, sets[1].summon)
+        };
+        assert_eq!(landing(""), (Some(1.0), Some(1.0)));
+        assert_eq!(landing("\t\t\tlength = 2\n"), (Some(2.0), Some(2.0)));
     }
 }

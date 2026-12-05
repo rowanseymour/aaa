@@ -134,7 +134,7 @@ fn offers<'w>(ego: &Ego, picture: &Picture<'w>) -> Vec<Offer<'w>> {
             // Whether it fits the side's limits is weighed once its goals
             // are made.
             let combat_value = (organization.members.iter())
-                .map(|m| world.side_template_value(picture.player, &m.template))
+                .map(|m| world.template_value(&m.template))
                 .sum();
             out.push(Offer {
                 building: b,
@@ -509,7 +509,7 @@ fn learnt(planner: &Planner, ego: &Ego, picture: &Picture, offer: &Offer) -> f32
     }
     let values: Vec<(f32, f32)> = (o.members.iter())
         .map(|m| {
-            let value = world.side_template_value(picture.player, &m.template);
+            let value = world.template_value(&m.template);
             (value, factor(&m.template))
         })
         .collect();
@@ -858,7 +858,7 @@ fn best_building(ego: &Ego, picture: &Picture, has: &[usize]) -> Option<(f32, Id
     }
     let mut best: Option<(f32, Id)> = None;
     for template in all {
-        let value = world.side_template_value(picture.player, &template);
+        let value = world.template_value(&template);
         let templates = [&template];
         let score = liking::worth(ego, world, &picture.balance, &templates, None, value)
             + liking::priority(ego, picture, &templates, false);

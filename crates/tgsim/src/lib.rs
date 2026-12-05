@@ -981,6 +981,9 @@ pub struct Unit {
     pub aloft: bool,
     /// The tick it came down on, for one that died in the air.
     pub landed: Option<u64>,
+    /// The tick a unit come down by parachute ends playing its landing,
+    /// till which a stop doesn't drop its use.
+    pub summoning_till: u64,
     /// The properties it has for a time, such as an operation's.
     pub properties: Vec<Held>,
     /// The terrain it's on, as [`tgmap::TileTerrains::get`] takes it: its
@@ -2044,7 +2047,7 @@ digest!(Unit {
     health_factor,
     fired_ago, target, handed, shelling, shot, shot_at, applied, mended_ago, mended, died, death, dying, stance, stance_due,
     stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, descent,
-    aloft, landed, properties, airbase, defender,
+    aloft, landed, summoning_till, properties, airbase, defender,
 } skip {
     // Its template's.
     speed_max, ethereal,

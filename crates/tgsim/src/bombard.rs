@@ -1085,6 +1085,7 @@ mod tests {
             start: 0.0,
             reset: None,
             offset: [0.0; 2],
+            node: None,
         };
         let aimed = Weapon {
             aimed_by: Some(0),

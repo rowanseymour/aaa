@@ -158,10 +158,11 @@ id = "volley"
 tags = ["code"]
 text = '''
 An ability with a `volley_area` above 0 is a volley. When it's used, it picks its targets as an area attack picks them, with `volley_area` for `area`: every valid target within `volley_area` of the impact point (edge distance, as above), up to `max_targets`, the nearest by centre. The thing it was aimed at is one of them when it's valid. It then strikes each one separately, as though aimed at that thing alone:
-- With a projectile, each gets a projectile of its own, launched from the user at once; each does its work on landing ([Projectiles](#projectiles)).
+- The impact point it picks round is the centre of the thing it was aimed at (or the spot, aimed at the ground), with or without a projectile: the targets are picked before any projectile is launched, so not the aim point on the thing's edge. With `center_on_source` it's the user, as for an area ([impact-point](#impact-point)), so the volley picks round the user and the user is one of the targets when it's valid.
+- With a projectile, each gets a projectile of its own, launched from the user at once and aimed and timed exactly as a single shot at that target would be: its own aim point on that target, its own flight time to it ([Projectiles](#projectiles)). Each does its work on landing.
 - Without one, each is hit at once.
 - What happens once per use, not per target: its cost and recharge, its effects that require `self` ([Target filters](#self-effects)), and its start and use visuals. Its per-target visuals come with each strike.
-- The targets aren't checked against the ability's `range`, minimum range or turret arc: one at the far side of the volley can be beyond the user's reach. One that the ability would refuse as a direct target, for already holding the enchantment it gives or being at full health for a heal, still takes one of the `max_targets` places and gets nothing.
+- The targets aren't checked against the ability's `range`, minimum range or turret arc: one at the far side of the volley can be beyond the user's reach. One that the ability would refuse as a direct target, for already holding the enchantment an enchanting ability gives ([ability-rating](#ability-rating)) or being at full health for a heal, still takes one of the `max_targets` places and gets nothing.
 - A volley's strikes have no falloff: `attenuation_range_min` and `attenuation_factor_max` apply only to an `area`.
 '''
 
@@ -181,7 +182,7 @@ title = "Projectiles"
 [[topic.rule]]
 id = "projectile-damage-on-landing"
 tags = ["code"]
-text = '''An attack with a projectile does nothing to its target when it fires. Its damage, and everything else that happens on landing, comes when the projectile's flight time runs out, and the projectile goes in that same game tick. The target is checked again then. If it has died or gone, an attack with an `area` still goes off at the aim point, one with `target_location` lands there as one aimed at the ground ([Target filters](#target-filters)), and any other does nothing. If it's alive but no longer matches the ability's `targets`, is no longer targetable, or would now be refused as a direct target (as when it already holds the enchantment the ability gives, or is at full health for a heal), nothing happens at all.'''
+text = '''An attack with a projectile does nothing to its target when it fires. Its damage, and everything else that happens on landing, comes when the projectile's flight time runs out, and the projectile goes in that same game tick. The target is checked again then. If it has died or gone, an attack with an `area` still goes off at the aim point, one with `target_location` lands there as one aimed at the ground ([Target filters](#target-filters)), and any other does nothing. If it's alive but no longer matches the ability's `targets`, is no longer targetable, or would now be refused as a direct target (as when the ability is enchanting and the target already holds its enchantment, or is at full health for a heal), nothing happens at all. Only an enchanting ability ([ability-rating](#ability-rating)) is refused for the enchantment: one with an `EnchantmentEffect` that isn't enchanting, such as AA's stunning AT rockets, lands on a target already stunned as on any other.'''
 
 [[topic.rule]]
 id = "projectile-flight-time"
@@ -199,7 +200,7 @@ tags = ["code"]
 text = '''
 The aim point is on the target: the point on the edge of its target shape that faces where the projectile set off from (for a `RECT` or `SQUARE` shape, take the point the target's soft radius out from its centre toward where the projectile set off, then the nearest point of the rectangle to that, as turned: neither the outline point nearest the shooter nor where the line to the centre crosses the outline, though near them), `ProjectileTargetHeightRatio` (0.65, `SVars.tgi`) of its height above where it stands. Its height is its template's `[Size]` `height` times the thing's scale, not its model's: 2 for every AA actor (`template_actor.tgi`) except `chaparral_airfield` (3). A thing the map places takes its scale from the map; one made in play (recruited, built, unpacked, dropped, summoned) gets one drawn at random, evenly between its template's `scale_min` and `scale_max`, from the match's shared random numbers. Every AA unit and building sets the two equal (1 by default; 1.25 for the Normandy bunkers, 0.5 for the beach mine pole), so its scale is fixed.
 - A projectile follows its target. Every tick while the target is still on the map, the aim point is worked out afresh from where the target is then (for a target in the air, simply its position), and moved on by the target's velocity times the flight time left; the projectile is placed on the straight line from where it set off to that point, as far along as the time gone allows. So it lands on the target wherever the target has gone: a shot can't miss. Once the target is off the map, the aim point stays where it last was.
-- At launch only, the aim point is raised by a further `ProjectileTargetHeightRatio` of the target's height for `ANTIGRAV`, or `ProjectileArcingTargetHeightRatio` (0.35) for `LOB` and `BOMB`, and moved on by the target's velocity times the whole flight time. That's the point the flight time is measured to; the first tick replaces it.
+- At launch only, the aim point is raised by a further `ProjectileTargetHeightRatio` of the target's height for `ANTIGRAV`, or `ProjectileArcingTargetHeightRatio` (0.35) for `LOB` and `BOMB`. The flight time is measured to that raised point, not led ([projectile-flight-time](#projectile-flight-time)); only then is the point moved on by the target's velocity times that flight time, and the flight time is kept as it is, not measured again. The first tick replaces the point.
 - Aimed at the ground, the aim point is the spot aimed at, raised by the height of the ability's `spawn_position`, and it doesn't move.
 '''
 
@@ -397,6 +398,7 @@ Candidates are ranked by tier, then score, then nearest centre:
   - otherwise (moving, resting, and the rest) by its formation: aggressive or defensive formation yes, column no.
 
   So a regiment walking somewhere in column is tier 3, the same regiment walking in an aggressive formation is tier 5, and one that was standing idle and is now firing back is engaged, so tier 5. An armed unit in no regiment counts as aggressive. A building never does, whether it stands alone or is one of a regiment's members: an armed building is tier 3 unless it's the attack target.
+- Whether an enemy is armed doesn't depend on what its weapons do. It's armed when it has an available ability of its own ([available-abilities](#available-abilities)), whatever its effects, or any `[DefenderComponent]` weapon, whatever its `targets`. So AA's `search_light`, whose one weapon is a defender ability aimed at `+air` that does no damage, is armed, here and when a defending building ranks it ([weapon-target-pick](#weapon-target-pick)).
 - Tier 1 is never picked as a new target, only kept as the current one, which includes the target its regiment handed it. So a tier 1 enemy on its own (an unarmed thing with health that can be neither captured nor destroyed) is still attacked by the units that have an ability for it, once their regiment has engaged it; a higher-tier candidate takes their attention first.
 '''
 
@@ -562,7 +564,13 @@ text = '''A unit uses one ability at a time. Once it has started one it decides 
 [[topic.rule]]
 id = "primary-minimum-health"
 tags = ["code", "data"]
-text = '''An `[ElementComponent]`'s `primary_minimum_health` and `primary_time_to_death` can make a regiment's primary unit, while it's being engaged, not yet in its place and not the regiment's only unit, hold off using any ability for `ROEPrimaryEngageReturnTimeout` (5) seconds. Both are 0 in all AA data, which turns this off.'''
+text = '''
+An `[ElementComponent]`'s `primary_minimum_health` and `primary_time_to_death` can keep a regiment's primary unit (the member in its layout's `PrimarySlot`, [movement](movement.toml#regiment-leader)) out of the fight while it's in danger. Both are 0 in all AA data, which turns this off.
+- It's tested each time the unit rates its abilities against a target ([Choosing an ability](#choosing-an-ability)), but only while all of these hold: it's its regiment's primary unit; the regiment has more than one unit; it's not in its place in the formation (more than 0.5 from it); and an enemy regiment is engaging it, having it among the targets of its engagement ([Engagement](#engagement)).
+- It holds back when either is true: its health as a share of its maximum (0 to 1) is below `primary_minimum_health`, or its time to death in seconds is below `primary_time_to_death`.
+- Its time to death is its health divided by the rate it's losing health: the damage it took from enemies over the last `ROEPrimaryDamageHistoryLength` (3, `SVars.tgi`) seconds, divided by that length. Only damage taken while it was the primary unit counts, and none from its own side. With no such damage the time has no end, so only the health share can hold it back.
+- Holding back starts the moment the test is met and lasts `ROEPrimaryEngageReturnTimeout` (5) seconds, during which every one of its abilities rates "can't" against any target, without testing again. So it drops its target and, having none, goes back to its place ([Back to its place](#back-to-its-place)). When the 5 seconds are up it's tested afresh at its next rating; if the test is still met, another 5 seconds start then. Reaching its place ends the testing, not the 5 seconds under way.
+'''
 
 [[topic]]
 title = "Firing and moving"
@@ -597,7 +605,7 @@ tags = ["code"]
 text = '''
 A use is dropped the moment the unit starts moving: a move order from its player, its regiment's rout or retreat, any order that sets it walking. What hasn't happened yet doesn't: a shot not yet gone off never goes off and the ability stays charged, and a turret left part way round stays there until it [goes back](#turret-reset). The unit's fight doesn't wait for a use to end before it moves, so this happens as soon as the move begins.
 - A told use is no exception: one whose shot hasn't gone off yet (its turret still turning, say) is dropped when the unit sets off, and the shot never goes off. The stop that comes before it can itself set a regiment's member walking, back to its place or out of another's way, soon after; that walk drops the told use like any other.
-- Being told to use an ability ([Told to use an ability](#told-to-use-an-ability)) drops a unit's use under way the same way, through the stop that comes first, whether the told use is then taken or refused. Only a unit still playing its landing animation (a paratrooper just down) keeps it. A building's use isn't touched by the stop, so it goes on if the told one is refused, and is replaced if it's taken.
+- Being told to use an ability ([Told to use an ability](#told-to-use-an-ability)) drops a unit's use under way the same way, through the stop that comes first, whether the told use is then taken or refused. Only a unit still playing its landing animation keeps it: a paratrooper from the moment he reaches the ground until his `SUMMON` animation ends ([deliveries](deliveries.toml#touchdown)), 1 second in AA. A building's use isn't touched by the stop, so it goes on if the told one is refused, and is replaced if it's taken.
 '''
 
 [[topic]]
@@ -970,7 +978,7 @@ title = "Death"
 [[topic.rule]]
 id = "destructible"
 tags = ["code"]
-text = '''A destructible unit or building dies at health 0 or below; one that isn't destructible is disabled instead.'''
+text = '''A destructible unit or building dies at health 0 or below; one that isn't destructible is disabled instead. Only buildings are ever disabled: the one shipped template that sets `destructible = false` is AA's village buildings' (`template_buildingvillage_aa.tgi`), and every unit, in AA and Kohan II, is destructible by its `[BodyComponent]`'s default. What a disabled unit would do is left unspecified.'''
 
 [[topic.rule]]
 id = "death-ability-and-remains"

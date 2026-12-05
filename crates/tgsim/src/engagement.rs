@@ -1155,6 +1155,7 @@ mod tests {
             start: std::f32::consts::PI,
             reset: None,
             offset: [0.0; 2],
+            node: None,
         }];
         run(&mut w, 1.0);
         assert!(w.organizations[0].engaged.is_empty());

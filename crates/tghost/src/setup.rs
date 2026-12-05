@@ -244,8 +244,11 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
     let hero_templates = heroes.iter().map(|h| h.id.clone()).collect();
     let combat_profiles = game.combat_profiles();
     let combat_value_rules = game.combat_value_rules();
-    let combat_means =
-        tgsim::CombatMeans::of(&combat_profiles, &combat_value_rules, &hero_templates);
+    let combat_means = tgsim::CombatMeans::of(
+        &game.template_combat_profiles(),
+        &combat_value_rules,
+        &hero_templates,
+    );
     let banners = game.banners();
     let mut rules = tgsim::Rules {
         seed,

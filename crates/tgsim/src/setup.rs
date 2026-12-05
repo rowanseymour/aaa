@@ -402,6 +402,7 @@ impl World {
             descent: None,
             aloft: false,
             landed: None,
+            summoning_till: 0,
             properties: Vec::new(),
             terrain: TerrainIndex::default(),
             airbase: crate::Airbase {

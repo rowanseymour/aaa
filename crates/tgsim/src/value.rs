@@ -126,7 +126,7 @@ pub(crate) fn combat_value(
             false => rules.defense_weight,
         };
         let defense_factor = 1.0 + (ratio - 1.0) * weight;
-        defense_factor * offense_factor * movement
+        defense_factor * offense_factor * movement + boost.cv_bias + profile.bias
     };
     // What it can't use yet counts for nothing.
     let usable = |a: &&CombatAbility| a.requires.iter().all(holds);
@@ -162,20 +162,10 @@ impl World {
         }
     }
 
-    /// A template's own combat value, with nothing added to it and only
-    /// its own properties held.
+    /// A template's own combat value, with nothing added to it: every
+    /// ability it lists counts, whatever it requires.
     pub fn template_value(&self, template: &Id) -> f32 {
-        let holds = |p: &Id| self.qualifies(template, std::slice::from_ref(p));
-        self.value_of(template, &CombatEffect::default(), &holds)
-    }
-
-    /// What a template is worth to `player`'s side: as
-    /// [`template_value`](Self::template_value), with the side's
-    /// technologies held too.
-    pub fn side_template_value(&self, player: u32, template: &Id) -> f32 {
-        let holds =
-            |p: &Id| self.qualifies(template, std::slice::from_ref(p)) || self.holds(player, p);
-        self.value_of(template, &CombatEffect::default(), &holds)
+        self.value_of(template, &CombatEffect::default(), &|_| true)
     }
 
     /// The unit at `u`'s combat value, with what its properties add.
@@ -209,10 +199,7 @@ impl World {
         (self.organizations[r].units.iter())
             .map(|&u| match present(u) {
                 true => self.unit_value(u),
-                false => {
-                    let owner = self.organizations[r].owner;
-                    self.side_template_value(owner, &self.units[u].template)
-                }
+                false => self.template_value(&self.units[u].template),
             })
             .sum()
     }
@@ -230,10 +217,7 @@ impl World {
     pub(crate) fn piece_value(&self, p: Piece) -> f32 {
         match p {
             Piece::Organization(r) => self.full_value(r),
-            Piece::Building(b) => {
-                let building = &self.buildings[b];
-                self.side_template_value(building.owner, &building.template)
-            }
+            Piece::Building(b) => self.template_value(&self.buildings[b].template),
         }
     }
 }
@@ -279,6 +263,7 @@ mod tests {
                 bombard: false,
                 requires: Vec::new(),
             }],
+            bias: 0.0,
         }
     }
 
@@ -483,6 +468,62 @@ mod tests {
         assert!(value(&grenadier, &none, &all) > plain);
     }
     #[test]
+    fn biases_add_to_each_abilitys_value() {
+        let means = CombatMeans {
+            attack: 10.0,
+            defense: 1.0,
+            speed: 2.0,
+            health: 100.0,
+        };
+        let rules = rules();
+        let all = |_: &Id| true;
+        let plain = combat_value(
+            &rifleman(10.0),
+            &CombatEffect::default(),
+            &all,
+            &rules,
+            &means,
+        );
+        let biased = CombatProfile {
+            bias: 2.0,
+            ..rifleman(10.0)
+        };
+        let held = CombatEffect {
+            cv_bias: 0.5,
+            ..Default::default()
+        };
+        let value = combat_value(&biased, &held, &all, &rules, &means);
+        assert!((value - (plain + 2.5)).abs() < 1e-4, "{value} {plain}");
+        // Biased below nothing, it counts for nothing.
+        let sunk = CombatProfile {
+            bias: -plain - 1.0,
+            ..rifleman(10.0)
+        };
+        assert_eq!(
+            combat_value(&sunk, &CombatEffect::default(), &all, &rules, &means),
+            0.0
+        );
+    }
+
+    #[test]
+    fn a_templates_value_counts_every_ability_whatever_it_requires() {
+        use crate::testing::{building, rate, siege};
+        let mut w = siege(&[building(20, 2, [10.0, 25.0])]);
+        rate(&mut w, "house", 10.0);
+        let plain = w.template_value(&Id::from("house"));
+        let profile = w.rules.combat_profiles.get_mut(&Id::from("house")).unwrap();
+        let mut gun = profile.abilities[0].clone();
+        (gun.damage, gun.requires) = (50.0, vec![Id::from("heavy_guns")]);
+        profile.abilities.push(gun);
+        // Unresearched, the gun still counts for the template, and for the
+        // building as experience weighs it.
+        let gunned = w.template_value(&Id::from("house"));
+        assert!(gunned > plain);
+        assert_eq!(w.piece_value(Piece::Building(0)), gunned);
+        assert_eq!(w.target_value(Target::Building(0)), plain);
+    }
+
+    #[test]
     fn locked_abilities_count_once_the_side_or_the_building_holds_them() {
         use crate::testing::{building, rate, siege};
         let mut w = siege(&[building(20, 2, [10.0, 25.0])]);
@@ -494,12 +535,9 @@ mod tests {
         profile.abilities.push(gun);
         let house = Target::Building(0);
         assert_eq!(w.target_value(house), plain);
-        assert_eq!(w.side_template_value(2, &Id::from("house")), plain);
         // Researched by its side.
         w.grant(2, Id::from("heavy_guns"));
         assert!(w.target_value(house) > plain);
-        assert!(w.side_template_value(2, &Id::from("house")) > plain);
-        assert_eq!(w.template_value(&Id::from("house")), plain);
         // Or held by the building for a time.
         w.technologies.clear();
         w.buildings[0].properties.push(crate::Held {
