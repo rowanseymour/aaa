@@ -276,6 +276,10 @@ pub(crate) fn setup(
         letter_keys: false,
         planes: game.camera_planes(),
         scroll: Some(game.camera_scroll()),
+        bounds: Some(RtsCamera::map_bounds(
+            &map.ground,
+            game.camera_edge_padding(),
+        )),
         ..cam
     };
     let camera = camera::spawn(&mut commands, cam);
