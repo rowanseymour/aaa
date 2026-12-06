@@ -7,10 +7,8 @@ use std::f32::consts::FRAC_PI_4;
 use tgdata::{Airlift, Id, Shape};
 use tgmap::{Domain, Obstacle};
 
-use crate::{
-    Moved, Notice, Refused, Seen, TICK, World, ahead, distance, heading, normalised, rotated,
-    within,
-};
+use crate::airfields::Path;
+use crate::{Moved, Notice, Refused, Seen, TICK, World, ahead, distance, heading};
 
 /// The game's own ticks a second, which what falls comes down by: each
 /// one it drops by gravity times the tick's length squared.
@@ -163,6 +161,8 @@ pub struct Delivery {
     flown: f32,
     mark: f32,
     ramp: Ramp,
+    /// Its way home once it's let everything go.
+    home: Option<Path>,
     /// How many members it's let go, dropped or not, and how many
     /// seconds ago the last, once one's gone.
     released: usize,
@@ -572,6 +572,7 @@ impl World {
             mark,
             // In from rest.
             ramp: Ramp::over_stretch(0.0, top, mark),
+            home: None,
             released: 0,
             held: None,
             plane: None,
@@ -824,27 +825,33 @@ impl World {
             }
             return;
         }
-        // Home the way it came, turning as tightly as it can.
+        // Home to where it came in, arriving pointed back the way it
+        // last flew, by the way every plane's legs are laid.
+        let ticks = self.ticks;
         let delivery = &mut self.deliveries[d];
-        let entry = delivery.entry;
+        let pace = delivery.ramp.speed();
         let step = delivery.ramp.fly();
         delivery.previous = delivery.position;
-        if within(delivery.position, entry, step) {
-            delivery.position = entry;
-            delivery.left = Some(self.ticks);
-            return;
+        let (at, facing, height) = (delivery.position, delivery.facing, delivery.height);
+        let (entry, radius) = (delivery.entry, delivery.airlift.turn_radius);
+        let home = delivery.home.get_or_insert_with(|| {
+            let back = [-facing[0], -facing[1]];
+            let turning = [radius, speed];
+            Path::to_point(at, facing, [height, pace], entry, back, turning, ticks)
+        });
+        let flown = home.advance(step, ticks);
+        match flown {
+            Some((on, way)) => {
+                delivery.position = self.pathing.inside(on);
+                delivery.facing = way;
+            }
+            // A circle flown long enough is laid again.
+            None if home.circling() => delivery.home = None,
+            None => {
+                delivery.position = entry;
+                delivery.left = Some(self.ticks);
+            }
         }
-        let [right, forward] = tgmap::to_local(delivery.position, delivery.facing, entry);
-        let off = libm::atan2f(right, forward);
-        let most = match delivery.airlift.turn_radius > 0.0 {
-            true => step / delivery.airlift.turn_radius,
-            false => f32::INFINITY,
-        };
-        // Clockwise seen from above for what's to its right.
-        let turn = off.clamp(-most, most);
-        let facing = rotated(delivery.facing, -turn);
-        delivery.facing = normalised(facing).unwrap_or(delivery.facing);
-        delivery.position = ahead(delivery.position, delivery.facing, step);
     }
 
     /// Lets go the next of what the delivery at `d` brings, `past` short
@@ -1096,7 +1103,7 @@ crate::hash::digest!(Ramp {
 
 crate::hash::digest!(Delivery {
     id, template, owner, position, previous, facing, height, target, hq, load, left, entry, line,
-    flown, mark, ramp, released, held, plane, plunge, down, name,
+    flown, mark, ramp, home, released, held, plane, plunge, down, name,
 } skip {
     // Its template's.
     airlift,
@@ -1690,6 +1697,31 @@ mod tests {
         // Then home the way it came.
         run(&mut w, 30.0);
         assert!(w.deliveries[0].left.is_some());
+        assert!(near(w.deliveries[0].position, entry));
+    }
+
+    #[test]
+    fn a_plane_turns_home_by_a_half_turn_to_its_left() {
+        let mut w = airfield();
+        let entry = [75.0, 60.0];
+        assert!(w.fly_in_named(1, &Id::from("company"), entry, [45.0, 60.0], ""));
+        run_until(&mut w, 60.0, |w| w.deliveries[0].home.is_some());
+        let [x, y] = w.deliveries[0].position;
+        // It turns tighter for having slowed to let the last go.
+        let r = 18.0 * w.deliveries[0].ramp.from / 7.0;
+        assert!(r < 18.0);
+        let (mut passed, mut lowest, mut highest) = (f32::INFINITY, y, y);
+        while w.deliveries[0].left.is_none() {
+            w.tick();
+            let at = w.deliveries[0].position;
+            passed = passed.min(distance(at, [x - r, y - r]));
+            (lowest, highest) = (lowest.min(at[1]), highest.max(at[1]));
+        }
+        // Flying towards lower x, its left is lower y: out two turn radii
+        // that way, never the other, then on to where it came in.
+        assert!(passed < 1.0, "{passed}");
+        assert!((lowest - (y - 2.0 * r)).abs() < 1.0, "{lowest} {r}");
+        assert!(highest < y + 0.1, "{highest}");
         assert!(near(w.deliveries[0].position, entry));
     }
 
