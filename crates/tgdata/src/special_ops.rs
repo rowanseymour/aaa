@@ -270,6 +270,20 @@ impl GameData {
             .collect()
     }
 
+    /// What each special operation puts down first wherever it's used, by
+    /// id, for those that do: what it summons hidden from its tooltip,
+    /// such as smoke marking where a crate will land.
+    pub fn operation_markers(&self) -> HashMap<Id, Vec<Id>> {
+        (self.definitions().abilities.iter())
+            .filter_map(|(id, a)| {
+                let hidden = (a.effect.iter())
+                    .filter(|e| crate::is(&e.kind, "SUMMON") && e.hide_from_tooltip);
+                let markers: Vec<Id> = hidden.filter_map(|e| e.object_ids.clone()).collect();
+                (!markers.is_empty()).then(|| (id.clone(), markers))
+            })
+            .collect()
+    }
+
     /// What plays as each special operation is used, by id.
     pub fn operation_cues(&self) -> HashMap<Id, OperationCues> {
         (self.definitions().abilities.iter())

@@ -368,6 +368,11 @@ impl GameData {
         self.templates_where(|t| t.has(|f| f.axis_locked))
     }
 
+    /// The templates whose things keep to the tile grid as they're placed.
+    pub fn tile_locked(&self) -> HashSet<Id> {
+        self.templates_where(|t| t.has(|f| f.tile_locked))
+    }
+
     /// Each template's [`Supply`], for those that give it, by template id.
     pub fn supplies(&self) -> HashMap<Id, Supply> {
         self.by_template(|t| {

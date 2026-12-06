@@ -17,6 +17,37 @@ impl World {
         at: [f32; 2],
         on: Option<Piece>,
     ) -> Result<(), Refused> {
+        self.operate_unmarked(player, operation, at, on)?;
+        self.mark(player, operation, at);
+        Ok(())
+    }
+
+    /// Puts down what `operation` marks where it's used with, each at the
+    /// clear spot nearest `at`, for `player`.
+    fn mark(&mut self, player: u32, operation: &Id, at: [f32; 2]) {
+        let markers = self.rules.markers.get(operation).cloned().unwrap_or_default();
+        let (facing, blocking) = (crate::summons::FACING, self.blocking());
+        for mut marker in markers {
+            let shape = marker.obstacle.as_ref().map(|o| o.shape);
+            let spots = crate::summons::rings(at, facing, 1.0, crate::summons::RINGS);
+            let Some(to) = self.first_clear(spots, facing, shape, &blocking) else {
+                continue;
+            };
+            marker.id = self.take_ids(1);
+            marker.owner = player;
+            self.set_down(&mut marker, to, facing);
+            self.add_buildings(&[marker]);
+        }
+    }
+
+    /// Carries out `operation`, leaving its markers to [`World::operate`].
+    fn operate_unmarked(
+        &mut self,
+        player: u32,
+        operation: &Id,
+        at: [f32; 2],
+        on: Option<Piece>,
+    ) -> Result<(), Refused> {
         match self.rules.operations.get(operation).cloned() {
             Some(Operation::Enchant(e)) => self.enchant(player, operation, &e, at, on)?,
             Some(Operation::Drop(template)) => {

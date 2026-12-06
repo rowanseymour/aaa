@@ -102,12 +102,13 @@ fn tell(
     }
     let message = if won { &words.won } else { &words.lost };
     let asked = ask(&mut commands, Screen::Match, message.clone());
+    // The dialog is the question, so nothing more is asked.
     offer(
         &mut commands,
         asked,
         words.end.clone(),
         "outcome.end",
-        crate::leaving::ask_end,
+        crate::leaving::end_mission,
     );
     if won {
         let keep = words.keep_playing.clone();
@@ -270,7 +271,7 @@ mod tests {
     }
 
     #[test]
-    fn ending_the_mission_asks_first() {
+    fn ending_the_mission_asks_nothing_more() {
         let mut app = app();
         app.world_mut().resource_mut::<Sim>().0.win(2);
         app.update();
@@ -280,6 +281,8 @@ mod tests {
         let entity = end.unwrap().1.parent();
         world.trigger(Activate { entity });
         app.update();
-        assert_eq!(shown(&mut app), ["Are you sure?", "Cancel", "Ok"]);
+        // Left the match, which this test has nothing loaded for.
+        assert_ne!(*app.world().resource::<State<Screen>>().get(), Screen::Match);
+        assert!(!shown(&mut app).contains(&"Are you sure?".to_string()));
     }
 }

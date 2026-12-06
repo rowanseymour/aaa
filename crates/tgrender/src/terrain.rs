@@ -106,6 +106,7 @@ impl Prepared {
                 },
                 extension: Water {
                     animation: w.animation,
+                    drift: Vec2::ZERO,
                     frames: images.add(w.frames),
                 },
             };

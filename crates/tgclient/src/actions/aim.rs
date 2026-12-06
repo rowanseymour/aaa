@@ -723,9 +723,10 @@ impl Giving<'_, '_> {
         let &[r] = given else {
             return Aimed::KeepAiming;
         };
+        let unpacks = self.sim.organizations[r].unpacks.as_ref();
         let unpack = tgsim::Command::Unpack {
             organization: r,
-            at: point,
+            at: unpacks.map_or(point, |u| self.sim.place_preview(&u.building, point)),
             facing: UNPACK_FACING,
         };
         if self.orders.give(self.sim, self.player, unpack).is_err() {

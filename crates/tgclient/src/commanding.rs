@@ -549,7 +549,8 @@ pub(crate) fn send(
             actions::Aim::Explore => tgsim::Command::Explore { organization, to },
             actions::Aim::Unpack => tgsim::Command::Unpack {
                 organization,
-                at: to,
+                at: (sim.organizations[organization].unpacks.as_ref())
+                    .map_or(to, |u| sim.place_preview(&u.building, to)),
                 facing: actions::UNPACK_FACING,
             },
             // Given on a thing.

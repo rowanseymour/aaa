@@ -51,6 +51,7 @@ pub fn show(
     };
     let point = pointer.at(&loaded.map.ground).map(Pointing::point);
     let unpacking = unpacks.zip(point).map(|(u, p)| {
+        let p = sim.0.place_preview(&u.building, p);
         let facing = actions::UNPACK_FACING;
         (&u.building, p, facing, sim.0.room_to_unpack(u, p, facing))
     });
