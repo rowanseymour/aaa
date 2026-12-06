@@ -1637,7 +1637,12 @@ mod tests {
     fn previews_cover_whole_tiles() {
         // `construction#preview-snap`, with 2-unit tiles.
         assert_eq!(pathing::CELL_SIZE, 2.0);
-        let square = |size| Some(Shape::Rect { width: size, height: size });
+        let square = |size| {
+            Some(Shape::Rect {
+                width: size,
+                height: size,
+            })
+        };
         // A Corps HQ, five tiles across, on a tile centre.
         assert_eq!(snap_to_tiles(square(10.0), [10.4, 11.9]), [11.0, 11.0]);
         // An artillery brigade, four, and a bunker, two, on tile corners.
@@ -1645,7 +1650,10 @@ mod tests {
         let bunker = Some(Shape::Circle { radius: 2.0 });
         assert_eq!(snap_to_tiles(bunker, [10.4, 11.9]), [10.0, 12.0]);
         // Each axis by its own span.
-        let rect = Some(Shape::Rect { width: 6.0, height: 4.0 });
+        let rect = Some(Shape::Rect {
+            width: 6.0,
+            height: 4.0,
+        });
         assert_eq!(snap_to_tiles(rect, [10.4, 11.9]), [11.0, 12.0]);
         assert_eq!(snap_to_tiles(None, [10.9, 11.1]), [10.0, 12.0]);
     }

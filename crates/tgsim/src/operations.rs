@@ -25,7 +25,12 @@ impl World {
     /// Puts down what `operation` marks where it's used with, each at the
     /// clear spot nearest `at`, for `player`.
     fn mark(&mut self, player: u32, operation: &Id, at: [f32; 2]) {
-        let markers = self.rules.markers.get(operation).cloned().unwrap_or_default();
+        let markers = self
+            .rules
+            .markers
+            .get(operation)
+            .cloned()
+            .unwrap_or_default();
         let (facing, blocking) = (crate::summons::FACING, self.blocking());
         for mut marker in markers {
             let shape = marker.obstacle.as_ref().map(|o| o.shape);
