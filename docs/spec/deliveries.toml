@@ -182,7 +182,19 @@ text = '''A plane's speed changes with distance, not time. Each stretch it flies
 [[topic.rule]]
 id = "plane-starts-from-rest"
 tags = ["code", "game"]
-text = '''A plane made at the map's edge starts from rest, aiming for full speed. So it creeps in (0.1 at first) and is at full speed one piece later, 20 to 40 in from the edge. With a first piece of length p and full speed s that piece takes p ÷ s × (1 + ln(s ÷ 0.1)) seconds: about 0.75 × p for the stock plane, 15 seconds for a piece of 20 where full speed would take under 3. The rest of the way in is at full speed. A drop timed at 38 seconds from "recruited" to the release fits a run in of about 180.'''
+text = '''A plane made at the map's edge starts from rest, aiming for full speed. So it creeps in (0.1 at first) and is at full speed one piece later, 20 to 40 in from the edge. With a first piece of length p and full speed s that piece takes p ÷ s × (1 + ln(s ÷ 0.1)) seconds: about 0.75 × p for the stock plane, 15 seconds for a piece of 20 where full speed would take under 3. The rest of the way in is at full speed. A drop timed at 38 seconds from "recruited" to the release fits a run in of about 180. Special operations' planes start the same way, made at the edge the moment the operation is used. So the time from the plane's making to its release over a run in of length L is p ÷ s × (1 + ln(s ÷ 0.1)) + (L − p) ÷ s, with p = L ÷ ⌊L ÷ 20⌋.'''
+
+[[topic.rule.example]]
+given = { run_in = 180, speed = 7 }
+then = { seconds_to_release = 37.9 }
+
+[[topic.rule.example]]
+given = { run_in = 128, speed = 7 }
+then = { seconds_to_release = 31.2 }
+
+[[topic.rule.example]]
+given = { run_in = 256, speed = 7 }
+then = { seconds_to_release = 49.5 }
 
 [[topic.rule]]
 id = "plane-minimap-and-effects"

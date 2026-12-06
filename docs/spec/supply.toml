@@ -158,7 +158,7 @@ text = '''What decides whether it goes is room for the crate (a circle of radius
 [[topic.rule]]
 id = "supply-drop-flight"
 tags = ["code", "data"]
-text = '''The plane then flies to the spot found, from the map edge farthest from it, as for any delivery ([deliveries](deliveries.toml#special-operations-and-triggers)). How long that takes depends on the distance: it starts from rest at the edge, so a long run takes tens of seconds. It releases the crate right over the spot (the crate's `fall_drag` of 10 cancels any lead), and as it lands the crate looks for room again, out to 16; if that fails it's simply removed, with no message and nothing given back.'''
+text = '''The plane then flies to the spot found, from the map edge farthest from it, as for any delivery ([deliveries](deliveries.toml#special-operations-and-triggers)). Orange smoke marks the point meanwhile ([special operations](special-ops.toml#smoke-grenade)). The plane sets out the moment the operation is used and starts from rest at the edge, as every delivery plane does ([deliveries](deliveries.toml#plane-starts-from-rest)), so the wait is mostly the run in: the edge it comes from is the farthest, at least half the map away. On Tutorial 1 (256 across) that's a run of 128 to 256, so 31 to 50 seconds from use to release and 36 to 55 to landing. It releases the crate right over the spot (the crate's `fall_drag` of 10 cancels any lead), and as it lands the crate looks for room again, out to 16; if that fails it's simply removed, with no message and nothing given back.'''
 
 [[topic.rule]]
 id = "crate-fall"

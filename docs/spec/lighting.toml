@@ -363,9 +363,29 @@ tags = ["code", "data", "guess"]
 text = '''That vertex colour stands in for the material's ambient and diffuse, so a surface vertex is lit as dimmer × colour × (sun ambient + sun diffuse × −direction.z), each channel capped at 1, with no glow and no highlight. Its opacity is the vertex's, unchanged by the light. On Berlin the factor is 0.8 + 0.82 = 1.62, so the water shows brighter than its `DepthInfo` colours (capped at 1); under `sun_night` it's 0.4 + 0.4 × 0.82 ≈ 0.73 for red and green, 0.7 + 0.7 × 0.82 ≈ 1.27 for blue.'''
 
 [[topic.rule]]
+id = "water-frames"
+tags = ["code", "data"]
+text = '''Each water terrain has its own animated texture: the files its `anim_textures_path_prefix` names with the frame number put in (`ArcticWater/WaterFrames%04d.dds`, found as the terrain's other textures are), from 0 upwards until a number has no file. A water terrain with no frame 0 is a data error. Every stock water set has 51 frames (128 × 128, opaque), and every stock water terrain an `anim_fps` of 10 but two (7 and 8), so the waves loop about every 5 seconds. The frames are shown one after another, `anim_fps` a second, round and round, every surface of that terrain in step.'''
+
+[[topic.rule]]
+id = "water-texture-tiling"
+tags = ["code", "data"]
+text = '''The texture is laid flat across the surface from above, one copy to each terrain block (`TerrainBlockSize`, 8 world units, so four tiles a side), repeating seamlessly from block to block, smoothly filtered and mipmapped. It doesn't follow the waves, the shore or the depth. There's one texture and no second layer.'''
+
+[[topic.rule]]
+id = "water-scroll"
+tags = ["code", "data"]
+text = '''The texture also drifts with the wind, the same drift that moves the cloud shadows and the weather ([effects](effects.toml#weather-wind)): the drift so far, in texture copies, is added to where each point reads the texture (only its fraction counts, the texture repeating), so the pattern slides against `cloud_movement_direction`, the way the weather is pushed. Like the wind's changes of speed it runs only with `TerrainExtraQuality` on; with it off the texture stays put (the frames still play). With the stock wind it moves about 0.02 to 0.04 world units a second, a tile a minute or so, so the flicking frames are what the eye sees as waves.'''
+
+[[topic.rule]]
 id = "water-texture"
-tags = ["code", "guess"]
-text = '''The water's animated texture is multiplied by that lit colour and the result blended over the bed by its opacity. Its scrolling doesn't touch the light.'''
+tags = ["code"]
+text = '''The texture colour is multiplied by the lit vertex colour ([water-vertex-light](#water-vertex-light)), and its alpha by the vertex's opacity; the stock frames are opaque, so the opacity is the vertex's. The result is blended over what's already drawn beneath (the bed and anything on it) by that opacity: shown = water × opacity + beneath × (1 − opacity). The surface is drawn after the solid scene ([models](models.toml)), tested against what's in front of it but not hiding what's drawn after it.'''
+
+[[topic.rule]]
+id = "water-brightness"
+tags = ["code", "data"]
+text = '''So the water comes out much darker than its `DepthInfo` colours: the stock frames average about (0.185, 0.354, 0.411) (the Temperate, Chaparral and Desert frames about (0.185, 0.244, 0.265)), and multiply the lit colour by that. Arctic open water 3 deep has colour (0.231, 0.392, 0.710) and opacity 0.9; lit by Berlin's sun (× 1.62, capped) it's (0.375, 0.635, 1.0), and with the texture about (0.069, 0.225, 0.411): a dark blue, most of it covering the bed. Shallow water lets the bed show through by its lower opacity.'''
 
 [[topic]]
 title = "Night"
@@ -407,3 +427,8 @@ text = '''A saved game keeps the sun as it stood (colours, dimmer, and any chang
 q = '''How skinned models are lit when the card can't do the skinning (likely as other models, dimmer included).'''
 by = "analysis"
 asked = 2026-11-20
+
+[[open]]
+q = '''Do the water's frames keep playing while the game is paused? They're driven by the renderer's clock, which wasn't followed to see whether it stops with the game. Check in the game: pause over open water.'''
+by = "analysis"
+asked = 2026-12-05

@@ -371,7 +371,7 @@ text = '''A stored thing whose template has no definition (after renames, see [d
 [[topic.rule]]
 id = "tile-locked"
 tags = ["code"]
-text = '''Things flagged `tile_locked` move to the nearest multiple of half a tile in x and y.'''
+text = '''Things flagged `tile_locked` move to the nearest multiple of half a tile in x and y when they're placed on the map. A building's placement preview snaps more coarsely, to whole tiles or tile centres ([construction](construction.toml#preview-snap)), so one placed from it lands where it was shown.'''
 
 [[topic.rule]]
 id = "no-room-dropped"
