@@ -23,6 +23,8 @@ pub(super) const FLOATER: &str = "FactionAbilitiesFloater";
 /// Its toggle, and the cap drawn at its end while it's open.
 const TOGGLE: &str = "ShowButton";
 const END: &str = "EndDecal";
+/// How far below the last button the end cap goes.
+const END_OFFSET: &str = "end_decal_offset";
 /// The part of it the buttons are listed down.
 const LIST: &str = "Abilities";
 /// The widget repeated for each operation, and its parts.
@@ -111,8 +113,8 @@ pub(super) struct Built {
 
 /// The floater's toggle and end cap, and the column's buttons for
 /// `panel`'s operations, the floater being at the end of `within`: one
-/// [`ENTRY`] after another down its [`LIST`]. The rest of the floater is
-/// drawn as it is.
+/// [`ENTRY`] after another down its [`LIST`], the end cap under the last.
+/// The rest of the floater is drawn as it is.
 pub(super) fn build(
     floater: &Widget,
     within: &[Step],
@@ -120,6 +122,8 @@ pub(super) fn build(
     panel: Option<&Panel>,
     bindings: &crate::keys::Bindings,
 ) -> Column {
+    let operations = panel.map_or(&[][..], |p| &p.operations[..]);
+    let rows = Rows::of(floater, within);
     let mut cap = Vec::new();
     for child in &floater.children {
         let name = child.name.as_str();
@@ -129,43 +133,69 @@ pub(super) fn build(
             if !drawer.flags.floater_end_cap {
                 continue;
             }
+            let mut at = within.to_vec();
+            if let Some(rows) = &rows {
+                let down = cap_drop(floater, child, within, rows, operations.len());
+                at.push(Step::By([0.0, down]));
+            }
             let from = drawer.drawn.len();
-            drawer.widget(child, within);
+            drawer.widget(child, &at);
             cap = drawer.drawn.split_off(from);
         } else {
             drawer.widget(child, within);
         }
     }
-    Column {
-        buttons: buttons(floater, within, drawer, panel, bindings),
-        cap,
-    }
+    let buttons = match &rows {
+        Some(rows) => (operations.iter().enumerate())
+            .map(|(row, op)| one(rows.entry, &rows.at(row), op, drawer, bindings))
+            .collect(),
+        None => Vec::new(),
+    };
+    Column { buttons, cap }
 }
 
-fn buttons(
-    floater: &Widget,
-    within: &[Step],
-    drawer: &mut Drawer,
-    panel: Option<&Panel>,
-    bindings: &crate::keys::Bindings,
-) -> Vec<Built> {
-    let (Some(panel), Some(list)) = (panel, floater.find(LIST)) else {
-        return Vec::new();
-    };
-    let Some(entry) = list.find(ENTRY) else {
-        return Vec::new();
-    };
-    let mut list_at = within.to_vec();
-    list_at.extend(list.view.as_ref().map(|v| Step::Into(v.bounds)));
-    let height = entry.bounds(reach(&list_at)).height();
-    (panel.operations.iter().enumerate())
-        .map(|(row, op)| {
-            let mut at = list_at.clone();
-            at.push(Step::By([0.0, row as f32 * height]));
-            at.extend(entry.view.as_ref().map(|v| Step::Into(v.bounds)));
-            one(entry, &at, op, drawer, bindings)
+/// How far down to move the end `cap` from where its layout puts it, which
+/// is for a full column: the game draws it under however many `count`
+/// buttons there are.
+fn cap_drop(floater: &Widget, cap: &Widget, within: &[Step], rows: &Rows, count: usize) -> f32 {
+    let gap = floater.fields.number(END_OFFSET).unwrap_or(0.0);
+    rows.top(count) + gap - cap.bounds(reach(within)).top
+}
+
+/// Where the column's rows go: one [`ENTRY`] after another down its
+/// [`LIST`].
+struct Rows<'a> {
+    entry: &'a Widget,
+    list: Vec<Step>,
+    height: f32,
+}
+
+impl<'a> Rows<'a> {
+    fn of(floater: &'a Widget, within: &[Step]) -> Option<Self> {
+        let list = floater.find(LIST)?;
+        let entry = list.find(ENTRY)?;
+        let mut at = within.to_vec();
+        at.extend(list.view.as_ref().map(|v| Step::Into(v.bounds)));
+        let height = entry.bounds(reach(&at)).height();
+        Some(Rows {
+            entry,
+            list: at,
+            height,
         })
-        .collect()
+    }
+
+    /// The steps to the `row`th entry.
+    fn at(&self, row: usize) -> Vec<Step> {
+        let mut at = self.list.clone();
+        at.push(Step::By([0.0, row as f32 * self.height]));
+        at.extend(self.entry.view.as_ref().map(|v| Step::Into(v.bounds)));
+        at
+    }
+
+    /// The top of the `row`th row, or where it would be.
+    fn top(&self, row: usize) -> f32 {
+        reach(&self.list).top + row as f32 * self.height
+    }
 }
 
 /// The button for `op`, its [`ENTRY`] at the end of `at`.
@@ -428,6 +458,40 @@ mod tests {
             children: Vec::new(),
             fields: Default::default(),
         }
+    }
+
+    #[test]
+    fn the_end_cap_goes_under_the_last_button() {
+        use tgdata::widgets::{Bounds, Edge};
+        let widget = |name: &str, bounds: Bounds, children: Vec<Widget>| Widget {
+            name: name.into(),
+            kind: None,
+            visible: true,
+            view: Some(tgdata::widgets::ViewElement {
+                bounds,
+                ..when(&[])
+            }),
+            parts: Vec::new(),
+            children,
+            fields: Default::default(),
+        };
+        let at = |top: f32, height: f32| Bounds {
+            top: Edge::Start(top),
+            bottom: Edge::Past(height),
+            ..Bounds::default()
+        };
+        // Shaped as the game's floater is, its cap placed for four.
+        let entry = widget(ENTRY, at(0.0, 44.0), Vec::new());
+        let list = widget(LIST, at(65.0, 300.0), vec![entry]);
+        let cap = widget(END, at(243.0, 18.0), Vec::new());
+        let mut floater = widget(FLOATER, at(100.0, 400.0), vec![list, cap.clone()]);
+        floater.fields.0.push((END_OFFSET.into(), "2".into()));
+        let within = vec![Step::Into(floater.view.as_ref().unwrap().bounds)];
+        let rows = Rows::of(&floater, &within).unwrap();
+        let drop = |count| cap_drop(&floater, &cap, &within, &rows, count);
+        assert_eq!(drop(4), 0.0);
+        assert_eq!(drop(1), -132.0);
+        assert_eq!(drop(0), -176.0);
     }
 
     #[test]
