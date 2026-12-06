@@ -3100,6 +3100,31 @@ mod tests {
     }
 
     #[test]
+    fn a_top_speed_scales_the_start_and_acceleration_with_it() {
+        let stock = CameraScroll {
+            speed: 2.0,
+            acceleration: 4.0,
+            top: 10.0,
+            scale: 10.0,
+        };
+        let fast = stock.topping_at(20.0);
+        assert_eq!((fast.speed, fast.acceleration, fast.top), (4.0, 8.0, 20.0));
+        let slowest = stock.topping_at(1.0);
+        assert_eq!(
+            (slowest.speed, slowest.acceleration),
+            (1.0, 0.4),
+            "held to 1"
+        );
+        assert_eq!(
+            slowest.rate(0.0),
+            slowest.rate(5.0),
+            "steady from the start"
+        );
+        assert_eq!(stock.topping_at(50.0).top, 30.0);
+        assert_eq!(stock.topping_at(10.0), stock);
+    }
+
+    #[test]
     fn turning_the_view_comes_from_the_vars() {
         let vars = "[Vars]\n{\n\tfloat CameraScaleYaw = 5\n\tfloat CameraRotateSpeed = 0.25\n\tflag CameraRotate = true\n}\n";
         let mut game = empty();

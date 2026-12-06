@@ -23,7 +23,7 @@ use crate::messages::LogSettings;
 use crate::options::{
     AntiAliasing, Display, Options, Page, WindowedSize, fitting, on_wayland, room, size_of,
 };
-use crate::scrolling::CameraRotation;
+use crate::scrolling::{CameraRotation, ScrollSpeed};
 use crate::sound::{Channel, Sounds, Volumes};
 use crate::subtitles::Subtitles;
 use crate::supply::Border;
@@ -52,6 +52,8 @@ pub struct Chosen {
     pub elapsed_game_time: Option<bool>,
     pub object_names: Option<bool>,
     pub camera_rotation: Option<bool>,
+    /// How fast the view scrolls at its fastest.
+    pub camera_scroll_speed: Option<f32>,
     pub tooltips: Option<bool>,
     pub confirmation_dialogs: Option<bool>,
     pub display: Option<Display>,
@@ -292,6 +294,10 @@ impl Saved {
         if let Some(on) = chosen.camera_rotation {
             world.insert_resource(CameraRotation(on));
         }
+        if let Some(speed) = chosen.camera_scroll_speed.filter(|s| s.is_finite()) {
+            let [lo, hi] = tgdata::CameraScroll::TOPS;
+            world.insert_resource(ScrollSpeed(speed.clamp(lo, hi)));
+        }
         if let Some(on) = chosen.tooltips {
             world.insert_resource(Tooltips(on));
         }
@@ -518,6 +524,7 @@ struct Now<'w, 's> {
     elapsed: Res<'w, Elapsed>,
     names: Res<'w, ObjectNames>,
     rotation: Res<'w, CameraRotation>,
+    scroll_speed: Res<'w, ScrollSpeed>,
     tooltips: Res<'w, Tooltips>,
     confirming: Res<'w, Confirming>,
     anti_aliasing: Res<'w, AntiAliasing>,
@@ -553,6 +560,7 @@ impl Now<'_, '_> {
             || self.elapsed.is_changed()
             || self.names.is_changed()
             || self.rotation.is_changed()
+            || self.scroll_speed.is_changed()
             || self.tooltips.is_changed()
             || self.confirming.is_changed()
             || self.anti_aliasing.is_changed()
@@ -593,6 +601,7 @@ impl Now<'_, '_> {
             elapsed_game_time: Some(self.elapsed.0),
             object_names: Some(self.names.0),
             camera_rotation: Some(self.rotation.0),
+            camera_scroll_speed: Some(self.scroll_speed.0),
             tooltips: Some(self.tooltips.0),
             confirmation_dialogs: Some(self.confirming.0),
             display,
