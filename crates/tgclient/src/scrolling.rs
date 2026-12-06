@@ -1,6 +1,6 @@
 //! Scrolling the match's view with the pointer at the window's edges,
-//! when scrolling, by edge or key, is held off, and whether the view may
-//! be turned.
+//! when scrolling, by edge or key, is held off, how fast it goes, and
+//! whether the view may be turned.
 
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
@@ -56,6 +56,32 @@ pub(crate) fn turning(
     for mut cam in &mut cameras {
         if cam.turn != turn {
             cam.turn = turn;
+        }
+    }
+}
+
+/// How fast the match's view scrolls at its fastest, as the options have
+/// it.
+#[derive(Resource, Clone, Copy, PartialEq, Debug)]
+pub struct ScrollSpeed(pub f32);
+
+impl Default for ScrollSpeed {
+    fn default() -> Self {
+        ScrollSpeed(tgdata::CameraScroll::BUILT_IN.top)
+    }
+}
+
+/// Scrolls the match's camera as fast as the options have it, scaling the
+/// data's scroll to it.
+pub(crate) fn scroll_speed(
+    speed: Res<ScrollSpeed>,
+    loaded: Res<crate::Loaded>,
+    mut cameras: Query<&mut RtsCamera, With<Scripted>>,
+) {
+    let scroll = Some(loaded.game.camera_scroll().topping_at(speed.0));
+    for mut cam in &mut cameras {
+        if cam.scroll.is_some() && cam.scroll != scroll {
+            cam.scroll = scroll;
         }
     }
 }

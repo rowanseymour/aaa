@@ -118,6 +118,10 @@ The Game Speed slider sets the match's speed, as the speed keys do, where the
 original's only shows it and moving it changes nothing. See
 [options.rs](../crates/tgclient/src/options.rs).
 
+The Camera Scroll Speed slider's setting is kept with the other options, where the
+original's lasts only until the game is quit. See
+[saved.rs](../crates/tgclient/src/saved.rs).
+
 ## Campaigns
 
 - **Reorganization by trigger.** A trigger using an operation that can be summoned

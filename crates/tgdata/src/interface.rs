@@ -362,11 +362,16 @@ impl GameData {
         let var = |of: fn(&defs::UVars) -> Option<f32>, or: f32, [lo, hi]: [f32; 2]| {
             self.uvar(of).unwrap_or(or).clamp(lo, hi)
         };
+        let or = CameraScroll::BUILT_IN;
         CameraScroll {
-            speed: var(|v| v.camera_scroll_speed, 2.0, [1.0, 20.0]),
-            acceleration: var(|v| v.camera_scroll_acceleration, 4.0, [0.0, 20.0]),
-            top: var(|v| v.camera_scroll_speed_max, 10.0, [1.0, 30.0]),
-            scale: self.uvar(|v| v.camera_scale_pan).unwrap_or(10.0),
+            speed: var(|v| v.camera_scroll_speed, or.speed, CameraScroll::SPEEDS),
+            acceleration: var(
+                |v| v.camera_scroll_acceleration,
+                or.acceleration,
+                CameraScroll::ACCELERATIONS,
+            ),
+            top: var(|v| v.camera_scroll_speed_max, or.top, CameraScroll::TOPS),
+            scale: self.uvar(|v| v.camera_scale_pan).unwrap_or(or.scale),
         }
     }
 
@@ -1042,6 +1047,38 @@ pub struct CameraTurn {
 }
 
 impl CameraScroll {
+    /// What `speed`, `acceleration` and `top` are held to, however
+    /// they're set.
+    pub const SPEEDS: [f32; 2] = [1.0, 20.0];
+    pub const ACCELERATIONS: [f32; 2] = [0.0, 20.0];
+    pub const TOPS: [f32; 2] = [1.0, 30.0];
+
+    /// How fast it scrolls where the data doesn't say.
+    pub const BUILT_IN: CameraScroll = CameraScroll {
+        speed: 2.0,
+        acceleration: 4.0,
+        top: 10.0,
+        scale: 10.0,
+    };
+
+    /// This scroll with its top speed set to `top`, as the options' slider
+    /// sets it, and its starting speed and acceleration scaled with it, so
+    /// it takes as long to reach the top. Scaling against these, the
+    /// data's, rather than the last setting's keeps changes from
+    /// compounding.
+    pub fn topping_at(&self, top: f32) -> CameraScroll {
+        let [lo, hi] = Self::TOPS;
+        let top = top.clamp(lo, hi);
+        let by = top / self.top;
+        let held = |v: f32, [lo, hi]: [f32; 2]| v.clamp(lo, hi);
+        CameraScroll {
+            speed: held(self.speed * by, Self::SPEEDS),
+            acceleration: held(self.acceleration * by, Self::ACCELERATIONS),
+            top,
+            scale: self.scale,
+        }
+    }
+
     /// Map units a second, `seconds` into scrolling.
     pub fn rate(&self, seconds: f32) -> f32 {
         self.scale * (self.speed + self.acceleration * seconds).min(self.top)
