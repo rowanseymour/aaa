@@ -86,6 +86,8 @@ pub(crate) struct Hit {
     morale: f32,
     /// Its damage's kind.
     kind: Option<Id>,
+    /// Its damage is additive, on top of an attack's main damage.
+    additive: bool,
     /// It's what the weapon's user did to itself.
     on_user: bool,
     /// A property it gives what it lands on, for so many seconds.
@@ -130,10 +132,16 @@ impl Hit {
             bombard: None,
             morale: 0.0,
             kind,
+            additive: false,
             on_user: false,
             gives: None,
             was: None,
         }
+    }
+
+    /// It, with its damage `additive` or not.
+    pub(crate) fn additive(self, additive: bool) -> Hit {
+        Hit { additive, ..self }
     }
 }
 
@@ -1541,6 +1549,9 @@ impl World {
                 if !unit.alive() && !follows {
                     return false;
                 }
+                // One that follows the hit that killed its unit is taken
+                // too, though there's no health left to take it from.
+                let taken = hit.amount > 0.0;
                 if harmful {
                     besiege(&mut unit.besieged, ticks + window);
                     unit.struck = Some(struck);
@@ -1551,6 +1562,10 @@ impl World {
                 };
                 if dead {
                     unit.die(ticks);
+                }
+                if taken {
+                    let kind = hit.kind.clone();
+                    self.note_damage(hit.target, hit.amount, hit.from, kind, hit.additive);
                 }
                 let r = self.units[u].organization;
                 if harmful {
@@ -1581,7 +1596,12 @@ impl World {
                     besiege(&mut building.besieged, ticks + window.max(held));
                 }
                 building.health -= hit.amount;
-                if building.health <= 0.0 {
+                let fell = building.health <= 0.0;
+                if hit.amount > 0.0 {
+                    let kind = hit.kind.clone();
+                    self.note_damage(hit.target, hit.amount, hit.from, kind, hit.additive);
+                }
+                if fell {
                     match hit.from {
                         Some(from) => {
                             let owner = self.buildings[b].owner;
@@ -1611,6 +1631,9 @@ impl World {
             };
             if age > 0 && age.is_multiple_of(crate::BEAT) {
                 self.buildings[b].health -= rate;
+                if rate > 0.0 {
+                    self.note_damage(Target::Building(b), rate, None, None, false);
+                }
                 if self.buildings[b].health <= 0.0 {
                     self.fall(b, None);
                 }
@@ -1972,6 +1995,7 @@ impl World {
             let (amount, morale, kind) = effect_does(h, f, &ground, 1.0, blow);
             hits.push(Hit {
                 morale,
+                additive: matches!(h.does, Does::Add(_)),
                 on_user: true,
                 gives: given(h),
                 ..Hit::strike(from, amount, by, kind)
@@ -2036,6 +2060,7 @@ impl World {
                     from: Some(from),
                     bombard,
                     morale,
+                    additive: matches!(h.does, Does::Add(_)),
                     gives: given(h),
                     was: Some(self.owner(target)),
                     ..Hit::strike(target, amount, by, kind)
@@ -2046,6 +2071,7 @@ impl World {
                 hits.push(Hit {
                     from: Some(from),
                     bombard,
+                    additive: true,
                     was: Some(self.owner(target)),
                     ..Hit::strike(target, added(d, f, &ground), by, Some(d.kind.clone()))
                 });
@@ -4197,6 +4223,49 @@ mod tests {
         w.land_all(hits, &mut Vec::new());
         assert!(!w.units[1].alive());
         assert_eq!(w.units[1].death, Some(Id::from("shot")));
+    }
+
+    #[test]
+    fn each_hit_notes_the_health_it_took_in_order_past_what_was_left() {
+        let mut w = battle(
+            &[1, 2],
+            vec![soldier(vec![sniper()]), soldier(vec![])],
+            at_war(),
+        );
+        w.units[1].health = 5.0;
+        let mut hits = Vec::new();
+        let (s, t) = (Target::Unit(0), Target::Unit(1));
+        w.strike(&sniper(), w.position(t), Some(t), (s, 1), false, &mut hits);
+        w.land_all(hits, &mut Vec::new());
+        let dealt: Vec<_> = (w.dealt().iter())
+            .map(|d| (d.number, d.to, d.amount, d.by, d.what.clone()))
+            .collect();
+        let damage = |kind: &str, additive| crate::Dealing::Damage {
+            kind: Some(Id::from(kind)),
+            additive,
+        };
+        assert_eq!(
+            dealt,
+            [
+                (1, t, 10.0, Some(s), damage("gunfire", false)),
+                // The unit the first killed still takes the second.
+                (2, t, 250.0, Some(s), damage("gunfire", true)),
+            ]
+        );
+        assert!(w.dealt().iter().all(|d| d.tick == w.ticks));
+    }
+
+    #[test]
+    fn what_takes_no_health_notes_nothing() {
+        let mut gun = rifle(12.0, 10.0);
+        gun.hits = vec![hit("", false, Does::Morale(5.0))];
+        let (mut w, hits) = used(gun.clone(), &["infantry"]);
+        assert_eq!(hits, [(Target::Unit(1), 0.0)]);
+        let mut hits = Vec::new();
+        let (s, t) = (Target::Unit(0), Target::Unit(1));
+        w.strike(&gun, w.position(t), Some(t), (s, 1), false, &mut hits);
+        w.land_all(hits, &mut Vec::new());
+        assert!(w.dealt().is_empty());
     }
 
     #[test]

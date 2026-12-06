@@ -240,10 +240,12 @@ impl World {
         let shelter = self.shelter(t);
         let ground = self.protection(t, &shelter);
         let hurt = |d: &tgdata::Damage| d.amount * resistance(f, &ground, &d.kind);
+        let kind = Some(first.kind.clone());
         let amount = hurt(first) + periodic.map(hurt).sum::<f32>();
         if amount <= 0.0 {
             return;
         }
+        self.note_damage(t, amount, None, kind, false);
         match t {
             Target::Unit(u) => {
                 let unit = &mut self.units[u];

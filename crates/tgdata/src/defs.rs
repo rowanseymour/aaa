@@ -1142,6 +1142,8 @@ pub struct DamageType {
     pub ids: Option<Id>,
     /// The number death animations pick it out by.
     pub damage_filter: Option<i32>,
+    /// What its damage numbers are drawn in.
+    pub color: Option<[f32; 3]>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1737,6 +1739,9 @@ pub struct SVars {
     pub team_victory: Option<bool>,
     /// How far up its target a projectile flying straight aims.
     pub projectile_target_height_ratio: Option<f32>,
+    /// Metres between the centres of characters in a row of damage
+    /// numbers.
+    pub simultaneous_damage_number_offset: Option<f32>,
     /// How far up its target a lobbed or dropped projectile aims.
     pub projectile_arcing_target_height_ratio: Option<f32>,
     /// The most a resource that limits another provides, in total.
@@ -1949,6 +1954,8 @@ pub struct UVars {
     /// Whether the options' Names, for the names effects put over things,
     /// starts on.
     pub view_show_vfx_object_name: Option<bool>,
+    /// Whether damage and heal numbers start on.
+    pub view_show_damage: Option<bool>,
     /// Whether the strip of control groups starts open.
     pub ui_group_floater_is_open: Option<bool>,
     /// Whether the options' Tooltips and Confirmation Dialogs start on.
@@ -2072,6 +2079,9 @@ pub struct AVars {
     pub staging_multi_player_default_rmc_team_config: Option<String>,
     /// The most team setups the lobby works out for a map.
     pub multiplayer_team_configuration_visible_history: Option<usize>,
+    /// The effects damage and heal numbers are, by id.
+    pub vfx_damage_numbers: Option<Id>,
+    pub vfx_heal_numbers: Option<Id>,
 }
 
 /// A screen of the interface.

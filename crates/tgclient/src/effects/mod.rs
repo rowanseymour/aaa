@@ -8,6 +8,7 @@
 
 mod follow;
 mod notice;
+mod numbers;
 mod place;
 mod play;
 mod text;
@@ -15,6 +16,7 @@ mod tint;
 
 use follow::{fade, follow, show_by_time};
 use notice::{AT_WORK, DEAD, Now, Seen, Shot, When, by_state, changes, crossed, notice, on_shot};
+pub(crate) use numbers::{DamageNumbers, SETTING as DAMAGE_NUMBERS};
 pub(crate) use play::Lowers;
 use play::play;
 pub(crate) use text::ObjectNames;
@@ -56,6 +58,12 @@ pub struct Effects {
     landed: Option<u64>,
     /// The tick of the last special operation seen carried out.
     operated: Option<u64>,
+    /// How damage and heal numbers show.
+    numbers: tgdata::DamageNumbers,
+    /// The number of the last hit or heal seen dealt.
+    dealt: u64,
+    /// The row of damage numbers the last hit was laid in.
+    row: Option<numbers::Row>,
     /// How many of what the triggers have shown have been seen.
     shown: usize,
     /// How far up an attacker a hit on its target lands, as a share of
@@ -90,6 +98,8 @@ struct Play {
     /// The property it shows on what holds it, so that losing the property
     /// stops only what it started.
     holding: Option<Id>,
+    /// For a text effect, what it says in place of its own text.
+    words: Option<numbers::Words>,
 }
 
 /// What set off an effect command.
@@ -240,6 +250,9 @@ impl Effects {
             shots: HashMap::new(),
             landed: None,
             operated: None,
+            numbers: game.damage_numbers(),
+            dealt: 0,
+            row: None,
             shown: 0,
             aim: game.aim_heights().straight,
             detail: 1.0,
@@ -300,6 +313,7 @@ impl Effects {
                 landed: when.landed,
                 weapon: when.weapon,
                 holding: holding.cloned(),
+                words: None,
             };
             self.queued.push((when.at + f64::from(cue.delay), play));
         }
@@ -351,22 +365,9 @@ impl Effects {
     fn scripted(&mut self, vfx: &Id, landed: [f32; 2], degrees: f32, tick: u64, at: f64) {
         let (sin, cos) = degrees.to_radians().sin_cos();
         let cue = VfxCue {
-            vfx: vfx.clone(),
-            stop: false,
-            at: "SELF".into(),
-            location: None,
-            attached: false,
-            translation: [0.0; 3],
             // Turned from the way the game's models face, -y.
             orientation: [sin, -cos, 0.0],
-            duration: None,
-            delay: 0.0,
-            every: 1,
-            terrain: None,
-            targets: tgdata::Targets::default(),
-            stop_on_destructed: false,
-            chain: Vec::new(),
-            chain_immediate: Vec::new(),
+            ..bare_cue(vfx.clone(), "SELF")
         };
         let when = When {
             at,
@@ -519,6 +520,27 @@ impl Effects {
     }
 }
 
+/// A command that plays `vfx` `at` a place, as it is, each time.
+fn bare_cue(vfx: Id, at: &str) -> VfxCue {
+    VfxCue {
+        vfx,
+        stop: false,
+        at: at.into(),
+        location: None,
+        attached: false,
+        translation: [0.0; 3],
+        orientation: [0.0, -1.0, 0.0],
+        duration: None,
+        delay: 0.0,
+        every: 1,
+        terrain: None,
+        targets: tgdata::Targets::default(),
+        stop_on_destructed: false,
+        chain: Vec::new(),
+        chain_immediate: Vec::new(),
+    }
+}
+
 /// Keeps up with whether a scripted scene plays, which some effects
 /// aren't shown in.
 fn follow_film(sim: Res<crate::Sim>, mut effects: ResMut<Effects>) {
@@ -555,6 +577,7 @@ impl Plugin for EffectsPlugin {
                 .run_if(in_state(Screen::Match))
                 .run_if(resource_exists::<Effects>),
         );
+        app.add_systems(Update, numbers::flip.run_if(in_state(Screen::Match)));
     }
 }
 
@@ -1028,6 +1051,9 @@ mod tests {
             shots: HashMap::new(),
             landed: None,
             operated: None,
+            numbers: tgdata::DamageNumbers::default(),
+            dealt: 0,
+            row: None,
             shown: 0,
             aim: 0.65,
             detail: 1.0,

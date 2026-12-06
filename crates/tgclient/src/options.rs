@@ -19,7 +19,7 @@ use tgdata::{GameData, HotkeyConfiguration, Id, SoundSwitches};
 use tgrender::camera::RtsCamera;
 
 use crate::confirm::Confirming;
-use crate::effects::ObjectNames;
+use crate::effects::{DamageNumbers, ObjectNames};
 use crate::fields::{Entered, Field, Focused, field};
 use crate::hud::Hud;
 use crate::messages::{self, LogSettings, Notification};
@@ -38,6 +38,7 @@ use bevy::ecs::component::Mutable;
 use tgsim::Action;
 
 const HOTKEYS: &str = "options_dialog_Child_text_6";
+const DAMAGE: &str = "options_dialog_Child_text_14";
 const BORDER: &str = "options_dialog_Child_text_15";
 const ELAPSED: &str = "options_dialog_Child_text_16";
 const NAMES: &str = "options_dialog_Child_text_17";
@@ -87,8 +88,9 @@ pub struct Options {
     hotkeys_label: String,
     /// What the game calls what the player goes by.
     nickname_label: String,
-    /// What the game calls the choices to show the supply border and the
-    /// elapsed game time.
+    /// What the game calls the choices to show damage numbers, the supply
+    /// border and the elapsed game time.
+    damage_label: String,
     border_label: String,
     elapsed_label: String,
     /// What the game calls the choice to show names over things, where
@@ -191,6 +193,7 @@ impl Options {
             configurations,
             hotkeys_label: said(HOTKEYS, "Hotkeys"),
             nickname_label: "Nickname".into(),
+            damage_label: said(DAMAGE, "Damage Numbers"),
             border_label: said(BORDER, "Supply Border"),
             elapsed_label: said(ELAPSED, "Elapsed Game Time"),
             names_label: Some(said(NAMES, "Names")),
@@ -642,6 +645,18 @@ impl Switched for Confirming {
     }
 }
 
+impl Switched for DamageNumbers {
+    fn on(&self) -> bool {
+        self.0
+    }
+    fn flip(&mut self) {
+        self.0 = !self.0;
+    }
+    fn label(options: &Options) -> &str {
+        &options.damage_label
+    }
+}
+
 impl Switched for Border {
     fn on(&self) -> bool {
         self.0
@@ -732,6 +747,7 @@ impl Plugin for OptionsPlugin {
             .init_resource::<WindowedSize>()
             .init_resource::<LogSettings>()
             .init_resource::<CameraRotation>()
+            .init_resource::<DamageNumbers>()
             .init_resource::<ScrollSpeed>()
             .init_resource::<CameraZoom>()
             .init_resource::<Tooltips>()
@@ -758,6 +774,7 @@ impl Plugin for OptionsPlugin {
                     show_listed::<Hud, HudHolder>,
                     mark_chosen,
                     (
+                        show_switches::<DamageNumbers>,
                         show_switches::<Border>,
                         show_switches::<Elapsed>,
                         show_switches::<ObjectNames>,
@@ -1051,6 +1068,8 @@ fn show_body(
             }
             let extras = section(&mut commands, right, &options.extras_title);
             let opts = &options;
+            let id = "options.damage-numbers";
+            switch_button::<DamageNumbers>(&mut commands, opts, extras, id);
             switch_button::<Border>(&mut commands, opts, extras, "options.supply-border");
             switch_button::<Elapsed>(&mut commands, opts, extras, "options.elapsed-game-time");
         }
@@ -2226,6 +2245,14 @@ mod tests {
         assert!(!app.world().resource::<CameraRotation>().0);
         press_id(&mut app, "options.camera-rotation");
         assert!(app.world().resource::<CameraRotation>().0);
+    }
+
+    #[test]
+    fn the_damage_numbers_switch_shows_them() {
+        let mut app = app();
+        assert!(!app.world().resource::<DamageNumbers>().0);
+        press_id(&mut app, "options.damage-numbers");
+        assert!(app.world().resource::<DamageNumbers>().0);
     }
 
     #[test]

@@ -644,8 +644,13 @@ impl World {
             if !unit.alive() || unit.fighter.is_none() {
                 continue;
             }
-            unit.health -= rate * health * share;
-            if unit.health <= 0.0 {
+            let amount = rate * health * share;
+            unit.health -= amount;
+            let dead = unit.health <= 0.0;
+            if amount > 0.0 {
+                self.note_damage(Target::Unit(u), amount, None, None, false);
+            }
+            if dead {
                 self.kill(u);
             }
         }

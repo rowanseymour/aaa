@@ -419,6 +419,11 @@ impl GameData {
         self.uvar(|v| v.message_box_confirmation).unwrap_or(true)
     }
 
+    /// Whether damage and heal numbers are shown as the options start.
+    pub fn shows_damage(&self) -> bool {
+        self.uvar(|v| v.view_show_damage).unwrap_or(false)
+    }
+
     /// Whether names over things are shown as the options start.
     pub fn shows_object_names(&self) -> bool {
         self.uvar(|v| v.view_show_vfx_object_name).unwrap_or(true)

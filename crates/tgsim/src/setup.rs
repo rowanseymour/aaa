@@ -169,6 +169,8 @@ impl World {
             notices: Vec::new(),
             deaths: Vec::new(),
             deaths_before: 0,
+            dealt: Vec::new(),
+            dealt_before: 0,
             fog,
             numbers: BTreeMap::new(),
         };

@@ -73,7 +73,8 @@ pub use economy::{
     Amounts, Economy, EconomyEffect, EconomyRules, Logistics, ResourceKind, ResourceRole, Supply,
 };
 pub use effects::{
-    Decal, HealthCue, HealthTrigger, ObjectEffects, Vfx, VfxCue, VfxText, VfxTint, WeaponEffects,
+    DamageNumbers, Decal, HealthCue, HealthTrigger, ObjectEffects, Vfx, VfxCue, VfxText, VfxTint,
+    WeaponEffects,
 };
 pub use entrenchment::{ENTRENCHED, Entrenchment, EntrenchmentRate};
 pub use experience::{CombatEffect, Efficiency, ExperienceGains, Level, Levels, level_property};
@@ -3144,6 +3145,31 @@ mod tests {
         let turn = game.camera_turn();
         assert_eq!((turn.per_pixel, turn.scale), (0.25, 5.0));
         assert!(game.turns_camera());
+    }
+
+    #[test]
+    fn damage_numbers_come_from_the_vars() {
+        let avars = "[Vars]\n{\n\tstring VFXDamageNumbers = floater_text\n\tstring VFXHealNumbers = heal_floater_text\n}\n";
+        let uvars = "[Vars]\n{\n\tflag ViewShowDamage = true\n}\n";
+        let mut game = empty();
+        assert!(!game.shows_damage());
+        let files = [("AVars.tgi", avars), ("UVars.tgi", uvars)];
+        game.add_depot(&folder("damage-numbers", &files)).unwrap();
+        let numbers = game.damage_numbers();
+        assert_eq!(numbers.damage, Some(Id::from("floater_text")));
+        assert_eq!(numbers.heal, Some(Id::from("heal_floater_text")));
+        assert_eq!(numbers.spacing, 0.8);
+        let svars: defs::SVars = crate::tests::read(
+            "[SVars]\n{\n\tfixed SimultaneousDamageNumberOffset = 0.5\n}\n",
+            "SVars",
+        );
+        assert_eq!(svars.simultaneous_damage_number_offset, Some(0.5));
+        let flame: defs::DamageType = crate::tests::read(
+            "[DamageType]\n{\n\tIDS = flame\n\tcolor = 1,0.5,0\n}\n",
+            "DamageType",
+        );
+        assert_eq!(flame.color, Some([1.0, 0.5, 0.0]));
+        assert!(game.shows_damage());
     }
 
     #[test]

@@ -18,6 +18,7 @@ mod commands;
 mod companies;
 mod computer;
 mod construction;
+mod dealt;
 mod deaths;
 mod delivery;
 mod disposal;
@@ -87,6 +88,7 @@ pub use badges::Badge;
 pub use bombard::{Bombardment, Shelled};
 pub use combat::{ShotAt, Struck};
 pub use computer::{Batch, ComputerPlayer, Gap, Idle, Pacing, Planner, Turns};
+pub use dealt::{Dealing, Dealt};
 pub use deaths::Death;
 pub use delivery::{Delivery, Descent};
 pub use economy::{Balance, Change, EconomyEffect, Ledger, Limit, Treasury};
@@ -305,6 +307,10 @@ pub struct World {
     pub(crate) deaths: Vec<Death>,
     /// How many deaths came before those kept.
     pub(crate) deaths_before: u64,
+    /// What hits have taken and heals given lately: see [`World::dealt`].
+    pub(crate) dealt: Vec<Dealt>,
+    /// How many of those came before those kept.
+    pub(crate) dealt_before: u64,
     /// What each side sees of the map.
     pub fog: Fog,
     /// Ticks played.
@@ -1860,6 +1866,7 @@ impl World {
     /// Plays one [`TICK`].
     pub fn tick(&mut self) {
         self.forget_deaths();
+        self.forget_dealt();
         self.keep_pacers();
         self.keep_targeted();
         self.travel();
@@ -1978,6 +1985,8 @@ digest!(World {
     notices,
     // Read by computer players, which only the host runs.
     deaths, deaths_before,
+    // Only shown, and follows from the health hashed already.
+    dealt, dealt_before,
 });
 
 digest!(Sides { names, computers } skip {

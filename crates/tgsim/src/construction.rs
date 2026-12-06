@@ -428,24 +428,34 @@ impl World {
         unit.busy = self.ticks + ticks_in(repair.lasts);
         self.play_once(u, repair.animation.as_deref());
         let amount = (repair.amount + self.boost(u).heal).max(0.0);
-        self.heal(t, amount);
+        self.heal(t, amount, s);
         true
     }
 
-    /// Adds `amount` health to `t`, up to its most, finishing a site that
-    /// reaches it.
-    fn heal(&mut self, t: Target, amount: f32) {
+    /// Has `by` add `amount` health to `t`, up to its most, finishing a
+    /// site that reaches it.
+    fn heal(&mut self, t: Target, amount: f32, by: Target) {
+        // Only what lives and is short of its most gains anything to show.
+        let gained = |living: bool, was: f32, now: f32| (living && was < now).then_some(now - was);
         match t {
             Target::Unit(u) => {
                 let most = self.max_health(u);
                 let unit = &mut self.units[u];
-                unit.health = (unit.health + amount).min(most);
+                let was = unit.health;
+                unit.health = (was + amount).min(most);
+                if let Some(gain) = gained(unit.alive(), was, unit.health) {
+                    self.note_heal(t, gain, Some(by));
+                }
             }
             Target::Building(b) => {
                 let most = self.building_max_health(b);
                 let building = &mut self.buildings[b];
                 let was = building.health;
                 building.health = (was + amount).min(most);
+                if let Some(gain) = gained(building.standing(), was, building.health) {
+                    self.note_heal(t, gain, Some(by));
+                }
+                let building = &mut self.buildings[b];
                 let full = building.health >= most - FULL;
                 let player = building.owner;
                 if full && building.constructing {
@@ -474,7 +484,7 @@ pub(crate) mod tests {
     use tgdata::{Id, Repair, Targets};
     use tgmap::Tile;
 
-    use crate::{Build, Command, Notice, Piece, Refused, State};
+    use crate::{Build, Command, Notice, Piece, Refused, State, Target};
 
     fn ability(required: &[&str], excluded: &[&str]) -> Repair {
         let ids = |l: &[&str]| l.iter().map(|&f| Id::from(f)).collect();
@@ -942,6 +952,29 @@ pub(crate) mod tests {
             organization: 0,
             piece: Piece::Building(0),
         }
+    }
+
+    #[test]
+    fn each_repair_notes_what_it_gave_back_and_no_more_than_was_missing() {
+        let mut w = damaged_house(80.0);
+        w.apply(1, repair()).unwrap();
+        let mut heals = Vec::new();
+        let mut seen = 0;
+        for _ in 0..200 {
+            w.tick();
+            for d in w.dealt().iter().filter(|d| d.number > seen) {
+                assert_eq!(
+                    (d.to, d.what.clone()),
+                    (Target::Building(0), crate::Dealing::Heal)
+                );
+                assert!(matches!(d.by, Some(Target::Unit(_))));
+                heals.push(d.amount);
+            }
+            seen = w.dealt().last().map_or(seen, |d| d.number);
+        }
+        assert_eq!(w.buildings[0].health, 100.0);
+        assert!(heals.len() > 1, "{heals:?}");
+        assert!((heals.iter().sum::<f32>() - 20.0).abs() < 1e-3, "{heals:?}");
     }
 
     #[test]
