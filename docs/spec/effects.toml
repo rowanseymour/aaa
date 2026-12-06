@@ -500,6 +500,49 @@ tags = ["code"]
 text = '''A city name is made whenever its centre's `View` `WhenCreated` plays: for every centre a map holds as it loads (a stored map's as much as a random one's), and for one created later. Being permanent, it lasts as long as the centre and goes with it.'''
 
 [[topic]]
+title = "Damage and heal numbers"
+intro = '''Traced in AA; Kohan II unchecked. Both kinds of number are text effects, so the rules above for how text rises and looks hold for them ([text-rise](#text-rise), [text-look](#text-look), [text-pass](#text-pass)).'''
+
+[[topic.rule]]
+id = "damage-number"
+tags = ["code", "data"]
+text = '''With damage numbers on, each hit that takes health from a thing makes a `VFXDamageNumbers` effect (`floater_text` in `Effects/game_vfx.tgi`) showing the health the hit took: the damage after the thing's resistance ([combat](combat.toml#damage)), cut to a whole number toward zero (12.9 shows "12", 0.6 shows "0"), not limited to the health the thing had left, so a killing hit shows its full damage. It is in the `color` of the hit's damage type (`Game/damage_types.tgi`: `gunfire` red, `flame` orange, `explosive` yellow, `armor_piercing` blue), white for damage with no type. It uses the `tiny_outline` font, rises `rise_to_height` (2) metres over its `duration` (1 second of game time) and is gone after that.'''
+
+[[topic.rule]]
+id = "damage-number-place"
+tags = ["code"]
+text = '''It starts where an effect at `TARGET_HIT_POSITION` would ([target hit position](#target-hit-position)): on the thing's outside facing the thing that dealt the damage. Damage with no dealer (supply shortfall, damage over time from a property) starts at the thing itself. It doesn't follow the thing afterwards.'''
+
+[[topic.rule]]
+id = "damage-number-which"
+tags = ["code", "data"]
+text = '''Every hit that takes health counts, whoever owns the thing (own side, allies, enemies, nobody) and whatever it is, units, buildings and city structures alike, and from every source: an ability's damage effects, supply shortfall damage, damage over time from properties and special operations. Things destroyed or removed outright (by a trigger, say) aren't hit and show nothing; AA's triggers have no effect that deals damage. Otherwise a number is held back only as any temporary effect is ([off-screen culling](#off-screen-culling), [fog culling](#fog-culling)): none is made for a hit off screen, or, with fog of war on, where the local player can't see. `floater_text` is critical, so the effects slider doesn't thin them out.'''
+
+[[topic.rule]]
+id = "damage-number-row"
+tags = ["code", "data"]
+text = '''Numbers from hits at the same moment of game time on the same spot (one attacker's ability whose several damage effects land together, [combat](combat.toml#effects-separate-hits)) are laid out in a row to the right as the screen sees it, rather than on top of each other. The first sits on the spot. Each later one is moved right by `SimultaneousDamageNumberOffset` (0.8 in `Game/SVars.tgi`, in metres) for every character between the centres: half the characters of each number before it, plus all of those in between, plus half its own. A number from an additive damage effect (as opposed to main damage) that lands in such a row is shown with a "+" ("+250"). Only a number that comes straight after the previous one in the row joins it: a hit on anything else in between starts a new row.'''
+
+[[topic.rule]]
+id = "heal-number"
+tags = ["code", "data"]
+text = '''Healing and repair make a `VFXHealNumbers` effect (`heal_floater_text`, light green .2, 1, .2, otherwise like `floater_text`), under the same switch. It shows the health restored, cut to a whole number: the heal, or less if the thing was missing less than that. It shows only for a living thing that wasn't at full health and is on screen, at the point facing the healer, and it never joins a row. A heal that a thing turns into damage shows as damage.'''
+
+[[topic.rule]]
+id = "number-cutscene"
+tags = ["code", "data"]
+text = '''Neither effect sets `show_in_cutscene`, which is on by default, so numbers show during a cutscene like at any other time if the switch is on and something is hit.'''
+
+[[topic]]
+title = "Damage Numbers option"
+under = "Damage and heal numbers"
+
+[[topic.rule]]
+id = "damage-numbers-switch"
+tags = ["code", "data"]
+text = '''Damage and heal numbers are made only while `ViewShowDamage` is on (off in `UVars.tgi`). It is a user setting, kept between runs in the player's own `User/UVars.tgi` when it differs from the stock one. The options screen's Damage Numbers switch (`ToggleDamageNumbers` in `UI/Shared/options_dialog.tgi`, in the map options) shows the setting when the window opens and changes it when Ok is pressed. Ctrl-D over the map (`ToggleUVar ViewShowDamage` in `hotkeys_core.txt`) flips it at once. The setting is checked as each hit lands, so turning it off stops new numbers but leaves those already rising to finish their second.'''
+
+[[topic]]
 title = "Sounds"
 
 [[topic.rule]]
