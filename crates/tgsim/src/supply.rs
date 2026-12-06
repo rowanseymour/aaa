@@ -1683,6 +1683,26 @@ mod tests {
         assert!(!w.supplied(1, [44.0, 64.0]));
     }
 
+    #[test]
+    fn a_flown_in_drop_is_marked_with_smoke_until_it_burns_out() {
+        // `special-ops#smoke-grenade`
+        let (mut w, drop) = dropping();
+        let mut smoke = building_of("smoke", 0, 0, [0.0, 0.0]);
+        smoke.fighter.destructible = true;
+        smoke.obstacle = None;
+        w.rules.markers.insert(drop.clone(), vec![smoke]);
+        w.rules.decays.insert(Id::from("smoke"), 10.0);
+        let built = w.buildings.len();
+        w.operate(1, &drop, [64.0, 64.0], None).unwrap();
+        // There at once, though the crate is still on its way.
+        assert_eq!(w.buildings.len(), built + 1);
+        let smoke = &w.buildings[built];
+        assert_eq!((smoke.template.as_str(), smoke.owner), ("smoke", 1));
+        assert_eq!(smoke.position, [64.0, 64.0]);
+        run(&mut w, 11.0);
+        assert!(matches!(w.buildings[built].state, State::Destroyed(_)));
+    }
+
     /// A division whose side can drop a crate of provisions, flown in.
     fn dropping() -> (World, Id) {
         let mut w = supplied_division();

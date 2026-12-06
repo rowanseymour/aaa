@@ -175,6 +175,15 @@ impl World {
         }
     }
 
+    /// Where a placement preview of `building` stands for a pointer at
+    /// `at`: on the tile grid for a tile-locked template.
+    pub fn place_preview(&self, building: &tgmap::Building, at: [f32; 2]) -> [f32; 2] {
+        match self.rules.tile_locked.contains(&building.template) {
+            true => tgmap::snap_to_tiles(building.obstacle.as_ref().map(|o| o.shape), at),
+            false => at,
+        }
+    }
+
     /// Whether `player` could put up a building of `template` at `at`
     /// facing `facing`: all of it on ground the side has explored, with
     /// room round it as far as the side can tell, the units it sees there
@@ -524,6 +533,17 @@ pub(crate) mod tests {
             at,
             facing: [0.0, -1.0],
         }
+    }
+
+    #[test]
+    fn a_tile_locked_buildings_preview_keeps_to_the_tiles() {
+        // `construction#preview-snap`: the test building blocks 6 across,
+        // three tiles, so stands on a tile centre.
+        let mut w = siege(&[]);
+        let house = building_of("house", 0, 0, [0.0, 0.0]);
+        assert_eq!(w.place_preview(&house, [10.4, 11.9]), [10.4, 11.9]);
+        w.rules.tile_locked.insert(Id::from("house"));
+        assert_eq!(w.place_preview(&house, [10.4, 11.9]), [11.0, 11.0]);
     }
 
     #[test]

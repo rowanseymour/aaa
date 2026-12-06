@@ -30,9 +30,9 @@ impl Plugin for WeatherPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(Screen::Match), start).add_systems(
             Update,
-            fall.run_if(in_state(Screen::Match))
-                .run_if(resource_exists::<Weather>)
-                .run_if(resource_exists::<Blocks>),
+            (fall.run_if(resource_exists::<Blocks>), drift_water)
+                .run_if(in_state(Screen::Match))
+                .run_if(resource_exists::<Weather>),
         );
     }
 }
@@ -49,6 +49,9 @@ struct Weather {
     gusts: bool,
     /// The lowest the ground can be.
     floor: f32,
+    /// How far the wind has carried the water's texture, in repeats, kept
+    /// within one.
+    drift: [f32; 2],
     /// The weather falling, as triggers last left it.
     falling: Option<Id>,
     /// What's drawn of it: its weather and model's height; `None` until
@@ -76,11 +79,37 @@ fn start(mut commands: Commands, loaded: Res<Loaded>) {
         speed: wind.speeds[1],
         gusts: game.interface_vars().flag("TerrainExtraQuality", true),
         floor: game.elevations()[0],
+        drift: [0.0; 2],
         falling: loaded.map.weather.clone(),
         drawn: None,
         seen: 0,
         rng: Random::of_launch(),
     });
+}
+
+/// Carries the water's texture along with the wind, which only blows
+/// while its speed changes.
+fn drift_water(
+    mut weather: ResMut<Weather>,
+    time: Res<Time<Virtual>>,
+    mut waters: ResMut<Assets<tgrender::water::WaterMaterial>>,
+) {
+    let seconds = time.delta_secs();
+    if !weather.gusts || seconds == 0.0 {
+        return;
+    }
+    weather.drift = drifted(&weather.wind, weather.speed, weather.drift, seconds);
+    for (_, water) in waters.iter_mut() {
+        water.extension.drift = Vec2::from(weather.drift);
+    }
+}
+
+/// Where the water's texture carried `drift` repeats has got to after
+/// `seconds` more of the wind blowing at `speed`.
+fn drifted(wind: &Wind, speed: f32, drift: [f32; 2], seconds: f32) -> [f32; 2] {
+    let [dx, dy] = wind.direction;
+    let on = |at: f32, d: f32| (at + d * speed * seconds).rem_euclid(1.0);
+    [on(drift[0], dx), on(drift[1], dy)]
 }
 
 /// How many copies fall at once with `seen` blocks in view or near.
@@ -297,6 +326,17 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_water_drifts_about_a_tile_a_minute() {
+        // `lighting#water-scroll`: 8 units a repeat, so 0.02 to 0.04 units
+        // a second.
+        let [x, y] = drifted(&wind(), 0.3, [0.0; 2], 60.0);
+        let units = (x * x + y * y).sqrt() * 8.0;
+        assert!((1.0..1.2).contains(&units), "{units}");
+        // Kept within one repeat.
+        assert!(drifted(&wind(), 0.6, [0.999, 0.0], 1.0)[0] < 0.01);
+    }
+
     /// The stock terrain sets' wind.
     fn wind() -> Wind {
         let long = 1.25f32.sqrt();
@@ -368,6 +408,7 @@ mod tests {
             speed: 0.6,
             gusts: false,
             floor: -10.0,
+            drift: [0.0; 2],
             falling: None,
             drawn: None,
             seen: 0,

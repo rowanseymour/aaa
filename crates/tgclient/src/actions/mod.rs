@@ -126,8 +126,6 @@ const ONE_ALLY: [CommandId; 4] = [
 /// when a person plays it.
 const TEAM_CHAT: CommandId = CommandId::TeamChat;
 
-/// Where the game puts the button that cancels an order being aimed.
-const CANCEL: usize = 8;
 /// Where the commission menu's way back goes.
 const MENU_CANCEL: usize = 11;
 /// The command whose look the cancel button borrows, as the game gives

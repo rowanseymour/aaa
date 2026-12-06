@@ -28,10 +28,14 @@ pub(crate) fn placed(
         return None;
     };
     let template = actions::builds(sim, selected).get(i)?.clone();
+    let building = sim.rules().buildable.get(&template);
+    let snap = |at| building.map_or(at, |b| sim.place_preview(b, at));
+    // Turned by where the mouse is, so a wobble across a tile line doesn't
+    // count as a drag.
     let (at, facing) = match (anchor, cursor) {
-        (Some(at), Some(to)) => (at, turned(at, to)),
-        (Some(at), None) => (at, actions::UNPACK_FACING),
-        (None, Some(at)) => (at, actions::UNPACK_FACING),
+        (Some(at), Some(to)) => (snap(at), turned(snap(at), to)),
+        (Some(at), None) => (snap(at), actions::UNPACK_FACING),
+        (None, Some(at)) => (snap(at), actions::UNPACK_FACING),
         (None, None) => return None,
     };
     let facing = sim.build_facing(&template, facing);

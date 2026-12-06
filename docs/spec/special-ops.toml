@@ -178,7 +178,7 @@ Pressing a ready operation (its button or key) does one of two things, decided b
 [[topic.rule]]
 id = "target-marker"
 tags = ["code", "data"]
-text = '''While armed, an operation with an `area` above 0 shows its `target_location_vfx` on the ground at the cursor: `crosshair_decal_vfx` (`Templates/template_abilitydefinition_aa.tgi`) unless the operation sets its own, as the friendly operations do with `friendly_target_decal_vfx`. An operation with no area (Supply Drop, the summons, Lend Lease) shows nothing, whatever its `volley_area` or `target_location`.'''
+text = '''While armed, an operation with an `area` above 0 shows its `target_location_vfx` on the ground at the cursor: `crosshair_decal_vfx` (`Templates/template_abilitydefinition_aa.tgi`) unless the operation sets its own, as the friendly operations do with `friendly_target_decal_vfx`. An operation with no area (Supply Drop, the summons, Lend Lease) shows nothing, whatever its `volley_area` or `target_location`. What marks the point once a crate operation is used is in [Smoke grenade](#smoke-grenade).'''
 
 [[topic.rule]]
 id = "marker-size"
@@ -757,7 +757,13 @@ text = '''Lend Lease: an invisible thing (`economic_aid_money`) appears at the p
 [[topic.rule]]
 id = "smoke-grenade"
 tags = ["code", "data"]
-text = '''Economic Aid, Military Gear Up and Supply Drop first set off a hidden smoke grenade at the point (smoke and `smoke_grenade_sfx` for 75 seconds; it can't be targeted and doesn't block), then the nation's aircraft parachutes in a crate.'''
+text = '''
+Economic Aid, Military Gear Up and Supply Drop mark their point with a smoke grenade (`smoke_grenade`), summoned by their shared template before each operation's own summon of its crate, not in its place ([data](data.toml#list-sections)). The tooltip doesn't list it (`hide_from_tooltip`).
+- It appears the moment the operation is used, placed as any summon is ([nearest clear spot](#nearest-clear-spot)): a small canister (`SmokeGrenade/SmokeGrenade`) with orange smoke rising from its base (`smoke_grenade_smoke`, a particle system using `Orangesmoke.dds`), and `smoke_grenade_sfx` there.
+- It belongs to the user's side and gives it sight 4 around it; it can't be targeted or selected and doesn't block. Other sides see it as they see any thing under fog ([fog](fog.toml)).
+- It burns for 75 seconds whatever the delivery does (750 health, losing 10 a second to `supply_drop_decay`), so it's still going when the crate lands ([deliveries](deliveries.toml#plane-starts-from-rest)) and goes out some time after.
+- Nothing marks the point of the regiment deliveries (saboteurs, secret agents, S.A.S. Commandos) or of a Deploy to Location ([deliveries](deliveries.toml#no-aim-marker)).
+'''
 
 [[topic.rule]]
 id = "economic-aid"

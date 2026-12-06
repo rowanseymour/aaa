@@ -861,6 +861,24 @@ fn snap(thing: &mut Thing, bodies: &Bodies) {
     }
 }
 
+/// Where a placement preview of something tile-locked with blocking
+/// shape `shape` stands for a pointer at `at`: so that the shape, unturned,
+/// covers whole tiles, on a tile line along an axis it spans an even
+/// number of tiles of, else on a tile centre.
+pub fn snap_to_tiles(shape: Option<Shape>, at: [f32; 2]) -> [f32; 2] {
+    let tile = pathing::CELL_SIZE;
+    let [width, depth] = match shape {
+        None | Some(Shape::Point) => [0.0; 2],
+        Some(Shape::Circle { radius }) => [radius * 2.0; 2],
+        Some(Shape::Rect { width, height }) => [width, height],
+    };
+    let snap = |c: f32, span: f32| match (span / tile).round() as i64 % 2 {
+        0 => (c / tile).round() * tile,
+        _ => ((c / tile - 0.5).round() + 0.5) * tile,
+    };
+    [snap(at[0], width), snap(at[1], depth)]
+}
+
 /// Keeps the things, organizations' members among them, that `keep` picks.
 fn retain(things: &mut Vec<Thing>, mut keep: impl FnMut(&Thing) -> bool) {
     things.retain(|t| keep(t));
@@ -1613,6 +1631,31 @@ mod tests {
         let placed = super::placed(&things, &bodies, &pathing);
         assert!(placed.off_map.is_empty());
         assert_eq!(placed.crowded, HashSet::from([2]));
+    }
+
+    #[test]
+    fn previews_cover_whole_tiles() {
+        // `construction#preview-snap`, with 2-unit tiles.
+        assert_eq!(pathing::CELL_SIZE, 2.0);
+        let square = |size| {
+            Some(Shape::Rect {
+                width: size,
+                height: size,
+            })
+        };
+        // A Corps HQ, five tiles across, on a tile centre.
+        assert_eq!(snap_to_tiles(square(10.0), [10.4, 11.9]), [11.0, 11.0]);
+        // An artillery brigade, four, and a bunker, two, on tile corners.
+        assert_eq!(snap_to_tiles(square(8.0), [10.4, 11.9]), [10.0, 12.0]);
+        let bunker = Some(Shape::Circle { radius: 2.0 });
+        assert_eq!(snap_to_tiles(bunker, [10.4, 11.9]), [10.0, 12.0]);
+        // Each axis by its own span.
+        let rect = Some(Shape::Rect {
+            width: 6.0,
+            height: 4.0,
+        });
+        assert_eq!(snap_to_tiles(rect, [10.4, 11.9]), [11.0, 12.0]);
+        assert_eq!(snap_to_tiles(None, [10.9, 11.1]), [10.0, 12.0]);
     }
 
     #[test]

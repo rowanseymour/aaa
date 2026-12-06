@@ -217,6 +217,13 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         | tgdata::Operation::Summon(_) => None,
     });
     let drops = (dropped.filter_map(|t| Some((t.clone(), raising.building(t)?)))).collect();
+    let markers = (game.operation_markers().into_iter())
+        .filter(|(id, _)| operations.contains_key(id))
+        .map(|(id, templates)| {
+            let made = templates.iter().filter_map(|t| raising.building(t));
+            (id, made.collect())
+        })
+        .collect();
     // What anything raised lists to build.
     let builds = (raisable.values())
         .flat_map(|r| &r.members)
@@ -316,8 +323,10 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         operations,
         operation_ranges,
         drops,
+        markers,
         buildable,
         axis_locked: game.axis_locked(),
+        tile_locked: game.tile_locked(),
         building_padding: raising.padding(),
         decays: game.decays(),
         logistics: game.logistics(),

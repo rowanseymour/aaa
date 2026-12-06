@@ -49,6 +49,17 @@ Choosing an entry in the Build menu closes the menu and starts aiming the buildi
 '''
 
 [[topic.rule]]
+id = "preview-snap"
+tags = ["code", "data"]
+text = '''
+A `tile_locked` template's preview doesn't follow the mouse freely: it jumps from place to place on the tile grid, so that its blocking shape covers whole tiles. Each of x and y is taken to the nearest whole tile (`round(x ÷ tile) × tile`) when the shape spans an even number of tiles that way, and to the nearest tile centre (half a tile off the grid) when it spans an odd number. The span is the shape's width (x) or depth (y) in tiles, rounded to the nearest whole number, as the template gives it, unturned: a `SQUARE`'s `square_size`, a `RECT`'s `rect_width` and `rect_height`, a `CIRCLE`'s diameter, a `POINT` 0.
+- Every building but the villages is `tile_locked` (`template_building.tgi`), so Build and Unpack previews snap. With 2-unit tiles a Corps HQ (`SQUARE` 10, five tiles) sits on tile centres, an artillery brigade (`SQUARE` 8, four tiles) and a bunker (`CIRCLE` of radius 2, two tiles) on tile corners.
+- While a drag turns the preview, the pressed place is snapped the same way.
+- The place tested, shown and given with the order is the snapped one, so the building is made exactly where the preview stood (the half-tile snap of [objects](objects.toml#tile-locked) then moves nothing).
+- A preview of a regiment (Deploy to Location) snaps only if a member's template is `tile_locked`, by the first such member's shape. No stock regiment has one.
+'''
+
+[[topic.rule]]
 id = "valid-place"
 tags = ["code"]
 text = '''A place is valid by the same tests as Deploy to Location's: every tile under the building explored by the player, and room to stand ([objects](objects.toml#room-to-stand)), where things the player can't see right now don't count against it. Nothing else is tested: not the cost, supply, distance from the builders, whose ground it is, or the regiment and building limits.'''

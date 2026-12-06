@@ -191,11 +191,16 @@ pub struct Rules {
     /// What those operations drop, by template, each standing anywhere and
     /// owned by nobody.
     pub drops: HashMap<Id, tgmap::Building>,
+    /// What each of `operations` puts down first where it's used, by id,
+    /// each standing anywhere and owned by nobody.
+    pub markers: HashMap<Id, Vec<tgmap::Building>>,
     /// What each template that can be built puts up, as its site starts.
     pub buildable: HashMap<Id, tgmap::Building>,
     /// The templates whose buildings face the default way when they're
     /// built, however they were aimed.
     pub axis_locked: HashSet<Id>,
+    /// The templates whose placement previews keep to the tile grid.
+    pub tile_locked: HashSet<Id>,
     /// How far beyond its footprint a building being built needs clear
     /// ground.
     pub building_padding: f32,
@@ -369,8 +374,10 @@ impl Default for Rules {
             operations: HashMap::new(),
             operation_ranges: HashMap::new(),
             drops: HashMap::new(),
+            markers: HashMap::new(),
             buildable: HashMap::new(),
             axis_locked: HashSet::new(),
+            tile_locked: HashSet::new(),
             building_padding: tgmap::BUILDING_PADDING,
             decays: HashMap::new(),
             logistics: HashMap::new(),
