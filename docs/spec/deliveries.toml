@@ -232,7 +232,17 @@ text = '''So nine men leave at 0, 0.55, 1.15, 1.75 … 4.75 seconds, the plane t
 [[topic.rule]]
 id = "plane-flies-home"
 tags = ["code"]
-text = '''After the last one it aims for full speed again, turns round and flies to its entry point, where it's taken off the map. A plane launched from a runway returns to its building instead.'''
+text = '''After the last one it aims for full speed again and flies back to its entry point, asked to arrive pointed the opposite way to its heading at that last release, and it's taken off the map there. A plane launched from a runway returns to its building instead.'''
+
+[[topic.rule]]
+id = "plane-turns-home"
+tags = ["code"]
+text = '''The way home is planned as every plane's leg is ([airfields](airfields.toml#leg-behind)). The entry point is behind the plane, and for a special operation's plane exactly on its line of flight, which counts as its left. So it first makes a half turn to its left, out to two turn radii beside its line, and comes out pointed back the way it came; then it curves on to the entry point. The radius is that of its speed as it turns, the full 18 for the stock plane after a single crate's release. So a Supply Drop's plane that came in from the side x = width, flying towards lower x, turns towards lower y: from the release point (x, y) it passes (x − 18, y − 18) pointed towards lower y and comes out at (x, y − 36), pointed towards higher x.'''
+
+[[topic.rule]]
+id = "plane-sight"
+tags = ["code", "data"]
+text = '''The plane sees for its side all the way, as any unit does ([fog](fog.toml#detection-component)): its template gives it no detection of its own, so it has a lone unit's 18 sight and 10 remote range from `AAUnit`. Flying doesn't change that. Ground it passes over is explored, and enemy buildings it sees are remembered afterwards ([fog](fog.toml#remembered-things)), on the map and the minimap alike. Its turn home counts as well: a Supply Drop's plane sees the ground up to about 54 to the side its half turn swings towards.'''
 
 [[topic]]
 title = "Losing it"
@@ -502,11 +512,6 @@ asked = 2026-11-13
 
 [[open]]
 q = '''Can the transport be selected by clicking it on the map and given orders? Known: it's an ordinary unit of its side, the HQ panel's slot selects it, and it's skipped by the selection-cycling keys. Not traced: map clicks, and what orders it accepts. Who can hit it is in [combat](combat.toml#things-in-the-air).'''
-by = "implementer"
-asked = 2026-11-13
-
-[[open]]
-q = '''Does the transport give sight? Its template's detection would say so; not checked.'''
 by = "implementer"
 asked = 2026-11-13
 
