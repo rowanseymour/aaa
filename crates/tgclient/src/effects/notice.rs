@@ -186,6 +186,7 @@ pub(super) fn notice(
     time: Res<Time>,
     mut effects: ResMut<Effects>,
     mut sounds: ResMut<crate::sound::Sounds>,
+    numbers: Res<super::DamageNumbers>,
     mut units: Query<(Entity, &UnitView, Option<&mut Seen>)>,
     mut buildings: Query<(Entity, &BuildingView, Option<&mut Seen>), Without<UnitView>>,
     scenery: Query<(Entity, &MapObject), NewScenery>,
@@ -239,6 +240,11 @@ pub(super) fn notice(
     }
     if let Some(o) = operated.last() {
         effects.operated = Some(o.tick);
+    }
+    let seen = effects.dealt;
+    for d in sim.dealt().iter().filter(|d| d.number > seen) {
+        effects.deal(d, numbers.0, at.at);
+        effects.dealt = d.number;
     }
     let shown = &sim.triggers.shown;
     for s in shown.get(effects.shown..).unwrap_or_default() {

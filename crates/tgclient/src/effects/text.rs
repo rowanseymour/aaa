@@ -38,6 +38,9 @@ pub(super) struct Standing {
     pub stops: (Id, Option<Subject>, Option<Id>),
     /// Where it starts, in world units.
     pub from: Vec3,
+    /// How far right of there it stands as the camera sees it, in world
+    /// units, for one in a row.
+    pub right: f32,
     pub rise: f32,
     /// When it was made and how long it takes to rise, in game seconds.
     pub made: f32,
@@ -173,7 +176,7 @@ pub(super) fn stand(
         let filmed = text.in_films || !effects.film;
         let named = names.0 || !text.names;
         let up = risen(text.rise, now - text.made, text.rising);
-        let at = text.from + Vec3::Y * up;
+        let at = text.from + Vec3::Y * up + transform.right() * text.right;
         let on_view = camera.world_to_viewport(&global, at).ok();
         let Some(p) = on_view.filter(|_| drawn && filmed && named) else {
             visibility.set_if_neq(visible(false));
@@ -190,6 +193,11 @@ pub(super) fn stand(
                 font.font_size = bevy::text::FontSize::Px(px);
             }
             size = computed.size() * computed.inverse_scale_factor();
+        }
+        // Sized before it's laid out, it would be squashed to nothing.
+        if size.cmple(Vec2::ZERO).any() {
+            visibility.set_if_neq(visible(false));
+            continue;
         }
         let rect = Rect::from_center_size(p, size * ui.0);
         crate::ui_scale::place_in_view(&mut node, camera, rect, &ui);

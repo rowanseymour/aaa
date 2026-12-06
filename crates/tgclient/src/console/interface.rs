@@ -315,6 +315,9 @@ pub(super) fn toggle_uvar(world: &mut World, args: &[&str]) -> Reply {
 fn setting(world: &mut World, name: &str, on: Option<bool>) -> Reply {
     if name.eq_ignore_ascii_case(crate::subtitles::SETTING) {
         crate::subtitles::turn(world, on);
+    } else if name.eq_ignore_ascii_case(crate::effects::DAMAGE_NUMBERS) {
+        let mut numbers = world.resource_mut::<crate::effects::DamageNumbers>();
+        numbers.0 = on.unwrap_or(!numbers.0);
     } else if name.eq_ignore_ascii_case("DevMode") {
         let mut dev_mode = world.resource_mut::<crate::DevMode>();
         dev_mode.0 = on.unwrap_or(!dev_mode.0);

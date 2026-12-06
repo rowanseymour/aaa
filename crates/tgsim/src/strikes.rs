@@ -153,14 +153,15 @@ impl World {
             // order the operation lists them.
             let user = User::side(player);
             for h in &strike.hits {
-                let (amount, d) = match h {
-                    StrikeHit::Main(d) => (damage(d, f, &ground, falloff, blow), d),
+                let (amount, d, additive) = match h {
+                    StrikeHit::Main(d) => (damage(d, f, &ground, falloff, blow), d, false),
                     StrikeHit::Add(targets, d) if self.reaches(user, targets, target) => {
-                        (added(d, f, &ground), d)
+                        (added(d, f, &ground), d, true)
                     }
                     StrikeHit::Add(..) => continue,
                 };
-                hits.push(Hit::strike(target, amount, player, Some(d.kind.clone())));
+                let hit = Hit::strike(target, amount, player, Some(d.kind.clone()));
+                hits.push(hit.additive(additive));
             }
             if let Target::Unit(u) = target {
                 units.push(u);

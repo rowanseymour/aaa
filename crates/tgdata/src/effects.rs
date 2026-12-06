@@ -230,7 +230,33 @@ pub struct WeaponEffects {
     pub end: Vec<VfxCue>,
 }
 
+/// How damage and heal numbers show.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DamageNumbers {
+    /// The text effects they are, by id.
+    pub damage: Option<Id>,
+    pub heal: Option<Id>,
+    /// Metres along a row between the centres of neighbouring characters.
+    pub spacing: f32,
+    /// What each damage type's are drawn in, by its id.
+    pub colours: HashMap<Id, [f32; 3]>,
+}
+
 impl GameData {
+    /// How damage and heal numbers show.
+    pub fn damage_numbers(&self) -> DamageNumbers {
+        let types: Vec<defs::DamageType> =
+            self.read_all(|n| n == "game/damage_types.tgi", "DamageType");
+        DamageNumbers {
+            damage: self.avar(|v| v.vfx_damage_numbers.clone()),
+            heal: self.avar(|v| v.vfx_heal_numbers.clone()),
+            spacing: self.svar_or(|v| v.simultaneous_damage_number_offset, 0.8),
+            colours: (types.into_iter())
+                .filter_map(|d| Some((d.ids?, d.color?)))
+                .collect(),
+        }
+    }
+
     /// Every visual effect, by id.
     pub fn vfx(&self) -> Arc<HashMap<Id, Vfx>> {
         self.kept("vfx", || self.read_vfx())

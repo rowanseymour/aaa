@@ -16,7 +16,7 @@ use bevy::window::{
 use serde::{Deserialize, Serialize};
 
 use crate::confirm::Confirming;
-use crate::effects::ObjectNames;
+use crate::effects::{DamageNumbers, ObjectNames};
 use crate::hud::Hud;
 use crate::lan::Made;
 use crate::messages::LogSettings;
@@ -51,6 +51,7 @@ pub struct Chosen {
     pub supply_border: Option<bool>,
     pub elapsed_game_time: Option<bool>,
     pub object_names: Option<bool>,
+    pub damage_numbers: Option<bool>,
     pub camera_rotation: Option<bool>,
     /// How fast the view scrolls at its fastest.
     pub camera_scroll_speed: Option<f32>,
@@ -291,6 +292,9 @@ impl Saved {
         if let Some(on) = chosen.object_names {
             world.insert_resource(ObjectNames(on));
         }
+        if let Some(on) = chosen.damage_numbers {
+            world.insert_resource(DamageNumbers(on));
+        }
         if let Some(on) = chosen.camera_rotation {
             world.insert_resource(CameraRotation(on));
         }
@@ -523,6 +527,7 @@ struct Now<'w, 's> {
     border: Res<'w, Border>,
     elapsed: Res<'w, Elapsed>,
     names: Res<'w, ObjectNames>,
+    damage: Res<'w, DamageNumbers>,
     rotation: Res<'w, CameraRotation>,
     scroll_speed: Res<'w, ScrollSpeed>,
     tooltips: Res<'w, Tooltips>,
@@ -559,6 +564,7 @@ impl Now<'_, '_> {
             || self.border.is_changed()
             || self.elapsed.is_changed()
             || self.names.is_changed()
+            || self.damage.is_changed()
             || self.rotation.is_changed()
             || self.scroll_speed.is_changed()
             || self.tooltips.is_changed()
@@ -600,6 +606,7 @@ impl Now<'_, '_> {
             supply_border: Some(self.border.0),
             elapsed_game_time: Some(self.elapsed.0),
             object_names: Some(self.names.0),
+            damage_numbers: Some(self.damage.0),
             camera_rotation: Some(self.rotation.0),
             camera_scroll_speed: Some(self.scroll_speed.0),
             tooltips: Some(self.tooltips.0),

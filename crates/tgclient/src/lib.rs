@@ -967,6 +967,7 @@ pub fn run(program: Program) -> ExitCode {
         .insert_resource(options::Options::new(&game, notifications))
         .insert_resource(times::Elapsed(game.shows_elapsed_game_time()))
         .insert_resource(effects::ObjectNames(game.shows_object_names()))
+        .insert_resource(effects::DamageNumbers(game.shows_damage()))
         .insert_resource(ui::Tooltips(game.shows_tooltips()))
         .insert_resource(scrolling::CameraRotation(game.turns_camera()))
         .insert_resource(scrolling::ScrollSpeed(game.camera_scroll().top))

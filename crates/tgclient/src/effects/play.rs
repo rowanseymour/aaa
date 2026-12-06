@@ -276,18 +276,37 @@ pub(super) fn play(
         if !terrain_allows(cue.terrain.as_ref(), group.as_ref()) {
             continue;
         }
-        // Words show wherever they're made, however much detail is asked
-        // for and whatever the fog.
+        // Words show however much detail is asked for.
         if let Some(text) = &vfx.text {
-            let building = match by {
-                Some(Subject::Thing(Target::Building(b))) => Some(b),
+            let lasts = lifetime(&vfx, cue, None);
+            // A temporary one is held back off screen or in the fog, as a
+            // model would be.
+            if lasts.is_some() {
+                let anchor = attach.map(|(anchor, _)| anchor);
+                let at = transform.translation;
+                let seen = starts_on_screen(blocks.as_deref(), &screens, anchor, at);
+                let fogged = fog.at(map_point(at)) != tgsim::Seen::Visible;
+                if fogged || (!vfx.never_discard && !seen) {
+                    continue;
+                }
+            }
+            let mut text = text.clone();
+            let building = match (by, &p.words) {
+                (Some(Subject::Thing(Target::Building(b))), None) => Some(b),
                 _ => None,
             };
-            let lasts = lifetime(&vfx, cue, None);
+            let mut right = 0.0;
+            if let Some(words) = &p.words {
+                text.text = words.says.clone();
+                text.format = None;
+                text.colour = words.colour.unwrap_or(text.colour);
+                right = words.right;
+            }
             let now = time.elapsed_secs();
             let standing = super::text::Standing {
                 stops: (cue.vfx.clone(), by, p.holding.clone()),
                 from: transform.translation,
+                right,
                 rise: text.rise,
                 made: now,
                 rising: super::text::rising(lasts),
@@ -297,7 +316,7 @@ pub(super) fn play(
                 in_films: vfx.in_cutscenes,
                 names: text.format.is_some(),
             };
-            commands.spawn(super::text::made(text.clone(), building, standing));
+            commands.spawn(super::text::made(text, building, standing));
             continue;
         }
         let roll = effects.random();
