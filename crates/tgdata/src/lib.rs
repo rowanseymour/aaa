@@ -3125,6 +3125,16 @@ mod tests {
     }
 
     #[test]
+    fn the_starting_zoom_comes_from_the_vars() {
+        assert_eq!(empty().camera_zoom(), 1.0);
+        let vars = "[Vars]\n{\n\tfloat CameraScaleZoom = 0.5\n}\n";
+        let dir = folder("camera-zoom", &[("UVars.tgi", vars)]);
+        let mut game = empty();
+        game.add_depot(&dir).unwrap();
+        assert_eq!(game.camera_zoom(), 0.5);
+    }
+
+    #[test]
     fn turning_the_view_comes_from_the_vars() {
         let vars = "[Vars]\n{\n\tfloat CameraScaleYaw = 5\n\tfloat CameraRotateSpeed = 0.25\n\tflag CameraRotate = true\n}\n";
         let mut game = empty();

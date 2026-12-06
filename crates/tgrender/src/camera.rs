@@ -22,6 +22,12 @@ const GAME_FOV_4_3: f32 = 15f32.to_radians();
 
 /// How far the game lets you zoom in and out.
 pub const GAME_ZOOM: (f32, f32) = (0.7, 1.4);
+/// The zoom the game's own view goes back to.
+pub const GAME_ZOOM_DEFAULT: f32 = 1.0;
+/// How far a notch of the mouse wheel zooms the game's camera, and the
+/// most one burst of notches does.
+const ZOOM_NOTCH: f32 = 0.1;
+const ZOOM_BURST: f32 = 1.0;
 
 const FREE_FOV: f32 = FRAC_PI_4;
 /// How near and far a camera sees unless told otherwise: far enough to
@@ -40,6 +46,10 @@ pub struct RtsCamera {
     pub freeable: bool,
     /// The game camera's zoom limits, as multiples of its starting distance.
     pub zoom: (f32, f32),
+    /// The zoom last asked of the game's camera by the player, which may
+    /// lie past its limits, kept to start the next view at and to scale
+    /// zooming by key.
+    pub remembered: f32,
     /// Whether the letter keys move it as the arrows do and turn it;
     /// off where they're bound to other things.
     pub letter_keys: bool,
@@ -93,6 +103,7 @@ impl RtsCamera {
             free: false,
             freeable: false,
             zoom: GAME_ZOOM,
+            remembered: GAME_ZOOM_DEFAULT,
             letter_keys: true,
             keys: true,
             planes: WIDE_PLANES,
@@ -141,8 +152,35 @@ impl RtsCamera {
             scroll: self.scroll,
             bounds: self.bounds,
             turn: self.turn,
+            remembered: self.remembered,
             ..RtsCamera::new(self.focus)
         };
+    }
+
+    /// Zooms the game's camera to `zoom`, as far as its limits let it, and
+    /// remembers what was asked.
+    pub fn zoom_to(&mut self, zoom: f32) {
+        self.remembered = zoom;
+        self.distance = zoom.clamp(self.zoom.0, self.zoom.1) * game_distance();
+    }
+
+    /// How far out the game's camera is, as a multiple of its distance
+    /// at zoom 1.
+    pub fn zoomed(&self) -> f32 {
+        self.distance / game_distance()
+    }
+
+    /// Zooms the game's camera by the mouse wheel's `notches` (forward
+    /// zooming in), and the keys zooming `keyed` (out less in) over
+    /// `ms`, a frame's whole milliseconds, as fast as the scroll's
+    /// starting speed and how far out it was last asked to be.
+    fn zoom_by(&mut self, notches: f32, keyed: f32, ms: f32) {
+        let wheel = (-notches * ZOOM_NOTCH).clamp(-ZOOM_BURST, ZOOM_BURST);
+        let speed = self.scroll.map_or(2.0, |s| s.speed);
+        let keys = keyed * ms * 0.001 * self.remembered * speed;
+        if wheel != 0.0 || keys != 0.0 {
+            self.zoom_to(self.zoomed() + wheel + keys);
+        }
     }
 
     /// Looks at `focus` instead. Turned while it may no longer turn, it
@@ -291,9 +329,11 @@ pub fn update(
             let keyed = numpad(KeyCode::Numpad4) - numpad(KeyCode::Numpad6);
             cam.turn_by(turn, dragged, keyed, real.delta_secs());
         }
+        let game = cam.scroll.is_some() && !cam.free;
         // The game's camera, turned or not, goes back to its own view.
-        if on && cam.scroll.is_some() && !cam.free && keys.just_pressed(KeyCode::Numpad5) {
+        if on && game && keys.just_pressed(KeyCode::Numpad5) {
             cam.default_angles();
+            cam.remembered = GAME_ZOOM_DEFAULT;
         }
         let rotation = Quat::from_rotation_y(cam.yaw);
         cam.focus += rotation * Vec3::new(pan.x, 0.0, pan.y);
@@ -314,8 +354,23 @@ pub fn update(
             MouseScrollUnit::Line => scroll.delta.y,
             MouseScrollUnit::Pixel => scroll.delta.y / 40.0,
         };
-        let (near, far) = cam.distances();
-        cam.distance = (cam.distance * 0.9f32.powf(lines)).clamp(near, far);
+        if game {
+            let held = |a: KeyCode, b: KeyCode| (on && (keys.pressed(a) || keys.pressed(b))) as i32;
+            let keyed =
+                held(KeyCode::PageDown, KeyCode::Numpad3) - held(KeyCode::PageUp, KeyCode::Numpad9);
+            let ms = (real.delta_secs() * 1000.0).floor().min(100.0);
+            cam.zoom_by(lines, keyed as f32, ms);
+            let (near, far) = cam.zoom;
+            if on && (keys.just_pressed(KeyCode::Home) || keys.just_pressed(KeyCode::Numpad7)) {
+                cam.zoom_to(near);
+            }
+            if on && (keys.just_pressed(KeyCode::End) || keys.just_pressed(KeyCode::Numpad1)) {
+                cam.zoom_to(far);
+            }
+        } else {
+            let (near, far) = cam.distances();
+            cam.distance = (cam.distance * 0.9f32.powf(lines)).clamp(near, far);
+        }
 
         *transform = cam.transform();
     }
@@ -493,6 +548,40 @@ mod tests {
         cam.turn_by(TURN, 90.0, 0.0, 0.1);
         let turned = (cam.yaw - GAME_YAW).to_degrees();
         assert!((turned + 45.0).abs() < 1e-3, "{turned}");
+    }
+
+    #[test]
+    fn the_wheel_zooms_a_tenth_a_notch_to_the_limits_remembering_what_was_asked() {
+        let mut cam = RtsCamera::new(Vec3::ZERO);
+        cam.zoom_by(1.0, 0.0, 0.0);
+        assert!((cam.zoomed() - 0.9).abs() < 1e-5, "forward zooms in");
+        cam.zoom_by(-30.0, 0.0, 0.0);
+        assert!((cam.remembered - 1.9).abs() < 1e-5, "a burst counts for 1");
+        assert!(
+            (cam.zoomed() - GAME_ZOOM.1).abs() < 1e-5,
+            "held to the limit"
+        );
+    }
+
+    #[test]
+    fn the_keys_zoom_by_the_remembered_zoom_and_the_scroll_speed() {
+        let mut cam = RtsCamera {
+            scroll: Some(SCROLL),
+            ..RtsCamera::new(Vec3::ZERO)
+        };
+        // 100 ms × 0.001 × 1 × 2 out.
+        cam.zoom_by(0.0, 1.0, 100.0);
+        assert!((cam.zoomed() - 1.2).abs() < 1e-5, "{}", cam.zoomed());
+    }
+
+    #[test]
+    fn going_back_to_the_games_angles_keeps_the_remembered_zoom() {
+        let mut cam = RtsCamera::new(Vec3::ZERO);
+        cam.zoom_to(0.5);
+        assert!((cam.zoomed() - GAME_ZOOM.0).abs() < 1e-5);
+        cam.default_angles();
+        assert_eq!(cam.remembered, 0.5);
+        assert!((cam.zoomed() - 1.0).abs() < 1e-5);
     }
 
     #[test]
