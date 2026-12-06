@@ -383,6 +383,12 @@ impl GameData {
         }
     }
 
+    /// The zoom the view starts at as the options start, the game's
+    /// usual one where the data doesn't say.
+    pub fn camera_zoom(&self) -> f32 {
+        self.uvar(|v| v.camera_scale_zoom).unwrap_or(1.0)
+    }
+
     /// Whether the view may be turned as the options start.
     pub fn turns_camera(&self) -> bool {
         self.uvar(|v| v.camera_rotate).unwrap_or(false)
