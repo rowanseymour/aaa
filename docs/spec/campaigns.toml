@@ -297,6 +297,31 @@ id = "end-mission-confirm"
 tags = ["data"]
 text = '''The interface's confirmation for ending a mission reads "Exit to Debriefing?" (`campaign_end_confirm`).'''
 
+[[topic]]
+title = "Tutorial 1: what the player is shown"
+
+[[topic.rule]]
+id = "tutorial-sight-givers"
+tags = ["data"]
+text = '''
+Tutorial 1's triggers make four `thing_visibilityactorsmall` (sight 15) for `kingdom_0`, the player, each removed by name later ([triggers](triggers.toml#making-and-removing-things)); all are around the player's side of the map, none within 100 of the German base in the north-west:
+- `Vis01` at (202.2, 186.0), with step 1's objective marker; removed half a second later (`A 00.30 Delete Objective Visibility Actor`, switched on by the same trigger).
+- `Vis01` again at (159.6, 118.2), with step 2's marker (`T 02.000 COMBAT`); removed half a second later by the same `A 00.30`, switched on again.
+- `InfantryRevealed1` at (193.2, 145.7) (`T 02.010 Reveal Infantry`, 6 seconds after `T 02.000`), showing the German recon regiment; removed when the step's two German regiments are both gone (`T 02.080`).
+- `Vis02` at (163.0, 116.6) (`T 02.090`, 10 seconds after `T 02.080`), at the Corps HQ; removed when a thing of the player's enters the HQ's area (`T 03.000 ECONOMY`).
+'''
+
+[[topic.rule]]
+id = "tutorial-german-base"
+tags = ["code", "game", "data"]
+text = '''
+Nothing in the triggers shows the German base (Corps HQ at (23, 113), ammo depots at (23, 125) and (33, 134), oil depot at (35, 122), bunkers at (24, 146) and (42, 148)). The player first sees it in step 9, in this order:
+- `T 09.030 Help Infantry Cam` (15 seconds after `T 09.010`) moves the camera to (49.2, 176.3) and hands the Civilian `regiment_rus_infantry_tutorial` at (48.4, 175.4) to the player. Its sight (26) reaches the bunker at (42, 148), at most, from there. `T 09.035` puts objective marker 7 beside it, which sees for no one.
+- `T 09.040` gives that regiment 400 experience; `T 09.050`, 6.2 seconds later, lights the Supply Drop button. Using it (`T 09.058`) gives the regiment another 400.
+- The Supply Drop's plane, aimed at or near the regiment, comes in from the east edge along the aimed row and, after the release, makes its half turn towards lower y ([deliveries](deliveries.toml#plane-turns-home)): from a release at (49, 176) it passes (31, 158) and comes out at (49, 140). Its sight of 18 along that loop takes in both bunkers and the depots at (33, 134) and (35, 122); the depot at (23, 125) and the Corps HQ fall to it only if some tile of their footprint comes within it ([fog](fog.toml#building-visibility)). The crate, which lands at the aimed point, sees 30 around it.
+- The step ends when the regiment is no longer out of supply (`T 09.060`); "Mission Won" follows 19 seconds later (`T 09.070`, `T 09.080`). What the plane saw stays marked as remembered on the minimap until then, which is what the real game shows: the base in enemy red on the minimap behind the Mission Won box, and not before.
+'''
+
 [[open]]
 q = '''Where exactly Exit from the debriefing, and the end of a campaign's last video, land: the campaign screen or the main menu.'''
 by = "analysis"

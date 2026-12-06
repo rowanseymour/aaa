@@ -1,6 +1,6 @@
 //! Scrolling the match's view with the pointer at the window's edges,
-//! when scrolling, by edge or key, is held off, how fast it goes, and
-//! whether the view may be turned.
+//! when scrolling, by edge or key, is held off, how fast it goes, the
+//! zoom it's remembered at, and whether the view may be turned.
 
 use bevy::prelude::*;
 use bevy::ui::RelativeCursorPosition;
@@ -82,6 +82,34 @@ pub(crate) fn scroll_speed(
     for mut cam in &mut cameras {
         if cam.scroll.is_some() && cam.scroll != scroll {
             cam.scroll = scroll;
+        }
+    }
+}
+
+/// The zoom the match's view was last asked to be at, which the next
+/// match's starts at.
+#[derive(Resource, Clone, Copy, PartialEq, Debug)]
+pub struct CameraZoom(pub f32);
+
+impl Default for CameraZoom {
+    fn default() -> Self {
+        CameraZoom(tgrender::camera::GAME_ZOOM_DEFAULT)
+    }
+}
+
+/// Keeps the match's camera and the remembered zoom together: a new
+/// camera, or the options' slider, zooms the view to it, and zooming the
+/// view changes it.
+pub(crate) fn zooming(
+    mut zoom: ResMut<CameraZoom>,
+    mut cameras: Query<&mut RtsCamera, With<Scripted>>,
+) {
+    for mut cam in &mut cameras {
+        let asked = zoom.is_changed() && cam.remembered != zoom.0;
+        if cam.is_added() || asked {
+            cam.zoom_to(zoom.0);
+        } else if cam.remembered != zoom.0 {
+            zoom.0 = cam.remembered;
         }
     }
 }

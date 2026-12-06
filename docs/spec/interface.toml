@@ -255,9 +255,9 @@ tags = ["code"]
 text = '''Values the settings are held to, whatever sets them: `CameraScrollSpeed` 1 to 20, `CameraScrollAcceleration` 0 to 20, `CameraScrollSpeedMax` 1 to 30. So at the slider's slowest (1) the top speed is 1 and the starting speed can't go below it: the view moves at a steady `CameraScalePan` map units a second from the start.'''
 
 [[topic.rule]]
-id = "scroll-speed-not-kept"
-tags = ["game"]
-text = '''The slider's setting lasts until the game is quit: the next time the game starts, scrolling is back to `UVars.tgi`'s speeds.'''
+id = "scroll-speed-kept"
+tags = ["code", "game"]
+text = '''Of the three, only the starting speed, `CameraScrollSpeed`, is a user setting kept between runs (in the player's `User/UVars.tgi`, [zoom kept](#zoom-kept)); the top speed and the acceleration aren't. So after a restart the slider and the top speed are back at `UVars.tgi`'s 10 and the acceleration is stock, but scrolls start at the starting speed the slider last gave: after setting it to 30, a restarted game starts each scroll at 6, close to its top speed of 10.'''
 
 [[topic]]
 title = "Turning the view"
@@ -281,7 +281,7 @@ text = '''Holding the middle mouse button (`begincamerarotate` on `button3`) and
 
 [[topic.rule]]
 id = "turn-by-keys"
-tags = ["code", "guess"]
+tags = ["code", "data"]
 text = '''Numpad left and right (`+yawleft`, `+yawright`) turn it while held, at `CameraScaleYaw` (10) times `CameraScrollSpeed` degrees a second: 20 degrees a second at the stock scroll speed, faster or slower with the scroll speed setting. They don't turn it while a box drag or a facing drag is under way.'''
 
 [[topic.rule]]
@@ -310,8 +310,52 @@ under = "Turning the view"
 
 [[topic.rule]]
 id = "camera-rotation-switch-option"
-tags = ["code", "data", "guess"]
-text = '''The options screen's game play page has the Camera Rotation switch (`ToggleCameraRotate`), setting `CameraRotate`. Like the rest of the page it shows the setting when the window opens and changes it when Ok is pressed. It's a user setting, written to `User/UVars.tgi` when it differs from `UVars.tgi`'s, so it should last between runs. Its tooltip is the data's own placeholder, "Set by code": nothing replaces it.'''
+tags = ["code", "data"]
+text = '''The options screen's game play page has the Camera Rotation switch (`ToggleCameraRotate`), setting `CameraRotate`. Like the rest of the page it shows the setting when the window opens and changes it when Ok is pressed. It's a user setting, written to the player's `User/UVars.tgi` ([zoom kept](#zoom-kept)) when it differs from `UVars.tgi`'s, so it lasts between runs. Its tooltip is the data's own placeholder, "Set by code": nothing replaces it.'''
+
+[[topic]]
+title = "Zooming the view"
+under = "The map view"
+intro = '''Traced in AA; Kohan II unchecked.'''
+
+[[topic.rule]]
+id = "zoom-distance"
+tags = ["code", "data"]
+text = '''The zoom is a number that scales how far the camera stands from the point it looks at: at zoom z the eye is z × `CameraHeight` / sin(`CameraPitch`) back along the view, about 155.6 map units at 1.0 (`CameraHeight` 100, pitch 40 degrees). Higher is further out. In a match it's held to `CameraZoomGameplayMin` to `CameraZoomGameplayMax`, built-in 0.7 and 1.4 (108.9 to 217.8): `AVars.tgi`'s lines for them, and for `CameraZoomGameplayDefault`, are commented out, so the built-in values hold. `CameraZoomMin`, `CameraZoomMax` and `CameraZoomDefault` (which `AVars.tgi` sets to 0.1, 1.5 and 1.0) apply only to the developers' free camera (debug commands, or the editor with its camera unlocked), never in a match. The World War campaign map has its own range, 0.5 to 1.2.'''
+
+[[topic.rule]]
+id = "zoom-by-wheel"
+tags = ["code", "data"]
+text = '''With the pointer over the map, each notch of the mouse wheel zooms by 0.1: rolling it forward (away from you) zooms in, back zooms out. A spin the system reports as one burst counts for at most 1.0. The view's limits stop it; there's no smoothing, the view jumps by each step.'''
+
+[[topic.rule]]
+id = "zoom-by-keys"
+tags = ["code", "data"]
+text = '''Page Up and numpad 9 (`+zoomin`) zoom in while held, Page Down and numpad 3 (`+zoomout`) out. Each frame changes the zoom by the frame's time in whole milliseconds (at most 100) × 0.001 × `CameraScaleZoom` × `CameraScrollSpeed`. `CameraScaleZoom` is the remembered zoom ([remembered zoom](#zoom-remembered)), so the keys zoom in proportion to how far out the view is: at the stock scroll speed (2), about twice the zoom per second, which takes the view across the whole 0.7 to 1.4 range in about a third of a second. The scroll speed setting makes it faster or slower. Home and numpad 7 (`ZoomMin`) jump to the closest zoom, End and numpad 1 (`ZoomMax`) to the furthest.'''
+
+[[topic.rule]]
+id = "zoom-remembered"
+tags = ["code", "game"]
+text = '''`CameraScaleZoom` (0.5 in `UVars.tgi`) holds the zoom the view was last set to: every zoom change (wheel, keys, Home and End, numpad 5, the options' slider, and zooming on the World War map) stores the value asked for there. Each new view of a map (a match, the editor, the World War map) starts at it, held to that view's limits, rather than at `CameraZoomGameplayDefault`. So with the stock 0.5 the first match is fully zoomed in (0.7), and every later one starts where the last zoom left it. Centring on a place keeps the zoom; numpad 5 ([default angles](#default-angles)) sets it to 1.0.'''
+
+[[topic.rule]]
+id = "zoom-kept"
+tags = ["code", "game"]
+text = '''The remembered zoom is a user setting: it's written to the player's own `User/UVars.tgi` (under `A&A/data` in the player's documents folder, not the game folder) when the game quits, so it lasts between runs.'''
+
+[[topic]]
+title = "Camera Zoom option"
+under = "Zooming the view"
+
+[[topic.rule]]
+id = "camera-zoom-slider"
+tags = ["code", "data"]
+text = '''The options screen's Camera Zoom slider (`CameraZoomSlider` in `UI/Shared/options_dialog.tgi`, step 0.01) is the remembered zoom itself. Its ends are the view's current limits: "In" is the closest zoom and "Out" the furthest, 0.7 and 1.4 in a match. When the window opens the grip shows the remembered zoom, which is the view's own, so it follows any zooming done before opening it. Moving the grip zooms the view at once, before Ok. Ok keeps it, and Cancel doesn't undo it: the view and the remembered zoom have already changed.'''
+
+[[topic.rule]]
+id = "camera-zoom-slider-menu"
+tags = ["code", "guess"]
+text = '''From the main menu's options it works the same way with no match showing: it changes the remembered zoom, so the next match starts there. The guess is that the slider then runs over the match limits (0.7 to 1.4).'''
 
 [[topic]]
 title = "What the screen is made of"
@@ -866,8 +910,3 @@ asked = 2026-11-27
 q = '''Does the tooltip label's `T = 1` move the text down by a layout unit inside the padding? A close look at where the first line's glyphs sit in a capture would settle it.'''
 by = "analysis"
 asked = 2026-11-27
-
-[[open]]
-q = '''Does Camera Rotation stay on after quitting and restarting? The scroll speed setting is lost on restart though it's saved the same way; turning the switch on, Ok, quitting and looking in `User/UVars.tgi` would settle it.'''
-by = "analysis"
-asked = 2026-12-05

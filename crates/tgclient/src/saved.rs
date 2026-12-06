@@ -23,7 +23,7 @@ use crate::messages::LogSettings;
 use crate::options::{
     AntiAliasing, Display, Options, Page, WindowedSize, fitting, on_wayland, room, size_of,
 };
-use crate::scrolling::{CameraRotation, ScrollSpeed};
+use crate::scrolling::{CameraRotation, CameraZoom, ScrollSpeed};
 use crate::sound::{Channel, Sounds, Volumes};
 use crate::subtitles::Subtitles;
 use crate::supply::Border;
@@ -55,6 +55,8 @@ pub struct Chosen {
     pub camera_rotation: Option<bool>,
     /// How fast the view scrolls at its fastest.
     pub camera_scroll_speed: Option<f32>,
+    /// The zoom the view was last asked to be at.
+    pub camera_zoom: Option<f32>,
     pub tooltips: Option<bool>,
     pub confirmation_dialogs: Option<bool>,
     pub display: Option<Display>,
@@ -302,6 +304,9 @@ impl Saved {
             let [lo, hi] = tgdata::CameraScroll::TOPS;
             world.insert_resource(ScrollSpeed(speed.clamp(lo, hi)));
         }
+        if let Some(zoom) = chosen.camera_zoom.filter(|z| z.is_finite()) {
+            world.insert_resource(CameraZoom(zoom));
+        }
         if let Some(on) = chosen.tooltips {
             world.insert_resource(Tooltips(on));
         }
@@ -530,6 +535,7 @@ struct Now<'w, 's> {
     damage: Res<'w, DamageNumbers>,
     rotation: Res<'w, CameraRotation>,
     scroll_speed: Res<'w, ScrollSpeed>,
+    zoom: Res<'w, CameraZoom>,
     tooltips: Res<'w, Tooltips>,
     confirming: Res<'w, Confirming>,
     anti_aliasing: Res<'w, AntiAliasing>,
@@ -567,6 +573,7 @@ impl Now<'_, '_> {
             || self.damage.is_changed()
             || self.rotation.is_changed()
             || self.scroll_speed.is_changed()
+            || self.zoom.is_changed()
             || self.tooltips.is_changed()
             || self.confirming.is_changed()
             || self.anti_aliasing.is_changed()
@@ -609,6 +616,7 @@ impl Now<'_, '_> {
             damage_numbers: Some(self.damage.0),
             camera_rotation: Some(self.rotation.0),
             camera_scroll_speed: Some(self.scroll_speed.0),
+            camera_zoom: Some(self.zoom.0),
             tooltips: Some(self.tooltips.0),
             confirmation_dialogs: Some(self.confirming.0),
             display,

@@ -1973,6 +1973,8 @@ pub struct UVars {
     pub camera_rotate_speed: Option<f32>,
     /// Whether the options' Camera Rotation starts on.
     pub camera_rotate: Option<bool>,
+    /// The zoom the view starts at, as the options' Camera Zoom has it.
+    pub camera_scale_zoom: Option<f32>,
     /// How far in from the map's edges the view's focus stays: see
     /// [`GameData::camera_edge_padding`](crate::GameData::camera_edge_padding).
     pub camera_scroll_edge_padding: Option<f32>,

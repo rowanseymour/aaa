@@ -24,7 +24,7 @@ use crate::fields::{Entered, Field, Focused, field};
 use crate::hud::Hud;
 use crate::messages::{self, LogSettings, Notification};
 use crate::orders::Orders;
-use crate::scrolling::{CameraRotation, ScrollSpeed};
+use crate::scrolling::{CameraRotation, CameraZoom, ScrollSpeed};
 use crate::sound::{Channel, Sounds, Volumes};
 use crate::supply::Border;
 use crate::times::Elapsed;
@@ -47,6 +47,9 @@ const SPEED: &str = "options_dialog_Child_text_5";
 const SCROLL: &str = "options_dialog_Child_text_3";
 const SLOW: &str = "options_dialog_Child_text_50";
 const FAST: &str = "options_dialog_Child_text_51";
+const ZOOM: &str = "options_dialog_Child_text_4";
+const IN: &str = "options_dialog_Child_text_52";
+const OUT: &str = "options_dialog_Child_text_53";
 const TOOLTIPS: &str = "options_dialog_Child_text_8";
 const CONFIRMATIONS: &str = "options_dialog_Child_text_9";
 const UI_TITLE: &str = "options_dialog_GamePlayPage_UITitle_Label_Text";
@@ -102,6 +105,11 @@ pub struct Options {
     scroll_label: String,
     slow_label: String,
     fast_label: String,
+    /// What the game calls the choice of how far out the view is, and
+    /// the ends of its slider.
+    zoom_label: String,
+    in_label: String,
+    out_label: String,
     /// What the game calls the choices to let the view turn, to show
     /// tooltips and to be asked before what can't be undone, and the group
     /// they're in.
@@ -195,6 +203,9 @@ impl Options {
             scroll_label: said(SCROLL, "Camera Scroll Speed"),
             slow_label: said(SLOW, "Slow"),
             fast_label: said(FAST, "Fast"),
+            zoom_label: said(ZOOM, "Camera Zoom"),
+            in_label: said(IN, "In"),
+            out_label: said(OUT, "Out"),
             tooltips_label: said(TOOLTIPS, "Tooltips"),
             confirmations_label: said(CONFIRMATIONS, "Confirmation Dialogs"),
             ui_title: said(UI_TITLE, "UI"),
@@ -738,6 +749,7 @@ impl Plugin for OptionsPlugin {
             .init_resource::<CameraRotation>()
             .init_resource::<DamageNumbers>()
             .init_resource::<ScrollSpeed>()
+            .init_resource::<CameraZoom>()
             .init_resource::<Tooltips>()
             .init_resource::<Confirming>()
             .add_systems(OnEnter(Screen::Options), screen)
@@ -745,6 +757,7 @@ impl Plugin for OptionsPlugin {
             .add_observer(set_log)
             .add_observer(set_speed)
             .add_observer(set_scroll_speed)
+            .add_observer(set_zoom)
             .add_observer(enter_nickname)
             .add_systems(PreUpdate, follow_window)
             .add_systems(PostUpdate, anti_alias)
@@ -773,7 +786,7 @@ impl Plugin for OptionsPlugin {
                     ),
                     type_nickname,
                     show_volumes,
-                    (show_log_levels, show_speed, show_scroll_speed),
+                    (show_log_levels, show_speed, show_scroll_speed, show_zoom),
                     usable_notifications,
                 )
                     .chain()
@@ -967,7 +980,7 @@ fn show_body(
             )];
             choice(&mut commands, game, &options.speed_label, holder);
             let holder = children![(
-                row,
+                row.clone(),
                 children![
                     text(options.slow_label.as_str(), Font::Body),
                     (
@@ -979,6 +992,19 @@ fn show_body(
                 ]
             )];
             choice(&mut commands, game, &options.scroll_label, holder);
+            let holder = children![(
+                row,
+                children![
+                    text(options.in_label.as_str(), Font::Body),
+                    (
+                        ZoomSlider,
+                        slider(slid(), 0.0),
+                        called("options.camera-zoom")
+                    ),
+                    text(options.out_label.as_str(), Font::Body),
+                ]
+            )];
+            choice(&mut commands, game, &options.zoom_label, holder);
             choice(&mut commands, game, &options.hotkeys_label, Hotkeys);
             let nickname_box = (
                 NicknameBox(nickname.0.clone()),
@@ -1215,6 +1241,48 @@ fn set_scroll_speed(
     let top = (along(&tops, change.value) * SCROLL_STEPS).round() / SCROLL_STEPS;
     let top = top.clamp(*tops.start(), *tops.end());
     speed.set_if_neq(ScrollSpeed(top));
+}
+
+/// The slider for how far out the match's view is.
+#[derive(Component)]
+struct ZoomSlider;
+
+/// How many steps the zoom slider moves in for each 1 of zoom.
+const ZOOM_STEPS: f32 = 100.0;
+
+/// The zooms the slider runs over: the match's view's limits, which it
+/// also has from the main menu, where the next match starts at it.
+fn zooms() -> std::ops::RangeInclusive<f32> {
+    let (near, far) = tgrender::camera::GAME_ZOOM;
+    near..=far
+}
+
+/// Keeps the zoom slider at the remembered zoom, as far as it goes.
+fn show_zoom(
+    mut commands: Commands,
+    zoom: Res<CameraZoom>,
+    sliders: Query<(Entity, &SliderValue), With<ZoomSlider>>,
+) {
+    let at = share(&zooms(), zoom.0);
+    for (slider, value) in &sliders {
+        if value.0 != at {
+            commands.entity(slider).insert(SliderValue(at));
+        }
+    }
+}
+
+/// Zooms the view to where the slider's moved, to its nearest step.
+fn set_zoom(
+    change: On<ValueChange<f32>>,
+    sliders: Query<(), With<ZoomSlider>>,
+    mut zoom: ResMut<CameraZoom>,
+) {
+    if !sliders.contains(change.source) {
+        return;
+    }
+    let zooms = zooms();
+    let to = (along(&zooms, change.value) * ZOOM_STEPS).round() / ZOOM_STEPS;
+    zoom.set_if_neq(CameraZoom(to.clamp(*zooms.start(), *zooms.end())));
 }
 
 /// The slider for how fast the match is played, and where what it's at
@@ -2242,6 +2310,23 @@ mod tests {
             is_final: true,
         });
         assert_eq!(app.world().resource::<ScrollSpeed>().0, 4.6);
+    }
+
+    #[test]
+    fn the_zoom_slider_shows_and_sets_the_remembered_zoom() {
+        let mut app = app_on(Screen::Options);
+        app.insert_resource(CameraZoom(0.5));
+        app.update();
+        let world = app.world_mut();
+        let mut sliders = world.query_filtered::<(Entity, &SliderValue), With<ZoomSlider>>();
+        let (source, at) = sliders.single(world).unwrap();
+        assert_eq!(at.0, 0.0, "past its nearest, at In");
+        world.trigger(ValueChange {
+            source,
+            value: 0.5f32,
+            is_final: true,
+        });
+        assert_eq!(app.world().resource::<CameraZoom>().0, 1.05);
     }
 
     #[test]

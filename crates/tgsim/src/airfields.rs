@@ -294,7 +294,7 @@ impl Turns {
 /// point, or for want of any, a circle to its right since the tick it
 /// started it; and how far along it it's come.
 #[derive(Debug, Clone, PartialEq)]
-struct Path {
+pub(crate) struct Path {
     plan: Plan,
     bends: Vec<Bend>,
     along: f32,
@@ -415,6 +415,53 @@ impl Path {
             bends.push(bend);
         }
         Path::of(plan, bends, Some(ticks))
+    }
+
+    /// For a plane at `at`, pointed `facing` at `height` and `speed`,
+    /// turning in `radius` at `speed_max`: the way to `to`, arriving
+    /// pointed `end`, laid as any leg's is.
+    pub(crate) fn to_point(
+        at: [f32; 2],
+        facing: [f32; 2],
+        [height, speed]: [f32; 2],
+        to: [f32; 2],
+        end: [f32; 2],
+        [radius, speed_max]: [f32; 2],
+        ticks: u64,
+    ) -> Path {
+        let plan = Plan {
+            to,
+            heading: Some(end),
+            height,
+            speed,
+        };
+        let turns = Turns { radius, speed_max };
+        Path::new(at, facing, [height, speed], plan, turns, false, ticks)
+    }
+
+    /// Flies `step` further along it: where it then is and the way it
+    /// points, or nothing once it's reached its point. A circle, laid for
+    /// want of a way there, is flown round until it's stale at `ticks`.
+    pub(crate) fn advance(&mut self, step: f32, ticks: u64) -> Option<([f32; 2], [f32; 2])> {
+        self.along += step;
+        let length = self.length();
+        match self.circling {
+            Some(_) if self.stale(ticks) => return None,
+            Some(_) if length > 0.0 => self.along %= length,
+            Some(_) => {}
+            None if self.along >= length => return None,
+            None => {}
+        }
+        let (bend, t) = self.on();
+        Some((
+            bezier(&bend.curve, t),
+            bezier_way(&bend.curve, t).unwrap_or(bend.way),
+        ))
+    }
+
+    /// Whether it's a circle flown for want of a way to its point.
+    pub(crate) fn circling(&self) -> bool {
+        self.circling.is_some()
     }
 
     fn of(plan: Plan, bends: Vec<Bend>, circling: Option<u64>) -> Path {
