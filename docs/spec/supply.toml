@@ -1025,3 +1025,8 @@ asked = 2026-11-25
 q = '''"Out of Supply" and the entrenched state share priority 6: which shows in the panel when a regiment is both?'''
 by = "analysis"
 asked = 2026-11-25
+
+[[open]]
+q = '''Side by side on Tutorial 1, aimed at (120, 120), the real game's crate seemed to arrive well before ours, which follows these rules: release about 32 seconds after use. A second reading of how the plane is made, how fast it starts and where it comes from still gives the creep from rest at the far edge, so nothing found explains it. Was the game running above 100% speed (the setting may carry over from earlier play in the same run of the game)? Check in the game: at 100%, aimed at (120, 120), time from use to landing with a stopwatch. The rules give about 38 seconds; about 24 would mean the plane starts at full speed.'''
+by = "implementer"
+asked = 2026-12-06
