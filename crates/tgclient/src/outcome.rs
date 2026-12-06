@@ -282,7 +282,10 @@ mod tests {
         world.trigger(Activate { entity });
         app.update();
         // Left the match, which this test has nothing loaded for.
-        assert_ne!(*app.world().resource::<State<Screen>>().get(), Screen::Match);
+        assert_ne!(
+            *app.world().resource::<State<Screen>>().get(),
+            Screen::Match
+        );
         assert!(!shown(&mut app).contains(&"Are you sure?".to_string()));
     }
 }

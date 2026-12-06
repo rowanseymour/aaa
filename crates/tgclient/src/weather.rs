@@ -30,10 +30,7 @@ impl Plugin for WeatherPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(Screen::Match), start).add_systems(
             Update,
-            (
-                fall.run_if(resource_exists::<Blocks>),
-                drift_water,
-            )
+            (fall.run_if(resource_exists::<Blocks>), drift_water)
                 .run_if(in_state(Screen::Match))
                 .run_if(resource_exists::<Weather>),
         );

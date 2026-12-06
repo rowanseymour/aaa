@@ -10,9 +10,8 @@ use tgsim::{Lacking, Researchable};
 use super::looks::{Looks, look_of};
 use super::press::{first_hq, sell_command};
 use super::{
-    AIR_AFTER, AIR_ATTACK, AIR_RECON, COMMAND_ALL, ESCORT_OFF, ESCORT_ON, Entry, Face,
-    Give, MENU_CANCEL, MOST_ALLIES, Menu, ONE_ALLY, ORDERS, Offer, Page, SLOTS, Shown, TEAM_CHAT,
-    Target,
+    AIR_AFTER, AIR_ATTACK, AIR_RECON, COMMAND_ALL, ESCORT_OFF, ESCORT_ON, Entry, Face, Give,
+    MENU_CANCEL, MOST_ALLIES, Menu, ONE_ALLY, ORDERS, Offer, Page, SLOTS, Shown, TEAM_CHAT, Target,
 };
 
 /// Where a command's button goes: its slot and, that taken, which end of
@@ -398,9 +397,7 @@ pub(crate) fn layout(
         out[COMMAND_ALL] = Some(Entry::CommandAll);
     }
     let button = team.and_then(|t| t.button).map(|p| p.slot);
-    if commands
-        && let Some(slot) = button.filter(|&s| s < SLOTS && out[s].is_none())
-    {
+    if commands && let Some(slot) = button.filter(|&s| s < SLOTS && out[s].is_none()) {
         out[slot] = Some(Entry::TeamCommands);
     }
     out
