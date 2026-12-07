@@ -106,12 +106,7 @@ pub struct Sortie {
     pub height: f32,
     /// How fast its height changed over the last tick it flew.
     rising: f32,
-    /// How high it is over the level the map's heights are from, as of
-    /// the last tick and this one.
-    pub altitude: [f32; 2],
-    /// The way its nose points, in three dimensions: the way it moved
-    /// over the last tick but one, and over the last.
-    pub nose: [[f32; 3]; 2],
+    pub attitude: Attitude,
     /// The tick it took off on.
     took_off: Option<u64>,
     /// What it has left to pay its weapons' mana with.
@@ -642,27 +637,31 @@ impl Path {
         Path::new(at, nose, speed, plan, &lay, ticks)
     }
 
-    /// Flies `step` further along it: where it then is and the way it
-    /// points, or nothing once it's reached its point. A circle, laid for
-    /// want of a way there, is flown round until it's stale at `ticks`.
-    pub(crate) fn advance(&mut self, step: f32, ticks: u64) -> Option<([f32; 2], [f32; 2])> {
+    /// Flies `step` further along it: where it then is, the way it points
+    /// and its speed there, and whether that's its point, which a circle,
+    /// flown round, never reaches.
+    pub(crate) fn fly(&mut self, step: f32) -> Flown {
         self.along += step;
         let length = self.length();
-        match self.circling {
-            Some(_) if self.stale(ticks) => return None,
-            Some(_) if length > 0.0 => self.along %= length,
-            Some(_) => {}
-            None if self.along >= length => return None,
-            None => {}
+        if self.circling.is_some() && length > 0.0 {
+            self.along %= length;
         }
+        let done = self.circling.is_none() && self.along >= length;
         let (bend, t) = self.on();
-        let (at, way) = bend.at(t);
-        Some((flat(at), facing_of(way)))
-    }
-
-    /// Whether it's a circle flown for want of a way to its point.
-    pub(crate) fn circling(&self) -> bool {
-        self.circling.is_some()
+        let (at, way) = match done {
+            true => {
+                let (end, way) = bend.end();
+                let way = self.plan.way().unwrap_or(way);
+                ([self.plan.to[0], self.plan.to[1], end[2]], way)
+            }
+            false => bend.at(t),
+        };
+        Flown {
+            at,
+            way,
+            speed: bend.speed[0] + (bend.speed[1] - bend.speed[0]) * t,
+            done,
+        }
     }
 
     fn of(plan: Plan, bends: Vec<Bend>, circling: Option<u64>) -> Path {
@@ -691,9 +690,60 @@ impl Path {
     }
 
     /// Whether it's a circle flown long enough to decide again.
-    fn stale(&self, ticks: u64) -> bool {
+    pub(crate) fn stale(&self, ticks: u64) -> bool {
         self.circling
             .is_some_and(|t| ticks >= t + ticks_in(CIRCLE_FOR))
+    }
+}
+
+/// Where a plane is after a step along its path, the way it points and
+/// its speed there, and whether it's reached the path's point.
+pub(crate) struct Flown {
+    pub(crate) at: [f32; 3],
+    pub(crate) way: [f32; 3],
+    pub(crate) speed: f32,
+    pub(crate) done: bool,
+}
+
+/// How high a plane is and the way its nose points, as of the last tick
+/// and this one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Attitude {
+    /// How high it is over the level the map's heights are from.
+    pub altitude: [f32; 2],
+    /// The way its nose points, in three dimensions: the way it moved
+    /// over the last tick but one, and over the last.
+    pub nose: [[f32; 3]; 2],
+}
+
+impl Attitude {
+    /// One at `altitude`, level, facing `facing`, as it's been.
+    pub(crate) fn level(altitude: f32, facing: [f32; 2]) -> Attitude {
+        Attitude {
+            altitude: [altitude; 2],
+            nose: [[facing[0], facing[1], 0.0]; 2],
+        }
+    }
+
+    /// Starts a tick, this tick's becoming the last's.
+    pub(crate) fn next_tick(&mut self) {
+        self.altitude[0] = self.altitude[1];
+        self.nose[0] = self.nose[1];
+    }
+
+    /// Takes it `across` the map and to `altitude`, its nose pointing the
+    /// way it moved, kept as it was if it didn't.
+    pub(crate) fn moved(&mut self, across: [f32; 2], altitude: f32) {
+        let moved = [across[0], across[1], altitude - self.altitude[1]];
+        if let Some(nose) = unit3(moved) {
+            self.nose[1] = nose;
+        }
+        self.altitude[1] = altitude;
+    }
+
+    /// The way its nose points now.
+    pub fn nose(&self) -> [f32; 3] {
+        self.nose[1]
     }
 }
 
@@ -1193,10 +1243,10 @@ impl World {
             plane,
             height: taxi.taxi_height + strip.hangar_height,
             rising: 0.0,
-            altitude: [taxi.taxi_height
-                + strip.hangar_height
-                + self.pathing.float_height(strip.hangar); 2],
-            nose: [[strip.hangar_way[0], strip.hangar_way[1], 0.0]; 2],
+            attitude: Attitude::level(
+                taxi.taxi_height + strip.hangar_height + self.pathing.float_height(strip.hangar),
+                strip.hangar_way,
+            ),
             took_off: None,
             mana,
             target: None,
@@ -1290,14 +1340,14 @@ impl World {
         }
         for s in 0..self.sorties.len() {
             let sortie = &mut self.sorties[s];
-            (sortie.altitude[0], sortie.nose[0]) = (sortie.altitude[1], sortie.nose[1]);
+            sortie.attitude.next_tick();
             sortie.pathed = false;
             let shot = (self.sorties[s].plane).is_some_and(|u| self.units[u].died.is_some());
             match self.sorties[s].stage {
                 Stage::Waiting | Stage::TakingOff | Stage::Out | Stage::Home if shot => {
                     self.sortie_shot_down(s);
                     let sortie = &mut self.sorties[s];
-                    sortie.altitude[1] = sortie.height;
+                    sortie.attitude.altitude[1] = sortie.height;
                 }
                 Stage::Waiting => {
                     // Gone with an airfield gone before it took off.
@@ -1319,7 +1369,7 @@ impl World {
                 Stage::Falling => {
                     self.fall_sortie(s);
                     let sortie = &mut self.sorties[s];
-                    sortie.altitude[1] = sortie.height;
+                    sortie.attitude.altitude[1] = sortie.height;
                 }
                 _ => {}
             }
@@ -1341,19 +1391,11 @@ impl World {
         // jump at each tile's edge.
         if !sortie.pathed {
             let most = distance(from, at);
-            let was = sortie.altitude[1];
+            let was = sortie.attitude.altitude[1];
             altitude = was + (altitude - was).clamp(-most, most);
             sortie.height = altitude - ground;
         }
-        let moved = [
-            at[0] - from[0],
-            at[1] - from[1],
-            altitude - sortie.altitude[1],
-        ];
-        if let Some(nose) = unit3(moved) {
-            sortie.nose[1] = nose;
-        }
-        sortie.altitude[1] = altitude;
+        (sortie.attitude).moved([at[0] - from[0], at[1] - from[1]], altitude);
     }
 
     /// Stops the plane at `u`, if an airfield sent it out and it's flying,
@@ -1485,28 +1527,26 @@ impl World {
                     low,
                 };
                 let from = [at[0], at[1], sortie.height + ground(at)];
-                Path::new(from, sortie.nose[1], sortie.speed, plan, &lay, ticks)
+                Path::new(
+                    from,
+                    sortie.attitude.nose(),
+                    sortie.speed,
+                    plan,
+                    &lay,
+                    ticks,
+                )
             }
         };
         let sortie = &mut self.sorties[s];
-        path.along += sortie.speed.max(f32::MIN_POSITIVE) * TICK;
-        let length = path.length();
-        if path.circling.is_some() && length > 0.0 {
-            path.along %= length;
-        }
-        let done = path.circling.is_none() && path.along >= length;
-        let (bend, t) = path.on();
-        let (on, way) = match done {
-            true => {
-                let (end, way) = bend.end();
-                ([plan.to[0], plan.to[1], end[2]], plan.way().unwrap_or(way))
-            }
-            false => bend.at(t),
-        };
-        sortie.speed = bend.speed[0] + (bend.speed[1] - bend.speed[0]) * t;
+        let Flown {
+            at: on,
+            way,
+            speed,
+            done,
+        } = path.fly(sortie.speed.max(f32::MIN_POSITIVE) * TICK);
+        sortie.speed = speed;
         sortie.path = (!done).then_some(path);
         sortie.pathed = true;
-        let speed = sortie.speed;
         let flat_on = self.pathing.inside(flat(on));
         self.sorties[s].height = on[2] - self.pathing.float_height(flat_on);
         let unit = &mut self.units[u];
@@ -1833,7 +1873,7 @@ impl World {
         let done = flown == Some(true);
         let height = self.sorties[s].height;
         // Ahead along its nose, shorter for its pitch.
-        let nose = flat(self.sorties[s].nose[1]);
+        let nose = flat(self.sorties[s].attitude.nose());
         let straight = |seconds: f32, height| {
             let to = ahead(at, nose.map(|f| f * speed), seconds);
             plan(to, Some(facing), height)
@@ -2424,7 +2464,7 @@ impl World {
             };
             // The level part of its nose, so it's never pointed in a
             // steep dive or climb.
-            if dot(flat(self.sorties[s].nose[1]), way) < POINTED {
+            if dot(flat(self.sorties[s].attitude.nose()), way) < POINTED {
                 continue;
             }
             self.sorties[s].primed = self.air_weapon(s, u, aimed);
@@ -2556,10 +2596,10 @@ impl World {
             )
     }
 
-    /// How sortie `s`'s plane flies: its heights, speeds and how far it
-    /// banks.
-    pub fn sortie_aircraft(&self, s: usize) -> tgdata::Aircraft {
-        self.taxi(&self.sorties[s].template)
+    /// How planes of `template` fly: their heights, speeds and how far
+    /// they bank.
+    pub fn aircraft(&self, template: &Id) -> tgdata::Aircraft {
+        self.taxi(template)
     }
 
     /// What sortie `s`'s plane is drawn at, of its size: smaller near the
@@ -2610,8 +2650,7 @@ crate::hash::digest!(Sortie {
     plane,
     height,
     rising,
-    altitude,
-    nose,
+    attitude,
     took_off,
     mana,
     target,
@@ -2638,6 +2677,8 @@ crate::hash::digest!(Plan {
     height,
     speed
 });
+
+crate::hash::digest!(Attitude { altitude, nose });
 
 crate::hash::digest!(Path {
     plan,
@@ -3470,14 +3511,14 @@ pub(crate) mod tests {
         let mut w = field();
         w.apply(1, attack(None, [70.0, 80.0])).unwrap();
         // Nosing up as it climbs away, level again at the top.
-        run_until(&mut w, 20.0, |w| w.sorties[0].nose[1][2] > 0.2);
+        run_until(&mut w, 20.0, |w| w.sorties[0].attitude.nose()[2] > 0.2);
         assert_eq!(w.sorties[0].stage, Stage::TakingOff);
         run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
-        assert!(w.sorties[0].nose[1][2].abs() < 0.01);
+        assert!(w.sorties[0].attitude.nose()[2].abs() < 0.01);
         // Nose down on the run in, the last tick's nose kept beside it.
         run_until(&mut w, 60.0, |w| matches!(w.sorties[0].leg, Leg::Run(_)));
-        run_until(&mut w, 2.0, |w| w.sorties[0].nose[1][2] < -0.3);
-        let [before, now] = w.sorties[0].nose;
+        run_until(&mut w, 2.0, |w| w.sorties[0].attitude.nose()[2] < -0.3);
+        let [before, now] = w.sorties[0].attitude.nose;
         assert!(before != now && length3(sub3(before, now)) < 0.1);
     }
 

@@ -7,7 +7,7 @@ use std::f32::consts::FRAC_PI_4;
 use tgdata::{Airlift, Id, Shape};
 use tgmap::{Domain, Obstacle};
 
-use crate::airfields::Path;
+use crate::airfields::{Attitude, Path};
 use crate::{Moved, Notice, Refused, Seen, TICK, World, ahead, distance, heading};
 
 /// The game's own ticks a second, which what falls comes down by: each
@@ -141,8 +141,12 @@ pub struct Delivery {
     pub previous: [f32; 2],
     /// The way it's flying, a unit vector.
     pub facing: [f32; 2],
-    /// How far above the ground it flies.
+    /// How far above the ground under its target it flies, level over
+    /// whatever it crosses.
     pub height: f32,
+    /// How high the ground under its target is.
+    pub level: f32,
+    pub attitude: Attitude,
     /// Where it was sent to drop its organization.
     pub target: [f32; 2],
     /// The HQ whose place it holds for its organization, by its
@@ -242,6 +246,11 @@ impl Delivery {
             Load::Building(b, _) => Some(b),
             _ => None,
         }
+    }
+
+    /// Whether it's been shot down and is falling.
+    pub fn falling(&self) -> bool {
+        self.plunge.is_some()
     }
 
     /// How steeply it's diving, as how far it sinks for each unit it goes
@@ -554,6 +563,7 @@ impl World {
         let before = (cargo.members().saturating_sub(1) / 2) as f32;
         let (d, id) = (self.deliveries.len(), self.take_ids(1));
         let mark = distance(entry, to) - lead - airlift.delay * pace * before;
+        let level = self.pathing.height(to);
         self.deliveries.push(Delivery {
             id,
             template: airlift.transport.clone(),
@@ -562,6 +572,8 @@ impl World {
             previous: entry,
             facing: line,
             height: airlift.height,
+            level,
+            attitude: Attitude::level(level + airlift.height, line),
             target: to,
             hq,
             load: Load::Cargo(cargo),
@@ -678,10 +690,15 @@ impl World {
             if shot && delivery.plunge.is_none() {
                 self.shot_down(d);
             }
+            self.deliveries[d].attitude.next_tick();
             match self.deliveries[d].plunge.is_some() {
                 true => self.plunge(d),
                 false => self.fly(d),
             }
+            let delivery = &mut self.deliveries[d];
+            let ([x, y], [x0, y0]) = (delivery.position, delivery.previous);
+            let altitude = delivery.level + delivery.height;
+            delivery.attitude.moved([x - x0, y - y0], altitude);
             // One just down has been put where it came down.
             if self.deliveries[d].down.is_none() {
                 self.carry_plane(d);
@@ -755,8 +772,7 @@ impl World {
         let delivery = &mut self.deliveries[d];
         delivery.plunge = Some(p);
         delivery.previous = delivery.position;
-        let level = self.pathing.height(delivery.target);
-        let floor = self.pathing.height(at) + delivery.airlift.taxi_height - level;
+        let floor = self.pathing.height(at) + delivery.airlift.taxi_height - delivery.level;
         delivery.position = at;
         delivery.height -= sunk;
         if delivery.height > floor {
@@ -834,23 +850,25 @@ impl World {
         delivery.previous = delivery.position;
         let (at, facing, height) = (delivery.position, delivery.facing, delivery.height);
         let (entry, radius) = (delivery.entry, delivery.airlift.turn_radius);
-        let home = delivery.home.get_or_insert_with(|| {
-            let back = [-facing[0], -facing[1]];
-            let turning = [radius, speed];
-            Path::to_point(at, facing, [height, pace], entry, back, turning, ticks)
-        });
-        let flown = home.advance(step, ticks);
-        match flown {
-            Some((on, way)) => {
-                delivery.position = self.pathing.inside(on);
-                delivery.facing = way;
-            }
-            // A circle flown long enough is laid again.
-            None if home.circling() => delivery.home = None,
+        // A circle flown long enough is laid again.
+        let mut home = match delivery.home.take().filter(|h| !h.stale(ticks)) {
+            Some(home) => home,
             None => {
-                delivery.position = entry;
-                delivery.left = Some(self.ticks);
+                let back = [-facing[0], -facing[1]];
+                let turning = [radius, speed];
+                Path::to_point(at, facing, [height, pace], entry, back, turning, ticks)
             }
+        };
+        let flown = home.fly(step);
+        let [x, y, z] = flown.at;
+        delivery.position = self.pathing.inside([x, y]);
+        delivery.height = z;
+        if let Some(way) = crate::normalised([flown.way[0], flown.way[1]]) {
+            delivery.facing = way;
+        }
+        delivery.home = Some(home);
+        if flown.done {
+            delivery.left = Some(ticks);
         }
     }
 
@@ -1102,8 +1120,8 @@ crate::hash::digest!(Ramp {
 });
 
 crate::hash::digest!(Delivery {
-    id, template, owner, position, previous, facing, height, target, hq, load, left, entry, line,
-    flown, mark, ramp, home, released, held, plane, plunge, down, name,
+    id, template, owner, position, previous, facing, height, level, attitude, target, hq, load,
+    left, entry, line, flown, mark, ramp, home, released, held, plane, plunge, down, name,
 } skip {
     // Its template's.
     airlift,
@@ -1738,6 +1756,34 @@ mod tests {
         assert!((lowest - (y - 2.0 * r)).abs() < 1.0, "{lowest} {r}");
         assert!(highest < y + 0.1, "{highest}");
         assert!(near(w.deliveries[0].position, entry));
+    }
+
+    #[test]
+    fn a_delivery_planes_nose_follows_its_path_in_and_home() {
+        // `airfields#plane-attitude`
+        let mut w = airfield();
+        assert!(w.fly_in_named(1, &Id::from("company"), [75.0, 60.0], [45.0, 60.0], ""));
+        w.tick();
+        let plane = &w.deliveries[0];
+        let level = plane.level + plane.height;
+        assert_eq!(plane.attitude.altitude, [level; 2]);
+        assert_eq!(plane.attitude.nose(), [-1.0, 0.0, 0.0]);
+        // Round its turn home its nose points along each tick's move,
+        // level, swinging through the way out to the way back.
+        run_until(&mut w, 60.0, |w| w.deliveries[0].home.is_some());
+        let mut lowest = 0.0f32;
+        while w.deliveries[0].left.is_none() {
+            w.tick();
+            let d = &w.deliveries[0];
+            let ([x, y], [x0, y0]) = (d.position, d.previous);
+            let [nx, ny, nz] = d.attitude.nose();
+            let along = (nx * (x - x0) + ny * (y - y0)) / distance(d.position, d.previous);
+            assert!(along > 0.999 && nz.abs() < 1e-4, "{:?}", d.attitude);
+            assert!((d.attitude.altitude[1] - level).abs() < 1e-3);
+            lowest = lowest.min(ny);
+        }
+        assert!(lowest < -0.99);
+        assert!(w.deliveries[0].attitude.nose()[0] > 0.99);
     }
 
     #[test]
