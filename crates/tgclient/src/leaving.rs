@@ -142,7 +142,7 @@ fn debrief(
     if won {
         progress.completed(&c.id, playing.mission);
     }
-    let complete = playing.mission < progress.complete(&c.id);
+    let complete = progress.state(&c.id, playing.mission) == crate::campaigns::COMPLETE;
     Some(Debriefed {
         said: if won { &m.success } else { &m.failure }.clone(),
         next: complete && playing.mission + 1 < c.missions.len(),

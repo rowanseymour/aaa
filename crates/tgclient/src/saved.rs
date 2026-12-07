@@ -84,6 +84,8 @@ pub struct Chosen {
     pub random_map: RandomMaps,
     #[serde(skip_serializing_if = "unset")]
     pub lobby: LobbiesKept,
+    #[serde(skip_serializing_if = "unset")]
+    pub campaigns: CampaignsKept,
 }
 
 impl Chosen {
@@ -111,6 +113,15 @@ impl Chosen {
 pub struct LogKept {
     pub lines: Option<usize>,
     pub fade_ms: Option<u32>,
+}
+
+/// What the campaign screen remembers.
+#[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct CampaignsKept {
+    /// The campaign last chosen, by id.
+    pub last: Option<String>,
+    pub dependencies_waived: Option<bool>,
 }
 
 /// What was last launched from a lobby the player hosted, single-player
@@ -339,6 +350,7 @@ impl Saved {
         world.resource_mut::<Made>().take(&chosen.lan);
         (world.resource_mut::<crate::random_map::Remembered>()).take(&chosen.random_map);
         (world.resource_mut::<crate::last_launch::Launches>()).take(&chosen.lobby);
+        (world.resource_mut::<crate::campaigns::Remembered>()).take(&chosen.campaigns);
     }
 
     /// Keeps what's in `now` that differs from `before`. What's unset in
@@ -428,11 +440,13 @@ fn write(path: &Path, chosen: &Chosen) -> Result<(), String> {
 
 /// Writes `text` to the file at `path`, whole or not at all should the game
 /// stop partway.
-pub(crate) fn write_whole(path: &Path, text: &str) -> Result<(), String> {
+pub(crate) fn write_whole(path: &Path, text: impl AsRef<[u8]>) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    let partial = path.with_extension("toml.new");
+    let mut partial = path.as_os_str().to_owned();
+    partial.push(".new");
+    let partial = PathBuf::from(partial);
     std::fs::write(&partial, text).map_err(|e| e.to_string())?;
     std::fs::rename(&partial, path).map_err(|e| e.to_string())
 }
@@ -548,6 +562,7 @@ struct Now<'w, 's> {
     made: Res<'w, Made>,
     random_maps: Res<'w, crate::random_map::Remembered>,
     launches: Res<'w, crate::last_launch::Launches>,
+    campaigns: Res<'w, crate::campaigns::Remembered>,
     window: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
     /// What [`Now::shown`] last was.
     shown: Local<'s, Option<Shown>>,
@@ -586,6 +601,7 @@ impl Now<'_, '_> {
             || self.made.is_changed()
             || self.random_maps.is_changed()
             || self.launches.is_changed()
+            || self.campaigns.is_changed()
     }
 
     fn shown(&self) -> Shown {
@@ -644,6 +660,7 @@ impl Now<'_, '_> {
             lan: self.made.kept(),
             random_map: self.random_maps.kept(),
             lobby: self.launches.kept(),
+            campaigns: self.campaigns.kept(),
         }
     }
 }
