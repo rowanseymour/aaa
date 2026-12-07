@@ -18,6 +18,9 @@ says whether it's zlib-compressed.
 - **`.rmp` maps** hold a saved world: terrain, heights, water, placed
   objects, players and scripting, a section each.
 
+Not every file is a container: **`.rcs` files** hold one campaign's
+progress, packed fields with no sections.
+
 ## Sections and versions
 
 Section payloads are packed little-endian, with no alignment. Strings are a
@@ -42,6 +45,7 @@ bits of the actor's component mask.
 | [`tgck.ksy`](tgck.ksy) | The container, with each payload as bytes | — |
 | [`rwd.ksy`](rwd.ksy) | `.rwd` archives | One `Header` string |
 | [`rmp.ksy`](rmp.ksy) | `.rmp` maps, a type per section | See below |
+| [`rcs.ksy`](rcs.ksy) | `.rcs` campaign progress | — |
 
 What `rmp.ksy` keeps as bytes, or reads without naming:
 
