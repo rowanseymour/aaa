@@ -148,12 +148,11 @@ pub fn show(
                 let flying = Flying {
                     attitude: &delivery.attitude,
                     dive: delivery.falling().then(|| delivery.dive()),
-                    above: delivery.height,
+                    altitude: height,
                     plane: &plane,
                 };
                 let bank = banks.entry(e).or_default();
-                let (mut over, turned) = flying.pose(ground, at, delivery.facing, bank, dt, t);
-                over.y = height;
+                let (over, turned) = flying.pose(ground, at, delivery.facing, bank, dt, t);
                 place(e, over, turned, seen(delivery.owner, at), 1.0);
             }
         }
@@ -293,12 +292,11 @@ pub fn show(
             let flying = Flying {
                 attitude: &sortie.attitude,
                 dive: matches!(sortie.stage, Stage::Falling).then(|| sim.0.sortie_dive(s)),
-                above: sortie.height,
+                altitude: height,
                 plane: &plane,
             };
             let bank = banks.entry(e).or_default();
-            let (mut over, turned) = flying.pose(ground, at, unit.facing, bank, dt, t);
-            over.y = height;
+            let (over, turned) = flying.pose(ground, at, unit.facing, bank, dt, t);
             // Smaller near the ground.
             let size = sim.0.flight_scale(s);
             place(e, over, turned, seen(sortie.owner, at), size);
@@ -315,14 +313,14 @@ struct Flying<'a> {
     attitude: &'a Attitude,
     /// How steeply it's diving, shot down.
     dive: Option<f32>,
-    /// How far above the ground it is.
-    above: f32,
+    /// How high it's drawn, over the level the map's heights are from.
+    altitude: f32,
     plane: &'a tgdata::Aircraft,
 }
 
 impl Flying<'_> {
-    /// Where it's drawn over `at` and how it's turned, a fraction `t` of
-    /// a tick on: shot down, nose down along `facing` as steeply as it's
+    /// Where it's drawn at `at` and how it's turned, a fraction `t` of a
+    /// tick on: shot down, nose down along `facing` as steeply as it's
     /// diving; otherwise pointing its nose along its path and banking
     /// into its turns, its `bank` eased on over a frame of `dt` seconds.
     fn pose(
@@ -335,12 +333,16 @@ impl Flying<'_> {
         t: f32,
     ) -> (Vec3, Quat) {
         if let Some(dive) = self.dive {
-            let (over, turned) = pose(ground, at, facing, None, Footing::Ground);
+            let (mut over, turned) = pose(ground, at, facing, None, Footing::Ground);
+            over.y = self.altitude;
             return (over, nose_down(facing, dive) * turned);
         }
-        *bank = banked(*bank, self.attitude.nose, self.above, self.plane, dt);
+        // Over water, from the bed.
+        let above = self.altitude - ground.height_at(at);
+        *bank = banked(*bank, self.attitude.nose, above, self.plane, dt);
         let nose = drawn_nose(self.attitude, t);
-        let (over, turned) = pose(ground, at, [nose[0], nose[1]], None, Footing::Ground);
+        let (mut over, turned) = pose(ground, at, [nose[0], nose[1]], None, Footing::Ground);
+        over.y = self.altitude;
         (over, attitude(nose, *bank) * turned)
     }
 }
@@ -366,7 +368,8 @@ const MOST_BANK: f32 = FRAC_PI_2;
 
 /// A plane's bank, eased on from `bank` over a frame of `dt` seconds of
 /// game time towards what its turning from the last tick's `nose` to this
-/// one's asks, and less the nearer it is to the ground, `height` above it.
+/// one's asks, and less the nearer it is to the drawn ground, `height`
+/// above it.
 fn banked(bank: f32, nose: [[f32; 3]; 2], height: f32, plane: &tgdata::Aircraft, dt: f32) -> f32 {
     // Paused, it holds its bank.
     if dt <= 0.0 {
@@ -503,6 +506,53 @@ mod tests {
         // Turning not at all, it eases back level.
         let straight = [[1.0, 0.0, 0.0]; 2];
         assert!((banked(0.4, straight, 100.0, &plane, 2.0) - 0.2).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_plane_at_cruise_banks_fully_over_deep_water_but_little_over_land() {
+        // `airfields#plane-bank`
+        let plane = tgdata::Aircraft {
+            height: 17.0,
+            taxi_height: 1.0,
+            taxi_speed: 3.0,
+            taxi_scale: 0.4,
+            turn_radius: 18.0,
+            bank_factor: 14.0,
+        };
+        // Its tightest turn: 7 ÷ 18 radians a second.
+        let turn = 7.0 / 18.0 * TICK;
+        let attitude = Attitude {
+            altitude: [plane.height; 2],
+            nose: [[1.0, 0.0, 0.0], [turn.cos(), turn.sin(), 0.0]],
+        };
+        let want = 14.0 * 0.2 * 7.0 / 18.0;
+        // A minute at 60 frames a second, at cruise over the surface.
+        let settled = |ground: &tgmap::Ground| {
+            let flying = Flying {
+                attitude: &attitude,
+                dive: None,
+                altitude: plane.height,
+                plane: &plane,
+            };
+            let mut bank = 0.0;
+            for _ in 0..3600 {
+                let (over, _) =
+                    flying.pose(ground, [8.0, 8.0], [1.0, 0.0], &mut bank, 1.0 / 60.0, 0.0);
+                assert_eq!(over.y, plane.height);
+            }
+            bank
+        };
+        let sea = tgmap::Ground::sea(vec![0.0; 9], 30.0);
+        let bank = settled(&sea);
+        assert!(
+            (bank - want).abs() < 0.01,
+            "{} of {}",
+            bank.to_degrees(),
+            want.to_degrees()
+        );
+        let land = tgmap::Ground::from_heights(vec![0.0; 9]);
+        let bank = settled(&land).to_degrees();
+        assert!((4.0..6.0).contains(&bank), "{bank}");
     }
 
     #[test]
