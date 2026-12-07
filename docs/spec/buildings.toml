@@ -257,7 +257,7 @@ A city centre keeps track of the things in its zone that count towards holding i
 - it isn't the centre itself, and is alive;
 - it belongs to a player, and not an independent one;
 - it isn't a member of a regiment (the regiment counts as one occupant instead, for all its members);
-- it isn't airborne;
+- it isn't a flying thing: its template's `flying` flag, which every aircraft has (bombers, fighters, transports), so planes over a city never take or hold it;
 - it has some weight (below);
 - it has no health, or it can be captured, or it's destructible.
 '''

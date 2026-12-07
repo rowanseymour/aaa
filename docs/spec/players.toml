@@ -85,6 +85,24 @@ tags = ["code", "guess"]
 text = '''In a campaign mission every side keeps the map's name. In a battle fought from the WWII campaign's map each side that a player takes is named from the campaign's own data for it rather than after the player.'''
 
 [[topic]]
+title = "Side colours"
+
+[[topic.rule]]
+id = "side-colour"
+tags = ["code", "data"]
+text = '''Each side has the colour its map entry names, an id from `Game/kingdom_colors.tgi` whose `color` it takes (`blue` is 0, 0.3, 1). Independent sides have one like any other. A thing on the map is drawn in its owner's colour, on the parts of its model that take a side colour ([lighting](lighting.toml#repcolor-parts)): its owner now while the viewing player sees it, the owner it had when last seen while it's remembered ([fog](fog.toml)), as the minimap marks it ([minimap](minimap.toml)).'''
+
+[[topic.rule]]
+id = "default-colour-white"
+tags = ["code", "data"]
+text = '''A thing with no owner (or none the viewer knows of) is drawn in white, `ReplacementColorDefault` (`AVars.tgi`, 1, 1, 1), and so is everything of a side whose colour is `default` (also 1, 1, 1). Its side-colour parts then show white, lit and shaded like the rest of the model, so it looks grey and untinted, banners included. Tutorial 2's US airfield, Corps HQ, supply depot, division HQs and battleship start owned by its independent side "Civilian" (`independent_3`), whose colour is `default`, so they're drawn that way until they're handed to the player.'''
+
+[[topic.rule]]
+id = "colour-follows-owner"
+tags = ["code"]
+text = '''The colour is taken again from the owner every time the thing's drawing is updated, so a thing that changes hands in sight (captured, or handed over by a trigger) takes its new side's colour at once.'''
+
+[[topic]]
 title = "Handicaps"
 intro = '''The Easy / Medium / Hard setting a side can be given in the custom-game lobby (`Game/handicaps.tgi`): which sides have one, what it gives them at the start of a match, and what that changes in play.'''
 

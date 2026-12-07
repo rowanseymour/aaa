@@ -54,6 +54,11 @@ text = '''
 '''
 
 [[topic.rule]]
+id = "bomb-drop-effects"
+tags = ["code", "data"]
+text = '''A bomber's drop, in stock data: as each bomb is released, its attack's `WhenDo` plays `bomb_heavy` from the target's spot (`TARGET_GROUND`); the bomb is drawn falling from the plane ([combat](combat.toml#projectile-drawn-path)); and as it lands (`Projectiles/bomb.tgi` `WhenDestroyed`) it plays `explosion_bomb_heavy` (one at a time, `simultaneous_limit` 1), a large explosion for the terrain (`temperate_large_explosion_1` on dirt, `desert_large_explosion_1`, `arctic_large_explosion_1` on snow, `water_explosion_1` on water) and a scorch mark ([Ground decals](#ground-decals)). `bomb_heavy` (about 4 seconds) starts at the release, so it is still playing when the bomb bursts, a flight time later (at a bomber's speed and reach, about 2 seconds at most).'''
+
+[[topic.rule]]
 id = "construction-effects"
 tags = ["code", "game"]
 text = '''In stock data, then: a constructed building (bunker and the like) shows scaffolding (`bunker_construction`) and dust (`building_pack`) while it's built, and `bunker_deconstruction` once construction is over; a packable building starts `building_pack` (attached, at `base`) as it starts to pack or unpack, so the dust rises centred on the building, on every packable building, packing and unpacking, as it does round a GBR supply depot that unpacks, and it ends when the packing or unpacking does (How long, below); buildings collapse with `building_destruction` or `building_destruction_small` at their feet; vehicles burst into debris at 0 health; infantry have no death effect beyond their animation.'''
@@ -162,7 +167,7 @@ text = '''
 - If the entry names a turret (`turret_ids`) and the attacker has a model: at that turret's node in the model, with the command's `translation` turned with the turret.
 - Else, if the attack fires projectiles: `spawn_position` from the attacker's origin, turned with the attacker. The offset is in the model's own axes, where forward is negative y (as the template says). Stock projectile attacks leave it at `0,0,0` and use `spawn_bone_ids`, so for them this spot is the attacker's origin.
 - Else, for a thing that can attack, at the front edge of its footprint, straight ahead, `attack_height` (from its `[PerformerComponent]`, 1.45 by default) above it; for anything else, its origin.
-- `spawn_bone_ids` plays no part here; it's where projectiles leave (see [combat](combat.toml#projectiles)).
+- `spawn_bone_ids` plays no part here; it's where projectiles are drawn leaving from (see [combat](combat.toml#projectile-drawn-path)).
 - It keeps that height above the ground where it's drawn. If the attacker has gone, the same is worked out from where it was.
 '''
 
@@ -549,6 +554,11 @@ title = "Sounds"
 id = "play-sfx"
 tags = ["code"]
 text = '''`FXC_PlaySFX` commands sit in the same event lists as the effect commands and play on the same events. Each plays its `audio_ids` once (`looping` is turned off with a data warning).'''
+
+[[topic.rule]]
+id = "aircraft-takeoff-sound"
+tags = ["code", "data"]
+text = '''Every plane plays its engines starting up each time it's sent out: its nation template's `View` `WhenCreated` sound (`<nation>_fighter_deployed` or `<nation>_bomber_deployed`, recordings of about 6 seconds in `Sounds/<NAT>/Deploy/`), played as it appears at the hangar point ([airfields](airfields.toml#plane-appears)) and heard from there. A plane at home isn't on the map, so each sortie (attack, escort, recon, defence, or a delivery's transport, [deliveries](deliveries.toml)) is a new plane and plays it afresh. The US bomber template names `usa_fighter_deployed`, not `usa_bomber_deployed`, so US bombers and transports sound like US fighters and `usa_bomber_deployed` is never heard.'''
 
 [[topic.rule]]
 id = "sound-position"
