@@ -10,8 +10,9 @@ use tgsim::{Lacking, Researchable};
 use super::looks::{Looks, look_of};
 use super::press::{first_hq, sell_command};
 use super::{
-    AIR_AFTER, AIR_ATTACK, AIR_RECON, COMMAND_ALL, ESCORT_OFF, ESCORT_ON, Entry, Face, Give,
-    MENU_CANCEL, MOST_ALLIES, Menu, ONE_ALLY, ORDERS, Offer, Page, SLOTS, Shown, TEAM_CHAT, Target,
+    AIR_AFTER, AIR_ATTACK, AIR_RECON, COMMAND_ALL, DISBAND, ESCORT_OFF, ESCORT_ON, Entry, Face,
+    Give, MENU_CANCEL, MOST_ALLIES, Menu, ONE_ALLY, ORDERS, Offer, Page, SLOTS, Shown, TEAM_CHAT,
+    Target,
 };
 
 /// Where a command's button goes: its slot and, that taken, which end of
@@ -75,6 +76,9 @@ pub(crate) struct BuildingButtons<'a> {
     pack: Option<Place>,
     /// Where its Sell button goes, while it can be sold.
     sell: Option<Place>,
+    /// Where Disband goes for an unpacked HQ while it can't be sold
+    /// instead, as under siege.
+    disband: Option<Place>,
     /// Where its Cancel button goes, while it's a site going up, which
     /// has no other.
     site: Option<Place>,
@@ -323,6 +327,7 @@ pub(crate) fn layout(
         (_, Some(b)) if commands => {
             // In the game's order of commands.
             let buttons = [
+                (true, b.disband, Entry::Order(DISBAND)),
                 (b.offers(Menu::Deploy), b.deploy, Entry::Open(Menu::Deploy)),
                 (true, b.rally, Entry::Rally),
                 (
@@ -425,6 +430,13 @@ fn deploys(sim: &tgsim::World, b: usize) -> bool {
         && !sim.rules().busy_states.contains(&Id::from(state))
 }
 
+/// The order to disband the HQ regiment standing unpacked as the building
+/// at `b`, if it's one.
+pub(crate) fn hq_disband(sim: &tgsim::World, b: usize) -> Option<tgsim::Command> {
+    let organization = sim.buildings[b].unpacked_from?;
+    (sim.unpacked_hq(organization) == Some(b)).then_some(tgsim::Command::Disband { organization })
+}
+
 /// Whether the building at `b` sends planes out on `job`.
 fn airfield(sim: &tgsim::World, b: usize, job: tgdata::AirJob) -> bool {
     sim.airfield(tgsim::Target::Building(b))
@@ -482,15 +494,20 @@ pub(crate) fn ready(
             (
                 Some(give @ (Give::Attach | Give::Detach | Give::Disband | Give::DetachHero)),
                 Some(player),
-            ) => selected.iter().any(|&r| {
-                // What only money stands in the way of is pressed, and refused
-                // with word of what it costs.
-                let short = give == Give::Attach
-                    && give.command(r).is_some_and(|c| {
-                        sim.check(player, &c) == Err(tgsim::Refused::Unaffordable)
-                    });
-                short || can(sim, Some(player), give, r)
-            }),
+            ) => {
+                selected.iter().any(|&r| {
+                    // What only money stands in the way of is pressed, and refused
+                    // with word of what it costs.
+                    let short = give == Give::Attach
+                        && give.command(r).is_some_and(|c| {
+                            sim.check(player, &c) == Err(tgsim::Refused::Unaffordable)
+                        });
+                    short || can(sim, Some(player), give, r)
+                }) || (give == Give::Disband && selected.is_empty())
+                    && building
+                        .and_then(|b| hq_disband(sim, b))
+                        .is_some_and(|c| sim.check(player, &c).is_ok())
+            }
             (give, _) => give.is_some(),
         },
         Entry::Research(i) => researches[i] == Researchable::Ready,
@@ -606,6 +623,10 @@ pub(crate) fn contents(
                     .sell
                     .0
                     .filter(|_| local.is_some_and(|p| sim.check(p, &sell_command(b)).is_ok())),
+                disband: (looks.orders[DISBAND].0).filter(|_| {
+                    let disband = hq_disband(sim, b);
+                    local.is_some_and(|p| disband.is_some_and(|c| sim.check(p, &c).is_ok()))
+                }),
                 site: looks.site.filter(|_| sim.buildings[b].constructing),
                 air_attack: (looks.air_attack.0).filter(|_| {
                     deploys
@@ -997,6 +1018,7 @@ mod tests {
             rally: at(5),
             pack: at(9),
             sell: None,
+            disband: None,
             site: high(11),
             air_attack: None,
             air_recon: None,
@@ -1246,6 +1268,7 @@ mod tests {
             rally: at(5),
             pack: at(9),
             sell: at(11),
+            disband: None,
             site: None,
             air_attack: None,
             air_recon: None,
@@ -1341,6 +1364,7 @@ mod tests {
             rally: at(5),
             pack: None,
             sell: None,
+            disband: None,
             site: None,
             air_attack: None,
             air_recon: None,
@@ -1498,6 +1522,7 @@ mod tests {
             rally: None,
             pack: None,
             sell: None,
+            disband: None,
             site: None,
             air_attack: None,
             air_recon: None,
@@ -1569,6 +1594,7 @@ mod tests {
             rally: None,
             pack: at(9),
             sell: None,
+            disband: None,
             site: None,
             air_attack: at(4),
             air_recon: at(5),
@@ -1634,6 +1660,40 @@ mod tests {
         );
         assert!(!grid.contains(&Some(Entry::AirAttack)) && !grid.contains(&Some(Entry::AirRecon)));
         assert_eq!(grid[0], Some(Entry::Escort));
+    }
+
+    #[test]
+    fn a_besieged_unpacked_hq_offers_disband_where_sell_would_be() {
+        // `buildings#disband-or-sell-button`
+        assert_eq!(ORDERS[DISBAND].0, CommandId::Disband);
+        let hq = BuildingButtons {
+            deploy: None,
+            location: None,
+            recruits: &[],
+            research: None,
+            researches: &[],
+            rally: None,
+            pack: at(9),
+            sell: None,
+            disband: at(11),
+            site: None,
+            air_attack: None,
+            air_recon: None,
+            escort: None,
+        };
+        let grid = layout(
+            Page::Orders,
+            &GAME,
+            &[true; ORDERS.len()],
+            Some(hq),
+            None,
+            false,
+            0,
+            None,
+        );
+        assert_eq!(grid[11], Some(Entry::Order(DISBAND)));
+        assert_eq!(grid[9], Some(Entry::Pack));
+        assert_eq!(grid.iter().flatten().count(), 2);
     }
 
     #[test]
