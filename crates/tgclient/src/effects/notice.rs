@@ -206,7 +206,8 @@ pub(super) fn notice(
             effects.land(l, w, at.at);
             if let Some(p) = &w.projectile {
                 let to = Spot::aimed(sim, ground, l.target);
-                sounds.landed(&time, p, l.at, to, sim.owner(l.from));
+                let at = effects.drawn_landing(l);
+                sounds.landed(&time, p, at, to, sim.owner(l.from));
             }
             let (from, owner) = (Spot::of(sim, ground, l.from), sim.owner(l.from));
             let aimed = Some(l.target);

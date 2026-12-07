@@ -225,7 +225,7 @@ On a thing on the ground, or a place, it goes round in passes, each made of:
 [[topic.rule]]
 id = "air-target-chase"
 tags = ["code"]
-text = '''On a plane in the air it makes no passes: it flies straight after it, at that plane's operational height, and fires whenever it's pointed at it within reach as above.'''
+text = '''On a plane in the air it makes no passes: it flies straight after it, at that plane's operational height, and fires whenever it's pointed at it within reach as above. Once that plane is shot down, or can no longer be attacked, it heads home at once ([Then home](#attack-then-home)).'''
 
 [[topic.rule]]
 id = "bomb-drop"
@@ -254,8 +254,8 @@ id = "thing-target"
 tags = ["code"]
 text = '''
 On a thing:
-- On a regiment, it picks the nearest of the regiment's things that it can attack, and when that one dies picks the next nearest again.
-- It keeps making passes until the thing (for a regiment, every one of its things it can attack) is dead or no longer something it can attack, or its load is spent ([bomb-load](#bomb-load)).
+- On a regiment, it picks the nearest of the regiment's things that it can attack. Whenever that one dies or can no longer be attacked, it picks the next nearest at once, whatever leg it's on, and turns the leg it's flying towards the new one.
+- It keeps making passes until the thing (for a regiment, every one of its things it can attack) is dead or no longer something it can attack (it changed side, or can no longer be targeted), or its load is spent ([bomb-load](#bomb-load)). Where it then heads home from is in [Then home](#attack-then-home).
 '''
 
 [[topic.rule]]
@@ -267,13 +267,17 @@ text = '''On a place: it makes passes over the point (kept within the map) until
 id = "attack-then-home"
 tags = ["code"]
 text = '''
-Then it flies home ([Coming home](#coming-home)). A spent load sends it home only from where a pass starts or turns away:
-- Spent mid-pass, it gives the target up and flies the rest of the pass: a run in breaks off at once into the rising part of the climb out, and a climb out goes on to its end. It drops nothing more.
-- At the turn away, or on the approach, it heads home the first step its load is still judged spent. If by then the target's place is out of reach, or napalm is ready again, it isn't: the attack goes on, now against the place where the target was, and is judged again. With stock planes the turn away comes less than 5 seconds after the last drop and within reach of it, so it heads home there.
-'''
+Then it flies home ([Coming home](#coming-home)). Where from depends on why the attack ended and on the leg it's on:
+- A regiment with nothing left that it can attack, or a target gone from the map altogether (not just dead): home at once, from whatever leg it's on, mid-pass too.
+- A target still on the map that's dead or can no longer be attacked: on the approach or the turn away, home at once. Mid-pass it gives the target up and flies the rest of the pass as for a spent load (below), firing and dropping nothing more, and heads home as the turn away begins.
+- A plane that makes no passes ([air-target-chase](#air-target-chase)) is never mid-pass, so heads home at once.
 
-[[topic]]
-title = "The escort"
+A spent load sends it home only from where a pass starts or turns away:
+- Spent mid-pass, it gives the target up and flies the rest of the pass: a run in breaks off at once into the rising part of the climb out, and a climb out goes on to its end. It drops nothing more.
+- At the turn away, or on the approach, it heads home the first step its load is still judged spent. If by then the target is out of reach, or napalm is ready again, it isn't: the attack goes on, now against the place where the target was, and is judged again. With stock planes the turn away comes less than 5 seconds after the last drop and within reach of it, so it heads home there.
+
+Defending fighters and escorts don't head home from here; they go on as [defender-targets](#defender-targets) and [escort-retaliation](#escort-retaliation) say.
+'''
 
 [[topic.rule]]
 id = "escort-toggle"
@@ -346,7 +350,14 @@ text = '''While it has intruders, the airfield sends out its `AIR_DEFENSIVE` gro
 [[topic.rule]]
 id = "defender-targets"
 tags = ["code"]
-text = '''Each of those fighters attacks the nearest intruder it can attack (nearest across the map), as in [The attack](#the-attack), keeping to the one it's fighting while that one is still an intruder, and picking again when it's gone. With no intruders left that it can attack, or its airfield gone, it comes home.'''
+text = '''
+Each of those fighters attacks the nearest intruder it can attack (nearest across the map), as in [The attack](#the-attack), keeping to the one it's fighting while that one is still an intruder it can attack, and picking again when it isn't (dead, no longer attackable, or forgotten, [guard-operational-range](#guard-operational-range)):
+- On its approach or turn away, or chasing a plane, it picks the nearest at once and goes for it.
+- Mid-pass it first flies the rest of the pass, still firing at the old one if it can attack it but otherwise not, and picks as the turn away begins.
+- But if mid-pass the old one is gone from the map altogether, or was a regiment with nothing left it can attack, the pass never ends: the fighter flies round in circles where it is, firing at nothing and picking no other intruder, until its airfield is gone or it's shot down.
+
+With no intruders left that it can attack, or its airfield gone, it comes home.
+'''
 
 [[topic.rule]]
 id = "defender-out-of-shots"

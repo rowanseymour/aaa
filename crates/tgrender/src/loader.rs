@@ -16,6 +16,7 @@ use tgdata::{GameData, View};
 
 use crate::cache::cached;
 use crate::glow::{Glow, GlowMaterial};
+use crate::lit::{Lit, LitMaterial, ambient_factor};
 use crate::models::{Animation, ModelAssets, Part, PartMaterial, motion, painting, uv_transform};
 use crate::particles::{self, Blend, Frames, Look, System};
 use crate::rig::Nodes;
@@ -185,13 +186,12 @@ impl<'a> Loader<'a, '_> {
             reflectance: 0.2,
             ..default()
         };
-        let reflects = material.filter(|_| !unlit).map(|m| (m.ambient, m.diffuse));
-        let glow = (alpha.filter(|_| alpha_mode == AlphaMode::Add))
-            .zip(material)
-            .and_then(|(a, m)| match unlit {
-                true => Glow::new([1.0; 3], [1.0; 3], a.source()),
-                false => Glow::new(m.ambient, m.diffuse, a.source()),
-            });
+        let ambient = ambient_factor(
+            material.map(|m| (m.ambient, m.diffuse)),
+            mesh.contains_attribute(Mesh::ATTRIBUTE_COLOR),
+        );
+        let glow = (alpha.filter(|_| alpha_mode == AlphaMode::Add && material.is_some()))
+            .and_then(|a| Glow::new(ambient, a.source()));
         let materials = &mut self.assets.materials;
         let material = match glow {
             Some(glow) => PartMaterial::Glow(materials.glow.add(GlowMaterial {
@@ -206,10 +206,13 @@ impl<'a> Loader<'a, '_> {
             _ if alpha_mode == AlphaMode::Blend && writes_depth => {
                 PartMaterial::Solid(materials.solid.add(SolidMaterial {
                     base: standard,
-                    extension: Solid::default(),
+                    extension: Solid::new(ambient),
                 }))
             }
-            _ => PartMaterial::Standard(materials.standard.add(standard)),
+            _ => PartMaterial::Lit(materials.lit.add(LitMaterial {
+                base: standard,
+                extension: Lit::new(ambient),
+            })),
         };
         Some(Part {
             mesh: self.assets.meshes.add(mesh),
@@ -217,7 +220,6 @@ impl<'a> Loader<'a, '_> {
             animation: None,
             blended: matches!(alpha_mode, AlphaMode::Blend | AlphaMode::Add),
             team: false,
-            reflects,
         })
     }
 

@@ -49,7 +49,8 @@ pub(crate) fn light_unit() -> f32 {
 ///
 /// The game lights like Direct3D's fixed pipeline: texture * (ambient +
 /// diffuse * N.L), clamped. Undoing the exposure and Lambert's 1/pi in Bevy's
-/// PBR gets the same result, as long as the camera skips tonemapping.
+/// PBR gets the same result, as long as the camera skips tonemapping and the
+/// material takes ambient light undamped, as models' lit materials do.
 pub fn color_lights(
     directional: &mut DirectionalLight,
     ambient: &mut GlobalAmbientLight,

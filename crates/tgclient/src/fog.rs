@@ -231,6 +231,7 @@ pub type IsScenery = (
     Without<crate::views::TrailerView>,
     // Placeholders stay hidden as they were spawned.
     Without<tgrender::objects::Marker>,
+    Without<crate::effects::ProjectileView>,
 );
 
 /// Hides the map's own scenery on ground never seen.

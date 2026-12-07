@@ -9,7 +9,7 @@ use tgck::map::Thing;
 use tgdata::Footing;
 use tgrender::models::{ModelAssets, Models, pose};
 use tgrender::{MapAssets, Playing};
-use tgsim::{Descent, Moved, Seen, TICK};
+use tgsim::{Descent, Moved, Seen, Stage, TICK};
 
 use crate::views::thing_at;
 use crate::{Drawn, Loaded, Local, Screen, Sim, fog};
@@ -72,6 +72,8 @@ pub fn show(
     mut flights: ResMut<Flights>,
     mut placed: Query<(&mut Transform, &mut Visibility)>,
     mut playing: Query<&mut Playing>,
+    time: Res<Time>,
+    mut sounds: ResMut<crate::sound::Sounds>,
 ) {
     let map = &loaded.map;
     let ground = &map.ground;
@@ -114,6 +116,17 @@ pub fn show(
             take_down(&mut commands, &mut flights.planes, d);
         } else {
             let at = delivery.drawn_at(t);
+            if !flights.planes.contains_key(&d) {
+                let [x, y] = at;
+                let heard = crate::sound::Spot::At([x, y, level]);
+                sounds.cue(
+                    &time,
+                    delivery.template.as_str(),
+                    |a| &a.created,
+                    heard,
+                    delivery.owner,
+                );
+            }
             let plane = *flights.planes.entry(d).or_insert_with(|| {
                 let thing = stands(delivery.id, delivery.template.as_str(), at, delivery.facing);
                 spawn_model(
@@ -238,6 +251,21 @@ pub fn show(
         };
         let unit = &sim.0.units[u];
         let at = unit.drawn_at(t);
+        let height = sortie_height(&sim.0, ground, sortie, at);
+        // Its engines start up as it appears at the hangar, each sortie;
+        // one first seen already off on its job started them long since.
+        let appearing = matches!(sortie.stage, Stage::Waiting | Stage::TakingOff);
+        if appearing && !flights.sorties.contains_key(&s) {
+            let [x, y] = at;
+            let heard = crate::sound::Spot::At([x, y, height]);
+            sounds.cue(
+                &time,
+                unit.template.as_str(),
+                |a| &a.created,
+                heard,
+                sortie.owner,
+            );
+        }
         let plane = *flights.sorties.entry(s).or_insert_with(|| {
             let thing = stands(unit.id, unit.template.as_str(), at, unit.facing);
             spawn_model(
@@ -249,7 +277,7 @@ pub fn show(
             )
         });
         let (mut over, turned) = pose(ground, at, unit.facing, None, Footing::Ground);
-        over.y = sortie_height(&sim.0, ground, sortie, at);
+        over.y = height;
         let turned = nose_down(unit.facing, sim.0.sortie_dive(s)) * turned;
         if let Some(e) = plane {
             // Smaller near the ground.

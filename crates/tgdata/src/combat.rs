@@ -173,6 +173,9 @@ pub struct Weapon {
     /// Where its projectiles appear from its user, in the user's model's
     /// axes, forward along -y.
     pub spawn_position: [f32; 3],
+    /// The model point its projectiles are drawn leaving from, if its
+    /// user's model has it.
+    pub spawn_point: Option<Id>,
     /// Played each shot.
     pub sounds: Vec<Cue>,
     pub effects: WeaponEffects,
@@ -589,6 +592,12 @@ impl GameData {
         })
     }
 
+    /// How far each projectile template is drawn landing from where it's
+    /// aimed, by template; none for those that set nothing.
+    pub fn projectile_spreads(&self) -> HashMap<Id, f32> {
+        self.by_template(|t| t.projectile_component.as_ref()?.projectile_spread)
+    }
+
     /// How far up their targets projectiles aim.
     pub fn aim_heights(&self) -> AimHeights {
         AimHeights {
@@ -879,6 +888,7 @@ fn weapon(
         }),
         turret_point,
         spawn_position: a.spawn_position.unwrap_or_default(),
+        spawn_point: not_null(a.spawn_bone_ids.clone()),
         sounds: cues(&d.when_do),
         effects: WeaponEffects {
             start: vfx_cues(&d.when_start),

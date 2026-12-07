@@ -24,11 +24,6 @@ const LAYER: usize = 1;
 /// misses the layer shows over one.
 const AT: Vec3 = Vec3::new(0.0, -5000.0, 0.0);
 
-/// How strong the stage's ambient light is, as a colour's brightness:
-/// what most models' materials reflect of it, the rest glowing to make up
-/// their own share.
-const AMBIENT: f32 = 0.5;
-
 /// The name of the camera a face's model holds.
 const CAMERA: &str = "PortraitCamera";
 
@@ -156,7 +151,7 @@ impl Stage {
         let Some(light) = self.light else { return };
         let [diffuse, ambient] = match self.sunlit {
             true => self.sun,
-            false => [[1.0; 3], [AMBIENT; 3]],
+            false => [[1.0; 3]; 2],
         };
         commands.entity(light).insert(DirectionalLight {
             illuminance: std::f32::consts::PI * light_unit(),
@@ -343,7 +338,7 @@ impl Models {
                 Sitting(stage.layer),
             ))
             .id();
-        // Lit by the sun as on the map, each material reflecting alike.
+        // Lit by the sun as on the map.
         self.spawn_meshes(commands, assets, root, model, Paint::default(), 0.0);
         let of_kind = |kind: AnimationKind| -> Vec<String> {
             let animations = portrait.view.animations.iter();
@@ -398,12 +393,9 @@ impl Models {
     }
 }
 
-/// Painted in `colour`, under the stage's ambient light.
+/// Painted in `colour`.
 fn staged(colour: Option<[f32; 3]>) -> Paint {
-    Paint {
-        colour,
-        ambient: Some(AMBIENT),
-    }
+    Paint { colour }
 }
 
 /// How the camera a face's model holds sees it; `None` if it holds none.

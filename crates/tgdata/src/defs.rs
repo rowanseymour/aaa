@@ -428,6 +428,8 @@ pub struct ProjectileComponent {
     pub projectile_type: Option<String>,
     /// Seconds it flies, if above 0.
     pub projectile_life: Option<f32>,
+    /// How far from where it's aimed it's drawn landing.
+    pub projectile_spread: Option<f32>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -929,6 +931,8 @@ pub struct Ability {
     pub turret_ids: Option<String>,
     /// Where its projectiles appear, from its user, forward along -y.
     pub spawn_position: Option<[f32; 3]>,
+    /// The model point its projectiles are drawn leaving from.
+    pub spawn_bone_ids: Option<Id>,
     /// Seconds after its animation before its user can act again.
     pub reload_time: Option<f32>,
     /// How its user scores it against others: `priority` times the

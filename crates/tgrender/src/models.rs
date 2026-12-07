@@ -20,6 +20,7 @@ use tgmap::{Ground, Player, owner};
 use crate::MapObject;
 use crate::cache::cached;
 use crate::glow::GlowMaterial;
+use crate::lit::LitMaterial;
 use crate::loader::{Loader, Textures};
 use crate::measures::Measures;
 use crate::particles::{self, Frames, System};
@@ -100,9 +101,6 @@ pub(crate) struct Part {
     pub blended: bool,
     /// Its owner's colour shows where its texture is see-through.
     pub team: bool,
-    /// How much ambient light its material reflects, and how much of the
-    /// light that falls on it, where it has a material to say.
-    pub reflects: Option<([f32; 3], [f32; 3])>,
 }
 
 impl Part {
@@ -122,11 +120,11 @@ impl Part {
     }
 }
 
-/// A part's material: most are standard, those that add to what's behind
+/// A part's material: most are just lit, those that add to what's behind
 /// them, or blend with it while writing depth, need their own.
 #[derive(Clone)]
 pub(crate) enum PartMaterial {
-    Standard(Handle<StandardMaterial>),
+    Lit(Handle<LitMaterial>),
     Glow(Handle<GlowMaterial>),
     Team(Handle<TeamMaterial>),
     Solid(Handle<SolidMaterial>),
@@ -135,7 +133,7 @@ pub(crate) enum PartMaterial {
 impl PartMaterial {
     pub fn insert(&self, entity: &mut EntityCommands) {
         match self {
-            PartMaterial::Standard(m) => entity.insert(MeshMaterial3d(m.clone())),
+            PartMaterial::Lit(m) => entity.insert(MeshMaterial3d(m.clone())),
             PartMaterial::Glow(m) => entity.insert(MeshMaterial3d(m.clone())),
             PartMaterial::Team(m) => entity.insert(MeshMaterial3d(m.clone())),
             PartMaterial::Solid(m) => entity.insert(MeshMaterial3d(m.clone())),
@@ -145,7 +143,7 @@ impl PartMaterial {
 
 /// The stores a model part's material can be in, one for each kind.
 pub struct PartMaterials<'a> {
-    pub standard: &'a mut Assets<StandardMaterial>,
+    pub lit: &'a mut Assets<LitMaterial>,
     pub glow: &'a mut Assets<GlowMaterial>,
     pub team: &'a mut Assets<TeamMaterial>,
     pub solid: &'a mut Assets<SolidMaterial>,
@@ -158,7 +156,7 @@ impl PartMaterials<'_> {
             store.get(h).cloned().map_or(h.clone(), |m| store.add(m))
         }
         match material {
-            PartMaterial::Standard(h) => PartMaterial::Standard(copy(self.standard, h)),
+            PartMaterial::Lit(h) => PartMaterial::Lit(copy(self.lit, h)),
             PartMaterial::Glow(h) => PartMaterial::Glow(copy(self.glow, h)),
             PartMaterial::Team(h) => PartMaterial::Team(copy(self.team, h)),
             PartMaterial::Solid(h) => PartMaterial::Solid(copy(self.solid, h)),
@@ -168,7 +166,7 @@ impl PartMaterials<'_> {
     /// The standard material `material` is built on, to change.
     fn base_mut(&mut self, material: &PartMaterial) -> Option<&mut StandardMaterial> {
         match material {
-            PartMaterial::Standard(h) => self.standard.get_mut(h).map(|m| m.into_inner()),
+            PartMaterial::Lit(h) => self.lit.get_mut(h).map(|m| &mut m.into_inner().base),
             PartMaterial::Glow(h) => self.glow.get_mut(h).map(|m| &mut m.into_inner().base),
             PartMaterial::Team(h) => self.team.get_mut(h).map(|m| &mut m.into_inner().base),
             PartMaterial::Solid(h) => self.solid.get_mut(h).map(|m| &mut m.into_inner().base),
@@ -180,6 +178,7 @@ impl PartMaterials<'_> {
 #[derive(SystemParam)]
 pub struct MaterialStores<'w> {
     pub(crate) standard: ResMut<'w, Assets<StandardMaterial>>,
+    lit: ResMut<'w, Assets<LitMaterial>>,
     glow: ResMut<'w, Assets<GlowMaterial>>,
     team: ResMut<'w, Assets<TeamMaterial>>,
     solid: ResMut<'w, Assets<SolidMaterial>>,
@@ -188,7 +187,7 @@ pub struct MaterialStores<'w> {
 impl MaterialStores<'_> {
     pub fn parts(&mut self) -> PartMaterials<'_> {
         PartMaterials {
-            standard: &mut self.standard,
+            lit: &mut self.lit,
             glow: &mut self.glow,
             team: &mut self.team,
             solid: &mut self.solid,
@@ -244,16 +243,16 @@ pub fn recolour<R>(
 {
     let models = &mut **models;
     for (root, &SideColour(colour)) in &roots {
-        let team = Team::new(colour);
+        let wanted = colour_vec(colour);
         for e in children.iter_descendants(root) {
             let Ok((mut material, animated, tinted)) = parts.get_mut(e) else {
                 continue;
             };
             if animated.is_some_and(Animated::paints) {
                 if let Some(mut own) =
-                    (materials.get_mut(&material.0)).filter(|m| m.extension.colour != team.colour)
+                    (materials.get_mut(&material.0)).filter(|m| m.extension.colour != wanted)
                 {
-                    own.extension = team.clone();
+                    own.extension.colour = wanted;
                 }
                 continue;
             }
@@ -283,6 +282,11 @@ pub fn recolour<R>(
             }
         }
     }
+}
+
+/// A colour as [`Team::colour`] holds it.
+fn colour_vec(colour: [f32; 3]) -> Vec4 {
+    Team::new(colour, Vec3::ZERO).colour
 }
 
 /// On the root of an object with a death model, which
@@ -638,10 +642,10 @@ pub struct Models {
     default_colour: [f32; 3],
     /// Team-coloured copies of materials, by the material and the colour's
     /// bits.
-    painted: HashMap<(AssetId<StandardMaterial>, [u32; 3]), Handle<TeamMaterial>>,
+    painted: HashMap<(AssetId<LitMaterial>, [u32; 3]), Handle<TeamMaterial>>,
     /// The material each team-coloured copy was painted from, to paint it
     /// again in another colour.
-    unpainted: HashMap<AssetId<TeamMaterial>, Handle<StandardMaterial>>,
+    unpainted: HashMap<AssetId<TeamMaterial>, Handle<LitMaterial>>,
     /// What's measured of each model, by path.
     measures: HashMap<String, Option<Arc<Measures>>>,
     /// `.kf` files by path, each shared by every model that plays it.
@@ -662,10 +666,6 @@ pub struct Models {
 pub(crate) struct Paint {
     /// Its owner's colour, for the parts that take it.
     pub colour: Option<[f32; 3]>,
-    /// Lit by ambient light of this strength, of which each material
-    /// reflects its own share: on the map, where it isn't, all reflect
-    /// alike.
-    pub ambient: Option<f32>,
 }
 
 /// Which of its view's animations a model is loaded to play.
@@ -1165,7 +1165,6 @@ impl Models {
                     .id();
                 let paint = Paint {
                     colour: Some(colour.0),
-                    ambient: None,
                 };
                 self.spawn_meshes(commands, assets, holder, model, paint, 0.0);
                 wreck.model = Some(holder);
@@ -1284,7 +1283,6 @@ impl Models {
     fn owners_paint(&self, owner: Option<u32>) -> Paint {
         Paint {
             colour: Some(self.colour_of(owner)),
-            ambient: None,
         }
     }
 
@@ -1302,7 +1300,7 @@ impl Models {
             return Some(painted.clone());
         }
         let mut copy = materials.get(material)?.clone();
-        copy.extension = Team::new(colour);
+        copy.extension.colour = colour_vec(colour);
         let painted = materials.add(copy);
         self.painted.insert(key, painted.clone());
         self.unpainted.insert(painted.id(), plain);
@@ -1313,13 +1311,9 @@ impl Models {
     /// animation changes it.
     fn own_paint(&mut self, assets: &mut ModelAssets, part: &Part, paint: Paint) -> PartMaterial {
         let material = self.paint(assets, part, paint.colour);
-        let material = match part.paints() {
+        match part.paints() {
             true => assets.materials.copy(&material),
             false => material,
-        };
-        match paint.ambient {
-            Some(light) => reflecting(material, part, light, assets),
-            None => material,
         }
     }
 
@@ -1330,12 +1324,11 @@ impl Models {
         part: &Part,
         colour: Option<[f32; 3]>,
     ) -> PartMaterial {
-        let (PartMaterial::Standard(h), true, Some(colour)) = (&part.material, part.team, colour)
-        else {
+        let (PartMaterial::Lit(h), true, Some(colour)) = (&part.material, part.team, colour) else {
             return part.material.clone();
         };
         let materials = &mut assets.materials;
-        match self.team_painted(materials.team, materials.standard, h, colour) {
+        match self.team_painted(materials.team, materials.lit, h, colour) {
             Some(painted) => PartMaterial::Team(painted),
             None => part.material.clone(),
         }
@@ -1347,8 +1340,8 @@ impl Models {
     fn team_painted(
         &mut self,
         team: &mut Assets<TeamMaterial>,
-        standard: &Assets<StandardMaterial>,
-        h: &Handle<StandardMaterial>,
+        lit: &Assets<LitMaterial>,
+        h: &Handle<LitMaterial>,
         colour: [f32; 3],
     ) -> Option<Handle<TeamMaterial>> {
         let key = (h.id(), colour.map(f32::to_bits));
@@ -1356,12 +1349,10 @@ impl Models {
             return Some(painted.clone());
         }
         // Masked texels would be cut out before the colour shows.
-        let base = (standard.get(h))
-            .filter(|m| m.alpha_mode == AlphaMode::Opaque)?
-            .clone();
+        let base = (lit.get(h)).filter(|m| m.base.alpha_mode == AlphaMode::Opaque)?;
         let painted = team.add(TeamMaterial {
-            base,
-            extension: Team::new(colour),
+            base: base.base.clone(),
+            extension: Team::new(colour, base.extension.ambient.truncate()),
         });
         self.painted.insert(key, painted.clone());
         self.unpainted.insert(painted.id(), h.clone());
@@ -1496,38 +1487,6 @@ impl Models {
             view,
         }
     }
-}
-
-/// A part's material as it shows under ambient light of strength `light`,
-/// reflecting its own share of that rather than as much as it does of
-/// light that falls on it: a copy that glows with the difference, where
-/// there is one.
-fn reflecting(
-    material: PartMaterial,
-    part: &Part,
-    light: f32,
-    assets: &mut ModelAssets,
-) -> PartMaterial {
-    let Some((ambient, diffuse)) = part.reflects else {
-        return material;
-    };
-    let more = (Vec3::from(ambient) - Vec3::from(diffuse) * light).max(Vec3::ZERO);
-    if more.max_element() < 1e-3 {
-        return material;
-    }
-    // These reflect their own share of it wherever they're drawn.
-    if let PartMaterial::Glow(_) = material {
-        return material;
-    }
-    let copy = assets.materials.copy(&material);
-    if let Some(base) = assets.materials.base_mut(&copy) {
-        // On top of the material's own glow; alpha 0 keeps it from being
-        // scaled by the camera's exposure, which the lights undo.
-        let e = base.emissive;
-        base.emissive = LinearRgba::new(e.red + more.x, e.green + more.y, e.blue + more.z, 0.0);
-        base.emissive_texture = base.base_color_texture.clone();
-    }
-    copy
 }
 
 /// An animation as a rig plays it: templates sharing a `.kf` can time it
@@ -1758,10 +1717,13 @@ mod tests {
         let (white, blue) = ([1.0; 3], [0.0, 0.3, 1.0]);
         let mut world = World::new();
         let mut models = models();
-        let mut standard = Assets::<StandardMaterial>::default();
+        let mut lit = Assets::<LitMaterial>::default();
         let mut team = Assets::<TeamMaterial>::default();
-        let plain = standard.add(StandardMaterial::default());
-        let mut paint = |c| (models.team_painted(&mut team, &standard, &plain, c)).unwrap();
+        let plain = lit.add(LitMaterial {
+            base: StandardMaterial::default(),
+            extension: crate::lit::Lit::default(),
+        });
+        let mut paint = |c| (models.team_painted(&mut team, &lit, &plain, c)).unwrap();
         let (in_white, in_blue) = (paint(white), paint(blue));
         world.insert_resource(Drawn(models));
         world.insert_resource(team);

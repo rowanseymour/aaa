@@ -463,13 +463,16 @@ fn made_at(made: f32, now: f32) -> ModelClock {
     }
 }
 
+/// Map objects newly drawn, other than projectiles in flight.
+type NewObject = (Added<MapObject>, Without<effects::ProjectileView>);
+
 /// Takes away the scenery the sim has cleared from under new buildings,
 /// and the props it's taken off the map.
 pub(crate) fn clear_scenery(
     mut commands: Commands,
     sim: Res<Sim>,
     mut viewed: ResMut<Viewed>,
-    added: Query<(Entity, &MapObject), Added<MapObject>>,
+    added: Query<(Entity, &MapObject), NewObject>,
 ) {
     let viewed = &mut *viewed;
     // Props come both with the map's scenery and as the sim makes them.
@@ -552,6 +555,29 @@ pub(crate) fn show_packing(
     }
 }
 
+/// Queues the sounds of `unit`'s last shot, by `owner`, heard from `from`.
+fn sound_shot(
+    sounds: &mut sound::Sounds,
+    time: &Time,
+    sim: &tgsim::World,
+    ground: &Ground,
+    unit: &tgsim::Unit,
+    from: sound::Spot,
+    owner: u32,
+) {
+    let weapon = (unit.shot).and_then(|(_, w)| unit.fighter.as_ref()?.weapons.get(w));
+    let to = (unit.shot_at).map(|a| sound::Spot::aimed(sim, ground, a));
+    let (Some(w), Some(to)) = (weapon, to) else {
+        return;
+    };
+    sounds.shot(time, &w.sounds, from, to, owner);
+    // A projectile's play as it lands.
+    if w.flight.is_none() {
+        let (applied, aimed) = (&unit.applied, unit.shot_at);
+        effects::per_target_sounds(sounds, time, sim, ground, w, applied, aimed, from, owner);
+    }
+}
+
 /// Places units between where the last two ticks left them, playing their
 /// moving animation while they move, their attack as they fire and their
 /// death as they die, each from the animations of the look their stance
@@ -581,14 +607,23 @@ pub(crate) fn show_units(
         // What's in the air is drawn with its delivery, as is one killed
         // under his parachute, on the model he fell on, if he had one.
         let fell_dead = unit.landed.is_some() && flights.lies_fallen(view.unit);
-        if unit.left.is_some() || unit.awaited || unit.in_air() || fell_dead {
-            visibility.set_if_neq(Visibility::Hidden);
-            continue;
-        }
         // Neither seen nor heard in the fog.
         let seen = fog.shows_unit(view.unit);
         let me = Target::Unit(view.unit);
         let heard_at = || sound::Spot::of(&sim.0, &loaded.map.ground, me);
+        if unit.left.is_some() || unit.awaited || unit.in_air() || fell_dead {
+            visibility.set_if_neq(Visibility::Hidden);
+            // What flies sounds its shots all the same, a bomber's drop
+            // among them.
+            if unit.in_air() && unit.shot != view.shot {
+                view.shot = unit.shot;
+                if seen {
+                    let ground = &loaded.map.ground;
+                    sound_shot(&mut sounds, &time, &sim.0, ground, unit, heard_at(), owner);
+                }
+            }
+            continue;
+        }
         // A truck that packed back up from its building is seen again, as
         // is a member that's arrived or been replaced.
         if unit.alive() {
@@ -646,26 +681,9 @@ pub(crate) fn show_units(
             let weapon = unit
                 .shot
                 .and_then(|(_, w)| unit.fighter.as_ref()?.weapons.get(w));
-            let ground = &loaded.map.ground;
-            let to = (unit.shot_at).map(|a| sound::Spot::aimed(&sim.0, ground, a));
-            if let (Some(w), Some(to), true) = (weapon, to, seen) {
-                sounds.shot(&time, &w.sounds, heard_at(), to, owner);
-                // A projectile's play as it lands.
-                if w.flight.is_none() {
-                    let (applied, aimed) = (&unit.applied, unit.shot_at);
-                    let from = heard_at();
-                    effects::per_target_sounds(
-                        &mut sounds,
-                        &time,
-                        &sim.0,
-                        ground,
-                        w,
-                        applied,
-                        aimed,
-                        from,
-                        owner,
-                    );
-                }
+            if seen {
+                let ground = &loaded.map.ground;
+                sound_shot(&mut sounds, &time, &sim.0, ground, unit, heard_at(), owner);
             }
             if let (Some(p), Some(ids)) = (
                 playing.as_mut(),
