@@ -53,7 +53,7 @@ pub struct Tint(pub [f32; 3]);
 /// On a mesh drawn tinted: the tint, the material it's drawn in without
 /// it, and the mesh's own copy, recoloured as the tint changes.
 #[derive(Component)]
-pub(crate) struct Tinted<M: Material>(Tint, Handle<M>, Handle<M>);
+pub struct Tinted<M: Material>(pub(crate) Tint, pub(crate) Handle<M>, pub(crate) Handle<M>);
 
 /// A material whose colour a [`Tint`] can multiply.
 pub(crate) trait Tintable: Material + Clone {
@@ -95,7 +95,7 @@ impl Tintable for crate::solid::SolidMaterial {
 }
 
 /// A copy of a material with its colour multiplied by a tint.
-fn tinted<M: Tintable>(plain: &M, Tint(by): Tint) -> M {
+pub(crate) fn tinted<M: Tintable>(plain: &M, Tint(by): Tint) -> M {
     let mut copy = plain.clone();
     copy.multiply(by);
     copy

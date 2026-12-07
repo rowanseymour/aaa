@@ -56,6 +56,9 @@ pub struct Fog {
     /// Each building's health and most health when last seen, for those
     /// seen since the start.
     healths: Vec<Option<(f32, f32)>>,
+    /// Each building's owner when last seen, for those the person has a
+    /// picture of.
+    owners: Vec<Option<u32>>,
     /// The templates of what every side has explored from the start.
     revealed: HashSet<Id>,
     /// The tick and lifting it was taken for.
@@ -99,6 +102,15 @@ impl Fog {
         }
     }
 
+    /// Who the person knows the building at `b` as owned by: its owner
+    /// when last seen while it's out of sight, if it's been seen.
+    pub fn owner(&self, sim: &World, b: usize) -> Option<u32> {
+        match self.building(b) {
+            Look::Remembered => self.owners.get(b).copied().flatten(),
+            _ => Some(sim.buildings[b].owner),
+        }
+    }
+
     /// How much light the ground under each tile keeps, row-major from
     /// the south-west corner: the share of its brightness it looks.
     fn light(&self) -> impl Iterator<Item = u8> + '_ {
@@ -129,6 +141,10 @@ pub fn setup(mut commands: Commands, loaded: Res<Loaded>, sim: Res<Sim>) {
     fog.known = (sim.0.buildings.iter())
         .map(|b| fog.revealed.contains(&b.template))
         .collect();
+    // What's known from the start is known as the map has it.
+    fog.owners = (sim.0.buildings.iter().zip(&fog.known))
+        .map(|(b, &known)| known.then_some(b.owner))
+        .collect();
     commands.insert_resource(fog);
 }
 
@@ -155,6 +171,7 @@ pub fn look(mut fog: ResMut<Fog>, sim: Res<Sim>, local: Res<Local>) {
     fog.units = sim.sees_units(p);
     fog.known.resize(sim.buildings.len(), false);
     fog.healths.resize(sim.buildings.len(), None);
+    fog.owners.resize(sim.buildings.len(), None);
     fog.buildings = (0..sim.buildings.len())
         .map(|b| {
             if sim.sees_building(p, b) {
@@ -163,6 +180,7 @@ pub fn look(mut fog: ResMut<Fog>, sim: Res<Sim>, local: Res<Local>) {
                 fog.known[b] = standing;
                 let health = (sim.buildings[b].health, sim.building_max_health(b));
                 fog.healths[b] = Some(health);
+                fog.owners[b] = Some(sim.buildings[b].owner);
                 return Look::Shown;
             }
             // A picture outlasts its building's remains, until it's seen gone.
@@ -283,5 +301,34 @@ mod tests {
         assert_eq!(hq_destroyed(None), Look::Remembered);
         assert_eq!(hq_destroyed(Some(second)), Look::Remembered);
         assert_eq!(hq_destroyed(Some(3 * second)), Look::Remembered);
+    }
+
+    #[test]
+    fn out_of_sight_things_keep_the_owner_last_seen() {
+        let mut world = crate::orders::testing::with_hq_by(1, tgsim::Rules::default());
+        world.set_fog(tgdata::FogSetting::Explored);
+        let mut app = App::new();
+        app.insert_resource(Sim(world))
+            .insert_resource(Local(Some(1)))
+            .insert_resource(Fog {
+                known: vec![true],
+                owners: vec![Some(1)],
+                ..default()
+            })
+            .add_systems(Update, look);
+        app.update();
+        let owner = |app: &App| {
+            let sim = &app.world().resource::<Sim>().0;
+            app.world().resource::<Fog>().owner(sim, 0)
+        };
+        assert_eq!(owner(&app), Some(1));
+
+        // Seen by its owner, then handed on out of sight of the new player.
+        app.insert_resource(Local(Some(3)));
+        app.world_mut().resource_mut::<Sim>().0.buildings[0].owner = 2;
+        app.world_mut().resource_mut::<Sim>().0.ticks += 1;
+        app.update();
+        assert_eq!(app.world().resource::<Fog>().building(0), Look::Remembered);
+        assert_eq!(owner(&app), Some(1));
     }
 }

@@ -606,18 +606,20 @@ fn take_marks(
         }
         // Like the game, leave out the independents' houses and sheds,
         // but not the cities to be taken from them.
-        let independent = sim
-            .sides
-            .player(building.owner)
-            .is_none_or(|p| p.independent);
-        let own = mine(building.owner);
+        // Out of sight, in the colour of whoever held it when last seen.
+        let owner = match revealed {
+            true => building.owner,
+            false => fog.owner(sim, b).unwrap_or(building.owner),
+        };
+        let independent = sim.sides.player(owner).is_none_or(|p| p.independent);
+        let own = mine(owner);
         let picked = own && selected_building.0 == Some(b);
         let rgb = match building.state {
             _ if independent && building.zone.is_none() => continue,
             _ if independent => neutral,
             _ if picked => colours.selected,
             State::Disabled => [100; 3],
-            _ => colour(&colours.buildings, building.owner),
+            _ => colour(&colours.buildings, owner),
         };
         let warning = match () {
             _ if !own || independent => None,

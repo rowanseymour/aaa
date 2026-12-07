@@ -218,11 +218,81 @@ pub(crate) enum Meshes {
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Footprint(pub Vec2);
 
+/// On a model's root, the colour its parts that take their owner's are
+/// drawn in; [`recolour`] repaints them as it changes.
+#[derive(Component, Clone, Copy, PartialEq, Debug)]
+pub struct SideColour(pub [f32; 3]);
+
+/// Repaints the parts that take their owner's colour under each model whose
+/// [`SideColour`] has changed. Parts animated in a material of their own
+/// are repainted in place; others, sharing theirs, take the shared one of
+/// the new colour, as do the plain materials of tinted ones.
+#[allow(clippy::type_complexity)]
+pub fn recolour<R>(
+    mut models: ResMut<R>,
+    roots: Query<(Entity, &SideColour), Changed<SideColour>>,
+    children: Query<&Children>,
+    mut parts: Query<(
+        &mut MeshMaterial3d<TeamMaterial>,
+        Option<&Animated>,
+        Option<&mut crate::team::Tinted<TeamMaterial>>,
+    )>,
+    mut materials: ResMut<Assets<TeamMaterial>>,
+) where
+    R: Resource<Mutability = bevy::ecs::component::Mutable> + std::ops::DerefMut<Target = Models>,
+{
+    let models = &mut **models;
+    for (root, &SideColour(colour)) in &roots {
+        let wanted = colour_vec(colour);
+        for e in children.iter_descendants(root) {
+            let Ok((mut material, animated, tinted)) = parts.get_mut(e) else {
+                continue;
+            };
+            if animated.is_some_and(Animated::paints) {
+                if let Some(mut own) =
+                    (materials.get_mut(&material.0)).filter(|m| m.extension.colour != wanted)
+                {
+                    own.extension.colour = wanted;
+                }
+                continue;
+            }
+            match tinted {
+                Some(mut tinted) => {
+                    let Some(plain) = models.repainted(&mut materials, &tinted.1, colour) else {
+                        continue;
+                    };
+                    if plain == tinted.1 {
+                        continue;
+                    }
+                    let copy = materials
+                        .get(&plain)
+                        .map(|m| crate::team::tinted(m, tinted.0));
+                    if let (Some(copy), Some(mut drawn)) = (copy, materials.get_mut(&tinted.2)) {
+                        *drawn = copy;
+                    }
+                    tinted.1 = plain;
+                }
+                None => {
+                    if let Some(painted) = models.repainted(&mut materials, &material.0, colour)
+                        && painted != material.0
+                    {
+                        material.0 = painted;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A colour as [`Team::colour`] holds it.
+fn colour_vec(colour: [f32; 3]) -> Vec4 {
+    Team::new(colour, Vec3::ZERO).colour
+}
+
 /// On the root of an object with a death model, which
 /// [`Models::show_wreck`] draws in place of its model while it's dead.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Wreck {
-    owner: Option<u32>,
     /// The child it's drawn under, while it's shown.
     model: Option<Entity>,
 }
@@ -568,9 +638,14 @@ pub struct Models {
     textures: Textures,
     /// Each player's colour, by id.
     pub(crate) colours: HashMap<u32, [f32; 3]>,
+    /// The colour of what has no owner, or one without a colour.
+    default_colour: [f32; 3],
     /// Team-coloured copies of materials, by the material and the colour's
     /// bits.
     painted: HashMap<(AssetId<LitMaterial>, [u32; 3]), Handle<TeamMaterial>>,
+    /// The material each team-coloured copy was painted from, to paint it
+    /// again in another colour.
+    unpainted: HashMap<AssetId<TeamMaterial>, Handle<LitMaterial>>,
     /// What's measured of each model, by path.
     measures: HashMap<String, Option<Arc<Measures>>>,
     /// `.kf` files by path, each shared by every model that plays it.
@@ -704,7 +779,9 @@ impl Models {
             models: HashMap::new(),
             textures: Textures::new(formats),
             colours: players.iter().map(|p| (p.id, p.rgb)).collect(),
+            default_colour: game.default_colour(),
             painted: HashMap::new(),
+            unpainted: HashMap::new(),
             measures: HashMap::new(),
             clips: HashMap::new(),
             last: None,
@@ -1030,6 +1107,7 @@ impl Models {
             root(thing.head.template.clone(), placed(thing, view)),
             MapObject(thing.clone()),
             ModelClock::default(),
+            SideColour(self.colour_of(owner)),
             test,
         ));
         if let Some(size) = model.selection {
@@ -1042,7 +1120,7 @@ impl Models {
         self.spawn_meshes(commands, assets, root, model, paint, offset);
         let death = view.death.as_deref();
         if death.is_some_and(|path| self.own_animation(assets, path, view).is_some()) {
-            commands.entity(root).insert(Wreck { owner, model: None });
+            commands.entity(root).insert(Wreck { model: None });
         }
         Some(root)
     }
@@ -1057,6 +1135,7 @@ impl Models {
         root: Entity,
         thing: &Thing,
         wreck: &mut Wreck,
+        colour: SideColour,
         children: &Children,
         dead: bool,
         visibilities: &mut Query<&mut Visibility, Without<Wreck>>,
@@ -1084,7 +1163,9 @@ impl Models {
                         ChildOf(root),
                     ))
                     .id();
-                let paint = self.owners_paint(wreck.owner);
+                let paint = Paint {
+                    colour: Some(colour.0),
+                };
                 self.spawn_meshes(commands, assets, holder, model, paint, 0.0);
                 wreck.model = Some(holder);
             }
@@ -1191,16 +1272,39 @@ impl Models {
         });
     }
 
-    /// The colour of the player `owner`, if there is one.
-    pub(crate) fn colour_of(&self, owner: Option<u32>) -> Option<[f32; 3]> {
-        self.colours.get(&owner?).copied()
+    /// The colour things of the player `owner` are drawn in: the default
+    /// for no owner, or one the match doesn't have.
+    pub fn colour_of(&self, owner: Option<u32>) -> [f32; 3] {
+        let colour = owner.and_then(|o| self.colours.get(&o));
+        colour.copied().unwrap_or(self.default_colour)
     }
 
     /// How a model of the player `owner`'s is painted on the map.
     fn owners_paint(&self, owner: Option<u32>) -> Paint {
         Paint {
-            colour: self.colour_of(owner),
+            colour: Some(self.colour_of(owner)),
         }
+    }
+
+    /// `material`, a team-coloured copy, painted in `colour` instead;
+    /// `None` for one this didn't paint.
+    fn repainted(
+        &mut self,
+        materials: &mut Assets<TeamMaterial>,
+        material: &Handle<TeamMaterial>,
+        colour: [f32; 3],
+    ) -> Option<Handle<TeamMaterial>> {
+        let plain = self.unpainted.get(&material.id())?.clone();
+        let key = (plain.id(), colour.map(f32::to_bits));
+        if let Some(painted) = self.painted.get(&key) {
+            return Some(painted.clone());
+        }
+        let mut copy = materials.get(material)?.clone();
+        copy.extension.colour = colour_vec(colour);
+        let painted = materials.add(copy);
+        self.painted.insert(key, painted.clone());
+        self.unpainted.insert(painted.id(), plain);
+        Some(painted)
     }
 
     /// A part's material as [`Self::paint`] gives it, copied if the part's
@@ -1223,26 +1327,36 @@ impl Models {
         let (PartMaterial::Lit(h), true, Some(colour)) = (&part.material, part.team, colour) else {
             return part.material.clone();
         };
+        let materials = &mut assets.materials;
+        match self.team_painted(materials.team, materials.lit, h, colour) {
+            Some(painted) => PartMaterial::Team(painted),
+            None => part.material.clone(),
+        }
+    }
+
+    /// The standard material `h` painted in `colour` where its texture is
+    /// see-through, shared by all painted alike; `None` for one that
+    /// can't be.
+    fn team_painted(
+        &mut self,
+        team: &mut Assets<TeamMaterial>,
+        lit: &Assets<LitMaterial>,
+        h: &Handle<LitMaterial>,
+        colour: [f32; 3],
+    ) -> Option<Handle<TeamMaterial>> {
         let key = (h.id(), colour.map(f32::to_bits));
         if let Some(painted) = self.painted.get(&key) {
-            return PartMaterial::Team(painted.clone());
+            return Some(painted.clone());
         }
         // Masked texels would be cut out before the colour shows.
-        let Some(base) = assets
-            .materials
-            .lit
-            .get(h)
-            .filter(|m| m.base.alpha_mode == AlphaMode::Opaque)
-        else {
-            return part.material.clone();
-        };
-        let painted = TeamMaterial {
+        let base = (lit.get(h)).filter(|m| m.base.alpha_mode == AlphaMode::Opaque)?;
+        let painted = team.add(TeamMaterial {
             base: base.base.clone(),
             extension: Team::new(colour, base.extension.ambient.truncate()),
-        };
-        let painted = assets.materials.team.add(painted);
+        });
         self.painted.insert(key, painted.clone());
-        PartMaterial::Team(painted)
+        self.unpainted.insert(painted.id(), h.clone());
+        Some(painted)
     }
 
     /// The model at `path`, its textures found as `view` finds them,
@@ -1562,6 +1676,96 @@ fn idle_in(list: &[tgdata::Animation]) -> Option<&tgdata::Animation> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[derive(Resource)]
+    struct Drawn(Models);
+
+    impl std::ops::Deref for Drawn {
+        type Target = Models;
+        fn deref(&self) -> &Models {
+            &self.0
+        }
+    }
+
+    impl std::ops::DerefMut for Drawn {
+        fn deref_mut(&mut self) -> &mut Models {
+            &mut self.0
+        }
+    }
+
+    /// Models of game data with nothing in it.
+    fn models() -> Models {
+        let dir = std::env::temp_dir().join(format!("tgrender-models-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Data.rwd"), b"").unwrap();
+        let game = Arc::new(GameData::open(&dir).unwrap());
+        Models::new(game, CompressedImageFormats::NONE, &[], false, "")
+    }
+
+    #[test]
+    fn what_has_no_owner_is_white() {
+        let mut models = models();
+        models.set_colour(1, [0.0, 0.3, 1.0]);
+        assert_eq!(models.colour_of(Some(1)), [0.0, 0.3, 1.0]);
+        assert_eq!(models.colour_of(Some(2)), [1.0; 3]);
+        assert_eq!(models.colour_of(None), [1.0; 3]);
+    }
+
+    #[test]
+    fn a_new_owner_repaints_its_parts_at_once() {
+        let (white, blue) = ([1.0; 3], [0.0, 0.3, 1.0]);
+        let mut world = World::new();
+        let mut models = models();
+        let mut lit = Assets::<LitMaterial>::default();
+        let mut team = Assets::<TeamMaterial>::default();
+        let plain = lit.add(LitMaterial {
+            base: StandardMaterial::default(),
+            extension: crate::lit::Lit::default(),
+        });
+        let mut paint = |c| (models.team_painted(&mut team, &lit, &plain, c)).unwrap();
+        let (in_white, in_blue) = (paint(white), paint(blue));
+        world.insert_resource(Drawn(models));
+        world.insert_resource(team);
+        let root = world.spawn(SideColour(white)).id();
+        let part = (world.spawn((MeshMaterial3d(in_white.clone()), ChildOf(root)))).id();
+        let tinted = world.spawn(ChildOf(root)).id();
+        let copy = {
+            let mut team = world.resource_mut::<Assets<TeamMaterial>>();
+            let copy = team.get(&in_white).unwrap().clone();
+            team.add(copy)
+        };
+        let marker =
+            crate::team::Tinted(crate::team::Tint([0.5; 3]), in_white.clone(), copy.clone());
+        world
+            .entity_mut(tinted)
+            .insert((MeshMaterial3d(copy.clone()), marker));
+        let run = |world: &mut World| {
+            world.run_system_once(recolour::<Drawn>).expect("runs");
+        };
+        let shown = |world: &World, e| {
+            let h = &world.get::<MeshMaterial3d<TeamMaterial>>(e).unwrap().0;
+            let team = world.resource::<Assets<TeamMaterial>>();
+            (h.clone(), team.get(h).unwrap().extension.colour)
+        };
+
+        run(&mut world);
+        assert_eq!(shown(&world, part).0, in_white);
+
+        world.entity_mut(root).insert(SideColour(blue));
+        run(&mut world);
+        // Shares the material everything in that colour is painted in.
+        assert_eq!(shown(&world, part).0, in_blue);
+        // A tinted part keeps its copy, tinted from the new colour.
+        let marker = world
+            .get::<crate::team::Tinted<TeamMaterial>>(tinted)
+            .unwrap();
+        assert_eq!(marker.1, in_blue);
+        assert_eq!(
+            shown(&world, tinted),
+            (copy, Vec4::new(0.0, 0.15, 0.5, 1.0))
+        );
+    }
 
     #[test]
     fn the_dead_hide_the_model_they_were_spawned_with() {
@@ -1570,10 +1774,7 @@ mod tests {
             Query<'static, 'static, &'static mut Visibility, Without<Wreck>>,
         );
         let mut world = World::new();
-        let wreck = Wreck {
-            owner: None,
-            model: None,
-        };
+        let wreck = Wreck { model: None };
         let root = world.spawn((Visibility::default(), wreck)).id();
         let part = world.spawn((Visibility::Inherited, ChildOf(root))).id();
         let hidden = |world: &mut World, dead: bool| {

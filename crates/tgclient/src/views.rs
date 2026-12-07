@@ -12,7 +12,7 @@ use tgdata::Shape;
 use tgmap::Ground;
 use tgrender::MapObject;
 use tgrender::camera::{self, RtsCamera};
-use tgrender::models::{ModelAssets, ModelClock, Models, pose};
+use tgrender::models::{ModelAssets, ModelClock, Models, SideColour, pose};
 use tgrender::space::world;
 use tgrender::{MapAssets, Playing};
 use tgsim::{Moved, State, TICK, Target};
@@ -792,6 +792,7 @@ pub(crate) fn show_wrecks(
         Entity,
         &mut tgrender::models::Wreck,
         &MapObject,
+        &SideColour,
         &Children,
         Option<&UnitView>,
         Option<&BuildingView>,
@@ -800,7 +801,7 @@ pub(crate) fn show_wrecks(
     mut visibilities: Query<&mut Visibility, Without<tgrender::models::Wreck>>,
 ) {
     let mut models = assets.models();
-    for (root, mut wreck, object, children, unit, building, prop) in &mut wrecks {
+    for (root, mut wreck, object, &colour, children, unit, building, prop) in &mut wrecks {
         let dead = match (unit, building, prop) {
             (Some(view), _, _) => sim.0.units[view.unit].died.is_some(),
             (_, Some(view), _) if fog.building(view.building) == fog::Look::Shown => {
@@ -815,10 +816,37 @@ pub(crate) fn show_wrecks(
             root,
             &object.0,
             &mut wreck,
+            colour,
             children,
             dead,
             &mut visibilities,
         );
+    }
+}
+
+/// Paints each thing in its owner's colour as the person playing knows it:
+/// a building out of sight in its owner's when last seen.
+#[allow(clippy::type_complexity)]
+pub(crate) fn follow_owners(
+    sim: Res<Sim>,
+    fog: Res<fog::Fog>,
+    drawn: Res<Drawn>,
+    mut views: Query<(
+        &mut SideColour,
+        AnyOf<(&UnitView, &TrailerView, &BuildingView, &PropView)>,
+    )>,
+) {
+    let sim = &sim.0;
+    let unit_owner = |u: usize| sim.organizations[sim.units[u].organization].owner;
+    for (mut colour, view) in &mut views {
+        let owner = match view {
+            (Some(view), ..) => Some(unit_owner(view.unit)),
+            (_, Some(view), ..) => Some(unit_owner(view.unit)),
+            (_, _, Some(view), _) => fog.owner(sim, view.building),
+            (_, _, _, Some(view)) => sim.props[view.prop].owner,
+            _ => continue,
+        };
+        colour.set_if_neq(SideColour(drawn.0.colour_of(owner)));
     }
 }
 

@@ -2026,6 +2026,9 @@ pub struct AVars {
     pub text_font_ids_tool_tip_name: Option<String>,
     /// The side, in world units, of the squares the terrain is drawn in.
     pub terrain_block_size: Option<f32>,
+    /// The colour a thing with no owner is drawn in, where a side's colour
+    /// would show.
+    pub replacement_color_default: Option<[f32; 3]>,
     /// How near and far the game's camera sees.
     pub camera_near_plane: Option<f32>,
     pub camera_far_plane: Option<f32>,
