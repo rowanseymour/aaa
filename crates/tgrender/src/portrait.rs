@@ -392,7 +392,7 @@ impl Models {
             .spawn((root(path, Transform::from_translation(AT)), Sitting(layer)))
             .id();
         let colour = self.colour_of(owner);
-        self.spawn_meshes(commands, assets, root, model, staged(colour), 0.0);
+        self.spawn_meshes(commands, assets, root, model, staged(Some(colour)), 0.0);
         let reach = view.ground_reach.unwrap_or(extent.foot);
         Some((root, fitted(extent.height(), reach, extent.furthest)))
     }

@@ -550,6 +550,13 @@ impl GameData {
             .filter_map(|c| Some((c.ids?, c.color)))
             .collect()
     }
+
+    /// The colour a thing is drawn in where its owner's would show when it
+    /// has none; white if the data sets none.
+    pub fn default_colour(&self) -> [f32; 3] {
+        self.avar(|v| v.replacement_color_default)
+            .unwrap_or([1.0; 3])
+    }
 }
 
 /// The one character `text` is, as a name that's just a glyph is.

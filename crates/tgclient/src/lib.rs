@@ -245,6 +245,20 @@ struct Sim(World);
 #[derive(Resource)]
 struct Drawn(Models);
 
+impl std::ops::Deref for Drawn {
+    type Target = Models;
+
+    fn deref(&self) -> &Models {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Drawn {
+    fn deref_mut(&mut self) -> &mut Models {
+        &mut self.0
+    }
+}
+
 /// Which of the map's sides to play, counting from 1, as asked on the command
 /// line.
 #[derive(Resource, Clone, Copy)]
@@ -781,6 +795,8 @@ pub fn run(program: Program) -> ExitCode {
                     deliveries::show,
                     flares::show,
                     fog::hide_buildings,
+                    views::follow_owners,
+                    tgrender::models::recolour::<Drawn>,
                 )
                     .chain(),
                 keep_selection,
