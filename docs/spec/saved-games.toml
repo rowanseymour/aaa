@@ -79,12 +79,12 @@ text = '''A shell, bomb or grenade in flight (component bit 1): its `updatable`;
 
 [[topic.rule]]
 id = "layout-aircraft"
-tags = ["code"]
+tags = ["code", "game"]
 text = '''A plane (component bit 23): version (up to 3), then from version 1: a u1, whether it's flying low (taking off, landing or dropping); its speed and height as shares of its template's top speed and `operational_height` (f4 each); a vec3 nothing sets; its flight path; a u1, whether it's circling; below version 2 an ignored u4; its own sortie, the sortie it flies with and the sortie it's escorting (sortie ids, below); below version 3 two ignored u1s. Its `updatable` comes last, at any version. The flight path: version (up to 1), then from 1 its pieces (count, then each piece), how far along the current piece it is (f4, 0 to 1), the height it flies the path at, a target speed, the path's whole length and its speed along it (f4 each). A piece, a cubic curve: version (up to 2), then from 1 its four points (start, two controls, end; vec3 each), its length (f4), from version 2 its length over the ground (f4, worked out again when missing), the direction at its end (vec3), and the speeds at its end and start (f4 each).'''
 
 [[topic.rule]]
 id = "layout-aircraft-mind"
-tags = ["code", "guess"]
+tags = ["code", "game", "guess"]
 text = '''
 A plane's mind, taking the place of the element mind for a template that flies and isn't an organization: version (up to 3); `mind_base`; from version 1 its sortie's id and then the state of each of its flight activities, kept whether current or not, in this order: move, guard, recon, escort, attack, join (joining its sortie or flying home), take-off, landing, waiting its turn to take off, and from version 3 delivery. Each starts with a version (0) and a u4 for how far through the activity it is, then its own version and fields:
 - move (up to 2): u1, u4, the point it's flying to (vec3), vec3, u1, the speed to fly at as a share of top speed (f4), u1, and at version 1 five ignored bytes;
@@ -183,7 +183,7 @@ by = "analysis"
 asked = 2026-12-07
 
 [[open]]
-q = '''What the unnamed fields of a plane's flight and its mind's activities, and a flare's unnamed fields, mean. None of the samples has a plane or flare in it to compare against.'''
+q = '''What the unnamed fields of a plane's flight and its mind's activities, and a flare's unnamed fields, mean. The samples have a transport plane on a drop (its move's second vec3 then holds its heading), but no plane on any other errand, and no flare, building queue, recruit or group, so those layouts are untested.'''
 by = "analysis"
 asked = 2026-12-07
 
