@@ -259,7 +259,7 @@ pub(crate) fn prepare(
     } = tghost::start(
         &game,
         &setup,
-        |nations| {
+        |settled| {
             // A mission's own pictures are up already.
             if pictures.is_some() {
                 return;
@@ -268,7 +268,9 @@ pub(crate) fn prepare(
                 Some((players, _)) => players.first().copied(),
                 None => person,
             };
-            let nation = playing.and_then(|p| nations.get(&p));
+            // A side left to chance shows the loading screen's own, whatever
+            // nation it's drawn.
+            let nation = playing.and_then(|p| settled.get(&p));
             let pictures = (nation.and_then(|n| n.loading_pictures.clone()))
                 .or_else(|| game.loading_pictures());
             *progress.pictures.lock().unwrap_or_else(|e| e.into_inner()) = pictures;
