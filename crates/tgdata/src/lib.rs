@@ -1396,6 +1396,11 @@ impl GameData {
     pub fn numbered(&self) -> HashSet<Id> {
         self.templates_where(|t| t.numbered == Some(true))
     }
+
+    /// The templates whose things fly.
+    pub fn flying(&self) -> HashSet<Id> {
+        self.templates_where(|t| t.has(|f| f.flying))
+    }
 }
 
 /// A new map's sun, from [`GameData::new_map_sun`].

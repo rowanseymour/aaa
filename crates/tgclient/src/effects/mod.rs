@@ -11,6 +11,7 @@ mod notice;
 mod numbers;
 mod place;
 mod play;
+mod projectiles;
 mod text;
 mod tint;
 
@@ -19,6 +20,7 @@ use notice::{AT_WORK, DEAD, Now, Seen, Shot, When, by_state, changes, crossed, n
 pub(crate) use numbers::{DamageNumbers, SETTING as DAMAGE_NUMBERS};
 pub(crate) use play::Lowers;
 use play::play;
+pub(crate) use projectiles::ProjectileView;
 pub(crate) use text::ObjectNames;
 use tint::tint_units;
 
@@ -56,6 +58,14 @@ pub struct Effects {
     shots: HashMap<(Target, usize), u32>,
     /// The tick of the last projectile landing seen.
     landed: Option<u64>,
+    /// The projectiles drawn in flight, and those landed while their
+    /// landings are kept.
+    flying: HashMap<projectiles::Key, projectiles::Flying>,
+    /// How far from where it's aimed each projectile template is drawn
+    /// landing.
+    spreads: HashMap<Id, f32>,
+    /// How hard a lobbed projectile is pulled down.
+    gravity: f32,
     /// The tick of the last special operation seen carried out.
     operated: Option<u64>,
     /// How damage and heal numbers show.
@@ -249,6 +259,9 @@ impl Effects {
             queued: Vec::new(),
             shots: HashMap::new(),
             landed: None,
+            flying: HashMap::new(),
+            spreads: game.projectile_spreads(),
+            gravity: game.gravity().unwrap_or(0.0),
             operated: None,
             numbers: game.damage_numbers(),
             dealt: 0,
@@ -327,7 +340,7 @@ impl Effects {
             at,
             tick: landing.tick,
             weapon: Some(landing.weapon),
-            landed: Some(landing.at),
+            landed: Some(self.drawn_landing(landing)),
         };
         let target = Some(landing.target);
         let landed = (weapon.projectile.as_ref())
@@ -558,6 +571,7 @@ impl Plugin for EffectsPlugin {
             Update,
             (
                 follow_film,
+                projectiles::fly,
                 notice,
                 play,
                 text::letter,
@@ -574,6 +588,7 @@ impl Plugin for EffectsPlugin {
                 .after(crate::views::show_units)
                 .after(crate::views::show_buildings)
                 .after(crate::fog::hide_buildings)
+                .after(crate::deliveries::show)
                 .run_if(in_state(Screen::Match))
                 .run_if(resource_exists::<Effects>),
         );
@@ -1050,6 +1065,9 @@ mod tests {
             queued: Vec::new(),
             shots: HashMap::new(),
             landed: None,
+            flying: HashMap::new(),
+            spreads: HashMap::new(),
+            gravity: 0.0,
             operated: None,
             numbers: tgdata::DamageNumbers::default(),
             dealt: 0,
@@ -1096,6 +1114,7 @@ mod tests {
             turret_point: None,
             aimed_by: None,
             spawn_position: [0.0; 3],
+            spawn_point: None,
             sounds: Vec::new(),
             effects,
             projectile: Some(Id::from("shell")),

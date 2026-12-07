@@ -7,7 +7,8 @@
 //! a transport carries to where it's sent, each while that menu offers
 //! anything; [`crate::object_display`] shows what it's been asked for, and a button
 //! sets the rally point what it recruits moves on to. One that researches
-//! has Research, opening a menu of the technologies it lists. A building that
+//! has Research while any of its technologies can be researched, opening a
+//! menu of those it lists. A building that
 //! packs, into a truck say, has Pack, dimmed while it can't. A player with
 //! allies has Team Commands whatever is selected: a choice of ally, then
 //! the requests that can be made of them. Each button
