@@ -143,6 +143,9 @@ pub struct Sortie {
     /// Whether it lost its target mid-pass, to head home, or for a
     /// defender to pick again, as the turn away begins.
     lost: bool,
+    /// Whether it's a defender caught circling where it is for good, its
+    /// intruder gone from under it mid-pass.
+    circling: bool,
     /// Whether it flew a laid path this tick, rather than steering after
     /// something at a height above the ground.
     pathed: bool,
@@ -1263,6 +1266,7 @@ impl World {
             quit: None,
             cease: false,
             lost: false,
+            circling: false,
             pathed: false,
         });
         if plane.is_some() {
@@ -1513,10 +1517,10 @@ impl World {
         };
         let low = self.drawn_small(s);
         let ticks = self.ticks;
-        let (at, facing) = (self.units[u].position, self.units[u].facing);
+        let at = self.units[u].position;
         let kept =
             (self.sorties[s].path.as_ref()).is_some_and(|p| p.plan == plan && !p.stale(ticks));
-        let mut path = match self.sorties[s].path.take().filter(|_| kept) {
+        let path = match self.sorties[s].path.take().filter(|_| kept) {
             Some(path) => path,
             None => {
                 let sortie = &self.sorties[s];
@@ -1537,6 +1541,38 @@ impl World {
                 )
             }
         };
+        self.fly_path(s, u, path)
+    }
+
+    /// Flies the plane of sortie `s`, at `u`, round and round a circle
+    /// from where it is, for good.
+    fn fly_circle(&mut self, s: usize, u: usize) {
+        let path = match self.sorties[s].path.take() {
+            Some(path) if path.circling.is_some() => path,
+            _ => {
+                let sortie = &self.sorties[s];
+                let lay = Lay {
+                    turns: Turns {
+                        radius: self.turn_radius(u),
+                        speed_max: self.units[u].speed_max,
+                    },
+                    ground: &|_| 0.0,
+                    low: false,
+                };
+                let at = self.units[u].position;
+                let from = [at[0], at[1], sortie.height + self.pathing.float_height(at)];
+                let plan = Plan::level(at, None, sortie.height, sortie.speed);
+                let nose = sortie.attitude.nose();
+                Path::circle(from, nose, sortie.speed, plan, &lay, self.ticks)
+            }
+        };
+        self.fly_path(s, u, path);
+    }
+
+    /// Flies the plane of sortie `s`, at `u`, a tick along `path`, whether
+    /// that's its end.
+    fn fly_path(&mut self, s: usize, u: usize, mut path: Path) -> bool {
+        let (at, facing) = (self.units[u].position, self.units[u].facing);
         let sortie = &mut self.sorties[s];
         let Flown {
             at: on,
@@ -2007,15 +2043,24 @@ impl World {
     /// A tick of a defender: attacking the intruder it's fighting while
     /// that's still one it can attack, else the nearest it can. Losing
     /// it mid-pass, it finishes the pass, firing on only if it still can
-    /// attack it, and picks again as the turn away begins. Home with none
-    /// left, its airfield gone, or once it's out of shots and has
+    /// attack it, and picks again as the turn away begins; unless it's
+    /// gone from under it, which leaves it circling for good. Home with
+    /// none left, its airfield gone, or once it's out of shots and has
     /// finished its pass.
     fn fly_defence(&mut self, s: usize, u: usize) {
         let base = self.sorties[s].airfield;
-        if self.base_left(base) {
+        if self.home_gone(base) {
             return self.go_home(s, u);
         }
-        let intruders = self.airbase(base).intruders.clone();
+        if self.sorties[s].circling {
+            return self.fly_circle(s, u);
+        }
+        // Once packed, the truck has no intruders, but nothing's forgotten.
+        let packed = self.base_packed(base);
+        let intruders = match packed {
+            false => self.airbase(base).intruders.clone(),
+            true => Vec::new(),
+        };
         let old = match self.sorties[s].job {
             Job::Defend { on } => on,
             _ => None,
@@ -2034,26 +2079,32 @@ impl World {
             Some(Target::Unit(v)) if self.units[v].in_air()
         );
         let on = match self.sorties[s].job {
-            Job::Defend { on } => on,
+            Job::Defend { on } => on.map(|p| self.become_of(p)),
             _ => None,
         };
+        // Still firing on it mid-pass, it can be caught circling.
+        let firing = !between && !chasing && self.sorties[s].quit.is_none();
+        let catchable = firing && self.has_load(s, u);
         let on = if self.sorties[s].lost {
-            // Finishing its pass, firing on only while it still can.
-            if let Some(p) =
-                on.filter(|&p| self.sorties[s].quit.is_none() && self.target_in(s, u, p).is_none())
-            {
+            if let Some(p) = on.filter(|&p| firing && self.target_in(s, u, p).is_none()) {
+                if catchable && self.gone_from_under(s, u, p) {
+                    return self.start_circling(s, u);
+                }
                 self.lose_mid_pass(s, u, p);
             }
             on
         } else {
-            let kept = (on.filter(|p| intruders.contains(p)))
+            let kept = (on.filter(|p| packed || intruders.contains(p)))
                 .filter(|&p| self.target_in(s, u, p).is_some());
             match on.filter(|_| kept.is_none() && !between && !chasing) {
-                Some(p) if self.stays_on_map(s, u, p) => {
+                Some(p) if catchable && self.gone_from_under(s, u, p) => {
+                    return self.start_circling(s, u);
+                }
+                Some(p) => {
                     self.lose_mid_pass(s, u, p);
                     Some(p)
                 }
-                _ => kept.or_else(|| self.nearest_intruder(s, u, &intruders)),
+                None => kept.or_else(|| self.nearest_intruder(s, u, &intruders)),
             }
         };
         if on != old && old.is_some() && on.is_some() && (between || chasing) {
@@ -2079,6 +2130,68 @@ impl World {
         }
     }
 
+    /// Whether the home sortie planes of `base` would come back to is gone:
+    /// the airfield left the map, or once packed, the truck it became.
+    fn home_gone(&self, base: Target) -> bool {
+        match base {
+            Target::Building(b) => match self.buildings[b].state {
+                State::Packed(_, truck) => self.left(Piece::Organization(truck)),
+                _ => self.base_left(base),
+            },
+            Target::Unit(_) => self.base_left(base),
+        }
+    }
+
+    /// What `piece` is now, following it through packing and unpacking.
+    fn become_of(&self, mut piece: Piece) -> Piece {
+        for _ in 0..4 {
+            piece = match piece {
+                Piece::Building(b) => match self.buildings[b].state {
+                    State::Packed(_, truck) => Piece::Organization(truck),
+                    _ => return piece,
+                },
+                Piece::Organization(r) => match self.organizations[r].unpacked_into {
+                    Some(b) => Piece::Building(b),
+                    None => return piece,
+                },
+            };
+        }
+        piece
+    }
+
+    /// Whether `piece`, which sortie `s`'s plane, at `u`, can no longer
+    /// attack, went from under it rather than being killed: a building
+    /// sold, or a regiment left with nothing it can attack while not all
+    /// dead. Seeing what it aimed at die is only that.
+    fn gone_from_under(&self, s: usize, u: usize, piece: Piece) -> bool {
+        let killed = match self.sorties[s].target {
+            Some(Target::Unit(v)) => self.units[v].died.is_some(),
+            Some(Target::Building(b)) => matches!(self.buildings[b].state, State::Destroyed(_)),
+            None => false,
+        };
+        if killed {
+            return false;
+        }
+        match piece {
+            Piece::Building(b) => matches!(self.buildings[b].state, State::Sold(_)),
+            Piece::Organization(r) => {
+                let units = &self.organizations[r].units;
+                !units.iter().all(|&v| self.units[v].died.is_some())
+                    && self.target_in(s, u, piece).is_none()
+            }
+        }
+    }
+
+    /// Leaves sortie `s`'s plane, at `u`, circling where it is, firing at
+    /// nothing, for good.
+    fn start_circling(&mut self, s: usize, u: usize) {
+        let sortie = &mut self.sorties[s];
+        (sortie.circling, sortie.cease, sortie.lost) = (true, true, false);
+        (sortie.target, sortie.quit, sortie.primed) = (None, None, None);
+        sortie.path = None;
+        self.fly_circle(s, u);
+    }
+
     /// The nearest of `intruders` that sortie `s`'s plane, at `u`, can
     /// attack.
     fn nearest_intruder(&self, s: usize, u: usize, intruders: &[Piece]) -> Option<Piece> {
@@ -2089,19 +2202,6 @@ impl World {
                 distance(from, self.position(*a)).total_cmp(&distance(from, self.position(*c)))
             })
             .map(|(p, _)| p)
-    }
-
-    /// Whether `piece`, lost as a defender's intruder, is still on the map
-    /// for it to finish its pass over: a building not packed or sold, or a
-    /// regiment with something left that sortie `s`'s plane, at `u`, can
-    /// attack.
-    fn stays_on_map(&self, s: usize, u: usize, piece: Piece) -> bool {
-        match piece {
-            Piece::Building(b) => {
-                !matches!(self.buildings[b].state, State::Packed(..) | State::Sold(_))
-            }
-            Piece::Organization(_) => self.target_in(s, u, piece).is_some(),
-        }
     }
 
     /// Has sortie `s`'s plane, at `u`, finish its pass over `piece`, lost
@@ -2165,7 +2265,16 @@ impl World {
             return;
         }
         let range = self.airfield(base).map_or(0.0, |a| a.guard_range);
-        let mut intruders = std::mem::take(&mut self.airbase_mut(base).intruders);
+        let intruders = std::mem::take(&mut self.airbase_mut(base).intruders);
+        let mut intruders: Vec<Piece> =
+            (intruders.into_iter())
+                .map(|p| self.become_of(p))
+                .fold(Vec::new(), |mut kept, p| {
+                    if !kept.contains(&p) {
+                        kept.push(p);
+                    }
+                    kept
+                });
         intruders.retain(|&p| self.still_intruding(base, p));
         let (owner, (at, _)) = (self.owner(base), self.base_place(base));
         let zone = self.pathing.zone(at, range);
@@ -2745,6 +2854,7 @@ crate::hash::digest!(Sortie {
     quit,
     cease,
     lost,
+    circling,
     pathed,
 });
 
@@ -3925,8 +4035,11 @@ pub(crate) mod tests {
             }
         );
         w.units[u].die(w.ticks);
-        run(&mut w, 0.5);
-        assert!(w.sorties.iter().all(|s| s.stage == Stage::Home));
+        // Any mid-pass finish it first.
+        run_until(&mut w, 60.0, |w| {
+            w.sorties.iter().all(|s| s.stage == Stage::Home)
+        });
+        assert!(w.sorties.iter().all(|s| !s.circling));
     }
 
     #[test]
@@ -4146,6 +4259,156 @@ pub(crate) mod tests {
         assert_eq!(w.sorties[0].stage, Stage::Out);
         assert_eq!(defending(&w, 0), Some(Piece::Organization(other)));
         assert!(!w.sorties[0].cease && !w.sorties[0].lost);
+    }
+
+    /// A defender out after a tough house of player 2's at 32,62, with a
+    /// truck at 5,65 also intruding, on its run in at the house: the world,
+    /// the house and the truck's regiment.
+    fn running_in_at_a_house() -> (World, usize, usize) {
+        let mut w = field();
+        let house = enemy_house(&mut w, [32.0, 62.0]);
+        w.buildings[house].health = 1e6;
+        let other = intruder(&mut w, [5.0, 65.0]);
+        w.tick();
+        run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
+        run_until(&mut w, 30.0, |w| matches!(w.sorties[0].leg, Leg::Run(_)));
+        assert_eq!(defending(&w, 0), Some(Piece::Building(house)));
+        (w, house, other)
+    }
+
+    /// Ticks `w` for `seconds`, asserting sortie 0 circles all the while,
+    /// near where it started, firing nothing.
+    fn circles_on(w: &mut World, seconds: f32) {
+        let u = w.sorties[0].plane.unwrap();
+        let (at, mana) = (w.units[u].position, w.sorties[0].mana);
+        for _ in 0..ticks_in(seconds) {
+            w.tick();
+            assert_eq!(w.sorties[0].stage, Stage::Out);
+            assert!(w.sorties[0].circling);
+            assert!(distance(at, w.units[u].position) < 20.0);
+        }
+        assert_eq!(w.sorties[0].mana, mana);
+    }
+
+    #[test]
+    fn a_defender_whose_intruder_is_sold_mid_pass_circles_until_its_airfield_goes() {
+        // `airfields#defender-circles`, `airfields#circling`
+        let (mut w, house, other) = running_in_at_a_house();
+        w.buildings[house].state = State::Sold(w.ticks);
+        w.tick();
+        assert!(w.sorties[0].circling);
+        // Other intruders, being out of shots, the airfield captured or
+        // packed: none of them ends it.
+        assert!(w.buildings[FIELD].airbase.intruders == [Piece::Organization(other)]);
+        circles_on(&mut w, 20.0);
+        w.sorties[0].mana = 0.0;
+        w.buildings[FIELD].owner = 3;
+        circles_on(&mut w, 2.0);
+        let truck = w
+            .raise(&Id::from("truck"), 3, [20.0, 50.0], [0.0, 1.0])
+            .unwrap();
+        w.buildings[FIELD].state = State::Packed(w.ticks, truck);
+        circles_on(&mut w, 5.0);
+        // With the truck gone it comes home, which with no runway is
+        // dying where it is.
+        let u = w.sorties[0].plane.unwrap();
+        let t = w.organizations[truck].units[0];
+        w.units[t].die(w.ticks);
+        run(&mut w, 0.5);
+        assert!(!w.units[u].alive());
+    }
+
+    #[test]
+    fn a_defender_whose_intruder_is_disbanded_mid_pass_circles_even_once_forgotten() {
+        // `airfields#defender-circles`, `airfields#defender-targets`
+        let mut w = field();
+        let r = intruder(&mut w, [30.0, 70.0]);
+        let v = w.organizations[r].units[0];
+        w.units[v].health = 1e6;
+        w.tick();
+        run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
+        run_until(&mut w, 30.0, |w| matches!(w.sorties[0].leg, Leg::Run(_)));
+        let airfield = w.rules.airfields.get_mut(&Id::from("airfield")).unwrap();
+        airfield.guard_operational_range = 0.0;
+        w.tick();
+        assert!(w.sorties[0].lost && !w.sorties[0].circling);
+        w.disband(r);
+        w.tick();
+        circles_on(&mut w, 10.0);
+        // Its airfield destroyed, it comes home, and so dies.
+        let u = w.sorties[0].plane.unwrap();
+        w.buildings[FIELD].state = State::Destroyed(w.ticks);
+        run(&mut w, 0.5);
+        assert!(!w.units[u].alive());
+    }
+
+    #[test]
+    fn a_defender_whose_intruder_is_killed_mid_pass_or_out_of_shots_doesnt_circle() {
+        // `airfields#defender-circles`
+        let mut w = field();
+        let r = intruder(&mut w, [30.0, 70.0]);
+        w.tick();
+        run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
+        run_until(&mut w, 30.0, |w| matches!(w.sorties[0].leg, Leg::Run(_)));
+        let v = w.organizations[r].units[0];
+        w.units[v].die(w.ticks);
+        w.tick();
+        assert!(w.sorties[0].cease && !w.sorties[0].circling);
+        run_until(&mut w, 30.0, |w| w.sorties[0].stage == Stage::Home);
+        // Out of shots it has given its intruder up.
+        let (mut w, house, _) = running_in_at_a_house();
+        w.sorties[0].mana = 0.0;
+        w.buildings[house].state = State::Sold(w.ticks);
+        w.tick();
+        assert!(!w.sorties[0].circling);
+        run_until(&mut w, 30.0, |w| w.sorties[0].stage == Stage::Home);
+    }
+
+    #[test]
+    fn a_defender_goes_on_against_the_truck_its_intruder_packs_into() {
+        // `airfields#defender-circles`
+        let (mut w, house, _) = running_in_at_a_house();
+        let truck = intruder(&mut w, [32.0, 62.0]);
+        w.buildings[house].state = State::Packed(w.ticks, truck);
+        w.tick();
+        assert!(!w.sorties[0].circling && !w.sorties[0].cease);
+        assert_eq!(defending(&w, 0), Some(Piece::Organization(truck)));
+        let t = w.organizations[truck].units[0];
+        assert_eq!(w.sorties[0].target, Some(Target::Unit(t)));
+        assert!(
+            w.buildings[FIELD]
+                .airbase
+                .intruders
+                .contains(&Piece::Organization(truck))
+        );
+    }
+
+    #[test]
+    fn a_defender_of_a_packed_airfield_fights_on_then_comes_home_as_it_would_pick_again() {
+        // `airfields#defenders-airfield-changes`
+        let mut w = field();
+        let r = intruder(&mut w, [30.0, 70.0]);
+        let v = w.organizations[r].units[0];
+        w.units[v].health = 1e6;
+        intruder(&mut w, [5.0, 65.0]);
+        w.tick();
+        run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
+        run_until(&mut w, 30.0, |w| matches!(w.sorties[0].leg, Leg::Run(_)));
+        let u = w.sorties[0].plane.unwrap();
+        let truck = w
+            .raise(&Id::from("truck"), 1, [20.0, 50.0], [0.0, 1.0])
+            .unwrap();
+        w.buildings[FIELD].state = State::Packed(w.ticks, truck);
+        run(&mut w, 2.0);
+        assert!(w.units[u].alive());
+        assert_eq!(defending(&w, 0), Some(Piece::Organization(r)));
+        assert_eq!(w.sorties[0].target, Some(Target::Unit(v)));
+        // Losing it mid-pass, it finishes the pass, then dies coming home.
+        w.units[v].die(w.ticks);
+        w.tick();
+        assert!(w.units[u].alive() && w.sorties[0].cease);
+        run_until(&mut w, 40.0, |w| !w.units[u].alive());
+        assert!(!matches!(w.sorties[0].leg, Leg::Run(_) | Leg::ClimbOut(_)));
     }
 
     #[test]
