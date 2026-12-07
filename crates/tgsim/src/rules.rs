@@ -244,7 +244,7 @@ pub struct Rules {
     /// What each building with a stock of aircraft keeps and sends out,
     /// by template.
     pub airfields: HashMap<Id, tgdata::Airfield>,
-    /// The templates whose things fly, which never hold a city.
+    /// The templates whose things fly.
     pub flying: HashSet<Id>,
     /// How each template that flies flies, by template.
     pub aircraft: HashMap<Id, tgdata::Aircraft>,
