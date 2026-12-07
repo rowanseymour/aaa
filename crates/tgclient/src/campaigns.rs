@@ -589,6 +589,49 @@ pub(crate) fn play(world: &mut World, campaign: usize, mission: usize, replay: b
 mod tests {
     use super::*;
 
+    fn campaign(missions: usize) -> Campaign {
+        let mission = tgdata::Mission {
+            name: String::new(),
+            kind: MissionKind::Cinematic(String::new()),
+            loading_pictures: None,
+            success: String::new(),
+            failure: String::new(),
+            last: false,
+        };
+        Campaign {
+            id: Id::from("allies"),
+            name: String::new(),
+            depends_on: None,
+            complete_picture: None,
+            incomplete_picture: None,
+            complete_colour: [0.0; 3],
+            incomplete_colour: [1.0; 3],
+            missions: vec![mission; missions],
+        }
+    }
+
+    #[test]
+    fn the_missions_listed_are_those_not_locked_and_the_first_open_is_picked() {
+        let c = campaign(4);
+        let levels = vec![Id::from("medium")];
+        let mut progress = Progress::beside(None, levels, &Id::from("medium"));
+        progress.need(&c.id, 4);
+        assert_eq!(
+            (listed(&progress, &c), open(&progress, &c)),
+            (vec![0], Some(0))
+        );
+        progress.completed(&c.id, 0);
+        assert_eq!(
+            (listed(&progress, &c), open(&progress, &c)),
+            (vec![0, 1], Some(1))
+        );
+        progress.all_completed(&c.id);
+        assert_eq!(
+            (listed(&progress, &c), open(&progress, &c)),
+            (vec![0, 1, 2, 3], None)
+        );
+    }
+
     #[test]
     fn the_complete_key_is_the_one_the_hotkey_files_bind() {
         let hotkey = |chord: &str, target: &str, command: &str| tgdata::Hotkey {
