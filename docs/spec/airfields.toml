@@ -196,16 +196,11 @@ text = '''A plane flying points its nose the way it moved over the last step, in
 id = "plane-bank"
 tags = ["code", "data"]
 text = '''
-A plane banks as it turns, by `bank_factor` (`[AircraftComponent]`; stock bombers 14, fighters 5) × 0.2 × how fast its heading is turning, in radians a second, at most 90°. A bomber at full speed on its tightest turn (7 ÷ 18 radians a second) banks about 62°, a fighter (11 ÷ 8) about 79°.
+A plane banks into its turns, inside wing down, by `bank_factor` (`[AircraftComponent]`; stock bombers 14, fighters 5) × 0.2 × how fast its heading is turning, in radians a second, at most 90°. A bomber at full speed on its tightest turn (7 ÷ 18 radians a second) banks about 62°, a fighter (11 ÷ 8) about 79°.
 - The drawn bank doesn't jump there: every frame it closes 1 − 0.5^(t ÷ 2) of the gap, t being the frame's game time, so half the gap in every 2 seconds. When the heading stops turning (less than 0.1° in a step), the bank it's heading for is level, and it eases back the same way.
 - Low down it banks less: every frame the drawn bank is also multiplied by (height above the ground − `taxi_height`) ÷ `operational_height`, kept between 0 and 1. That multiplies again each frame, so below its operational height it soon all but stops banking, and on the runway it never does.
 - Only with `ViewInterpolation` on; with it off, planes never bank. Only the drawing changes.
 '''
-
-[[topic.rule]]
-id = "plane-bank-side"
-tags = ["guess"]
-text = '''It banks into the turn, its inside wing down.'''
 
 [[topic]]
 title = "The attack"
@@ -234,13 +229,25 @@ text = '''On a plane in the air it makes no passes: it flies straight after it, 
 
 [[topic.rule]]
 id = "bomb-drop"
-tags = ["code"]
-text = '''It drops its bombs whenever it's pointed at the target (within about 26°, cosine 0.9) and the target is within a bomb's reach, using the bomber's abilities as any attack does ([combat](combat.toml#choosing-an-ability)). The leg doesn't matter, but the approach stops short of a bomb's reach and the climb points away, so it's the run in that drops them.'''
+tags = ["code", "data"]
+text = '''
+It drops a bomb whenever it's pointed at the target and the target is within a bomb's reach, checked every simulation step (16 a second) on every leg:
+- Pointed means the nose, pitch included, against the level line from the plane to the target: the level part of the nose's direction along that line is at least 0.9. A dive or climb steeper than about 26° is never pointed, however well lined up the plane is.
+- Reach is a bomb's `range` (15), across the ground, edge to edge, as for any attack ([combat](combat.toml#range-and-recharge)).
+- Each step it picks one of its bomb attacks that's ready, as for any attack ([combat](combat.toml#choosing-an-ability)), and drops it on the next step: one bomb a step. Each attack is ready again only after its `recharge_time` (5) since it last went off. A plane's attacks go off as it flies, with no use to wait out ([combat](combat.toml#use-lasts-animation)), so nothing else spaces them.
+
+So a stock bomber, with four bomb attacks, drops them as a stick of four on four steps in a row (a quarter of a second) the first moment it's both pointed and in reach, and then none until five seconds later, by when it has flown on and turned away: one stick of four a pass. On the run in it's nosed down too steeply to drop, so the stick falls as it levels off at the start of the climb out, with the target still ahead and within reach. Its load of twelve ([bomb-load](#bomb-load)) makes three passes. A US bomber with napalm ([bomb-load](#bomb-load)) drops a fifth bomb, of napalm, with each stick.
+'''
 
 [[topic.rule]]
 id = "bomb-load"
 tags = ["code", "data"]
-text = '''A bomber carries a load, not an endless supply: its bombs cost `mana_cost` (stock 5) from its `mana_max` (stock 60) and nothing refills it in the air (`mana_regeneration = 0`), so it drops twelve bombs' worth.'''
+text = '''
+A bomber carries a load, not an endless supply: its bombs cost `mana_cost` (stock 5) from its `mana_max` (stock 60) and nothing refills it in the air (`mana_regeneration = 0`), so it drops twelve bombs' worth.
+- Napalm: only the US bomber has a napalm attack, and only once its side has the `tech_napalm` technology ([combat](combat.toml#available-abilities)), researched at a US airfield (60 seconds, 150 `money`) for every bomber of the side, carriers' included. It costs nothing from the load (`mana_cost = 0`) and recharges in 5 seconds like the bombs; on landing it does 60 `fire` damage and 2 morale loss within 6.
+- Every step the bomber weighs its attacks against the target. An attack that's ready wins, then one that's only out of reach; among those that are only recharging or short of load, the first in the bomber's list settles it. An attack short of load counts as out of reach while the target is out of reach.
+- Its load is spent when that comes out as short of load: the target within reach, no attack ready, and the first-listed attack (a bomb, in every stock bomber) short of load. Napalm still recharging doesn't keep the attack going; only napalm that's ready does. So it's spent the step after the twelfth bomb or that pass's napalm, whichever goes last: napalm adds one bomb to each of the three passes, not more passes.
+'''
 
 [[topic.rule]]
 id = "thing-target"
@@ -248,18 +255,22 @@ tags = ["code"]
 text = '''
 On a thing:
 - On a regiment, it picks the nearest of the regiment's things that it can attack, and when that one dies picks the next nearest again.
-- It keeps making passes until the thing (for a regiment, every one of its things it can attack) is dead or no longer something it can attack, or its bombs run out.
+- It keeps making passes until the thing (for a regiment, every one of its things it can attack) is dead or no longer something it can attack, or its load is spent ([bomb-load](#bomb-load)).
 '''
 
 [[topic.rule]]
 id = "place-target"
 tags = ["code"]
-text = '''On a place: it makes passes over the point (kept within the map) until its bombs run out.'''
+text = '''On a place: it makes passes over the point (kept within the map) until its load is spent ([bomb-load](#bomb-load)).'''
 
 [[topic.rule]]
 id = "attack-then-home"
 tags = ["code"]
-text = '''Then it flies home ([Coming home](#coming-home)).'''
+text = '''
+Then it flies home ([Coming home](#coming-home)). A spent load sends it home only from where a pass starts or turns away:
+- Spent mid-pass, it gives the target up and flies the rest of the pass: a run in breaks off at once into the rising part of the climb out, and a climb out goes on to its end. It drops nothing more.
+- At the turn away, or on the approach, it heads home the first step its load is still judged spent. If by then the target's place is out of reach, or napalm is ready again, it isn't: the attack goes on, now against the place where the target was, and is judged again. With stock planes the turn away comes less than 5 seconds after the last drop and within reach of it, so it heads home there.
+'''
 
 [[topic]]
 title = "The escort"
