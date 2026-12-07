@@ -1,6 +1,5 @@
-// Additive models: lit like a StandardMaterial plus the extra ambient light
-// their material reflects, or their colour alone where unlit, then scaled by
-// their source factor.
+// Additive models: lit as lit.wesl lights them, or their colour alone where
+// unlit, then scaled by their source factor.
 
 import bevy_pbr::render::{
     mesh_view_bindings::{lights, view},
@@ -11,8 +10,8 @@ import bevy_pbr::render::{
 };
 
 struct Glow {
-    // Extra ambient gain (rgb) and source factor (w): 0 one, 1 the colour,
-    // 2 alpha.
+    // Ambient reflected as a factor of the base colour (rgb) and source
+    // factor (w): 0 one, 1 the colour, 2 alpha.
     params: vec4<f32>,
 }
 
@@ -28,6 +27,7 @@ fn fragment(
 
     var lit = base.rgb;
     if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
+        pbr_input.diffuse_occlusion = vec3(0.0);
         lit = apply_pbr_lighting(pbr_input).rgb
             + base.rgb * glow.params.rgb * lights.ambient_color.rgb * view.exposure;
     }

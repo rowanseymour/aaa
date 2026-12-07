@@ -1,5 +1,6 @@
 //! Models painted in their owner's colour where the model marks a mesh for
-//! it: the texture's see-through texels show the colour instead.
+//! it: the texture's see-through texels show the colour instead. They're
+//! lit as [`crate::lit`] lights them.
 
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
@@ -15,12 +16,16 @@ pub struct Team {
     /// Stored rgb (see [`crate::stored`]); w unused.
     #[uniform(100)]
     pub colour: Vec4,
+    /// As [`crate::lit::Lit::ambient`].
+    #[uniform(101)]
+    pub ambient: Vec4,
 }
 
 impl Team {
-    pub fn new([r, g, b]: [f32; 3]) -> Self {
+    pub fn new([r, g, b]: [f32; 3], ambient: Vec3) -> Self {
         Team {
             colour: Vec4::new(r, g, b, 1.0),
+            ambient: ambient.extend(0.0),
         }
     }
 }
@@ -74,6 +79,12 @@ impl Tintable for TeamMaterial {
         // The owner's colour shows where the texture doesn't, so it's
         // tinted too.
         self.extension.colour *= Vec3::from(by).extend(1.0);
+    }
+}
+
+impl Tintable for crate::lit::LitMaterial {
+    fn multiply(&mut self, by: [f32; 3]) {
+        self.base.multiply(by);
     }
 }
 
@@ -201,7 +212,7 @@ mod tests {
     fn a_tint_reaches_the_owners_colour() {
         let plain = TeamMaterial {
             base: StandardMaterial::from_color(LinearRgba::WHITE),
-            extension: Team::new([0.8, 0.4, 1.0]),
+            extension: Team::new([0.8, 0.4, 1.0], Vec3::ONE),
         };
         let copy = tinted(&plain, Tint([0.5, 1.0, 0.25]));
         assert_eq!(copy.extension.colour, Vec4::new(0.4, 0.4, 0.25, 1.0));

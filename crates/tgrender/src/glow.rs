@@ -11,20 +11,16 @@ pub type GlowMaterial = ExtendedMaterial<StandardMaterial, Glow>;
 
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
 pub struct Glow {
-    /// How much more the material reflects ambient light than its base
-    /// colour does, as a factor of it (rgb), and what scales the colour it
-    /// adds (w), as the shader numbers it.
+    /// The ambient light it reflects, as [`crate::lit::Lit::ambient`]
+    /// (rgb), and what scales the colour it adds (w), as the shader numbers
+    /// it.
     #[uniform(100)]
     pub params: Vec4,
 }
 
 impl Glow {
     /// `None` for a source factor the shader doesn't draw.
-    pub fn new(ambient: [f32; 3], diffuse: [f32; 3], source: BlendFactor) -> Option<Self> {
-        let gain = |i: usize| match diffuse[i] {
-            d if d > 0.0 => ambient[i] / d - 1.0,
-            _ => 0.0,
-        };
+    pub fn new(ambient: Vec3, source: BlendFactor) -> Option<Self> {
         let source = match source {
             BlendFactor::One => 0.0,
             BlendFactor::Color => 1.0,
@@ -32,7 +28,7 @@ impl Glow {
             BlendFactor::Other(_) => return None,
         };
         Some(Glow {
-            params: Vec4::new(gain(0), gain(1), gain(2), source),
+            params: ambient.extend(source),
         })
     }
 }
