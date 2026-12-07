@@ -196,10 +196,13 @@ text = '''A plane flying points its nose the way it moved over the last step, in
 id = "plane-bank"
 tags = ["code", "data"]
 text = '''
-A plane banks into its turns, inside wing down, by `bank_factor` (`[AircraftComponent]`; stock bombers 14, fighters 5) × 0.2 × how fast its heading is turning, in radians a second, at most 90°. A bomber at full speed on its tightest turn (7 ÷ 18 radians a second) banks about 62°, a fighter (11 ÷ 8) about 79°.
-- The drawn bank doesn't jump there: every frame it closes 1 − 0.5^(t ÷ 2) of the gap, t being the frame's game time, so half the gap in every 2 seconds. When the heading stops turning (less than 0.1° in a step), the bank it's heading for is level, and it eases back the same way.
-- Low down it banks less: every frame the drawn bank is also multiplied by (height above the ground − `taxi_height`) ÷ `operational_height`, kept between 0 and 1. That multiplies again each frame, so below its operational height it soon all but stops banking, and on the runway it never does.
-- Only with `ViewInterpolation` on; with it off, planes never bank. Only the drawing changes.
+A plane banks into its turns, inside wing down. The bank it heads for is `bank_factor` (`[AircraftComponent]`; stock bombers 14, fighters 5) × 0.2 × how fast its heading is turning, in radians a second, at most 90°: about 62° for a bomber at full speed on its tightest turn (7 ÷ 18 radians a second), about 79° for a fighter (11 ÷ 8). When the heading stops turning (less than 0.1° in a step), it heads for level. What's drawn is a value kept from frame to frame, and each frame, in this order:
+- it closes 1 − 0.5^(t ÷ 2) of the gap to the bank it heads for, t being the frame's game time (half the gap in 2 seconds);
+- it's multiplied by h = (height above the drawn ground under it − `taxi_height`) ÷ `operational_height`, kept between 0 and 1, and kept multiplied: next frame starts from the reduced value.
+
+So h is below 1 even at operational height over land ((17 − 1) ÷ 17 for a bomber, (15 − 1) ÷ 15 for a fighter), and the drawn bank settles where the two balance, a small share of what it heads for that depends on the frame rate: in a steady tightest turn at cruise over land, a bomber shows about 10° at 30 frames a second, 5° at 60 and 3° at 120, a fighter about 11°, 6° and 3°. Over water the drawn ground is the bed, so h is 1 wherever the water is deep enough, and there it eases all the way to the full bank. Near the ground (h near 0) and on the runway it doesn't bank.
+
+Only with `ViewInterpolation` on; with it off, planes never bank. Only the drawing changes.
 '''
 
 [[topic]]
