@@ -140,8 +140,8 @@ pub struct Sortie {
     /// Whether it holds its fire for the rest of the pass, its load
     /// judged spent or its target lost.
     cease: bool,
-    /// Whether it lost its target mid-pass, to head home as the turn away
-    /// begins.
+    /// Whether it lost its target mid-pass, to head home, or for a
+    /// defender to pick again, as the turn away begins.
     lost: bool,
     /// Whether it flew a laid path this tick, rather than steering after
     /// something at a height above the ground.
@@ -2005,31 +2005,66 @@ impl World {
     }
 
     /// A tick of a defender: attacking the intruder it's fighting while
-    /// that's still one, else the nearest it can attack; home with none
+    /// that's still one it can attack, else the nearest it can. Losing
+    /// it mid-pass, it finishes the pass, firing on only if it still can
+    /// attack it, and picks again as the turn away begins. Home with none
     /// left, its airfield gone, or once it's out of shots and has
     /// finished its pass.
     fn fly_defence(&mut self, s: usize, u: usize) {
         let base = self.sorties[s].airfield;
-        let intruders = match self.base_left(base) {
-            false => self.airbase(base).intruders.clone(),
-            true => Vec::new(),
-        };
-        let on = match self.sorties[s].job {
-            Job::Defend { on } => on.filter(|p| intruders.contains(p)),
+        if self.base_left(base) {
+            return self.go_home(s, u);
+        }
+        let intruders = self.airbase(base).intruders.clone();
+        let old = match self.sorties[s].job {
+            Job::Defend { on } => on,
             _ => None,
         };
-        let kept = on.filter(|&p| self.target_in(s, u, p).is_some());
-        let on = kept.or_else(|| {
-            let from = self.units[u].position;
-            (intruders.iter().copied())
-                .filter_map(|p| Some((p, self.target_in(s, u, p)?)))
-                .min_by(|(_, a), (_, c)| {
-                    distance(from, self.position(*a)).total_cmp(&distance(from, self.position(*c)))
-                })
-                .map(|(p, _)| p)
-        });
+        let between = matches!(
+            self.sorties[s].leg,
+            Leg::Start | Leg::Approach(_) | Leg::Turn(_)
+        );
+        if self.sorties[s].lost && between {
+            let sortie = &mut self.sorties[s];
+            (sortie.quit, sortie.lost, sortie.cease) = (None, false, false);
+            (sortie.target, sortie.job) = (None, Job::Defend { on: None });
+        }
+        let chasing = matches!(
+            self.sorties[s].target,
+            Some(Target::Unit(v)) if self.units[v].in_air()
+        );
+        let on = match self.sorties[s].job {
+            Job::Defend { on } => on,
+            _ => None,
+        };
+        let on = if self.sorties[s].lost {
+            // Finishing its pass, firing on only while it still can.
+            if let Some(p) =
+                on.filter(|&p| self.sorties[s].quit.is_none() && self.target_in(s, u, p).is_none())
+            {
+                self.lose_mid_pass(s, u, p);
+            }
+            on
+        } else {
+            let kept = (on.filter(|p| intruders.contains(p)))
+                .filter(|&p| self.target_in(s, u, p).is_some());
+            match on.filter(|_| kept.is_none() && !between && !chasing) {
+                Some(p) if self.stays_on_map(s, u, p) => {
+                    self.lose_mid_pass(s, u, p);
+                    Some(p)
+                }
+                _ => kept.or_else(|| self.nearest_intruder(s, u, &intruders)),
+            }
+        };
+        if on != old && old.is_some() && on.is_some() && (between || chasing) {
+            // A fresh attack on the new one.
+            let sortie = &mut self.sorties[s];
+            (sortie.leg, sortie.path, sortie.target) = (Leg::Start, None, None);
+            sortie.primed = None;
+        }
         self.sorties[s].job = Job::Defend { on };
-        if on.is_none() || self.pick_target(s, u).is_none() {
+        let aiming = self.sorties[s].quit.is_some() || self.pick_target(s, u).is_some();
+        if on.is_none() || !aiming {
             return self.go_home(s, u);
         }
         let loaded = self.has_load(s, u);
@@ -2042,6 +2077,49 @@ impl World {
             Some(ended) if loaded || !ended => {}
             _ => self.go_home(s, u),
         }
+    }
+
+    /// The nearest of `intruders` that sortie `s`'s plane, at `u`, can
+    /// attack.
+    fn nearest_intruder(&self, s: usize, u: usize, intruders: &[Piece]) -> Option<Piece> {
+        let from = self.units[u].position;
+        (intruders.iter().copied())
+            .filter_map(|p| Some((p, self.target_in(s, u, p)?)))
+            .min_by(|(_, a), (_, c)| {
+                distance(from, self.position(*a)).total_cmp(&distance(from, self.position(*c)))
+            })
+            .map(|(p, _)| p)
+    }
+
+    /// Whether `piece`, lost as a defender's intruder, is still on the map
+    /// for it to finish its pass over: a building not packed or sold, or a
+    /// regiment with something left that sortie `s`'s plane, at `u`, can
+    /// attack.
+    fn stays_on_map(&self, s: usize, u: usize, piece: Piece) -> bool {
+        match piece {
+            Piece::Building(b) => {
+                !matches!(self.buildings[b].state, State::Packed(..) | State::Sold(_))
+            }
+            Piece::Organization(_) => self.target_in(s, u, piece).is_some(),
+        }
+    }
+
+    /// Has sortie `s`'s plane, at `u`, finish its pass over `piece`, lost
+    /// as an intruder mid-pass: on at it if it can still attack it, else
+    /// at where it was, holding its fire.
+    fn lose_mid_pass(&mut self, s: usize, u: usize, piece: Piece) {
+        self.sorties[s].lost = true;
+        if self.target_in(s, u, piece).is_some() {
+            return;
+        }
+        let at = match (piece, self.sorties[s].target) {
+            (_, Some(t)) => self.position(t),
+            (Piece::Building(b), None) => self.position(Target::Building(b)),
+            (Piece::Organization(r), None) => self.leader_position(r),
+        };
+        let sortie = &mut self.sorties[s];
+        (sortie.quit, sortie.target) = (Some(at), None);
+        (sortie.cease, sortie.primed) = (true, None);
     }
 
     /// Whether `piece` is still an intruder of `base`: an
@@ -3967,6 +4045,131 @@ pub(crate) mod tests {
         run_until(&mut w, 30.0, |w| w.sorties[0].stage == Stage::Home);
         assert!(matches!(w.sorties[0].leg, Leg::Run(_)));
         assert!(w.buildings[FIELD].airbase.intruders == [Piece::Organization(r)]);
+    }
+
+    /// Player 2's house at `at`, an enemy building for defenders, by its
+    /// index in [`World::buildings`].
+    fn enemy_house(w: &mut World, at: [f32; 2]) -> usize {
+        w.add_buildings(&[building(8, 2, at)]);
+        w.buildings.len() - 1
+    }
+
+    /// Player 2's plane in the air at `at`, an intruder for defenders.
+    fn enemy_plane(w: &mut World, at: [f32; 2]) -> usize {
+        let r = w.raise(&Id::from("fighter"), 2, at, [0.0, 1.0]).unwrap();
+        let v = w.organizations[r].units[0];
+        w.units[v].aloft = true;
+        r
+    }
+
+    fn defending(w: &World, s: usize) -> Option<Piece> {
+        match w.sorties[s].job {
+            Job::Defend { on } => on,
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_defender_losing_its_intruder_on_its_approach_goes_for_the_nearest_at_once() {
+        // `airfields#defender-targets`
+        let mut w = field();
+        let near = intruder(&mut w, [30.0, 70.0]);
+        let far = intruder(&mut w, [10.0, 75.0]);
+        w.tick();
+        run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
+        run_until(&mut w, 5.0, |w| {
+            matches!(w.sorties[0].leg, Leg::Approach(_))
+        });
+        assert_eq!(defending(&w, 0), Some(Piece::Organization(near)));
+        let v = w.organizations[near].units[0];
+        w.units[v].die(w.ticks);
+        w.tick();
+        assert_eq!(w.sorties[0].stage, Stage::Out);
+        assert_eq!(defending(&w, 0), Some(Piece::Organization(far)));
+        let Leg::Approach(p) = w.sorties[0].leg else {
+            panic!("{:?}", w.sorties[0].leg)
+        };
+        // Its approach is now to the new one.
+        let to_far = distance(p.to, w.units[w.organizations[far].units[0]].position);
+        assert!((to_far - STANDOFF * 14.0).abs() < 1.0, "{to_far}");
+    }
+
+    #[test]
+    fn a_defender_chasing_a_plane_goes_for_the_nearest_once_its_down_and_home_with_none() {
+        // `airfields#defender-targets`, `airfields#air-target-chase`,
+        // `airfields#attack-then-home`
+        let mut w = field();
+        let plane = enemy_plane(&mut w, [30.0, 70.0]);
+        let ground = intruder(&mut w, [5.0, 65.0]);
+        w.tick();
+        run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
+        run(&mut w, 1.0);
+        assert_eq!(defending(&w, 0), Some(Piece::Organization(plane)));
+        let v = w.organizations[plane].units[0];
+        w.units[v].die(w.ticks);
+        w.tick();
+        assert_eq!(w.sorties[0].stage, Stage::Out);
+        assert_eq!(defending(&w, 0), Some(Piece::Organization(ground)));
+        // With nothing else to go after, it heads home at once.
+        let mut w = field();
+        let plane = enemy_plane(&mut w, [30.0, 70.0]);
+        w.tick();
+        run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
+        run(&mut w, 1.0);
+        let v = w.organizations[plane].units[0];
+        w.units[v].die(w.ticks);
+        w.tick();
+        assert_eq!(w.sorties[0].stage, Stage::Home);
+    }
+
+    #[test]
+    fn a_defender_whose_intruder_dies_mid_pass_finishes_it_holding_fire_then_picks_again() {
+        // `airfields#defender-targets`, `airfields#attack-then-home`
+        let mut w = field();
+        let house = enemy_house(&mut w, [32.0, 62.0]);
+        w.buildings[house].health = 1e6;
+        let other = intruder(&mut w, [5.0, 65.0]);
+        w.tick();
+        run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
+        w.tick();
+        assert_eq!(defending(&w, 0), Some(Piece::Building(house)));
+        run_until(&mut w, 30.0, |w| matches!(w.sorties[0].leg, Leg::Run(_)));
+        w.buildings[house].state = State::Destroyed(w.ticks);
+        w.tick();
+        assert_eq!(defending(&w, 0), Some(Piece::Building(house)));
+        assert!(w.sorties[0].cease);
+        let mana = w.sorties[0].mana;
+        run_until(&mut w, 30.0, |w| matches!(w.sorties[0].leg, Leg::Turn(_)));
+        assert_eq!(w.sorties[0].mana, mana);
+        assert_eq!(defending(&w, 0), Some(Piece::Building(house)));
+        w.tick();
+        assert_eq!(w.sorties[0].stage, Stage::Out);
+        assert_eq!(defending(&w, 0), Some(Piece::Organization(other)));
+        assert!(!w.sorties[0].cease && !w.sorties[0].lost);
+    }
+
+    #[test]
+    fn a_defender_whose_intruder_is_forgotten_mid_pass_fires_on_then_comes_home() {
+        // `airfields#defender-targets`, `airfields#guard-operational-range`
+        let mut w = field();
+        let r = intruder(&mut w, [30.0, 70.0]);
+        let v = w.organizations[r].units[0];
+        w.units[v].health = 1e6;
+        w.tick();
+        run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
+        run_until(&mut w, 30.0, |w| matches!(w.sorties[0].leg, Leg::Run(_)));
+        let airfield = w.rules.airfields.get_mut(&Id::from("airfield")).unwrap();
+        airfield.guard_operational_range = 0.0;
+        w.tick();
+        assert!(w.buildings[FIELD].airbase.intruders.is_empty());
+        assert_eq!(w.sorties[0].stage, Stage::Out);
+        assert_eq!(w.sorties[0].target, Some(Target::Unit(v)));
+        assert!(!w.sorties[0].cease);
+        let mana = w.sorties[0].mana;
+        run_until(&mut w, 30.0, |w| matches!(w.sorties[0].leg, Leg::Turn(_)));
+        assert!(w.sorties[0].mana < mana);
+        w.tick();
+        assert_eq!(w.sorties[0].stage, Stage::Home);
     }
 
     #[test]
