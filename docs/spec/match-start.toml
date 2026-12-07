@@ -63,20 +63,25 @@ id = "loading-pictures-choice"
 tags = ["code", "data"]
 text = '''
 The first of these that applies gives both pictures:
-- a World War II campaign battle: `DynamicCampaignLoadingTextureLeft` and `DynamicCampaignLoadingTextureRight` from `loading_screen.tgi`, whoever the player is and whatever their nation (a player who only watches the battle included);
-- a scripted campaign mission that names both its pictures: those ([campaigns](campaigns.toml#loading-screen));
-- the player's side's nation, if it names both `loading_texture_left` and `loading_texture_right` (every shipped nation does, its own or the nation template's `Default/SplashScreenLeft.tga` and `Default/SplashScreenRight.tga`): the nation's two;
-- otherwise `LoadingTextureLeft` and `LoadingTextureRight` from `loading_screen.tgi` (`UI/Loading/Textures/SplashScreenLeft.tga` and `...Right.tga`), which are not the same pictures as the nation template's.
+- a World War II campaign battle: `DynamicCampaignLoadingTextureLeft` and `DynamicCampaignLoadingTextureRight` from `loading_screen.tgi`, whoever the player is and whatever their nation (a player who only watches the battle included). No other match shows this pair;
+- a scripted campaign mission that names both its pictures: those, whatever the player's nation ([campaigns](campaigns.toml#loading-screen));
+- the player's side has a nation settled before launch (see [loading-pictures-settled-nation](#loading-pictures-settled-nation)), and that nation names both `loading_texture_left` and `loading_texture_right`: the nation's two;
+- otherwise `LoadingTextureLeft` and `LoadingTextureRight` from `loading_screen.tgi` (`UI/Loading/Textures/SplashScreenLeft.tga` and `...Right.tga`: a Japanese fighter over a burning ship, with the game's and publishers' logos).
 '''
 
 [[topic.rule]]
-id = "loading-pictures-random-nation"
+id = "loading-pictures-settled-nation"
 tags = ["code"]
-text = '''The nation is the one the side plays, so a side left on "Random" in the lobby shows the nation drawn for it at launch ([multiplayer](multiplayer.toml#choosing-a-profile-at-launch)), never a random-looking default.'''
+text = '''The nation that counts is the one the player's side has in the lobby as the match launches: fixed by the map, or picked from the slot's nation list. A side left on "Random" counts as having none, even though a nation is drawn for it at launch ([multiplayer](multiplayer.toml#choosing-a-profile-at-launch)): the drawn nation plays the match but never reaches the loading screen, which shows the `loading_screen.tgi` pictures. Since the single-player custom game hands the sides out afresh, each back on "Random", whenever its lobby opens or the map or team setup changes ([multiplayer](multiplayer.toml)), a custom game shows those pictures unless the player picks a nation after the last such change, or the map fixes theirs.'''
+
+[[topic.rule]]
+id = "loading-pictures-nation-template"
+tags = ["data"]
+text = '''Every shipped nation names its own pair, so the nation template's `Default/SplashScreenLeft.tga` and `Default/SplashScreenRight.tga` (a map table) are never shown with the shipped data; only a nation that doesn't name its own would inherit them. They aren't the `loading_screen.tgi` pictures.'''
 
 [[topic.rule]]
 id = "loading-pictures-observer"
-tags = ["code", "guess"]
+tags = ["code"]
 text = '''A person with no side (an observer) has no nation, so outside a World War II battle they see the `loading_screen.tgi` pictures.'''
 
 [[topic.rule]]

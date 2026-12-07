@@ -63,12 +63,13 @@ pub struct Started {
 }
 
 /// Sets up the match `setup` describes from the game's data, calling
-/// `drawn` with each side's nation as soon as they're settled, and `mapped`
-/// once its map is read and before its objects are.
+/// `settled` with the nations of the sides that didn't leave theirs to
+/// chance as soon as they're known, and `mapped` once its map is read and
+/// before its objects are.
 pub fn start(
     game: &GameData,
     setup: &Setup,
-    drawn: impl FnOnce(&HashMap<u32, Nation>),
+    settled: impl FnOnce(&HashMap<u32, Nation>),
     mapped: impl FnOnce(),
 ) -> Result<Started, String> {
     let (name, seed) = (&setup.map, setup.seed);
@@ -79,18 +80,25 @@ pub fn start(
             let map = generate(game, &raising, setup, random)?;
             // The sides' nations were settled as the map was made.
             let chosen = nations(&map.players, &BTreeMap::new(), &all, seed);
-            drawn(&chosen);
+            let not_drawn = tgmap::Brief::random(game, &random.setup)
+                .map(|b| not_left_to_chance(&b.players, &setup.nations, &chosen))
+                .unwrap_or_default();
+            settled(&not_drawn);
             (map, chosen)
         }
         None => {
-            let chosen = tgmap::Brief::load(game, name).map_or_else(
+            let (chosen, not_drawn) = tgmap::Brief::load(game, name).map_or_else(
                 |e| {
                     warn!("{name}: sides play as no nation: {e}");
-                    HashMap::new()
+                    Default::default()
                 },
-                |b| nations(&b.players, &setup.nations, &all, seed),
+                |b| {
+                    let chosen = nations(&b.players, &setup.nations, &all, seed);
+                    let not_drawn = not_left_to_chance(&b.players, &setup.nations, &chosen);
+                    (chosen, not_drawn)
+                },
             );
-            drawn(&chosen);
+            settled(&not_drawn);
             (
                 Map::load_as(game, &raising, name, &chosen, map_seed(seed))?,
                 chosen,
@@ -529,6 +537,21 @@ pub fn nations(
         .collect()
 }
 
+/// Those of `nations` whose sides' nation the map fixes or the lobby
+/// chose, by player id, leaving out those drawn at random.
+pub fn not_left_to_chance(
+    players: &[Player],
+    chosen: &BTreeMap<u32, Id>,
+    nations: &HashMap<u32, Nation>,
+) -> HashMap<u32, Nation> {
+    let picked =
+        |p: u32| chosen.contains_key(&p) || players.iter().any(|q| q.id == p && q.nation.is_some());
+    (nations.iter())
+        .filter(|(p, _)| picked(**p))
+        .map(|(&p, n)| (p, n.clone()))
+        .collect()
+}
+
 /// A seed no match has had, for one that isn't given its own.
 pub fn fresh_seed() -> u64 {
     RandomState::new().hash_one(std::time::SystemTime::now())
@@ -699,6 +722,10 @@ mod tests {
         assert!(["nation_usa", "nation_ger"].contains(&id(13)));
         // Independent players play as no nation.
         assert!(!nations.contains_key(&11));
+        let settled = not_left_to_chance(&players, &chosen, &nations);
+        let mut ids: Vec<_> = settled.keys().copied().collect();
+        ids.sort();
+        assert_eq!(ids, [10, 12]);
     }
 
     #[test]
