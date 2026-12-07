@@ -134,11 +134,13 @@ impl World {
     /// The things with some weight in the zone of the city centred on
     /// `c`, each with its owner and its weight: its combat value times
     /// its health's share. Independent sides' and nobody's don't count,
-    /// nor does the centre.
+    /// nor does the centre, nor what flies.
     pub(crate) fn occupants(&self, c: usize, zone: f32) -> Vec<(u32, f32)> {
         let zone = self.pathing.zone(self.buildings[c].position, zone);
+        let flies =
+            |t| matches!(t, Target::Unit(u) if self.rules.flying.contains(&self.units[u].template));
         self.targets()
-            .filter(|&t| t != Target::Building(c) && self.in_zone(&zone, t))
+            .filter(|&t| t != Target::Building(c) && !flies(t) && self.in_zone(&zone, t))
             .filter(|&t| self.contends(self.owner(t)))
             .filter_map(|t| {
                 self.fighter(t)?;
@@ -353,6 +355,22 @@ mod tests {
         assert_eq!(w.buildings[0].owner, 2);
         // The same soldier takes it for a side that isn't.
         w.sides.players[0].independent = false;
+        w.tick();
+        assert_eq!(w.buildings[0].owner, 1);
+    }
+
+    #[test]
+    fn planes_dont_take_cities() {
+        let mut w = battle(&[1], vec![soldier(vec![rifle(1.0, 30.0)])], at_war());
+        w.add_buildings(&city());
+        rate(&mut w, "soldier", 10.0);
+        w.units[0].position = [40.0, 15.0];
+        let template = w.units[0].template.clone();
+        w.rules.flying.insert(template.clone());
+        run(&mut w, 1.0);
+        assert_eq!(w.buildings[0].owner, 2);
+        // The same soldier on the ground takes it.
+        w.rules.flying.remove(&template);
         w.tick();
         assert_eq!(w.buildings[0].owner, 1);
     }
