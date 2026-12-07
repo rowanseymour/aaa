@@ -7,6 +7,7 @@ pub mod camera;
 pub mod decals;
 mod glow;
 pub mod light;
+mod lit;
 mod loader;
 pub mod log;
 mod measures;
@@ -45,6 +46,7 @@ use tgmap::Map;
 
 use blend::GroundMaterial;
 use glow::GlowMaterial;
+use lit::LitMaterial;
 use models::{MaterialStores, ModelAssets, Models};
 use solid::SolidMaterial;
 use team::TeamMaterial;
@@ -95,6 +97,7 @@ impl Plugin for MapRenderPlugin {
         embedded_asset!(app, "blend.wesl");
         embedded_asset!(app, "water.wesl");
         embedded_asset!(app, "glow.wesl");
+        embedded_asset!(app, "lit.wesl");
         embedded_asset!(app, "team.wesl");
         embedded_asset!(app, "particles.wesl");
         embedded_asset!(app, "stored.wesl");
@@ -105,6 +108,7 @@ impl Plugin for MapRenderPlugin {
         app.add_plugins(MaterialPlugin::<GroundMaterial>::default())
             .add_plugins(MaterialPlugin::<WaterMaterial>::default())
             .add_plugins(MaterialPlugin::<GlowMaterial>::default())
+            .add_plugins(MaterialPlugin::<LitMaterial>::default())
             .add_plugins(MaterialPlugin::<TeamMaterial>::default())
             .add_plugins(MaterialPlugin::<SolidMaterial>::default())
             .add_plugins(MaterialPlugin::<decals::DecalMaterial>::default())
@@ -149,6 +153,7 @@ impl Plugin for MapRenderPlugin {
                     camera::update.in_set(camera::Controls),
                     (
                         team::tint::<StandardMaterial>,
+                        team::tint::<LitMaterial>,
                         team::tint::<TeamMaterial>,
                         team::tint::<SolidMaterial>,
                     ),
