@@ -186,6 +186,7 @@ pub(crate) fn rifle(range: f32, amount: f32) -> Weapon {
         turret_point: None,
         aimed_by: None,
         spawn_position: [0.0; 3],
+        spawn_point: None,
         sounds: Vec::new(),
         effects: Default::default(),
         projectile: None,
