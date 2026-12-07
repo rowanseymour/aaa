@@ -94,6 +94,10 @@ differ a little in shape and hinting.
 - **Fidgets.** Idle men always fidget. The original lets the `CharacterFidget` game
   variable turn them off, which the stock data never does. See
   [stances.rs](../crates/tgsim/src/stances.rs).
+- **Plane attitude.** Planes always turn their noses smoothly between steps and bank
+  into their turns, as the original does with its `ViewInterpolation` setting on, the
+  shipped default; there's no setting to turn that off. See
+  [deliveries.rs](../crates/tgclient/src/deliveries.rs).
 
 ## New options
 

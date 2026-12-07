@@ -232,6 +232,8 @@ pub struct Aircraft {
     pub taxi_scale: f32,
     /// The radius of the circle it turns in.
     pub turn_radius: f32,
+    /// How far it banks into its turns, for how fast it turns.
+    pub bank_factor: f32,
 }
 
 impl GameData {
@@ -252,6 +254,7 @@ impl GameData {
                 turn_radius: (t.mover_component.as_ref())
                     .and_then(|m| m.turn_radius)
                     .unwrap_or(0.0),
+                bank_factor: a.bank_factor.unwrap_or(0.0),
             })
         })
     }

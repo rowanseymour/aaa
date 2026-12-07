@@ -229,6 +229,7 @@ mod tests {
             taxi_speed: 3.0,
             taxi_scale: 0.4,
             turn_radius: 8.0,
+            bank_factor: 0.0,
         };
         w.rules.aircraft.insert("soldier".into(), plane);
         w.pick_death(0);
