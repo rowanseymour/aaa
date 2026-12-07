@@ -55,7 +55,7 @@ impl Chord {
     /// Whether it's just been pressed, with exactly the keys it's held
     /// with down: not with the system's own key, whose shortcuts aren't
     /// the game's.
-    fn pressed(&self, keys: &ButtonInput<KeyCode>) -> bool {
+    pub fn pressed(&self, keys: &ButtonInput<KeyCode>) -> bool {
         let held = |codes: [KeyCode; 2]| keys.any_pressed(codes);
         keys.just_pressed(self.key)
             && held([KeyCode::ControlLeft, KeyCode::ControlRight]) == self.ctrl
