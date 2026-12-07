@@ -240,6 +240,12 @@ fn effect(p: &defs::Property) -> Option<EconomyEffect> {
     (does || out.no_upkeep).then_some(out)
 }
 
+/// What a property needs to bear on a thing, if it makes it indispensable.
+fn not_disposable(p: &defs::Property) -> Option<Vec<Id>> {
+    let flag = |m: &defs::Modifier| crate::is(&m.modifier_flag, "NOT_DISPOSABLE");
+    (p.modifier.iter().any(flag)).then(|| crate::listed(p.required_properties.as_deref()))
+}
+
 /// How a template supplies its side's regiments.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Supply {
@@ -361,6 +367,13 @@ impl GameData {
         self.templates_where(|t| {
             (t.construction_component.as_ref()).is_some_and(|c| c.can_sell.unwrap_or(true))
         })
+    }
+
+    /// The properties that make what holds them indispensable, so it can't
+    /// be sold, packed or disbanded, each with the properties a thing needs
+    /// for it to bear on it.
+    pub fn not_disposable(&self) -> HashMap<Id, Vec<Id>> {
+        self.property_effects(not_disposable)
     }
 
     /// The templates whose buildings can't be turned as they're placed.
@@ -642,6 +655,20 @@ mod tests {
              \t[Modifier]\n\t{\n\t\ttype = MULTIPLY\n\t\tattribute = health\n\t\tamount = 0.1\n\t}\n}\n",
         );
         assert_eq!(effect(&healthier), None);
+    }
+
+    #[test]
+    fn a_not_disposable_flag_makes_a_property_indispensable() {
+        let indispensable = property(
+            "[Property]\n{\n\tIDS = indispensable\n\
+             \t[Modifier]\n\t{\n\t\ttype = FLAG\n\t\tmodifier_flag = NOT_DISPOSABLE\n\t}\n}\n",
+        );
+        assert_eq!(not_disposable(&indispensable), Some(Vec::new()));
+        let free = property(
+            "[Property]\n{\n\tIDS = free\n\
+             \t[Modifier]\n\t{\n\t\ttype = FLAG\n\t\tmodifier_flag = NO_UPKEEP\n\t}\n}\n",
+        );
+        assert_eq!(not_disposable(&free), None);
     }
 
     /// The templates resources are defined with, as AA and Kohan II have

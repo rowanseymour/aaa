@@ -1445,21 +1445,42 @@ impl World {
     }
 
     /// Hands `t` to side `k` as a capture would, though it isn't heard or
-    /// told of as one: a unit with its regiment.
+    /// told of as one: a unit with its regiment, and an unpacked HQ's
+    /// building and regiment together, as they're one thing.
     fn transfer(&mut self, t: Thing, k: u32) -> bool {
-        match t {
-            Thing::Building(b) => self.hand_over(b, k),
-            Thing::Prop(p) => {
-                let template = &self.props[p].template;
-                if !self.rules.props.get(template).is_some_and(|t| t.ownable) {
-                    return false;
-                }
-                self.props[p].owner = Some(k);
+        if let Thing::Prop(p) = t {
+            let template = &self.props[p].template;
+            if !self.rules.props.get(template).is_some_and(|t| t.ownable) {
+                return false;
             }
-            Thing::Organization(_) | Thing::Unit(_) => match self.regiment_of(t) {
-                Some(r) => self.change_side(r, k),
-                None => return false,
-            },
+            self.props[p].owner = Some(k);
+            return true;
+        }
+        let r = self.regiment_of(t);
+        let building = match t {
+            Thing::Building(b) => Some(b),
+            _ => r.and_then(|r| self.organizations[r].unpacked_into),
+        };
+        if r.is_none() && building.is_none() {
+            return false;
+        }
+        // With the rest of the organization a map stands it in.
+        let within = building.and_then(|b| self.buildings[b].organization.as_ref().map(|o| o.id));
+        let fellows = (0..self.buildings.len()).filter(|&i| {
+            Some(i) != building
+                && within.is_some()
+                && self.buildings[i].organization.as_ref().map(|o| o.id) == within
+                && self.building_exists(i)
+        });
+        let handed: Vec<usize> = building
+            .into_iter()
+            .chain(fellows.collect::<Vec<_>>())
+            .collect();
+        for b in handed {
+            self.hand_over(b, k);
+        }
+        if let Some(r) = r {
+            self.change_side(r, k);
         }
         true
     }
@@ -1585,15 +1606,20 @@ impl World {
     }
 
     /// The thing on the map with the map id `id`, or a building taken off
-    /// that a side still remembers.
+    /// that a side still remembers. A building the map stands in an
+    /// organization, as an unpacked Division HQ, answers to the
+    /// organization's id too, the world keeping no organization for it.
     pub(crate) fn by_id(&self, id: u32) -> Option<Thing> {
         let organization = (0..self.organizations.len())
             .find(|&r| self.organizations[r].id == id && self.organization_on_map(r));
         let unit =
             || (0..self.units.len()).find(|&u| self.units[u].id == id && self.unit_on_map(u));
         let building = || {
+            let standing = |b: &crate::Building| {
+                b.id == id || b.organization.as_ref().is_some_and(|o| o.id == id)
+            };
             (0..self.buildings.len())
-                .find(|&b| self.buildings[b].id == id && self.building_exists(b))
+                .find(|&b| standing(&self.buildings[b]) && self.building_exists(b))
         };
         let prop =
             || (0..self.props.len()).find(|&p| self.props[p].id == id && self.props[p].there());
@@ -2905,6 +2931,67 @@ mod tests {
         assert!(!w.unit_on_map(1));
         w.tick();
         assert_eq!(count(&w, "deaths"), 1.0);
+    }
+
+    #[test]
+    fn an_unpacked_hq_handed_over_goes_with_its_regiment() {
+        // Named by its building or its regiment, the two change side as one.
+        for by_building in [true, false] {
+            let mut w = crate::testing::division();
+            let b = crate::testing::unpacked_hq(&mut w);
+            let r = w.regiment_of(Thing::Building(b)).unwrap();
+            let id = match by_building {
+                true => w.buildings[b].id,
+                false => w.organizations[r].id,
+            };
+            let commission = crate::Command::Commission {
+                building: b,
+                template: Id::from("company"),
+            };
+            assert_eq!(w.check(2, &commission), Err(crate::Refused::NotYours));
+            let give = element(
+                "actor_transfer_control_to_kingdom",
+                vec![actor_id(id), kingdom(2)],
+            );
+            assert!(w.run_effect(&give).is_some());
+            assert_eq!((w.buildings[b].owner, w.organizations[r].owner), (2, 2));
+            assert_ne!(w.check(2, &commission), Err(crate::Refused::NotYours));
+            assert_eq!(w.check(1, &commission), Err(crate::Refused::NotYours));
+        }
+    }
+
+    #[test]
+    fn a_building_a_map_stands_in_an_organization_answers_to_its_id() {
+        // A Division HQ the map stores unpacked: no regiment of its own in
+        // the world, only the organization it packs into.
+        let mut w = crate::testing::economy();
+        let within = tgmap::Organization {
+            id: 7000,
+            template: Id::from("regiment_hq"),
+            members: Vec::new(),
+            ..crate::testing::raised_company(&mut w, 1)
+        };
+        w.buildings[0].organization = Some(Box::new(within));
+        assert_eq!(w.by_id(7000), Some(Thing::Building(0)));
+        let commission = crate::testing::commission(0, "truck");
+        assert_eq!(w.check(2, &commission), Err(crate::Refused::NotYours));
+        let give = element(
+            "actor_transfer_control_to_kingdom",
+            vec![actor_id(7000), kingdom(2)],
+        );
+        assert!(w.run_effect(&give).is_some());
+        assert_eq!(w.buildings[0].owner, 2);
+        assert_ne!(w.check(2, &commission), Err(crate::Refused::NotYours));
+        // A bunker standing in the same organization goes with it.
+        let mut bunker = crate::testing::building(7002, 1, [60.0, 60.0]);
+        bunker.organization = w.buildings[0].organization.clone();
+        let mut w = crate::testing::with_buildings(w, &[bunker]);
+        let back = element(
+            "actor_transfer_control_to_kingdom",
+            vec![actor_id(7000), kingdom(1)],
+        );
+        assert!(w.run_effect(&back).is_some());
+        assert!(w.buildings.iter().all(|b| b.owner == 1));
     }
 
     #[test]

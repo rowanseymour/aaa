@@ -300,6 +300,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         enchantment_types: game.enchantment_types(),
         property_requires: game.property_requirements(),
         kept_from_members: game.kept_from_members(),
+        not_disposable: game.not_disposable(),
         properties: game.properties(),
         suns: (game.sun_presets().into_iter())
             .filter_map(|s| s.ids)

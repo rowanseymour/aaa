@@ -601,10 +601,7 @@ pub(crate) fn contents(
                     .rally
                     .0
                     .filter(|_| (!menu.is_empty() && deploys) || sim.recruits_companies(b)),
-                pack: looks
-                    .pack
-                    .0
-                    .filter(|_| sim.rules().packing.contains_key(&sim.buildings[b].template)),
+                pack: looks.pack.0.filter(|_| sim.offers_pack(b)),
                 sell: looks
                     .sell
                     .0

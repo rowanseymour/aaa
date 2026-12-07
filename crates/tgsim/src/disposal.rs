@@ -1,6 +1,7 @@
 //! Getting rid of what a side owns: disbanding organizations and trucks, and
 //! selling buildings.
 
+use crate::targets::Thing;
 use crate::{Notice, Piece, Refused, State, World};
 
 impl World {
@@ -13,22 +14,43 @@ impl World {
 
     /// Whether `player` may disband `organization` now. A lone unit can be
     /// disbanded even while it fights; any other organization can't while
-    /// it's engaged or attached to an HQ.
+    /// it's engaged or attached to an HQ. Neither can while indispensable.
     pub fn may_disband(&self, player: u32, organization: usize) -> Result<(), Refused> {
         self.may_command(player, organization)?;
         let r = &self.organizations[organization];
+        let lone = self.lone(organization);
         let fighting = !r.engaged.is_empty() || r.hq.is_some();
-        if !self.lone(organization) && fighting {
+        let kept = match lone {
+            true => self.not_disposable(Thing::Unit(r.units[0])),
+            false => self.not_disposable(Thing::Organization(organization)),
+        };
+        if (!lone && fighting) || kept {
             return Err(Refused::Unable);
         }
         Ok(())
+    }
+
+    /// Whether `t` holds a `NOT_DISPOSABLE` modifier, from its template,
+    /// its side's technologies or what it's been given, which keeps it from
+    /// being sold, packed or disbanded.
+    pub(crate) fn not_disposable(&self, t: Thing) -> bool {
+        let table = &self.rules.not_disposable;
+        let Some((owner, template)) = self.owner_and_template(t) else {
+            return false;
+        };
+        let requires: fn(&Vec<tgdata::Id>) -> &[tgdata::Id] = Vec::as_slice;
+        let held = self.held_by(t);
+        (self.bearing_with_own(table, requires, owner, template, held, &[t]))
+            .next()
+            .is_some()
     }
 
     /// Whether `player` may sell `building` now.
     pub fn may_sell(&self, player: u32, building: usize) -> Result<(), Refused> {
         let b = self.standing_for(player, building)?;
         let besieged = b.besieged.is_some() && !self.rules.economy.sell_under_siege;
-        if !self.sells(building) || b.busy() || besieged {
+        let kept = self.not_disposable(Thing::Building(building));
+        if !self.sells(building) || b.busy() || besieged || kept {
             return Err(Refused::Unable);
         }
         Ok(())
@@ -238,6 +260,58 @@ mod tests {
             paid: 50.0,
         };
         assert_eq!(w.notices, [sold]);
+    }
+
+    #[test]
+    fn indispensable_things_are_never_sold_packed_or_disbanded() {
+        let mut w = division();
+        w.rules.sellable.insert(Id::from("depot"));
+        w.rules.packing.insert(Id::from("depot"), packs());
+        let indispensable = Id::from("indispensable");
+        w.rules
+            .not_disposable
+            .insert(indispensable.clone(), Vec::new());
+        let kept = || crate::Held {
+            property: indispensable.clone(),
+            until: crate::properties::KEPT,
+            by: None,
+        };
+        // A lone truck and a regiment.
+        let disband = |organization| Command::Disband { organization };
+        assert_eq!(w.check(1, &disband(0)), Ok(()));
+        assert_eq!(w.check(1, &disband(1)), Ok(()));
+        let truck = w.organizations[0].units[0];
+        w.units[truck].properties.push(kept());
+        w.organizations[1].properties.push(kept());
+        assert_eq!(w.check(1, &disband(0)), Err(Refused::Unable));
+        assert_eq!(w.check(1, &disband(1)), Err(Refused::Unable));
+        // A building, which then offers no Pack at all.
+        w.units[truck].properties.clear();
+        let depot = unpacked_hq(&mut w);
+        let sell = Command::Sell { building: depot };
+        let pack = Command::Pack { building: depot };
+        assert_eq!((w.check(1, &sell), w.check(1, &pack)), (Ok(()), Ok(())));
+        assert!(w.offers_pack(depot));
+        w.buildings[depot].properties.push(kept());
+        assert_eq!(w.check(1, &sell), Err(Refused::Unable));
+        assert_eq!(w.check(1, &pack), Err(Refused::Unable));
+        assert!(!w.offers_pack(depot));
+    }
+
+    #[test]
+    fn buildings_that_pack_only_at_full_health_offer_no_pack() {
+        let mut w = division();
+        w.rules.packing.insert(Id::from("depot"), packs());
+        let depot = unpacked_hq(&mut w);
+        assert!(w.offers_pack(depot));
+        w.rules
+            .packing
+            .get_mut(&Id::from("depot"))
+            .unwrap()
+            .health_min = 1.0;
+        assert!(!w.offers_pack(depot));
+        let pack = Command::Pack { building: depot };
+        assert_eq!(w.check(1, &pack), Err(Refused::Unable));
     }
 
     #[test]
