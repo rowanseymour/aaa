@@ -310,13 +310,13 @@ The game reads a campaign's file once per run, the first time it needs that camp
 
 [[topic.rule]]
 id = "progress-file-short"
-tags = ["guess"]
-text = '''A file that ends before the difficulty (too few mission entries for the campaign, or cut short) is discarded like a bad one, and the campaign starts fresh.'''
+tags = ["code", "game"]
+text = '''A file that ends early (too few mission entries for the campaign, or no difficulty) isn't rejected: what's there is used. Missions whose state the file doesn't reach come out open, so with too few entries the campaign's last missions are listed as open beside the real progress. A difficulty the file doesn't reach came out as Normal in the game. The repaired progress, at full length, is written back at the next write.'''
 
 [[topic.rule]]
 id = "progress-file-writes"
-tags = ["code"]
-text = '''The file is written whole, replacing the old one, each time: a campaign with no file is first needed; a mission is completed (a win, or a video watched); the player selects a mission on the campaign screen, or one is started, that isn't the mission last selected in this run (a run starts with the campaign's first mission as the last selected); the hidden complete key is used ([complete-campaign-key](#complete-campaign-key)). Each write records the difficulty chosen at that moment.'''
+tags = ["code", "game"]
+text = '''The file is written whole, replacing the old one, each time: a campaign with no file is first needed; a mission is completed (a win, or a video watched); a mission is selected on the campaign screen (by the player, or by the screen itself on arrival), or one is started, that isn't the mission last selected in this run (a run starts with the campaign's first mission as the last selected); the hidden complete key is used ([complete-campaign-key](#complete-campaign-key)). Each write records the difficulty chosen at that moment.'''
 
 [[topic.rule]]
 id = "progress-file-kohan2"
