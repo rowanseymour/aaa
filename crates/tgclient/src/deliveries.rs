@@ -337,11 +337,11 @@ impl Flying<'_> {
             over.y = self.altitude;
             return (over, nose_down(facing, dive) * turned);
         }
-        // Over water, from the bed.
-        let above = self.altitude - ground.height_at(at);
-        *bank = banked(*bank, self.attitude.nose, above, self.plane, dt);
         let nose = drawn_nose(self.attitude, t);
         let (mut over, turned) = pose(ground, at, [nose[0], nose[1]], None, Footing::Ground);
+        // From the drawn ground under it, over water the bed.
+        let above = self.altitude - over.y;
+        *bank = banked(*bank, self.attitude.nose, above, self.plane, dt);
         over.y = self.altitude;
         (over, attitude(nose, *bank) * turned)
     }
