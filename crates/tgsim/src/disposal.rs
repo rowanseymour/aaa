@@ -16,6 +16,9 @@ impl World {
     /// disbanded even while it fights; any other organization can't while
     /// it's engaged or attached to an HQ. Neither can while indispensable.
     pub fn may_disband(&self, player: u32, organization: usize) -> Result<(), Refused> {
+        if let Some(b) = self.unpacked_hq(organization) {
+            return self.may_disband_unpacked(player, organization, b);
+        }
         self.may_command(player, organization)?;
         let r = &self.organizations[organization];
         let lone = self.lone(organization);
@@ -25,6 +28,38 @@ impl World {
             false => self.not_disposable(Thing::Organization(organization)),
         };
         if (!lone && fighting) || kept {
+            return Err(Refused::Unable);
+        }
+        Ok(())
+    }
+
+    /// The building of the regiment at `organization`, if it's an HQ
+    /// regiment standing unpacked; a lone truck's building is in no
+    /// regiment.
+    pub fn unpacked_hq(&self, organization: usize) -> Option<usize> {
+        let b = self.organizations[organization].unpacked_into?;
+        (!self.lone(organization) && self.buildings[b].standing()).then_some(b)
+    }
+
+    /// Whether `player` may disband the HQ regiment at `organization`
+    /// standing unpacked as the building at `b`: only while the building
+    /// can't be sold instead, as under siege, and isn't packing or
+    /// unpacking.
+    fn may_disband_unpacked(
+        &self,
+        player: u32,
+        organization: usize,
+        b: usize,
+    ) -> Result<(), Refused> {
+        let building = self.standing_for(player, b)?;
+        let r = &self.organizations[organization];
+        if r.owner != player {
+            return Err(Refused::NotYours);
+        }
+        let kept = self.not_disposable(Thing::Building(b))
+            || self.not_disposable(Thing::Organization(organization));
+        let sells = self.may_sell(player, b).is_ok();
+        if building.busy() || sells || kept || !r.engaged.is_empty() {
             return Err(Refused::Unable);
         }
         Ok(())
@@ -75,6 +110,10 @@ impl World {
     pub(crate) fn disband(&mut self, organization: usize) {
         if let Some(hq) = self.packed_hq(organization) {
             self.detach_all(hq);
+        }
+        // An unpacked HQ goes with its building, unpaid for.
+        if let Some(b) = self.unpacked_hq(organization) {
+            self.remove(b, State::Sold(self.ticks));
         }
         let ticks = self.ticks;
         for &u in &self.organizations[organization].units {
@@ -260,6 +299,37 @@ mod tests {
             paid: 50.0,
         };
         assert_eq!(w.notices, [sold]);
+    }
+
+    #[test]
+    fn an_unpacked_hq_disbands_only_while_it_cant_be_sold() {
+        let mut w = division();
+        // An HQ regiment, not a lone truck.
+        w.organizations[0].template = Id::from("regiment_hq");
+        (w.rules.logistics).insert(Id::from("regiment_hq"), logistics(Some(2)));
+        w.rules.sellable.insert(Id::from("depot"));
+        w.rules.economy.sell_under_siege = false;
+        let depot = unpacked_hq(&mut w);
+        assert_eq!(w.unpacked_hq(0), Some(depot));
+        let disband = Command::Disband { organization: 0 };
+        assert_eq!(w.check(1, &disband), Err(Refused::Unable));
+        w.buildings[depot].besieged = Some(w.ticks + 100);
+        assert_eq!(w.check(2, &disband), Err(Refused::NotYours));
+        assert_eq!(w.check(1, &disband), Ok(()));
+        // Its building goes, unpaid for, taking its attachments, and its
+        // owner's told the regiment's destroyed.
+        w.apply(1, Command::Attach { organization: 1 }).unwrap();
+        let before = w.stockpile(1);
+        w.notices.clear();
+        w.apply(1, disband).unwrap();
+        assert!(w.buildings[depot].gone());
+        assert_eq!(w.stockpile(1), before);
+        assert_eq!(w.organizations[1].hq, None);
+        let lost = Notice::Destroyed {
+            owner: 1,
+            what: Piece::Organization(0),
+        };
+        assert_eq!(w.notices, [lost]);
     }
 
     #[test]

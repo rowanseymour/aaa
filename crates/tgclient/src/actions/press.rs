@@ -214,8 +214,13 @@ impl Presser<'_, '_> {
                     });
                 }
                 Some(Give::Disband) => {
-                    if let &[organization] = &self.selected.0[..] {
-                        let disband = tgsim::Command::Disband { organization };
+                    let disband = match (&self.selected.0[..], self.chosen.0) {
+                        (&[organization], _) => Some(tgsim::Command::Disband { organization }),
+                        // An unpacked HQ, through its building.
+                        ([], Some(b)) => super::layout::hq_disband(sim, b),
+                        _ => None,
+                    };
+                    if let Some(disband) = disband {
                         self.ask(slot, player, disband);
                     }
                 }

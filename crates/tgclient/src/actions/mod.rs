@@ -73,6 +73,9 @@ const ORDERS: [(CommandId, Option<Give>); 18] = [
     (CommandId::GroupBehaviorDisable, Some(Give::GroupBehavior)),
 ];
 
+/// Disband among [`ORDERS`], which a selected building offers too.
+const DISBAND: usize = 10;
+
 /// The first of [`ORDERS`] that comes after the air commands in the
 /// game's order of commands.
 const AIR_AFTER: usize = 12;
