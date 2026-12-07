@@ -645,6 +645,15 @@ impl World {
         Ok(unpacks.offset)
     }
 
+    /// Whether a building has a Pack button at all, greyed or not: it packs,
+    /// it can ever have health enough to, and it isn't indispensable.
+    pub fn offers_pack(&self, building: usize) -> bool {
+        let b = &self.buildings[building];
+        let packs = self.rules.packing.get(&b.template);
+        packs.is_some_and(|p| p.health_min < 1.0)
+            && !self.not_disposable(crate::targets::Thing::Building(building))
+    }
+
     /// How long the building takes to pack, if it can now.
     fn may_pack(&self, player: u32, building: usize) -> Result<u64, Refused> {
         let b = self.standing_for(player, building)?;
@@ -654,6 +663,9 @@ impl World {
         let Some(packs) = self.rules.packing.get(&b.template) else {
             return Err(Refused::Unable);
         };
+        if !self.offers_pack(building) {
+            return Err(Refused::Unable);
+        }
         // Nor while it researches or recruits.
         let working = !b.queue.is_empty();
         if b.busy() || working || b.health <= packs.health_min * b.max_health() {

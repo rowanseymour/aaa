@@ -586,7 +586,7 @@ fn take_marks(
     // With nobody to play, there's no one to stand toward, so each side
     // keeps its own colour.
     let colour = |palette: &[[u8; 3]; 4], owner: u32| match local {
-        Some(p) => palette[Colours::of(sim.sides.relation(p, owner))],
+        Some(p) => palette[Colours::of(sim.sides.relation(owner, p))],
         None => rgb(sim.sides.rgb(owner)),
     };
     // Only the player's own things in trouble blink.
@@ -604,19 +604,22 @@ fn take_marks(
         if !shown {
             continue;
         }
-        // Like the game, leave out the independents' houses and sheds,
-        // but not the cities to be taken from them.
         // Out of sight, in the colour of whoever held it when last seen.
         let owner = match revealed {
             true => building.owner,
             false => fog.owner(sim, b).unwrap_or(building.owner),
         };
-        let independent = sim.sides.player(owner).is_none_or(|p| p.independent);
+        let side = sim.sides.player(owner).map(|p| p.independent);
+        let stands = local.map(|p| sim.sides.relation(owner, p));
+        let icon = minimap.icons.contains_key(&building.template);
+        let Some(grey) = mark(side, stands, icon) else {
+            continue;
+        };
+        let independent = side.is_none_or(|i| i);
         let own = mine(owner);
         let picked = own && selected_building.0 == Some(b);
         let rgb = match building.state {
-            _ if independent && building.zone.is_none() => continue,
-            _ if independent => neutral,
+            _ if grey => neutral,
             _ if picked => colours.selected,
             State::Disabled => [100; 3],
             _ => colour(&colours.buildings, owner),
@@ -628,7 +631,7 @@ fn take_marks(
             _ => None,
         };
         let ink = Ink { rgb, warning };
-        match minimap.icons.contains_key(&building.template) {
+        match icon {
             true => (marks.icons).push((picked, building.template.clone(), building.position, ink)),
             false => marks.squares.push((to_px(building.position), ink)),
         }
@@ -679,12 +682,19 @@ fn take_marks(
         |(u, unit): &(usize, &tgsim::Unit)| unit.alive() && (revealed || fog.shows_unit(*u));
     for (u, unit) in sim.units.iter().enumerate().filter(shown) {
         let organization = &sim.organizations[unit.organization];
-        let own = mine(organization.owner);
+        let owner = organization.owner;
+        let side = sim.sides.player(owner).map(|p| p.independent);
+        let stands = local.map(|p| sim.sides.relation(owner, p));
+        let Some(grey) = mark(side, stands, false) else {
+            continue;
+        };
+        let own = mine(owner);
         let fighting = fighting(sim, u);
         let picked = own && selected.0.contains(&unit.organization);
         let rgb = match picked {
+            _ if grey => colours.units[Colours::of(Relation::Neutral)],
             true => colours.selected,
-            false => colour(&colours.units, organization.owner),
+            false => colour(&colours.units, owner),
         };
         let warning = (own && fighting).then_some(colours.under_siege);
         marks
@@ -692,6 +702,20 @@ fn take_marks(
             .push((to_px(unit.position), picked, Ink { rgb, warning }));
     }
     marks
+}
+
+/// Whether a thing is marked, given whether its side is independent
+/// (`None` for nobody's), how that side stands toward the viewer (`None`
+/// with no viewer) and whether it has an icon; if so, whether in the
+/// neutral grey rather than by how its side stands. An independent side's
+/// things are left out where it stands neutral, and grey unless it's an
+/// ally; nobody's show only by an icon.
+fn mark(side: Option<bool>, stands: Option<Relation>, icon: bool) -> Option<bool> {
+    match side {
+        None => icon.then_some(true),
+        Some(true) if !icon && stands == Some(Relation::Neutral) => None,
+        Some(independent) => Some(independent && stands != Some(Relation::Ally)),
+    }
 }
 
 /// Whether the unit at `u` is in a fight, which its mark blinks for: its
@@ -1169,6 +1193,25 @@ mod tests {
             .engaged
             .push(tgsim::Piece::Organization(1));
         assert!(fighting(&sim, 0));
+    }
+
+    #[test]
+    fn independents_are_marked_grey_unless_neutral() {
+        use Relation::*;
+        // A Civilian side at war with the viewer: its HQs and its sheds.
+        assert_eq!(mark(Some(true), Some(Enemy), true), Some(true));
+        assert_eq!(mark(Some(true), Some(Enemy), false), Some(true));
+        // A neutral one: only what has an icon.
+        assert_eq!(mark(Some(true), Some(Neutral), false), None);
+        assert_eq!(mark(Some(true), Some(Neutral), true), Some(true));
+        // Sides that aren't independent, neutral ones included.
+        assert_eq!(mark(Some(false), Some(Neutral), false), Some(false));
+        assert_eq!(mark(Some(false), Some(Enemy), false), Some(false));
+        // An independent ally keeps the ally's colour.
+        assert_eq!(mark(Some(true), Some(Ally), false), Some(false));
+        // Nobody's, only by an icon.
+        assert_eq!(mark(None, Some(Neutral), false), None);
+        assert_eq!(mark(None, Some(Neutral), true), Some(true));
     }
 
     #[test]

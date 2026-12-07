@@ -160,6 +160,9 @@ pub struct Rules {
     pub property_requires: HashMap<Id, Vec<Id>>,
     /// The properties a regiment holding them keeps from its members.
     pub kept_from_members: HashSet<Id>,
+    /// The properties that keep what holds them from being sold, packed or
+    /// disbanded, each with what a thing needs for it to bear on it.
+    pub not_disposable: HashMap<Id, Vec<Id>>,
     /// Every property, by id, with whether it's a technology a side can
     /// hold.
     pub properties: HashMap<Id, bool>,
@@ -363,6 +366,7 @@ impl Default for Rules {
             enchantment_types: HashMap::new(),
             property_requires: HashMap::new(),
             kept_from_members: HashSet::new(),
+            not_disposable: HashMap::new(),
             properties: HashMap::new(),
             suns: HashSet::new(),
             ability_definitions: HashSet::new(),
