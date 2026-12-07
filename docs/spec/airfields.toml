@@ -281,7 +281,7 @@ id = "attack-then-home"
 tags = ["code"]
 text = '''
 Then it flies home ([Coming home](#coming-home)). Where from depends on why the attack ended and on the leg it's on:
-- A regiment with nothing left that it can attack, or a target gone from the map altogether (not just dead): home at once, from whatever leg it's on, mid-pass too.
+- A regiment still on the map with nothing left that it can attack, or a target that left the map without dying ([combat](combat.toml#leaving-without-dying)): home at once, from whatever leg it's on, mid-pass too. A regiment whose last unit is killed counts as that unit dying (next).
 - A target still on the map that's dead or can no longer be attacked: on the approach or the turn away, home at once. Mid-pass it gives the target up and flies the rest of the pass as for a spent load (below), firing and dropping nothing more, and heads home as the turn away begins.
 - A plane that makes no passes ([air-target-chase](#air-target-chase)) is never mid-pass, so heads home at once.
 
@@ -366,10 +366,18 @@ tags = ["code"]
 text = '''
 Each of those fighters attacks the nearest intruder it can attack (nearest across the map), as in [The attack](#the-attack), keeping to the one it's fighting while that one is still an intruder it can attack, and picking again when it isn't (dead, no longer attackable, or forgotten, [guard-operational-range](#guard-operational-range)):
 - On its approach or turn away, or chasing a plane, it picks the nearest at once and goes for it.
-- Mid-pass it first flies the rest of the pass, still firing at the old one if it can attack it but otherwise not, and picks as the turn away begins.
-- But if mid-pass the old one is gone from the map altogether, or was a regiment with nothing left it can attack, the pass never ends: the fighter flies round in circles where it is, firing at nothing and picking no other intruder, until its airfield is gone or it's shot down.
+- Mid-pass it first flies the rest of the pass, still firing at the old one if it can attack it but otherwise not, and picks as the turn away begins. Forgetting changes nothing here: what it fights mid-pass, and what ends that, are the same whether the airfield still knows the intruder or not.
 
 With no intruders left that it can attack, or its airfield gone, it comes home.
+'''
+
+[[topic.rule]]
+id = "defender-circles"
+tags = ["code"]
+text = '''
+But a fighter mid-pass whose intruder leaves the map without dying ([combat](combat.toml#leaving-without-dying): a building sold, a regiment disbanded), or is a regiment that's still on the map with nothing left in it the fighter can attack, never finishes the pass. It flies round in circles where it is, firing at nothing. It picks no other intruder, whether other intruders are about or none are left, and it doesn't come home: not for shots (it fires none), nor when the airfield is captured or packed. It stays so until it's shot down, or the airfield, or the truck it was packed into, is destroyed or leaves the map; then it comes home.
+
+That's not what happens to an intruder that's killed, since it stays on the map while it dies ([combat](combat.toml#dead-unit-on-map)): the fighter flies the rest of the pass, firing no more, as above. A regiment whose last unit is killed leaves the map at once, but the fighter, aiming at that unit, sees only the unit die ([combat](combat.toml#regiment-last-unit-dies)), so it too finishes the pass. An intruder that's packed or unpacked hasn't left: the fighter goes on against the truck or building it became ([combat](combat.toml#packing-keeps-identity)). A fighter already out of shots, or already holding its fire for the rest of a pass, has given its intruder up, so isn't caught.
 '''
 
 [[topic.rule]]
@@ -380,7 +388,7 @@ text = '''A fighter carries 20 shots (`mana_max` 20, its guns' `mana_cost` 1, no
 [[topic.rule]]
 id = "defenders-airfield-changes"
 tags = ["code"]
-text = '''Its intruders are always the airfield's present ones. Once the airfield is captured, they're the new side's enemies, so its fighters fight on only against those they themselves can still attack, and otherwise come home, to the captured airfield ([When the airfield goes](#when-the-airfield-goes)). Once it's packed there are none, and they come home at once.'''
+text = '''Its intruders are always the airfield's present ones. Once the airfield is captured, they're the new side's enemies, so its fighters fight on only against those they themselves can still attack, and otherwise come home, to the captured airfield ([When the airfield goes](#when-the-airfield-goes)). Once it's packed the truck has no intruders: a fighter goes on against the intruder it's fighting while it can attack it, even far off (nothing is forgotten now), and comes home as soon as it would pick another ([airfield-packed](#airfield-packed) says what coming home to a truck means).'''
 
 [[topic.rule]]
 id = "fighter-guns"
