@@ -119,7 +119,7 @@ In any other state, a structure state whose `type` is `busy` (in the shipped dat
 id = "queue-and-none-states"
 tags = ["code", "data"]
 text = '''
-Type `queue` (researching and recruiting) and `none` change nothing by their type: Deploy, Deploy to Location, Set Rally Point and Research stay offered while the building researches or recruits, so more can be queued. What any state other than normal does change, by the state itself and not its type:
+Type `queue` (researching and recruiting) and `none` change nothing by their type: Deploy, Deploy to Location, Set Rally Point and Research stay offered while the building researches or recruits, so more can be queued (Research while some item is still available, [research](research.toml#research-command)). What any state other than normal does change, by the state itself and not its type:
 - Pack is greyed (below);
 - Raze isn't offered;
 - while upgrading or razing, Sell isn't offered and Cancel (`construction_cancel`) is, to stop the upgrade or the razing. Sell stays while researching or recruiting ([buildings](buildings.toml#who-can-sell)).
@@ -409,6 +409,15 @@ text = '''Nothing follows the name, and the button layouts hold no key label, so
 [[topic]]
 title = "Targeted commands"
 intro = '''A targeted command is one whose button arms the cursor (Attack, Guard, Move and the like) and is then given with a left click in the world. The refusal lines' kind, audience and sound are in `messages.toml` (Other messages).'''
+
+[[topic.rule]]
+id = "armed-cursor"
+tags = ["code", "data"]
+text = '''
+While a targeted command is armed, the cursor is the one its command definition names in `cursor_ids` (`Cursors/cursors.tgi`, `cursors_aa.tgi`), never one chosen for the kind of order. Each is an animated cursor: frames `frame_filename` with `%d` from 0, cycled over `loop_length_ms`, with its hot spot at `hotspot_offset`. The one exception is Bombard: over a spot none of the selection can bombard it shows its `cursor_invalid_ids` cursor (`bombard_invalid`, "Bombard Out of Range"). No other command sets `cursor_invalid_ids`.
+- Air Attack (`air_attack`) names `bombard`, the same cursor as Bombard: a falling bomb (`Cursors/Bombard_%d.tga`, 31 frames over a second, hot spot 0, 31 at the bomb's nose), not Attack's crosshair (`attack`). Unlike Bombard it names no out-of-range cursor, so it keeps the bomb wherever it points.
+- Air Recon (`air_recon`) names `explore`, as Explore does.
+'''
 
 [[topic.rule]]
 id = "command-targets"

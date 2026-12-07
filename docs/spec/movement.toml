@@ -760,7 +760,7 @@ text = '''Nothing else tells the player: no line, no sound, no buzzer. The order
 [[topic.rule]]
 id = "no-failure-cursor"
 tags = ["code", "data"]
-text = '''The cursor doesn't show it either. An armed command shows its command's `cursor_ids` cursor wherever it points. The one exception is Bombard: it shows its `cursor_invalid_ids` cursor (`bombard_invalid`, "Bombard Out of Range") over a spot none of the selection can bombard. No other command sets `cursor_invalid_ids`, and no cursor tests whether a spot can be reached.'''
+text = '''The cursor doesn't show it either: an armed command's cursor ([commands](commands.toml#armed-cursor)) never tests whether a spot can be reached.'''
 
 [[topic.rule]]
 id = "unit-move-failure"

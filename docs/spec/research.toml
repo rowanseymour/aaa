@@ -50,8 +50,8 @@ title = "The Research menu"
 
 [[topic.rule]]
 id = "research-command"
-tags = ["code", "data"]
-text = '''A building with a research list has the `research` command ("Research", `preferred_position` 6). It stays as long as the building has the list, even once everything is researched. Pressing it opens the research menu in the grid, like the Deploy menus in [commands](commands.toml#deploy-menus).'''
+tags = ["code", "game", "data"]
+text = '''A building with a research list has the `research` command ("Research", `preferred_position` 6) only while at least one of its items is available ([item states](#the-research-menu)). Items that are greyed, hidden or done or under way don't count, so the button goes once everything is researched or queued, and a building whose every item is barred by the map never has one: Tutorial 2's airfield, whose four technologies the map bars, shows only Air Attack, Air Recon and Escort. Pressing it opens the research menu in the grid, like the Deploy menus in [commands](commands.toml#deploy-menus).'''
 
 [[topic.rule]]
 id = "menu-layout"

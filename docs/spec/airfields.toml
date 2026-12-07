@@ -97,7 +97,7 @@ text = '''A runway whose `delay` isn't above 0 launches nothing, and a thing wit
 [[topic.rule]]
 id = "plane-appears"
 tags = ["code", "data"]
-text = '''A plane sent out appears at once at the runway's `hangar_offset` (an offset from the building's position, turned with the building's facing), `taxi_height` above it, facing `hangar_orientation` (turned likewise), and drawn at `taxi_scale` of its size ([Drawn size](#drawn-size)). It waits there for its turn.'''
+text = '''A plane sent out appears at once at the runway's `hangar_offset` (an offset from the building's position, turned with the building's facing), `taxi_height` above it, facing `hangar_orientation` (turned likewise), and drawn at `taxi_scale` of its size ([Drawn size](#drawn-size)). It waits there for its turn. As it appears it plays its engines starting up ([effects](effects.toml#aircraft-takeoff-sound)).'''
 
 [[topic.rule]]
 id = "takeoff-run"
@@ -115,7 +115,7 @@ Then it starts its job. Stock airfield runways are 4.8 long, so a plane climbs t
 [[topic.rule]]
 id = "drawn-size"
 tags = ["code", "data"]
-text = '''While it's taking off, landing, or on a run in ([The attack](#the-attack)), a plane is drawn smaller near the ground: at `taxi_scale` (stock 0.4) of its size at `taxi_height` above the ground or lower, growing evenly with height to full size at `operational_height`. At other times it's drawn full size. Only the drawing changes.'''
+text = '''While it's taking off, landing, or on a run in and the climb out after it ([The attack](#the-attack)), a plane is drawn smaller near the ground: at `taxi_scale` (stock 0.4) of its size at `taxi_height` above the ground or lower, growing evenly with height to full size at `operational_height`. At other times it's drawn full size. Only the drawing changes.'''
 
 [[topic]]
 title = "Flying a leg"
@@ -124,7 +124,7 @@ under = "Air attack"
 [[topic.rule]]
 id = "leg-path"
 tags = ["code"]
-text = '''A plane flies each leg of its flight (take-off, the legs of a pass, recon, coming home, landing) along a smooth path that runs exactly through the leg's point, arriving pointed the way the leg asks where it asks one. It has got there when it reaches the end of that path: there's no allowance for being near. Along each piece of the path its height and its speed change steadily from what they were at the piece's start to what the leg asks at its end.'''
+text = '''A plane flies each leg of its flight (take-off, the legs of a pass, recon, coming home, landing) along a smooth path that runs exactly through the leg's point, arriving pointed the way the leg asks where it asks one. It has got there when it reaches the end of that path: there's no allowance for being near. Each piece is a curve of its own ([The curve of a piece](#the-curve-of-a-piece)); along it the plane's speed changes evenly with the curve's parameter from its speed at the piece's start to the leg's speed, and its height is the curve's.'''
 
 [[topic.rule]]
 id = "flight-heights"
@@ -156,6 +156,58 @@ tags = ["code", "data"]
 text = '''Whenever a plane has no path, because none could be made or it has reached the end of its last leg and hasn't been given another, it circles: a full circle to its right (clockwise seen from above) of radius `turn_radius` whatever its speed, made of four quarter turns at the height it was flying at, round and round. Finishing a circle isn't arriving anywhere. A new leg replaces the circle at once, its path starting from where the plane is then. A plane whose job has stopped deciding what it does next is made to decide again 2 seconds after it starts to circle.'''
 
 [[topic]]
+title = "The curve of a piece"
+under = "Flying a leg"
+
+[[topic.rule]]
+id = "piece-curve"
+tags = ["code"]
+text = '''
+Each piece is a cubic Bézier curve in three dimensions, from the plane's position p₀ to the piece's point q, with control points P₁ and P₂. With u the plane's heading at the start (its nose's direction, pitch included), v its speed then (at least 0.0001), w the way the leg asks it to arrive (if it asks one), L the straight distance from p₀ to q and e the direction from p₀ to q:
+- f = 0.33 + 0.11 × (1 − w·u), with e standing in for w when the leg asks no way: 0.33 when heading already lies along it, up to 0.55 when it's reversed.
+- The start handle is a = (v ÷ `speed_max`) × f × L, or L ÷ 2.1 when the leg asks no way and that would be more than half of L; then a is multiplied by e·u, or by 0.5 if e·u is less. P₁ = p₀ + a·u.
+- When the leg asks a way, the end handle is b = (the leg's speed ÷ `speed_max`) × f × L and P₂ = q − b·w. When it doesn't, P₂ is the point halfway between q and p₀ + 2a·u (but no higher than P₁ when the plane is heading downwards), and the plane arrives pointed from P₂ towards q.
+- Nearly straight pieces get even handles instead: when w·u is at least 0.8, unless P₁ lies past q along w and P₂ lies ahead of p₀ along u, P₁ = p₀ + (L ÷ 3)·u and P₂ = q − (L ÷ 3)·w.
+- Neither handle may cross over: if q is more than 0.1 to one side of the line of flight at the start (across the map, heights left out), the end handle is cut to 0.8 of itself, as often as needed, until P₂ is on that same side of it; likewise, if p₀ is 0.1 or more to one side of the line through q along w, the start handle is cut until P₁ is on that side.
+
+The plane moves along the curve at its speed of the moment. So a climb whose start and end headings are both level (the take-off's climb, whose leg asks to arrive along the runway) rises in an S: level at first, steepest halfway, level again at the top.
+'''
+
+[[topic.rule]]
+id = "height-band"
+tags = ["code"]
+text = '''Except while it's drawn smaller near the ground ([Drawn size](#drawn-size)), the height a piece ends at isn't exactly the leg's height H above the float-or-ground there: the plane keeps its own height while that is between 0.25 H and 1.25 H above that ground, and otherwise goes only as far as the nearer of those two. So a plane at its operational height flies level over gentle ground and only follows the ground where it rises or falls by more than that.'''
+
+[[topic.rule]]
+id = "long-pieces"
+tags = ["code"]
+text = '''A piece longer than 20.1 (measured along its curve), outside the near-ground flying, is flown as n shorter ones, n being its length ÷ 20 rounded down: each ends at the next of n points spaced evenly along the long curve, pointed along it, and is a curve of its own by the rules above, its height again the leg's height above the ground at that point, within the band ([Height band](#height-band)). The first of them carries the whole change of speed; the rest are flown at the leg's speed.'''
+
+[[topic]]
+title = "How a plane is drawn in flight"
+under = "Flying a leg"
+
+[[topic.rule]]
+id = "plane-attitude"
+tags = ["code"]
+text = '''A plane flying points its nose the way it moved over the last step, in three dimensions: its heading and its pitch follow its path, so it noses up as it climbs, levels off as the climb levels, and noses down in a dive. Between steps the drawn heading and pitch turn evenly from the last step's to this one's, over that step's time, so the nose moves smoothly. With the `ViewInterpolation` setting off (it's on in the shipped settings) they instead jump to each step's at once. This covers every plane, delivery planes included; one shot down is in [combat](combat.toml#fall-pitch).'''
+
+[[topic.rule]]
+id = "plane-bank"
+tags = ["code", "data"]
+text = '''
+A plane banks as it turns, by `bank_factor` (`[AircraftComponent]`; stock bombers 14, fighters 5) × 0.2 × how fast its heading is turning, in radians a second, at most 90°. A bomber at full speed on its tightest turn (7 ÷ 18 radians a second) banks about 62°, a fighter (11 ÷ 8) about 79°.
+- The drawn bank doesn't jump there: every frame it closes 1 − 0.5^(t ÷ 2) of the gap, t being the frame's game time, so half the gap in every 2 seconds. When the heading stops turning (less than 0.1° in a step), the bank it's heading for is level, and it eases back the same way.
+- Low down it banks less: every frame the drawn bank is also multiplied by (height above the ground − `taxi_height`) ÷ `operational_height`, kept between 0 and 1. That multiplies again each frame, so below its operational height it soon all but stops banking, and on the runway it never does.
+- Only with `ViewInterpolation` on; with it off, planes never bank. Only the drawing changes.
+'''
+
+[[topic.rule]]
+id = "plane-bank-side"
+tags = ["guess"]
+text = '''It banks into the turn, its inside wing down.'''
+
+[[topic]]
 title = "The attack"
 under = "Air attack"
 
@@ -169,10 +221,10 @@ id = "attack-passes"
 tags = ["code"]
 text = '''
 On a thing on the ground, or a place, it goes round in passes, each made of:
-- an approach to a point short of the target, 1.75 times its longest weapon range back along the line from the plane to the target (a bomber's bombs reach 15, so about 26), at its operational height above the ground there, aiming ahead of a moving target by how far it will have moved in the plane's flight time;
-- a run in at the target, again aiming ahead of it, heading for a point half its operational height below the ground there, so that it comes down steadily along that line;
-- when it's below half its operational height above the ground, or pointed more than 60° away from the target (cosine 0.5), a climb out: first straight ahead for two seconds' flight at the height it had then, then straight ahead for three seconds' more, rising steadily to its operational height, which it has again at the end of that leg;
-- a turn away, at its operational height, to a point 1.75 times its weapon range from the target, on the line to it turned 45° alternately to the left and to the right on successive passes, then round again.
+- an approach to a point short of the target, 1.75 times its longest weapon range back along the line from the plane to the target (a bomber's bombs reach 15, so about 26), at its operational height above the ground there, aiming ahead of a moving target by how far it will have moved in the plane's flight time, and arriving pointed from that point straight at the target, nose down towards it;
+- a run in at the target (from here until the turn away it flies as near the ground, [Drawn size](#drawn-size)), again aiming ahead of it, heading for a point half its operational height below the ground there, so that it comes down steadily along that line;
+- when it's below half its operational height above the ground, or pointed more than 60° away from the target (cosine 0.5), a climb out: first straight ahead for two seconds' flight at full speed at the height it had then (ahead across the map along its nose, which, pitched as it is, makes that leg shorter by the cosine of the pitch), then straight ahead for three seconds' more, rising steadily to its operational height, which it has again at the end of that leg;
+- a turn away, at its operational height, to a point 1.75 times its weapon range from the target, on the line to it turned 45° alternately to the left and to the right on successive passes, arriving pointed along that turned line towards the target, then round again.
 '''
 
 [[topic.rule]]
@@ -458,10 +510,5 @@ text = '''Upgraded into a building that also has a stock: its places pass over a
 
 [[open]]
 q = '''Which planes chase even a target on the ground, rather than making passes? It depends on their weapons, which hasn't been traced.'''
-by = "analysis"
-asked = 2026-11-26
-
-[[open]]
-q = '''The exact curve of each piece of a plane's path (how it bends between its starting heading and where it ends), which sets how long a piece takes to fly.'''
 by = "analysis"
 asked = 2026-11-26

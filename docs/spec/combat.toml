@@ -204,6 +204,24 @@ The aim point is on the target: the point on the edge of its target shape that f
 - Aimed at the ground, the aim point is the spot aimed at, raised by the height of the ability's `spawn_position`, and it doesn't move.
 '''
 
+[[topic.rule]]
+id = "projectile-drawn-path"
+tags = ["code", "data"]
+text = '''
+A projectile in flight is drawn as its own model (its `[View]` `resource_prefix`: `Bomb/Bomb` for the bombers' bombs), on a path of its own over the same flight time. The rules above only time the hit; what's seen is this:
+- It starts where the projectile was launched from, except that in the tick it's launched, if the firing `[Ability]` names a `spawn_bone_ids` node that the attacker's model has, it starts at that node. Stock bombs name `cannon_ae_01`, which no bomber model has, so a bomb leaves from the plane itself, at its flying height.
+- It ends at the aim point as that stands from moment to moment, moved by an offset drawn once per projectile from random numbers of the display's own, not the match's: for `BOMB` across the ground, x and y each evenly within ± `projectile_spread`; for `ANTIGRAV` and `LOB` up or down within ± `projectile_spread`. The stock bomb's spread is 4, so a bomb is seen to come down anywhere in an 8 × 8 square round the point it hits.
+- `ANTIGRAV`: a straight line at even speed.
+- `LOB`: even speed across the ground, and up and down as a thing thrown under `Gravity` (`SVars.tgi`, −49.05), so it rises and falls in an arc that meets the end as the flight time runs out.
+- `BOMB`: even speed across the ground, which for a bomb is the bomber's speed as it dropped it ([projectile-flight-time](#projectile-flight-time)), so the bomb keeps pace beneath the plane; and down from rest, falling faster and faster at a steady rate (twice the drop ÷ the flight time squared) so that it reaches the end's height as the flight time runs out. So a bomb leaves the plane level and curves away below it, steepening until it lands.
+- Once the flight time is over it's drawn at the end.
+'''
+
+[[topic.rule]]
+id = "projectile-drawn-landing"
+tags = ["guess"]
+text = '''The drawn projectile points the way it's moving at each moment, so a bomb tips nose down as it falls. Its landing effects at `SELF` ([effects](effects.toml#bomb-drop-effects)) appear where it's drawn as it lands, within the spread of the point the damage is centred on, so successive bombs on one target burst in a scatter rather than on one spot.'''
+
 [[topic]]
 title = "Target filters"
 
