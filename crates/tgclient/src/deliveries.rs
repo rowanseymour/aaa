@@ -9,7 +9,7 @@ use tgck::map::Thing;
 use tgdata::Footing;
 use tgrender::models::{ModelAssets, Models, pose};
 use tgrender::{MapAssets, Playing};
-use tgsim::{Descent, Moved, Seen, TICK};
+use tgsim::{Descent, Moved, Seen, Stage, TICK};
 
 use crate::views::thing_at;
 use crate::{Drawn, Loaded, Local, Screen, Sim, fog};
@@ -252,8 +252,10 @@ pub fn show(
         let unit = &sim.0.units[u];
         let at = unit.drawn_at(t);
         let height = sortie_height(&sim.0, ground, sortie, at);
-        // Its engines start up as it appears at the hangar, each sortie.
-        if !flights.sorties.contains_key(&s) {
+        // Its engines start up as it appears at the hangar, each sortie;
+        // one first seen already off on its job started them long since.
+        let appearing = matches!(sortie.stage, Stage::Waiting | Stage::TakingOff);
+        if appearing && !flights.sorties.contains_key(&s) {
             let [x, y] = at;
             let heard = crate::sound::Spot::At([x, y, height]);
             sounds.cue(

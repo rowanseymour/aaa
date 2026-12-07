@@ -17,6 +17,14 @@ use crate::{Drawn, Loaded, Sim};
 
 use super::Effects;
 
+/// A projectile's model, which is no part of the map's scenery.
+#[derive(Component)]
+pub(crate) struct ProjectileView;
+
+/// The object id a projectile's model is drawn under, which no object on
+/// the map has.
+const NO_OBJECT: u32 = u32::MAX;
+
 /// What tells a projectile in flight from the others: who fired it, with
 /// which weapon, when it lands and where.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -158,21 +166,21 @@ pub(super) fn fly(
         {
             commands.entity(e).despawn();
         }
-        flying.contains_key(k) || k.lands + tgsim::LANDINGS_KEPT > ticks
+        flying.contains_key(k) || k.lands.saturating_add(tgsim::LANDINGS_KEPT) > ticks
     });
     let mut moves = Vec::new();
     for (key, p) in flying {
-        let fighter = super::notice::fighter(sim, p.from);
-        let Some(weapon) = fighter.and_then(|f| f.weapons.get(p.weapon)) else {
-            continue;
-        };
-        let kind = weapon.flight.map_or(FlightKind::Straight, |f| f.kind);
         let root = |t: Target| {
             let e = views.get(&t)?;
             let (transform, object) = things.get(*e).ok()?;
             Some((*transform, object.map(|o| &o.0)))
         };
         let Some(f) = effects.flying.get(&key) else {
+            let fighter = super::notice::fighter(sim, p.from);
+            let Some(weapon) = fighter.and_then(|f| f.weapons.get(p.weapon)) else {
+                continue;
+            };
+            let kind = weapon.flight.map_or(FlightKind::Straight, |f| f.kind);
             let from = match root(p.from) {
                 Some((transform, object)) => {
                     let point = (weapon.spawn_point.as_ref())
@@ -201,7 +209,7 @@ pub(super) fn fly(
                 let thing = thing_at(
                     ground,
                     Footing::Ground,
-                    0,
+                    NO_OBJECT,
                     template.as_str(),
                     at,
                     [0.0, -1.0],
@@ -217,7 +225,9 @@ pub(super) fn fly(
             });
             // Shown once it's placed on its path, from the next frame.
             if let Some(e) = model {
-                commands.entity(e).insert(Visibility::Hidden);
+                commands
+                    .entity(e)
+                    .insert((ProjectileView, Visibility::Hidden));
             }
             let flying = Flying {
                 model,

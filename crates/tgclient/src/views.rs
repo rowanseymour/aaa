@@ -463,13 +463,16 @@ fn made_at(made: f32, now: f32) -> ModelClock {
     }
 }
 
+/// Map objects newly drawn, other than projectiles in flight.
+type NewObject = (Added<MapObject>, Without<effects::ProjectileView>);
+
 /// Takes away the scenery the sim has cleared from under new buildings,
 /// and the props it's taken off the map.
 pub(crate) fn clear_scenery(
     mut commands: Commands,
     sim: Res<Sim>,
     mut viewed: ResMut<Viewed>,
-    added: Query<(Entity, &MapObject), Added<MapObject>>,
+    added: Query<(Entity, &MapObject), NewObject>,
 ) {
     let viewed = &mut *viewed;
     // Props come both with the map's scenery and as the sim makes them.

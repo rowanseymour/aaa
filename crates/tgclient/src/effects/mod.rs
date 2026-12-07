@@ -20,6 +20,7 @@ use notice::{AT_WORK, DEAD, Now, Seen, Shot, When, by_state, changes, crossed, n
 pub(crate) use numbers::{DamageNumbers, SETTING as DAMAGE_NUMBERS};
 pub(crate) use play::Lowers;
 use play::play;
+pub(crate) use projectiles::ProjectileView;
 pub(crate) use text::ObjectNames;
 use tint::tint_units;
 
