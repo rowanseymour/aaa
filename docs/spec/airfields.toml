@@ -555,8 +555,3 @@ text = '''Upgraded into a building that also has a stock: its places pass over a
 q = '''Which planes chase even a target on the ground, rather than making passes? It depends on their weapons, which hasn't been traced.'''
 by = "analysis"
 asked = 2026-11-26
-
-[[open]]
-q = '''Does a defending fighter really circle for good when its intruder leaves the map without dying, or is a regiment with nothing left it can attack, while the fighter is mid-pass ([defender-circles](#defender-circles))? Not yet seen in the game. One test run, where the intruding regiment was killed rather than removed, had every defender come home within about 12 seconds and go up again for the next, as the rules expect for a killed intruder.'''
-by = "analysis"
-asked = 2026-12-07
