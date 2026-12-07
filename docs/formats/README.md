@@ -1,6 +1,6 @@
 # File formats
 
-The byte layouts of Axis & Allies (2004)'s data files, as
+The byte layouts of Axis & Allies (2004)'s files, as
 [Kaitai Struct](https://kaitai.io) specs. A spec compiles to a parser, so it
 can be checked against real files; these parse every map and archive that
 ships with the game, to the last byte. The `doc` of each field gives its

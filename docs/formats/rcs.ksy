@@ -8,11 +8,13 @@ doc: |
   One campaign's progress: which of its missions are open, locked or
   complete, whether it's complete, and the difficulty it's played at. The
   game keeps one per campaign, as `CampaignSave/<campaign id>.rcs` in its
-  user folder. Packed with no alignment.
+  user folder; K2 keeps its campaigns' the same way. Packed with no
+  alignment.
 
   The number of missions isn't stored: it's the campaign's in the data, so
-  this spec takes every 8 bytes between the flag and the last field as one.
-  How the game reads a file that doesn't fit is in the campaigns spec.
+  this spec takes every whole 8 bytes after the flag as one, and the 4
+  left over as the difficulty, which a file cut short may lack. How the
+  game reads a file that doesn't fit its campaign is in the campaigns spec.
 doc-ref: ../spec/campaigns.toml
 seq:
   - id: version
@@ -27,13 +29,15 @@ seq:
   - id: missions
     type: mission
     repeat: expr
-    repeat-expr: (_io.size - _io.pos - 4) / 8
+    repeat-expr: (_io.size - _io.pos) / 8
     doc: One per mission, in the campaign's mission order.
   - id: difficulty
     type: u4
+    if: not _io.eof
     doc: |
       The difficulty level's position among those the data defines, in
-      their order; in AA 0 is Easy, 1 Normal and 2 Hard.
+      their order; in AA 0 is Easy, 1 Normal and 2 Hard, in K2 0 Easy and
+      1 Hard.
 types:
   string:
     seq:

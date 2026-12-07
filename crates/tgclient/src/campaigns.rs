@@ -513,13 +513,17 @@ const COMPLETE: &str = "CampaignComplete";
 
 fn bind_complete(mut commands: Commands, data: Res<Data>, options: Res<Options>) {
     let hotkeys = data.0.hotkeys(options.hotkeys());
+    commands.insert_resource(CompleteKeys(complete_chords(&hotkeys)));
+}
+
+/// The keys among `hotkeys` that complete a campaign on its screen.
+fn complete_chords(hotkeys: &[tgdata::Hotkey]) -> Vec<Chord> {
     let on_screen = |h: &&tgdata::Hotkey| {
         let place = h.target.split('|').next().unwrap_or_default();
         place.eq_ignore_ascii_case(SCREEN) && h.action() == COMPLETE
     };
     let chords = hotkeys.iter().filter(on_screen);
-    let chords = chords.filter_map(|h| Chord::parse(&h.chord)).collect();
-    commands.insert_resource(CompleteKeys(chords));
+    chords.filter_map(|h| Chord::parse(&h.chord)).collect()
 }
 
 /// Marks every mission of the campaign picked complete, when its key is
@@ -757,5 +761,22 @@ mod tests {
         progress.all_completed(&allies, 16);
         assert_eq!(progress.complete(&allies), 16);
         assert_eq!(open(16, progress.complete(&allies)), None);
+    }
+
+    #[test]
+    fn the_complete_key_is_the_one_the_hotkey_files_bind() {
+        let hotkey = |chord: &str, target: &str, command: &str| tgdata::Hotkey {
+            chord: chord.to_string(),
+            target: target.to_string(),
+            command: Some(command.to_string()),
+        };
+        let hotkeys = [
+            hotkey("alt-shift-a", "ChooseCampaign", "CampaignComplete"),
+            hotkey("a", "game", "ActorCommand attack"),
+        ];
+        let chords = complete_chords(&hotkeys);
+        assert_eq!(chords.len(), 1);
+        assert!(chords[0].alt && chords[0].shift && !chords[0].ctrl);
+        assert_eq!(chords[0].key, KeyCode::KeyA);
     }
 }
