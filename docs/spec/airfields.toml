@@ -219,7 +219,9 @@ On a thing on the ground, or a place, it goes round in passes, each made of:
 - an approach to a point short of the target, 1.75 times its longest weapon range back along the line from the plane to the target (a bomber's bombs reach 15, so about 26), at its operational height above the ground there, aiming ahead of a moving target by how far it will have moved in the plane's flight time, and arriving pointed from that point straight at the target, nose down towards it;
 - a run in at the target (from here until the turn away it flies as near the ground, [Drawn size](#drawn-size)), again aiming ahead of it, heading for a point half its operational height below the ground there, so that it comes down steadily along that line;
 - when it's below half its operational height above the ground, or pointed more than 60° away from the target (cosine 0.5), a climb out: first straight ahead for two seconds' flight at full speed at the height it had then (ahead across the map along its nose, which, pitched as it is, makes that leg shorter by the cosine of the pitch), then straight ahead for three seconds' more, rising steadily to its operational height, which it has again at the end of that leg;
-- a turn away, at its operational height, to a point 1.75 times its weapon range from the target, on the line to it turned 45° alternately to the left and to the right on successive passes, arriving pointed along that turned line towards the target, then round again.
+- a turn away, at its operational height, to a point 1.75 times its weapon range from the target, on the line to it turned 45° alternately to the left and to the right on successive passes, arriving pointed along that turned line towards the target.
+
+The approach is flown only on the first pass: every later pass's run in starts where the turn away ends, which is the same distance out and pointed at the target as an approach.
 '''
 
 [[topic.rule]]
@@ -235,8 +237,19 @@ It drops a bomb whenever it's pointed at the target and the target is within a b
 - Pointed means the nose, pitch included, against the level line from the plane to the target: the level part of the nose's direction along that line is at least 0.9. A dive or climb steeper than about 26° is never pointed, however well lined up the plane is.
 - Reach is a bomb's `range` (15), across the ground, edge to edge, as for any attack ([combat](combat.toml#range-and-recharge)).
 - Each step it picks one of its bomb attacks that's ready, as for any attack ([combat](combat.toml#choosing-an-ability)), and drops it on the next step: one bomb a step. Each attack is ready again only after its `recharge_time` (5) since it last went off. A plane's attacks go off as it flies, with no use to wait out ([combat](combat.toml#use-lasts-animation)), so nothing else spaces them.
+'''
 
-So a stock bomber, with four bomb attacks, drops them as a stick of four on four steps in a row (a quarter of a second) the first moment it's both pointed and in reach, and then none until five seconds later, by when it has flown on and turned away: one stick of four a pass. On the run in it's nosed down too steeply to drop, so the stick falls as it levels off at the start of the climb out, with the target still ahead and within reach. Its load of twelve ([bomb-load](#bomb-load)) makes three passes. A US bomber with napalm ([bomb-load](#bomb-load)) drops a fifth bomb, of napalm, with each stick.
+[[topic.rule]]
+id = "bomber-passes"
+tags = ["code", "data"]
+text = '''
+A stock bomber, with four bomb attacks ([bomb-drop](#bomb-drop)), drops them as a stick of four on four steps in a row (a quarter of a second) the first moment it's both pointed and in reach, and then none for five seconds. On the run in it's nosed down too steeply to drop, so the first stick falls as it levels off at the start of the climb out, with the target still ahead and within reach. The turn away doesn't keep it from dropping again. Worked through the rules above with stock numbers, on level ground:
+- The climb out ends about 15 past the target, heading straight on. The turn-away point is 26 from the target, 45° off the line back to the plane: about 4 ahead of the plane and 19 to one side, inside a bomber's turning circle (radius 18), so it's too near to turn onto ([leg-behind](#leg-behind)).
+- So it turns a quarter away from it, then a half turn back round, and comes back over the target lined up with it, about 17 seconds after the first stick. It drops a second stick there.
+- The turn-away point is then ahead, but its asked way is almost against the bomber's heading, so it flies out to a set-up point about 72 beyond it and round again. The whole turn away takes about 46 seconds.
+- The next run in starts from the turn-away point, and the third stick falls at its climb out. That's the load of twelve ([bomb-load](#bomb-load)) spent in three sticks over two passes, about a minute after the first.
+
+A US bomber with napalm ([bomb-load](#bomb-load)) drops a fifth bomb, of napalm, with each stick.
 '''
 
 [[topic.rule]]
@@ -246,7 +259,7 @@ text = '''
 A bomber carries a load, not an endless supply: its bombs cost `mana_cost` (stock 5) from its `mana_max` (stock 60) and nothing refills it in the air (`mana_regeneration = 0`), so it drops twelve bombs' worth.
 - Napalm: only the US bomber has a napalm attack, and only once its side has the `tech_napalm` technology ([combat](combat.toml#available-abilities)), researched at a US airfield (60 seconds, 150 `money`) for every bomber of the side, carriers' included. It costs nothing from the load (`mana_cost = 0`) and recharges in 5 seconds like the bombs; on landing it does 60 `fire` damage and 2 morale loss within 6.
 - Every step the bomber weighs its attacks against the target. An attack that's ready wins, then one that's only out of reach; among those that are only recharging or short of load, the first in the bomber's list settles it. An attack short of load counts as out of reach while the target is out of reach.
-- Its load is spent when that comes out as short of load: the target within reach, no attack ready, and the first-listed attack (a bomb, in every stock bomber) short of load. Napalm still recharging doesn't keep the attack going; only napalm that's ready does. So it's spent the step after the twelfth bomb or that pass's napalm, whichever goes last: napalm adds one bomb to each of the three passes, not more passes.
+- Its load is spent when that comes out as short of load: the target within reach, no attack ready, and the first-listed attack (a bomb, in every stock bomber) short of load. Napalm still recharging doesn't keep the attack going; only napalm that's ready does. So it's spent the step after the twelfth bomb or that stick's napalm, whichever goes last: napalm adds one bomb to each of the three sticks, not more sticks.
 '''
 
 [[topic.rule]]

@@ -1060,6 +1060,8 @@ pub struct AircraftComponent {
     pub taxi_speed: Option<f32>,
     /// What it's drawn at, of its size, on the ground.
     pub taxi_scale: Option<f32>,
+    /// How far it banks into its turns.
+    pub bank_factor: Option<f32>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

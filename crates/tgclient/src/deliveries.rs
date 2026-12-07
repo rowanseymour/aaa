@@ -3,6 +3,7 @@
 //! its parachute; and the aircraft airfields send out.
 
 use std::collections::HashMap;
+use std::f32::consts::FRAC_PI_2;
 
 use bevy::prelude::*;
 use tgck::map::Thing;
@@ -28,6 +29,9 @@ pub struct Flights {
     crates: HashMap<usize, Option<Entity>>,
     /// Each airfield's plane out, by its sortie's index.
     sorties: HashMap<usize, Option<Entity>>,
+    /// How far each of those is drawn banked, left wing down, by its
+    /// sortie's index.
+    banks: HashMap<usize, f32>,
     /// The scale each of those is drawn at in full.
     full_size: HashMap<Entity, Vec3>,
     /// How many of the sim's deliveries, from the first, are over: gone,
@@ -247,11 +251,12 @@ pub fn show(
     for (s, sortie) in sim.0.sorties.iter().enumerate() {
         let Some(u) = sortie.plane.filter(|_| !sortie.stage.over()) else {
             forgotten.extend(take_down(&mut commands, &mut flights.sorties, s));
+            flights.banks.remove(&s);
             continue;
         };
         let unit = &sim.0.units[u];
         let at = unit.drawn_at(t);
-        let height = sortie_height(&sim.0, ground, sortie, at);
+        let height = drawn_altitude(sortie, t);
         // Its engines start up as it appears at the hangar, each sortie;
         // one first seen already off on its job started them long since.
         let appearing = matches!(sortie.stage, Stage::Waiting | Stage::TakingOff);
@@ -276,9 +281,23 @@ pub fn show(
                 |m, c, a, t| m.spawn_unit(c, a, t, sortie.owner, 0.0),
             )
         });
-        let (mut over, turned) = pose(ground, at, unit.facing, None, Footing::Ground);
+        let (mut over, turned) = match sortie.stage {
+            tgsim::Stage::Falling => {
+                let (over, turned) = pose(ground, at, unit.facing, None, Footing::Ground);
+                (over, nose_down(unit.facing, sim.0.sortie_dive(s)) * turned)
+            }
+            _ => {
+                let bank = flights.banks.entry(s).or_default();
+                let plane = sim.0.sortie_aircraft(s);
+                let (nose, above) = (sortie.nose, sortie.height);
+                *bank = banked(*bank, nose, above, &plane, time.delta_secs());
+                let nose = drawn_nose(sortie, t);
+                let facing = [nose[0], nose[1]];
+                let (over, turned) = pose(ground, at, facing, None, Footing::Ground);
+                (over, attitude(nose, *bank) * turned)
+            }
+        };
         over.y = height;
-        let turned = nose_down(unit.facing, sim.0.sortie_dive(s)) * turned;
         if let Some(e) = plane {
             // Smaller near the ground.
             let size = sim.0.flight_scale(s);
@@ -288,6 +307,67 @@ pub fn show(
     for e in forgotten {
         flights.full_size.remove(&e);
     }
+}
+
+/// The way sortie `s`'s plane's nose is drawn pointing, a fraction `t` of
+/// a tick on: turning evenly from the last tick's to this one's.
+fn drawn_nose(sortie: &tgsim::Sortie, t: f32) -> [f32; 3] {
+    let [from, to] = sortie.nose.map(Vec3::from);
+    from.lerp(to, t).try_normalize().unwrap_or(to).to_array()
+}
+
+/// How high a sortie's plane is drawn, a fraction `t` of a tick on.
+fn drawn_altitude(sortie: &tgsim::Sortie, t: f32) -> f32 {
+    let [from, to] = sortie.altitude;
+    from + (to - from) * t
+}
+
+/// Heading turns slower than this in a tick count as none.
+const STILL: f32 = 0.1;
+
+/// Most a plane banks, in radians.
+const MOST_BANK: f32 = FRAC_PI_2;
+
+/// A plane's bank, eased on from `bank` over a frame of `dt` seconds of
+/// game time towards what its turning from the last tick's `nose` to this
+/// one's asks, and less the nearer it is to the ground, `height` above it.
+fn banked(bank: f32, nose: [[f32; 3]; 2], height: f32, plane: &tgdata::Aircraft, dt: f32) -> f32 {
+    // Paused, it holds its bank.
+    if dt <= 0.0 {
+        return bank;
+    }
+    let [from, to] = nose.map(|n| Vec2::new(n[0], n[1]));
+    let turn = from.angle_to(to);
+    let turn = if turn.is_finite() && turn.abs() >= STILL.to_radians() {
+        turn
+    } else {
+        0.0
+    };
+    let want = (plane.bank_factor * 0.2 * turn / TICK).clamp(-MOST_BANK, MOST_BANK);
+    let eased = bank + (want - bank) * (1.0 - 0.5f32.powf(dt / 2.0));
+    let low = match plane.height > 0.0 {
+        true => ((height - plane.taxi_height) / plane.height).clamp(0.0, 1.0),
+        false => 0.0,
+    };
+    eased * low
+}
+
+/// The turn that pitches a plane level and facing across the map along
+/// `nose` to point along it, then banks it `bank` radians, its left wing
+/// down for more than 0.
+fn attitude(nose: [f32; 3], bank: f32) -> Quat {
+    let [x, y, z] = nose;
+    let across = Vec2::new(x, y).length();
+    let pitched = match across > 1e-6 {
+        true => nose_down([x, y], -z / across),
+        // Straight up or down, it keeps its heading and doesn't pitch.
+        false => Quat::IDENTITY,
+    };
+    let forward = tgrender::space::world(x, y, z).normalize_or_zero();
+    let left = tgrender::space::world(-y, x, 0.0);
+    // About the way it points, turning its top towards its left.
+    let axis = forward * Vec3::Y.cross(left).dot(forward).signum();
+    Quat::from_axis_angle(axis, bank) * pitched
 }
 
 /// The turn that pitches what's heading `facing` nose down as steeply as
@@ -337,7 +417,7 @@ pub(crate) fn height_aloft(
     let unit = &sim.units[u];
     let flying = |s: &&tgsim::Sortie| s.plane == Some(u) && !s.stage.over();
     if let Some(sortie) = sim.sorties.iter().find(flying) {
-        return Some(sortie_height(sim, ground, sortie, unit.drawn_at(t)));
+        return Some(drawn_altitude(sortie, t));
     }
     let bringing = |d: &&tgsim::Delivery| d.plane == Some(u) && d.left.is_none();
     if let Some(d) = sim.deliveries.iter().find(bringing).filter(|_| unit.aloft) {
@@ -356,24 +436,6 @@ fn cruising_height(ground: &tgmap::Ground, delivery: &tgsim::Delivery) -> f32 {
     ground.stand_at(Footing::Ground, delivery.target) + delivery.height
 }
 
-/// How high an airfield's plane out flies at `at`: over the water's
-/// surface where that's higher.
-fn sortie_height(
-    sim: &tgsim::World,
-    ground: &tgmap::Ground,
-    sortie: &tgsim::Sortie,
-    at: [f32; 2],
-) -> f32 {
-    let surface = ground.stand_at(Footing::Water, at);
-    match sortie.stage {
-        // Falling, its height is its own, over the simulation's
-        // tile-by-tile ground, which is shifted to the drawn ground so it
-        // doesn't jump as it's hit.
-        tgsim::Stage::Falling => sortie.height + surface - sim.pathing.float_height(at),
-        _ => surface + sortie.height,
-    }
-}
-
 /// How high what's dropped is drawn, a fraction `t` of a tick on: from where
 /// it was let go, `dropped_from` over `base`, however high the ground is
 /// there, down to the ground where it lands.
@@ -386,6 +448,45 @@ fn falling_height(ground: &tgmap::Ground, descent: &Descent, base: f32, t: f32) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plane_banks_into_its_turns_easing_there_and_less_low_down() {
+        // `airfields#plane-bank`
+        let plane = tgdata::Aircraft {
+            height: 15.0,
+            taxi_height: 1.0,
+            taxi_speed: 3.0,
+            taxi_scale: 0.4,
+            turn_radius: 8.0,
+            bank_factor: 5.0,
+        };
+        let turn = 0.05f32;
+        let left = [[1.0, 0.0, 0.0], [turn.cos(), turn.sin(), 0.0]];
+        let want = 5.0 * 0.2 * turn / TICK;
+        // Half the gap closed in 2 seconds, high up.
+        let bank = banked(0.0, left, 100.0, &plane, 2.0);
+        assert!((bank - want / 2.0).abs() < 1e-4, "{bank}");
+        // The other way to the right, and not at all on the runway.
+        let right = [left[1], left[0]];
+        assert!(banked(0.0, right, 100.0, &plane, 2.0) < 0.0);
+        assert_eq!(banked(0.5, left, 1.0, &plane, 0.1), 0.0);
+        assert_eq!(banked(0.5, left, 1.0, &plane, 0.0), 0.5);
+        // Turning not at all, it eases back level.
+        let straight = [[1.0, 0.0, 0.0]; 2];
+        assert!((banked(0.4, straight, 100.0, &plane, 2.0) - 0.2).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_plane_banked_left_tips_its_left_wing_down_and_noses_up_climbing() {
+        // `airfields#plane-bank`, `airfields#plane-attitude`
+        let up = attitude([1.0, 0.0, 0.0], 0.3) * Vec3::Y;
+        let left = tgrender::space::world(0.0, 1.0, 0.0);
+        assert!(up.dot(left) > 0.2, "{up}");
+        let climbing = [0.8, 0.0, 0.6];
+        let ahead = tgrender::space::world(1.0, 0.0, 0.0);
+        let turned = attitude(climbing, 0.0) * ahead;
+        assert!(turned.y > 0.5, "{turned}");
+    }
 
     #[test]
     fn a_unit_drawn_as_another_model_is_found_as_it() {
