@@ -86,6 +86,20 @@ fn command(aim: Aim) -> CommandId {
     }
 }
 
+/// The command whose cursor shows on `page` while pointing at the map, if
+/// any, with an armed special operation taking Attack's.
+fn cursor_command(page: Page, armed: bool) -> Option<CommandId> {
+    match page {
+        Page::Aiming(aim) => Some(command(aim)),
+        Page::Rally => Some(actions::RALLY),
+        Page::AirAttack => Some(CommandId::AirAttack),
+        Page::AirRecon => Some(CommandId::AirRecon),
+        Page::Delivering(_) | Page::Flaring(..) => Some(CommandId::Move),
+        _ if armed => Some(CommandId::Kill),
+        _ => None,
+    }
+}
+
 pub fn load(
     mut commands: Commands,
     loaded: Res<Loaded>,
@@ -113,7 +127,10 @@ pub fn load(
         if let Some(frames) = read.get(id) {
             return frames.clone();
         }
-        let cursor = cursors.get(id)?;
+        let Some(cursor) = cursors.get(id) else {
+            read.insert(id.clone(), None);
+            return None;
+        };
         let frames: Vec<Handle<Image>> = cursor
             .frames
             .iter()
@@ -189,19 +206,11 @@ pub fn cursor(
             .map_or(tgsim::Shelled::Place(at), tgsim::Shelled::Thing);
         aim == Aim::Bombard && !given.iter().any(|&r| sim.0.could_bombard(r, target))
     };
-    let of = |id: CommandId| looks.cursors.get(&id);
-    let frames = match *page {
-        Page::Aiming(aim) if over_map && out_of_range(aim) => {
-            (looks.invalid_cursors.get(&command(aim))).or_else(|| of(command(aim)))
-        }
-        Page::Aiming(aim) if over_map => of(command(aim)),
-        Page::Rally if over_map => of(actions::RALLY),
-        Page::AirAttack if over_map => of(CommandId::AirAttack),
-        Page::AirRecon if over_map => of(CommandId::AirRecon),
-        Page::Delivering(_) | Page::Flaring(..) if over_map => of(CommandId::Move),
-        _ if over_map && armed.0.is_some() => of(CommandId::Kill),
-        _ => None,
-    };
+    let invalid = matches!(*page, Page::Aiming(aim) if out_of_range(aim));
+    let frames = (cursor_command(*page, armed.0.is_some()).filter(|_| over_map)).and_then(|id| {
+        (invalid.then(|| looks.invalid_cursors.get(&id)).flatten())
+            .or_else(|| looks.cursors.get(&id))
+    });
     let icon = match frames {
         Some(f) => {
             let n = f.images.len();
@@ -473,5 +482,22 @@ pub fn rally(
         commands
             .entity(e)
             .insert((RallyMarker(b, [x, y]), DespawnOnExit(Screen::Match)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn armed_commands_show_their_own_definitions_cursor() {
+        // `commands#armed-cursor`
+        let of = |page| cursor_command(page, false);
+        assert_eq!(of(Page::AirAttack), Some(CommandId::AirAttack));
+        assert_eq!(of(Page::AirRecon), Some(CommandId::AirRecon));
+        assert_eq!(of(Page::Aiming(Aim::Bombard)), Some(CommandId::Bombard));
+        assert_eq!(of(Page::Aiming(Aim::Attack)), Some(CommandId::Kill));
+        assert_eq!(of(Page::Orders), None);
+        assert_eq!(cursor_command(Page::Orders, true), Some(CommandId::Kill));
     }
 }
