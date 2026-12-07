@@ -10,7 +10,7 @@ use tgmap::Ground;
 
 use crate::blend::{self, Blend, GroundMaterial};
 use crate::space::world;
-use crate::water::{Water, WaterMaterial};
+use crate::water::{self, Water, WaterMaterial};
 use crate::{meshes, textures};
 
 /// Tile corners, counter-clockwise seen from above.
@@ -102,6 +102,7 @@ impl Prepared {
                     alpha_mode: AlphaMode::Blend,
                     perceptual_roughness: 1.0,
                     reflectance: 0.0,
+                    depth_bias: water::SORT_BIAS,
                     ..default()
                 },
                 extension: Water {

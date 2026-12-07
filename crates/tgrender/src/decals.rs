@@ -25,7 +25,7 @@ const LAYER_LIFT: f32 = 0.01;
 /// How far behind everything else that blends decals are sorted, so that
 /// they're drawn first, as part of the ground: farther than any distance
 /// within a map.
-const UNDER_ALL: f32 = -100_000.0;
+pub(crate) const UNDER_ALL: f32 = -100_000.0;
 
 /// A decal's material: drawn like a standard one, but lifted over the
 /// ground by its own depth offset rather than the one its sorting takes.
@@ -187,6 +187,9 @@ mod tests {
         // Behind any blending model shape, lower layers first.
         assert!(low.base.depth_bias < -10_000.0);
         assert!(low.base.depth_bias < high.base.depth_bias);
+        // And under the water, even the topmost layer.
+        assert!(laid(u8::MAX).base.depth_bias < crate::water::SORT_BIAS);
+        const { assert!(crate::water::SORT_BIAS < -10_000.0) };
         // Yet lifted over the ground, higher layers more.
         assert!(0 < low.extension.lift && low.extension.lift < high.extension.lift);
     }
