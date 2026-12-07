@@ -56,7 +56,17 @@ tags = ["code"]
 text = '''
 Unpacking and packing keep the place in an organization: the building takes the truck's slot in the truck's organization, and packing puts the truck back in the building's slot of the building's organization. The organization and its other members are untouched and it keeps its id; no new organization is made. A building in no organization packs into a lone truck.
 - So a Division HQ unpacked from a commissioned `regiment_<nation>_hq_*` packs back into that same regiment.
-- A Division HQ a map stores unpacked in an organization with a bunker packs into a truck in that same organization, beside the bunker; no `regiment_<nation>_hq_*` is made.
+- A Division HQ a map stores (below) packs into a truck in its own `regiment_<nation>_hq_<kind>_unpacked`; no `regiment_<nation>_hq_*` is made.
+'''
+
+[[topic.rule]]
+id = "map-stored-hq"
+tags = ["code", "data"]
+text = '''
+A Division HQ a map places unpacked is stored as a regiment of its own, `regiment_<nation>_hq_<kind>_unpacked` (layout `regiment_hq`): its captain slot holds the building and its four front slots are empty. Tutorial 2's 1st Airborne Division HQ is regiment 8130, `regiment_usa_hq_airborne_unpacked`, holding building 8131 (`usa_hq_airborne`) alone.
+- It is a Division HQ regiment like one commissioned and unpacked, in everything the player sees: a click on the building selects the regiment ([selection](selection.toml#what-click-selects)), it gets the regiment display ([object display](object-display.toml#which-display-shows)), it offers Sell through its building and Disband in Sell's place when the building can't be sold (below), and its `[HQComponent]` takes as many attached regiments as the commissioned template's (`max_attachments`, Airborne 3), keeping the badge and attachments the map stores ([supply](supply.toml#attaching-to-an-hq)).
+- No shipped playable map puts anything else in such a regiment: a bunker standing beside an HQ is a building in no regiment, selected and sold on its own.
+- In Tutorial 2 the map's opening trigger gives regiment 8130 `indispensable`, which it hands down to its building ([object display](object-display.toml#a-units-row)), so while the player holds it the HQ offers neither Sell nor Disband.
 '''
 
 [[topic.rule]]
@@ -379,7 +389,7 @@ title = "Disbanding and selling"
 [[topic.rule]]
 id = "disband-and-sell"
 tags = ["game", "guess"]
-text = '''Disband ("Permanently disbands selection.") gets rid of a regiment or a lone unit; Sell ("Instantly sells the structure for %s.") gets rid of a building for money. Both prefer slot 11, are `non_group_command`, ask for confirmation and are on the Delete key: see [commands](commands.toml#command-grid) for those rules, which they share. A thing in a regiment is selected as its regiment, so a Division HQ, packed or unpacked, is its HQ regiment (`regiment_<nation>_hq_*`).'''
+text = '''Disband ("Permanently disbands selection.") gets rid of a regiment or a lone unit; Sell ("Instantly sells the structure for %s.") gets rid of a building for money. Both prefer slot 11, are `non_group_command`, ask for confirmation and are on the Delete key: see [commands](commands.toml#command-grid) for those rules, which they share. A thing in a regiment is selected as its regiment, so a Division HQ, packed or unpacked, is its HQ regiment (`regiment_<nation>_hq_*`, or `regiment_<nation>_hq_<kind>_unpacked` for one a map stores).'''
 
 [[topic]]
 title = "Who can disband"
@@ -429,7 +439,7 @@ text = '''It happens at once, with no delay or animation and no refund.'''
 [[topic.rule]]
 id = "disbanded-regiment-destroyed"
 tags = ["code"]
-text = '''A regiment is destroyed: its owner gets "%s destroyed" and enemies who can see it "%s's %s destroyed" ([messages](messages.toml#destroyed-and-lost)). Its units leave the map with it without dying one by one: no death effects play for them.'''
+text = '''A regiment is destroyed: its owner gets "%s destroyed" and enemies who can see it "%s's %s destroyed" ([messages](messages.toml#destroyed-and-lost)). Every member leaves the map with it without dying one by one, a Division HQ's truck or building included: no death effects play for them.'''
 
 [[topic.rule]]
 id = "disbanded-lone-unit"

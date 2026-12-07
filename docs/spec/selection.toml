@@ -25,9 +25,9 @@ id = "what-click-selects"
 tags = ["code"]
 text = '''
 What gets selected for what was clicked:
-- A unit of a regiment selects the regiment. If the player can't see the regiment (a remembered unit picture, say), the unit itself is taken instead.
+- A member of a regiment selects the regiment, whichever member is clicked: a unit, or a Division HQ's truck or building, one a map stores included ([buildings](buildings.toml#map-stored-hq)). If the player can't see the regiment (a remembered picture, say), the member itself is taken instead.
 - One of a city's buildings selects the city, not the building.
-- Anything else selects itself.
+- Anything else selects itself, a building in no regiment (a Corps HQ, a bunker) included.
 '''
 
 [[topic.rule]]

@@ -71,10 +71,21 @@ text = '''No shading at all (everything at full colour) when fog is None, under 
 title = "Which things are marked"
 
 [[topic.rule]]
+id = "radar-flag"
+tags = ["code", "data"]
+text = '''
+Only things whose `[Flags]` `radar` is true can be marked at all. A thing with `radar = false` never gets a mark, whether it's seen, remembered or `revealed`, icon or not, and that holds under the fog cheat, during Radar Scan and with fog None too. The tests below apply only to `radar` things. `radar` does nothing else.
+- `template_actor` sets it true, so units and buildings are candidates, and so do the objective markers and start locations.
+- Things that don't set it, such as trees, rocks and other scenery, are false.
+- City blocks and farms (`template_buildingvillage_aa`'s `AAVillageBuilding` and `AAFarmBuilding`) set it false, and only the city centre (`AAVillageCenter`) sets it true, so a city shows only as its centre's `IconCityCenter.tga`.
+- Ambient animals (`AAAmbientUnit`), doodads, minefields, special-operation crates and regiments themselves (`template_organization`) set it false; a regiment shows only through its members.
+'''
+
+[[topic.rule]]
 id = "marked-things"
 tags = ["code", "guess"]
 text = '''
-A thing is marked when all of these hold:
+A `radar` thing is marked when all of these hold:
 - the viewing side sees it now or remembers it, as on the map ([fog](fog.toml), What shows under fog); under the fog cheat, during Radar Scan or with fog None this test is passed;
 - it isn't hidden from the viewing side, unless that side still remembers it where it was last seen;
 - it belongs to a side, and that side is the viewer, an ally, an enemy, or a side that isn't independent and stands neutral to the viewer. Things belonging to nobody (trees, rocks, hedges, roads) aren't marked, nor are things of an independent side that stands neutral to the viewer (Berlin's "Civilian (Neutral)").
@@ -83,7 +94,7 @@ A thing is marked when all of these hold:
 [[topic.rule]]
 id = "minimap-icon-always"
 tags = ["code", "data"]
-text = '''A thing with a `minimap_icon` is marked whatever its side, even when it belongs to nobody: oil and ammunition resources and the objective markers show, in the neutral colour.'''
+text = '''A `radar` thing with a `minimap_icon` is marked whatever its side, even when it belongs to nobody: oil and ammunition resources and the objective markers show, in the neutral colour.'''
 
 [[topic.rule]]
 id = "enemy-units-unremembered"
