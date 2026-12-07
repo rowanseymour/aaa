@@ -1,6 +1,6 @@
 subject = "Campaigns"
 summary = '''AA's scripted campaigns (Tutorial, Allies, Axis), from the main menu's Campaign button to the debriefing: the campaign screen, which missions are open, difficulty, videos, who plays which side, the loading screen, the debriefing and the progress kept on disk. Not the World War II campaign map, which is in [World War II campaign](world-war.toml). What a mission's own triggers do is in [triggers](triggers.toml); winning and losing in [outcome](outcome.toml).'''
-games = '''traced in AA. Kohan II's campaigns are unchecked.'''
+games = '''traced in AA. Of Kohan II's campaigns, only the progress file is checked.'''
 
 [[topic]]
 title = "The campaigns and their missions"
@@ -31,7 +31,7 @@ text = '''The Campaign button of the single-player menu opens the campaign scree
 [[topic.rule]]
 id = "campaign-buttons"
 tags = ["code", "data"]
-text = '''Down the left, a button for each campaign: its name, and its `complete_texture` once every mission in it is complete, its `incomplete_texture` until then. The campaign last chosen is selected on arrival (remembered with the player's preferences); the first time, the first campaign (the Tutorial).'''
+text = '''Down the left, a button for each campaign: its name, and its `complete_texture` once every mission in it is complete, its `incomplete_texture` until then. The campaign last chosen is selected on arrival; the first time, the first campaign (the Tutorial). The choice is kept as the campaign's id in the user preferences file, `User/Preferences.rup` in the user folder, which the game writes when it exits.'''
 
 [[topic.rule]]
 id = "mission-list"
@@ -50,7 +50,7 @@ text = '''On arrival and on choosing a campaign, the first open mission that isn
 
 [[topic.rule]]
 id = "difficulty-dropdown"
-tags = []
+tags = ["code", "data"]
 text = '''Beneath the list, a Difficulty dropdown (Easy, Normal, Hard; below).'''
 
 [[topic.rule]]
@@ -61,7 +61,7 @@ text = '''Buttons along the bottom: Play, Load, Back. Play reads "Play" either w
 [[topic.rule]]
 id = "dependent-campaign-ids"
 tags = ["code", "data"]
-text = '''A campaign with a `dependent_campaign_ids` that isn't complete asks first: "Playing the Tutorial is recommended before playing Allies Campaign. Do you wish to continue?" (`campaign_dependent_campaign_confirm`, the two campaigns' names). Yes plays and turns the warning off for good (the user setting `UICampaignConfirmDependentCampaign`, on by default); no stays. Allies depends on the Tutorial, Axis on Allies. Nothing is ever locked: any campaign can be started.'''
+text = '''A campaign with a `dependent_campaign_ids` that isn't complete asks first: "Playing the Tutorial is recommended before playing Allies Campaign. Do you wish to continue?" (`campaign_dependent_campaign_confirm`, the two campaigns' names). Yes plays and turns the warning off for good: the setting `UICampaignConfirmDependentCampaign` (on by default, `UVars.tgi`) is switched off and kept in the user settings file, `User/UVars.tgi` in the user folder, written when the game exits (`flag UICampaignConfirmDependentCampaign = false`). No stays. Allies depends on the Tutorial, Axis on Allies. Nothing is ever locked: any campaign can be started.'''
 
 [[topic.rule]]
 id = "load-and-back"
@@ -101,6 +101,11 @@ id = "linear-progress"
 tags = ["code"]
 text = '''Progress is linear: the player can play the open mission or replay any complete one, but can't jump ahead to a locked one.'''
 
+[[topic.rule]]
+id = "complete-campaign-key"
+tags = ["code", "data"]
+text = '''A hidden key on the campaign screen, Alt+Shift+A (`CampaignComplete` in `Localization/Hotkeys/hotkeys_custom.txt`), marks every mission of the selected campaign complete and the campaign complete, and writes the progress file.'''
+
 [[topic]]
 title = "Difficulty"
 
@@ -122,7 +127,7 @@ text = '''That rule changes nothing by itself: no handicap, no change to the com
 [[topic.rule]]
 id = "difficulty-saved-with-progress"
 tags = ["code"]
-text = '''A difficulty chosen and never followed by a completion isn't kept: it's written to disk only along with a change of progress.'''
+text = '''Choosing a difficulty doesn't write it to disk by itself: it's kept only once something else writes the progress file ([below](#progress-file-writes)), which records the difficulty chosen at that moment. A difficulty changed just before leaving the campaign screen, with no mission selected or completed since, is lost.'''
 
 [[topic]]
 title = "Videos"
@@ -272,7 +277,51 @@ text = '''Nothing but progress: each mission starts from its map alone. No gener
 [[topic.rule]]
 id = "progress-file"
 tags = ["code", "data"]
-text = '''What's kept on disk, per campaign, is each mission's lock, open or complete state, whether the campaign is complete, and its difficulty: a file `CampaignSave/<campaign id>.rcs` (e.g. `campaign_aa_allies.rcs`) in the game's user folder, beside the user preferences, screenshots and films. It isn't per player name or profile: everyone using that folder shares one progress. A file that is missing or unreadable means a fresh campaign.'''
+text = '''What's kept on disk, per campaign, is each mission's lock, open or complete state, whether the campaign is complete, and its difficulty: a file `CampaignSave/<campaign id>.rcs` (e.g. `campaign_aa_allies.rcs`) in the game's user folder, beside the user preferences, screenshots and films. It isn't per player name or profile: everyone using that folder shares one progress. Nothing else of a campaign is in it: not the mission last selected, nor the campaign last chosen ([campaign-buttons](#campaign-buttons)).'''
+
+[[topic.rule]]
+id = "progress-file-layout"
+tags = ["code", "game"]
+text = '''
+The file's layout, little-endian, with no padding and nothing after the last field:
+- `u32` format version: 0.
+- `u16` length, then that many UTF-16LE code units: the campaign's id (e.g. `campaign_aa_allies`), with no terminator.
+- `u32` incomplete flag: 1 while the campaign is incomplete, 0 once it's complete.
+- One 8-byte entry per mission of the campaign, in the campaign's mission order: a `u32` entry version, 0, then a `u32` state, 0 open, 1 locked, 2 complete. The number of entries isn't stored: it's the campaign's mission count in the data.
+- `u32` difficulty: the chosen difficulty level's position in the game's list of difficulty levels, in the order the data defines them (`Game/difficulty_level.tgi`): in AA 0 Easy (`easy`), 1 Normal (`medium`), 2 Hard (`hard`).
+'''
+
+[[topic.rule.example]]
+given = { campaign = "campaign_aa_tutorial", missions = 2, state = "fresh", difficulty = "Normal" }
+then = { size = 70, id_length = 20, incomplete = 1, states = [0, 1], difficulty = 1 }
+note = "4 + 2 + 40 + 4 + 2 * 8 + 4 bytes; matches a file the game wrote."
+
+[[topic.rule]]
+id = "progress-file-reading"
+tags = ["code"]
+text = '''
+The game reads a campaign's file once per run, the first time it needs that campaign (opening the campaign screen needs every campaign it lists), and keeps what it read in memory until it exits; a file changed on disk meanwhile isn't noticed.
+- No file: a fresh campaign, written to a new file at once.
+- A format version or any entry version other than 0, or an id that doesn't match the campaign's (compared ignoring case): the whole file is discarded and the campaign starts fresh. The bad file stays on disk until the next write replaces it.
+- The mission count comes from the data, not the file: as many entries are read as the campaign has missions, then the difficulty. A file with more entries than that is misread: the `u32` after the last expected entry (the next entry's version, 0) is taken as the difficulty, so it reads as Easy, and the rest is ignored.
+- A difficulty below 0 counts as the first level, one past the last as the last.
+- The incomplete flag and the states are taken as they are, unchecked: any non-zero flag counts as incomplete, and a mission with a state other than 0, 1 or 2 is listed and drawn as not complete, with a Play button that does nothing.
+'''
+
+[[topic.rule]]
+id = "progress-file-short"
+tags = ["guess"]
+text = '''A file that ends before the difficulty (too few mission entries for the campaign, or cut short) is discarded like a bad one, and the campaign starts fresh.'''
+
+[[topic.rule]]
+id = "progress-file-writes"
+tags = ["code"]
+text = '''The file is written whole, replacing the old one, each time: a campaign with no file is first needed; a mission is completed (a win, or a video watched); the player selects a mission on the campaign screen, or one is started, that isn't the mission last selected in this run (a run starts with the campaign's first mission as the last selected); the hidden complete key is used ([complete-campaign-key](#complete-campaign-key)). Each write records the difficulty chosen at that moment.'''
+
+[[topic.rule]]
+id = "progress-file-kohan2"
+tags = ["code", "data"]
+text = '''Kohan II keeps its campaigns' progress the same way, in the same folder, file name and layout. Its difficulty levels are only Easy (0) and Hard (1).'''
 
 [[topic.rule]]
 id = "campaign-saves"
