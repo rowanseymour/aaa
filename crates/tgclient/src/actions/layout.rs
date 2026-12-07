@@ -335,9 +335,10 @@ pub(crate) fn layout(
                 (true, b.air_recon, Entry::AirRecon),
                 (true, b.escort, Entry::Escort),
                 (true, b.pack, Entry::Pack),
-                // Even once there's nothing left to research.
+                // Only while something can be researched now
+                // (`research#research-command`).
                 (
-                    !b.researches.is_empty(),
+                    b.researches.contains(&Researchable::Ready),
                     b.research,
                     Entry::Open(Menu::Research),
                 ),
@@ -1537,22 +1538,27 @@ mod tests {
             ]
         );
         assert_eq!(menu[MENU_CANCEL], Some(Entry::Cancel));
-        // The button stays once everything's researched.
-        let done = BuildingButtons {
-            researches: &[Taken, Taken],
-            ..pool
-        };
-        let grid = layout(
-            Page::Orders,
-            &GAME,
-            &[true; ORDERS.len()],
-            Some(done),
-            None,
-            false,
-            0,
-            None,
-        );
-        assert_eq!(grid[6], Some(Entry::Open(Menu::Research)));
+        // The button goes once nothing is available: done, queued, greyed
+        // or barred items don't count (`research#research-command`).
+        for researches in [
+            &[Taken, Taken][..],
+            &[Hidden, Hidden],
+            &[Lacking(vec![Id::from("depot")]), Taken, Hidden],
+            &[],
+        ] {
+            let none = BuildingButtons { researches, ..pool };
+            let grid = layout(
+                Page::Orders,
+                &GAME,
+                &[true; ORDERS.len()],
+                Some(none),
+                None,
+                false,
+                0,
+                None,
+            );
+            assert!(grid.iter().all(Option::is_none), "{researches:?}");
+        }
     }
 
     #[test]

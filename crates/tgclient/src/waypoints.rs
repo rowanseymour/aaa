@@ -22,6 +22,7 @@ use crate::{Drawn, Loaded, Screen, SelectedBuilding, Sim};
 const RALLY_MARKER: &str = "recruit_marker_rally_point";
 
 /// A cursor's frames, which loop.
+#[derive(Clone)]
 struct Frames {
     images: Vec<Handle<Image>>,
     hotspot: (u16, u16),
@@ -32,11 +33,11 @@ struct Frames {
 /// How each order given at a place shows.
 #[derive(Resource, Default)]
 pub struct Looks {
-    cursors: HashMap<Aim, Frames>,
+    /// The cursor each command's definition names, by the command's id.
+    cursors: HashMap<CommandId, Frames>,
     /// Those shown instead over where an order can't be given, for the
-    /// orders that have one.
-    invalid_cursors: HashMap<Aim, Frames>,
-    rally_cursor: Option<Frames>,
+    /// commands that name one.
+    invalid_cursors: HashMap<CommandId, Frames>,
     /// The archive path of each command's order marker's model, by the
     /// command's id.
     markers: HashMap<CommandId, String>,
@@ -105,8 +106,14 @@ pub fn load(
         rally: models.get(&Id::from(RALLY_MARKER)).cloned(),
         ..default()
     };
-    let mut frames_of = |cursor: Option<&Id>| {
-        let cursor = cursor.and_then(|c| cursors.get(c))?;
+    // Commands sharing a cursor share its images.
+    let mut read: HashMap<Id, Option<Frames>> = HashMap::new();
+    let mut frames_of = |id: Option<&Id>| -> Option<Frames> {
+        let id = id?;
+        if let Some(frames) = read.get(id) {
+            return frames.clone();
+        }
+        let cursor = cursors.get(id)?;
         let frames: Vec<Handle<Image>> = cursor
             .frames
             .iter()
@@ -118,27 +125,26 @@ pub fn load(
             })
             .collect();
         let [x, y] = cursor.hotspot;
-        (!frames.is_empty() && frames.len() == cursor.frames.len()).then_some(Frames {
-            images: frames,
-            hotspot: (x, y),
-            period: cursor.period,
-        })
+        let frames =
+            (!frames.is_empty() && frames.len() == cursor.frames.len()).then_some(Frames {
+                images: frames,
+                hotspot: (x, y),
+                period: cursor.period,
+            });
+        read.insert(id.clone(), frames.clone());
+        frames
     };
-    looks.rally_cursor = by_id
-        .get(&actions::RALLY)
-        .and_then(|c| frames_of(c.cursor.as_ref()));
-    for aim in Aim::ALL {
-        let Some(c) = by_id.get(&command(aim)) else {
-            continue;
-        };
-        if !c.group_offset {
-            looks.together.push(aim);
-        }
+    for (id, c) in &by_id {
         if let Some(frames) = frames_of(c.cursor.as_ref()) {
-            looks.cursors.insert(aim, frames);
+            looks.cursors.insert(id.clone(), frames);
         }
         if let Some(frames) = frames_of(c.invalid_cursor.as_ref()) {
-            looks.invalid_cursors.insert(aim, frames);
+            looks.invalid_cursors.insert(id.clone(), frames);
+        }
+    }
+    for aim in Aim::ALL {
+        if by_id.get(&command(aim)).is_some_and(|c| !c.group_offset) {
+            looks.together.push(aim);
         }
     }
     for (id, c) in &by_id {
@@ -149,10 +155,11 @@ pub fn load(
     commands.insert_resource(looks);
 }
 
-/// Shows the aimed order's cursor over the map and the minimap's diamond,
-/// the attack cursor for an armed special operation, and the usual one
-/// elsewhere. Bombard shows its invalid cursor over what none of those it's
-/// for can bombard; no cursor tests whether a place can be reached.
+/// Shows the cursor the aimed command's definition names over the map and
+/// the minimap's diamond, the attack cursor for an armed special operation,
+/// and the usual one elsewhere. Bombard shows its invalid cursor over what
+/// none of those it's for can bombard; no cursor tests whether a place can
+/// be reached.
 #[allow(clippy::too_many_arguments)]
 pub fn cursor(
     mut commands: Commands,
@@ -182,16 +189,17 @@ pub fn cursor(
             .map_or(tgsim::Shelled::Place(at), tgsim::Shelled::Thing);
         aim == Aim::Bombard && !given.iter().any(|&r| sim.0.could_bombard(r, target))
     };
+    let of = |id: CommandId| looks.cursors.get(&id);
     let frames = match *page {
         Page::Aiming(aim) if over_map && out_of_range(aim) => {
-            (looks.invalid_cursors.get(&aim)).or_else(|| looks.cursors.get(&aim))
+            (looks.invalid_cursors.get(&command(aim))).or_else(|| of(command(aim)))
         }
-        Page::Aiming(aim) if over_map => looks.cursors.get(&aim),
-        Page::Rally if over_map => looks.rally_cursor.as_ref(),
-        Page::AirAttack if over_map => looks.cursors.get(&Aim::Attack),
-        Page::AirRecon if over_map => looks.cursors.get(&Aim::Explore),
-        Page::Delivering(_) | Page::Flaring(..) if over_map => looks.cursors.get(&Aim::Move),
-        _ if over_map && armed.0.is_some() => looks.cursors.get(&Aim::Attack),
+        Page::Aiming(aim) if over_map => of(command(aim)),
+        Page::Rally if over_map => of(actions::RALLY),
+        Page::AirAttack if over_map => of(CommandId::AirAttack),
+        Page::AirRecon if over_map => of(CommandId::AirRecon),
+        Page::Delivering(_) | Page::Flaring(..) if over_map => of(CommandId::Move),
+        _ if over_map && armed.0.is_some() => of(CommandId::Kill),
         _ => None,
     };
     let icon = match frames {
