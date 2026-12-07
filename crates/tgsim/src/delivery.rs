@@ -19,7 +19,7 @@ const GAME_TICKS: f32 = 16.0;
 const RINGS: u32 = 16;
 const RING: u32 = 8;
 
-/// The slowest an aircraft flies, as it does coming in from rest.
+/// The slowest an aircraft flies.
 const CREEP: f32 = 0.1;
 
 /// How long a stretch an aircraft changes speed over: a longer one is
@@ -570,8 +570,8 @@ impl World {
             line,
             flown: 0.0,
             mark,
-            // In from rest.
-            ramp: Ramp::over_stretch(0.0, top, mark),
+            // Made at the edge already at full speed.
+            ramp: Ramp::new(top, top, mark, 0.0),
             home: None,
             released: 0,
             held: None,
@@ -1165,6 +1165,20 @@ mod tests {
     }
 
     #[test]
+    fn a_plane_made_at_the_edge_sets_out_at_full_speed() {
+        let mut w = airfield();
+        let company = Id::from("company");
+        assert!(w.fly_in_named(1, &company, [5.0, 5.0], [60.0, 60.0], "x"));
+        let top = w.deliveries[0].airlift.speed;
+        w.tick();
+        let flown = w.deliveries[0].flown;
+        assert!(
+            (flown - top * crate::TICK).abs() < 1e-4,
+            "{flown} against {top}"
+        );
+    }
+
+    #[test]
     fn planes_fly_at_the_top_speed_their_sides_technologies_give_them() {
         let flown = |superchargers: bool| {
             let mut w = airfield();
@@ -1181,7 +1195,8 @@ mod tests {
                 w.grant(1, Id::from("superchargers"));
             }
             w.apply(1, deliver([40.0, 20.0])).unwrap();
-            run(&mut w, 6.0);
+            run_until(&mut w, 60.0, |w| !w.deliveries.is_empty());
+            run(&mut w, 1.0);
             (w.deliveries[0].flown, w.deliveries[0].mark)
         };
         let ((plain, plain_mark), (fast, fast_mark)) = (flown(false), flown(true));

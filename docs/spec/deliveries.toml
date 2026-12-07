@@ -180,21 +180,13 @@ tags = ["code"]
 text = '''A plane's speed changes with distance, not time. Each stretch it flies (here: entry point to release point, then each stretch of the drop run, then the way home) starts at the speed the plane has and ends at the speed it is aiming for, the speed in between rising or falling evenly with the distance covered, and never under 0.1. A stretch longer than 20.1 is cut into ⌊length ÷ 20⌋ equal pieces: the whole change happens over the first piece and the rest are flown at the speed aimed for.'''
 
 [[topic.rule]]
-id = "plane-starts-from-rest"
+id = "plane-starts-at-full-speed"
 tags = ["code", "game"]
-text = '''A plane made at the map's edge starts from rest, aiming for full speed. So it creeps in (0.1 at first) and is at full speed one piece later, 20 to 40 in from the edge. With a first piece of length p and full speed s that piece takes p ÷ s × (1 + ln(s ÷ 0.1)) seconds: about 0.75 × p for the stock plane, 15 seconds for a piece of 20 where full speed would take under 3. The rest of the way in is at full speed. A drop timed at 38 seconds from "recruited" to the release fits a run in of about 180. Special operations' planes start the same way, made at the edge the moment the operation is used. So the time from the plane's making to its release over a run in of length L is p ÷ s × (1 + ln(s ÷ 0.1)) + (L − p) ÷ s, with p = L ÷ ⌊L ÷ 20⌋.'''
+text = '''A plane made at the map's edge (a delivery from the edge, a special operation's, a trigger's) is already at full speed when it sets out, at its `operational_height`, and keeps that speed all the way in. So the time from its making to its release is the run in ÷ full speed: 128 ÷ 7, about 18 seconds, for the shortest run on a map 256 across.'''
 
 [[topic.rule.example]]
-given = { run_in = 180, speed = 7 }
-then = { seconds_to_release = 37.9 }
-
-[[topic.rule.example]]
-given = { run_in = 128, speed = 7 }
-then = { seconds_to_release = 31.2 }
-
-[[topic.rule.example]]
-given = { run_in = 256, speed = 7 }
-then = { seconds_to_release = 49.5 }
+given = { run_in = 196, speed = 7 }
+then = { seconds_to_release = 28 }
 
 [[topic.rule]]
 id = "plane-minimap-and-effects"
