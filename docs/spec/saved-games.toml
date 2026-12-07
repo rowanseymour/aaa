@@ -1,0 +1,198 @@
+subject = "Saved games"
+summary = '''Saved games as files: the kinds there are, where they go, how a reader tells one from a map, what a save holds that a map doesn't and how those records are laid out, the Save and Load dialogs, and what loading a save does up to play resuming. What the less obvious values in any map or save mean is in [saved state](saved-state.toml); how a campaign's missions follow one another in [campaigns](campaigns.toml).'''
+games = '''traced in AA; the samples in tg-analysis's `resources/aa/saves` were made with the real game. Kohan II shares the format but wasn't checked.'''
+
+[[topic]]
+title = "Kinds of saved game"
+
+[[topic.rule]]
+id = "same-container"
+tags = ["code", "game"]
+text = '''A saved game is the same kind of file as a map (`rmp.ksy`), with the same sections in the same order, less MAPSTRINGS, which a save doesn't need (below). A save from the World War II campaign map adds a METAGAME section, whose layout is open.'''
+
+[[topic.rule]]
+id = "save-kinds"
+tags = ["code", "data"]
+text = '''What a file is, map or save, is MAP_HEADER's `rules` `map_type`: 0 a playable map, 1 a cutscene, 2 a saved game (a skirmish or any single map), 3 a film, 4 a World War II battle saved part-way, 5 the World War II campaign map saved, 6 a scripted-campaign mission saved part-way. 2, 4, 5 and 6 are saved games, and a reader tells a save from a map by that alone. The RULES section's own copy of `map_type` stays 0 in a save; only the header's says what it is.'''
+
+[[topic.rule]]
+id = "save-folders"
+tags = ["code", "data"]
+text = '''Saves go under the user folder (`Documents/A&A/data/`): skirmish and other single-map saves in `Save/` with extension `RSG`, World War II saves in `DynamicCampaignSave/` (also `RSG`), and campaign saves in `CampaignSave/<campaign id>/` (e.g. `CampaignSave/campaign_aa_allies/`) with extension `RCG`. The folders and extensions are vars (`PathSavedGames`, `PathDynamicCampaignSavedGames`, `CampaignSaveDirectory`, `CampaignSavedMissionExtension`).'''
+
+[[topic.rule]]
+id = "save-header"
+tags = ["code", "game"]
+text = '''A save's MAP_HEADER is the played map's, with these changed: `map_type` as above; `saved`, the time it was saved; `campaign`, the campaign's id, and `campaign_mission`, the mission's position in that campaign's list counting videos (El Alamein, after the Allies' opening video, is 1), both empty and -1 outside a scripted campaign; `checksum` 0. `name` and `description` stay the map's, so a save's title is the map's ("Battle of El Alamein"), not the name it was saved under, and `path` stays the map's own path (`Maps/Campaign/allies01_el_alamein.RMP`), which the Load dialog shows as where the save came from.'''
+
+[[topic]]
+title = "What a save holds that a map doesn't"
+
+[[topic.rule]]
+id = "display-strings"
+tags = ["code", "game"]
+text = '''Wherever a map stores a string id for text shown to the player, a save stores the id and, when the id isn't empty, the text it stood for in the player's language, as a second string straight after it. A map looks its ids up in MAPSTRINGS; a save uses the stored text, which is why it needs no MAPSTRINGS. The fields are: MAP_HEADER `name` and `description`; the header's world parameters, each team's and each kingdom's display name; TEAMS, each team's display name; OBJECTIVES, each objective's text; KINGDOMS, each kingdom's name; RESTRICTION_GROUPS, each group's display name; an actor's map name; a camera's name; and trigger parameters given as `mi_localized_string`. No others.'''
+
+[[topic.rule]]
+id = "remembered-views"
+tags = ["code", "game"]
+text = '''Every placed thing's `num_remembered` counts the kingdom slots, and for each a flag says whether that kingdom remembers the thing, followed if so by what it remembers: the picture of it the kingdom keeps under the fog ([fog](fog.toml#remembered-things)). A map has none; a save has one for each thing a kingdom has seen and then lost sight of (trees included). Loading gives the remembered pictures back to their kingdoms, the computer players' too, so a computer player still knows what it last saw where.'''
+
+[[topic.rule]]
+id = "seen-masks"
+tags = ["code"]
+text = '''TERRAIN's per-tile `seen_by` and each placed thing's `seen_by` (which kingdoms have explored or seen it) are read from any file but used only when it's a saved game: loading a save restores what each kingdom had explored and seen, while a map's values are ignored and every kingdom starts with nothing explored.'''
+
+[[topic.rule]]
+id = "running-state-records"
+tags = ["code", "data"]
+text = '''Besides those, a save holds records that only a game under way has, and so appear in no shipped map: what buildings are making or researching, units a kingdom may recruit again, regiments' groups, shells and grenades in flight, planes and their sorties, flares, and the World War II armies. Their layouts are below.'''
+
+[[topic]]
+title = "Layout of the records a game under way adds"
+intro = '''Field types as in `rmp.ksy` (u1, u4, s4, f4, vec2, vec3, string); "a thing id" is a u4 naming a thing by its `id`, 0 for none. Each record's version is a u4 read first, and fields marked with a version are present only from (or only at) that version. A version above the highest given is refused.'''
+
+[[topic.rule]]
+id = "layout-remembered-view"
+tags = ["code", "game"]
+text = '''A remembered picture (`num_remembered` slots, each a u1 flag and, if set, this): version (4); time (f4, the game time it was taken); name (string, the thing's shown name, e.g. "Tree (Pine)"); position (f4 x, f4 y); template (string); owner (the thing id of the kingdom that owned it); look (s4, which of its looks it showed); health and max health (f4 each); a u1 copying one bit of the thing's running state (bit 30 of `flags`); progress (f4, guessed to be how far a building was built); flags (u4, the thing's `flags` word). On loading, look is set back to -1 and health is held to max health.'''
+
+[[topic.rule]]
+id = "layout-queue-item"
+tags = ["code"]
+text = '''A building's queue (`num_queued` items before `queue_end_time`, from the building's version 2), first item under way. Each item, its fields following the building's version: an id (u4, version 13 on: a number unique among queued items, under which the headquarters slot it's bound for is reserved); its kind (u4: 0 a unit, 1 a technology, 2 a unit to be delivered to a place); for a unit, the unit as `recruit_entry` lays it out, and for kind 2 the place (vec2) after it; for a technology, its id (string); then, from version 4, the cost paid (given back if it's cancelled) and the upkeep the unit will cost, each as resource amounts; from version 8 the part of that upkeep already held against the kingdom's limits while the item waits at the head of the queue, added back to the kingdom's upkeep on loading; at version 9 only, a u4 that's ignored.'''
+
+[[topic.rule]]
+id = "layout-kingdom-recruits"
+tags = ["code"]
+text = '''A kingdom's `recruits` (KINGDOMS, kingdom version 2 on): the list's version (up to 1), the count, the entries, and from version 1 the position of the entry recovering now (s4, -1 for none). Each entry: its kind (u4: 0 a named unit, 1 a counted one); version (0); the unit's template (string); a u1, whether it may be recruited now. A named entry (a hero or unit given by a trigger, recruitable once at a time) then has: version (up to 2); the unit's thing id while it's on the map; from version 1 the organization it serves in (a thing id); its experience (f4); at version 0 only an ignored u1; its health as a share of full (f4); from version 2 a u4 nothing reads. A counted entry has version (0) and how many more may be recruited (u4). Only the entry being recovered heals, at its template's resupply rate, and becomes available again when whole.'''
+
+[[topic.rule]]
+id = "layout-group"
+tags = ["code"]
+text = '''A group (thing class 8, the invisible leader of regiments moving together with Group Behavior on): the actor as any actor; from world version 22 its `updatable`; version (up to 2); its members (count, then each: the regiment's thing id, its place relative to the group across and along the group's facing as a vec2, a u1 whether it takes part, a u1 whether it heads for its own place rather than straight at the target); the leader (the member the others keep pace with, a thing id); facing (vec2); a u1 and, if set, the group formation's id (string); from version 2 the zone radius (f4, how far from the centre a member may be and still take part); queued orders (count, then each a `command`); a u1 and, if set, the order being carried out (a `command`); its state (u4: 0 idle, 1 ordered, 2 fighting, 3 just made); a u1, whether every member takes part wherever it is (scripted players ask for it) rather than only those in the zone. A bare thing (class 1) has its head and nothing after; kingdoms and teams are never in a thing list.'''
+
+[[topic.rule]]
+id = "layout-projectile"
+tags = ["code", "game"]
+text = '''A shell, bomb or grenade in flight (component bit 1): its `updatable`; version (1 to 4); the shooter and its target (thing ids, the target 0 for a spot on the ground); where it left the weapon and where it will come down (vec3 each); the ability that fired it (string id), whose effects it applies on arrival; from version 2 the damage it will do (f4, fixed when fired); seconds left, its whole flight's seconds, and the game time it was fired (f4 each); at version 3 only an ignored u1; from version 4 why it was fired (u4: 1 an attack, 2 a reaction, 3 a bombardment, 5 a trigger), which decides what its hit counts as.'''
+
+[[topic.rule]]
+id = "layout-aircraft"
+tags = ["code"]
+text = '''A plane (component bit 23): version (up to 3), then from version 1: a u1, whether it's flying low (taking off, landing or dropping); its speed and height as shares of its template's top speed and `operational_height` (f4 each); a vec3 nothing sets; its flight path; a u1, whether it's circling; below version 2 an ignored u4; its own sortie, the sortie it flies with and the sortie it's escorting (sortie ids, below); below version 3 two ignored u1s. Its `updatable` comes last, at any version. The flight path: version (up to 1), then from 1 its pieces (count, then each piece), how far along the current piece it is (f4, 0 to 1), the height it flies the path at, a target speed, the path's whole length and its speed along it (f4 each). A piece, a cubic curve: version (up to 2), then from 1 its four points (start, two controls, end; vec3 each), its length (f4), from version 2 its length over the ground (f4, worked out again when missing), the direction at its end (vec3), and the speeds at its end and start (f4 each).'''
+
+[[topic.rule]]
+id = "layout-aircraft-mind"
+tags = ["code", "guess"]
+text = '''
+A plane's mind, taking the place of the element mind for a template that flies and isn't an organization: version (up to 3); `mind_base`; from version 1 its sortie's id and then the state of each of its flight activities, kept whether current or not, in this order: move, guard, recon, escort, attack, join (joining its sortie or flying home), take-off, landing, waiting its turn to take off, and from version 3 delivery. Each starts with a version (0) and a u4 for how far through the activity it is, then its own version and fields:
+- move (up to 2): u1, u4, the point it's flying to (vec3), vec3, u1, the speed to fly at as a share of top speed (f4), u1, and at version 1 five ignored bytes;
+- guard (0): two u4s;
+- recon (0): u1 whether it has arrived, the spot it's scouting (vec2);
+- escort (0): the escorted sortie's id, a u4;
+- attack (up to 4): its target's thing id; from 1 a u1 whether it has arrived and its range (f4); from 2 a u4, a u1 and a vec3; at 2 only a u1, from 3 a u4, the part of its attack run it's in; from 4 a u4, which way it turns to come round;
+- join (up to 1): a u4; from 1 two vec3s and a u1;
+- take-off (0): a u1 and a u4; landing (0): a u4; waiting (0): nothing more;
+- delivery (0): u1 whether it has started dropping; a vec2 that's overwritten; where the load is going (vec2); how far short of it the drop starts (f4); where its run starts, its direction and where it lets the next unit go (vec2 each).
+Fields described only by type have no known meaning.
+'''
+
+[[topic.rule]]
+id = "layout-sorties"
+tags = ["code"]
+text = '''DENIZEN_GROUPS holds the sorties under way: planes sent out together from a building to attack, defend, scout, escort or deliver. A count, then each: its id (u4), which planes, plane minds and buildings name it by (a building's `sorties` are these ids), and the sortie: version (up to 2); its planes (count, then thing ids); the middle of their formation places (vec3); at version 0 an ignored u4; what it was sent to do (u4, a bit each: 0x10 attack, 0x20 defend, 0x40 recon, 0x80 escort, 0x100 delivery by runway); the thing id of its home building; the id of the sortie it escorts, 0 for none; from version 2 its target's thing id and what sort of thing that is (s4, 0 to 7, -1 for none).'''
+
+[[topic.rule]]
+id = "layout-flare"
+tags = ["code", "data"]
+text = '''A flare a player has put down as a signal to allies (component bit 26): its `updatable`; version (up to 2); then the signal: version (up to 1); the flare's own thing id; a u1; the thing id of the kingdom that put it down; the order it stands for (a `command`); how strongly computer players weigh it (f4, 0 for the default); the thing id of the actor it was put on and a u1 whether it was put on one; the kingdom it's meant for and a u1 whether there is one; two f4s set to -1 when it's made and not seen used; a u1 whether it was put on a place; when it goes (f4) and a u1 whether it goes then; from version 1 a further u1.'''
+
+[[topic.rule]]
+id = "layout-wall-metagame"
+tags = ["code", "data"]
+text = '''A wall piece (component bit 12, which no AA template has): version (up to 1); from 1 its `updatable`; a u4 that's read and cleared. A World War II army on the campaign map (component bit 27): version (up to 1); battles it has fought this turn (u4); the territory it's in (u4 id); the territories it has been in this turn (count, u4 ids); the territories it's ordered through (count, u4 ids); its divisions (count, then each a division definition's id as a string); its `updatable` last. Settlements (component bit 14) aren't laid out here; AA has none.'''
+
+[[topic]]
+title = "What loading keeps and what it makes again"
+
+[[topic.rule]]
+id = "load-not-redone"
+tags = ["code"]
+text = '''Loading a save sets nothing up as a new match does: the lobby's sides, nations and teams aren't applied, placeholders aren't replaced ([match start](match-start.toml#saved-games-not-redone)), starting stockpiles aren't given, and triggers that already ran (opening messages, cutscenes) don't run again, their state being saved with them. The match counts as already started, and a side that has no score snapshot yet gets one at once.'''
+
+[[topic.rule]]
+id = "load-made-again"
+tags = ["code"]
+text = '''Some things aren't saved and start afresh on loading: the camera, which opens on the player's start location rather than where it was; the computer players' learning and exploring times ([computer players](computer-players.toml#learning-not-saved)); decals ([effects](effects.toml#decals-not-saved)); the regiment number count ([messages](messages.toml#saved-numbers)); what buildings had noticed in their zones ([combat](combat.toml#idle-until-woken)); models' clocks ([models](models.toml#saved-game-model-clock)). The match music doesn't start ([music](music.toml#match-music-start)). The sun is kept ([lighting](lighting.toml#saved-sun)), as are outcomes ([outcome](outcome.toml#saved-outcomes)), objectives ([objectives](objectives.toml#saved-lists)) and queued orders ([commands](commands.toml#queue-saved)).'''
+
+[[topic]]
+title = "Saving"
+
+[[topic.rule]]
+id = "save-button"
+tags = ["code", "data"]
+text = '''The only way to save is the game menu's Save button (Esc opens the menu; there's no save key, autosave or quicksave). It's greyed for a player who isn't the host and during a cutscene; so it's available in single player, in campaign missions and in World War II battles. The menu pauses a single-player game while it's open, and the Save dialog opens on top of it, so the game stays paused; after saving the player is back at the menu.'''
+
+[[topic.rule]]
+id = "save-dialog"
+tags = ["code", "data"]
+text = '''The Save dialog has a blank title, a list of the saves already in the folder, a name box, a preview of the selected save, and the buttons Save, Delete and Cancel (Enter saves, Esc cancels). The name box starts with the map's title (e.g. "Fall of Berlin"), never the last name used, and nothing selected. Clicking a save in the list selects it and puts that save's map title in the box; double-clicking saves over it; typing in the box clears the selection. The list and preview are as in the Load dialog (below).'''
+
+[[topic.rule]]
+id = "save-commit"
+tags = ["code", "game"]
+text = '''Pressing Save: with an empty name nothing happens. Otherwise the name is trimmed and every character but letters, digits, spaces and ``! # $ % & ' ( ) + , - . ; = @ ^ _ ` ~`` becomes `_`, without a word. ".." or the name of a folder is refused with "Folders are not allowed, please enter a valid filename". The folder's extension is added unless the name already ends in it (in any case). If the file exists, or a save is selected in the list, "Overwrite file '<name>'?" asks Ok or Cancel; a save selected in the list is the file overwritten, whatever the box says. Then the dialog closes, the game freezes while it saves (on every machine in multiplayer, where the others see "The host is saving the game."), and the log shows "Game Saved: '<path>'" with the path from the user folder (`Save/Fall of Berlin.RSG`), or "Error saving '<path>': <reason>" ([messages](messages.toml#save-lines)).'''
+
+[[topic]]
+title = "Loading"
+
+[[topic.rule]]
+id = "load-where"
+tags = ["code", "data"]
+text = '''There's no Load on the main menu. Saves are loaded from: the game menu's Load button inside a match (greyed in multiplayer and while watching a film), listing the current campaign's saves in a campaign mission, World War II saves in World War II, and `Save/` otherwise; the campaign screen's Load, listing the selected campaign's saves; the Custom game screen's Saved Game button, for `Save/` only; and the World War II screen's Load.'''
+
+[[topic.rule]]
+id = "load-dialog"
+tags = ["code", "guess"]
+text = '''The Load dialog is the Save dialog's layout with a Load button in place of Save. The list holds every file with the folder's extension whose header can be read, shown by file name without the extension; two with the same name get " [<file name>]" added. The order is guessed to be alphabetical. On opening, the file last saved or loaded in that folder is selected, else the newest save, else the first. Clicking an entry puts its name in the box; typing a name that matches an entry exactly selects it. Delete, with an entry selected, asks "Delete <name>?" (Ok, Cancel) and deletes the file; the save of the game being played can't be deleted.'''
+
+[[topic.rule]]
+id = "save-preview"
+tags = ["code"]
+text = '''The preview of a selected save shows, a line each, a label then its value: "<map title> (Save)" (for a campaign save without " (Save)"); Source, the map it came from (that map's title, or "World War II", "World War II (<battle>)", or "Unknown"); File, its file name; Time, when it was saved, in the system's date and time format; then any world rules that differ from their defaults, and the players. A campaign save shows only the first four lines.'''
+
+[[topic.rule]]
+id = "load-refusals"
+tags = ["code"]
+text = '''Load is refused with a message box, and the dialog stays open, when: no file is selected or its header can't be read ("File missing: '<path>'"); a campaign save names a campaign that doesn't exist, has no progress, or is for a mission not yet opened ("Saved Game is not a valid campaign map."); or a World War II save is chosen outside World War II or another save inside it ("Incorrect map type: '<path>'"). A save for another campaign than the one being played is refused later, as it loads ("Attempted to load a saved game that was for a different campaign"); the dialogs' lists never offer one, so only a file moved by hand meets it. There's no "abandon this game?" question when loading from inside a match.'''
+
+[[topic.rule]]
+id = "load-campaign-save"
+tags = ["code"]
+text = '''Loading a campaign save makes its campaign the selected one and its mission the current one, as if the player had chosen that mission on the campaign screen; the campaign's progress is otherwise unchanged. Winning it then goes on as winning the mission does ([campaigns](campaigns.toml#campaign-saves)).'''
+
+[[topic.rule]]
+id = "load-to-play"
+tags = ["code", "game"]
+text = '''After Load the loading screen shows, the same as for a new mission: in a campaign the mission's pictures and the player's objectives, otherwise the nation's pictures; the map's name and description. In single player it waits at "Finished Loading" for Continue (Enter). Events raised as the save loads aren't shown ([game events](game-events.toml)). Play resumes unpaused, whatever the menu had paused, once Continue is pressed; the camera, music and other things made again are as above.'''
+
+[[open]]
+q = '''What the remembered picture's u1 (a copy of one running-state bit) means, and whether its `progress` is a building's construction progress.'''
+by = "analysis"
+asked = 2026-12-07
+
+[[open]]
+q = '''What the unnamed fields of a plane's flight and its mind's activities, and a flare's unnamed fields, mean. None of the samples has a plane or flare in it to compare against.'''
+by = "analysis"
+asked = 2026-12-07
+
+[[open]]
+q = '''The METAGAME section's layout in World War II saves.'''
+by = "analysis"
+asked = 2026-12-07
+
+[[open]]
+q = '''Whether the Save and Load lists are sorted by name, and what the "different campaign" refusal looks like on screen.'''
+by = "analysis"
+asked = 2026-12-07

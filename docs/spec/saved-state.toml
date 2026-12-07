@@ -1,5 +1,5 @@
 subject = "Saved state"
-summary = '''What the less obvious values a map (or saved game) stores mean to the game, named by the fields of `docs/formats/rmp.ksy` in the public repo, and which of them the game ignores. Shipped maps hold the stock value in nearly all of these, so most can't be told apart from the data alone.'''
+summary = '''What the less obvious values a map (or saved game) stores mean to the game, named by the fields of `docs/formats/rmp.ksy` in the public repo, and which of them the game ignores. Shipped maps hold the stock value in nearly all of these, so most can't be told apart from the data alone. What only a saved game holds, and how a save differs from a map, is in [saved games](saved-games.toml).'''
 games = '''traced in AA. Kohan II runs the same code, but its data hasn't been checked against these rules.'''
 intro = '''Some of these the format gives a meaning that AA itself never uses (another game on the same engine does). Name a field for what it means in the format, and say in its doc what AA does with it ("always -1 in AA, which never reads it"); keep "unused" for fields nothing gives a meaning. The other game needn't be named.'''
 

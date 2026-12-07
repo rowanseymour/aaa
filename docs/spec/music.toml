@@ -172,7 +172,7 @@ title = "In a match"
 [[topic.rule]]
 id = "match-music-start"
 tags = ["code", "data"]
-text = '''The match music starts on the match's first game tick, once loading is over; until then the menu music keeps playing through the loading screen. The game interface names no music, so nothing else changes it.'''
+text = '''The match music starts on the match's first game tick, once loading is over; until then the menu music keeps playing through the loading screen. The game interface names no music, so nothing else changes it. A match loaded from a saved game has already had its first tick, so it starts no match music: whatever was playing carries on (the menu music from the menus, the old match's music after loading from inside a match) until a trigger changes it.'''
 
 [[topic.rule]]
 id = "game-music"
@@ -188,11 +188,6 @@ text = '''With no local player (an observer), it's the music named by AVar `Obse
 id = "trigger-music"
 tags = ["code", "data"]
 text = '''Map triggers can change it: `play_music` plays the named entry (as music, replacing the current one), `play_game_music` plays the match music by the rule above, and `stop_music` plays `music_silent`. Victory, defeat and speech don't change the music; speech only ducks it.'''
-
-[[open]]
-q = '''Does a match loaded from a save start its match music, or does the menu music carry on into it?'''
-by = "analysis"
-asked = 2026-11-12
 
 [[open]]
 q = '''Is a combined music level above 100% held at full or does it distort?'''
