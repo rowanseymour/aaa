@@ -10,7 +10,7 @@ use tgck::map::Thing;
 use tgdata::Footing;
 use tgrender::models::{ModelAssets, Models, pose};
 use tgrender::{MapAssets, Playing};
-use tgsim::{Descent, Moved, Seen, Stage, TICK};
+use tgsim::{Attitude, Descent, Moved, Seen, Stage, TICK};
 
 use crate::views::thing_at;
 use crate::{Drawn, Loaded, Local, Screen, Sim, fog};
@@ -29,9 +29,8 @@ pub struct Flights {
     crates: HashMap<usize, Option<Entity>>,
     /// Each airfield's plane out, by its sortie's index.
     sorties: HashMap<usize, Option<Entity>>,
-    /// How far each of those is drawn banked, left wing down, by its
-    /// sortie's index.
-    banks: HashMap<usize, f32>,
+    /// How far each plane is drawn banked, left wing down.
+    banks: HashMap<Entity, f32>,
     /// The scale each of those is drawn at in full.
     full_size: HashMap<Entity, Vec3>,
     /// How many of the sim's deliveries, from the first, are over: gone,
@@ -90,6 +89,8 @@ pub fn show(
         crate::ui::visible(ours || fog.at(at) == Seen::Visible)
     };
     let full_size = &mut flights.full_size;
+    let banks = &mut flights.banks;
+    let dt = time.delta_secs();
     // The falling models of the dead, by the unit each is.
     let mut dying: Vec<(Entity, usize)> = Vec::new();
     // `size` is of the size it was first drawn at.
@@ -113,16 +114,17 @@ pub fn show(
             && d.building()
                 .is_none_or(|b| sim.0.buildings[b].descent.is_none())
     };
+    let mut forgotten = Vec::new();
     for (d, delivery) in sim.0.deliveries.iter().enumerate().skip(flights.over) {
-        let level = cruising_height(ground, delivery);
         // Down, its unit's remains are drawn instead.
         if delivery.left.is_some() || delivery.down.is_some() {
-            take_down(&mut commands, &mut flights.planes, d);
+            forgotten.extend(take_down(&mut commands, &mut flights.planes, d));
         } else {
             let at = delivery.drawn_at(t);
+            let height = drawn_altitude(&delivery.attitude, t);
             if !flights.planes.contains_key(&d) {
                 let [x, y] = at;
-                let heard = crate::sound::Spot::At([x, y, level]);
+                let heard = crate::sound::Spot::At([x, y, height]);
                 sounds.cue(
                     &time,
                     delivery.template.as_str(),
@@ -141,10 +143,17 @@ pub fn show(
                     |m, c, a, t| m.spawn_unit(c, a, t, delivery.owner, 0.0),
                 )
             });
-            let (mut over, turned) = pose(ground, at, delivery.facing, None, Footing::Ground);
-            over.y = level;
-            let turned = nose_down(delivery.facing, delivery.dive()) * turned;
             if let Some(e) = plane {
+                let plane = sim.0.aircraft(&delivery.template);
+                let flying = Flying {
+                    attitude: &delivery.attitude,
+                    dive: delivery.falling().then(|| delivery.dive()),
+                    above: delivery.height,
+                    plane: &plane,
+                };
+                let bank = banks.entry(e).or_default();
+                let (mut over, turned) = flying.pose(ground, at, delivery.facing, bank, dt, t);
+                over.y = height;
                 place(e, over, turned, seen(delivery.owner, at), 1.0);
             }
         }
@@ -167,7 +176,7 @@ pub fn show(
                 )
             });
             let (mut over, turned) = pose(ground, at, building.facing, None, Footing::Ground);
-            over.y = falling_height(ground, &descent, level - delivery.height, t);
+            over.y = falling_height(ground, &descent, delivery.level, t);
             if let Some(e) = falling {
                 place(e, over, turned, seen(delivery.owner, at), 1.0);
             }
@@ -205,7 +214,7 @@ pub fn show(
                 )
             });
             let (mut over, turned) = pose(ground, at, unit.facing, None, Footing::Ground);
-            over.y = falling_height(ground, &descent, level - delivery.height, t);
+            over.y = falling_height(ground, &descent, delivery.level, t);
             if let Some(e) = falling {
                 place(e, over, turned, seen(delivery.owner, at), 1.0);
                 if unit.died.is_some() {
@@ -247,16 +256,14 @@ pub fn show(
     // Those over, from the first, are passed over from here on.
     let rest = sim.0.deliveries.iter().skip(flights.over);
     flights.over += rest.take_while(|d| done(d)).count();
-    let mut forgotten = Vec::new();
     for (s, sortie) in sim.0.sorties.iter().enumerate() {
         let Some(u) = sortie.plane.filter(|_| !sortie.stage.over()) else {
             forgotten.extend(take_down(&mut commands, &mut flights.sorties, s));
-            flights.banks.remove(&s);
             continue;
         };
         let unit = &sim.0.units[u];
         let at = unit.drawn_at(t);
-        let height = drawn_altitude(sortie, t);
+        let height = drawn_altitude(&sortie.attitude, t);
         // Its engines start up as it appears at the hangar, each sortie;
         // one first seen already off on its job started them long since.
         let appearing = matches!(sortie.stage, Stage::Waiting | Stage::TakingOff);
@@ -281,24 +288,17 @@ pub fn show(
                 |m, c, a, t| m.spawn_unit(c, a, t, sortie.owner, 0.0),
             )
         });
-        let (mut over, turned) = match sortie.stage {
-            tgsim::Stage::Falling => {
-                let (over, turned) = pose(ground, at, unit.facing, None, Footing::Ground);
-                (over, nose_down(unit.facing, sim.0.sortie_dive(s)) * turned)
-            }
-            _ => {
-                let bank = flights.banks.entry(s).or_default();
-                let plane = sim.0.sortie_aircraft(s);
-                let (nose, above) = (sortie.nose, sortie.height);
-                *bank = banked(*bank, nose, above, &plane, time.delta_secs());
-                let nose = drawn_nose(sortie, t);
-                let facing = [nose[0], nose[1]];
-                let (over, turned) = pose(ground, at, facing, None, Footing::Ground);
-                (over, attitude(nose, *bank) * turned)
-            }
-        };
-        over.y = height;
         if let Some(e) = plane {
+            let plane = sim.0.aircraft(&sortie.template);
+            let flying = Flying {
+                attitude: &sortie.attitude,
+                dive: matches!(sortie.stage, Stage::Falling).then(|| sim.0.sortie_dive(s)),
+                above: sortie.height,
+                plane: &plane,
+            };
+            let bank = banks.entry(e).or_default();
+            let (mut over, turned) = flying.pose(ground, at, unit.facing, bank, dt, t);
+            over.y = height;
             // Smaller near the ground.
             let size = sim.0.flight_scale(s);
             place(e, over, turned, seen(sortie.owner, at), size);
@@ -306,19 +306,55 @@ pub fn show(
     }
     for e in forgotten {
         flights.full_size.remove(&e);
+        flights.banks.remove(&e);
     }
 }
 
-/// The way sortie `s`'s plane's nose is drawn pointing, a fraction `t` of
-/// a tick on: turning evenly from the last tick's to this one's.
-fn drawn_nose(sortie: &tgsim::Sortie, t: f32) -> [f32; 3] {
-    let [from, to] = sortie.nose.map(Vec3::from);
+/// A plane in the air, as it's drawn.
+struct Flying<'a> {
+    attitude: &'a Attitude,
+    /// How steeply it's diving, shot down.
+    dive: Option<f32>,
+    /// How far above the ground it is.
+    above: f32,
+    plane: &'a tgdata::Aircraft,
+}
+
+impl Flying<'_> {
+    /// Where it's drawn over `at` and how it's turned, a fraction `t` of
+    /// a tick on: shot down, nose down along `facing` as steeply as it's
+    /// diving; otherwise pointing its nose along its path and banking
+    /// into its turns, its `bank` eased on over a frame of `dt` seconds.
+    fn pose(
+        &self,
+        ground: &tgmap::Ground,
+        at: [f32; 2],
+        facing: [f32; 2],
+        bank: &mut f32,
+        dt: f32,
+        t: f32,
+    ) -> (Vec3, Quat) {
+        if let Some(dive) = self.dive {
+            let (over, turned) = pose(ground, at, facing, None, Footing::Ground);
+            return (over, nose_down(facing, dive) * turned);
+        }
+        *bank = banked(*bank, self.attitude.nose, self.above, self.plane, dt);
+        let nose = drawn_nose(self.attitude, t);
+        let (over, turned) = pose(ground, at, [nose[0], nose[1]], None, Footing::Ground);
+        (over, attitude(nose, *bank) * turned)
+    }
+}
+
+/// The way a plane's nose is drawn pointing, a fraction `t` of a tick on:
+/// turning evenly from the last tick's to this one's.
+fn drawn_nose(attitude: &Attitude, t: f32) -> [f32; 3] {
+    let [from, to] = attitude.nose.map(Vec3::from);
     from.lerp(to, t).try_normalize().unwrap_or(to).to_array()
 }
 
-/// How high a sortie's plane is drawn, a fraction `t` of a tick on.
-fn drawn_altitude(sortie: &tgsim::Sortie, t: f32) -> f32 {
-    let [from, to] = sortie.altitude;
+/// How high a plane is drawn, a fraction `t` of a tick on.
+fn drawn_altitude(attitude: &Attitude, t: f32) -> f32 {
+    let [from, to] = attitude.altitude;
     from + (to - from) * t
 }
 
@@ -417,23 +453,16 @@ pub(crate) fn height_aloft(
     let unit = &sim.units[u];
     let flying = |s: &&tgsim::Sortie| s.plane == Some(u) && !s.stage.over();
     if let Some(sortie) = sim.sorties.iter().find(flying) {
-        return Some(drawn_altitude(sortie, t));
+        return Some(drawn_altitude(&sortie.attitude, t));
     }
     let bringing = |d: &&tgsim::Delivery| d.plane == Some(u) && d.left.is_none();
     if let Some(d) = sim.deliveries.iter().find(bringing).filter(|_| unit.aloft) {
-        return Some(cruising_height(ground, d));
+        return Some(drawn_altitude(&d.attitude, t));
     }
     let descent = unit.descent?;
     let dropped = |d: &&tgsim::Delivery| d.organization() == Some(unit.organization);
     let delivery = sim.deliveries.iter().find(dropped)?;
-    let base = ground.stand_at(Footing::Ground, delivery.target);
-    Some(falling_height(ground, &descent, base, t))
-}
-
-/// How high a delivery's aircraft flies: level over where it's bound,
-/// whatever it crosses.
-fn cruising_height(ground: &tgmap::Ground, delivery: &tgsim::Delivery) -> f32 {
-    ground.stand_at(Footing::Ground, delivery.target) + delivery.height
+    Some(falling_height(ground, &descent, delivery.level, t))
 }
 
 /// How high what's dropped is drawn, a fraction `t` of a tick on: from where
