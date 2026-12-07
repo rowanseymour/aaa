@@ -14,7 +14,9 @@ use bevy::ui_widgets::Activate;
 use serde::{Deserialize, Serialize};
 use tgdata::{Campaign, Id, MissionKind};
 
+use crate::keys::Chord;
 use crate::loading::Pending;
+use crate::options::Options;
 use crate::ui::{Font, Ink, SpawnButton, Surface, called, coloured, label, panel, toggle};
 use crate::{Data, Screen, Seed, confirm, menu};
 
@@ -32,12 +34,15 @@ impl Plugin for CampaignsPlugin {
             .add_systems(OnEnter(Screen::MainMenu), |mut commands: Commands| {
                 commands.remove_resource::<Playing>()
             })
-            .add_systems(OnEnter(Screen::Campaign), arrive)
+            .add_systems(OnEnter(Screen::Campaign), (arrive, bind_complete))
             .add_systems(
                 Update,
-                spawn
-                    .run_if(in_state(Screen::Campaign))
-                    .run_if(resource_changed::<Picked>.or_else(resource_changed::<Progress>)),
+                (
+                    complete_by_key,
+                    spawn.run_if(resource_changed::<Picked>.or_else(resource_changed::<Progress>)),
+                )
+                    .chain()
+                    .run_if(in_state(Screen::Campaign)),
             );
     }
 }
@@ -108,9 +113,12 @@ pub(crate) struct Progress {
     /// over what the player may want to mend.
     path: Option<PathBuf>,
     kept: Kept,
-    /// The difficulty each campaign was last played at, by id, kept only
-    /// once it's played to a change of progress.
+    /// The difficulty chosen for each campaign this run, by id, kept only
+    /// once its progress is next written.
     chosen: BTreeMap<String, Id>,
+    /// The mission of each campaign last selected this run, by id; its
+    /// first where there's none.
+    selected: BTreeMap<String, usize>,
 }
 
 impl Progress {
@@ -128,7 +136,7 @@ impl Progress {
             Ok(kept) => Progress {
                 path: Some(path),
                 kept,
-                chosen: BTreeMap::new(),
+                ..Progress::default()
             },
             Err(e) => {
                 warn!("{}: {e}; campaign progress won't be kept", path.display());
@@ -166,24 +174,48 @@ impl Progress {
         reached.difficulty.as_deref().map(Id::from)
     }
 
-    /// Marks mission `mission` of `campaign` complete, which opens the
-    /// one after it if it was the one open; one complete already changes
-    /// nothing.
-    pub(crate) fn completed(&mut self, campaign: &Id, mission: usize) {
+    /// Writes `campaign`'s progress, with the difficulty chosen for it.
+    fn record(&mut self, campaign: &Id) {
         let chosen = self.chosen.get(campaign.as_str()).map(Id::to_string);
+        let reached = self.kept.campaigns.entry(campaign.to_string()).or_default();
+        reached.difficulty = chosen.or(reached.difficulty.take());
+        self.write();
+    }
+
+    /// Marks mission `mission` of `campaign` complete, which opens the
+    /// one after it if it was the one open.
+    pub(crate) fn completed(&mut self, campaign: &Id, mission: usize) {
         let reached = self.kept.campaigns.entry(campaign.to_string()).or_default();
         if mission == reached.complete {
             reached.complete += 1;
-            reached.difficulty = chosen.or(reached.difficulty.take());
-            self.write();
+        }
+        self.record(campaign);
+    }
+
+    /// Marks every one of `campaign`'s `missions` complete.
+    fn all_completed(&mut self, campaign: &Id, missions: usize) {
+        let reached = self.kept.campaigns.entry(campaign.to_string()).or_default();
+        reached.complete = reached.complete.max(missions);
+        self.record(campaign);
+    }
+
+    /// Notes `difficulty` as chosen for `campaign`, without writing it.
+    fn choose(&mut self, campaign: &Id, difficulty: &Id) {
+        self.chosen.insert(campaign.to_string(), difficulty.clone());
+    }
+
+    /// Notes mission `mission` of `campaign` as selected, which writes its
+    /// progress when it's another than the one selected last.
+    fn select(&mut self, campaign: &Id, mission: usize) {
+        let last = self.selected.insert(campaign.to_string(), mission);
+        if last.unwrap_or(0) != mission {
+            self.record(campaign);
         }
     }
 
-    /// Notes what's about to be played: the campaign, kept as the one last
-    /// chosen, and the difficulty it's played at.
-    fn playing(&mut self, campaign: &Id, difficulty: &Id) {
+    /// Notes `campaign` as the one last chosen.
+    fn playing(&mut self, campaign: &Id) {
         self.kept.last = Some(campaign.to_string());
-        self.chosen.insert(campaign.to_string(), difficulty.clone());
         self.write();
     }
 }
@@ -194,7 +226,6 @@ pub(crate) struct Picked {
     campaign: usize,
     /// None where every mission is complete and none's been picked.
     mission: Option<usize>,
-    difficulty: Option<Id>,
 }
 
 /// The campaign mission being played, from launching it until the menus.
@@ -237,11 +268,6 @@ fn pick(campaigns: &Campaigns, progress: &Progress, campaign: usize) -> Picked {
     Picked {
         campaign,
         mission: open(c.missions.len(), progress.complete(&c.id)),
-        difficulty: Some(
-            progress
-                .difficulty(&c.id)
-                .unwrap_or(campaigns.default.clone()),
-        ),
     }
 }
 
@@ -388,6 +414,9 @@ fn spawn(
             },
         ))
         .id();
+    let difficulty = (campaigns.list.get(picked.campaign))
+        .and_then(|c| progress.difficulty(&c.id))
+        .unwrap_or(campaigns.default.clone());
     for (id, name) in &campaigns.difficulties {
         commands
             .spawn((
@@ -396,7 +425,7 @@ fn spawn(
                 DifficultyChoice(id.clone()),
                 ChildOf(row),
             ))
-            .insert(crate::ui::Chosen(picked.difficulty.as_ref() == Some(id)))
+            .insert(crate::ui::Chosen(difficulty == *id))
             .observe(choose_difficulty);
     }
 
@@ -445,20 +474,72 @@ fn choose_campaign(
 fn choose_mission(
     activate: On<Activate>,
     choices: Query<&MissionChoice>,
+    campaigns: Res<Campaigns>,
+    mut progress: ResMut<Progress>,
     mut picked: ResMut<Picked>,
 ) {
     if let Ok(MissionChoice(i)) = choices.get(activate.entity) {
         picked.mission = Some(*i);
+        if let Some(c) = campaigns.list.get(picked.campaign) {
+            progress.select(&c.id, *i);
+        }
     }
 }
 
 fn choose_difficulty(
     activate: On<Activate>,
     choices: Query<&DifficultyChoice>,
-    mut picked: ResMut<Picked>,
+    campaigns: Res<Campaigns>,
+    mut progress: ResMut<Progress>,
+    picked: Res<Picked>,
 ) {
-    if let Ok(DifficultyChoice(id)) = choices.get(activate.entity) {
-        picked.difficulty = Some(id.clone());
+    if let (Ok(DifficultyChoice(id)), Some(c)) = (
+        choices.get(activate.entity),
+        campaigns.list.get(picked.campaign),
+    ) {
+        progress.choose(&c.id, id);
+    }
+}
+
+/// The keys that complete the campaign picked, which the hotkey files
+/// bind on the campaign screen.
+#[derive(Resource, Default)]
+struct CompleteKeys(Vec<Chord>);
+
+/// What the hotkey files call the campaign screen, and completing a
+/// campaign on it.
+const SCREEN: &str = "ChooseCampaign";
+const COMPLETE: &str = "CampaignComplete";
+
+fn bind_complete(mut commands: Commands, data: Res<Data>, options: Res<Options>) {
+    let hotkeys = data.0.hotkeys(options.hotkeys());
+    commands.insert_resource(CompleteKeys(complete_chords(&hotkeys)));
+}
+
+/// The keys among `hotkeys` that complete a campaign on its screen.
+fn complete_chords(hotkeys: &[tgdata::Hotkey]) -> Vec<Chord> {
+    let on_screen = |h: &&tgdata::Hotkey| {
+        let place = h.target.split('|').next().unwrap_or_default();
+        place.eq_ignore_ascii_case(SCREEN) && h.action() == COMPLETE
+    };
+    let chords = hotkeys.iter().filter(on_screen);
+    chords.filter_map(|h| Chord::parse(&h.chord)).collect()
+}
+
+/// Marks every mission of the campaign picked complete, when its key is
+/// pressed.
+fn complete_by_key(
+    keys: Res<ButtonInput<KeyCode>>,
+    bound: Res<CompleteKeys>,
+    campaigns: Res<Campaigns>,
+    picked: Res<Picked>,
+    mut progress: ResMut<Progress>,
+) {
+    if !bound.0.iter().any(|chord| chord.pressed(&keys)) {
+        return;
+    }
+    if let Some(c) = campaigns.list.get(picked.campaign) {
+        progress.all_completed(&c.id, c.missions.len());
     }
 }
 
@@ -511,9 +592,8 @@ fn play_picked(world: &mut World) {
         return;
     };
     let id = c.id.clone();
-    let difficulty = picked.difficulty.unwrap_or(campaigns.default.clone());
     let replay = mission < world.resource::<Progress>().complete(&id);
-    world.resource_mut::<Progress>().playing(&id, &difficulty);
+    world.resource_mut::<Progress>().playing(&id);
     play(world, picked.campaign, mission, replay);
 }
 
@@ -534,6 +614,7 @@ pub(crate) fn play(world: &mut World, campaign: usize, mission: usize, replay: b
             .set_if_different(Screen::Campaign);
         return;
     };
+    world.resource_mut::<Progress>().select(&c.id, at);
     let map = match &m.kind {
         MissionKind::Cinematic(video) => {
             let id = c.id.clone();
@@ -633,15 +714,69 @@ mod tests {
         let options = dir.join("options.toml");
         let allies = Id::from("allies");
         let mut progress = Progress::beside(Some(&options));
-        progress.playing(&allies, &Id::from("hard"));
+        progress.choose(&allies, &Id::from("hard"));
+        progress.playing(&allies);
         progress.completed(&allies, 0);
-        // Played at another, with no progress made.
-        progress.playing(&allies, &Id::from("easy"));
+        // Chosen, with nothing written since.
+        progress.choose(&allies, &Id::from("easy"));
         assert_eq!(progress.difficulty(&allies), Some(Id::from("easy")));
         let again = Progress::beside(Some(&options));
         assert_eq!(again.complete(&allies), 1);
         assert_eq!(again.difficulty(&allies), Some(Id::from("hard")));
         assert_eq!(again.kept.last.as_deref(), Some("allies"));
         _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn selecting_another_mission_keeps_the_difficulty_chosen() {
+        let mut progress = Progress::default();
+        let allies = Id::from("allies");
+        let kept = |p: &Progress| {
+            p.kept
+                .campaigns
+                .get("allies")
+                .and_then(|r| r.difficulty.clone())
+        };
+        progress.choose(&allies, &Id::from("hard"));
+        // The first mission is the one selected to start with.
+        progress.select(&allies, 0);
+        assert_eq!(kept(&progress), None);
+        progress.select(&allies, 1);
+        assert_eq!(kept(&progress).as_deref(), Some("hard"));
+        progress.choose(&allies, &Id::from("easy"));
+        progress.select(&allies, 1);
+        assert_eq!(kept(&progress).as_deref(), Some("hard"));
+        // Replaying a complete mission still writes.
+        progress.completed(&allies, 0);
+        progress.completed(&allies, 0);
+        assert_eq!(progress.complete(&allies), 1);
+        assert_eq!(kept(&progress).as_deref(), Some("easy"));
+    }
+
+    #[test]
+    fn the_complete_key_completes_every_mission() {
+        let mut progress = Progress::default();
+        let allies = Id::from("allies");
+        progress.completed(&allies, 0);
+        progress.all_completed(&allies, 16);
+        assert_eq!(progress.complete(&allies), 16);
+        assert_eq!(open(16, progress.complete(&allies)), None);
+    }
+
+    #[test]
+    fn the_complete_key_is_the_one_the_hotkey_files_bind() {
+        let hotkey = |chord: &str, target: &str, command: &str| tgdata::Hotkey {
+            chord: chord.to_string(),
+            target: target.to_string(),
+            command: Some(command.to_string()),
+        };
+        let hotkeys = [
+            hotkey("alt-shift-a", "ChooseCampaign", "CampaignComplete"),
+            hotkey("a", "game", "ActorCommand attack"),
+        ];
+        let chords = complete_chords(&hotkeys);
+        assert_eq!(chords.len(), 1);
+        assert!(chords[0].alt && chords[0].shift && !chords[0].ctrl);
+        assert_eq!(chords[0].key, KeyCode::KeyA);
     }
 }

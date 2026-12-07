@@ -1,6 +1,6 @@
 # File formats
 
-The byte layouts of Axis & Allies (2004)'s data files, as
+The byte layouts of Axis & Allies (2004)'s files, as
 [Kaitai Struct](https://kaitai.io) specs. A spec compiles to a parser, so it
 can be checked against real files; these parse every map and archive that
 ships with the game, to the last byte. The `doc` of each field gives its
@@ -17,6 +17,9 @@ says whether it's zlib-compressed.
   section their directory.
 - **`.rmp` maps** hold a saved world: terrain, heights, water, placed
   objects, players and scripting, a section each.
+
+Not every file is a container: **`.rcs` files** hold one campaign's
+progress, packed fields with no sections.
 
 ## Sections and versions
 
@@ -42,6 +45,7 @@ bits of the actor's component mask.
 | [`tgck.ksy`](tgck.ksy) | The container, with each payload as bytes | — |
 | [`rwd.ksy`](rwd.ksy) | `.rwd` archives | One `Header` string |
 | [`rmp.ksy`](rmp.ksy) | `.rmp` maps, a type per section | See below |
+| [`rcs.ksy`](rcs.ksy) | `.rcs` campaign progress | — |
 
 What `rmp.ksy` keeps as bytes, or reads without naming:
 
