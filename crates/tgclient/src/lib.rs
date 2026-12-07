@@ -1013,7 +1013,12 @@ pub fn run(program: Program) -> ExitCode {
         app.insert_resource(subtitles::Subtitles(Some(on)));
     }
     // Beside where the options belong, whether or not they could be read.
-    app.insert_resource(campaigns::Progress::beside(options.as_deref()))
+    let progress = {
+        let campaigns = app.world().resource::<campaigns::Campaigns>();
+        let levels = campaigns.difficulties.iter().map(|(id, _)| id.clone());
+        campaigns::Progress::beside(options.as_deref(), levels.collect(), &campaigns.default)
+    };
+    app.insert_resource(progress)
         .insert_resource(saved)
         .add_plugins(saved::SavedPlugin);
     let setup = match &joined {

@@ -140,8 +140,11 @@ data's top speed while scrolls still start at the speed last chosen. See
   [subtitles.rs](../crates/tgclient/src/subtitles.rs).
 - **The last mission.** Winning a campaign's last mission goes to its debriefing,
   where the original cuts to the credits.
-- **Progress.** Kept beside the options file in a file of this project's own, rather
-  than the original's progress files, for the same reason as the options.
+- **Progress.** Kept in the original's progress files, but in a `CampaignSave` folder
+  beside the options file rather than the game's user folder, for the same reason
+  as the options. The campaign last chosen and the dismissed suggestion to play
+  the campaign before are kept with the options, where the original keeps them in
+  its preferences and user settings files.
 
 See [campaigns.rs](../crates/tgclient/src/campaigns.rs).
 
