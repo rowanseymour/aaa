@@ -31,7 +31,7 @@ It's written in [Rust](https://rust-lang.org) with [Bevy](https://bevy.org). Nam
 ## Goals
 
 - Plays like the original: the same rules giving the same results. Anywhere it looks or
-  controls differently on purpose, that's listed in [divergences](docs/divergences.md).
+  controls differently on purpose, that's listed in [divergences](docs/divergences.toml).
 - Playable on macOS, Linux and Windows.
 - Stay driven by the data files so the original's maps and mods keep working, and new ones are easier to make.
 - Exhaustive documentation including [behavior spec](docs/spec/README.md), [file formats](docs/formats/README.md), [console commands](docs/console.md).
