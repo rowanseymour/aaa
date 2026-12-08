@@ -41,7 +41,7 @@ text = '''Every placed thing's `num_remembered` counts the kingdom slots, and fo
 [[topic.rule]]
 id = "seen-masks"
 tags = ["code"]
-text = '''TERRAIN's per-tile `seen_by` and each placed thing's `seen_by` (which kingdoms have explored or seen it) are read from any file but used only when it's a saved game: loading a save restores what each kingdom had explored and seen, while a map's values are ignored and every kingdom starts with nothing explored.'''
+text = '''TERRAIN's per-tile `seen_by` and each placed thing's `seen_by` (which kingdoms have explored or seen it) are read from any file but used only when it's a saved game: loading a save restores what each kingdom had explored and seen, while a map's values are ignored.'''
 
 [[topic.rule]]
 id = "running-state-records"
