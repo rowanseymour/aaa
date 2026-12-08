@@ -312,6 +312,10 @@ pub struct World {
     pub steps: u64,
     /// Game seconds since the match began.
     pub time: f32,
+    /// How many times as fast as normal the match is played, which each
+    /// step moves game time on by
+    /// ([multiplayer](../../../docs/spec/multiplayer.toml#step-game-time)).
+    pub speed: f32,
     /// Whether defending buildings have had their first look round, which
     /// stands for the map loading.
     loaded: bool,
@@ -1888,7 +1892,7 @@ impl World {
 
     /// Game seconds the step being played moves time on.
     pub fn step(&self) -> f32 {
-        TICK
+        TICK * self.speed
     }
 
     /// Whether the step being played holds a once-a-second beat of the
@@ -2008,7 +2012,7 @@ impl Sides {
 
 digest!(World {
     organizations, units, buildings, props, deliveries, sorties, next_wave, cleared, technologies, lost, objectives, fates, over,
-    groups, next_group, last_groups, holdings, settlements, treasuries, commanders, pools, triggers, operated, reveals, incoming, watches, summoned, flares, fog, steps, time, loaded, flying, told, landings, numbers, next_id,
+    groups, next_group, last_groups, holdings, settlements, treasuries, commanders, pools, triggers, operated, reveals, incoming, watches, summoned, flares, fog, steps, time, speed, loaded, flying, told, landings, numbers, next_id,
     next_commission, rng, sides, badges,
 } skip {
     // Fixed by the map and the game's data.

@@ -139,6 +139,7 @@ impl World {
             cleared: Vec::new(),
             steps: 0,
             time: 0.0,
+            speed: 1.0,
             loaded: false,
             next_id: 1,
             next_commission: 0,

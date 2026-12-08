@@ -39,8 +39,8 @@ options:
                       e.g. 1,2; none unless given
   --name <name>       with --join, what the others know this player as";
 
-/// The most seconds of a match it plays, so that a film whose length was
-/// damaged doesn't keep it playing for good.
+/// The most game seconds of a match it plays, so that a film whose length
+/// was damaged doesn't keep it playing for good.
 const LONGEST: f32 = 36000.0;
 
 /// What to do with the game in a folder.
@@ -154,14 +154,14 @@ const ANSWERED: Duration = Duration::from_secs(10);
 const IDLE: Duration = Duration::from_millis(10);
 
 /// Hosts the match `world`, which `setup` set up, as `hosting` says: once
-/// its clients have joined, plays `ticks` ticks of it in step with them at
-/// the speed it's given, or until they've all gone. Returns its copy as it
+/// its clients have joined, plays `seconds` of game time of it in step with
+/// them at the speed it's given, or until they've all gone. Returns its copy as it
 /// ends up and what it was given.
 fn host(
     setup: Setup,
     world: World,
     profiles: tghost::Profiles,
-    ticks: u64,
+    seconds: f32,
     hosting: Hosting,
     naming: Naming,
     install: tgdata::Install,
@@ -191,7 +191,7 @@ fn host(
     let said = |event| match event {
         Event::Left(client) => eprintln!("client {client} left"),
         Event::Diverged { client, step } => {
-            eprintln!("client {client}'s copy stopped matching by tick {step}")
+            eprintln!("client {client}'s copy stopped matching by step {step}")
         }
         Event::Held(true) => eprintln!("the match is held"),
         Event::Held(false) => eprintln!("the match goes on"),
@@ -202,15 +202,17 @@ fn host(
         std::thread::sleep(IDLE);
     }
     let (mut began, mut due) = (Instant::now(), Duration::ZERO);
-    while host.world().steps < ticks && host.clients() > 0 {
+    while host.world().time < seconds && host.clients() > 0 {
         host.turn().into_iter().for_each(said);
         // Only to tell those that come now that they're too late.
         greet(&mut host);
         if host.held() {
-            // The ticks a hold put off aren't made up for.
+            // The steps a hold put off aren't made up for.
             (began, due) = (Instant::now(), Duration::ZERO);
         }
-        due += Duration::from_secs_f32(TICK / host.schedule().speed());
+        // Steps come at the same rate whatever the speed, each moving game
+        // time on further.
+        due += Duration::from_secs_f32(TICK);
         std::thread::sleep(due.saturating_sub(began.elapsed()));
     }
     // Its links go before what carries them, which sees that what they
@@ -230,7 +232,6 @@ fn run(dir: &str, asked: Asked) -> Result<(World, u64), String> {
             let map = found.ok_or_else(|| format!("no map \"{}\"", setup.map))?;
             let setup = Setup { map, ..*setup };
             let started = tghost::start(&game, &setup, |_| {}, || {})?;
-            let ticks = (seconds / TICK).round() as u64;
             let (world, record) = match hosting {
                 Some(hosting) => {
                     let speeds = game.game_speeds();
@@ -246,7 +247,7 @@ fn run(dir: &str, asked: Asked) -> Result<(World, u64), String> {
                         setup.clone(),
                         started.world,
                         started.profiles,
-                        ticks,
+                        seconds,
                         hosting,
                         naming,
                         game.install(),
@@ -254,7 +255,7 @@ fn run(dir: &str, asked: Asked) -> Result<(World, u64), String> {
                 }
                 None => {
                     let (mut world, mut schedule) = (started.world, Schedule::default());
-                    for _ in 0..ticks {
+                    while world.time < seconds {
                         schedule.step(&mut world);
                     }
                     (world, schedule.record().clone())
@@ -301,15 +302,15 @@ fn run(dir: &str, asked: Asked) -> Result<(World, u64), String> {
                 false => eprintln!("the host has gone"),
             }
             for (client, step) in client.diverged() {
-                eprintln!("client {client}'s copy stopped matching the host's by tick {step}");
+                eprintln!("client {client}'s copy stopped matching the host's by step {step}");
             }
             Ok((world, welcome.setup.seed))
         }
         Asked::Replay(path) => {
             let film = Film::read(Path::new(&path))?;
             let steps = film.record.steps;
-            if steps > (LONGEST / TICK) as u64 {
-                return Err(format!("{path}: {steps} ticks is too long a film"));
+            if steps > (LONGEST / (TICK * tgsim::SPEEDS.start())) as u64 {
+                return Err(format!("{path}: {steps} steps is too long a film"));
             }
             let mut world = tghost::start(&game, &film.setup, |_| {}, || {})?.world;
             let replayed = film.record.replay(&mut world);
@@ -352,7 +353,7 @@ fn main() -> ExitCode {
         }
     };
     println!("seed {seed}");
-    println!("{} ticks, hash {:016x}", world.steps, world.hash());
+    println!("{} steps, hash {:016x}", world.steps, world.hash());
     for player in &world.sides.players {
         println!(
             "{} ({}): {:?}",
