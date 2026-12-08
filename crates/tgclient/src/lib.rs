@@ -487,6 +487,7 @@ pub fn run(program: Program) -> ExitCode {
         join: joining,
         name,
         random,
+        load: saved_game,
         settings,
     }) = cli::parse(&mut args)
     else {
@@ -511,7 +512,9 @@ pub fn run(program: Program) -> ExitCode {
     let windowless = once || headless;
     let (dir, map) = match args.as_slice() {
         [dir] => (dir, None),
-        [dir, map] if joining.is_none() && random.is_none() => (dir, Some(map)),
+        [dir, map] if joining.is_none() && random.is_none() && saved_game.is_none() => {
+            (dir, Some(map))
+        }
         _ => {
             eprintln!("{}", usage(&program));
             return ExitCode::from(2);
@@ -526,17 +529,22 @@ pub fn run(program: Program) -> ExitCode {
         let faces = ui::Faces::read(&game)?;
         if let Some((setup, size)) = &random {
             let (name, random) = random_map(&game, setup, *size, seed)?;
-            return Ok((game, Some(name), Some(random), faces));
+            return Ok((game, Some(name), Some(random), faces, None));
+        }
+        if let Some(path) = &saved_game {
+            let brief = tgmap::Brief::load_saved(&game, path)?;
+            let name = path.display().to_string();
+            return Ok((game, Some(name), None, faces, Some(brief)));
         }
         let Some(map) = map else {
-            return Ok((game, None, None, faces));
+            return Ok((game, None, None, faces, None));
         };
         let name = game
             .find_map(map)
             .ok_or_else(|| format!("no map named {map:?}; run without one to pick from a menu"))?;
-        Ok((game, Some(name), None, faces))
+        Ok((game, Some(name), None, faces, None))
     });
-    let (game, map, random, faces) = match opened {
+    let (game, map, random, faces, saved_brief) = match opened {
         Ok(o) => o,
         Err(e) => {
             eprintln!("{}: {e}", program.name);
@@ -1033,6 +1041,7 @@ pub fn run(program: Program) -> ExitCode {
         None => map.map(|name| tghost::Setup {
             map: name,
             random,
+            saved: saved_game,
             seed: Seed(seed).get(),
             rules: (fog.map(|f| (tgdata::Id::from(tgdata::FOG_OF_WAR), f.id().to_string())))
                 .into_iter()
@@ -1043,8 +1052,11 @@ pub fn run(program: Program) -> ExitCode {
     match setup {
         Some(setup) => {
             app.insert_resource(Pending {
-                title: tgdata::map_title(&setup.map).to_string(),
-                description: String::new(),
+                title: match &saved_brief {
+                    Some(brief) => brief.name.clone(),
+                    None => tgdata::map_title(&setup.map).to_string(),
+                },
+                description: (saved_brief.map(|b| b.description)).unwrap_or_default(),
                 pictures: None,
                 person: None,
                 from_menu: false,

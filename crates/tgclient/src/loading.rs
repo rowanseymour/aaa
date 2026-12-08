@@ -233,9 +233,10 @@ pub(crate) fn prepare(
     // A map played straight from the command line, with no lobby to say
     // who plays which side.
     if !from_menu && !elsewhere {
-        let brief = match &setup.random {
-            Some(random) => tgmap::Brief::random(&game, &random.setup),
-            None => tgmap::Brief::load(&game, &setup.map),
+        let brief = match (&setup.random, &setup.saved) {
+            (_, Some(path)) => tgmap::Brief::load_saved(&game, path),
+            (Some(random), None) => tgmap::Brief::random(&game, &random.setup),
+            (None, None) => tgmap::Brief::load(&game, &setup.map),
         };
         match brief {
             Ok(mut brief) => {

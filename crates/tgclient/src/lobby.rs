@@ -508,6 +508,7 @@ impl Lobby {
             open,
             rules: self.rules.clone(),
             random: self.random.clone(),
+            saved: None,
         };
         Some((setup, brief.name.clone(), brief.description.clone()))
     }

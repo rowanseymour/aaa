@@ -111,6 +111,20 @@ pub struct Map {
     /// The properties things are given for good as the map is made, by
     /// thing id, such as a random map's groups give what they place.
     pub given: HashMap<u32, Vec<Id>>,
+    /// The number each side last gave a regiment of each template, by
+    /// player id and template, where the map keeps them
+    /// ([messages#saved-numbers]).
+    ///
+    /// [messages#saved-numbers]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/messages.toml
+    pub numbers: std::collections::BTreeMap<(u32, Id), u32>,
+    /// For a saved game, the steps the match had run, the game time they
+    /// had brought it to and the state its random numbers were drawn from.
+    pub clock: Option<(u64, f32, u32)>,
+    /// For a saved game, the experience each side's general had, by player
+    /// id ([special-ops#saved-experience]).
+    ///
+    /// [special-ops#saved-experience]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/special-ops.toml
+    pub experience: HashMap<u32, f32>,
     /// Past every id the map has given out, including those of things it
     /// left out, since triggers name things by id.
     first_free: u32,
@@ -183,30 +197,61 @@ impl Map {
         Map::open(game, recruits, name, Some(Starting { nations, numbers }))
     }
 
+    /// Loads the saved game in the file at `path` as it stood when saved:
+    /// sides, money and things as they were, with nothing set up as a new
+    /// match is ([saved-games#load-not-redone]).
+    ///
+    /// [saved-games#load-not-redone]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    pub fn load_saved(
+        game: &GameData,
+        recruits: &Recruits,
+        path: &std::path::Path,
+    ) -> Result<Map, String> {
+        let shown = path.display().to_string();
+        let opened = Opened::saved(game, path)?;
+        Map::from_opened(game, recruits, &shown, opened, None)
+    }
+
     fn open(
         game: &GameData,
         recruits: &Recruits,
         name: &str,
         starting: Option<Starting>,
     ) -> Result<Map, String> {
+        let opened = Opened::new(game, name)?;
+        Map::from_opened(game, recruits, name, opened, starting)
+    }
+
+    fn from_opened(
+        game: &GameData,
+        recruits: &Recruits,
+        name: &str,
+        opened: Opened,
+        starting: Option<Starting>,
+    ) -> Result<Map, String> {
         let Opened {
             mut map,
+            header,
             stored_rules,
             players,
             teams,
-            ..
-        } = Opened::new(game, name)?;
+        } = opened;
         let err = in_map(name);
+        let saved = map.saved_game().map_err(err)?;
         let mut warnings = Vec::new();
         // Without the triggers there's no telling what they need kept, so
         // nothing is cleared.
         let triggers = or_warn(map.triggers().map(Some), "triggers", &mut warnings);
-        // A map with no string table names nothing of its own.
-        let strings = or_warn(
-            map.string_table().map(|t| game.map_strings(&t)),
-            "strings",
-            &mut warnings,
-        );
+        // A map with no string table names nothing of its own, and a saved
+        // game keeps the text beside each id instead.
+        let strings = match saved {
+            true => or_warn(saved_strings(&mut map), "strings", &mut warnings),
+            false => or_warn(
+                map.string_table().map(|t| game.map_strings(&t)),
+                "strings",
+                &mut warnings,
+            ),
+        };
         let objectives = or_warn(
             map.objectives().map(|o| o.objectives),
             "objectives",
@@ -225,7 +270,7 @@ impl Map {
             .filter(|w| !w.is_empty())
             .map(Id::from);
         let parts = Parts {
-            title: tgdata::map_title(name).to_string(),
+            title: title(&mut map, &header, name),
             heights: map.height_map().map_err(err)?,
             mountain: map.mountain_height_map().map_err(err)?,
             terrain: map.terrain().map_err(err)?,
@@ -243,7 +288,30 @@ impl Map {
             given: HashMap::new(),
             warnings,
         };
-        Map::assemble(game, recruits, parts, starting).map_err(in_map(name))
+        let kingdoms = map.kingdoms().map_err(err)?;
+        let numbers = numbers(&kingdoms);
+        let experience = match saved {
+            true => (kingdoms.kingdoms.iter().flatten())
+                .filter_map(|k| Some((k.head.id, k.faction.as_ref()?.experience)))
+                .collect(),
+            false => HashMap::new(),
+        };
+        let clock = match saved {
+            true => {
+                let world = map.world().map_err(err)?;
+                Some((
+                    u64::from(world.game_ticks),
+                    world.game_time_end,
+                    world.rng_seed,
+                ))
+            }
+            false => None,
+        };
+        let mut made = Map::assemble(game, recruits, parts, starting).map_err(in_map(name))?;
+        made.numbers = numbers;
+        made.clock = clock;
+        made.experience = experience;
+        Ok(made)
     }
 
     /// The map `parts` make, made ready for a match as [`Map::load_as`]
@@ -455,7 +523,21 @@ impl Map {
             organization_soft: recruits.organization_soft(),
             rules,
             given,
+            numbers: Default::default(),
+            clock: None,
+            experience: HashMap::new(),
         })
+    }
+
+    /// The numbers the map gives its regiments, and the buildings standing
+    /// in for them, by thing id.
+    pub fn stored_numbers(&self) -> HashMap<u32, u32> {
+        (self.things.iter())
+            .filter_map(|t| {
+                let number = t.actor()?.trailer()?.number?;
+                (number > 0).then_some((t.head.id, number))
+            })
+            .collect()
     }
 }
 
@@ -498,8 +580,28 @@ struct Opened {
 impl Opened {
     /// Opens the map at an archive path, as [`GameData::find_map`] gives it.
     fn new(game: &GameData, name: &str) -> Result<Opened, String> {
-        let mut map = game.open_map(name)?;
+        Opened::read(game, name, game.open_map(name)?)
+    }
+
+    /// Opens the saved game in the file at `path`, refusing a map.
+    fn saved(game: &GameData, path: &std::path::Path) -> Result<Opened, String> {
+        let shown = path.display().to_string();
+        let bytes = std::fs::read(path).map_err(in_map(&shown))?;
+        let err = in_map(&shown);
+        let mut map = tgck::Map::new(std::io::Cursor::new(bytes)).map_err(err)?;
+        if !map.saved_game().map_err(err)? {
+            return Err(format!("{shown}: a map, not a saved game"));
+        }
+        Opened::read(game, &shown, map)
+    }
+
+    fn read(
+        game: &GameData,
+        name: &str,
+        mut map: tgck::Map<std::io::Cursor<Vec<u8>>>,
+    ) -> Result<Opened, String> {
         let err = in_map(name);
+        let saved = map.saved_game().map_err(err)?;
         let header = map.header().map_err(err)?;
         let stored_rules = map.rules().map_err(err)?.rules;
         let rules = game.economy_rules();
@@ -512,15 +614,29 @@ impl Opened {
             })
             .unwrap_or(rules.stockpile_default)
             .clamp(0.0, rules.stockpile_max);
-        let (players, teams) = units::players_and_teams(
+        let (mut players, teams) = units::players_and_teams(
             &map.kingdoms().map_err(err)?,
             &map.teams().map_err(err)?,
             &map.restriction_groups().map_err(err)?,
             &game.kingdom_colors(),
-            default,
+            // A saved game's sides have what they held.
+            (!saved).then_some(default),
             rules.stockpiled().next().map_or("", Id::as_str),
             &handicaps(&header.parameters.kingdoms),
         );
+        // A saved game's computer players come back with the profiles its
+        // setup gave them, whatever the sides' own say
+        // ([saved-games#load-who-plays]).
+        //
+        // [saved-games#load-who-plays]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+        if saved {
+            for p in &mut players {
+                let setup = (header.parameters.kingdoms.iter()).find(|k| k.name == p.name);
+                p.ai_profile = (setup.map(|k| k.ai.trim()))
+                    .filter(|ai| !ai.is_empty())
+                    .map(Id::from);
+            }
+        }
         Ok(Opened {
             map,
             header,
@@ -529,6 +645,78 @@ impl Opened {
             teams,
         })
     }
+}
+
+/// The number each kingdom last gave a regiment of each template, by
+/// player id and template.
+fn numbers(kingdoms: &tgck::map::Kingdoms) -> std::collections::BTreeMap<(u32, Id), u32> {
+    (kingdoms.kingdoms.iter().flatten())
+        .flat_map(|k| {
+            let counts = k.instance_numbers.iter().flatten();
+            counts.map(|(template, n)| ((k.head.id, Id::from(template.as_str())), *n))
+        })
+        .collect()
+}
+
+/// The title of the map at `name`, or of the one a saved game there was
+/// saved from.
+fn title<R: std::io::Read + std::io::Seek>(
+    map: &mut tgck::Map<R>,
+    header: &tgck::map::MapHeader,
+    name: &str,
+) -> String {
+    let saved = map.saved_game().unwrap_or(false);
+    tgdata::map_title(if saved { &header.path } else { name }).to_string()
+}
+
+/// The text a saved game keeps beside each id it shows the player, under
+/// those ids, as a map's string table would have it
+/// ([saved-games#display-strings]).
+///
+/// [saved-games#display-strings]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+fn saved_strings<R: std::io::Read + std::io::Seek>(
+    map: &mut tgck::Map<R>,
+) -> tgck::Result<tgdata::Strings> {
+    let mut strings = tgdata::Strings::default();
+    let mut put = |id: &str, text: Option<&String>| {
+        if let Some(text) = text.filter(|_| !id.is_empty()) {
+            strings.insert(id, text.clone());
+        }
+    };
+    let header = map.header()?;
+    put(&header.name, header.name_text.as_ref());
+    put(&header.description, header.description_text.as_ref());
+    for team in map.teams()?.iter().flatten() {
+        put(&team.display_name, team.display_text.as_ref());
+    }
+    for kingdom in map.kingdoms()?.kingdoms.iter().flatten() {
+        put(&kingdom.name, kingdom.name_text.as_ref());
+    }
+    for group in map.restriction_groups()?.groups {
+        put(&group.display_name, group.display_text.as_ref());
+    }
+    for objective in map.objectives()?.objectives {
+        put(&objective.text, objective.text_shown.as_ref());
+    }
+    let triggers = map.triggers()?.triggers;
+    let elements =
+        (triggers.iter()).flat_map(|t| t.events.iter().chain(&t.conditions).chain(&t.effects));
+    for parameter in elements.flat_map(|e| &e.parameters) {
+        if let Value::String(id) = &parameter.value {
+            put(id, parameter.text.as_ref());
+        }
+    }
+    for thing in map.things()? {
+        for t in std::iter::once(&thing).chain(thing.members()) {
+            if let Some(trailer) = t.actor().and_then(tgck::map::Actor::trailer) {
+                put(
+                    trailer.map_string.as_deref().unwrap_or_default(),
+                    trailer.map_text.as_ref(),
+                );
+            }
+        }
+    }
+    Ok(strings)
 }
 
 /// An error from reading the map `name`, saying which map.
@@ -1200,13 +1388,17 @@ impl Brief {
     /// Reads the brief of the map at an archive path, as
     /// [`GameData::find_map`] gives it.
     pub fn load(game: &GameData, name: &str) -> Result<Brief, String> {
+        Brief::from_opened(game, Opened::new(game, name)?, name)
+    }
+
+    fn from_opened(game: &GameData, opened: Opened, name: &str) -> Result<Brief, String> {
         let Opened {
             mut map,
             header,
             stored_rules,
             players,
             teams,
-        } = Opened::new(game, name)?;
+        } = opened;
         let err = in_map(name);
         let local = (header.players.iter())
             .find(|p| p.local == Some(true))
@@ -1217,7 +1409,7 @@ impl Brief {
             name: map
                 .string(&header.name)
                 .map_err(err)?
-                .unwrap_or_else(|| tgdata::map_title(name).to_string()),
+                .unwrap_or_else(|| title(&mut map, &header, name)),
             description: map
                 .string(&header.description)
                 .map_err(err)?
@@ -1227,6 +1419,15 @@ impl Brief {
             teams,
             rules: StoredRules::new(game, &stored_rules),
         })
+    }
+
+    /// Reads the brief of the saved game in the file at `path`.
+    pub fn load_saved(game: &GameData, path: &std::path::Path) -> Result<Brief, String> {
+        Brief::from_opened(
+            game,
+            Opened::saved(game, path)?,
+            &path.display().to_string(),
+        )
     }
 
     /// The players that play to win, as the lobby numbers its sides from 1;

@@ -20,6 +20,8 @@ usage:
   {name} <game dir> --random <type>[:<metres>] [options]
       play a random map of a type, e.g. rmc_france:448, at its first size
       unless given one, with as few sides as that size suits
+  {name} <game dir> --load <file> [options]
+      carry on a saved game from where it was saved
   {name} <game dir> --join <address> [options]
       play in the match hosted at an address, e.g. 127.0.0.1:4000
 
@@ -111,6 +113,8 @@ pub(crate) struct Options {
     pub(crate) name: Option<String>,
     /// The random map setup to play a map of, with any size asked for.
     pub(crate) random: Option<(String, Option<f32>)>,
+    /// The saved game to carry on.
+    pub(crate) load: Option<std::path::PathBuf>,
     /// The user settings given, by name.
     pub(crate) settings: Vec<(String, String)>,
 }
@@ -171,9 +175,14 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
         }),
         None => None,
     };
+    let load = take_option(args, "--load")?.map(std::path::PathBuf::from);
     // Its host set the match up.
     let hosted = side.is_some() || fog.is_some() || seed.is_some() || random.is_some();
-    if join.is_some() && hosted {
+    if join.is_some() && (hosted || load.is_some()) {
+        return None;
+    }
+    // A saved game keeps its own map, fog and chances.
+    if load.is_some() && (random.is_some() || fog.is_some() || seed.is_some()) {
         return None;
     }
     Some(Options {
@@ -191,6 +200,7 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
         join,
         name,
         random,
+        load,
         settings,
     })
 }
@@ -230,6 +240,26 @@ mod tests {
             &["game", "--join", "127.0.0.1:4000", "--side", "2"],
             &["game", "--join", "127.0.0.1:4000", "--fog", "none"],
             &["game", "berlin", "--players", "1"],
+        ] {
+            assert!(asked(words).is_none(), "{words:?}");
+        }
+    }
+
+    #[test]
+    fn a_saved_game_is_carried_on_with_its_own_map_fog_and_chances() {
+        let asked = |words: &[&str]| {
+            let mut args = words.iter().map(|w| w.to_string()).collect();
+            parse(&mut args).map(|o| (o.load, args))
+        };
+        let (load, left) = asked(&["game", "--load", "Save/Berlin.RSG", "--side", "2"]).unwrap();
+        assert_eq!(load, Some("Save/Berlin.RSG".into()));
+        assert_eq!(left, ["game"]);
+        for words in [
+            &["game", "--load"][..],
+            &["game", "--load", "a.RSG", "--random", "rmc_france"],
+            &["game", "--load", "a.RSG", "--fog", "none"],
+            &["game", "--load", "a.RSG", "--seed", "5"],
+            &["game", "--load", "a.RSG", "--join", "127.0.0.1:4000"],
         ] {
             assert!(asked(words).is_none(), "{words:?}");
         }

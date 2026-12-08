@@ -48,7 +48,7 @@ It's written in [Rust](https://rust-lang.org) with [Bevy](https://bevy.org). Nam
 | Campaign mode       | 🟡 Missions played in order from the campaign screen, with their scripts in part |
 | Multiplayer         | 🟡 LAN games created, found and joined from the menus, and a standalone server |
 | Map editor          | 🟡 Basic viewing of maps and placed objects |
-| Loading and saving  | ⬜ Not started |
+| Loading and saving  | 🟡 AA's saved games carried on from the command line |
 | AI                  | 🟡 Computer players that recruit, research, build, attack and defend |
 
 ## Running

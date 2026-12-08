@@ -1454,6 +1454,14 @@ fn skip_organization_mind(cur: &mut Cursor) -> Result<()> {
 }
 
 impl Actor {
+    /// Its trailer, where its state could be decoded.
+    pub fn trailer(&self) -> Option<&Trailer> {
+        match &self.state {
+            State::Decoded { trailer, .. } => Some(trailer),
+            State::Raw(_) => None,
+        }
+    }
+
     /// The [`Head::id`](super::Head::id) of the trailer it tows, if it
     /// tows one.
     pub fn towed(&self) -> Option<u32> {

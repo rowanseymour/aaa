@@ -30,10 +30,19 @@ impl World {
             players: map.players.clone(),
             teams: map.teams.clone(),
         };
-        let mut world =
-            World::from_organizations_by(sides, map.pathing.clone(), rules, &map.organizations);
+        let mut world = World::from_organizations_by(sides, map.pathing.clone(), rules, &[]);
+        // A saved game carries on from where it was saved, and what's
+        // placed is stamped with that time.
+        if let Some((steps, time, rng)) = map.clock {
+            (world.steps, world.time, world.rng) = (steps, time, u64::from(rng));
+        }
+        for organization in &map.organizations {
+            world.add_organization(organization);
+        }
         world.add_buildings(&map.buildings);
         world.next_id = world.next_id.max(map.next_id());
+        let stored = map.stored_numbers();
+        world.number_as_stored(|id| stored.get(&id).copied(), &map.numbers);
         world.raise_stored_organizations();
         world.give_for_good(&map.given);
         world.detach_from_missing();
@@ -344,6 +353,34 @@ impl World {
         r
     }
 
+    /// Gives the regiments, and the buildings standing in for them, the
+    /// numbers `map` gives them, and has each side carry on counting from
+    /// where `map` left it ([messages#saved-numbers]).
+    ///
+    /// [messages#saved-numbers]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/messages.toml
+    fn number_as_stored(
+        &mut self,
+        number: impl Fn(u32) -> Option<u32>,
+        counts: &BTreeMap<(u32, Id), u32>,
+    ) {
+        for o in &mut self.organizations {
+            if let Some(n) = number(o.id) {
+                o.number = Some(n);
+            }
+        }
+        for b in &mut self.buildings {
+            if let Some(n) = number(b.id) {
+                b.number = Some(n);
+            }
+        }
+        // A count for a template the game no longer has is dropped.
+        let counts = (counts.iter()).filter(|((_, t), _)| self.rules.numbered.contains(t));
+        for (key, &n) in counts {
+            let count = self.numbers.entry(key.clone()).or_insert(0);
+            *count = (*count).max(n);
+        }
+    }
+
     /// The next number `owner` gives an organization of `template`, if it's
     /// numbered and a side's.
     fn next_number(&mut self, owner: u32, template: &Id) -> Option<u32> {
@@ -639,5 +676,28 @@ mod tests {
         assert_eq!(add(&mut w, 0, "truck"), None);
         w.destroy(1);
         assert_eq!(add(&mut w, 1, "truck"), Some(3));
+    }
+
+    #[test]
+    fn regiments_keep_the_numbers_stored_and_sides_count_on_from_there() {
+        let mut w = headquarters();
+        w.rules.numbered = HashSet::from([Id::from("truck")]);
+        let mut t = truck();
+        let r = w.add_organization(&t);
+        let id = w.organizations[r].id;
+        let counts = BTreeMap::from([
+            ((1, Id::from("truck")), 9),
+            // For a template the game no longer has.
+            ((1, Id::from("zeppelin")), 4),
+        ]);
+        w.number_as_stored(|i| (i == id).then_some(7), &counts);
+        assert_eq!(w.organizations[r].number, Some(7));
+        t.owner = 1;
+        let next = w.add_organization(&t);
+        assert_eq!(w.organizations[next].number, Some(10));
+        assert!(!w.numbers.contains_key(&(1, Id::from("zeppelin"))));
+        // A count below those already given out doesn't hand them out again.
+        w.number_as_stored(|_| None, &BTreeMap::from([((1, Id::from("truck")), 2)]));
+        assert_eq!(w.numbers[&(1, Id::from("truck"))], 10);
     }
 }
