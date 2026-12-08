@@ -1234,6 +1234,9 @@ pub struct View {
     /// The image marking it on the minimap, white to take its owner's
     /// colour, drawn square to the map's sides.
     pub minimap_icon: Option<String>,
+    /// What its mark's rank on the minimap starts from, where it has no
+    /// `minimap_icon`.
+    pub radar_factor: Option<u32>,
     /// The portrait template the object display shows for it.
     pub portrait_ids: Option<Id>,
     /// How many times its idle animation plays between fidgets, at least
@@ -1602,10 +1605,19 @@ pub struct KingdomColor {
     pub color: [f32; 3],
 }
 
-/// The minimap's colours: static for buildings, mobile for units, by how
-/// their owner stands toward the player.
+/// How the minimap marks things: colours, static for buildings and mobile
+/// for units, by how their owner stands toward the player; sizes; and what
+/// each kind of thing multiplies its mark's rank by.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Minimap {
+    pub min_icon_radius: Option<f32>,
+    pub object_point_size: Option<u32>,
+    pub priority_multiplier_selected: Option<u32>,
+    pub priority_multiplier_icon: Option<u32>,
+    pub priority_multiplier_enemy: Option<u32>,
+    pub priority_multiplier_owned: Option<u32>,
+    pub priority_multiplier_friendly: Option<u32>,
+    pub priority_multiplier_static: Option<u32>,
     pub color_object_border: [f32; 3],
     pub color_owned_static: [f32; 3],
     pub color_owned_mobile: [f32; 3],
