@@ -297,6 +297,8 @@ impl World {
             tries: 0,
             sent: 0,
             hand_out: false,
+            looks: crate::Looks::default(),
+            leader_there: false,
             moving_in: organization.formation,
             targeted: false,
             given_speed: f32::INFINITY,

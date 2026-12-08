@@ -497,7 +497,8 @@ mod tests {
     #[test]
     fn guards_stay_beside_what_they_guard_on_the_side_they_came_from() {
         let mut w = escort();
-        run(&mut w, 5.0);
+        // Its leader there, it waits 2 s for its own position to catch up.
+        run(&mut w, 6.5);
         // Half its control range off, facing away.
         assert!(within(w.units[0].position, [10.0, 18.0], ARRIVAL_REACH));
         assert_eq!(w.units[0].facing, [0.0, -1.0]);
@@ -587,7 +588,7 @@ mod tests {
         w.units[0].fighter = Some(soldier(vec![mortar(5.0)]));
         // Unarmed, so it never draws the guard into a fight.
         w.units[2].fighter = Some(soldier(Vec::new()));
-        run(&mut w, 5.0);
+        run(&mut w, 6.5);
         // A wall from y 24 to 26, short of its reach of the intruder.
         for x in 0..40 {
             w.pathing.set_blocked(Tile::new(x, 12));
@@ -597,7 +598,7 @@ mod tests {
         assert!(w.organizations[0].task.bombard.is_some());
         run(&mut w, 15.0);
         // Each go lasts till its move gives up, 5 seconds at least.
-        let tries = trying(&mut w, 20.0, |w| w.organizations[0].task.bombard.is_some());
+        let tries = trying(&mut w, 22.0, |w| w.organizations[0].task.bombard.is_some());
         assert!(tries >= 3, "{tries}");
         // Once it's no longer fighting what's guarded, back beside it, on
         // the side that left it.
@@ -654,7 +655,7 @@ mod tests {
     #[test]
     fn guards_go_after_whoever_fights_what_they_guard_until_its_gone() {
         let mut w = escort();
-        run(&mut w, 5.0);
+        run(&mut w, 6.5);
         w.apply(
             2,
             Command::Attack {

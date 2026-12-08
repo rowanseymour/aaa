@@ -12,7 +12,7 @@ use crate::value::MULTIPLY_FLOOR;
 
 use crate::{
     ARRIVAL_REACH, Banner, Course, EXACT_REACH, Leg, NotYours, Order, TICK, Trailer, Unit, World,
-    ahead, displacement, distance, dot, heading, next_chance, normalised, on_look, path, rotated,
+    ahead, displacement, distance, dot, heading, next_chance, normalised, path, rotated,
     turn_between, within, within_strictly,
 };
 
@@ -27,6 +27,10 @@ pub(crate) const SETTING_OFF: f32 = 0.5;
 /// How many times a unit finds a way to a destination before giving up on
 /// stopping there.
 const WAYS_TRIED: u8 = 3;
+
+/// Ticks from a regiment's look that sends its leader again along the
+/// route it has, or sets off afresh in a new formation, to its next.
+const RESENT_LOOK: u64 = 2 * crate::SECOND;
 
 /// How near the end of the leg it's driving a unit has to come for the leg
 /// to end there and then.
@@ -730,6 +734,7 @@ impl World {
         organization.route.clear();
         organization.heading = None;
         organization.hand_out = false;
+        organization.leader_there = false;
         organization.task.pending = None;
     }
 
@@ -794,6 +799,7 @@ impl World {
     pub(crate) fn take_places(&mut self, organization: usize) {
         let r = &mut self.organizations[organization];
         (r.hand_out, r.moving_in) = (false, r.current_formation());
+        r.leader_there = false;
         // The regiment's own move replaces its members' moves; what else
         // they were ordered alone its next order ends.
         for &u in &self.organizations[organization].units {
@@ -961,7 +967,8 @@ impl World {
     /// copy and turns at once to face along the next leg.
     fn follow_leaders(&mut self) {
         for r in 0..self.organizations.len() {
-            if self.organizations[r].route_end.is_none() {
+            let organization = &self.organizations[r];
+            if organization.route_end.is_none() || organization.leader_there {
                 continue;
             }
             let Some(l) = self.pacer_unit(r) else {
@@ -980,8 +987,8 @@ impl World {
         }
     }
 
-    /// Has each organization on its way along a route look, about once a
-    /// second: one given an order on the way hands out its new route;
+    /// Has each organization on its way along a route look, when its last
+    /// look set: one given an order on the way hands out its new route;
     /// once its own position is where it was sent it arrives; with its
     /// leader stopped short it sends the leader again, giving up the move
     /// once it's tried enough for long enough. Until then, a member that's
@@ -992,11 +999,12 @@ impl World {
     pub(crate) fn keep_routes(&mut self) {
         self.follow_leaders();
         for r in 0..self.organizations.len() {
-            if !on_look(self.ticks, r) {
+            if !self.look_now(r) {
                 continue;
             }
             if let Some(p) = self.organizations[r].task.pending {
                 self.plan_given(r, p);
+                self.planned(r);
                 continue;
             }
             if self.organizations[r].route_end.is_none() {
@@ -1008,7 +1016,14 @@ impl World {
             let changed =
                 !self.unorganized(r) && organization.current_formation() != organization.moving_in;
             if organization.hand_out || changed {
+                // A new order plans; only a new formation sets off afresh
+                // along the way it has.
+                let afresh = !organization.hand_out;
                 self.take_places(r);
+                match afresh {
+                    true => self.look_in(r, RESENT_LOOK),
+                    false => self.planned(r),
+                }
                 continue;
             }
             let Some(l) = self.pacer_unit(r) else {
@@ -1022,6 +1037,7 @@ impl World {
                 self.units[l].course.stage_area = None;
                 self.organizations[r].tries = 0;
                 self.take_places(r);
+                self.planned(r);
                 continue;
             }
             if self.units[l].course.goal.is_none() {
@@ -1073,9 +1089,52 @@ impl World {
         }
     }
 
+    /// Whether the organization at `r` looks at how its move is going this
+    /// tick, as its last look set. Its next look is a second away unless
+    /// what it does at this one sets another.
+    fn look_now(&mut self, r: usize) -> bool {
+        if !self.look_due(r) {
+            return false;
+        }
+        let ticks = self.ticks;
+        self.organizations[r].looks = crate::Looks {
+            next: Some(ticks + crate::SECOND),
+            last: Some(ticks),
+        };
+        true
+    }
+
+    /// Has the organization at `r` look next `ticks` after this look.
+    fn look_in(&mut self, r: usize, ticks: u64) {
+        self.organizations[r].looks.next = Some(self.ticks + ticks);
+    }
+
+    /// Has the organization at `r`, which has just planned at its look,
+    /// look again on the next tick if it found a route.
+    fn planned(&mut self, r: usize) {
+        if !self.organizations[r].route.is_empty() {
+            self.look_in(r, 1);
+        }
+    }
+
+    /// Whether the organization at `r` is due to look this tick.
+    fn look_due(&self, r: usize) -> bool {
+        match self.organizations[r].looks.next {
+            Some(next) => self.ticks >= next,
+            None => crate::on_beat(self.ticks, r),
+        }
+    }
+
+    /// Whether the organization at `r` has looked at how its move is going
+    /// this tick.
+    pub(crate) fn looking(&self, r: usize) -> bool {
+        self.organizations[r].looks.last == Some(self.ticks)
+    }
+
     /// Has the organization at `r`, whose leader at `l` has stopped, arrive
-    /// if it's where it was sent, or else send the leader again, until
-    /// it's tried enough times for long enough.
+    /// if it's where it was sent, or else send the leader again along what's
+    /// left of its route or a new one, until it's tried enough times for
+    /// long enough.
     fn leader_stopped(&mut self, r: usize, l: usize) {
         let organization = &self.organizations[r];
         let own = self
@@ -1112,10 +1171,23 @@ impl World {
         let organization = &self.organizations[r];
         let given = (self.ticks - organization.sent) as f32 * TICK;
         let tried = organization.tries >= WAYS_TRIED && given >= self.rules.move_fail_seconds;
+        let Some((_, place)) = own.filter(|_| !(tried || alone)) else {
+            let turn_to = self.organizations[r].turn_to;
+            self.stay(r, turn_to);
+            return;
+        };
         let exact = self.exact_move(r);
-        let route = match tried || alone {
-            true => None,
-            false => own.and_then(|(_, place)| self.plan(l, place, exact, false)),
+        // With route left it's sent along it again; with none, as when
+        // it's passed the route's last point, it plans afresh.
+        let left = organization.route.clone();
+        let resent = !left.is_empty();
+        let route = match resent {
+            true => Some(Route {
+                points: left,
+                stage: organization.stage,
+                ..Route::default()
+            }),
+            false => self.plan(l, place, exact, false),
         };
         let Some(route) = route else {
             let turn_to = self.organizations[r].turn_to;
@@ -1132,6 +1204,17 @@ impl World {
         let facing = organization.facing;
         organization.route_end = Some(end);
         organization.route.clone_from(&route.points);
+        match resent {
+            true => self.look_in(r, RESENT_LOOK),
+            false => self.look_in(r, 1),
+        }
+        // A leader there already stays put, the route not used up.
+        let last = route.points.len() == 1;
+        let there = last && within(self.units[l].position, end, EXACT_REACH);
+        self.organizations[r].leader_there = there;
+        if there {
+            return;
+        }
         let unit = &mut self.units[l];
         unit.take_route(route, end, exact);
         unit.end_facing = facing;
@@ -1917,7 +2000,8 @@ impl World {
             }
             let unit = &mut self.units[u];
             let moving = !unit.course.path.is_empty();
-            if unit.drive(top.min(limit), own, reach) {
+            let looked = unit.drive(top.min(limit), own, reach);
+            if looked {
                 self.think(u);
                 // A straggler counts as back from its first look inside,
                 // not only once it stops.
@@ -1925,7 +2009,11 @@ impl World {
                     self.judge_with(u, &mut zones);
                 }
             }
-            self.end_area_stage(u);
+            // It judges its stage done only when it looks, or checks where
+            // it is on running out of route.
+            if looked || self.units[u].course.path.is_empty() {
+                self.end_area_stage(u);
+            }
             self.arrive_or_try_again(u, (!alone).then_some(facing));
             if moving && self.units[u].course.path.is_empty() {
                 self.judge_with(u, &mut zones);
@@ -2134,6 +2222,14 @@ impl World {
 
 #[cfg(test)]
 impl World {
+    /// Plays ticks until the organization at `r` has just looked, so its
+    /// next look is a second away.
+    pub(crate) fn just_looked(&mut self, r: usize) {
+        while self.organizations[r].looks.last.map(|l| l + 1) != Some(self.ticks) {
+            self.tick();
+        }
+    }
+
     /// Has each organization given a move while standing plan it now, as
     /// it would at its next look, for tests about what comes after.
     pub(crate) fn plan_pending(&mut self) {
@@ -2557,9 +2653,8 @@ mod tests {
     fn a_regiments_time_before_it_gives_up_runs_from_the_order() {
         let mut w = world(Pathing::uniform(40, Domain::Land));
         // Just past its look, so it plans most of a second later.
-        while w.ticks % u64::from(crate::LOOK) != 2 {
-            w.tick();
-        }
+        w.just_looked(0);
+        w.tick();
         let ordered = w.ticks;
         move_to(&mut w, 7, 0, [10.0, 35.0]);
         while w.organizations[0].task.pending.is_some() {
@@ -3000,12 +3095,53 @@ mod tests {
     }
 
     #[test]
+    fn a_regiment_looks_again_the_step_after_it_plans_and_a_second_after_otherwise() {
+        let mut w = world(Pathing::uniform(40, Domain::Land));
+        move_to(&mut w, 7, 0, [10.0, 35.0]);
+        while w.organizations[0].task.pending.is_some() {
+            w.tick();
+        }
+        let planned = w.ticks - 1;
+        assert_eq!(w.organizations[0].looks.next, Some(planned + 1));
+        w.tick();
+        // Its leader driving, it looks a second after that look.
+        let looks = w.organizations[0].looks;
+        assert_eq!(looks.last, Some(planned + 1));
+        assert_eq!(looks.next, Some(planned + 1 + crate::SECOND));
+    }
+
+    #[test]
+    fn a_regiment_whose_leader_is_there_waits_for_its_own_position_rather_than_give_up() {
+        let mut w = world(Pathing::uniform(40, Domain::Land));
+        let to = [10.0, 35.0];
+        move_to(&mut w, 7, 0, to);
+        w.plan_pending();
+        while w.units[0].moving() {
+            w.tick();
+        }
+        let sent = w.organizations[0].sent;
+        assert!((w.ticks - sent) as f32 * TICK > w.rules.move_fail_seconds);
+        let leader = w.units[0].position;
+        // Its next look plans a leg the leader stands on already, so the
+        // leader stays put and the regiment looks again the step after.
+        let tries = w.organizations[0].tries;
+        while w.organizations[0].tries == tries {
+            w.tick();
+        }
+        let looks = w.organizations[0].looks;
+        assert_eq!(looks.next, looks.last.map(|l| l + 1));
+        run_until(&mut w, 3.0, |w| w.organizations[0].route_end.is_none());
+        assert_eq!(w.units[0].position, leader);
+        assert_eq!(w.regiment_position(0), to);
+    }
+
+    #[test]
     fn a_regiment_whose_leader_stops_short_sends_it_again_then_gives_up() {
         let mut w = world(Pathing::uniform(40, Domain::Land));
         move_to(&mut w, 7, 0, [10.0, 70.0]);
         run(&mut w, 1.0);
         assert_eq!(w.organizations[0].tries, 1);
-        let look = crate::LOOK as f32 * crate::TICK;
+        let look = crate::SECOND as f32 * crate::TICK;
         // Its leader stops short, and is sent on again at its next look.
         for tries in [2, 3] {
             w.units[0].halt();
@@ -3315,7 +3451,7 @@ mod tests {
         assert_eq!(w.organizations[0].moving_in, 0);
         // Its order now a retreat, in its retreat formation.
         (w.organizations[0].retreat, w.organizations[0].order) = (Some(1), crate::Order::Run);
-        run(&mut w, crate::LOOK as f32 * crate::TICK);
+        run(&mut w, crate::SECOND as f32 * crate::TICK);
         assert_eq!(w.organizations[0].moving_in, 1);
         let places = w.destination_places(0);
         assert!(near(w.units[1].course.goal.unwrap(), places[1].1));
@@ -3328,7 +3464,7 @@ mod tests {
         w.take_places(0);
         w.units[1].halt();
         w.units[1].with = None;
-        run(&mut w, crate::LOOK as f32 * crate::TICK);
+        run(&mut w, crate::SECOND as f32 * crate::TICK);
         let unit = &w.units[1];
         assert!(!unit.course.sources.is_empty());
         // Moved by where it last stood from the leader, 2 to its right,
@@ -3393,8 +3529,8 @@ mod tests {
         // Held to the leader's heading, north, 3 off its line.
         unit.from = [11.0, 10.0];
         unit.position = [14.0, 12.0];
-        unit.look = crate::LOOK;
-        for _ in 0..=crate::LOOK {
+        unit.look = crate::SECOND as u32;
+        for _ in 0..=unit.look {
             if w.units[1].drive(2.0, 2.0, 0.1) {
                 w.think(1);
             }
@@ -3413,6 +3549,8 @@ mod tests {
         w.organizations[0].heading = Some([1.0, 0.0]);
         w.organizations[0].route_end = Some([10.0, 20.0]);
         w.organizations[0].position = [10.0, 20.0];
+        // Its regiment doesn't look, and send its leader again, meanwhile.
+        w.organizations[0].looks.next = Some(u64::MAX);
         w.units[1].take(vec![[11.0, 10.5]], false);
         run(&mut w, 1.0);
         assert_eq!(w.units[1].facing, [1.0, 0.0]);
@@ -3450,15 +3588,13 @@ mod tests {
         let mut w = world(Pathing::uniform(40, Domain::Land));
         move_to(&mut w, 7, 0, [10.0, 60.0]);
         run(&mut w, 1.0);
-        while (w.ticks + 1).is_multiple_of(u64::from(crate::LOOK)) {
-            w.tick();
-        }
+        w.just_looked(0);
         move_to(&mut w, 7, 0, [60.0, 10.0]);
         let old = w.units[1].course.path.clone();
         w.tick();
         assert_eq!(w.units[1].course.path, old);
         assert!(w.underway(0));
-        run(&mut w, crate::LOOK as f32 * crate::TICK);
+        run(&mut w, crate::SECOND as f32 * crate::TICK);
         assert_ne!(w.units[1].course.path, old);
         let place = w.destination_places(0)[0].1;
         assert_eq!(w.organizations[0].route_end, Some(place));
@@ -3707,13 +3843,11 @@ mod tests {
         move_to(&mut w, 7, 0, [10.0, 0.5]);
         w.plan_pending();
         run(&mut w, 2.0);
-        while (w.ticks + 1).is_multiple_of(u64::from(crate::LOOK)) {
-            w.tick();
-        }
+        w.just_looked(0);
         move_to(&mut w, 7, 0, [10.0, 30.0]);
         w.tick();
         assert!(w.organizations[0].travelling && w.underway(0));
-        run(&mut w, crate::LOOK as f32 * crate::TICK);
+        run(&mut w, crate::SECOND as f32 * crate::TICK);
         let r = &w.organizations[0];
         assert!(!r.travelling && r.route_end.is_none());
         // It rests where its own position had trailed to, not where it
@@ -4237,7 +4371,7 @@ mod tests {
             w.tick();
             waited += 1;
         }
-        assert!(waited > 1 && waited <= crate::LOOK, "{waited}");
+        assert!(waited > 1 && waited <= crate::SECOND, "{waited}");
         run(&mut w, 0.5);
         assert!(w.units.iter().all(Unit::moving));
     }
