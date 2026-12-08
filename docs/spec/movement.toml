@@ -714,9 +714,18 @@ text = '''A move with a chain of areas goes in stages. Each stage heads for the 
 id = "stage-area-chosen-again"
 tags = ["code"]
 text = '''
-The next stage is chosen afresh from where the unit then stands, by the same test, and nothing remembers the area just reached. So if the unit stands in a bordering area and a straight line from there still can't reach that area's centre, the next stage heads for the same area again. That stage is done at once, so the unit plans again every time it looks at its move, going a little way along each new route in between. It doesn't skip the area or aim past it: it keeps planning towards the same centre until a straight line from where it stands reaches it, or the chain from there no longer passes through that area.
+The next stage is chosen afresh from where the unit then stands, by the same test, and nothing remembers the area just reached. So if the unit stands in a bordering area and a straight line from there still can't reach that area's centre, the next stage heads for the same area again. That stage is done at once, so the unit plans again at its next look. It doesn't skip the area or aim past it: it keeps planning towards the same centre until a straight line from where it stands reaches it, or the chain from there no longer passes through that area.
 
 Each finished stage starts the tries over ([Arriving](#arriving)), so this re-planning never fails the move by itself.
+'''
+
+[[topic.rule]]
+id = "stage-done-when-looked-at"
+tags = ["code"]
+text = '''
+Whether a stage is done is only tested when the unit (or regiment) looks at its move, never on the steps in between. For a regiment the test uses the regiment's own position, which trails its leader ([regiment-position](#regiment-position)), not the leader's. While its leader is driving, a regiment looks every 1.0 s; but after each plan that finds a route, it looks again on the very next simulation step (1/16 s). So a regiment that keeps choosing the same area plans again every step, for as long as its position stays in that area or one bordering it. A lone unit looks as under [look-interval](#look-interval), 1.0 to 1.3 s apart.
+
+Handing a moving unit a new route doesn't slow it. The leader keeps its speed, takes up the new route on the same step it's handed it, and moves its full step on every step of the simulation. So a regiment held in this loop doesn't creep: its leader drives on at its usual pace along a route planned afresh each step, and the regiment goes round the obstacle as fast as on any other route. The same goes for every member handed its route then, and for a lone unit planning at its own looks.
 '''
 
 [[topic.rule]]
