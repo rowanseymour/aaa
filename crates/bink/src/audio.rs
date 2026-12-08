@@ -28,13 +28,12 @@ pub struct AudioDecoder {
     previous: [Vec<f32>; 2],
     first: bool,
     dct: Arc<dyn TransformType2And3<f32>>,
-    coeffs: Vec<f32>,
     scratch: Vec<f32>,
     output: [Vec<f32>; 2],
 }
 
 impl AudioDecoder {
-    pub fn new(track: &AudioTrack) -> Result<Self> {
+    pub(crate) fn new(track: &AudioTrack) -> Result<Self> {
         if !track.dct {
             return Err(Error::Unsupported("audio coded with an RDFT".into()));
         }
@@ -45,9 +44,6 @@ impl AudioDecoder {
             )));
         }
         let sample_rate = track.sample_rate;
-        if sample_rate == 0 {
-            return invalid("audio at 0 Hz");
-        }
         let frame_len_bits = match sample_rate {
             0..22050 => 9,
             22050..44100 => 10,
@@ -84,7 +80,6 @@ impl AudioDecoder {
             previous: [vec![0.0; overlap_len], vec![0.0; overlap_len]],
             first: true,
             dct,
-            coeffs: vec![0.0; frame_len],
             scratch,
             output: [vec![0.0; frame_len], vec![0.0; frame_len]],
         })
@@ -107,10 +102,11 @@ impl AudioDecoder {
         let mut bits = Bits::new(packet);
         // The size it decodes to, which the blocks say for themselves.
         bits.skip(32);
+        let samples = self.frame_len - self.overlap_len;
         while bits.left() > 0 {
             self.decode_block(&mut bits)?;
             bits.align32();
-            let samples = self.frame_len - self.overlap_len;
+            out.reserve(samples * self.channels);
             for i in 0..samples {
                 for channel in &self.output[..self.channels] {
                     out.push(channel[i]);
@@ -126,7 +122,7 @@ impl AudioDecoder {
             if bits.left() < 58 {
                 return invalid("audio block cut short");
             }
-            let coeffs = &mut self.coeffs;
+            let coeffs = &mut self.output[ch];
             coeffs[0] = read_float(bits) * self.root;
             coeffs[1] = read_float(bits) * self.root;
 
@@ -162,12 +158,8 @@ impl AudioDecoder {
                             q = quant[band];
                             band += 1;
                         }
-                        let coeff = bits.read(width);
-                        coeffs[i] = match coeff {
-                            0 => 0.0,
-                            _ if bits.bit() => -q * coeff as f32,
-                            _ => q * coeff as f32,
-                        };
+                        let coeff = bits.read(width) as i32;
+                        coeffs[i] = q * bits.signed_after(coeff) as f32;
                         i += 1;
                     }
                 }
@@ -175,13 +167,11 @@ impl AudioDecoder {
 
             // An inverse DCT. The coded first coefficient is half what this
             // DCT-III takes.
-            let output = &mut self.output[ch];
-            output.copy_from_slice(coeffs);
-            output[0] *= 2.0;
+            coeffs[0] *= 2.0;
             self.dct
-                .process_dct3_with_scratch(output, &mut self.scratch);
+                .process_dct3_with_scratch(coeffs, &mut self.scratch);
             let scale = 2.0 / self.frame_len as f32;
-            for v in output.iter_mut() {
+            for v in coeffs.iter_mut() {
                 *v *= scale;
             }
         }

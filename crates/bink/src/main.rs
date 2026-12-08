@@ -35,8 +35,7 @@ fn main() -> ExitCode {
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 
 fn info(path: &str) -> Result {
-    let data = fs::read(path)?;
-    let bink = Bink::parse(&data)?;
+    let bink = Bink::parse(fs::read(path)?)?;
     println!(
         "revision {}, {}x{}{}, {} frames at {}/{} fps",
         bink.revision as char,
@@ -60,9 +59,8 @@ fn info(path: &str) -> Result {
 }
 
 fn video(path: &str, out: &str) -> Result {
-    let data = fs::read(path)?;
-    let bink = Bink::parse(&data)?;
-    let mut decoder = bink.video_decoder()?;
+    let bink = Bink::parse(fs::read(path)?)?;
+    let mut decoder = bink.video_decoder();
     let mut out = BufWriter::new(fs::File::create(out)?);
     for i in 0..bink.frame_count() {
         let frame = decoder
@@ -78,8 +76,7 @@ fn video(path: &str, out: &str) -> Result {
 }
 
 fn audio(path: &str, track: usize, out: &str) -> Result {
-    let data = fs::read(path)?;
-    let bink = Bink::parse(&data)?;
+    let bink = Bink::parse(fs::read(path)?)?;
     let mut decoder = bink.audio_decoder(track)?;
     let mut samples = Vec::new();
     for i in 0..bink.frame_count() {
