@@ -860,7 +860,13 @@ fn take_marks(
         };
         let look = look(&building.template, building.facing, true);
         let rank = rank(&building.template, stands, picked, true);
-        painter.mark(&mut picture, building.position, &look, Ink { rgb, warning }, rank);
+        painter.mark(
+            &mut picture,
+            building.position,
+            &look,
+            Ink { rgb, warning },
+            rank,
+        );
     }
     // Props with icons, such as objective markers, are marked whoever's
     // they are, as last seen.
@@ -935,7 +941,13 @@ fn take_marks(
         let warning = (own && !picked && fighting(sim, u)).then_some(colours.under_siege);
         let look = look(&unit.template, unit.facing, false);
         let rank = rank(&unit.template, stands, picked, false);
-        painter.mark(&mut picture, unit.position, &look, Ink { rgb, warning }, rank);
+        painter.mark(
+            &mut picture,
+            unit.position,
+            &look,
+            Ink { rgb, warning },
+            rank,
+        );
     }
     picture
 }
@@ -1035,7 +1047,10 @@ fn footprint(centre: Vec2, scale: Vec2, shape: Shape, facing: [f32; 2]) -> Vec<(
     let corners = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]]
         .map(|[a, b]| centre + across * half.x * a + along * half.y * b);
     let ys = corners.map(|c| c.y);
-    let (mut lo, mut hi) = (ys.into_iter().fold(f32::MAX, f32::min), ys.into_iter().fold(f32::MIN, f32::max));
+    let (mut lo, mut hi) = (
+        ys.into_iter().fold(f32::MAX, f32::min),
+        ys.into_iter().fold(f32::MIN, f32::max),
+    );
     // A round shape's square is taken only within the circle's own box,
     // and a pixel beyond its sides.
     let mut reach = None;
@@ -1492,7 +1507,10 @@ mod tests {
         let mut picture = Picture::new([5, 5]);
         let form = Form::Footprint(Shape::Circle { radius: 0.3 }, [0.0, 1.0]);
         painter(&icons).mark(&mut picture, [2.5, 2.5], &form, ink(RED), 2);
-        assert_eq!(rows(&picture), [".....", ".###.", ".#r#.", ".###.", "....."]);
+        assert_eq!(
+            rows(&picture),
+            [".....", ".###.", ".#r#.", ".###.", "....."]
+        );
     }
 
     #[test]

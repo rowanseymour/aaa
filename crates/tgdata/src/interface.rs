@@ -278,10 +278,12 @@ impl GameData {
     /// the map, its `minimap_size`.
     pub fn minimap_picture_size(&self) -> Option<[u32; 2]> {
         fn find(widgets: &[crate::widgets::Widget]) -> Option<&crate::widgets::Widget> {
-            widgets.iter().find_map(|w| match w.fields.value("minimap_size") {
-                Some(_) => Some(w),
-                None => find(&w.children),
-            })
+            widgets
+                .iter()
+                .find_map(|w| match w.fields.value("minimap_size") {
+                    Some(_) => Some(w),
+                    None => find(&w.children),
+                })
         }
         let widgets = self.game_widgets();
         let size = find(&widgets)?.fields.value("minimap_size")?;
