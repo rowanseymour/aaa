@@ -46,6 +46,10 @@ pub struct Setup {
     /// The random map the match is played on in place of `map`, made from
     /// the match's seed.
     pub random: Option<tgmap::RandomMap>,
+    /// The file of the saved game the match carries on from, in place of
+    /// `map`, as it stood when saved.
+    #[serde(default)]
+    pub saved: Option<std::path::PathBuf>,
 }
 
 /// A match set up and yet to be played.
@@ -75,8 +79,15 @@ pub fn start(
     let (name, seed) = (&setup.map, setup.seed);
     let all = game.nations();
     let raising = Recruits::new(game);
-    let (mut map, chosen) = match &setup.random {
-        Some(random) => {
+    let (mut map, chosen) = match (&setup.random, &setup.saved) {
+        (_, Some(path)) => {
+            let map = Map::load_saved(game, &raising, path)?;
+            // A saved game's sides kept the nations they played as.
+            let chosen = nations(&map.players, &BTreeMap::new(), &all, seed);
+            settled(&chosen);
+            (map, chosen)
+        }
+        (Some(random), None) => {
             let map = generate(game, &raising, setup, random)?;
             // The sides' nations were settled as the map was made.
             let chosen = nations(&map.players, &BTreeMap::new(), &all, seed);
@@ -86,7 +97,7 @@ pub fn start(
             settled(&not_drawn);
             (map, chosen)
         }
-        None => {
+        (None, None) => {
             let (chosen, not_drawn) = tgmap::Brief::load(game, name).map_or_else(
                 |e| {
                     warn!("{name}: sides play as no nation: {e}");
@@ -122,10 +133,15 @@ pub fn start(
     map.leave(&leaving);
     let world_rules = played_with(&map.rules.values, setup);
     let rule = |id: &str| world_rules.get(&Id::from(id)).map(String::as_str);
-    if let Some(sun) = game.sun_for(rule(tgdata::SUN)) {
+    // A saved game keeps its sun and its sides' money.
+    let new_match = setup.saved.is_none();
+    if let Some(sun) = game.sun_for(rule(tgdata::SUN)).filter(|_| new_match) {
         map.light(&sun);
     }
-    if let Some(money) = rule(tgdata::STOCKPILE).and_then(tgdata::number) {
+    if let Some(money) = rule(tgdata::STOCKPILE)
+        .and_then(tgdata::number)
+        .filter(|_| new_match)
+    {
         let most = game.economy_rules().stockpile_max;
         map.set_default_stockpile((money as f32).min(most));
     }
@@ -157,9 +173,15 @@ pub fn start(
                 tgsim::SpecialOp::new(o.id.clone(), o.cost, recharge)
             })
             .collect();
-        world.lead(player, starting, faction.experience_max, ops);
+        // A saved game's generals keep what they'd earned.
+        let experience = map.experience.get(&player).copied().unwrap_or(starting);
+        world.lead(player, experience, faction.experience_max, ops);
     }
-    let handicaps = side_handicaps(&map.players, &setup.handicaps, &game.handicaps());
+    // A saved game's sides were given theirs as it began.
+    let handicaps = match new_match {
+        true => side_handicaps(&map.players, &setup.handicaps, &game.handicaps()),
+        false => HashMap::new(),
+    };
     for (player, handicap) in handicaps {
         if let Some(technology) = handicap.property {
             world.gain(player, technology);

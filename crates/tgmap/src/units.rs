@@ -119,13 +119,17 @@ pub fn relation(players: &[Player], teams: &[Team], from: u32, to: u32) -> Relat
 
 /// The players and teams, with their relations by index rather than by
 /// their positions in the stored sections, which can have gaps. A player's
-/// stockpile is what the map gives it of `stockpiled`.
+/// stockpile is as [`stockpile`] says. With no `default_stockpile`, as for
+/// a saved game, the sides have the money and technologies they held, and
+/// no more ([saved-games#load-kingdom-stockpiles]).
+///
+/// [saved-games#load-kingdom-stockpiles]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
 pub(crate) fn players_and_teams(
     kingdoms: &Kingdoms,
     teams: &[Option<StoredTeam>],
     groups: &RestrictionGroups,
     colors: &HashMap<Id, [f32; 3]>,
-    default_stockpile: f32,
+    default_stockpile: Option<f32>,
     stockpiled: &str,
     handicaps: &HashMap<String, Id>,
 ) -> (Vec<Player>, Vec<Team>) {
@@ -188,15 +192,22 @@ pub(crate) fn players_and_teams(
                     .filter(|n| !n.is_empty() && !k.nation.is_empty()),
                 relations: by_player(&k.relations),
                 team_relations: by_team(&k.team_relations),
-                stockpile: match k.use_default_stockpile {
-                    true => default_stockpile,
-                    false => money(&k.resources),
-                } + bonus,
-                default_stockpile: k.use_default_stockpile,
+                stockpile: stockpile(
+                    default_stockpile,
+                    k.use_default_stockpile,
+                    money(&k.resources),
+                    bonus,
+                ),
+                default_stockpile: k.use_default_stockpile && default_stockpile.is_some(),
                 stockpile_bonus: bonus,
-                technologies: (k.start_technologies.iter().flatten())
-                    .map(|t| Id::from(t.as_str()))
-                    .collect(),
+                technologies: match default_stockpile.is_none() {
+                    true => (k.properties.iter())
+                        .map(|p| Id::from(p.id.as_str()))
+                        .collect(),
+                    false => (k.start_technologies.iter().flatten())
+                        .map(|t| Id::from(t.as_str()))
+                        .collect(),
+                },
                 handicap: handicaps.get(&k.name).cloned(),
                 barred: {
                     let mut barred = barring(team_group.unwrap_or(""));
@@ -216,6 +227,18 @@ pub(crate) fn players_and_teams(
         })
         .collect();
     (players, teams)
+}
+
+/// The money a side has to start with, given the match's `default`, if
+/// it gives one, whether the map gives the side that default, what the
+/// map says it holds and its `bonus`. With no default, as for a saved
+/// game, it has just what it holds.
+fn stockpile(default: Option<f32>, uses_default: bool, held: f32, bonus: f32) -> f32 {
+    match (default, uses_default) {
+        (Some(default), true) => default + bonus,
+        (Some(_), false) => held + bonus,
+        (None, _) => held,
+    }
 }
 
 /// Relations stored by section position, kept for the positions holding
@@ -1200,6 +1223,13 @@ fn as_placed(members: &[Member], facing: [f32; 2]) -> Formation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_saved_game_s_sides_have_what_they_held_whatever_they_started_with() {
+        assert_eq!(stockpile(Some(500.0), true, 718.0, 100.0), 600.0);
+        assert_eq!(stockpile(Some(500.0), false, 718.0, 100.0), 818.0);
+        assert_eq!(stockpile(None, true, 718.0, 100.0), 718.0);
+    }
     use tgdata::Formation as LayoutFormation;
 
     impl Default for Recruits {
