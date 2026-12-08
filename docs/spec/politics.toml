@@ -24,6 +24,7 @@ text = '''It opens and closes without a sound of its own: its layout gives it no
 id = "politics-button-toggle"
 tags = ["code", "guess"]
 text = '''The button is a toggle button: each press flips it between lit and unlit, and the panel opens or closes with it. Nothing ties the two together otherwise, so closing the panel with Backspace leaves the button lit, and the next press unlights it and opens the panel.'''
+quirk = '''The button is evidently meant to show whether the panel is open; closing the panel another way leaves the two out of step.'''
 
 [[topic.rule]]
 id = "closed-at-match-end"
