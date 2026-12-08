@@ -634,6 +634,37 @@ id = "regiment-arrival"
 tags = ["code"]
 text = '''The regiment has arrived when its position is within 0.5 of where it was sent. If its leader has stopped and it hasn't arrived, it sends the leader again. Each plan or re-send counts as a try, except that on a move to another actor only re-sends count; from the third try on, the regiment gives up the move if `CAIMoveMinSecondsBeforeFail` (stock 5) seconds have passed since it took up the move. That's the moment of the order, not its first plan at its next look; when something else took over for a while (a fight, say) and the regiment goes back to the move, the time runs afresh from then and its count of tries starts again. The count also starts again each time the regiment's position finishes a stage of a chain of areas, as a unit's does ([plan-limit](#plan-limit)), but the time doesn't.'''
 
+[[topic.rule]]
+id = "regiment-look-times"
+tags = ["code"]
+text = '''
+Each time a regiment looks at its move, it sets when it looks next, counting from that look:
+- after a look that plans a route and finds one: the very next simulation step (1/16 s);
+- after a look where its leader is driving: 1.0 s;
+- after a look that waits for a member handed too low a speed ([group-speed-minimum](#group-speed-minimum)): 1.0 s;
+- after a look that sends its leader again along the route it already has, or sends the whole regiment off afresh because its formation changed: 2.0 s.
+
+A new time replaces the one set before, so an early look restarts the rhythm: the next regular look comes 1.0 s after it, not on the old once-a-second beat.
+
+The regiment plans at a look when its route has run out short of where it was sent. That happens at its first look after the order, when it finishes a stage of a chain of areas, and when its leader has passed the last point of the route. It also plans when a thing it follows has moved far enough. Only these plans bring on the early look. A re-send along the route it has is not a plan. Its leader or a member planning a route of its own (as a unit does when its route runs out, [plan-limit](#plan-limit)) doesn't change when the regiment looks.
+'''
+
+[[topic.rule]]
+id = "leader-stopped-short"
+tags = ["code"]
+text = '''
+Say the leader passes the last point of the route and stops, and the regiment's position, trailing it, is still more than 0.5 from where the regiment was sent. Then:
+
+1. The regiment's next look plans a new route from where the leader stands to that spot. This counts as a try, and the regiment looks again on the next step. The route is one short leg.
+2. A leader within 0.1 of the spot counts as there at once. It stays put, and the route isn't used up.
+3. So the regiment's look on the next step finds its leader stopped with route left. It sends the leader again (a second try) and looks next 2.0 s later.
+4. By then its position has normally caught up with the leader ([regiment-position](#regiment-position)), and the regiment has arrived.
+
+Only if the regiment's position is still more than 0.5 away at that look does it count a third try. It then gives up if `CAIMoveMinSecondsBeforeFail` (5 s) has passed since the order. So the early look after the plan doesn't make it give up within a step or two.
+
+A leader 0.1 to 0.5 from the spot drives the leg first, and the regiment looks every 1.0 s while it does. A leader standing on the very spot gets no route, and the move fails at once ([no-spot-found](#no-spot-found)).
+'''
+
 [[topic]]
 title = "Moves that can't be made"
 intro = '''What happens when a route is planned to somewhere the unit can't get to.'''
@@ -723,7 +754,7 @@ Each finished stage starts the tries over ([Arriving](#arriving)), so this re-pl
 id = "stage-done-when-looked-at"
 tags = ["code"]
 text = '''
-Whether a stage is done is only tested when the unit (or regiment) looks at its move, never on the steps in between. For a regiment the test uses the regiment's own position, which trails its leader ([regiment-position](#regiment-position)), not the leader's. While its leader is driving, a regiment looks every 1.0 s; but after each plan that finds a route, it looks again on the very next simulation step (1/16 s). So a regiment that keeps choosing the same area plans again every step, for as long as its position stays in that area or one bordering it. A lone unit looks as under [look-interval](#look-interval), 1.0 to 1.3 s apart.
+Whether a stage is done is only tested when the unit (or regiment) looks at its move, never on the steps in between. For a regiment the test uses the regiment's own position, which trails its leader ([regiment-position](#regiment-position)), not the leader's. A regiment looks again on the very next simulation step after each plan that finds a route ([regiment-look-times](#regiment-look-times)). So a regiment that keeps choosing the same area plans again every step, for as long as its position stays in that area or one bordering it. A lone unit looks as under [look-interval](#look-interval), 1.0 to 1.3 s apart.
 
 Handing a moving unit a new route doesn't slow it. The leader keeps its speed, takes up the new route on the same step it's handed it, and moves its full step on every step of the simulation. So a regiment held in this loop doesn't creep: its leader drives on at its usual pace along a route planned afresh each step, and the regiment goes round the obstacle as fast as on any other route. The same goes for every member handed its route then, and for a lone unit planning at its own looks.
 '''
