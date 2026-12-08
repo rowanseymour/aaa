@@ -343,11 +343,11 @@ struct TextureMotion {
 }
 
 impl TextureMotion {
-    /// Where the texture lies at `t`, read with `phase` as [`key_time`].
+    /// Where the texture lies at `t`, read with `phase` as [`nif::Controller::key_time`].
     fn at(&self, t: f32, phase: Option<f32>) -> TexturePlacement {
         let mut p = self.rest;
         for (c, change, keys) in &self.changes {
-            let Some(v) = keys.sample(key_time(c, t, phase)) else {
+            let Some(v) = keys.sample(c.key_time(t, phase)) else {
                 continue;
             };
             match change {
@@ -432,7 +432,7 @@ impl Animation {
 
     fn transform(&self, t: f32, phase: Option<f32>) -> Transform {
         let placed = self.motion.iter().fold(nif::Transform::IDENTITY, |at, m| {
-            let own = m.keys.apply(&m.base, key_time(&m.controller, t, phase));
+            let own = m.keys.apply(&m.base, m.controller.key_time(t, phase));
             at.then(&m.above).then(&own)
         });
         bevy_transform(&placed)
@@ -448,7 +448,7 @@ pub struct Animated {
     time: f32,
     /// Seconds of animation per second played.
     rate: f32,
-    /// Replaces its controllers' own phases, as [`key_time`] takes it.
+    /// Replaces its controllers' own phases, as [`nif::Controller::key_time`] takes it.
     phase: Option<f32>,
     /// It plays on the wall clock rather than the game's.
     real: bool,
@@ -468,7 +468,7 @@ impl Animated {
     }
 
     /// One played at `rate` seconds of animation per second, from `offset`,
-    /// its keys read with `phase` as [`key_time`], on the wall clock if
+    /// its keys read with `phase` as [`nif::Controller::key_time`], on the wall clock if
     /// `real`.
     pub(crate) fn at_rate(
         animation: Arc<Animation>,
@@ -500,7 +500,7 @@ impl Animated {
             .animation
             .fade
             .as_ref()
-            .and_then(|(c, keys)| keys.sample(key_time(c, t, phase)));
+            .and_then(|(c, keys)| keys.sample(c.key_time(t, phase)));
         let uv = self
             .animation
             .texture
@@ -583,12 +583,6 @@ impl ModelClock {
             false => (self.rate * self.now, Some(-self.made)),
         }
     }
-}
-
-/// The time in `c`'s keys at `t` seconds of playing, with `phase` in place
-/// of its own if given.
-pub(crate) fn key_time(c: &Controller, t: f32, phase: Option<f32>) -> f32 {
-    c.key_time_from(t, phase.unwrap_or(c.phase))
 }
 
 /// Sets the clocks of the animations and particle systems under a newly
@@ -1579,13 +1573,7 @@ pub(crate) fn controller(nif: &Nif, first: nif::Ref, kind: ControllerKind) -> Op
 /// The controllers in the chain starting at `first`, those switched off in
 /// the file too ([models](../../../docs/spec/models.toml#switched-off-animation-plays)).
 pub(crate) fn controllers(nif: &Nif, first: nif::Ref) -> impl Iterator<Item = &Controller> {
-    let mut next = first;
-    std::iter::from_fn(move || {
-        let c = nif.get_as::<Controller>(next)?;
-        next = c.next;
-        Some(c)
-    })
-    .take(16)
+    nif.chain(first)
 }
 
 /// The keyframes moving the shape at the end of `path`, on it or any
@@ -1808,7 +1796,6 @@ mod tests {
                 slot: 0,
                 change: kind,
             },
-            modifier: String::new(),
             next: None,
             flags: 8,
             frequency: 1.0,
@@ -1827,11 +1814,11 @@ mod tests {
         (c.frequency, c.phase, c.start, c.stop) = (0.5, 7.0, -1000.0, 1000.0);
         c.set_cycle(nif::Cycle::Clamp);
         // Made at 300 s and played 4 s from rate × made: 0.5 × 304 − 300.
-        assert_eq!(key_time(&c, 304.0, Some(-300.0)), -148.0);
+        assert_eq!(c.key_time(304.0, Some(-300.0)), -148.0);
         // At speed 1 it's the time since it was made, whenever that was.
         c.frequency = 1.0;
-        assert_eq!(key_time(&c, 304.0, Some(-300.0)), 4.0);
-        assert_eq!(key_time(&c, 4.0, None), 11.0, "its own phase otherwise");
+        assert_eq!(c.key_time(304.0, Some(-300.0)), 4.0);
+        assert_eq!(c.key_time(4.0, None), 11.0, "its own phase otherwise");
     }
 
     #[test]

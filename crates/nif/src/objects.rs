@@ -3,34 +3,40 @@
 use crate::{Ref, Transform};
 
 /// Defines [`Object`] and, for each variant not marked `=> by_hand`, the
-/// [`ObjectType`] impl that picks it out.
+/// [`ObjectType`] impl that picks it out: for the variant's type, or for
+/// the type after `as` that it holds in a box.
 macro_rules! objects {
-    ($($(#[$attr:meta])* $variant:ident($ty:ty) $(=> $by_hand:ident)?,)*) => {
+    ($($(#[$attr:meta])* $variant:ident($field:ty) $(as $ty:ty)? $(=> $by_hand:ident)?,)*) => {
         #[derive(Debug, Clone)]
         pub enum Object {
-            $($(#[$attr])* $variant($ty),)*
+            $($(#[$attr])* $variant($field),)*
         }
-        $(objects!(@type $variant($ty) $($by_hand)?);)*
+        $(objects!(@type $variant [$field] $([$ty])? $($by_hand)?);)*
     };
-    (@type $variant:ident($ty:ty)) => {
+    (@type $variant:ident [$ty:ty]) => {
+        objects!(@type $variant [$ty] [$ty]);
+    };
+    (@type $variant:ident [$field:ty] [$ty:ty]) => {
         impl ObjectType for $ty {
             fn of(object: &Object) -> Option<&Self> {
                 match object {
-                    Object::$variant(v) => Some(v),
+                    Object::$variant(v) => Some(std::borrow::Borrow::<$ty>::borrow(v)),
                     _ => None,
                 }
             }
         }
     };
-    (@type $variant:ident($ty:ty) by_hand) => {};
+    (@type $variant:ident [$field:ty] by_hand) => {};
 }
 
+// The largest and rarer types are boxed, so as not to make every object
+// as large as they are.
 objects! {
     Node(Node),
     Shape(Shape),
     Camera(Camera),
     Geometry(Geometry),
-    Texturing(Texturing),
+    Texturing(Box<Texturing>) as Texturing,
     SourceTexture(SourceTexture),
     Pixels(Pixels),
     Material(Material),
@@ -47,7 +53,7 @@ objects! {
     TextKeys(TextKeys),
     SkinInstance(SkinInstance),
     SkinData(SkinData),
-    ParticleSystem(ParticleSystem),
+    ParticleSystem(Box<ParticleSystem>) as ParticleSystem,
     ParticleData(ParticleData),
     Modifier(Modifier),
     Collider(Collider),
@@ -55,8 +61,8 @@ objects! {
     Colors(Keys<[f32; 4]>),
     Visibility(BoolKeys),
     OldParticles(OldParticles),
-    OldParticleData(OldParticleData),
-    OldParticleController(OldParticleController),
+    OldParticleData(Box<OldParticleData>) as OldParticleData,
+    OldParticleController(Box<OldParticleController>) as OldParticleController,
     OldModifier(OldModifier),
     /// A type read only so it can be stepped over; its name.
     Other(String) => by_hand,
@@ -79,6 +85,32 @@ impl Object {
 /// The types an [`Object`] can hold, for picking one out by type.
 pub trait ObjectType {
     fn of(object: &Object) -> Option<&Self>;
+}
+
+/// Objects linked into a chain, each to the next, as [`Nif::chain`]
+/// follows.
+///
+/// [`Nif::chain`]: crate::Nif::chain
+pub trait Linked {
+    fn next(&self) -> Ref;
+}
+
+impl Linked for Controller {
+    fn next(&self) -> Ref {
+        self.next
+    }
+}
+
+impl Linked for OldModifier {
+    fn next(&self) -> Ref {
+        self.next
+    }
+}
+
+impl Linked for Collider {
+    fn next(&self) -> Ref {
+        self.next
+    }
 }
 
 /// An [`OldParticleController`] is a controller too, so it can be found in
@@ -115,8 +147,30 @@ impl SceneObject {
 pub struct Node {
     pub av: SceneObject,
     pub children: Vec<Ref>,
-    /// Set for nodes that turn to face the camera.
+    /// Set for nodes that turn to face the camera, as stored;
+    /// [`Node::facing`] says what it means.
     pub billboard: Option<u16>,
+}
+
+impl Node {
+    /// How it turns to face the camera, if it does.
+    pub fn facing(&self) -> Option<Billboard> {
+        Some(match self.billboard? {
+            0 => Billboard::FacesCamera,
+            1 => Billboard::TurnsToCamera,
+            mode => Billboard::Other(mode),
+        })
+    }
+}
+
+/// How a billboard node faces the camera.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Billboard {
+    /// Turned square-on to it, whatever its file and animation turn it to.
+    FacesCamera,
+    /// Turned about its parent's up axis towards it.
+    TurnsToCamera,
+    Other(u16),
 }
 
 /// A view of the model its maker placed in it. It looks along its own +x
@@ -537,7 +591,7 @@ pub struct Spawn {
     pub life_span_variation: f32,
 }
 
-/// Its birth rate comes from its [`ControllerKind::Emitter`] controller.
+/// Its birth rate comes from its [`ParticleDrive::Emitter`] controller.
 /// Each `_variation` goes with the value before it.
 #[derive(Debug, Clone)]
 pub struct Emitter {
@@ -732,7 +786,7 @@ pub enum OldModifierKind {
     },
 }
 
-/// What a [`ControllerKind::Emitter`] plays.
+/// What a [`ParticleDrive::Emitter`] plays.
 #[derive(Debug, Clone)]
 pub struct EmitterKeys {
     pub birth_rate: Keys<f32>,
@@ -747,9 +801,6 @@ pub type BoolKeys = Vec<(f32, bool)>;
 #[derive(Debug, Clone)]
 pub struct Controller {
     pub kind: ControllerKind,
-    /// For the particle kinds, which [`Modifier`] of the targeted
-    /// [`ParticleSystem`] it drives; empty for the others.
-    pub modifier: String,
     /// The next controller on the same target.
     pub next: Ref,
     pub flags: u16,
@@ -798,20 +849,18 @@ impl Controller {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ControllerKind {
     /// A scene object's transform, from [`Keyframes`].
     Keyframe,
     /// A material's alpha, from [`Object::Floats`].
     Alpha,
-    /// An emitter's birth rate and when it's on, from an [`EmitterKeys`].
-    Emitter,
-    /// When a modifier runs, from [`Object::Visibility`] keys.
-    ModifierActive,
-    /// An emitter's speed, from [`Object::Floats`].
-    EmitterSpeed,
-    /// An emitter's initial radius, from [`Object::Floats`].
-    EmitterInitialRadius,
+    /// Drives `modifier`, a [`Modifier`] of the targeted
+    /// [`ParticleSystem`], as `drives` says.
+    Particle {
+        drives: ParticleDrive,
+        modifier: String,
+    },
     /// Steps its particle system; it has no data.
     ParticleUpdate,
     /// That of an [`OldParticleController`].
@@ -825,6 +874,33 @@ pub enum ControllerKind {
     /// Moves a scene object along a curve, [`Object::Positions`], by how
     /// far along it its data, [`Object::Floats`], says.
     Path(PathSettings),
+}
+
+/// What a [`ControllerKind::Particle`] controller sets of its modifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParticleDrive {
+    /// An emitter's birth rate and when it's on, from an [`EmitterKeys`].
+    Emitter,
+    /// When a modifier runs, from [`Object::Visibility`] keys.
+    ModifierActive,
+    /// An emitter's speed, from [`Object::Floats`].
+    EmitterSpeed,
+    /// An emitter's initial radius, from [`Object::Floats`].
+    EmitterInitialRadius,
+}
+
+impl Controller {
+    /// What it drives of the particle system modifier named `modifier`,
+    /// if it drives that modifier.
+    pub fn drives(&self, modifier: &str) -> Option<ParticleDrive> {
+        match &self.kind {
+            ControllerKind::Particle {
+                drives,
+                modifier: m,
+            } if m == modifier => Some(*drives),
+            _ => None,
+        }
+    }
 }
 
 /// How a path controller moves its object.

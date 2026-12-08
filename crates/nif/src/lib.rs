@@ -51,6 +51,10 @@ const VISITS_PER_OBJECT: usize = 64;
 /// game's models nest 11 deep at most.
 const MAX_SCENE_DEPTH: usize = 64;
 
+/// How many objects of a chain [`Nif::chain`] follows, so a corrupt file
+/// can't link one into a loop.
+const MAX_CHAIN: usize = 16;
+
 #[derive(Debug)]
 pub enum Error {
     NotNif,
@@ -171,99 +175,135 @@ impl Nif {
         self.objects.get(r?)
     }
 
+    /// The value of the extra data named `name` on a scene object.
+    pub fn extra(&self, av: &SceneObject, name: &str) -> Option<&ExtraValue> {
+        av.extra_data
+            .iter()
+            .find_map(|&r| self.get_as::<ExtraData>(r).filter(|e| e.name == name))
+            .map(|e| &e.value)
+    }
+
+    /// Whether a scene object's integer extra data named `name` is set:
+    /// there and not zero.
+    pub fn extra_flag(&self, av: &SceneObject, name: &str) -> bool {
+        matches!(self.extra(av, name), Some(ExtraValue::Integer(n)) if *n != 0)
+    }
+
     /// The radius stored for the model: a float at bytes 8 to 11 of the
     /// `ppd` binary extra data on its first root.
     pub fn stored_radius(&self) -> Option<f32> {
         let root = self.get(*self.roots.first()?)?.scene()?;
-        root.extra_data.iter().find_map(|&r| {
-            let e = self.get_as::<ExtraData>(r).filter(|e| e.name == "ppd")?;
-            let ExtraValue::Binary(bytes) = &e.value else {
-                return None;
-            };
-            Some(f32::from_le_bytes(bytes.get(8..12)?.try_into().ok()?))
-        })
+        let Some(ExtraValue::Binary(bytes)) = self.extra(root, "ppd") else {
+            return None;
+        };
+        Some(f32::from_le_bytes(bytes.get(8..12)?.try_into().ok()?))
     }
 
     /// Whether a shape is shadow geometry: a rough hull the game casts
     /// shadows with and never draws, hugging the mesh it shadows.
     pub fn casts_shadow_only(&self, av: &SceneObject) -> bool {
-        av.extra_data.iter().any(|&r| {
-            self.get_as::<ExtraData>(r).is_some_and(|e| {
-                e.name == "Sg" && matches!(e.value, ExtraValue::Integer(n) if n != 0)
-            })
+        self.extra_flag(av, "Sg")
+    }
+
+    /// The objects of the chain starting at `first`, each linked to the
+    /// next by its own `next`, up to the first that isn't a `T`.
+    pub fn chain<'a, T: ObjectType + Linked + 'a>(
+        &'a self,
+        first: Ref,
+    ) -> impl Iterator<Item = &'a T> {
+        self.chain_from::<T>(first).map(|(_, t)| t)
+    }
+
+    /// The [`OldParticleController`] in the controller chain starting at
+    /// `first`.
+    pub fn old_particle_controller(&self, first: Ref) -> Option<&OldParticleController> {
+        self.chain_from::<Controller>(first)
+            .find_map(|(i, _)| self.get_as(Some(i)))
+    }
+
+    /// [`Nif::chain`] with each object's index.
+    fn chain_from<'a, T: ObjectType + Linked + 'a>(
+        &'a self,
+        first: Ref,
+    ) -> impl Iterator<Item = (usize, &'a T)> {
+        let mut next = first;
+        std::iter::from_fn(move || {
+            let i = next?;
+            let t = self.get_as::<T>(next)?;
+            next = t.next();
+            Some((i, t))
         })
+        .take(MAX_CHAIN)
     }
 
     /// Every visible triangle mesh reachable from the roots, with its transform
     /// relative to the model and the properties in effect for it: its own,
     /// then those inherited from its parents, nearest first.
     pub fn shapes(&self) -> Vec<Placed<'_>> {
-        self.placed(&self.roots, true, |o, av, p| self.drawn_shape(o, av, p))
+        self.drawn_shapes(&self.roots, true)
     }
 
     /// Every visible particle system reachable from the roots, placed as
     /// [`Nif::shapes`] places meshes.
     pub fn particle_systems(&self) -> Vec<(&ParticleSystem, Placed<'_>)> {
-        self.placed(&self.roots, true, |object, _, place| match object {
-            Object::ParticleSystem(system) => Some((system, place.of(&system.shape))),
-            _ => None,
-        })
+        let mut found = Vec::new();
+        self.visit(&self.roots, true, |v| {
+            if let Object::ParticleSystem(system) = v.object
+                && !v.hidden()
+            {
+                found.push((&**system, v.place(&system.shape)));
+            }
+        });
+        found
     }
 
     /// Every particle object of the older format reachable from the roots
     /// below a visible node, whether or not it's hidden itself. Each is
-    /// placed at its parent node, with its own properties before the
-    /// inherited ones and its own index ending the path.
+    /// placed at its parent node.
     pub fn old_particle_systems(&self) -> Vec<(&OldParticles, Placed<'_>)> {
-        let found = self.placed(&self.roots, true, |object, _, place| {
-            let Object::Node(node) = object else {
-                return None;
-            };
-            let found: Vec<_> = node
-                .children
-                .iter()
-                .filter_map(|&c| Some((c?, self.get_as::<OldParticles>(c)?)))
-                .map(|(c, p)| {
-                    let mut placed = place.of(&p.shape);
-                    placed.path.push(c);
-                    let own = p.shape.av.properties.iter().copied();
-                    placed.properties.splice(0..0, own);
-                    (p, placed)
-                })
-                .collect();
-            Some(found)
+        let mut found = Vec::new();
+        self.visit(&self.roots, true, |v| {
+            if let Object::OldParticles(p) = v.object
+                && !v.hidden_above
+            {
+                let placed = Placed {
+                    transform: v.above,
+                    ..v.place(&p.shape)
+                };
+                found.push((p, placed));
+            }
         });
-        found.into_iter().flatten().collect()
+        found
     }
 
     /// Every visible triangle mesh at or below the scene object `r`, placed
     /// relative to `r` as if `r` had no transform of its own.
     pub fn shapes_below(&self, r: Ref) -> Vec<Placed<'_>> {
-        self.placed(&[r], false, |o, av, p| self.drawn_shape(o, av, p))
+        self.drawn_shapes(&[r], false)
     }
 
-    /// `object` placed at `place`, if it's a mesh that's drawn.
-    fn drawn_shape<'a>(
-        &self,
-        object: &'a Object,
-        av: &SceneObject,
-        place: Place<'_>,
-    ) -> Option<Placed<'a>> {
-        match object {
-            Object::Shape(shape) if !self.casts_shadow_only(av) => Some(place.of(shape)),
-            _ => None,
-        }
+    fn drawn_shapes(&self, roots: &[Ref], root_placed: bool) -> Vec<Placed<'_>> {
+        let mut found = Vec::new();
+        self.visit(roots, root_placed, |v| {
+            if let Object::Shape(shape) = v.object
+                && !v.hidden()
+                && !self.casts_shadow_only(v.av)
+            {
+                found.push(v.place(shape));
+            }
+        });
+        found
     }
 
-    /// What `pick` makes of each visible scene object reachable from
-    /// `roots`, placed with or without the roots' own transforms.
-    fn placed<'a, T>(
+    /// Calls `f` on each scene object reachable from `roots`, hidden ones
+    /// included, each before those below it, placed with or without the
+    /// roots' own transforms.
+    pub fn visit<'a>(
         &'a self,
         roots: &[Ref],
         root_placed: bool,
-        pick: impl Fn(&'a Object, &'a SceneObject, Place<'_>) -> Option<T>,
-    ) -> Vec<T> {
-        let mut out = Vec::new();
+        mut f: impl FnMut(&Visit<'a, '_>),
+    ) {
         // Each walk below leaves `props` and `path` empty again.
         let mut walk = Walk {
             props: Vec::new(),
@@ -271,22 +311,21 @@ impl Nif {
             budget: self.objects.len().saturating_mul(VISITS_PER_OBJECT),
         };
         for &root in roots {
-            let parent = match self.get(root).and_then(Object::scene) {
+            let above = match self.get(root).and_then(Object::scene) {
                 Some(av) if !root_placed => av.transform.inverse(),
                 _ => Transform::IDENTITY,
             };
-            self.walk(root, parent, &mut walk, &pick, &mut out);
+            self.walk(root, above, false, &mut walk, &mut f);
         }
-        out
     }
 
-    fn walk<'a, T>(
+    fn walk<'a>(
         &'a self,
         r: Ref,
-        parent: Transform,
+        above: Transform,
+        hidden_above: bool,
         walk: &mut Walk,
-        pick: &impl Fn(&'a Object, &'a SceneObject, Place<'_>) -> Option<T>,
-        out: &mut Vec<T>,
+        f: &mut impl FnMut(&Visit<'a, '_>),
     ) {
         let Some(index) =
             r.filter(|i| walk.path.len() <= MAX_SCENE_DEPTH && !walk.path.contains(i))
@@ -298,24 +337,25 @@ impl Nif {
         };
         walk.budget = left;
         let Some(object) = self.get(r) else { return };
-        let Some(av) = object.scene().filter(|av| !av.hidden()) else {
-            return;
-        };
-        let transform = parent.then(&av.transform);
+        let Some(av) = object.scene() else { return };
+        let transform = above.then(&av.transform);
         let inherited = walk.props.len();
         walk.props.splice(0..0, av.properties.iter().copied());
         walk.path.push(index);
-        let place = Place {
+        f(&Visit {
+            index,
+            object,
+            av,
             transform,
+            above,
             properties: &walk.props,
             path: &walk.path,
-        };
-        if let Some(found) = pick(object, av, place) {
-            out.push(found);
-        }
+            hidden_above,
+        });
         if let Object::Node(node) = object {
+            let hidden = hidden_above || av.hidden();
             for &c in &node.children {
-                self.walk(c, transform, walk, pick, out);
+                self.walk(c, transform, hidden, walk, f);
             }
         }
         walk.path.pop();
@@ -341,15 +381,32 @@ struct Walk {
     budget: usize,
 }
 
-/// Where the walk has reached a scene object.
-struct Place<'p> {
-    transform: Transform,
-    properties: &'p [Ref],
-    path: &'p [usize],
+/// A scene object [`Nif::visit`] has reached.
+pub struct Visit<'a, 'w> {
+    pub index: usize,
+    pub object: &'a Object,
+    pub av: &'a SceneObject,
+    /// From the object to the model.
+    pub transform: Transform,
+    /// From its parent to the model.
+    pub above: Transform,
+    /// The properties in effect for it: its own, then those inherited
+    /// from its parents, nearest first.
+    pub properties: &'w [Ref],
+    /// The scene objects from the root down to it.
+    pub path: &'w [usize],
+    /// Whether an object above it is hidden.
+    pub hidden_above: bool,
 }
 
-impl Place<'_> {
-    fn of<'a>(&self, shape: &'a Shape) -> Placed<'a> {
+impl<'a> Visit<'a, '_> {
+    /// Whether it's hidden, itself or by an object above it.
+    pub fn hidden(&self) -> bool {
+        self.hidden_above || self.av.hidden()
+    }
+
+    /// `shape`, which is or belongs to this object, placed where it is.
+    pub fn place(&self, shape: &'a Shape) -> Placed<'a> {
         Placed {
             shape,
             transform: self.transform,
@@ -373,6 +430,8 @@ pub struct Placed<'a> {
 pub struct Transform {
     pub translation: [f32; 3],
     /// Rows of the rotation matrix, as stored; it rotates column vectors.
+    /// A [path](Path) can squash it onto one axis: see
+    /// [`Transform::squashed_axis`].
     pub rotation: [[f32; 3]; 3],
     pub scale: f32,
 }
@@ -413,6 +472,21 @@ impl Transform {
             translation: t.map(|v| -v),
             ..undo
         }
+    }
+
+    /// The one axis left where the rotation squashes everything onto a
+    /// line, as a [path](Path) does to a node travelling straight up or
+    /// down; `None` for a true rotation.
+    pub fn squashed_axis(&self) -> Option<usize> {
+        let r = &self.rotation;
+        let det = r[0][0] * (r[1][1] * r[2][2] - r[1][2] * r[2][1])
+            - r[0][1] * (r[1][0] * r[2][2] - r[1][2] * r[2][0])
+            + r[0][2] * (r[1][0] * r[2][1] - r[1][1] * r[2][0]);
+        if det.abs() > 1e-6 {
+            return None;
+        }
+        let length = |c: usize| r.iter().map(|row| row[c] * row[c]).sum::<f32>();
+        (0..3).max_by(|&a, &b| length(a).total_cmp(&length(b)))
     }
 
     /// `child` expressed in this transform's parent space.

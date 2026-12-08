@@ -6,13 +6,10 @@ use crate::{
 };
 
 impl Controller {
-    /// The time in the data's keys at `t` seconds of playing.
-    pub fn key_time(&self, t: f32) -> f32 {
-        self.key_time_from(t, self.phase)
-    }
-
-    /// [`Controller::key_time`] with `phase` in place of its own.
-    pub fn key_time_from(&self, t: f32, phase: f32) -> f32 {
+    /// The time in the data's keys at `t` seconds of playing, from
+    /// `phase` if given in place of its own.
+    pub fn key_time(&self, t: f32, phase: Option<f32>) -> f32 {
+        let phase = phase.unwrap_or(self.phase);
         let span = self.stop - self.start;
         let t = t * self.frequency + phase;
         if span <= 0.0 {

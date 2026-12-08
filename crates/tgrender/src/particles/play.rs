@@ -68,7 +68,7 @@ pub struct Particles {
 
 impl Particles {
     /// Plays at `rate` from `start` seconds of its model's animation on,
-    /// reading keys with `phase` as [`crate::models::key_time`] takes it,
+    /// reading keys with `phase` as [`nif::Controller::key_time`] takes it,
     /// on the wall clock if `real`.
     pub(crate) fn set_clock(&mut self, rate: f32, start: f32, phase: Option<f32>, real: bool) {
         (self.rate, self.real) = (rate, real);
@@ -192,7 +192,7 @@ pub(super) struct State {
     /// Seconds into its model's animation, which its keys are read at.
     time: f32,
     /// Replaces its controllers' own phases, as
-    /// [`crate::models::key_time`] takes it.
+    /// [`nif::Controller::key_time`] takes it.
     phase: Option<f32>,
     played: bool,
     /// Seconds missed while off screen, which its next step takes.
@@ -934,8 +934,10 @@ mod tests {
             },
             keys: Some(Timed {
                 controller: nif::Controller {
-                    kind: ControllerKind::Emitter,
-                    modifier: String::new(),
+                    kind: ControllerKind::Particle {
+                        drives: nif::ParticleDrive::Emitter,
+                        modifier: String::new(),
+                    },
                     next: None,
                     // Active and held at the end.
                     flags: 0x0c,

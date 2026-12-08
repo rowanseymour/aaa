@@ -602,7 +602,7 @@ fn reads_netimmerse_models() {
     let Some(Object::Floats(keys)) = nif.get(fade.data) else {
         panic!("no keys");
     };
-    assert_eq!(keys.sample(fade.key_time(3.0)), Some(0.25));
+    assert_eq!(keys.sample(fade.key_time(3.0, None)), Some(0.25));
 }
 
 fn keys<T: Value>(interpolation: Interpolation, keys: &[(f32, T, Option<[T; 2]>)]) -> Keys<T> {
@@ -813,7 +813,6 @@ fn heads_along_each_end_of_a_path() {
 fn cycles_controller_time() {
     let c = |flags| Controller {
         kind: ControllerKind::Keyframe,
-        modifier: String::new(),
         next: None,
         flags,
         frequency: 1.0,
@@ -823,10 +822,10 @@ fn cycles_controller_time() {
         target: None,
         data: None,
     };
-    assert_eq!(c(8).key_time(4.0), 2.0);
-    assert_eq!(c(8 | 2).key_time(4.0), 2.0);
-    assert_eq!(c(8 | 2).key_time(5.5), 1.5);
-    assert_eq!(c(8 | 4).key_time(4.0), 3.0);
+    assert_eq!(c(8).key_time(4.0, None), 2.0);
+    assert_eq!(c(8 | 2).key_time(4.0, None), 2.0);
+    assert_eq!(c(8 | 2).key_time(5.5, None), 1.5);
+    assert_eq!(c(8 | 4).key_time(4.0, None), 3.0);
 }
 
 /// The fields every controller starts with.
@@ -969,11 +968,8 @@ fn reads_particle_systems() {
     let Some(Object::Controller(c)) = nif.get(Some(7)) else {
         panic!("a controller");
     };
-    assert_eq!(c.kind, ControllerKind::Emitter);
-    assert_eq!(
-        (c.modifier.as_str(), c.target, c.data),
-        ("Box", Some(3), Some(8))
-    );
+    assert_eq!(c.drives("Box"), Some(ParticleDrive::Emitter));
+    assert_eq!((c.target, c.data), (Some(3), Some(8)));
     let Some(Object::EmitterKeys(keys)) = nif.get(c.data) else {
         panic!("emitter keys");
     };
@@ -1184,22 +1180,19 @@ fn reads_the_other_emitters_modifiers_and_controllers() {
 
     let controllers: Vec<_> = (8..14)
         .filter_map(|i| nif.get_as::<Controller>(Some(i)))
-        .map(|c| (c.kind, c.modifier.as_str(), c.target, c.data))
+        .map(|c| (c.drives("Drag"), c.target, c.data))
         .collect();
     assert_eq!(
         controllers,
         [
-            (ControllerKind::ParticleUpdate, "", Some(10), None),
-            (ControllerKind::ModifierActive, "Drag", Some(10), Some(9)),
-            (ControllerKind::EmitterSpeed, "Drag", Some(10), Some(9)),
-            (
-                ControllerKind::EmitterInitialRadius,
-                "Drag",
-                Some(10),
-                Some(9)
-            ),
+            (None, Some(10), None),
+            (Some(ParticleDrive::ModifierActive), Some(10), Some(9)),
+            (Some(ParticleDrive::EmitterSpeed), Some(10), Some(9)),
+            (Some(ParticleDrive::EmitterInitialRadius), Some(10), Some(9)),
         ]
     );
+    let update = nif.get_as::<Controller>(Some(8)).unwrap();
+    assert_eq!(update.kind, ControllerKind::ParticleUpdate);
 }
 
 #[test]
@@ -1295,7 +1288,7 @@ fn reads_texture_controllers() {
     let Some(Object::Floats(keys)) = nif.get(c.data) else {
         panic!("no keys");
     };
-    assert_eq!(keys.sample(c.key_time(1.0)), Some(0.0));
+    assert_eq!(keys.sample(c.key_time(1.0, None)), Some(0.0));
 }
 
 /// An older-format particle controller emitting from `emitter`, with
@@ -1634,7 +1627,7 @@ fn reads_animation_sequences() {
     assert_eq!(keys, [(0.0, "start"), (1.5, "end")]);
 
     let ctlr = nif.get_as::<Controller>(seq.blocks[0].controller).unwrap();
-    assert_eq!(ctlr.key_time(2.0), 1.5);
+    assert_eq!(ctlr.key_time(2.0, None), 1.5);
     let keyframes = nif.get_as::<Keyframes>(ctlr.data).unwrap();
     let t = keyframes.apply(&Transform::IDENTITY, 0.75);
     assert_eq!(t.translation, [1.5, 0.0, 0.0]);
@@ -1708,7 +1701,6 @@ fn reads_a_camera_and_what_follows_it() {
 fn setting_a_cycle_keeps_the_other_flags() {
     let mut c = Controller {
         kind: ControllerKind::Keyframe,
-        modifier: String::new(),
         next: None,
         flags: 0x2c,
         frequency: 1.0,

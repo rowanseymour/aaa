@@ -10,9 +10,9 @@ use bevy::math::Affine3A;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::mesh::{Mesh, VertexAttributeValues};
 use bevy::prelude::*;
-use nif::{Controller, ControllerKind, Keyframes, Keys, Nif, Object};
+use nif::{Billboard, Controller, ControllerKind, Keyframes, Keys, Nif, Object};
 
-use crate::models::{Animated, ModelAssets, Part, PartMaterial, controllers, key_time};
+use crate::models::{Animated, ModelAssets, Part, PartMaterial, controllers};
 use crate::particles::{Anchor, Frames};
 use crate::space::{affine, bevy_transform, column, world};
 
@@ -43,8 +43,6 @@ struct ClipSet {
 }
 
 struct RigNode {
-    /// Its nif object index.
-    nif: usize,
     name: String,
     parent: Option<usize>,
     rest: nif::Transform,
@@ -184,72 +182,48 @@ impl Nodes {
             shapes: Vec::new(),
             frames: Frames::default(),
         };
-        for &root in &nif.roots {
-            nodes.walk(nif, root, None, nif::Transform::IDENTITY, &[], false);
-        }
+        nif.visit(&nif.roots, true, |v| nodes.add(nif, v));
         nodes
     }
 
-    fn walk(
-        &mut self,
-        nif: &Nif,
-        r: nif::Ref,
-        parent: Option<usize>,
-        above: nif::Transform,
-        inherited: &[nif::Ref],
-        hidden: bool,
-    ) {
-        let (Some(i), Some(object)) = (r, nif.get(r)) else {
-            return;
-        };
-        // Nodes are never their own ancestors in the game's models, but a
-        // corrupt one could make a loop.
-        let Some(av) = object.scene().filter(|_| self.nodes.len() < 4096) else {
-            return;
-        };
-        let hidden = hidden || av.hidden();
-        let transform = above.then(&av.transform);
-        let parent_index = parent.and_then(|p| self.nif_index(p));
-        let anchor = match (object, parent_index) {
+    fn add(&mut self, nif: &Nif, v: &nif::Visit) {
+        // Only nodes have children, so what's above is a node already added.
+        let above = v.path.iter().rev().nth(1).copied();
+        let parent = above.and_then(|a| self.index.get(&a).copied());
+        let anchor = match (v.object, above) {
             (Object::Node(_), _) => Some(Anchor {
-                node: i,
+                node: v.index,
                 below: nif::Transform::IDENTITY,
-                model: transform,
+                model: v.transform,
             }),
             (_, Some(node)) => Some(Anchor {
                 node,
-                below: av.transform,
-                model: transform,
+                below: v.av.transform,
+                model: v.transform,
             }),
             _ => None,
         };
         if let Some(anchor) = anchor {
-            self.frames.0.entry(i).or_insert(anchor);
+            self.frames.0.entry(v.index).or_insert(anchor);
         }
-        let properties: Vec<nif::Ref> = av.properties.iter().chain(inherited).copied().collect();
-        match object {
+        match v.object {
             Object::Node(node) => {
-                let at = self.nodes.len();
+                self.index.insert(v.index, self.nodes.len());
                 self.nodes.push(RigNode {
-                    nif: i,
-                    name: av.name.clone(),
+                    name: v.av.name.clone(),
                     parent,
-                    rest: av.transform,
-                    faces_camera: node.billboard == Some(0),
-                    turns_to_camera: node.billboard == Some(1),
+                    rest: v.av.transform,
+                    faces_camera: node.facing() == Some(Billboard::FacesCamera),
+                    turns_to_camera: node.facing() == Some(Billboard::TurnsToCamera),
                 });
-                self.index.insert(i, at);
-                for &c in &node.children {
-                    self.walk(nif, c, Some(at), transform, &properties, hidden);
-                }
             }
-            Object::Shape(_) if !hidden && !nif.casts_shadow_only(av) => {
+            Object::Shape(_) if !v.hidden() && !nif.casts_shadow_only(v.av) => {
                 if let Some(node) = parent {
                     self.shapes.push(RigShape {
-                        shape: i,
+                        shape: v.index,
                         node,
-                        transform,
-                        properties,
+                        transform: v.transform,
+                        properties: v.properties.to_vec(),
                     });
                 }
             }
@@ -287,11 +261,6 @@ impl Nodes {
         self.nodes
             .iter()
             .any(|n| n.faces_camera || n.turns_to_camera)
-    }
-
-    /// The nif index of rig node `node`.
-    fn nif_index(&self, node: usize) -> Option<usize> {
-        self.nodes.get(node).map(|n| n.nif)
     }
 
     /// The rig for these nodes, with parts for [`Nodes::shapes`] by index:
@@ -658,9 +627,7 @@ impl Rig {
 
 impl Channel {
     fn pose(&self, rest: &nif::Transform, time: f32, phase: Option<f32>) -> nif::Transform {
-        let mut t = self
-            .keys
-            .apply(rest, key_time(&self.controller, time, phase));
+        let mut t = self.keys.apply(rest, self.controller.key_time(time, phase));
         if let Some(hold) = self.hold {
             t.translation = hold;
         }
@@ -714,15 +681,10 @@ pub fn carry_skins(skins: Query<&Carried>, mut places: Query<&mut GlobalTransfor
 /// Squashes `transform` onto the one axis `pose` has left, where a path has
 /// it travelling straight up or down; such a rotation has no Bevy rotation.
 fn squash(transform: &mut Transform, pose: &nif::Transform) {
-    let column = |c| column(&pose.rotation, c);
-    if column(0).dot(column(1).cross(column(2))).abs() > 1e-6 {
-        return;
-    }
-    let Some(kept) = (0..3).max_by(|&a, &b| column(a).length().total_cmp(&column(b).length()))
-    else {
+    let Some(kept) = pose.squashed_axis() else {
         return;
     };
-    let along = column(kept);
+    let along = column(&pose.rotation, kept);
     let mut local = [0.0; 3];
     local[kept] = 1.0;
     let local = world(local[0], local[1], local[2]);
@@ -746,7 +708,7 @@ pub struct Playing {
     once: Option<Once>,
     /// Seconds of animation per second played.
     rate: f32,
-    /// Replaces its controllers' own phases, as [`key_time`] takes it.
+    /// Replaces its controllers' own phases, as [`nif::Controller::key_time`] takes it.
     phase: Option<f32>,
     /// It plays on the wall clock rather than the game's.
     real: bool,
@@ -829,7 +791,7 @@ fn set_of(rig: &Rig, look: Option<usize>) -> &ClipSet {
 
 impl Playing {
     /// Plays its own file's animation at `rate` from `start` on, reading
-    /// keys with `phase` as [`key_time`] takes it, on the wall clock if
+    /// keys with `phase` as [`nif::Controller::key_time`] takes it, on the wall clock if
     /// `real`; clips keep their own pace.
     pub(crate) fn set_clock(&mut self, rate: f32, start: f32, phase: Option<f32>, real: bool) {
         self.rate = rate;
@@ -1150,7 +1112,6 @@ mod tests {
     fn path_model(flags: u16, axis: i16, scale: bool) -> Nif {
         let timing = |next, data| Controller {
             kind: ControllerKind::Keyframe,
-            modifier: String::new(),
             next,
             flags: 0x28,
             frequency: 1.0,
@@ -1243,7 +1204,6 @@ mod tests {
 
     fn rig_node(name: &str, parent: Option<usize>, at: [f32; 3]) -> RigNode {
         RigNode {
-            nif: 0,
             name: name.into(),
             parent,
             rest: nif::Transform {
@@ -1471,7 +1431,6 @@ mod tests {
                 }),
                 Object::Controller(Controller {
                     kind: ControllerKind::Keyframe,
-                    modifier: String::new(),
                     next: None,
                     flags: 8,
                     frequency: 1.0,
