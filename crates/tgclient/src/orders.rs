@@ -1110,20 +1110,20 @@ mod tests {
         assert_eq!(orders.players(), Some(&[1][..]));
         // A tick the host hasn't sent isn't played.
         assert!(orders.step(&mut world).is_empty());
-        assert_eq!(world.ticks, 0);
+        assert_eq!(world.steps, 0);
         host.turn();
         // Nor one that isn't due.
         orders.carry_out(&mut world);
-        assert_eq!(world.ticks, 0);
+        assert_eq!(world.steps, 0);
         orders.step(&mut world);
-        assert_eq!(world.ticks, 1);
+        assert_eq!(world.steps, 1);
         // Behind, it catches up a part at a time.
         for _ in 0..12 {
             host.turn();
         }
         let played = [(); 3].map(|_| {
             orders.step(&mut world);
-            world.ticks
+            world.steps
         });
         assert_eq!(played, [1 + CAUGHT_UP as u64, 1 + 2 * CAUGHT_UP as u64, 13]);
         assert_eq!(world.hash(), host.world().hash());
@@ -1186,7 +1186,7 @@ mod tests {
         assert!(orders.pausing() && orders.paused());
         // The tick the match went on with came with it.
         other.advance(&mut theirs, usize::MAX).unwrap();
-        assert_eq!((world.ticks, world.hash()), (2, theirs.hash()));
+        assert_eq!((world.steps, world.hash()), (2, theirs.hash()));
     }
 
     #[test]
@@ -1203,7 +1203,7 @@ mod tests {
         assert!(orders.may(&stop(1, 0)) && orders.may(&Action::Pause(true)));
         host.turn();
         orders.step(&mut world);
-        assert_eq!((world.ticks, testing::asked(orders.record()).len()), (2, 0));
+        assert_eq!((world.steps, testing::asked(orders.record()).len()), (2, 0));
         // One only watching asks for nothing, and expects nothing.
         let (mut host, mut watching, mut world) = begun(&[]);
         watching.act(Action::Pause(true));
@@ -1214,7 +1214,7 @@ mod tests {
         );
         host.turn();
         watching.step(&mut world);
-        assert_eq!((world.ticks, host.schedule().record().given.len()), (2, 0));
+        assert_eq!((world.steps, host.schedule().record().given.len()), (2, 0));
         // A host here does whatever it's asked.
         let hosting = Orders::hosting(Setup::default(), fresh(), None, "Player");
         assert!(!hosting.multiplayer() && hosting.players().is_none());
@@ -1246,7 +1246,7 @@ mod tests {
         orders.carry_out(&mut world);
         assert!(!orders.gone());
         orders.step(&mut world);
-        assert_eq!((world.ticks, world.hash()), (4, hash));
+        assert_eq!((world.steps, world.hash()), (4, hash));
         assert!(orders.gone());
         // Nothing asked is coming now, and nothing more is asked.
         assert!(!orders.pausing());
@@ -1257,7 +1257,7 @@ mod tests {
             Err(Refused::NotYours)
         );
         orders.step(&mut world);
-        assert_eq!(world.ticks, 4);
+        assert_eq!(world.steps, 4);
     }
 
     #[test]
@@ -1392,7 +1392,7 @@ mod tests {
         assert!(orders.carry_out(&mut world).is_empty());
         assert!(orders.pausing() && orders.paused());
         assert_eq!((orders.speeding(), orders.speed()), (2.0, 2.0));
-        assert_eq!((orders.record().given.len(), world.ticks), (2, 0));
+        assert_eq!((orders.record().given.len(), world.steps), (2, 0));
         // More at once than a host hears from a client it doesn't trust.
         for _ in 0..200 {
             orders.act(Action::Pause(false));
@@ -1412,8 +1412,8 @@ mod tests {
         for _ in 0..ticks {
             assert!(orders.step(&mut world).is_empty());
         }
-        assert_eq!(world.ticks, ticks);
-        assert_eq!(orders.host().world().ticks, ticks);
+        assert_eq!(world.steps, ticks);
+        assert_eq!(orders.host().world().steps, ticks);
         assert_eq!(orders.host().world().hash(), world.hash());
         assert_eq!(orders.record(), orders.host().schedule().record());
         assert_eq!(orders.record().checks.len(), 2);

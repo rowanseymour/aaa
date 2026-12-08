@@ -564,7 +564,7 @@ mod tests {
         let aimed = tgsim::Shelled::Thing(tgsim::Piece::Organization(0));
         let both = [Flashed::Organization(0), Flashed::Unit(unit)];
         assert_eq!(aimed_things(&sim, aimed), both);
-        sim.units[unit].died = Some(1);
+        sim.units[unit].died = Some(1.0);
         assert_eq!(aimed_things(&sim, aimed), [Flashed::Organization(0)]);
         let building = tgsim::Shelled::Thing(tgsim::Piece::Building(5));
         assert_eq!(aimed_things(&sim, building), [Flashed::Building(5)]);

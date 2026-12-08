@@ -138,7 +138,7 @@ pub(crate) fn follow(
     mut cameras: Query<(&mut RtsCamera, &mut Transform, &mut Scripted)>,
 ) {
     let triggers = &sim.0.triggers;
-    let game_now = (sim.0.ticks as f32 + fixed.overstep_fraction()) * tgsim::TICK;
+    let game_now = sim.time_at(fixed.overstep_fraction());
     let real_now = real.elapsed_secs();
     for (mut cam, mut transform, mut scripted) in &mut cameras {
         let scripted = &mut *scripted;
@@ -165,7 +165,7 @@ pub(crate) fn follow(
             // From when the sim made it, which may be frames or, for a
             // camera that came later, much longer ago; real time is taken
             // to have gone by as game time has.
-            let made_at = made.at as f32 * tgsim::TICK;
+            let made_at = made.at;
             let start = match made.pace {
                 Pace::Steady | Pace::Eased => made_at,
                 Pace::RealTime => real_now - (game_now - made_at).max(0.0),

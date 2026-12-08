@@ -5,15 +5,15 @@ use tgdata::{Id, Operation, Strike, StrikeHit};
 
 use crate::combat::{Hit, added, attenuated, caught, damage};
 use crate::targets::{Thing, User};
-use crate::{Piece, Target, World, ticks_in};
+use crate::{Piece, Target, World};
 
 /// A strike on its way.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Incoming {
     pub by: u32,
     pub operation: Id,
-    /// The tick it lands on.
-    pub lands: u64,
+    /// The game time it lands.
+    pub lands: f32,
     /// Where it lands: where what it follows was last.
     pub at: [f32; 2],
     /// What it was given on, which it follows.
@@ -26,8 +26,8 @@ pub struct Watch {
     pub player: u32,
     pub at: [f32; 2],
     pub range: f32,
-    /// The tick it's gone on.
-    pub until: u64,
+    /// The game time it's gone.
+    pub until: f32,
 }
 
 impl World {
@@ -41,8 +41,8 @@ impl World {
         at: [f32; 2],
         on: Option<Piece>,
     ) {
-        let ticks = self.ticks;
-        let after = |seconds: f32| ticks + ticks_in(seconds);
+        let now = self.time;
+        let after = |seconds: f32| now + seconds;
         self.incoming.push(Incoming {
             by: player,
             operation: operation.clone(),
@@ -93,7 +93,7 @@ impl World {
     /// those still on their way. One given on something that's still
     /// there but no longer fits it does nothing at all.
     pub(crate) fn land_strikes(&mut self, hits: &mut Vec<Hit>) {
-        let ticks = self.ticks;
+        let now = self.time;
         for i in 0..self.incoming.len() {
             if let Some(at) = self.incoming[i].on.and_then(|on| self.whereabouts(on)) {
                 self.incoming[i].at = at;
@@ -101,7 +101,7 @@ impl World {
         }
         let (due, waiting) = std::mem::take(&mut self.incoming)
             .into_iter()
-            .partition(|s| s.lands <= ticks);
+            .partition(|s| s.lands <= now);
         self.incoming = waiting;
         for s in due {
             // What it's on counts only while it's still there.
@@ -128,7 +128,7 @@ impl World {
                 }
             }
         }
-        self.watches.retain(|w| w.until > ticks);
+        self.watches.retain(|w| w.until > now);
     }
 
     /// The properties a unit holds for a time of its own.

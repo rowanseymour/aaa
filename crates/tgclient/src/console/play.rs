@@ -64,8 +64,8 @@ pub(crate) fn record(world: &mut World, args: &[&str]) -> Reply {
         .filter(|g| matches!(g.action, Action::Order { .. }))
         .count();
     let said = format!(
-        "{} ticks, {orders} orders, hash {:016x}",
-        sim.ticks,
+        "{} steps, {orders} orders, hash {:016x}",
+        sim.steps,
         sim.hash()
     );
     match args {

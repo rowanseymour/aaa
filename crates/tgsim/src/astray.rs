@@ -4,7 +4,7 @@
 
 use tgmap::Zone;
 
-use crate::{ARRIVAL_REACH, Bombardment, Order, TICK, Target, World, within};
+use crate::{ARRIVAL_REACH, Bombardment, Order, Target, World, within};
 
 /// A move of its own that a regiment's member was ordered on.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -13,9 +13,9 @@ pub(crate) struct Astray {
     pub(crate) to: [f32; 2],
     /// The share of its top speed it goes at.
     pub(crate) pace: f32,
-    /// The tick it went out of its regiment's control zone, while it's
+    /// The game time it went out of its regiment's control zone, while it's
     /// out of it with no call to be.
-    pub(crate) outside: Option<u64>,
+    pub(crate) outside: Option<f32>,
 }
 
 crate::hash::digest!(Astray { to, pace, outside });
@@ -108,12 +108,12 @@ impl World {
                 });
                 continue;
             }
-            let since = astray.outside.unwrap_or(self.ticks);
+            let since = astray.outside.unwrap_or(self.time);
             unit.astray = Some(Astray {
                 outside: Some(since),
                 ..astray
             });
-            if (self.ticks - since) as f32 * TICK >= self.rules.reattach_seconds {
+            if self.time - since >= self.rules.reattach_seconds {
                 self.go_back(u);
             }
         }
@@ -233,7 +233,7 @@ impl World {
                 Errand::Attack(t) => {
                     if self.fighter(t).is_none() || !self.hostile(r, self.piece(t)) {
                         self.end_errand(u);
-                    } else if engaged && crate::on_beat(self.ticks, u) {
+                    } else if engaged && self.on_beat(u) {
                         // Drawn into its regiment's fight, as any member not
                         // fighting for it is.
                         self.units[u].errand = None;

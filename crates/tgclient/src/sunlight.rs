@@ -111,7 +111,7 @@ impl Sunlight {
         let own = self.heading.map(|(to, seconds)| (0.0, to, seconds));
         let made = (changes.iter().skip(self.skipped)).filter_map(|c| {
             let to = *self.presets.get(&c.sun)?;
-            Some((c.at as f32 * tgsim::TICK, to, c.seconds))
+            Some((c.at, to, c.seconds))
         });
         let changes: Vec<_> = own.into_iter().chain(made).collect();
         changed(self.start, &changes, now, mix)
@@ -121,7 +121,7 @@ impl Sunlight {
     /// value it's heading for.
     fn dimmer_at(&self, changes: &[tgsim::DimmerChange], now: f32) -> (f32, f32) {
         let own = self.dimming.map(|(to, seconds)| (0.0, to, seconds));
-        let made = (changes.iter()).map(|c| (c.at as f32 * tgsim::TICK, c.value, c.seconds));
+        let made = (changes.iter()).map(|c| (c.at, c.value, c.seconds));
         let changes: Vec<_> = own.into_iter().chain(made).collect();
         changed(self.dimmer, &changes, now, |a, b, t| a + (b - a) * t)
     }
@@ -159,7 +159,7 @@ pub(crate) fn follow(
         (Without<RenderLayers>, Without<crate::backdrop::Backdrop>),
     >,
 ) {
-    let now = (sim.0.ticks as f32 + fixed.overstep_fraction()) * tgsim::TICK;
+    let now = sim.time_at(fixed.overstep_fraction());
     let (shown, heading) = sunlight.at(&sim.0.triggers.suns, now);
     let (dimmer, dimming_to) = sunlight.dimmer_at(&sim.0.triggers.dimmers, now);
     let paused = orders.is_some_and(|o| o.paused());
@@ -208,7 +208,7 @@ mod tests {
     fn dim(value: f32, at_seconds: f32, seconds: f32) -> tgsim::DimmerChange {
         tgsim::DimmerChange {
             value,
-            at: (at_seconds / tgsim::TICK).round() as u64,
+            at: at_seconds,
             seconds,
         }
     }
@@ -216,7 +216,7 @@ mod tests {
     fn change(sun: &str, at_seconds: f32, seconds: f32) -> tgsim::SunChange {
         tgsim::SunChange {
             sun: sun.into(),
-            at: (at_seconds / tgsim::TICK).round() as u64,
+            at: at_seconds,
             seconds,
         }
     }

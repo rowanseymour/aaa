@@ -4,7 +4,7 @@
 use tgdata::{Id, Operation};
 
 use crate::delivery::Cargo;
-use crate::{Piece, Refused, World, ticks_in};
+use crate::{Piece, Refused, World};
 
 impl World {
     /// Carries out the special operation `operation` for `player`, aimed
@@ -83,7 +83,7 @@ impl World {
                 }
             }
             Some(Operation::Reveal { seconds }) => {
-                let until = self.ticks + ticks_in(seconds);
+                let until = self.time + seconds;
                 self.reveals.insert(player, until);
             }
             Some(Operation::Strike(strike)) => {

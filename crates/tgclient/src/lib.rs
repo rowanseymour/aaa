@@ -241,6 +241,13 @@ struct Loaded {
 #[derive(Resource)]
 struct Sim(World);
 
+impl Sim {
+    /// The game time a fraction `t` of a step past the last step played.
+    pub(crate) fn time_at(&self, t: f32) -> f32 {
+        self.0.time + t * self.0.step()
+    }
+}
+
 /// The models objects are drawn with, for drawing more mid-match.
 #[derive(Resource)]
 struct Drawn(Models);

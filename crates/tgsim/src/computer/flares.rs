@@ -6,7 +6,7 @@ use super::picture::Picture;
 use tgdata::CommandId;
 use tgdata::sai::InternalFlares;
 
-use crate::{Piece, World, ticks_in};
+use crate::{Piece, World};
 
 /// What a flare asks for, by the order its template gives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,9 +62,9 @@ impl Flares {
     }
 
     /// Takes up the flares side `picture.player` heeds this think, by a
-    /// computer player that began at tick `since`, others' at `priority`,
+    /// computer player that began at game time `since`, others' at `priority`,
     /// and its own.
-    pub fn heed(&mut self, picture: &Picture, since: u64, priority: f32) {
+    pub fn heed(&mut self, picture: &Picture, since: f32, priority: f32) {
         self.heeded = heeded(picture, since, priority);
         self.heeded.extend(heeded_own(picture, &self.own));
     }
@@ -80,19 +80,19 @@ impl Flares {
                 flare.on,
                 flare.at
             );
-            place(&mut self.own, flare, world.ticks);
+            place(&mut self.own, flare, world.time);
         }
     }
 
     /// Adds `new` to its own flares, as [`place`] does.
-    pub fn place(&mut self, new: Own, now: u64) {
+    pub fn place(&mut self, new: Own, now: f32) {
         place(&mut self.own, new, now);
     }
 }
 
 /// The flares side `picture.player` heeds, by a computer player that
-/// began at tick `since`, each at `priority`.
-pub(super) fn heeded(picture: &Picture, since: u64, priority: f32) -> Vec<Heeded> {
+/// began at game time `since`, each at `priority`.
+pub(super) fn heeded(picture: &Picture, since: f32, priority: f32) -> Vec<Heeded> {
     let world = picture.world;
     let player = picture.player;
     let mut out = Vec::new();
@@ -162,16 +162,16 @@ pub(super) struct Own {
     pub at: [f32; 2],
     pub priority: f32,
     pub additive: bool,
-    /// The tick its time is up.
-    pub ends: u64,
+    /// The game time its time is up.
+    pub ends: f32,
 }
 
 /// What a computer player last saw of the match, to tell what's happened
 /// since.
 #[derive(Debug, Default)]
 struct Watch {
-    /// The tick it last looked, once it has.
-    looked: Option<u64>,
+    /// The game time it last looked, once it has.
+    looked: Option<f32>,
     buildings: Vec<BuildingSeen>,
     /// Whether each organization was still in the match.
     organizations: Vec<bool>,
@@ -192,7 +192,7 @@ impl Watch {
     /// looked.
     fn look(&mut self, world: &World, player: u32, numbers: &InternalFlares) -> Vec<Own> {
         let n = numbers;
-        let now = world.ticks;
+        let now = world.time;
         let ally = |side: u32| world.sides.relation(player, side) == tgmap::Relation::Ally;
         let enemy = |side: u32| world.sides.relation(player, side) == tgmap::Relation::Enemy;
         let flare = |asks, on: Piece, (seconds, priority): (f32, f32)| Own {
@@ -201,7 +201,7 @@ impl Watch {
             at: world.middle(on),
             priority,
             additive: false,
-            ends: now + ticks_in(seconds),
+            ends: now + seconds,
         };
         let mut out = Vec::new();
         if let Some(looked) = self.looked {
@@ -276,7 +276,7 @@ impl Watch {
                     continue;
                 }
                 for by in &o.bombarded {
-                    if by.tick > looked && !world.left(by.by) && enemy(world.piece_owner(by.by)) {
+                    if by.time > looked && !world.left(by.by) && enemy(world.piece_owner(by.by)) {
                         let bombarders = (
                             n.attack_bombarder_flare_duration,
                             n.attack_bombarder_flare_default_priority,
@@ -315,7 +315,7 @@ fn fell(world: &World, e: usize) -> [f32; 2] {
 /// those that aren't: it takes out those whose time is up and those it
 /// outlasts at no less priority, and isn't added if one outlasts it at
 /// no less priority.
-fn place(own: &mut Vec<Own>, new: Own, now: u64) {
+fn place(own: &mut Vec<Own>, new: Own, now: f32) {
     if new.additive {
         own.push(new);
         return;
@@ -379,7 +379,7 @@ mod tests {
         let numbers = InternalFlares::default();
         let mut watch = Watch::default();
         watch.look(w, 1, &numbers);
-        w.ticks += 10;
+        w.time += 10.0;
         happen(w);
         watch.look(w, 1, &numbers)
     }
@@ -394,16 +394,18 @@ mod tests {
     fn it_flares_its_building_for_defence_when_an_enemy_hits_it() {
         let mut w = world();
         let hit = flared(&mut w, |w| {
-            w.buildings[0].struck = Some(struck(2, None, w.ticks))
+            w.buildings[0].struck = Some(struck(2, None, w.time))
         });
         let house = Some(Piece::Building(0));
         assert_eq!(one(&hit), (Asks::Defend, house, 500.0, false));
-        assert_eq!(hit[0].ends, w.ticks + crate::ticks_in(240.0));
+        assert_eq!(hit[0].ends, w.time + 240.0);
         // An old hit, or one of its own, isn't news.
-        let old = flared(&mut w, |w| w.buildings[0].struck = Some(struck(2, None, 0)));
+        let old = flared(&mut w, |w| {
+            w.buildings[0].struck = Some(struck(2, None, 0.0))
+        });
         assert!(old.is_empty());
         let own = flared(&mut w, |w| {
-            w.buildings[0].struck = Some(struck(1, None, w.ticks))
+            w.buildings[0].struck = Some(struck(1, None, w.time))
         });
         assert!(own.is_empty());
     }
@@ -429,7 +431,7 @@ mod tests {
         let done = flared(&mut w, |w| w.buildings[0].constructing = false);
         let house = Some(Piece::Building(0));
         assert_eq!(one(&done), (Asks::Defend, house, 500.0, false));
-        assert_eq!(done[0].ends, w.ticks + crate::ticks_in(120.0));
+        assert_eq!(done[0].ends, w.time + 120.0);
     }
 
     #[test]
@@ -437,7 +439,7 @@ mod tests {
         let mut w = world();
         let fell = w.centre(1);
         let beaten = flared(&mut w, |w| {
-            w.organizations[1].struck = Some(struck(1, None, w.ticks));
+            w.organizations[1].struck = Some(struck(1, None, w.time));
             w.destroy(1);
         });
         assert_eq!(one(&beaten), (Asks::Attack, None, 200.0, true));
@@ -450,15 +452,15 @@ mod tests {
         let shelled = flared(&mut w, |w| {
             w.organizations[0].bombarded.push(Bombarder {
                 by: Piece::Organization(1),
-                tick: w.ticks,
-                length: 10,
+                time: w.time,
+                length: 10.0,
             })
         });
         let bombarder = Some(Piece::Organization(1));
         assert_eq!(one(&shelled), (Asks::Attack, bombarder, 1000.0, false));
     }
 
-    fn own(priority: f32, ends: u64, additive: bool) -> Own {
+    fn own(priority: f32, ends: f32, additive: bool) -> Own {
         Own {
             asks: Asks::Defend,
             on: None,
@@ -472,16 +474,16 @@ mod tests {
     #[test]
     fn a_new_flare_pushes_out_weaker_shorter_ones_and_is_kept_out_by_stronger_longer_ones() {
         let mut flares = vec![
-            own(100.0, 5, false),  // time up
-            own(100.0, 50, false), // weaker and shorter
-            own(900.0, 20, false), // stronger but shorter: stays
-            own(10.0, 5, true),    // additive: never taken out
+            own(100.0, 5.0, false),  // time up
+            own(100.0, 50.0, false), // weaker and shorter
+            own(900.0, 20.0, false), // stronger but shorter: stays
+            own(10.0, 5.0, true),    // additive: never taken out
         ];
-        place(&mut flares, own(500.0, 60, false), 10);
+        place(&mut flares, own(500.0, 60.0, false), 10.0);
         let left: Vec<_> = flares.iter().map(|f| (f.priority, f.ends)).collect();
-        assert_eq!(left, [(900.0, 20), (10.0, 5), (500.0, 60)]);
+        assert_eq!(left, [(900.0, 20.0), (10.0, 5.0), (500.0, 60.0)]);
         // One as strong that lasts as long keeps the next out.
-        place(&mut flares, own(500.0, 60, false), 10);
+        place(&mut flares, own(500.0, 60.0, false), 10.0);
         assert_eq!(flares.len(), 3);
     }
 

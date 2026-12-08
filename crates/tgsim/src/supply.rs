@@ -9,8 +9,7 @@ use tgmap::{Tile, Zone};
 
 use crate::targets::Thing;
 use crate::{
-    Building, Held, Piece, Relation, State, Target, World, deploy_point, distance, on_beat,
-    ticks_in, within_strictly,
+    Building, Held, Piece, Relation, State, Target, World, deploy_point, distance, within_strictly,
 };
 
 /// Something that has bombarded an organization lately.
@@ -18,10 +17,11 @@ use crate::{
 pub struct Bombarder {
     /// The organization or building that did.
     pub by: Piece,
-    /// The tick its last hit landed on.
-    pub tick: u64,
-    /// Ticks from then that it keeps the organization out of supply.
-    pub length: u64,
+    /// The game time its last hit landed.
+    pub time: f32,
+    /// Game seconds from then that it keeps the organization out of
+    /// supply.
+    pub length: f32,
 }
 
 /// Where a building stands with supply, as of its last look.
@@ -144,11 +144,11 @@ impl World {
             self.buildings[b].supply.judged = true;
         }
         for b in all {
-            if !on_beat(self.ticks, b) {
+            if !self.on_beat(b) {
                 continue;
             }
-            let ticks = self.ticks;
-            self.buildings[b].properties.retain(|h| h.until > ticks);
+            let now = self.time;
+            self.buildings[b].properties.retain(|h| h.until > now);
             if !fresh.contains(&b) {
                 self.judge(b, true);
             }
@@ -385,7 +385,7 @@ impl World {
     fn judge_members(&mut self) {
         let mut zones = BTreeMap::new();
         for u in 0..self.units.len() {
-            if on_beat(self.ticks, u) && self.units[u].alive() {
+            if self.on_beat(u) && self.units[u].alive() {
                 self.judge_with(u, &mut zones);
             }
         }
@@ -410,15 +410,15 @@ impl World {
     /// weapon takes `recharge` seconds between shots.
     pub(crate) fn shell(&mut self, r: usize, from: Target, recharge: f32) {
         let by = self.piece(from);
-        let (ticks, seconds) = (self.ticks, self.bombard_hold(from, recharge));
+        let (now, seconds) = (self.time, self.bombard_hold(from, recharge));
         let organization = &mut self.organizations[r];
         match organization.bombarded.iter_mut().find(|b| b.by == by) {
-            Some(known) => known.tick = ticks,
+            Some(known) => known.time = now,
             None => {
                 organization.bombarded.push(Bombarder {
                     by,
-                    tick: ticks,
-                    length: ticks_in(seconds),
+                    time: now,
+                    length: seconds,
                 });
             }
         }
@@ -427,9 +427,9 @@ impl World {
     /// Drops what bombarded the organization at `r` long enough ago, or is
     /// gone.
     fn forget_bombarders(&mut self, r: usize) {
-        let ticks = self.ticks;
+        let now = self.time;
         let mut bombarded = std::mem::take(&mut self.organizations[r].bombarded);
-        bombarded.retain(|b| ticks < b.tick + b.length && !self.left(b.by));
+        bombarded.retain(|b| now < b.time + b.length && !self.left(b.by));
         self.organizations[r].bombarded = bombarded;
     }
 
@@ -465,11 +465,11 @@ impl World {
         // Worked out once for all those looked at this tick.
         let mut shorts: BTreeMap<u32, Option<f32>> = BTreeMap::new();
         for r in 0..self.organizations.len() {
-            if !on_beat(self.ticks, r) {
+            if !self.on_beat(r) {
                 continue;
             }
-            let ticks = self.ticks;
-            self.organizations[r].properties.retain(|h| h.until > ticks);
+            let now = self.time;
+            self.organizations[r].properties.retain(|h| h.until > now);
             self.forget_bombarders(r);
             let organization = &self.organizations[r];
             let used = self.logistics_of(&organization.template);
@@ -657,7 +657,7 @@ impl World {
     }
 }
 
-crate::hash::digest!(Bombarder { by, tick, length });
+crate::hash::digest!(Bombarder { by, time, length });
 
 crate::hash::digest!(Supplying { connected, stockpile, judged, busy, laid } skip {
     // Follows from where it stands.
@@ -796,7 +796,7 @@ mod tests {
     fn providers_under_siege_supply_only_if_the_game_says_so() {
         let mut w = chain();
         run(&mut w, 1.0);
-        w.buildings[2].besieged = Some(w.ticks + 100);
+        w.buildings[2].besieged = Some(w.time + 100.0 * crate::TICK);
         run(&mut w, 1.0);
         assert!(w.buildings[2].supply.zone.is_some());
         w.rules.supply_rules.under_siege = false;
@@ -932,7 +932,7 @@ mod tests {
         assert_eq!(w.building_ledger(1).production.get("money"), 12.0);
         assert_eq!(w.balance(1).limits[1].used, 2.0);
         assert_eq!(w.buildings[1].paused, Some(Pause::Supply));
-        assert_eq!(w.buildings[1].progress, 0);
+        assert_eq!(w.buildings[1].progress, 0.0);
         let told = |n: &&Notice| {
             let why = Pause::Supply;
             matches!(n, Notice::Paused { building: 1, why: w, .. } if *w == why)
@@ -968,7 +968,7 @@ mod tests {
         };
         w.units[a].health = 20.0;
         w.units[b].health = 20.0;
-        w.units[c].die(0);
+        w.units[c].die(0.0);
         // Detached, so out of supply though it's in the HQ's zone.
         run(&mut w, 2.0);
         assert!(!w.organizations[1].in_supply);
@@ -1054,7 +1054,7 @@ mod tests {
         assert!(w.buildings[b].supply.zone.is_some());
         run(&mut w, 5.0);
         assert!(w.buildings[b].supply.stockpile > 0.0);
-        w.buildings[b].packing = Some((w.ticks, w.ticks + 50));
+        w.buildings[b].packing = Some((w.time, w.time + 50.0 * crate::TICK));
         w.tick();
         assert!(w.buildings[b].supply.zone.is_none());
         assert_eq!(w.buildings[b].supply.stockpile, 0.0);
@@ -1073,7 +1073,7 @@ mod tests {
         });
         let lost = w.organizations[1].units[2];
         let id = w.units[lost].id;
-        w.units[lost].die(0);
+        w.units[lost].die(0.0);
         w.apply(1, Command::Attach { organization: 1 }).unwrap();
         while !w.units[lost].alive() {
             w.tick();
@@ -1100,7 +1100,7 @@ mod tests {
         let (near, far) = (w.buildings.len() - 2, w.buildings.len() - 1);
         assert_eq!(w.buildings[near].deploy, None);
         // The nearer has no way out, and the farther is busy unpacking.
-        w.buildings[far].unpacking = Some((w.ticks, w.ticks + 50));
+        w.buildings[far].unpacking = Some((w.time, w.time + 50.0 * crate::TICK));
         assert_eq!(w.recruiter(1).map(|b| b.id), Some(71));
         w.buildings[near].deploy = w.buildings[far].deploy;
         assert_eq!(w.recruiter(1).map(|b| b.id), Some(70));
@@ -1163,7 +1163,7 @@ mod tests {
         let template = w.units[lost].template.clone();
         w.rules.remains.insert(template, [60.0, 5.0]);
         let (id, fell) = (w.units[lost].id, w.units[lost].position);
-        w.units[lost].die(0);
+        w.units[lost].die(0.0);
         w.apply(1, Command::Attach { organization: 1 }).unwrap();
         while !w.units[w.organizations[1].units[2]].alive() {
             w.tick();
@@ -1180,7 +1180,7 @@ mod tests {
     fn a_replacement_with_no_building_near_takes_its_place_round_the_regiments_position() {
         let mut w = division();
         let lost = w.organizations[1].units[2];
-        w.units[lost].die(0);
+        w.units[lost].die(0.0);
         // Its leader strayed from where the regiment stands.
         let leader = w.organizations[1].leader_unit().unwrap();
         w.units[leader].position[0] += 3.0;
@@ -1202,7 +1202,7 @@ mod tests {
         let mut w = division();
         let lost = w.organizations[1].units[2];
         w.units[lost].handed = Some(crate::Piece::Organization(0));
-        w.units[lost].die(0);
+        w.units[lost].die(0.0);
         w.arrive(1, 2);
         assert_eq!(w.units[w.organizations[1].units[2]].handed, None);
     }
@@ -1212,7 +1212,7 @@ mod tests {
         let mut w = division();
         let before = w.organization_ledger(1);
         let last = w.organizations[1].units[2];
-        w.units[last].die(0);
+        w.units[last].die(0.0);
         assert_eq!(w.organization_ledger(1), before);
         w.destroy(1);
         assert_eq!(w.organization_ledger(1), Ledger::default());
@@ -1315,7 +1315,7 @@ mod tests {
         // What the shelled organization is doing plays no part.
         w.organizations[1].task.bombarding = true;
         w.shell(1, gun, 4.0);
-        assert_eq!(w.organizations[1].bombarded[0].length, crate::ticks_in(1.0));
+        assert_eq!(w.organizations[1].bombarded[0].length, 1.0);
         w.organizations[1].task.bombarding = false;
         run(&mut w, 2.0);
         // One carrying out a bombard order when its first hit lands waits
@@ -1330,7 +1330,7 @@ mod tests {
         run(&mut w, 3.0);
         w.organizations[2].task.bombarding = false;
         w.shell(1, mortar, 4.0);
-        assert_eq!(w.organizations[1].bombarded[0].length, crate::ticks_in(5.0));
+        assert_eq!(w.organizations[1].bombarded[0].length, 5.0);
         run(&mut w, 4.0);
         assert!(!w.organizations[1].in_supply);
         run(&mut w, 2.0);
@@ -1338,7 +1338,7 @@ mod tests {
         assert_eq!(w.units[a].health, 60.0);
         // What bombarded it is forgotten once it's gone.
         w.shell(1, gun, 4.0);
-        w.buildings[1].state = State::Destroyed(w.ticks);
+        w.buildings[1].state = State::Destroyed(w.time);
         run(&mut w, 1.0);
         assert!(w.organizations[1].in_supply);
     }
@@ -1370,7 +1370,7 @@ mod tests {
         // Taken away, it counts as with it until its own next look.
         w.units[member].position = [home[0] + 60.0, home[1]];
         w.units[member].judged_with = Some(true);
-        let beat = |w: &World| crate::on_beat(w.ticks, member);
+        let beat = |w: &World| w.on_beat(member);
         while !beat(w) {
             assert!(w.judged_with(member));
             w.tick();
@@ -1808,7 +1808,7 @@ mod tests {
             w.tick();
         }
         w.tick();
-        w.remove(built, crate::State::Destroyed(w.ticks));
+        w.remove(built, crate::State::Destroyed(w.time));
         // Still on its way down, with its remains yet to start.
         while w.buildings[built].descent.is_some() {
             assert!(w.building_on_map(built) && w.building_remains(built).is_none());
@@ -1818,7 +1818,7 @@ mod tests {
         let landed = building.landed.expect("landed");
         assert!(crate::distance(building.position, at) < 0.01 && building.obstacle.is_none());
         let remains = w.building_remains(built).expect("down");
-        assert_eq!(remains.sinking, landed + crate::ticks_in(1.0));
+        assert_eq!(remains.sinking, landed + 1.0);
     }
 
     #[test]

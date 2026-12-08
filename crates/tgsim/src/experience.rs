@@ -4,11 +4,8 @@
 
 use tgdata::{CombatEffect, Id, Operation};
 
-use crate::on_beat;
 use crate::value::MULTIPLY_FLOOR;
-use crate::{
-    LANDINGS_KEPT, Notice, Piece, Refused, Relation, SECOND, Struck, TICK, Target, World, ticks_in,
-};
+use crate::{LANDINGS_KEPT, Notice, Piece, Refused, Relation, Struck, Target, World};
 
 /// Gains smaller than this are dropped.
 const LEAST_GAIN: f32 = 0.0001;
@@ -26,7 +23,7 @@ pub struct Commander {
 /// A special operation carried out, for what shows it to find.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Operated {
-    pub tick: u64,
+    pub time: f32,
     pub player: u32,
     pub operation: Id,
     /// Its centre, for one aimed somewhere on the map.
@@ -143,7 +140,7 @@ impl World {
         // One used on the side itself is aimed nowhere.
         let aimed = !matches!(self.rules.operations[&id], Operation::Reveal { .. });
         self.operated.push(Operated {
-            tick: self.ticks,
+            time: self.time,
             player,
             operation: id,
             at: aimed.then_some(at),
@@ -181,7 +178,7 @@ impl World {
             return false;
         }
         self.operated.push(Operated {
-            tick: self.ticks,
+            time: self.time,
             player,
             operation: id.clone(),
             at: Some(at),
@@ -195,20 +192,20 @@ impl World {
     }
 
     /// Credits every side with a faction a tick's steady gain, and
-    /// recharges their operations a tick's worth.
+    /// recharges their operations a step's worth.
     pub(crate) fn lead_sides(&mut self) {
-        let gain = self.rules.experience_per_second * TICK;
+        let (now, step) = (self.time, self.step());
+        let gain = self.rules.experience_per_second * step;
         for commander in self.commanders.values_mut() {
             commander.set(commander.experience + gain);
             for op in &mut commander.operations {
-                op.left = (op.left - TICK).max(0.0);
+                op.left = (op.left - step).max(0.0);
             }
         }
-        let ticks = self.ticks;
-        self.operated.retain(|o| o.tick + LANDINGS_KEPT > ticks);
+        self.operated.retain(|o| o.time + LANDINGS_KEPT > now);
         // A side's property goes at its once-a-second look after its time.
-        if ticks.is_multiple_of(SECOND) {
-            self.reveals.retain(|_, until| *until > ticks);
+        if crate::staggered(now, step, 0, crate::BEAT) {
+            self.reveals.retain(|_, until| *until > now);
         }
     }
 }
@@ -482,8 +479,8 @@ impl World {
     /// one.
     pub(crate) fn killer(&self, struck: Option<Struck>, owner: u32) -> Option<Target> {
         let struck = struck?;
-        let window = ticks_in(self.rules.kill_credit_seconds);
-        let recent = self.ticks - struck.at <= window;
+        let window = self.rules.kill_credit_seconds;
+        let recent = self.time - struck.at <= window;
         let enemy = self.sides.relation(struck.by, owner) == Relation::Enemy;
         struck.from.filter(|_| recent && enemy)
     }
@@ -548,7 +545,7 @@ impl World {
     /// a second of staying engaged earns it.
     pub(crate) fn keep_experience(&mut self) {
         for r in 0..self.organizations.len() {
-            if !on_beat(self.ticks, r) {
+            if !self.on_beat(r) {
                 continue;
             }
             let organization = &self.organizations[r];
@@ -571,7 +568,7 @@ impl World {
 }
 
 crate::hash::digest!(Operated {
-    tick,
+    time,
     player,
     operation,
     at
@@ -749,7 +746,7 @@ mod tests {
         let mut w = operating(200.0);
         w.apply(1, operate(0)).unwrap();
         let carried_out = Operated {
-            tick: 0,
+            time: 0.0,
             player: 1,
             operation: Id::from("resupply"),
             at: Some([4.0, 4.0]),
@@ -758,7 +755,7 @@ mod tests {
         // One refused isn't.
         assert!(w.apply(1, operate(0)).is_err());
         assert_eq!(w.operated.len(), 1);
-        for _ in 0..LANDINGS_KEPT {
+        for _ in 0..crate::testing::steps_in(LANDINGS_KEPT) {
             w.tick();
         }
         assert_eq!(w.operated.len(), 1);
@@ -1017,9 +1014,9 @@ pub(crate) mod regiment_tests {
             w.rules.experience_levels.insert("squad".into(), w_levels());
             rate(&mut w, "soldier", 10.0);
             let by = w.organizations[w.units[0].organization].owner;
-            w.buildings[0].struck = Some(struck(by, Some(Target::Unit(0)), w.ticks));
+            w.buildings[0].struck = Some(struck(by, Some(Target::Unit(0)), w.time));
             // Worn away rather than shot down.
-            w.ticks += ticks_in(seconds);
+            w.time += seconds;
             w.fall(0, None);
             assert!(matches!(w.buildings[0].state, crate::State::Destroyed(_)));
             let gain = 0.5 - 0.5 / w.unit_value(0);
@@ -1049,7 +1046,7 @@ pub(crate) mod regiment_tests {
     #[test]
     fn members_away_from_the_map_are_rescaled_too() {
         let mut w = veterans();
-        w.units[0].left = Some(crate::Left::Unpacked(0));
+        w.units[0].left = Some(crate::Left::Unpacked(0.0));
         w.units[0].health = 50.0;
         w.gain_experience(0, 10.0);
         assert_eq!(w.units[0].health, 75.0);
@@ -1081,7 +1078,7 @@ pub(crate) mod regiment_tests {
         let mut w = veterans();
         // An even kill is worth 1, and the last of an organization another
         // for the organization as a whole.
-        w.units[1].die(0);
+        w.units[1].die(0.0);
         kill(&mut w, 1, 0);
         assert!((w.organizations[0].experience - 2.0).abs() < 1e-4);
         // One twice as strong, half as much again.
@@ -1160,15 +1157,15 @@ pub(crate) mod regiment_tests {
         // Dying of something else a second after an enemy's hit.
         let mut w = veterans();
         hit_by(&mut w, 1, 0);
-        w.ticks += ticks_in(1.0);
-        w.units[1].die(w.ticks);
+        w.time += 1.0;
+        w.units[1].die(w.time);
         w.mourn(1);
         assert!((w.organizations[0].experience - 2.0).abs() < 1e-4);
         // Three seconds after, nobody.
         let mut w = veterans();
         hit_by(&mut w, 1, 0);
-        w.ticks += ticks_in(3.0);
-        w.units[1].die(w.ticks);
+        w.time += 3.0;
+        w.units[1].die(w.time);
         w.mourn(1);
         assert_eq!(w.organizations[0].experience, 0.0);
         // Nor one that's no longer an enemy.
@@ -1184,7 +1181,7 @@ pub(crate) mod regiment_tests {
         hit_by(&mut w, 1, 0);
         let struck = w.units[1].struck.map(|s| crate::Struck { from: None, ..s });
         (w.units[1].struck, w.organizations[1].struck) = (struck, struck);
-        w.units[1].die(w.ticks);
+        w.units[1].die(w.time);
         let morale = w.organizations[0].morale;
         w.mourn(1);
         assert_eq!(w.organizations[0].experience, 0.0);
@@ -1197,7 +1194,7 @@ pub(crate) mod regiment_tests {
         hit_by(&mut w, 1, 0);
         // Its last man dies with no recent hit of his own.
         w.units[1].struck = None;
-        w.units[1].die(w.ticks);
+        w.units[1].die(w.time);
         w.mourn(1);
         assert!((w.organizations[0].experience - 1.0).abs() < 1e-4);
     }

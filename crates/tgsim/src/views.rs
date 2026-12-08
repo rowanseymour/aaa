@@ -3,7 +3,7 @@
 
 use tgmap::triggers::Value;
 
-use crate::{TICK, World};
+use crate::World;
 
 /// A trigger moving one side's view, from wherever it is when the move
 /// starts.
@@ -12,8 +12,8 @@ pub struct ViewMove {
     /// The side whose player sees it.
     pub player: u32,
     pub to: View,
-    /// The tick it was made.
-    pub at: u64,
+    /// The game time it was made.
+    pub at: f32,
     pub seconds: f32,
     pub pace: Pace,
 }
@@ -70,7 +70,7 @@ impl World {
         self.triggers.views.push(ViewMove {
             player,
             to,
-            at: self.ticks,
+            at: self.time,
             seconds: seconds.max(0.0),
             pace,
         });
@@ -87,24 +87,24 @@ pub(crate) fn camera(p: Option<&tgmap::triggers::Parameter>) -> Option<View> {
 }
 
 /// The letterbox or the screen fade, as a trigger last switched it: coming
-/// in or going out over `seconds` of game time from tick `at`, from
+/// in or going out over `seconds` of game time from game time `at`, from
 /// wherever it was.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Slide {
     pub on: bool,
-    pub at: u64,
+    pub at: f32,
     pub seconds: f32,
 }
 
 crate::hash::digest!(Slide { on, at, seconds });
 
 impl Slide {
-    /// How far in it is at `ticks` into the match, which may fall between
-    /// two: from 0, gone, to 1, fully in. Switching restarts it from the
+    /// How far in it is at game time `now`, which may fall between two
+    /// steps: from 0, gone, to 1, fully in. Switching restarts it from the
     /// far end, so going out starts from fully in.
-    pub fn shown(&self, ticks: f32) -> f32 {
+    pub fn shown(&self, now: f32) -> f32 {
         let gone = match self.seconds > 0.0 {
-            true => ((ticks - self.at as f32) * TICK / self.seconds).clamp(0.0, 1.0),
+            true => ((now - self.at) / self.seconds).clamp(0.0, 1.0),
             false => 1.0,
         };
         match self.on {
@@ -126,7 +126,7 @@ impl World {
         };
         Some(Slide {
             on: *on != 0,
-            at: self.ticks,
+            at: self.time,
             seconds: seconds.unwrap_or(0.0).max(0.0),
         })
     }

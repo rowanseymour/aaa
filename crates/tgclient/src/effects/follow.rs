@@ -27,8 +27,8 @@ pub(super) struct Fading {
 
 /// Seconds a picture laid on the ground takes to show, given its own time
 /// to: none for one whose effect starts the moment the match does.
-pub(super) fn fade_in(own: f32, tick: u64, delay: f32) -> f32 {
-    match tick == 0 && delay <= 0.0 {
+pub(super) fn fade_in(own: f32, time: f32, delay: f32) -> f32 {
+    match time == 0.0 && delay <= 0.0 {
         true => 0.0,
         false => own,
     }

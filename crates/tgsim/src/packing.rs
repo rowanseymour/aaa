@@ -3,9 +3,7 @@
 
 use tgmap::{Obstacle, Unpacks};
 
-use crate::{
-    ARRIVAL_REACH, EXACT_REACH, Left, Notice, Order, State, World, normalised, ticks_in, within,
-};
+use crate::{ARRIVAL_REACH, EXACT_REACH, Left, Notice, Order, State, World, normalised, within};
 
 /// The way a building ordered to unpack facing `facing` faces, as a unit
 /// vector.
@@ -53,7 +51,7 @@ impl World {
         for b in 0..self.buildings.len() {
             let building = &mut self.buildings[b];
             if let Some((_, end)) = building.unpacking
-                && self.ticks >= end
+                && self.time >= end
             {
                 building.unpacking = None;
                 let (player, template) = (building.owner, building.template.clone());
@@ -62,7 +60,7 @@ impl World {
         }
         for b in 0..self.buildings.len() {
             if let Some((_, end)) = self.buildings[b].packing
-                && self.ticks >= end
+                && self.time >= end
             {
                 self.pack_up(b);
             }
@@ -145,7 +143,7 @@ impl World {
         for &u in &self.organizations[r].units {
             let unit = &mut self.units[u];
             if unit.alive() {
-                unit.left = Some(Left::Unpacked(self.ticks));
+                unit.left = Some(Left::Unpacked(self.time));
                 unit.halt();
                 unit.target = None;
             }
@@ -176,8 +174,8 @@ impl World {
         );
         self.buildings[b].unpacked_from = Some(r);
         self.empty_hangar(crate::Target::Building(b));
-        let ticks = ticks_in(unpacks.seconds);
-        self.buildings[b].unpacking = Some((self.ticks, self.ticks + ticks));
+        let now = unpacks.seconds;
+        self.buildings[b].unpacking = Some((self.time, self.time + now));
     }
 
     /// Calls off the organization at `r`'s unpacking, telling its player it
@@ -273,7 +271,7 @@ impl World {
                 unit.health = full;
             }
         }
-        self.buildings[b].state = State::Packed(self.ticks, r);
+        self.buildings[b].state = State::Packed(self.time, r);
         // A truck keeps no stock.
         self.empty_hangar(crate::Target::Building(b));
     }
@@ -328,7 +326,7 @@ impl World {
             let r = self.push_organization(&regiment, false);
             self.organizations[r].number = self.buildings[b].number;
             for u in self.organizations[r].units.clone() {
-                self.units[u].left = Some(Left::Unpacked(self.ticks));
+                self.units[u].left = Some(Left::Unpacked(self.time));
             }
             self.organizations[r].unpacked_into = Some(b);
             // It keeps the share of morale the map gives it.
@@ -372,7 +370,7 @@ mod tests {
     use tgdata::{Id, Shape};
     use tgmap::{Domain, Obstacle, Tile};
 
-    use crate::{Command, Notice, Refused, SECOND, State, World};
+    use crate::{Command, Notice, Refused, State, World};
 
     #[test]
     fn a_division_hq_a_map_stores_stands_unpacked_in_its_own_regiment() {
@@ -503,7 +501,7 @@ mod tests {
             depot.position
         );
         let (from, to) = depot.unpacking.unwrap();
-        assert_eq!(to - from, crate::ticks_in(7.0));
+        assert_eq!(to - from, 7.0);
         assert!(!w.pathing.passable(Tile::new(15, 20), Domain::Land));
         run(&mut w, 7.0);
         assert!(w.buildings[1].unpacking.is_none());
@@ -633,7 +631,7 @@ mod tests {
         while w.organizations[r].task.unpack_at.is_some() {
             w.tick();
             if stopped.is_none() && !w.underway(r) && w.organizations[r].route_end.is_none() {
-                stopped = Some(w.ticks);
+                stopped = Some(w.time);
             }
             // At its spot it takes no orders, nor can it be disbanded.
             if w.organizations[r].task.unpack_again.is_some() {
@@ -644,12 +642,12 @@ mod tests {
                 let disband = Command::Disband { organization: r };
                 assert_eq!(w.check(1, &disband), Err(Refused::NotYours));
             }
-            assert!(w.ticks < 200);
+            assert!(w.time < 200.0 * crate::TICK);
         }
         // Told as it stops and again a look later, it says so at the look
         // after that.
-        let waited = w.ticks - stopped.unwrap();
-        assert_eq!(waited, 2 * SECOND);
+        let waited = w.time - stopped.unwrap();
+        assert_eq!(waited, 2.0);
         assert!(w.units[0].alive() && w.commands(1, r));
         let told = cannot(r);
         assert_eq!(w.notices, [told]);
@@ -663,7 +661,7 @@ mod tests {
             // It isn't told twice.
             assert!(w.organizations[r].task.unpack_again.is_none());
             w.tick();
-            assert!(w.ticks < 200);
+            assert!(w.time < 200.0 * crate::TICK);
         }
         assert!(w.units[0].alive());
         let told = cannot(r);
@@ -726,7 +724,7 @@ mod tests {
         while w.organizations[r].task.unpack_at.is_some() {
             w.tick();
             asked |= w.organizations[r].task.unpack_again.is_some();
-            assert!(w.ticks < 100);
+            assert!(w.time < 100.0 * crate::TICK);
         }
         assert!(!asked && w.buildings.len() == 1 && w.units[0].alive());
         let told = cannot(r);

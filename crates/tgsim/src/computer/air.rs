@@ -10,21 +10,21 @@ use super::fighting::piece_worth;
 use super::flares::attack_on;
 use super::picture::Picture;
 use super::planner::{Goal, Key, Planner, Work};
-use crate::{Piece, SECOND, Target, World};
+use crate::{Piece, Target, World};
 
-/// The tick until which each thing it sent an air attack at isn't
+/// The game time until which each thing it sent an air attack at isn't
 /// attacked from the air again.
 #[derive(Debug, Default)]
 pub(super) struct Memory {
-    struck: HashMap<Piece, u64>,
+    struck: HashMap<Piece, f32>,
 }
 
 impl Memory {
-    /// Notes that air attacks went out at `struck` at tick `now`, in mood
+    /// Notes that air attacks went out at `struck` at game time `now`, in mood
     /// `ego`.
-    pub fn sent(&mut self, ego: &Ego, now: u64, struck: impl IntoIterator<Item = Piece>) {
+    pub fn sent(&mut self, ego: &Ego, now: f32, struck: impl IntoIterator<Item = Piece>) {
         let air = &ego.goal_engine.combat.air_attacks;
-        let until = now + (air.min_time_between_attacks.max(0.0) * SECOND as f32) as u64;
+        let until = now + air.min_time_between_attacks.max(0.0);
         self.struck.extend(struck.into_iter().map(|p| (p, until)));
     }
 }
@@ -34,7 +34,7 @@ pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
         return Vec::new();
     }
     let world = picture.world;
-    (planner.air.struck).retain(|_, &mut until| world.ticks < until);
+    (planner.air.struck).retain(|_, &mut until| world.time < until);
     let ego = planner.ego();
     let air = &ego.goal_engine.combat.air_attacks;
     let mut out = Vec::new();

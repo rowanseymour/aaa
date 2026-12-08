@@ -14,7 +14,7 @@ use super::picture::{Picture, combat_value};
 use super::planner::{Goal, Key, Planner, Work};
 use crate::{Command, Piece, World};
 
-/// What it keeps of each of its own things from tick to tick.
+/// What it keeps of each of its own things from think to think.
 #[derive(Debug, Default)]
 pub(super) struct Memory {
     held: HashMap<Piece, Held>,
@@ -23,13 +23,14 @@ pub(super) struct Memory {
 /// One of its things, as it last saw it.
 #[derive(Debug)]
 struct Held {
-    /// The tick it last came to it, from which how long it's held it runs.
-    since: u64,
-    /// For a building, the tick it last changed hands on, to tell when it
+    /// The game time it last came to it, from which how long it's held it
+    /// runs.
+    since: f32,
+    /// For a building, the game time it last changed hands at, to tell when it
     /// changes again; and whether it stood finished, or for an
     /// organization whether it was packed up rather than unpacked, to tell
     /// when that comes about.
-    captured: Option<u64>,
+    captured: Option<f32>,
     finished: bool,
     /// Its own production less upkeep of each resource that isn't
     /// stockpiled, as it was when it came to it, less what selling it has
@@ -38,15 +39,16 @@ struct Held {
 }
 
 impl Memory {
-    /// The tick it came to `piece`, or last saw it finished, if it has it.
-    pub fn held_since(&self, piece: Piece) -> Option<u64> {
+    /// The game time it came to `piece`, or last saw it finished, if it
+    /// has it.
+    pub fn held_since(&self, piece: Piece) -> Option<f32> {
         self.held.get(&piece).map(|h| h.since)
     }
 
     /// Notes the things of `player`'s that came to it since it last
     /// looked, and forgets those it no longer has.
     pub fn watch(&mut self, world: &World, player: u32) {
-        let now = world.ticks;
+        let now = world.time;
         let mut unpacked: Vec<usize> = Vec::new();
         for (b, building) in world.buildings.iter().enumerate() {
             if building.gone() {
@@ -108,8 +110,8 @@ impl Memory {
     /// Seconds it's held `piece`, from when it was last made, finished,
     /// unpacked or taken.
     fn seconds_held(&self, world: &World, piece: Piece) -> f32 {
-        let since = self.held.get(&piece).map_or(world.ticks, |h| h.since);
-        world.ticks.saturating_sub(since) as f32 / crate::SECOND as f32
+        let since = self.held.get(&piece).map_or(world.time, |h| h.since);
+        world.time - since
     }
 }
 

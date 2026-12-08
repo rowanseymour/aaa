@@ -54,20 +54,20 @@ struct Cover;
 #[derive(Resource, Default)]
 struct Overridden(Vec<(Entity, Visibility)>);
 
-/// The game time now, in ticks, between two where the frame falls.
+/// The game time now, between the two steps the frame falls between.
 fn now(sim: &Sim, fixed: &Time<Fixed>) -> f32 {
-    sim.0.ticks as f32 + fixed.overstep_fraction()
+    sim.time_at(fixed.overstep_fraction())
 }
 
 /// How far in a letterbox or fade is, none before a trigger switches it.
-fn shown(slide: Option<Slide>, ticks: f32) -> f32 {
-    slide.map_or(0.0, |s| s.shown(ticks))
+fn shown(slide: Option<Slide>, time: f32) -> f32 {
+    slide.map_or(0.0, |s| s.shown(time))
 }
 
 /// Whether the letterbox hides the interface: from when it's switched on
 /// until its bars have gone after it's switched off.
-fn letterboxed(slide: Option<Slide>, ticks: f32) -> bool {
-    slide.is_some_and(|s| s.on || s.shown(ticks) > 0.0)
+fn letterboxed(slide: Option<Slide>, time: f32) -> bool {
+    slide.is_some_and(|s| s.on || s.shown(time) > 0.0)
 }
 
 /// Whether the letterbox hides the interface now.
@@ -175,16 +175,16 @@ fn draw(
     mut bars: Query<(&Bar, &mut Node)>,
     mut fade: Query<&mut BackgroundColor, With<Fade>>,
 ) {
-    let ticks = now(&sim, &fixed);
+    let time = now(&sim, &fixed);
     let triggers = &sim.0.triggers;
-    let bars_in = shown(triggers.letterbox, ticks);
+    let bars_in = shown(triggers.letterbox, time);
     for (bar, mut node) in &mut bars {
         let height = percent(100.0 * bars_in * bar.share);
         if node.height != height {
             node.height = height;
         }
     }
-    let black = Color::BLACK.with_alpha(shown(triggers.screenfade, ticks));
+    let black = Color::BLACK.with_alpha(shown(triggers.screenfade, time));
     for mut colour in &mut fade {
         colour.set_if_neq(BackgroundColor(black));
     }
@@ -229,14 +229,14 @@ mod tests {
     fn the_letterbox_hides_the_interface_until_its_bars_have_gone() {
         let slide = |on| Slide {
             on,
-            at: 10,
+            at: 10.0,
             seconds: 2.0,
         };
         assert!(!letterboxed(None, 0.0));
         assert!(letterboxed(Some(slide(true)), 10.0), "as it starts in");
-        let gone = 10.0 + 2.0 / tgsim::TICK;
+        let gone = 12.0;
         assert!(
-            letterboxed(Some(slide(false)), gone - 5.0),
+            letterboxed(Some(slide(false)), gone - 0.5),
             "still going out"
         );
         assert!(!letterboxed(Some(slide(false)), gone));
@@ -263,7 +263,7 @@ mod tests {
         let seen = |app: &App, e| *app.world().get::<Visibility>(e).unwrap();
         let letterbox = |app: &mut App, on| {
             let mut sim = app.world_mut().resource_mut::<Sim>();
-            let at = sim.0.ticks;
+            let at = sim.0.time;
             sim.0.triggers.letterbox = Some(Slide {
                 on,
                 at,

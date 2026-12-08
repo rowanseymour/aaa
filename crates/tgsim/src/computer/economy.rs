@@ -502,7 +502,7 @@ fn candidate(
 /// counting by its share of the combat value, and its own kind.
 fn learnt(planner: &Planner, ego: &Ego, picture: &Picture, offer: &Offer) -> f32 {
     let world = picture.world;
-    let factor = |kind: &Id| (planner.learning).recruit_factor(kind, world.ticks, &ego.learning);
+    let factor = |kind: &Id| (planner.learning).recruit_factor(kind, world.time, &ego.learning);
     let o = offer.organization;
     if o.lone() {
         return o.members.first().map_or(1.0, |m| factor(&m.template));

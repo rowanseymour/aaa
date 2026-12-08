@@ -12,9 +12,8 @@ use crate::abilities::{AtRegiment, Rating};
 use crate::astray::Errand;
 use crate::value::MULTIPLY_FLOOR;
 use crate::{
-    Footing, LANDINGS_KEPT, Landing, Order, Piece, Projectile, Relation, State, TICK, Target,
-    TurretAim, Use, UseOn, World, ahead, bounding_radius, distance, heading, targets::User,
-    ticks_in, wrap,
+    Footing, LANDINGS_KEPT, Landing, Order, Piece, Projectile, Relation, State, Target, TurretAim,
+    Use, UseOn, World, ahead, bounding_radius, distance, heading, targets::User, wrap,
 };
 
 /// The most seconds a unit waiting to use an ability goes before deciding
@@ -22,10 +21,10 @@ use crate::{
 const WAIT_SECONDS: f32 = 0.6;
 
 impl TurretAim {
-    /// Turns toward `yaw` by up to a tick's worth of `turret`'s turn rate,
-    /// the short way round, returning whether it got there.
-    pub(crate) fn turn(&mut self, turret: &Turret, yaw: f32) -> bool {
-        let step = turret.turn_rate * TICK;
+    /// Turns toward `yaw` by up to `seconds`' worth of `turret`'s turn
+    /// rate, the short way round, returning whether it got there.
+    pub(crate) fn turn(&mut self, turret: &Turret, yaw: f32, seconds: f32) -> bool {
+        let step = turret.turn_rate * seconds;
         let left = wrap(yaw - self.yaw);
         if left.abs() <= step {
             self.yaw = wrap(yaw);
@@ -37,7 +36,7 @@ impl TurretAim {
 }
 
 /// Puts what's been hurt under siege until at least `until`.
-fn besiege(besieged: &mut Option<u64>, until: u64) {
+fn besiege(besieged: &mut Option<f32>, until: f32) {
     *besieged = Some(besieged.map_or(until, |u| u.max(until)));
 }
 
@@ -49,8 +48,8 @@ pub struct Struck {
     pub from: Option<Target>,
     /// The side that dealt it.
     pub by: u32,
-    /// The tick it landed on.
-    pub at: u64,
+    /// The game time it landed.
+    pub at: f32,
     /// Its main damage's [`tgdata::Death::filter`].
     pub filter: i32,
     /// The health it took.
@@ -546,7 +545,7 @@ impl World {
         match t {
             Target::Unit(u) => {
                 let u = &self.units[u];
-                [0, 1].map(|i| (u.position[i] - u.previous[i]) / TICK)
+                [0, 1].map(|i| (u.position[i] - u.previous[i]) / self.step())
             }
             Target::Building(_) => [0.0; 2],
         }
@@ -577,9 +576,10 @@ impl World {
         let mut fired = Fired::default();
         self.air_shots(&mut fired);
         // What one asleep was told to use recharges meanwhile.
+        let step = self.step();
         for building in &mut self.buildings {
             if building.fighter.notice.is_some() && !building.awake {
-                building.fired_ago.iter_mut().for_each(|ago| *ago += TICK);
+                building.fired_ago.iter_mut().for_each(|ago| *ago += step);
             }
         }
         // Buildings that defend themselves sit idle until woken, and once
@@ -635,12 +635,13 @@ impl World {
         if self.units[u].aloft {
             return;
         }
+        let step = self.step();
         let unit = &mut self.units[u];
         for ago in unit.fired_ago.iter_mut().chain(&mut unit.mended_ago) {
-            *ago += TICK;
+            *ago += step;
         }
         for aim in &mut unit.turrets {
-            aim.idle += TICK;
+            aim.idle += step;
         }
         self.act_now(u, fired);
         self.unit_volley(u, fired);
@@ -648,7 +649,7 @@ impl World {
         let turrets = unit.fighter.as_ref().map_or(&[][..], |f| &f.turrets[..]);
         for (aim, turret) in unit.turrets.iter_mut().zip(turrets) {
             if turret.reset.is_some_and(|r| aim.idle > r) {
-                aim.turn(turret, turret.start);
+                aim.turn(turret, turret.start, step);
             }
         }
     }
@@ -672,7 +673,7 @@ impl World {
         let decided = self.decide_attack(u, &mut rng);
         self.rng = rng;
         let unit = &mut self.units[u];
-        unit.decided = self.ticks;
+        unit.decided = self.time;
         (unit.met, unit.afresh) = (None, false);
         match decided {
             Some((t, pick)) => self.take_on(u, r, t, pick, was_fighting, fired),
@@ -687,10 +688,10 @@ impl World {
         if self.organizations[r].routing() {
             // What hit it or it ran into while routing is behind it.
             let unit = &mut self.units[u];
-            (unit.decided, unit.met, unit.using) = (self.ticks, None, None);
+            (unit.decided, unit.met, unit.using) = (self.time, None, None);
             return true;
         }
-        if self.ticks < self.units[u].busy {
+        if self.time < self.units[u].busy {
             return true;
         }
         // Coming down, it neither takes a target nor fires.
@@ -741,7 +742,7 @@ impl World {
         match decided {
             AtRegiment::Fire(pick) => {
                 let unit = &mut self.units[u];
-                (unit.decided, unit.met) = (self.ticks, None);
+                (unit.decided, unit.met) = (self.time, None);
                 self.attack_regiment(u, e, pick, fired);
                 true
             }
@@ -817,8 +818,8 @@ impl World {
             unit.halt();
         }
         if pick.rating == Rating::Wait {
-            let most = ticks_in(WAIT_SECONDS);
-            self.units[u].busy = self.ticks + self.recharged_in(u, pick.weapon, most);
+            let most = WAIT_SECONDS;
+            self.units[u].busy = self.time + self.recharged_in(u, pick.weapon, most);
             self.units[u].afresh = self.afresh_after_wait(u, pick.weapon);
             return;
         }
@@ -859,8 +860,8 @@ impl World {
             self.units[u].halt();
         }
         if pick.rating == Rating::Wait {
-            let most = ticks_in(WAIT_SECONDS);
-            self.units[u].busy = self.ticks + self.recharged_in(u, pick.weapon, most);
+            let most = WAIT_SECONDS;
+            self.units[u].busy = self.time + self.recharged_in(u, pick.weapon, most);
             return;
         }
         let using = Use {
@@ -977,7 +978,7 @@ impl World {
     /// Has the unit at `u` play out a use of `weapon` whose shot didn't go
     /// off: it goes through the motions, but fires nothing.
     pub(crate) fn play_out(&mut self, u: usize, weapon: &Weapon) {
-        let till = self.ticks + ticks_in(weapon.choice.lasts);
+        let till = self.time + weapon.choice.lasts;
         let unit = &mut self.units[u];
         (unit.busy, unit.used_till) = (till, till);
         self.play_once(u, weapon.animation.as_deref());
@@ -994,9 +995,10 @@ impl World {
     }
 
     /// Turns the unit at `u` toward `at` for its weapon `w`: the weapon's
-    /// turret by a tick's worth, or else the unit itself at once, whether
+    /// turret by a step's worth, or else the unit itself at once, whether
     /// or not it can move. Returns whether it's ready to fire there.
     pub(crate) fn turn_to_use(&mut self, u: usize, w: usize, at: [f32; 2]) -> bool {
+        let step = self.step();
         let turret = self.turret_for(u, w);
         let unit = &mut self.units[u];
         let Some(fighter) = &unit.fighter else {
@@ -1013,7 +1015,7 @@ impl World {
         fill_turrets(&mut unit.turrets, &fighter.turrets);
         let aim = &mut unit.turrets[i];
         aim.idle = 0.0;
-        yaw.is_none_or(|yaw| aim.turn(&turret, yaw))
+        yaw.is_none_or(|yaw| aim.turn(&turret, yaw, step))
     }
 
     /// Has the unit at `u` use its weapon `w` on what it's aimed at, the
@@ -1046,9 +1048,9 @@ impl World {
         let fighter = unit.fighter.as_ref().expect("units that fire can fight");
         let weapon = &fighter.weapons[w];
         let (lasts, animation) = (weapon.choice.lasts, weapon.animation.clone());
-        unit.shot = Some((self.ticks, w));
+        unit.shot = Some((self.time, w));
         unit.fired_ago[w] = 0.0;
-        unit.busy = self.ticks + ticks_in(lasts);
+        unit.busy = self.time + lasts;
         unit.used_till = unit.busy;
         self.play_once(u, animation.as_deref());
         self.units[u].fired_in_fight = true;
@@ -1069,10 +1071,10 @@ impl World {
             };
             // One that never lands, a bomb from what stands still, has no
             // flight time left to lead by.
-            if centred_on_user(&p.shot) || p.lands == u64::MAX {
+            if centred_on_user(&p.shot) || p.lands == f32::INFINITY {
                 continue;
             }
-            let left = p.lands.saturating_sub(self.ticks) as f32 * TICK;
+            let left = (p.lands - self.time).max(0.0);
             p.at = ahead(self.aim_on(t, p.set_off), self.velocity(t), left);
         }
         self.flying = flying;
@@ -1114,12 +1116,12 @@ impl World {
     /// Has each projectile due to land strike where it lands, and keeps a
     /// note of its landing.
     fn land_projectiles(&mut self, hits: &mut Vec<Hit>) {
-        let ticks = self.ticks;
+        let now = self.time;
         let (landed, flying): (Vec<_>, Vec<_>) = std::mem::take(&mut self.flying)
             .into_iter()
-            .partition(|p| p.lands <= ticks);
+            .partition(|p| p.lands <= now);
         self.flying = flying;
-        self.landings.retain(|l| l.tick + LANDINGS_KEPT > ticks);
+        self.landings.retain(|l| l.time + LANDINGS_KEPT > now);
         for p in landed {
             let user = User {
                 player: p.by,
@@ -1154,7 +1156,8 @@ impl World {
                 _ => ShotAt::Ground(p.at),
             };
             self.landings.push(Landing {
-                tick: ticks,
+                time: now,
+                lands: p.lands,
                 from: p.from,
                 weapon: p.weapon,
                 target,
@@ -1178,17 +1181,18 @@ impl World {
             shot_at: building.shot_at,
             applied: None,
         };
+        let step = self.step();
         for ago in &mut v.fired_ago {
-            *ago += TICK;
+            *ago += step;
         }
         for aim in &mut v.turrets {
-            aim.idle += TICK;
+            aim.idle += step;
         }
         self.volley(Target::Building(b), &mut v, fired);
         let b = &mut self.buildings[b];
         for (aim, turret) in v.turrets.iter_mut().zip(&b.fighter.turrets) {
             if turret.reset.is_some_and(|r| aim.idle > r) {
-                aim.turn(turret, turret.start);
+                aim.turn(turret, turret.start, step);
             }
         }
         (b.fired_ago, b.target, b.shot, b.turrets) = (v.fired_ago, v.target, v.shot, v.turrets);
@@ -1274,14 +1278,14 @@ impl World {
                 let turret = &fighter.turrets[i];
                 v.turrets[i].idle = 0.0;
                 let pointing = match crate::yaw_to(position, facing, turret, self.position(t)) {
-                    Some(yaw) => v.turrets[i].turn(turret, yaw),
+                    Some(yaw) => v.turrets[i].turn(turret, yaw, self.step()),
                     None => true,
                 };
                 if !pointing {
                     continue;
                 }
             }
-            v.shot = Some((self.ticks, w));
+            v.shot = Some((self.time, w));
             v.fired_ago[w] = 0.0;
             let bombard = self.bombards(s, weapon);
             v.shot_at = Some(ShotAt::Thing(t));
@@ -1299,7 +1303,7 @@ impl World {
         fired: &mut Fired,
     ) {
         let building = &mut self.buildings[b];
-        building.shot = Some((self.ticks, w));
+        building.shot = Some((self.time, w));
         building.fired_ago[w] = 0.0;
         let weapon = &self.buildings[b].fighter.weapons[w];
         let applied = self.shoot(Target::Building(b), w, weapon, aimed, bombard, fired);
@@ -1459,9 +1463,7 @@ impl World {
             regiment: None,
             set_off,
             at: self.impact(s, weapon, led),
-            lands: self
-                .ticks
-                .saturating_add((seconds / TICK - 1e-4).ceil().max(0.0) as u64),
+            lands: self.time + seconds,
             bombard: self.bombards(s, weapon),
         }
     }
@@ -1537,25 +1539,26 @@ impl World {
         // in no time; one under his parachute's again as he lands.
         for u in killed {
             let unit = &self.units[u];
-            if !unit.aloft && unit.dying == 0 {
+            if !unit.aloft && unit.dying == 0.0 {
                 self.set_off_death(Target::Unit(u));
             }
         }
     }
 
     /// Sets off the on-death ability of each unit whose death has just
-    /// played, as its remains' time starts. One that came down dead
+    /// played, as its remains' time starts. A death shorter than a step plays
+    /// out over the next, so one set off after this has looked still goes off. One that came down dead
     /// under his parachute before that had a start as he landed too, even
     /// on this very tick, and his remains start over from this one. An
     /// aircraft's goes off only as it hits the ground, whatever death the
     /// data gave it.
     pub(crate) fn set_off_played_deaths(&mut self) {
-        let ticks = self.ticks;
+        let (now, step) = (self.time, self.step());
         for u in 0..self.units.len() {
             let unit = &self.units[u];
-            let played = unit
-                .died
-                .is_some_and(|d| unit.dying > 0 && d + unit.dying == ticks);
+            let played = unit.died.is_some_and(|d| {
+                unit.dying > 0.0 && (now..now + step).contains(&(d + unit.dying.max(step)))
+            });
             if played && !unit.aloft && self.crashed(u).is_none() {
                 self.set_off_death(Target::Unit(u));
             }
@@ -1584,13 +1587,13 @@ impl World {
     /// whether it killed one. One that `follows` a hit of the same use
     /// that killed its unit still counts as that unit's last hit.
     fn strike_down(&mut self, hit: Hit, follows: bool) -> bool {
-        let ticks = self.ticks;
-        let window = ticks_in(self.rules.siege_seconds);
+        let now = self.time;
+        let window = self.rules.siege_seconds;
         let filters = &self.rules.damage_filters;
         let struck = Struck {
             from: hit.from,
             by: hit.by,
-            at: ticks,
+            at: now,
             filter: (hit.kind.as_ref())
                 .and_then(|k| filters.get(k).copied())
                 .unwrap_or(tgdata::ANY_DAMAGE),
@@ -1610,7 +1613,7 @@ impl World {
                 // too, though there's no health left to take it from.
                 let taken = hit.amount > 0.0;
                 if harmful {
-                    besiege(&mut unit.besieged, ticks + window);
+                    besiege(&mut unit.besieged, now + window);
                     unit.struck = Some(struck);
                 }
                 let dead = !follows && {
@@ -1618,7 +1621,7 @@ impl World {
                     unit.health <= 0.0
                 };
                 if dead {
-                    unit.die(ticks);
+                    unit.die(now);
                 }
                 if taken {
                     let kind = hit.kind.clone();
@@ -1649,8 +1652,7 @@ impl World {
                     && hit.amount > 0.0
                 {
                     building.struck = Some(struck);
-                    let held = ticks_in(held);
-                    besiege(&mut building.besieged, ticks + window.max(held));
+                    besiege(&mut building.besieged, now + window.max(held));
                 }
                 building.health -= hit.amount;
                 let fell = building.health <= 0.0;
@@ -1683,12 +1685,12 @@ impl World {
     pub(crate) fn decay(&mut self) {
         for b in 0..self.buildings.len() {
             let building = &self.buildings[b];
-            let age = self.ticks - building.created;
+            let created = building.created;
             let rate = self.rules.decays.get(&building.template);
             let Some(&rate) = rate.filter(|_| building.standing()) else {
                 continue;
             };
-            if age > 0 && age.is_multiple_of(crate::BEAT) {
+            if crate::falls_due(self.time, self.step(), created, crate::BEAT) {
                 self.buildings[b].health -= rate;
                 if rate > 0.0 {
                     self.note_damage(Target::Building(b), rate, None, None, false);
@@ -1703,18 +1705,19 @@ impl World {
     /// Ends sieges no enemy has kept up. Each thing looks once a second,
     /// on its own second, so a siege outlasts its last hit by up to one.
     pub(crate) fn lift_sieges(&mut self) {
-        let ticks = self.ticks;
-        let lifts = |besieged: &mut Option<u64>, offset: u64| {
-            let due = (ticks + offset).is_multiple_of(crate::BEAT);
-            if due && besieged.is_some_and(|until| until <= ticks) {
+        let (now, step) = (self.time, self.step());
+        let lifts = |besieged: &mut Option<f32>, due: bool| {
+            if due && besieged.is_some_and(|until| until <= now) {
                 *besieged = None;
             }
         };
         for building in &mut self.buildings {
-            lifts(&mut building.besieged, building.created);
+            let due = crate::falls_due(now, step, building.created, crate::BEAT);
+            lifts(&mut building.besieged, due);
         }
         for unit in &mut self.units {
-            lifts(&mut unit.besieged, unit.id as u64);
+            let due = crate::staggered(now, step, unit.id as usize, crate::BEAT);
+            lifts(&mut unit.besieged, due);
         }
     }
 
@@ -2170,7 +2173,7 @@ struct Volley {
     fired_ago: Vec<f32>,
     aimed: Vec<Option<Target>>,
     target: Option<Target>,
-    shot: Option<(u64, usize)>,
+    shot: Option<(f32, usize)>,
     shot_at: Option<ShotAt>,
     /// What its last shot this tick was applied to, if it fired.
     applied: Option<Vec<Target>>,
@@ -2288,7 +2291,7 @@ mod tests {
             w.units[0].fighter_mut().on_death = Some(blast);
             w.land(Hit::strike(Target::Unit(0), 1000.0, 2, None));
             let mut healths = vec![w.units[1].health];
-            for _ in 0..ticks_in(2.0) {
+            for _ in 0..crate::testing::steps_in(2.0) {
                 w.tick();
                 healths.push(w.units[1].health);
             }
@@ -2298,7 +2301,7 @@ mod tests {
         assert!(killed(0.0).iter().all(|&h| h == 90.0));
         // A second's death, and it goes off as that ends, once.
         let healths = killed(1.0);
-        let played = ticks_in(1.0) as usize;
+        let played = crate::testing::steps_in(1.0);
         assert!(healths[..played].iter().all(|&h| h == 100.0), "{healths:?}");
         assert!(
             healths[played + 1..].iter().all(|&h| h == 90.0),
@@ -2359,7 +2362,7 @@ mod tests {
         w.rules.combat_effects.insert(Id::from("zeal"), zeal);
         w.units[0].properties.push(crate::Held {
             property: Id::from("zeal"),
-            until: u64::MAX,
+            until: f32::INFINITY,
             by: None,
         });
         (w.units[1].fighter_mut().resists).insert(Id::from("armor_piercing"), 0.2);
@@ -2388,13 +2391,13 @@ mod tests {
         // It engages, then fires.
         w.tick();
         w.tick();
-        assert_eq!(w.units[0].shot, Some((1, 0)));
+        assert_eq!(w.units[0].shot, Some((crate::TICK, 0)));
         assert_eq!((w.units[0].health, w.units[1].health), (100.0, 100.0));
         assert_eq!(w.flying.len(), 2);
         // It lands on the first tick its 0.4s are up.
-        let lands = w.flying.iter().map(|p| p.lands).min().unwrap();
-        assert_eq!(lands, 1 + (0.4 / TICK).ceil() as u64);
-        while w.ticks < lands {
+        let lands = w.flying.iter().map(|p| p.lands).reduce(f32::min).unwrap();
+        assert!((lands - (crate::TICK + 0.4)).abs() < 1e-4, "{lands}");
+        while w.time < lands {
             w.tick();
         }
         assert_eq!((w.units[0].health, w.units[1].health), (100.0, 100.0));
@@ -2402,8 +2405,12 @@ mod tests {
         assert_eq!((w.units[0].health, w.units[1].health), (100.0, 70.0));
         let landed = &w.landings[0];
         assert_eq!(
-            (landed.tick, landed.from, landed.target),
-            (lands, Target::Unit(0), ShotAt::Thing(Target::Unit(1)))
+            (landed.time, landed.from, landed.target),
+            (
+                w.time - crate::TICK,
+                Target::Unit(0),
+                ShotAt::Thing(Target::Unit(1))
+            )
         );
         assert_eq!(landed.applied, [Target::Unit(1)]);
         // An instant shot's are noted on its shooter; a projectile's aren't.
@@ -2472,7 +2479,7 @@ mod tests {
         // Stunned by another while it flies.
         w.units[1].properties.push(crate::Held {
             property: Id::from("stunned"),
-            until: u64::MAX,
+            until: f32::INFINITY,
             by: None,
         });
         run(&mut w, 0.5);
@@ -2502,7 +2509,7 @@ mod tests {
         // 10 off less its radius, at 4 a second.
         let fired = w.launch(Target::Unit(0), 1, 0, &shell, flight, Aimed::Thing(t));
         assert_eq!(fired.at, [10.0, 18.0]);
-        assert_eq!(fired.lands, w.ticks + ticks_in(2.0));
+        assert_eq!(fired.lands, w.time + 2.0);
         w.flying.push(fired);
         // It goes where the target's gone, not where it was aimed.
         w.units[1].position = [10.0, 30.0];
@@ -2534,7 +2541,7 @@ mod tests {
         let fired = w.launch(Target::Unit(0), 1, 0, &shell, flight, Aimed::Thing(t));
         w.flying.push(fired);
         // Killed and carried on to fall by the other, it's still aimed at.
-        w.units[1].die(w.ticks);
+        w.units[1].die(w.time);
         w.units[1].position = [10.0, 30.0];
         w.units[1].previous = [10.0, 30.0];
         run(&mut w, 2.6);
@@ -2583,18 +2590,18 @@ mod tests {
         w.units[0].speed = 5.0;
         let aimed = Aimed::Ground([10.0, 20.0]);
         let dropped = w.launch(Target::Unit(0), 1, 0, &bomb, flight, aimed);
-        assert_eq!(dropped.lands, w.ticks + ticks_in(2.0));
+        assert_eq!(dropped.lands, w.time + 2.0);
         // A shell flies at its own speed, whatever its firer's.
         let shell = tgdata::Flight {
             kind: tgdata::FlightKind::Lob,
             ..flight
         };
         let fired = w.launch(Target::Unit(0), 1, 0, &bomb, shell, aimed);
-        assert_eq!(fired.lands, w.ticks + (0.4 / TICK).ceil() as u64);
+        assert!((fired.lands - (w.time + 0.4)).abs() < 1e-4);
         // Dropped by what's standing still, a bomb never lands.
         w.units[0].speed = 0.0;
         let dropped = w.launch(Target::Unit(0), 1, 0, &bomb, flight, aimed);
-        assert_eq!(dropped.lands, u64::MAX);
+        assert_eq!(dropped.lands, f32::INFINITY);
         assert_eq!(dropped.at, [10.0, 20.0]);
         // Nor is it led after a target on the move.
         let soldiers = vec![soldier(vec![bomb.clone()]), soldier(Vec::new())];
@@ -2837,13 +2844,13 @@ mod tests {
         w.units[0].position = [8.0, 10.0];
         run_until(&mut w, 1.0, |w| w.units[0].using.is_some());
         assert!(w.units[0].moving());
-        let (at, from) = (w.units[0].position, w.ticks);
+        let (at, from) = (w.units[0].position, w.time);
         run_until(&mut w, 3.0, |w| {
             assert_eq!(w.units[0].position, at);
             w.units[1].health == 90.0
         });
         // Facing its place to the east, the turret has a quarter turn to make.
-        assert!(w.ticks - from >= ticks_in(0.9));
+        assert!(w.time - from >= 0.9);
     }
 
     #[test]
@@ -2888,7 +2895,7 @@ mod tests {
         // The shot didn't go off, so the rifle's still charged, but the
         // use plays out.
         assert!(w.units[0].shot.is_none() && w.ready(0, 0));
-        assert_eq!(w.units[0].used_till, w.ticks + ticks_in(1.0) - 1);
+        assert_eq!(w.units[0].used_till, w.time + 1.0 - crate::TICK);
         run(&mut w, 3.0);
         assert_eq!(w.units[1].health, 100.0);
     }
@@ -2947,7 +2954,7 @@ mod tests {
     #[test]
     fn a_target_dying_as_the_turret_turns_stops_it_and_the_use_goes_on() {
         let mut w = turning_to_use(0.0);
-        let ticks = w.ticks;
+        let ticks = w.time;
         w.units[1].die(ticks);
         let yaw = w.units[0].turrets[0].yaw;
         w.tick();
@@ -2960,10 +2967,10 @@ mod tests {
     #[test]
     fn a_target_dying_as_the_turret_turns_leaves_its_body_to_fire_on() {
         let mut w = turning_to_use(2.0);
-        let ticks = w.ticks;
+        let ticks = w.time;
         w.units[1].die(ticks);
         w.tick();
-        assert_eq!(w.units[0].shot, Some((w.ticks - 1, 0)));
+        assert_eq!(w.units[0].shot, Some((w.time - crate::TICK, 0)));
     }
 
     #[test]
@@ -2981,7 +2988,7 @@ mod tests {
         assert_eq!(w.shot_at(s, &weapon, 12.0, t, started), None);
         // Dead, it's the ground under the body for what can be fired there.
         w.units[1].position = [10.0, 20.0];
-        let ticks = w.ticks;
+        let ticks = w.time;
         w.units[1].die(ticks);
         assert_eq!(w.shot_at(s, &weapon, 12.0, t, started), None);
         weapon.volley_area = 2.0;
@@ -4032,7 +4039,7 @@ mod tests {
         w.tick();
         // Given as the last tick began, for 60 seconds.
         let until = w.buildings[0].properties[0].until;
-        assert_eq!(until, w.ticks - 1 + ticks_in(60.0));
+        assert_eq!(until, w.time - crate::TICK + 60.0);
         assert_eq!(w.supply_range(0), Some(-80.0));
         run(&mut w, 1.0);
         assert!(w.buildings[0].supply.zone.is_none());
@@ -4077,11 +4084,11 @@ mod tests {
                 recharge: 10.0,
                 ..Hit::strike(Target::Building(0), 1.0, 1, None)
             });
-            w.buildings[0].besieged.unwrap() - w.ticks
+            w.buildings[0].besieged.unwrap() - w.time
         };
         // Its own 7 seconds, or the bombarder's 1 and 10 to fire again.
-        assert_eq!(besieged(false), ticks_in(7.0));
-        assert_eq!(besieged(true), ticks_in(11.0));
+        assert_eq!(besieged(false), 7.0);
+        assert_eq!(besieged(true), 11.0);
     }
 
     #[test]
@@ -4374,7 +4381,7 @@ mod tests {
                 (2, t, 250.0, Some(s), damage("gunfire", true)),
             ]
         );
-        assert!(w.dealt().iter().all(|d| d.tick == w.ticks));
+        assert!(w.dealt().iter().all(|d| d.time == w.time));
     }
 
     #[test]
@@ -4530,7 +4537,7 @@ mod tests {
         w.units[1].fighter_mut().resists = [(Id::from("gunfire"), 0.4)].into();
         let held = |property: &str| crate::Held {
             property: Id::from(property),
-            until: u64::MAX,
+            until: f32::INFINITY,
             by: None,
         };
         w.units[1].properties.push(held("walls"));

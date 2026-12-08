@@ -140,7 +140,7 @@ pub(super) fn play(
             (anchor, e, packing, rect(footprint)),
         );
     }
-    let placed = |s: Subject, tick: u64| {
+    let placed = |s: Subject, time: f32| {
         let t = match s {
             Subject::Thing(t) => t,
             Subject::Scenery(e) => {
@@ -163,11 +163,11 @@ pub(super) fn play(
         let (facing, living) = match t {
             Target::Unit(u) => {
                 let u = &sim.units[u];
-                (u.facing, u.alive() || u.died.is_some_and(|d| d >= tick))
+                (u.facing, u.alive() || u.died.is_some_and(|d| d >= time))
             }
             Target::Building(b) => {
                 let b = &sim.buildings[b];
-                let fell = matches!(b.state, State::Destroyed(f) if f >= tick);
+                let fell = matches!(b.state, State::Destroyed(f) if f >= time);
                 (b.facing, b.standing() || fell)
             }
         };
@@ -259,7 +259,7 @@ pub(super) fn play(
             continue;
         }
         let place = Place {
-            placed: &|t| placed(t, p.tick),
+            placed: &|t| placed(t, p.time),
             ground: &map.ground,
             bones: &effects.bones,
             aim: effects.aim,
@@ -363,7 +363,7 @@ pub(super) fn play(
             };
             // One made as the match begins is there in full at once.
             let decal = &Decal {
-                fade: [fade_in(decal.fade[0], p.tick, cue.delay), decal.fade[1]],
+                fade: [fade_in(decal.fade[0], p.time, cue.delay), decal.fade[1]],
                 ..decal.clone()
             };
             let shown = opacity(decal.fade, 0.0, lasts);
@@ -429,7 +429,7 @@ pub(super) fn play(
         let ends = lasts.map(|s| from + f64::from(s));
         entity.insert(effect(ends, vfx.real_time, discard));
         gate(&mut entity);
-        let made = p.tick as f32 * tgsim::TICK + cue.delay;
+        let made = p.time + cue.delay;
         entity.insert(ModelClock {
             rate: rate(&vfx, cue, length).unwrap_or(1.0),
             made,

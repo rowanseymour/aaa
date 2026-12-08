@@ -38,7 +38,7 @@ pub enum Look {
     Hidden,
 }
 
-/// What the person playing sees of the match, taken afresh each tick.
+/// What the person playing sees of the match, taken afresh each step.
 #[derive(Resource, Default)]
 pub struct Fog {
     /// Whether the cheat has lifted the fog from the screen.
@@ -59,7 +59,7 @@ pub struct Fog {
     /// Each building's owner when last seen, for those the person has a
     /// picture of.
     owners: Vec<Option<u32>>,
-    /// The tick and lifting it was taken for.
+    /// The step and lifting it was taken for.
     taken: Option<(u64, bool)>,
     /// Whether it was taken afresh this frame.
     fresh: bool,
@@ -152,15 +152,15 @@ pub fn setup(mut commands: Commands, loaded: Res<Loaded>, sim: Res<Sim>) {
     commands.insert_resource(Fog::new(&sim.0, &loaded.game.revealed()));
 }
 
-/// Takes the person's view afresh once a tick, and as the cheat lifts or
+/// Takes the person's view afresh once a step, and as the cheat lifts or
 /// lays the fog.
 pub fn look(mut fog: ResMut<Fog>, sim: Res<Sim>, local: Res<Local>) {
     let sim = &sim.0;
-    fog.fresh = fog.taken != Some((sim.ticks, fog.lifted));
+    fog.fresh = fog.taken != Some((sim.steps, fog.lifted));
     if !fog.fresh {
         return;
     }
-    fog.taken = Some((sim.ticks, fog.lifted));
+    fog.taken = Some((sim.steps, fog.lifted));
     let fog = &mut *fog;
     let player = local.0.filter(|_| !fog.lifted);
     let hidden = player.filter(|_| sim.fog.setting != tgdata::FogSetting::None);
@@ -278,14 +278,14 @@ mod tests {
     /// How player 3, who sees nothing but has explored the whole map, sees
     /// player 1's HQ, which it has a picture of, destroyed `ago` ticks back
     /// with remains that rot a second and sink a second.
-    fn hq_destroyed(ago: Option<u64>) -> Look {
+    fn hq_destroyed(ago: Option<f32>) -> Look {
         let mut rules = tgsim::Rules::default();
         rules.remains.insert("hq".into(), [1.0, 1.0]);
         let mut world = crate::orders::testing::with_hq_by(1, rules);
         world.set_fog(tgdata::FogSetting::Explored);
-        world.ticks = 1000;
+        world.time = 100.0;
         if let Some(ago) = ago {
-            world.buildings[0].state = State::Destroyed(world.ticks - ago);
+            world.buildings[0].state = State::Destroyed(world.time - ago);
         }
         let mut app = App::new();
         app.insert_resource(Sim(world))
@@ -301,10 +301,9 @@ mod tests {
 
     #[test]
     fn picture_outlasts_destroyed_buildings_remains() {
-        let second = (1.0 / tgsim::TICK) as u64;
         assert_eq!(hq_destroyed(None), Look::Remembered);
-        assert_eq!(hq_destroyed(Some(second)), Look::Remembered);
-        assert_eq!(hq_destroyed(Some(3 * second)), Look::Remembered);
+        assert_eq!(hq_destroyed(Some(1.0)), Look::Remembered);
+        assert_eq!(hq_destroyed(Some(3.0)), Look::Remembered);
     }
 
     #[test]
@@ -342,7 +341,7 @@ mod tests {
         // Seen by its owner, then handed on out of sight of the new player.
         app.insert_resource(Local(Some(3)));
         app.world_mut().resource_mut::<Sim>().0.buildings[0].owner = 2;
-        app.world_mut().resource_mut::<Sim>().0.ticks += 1;
+        app.world_mut().resource_mut::<Sim>().0.steps += 1;
         app.update();
         assert_eq!(app.world().resource::<Fog>().building(0), Look::Remembered);
         assert_eq!(owner(&app), Some(1));

@@ -310,7 +310,7 @@ mod tests {
         let hq = w.add_organization(&t);
         w.organizations[1].hq = Some(70);
         let truck = w.organizations[hq].units[0];
-        w.units[truck].die(0);
+        w.units[truck].die(0.0);
         w.lost_member(truck);
         assert!(!w.destroyed(hq));
         assert_eq!(w.organizations[1].hq, None);

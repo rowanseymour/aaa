@@ -506,7 +506,7 @@ pub(crate) const VERBS: &[Verb] = &[
     verb(
         "record",
         "[file]",
-        "says how many ticks the match has played, how many orders it's carried out and its hash, which copies of a match share while they've played out the same way; given a file, keeps the match so far there as a film, for tgserver to play again",
+        "says how many steps the match has played, how many orders it's carried out and its hash, which copies of a match share while they've played out the same way; given a file, keeps the match so far there as a film, for tgserver to play again",
         |world, args, _| record(world, args),
     )
     .in_match(),

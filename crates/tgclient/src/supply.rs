@@ -240,7 +240,7 @@ mod tests {
     fn a_siege_tint_takes_over_from_going_without_supply() {
         let mut sim = crate::orders::testing::with_hq(1);
         assert!(tints(&sim, 0).is_empty());
-        sim.buildings[0].besieged = Some(0);
+        sim.buildings[0].besieged = Some(0.0);
         assert_eq!(tints(&sim, 0), [UNDER_SIEGE]);
         let tint = |priority| tgdata::VfxTint {
             colour: [priority as f32; 3],

@@ -202,7 +202,7 @@ fn host(
         std::thread::sleep(IDLE);
     }
     let (mut began, mut due) = (Instant::now(), Duration::ZERO);
-    while host.world().ticks < ticks && host.clients() > 0 {
+    while host.world().steps < ticks && host.clients() > 0 {
         host.turn().into_iter().for_each(said);
         // Only to tell those that come now that they're too late.
         greet(&mut host);
@@ -352,7 +352,7 @@ fn main() -> ExitCode {
         }
     };
     println!("seed {seed}");
-    println!("{} ticks, hash {:016x}", world.ticks, world.hash());
+    println!("{} ticks, hash {:016x}", world.steps, world.hash());
     for player in &world.sides.players {
         println!(
             "{} ({}): {:?}",

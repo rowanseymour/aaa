@@ -555,7 +555,7 @@ mod tests {
         assert_eq!(groups.left(&sim, 1), None);
         let units = sim.organizations[0].units.clone();
         for u in units {
-            sim.units[u].died = Some(0);
+            sim.units[u].died = Some(0.0);
         }
         assert_eq!(groups.left(&sim, 0), None);
     }

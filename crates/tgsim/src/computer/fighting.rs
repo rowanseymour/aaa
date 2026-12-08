@@ -628,11 +628,11 @@ fn scouted_factor(
     kind: &tgdata::sai::Explore,
     region: usize,
 ) -> f32 {
-    let at = planner.operations.explored_at(region).unwrap_or(0);
-    if at == world.ticks {
+    let at = planner.operations.explored_at(region).unwrap_or(0.0);
+    if at == world.time {
         return 1.0;
     }
-    let since = world.ticks.saturating_sub(at) as f32 * crate::TICK;
+    let since = world.time - at;
     let most = kind.time_since_last_scouted_max.max(f32::EPSILON);
     libm::powf(since.min(most) / most, kind.time_since_last_scouted_exp)
 }
@@ -693,12 +693,12 @@ fn kingdom_centre(
     e: &tgdata::sai::Exploration,
 ) -> Option<[f32; 2]> {
     let world = picture.world;
-    let long_enough = crate::ticks_in(e.kingdom_center_min_time_owned);
+    let long_enough = e.kingdom_center_min_time_owned;
     let mut settlements = HashSet::new();
     let mut at: Vec<[f32; 2]> = Vec::new();
     for &b in &picture.buildings {
         let since = planner.keeping.held_since(Piece::Building(b));
-        if since.is_none_or(|t| world.ticks < t + long_enough) {
+        if since.is_none_or(|t| world.time < t + long_enough) {
             continue;
         }
         if let Some(s) = world.settlement_of(b)

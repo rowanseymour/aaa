@@ -1478,7 +1478,7 @@ mod tests {
         play(&mut host, &mut clients, turns);
         clients[1].ask(go(2, 1, [5.0, 30.0])).unwrap();
         play(&mut host, &mut clients, turns);
-        assert_eq!(host.world().ticks, 2 * turns as u64);
+        assert_eq!(host.world().steps, 2 * turns as u64);
         assert!(host.world().units[0].position[0] > 12.0);
         assert!(host.world().units[1].position[0] < 9.0);
         let record = host.schedule().record();
@@ -1505,7 +1505,7 @@ mod tests {
         clients[0].ask(Action::Win(1)).unwrap();
         play(&mut host, &mut clients, 3);
         assert!(asked(host.schedule().record()).is_empty());
-        assert_eq!(host.world().ticks, 3);
+        assert_eq!(host.world().steps, 3);
         host.trust(1);
         clients[0].ask(Action::Win(1)).unwrap();
         clients[1].ask(Action::Win(2)).unwrap();
@@ -1525,7 +1525,7 @@ mod tests {
         play(&mut host, &mut clients, 4);
         clients[0].ask(Action::Pause(true)).unwrap();
         play(&mut host, &mut clients, 10);
-        assert_eq!(host.world().ticks, 4);
+        assert_eq!(host.world().steps, 4);
         assert!(clients.iter().all(|c| c.schedule().paused()));
         // Only whoever runs the host sets the speed.
         clients[1].ask(Action::Speed(4.0)).unwrap();
@@ -1533,9 +1533,9 @@ mod tests {
         clients[1].ask(Action::Speed(2.0)).unwrap();
         clients[1].ask(Action::Pause(false)).unwrap();
         play(&mut host, &mut clients, 6);
-        assert_eq!(host.world().ticks, 10);
+        assert_eq!(host.world().steps, 10);
         for c in &clients {
-            assert_eq!(c.world().ticks, 10);
+            assert_eq!(c.world().steps, 10);
             assert_eq!((c.schedule().paused(), c.schedule().speed()), (false, 2.0));
             assert_eq!(c.schedule().record(), host.schedule().record());
         }
@@ -1578,7 +1578,7 @@ mod tests {
         play(&mut host, &mut clients, 2);
         assert_eq!(pausing(&host)[4], Pausing::VotedOff);
         assert!(clients.iter().all(|c| !c.schedule().paused()));
-        assert_eq!(host.world().ticks, 4);
+        assert_eq!(host.world().steps, 4);
         // A pauser who goes lets the match go with them.
         clients[1].ask(Action::Pause(true)).unwrap();
         play(&mut host, &mut clients, 1);
@@ -1635,10 +1635,10 @@ mod tests {
         let (quick, slow) = clients.split_at_mut(1);
         quick[0].ask(go(1, 0, [30.0, 12.0])).unwrap();
         play(&mut host, quick, 45);
-        assert_eq!(slow[0].world().ticks, 0);
+        assert_eq!(slow[0].world().steps, 0);
         // A part at a time, if that's all it's given time for.
         slow[0].advance(20).unwrap();
-        assert_eq!(slow[0].world().ticks, 20);
+        assert_eq!(slow[0].world().steps, 20);
         slow[0].advance(usize::MAX).unwrap();
         assert_eq!(slow[0].world().hash(), host.world().hash());
         // What it asks for is carried out when the host hears it.
@@ -1766,7 +1766,7 @@ mod tests {
         };
         // It holds the match, which waits on it to be dropped.
         assert_eq!(events, [found, Event::Held(true)]);
-        assert_eq!(host.world().ticks, second);
+        assert_eq!(host.world().steps, second);
         for c in &clients {
             assert_eq!(c.diverged(), [(2, second)]);
         }
@@ -1809,19 +1809,19 @@ mod tests {
             wait_out(&clock, &mut host, &mut clients, 1, 1),
             [Event::Held(true)]
         );
-        let ticks = host.world().ticks;
+        let ticks = host.world().steps;
         wait_out(&clock, &mut host, &mut clients, 1, 3);
         // Everyone stops at the same tick, and hears why.
-        assert_eq!(host.world().ticks, ticks);
+        assert_eq!(host.world().steps, ticks);
         let status = clients[0].status().unwrap().clone();
         assert!(status.held);
         assert_eq!(status.seats[1].standing, Standing::Disconnected);
-        assert_eq!(clients[0].world().ticks, ticks);
+        assert_eq!(clients[0].world().steps, ticks);
         // Heard from again, it plays what it missed and the match goes on.
         clients[1].advance(usize::MAX).unwrap();
-        assert_eq!(clients[1].world().ticks, ticks);
+        assert_eq!(clients[1].world().steps, ticks);
         assert_eq!(host.turn(), [Event::Held(false)]);
-        assert_eq!(host.world().ticks, ticks + 1);
+        assert_eq!(host.world().steps, ticks + 1);
         play(&mut host, &mut clients, 1);
         assert!(!clients[0].status().unwrap().held);
     }
@@ -1850,9 +1850,9 @@ mod tests {
         // The votes go with the drop.
         let status = clients[0].status().unwrap();
         assert_eq!(status.votes, 0);
-        let ticks = host.world().ticks;
+        let ticks = host.world().steps;
         wait_out(&clock, &mut host, &mut clients, 2, 1);
-        assert_eq!(host.world().ticks, ticks + 1);
+        assert_eq!(host.world().steps, ticks + 1);
     }
 
     #[test]
@@ -2034,7 +2034,7 @@ mod tests {
                 clock.pass(Duration::from_secs(1));
             }
         }
-        assert_eq!(clients[0].world().ticks, host.world().ticks);
+        assert_eq!(clients[0].world().steps, host.world().steps);
         // A host that never turns again is gone, once it's gone unheard
         // for that long since it last turned, ten seconds ago.
         let since = Duration::from_secs(10);
@@ -2093,7 +2093,7 @@ mod tests {
         let unheard = crate::client::UNHEARD;
         client.link().passing = Some(unheard + Duration::from_secs(5));
         assert_eq!(client.advance(&mut world, usize::MAX), Ok(()));
-        assert_eq!(world.ticks, 2);
+        assert_eq!(world.steps, 2);
         // Gone for that long once the client has played, it's lost.
         clock.pass(unheard);
         assert_eq!(client.advance(&mut world, usize::MAX), Err(crate::Lost));
@@ -2154,11 +2154,11 @@ mod tests {
         let (ours, mut late) = pair();
         assert_eq!(host.admit(ours, vec![], "Bob"), Err(Refusal::Full));
         assert_eq!(welcome(&mut late), Err(NotJoined::Refused(Refusal::Full)));
-        assert_eq!((host.clients(), host.world().ticks), (3, 0));
+        assert_eq!((host.clients(), host.world().steps), (3, 0));
         // Nor is a match under way held up by hearing it.
         clients[0].ready().unwrap();
         play(&mut host, &mut clients, 2);
-        assert_eq!(clients[1].world().ticks, 2);
+        assert_eq!(clients[1].world().steps, 2);
     }
 
     #[test]
@@ -2205,7 +2205,7 @@ mod tests {
         assert!(!host.waiting());
         let (ours, _theirs) = pair();
         assert_eq!(host.admit(ours, vec![], "Bob"), Err(Refusal::Full));
-        assert_eq!(host.world().ticks, 0);
+        assert_eq!(host.world().steps, 0);
     }
 
     #[test]
@@ -2244,12 +2244,12 @@ mod tests {
         assert_eq!(client.behind(), 2);
         // Up to the tick after those asked for, and no further.
         client.play(world, 1).unwrap();
-        assert_eq!((world.ticks, client.behind()), (1, 1));
+        assert_eq!((world.steps, client.behind()), (1, 1));
         assert!(!client.schedule().paused());
         client.play(world, 0).unwrap();
-        assert_eq!(world.ticks, 1);
+        assert_eq!(world.steps, 1);
         client.play(world, 5).unwrap();
-        assert_eq!((world.ticks, client.behind()), (2, 0));
+        assert_eq!((world.steps, client.behind()), (2, 0));
         // What comes after the last tick needs none.
         assert!(client.schedule().paused());
         assert_eq!(world.hash(), host.world().hash());
@@ -2260,7 +2260,7 @@ mod tests {
         let Copy { client, world } = &mut clients[1];
         assert_eq!(client.play(world, 0), Ok(()));
         assert_eq!(client.play(world, 1), Err(crate::Lost));
-        assert_eq!(world.ticks, 3);
+        assert_eq!(world.steps, 3);
     }
 
     #[test]
@@ -2275,7 +2275,7 @@ mod tests {
         assert_eq!(clients[1].advance(usize::MAX), Err(crate::Lost));
         clients[0].ask(go(1, 0, [30.0, 12.0])).unwrap();
         play(&mut host, &mut clients[..1], 10);
-        assert_eq!(host.world().ticks, 14);
+        assert_eq!(host.world().steps, 14);
         assert_eq!(clients[0].world().hash(), host.world().hash());
         // And a client whose host has gone finds out.
         drop(host);
@@ -2299,7 +2299,7 @@ mod tests {
         client.play(world, 0).unwrap();
         assert_eq!(client.take_left(), []);
         client.play(world, 1).unwrap();
-        assert_eq!((world.ticks, client.take_left()), (3, left.to_vec()));
+        assert_eq!((world.steps, client.take_left()), (3, left.to_vec()));
         assert!(!client.ended());
         // Once the match is over, the host leaving it ends it.
         host.trust(1);
@@ -2309,7 +2309,7 @@ mod tests {
         let (_, record) = host.finish();
         assert_eq!(clients[0].advance(usize::MAX), Err(crate::Lost));
         assert!(clients[0].ended());
-        assert_eq!(clients[0].world().ticks, record.steps);
+        assert_eq!(clients[0].world().steps, record.steps);
     }
 
     #[test]
@@ -2381,13 +2381,13 @@ mod tests {
         // What's asked is carried out without a tick going by.
         assert_eq!(host.relay(), []);
         clients[0].advance(usize::MAX).unwrap();
-        assert_eq!(clients[0].world().ticks, 0);
+        assert_eq!(clients[0].world().steps, 0);
         assert_eq!(asked(clients[0].schedule().record()).len(), 2);
         assert!(clients[0].schedule().paused());
         // And a tick is played though the match is held still.
         assert_eq!(host.tick(), []);
         clients[0].advance(usize::MAX).unwrap();
-        assert_eq!((host.world().ticks, clients[0].world().ticks), (1, 1));
+        assert_eq!((host.world().steps, clients[0].world().steps), (1, 1));
         assert_eq!(clients[0].world().hash(), host.world().hash());
     }
 
@@ -2959,7 +2959,7 @@ mod tests {
         let computers = [(2, "Player 2 AI".to_string())].into();
         assert_eq!(host.world().sides.computers, computers);
         assert_eq!(clients[0].world().sides.computers, computers);
-        assert_eq!(clients[0].world().ticks, host.world().ticks);
+        assert_eq!(clients[0].world().steps, host.world().steps);
     }
 
     #[test]
@@ -3020,6 +3020,6 @@ mod tests {
         assert_eq!(host.admit(ours, vec![1], "Bob"), Ok(3));
         play(&mut host, &mut clients, 2);
         assert!(asked(host.schedule().record()).is_empty());
-        assert_eq!(host.world().ticks, 2);
+        assert_eq!(host.world().steps, 2);
     }
 }

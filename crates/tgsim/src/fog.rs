@@ -386,7 +386,7 @@ impl World {
         let bombarding = organization
             .bombarded
             .iter()
-            .filter(|b| b.tick + b.length >= self.ticks);
+            .filter(|b| b.time + b.length >= self.time);
         sides.extend(bombarding.map(|b| self.piece_owner(b.by)));
         sides.extend(organization.engaged.iter().map(|&e| self.piece_owner(e)));
         let targets = organization

@@ -8,7 +8,7 @@ impl World {
     /// Deals with a building out of health: `by` captures it if it can be
     /// captured, else it's destroyed if it can be, else disabled.
     pub(crate) fn fall(&mut self, b: usize, by: Option<u32>) {
-        let ticks = self.ticks;
+        let now = self.time;
         let building = &mut self.buildings[b];
         building.health = 0.0;
         building.drop_aim();
@@ -31,7 +31,7 @@ impl World {
             if let Some(by) = self.killer(struck, owner) {
                 self.credit_fall(b, by, false);
             }
-            self.remove(b, State::Destroyed(ticks));
+            self.remove(b, State::Destroyed(now));
             let what = Piece::Building(b);
             self.notices.push(Notice::Destroyed { owner, what });
             self.set_off_death(Target::Building(b));
@@ -103,7 +103,7 @@ impl World {
             }
             let building = &mut self.buildings[i];
             building.owner = owner;
-            building.captured = Some(self.ticks);
+            building.captured = Some(self.time);
             building.drop_aim();
             building.rally = None;
             // A relay has to connect on its new side.
@@ -338,7 +338,7 @@ mod tests {
         move_to(&mut w, 1, 0, [30.0, 10.0]);
         run(&mut w, 15.0);
         assert_eq!(w.buildings[0].owner, 2);
-        w.units[1].died = Some(w.ticks);
+        w.units[1].died = Some(w.time);
         w.tick();
         assert_eq!(w.buildings[0].owner, 1);
     }

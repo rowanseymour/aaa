@@ -5,7 +5,7 @@ use tgdata::{Does, Id, Ratings, Weapon};
 use crate::astray::Errand;
 use crate::combat::recharged;
 use crate::combat::{ShotAt, resistance};
-use crate::{CONTACT, Order, TICK, Target, UseOn, World, distance, next_chance};
+use crate::{CONTACT, Order, Target, UseOn, World, distance, next_chance};
 
 /// How one of a unit's abilities rates against a target it can be used
 /// on, worst first.
@@ -134,22 +134,20 @@ impl World {
             )
     }
 
-    /// How many ticks from now the unit at `u`'s weapon `w` will have
-    /// recharged by, from one to `most`, as [`World::ready`] will find it.
-    pub(crate) fn recharged_in(&self, u: usize, w: usize, most: u64) -> u64 {
+    /// Game seconds from now the unit at `u`'s weapon `w` will have
+    /// recharged by, from a step to `most`, as [`World::ready`] will find it.
+    pub(crate) fn recharged_in(&self, u: usize, w: usize, most: f32) -> f32 {
         let unit = &self.units[u];
         let (Some(fighter), Some(&ago)) = (&unit.fighter, unit.fired_ago.get(w)) else {
             return most;
         };
         let (rate, recharge) = (self.fire_rate(Target::Unit(u)), fighter.weapons[w].recharge);
-        let mut later = ago;
-        for n in 1..most {
-            later += TICK;
-            if recharged(later, rate, recharge) {
-                return n;
-            }
+        let left = recharge / rate - ago;
+        if left < most {
+            left.max(self.step())
+        } else {
+            most
         }
-        most
     }
 
     /// Whether the unit at `u` can go after what's out of its range: it
@@ -229,7 +227,7 @@ impl World {
             let mate = &self.units[v];
             let turning = (mate.using.as_ref())
                 .is_some_and(|using| using.target == UseOn::Thing(t) && same(v, using.weapon));
-            let shooting = self.ticks < mate.used_till
+            let shooting = self.time < mate.used_till
                 && mate.shot_at == Some(ShotAt::Thing(t))
                 && mate.shot.is_some_and(|(_, w)| same(v, w));
             turning || shooting
@@ -462,15 +460,15 @@ impl World {
             return;
         }
         let organization = &self.organizations[r];
-        let kept = crate::ticks_in(self.rules.candidates_kept);
+        let kept = self.rules.candidates_kept;
         if (organization.candidates)
             .as_ref()
-            .is_some_and(|&(at, _)| self.ticks < at + kept)
+            .is_some_and(|&(at, _)| self.time < at + kept)
         {
             return;
         }
         let near = self.targets().filter(|&t| self.within_operational(r, t));
-        self.organizations[r].candidates = Some((self.ticks, near.collect()));
+        self.organizations[r].candidates = Some((self.time, near.collect()));
     }
 
     /// Whether the organization at `r`'s own position is moving: along a
@@ -1035,11 +1033,11 @@ mod tests {
         assert_eq!(w.units[0].target, Some(Target::Unit(2)));
         // Once it's gone it picks afresh when it next decides, the house
         // last...
-        w.units[2].die(w.ticks);
+        w.units[2].die(w.time);
         run(&mut w, 0.6);
         assert_eq!(w.units[0].target, Some(Target::Unit(1)));
         // ...and only as what its regiment's engaged with.
-        w.units[1].die(w.ticks);
+        w.units[1].die(w.time);
         w.organizations[0].engaged.clear();
         w.organizations[0].formations[0].aggressive = false;
         engage(&mut w, 0, vec![Piece::Organization(1)]);
@@ -1112,12 +1110,12 @@ mod tests {
         let first = listed(&w).unwrap();
         // Its first gone and the second come near, it sees nothing to take
         // on till its list is a second old.
-        w.units[1].die(w.ticks);
+        w.units[1].die(w.time);
         w.units[2].position = [10.0, 18.0];
         run_until(&mut w, 1.5, |w| w.units[0].target == Some(Target::Unit(2)));
-        assert_eq!(listed(&w), Some(first + crate::ticks_in(1.0)));
+        assert_eq!(listed(&w), Some(first + 1.0));
         // On the move, it looks afresh every time.
-        w.units[2].die(w.ticks);
+        w.units[2].die(w.time);
         move_to(&mut w, 1, 0, [30.0, 10.0]);
         w.plan_pending();
         run(&mut w, 1.0);
@@ -1134,7 +1132,7 @@ mod tests {
         w.organizations[1].formations[0].aggressive = false;
         // Engaged without its man there to be handed anything, as one
         // landing after the fight's begun.
-        w.ticks = 1;
+        w.time = crate::TICK;
         w.organizations[0].engaged = vec![Piece::Organization(1)];
         run(&mut w, 0.5);
         assert_eq!(w.units[0].target, None);
@@ -1268,7 +1266,7 @@ mod tests {
         assert_eq!(w.rate(0, 0, 30.0, enemy), Some(Rating::UseNow));
         w.units[2].properties.push(crate::Held {
             property: Id::from("stunned"),
-            until: u64::MAX,
+            until: f32::INFINITY,
             by: None,
         });
         // An ability that only gives it as an effect fires all the same.
@@ -1289,11 +1287,11 @@ mod tests {
         assert_eq!(w.rate(0, 0, 30.0, Target::Unit(3)), Some(Rating::UseNow));
         // Or once its shot's gone off, till its use is over.
         w.units[1].using = None;
-        w.units[1].shot = Some((w.ticks, 0));
+        w.units[1].shot = Some((w.time, 0));
         w.units[1].shot_at = Some(crate::ShotAt::Thing(enemy));
-        w.units[1].used_till = w.ticks + 5;
+        w.units[1].used_till = w.time + 5.0 * crate::TICK;
         assert_eq!(w.rate(0, 0, 30.0, enemy), Some(Rating::Wait));
-        w.units[1].used_till = w.ticks;
+        w.units[1].used_till = w.time;
         assert_eq!(w.rate(0, 0, 30.0, enemy), Some(Rating::UseNow));
     }
 
@@ -1382,7 +1380,7 @@ mod tests {
         let first_shot = |mut w: crate::World, reaction: f32| {
             w.rules.engage_reaction = reaction;
             let mut ticks = 0;
-            while w.units[1].health == 100.0 && ticks < 2 * crate::ticks_in(10.0) {
+            while w.units[1].health == 100.0 && ticks < 2 * crate::testing::steps_in(10.0) {
                 w.tick();
                 ticks += 1;
             }
@@ -1392,7 +1390,10 @@ mod tests {
         // and some time in the next 10 s with one.
         assert_eq!(first_shot(w.clone(), 0.0), 2);
         let ticks = first_shot(w, 10.0);
-        assert!((3..=2 + crate::ticks_in(10.0)).contains(&ticks), "{ticks}");
+        assert!(
+            (3..=2 + crate::testing::steps_in(10.0)).contains(&ticks),
+            "{ticks}"
+        );
     }
 
     #[test]
@@ -1416,18 +1417,18 @@ mod tests {
             vec![Piece::Organization(1), Piece::Organization(2)],
         );
         let ready = |w: &mut crate::World| {
-            (w.units[0].busy, w.units[0].fired_ago[0]) = (0, f32::INFINITY);
+            (w.units[0].busy, w.units[0].fired_ago[0]) = (0.0, f32::INFINITY);
         };
         w.units[2].position = [10.0, 18.0];
         // Done with one target, it waits before taking on the next.
         let mut done = w.clone();
         done.units[0].target = Some(Target::Unit(1));
-        done.units[1].die(done.ticks);
+        done.units[1].die(done.time);
         ready(&mut done);
         done.tick();
         assert_eq!(done.units[0].target, Some(Target::Unit(2)));
         assert_eq!(done.units[2].health, 100.0);
-        assert!(done.units[0].busy > done.ticks);
+        assert!(done.units[0].busy > done.time);
         // Drawn off one it's going after, it fires on the other at once.
         w.units[1].position = [10.0, 35.0];
         (w.units[0].target, w.units[0].closing) = (Some(Target::Unit(1)), Some(12.0));
@@ -1452,15 +1453,12 @@ mod tests {
         // With 2 s to recharge it holds for 0.6 s...
         w.tick();
         let held = w.units[0].busy - w.units[0].decided;
-        w.units[0].busy = 0;
+        w.units[0].busy = 0.0;
         // ...and for less when it's sooner ready.
         w.units[0].fired_ago[0] = 1.75;
         w.tick();
-        let sooner = crate::ticks_in(0.25 - crate::TICK);
-        assert_eq!(
-            [held, w.units[0].busy - w.units[0].decided],
-            [crate::ticks_in(0.6), sooner]
-        );
+        let sooner = 0.25 - crate::TICK;
+        assert_eq!([held, w.units[0].busy - w.units[0].decided], [0.6, sooner]);
     }
 
     #[test]
@@ -1588,7 +1586,7 @@ mod tests {
         let mut w = lone_against_regiment(rifle(20.0, 10.0));
         w.apply(1, pursue(0, 1)).unwrap();
         run(&mut w, 3.0);
-        let ticks = w.ticks;
+        let ticks = w.time;
         w.units[1].die(ticks);
         run(&mut w, 3.0);
         // It never moves on to the one left.
@@ -1776,7 +1774,7 @@ mod tests {
         run_until(&mut w, 3.0, |w| w.units[0].using.is_none());
         // The shot didn't go off, but the use plays out.
         assert!(w.units[0].shot.is_none() && w.ready(0, 0));
-        assert_eq!(w.units[0].used_till, w.ticks + crate::ticks_in(1.0) - 1);
+        assert_eq!(w.units[0].used_till, w.time + 1.0 - crate::TICK);
         assert_eq!((w.units[1].health, w.units[2].health), (100.0, 100.0));
     }
 
@@ -1841,7 +1839,7 @@ mod tests {
         hit_by(&mut w, 0, 1);
         w.tick();
         assert_eq!(w.units[0].target, Some(Target::Unit(1)));
-        let ticks = w.ticks;
+        let ticks = w.time;
         w.units[1].die(ticks);
         run(&mut w, 3.0);
         // The armed man 10 further on is left alone.
@@ -1945,7 +1943,7 @@ mod tests {
         hit_by(&mut w, 0, 1);
         run(&mut w, 1.0);
         assert_eq!(w.units[0].target, Some(Target::Unit(1)));
-        let ticks = w.ticks;
+        let ticks = w.time;
         w.units[1].die(ticks);
         run(&mut w, 5.0);
         assert_eq!(w.organizations[0].task.bombard, None);
@@ -1977,7 +1975,7 @@ mod tests {
         assert_eq!(w.units[0].target, Some(Target::Unit(2)));
         assert!(!w.units[0].moving());
         assert_eq!(w.organizations[0].queue.len(), 1);
-        let ticks = w.ticks;
+        let ticks = w.time;
         w.units[2].die(ticks);
         run(&mut w, 1.0);
         assert!(w.organizations[0].queue.is_empty());
@@ -1996,7 +1994,7 @@ mod tests {
         hit_by(&mut w, 0, 2);
         run_until(&mut w, 3.0, |w| w.units[0].target == Some(Target::Unit(2)));
         assert_eq!(w.organizations[0].order, crate::Order::Move);
-        let ticks = w.ticks;
+        let ticks = w.time;
         w.units[2].die(ticks);
         let health = w.units[1].health;
         run(&mut w, 5.0);

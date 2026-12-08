@@ -8,7 +8,7 @@ use tgmap::{Region, Regions};
 
 use super::planner::{Key, Member, Wanted};
 use crate::testing::{self, kind, rate};
-use crate::{Command, ComputerPlayer, Planner, SECOND, Turns, World};
+use crate::{Command, ComputerPlayer, Planner, Turns, World};
 
 /// Two regions, the left half of the map and the right, next to each
 /// other.
@@ -127,7 +127,7 @@ fn it_recruits_what_its_mood_asks_for() {
     assert_eq!(orders, [testing::commission(0, "truck")]);
     // One at a time: the HQ's queue is full until it's out.
     w.apply(1, orders[0].clone()).unwrap();
-    w.ticks += 30 * SECOND;
+    w.time += 30.0;
     assert_eq!(p.thought(&w, 1), []);
 }
 
@@ -168,16 +168,16 @@ fn computer_players_on_one_machine_think_first_a_tick_apart_then_a_gap_apart() {
     let (mut p, mut q) = (waiting_planner(), waiting_planner());
     assert_eq!(waits(&mut p, &w, 1, &mut turns), [1.0, 0.5]);
     assert_eq!(waits(&mut q, &w, 2, &mut turns), []);
-    w.ticks += 1;
+    w.time += crate::TICK;
     assert_eq!(waits(&mut p, &w, 1, &mut turns), []);
     assert_eq!(waits(&mut q, &w, 2, &mut turns), [1.0, 0.5]);
     // Both react every 2 seconds, held 0.2 apart.
-    w.ticks += 2 * SECOND - 1;
+    w.time += 2.0 - crate::TICK;
     assert_eq!(waits(&mut p, &w, 1, &mut turns), [0.5]);
     assert_eq!(waits(&mut q, &w, 2, &mut turns), []);
-    w.ticks += crate::ticks_in(0.2) - 1;
+    w.time += 0.2 - crate::TICK;
     assert_eq!(waits(&mut q, &w, 2, &mut turns), []);
-    w.ticks += 1;
+    w.time += crate::TICK;
     assert_eq!(waits(&mut q, &w, 2, &mut turns), [0.5]);
 }
 
@@ -188,20 +188,20 @@ fn a_plan_held_back_by_the_gap_moves_its_schedule_back() {
     let (mut p, mut q) = (waiting_planner(), waiting_planner());
     let plans = |b: Vec<f32>| b.contains(&1.0);
     assert!(plans(waits(&mut p, &w, 1, &mut turns)));
-    w.ticks += 1;
+    w.time += crate::TICK;
     assert!(plans(waits(&mut q, &w, 2, &mut turns)));
     // Both due again at 30 seconds, a tick apart; the second waits 2.
-    w.ticks += 30 * SECOND - 1;
+    w.time += 30.0 - crate::TICK;
     assert!(plans(waits(&mut p, &w, 1, &mut turns)));
-    w.ticks += 1;
+    w.time += crate::TICK;
     assert!(!plans(waits(&mut q, &w, 2, &mut turns)));
-    w.ticks += 2 * SECOND - 1;
+    w.time += 2.0 - crate::TICK;
     assert!(plans(waits(&mut q, &w, 2, &mut turns)));
-    let held = w.ticks;
+    let held = w.time;
     // Its next comes a period after it actually planned.
-    w.ticks = held + 30 * SECOND - 1;
+    w.time = held + 30.0 - crate::TICK;
     assert!(!plans(waits(&mut q, &w, 2, &mut turns)));
-    w.ticks = held + 30 * SECOND;
+    w.time = held + 30.0;
     assert!(plans(waits(&mut q, &w, 2, &mut turns)));
 }
 
@@ -364,9 +364,9 @@ fn it_plans_again_only_once_its_period_is_out() {
     ego.goal_engine.build_queue_max_items = 5;
     let mut p = planner(vec![ego]);
     assert_eq!(p.thought(&w, 1).len(), 1);
-    w.ticks += 29 * SECOND;
+    w.time += 29.0;
     assert_eq!(p.thought(&w, 1), []);
-    w.ticks += SECOND;
+    w.time += 1.0;
     assert_eq!(p.thought(&w, 1).len(), 1);
 }
 
@@ -723,9 +723,9 @@ fn it_waits_before_air_attacking_the_same_target_again() {
     let mut p = planner(vec![likes_houses()]);
     assert_eq!(air_attacks(&p.thought(&w, 1)).len(), 1);
     // Nothing went, but it plans again before 120 seconds are out.
-    w.ticks += 90 * SECOND;
+    w.time += 90.0;
     assert!(air_attacks(&p.thought(&w, 1)).is_empty());
-    w.ticks += 30 * SECOND;
+    w.time += 30.0;
     assert_eq!(air_attacks(&p.thought(&w, 1)).len(), 1);
 }
 
@@ -756,7 +756,7 @@ fn an_airfield_sends_nothing_else_while_its_attack_is_out() {
     }
     // The bomber and its escort.
     assert_eq!(w.sorties.len(), 3);
-    w.ticks += 30 * SECOND;
+    w.time += 30.0;
     assert!(air_attacks(&p.thought(&w, 1)).is_empty());
 }
 
@@ -770,7 +770,7 @@ fn an_air_attack_cut_from_its_orders_doesnt_count_as_sent() {
     // Room for the escort, not the attack after it.
     let mut p = Planner::new(Arc::new(profile(1)), 1, 0.0);
     assert!(air_attacks(&p.thought(&w, 1)).is_empty());
-    w.ticks += 30 * SECOND;
+    w.time += 30.0;
     // With room again, it sends it at the next think.
     let mut q = Planner::new(Arc::new(profile(100)), 1, 0.0);
     std::mem::swap(&mut p.air, &mut q.air);
@@ -1113,7 +1113,7 @@ fn it_defends_a_place_its_ally_flares_where_it_has_nothing() {
     assert!(!moves(p.thought(&w, 1)));
     w.apply(3, flare("team_defend", None, crate::FlareAim::Place(at)))
         .unwrap();
-    w.ticks += 60 * SECOND;
+    w.time += 60.0;
     let orders = p.thought(&w, 1);
     assert!(moves(orders.clone()), "{orders:?}");
 }
@@ -1153,7 +1153,7 @@ fn it_attacks_an_enemy_its_ally_flares() {
     assert!(!p.thought(&w, 1).contains(&attack));
     let on = crate::FlareAim::Thing(crate::Piece::Organization(1));
     w.apply(3, flare("team_attack", Some(1), on)).unwrap();
-    w.ticks += 60 * SECOND;
+    w.time += 60.0;
     let orders = p.thought(&w, 1);
     assert!(orders.contains(&attack), "{orders:?}");
 }
@@ -1169,7 +1169,7 @@ fn a_flare_a_trigger_placed_is_heeded_below_a_persons() {
     )
     .unwrap();
     let picture = super::picture::Picture::new(&w, 1, &mut Vec::new());
-    let heeded = super::flares::heeded(&picture, 0, 99999.0);
+    let heeded = super::flares::heeded(&picture, 0.0, 99999.0);
     let priorities: Vec<f32> = heeded.iter().map(|f| f.priority).collect();
     assert_eq!(priorities, [20000.0, 99999.0]);
 }
@@ -1199,7 +1199,7 @@ fn a_computer_player_that_begins_later_makes_no_goal_for_a_unit_flared_before() 
     let piece = crate::Piece::Organization(1);
     w.apply(3, flare("team_defend", None, crate::FlareAim::Thing(piece)))
         .unwrap();
-    w.ticks += 10 * SECOND;
+    w.time += 10.0;
     let orders = planner(vec![mood()]).thought(&w, 1);
     let to = w.centre(1);
     assert!(
@@ -1300,8 +1300,8 @@ fn it_goes_to_defend_its_building_when_an_enemy_hits_it() {
     };
     let orders = p.thought(&w, 1);
     assert!(!defends(&orders), "{orders:?}");
-    w.ticks += 60 * SECOND;
-    w.buildings[0].struck = Some(testing::struck(2, None, w.ticks));
+    w.time += 60.0;
+    w.buildings[0].struck = Some(testing::struck(2, None, w.time));
     let orders = p.thought(&w, 1);
     assert!(defends(&orders), "{orders:?}");
 }
@@ -1834,7 +1834,7 @@ fn it_disbands_a_new_thing_worth_nothing_where_the_enemy_is_stronger() {
     // Held longer than it looks back, it keeps it.
     let mut p = planner(vec![denies()]);
     p.thought(&w, 1);
-    w.ticks += 301 * SECOND;
+    w.time += 301.0;
     let orders = p.thought(&w, 1);
     assert!(!disbands(&orders), "{orders:?}");
 }
@@ -2217,7 +2217,7 @@ fn it_has_what_it_recruits_by_air_dropped_where_its_units_fight() {
         !first.iter().any(|o| matches!(o, Command::Deliver { .. })),
         "{first:?}"
     );
-    w.ticks += 30 * SECOND;
+    w.time += 30.0;
     let orders = p.thought(&w, 1);
     let to = orders.iter().find_map(|o| match o {
         Command::Deliver { template, to, .. } if template.as_str() == "company" => Some(*to),

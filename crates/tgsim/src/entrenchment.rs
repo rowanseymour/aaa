@@ -4,9 +4,8 @@
 
 use tgdata::Id;
 
+use crate::World;
 use crate::morale::Mind;
-use crate::on_beat;
-use crate::{TICK, World};
 
 impl World {
     /// Looks at whether each organization is still resting or guarding, and
@@ -21,20 +20,20 @@ impl World {
                 self.organizations[r].travelling = false;
             }
             let calm = self.settled_in(r);
-            let ticks = self.ticks;
+            let (now, beat) = (self.time, self.on_beat(r));
             let organization = &mut self.organizations[r];
             if !calm {
                 organization.settled = None;
                 continue;
             }
-            let since = *organization.settled.get_or_insert(ticks);
-            if organization.entrenched.is_some() || !on_beat(ticks, r) {
+            let since = *organization.settled.get_or_insert(now);
+            if organization.entrenched.is_some() || !beat {
                 continue;
             }
             let Some(time) = self.entrenchment_time(r) else {
                 continue;
             };
-            if (ticks - since) as f32 * TICK >= time && self.leader_moves(r) {
+            if now - since >= time && self.leader_moves(r) {
                 self.organizations[r].entrenched = Some(self.dug_in(r));
             }
         }

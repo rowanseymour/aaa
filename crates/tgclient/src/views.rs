@@ -15,7 +15,7 @@ use tgrender::camera::{self, RtsCamera};
 use tgrender::models::{ModelAssets, ModelClock, Models, SideColour, pose};
 use tgrender::space::world;
 use tgrender::{MapAssets, Playing};
-use tgsim::{Moved, State, TICK, Target};
+use tgsim::{Moved, State, Target};
 
 use crate::{Drawn, Loaded, Local, Screen, Sim, effects, fog, sound, ui};
 
@@ -38,13 +38,13 @@ pub(crate) struct UnitView {
     /// Index into the sim's units.
     pub(crate) unit: usize,
     /// The last of its shots shown.
-    shot: Option<(u64, usize)>,
+    shot: Option<(f32, usize)>,
     /// The last of its defender weapons' shots shown.
-    defended: Option<(u64, usize)>,
+    defended: Option<(f32, usize)>,
     /// The last of its repairs shown.
-    mended: Option<(u64, usize)>,
+    mended: Option<(f32, usize)>,
     /// The last of its fidgets shown.
-    fidget: Option<(u64, tgdata::Id)>,
+    fidget: Option<(f32, tgdata::Id)>,
     dead: bool,
     moving: bool,
     /// The outline its model tilts on to follow the ground, if it does.
@@ -171,7 +171,7 @@ pub(crate) struct BuildingView {
     /// Where the map placed it.
     pub(crate) placed: Vec3,
     /// The last of its shots shown.
-    shot: Option<(u64, usize)>,
+    shot: Option<(f32, usize)>,
     destroyed: bool,
     /// How far its remains sink.
     depth: f32,
@@ -393,7 +393,7 @@ pub(crate) fn spawn_views(
     mut assets: MapAssets,
 ) {
     let map = &loaded.map;
-    let now = sim.0.ticks as f32 * TICK;
+    let now = sim.0.time;
     for u in viewed.units..sim.0.units.len() {
         let unit = &sim.0.units[u];
         let organization = &sim.0.organizations[unit.organization];
@@ -433,7 +433,7 @@ pub(crate) fn spawn_views(
         );
         let (models, parts) = (&mut drawn.0, &mut assets.models());
         let owner = Some(building.owner);
-        let clock = made_at(building.created as f32 * tgsim::TICK, now);
+        let clock = made_at(building.created, now);
         if let Some(e) = spawn_building_view(&mut commands, models, parts, &thing, owner, b, clock)
         {
             commands.entity(e).insert(DespawnOnExit(Screen::Match));
@@ -534,7 +534,7 @@ pub(crate) fn show_packing(
         }
         let gone = matches!(building.state, State::Packed(..) | State::Sold(_));
         if let (Some((start, unpacking)), None) = (wanted, view.packing) {
-            let into = (sim.0.ticks - start) as f32 * TICK;
+            let into = sim.0.time - start;
             let mut models = assets.models();
             let spawned = drawn.0.spawn_packing(
                 &mut commands,
@@ -656,8 +656,8 @@ pub(crate) fn show_units(
             // It started as he died, which for one killed in the air was
             // before he's drawn here.
             if let Some(p) = playing.as_mut() {
-                let died = unit.died.unwrap_or(sim.0.ticks);
-                let into = sim.0.ticks.saturating_sub(died) as f32 * TICK;
+                let died = unit.died.unwrap_or(sim.0.time);
+                let into = (sim.0.time - died).max(0.0);
                 p.die(unit.death.as_ref().map(|d| d.as_str()), into);
             }
         }
@@ -672,7 +672,7 @@ pub(crate) fn show_units(
         }
         // Its remains, till they're taken off.
         let sunk = match (unit.alive(), sim.0.unit_remains(view.unit)) {
-            (false, Some(r)) => sunk(r, sim.0.ticks, t),
+            (false, Some(r)) => sunk(r, sim.time_at(t)),
             _ => Some(0.0),
         };
         if !unit.alive() {
@@ -771,7 +771,7 @@ pub(crate) fn show_units(
             }
         }
         if let (Some(p), Some(fighter)) = (playing.as_mut(), &unit.fighter) {
-            turn_turrets(p, fighter, &unit.turrets, &mut view.turrets, sim.0.ticks, t);
+            turn_turrets(p, fighter, &unit.turrets, &mut view.turrets, sim.0.steps, t);
         }
         if let Some(mut playing) = playing.filter(|_| unit.alive()) {
             let speed = sim.0.organizations[unit.organization].speed;
@@ -853,19 +853,19 @@ pub(crate) fn follow_owners(
 }
 
 /// Turns the node each of `fighter`'s turrets names to where `aims`
-/// points it at `ticks` from the thing's facing, which each is modelled
-/// pointing along, blended from the tick before by `t`. One no weapon
+/// points it after `steps` from the thing's facing, which each is modelled
+/// pointing along, blended from the step before by `t`. One no weapon
 /// aims, or not yet turned, is drawn at its start.
 fn turn_turrets(
     playing: &mut Playing,
     fighter: &tgdata::Fighter,
     aims: &[tgsim::TurretAim],
     drawn: &mut TurretYaws,
-    ticks: u64,
+    steps: u64,
     t: f32,
 ) {
     let aims: Vec<f32> = aims.iter().map(|aim| aim.yaw).collect();
-    drawn.update(ticks, turret_yaws(fighter, &aims));
+    drawn.update(steps, turret_yaws(fighter, &aims));
     for (node, yaw) in turret_turns(fighter, drawn, t) {
         playing.turn(node.as_str(), yaw);
     }
@@ -895,23 +895,23 @@ fn turret_turns<'a>(
 /// in, to be blended between as its other movement is.
 #[derive(Default)]
 struct TurretYaws {
-    tick: Option<u64>,
+    steps: Option<u64>,
     was: Vec<f32>,
     now: Vec<f32>,
 }
 
 impl TurretYaws {
-    /// Takes `yaws` as the directions at `ticks`, once a tick.
-    fn update(&mut self, ticks: u64, yaws: Vec<f32>) {
-        if self.tick == Some(ticks) {
+    /// Takes `yaws` as the directions after `steps`, once a step.
+    fn update(&mut self, steps: u64, yaws: Vec<f32>) {
+        if self.steps == Some(steps) {
             return;
         }
         // First drawn, it was where it is.
-        let was = match self.tick {
+        let was = match self.steps {
             Some(_) => std::mem::take(&mut self.now),
             None => yaws.clone(),
         };
-        (self.was, self.now, self.tick) = (was, yaws, Some(ticks));
+        (self.was, self.now, self.steps) = (was, yaws, Some(steps));
     }
 
     /// Turret `i`'s direction a fraction `t` of the way from the tick
@@ -925,10 +925,9 @@ impl TurretYaws {
 }
 
 /// How far into its sinking `remains` are, from 0 while they rot to 1 as
-/// they go, a fraction `t` of a tick past `ticks`; `None` once taken off.
-pub(crate) fn sunk(remains: tgsim::Remains, ticks: u64, t: f32) -> Option<f32> {
-    let now = ticks as f32 + t;
-    let [sinking, gone] = [remains.sinking, remains.gone].map(|k| k as f32);
+/// they go, at game time `now`; `None` once taken off.
+pub(crate) fn sunk(remains: tgsim::Remains, now: f32) -> Option<f32> {
+    let [sinking, gone] = [remains.sinking, remains.gone];
     match now < gone {
         true => Some(((now - sinking) / (gone - sinking)).clamp(0.0, 1.0)),
         false => None,
@@ -969,7 +968,7 @@ pub(crate) fn show_buildings(
         if let (State::Destroyed(fell), false) = (building.state, view.destroyed) {
             view.destroyed = true;
             // Not for one that fell out of sight, first seen fallen now.
-            let since = (sim.0.ticks - fell) as f32 * TICK;
+            let since = sim.0.time - fell;
             if since < FRESH {
                 let (at, owner) = (building.position, building.owner);
                 sounds.cue(
@@ -997,7 +996,7 @@ pub(crate) fn show_buildings(
             view.placed = world(x, y, height);
         }
         if let Some(remains) = sim.0.building_remains(view.building) {
-            match sunk(remains, sim.0.ticks, fixed.overstep_fraction()) {
+            match sunk(remains, sim.time_at(fixed.overstep_fraction())) {
                 // Shown even to a side that never saw it standing.
                 Some(sunk) => {
                     transform.translation = view.placed - Vec3::Y * view.depth * sunk;
@@ -1031,7 +1030,7 @@ pub(crate) fn show_buildings(
                 &building.fighter,
                 &building.turrets,
                 drawn,
-                sim.0.ticks,
+                sim.0.steps,
                 t,
             );
         }

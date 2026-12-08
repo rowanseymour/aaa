@@ -7,13 +7,12 @@ use tgmap::{Domain, Obstacle};
 
 use crate::combat::recharged;
 use crate::economy::money;
-use crate::on_beat;
 use crate::packing::unpack_facing;
 use crate::targets::User;
 use crate::triggers::Happening;
 use crate::{
     Build, CONTACT, Notice, Order, Piece, Refused, State, Target, World, drifted, squared_distance,
-    ticks_in, within,
+    within,
 };
 
 /// How near full health counts as full, against rounding.
@@ -162,7 +161,7 @@ impl World {
         self.may_cancel_construction(player, building)?;
         let cost = self.site_cost(&self.buildings[building].template);
         self.refund(player, cost);
-        self.remove(building, State::Sold(self.ticks));
+        self.remove(building, State::Sold(self.time));
         Ok(())
     }
 
@@ -273,7 +272,7 @@ impl World {
             return false;
         }
         let (here, there) = (self.centre(r), self.middle(piece));
-        if within(here, there, self.reach_of(r)) || !on_beat(self.ticks, r) {
+        if within(here, there, self.reach_of(r)) || !self.on_beat(r) {
             return true;
         }
         // What's still flying in goes where its delivery takes it.
@@ -424,8 +423,8 @@ impl World {
             return true;
         }
         unit.mended_ago[i] = 0.0;
-        unit.mended = Some((self.ticks, i));
-        unit.busy = self.ticks + ticks_in(repair.lasts);
+        unit.mended = Some((self.time, i));
+        unit.busy = self.time + repair.lasts;
         self.play_once(u, repair.animation.as_deref());
         let amount = (repair.amount + self.boost(u).heal).max(0.0);
         self.heal(t, amount, s);
@@ -748,7 +747,7 @@ pub(crate) mod tests {
         w.units[0].position = [10.0, 29.0];
         put_organization(&mut w, 0, [10.0, 29.0]);
         w.units[0].halt();
-        for _ in 0..crate::ticks_in(5.0) {
+        for _ in 0..crate::testing::steps_in(5.0) {
             w.tick();
             let at = Tile::at(w.units[0].position);
             assert!(w.pathing.passable(at, tgmap::Domain::Land), "{at:?}");
@@ -794,7 +793,7 @@ pub(crate) mod tests {
         assert!(!w.with_organization(away));
         w.units[away].mended = None;
         let site = Some(crate::Target::Building(0));
-        for _ in 0..crate::ticks_in(3.0) {
+        for _ in 0..crate::testing::steps_in(3.0) {
             hold(&mut w);
             w.tick();
             assert_ne!(w.units[away].target, site);
@@ -886,9 +885,9 @@ pub(crate) mod tests {
         w.set_stockpile(1, 500.0);
         w.apply(1, build([10.0, 16.0])).unwrap();
         run_until(&mut w, 10.0, |w| !w.buildings.is_empty());
-        let started = w.ticks;
+        let started = w.time;
         run_until(&mut w, 200.0, |w| !w.buildings[0].constructing);
-        (w.ticks - started) as f32 * crate::TICK
+        w.time - started
     }
 
     #[test]

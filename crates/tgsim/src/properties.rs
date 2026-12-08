@@ -5,10 +5,10 @@ use std::collections::HashMap;
 use tgdata::Id;
 
 use crate::targets::Thing;
-use crate::{Piece, World, ticks_in};
+use crate::{Piece, World};
 
 /// For good, as a researched property never runs out.
-pub(crate) const KEPT: u64 = u64::MAX;
+pub(crate) const KEPT: f32 = f32::INFINITY;
 
 /// A copy of a property a trigger took from a thing that it would have
 /// had otherwise.
@@ -25,9 +25,9 @@ pub(crate) struct Lost {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Held {
     pub property: Id,
-    /// The tick its time is up on. It's taken off at its holder's next
+    /// The game time its time is up. It's taken off at its holder's next
     /// look after.
-    pub until: u64,
+    pub until: f32,
     /// The side that gave it, for one a side's special operation did.
     pub by: Option<u32>,
 }
@@ -207,7 +207,7 @@ impl World {
     /// Gives an organization or building a property for `seconds` from now,
     /// unless it still has it.
     pub fn give(&mut self, to: Piece, property: Id, seconds: f32) {
-        let until = self.ticks + ticks_in(seconds);
+        let until = self.time + seconds;
         let held = match to {
             Piece::Organization(r) => &mut self.organizations[r].properties,
             Piece::Building(b) => &mut self.buildings[b].properties,

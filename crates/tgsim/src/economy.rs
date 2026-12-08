@@ -10,7 +10,7 @@ pub use tgdata::{Amounts, Economy, EconomyEffect, EconomyRules};
 
 use crate::properties::Held;
 use crate::targets::Thing;
-use crate::{Commission, Notice, Pause, State, TICK, Target, World};
+use crate::{Commission, Notice, Pause, State, Target, World};
 
 /// What a side, or one thing of it, earns and takes to keep, per minute.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -539,6 +539,7 @@ impl World {
     pub(crate) fn earn(&mut self) {
         let ledgers = self.ledgers();
         let max = self.rules.economy.stockpile_max;
+        let step = self.step();
         for (&player, treasury) in &mut self.treasuries {
             let balance = ledgers
                 .get(&player)
@@ -546,7 +547,7 @@ impl World {
                 .unwrap_or_default()
                 .balance(&self.rules.economy);
             let net = balance.net.get(money(&self.rules.economy));
-            let after = treasury.stockpile + net * TICK / 60.0;
+            let after = treasury.stockpile + net * step / 60.0;
             treasury.stockpile = after.clamp(0.0, max);
             if after < 0.0 {
                 let percent = match balance.costs > 0.0 {
@@ -606,7 +607,7 @@ mod tests {
             ]
         );
         // A lost member's place costs as before, until the organization's gone.
-        w.units[w.organizations[r].units[0]].die(0);
+        w.units[w.organizations[r].units[0]].die(0.0);
         assert_eq!(w.balance(1).net.get("ammo"), 9.0);
         w.destroy(r);
         assert_eq!(w.balance(1).net.get("ammo"), 25.0);
@@ -631,7 +632,7 @@ mod tests {
         assert_eq!(w.city_ledger(centre).production.get("money"), 25.0);
         w.buildings[house].owner = 2;
         // A building of it that's lost no longer counts.
-        w.buildings[house].state = State::Destroyed(0);
+        w.buildings[house].state = State::Destroyed(0.0);
         assert_eq!(w.city_ledger(centre).production.get("money"), 25.0);
     }
 
@@ -680,7 +681,7 @@ mod tests {
         // The house and each of the three soldiers, alive or not, and the
         // company for having them.
         assert_eq!(oil_of(&w), 10.0 + 5.0 * 5.0);
-        w.units[w.organizations[r].units[0]].die(0);
+        w.units[w.organizations[r].units[0]].die(0.0);
         assert_eq!(oil_of(&w), 10.0 + 5.0 * 4.0);
         // Unpacking previews the building's extra in place of the truck's.
         w.rules.kinds.insert(Id::from("truck"), kind(&["oil"]));
@@ -730,7 +731,7 @@ mod tests {
         assert_eq!(limit(&w, first), 0.0);
         assert_eq!(limit(&w, first + 1), 1.0);
         // It's held for good.
-        w.ticks = 1_000_000;
+        w.time = 1_000_000.0 * crate::TICK;
         assert_eq!(limit(&w, first), 0.0);
     }
 
@@ -886,7 +887,7 @@ mod tests {
         // Accepted and paid for though there's no room.
         w.apply(1, order).unwrap();
         run(&mut w, 2.0);
-        assert_eq!(w.buildings[0].progress, 0);
+        assert_eq!(w.buildings[0].progress, 0.0);
         assert_eq!(
             w.buildings[0].paused,
             Some(Pause::Limit("unit_limit_consumed".into()))

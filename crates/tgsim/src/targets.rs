@@ -399,7 +399,7 @@ mod tests {
             "organization same_organization"
         ));
         assert!(!is(&w, Thing::Organization(0), "body"));
-        w.units[2].die(0);
+        w.units[2].die(0.0);
         assert!(!is(&w, Thing::Unit(2), "body"));
     }
 
@@ -444,8 +444,8 @@ mod tests {
         assert!(!is(&w, Thing::Unit(1), "routing"));
         w.organizations[1].mind = Mind::Routing {
             to: None,
-            until: 0,
-            retry: 0,
+            until: 0.0,
+            retry: 0.0,
         };
         assert!(is(&w, Thing::Unit(1), "routing"));
         assert!(is(&w, Thing::Organization(1), "routing"));
@@ -559,8 +559,8 @@ mod tests {
         w.rules.property_types.insert(tgdata::ROUTING.into(), types);
         w.organizations[0].mind = Mind::Routing {
             to: None,
-            until: 0,
-            retry: 0,
+            until: 0.0,
+            retry: 0.0,
         };
         assert!(!is(&w, Thing::Building(0), "routing"));
         w.organizations[0].unpacked_into = Some(0);
@@ -596,8 +596,8 @@ mod tests {
         assert!(is(&w, Thing::Organization(1), "drilled"));
         w.organizations[1].mind = Mind::Routing {
             to: None,
-            until: 0,
-            retry: 0,
+            until: 0.0,
+            retry: 0.0,
         };
         assert!(is(&w, Thing::Unit(1), "scattered") && !is(&w, Thing::Unit(1), "drilled"));
     }

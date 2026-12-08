@@ -4,7 +4,7 @@
 
 use tgdata::{AnimationSet, Id};
 
-use crate::{Piece, Target, World, ticks_in};
+use crate::{Piece, Target, World};
 
 /// The states a unit can be in, as stances and effects name them.
 const ENGAGED: &str = "mind_engaged";
@@ -17,10 +17,10 @@ const DEAD: &str = "dead";
 const STATES: [&str; 4] = [DEAD, FALLING, ENGAGED, UNDER_SIEGE];
 
 impl crate::Unit {
-    /// Takes up the stance it's waiting to, once what it's playing ends at
-    /// `ticks`.
-    fn take_due_stance(&mut self, ticks: u64) {
-        if ticks >= self.playing
+    /// Takes up the stance it's waiting to, once what it's playing ends by
+    /// game time `now`.
+    fn take_due_stance(&mut self, now: f32) {
+        if now >= self.playing
             && let Some(due) = self.stance_due.take()
         {
             self.stance = due;
@@ -166,10 +166,10 @@ impl World {
             if unit.died.is_some() || !self.rules.stances.contains_key(&unit.template) {
                 continue;
             }
-            let ticks = self.ticks;
+            let now = self.time;
             let heard = self.stance_heard(u);
             let unit = &mut self.units[u];
-            unit.take_due_stance(ticks);
+            unit.take_due_stance(now);
             if unit.stance_heard.replace(heard) == Some(heard) || unit.stance_due.is_some() {
                 continue;
             }
@@ -199,7 +199,7 @@ impl World {
     fn changes_at_once(&self, u: usize, stance: Option<&Id>) -> bool {
         let unit = &self.units[u];
         let held = self.animation_set(u, unit.stance.as_ref());
-        held.is_none() || self.ticks >= unit.playing || held == self.animation_set(u, stance)
+        held.is_none() || self.time >= unit.playing || held == self.animation_set(u, stance)
     }
 
     /// The index among the unit at `u`'s animation sets of the one it
@@ -227,12 +227,12 @@ impl World {
     /// uses an ability, in the set of the stance it holds.
     pub(crate) fn play_once(&mut self, u: usize, ids: Option<&str>) {
         // A change waiting for the last one to end comes as this starts.
-        self.units[u].take_due_stance(self.ticks);
+        self.units[u].take_due_stance(self.time);
         let unit = &self.units[u];
         let set = self.animations_in(u, unit.stance.as_ref());
         let length = ids.and_then(|ids| set?.lengths.get(&Id::from(ids)));
         if let Some(&length) = length {
-            self.units[u].playing = self.ticks + ticks_in(length.max(0.0));
+            self.units[u].playing = self.time + (length.max(0.0));
         }
     }
 
@@ -251,7 +251,7 @@ impl World {
             }
             let unit = &self.units[u];
             let fighting = unit.fired_in_fight && in_fight;
-            if !unit.alive() || unit.moving() || self.ticks < unit.playing || fighting {
+            if !unit.alive() || unit.moving() || self.time < unit.playing || fighting {
                 self.units[u].idle_until = None;
                 continue;
             }
@@ -268,10 +268,10 @@ impl World {
                     let more = most.saturating_sub(least);
                     let loops =
                         least + crate::pick_index(self.chance(), more as usize).unwrap_or(0) as u32;
-                    let ticks = ticks_in(loops as f32 * idle);
-                    self.units[u].idle_until = Some(self.ticks + ticks);
+                    let seconds = loops as f32 * idle;
+                    self.units[u].idle_until = Some(self.time + seconds);
                 }
-                Some(until) if self.ticks >= until => {
+                Some(until) if self.time >= until => {
                     let chance = self.chance();
                     let unit = &self.units[u];
                     let set = self
@@ -282,7 +282,7 @@ impl World {
                         .expect("it has fidgets");
                     self.play_once(u, Some(picked.as_str()));
                     let unit = &mut self.units[u];
-                    unit.fidget = Some((self.ticks, picked));
+                    unit.fidget = Some((self.time, picked));
                     unit.idle_until = None;
                 }
                 Some(_) => {}
@@ -327,8 +327,8 @@ impl World {
 
 #[cfg(test)]
 mod tests {
+    use crate::Target;
     use crate::testing::*;
-    use crate::{SECOND, TICK, Target};
 
     use tgdata::{AnimationSet, CombatEffect, Death, Id, Stance};
 
@@ -408,7 +408,7 @@ mod tests {
     /// Has the soldier at 0 fire on the one at 1 and be fired on.
     fn under_fire(w: &mut crate::World) {
         w.units[0].target = Some(Target::Unit(1));
-        w.units[0].besieged = Some(w.ticks + (7.0 / TICK) as u64);
+        w.units[0].besieged = Some(w.time + 7.0);
     }
 
     fn shoot(w: &mut crate::World) {
@@ -431,7 +431,7 @@ mod tests {
         w.units[0].target = Some(Target::Unit(1));
         assert_eq!(held(&mut w), None);
         w.units[0].target = None;
-        w.units[0].besieged = Some(w.ticks + (7.0 / TICK) as u64);
+        w.units[0].besieged = Some(w.time + 7.0);
         assert_eq!(held(&mut w), None);
         w.units[0].target = Some(Target::Unit(1));
         assert_eq!(held(&mut w), Some(Id::from("infantry_kneel")));
@@ -451,16 +451,16 @@ mod tests {
         shoot(&mut w);
         under_fire(&mut w);
         w.keep_stances();
-        w.ticks += SECOND - 1;
+        w.time += 1.0 - crate::TICK;
         w.keep_stances();
         assert_eq!(w.units[0].stance, None);
         assert_eq!(speed(&w), 0.0);
-        w.ticks += 1;
+        w.time += crate::TICK;
         w.keep_stances();
         assert_eq!(w.units[0].stance, Some(Id::from("kneel")));
         // Kneeling, his shot is the kneeling one's.
         shoot(&mut w);
-        assert_eq!(w.units[0].playing, w.ticks + SECOND / 2);
+        assert_eq!(w.units[0].playing, w.time + 0.5);
     }
 
     #[test]
@@ -471,10 +471,10 @@ mod tests {
         w.keep_stances();
         // Firing again the moment the last shot ends, as the fight runs
         // before stances are looked at.
-        w.ticks += SECOND;
+        w.time += 1.0;
         shoot(&mut w);
         assert_eq!(w.units[0].stance, Some(Id::from("kneel")));
-        assert_eq!(w.units[0].playing, w.ticks + SECOND / 2);
+        assert_eq!(w.units[0].playing, w.time + 0.5);
     }
 
     #[test]
@@ -488,24 +488,24 @@ mod tests {
         }
         // Two loops of a second and a half, then the fidget.
         w.keep_idling();
-        w.ticks += 3 * SECOND - 1;
+        w.time += 3.0 - crate::TICK;
         w.keep_idling();
         assert_eq!(w.units[0].fidget, None);
-        w.ticks += 1;
+        w.time += crate::TICK;
         w.keep_idling();
-        let scratched = w.ticks;
+        let scratched = w.time;
         assert_eq!(w.units[0].fidget, Some((scratched, Id::from("scratch"))));
-        assert_eq!(w.units[0].playing, scratched + 4 * SECOND);
+        assert_eq!(w.units[0].playing, scratched + 4.0);
         // Drawn into a fight, he scratches on standing.
         under_fire(&mut w);
         w.keep_stances();
         assert_eq!(w.units[0].stance, None);
-        w.ticks += 4 * SECOND;
+        w.time += 4.0;
         w.keep_stances();
         assert_eq!(w.units[0].stance, Some(Id::from("kneel")));
         // Once he's fired, he idles to attack and never fidgets.
         w.units[0].fired_in_fight = true;
-        w.ticks += 60 * SECOND;
+        w.time += 60.0;
         w.keep_idling();
         w.keep_idling();
         assert_eq!(w.units[0].fidget.as_ref().map(|f| f.0), Some(scratched));
@@ -521,7 +521,7 @@ mod tests {
         w.units[0].target = None;
         w.units[0].besieged = None;
         w.keep_stances();
-        w.ticks += SECOND;
+        w.time += 1.0;
         w.keep_stances();
         assert_eq!(w.units[0].stance, Some(Id::from("kneel")));
         // Till his stance is next decided.
@@ -555,7 +555,7 @@ mod tests {
         hit_by(&mut w, 0, 1);
         w.units[0].struck.as_mut().unwrap().filter = filter;
         w.units[0].health = 0.0;
-        w.units[0].die(w.ticks);
+        w.units[0].die(w.time);
         w.pick_death(0);
         w
     }
@@ -565,7 +565,7 @@ mod tests {
         let w = dies_kneeling(kneeling(), false, 3);
         assert_eq!(w.units[0].stance, None);
         assert_eq!(w.units[0].death, Some(Id::from("burn")));
-        assert_eq!(w.units[0].dying, 3 * SECOND);
+        assert_eq!(w.units[0].dying, 3.0);
     }
 
     #[test]
@@ -574,7 +574,7 @@ mod tests {
         assert_eq!(w.units[0].stance, None);
         // The standing one of that name plays, for the kneeling one's time.
         assert_eq!(w.units[0].death, Some(Id::from("die9")));
-        assert_eq!(w.units[0].dying, 2 * SECOND);
+        assert_eq!(w.units[0].dying, 2.0);
         // With no namesake, the standing set's first.
         let mut w = kneeling();
         let sets = w.rules.animation_sets.values_mut().next().unwrap();
@@ -587,6 +587,6 @@ mod tests {
     fn a_man_with_no_kneeling_death_to_fit_stays_kneeling() {
         let w = dies_kneeling(kneeling(), true, 3);
         assert_eq!(w.units[0].stance, Some(Id::from("kneel")));
-        assert_eq!((w.units[0].death.clone(), w.units[0].dying), (None, 0));
+        assert_eq!((w.units[0].death.clone(), w.units[0].dying), (None, 0.0));
     }
 }

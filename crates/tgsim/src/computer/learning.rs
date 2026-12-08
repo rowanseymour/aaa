@@ -7,13 +7,13 @@ use tgdata::Id;
 use tgdata::sai::Learning;
 
 use super::picture::{self, Picture};
-use crate::{Piece, SECOND, Target, World};
+use crate::{Piece, Target, World};
 
 /// Something noted at a time, worth so much.
 #[derive(Debug, Clone, Copy)]
 struct Note {
     worth: f32,
-    at: u64,
+    at: f32,
 }
 
 /// A thing leaving a region.
@@ -21,7 +21,7 @@ struct Note {
 struct Departure {
     organization: usize,
     value: f32,
-    at: u64,
+    at: f32,
 }
 
 /// What a computer player has learnt, which it keeps through its mood
@@ -42,13 +42,13 @@ pub(super) struct Memory {
 }
 
 /// Seconds from `at` to `now`.
-fn age(at: u64, now: u64) -> f32 {
-    now.saturating_sub(at) as f32 / SECOND as f32
+fn age(at: f32, now: f32) -> f32 {
+    (now - at).max(0.0)
 }
 
 /// What a note counts for at `now`: in full, or falling straight to 0
 /// over `duration` when `scaled`.
-fn weight(note: Note, now: u64, duration: f32, scaled: bool) -> f32 {
+fn weight(note: Note, now: f32, duration: f32, scaled: bool) -> f32 {
     match scaled {
         true => note.worth * (1.0 - age(note.at, now) / duration.max(f32::EPSILON)),
         false => note.worth,
@@ -57,7 +57,7 @@ fn weight(note: Note, now: u64, duration: f32, scaled: bool) -> f32 {
 
 /// The weighted sum of `notes` no older than `duration`, and whether any
 /// are.
-fn sum(notes: &[Note], now: u64, duration: f32, scaled: bool) -> (f32, bool) {
+fn sum(notes: &[Note], now: f32, duration: f32, scaled: bool) -> (f32, bool) {
     let kept = notes.iter().filter(|n| age(n.at, now) <= duration);
     kept.fold((0.0, false), |(s, _), &n| {
         (s + weight(n, now, duration, scaled), true)
@@ -69,11 +69,11 @@ impl Memory {
     pub fn watch(&mut self, world: &World, player: u32, settings: &Learning) {
         self.learn_from_deaths(world, player, settings);
         self.watch_departures(world, settings);
-        self.forget(world.ticks, settings);
+        self.forget(world.time, settings);
     }
 
     fn learn_from_deaths(&mut self, world: &World, player: u32, settings: &Learning) {
-        let now = world.ticks;
+        let now = world.time;
         let deaths = world.recent_deaths();
         // What died before it began isn't its to learn from.
         let last = deaths.last().map_or(0, |d| d.number);
@@ -119,7 +119,7 @@ impl Memory {
     /// Notes each organization with combat value that's left a region,
     /// and strikes out the note of one come back.
     fn watch_departures(&mut self, world: &World, settings: &Learning) {
-        let now = world.ticks;
+        let now = world.time;
         for r in 0..world.organizations.len() {
             let region = match picture::counted(world, r) {
                 true => world.regions.at(world.centre(r)),
@@ -157,7 +157,7 @@ impl Memory {
     }
 
     /// Forgets notes too old to count.
-    fn forget(&mut self, now: u64, settings: &Learning) {
+    fn forget(&mut self, now: f32, settings: &Learning) {
         let duration = settings.recruit_duration;
         let fresh = |n: &Note| age(n.at, now) <= duration;
         for notes in [&mut self.victories, &mut self.losses] {
@@ -173,7 +173,7 @@ impl Memory {
     }
 
     /// How much it likes recruiting `kind`, from its victories and losses.
-    pub fn recruit_factor(&self, kind: &Id, now: u64, settings: &Learning) -> f32 {
+    pub fn recruit_factor(&self, kind: &Id, now: f32, settings: &Learning) -> f32 {
         let (duration, scaled) = (
             settings.recruit_duration,
             settings.recruit_scale_over_duration,
@@ -204,7 +204,7 @@ impl Memory {
 
     /// How much stronger it rates the enemy thing `piece`, from what it's
     /// killed of its own.
-    pub fn enemy_factor(&self, piece: Piece, now: u64, settings: &Learning) -> f32 {
+    pub fn enemy_factor(&self, piece: Piece, now: f32, settings: &Learning) -> f32 {
         let Some(notes) = self.enemy.get(&piece) else {
             return 1.0;
         };
@@ -255,7 +255,7 @@ impl Memory {
     /// One region's defend factor, with `enemy` the full-health strength
     /// of the enemy things in it.
     fn region_defend(&self, picture: &Picture, region: usize, enemy: f32, s: &Learning) -> f32 {
-        let now = picture.world.ticks;
+        let now = picture.world.time;
         let departed: f32 = (self.departures.range((region, 0)..=(region, u32::MAX)))
             .filter(|((_, side), _)| picture.enemy_of(*side))
             .flat_map(|(_, notes)| notes)
@@ -314,17 +314,17 @@ pub(super) fn enemy_values(picture: &Picture) -> HashMap<usize, f32> {
 mod tests {
     use super::*;
 
-    fn note(worth: f32, seconds_ago: u64, now: u64) -> Note {
+    fn note(worth: f32, seconds_ago: f32, now: f32) -> Note {
         Note {
             worth,
-            at: now - seconds_ago * SECOND,
+            at: now - seconds_ago,
         }
     }
 
     #[test]
     fn notes_weaken_with_age_when_scaled() {
-        let now = 1000 * SECOND;
-        let n = note(0.8, 90, now);
+        let now = 1000.0;
+        let n = note(0.8, 90.0, now);
         assert!((weight(n, now, 180.0, true) - 0.4).abs() < 1e-4);
         assert_eq!(weight(n, now, 180.0, false), 0.8);
     }
@@ -352,7 +352,7 @@ mod tests {
 
     #[test]
     fn a_kind_is_liked_by_its_victories_over_its_losses() {
-        let now = 1000 * SECOND;
+        let now = 1000.0;
         let settings = Learning {
             recruit_ceiling: 1.0,
             ..Default::default()
@@ -360,11 +360,13 @@ mod tests {
         let kind = Id::from("tank");
         let mut memory = Memory::default();
         assert_eq!(memory.recruit_factor(&kind, now, &settings), 1.0);
-        memory.losses.insert(kind.clone(), vec![note(2.4, 10, now)]);
+        memory
+            .losses
+            .insert(kind.clone(), vec![note(2.4, 10.0, now)]);
         assert_eq!(memory.recruit_factor(&kind, now, &settings), 0.5);
         memory
             .victories
-            .insert(kind.clone(), vec![note(0.6, 10, now)]);
+            .insert(kind.clone(), vec![note(0.6, 10.0, now)]);
         let f = memory.recruit_factor(&kind, now, &settings);
         assert!((f - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-3, "{f}");
         memory.losses.clear();
@@ -373,7 +375,7 @@ mod tests {
 
     #[test]
     fn an_enemy_that_kills_is_rated_stronger() {
-        let now = 1000 * SECOND;
+        let now = 1000.0;
         let settings = Learning {
             cv_scale_over_duration: false,
             ..Default::default()
@@ -381,7 +383,7 @@ mod tests {
         let piece = Piece::Organization(3);
         let mut memory = Memory::default();
         assert_eq!(memory.enemy_factor(piece, now, &settings), 1.0);
-        let notes = vec![note(0.75, 10, now), note(1.5, 20, now)];
+        let notes = vec![note(0.75, 10.0, now), note(1.5, 20.0, now)];
         memory.enemy.insert(piece, notes);
         let f = memory.enemy_factor(piece, now, &settings);
         assert!((f - 2.282).abs() < 1e-3, "{f}");

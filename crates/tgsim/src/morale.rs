@@ -5,11 +5,10 @@ use std::f32::consts::TAU;
 
 use tgdata::{Id, MoraleEffect};
 
-use crate::on_beat;
 use crate::path;
 use crate::{
     Notice, Order, Piece, Refused, Target, World, bearing, displacement, distance, dot, normalised,
-    ticks_in, within_strictly,
+    within_strictly,
 };
 
 /// Seconds a routing organization with nowhere to run waits before it
@@ -23,16 +22,16 @@ pub enum Mind {
     #[default]
     Steady,
     /// Running from the fight, to `to` once it's found somewhere, until
-    /// the tick `until`. With nowhere yet, it looks again on the tick
-    /// `retry`.
+    /// the game time `until`. With nowhere yet, it looks again at game
+    /// time `retry`.
     Routing {
         to: Option<[f32; 2]>,
-        until: u64,
-        retry: u64,
+        until: f32,
+        retry: f32,
     },
-    /// Got where it ran to, and pulling itself together until the tick
+    /// Got where it ran to, and pulling itself together until game time
     /// `until`.
-    Reforming { until: u64 },
+    Reforming { until: f32 },
     /// Out of morale: it stands until its morale is back above its
     /// breakpoint.
     Exhausted,
@@ -375,8 +374,8 @@ impl World {
         });
         self.credit_rout(r);
         self.hearten_breakers(r);
-        let ticks = self.ticks;
-        let until = ticks + ticks_in(self.rules.morale_rules.routing_time);
+        let now = self.time;
+        let until = now + self.rules.morale_rules.routing_time;
         let organization = &mut self.organizations[r];
         organization.take_order(Order::Move);
         organization.queue.clear();
@@ -385,7 +384,7 @@ impl World {
         organization.mind = Mind::Routing {
             to: None,
             until,
-            retry: ticks,
+            retry: now,
         };
         for &u in &organization.units {
             let unit = &mut self.units[u];
@@ -435,18 +434,18 @@ impl World {
         let Mind::Routing { until, .. } = self.organizations[r].mind else {
             return;
         };
-        let ticks = self.ticks;
+        let now = self.time;
         match self.rout_point(r) {
             Some(to) => {
                 self.organizations[r].mind = Mind::Routing {
                     to: Some(to),
                     until,
-                    retry: ticks,
+                    retry: now,
                 };
                 self.send_along(r, to);
             }
             None => {
-                let retry = ticks + ticks_in(ROUT_RETRY);
+                let retry = now + ROUT_RETRY;
                 self.organizations[r].mind = Mind::Routing {
                     to: None,
                     until,
@@ -598,7 +597,7 @@ impl World {
                 continue;
             }
             self.carry_on(r);
-            if on_beat(self.ticks, r) {
+            if self.on_beat(r) {
                 self.morale_beat(r);
             }
         }
@@ -606,13 +605,13 @@ impl World {
 
     /// Moves the organization at `r` on through a rout or a reform.
     fn carry_on(&mut self, r: usize) {
-        let ticks = self.ticks;
+        let now = self.time;
         match self.organizations[r].mind {
             Mind::Routing { to, until, retry } => {
                 let arrived = to.is_some() && !self.underway(r);
-                if arrived || ticks >= until {
+                if arrived || now >= until {
                     self.end_rout(r, arrived);
-                } else if to.is_none() && ticks >= retry {
+                } else if to.is_none() && now >= retry {
                     self.run_away(r);
                 }
             }
@@ -621,7 +620,7 @@ impl World {
                 let leader = organization.leader_unit();
                 let leaderless = leader.is_some_and(|u| !self.units[u].alive());
                 let engaged = !organization.engaged.is_empty();
-                if ticks >= until || !self.underway(r) || leaderless || engaged {
+                if now >= until || !self.underway(r) || leaderless || engaged {
                     self.organizations[r].mind = Mind::Steady;
                 }
             }
@@ -640,8 +639,8 @@ impl World {
     /// otherwise it reforms where it ran to, or, out of time short of it,
     /// simply stops routing.
     fn end_rout(&mut self, r: usize, arrived: bool) {
-        let ticks = self.ticks;
-        let reform = ticks_in(self.rules.morale_rules.reform_time);
+        let now = self.time;
+        let reform = self.rules.morale_rules.reform_time;
         self.organizations[r].mind = match () {
             _ if self.organizations[r].morale <= 0.0 => {
                 self.stand_still(r);
@@ -652,7 +651,7 @@ impl World {
             _ if arrived => {
                 self.take_places(r);
                 Mind::Reforming {
-                    until: ticks + reform,
+                    until: now + reform,
                 }
             }
             _ => {
@@ -906,7 +905,7 @@ mod tests {
         assert_eq!(w.breakpoint(0), 5.0);
         // A lost member's slot still counts, and the share is kept.
         w.organizations[0].morale = 6.0;
-        w.units[1].died = Some(0);
+        w.units[1].died = Some(0.0);
         w.rules.morale_effects.clear();
         w.refigure_morale(0, false);
         assert_eq!(w.organizations[0].morale_max, 10.0);
@@ -943,7 +942,7 @@ mod tests {
         let mut w = standoff();
         // A second, lost, slot in the first organization.
         let mut lost = w.units[0].clone();
-        lost.died = Some(0);
+        lost.died = Some(0.0);
         w.units.push(lost);
         let u = w.units.len() - 1;
         w.organizations[0].units.push(u);
@@ -1245,11 +1244,11 @@ mod tests {
     #[test]
     fn an_order_or_standing_still_ends_a_reform() {
         let mut w = standoff();
-        w.organizations[0].mind = Mind::Reforming { until: 1000 };
+        w.organizations[0].mind = Mind::Reforming { until: 1000.0 };
         // Nowhere to go, it's done at once.
         w.tick();
         assert_eq!(w.organizations[0].mind, Mind::Steady);
-        w.organizations[0].mind = Mind::Reforming { until: 1000 };
+        w.organizations[0].mind = Mind::Reforming { until: 1000.0 };
         let order = Command::Move {
             organization: 0,
             to: [20.0, 5.0],
@@ -1365,7 +1364,7 @@ mod tests {
         let mut w = standoff();
         w.organizations[0].formations[0].aggressive = false;
         assert!(!w.aggressive(0));
-        w.organizations[0].mind = Mind::Reforming { until: 1000 };
+        w.organizations[0].mind = Mind::Reforming { until: 1000.0 };
         assert!(w.aggressive(0));
         w.organizations[0].mind = Mind::Exhausted;
         assert!(w.aggressive(0));
@@ -1409,8 +1408,8 @@ mod tests {
         let mut w = standoff();
         w.organizations[0].mind = Mind::Routing {
             to: None,
-            until: 1000,
-            retry: 1000,
+            until: 1000.0,
+            retry: 1000.0,
         };
         w.units[0].fired_ago = vec![0.0];
         w.tick();
@@ -1488,7 +1487,7 @@ mod tests {
         assert_eq!(zones, vec![(w.units[1].position, 30.0)]);
         // Not one's own side's, and not the dead.
         assert!(w.guard_zones(1).iter().all(|z| z.0 != w.units[1].position));
-        w.units[1].die(0);
+        w.units[1].die(0.0);
         assert!(w.guard_zones(0).is_empty());
     }
 

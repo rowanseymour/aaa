@@ -34,12 +34,12 @@ struct Heard(usize);
 /// at all, so displaces nothing.
 fn due(
     new: &[Speech],
-    ticks: u64,
+    now: f32,
     timeout: f32,
     known: impl Fn(&tgdata::Id) -> bool,
 ) -> Option<&Speech> {
     let line = new.iter().rev().find(|l| known(&l.audio))?;
-    let waited = ticks.saturating_sub(line.at) as f32 * tgsim::TICK;
+    let waited = now - line.at;
     (waited <= timeout).then_some(line)
 }
 
@@ -65,7 +65,7 @@ fn speak(
     let new = lines.get(heard.0..).unwrap_or_default();
     heard.0 = lines.len();
     let timeout = loaded.game.audio_drop_timeout();
-    let Some(line) = due(new, sim.0.ticks, timeout, |id| sounds.audio(id).is_some()) else {
+    let Some(line) = due(new, sim.0.time, timeout, |id| sounds.audio(id).is_some()) else {
         return;
     };
     let skipping = orders.is_some_and(|o| o.skipping());
@@ -83,7 +83,7 @@ fn speak(
 mod tests {
     use super::*;
 
-    fn line(audio: &str, at: u64) -> Speech {
+    fn line(audio: &str, at: f32) -> Speech {
         Speech {
             audio: audio.into(),
             at,
@@ -96,29 +96,29 @@ mod tests {
 
     #[test]
     fn of_lines_asked_for_together_the_last_plays_if_its_not_too_late() {
-        let new = [line("first", 10), line("second", 10)];
+        let new = [line("first", 10.0), line("second", 10.0)];
         assert_eq!(
-            due(&new, 12, 5.0, any).map(|l| l.audio.as_str()),
+            due(&new, 10.5, 5.0, any).map(|l| l.audio.as_str()),
             Some("second")
         );
-        let later = 10 + (6.0 / tgsim::TICK) as u64;
+        let later = 16.0;
         assert_eq!(
             due(&new, later, 5.0, any),
             None,
             "asked for six seconds ago"
         );
-        assert_eq!(due(&[], 12, 5.0, any), None);
+        assert_eq!(due(&[], 10.5, 5.0, any), None);
     }
 
     #[test]
     fn a_line_naming_no_audio_displaces_nothing() {
         let known = |id: &tgdata::Id| id.as_str() != "typo";
-        let new = [line("first", 10), line("typo", 10)];
+        let new = [line("first", 10.0), line("typo", 10.0)];
         assert_eq!(
-            due(&new, 12, 5.0, known).map(|l| l.audio.as_str()),
+            due(&new, 10.5, 5.0, known).map(|l| l.audio.as_str()),
             Some("first")
         );
         // Alone, it plays nothing, leaving any line already playing.
-        assert_eq!(due(&[line("typo", 10)], 12, 5.0, known), None);
+        assert_eq!(due(&[line("typo", 10.0)], 10.5, 5.0, known), None);
     }
 }

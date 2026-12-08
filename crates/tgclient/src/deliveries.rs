@@ -226,7 +226,7 @@ pub fn show(
     for (&u, &(e, depth)) in &flights.fallen {
         let unit = &sim.0.units[u];
         let remains = sim.0.unit_remains(u);
-        let Some(sunk) = remains.and_then(|r| crate::views::sunk(r, sim.0.ticks, t)) else {
+        let Some(sunk) = remains.and_then(|r| crate::views::sunk(r, sim.time_at(t))) else {
             gone.push(u);
             continue;
         };
@@ -248,7 +248,7 @@ pub fn show(
         let unit = &sim.0.units[u];
         if let Ok(mut p) = playing.get_mut(e) {
             p.set_look(sim.0.stance_look(u).map(|l| l.as_str()));
-            let into = sim.0.ticks.saturating_sub(unit.died.unwrap_or(sim.0.ticks)) as f32 * TICK;
+            let into = (sim.0.time - unit.died.unwrap_or(sim.0.time)).max(0.0);
             p.die(unit.death.as_ref().map(|d| d.as_str()), into);
         }
     }

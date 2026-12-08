@@ -262,7 +262,7 @@ mod tests {
         // Unless its organization has, for a time, a property free of limits,
         w.organizations[0].properties.push(Held {
             property: Id::from("trailblazing"),
-            until: u64::MAX,
+            until: f32::INFINITY,
             by: None,
         });
         w.tick();
