@@ -120,17 +120,22 @@ pub(crate) fn order(w: &mut World, player: u32, command: crate::Command) {
     w.plan_pending();
 }
 
+/// The steps of normal length in `seconds`.
+pub(crate) fn steps_in(seconds: f32) -> usize {
+    (seconds / TICK).round() as usize
+}
+
 pub(crate) fn run(world: &mut World, seconds: f32) {
-    for _ in 0..(seconds / TICK).round() as usize {
+    for _ in 0..(seconds / world.step()).round() as usize {
         world.tick();
     }
 }
 
 /// Ticks `w` until `done`, failing after `seconds`.
 pub(crate) fn run_until(w: &mut World, seconds: f32, done: impl Fn(&World) -> bool) {
-    let end = w.ticks + crate::ticks_in(seconds);
+    let end = w.time + seconds;
     while !done(w) {
-        assert!(w.ticks < end, "not done in {seconds}s");
+        assert!(w.time < end, "not done in {seconds}s");
         w.tick();
     }
 }
@@ -825,7 +830,7 @@ pub(crate) fn rate(w: &mut World, template: &str, damage: f32) {
 }
 
 /// A hit by player `by`'s `from` at tick `at`, of any damage.
-pub(crate) fn struck(by: u32, from: Option<crate::Target>, at: u64) -> crate::Struck {
+pub(crate) fn struck(by: u32, from: Option<crate::Target>, at: f32) -> crate::Struck {
     crate::Struck {
         used: crate::combat::UseKind::Attack,
         from,
@@ -840,7 +845,7 @@ pub(crate) fn struck(by: u32, from: Option<crate::Target>, at: u64) -> crate::St
 /// remembers it.
 pub(crate) fn hit_by(w: &mut World, u: usize, k: usize) {
     let by = w.organizations[w.units[k].organization].owner;
-    let struck = Some(struck(by, Some(crate::Target::Unit(k)), w.ticks));
+    let struck = Some(struck(by, Some(crate::Target::Unit(k)), w.time));
     w.units[u].struck = struck;
     let r = w.units[u].organization;
     w.organizations[r].struck = struck;

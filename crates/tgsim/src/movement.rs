@@ -11,9 +11,9 @@ use tgmap::{Obstacle, Tile};
 use crate::value::MULTIPLY_FLOOR;
 
 use crate::{
-    ARRIVAL_REACH, Banner, Course, EXACT_REACH, Leg, NotYours, Order, TICK, Trailer, Unit, World,
-    ahead, displacement, distance, dot, heading, next_chance, normalised, path, rotated,
-    turn_between, within, within_strictly,
+    ARRIVAL_REACH, Banner, Course, EXACT_REACH, Leg, NotYours, Order, Trailer, Unit, World, ahead,
+    displacement, distance, dot, heading, next_chance, normalised, path, rotated, turn_between,
+    within, within_strictly,
 };
 
 /// How near a unit's destination is for a move that has to end right there
@@ -28,9 +28,9 @@ pub(crate) const SETTING_OFF: f32 = 0.5;
 /// stopping there.
 const WAYS_TRIED: u8 = 3;
 
-/// Ticks from a regiment's look that sends its leader again along the
-/// route it has, or sets off afresh in a new formation, to its next.
-const RESENT_LOOK: u64 = 2 * crate::SECOND;
+/// Game seconds from a regiment's look that sends its leader again along
+/// the route it has, or sets off afresh in a new formation, to its next.
+const RESENT_LOOK: f32 = 2.0;
 
 /// How near the end of the leg it's driving a unit has to come for the leg
 /// to end there and then.
@@ -185,9 +185,9 @@ fn length_along(from: [f32; 2], points: &[[f32; 2]]) -> f32 {
 impl Unit {
     /// Its blocking shape where this step's travel takes it, if it's
     /// driving and takes up ground.
-    pub(crate) fn next_step(&self) -> Option<Obstacle> {
+    pub(crate) fn next_step(&self, step: f32) -> Option<Obstacle> {
         let shape = self.shape?;
-        let travel = self.step_travel();
+        let travel = self.step_travel(step);
         // Only its own driving runs into anything.
         if self.course.path.is_empty() || travel <= 0.0 {
             return None;
@@ -200,19 +200,19 @@ impl Unit {
     /// in [`SWEEP`] at its speed, at least a step's travel and no further
     /// than its next route point, as it looks at its move while driving
     /// straight along the leg: a band and the shape at each end.
-    pub(crate) fn sweep(&self) -> Vec<Obstacle> {
+    pub(crate) fn sweep(&self, step: f32) -> Vec<Obstacle> {
         let (Some(shape), Some(leg), Some(&next)) =
             (self.shape, self.course.leg, self.course.path.last())
         else {
             return Vec::new();
         };
-        let step = self.step_travel();
-        if self.look != 0 || step <= 0.0 || self.facing != leg.heading {
+        let travel = self.step_travel(step);
+        if self.look > 0.0 || travel <= 0.0 || self.facing != leg.heading {
             return Vec::new();
         }
-        let far = (step / TICK * SWEEP)
+        let far = (self.speed * self.course.pace * SWEEP)
             .min(distance(self.position, next))
-            .max(step);
+            .max(travel);
         let end = ahead(self.position, leg.heading, far);
         let mid = ahead(self.position, leg.heading, far / 2.0);
         let band = match shape {
@@ -236,9 +236,9 @@ impl Unit {
         ]
     }
 
-    /// How far it travels this step at its speed.
-    fn step_travel(&self) -> f32 {
-        self.speed * self.course.pace * TICK
+    /// How far it travels in a step of `step` seconds at its speed.
+    fn step_travel(&self, step: f32) -> f32 {
+        self.speed * self.course.pace * step
     }
 
     pub fn moving(&self) -> bool {
@@ -256,9 +256,9 @@ impl Unit {
         self.aloft || self.descent.is_some()
     }
 
-    pub(crate) fn die(&mut self, tick: u64) {
+    pub(crate) fn die(&mut self, time: f32) {
         self.health = 0.0;
-        self.died = Some(tick);
+        self.died = Some(time);
         self.besieged = None;
         self.halt();
         self.speed = 0.0;
@@ -299,7 +299,7 @@ impl Unit {
         self.from = self.position;
         self.exact = exact;
         self.ways = 1;
-        self.look = 0;
+        self.look = 0.0;
         self.returning = false;
         self.stage_done = false;
         self.approaching = None;
@@ -331,9 +331,9 @@ impl Unit {
     pub(crate) fn drop_use(&mut self) {
         self.using = None;
         if self.busy == self.used_till {
-            self.busy = 0;
+            self.busy = 0.0;
         }
-        self.used_till = 0;
+        self.used_till = 0.0;
     }
 
     /// Stops it where it is, with nowhere left to go.
@@ -352,11 +352,11 @@ impl Unit {
         self.with = None;
         self.speed = 0.0;
         self.closing = None;
-        self.busy = 0;
-        self.decided = 0;
+        self.busy = 0.0;
+        self.decided = 0.0;
         self.met = None;
         self.using = None;
-        self.used_till = 0;
+        self.used_till = 0.0;
         self.told = false;
         self.turrets.clear();
         self.target = None;
@@ -454,7 +454,7 @@ impl Unit {
     /// It turns at a fixed rate whatever its speed, `own` top speed over its
     /// radius, so at that speed it keeps to its turning circle. Whether
     /// it's time it looked at how its move is going.
-    fn drive(&mut self, top: f32, own: f32, reach: f32) -> bool {
+    fn drive(&mut self, top: f32, own: f32, reach: f32, step: f32) -> bool {
         self.take_leg(reach);
         let Some(leg) = self.course.leg.filter(|_| !self.course.path.is_empty()) else {
             self.speed = 0.0;
@@ -463,26 +463,26 @@ impl Unit {
         // Waiting for its place, it still looks again when its time comes.
         if self.course.pace <= 0.0 {
             self.speed = 0.0;
-            self.look = self.look.saturating_sub(1);
+            self.look = (self.look - step).max(0.0);
             return false;
         }
         match leg.snapped || self.turn_radius <= 0.0 {
             true => self.facing = leg.heading,
             false => {
-                steer(&mut self.facing, leg.heading, own / self.turn_radius * TICK);
+                steer(&mut self.facing, leg.heading, own / self.turn_radius * step);
             }
         }
         self.speed = match self.speed < top && self.acceleration > 0.0 {
-            true => (self.speed + self.acceleration * TICK).min(top),
+            true => (self.speed + self.acceleration * step).min(top),
             false => top,
         };
-        let step = self.step_travel();
+        let travel = self.step_travel(step);
         let left = left_to(self.position, leg.aim, leg.heading);
-        let ends = left <= step;
+        let ends = left <= travel;
         // Only one going straight along the leg stops level with its end.
         let go = match ends && self.facing == leg.heading {
             true => left.max(0.0),
-            false => step,
+            false => travel,
         };
         self.position = ahead(self.position, self.facing, go);
         if ends || within(self.position, leg.aim, AT_AIM) {
@@ -494,8 +494,8 @@ impl Unit {
             }
             return false;
         }
-        self.look = self.look.saturating_sub(1);
-        self.look == 0
+        self.look = (self.look - step).max(0.0);
+        self.look == 0.0
     }
 }
 
@@ -548,7 +548,7 @@ impl World {
         for r in 0..self.organizations.len() {
             let doing = self.activity(r);
             let organization = &self.organizations[r];
-            let beat = crate::on_beat(self.ticks, r);
+            let beat = self.on_beat(r);
             if !beat && organization.checked_as == Some(doing) {
                 continue;
             }
@@ -646,7 +646,7 @@ impl World {
                 facing,
                 ordered,
                 // Its time before it may give up runs from the order.
-                since: Some(self.ticks),
+                since: Some(self.time),
             });
             return;
         }
@@ -680,18 +680,18 @@ impl World {
     /// Has the organization at `r`'s move, planned or yet to be, keep the
     /// time it has before it may give up from `since`, when the move it
     /// carries on from set off; with none, from when it's planned.
-    pub(crate) fn keep_time(&mut self, r: usize, since: Option<u64>) {
+    pub(crate) fn keep_time(&mut self, r: usize, since: Option<f32>) {
         let organization = &mut self.organizations[r];
         match &mut organization.task.pending {
             Some(p) => p.since = since,
-            None => organization.sent = since.unwrap_or(self.ticks),
+            None => organization.sent = since.unwrap_or(self.time),
         }
     }
 
     /// When the organization at `r`'s move set off, as its time before it
     /// may give up runs from; none for one yet to be planned that keeps no
     /// earlier move's time.
-    pub(crate) fn set_off_at(&self, r: usize) -> Option<u64> {
+    pub(crate) fn set_off_at(&self, r: usize) -> Option<f32> {
         let organization = &self.organizations[r];
         match organization.task.pending {
             Some(p) => p.since,
@@ -723,7 +723,7 @@ impl World {
         r.position = target;
         r.facing = facing;
         r.turn_to = ordered.then_some(facing);
-        (r.tries, r.sent, r.given_speed) = (0, self.ticks, f32::INFINITY);
+        (r.tries, r.sent, r.given_speed) = (0, self.time, f32::INFINITY);
         self.take_places(organization);
     }
 
@@ -1098,45 +1098,45 @@ impl World {
     }
 
     /// Whether the organization at `r` looks at how its move is going this
-    /// tick, as its last look set. Its next look is a second away unless
+    /// step, as its last look set. Its next look is a second away unless
     /// what it does at this one sets another.
     fn look_now(&mut self, r: usize) -> bool {
         if !self.look_due(r) {
             return false;
         }
-        let ticks = self.ticks;
+        let now = self.time;
         self.organizations[r].looks = crate::Looks {
-            next: Some(ticks + crate::SECOND),
-            last: Some(ticks),
+            next: Some(now + 1.0),
+            last: Some(now),
         };
         true
     }
 
-    /// Has the organization at `r` look next `ticks` after this look.
-    fn look_in(&mut self, r: usize, ticks: u64) {
-        self.organizations[r].looks.next = Some(self.ticks + ticks);
+    /// Has the organization at `r` look next `seconds` after this look.
+    fn look_in(&mut self, r: usize, seconds: f32) {
+        self.organizations[r].looks.next = Some(self.time + seconds);
     }
 
     /// Has the organization at `r`, which has just planned at its look,
-    /// look again on the next tick if it found a route.
+    /// look again on the next step if it found a route.
     fn planned(&mut self, r: usize) {
         if !self.organizations[r].route.is_empty() {
-            self.look_in(r, 1);
+            self.look_in(r, self.step());
         }
     }
 
-    /// Whether the organization at `r` is due to look this tick.
+    /// Whether the organization at `r` is due to look this step.
     fn look_due(&self, r: usize) -> bool {
         match self.organizations[r].looks.next {
-            Some(next) => self.ticks >= next,
-            None => crate::on_beat(self.ticks, r),
+            Some(next) => self.time >= next,
+            None => self.on_beat(r),
         }
     }
 
     /// Whether the organization at `r` has looked at how its move is going
-    /// this tick.
+    /// this step.
     pub(crate) fn looking(&self, r: usize) -> bool {
-        self.organizations[r].looks.last == Some(self.ticks)
+        self.organizations[r].looks.last == Some(self.time)
     }
 
     /// Has the organization at `r`, whose leader at `l` has stopped, arrive
@@ -1177,7 +1177,7 @@ impl World {
             return;
         }
         let organization = &self.organizations[r];
-        let given = (self.ticks - organization.sent) as f32 * TICK;
+        let given = self.time - organization.sent;
         let tried = organization.tries >= WAYS_TRIED && given >= self.rules.move_fail_seconds;
         let Some((_, place)) = own.filter(|_| !(tried || alone)) else {
             let turn_to = self.organizations[r].turn_to;
@@ -1215,7 +1215,7 @@ impl World {
         organization.route.clone_from(&route.points);
         match resent {
             true => self.look_in(r, RESENT_LOOK),
-            false => self.look_in(r, 1),
+            false => self.look_in(r, self.step()),
         }
         // A leader there already stays put, the route not used up.
         let last = route.points.len() == 1;
@@ -1878,10 +1878,10 @@ impl World {
                 self.units[u].take_leg(reach);
             }
             let unit = &self.units[u];
-            // It looked last tick, and draws its next look this one, unless
+            // It looked last step, and draws its next look this one, unless
             // it's standing to use an ability, which puts its looks off.
-            let using = unit.using.is_some() || self.ticks < unit.used_till;
-            let beat = unit.look == 0 && !using;
+            let using = unit.using.is_some() || self.time < unit.used_till;
+            let beat = unit.look == 0.0 && !using;
             if !(beat || fresh && unit.course.leg.is_some()) {
                 continue;
             }
@@ -1970,8 +1970,8 @@ impl World {
             .collect();
         self.hand_speeds(&tops);
         self.keep_places(&tops);
-        let ticks = self.ticks;
-        // Members judged with their regiments this tick share its zone.
+        let (now, step) = (self.time, self.step());
+        // Members judged with their regiments this step share its zone.
         let mut zones = BTreeMap::new();
         for u in 0..self.units.len() {
             let limit = self.speed_limit(u).unwrap_or(f32::INFINITY);
@@ -1986,7 +1986,7 @@ impl World {
             }
             // One waiting for the rest of its group stands, not turning,
             // as does one using an ability till the use is over.
-            let using = unit.using.is_some() || ticks < unit.used_till;
+            let using = unit.using.is_some() || now < unit.used_till;
             if using || waiting[r] && unit.astray.is_none() && unit.errand.is_none() {
                 unit.speed = 0.0;
                 continue;
@@ -2000,16 +2000,16 @@ impl World {
             // One on an order of its own arrives as it came.
             let alone = alone || unit.astray.is_some() || unit.errand.is_some();
             let reach = self.rules.leg_reach;
-            if unit.look == 0 {
+            if unit.look == 0.0 {
                 unit.take_leg(reach);
                 // A leg it snapped onto it looks at no sooner.
                 let snapped = unit.course.leg.is_some_and(|l| l.snapped);
                 let straight = unit.going_straight() && !snapped;
-                self.units[u].look = self.look_ticks(u, straight);
+                self.units[u].look = self.look_seconds(u, straight);
             }
             let unit = &mut self.units[u];
             let moving = !unit.course.path.is_empty();
-            let looked = unit.drive(top.min(limit), own, reach);
+            let looked = unit.drive(top.min(limit), own, reach, step);
             if looked {
                 self.think(u);
                 // A straggler counts as back from its first look inside,
@@ -2121,19 +2121,18 @@ impl World {
             && area.is_some_and(|a| paths.in_or_beside(a, organization.banner.at))
     }
 
-    /// Ticks until the unit at `u` next looks at how its move is going,
+    /// Game seconds until the unit at `u` next looks at how its move is going,
     /// drawn afresh each time: sooner while it's driving `straight` for a
     /// spot of its own.
-    fn look_ticks(&self, u: usize, straight: bool) -> u32 {
+    fn look_seconds(&self, u: usize, straight: bool) -> f32 {
         let [fewest, most] = match straight {
             true => LOOKS_STRAIGHT,
             false => LOOKS,
-        }
-        .map(|seconds| crate::ticks_in(seconds) as u32);
+        };
         // Drawn without drawing on the match's chances, each unit its own.
-        let mut seed = self.rng ^ self.ticks.rotate_left(32) ^ (u as u64).wrapping_mul(0x9e37_79b9);
-        let chance = next_chance(&mut seed);
-        (fewest + (chance * (most - fewest + 1) as f32) as u32).min(most)
+        let time = u64::from(self.time.to_bits());
+        let mut seed = self.rng ^ time.rotate_left(32) ^ (u as u64).wrapping_mul(0x9e37_79b9);
+        fewest + next_chance(&mut seed) * (most - fewest)
     }
 
     /// Has the unit at `u` look at how the leg it's driving is going:
@@ -2206,9 +2205,10 @@ impl World {
     /// catch-up pace. One standing in a fight doesn't look, so its
     /// members going after their targets don't take it with them.
     pub(crate) fn keep_banners(&mut self) {
+        let step = self.step();
         for r in 0..self.organizations.len() {
             let fighting = !self.organizations[r].engaged.is_empty();
-            if crate::on_beat(self.ticks, r) && !fighting {
+            if self.on_beat(r) && !fighting {
                 let leader = self.pacer_unit(r).map(|l| self.units[l].position);
                 self.organizations[r].banner.aim =
                     leader.unwrap_or_else(|| self.leader_position(r));
@@ -2218,10 +2218,10 @@ impl World {
             let banner = &mut self.organizations[r].banner;
             let (at, aim) = (banner.at, banner.aim);
             let left = crate::distance(at, aim);
-            banner.at = match left <= pace * TICK {
+            banner.at = match left <= pace * step {
                 true => aim,
                 false => {
-                    let share = pace * TICK / left;
+                    let share = pace * step / left;
                     crate::lerp(at, aim, share)
                 }
             };
@@ -2234,7 +2234,7 @@ impl World {
     /// Plays ticks until the organization at `r` has just looked, so its
     /// next look is a second away.
     pub(crate) fn just_looked(&mut self, r: usize) {
-        while self.organizations[r].looks.last.map(|l| l + 1) != Some(self.ticks) {
+        while self.organizations[r].looks.last.map(|l| l + self.step()) != Some(self.time) {
             self.tick();
         }
     }
@@ -2279,11 +2279,11 @@ mod tests {
         let send = |unit: &mut Unit, to: [f32; 2]| {
             unit.take(vec![to], false);
             unit.take_leg(0.5);
-            (unit.speed, unit.look) = (2.0, 0);
+            (unit.speed, unit.look) = (2.0, 0.0);
         };
         let blocked = |unit: &Unit, at: [f32; 2]| {
             let enemy = Obstacle::new(at, [0.0, 1.0], Shape::Circle { radius: 0.5 });
-            unit.sweep().iter().any(|o| o.overlaps(&enemy))
+            unit.sweep(TICK).iter().any(|o| o.overlaps(&enemy))
         };
         send(unit, [10.0, 30.0]);
         // 3 ahead at 2 a second, its front at 13.5.
@@ -2295,13 +2295,13 @@ mod tests {
         assert!(!blocked(unit, [10.0, 12.2]));
         // Only as it looks, driving straight along its leg.
         send(unit, [10.0, 30.0]);
-        unit.look = 3;
-        assert!(unit.sweep().is_empty());
-        (unit.look, unit.facing) = (0, [0.6, 0.8]);
-        assert!(unit.sweep().is_empty());
+        unit.look = 3.0 * TICK;
+        assert!(unit.sweep(TICK).is_empty());
+        (unit.look, unit.facing) = (0.0, [0.6, 0.8]);
+        assert!(unit.sweep(TICK).is_empty());
         // Nor while it stands, its route still set.
         (unit.facing, unit.speed) = ([0.0, 1.0], 0.0);
-        assert!(unit.sweep().is_empty() && unit.next_step().is_none());
+        assert!(unit.sweep(TICK).is_empty() && unit.next_step(TICK).is_none());
     }
 
     #[test]
@@ -2312,7 +2312,7 @@ mod tests {
         w.organizations[0].route_end = None;
         let u = &mut w.units[0];
         u.target = Some(crate::Target::Unit(1));
-        u.shot = Some((3, 0));
+        u.shot = Some((3.0 * TICK, 0));
         u.closing = Some(1.0);
         u.stand_at([4.0, 6.0], [1.0, 0.0]);
         assert!(!u.moving() && u.speed == 0.0 && u.closing.is_none());
@@ -2400,7 +2400,7 @@ mod tests {
         assert_eq!(places, [(0, [10.0, 30.0]), (1, [11.0, 30.0])]);
         // One that takes over has it too, and the place left keeps its
         // offset.
-        w.units[0].die(0);
+        w.units[0].die(0.0);
         w.keep_pacers();
         let places = w.destination_places(0);
         assert_eq!(places, [(0, [9.0, 30.0]), (1, [10.0, 30.0])]);
@@ -2459,7 +2459,7 @@ mod tests {
         w.grant(1, tgdata::Id::from("engines"));
         assert_eq!(w.regiment_speed(0), 2.0);
         // Once the slowest is gone the rest go at their own.
-        w.units[0].die(0);
+        w.units[0].die(0.0);
         assert_eq!(w.regiment_speed(0), 4.0);
     }
 
@@ -2595,8 +2595,8 @@ mod tests {
             "{:?}",
             w.units[0].position
         );
-        // A leg ends within a hundredth of its end.
-        assert!(distance(w.units[1].position, [30.0, 9.0]) <= 0.01);
+        // It stops within reach of its place, at whichever look finds it there.
+        assert!(distance(w.units[1].position, [30.0, 9.0]) <= EXACT_REACH);
         assert!(near(w.units[0].facing, [1.0, 0.0]));
     }
 
@@ -2650,7 +2650,7 @@ mod tests {
         let leader = w.units[0].position;
         (o.banner.at, o.banner.aim) = ([leader[0], leader[1] - 2.0], leader);
         w.units[1].position = [leader[0] + 2.0, leader[1]];
-        w.units[1].look = 0;
+        w.units[1].look = 0.0;
         w.tick();
         let pace = w.units[1].course.pace;
         // The regiment's speed less half the 2 it's ahead, over its speed.
@@ -2664,12 +2664,12 @@ mod tests {
         // Just past its look, so it plans most of a second later.
         w.just_looked(0);
         w.tick();
-        let ordered = w.ticks;
+        let ordered = w.time;
         move_to(&mut w, 7, 0, [10.0, 35.0]);
         while w.organizations[0].task.pending.is_some() {
             w.tick();
         }
-        assert!(w.ticks > ordered + 5);
+        assert!(w.time > ordered + 5.0 * TICK);
         assert_eq!(w.organizations[0].sent, ordered);
     }
 
@@ -2868,7 +2868,7 @@ mod tests {
         }
         let mut w = world(pathing.clone());
         move_to(&mut w, 7, 0, [10.0, 30.0]);
-        for _ in 0..crate::ticks_in(40.0) {
+        for _ in 0..crate::testing::steps_in(40.0) {
             w.tick();
             for u in &w.units {
                 let tile = Tile::at(u.position);
@@ -3025,7 +3025,7 @@ mod tests {
         let mut w = world(Pathing::uniform(20, Domain::Land));
         w.send(0, [10.0, 30.0], [1.0, 0.0]);
         run(&mut w, 3.0);
-        w.units[0].die(w.ticks);
+        w.units[0].die(w.time);
         run(&mut w, 15.0);
         // The one left takes over and, once at its place, turns east.
         assert!(w.organizations[0].route_end.is_none());
@@ -3053,7 +3053,7 @@ mod tests {
         assert_eq!(r.heading, first);
         assert_ne!(Some(r.facing), first);
         let mut headings = vec![w.regiment_facing(0)];
-        for _ in 0..crate::ticks_in(40.0) {
+        for _ in 0..crate::testing::steps_in(40.0) {
             w.tick();
             let r = &w.organizations[0];
             if r.route_end.is_none() {
@@ -3110,13 +3110,13 @@ mod tests {
         while w.organizations[0].task.pending.is_some() {
             w.tick();
         }
-        let planned = w.ticks - 1;
-        assert_eq!(w.organizations[0].looks.next, Some(planned + 1));
+        let planned = w.time - TICK;
+        assert_eq!(w.organizations[0].looks.next, Some(planned + TICK));
         w.tick();
         // Its leader driving, it looks a second after that look.
         let looks = w.organizations[0].looks;
-        assert_eq!(looks.last, Some(planned + 1));
-        assert_eq!(looks.next, Some(planned + 1 + crate::SECOND));
+        assert_eq!(looks.last, Some(planned + TICK));
+        assert_eq!(looks.next, Some(planned + TICK + 1.0));
     }
 
     #[test]
@@ -3129,7 +3129,7 @@ mod tests {
             w.tick();
         }
         let sent = w.organizations[0].sent;
-        assert!((w.ticks - sent) as f32 * TICK > w.rules.move_fail_seconds);
+        assert!(w.time - sent > w.rules.move_fail_seconds);
         let leader = w.units[0].position;
         // Its next look plans a leg the leader stands on already, so the
         // leader stays put and the regiment looks again the step after.
@@ -3138,7 +3138,7 @@ mod tests {
             w.tick();
         }
         let looks = w.organizations[0].looks;
-        assert_eq!(looks.next, looks.last.map(|l| l + 1));
+        assert_eq!(looks.next, looks.last.map(|l| l + TICK));
         run_until(&mut w, 3.0, |w| w.organizations[0].route_end.is_none());
         assert_eq!(w.units[0].position, leader);
         assert_eq!(w.regiment_position(0), to);
@@ -3152,7 +3152,7 @@ mod tests {
         assert_eq!(w.organizations[0].tries, 1);
         // Its leader stops short, and is sent on again along the route at
         // its next look, which then waits 2 s.
-        let resent = super::RESENT_LOOK as f32 * crate::TICK;
+        let resent = super::RESENT_LOOK;
         for tries in [2, 3] {
             w.units[0].halt();
             run(&mut w, resent);
@@ -3245,8 +3245,8 @@ mod tests {
         // Routing, it has none either.
         w.organizations[0].mind = crate::Mind::Routing {
             to: None,
-            until: 1000,
-            retry: 1000,
+            until: 1000.0,
+            retry: 1000.0,
         };
         w.set_formation(7, 0, 0).unwrap();
         assert!(!w.underway(0));
@@ -3276,7 +3276,7 @@ mod tests {
             at_war(),
         );
         (w.rules.combat_effects).insert(tgdata::TARGETED.into(), speeding(-0.1));
-        while w.ticks % crate::SECOND != 1 {
+        while w.time % 1.0 != TICK {
             w.tick();
         }
         w.organizations[1]
@@ -3347,7 +3347,7 @@ mod tests {
         w.rules.combat_effects.insert("diesel".into(), tanks);
         let held = |by| crate::Held {
             property: "diesel".into(),
-            until: u64::MAX,
+            until: f32::INFINITY,
             by,
         };
         w.organizations[0].properties.push(held(None));
@@ -3403,8 +3403,8 @@ mod tests {
         let r = &mut w.organizations[0];
         r.mind = crate::Mind::Routing {
             to: None,
-            until: u64::MAX,
-            retry: u64::MAX,
+            until: f32::INFINITY,
+            retry: f32::INFINITY,
         };
         r.broken_places = vec![[0.0, 0.0], [2.0, 0.0]];
         (r.control_range, r.travelling, r.position) = (4.0, true, [10.0, 30.0]);
@@ -3460,7 +3460,7 @@ mod tests {
         assert_eq!(w.organizations[0].moving_in, 0);
         // Its order now a retreat, in its retreat formation.
         (w.organizations[0].retreat, w.organizations[0].order) = (Some(1), crate::Order::Run);
-        run(&mut w, crate::SECOND as f32 * crate::TICK);
+        run(&mut w, 1.0);
         assert_eq!(w.organizations[0].moving_in, 1);
         let places = w.destination_places(0);
         assert!(near(w.units[1].course.goal.unwrap(), places[1].1));
@@ -3473,7 +3473,7 @@ mod tests {
         w.take_places(0);
         w.units[1].halt();
         w.units[1].with = None;
-        run(&mut w, crate::SECOND as f32 * crate::TICK);
+        run(&mut w, 1.0);
         let unit = &w.units[1];
         assert!(!unit.course.sources.is_empty());
         // Moved by where it last stood from the leader, 2 to its right,
@@ -3538,9 +3538,9 @@ mod tests {
         // Held to the leader's heading, north, 3 off its line.
         unit.from = [11.0, 10.0];
         unit.position = [14.0, 12.0];
-        unit.look = crate::SECOND as u32;
-        for _ in 0..=unit.look {
-            if w.units[1].drive(2.0, 2.0, 0.1) {
+        unit.look = 1.0;
+        for _ in 0..=crate::testing::steps_in(unit.look) {
+            if w.units[1].drive(2.0, 2.0, 0.1, TICK) {
                 w.think(1);
             }
         }
@@ -3559,7 +3559,7 @@ mod tests {
         w.organizations[0].route_end = Some([10.0, 20.0]);
         w.organizations[0].position = [10.0, 20.0];
         // Its regiment doesn't look, and send its leader again, meanwhile.
-        w.organizations[0].looks.next = Some(u64::MAX);
+        w.organizations[0].looks.next = Some(f32::INFINITY);
         w.units[1].take(vec![[11.0, 10.5]], false);
         run(&mut w, 1.0);
         assert_eq!(w.units[1].facing, [1.0, 0.0]);
@@ -3603,7 +3603,7 @@ mod tests {
         w.tick();
         assert_eq!(w.units[1].course.path, old);
         assert!(w.underway(0));
-        run(&mut w, crate::SECOND as f32 * crate::TICK);
+        run(&mut w, 1.0);
         assert_ne!(w.units[1].course.path, old);
         let place = w.destination_places(0)[0].1;
         assert_eq!(w.organizations[0].route_end, Some(place));
@@ -3643,7 +3643,7 @@ mod tests {
         w.organizations[0].leader = Some(0);
         w.keep_pacers();
         assert_eq!(w.organizations[0].pacer, Some(0));
-        w.units[0].die(0);
+        w.units[0].die(0.0);
         w.units[1].with = Some(false);
         w.keep_pacers();
         assert_eq!(w.organizations[0].pacer, Some(2));
@@ -3856,7 +3856,7 @@ mod tests {
         move_to(&mut w, 7, 0, [10.0, 30.0]);
         w.tick();
         assert!(w.organizations[0].travelling && w.underway(0));
-        run(&mut w, crate::SECOND as f32 * crate::TICK);
+        run(&mut w, 1.0);
         let r = &w.organizations[0];
         assert!(!r.travelling && r.route_end.is_none());
         // It rests where its own position had trailed to, not where it
@@ -3909,11 +3909,11 @@ mod tests {
         let mut seen = std::collections::BTreeSet::new();
         for _ in 0..40 {
             w.tick();
-            let n = w.look_ticks(0, false);
-            assert!((crate::ticks_in(1.0)..=crate::ticks_in(1.3)).contains(&u64::from(n)));
-            seen.insert(n);
-            let dashing = u64::from(w.look_ticks(0, true));
-            assert!((crate::ticks_in(0.3)..=crate::ticks_in(0.6)).contains(&dashing));
+            let n = w.look_seconds(0, false);
+            assert!((1.0..=1.3).contains(&n));
+            seen.insert(n.to_bits());
+            let dashing = w.look_seconds(0, true);
+            assert!((0.3..=0.6).contains(&dashing));
         }
         assert!(seen.len() > 1, "{seen:?}");
     }
@@ -4321,7 +4321,7 @@ mod tests {
         assert!(!w.pathing.path_areas().in_or_beside(area, start));
         // Its leader drives on to the stage's end and stops there.
         let tries = w.organizations[0].tries;
-        for _ in 0..crate::ticks_in(10.0) {
+        for _ in 0..crate::testing::steps_in(10.0) {
             (w.organizations[0].banner.at, w.organizations[0].banner.aim) = (start, start);
             w.tick();
         }
@@ -4380,7 +4380,10 @@ mod tests {
             w.tick();
             waited += 1;
         }
-        assert!(waited > 1 && waited <= crate::SECOND, "{waited}");
+        assert!(
+            waited > 1 && waited <= crate::testing::steps_in(1.0),
+            "{waited}"
+        );
         run(&mut w, 0.5);
         assert!(w.units.iter().all(Unit::moving));
     }

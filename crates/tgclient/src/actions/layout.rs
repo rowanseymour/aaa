@@ -778,7 +778,7 @@ mod tests {
             };
             w.buildings[0].queue.push_back(tgsim::Commission {
                 work: tgsim::Work::Research(research),
-                ticks: 10,
+                seconds: 10.0,
                 paid: 0.0,
                 to: None,
                 held: true,
@@ -794,7 +794,7 @@ mod tests {
         assert_eq!(structure_state(&w.buildings[0]), "structure_normal");
         assert!(deploys(&w, 0));
         // Whatever the data types them.
-        w.buildings[0].unpacking = Some((0, 10));
+        w.buildings[0].unpacking = Some((0.0, 10.0));
         assert!(!deploys(&w, 0));
         // A state's type decides the rest.
         let w = hq(&[], true);
@@ -925,7 +925,7 @@ mod tests {
         };
         assert!(ids(&w, &[0]).iter().any(|i| i == "disband"));
         w.organizations[0].unpacked_into = Some(0);
-        w.buildings[0].unpacking = Some((0, 10));
+        w.buildings[0].unpacking = Some((0.0, 10.0));
         assert!(ids(&w, &[0]).is_empty());
         // Player 2's organization stands in for another of the selection.
         w.organizations[1].owner = 1;

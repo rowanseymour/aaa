@@ -13,7 +13,7 @@ use crate::combat::{Aimed, Fired};
 use crate::hash::digest;
 use crate::{
     ARRIVAL_REACH, Left, Notice, Order, Piece, Refused, Seen, State, Target, World, distance,
-    drifted, ticks_in, within,
+    drifted, within,
 };
 
 /// Seconds between an organization's orders to its bombarding members.
@@ -298,20 +298,18 @@ impl World {
     /// Has each organization carrying out a bombard order, and not caught
     /// up in a fight, order its members about once a second.
     pub(crate) fn keep_bombarding(&mut self) {
-        let every = ticks_in(REORDER);
+        let (now, step) = (self.time, self.step());
+        let due = |i: usize| crate::staggered(now, step, i, REORDER);
         for r in 0..self.organizations.len() {
             let organization = &self.organizations[r];
-            if organization.task.bombard.is_none()
-                || !organization.engaged.is_empty()
-                || !(self.ticks + r as u64).is_multiple_of(every)
-            {
+            if organization.task.bombard.is_none() || !organization.engaged.is_empty() || !due(r) {
                 continue;
             }
             self.order_bombarders(r);
         }
         for u in 0..self.units.len() {
             if let Some(Errand::Bombard(b)) = self.units[u].errand
-                && (self.ticks + u as u64).is_multiple_of(every)
+                && due(u)
             {
                 self.bombard_on(u, b);
             }
@@ -549,7 +547,7 @@ impl World {
             // to fire.
             let set_off = match b.moving {
                 true => self.set_off_at(r),
-                false => Some(self.ticks),
+                false => Some(self.time),
             };
             self.set_bombard_moving(r, true);
             self.send_along(r, there);
@@ -632,8 +630,8 @@ impl World {
         }
         self.units[u].target = aimed.thing();
         if !ready {
-            let most = ticks_in(WAIT);
-            self.units[u].busy = self.ticks + self.recharged_in(u, w, most);
+            let most = WAIT;
+            self.units[u].busy = self.time + self.recharged_in(u, w, most);
             return;
         }
         // As any attack: its turret turned there first, or else it faces it.
@@ -1020,7 +1018,7 @@ mod tests {
         assert!(w.could_bombard(0, under));
         // A shot at the ground where a man died under it goes off too.
         w.units[1].position = [10.0, 11.0];
-        w.units[1].die(0);
+        w.units[1].die(0.0);
         let shell = &w.units[0].fighter.as_ref().unwrap().weapons[0];
         let shot = w.shot_at(Target::Unit(0), shell, 30.0, Target::Unit(1), [0.0; 2]);
         assert_eq!(shot, Some(Aimed::Ground([10.0, 11.0])));
@@ -1306,13 +1304,13 @@ mod tests {
     fn a_re_aim_before_the_regiment_has_a_route_keeps_its_time() {
         let mut w = shelling(vec![mortar(10.0)]);
         w.apply(1, bombard(ENEMY)).unwrap();
-        let set_off = w.ticks;
+        let set_off = w.time;
         w.order_bombarders(0);
         assert!(
             w.organizations[0].task.pending.is_some(),
             "planned at its look"
         );
-        w.ticks += 5;
+        w.time += 5.0 * crate::TICK;
         w.plan_pending();
         assert_eq!(
             w.organizations[0].sent, set_off,
@@ -1321,8 +1319,8 @@ mod tests {
         // Its route given up while its members are still on their way, and
         // the target off to the side: each re-aim waits for its look.
         w.drop_route(0);
-        for (x, later) in [(25.0, 30), (-5.0, 60)] {
-            w.ticks += later;
+        for (x, later) in [(25.0, 30.0 * crate::TICK), (-5.0, 60.0 * crate::TICK)] {
+            w.time += later;
             w.units[1].position = [x, 35.0];
             put_organization(&mut w, 1, [x, 35.0]);
             w.order_bombarders(0);
@@ -1351,7 +1349,7 @@ mod tests {
         let mut w = shelling_with_rifleman(vec![mortar(30.0)]);
         w.apply(1, bombard(Shelled::Place([10.0, 34.0]))).unwrap();
         run(&mut w, 1.0);
-        w.units[0].die(w.ticks);
+        w.units[0].die(w.time);
         run(&mut w, 1.5);
         assert!(w.organizations[0].task.bombard.is_none());
         assert!(!w.units[1].moving());
@@ -1539,7 +1537,7 @@ mod tests {
         // It disbands as its spot goes out of sight.
         sight(&mut w, 5.0);
         w.tick();
-        w.units[1].left = Some(Left::Disbanded(w.ticks));
+        w.units[1].left = Some(Left::Disbanded(w.time));
         run(&mut w, 1.5);
         assert!(w.organizations[0].task.bombarding);
         assert_eq!(

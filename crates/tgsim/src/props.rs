@@ -15,9 +15,9 @@ pub struct Prop {
     pub owner: Option<u32>,
     pub position: [f32; 2],
     pub facing: [f32; 2],
-    /// The tick it was destroyed on, which leaves remains of one with
+    /// The game time it was destroyed, which leaves remains of one with
     /// health of its own.
-    pub died: Option<u64>,
+    pub died: Option<f32>,
     /// Taken off the map, which leaves nothing.
     pub gone: bool,
 }
@@ -56,10 +56,10 @@ impl World {
         }
         let template = &self.props[p].template;
         let health = self.rules.props.get(template).and_then(|t| t.health);
-        let ticks = self.ticks;
+        let now = self.time;
         let prop = &mut self.props[p];
         match health {
-            Some(_) => prop.died = Some(ticks),
+            Some(_) => prop.died = Some(now),
             None => prop.gone = true,
         }
         true

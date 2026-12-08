@@ -10,10 +10,6 @@ use tgmap::{Domain, Obstacle};
 use crate::airfields::{Attitude, Path};
 use crate::{Moved, Notice, Refused, Seen, TICK, World, ahead, distance, heading};
 
-/// The game's own ticks a second, which what falls comes down by: each
-/// one it drops by gravity times the tick's length squared.
-const GAME_TICKS: f32 = 16.0;
-
 /// How far around a blocked landing spot a clear one is looked for, in
 /// rings a world unit apart of [`RING`] points each.
 const RINGS: u32 = 16;
@@ -67,9 +63,9 @@ impl Ramp {
         (self.from + (self.to - self.from) * done).max(CREEP)
     }
 
-    /// How far it flies in a tick, which is flown.
-    fn fly(&mut self) -> f32 {
-        let step = self.speed() * TICK;
+    /// How far it flies in a step of `seconds`, which is flown.
+    fn fly(&mut self, seconds: f32) -> f32 {
+        let step = self.speed() * seconds;
         self.gone += step;
         step
     }
@@ -153,8 +149,8 @@ pub struct Delivery {
     /// organization's object id.
     pub hq: Option<u32>,
     load: Load,
-    /// The tick it left the map on.
-    pub left: Option<u64>,
+    /// The game time it left the map.
+    pub left: Option<f32>,
     airlift: Airlift,
     /// Where it came in, and goes out.
     entry: [f32; 2],
@@ -176,8 +172,8 @@ pub struct Delivery {
     pub plane: Option<usize>,
     /// Its fall, once it's shot down.
     plunge: Option<Plunge>,
-    /// The tick it came down on, shot down.
-    pub down: Option<u64>,
+    /// The game time it came down, shot down.
+    pub down: Option<f32>,
     /// The name a trigger gave what it delivers, empty for none.
     pub name: String,
 }
@@ -269,7 +265,7 @@ impl Delivery {
     /// for one not due.
     fn due(&self, members: usize) -> Option<f32> {
         let past_mark = Some(self.flown - self.mark).filter(|p| *p >= 0.0);
-        // Ticks don't add up to the hold exactly.
+        // Steps don't add up to the hold exactly.
         let over = self.held.map(|h| h - HOLD).filter(|o| *o > -TICK / 100.0);
         let past_hold = over.map(|o| o.max(0.0) * self.ramp.speed());
         let past = match (past_mark, past_hold) {
@@ -743,7 +739,7 @@ impl World {
         log::debug!("{} {} shot down", delivery.template, delivery.id);
     }
 
-    /// Takes a plane at `at` heading `facing` a tick further down its
+    /// Takes a plane at `at` heading `facing` a step further down its
     /// plunge `p`: where it's over the map now, however near the edge it
     /// was hit, and how far it's sunk.
     pub(crate) fn plunge_on(
@@ -752,10 +748,11 @@ impl World {
         at: [f32; 2],
         facing: [f32; 2],
     ) -> ([f32; 2], f32) {
-        let pull = self.rules.plane_fall_tweak * self.rules.gravity * TICK;
+        let step = self.step();
+        let pull = self.rules.plane_fall_tweak * self.rules.gravity * step;
         let (across, sinking) = p.step(pull);
-        let on = ahead(at, facing.map(|f| f * across), TICK);
-        (self.pathing.inside(on), sinking * TICK)
+        let on = ahead(at, facing.map(|f| f * across), step);
+        (self.pathing.inside(on), sinking * step)
     }
 
     /// Brings the delivery at `d`'s aircraft down a tick further: on at
@@ -779,14 +776,14 @@ impl World {
             return;
         }
         delivery.height = floor;
-        delivery.down = Some(self.ticks);
+        delivery.down = Some(self.time);
         let Some(u) = delivery.plane else {
             return;
         };
-        let (facing, ticks) = (delivery.facing, self.ticks);
+        let (facing, now) = (delivery.facing, self.time);
         self.carry_plane(d);
         let unit = &mut self.units[u];
-        (unit.aloft, unit.landed, unit.facing) = (false, Some(ticks), facing);
+        (unit.aloft, unit.landed, unit.facing) = (false, Some(now), facing);
         self.set_off_death(crate::Target::Unit(u));
     }
 
@@ -800,8 +797,8 @@ impl World {
         let gone = delivery.left;
         let unit = &mut self.units[u];
         (unit.position, unit.previous, unit.facing) = (position, previous, facing);
-        if let Some(tick) = gone.filter(|_| unit.left.is_none()) {
-            unit.left = Some(crate::Left::Disbanded(tick));
+        if let Some(time) = gone.filter(|_| unit.left.is_none()) {
+            unit.left = Some(crate::Left::Disbanded(time));
             unit.aloft = false;
         }
     }
@@ -816,9 +813,10 @@ impl World {
         };
         let speed = self.plane_speed(delivery.owner, &delivery.airlift);
         if delivery.released < members {
+            let seconds = self.step();
             let delivery = &mut self.deliveries[d];
-            delivery.flown += delivery.ramp.fly();
-            delivery.held = delivery.held.map(|h| h + TICK);
+            delivery.flown += delivery.ramp.fly(seconds);
+            delivery.held = delivery.held.map(|h| h + seconds);
             delivery.previous = delivery.position;
             delivery.position = delivery.drop_point(0.0);
             if let Some(past) = delivery.due(members) {
@@ -843,20 +841,20 @@ impl World {
         }
         // Home to where it came in, arriving pointed back the way it
         // last flew, by the way every plane's legs are laid.
-        let ticks = self.ticks;
+        let (now, seconds) = (self.time, self.step());
         let delivery = &mut self.deliveries[d];
         let pace = delivery.ramp.speed();
-        let step = delivery.ramp.fly();
+        let step = delivery.ramp.fly(seconds);
         delivery.previous = delivery.position;
         let (at, facing, height) = (delivery.position, delivery.facing, delivery.height);
         let (entry, radius) = (delivery.entry, delivery.airlift.turn_radius);
         // A circle flown long enough is laid again.
-        let mut home = match delivery.home.take().filter(|h| !h.stale(ticks)) {
+        let mut home = match delivery.home.take().filter(|h| !h.stale(now)) {
             Some(home) => home,
             None => {
                 let back = [-facing[0], -facing[1]];
                 let turning = [radius, speed];
-                Path::to_point(at, facing, [height, pace], entry, back, turning, ticks)
+                Path::to_point(at, facing, [height, pace], entry, back, turning, now)
             }
         };
         let flown = home.fly(step);
@@ -868,7 +866,7 @@ impl World {
         }
         delivery.home = Some(home);
         if flown.done {
-            delivery.left = Some(ticks);
+            delivery.left = Some(now);
         }
     }
 
@@ -981,7 +979,9 @@ impl World {
     /// one destroyed on the way down lands where it was going, its remains
     /// starting there.
     fn descend_buildings(&mut self) {
-        let fallen = self.rules.gravity / GAME_TICKS * TICK;
+        // Each step what falls drops faster by gravity times the step's
+        // length squared.
+        let fallen = self.rules.gravity * self.step() * self.step();
         for d in 0..self.deliveries.len() {
             let Some(b) = self.deliveries[d].building() else {
                 continue;
@@ -1001,7 +1001,7 @@ impl World {
             }
             building.descent = None;
             if destroyed {
-                (building.position, building.landed) = (descent.lands, Some(self.ticks));
+                (building.position, building.landed) = (descent.lands, Some(self.time));
                 continue;
             }
             let footprint = match &mut self.deliveries[d].load {
@@ -1022,7 +1022,7 @@ impl World {
                     self.buildings[b].template,
                     self.buildings[b].id
                 );
-                self.remove(b, crate::State::Sold(self.ticks));
+                self.remove(b, crate::State::Sold(self.time));
                 continue;
             };
             let building = &mut self.buildings[b];
@@ -1065,8 +1065,8 @@ impl World {
     /// organization, or, killed on the way, its remains start again, its
     /// on-death ability going off again.
     fn descend(&mut self) {
-        let fallen = self.rules.gravity / GAME_TICKS * TICK;
-        let ticks = self.ticks;
+        let fallen = self.rules.gravity * self.step() * self.step();
+        let now = self.time;
         for u in 0..self.units.len() {
             let unit = &mut self.units[u];
             let Some(mut descent) = unit.descent else {
@@ -1081,7 +1081,7 @@ impl World {
             unit.previous = unit.position;
             unit.descent = None;
             if unit.died.is_some() {
-                unit.landed = Some(ticks);
+                unit.landed = Some(now);
                 self.set_off_death(crate::Target::Unit(u));
                 continue;
             }
@@ -1090,7 +1090,7 @@ impl World {
             let summon =
                 (self.animations_in(u, self.units[u].stance.as_ref())).and_then(|set| set.summon);
             if let Some(seconds) = summon {
-                self.units[u].summoning_till = ticks + crate::ticks_in(seconds.max(0.0));
+                self.units[u].summoning_till = now + (seconds.max(0.0));
             }
             let unit = &self.units[u];
             let organization = &self.organizations[unit.organization];
@@ -1142,7 +1142,7 @@ mod tests {
     use tgdata::{Fall, Id};
 
     use crate::testing::*;
-    use crate::{Command, Notice, Refused, World, distance, ticks_in};
+    use crate::{Command, Notice, Refused, World, distance};
 
     /// [`headquarters`], which can also have a [`raised_company`] flown
     /// in by a plane like the game's, taking a second to send for it.
@@ -1274,9 +1274,9 @@ mod tests {
         assert_eq!(w.deliveries[0].cargo(), None);
         assert!(w.bound_for(0).next().is_none());
         let mut dives = Vec::new();
-        let (started, shot_at) = (w.ticks, w.deliveries[0].position);
+        let (started, shot_at) = (w.time, w.deliveries[0].position);
         while w.deliveries[0].down.is_none() {
-            assert!(w.ticks - started < 400, "still falling");
+            assert!(w.time - started < 25.0, "still falling");
             // Its remains wait for it to come down, falling as it goes.
             assert!(w.unit_remains(u).is_none());
             assert_eq!(w.unit_states(u), ["dead", "falling"]);
@@ -1286,7 +1286,7 @@ mod tests {
         }
         // Diving ever more steeply, on at the speed it was going.
         assert!(dives.windows(2).all(|d| d[1] > d[0]));
-        let seconds = (w.ticks - started) as f32 * crate::TICK;
+        let seconds = w.time - started;
         let on = distance(shot_at, w.units[u].position);
         assert!(
             (on - speed * seconds).abs() < speed * 0.1,
@@ -1325,14 +1325,14 @@ mod tests {
         w.land(kill);
         let died = w.units[u].died.expect("dead");
         // A death the data gave it, longer than its fall.
-        w.units[u].dying = ticks_in(10.0);
+        w.units[u].dying = 10.0;
         while w.deliveries[0].down.is_none() {
             w.units[enemy].position = w.deliveries[0].position;
             w.tick();
         }
-        assert!(w.ticks < died + w.units[u].dying);
+        assert!(w.time < died + w.units[u].dying);
         assert_eq!(w.units[enemy].health, 850.0);
-        while w.ticks <= died + w.units[u].dying {
+        while w.time <= died + w.units[u].dying {
             w.tick();
         }
         assert_eq!(w.units[enemy].health, 850.0);
@@ -1438,15 +1438,15 @@ mod tests {
         assert_eq!(w.unit_states(man), ["dead"]);
         let landed = w.units[man].landed.expect("landed");
         assert!(landed > died);
-        let rot = ticks_in(5.0);
+        let rot = 5.0;
         assert_eq!(w.unit_remains(man).expect("down").sinking, landed + rot);
         assert!(!w.units[man].moving());
     }
 
     /// A man coming down, killed under his parachute by a death of
     /// `length` seconds, with a blast of 10 that reaches the enemy
-    /// wherever he is; and that enemy, and the tick he died on.
-    fn killed_coming_down_with_a_blast(length: f32) -> (World, usize, usize, u64) {
+    /// wherever he is; and that enemy, and the game time he died.
+    fn killed_coming_down_with_a_blast(length: f32) -> (World, usize, usize, f32) {
         let mut w = airfield();
         w.apply(1, deliver([40.0, 20.0])).unwrap();
         while w.units.first().is_none_or(|u| u.descent.is_none()) {
@@ -1493,9 +1493,9 @@ mod tests {
         let mut healths = Vec::new();
         while w.units[man].descent.is_some() {
             w.tick();
-            healths.push((w.ticks - 1 - died, w.units[enemy].health));
+            healths.push((w.time - crate::TICK - died, w.units[enemy].health));
         }
-        let played = ticks_in(1.0);
+        let played = 1.0;
         let landed = w.units[man].landed.expect("landed");
         assert!(landed > died + played);
         for (since, health) in healths {
@@ -1521,7 +1521,7 @@ mod tests {
         while w.units[0].descent.is_some() {
             w.tick();
         }
-        assert_eq!(w.units[0].summoning_till, w.ticks - 1 + ticks_in(1.0));
+        assert_eq!(w.units[0].summoning_till, w.time - crate::TICK + 1.0);
     }
 
     #[test]
@@ -1534,14 +1534,14 @@ mod tests {
             assert_eq!(w.units[enemy].health, 100.0);
             w.tick();
         }
-        let played = died + ticks_in(length);
+        let played = died + length;
         assert!(w.units[man].landed.expect("landed") < played);
-        while w.ticks <= played {
+        while w.time <= played {
             assert_eq!(w.units[enemy].health, 90.0);
             w.tick();
         }
         assert_eq!(w.units[enemy].health, 80.0);
-        let rot = ticks_in(5.0);
+        let rot = 5.0;
         assert_eq!(w.unit_remains(man).expect("down").sinking, played + rot);
     }
 
@@ -1798,7 +1798,7 @@ mod tests {
         // One with nowhere to go starts as it is.
         let mut ramp = super::Ramp::over_stretch(0.0, 7.0, -3.0);
         assert_eq!(ramp.speed(), super::CREEP);
-        ramp.fly();
+        ramp.fly(crate::TICK);
         assert_eq!(ramp.speed(), 7.0);
     }
 

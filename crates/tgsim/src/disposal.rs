@@ -119,11 +119,11 @@ impl World {
         }
         // An unpacked HQ goes with its building, unpaid for.
         if let Some(b) = self.unpacked_hq(organization) {
-            self.remove(b, State::Sold(self.ticks));
+            self.remove(b, State::Sold(self.time));
         }
-        let ticks = self.ticks;
+        let now = self.time;
         for &u in &self.organizations[organization].units {
-            self.units[u].disband(ticks);
+            self.units[u].disband(now);
         }
         let r = &mut self.organizations[organization];
         r.engaged.clear();
@@ -140,7 +140,7 @@ impl World {
     /// without its being destroyed.
     pub(crate) fn sell(&mut self, building: usize) {
         self.pay_sale(building);
-        self.remove(building, State::Sold(self.ticks));
+        self.remove(building, State::Sold(self.time));
     }
 
     /// Takes a building off the map for good, leaving it as `state`: its
@@ -249,7 +249,7 @@ mod tests {
         w.notices.clear();
         w.apply(1, sell.clone()).unwrap();
         assert_eq!(w.stockpile(1), 500.0 + 151.0);
-        assert_eq!(w.buildings[0].state, State::Sold(w.ticks));
+        assert_eq!(w.buildings[0].state, State::Sold(w.time));
         assert!(w.buildings[0].queue.is_empty());
         assert!(w.pathing.passable(Tile::new(20, 20), Domain::Land));
         let sold = Notice::Sold {
@@ -265,12 +265,12 @@ mod tests {
     fn buildings_sell_only_when_their_template_and_state_allow() {
         let mut w = market();
         let sell = Command::Sell { building: 0 };
-        w.buildings[0].besieged = Some(w.ticks + 10);
+        w.buildings[0].besieged = Some(w.time + 10.0 * crate::TICK);
         assert_eq!(w.check(1, &sell), Ok(()));
         w.rules.economy.sell_under_siege = false;
         assert_eq!(w.check(1, &sell), Err(Refused::Unable));
         w.buildings[0].besieged = None;
-        w.buildings[0].packing = Some((0, 10));
+        w.buildings[0].packing = Some((0.0, 10.0 * crate::TICK));
         assert_eq!(w.check(1, &sell), Err(Refused::Unable));
         w.buildings[0].packing = None;
         w.rules.sellable.clear();
@@ -319,7 +319,7 @@ mod tests {
         assert_eq!(w.unpacked_hq(0), Some(depot));
         let disband = Command::Disband { organization: 0 };
         assert_eq!(w.check(1, &disband), Err(Refused::Unable));
-        w.buildings[depot].besieged = Some(w.ticks + 100);
+        w.buildings[depot].besieged = Some(w.time + 100.0 * crate::TICK);
         assert_eq!(w.check(2, &disband), Err(Refused::NotYours));
         assert_eq!(w.check(1, &disband), Ok(()));
         // Its building goes, unpaid for, taking its attachments, and its
@@ -415,7 +415,7 @@ mod tests {
         w.buildings[0].fighter.destructible = true;
         // However it stands, as only its template counts.
         w.rules.economy.sell_under_siege = false;
-        w.buildings[0].besieged = Some(w.ticks + 10);
+        w.buildings[0].besieged = Some(w.time + 10.0 * crate::TICK);
         w.notices.clear();
         w.fall(0, None);
         assert_eq!(w.stockpile(1), 651.0);

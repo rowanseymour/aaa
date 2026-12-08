@@ -24,7 +24,7 @@ impl World {
     pub(crate) fn drop_queue(&mut self, building: usize) {
         let b = &mut self.buildings[building];
         let refund: f32 = b.queue.drain(..).map(|c| c.paid).sum();
-        b.progress = 0;
+        b.progress = 0.0;
         b.paused = None;
         let owner = b.owner;
         self.refund(owner, refund);
@@ -37,15 +37,16 @@ impl World {
             if self.held_up(b) {
                 continue;
             }
+            let step = self.step();
             let building = &mut self.buildings[b];
             let Some(first) = building.queue.front() else {
                 continue;
             };
-            building.progress += 1;
-            if building.progress < first.ticks {
+            building.progress += step;
+            if building.progress < first.seconds {
                 continue;
             }
-            building.progress = 0;
+            building.progress = 0.0;
             let Some(done) = building.queue.pop_front() else {
                 continue;
             };
@@ -427,7 +428,7 @@ mod tests {
         assert!(lacks(&w).is_empty());
         w.apply(1, commission()).unwrap();
         // Losing it stops further commissions.
-        w.buildings[2].state = State::Destroyed(0);
+        w.buildings[2].state = State::Destroyed(0.0);
         assert_eq!(w.apply(1, commission()), Err(Refused::Lacking));
     }
 

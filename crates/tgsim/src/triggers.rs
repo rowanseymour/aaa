@@ -12,7 +12,7 @@ use tgmap::triggers::{Element, Parameter, Trigger, Value};
 use crate::scripted::Aim;
 use crate::targets::Thing;
 use crate::views::{self, Pace, View};
-use crate::{Notice, Piece, Refused, SECOND, Standing, State, TICK, World, ticks_in};
+use crate::{Notice, Piece, Refused, Standing, State, World};
 
 pub(crate) mod elements;
 
@@ -22,8 +22,8 @@ use elements::{Condition, Effect, Event, Kinds};
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Switch {
     pub active: bool,
-    /// The tick it was last switched on or, repeating, last fired.
-    pub activated: u64,
+    /// The game time it was last switched on or, repeating, last fired.
+    pub activated: f32,
 }
 
 crate::hash::digest!(Switch { active, activated });
@@ -146,18 +146,18 @@ pub(crate) struct Death {
 /// does nothing but stop it there.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Counter {
-    /// The tick it was shown.
-    pub at: u64,
+    /// The game time it was shown.
+    pub at: f32,
     pub seconds: f32,
 }
 
 crate::hash::digest!(Counter { at, seconds });
 
 impl Counter {
-    /// The seconds left at `ticks` into the match, which may fall between
-    /// two. Counted in ticks, so whole seconds don't round short.
-    pub fn left(&self, ticks: f32) -> f32 {
-        (self.seconds - (ticks - self.at as f32) * TICK).max(0.0)
+    /// The seconds left at game time `time`, which may fall between two
+    /// steps.
+    pub fn left(&self, time: f32) -> f32 {
+        (self.seconds - (time - self.at)).max(0.0)
     }
 }
 
@@ -166,8 +166,8 @@ impl Counter {
 pub struct Speech {
     /// The line's audio, by id, e.g. `allies01_intro`.
     pub audio: Id,
-    /// The tick it was asked for.
-    pub at: u64,
+    /// The game time it was asked for.
+    pub at: f32,
 }
 
 crate::hash::digest!(Speech { audio, at });
@@ -179,8 +179,8 @@ pub struct BannerText {
     pub text: String,
     /// Seconds it stays before fading, in real time; below 0 for ever.
     pub seconds: f32,
-    /// The tick it was put up.
-    pub at: u64,
+    /// The game time it was put up.
+    pub at: f32,
 }
 
 crate::hash::digest!(BannerText { text, seconds, at });
@@ -210,11 +210,11 @@ pub enum Scripted {
     Cutscene(String),
 }
 
-/// What a trigger showed or played, with the tick it did.
+/// What a trigger showed or played, with the game time it did.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shown {
     pub scripted: Scripted,
-    pub at: u64,
+    pub at: f32,
 }
 
 /// Only ever holds what triggers' parameters gave, whose debug form is
@@ -231,8 +231,8 @@ impl crate::hash::Digest for Shown {
 pub struct SunChange {
     /// The sun definition, by id, e.g. `sun_night`.
     pub sun: Id,
-    /// The tick it was made.
-    pub at: u64,
+    /// The game time it was made.
+    pub at: f32,
     pub seconds: f32,
 }
 
@@ -243,8 +243,8 @@ crate::hash::digest!(SunChange { sun, at, seconds });
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DimmerChange {
     pub value: f32,
-    /// The tick it was made.
-    pub at: u64,
+    /// The game time it was made.
+    pub at: f32,
     pub seconds: f32,
 }
 
@@ -257,7 +257,7 @@ impl Triggers {
         };
         let switch = |t: &Trigger| Switch {
             active: t.active,
-            activated: ticks_in(t.activation_time.max(0.0)),
+            activated: t.activation_time.max(0.0),
         };
         let kinds: Vec<Kinds> = t.triggers.iter().map(Kinds::of).collect();
         Triggers {
@@ -423,13 +423,13 @@ impl World {
     /// Tests each active trigger in the map's order, running those that go
     /// ahead, then forgets what its events heard of.
     pub(crate) fn run_triggers(&mut self) {
-        // Deaths on the tick before, but for those the last pass dealt.
+        // Deaths in the step just played, but for those the last pass
+        // dealt.
         let dealt = std::mem::take(&mut self.triggers.dealt);
-        if let Some(at) = self.ticks.checked_sub(1) {
-            let deaths = self.deaths(at).into_iter();
-            let fresh = deaths.filter(|d| !dealt.contains(&d.dead));
-            (self.triggers.happened).extend(fresh.map(Happening::Died));
-        }
+        let (now, step) = (self.time, self.step());
+        let deaths = self.deaths(|d| d < now && d + step >= now).into_iter();
+        let fresh = deaths.filter(|d| !dealt.contains(&d.dead));
+        (self.triggers.happened).extend(fresh.map(Happening::Died));
         for t in 0..self.triggers.list.len() {
             if self.triggers.switches[t].active && self.test(t) {
                 self.hear_dealt();
@@ -443,7 +443,8 @@ impl World {
     /// Hears of the deaths the triggers have caused so far this pass, for
     /// the triggers after.
     fn hear_dealt(&mut self) {
-        for death in self.deaths(self.ticks) {
+        let now = self.time;
+        for death in self.deaths(|d| d == now) {
             if !self.triggers.dealt.contains(&death.dead) {
                 self.triggers.dealt.push(death.dead);
                 self.triggers.happened.push(Happening::Died(death));
@@ -517,20 +518,20 @@ impl World {
         if !ran {
             return false;
         }
-        let ticks = self.ticks;
+        let now = self.time;
         let switch = &mut self.triggers.switches[t];
         match trigger.repeats {
-            true => switch.activated = ticks,
+            true => switch.activated = now,
             false => switch.active = false,
         }
         true
     }
 
-    /// The things that died on tick `at`.
-    fn deaths(&self, at: u64) -> Vec<Death> {
+    /// The things that died at a game time `when` holds for.
+    fn deaths(&self, when: impl Fn(f32) -> bool + Copy) -> Vec<Death> {
         let from = |struck: Option<crate::Struck>| struck?.from.map(Thing::from);
         let units = (0..self.units.len())
-            .filter(|&u| self.units[u].died == Some(at))
+            .filter(|&u| self.units[u].died.is_some_and(when))
             .map(|u| Death {
                 dead: Thing::Unit(u),
                 killer: from(self.units[u].struck),
@@ -538,15 +539,15 @@ impl World {
         let organizations = (0..self.organizations.len())
             .filter(|&r| {
                 let members = self.organizations[r].units.iter();
-                let last = members.filter_map(|&u| self.units[u].died).max();
-                last == Some(at) && self.destroyed(r)
+                let last = members.filter_map(|&u| self.units[u].died).reduce(f32::max);
+                last.is_some_and(when) && self.destroyed(r)
             })
             .map(|r| Death {
                 dead: Thing::Organization(r),
                 killer: from(self.organizations[r].struck),
             });
         let buildings = (0..self.buildings.len())
-            .filter(|&b| self.buildings[b].state == State::Destroyed(at))
+            .filter(|&b| matches!(self.buildings[b].state, State::Destroyed(at) if when(at)))
             .map(|b| Death {
                 dead: Thing::Building(b),
                 killer: from(self.buildings[b].struck),
@@ -677,10 +678,7 @@ impl World {
         match condition {
             Condition::True => true,
             Condition::ActivationTime => {
-                let since = self
-                    .ticks
-                    .saturating_sub(self.triggers.switches[t].activated);
-                let since = since as f32 / SECOND as f32;
+                let since = self.time - self.triggers.switches[t].activated;
                 self.number(p.get(1))
                     .is_some_and(|v| Comparison::of(p.first()).holds(since, v))
             }
@@ -1057,14 +1055,14 @@ impl World {
                 let on = effect == Effect::TriggerActive;
                 let id = int(p.first())?;
                 let t = self.triggers.list.iter().position(|t| t.id == id)?;
-                let ticks = self.ticks;
+                let now = self.time;
                 let switch = &mut self.triggers.switches[t];
                 if switch.active == on {
                     return None;
                 }
                 switch.active = on;
                 if on {
-                    switch.activated = ticks;
+                    switch.activated = now;
                 }
                 true
             }
@@ -1086,7 +1084,7 @@ impl World {
                     name(p.first()).filter(|&sun| self.rules.suns.contains(&Id::from(sun)))?;
                 self.triggers.suns.push(SunChange {
                     sun: Id::from(sun),
-                    at: self.ticks,
+                    at: self.time,
                     seconds: self.number(p.get(1)).unwrap_or(0.0).max(0.0),
                 });
                 true
@@ -1094,7 +1092,7 @@ impl World {
             Effect::GlobalAdjustSunDimmer => {
                 let value = self.number(p.first())?;
                 let seconds = self.number(p.get(1)).unwrap_or(0.0).max(0.0);
-                let at = self.ticks;
+                let at = self.time;
                 (self.triggers.dimmers).push(DimmerChange { value, at, seconds });
                 true
             }
@@ -1104,7 +1102,7 @@ impl World {
             }
             Effect::GameCounterShow => {
                 let seconds = self.number(p.first()).filter(|&s| s > 0.0)?;
-                let at = self.ticks;
+                let at = self.time;
                 self.triggers.counter = Some(Counter { at, seconds });
                 true
             }
@@ -1143,7 +1141,7 @@ impl World {
                 let banner = BannerText {
                     text: name(p.first())?.to_string(),
                     seconds: self.number(p.get(1)).unwrap_or(0.0),
-                    at: self.ticks,
+                    at: self.time,
                 };
                 self.triggers.banners.push(banner);
                 true
@@ -1152,7 +1150,7 @@ impl World {
             Effect::PlaySpeech => {
                 let line = name(p.first())?;
                 if !line.is_empty() {
-                    let at = self.ticks;
+                    let at = self.time;
                     let audio = Id::from(line);
                     self.triggers.speech.push(Speech { audio, at });
                 }
@@ -1389,7 +1387,7 @@ impl World {
 
     /// Shows or plays `scripted` for every player.
     fn show(&mut self, scripted: Scripted) -> bool {
-        let at = self.ticks;
+        let at = self.time;
         self.triggers.shown.push(Shown { scripted, at });
         true
     }
@@ -1503,7 +1501,7 @@ impl World {
     /// Takes `t` off the map at once, without its dying, or with its
     /// remains if it's died; false for one already gone.
     fn remove_thing(&mut self, t: Thing) -> bool {
-        let ticks = self.ticks;
+        let now = self.time;
         let units = match t {
             Thing::Unit(u) => vec![u],
             Thing::Organization(r) => {
@@ -1519,7 +1517,7 @@ impl World {
                 if !self.building_on_map(b) {
                     return false;
                 }
-                self.remove(b, State::Sold(ticks));
+                self.remove(b, State::Sold(now));
                 return true;
             }
             Thing::Prop(p) => return self.remove_prop(p),
@@ -1531,9 +1529,9 @@ impl World {
             }
             let unit = &mut self.units[u];
             match unit.alive() {
-                true => removed |= unit.disband(ticks),
+                true => removed |= unit.disband(now),
                 false => {
-                    unit.left = Some(crate::Left::Disbanded(ticks));
+                    unit.left = Some(crate::Left::Disbanded(now));
                     removed = true;
                 }
             }
@@ -1546,7 +1544,7 @@ impl World {
         let regiment = self.regiment_of(t);
         // One killed during this pass can still gain, but not lose.
         let there = |r: usize| {
-            self.organization_on_map(r) || (by > 0.0 && self.last_died(r) == Some(self.ticks))
+            self.organization_on_map(r) || (by > 0.0 && self.last_died(r) == Some(self.time))
         };
         let has = |r: usize| self.organizations[r].morale_max > 0.0 && there(r);
         let Some(r) = regiment.filter(|&r| has(r)) else {
@@ -1634,8 +1632,7 @@ impl World {
                     let organization = &self.organizations[r];
                     let dying_alone =
                         || self.lone(r) && organization.units.iter().any(|&u| self.unit_on_map(u));
-                    organization.id == id
-                        && (self.last_died(r) == Some(self.ticks) || dying_alone())
+                    organization.id == id && (self.last_died(r) == Some(self.time) || dying_alone())
                 })
                 .map(Thing::Organization)
         })
@@ -1643,13 +1640,13 @@ impl World {
 
     /// When the last of the organization at `r`'s members died, if all
     /// have.
-    fn last_died(&self, r: usize) -> Option<u64> {
+    fn last_died(&self, r: usize) -> Option<f32> {
         let members = self.organizations[r].units.iter();
         members
             .map(|&u| self.units[u].died)
             .collect::<Option<Vec<_>>>()?
             .into_iter()
-            .max()
+            .reduce(f32::max)
     }
 
     /// The thing `p` names, or else one it names that's gone, as
@@ -2183,7 +2180,7 @@ mod tests {
         let mut w = with(pool(), vec![first, second], &[("n", 0.0)]);
         run(&mut w, 2.0);
         // On every tick until the one that switched it off.
-        assert_eq!(count(&w, "n"), (crate::SECOND - 1) as f32);
+        assert_eq!(count(&w, "n"), (crate::testing::steps_in(1.0) - 1) as f32);
         assert!(!w.triggers.switches[1].active);
     }
 
@@ -2192,7 +2189,7 @@ mod tests {
         let mut w = veterans();
         let dimmer = element("global_adjust_sun_dimmer", vec![fixed(0.4), fixed(3.0)]);
         assert!(w.run_effect(&dimmer).is_some());
-        let at = w.ticks;
+        let at = w.time;
         let change = super::DimmerChange {
             value: 0.4,
             at,
@@ -2241,7 +2238,7 @@ mod tests {
         };
         assert_eq!(change.sun, "sun_night".into());
         assert_eq!(change.seconds, 3600.0);
-        assert!(change.at > 0 && change.at <= w.ticks);
+        assert!(change.at > 0.0 && change.at <= w.time);
     }
 
     #[test]
@@ -2262,10 +2259,10 @@ mod tests {
         run(&mut w, 1.0);
         let counter = w.triggers.counter.expect("shown after a second");
         assert_eq!(counter.seconds, 30.0);
-        let shown = counter.at as f32;
+        let shown = counter.at;
         assert_eq!(counter.left(shown), 30.0);
-        assert_eq!(counter.left(shown + crate::ticks_in(10.0) as f32), 20.0);
-        assert_eq!(counter.left(shown + crate::ticks_in(100.0) as f32), 0.0);
+        assert_eq!(counter.left(shown + 10.0), 20.0);
+        assert_eq!(counter.left(shown + 100.0), 0.0);
         run(&mut w, 60.0);
         assert_eq!(w.triggers.counter, None);
     }
@@ -2354,29 +2351,20 @@ mod tests {
             &[],
         );
         run(&mut w, 1.0);
-        let ticks = w.ticks as f32;
+        let ticks = w.time as f32;
         let letterbox = w.triggers.letterbox.expect("switched on");
         assert!(letterbox.on);
-        assert_eq!(letterbox.shown(letterbox.at as f32), 0.0);
-        assert_eq!(
-            letterbox.shown(letterbox.at as f32 + crate::ticks_in(2.0) as f32),
-            0.5
-        );
-        assert_eq!(letterbox.shown(ticks + crate::ticks_in(100.0) as f32), 1.0);
+        assert_eq!(letterbox.shown(letterbox.at), 0.0);
+        assert_eq!(letterbox.shown(letterbox.at + 2.0), 0.5);
+        assert_eq!(letterbox.shown(ticks + 100.0), 1.0);
         let screenfade = w.triggers.screenfade.expect("switched on");
-        assert_eq!(screenfade.shown(screenfade.at as f32), 1.0, "at once");
+        assert_eq!(screenfade.shown(screenfade.at), 1.0, "at once");
         run(&mut w, 2.0);
         for slide in [w.triggers.letterbox, w.triggers.screenfade].map(Option::unwrap) {
             assert!(!slide.on);
-            assert_eq!(slide.shown(slide.at as f32), 1.0, "from fully in");
-            assert_eq!(
-                slide.shown(slide.at as f32 + crate::ticks_in(1.0) as f32),
-                0.5
-            );
-            assert_eq!(
-                slide.shown(slide.at as f32 + crate::ticks_in(2.0) as f32),
-                0.0
-            );
+            assert_eq!(slide.shown(slide.at), 1.0, "from fully in");
+            assert_eq!(slide.shown(slide.at + 1.0), 0.5);
+            assert_eq!(slide.shown(slide.at + 2.0), 0.0);
         }
     }
 
@@ -2703,7 +2691,7 @@ mod tests {
             w.organizations[1].id = 77;
             w.organizations[1].morale = 4.0;
             // As if a trigger earlier in the pass had killed it.
-            let pass = w.ticks + 1;
+            let pass = w.time + crate::TICK;
             w.units[1].die(pass);
             w.tick();
             assert!(w.destroyed(1));
@@ -2722,7 +2710,7 @@ mod tests {
         ]);
         // Its unit's remains lie a second; the regiment has none.
         w.rules.remains.insert("soldier".into(), [0.5, 0.5]);
-        w.units[0].died = Some(0);
+        w.units[0].died = Some(0.0);
         let was = w.organizations[0].morale;
         w.tick();
         assert_eq!(w.organizations[0].experience, 0.0);
@@ -2731,7 +2719,7 @@ mod tests {
             w.thing(Some(&actor_id(2))),
             Some(crate::targets::Thing::Unit(0))
         );
-        w.ticks = crate::SECOND;
+        w.time = 1.0;
         assert_eq!(w.thing(Some(&actor_id(2))), None);
     }
 
@@ -2762,7 +2750,7 @@ mod tests {
         let mut dead = w.clone();
         w.tick();
         assert!((w.organizations[1].experience - 12.0).abs() < 1e-4);
-        dead.units[1].died = Some(0);
+        dead.units[1].died = Some(0.0);
         dead.tick();
         assert_eq!(dead.organizations[1].experience, 0.0);
     }
@@ -2773,8 +2761,8 @@ mod tests {
         // Regiment 1 took the name after regiment 0, and is gone.
         w.triggers.names = vec![("ivan".to_string(), 1), ("Ivan".to_string(), 3)];
         assert_eq!(w.thing(Some(&named("IVAN"))), Some(Thing::Organization(1)));
-        w.units[1].died = Some(0);
-        w.ticks = 5;
+        w.units[1].died = Some(0.0);
+        w.time = 5.0 * crate::TICK;
         assert_eq!(w.thing(Some(&named("Ivan"))), None);
     }
 
@@ -2786,11 +2774,11 @@ mod tests {
         w.triggers.names = vec![("ivan".to_string(), 3)];
         // Its remains lie a second.
         w.rules.remains.insert("soldier".into(), [0.5, 0.5]);
-        w.units[1].died = Some(0);
-        w.ticks = 1;
+        w.units[1].died = Some(0.0);
+        w.time = crate::TICK;
         assert!(w.name_taken("Ivan"));
         assert_eq!(w.thing(Some(&named("ivan"))), Some(Thing::Organization(1)));
-        w.ticks = crate::SECOND;
+        w.time = 1.0;
         assert!(!w.name_taken("Ivan"));
     }
 
@@ -2844,7 +2832,7 @@ mod tests {
         w.tick();
         assert_eq!(count(&w, "kills"), 0.0);
         crate::testing::hit_by(&mut w, 1, 0);
-        let ticks = w.ticks;
+        let ticks = w.time;
         w.units[1].die(ticks);
         w.tick();
         assert_eq!(count(&w, "kills"), 1.0);
@@ -2862,7 +2850,7 @@ mod tests {
         );
         w.organizations[1].id = 77;
         crate::testing::hit_by(&mut w, 1, 0);
-        let ticks = w.ticks;
+        let ticks = w.time;
         w.units[1].die(ticks);
         w.tick();
         assert!(w.destroyed(1));
@@ -2881,7 +2869,7 @@ mod tests {
             ],
             &[("named", 0.0), ("any", 0.0)],
         );
-        let ticks = w.ticks;
+        let ticks = w.time;
         w.units[1].die(ticks);
         w.tick();
         assert_eq!(count(&w, "named"), 0.0);
@@ -2904,7 +2892,7 @@ mod tests {
         );
         w.rules.remains.insert("soldier".into(), [0.5, 0.5]);
         crate::testing::hit_by(&mut w, 1, 0);
-        let ticks = w.ticks;
+        let ticks = w.time;
         w.units[1].die(ticks);
         w.tick();
         assert_eq!(count(&w, "unit"), 1.0);
@@ -2928,7 +2916,7 @@ mod tests {
             &[("deaths", 0.0)],
         );
         crate::testing::hit_by(&mut w, 1, 0);
-        let ticks = w.ticks;
+        let ticks = w.time;
         w.units[1].die(ticks);
         w.units[1].left = Some(crate::Left::Disbanded(ticks));
         assert!(!w.unit_on_map(1));
@@ -3046,7 +3034,7 @@ mod tests {
         w.triggers.switches = vec![
             super::Switch {
                 active: true,
-                activated: 0
+                activated: 0.0
             };
             2
         ];
@@ -3215,8 +3203,8 @@ mod tests {
         ] {
             assert!(!w.in_trigger_state(hq, number(state)), "{state}");
         }
-        w.buildings[0].besieged = Some(w.ticks);
-        w.buildings[0].packing = Some((w.ticks, w.ticks + 10));
+        w.buildings[0].besieged = Some(w.time);
+        w.buildings[0].packing = Some((w.time, w.time + 10.0 * crate::TICK));
         assert!(w.in_trigger_state(hq, number("under_siege")));
         assert!(w.in_trigger_state(hq, number("structure_packing")));
         // Packing, it's no longer in its normal state.
@@ -3226,7 +3214,7 @@ mod tests {
         let mut w = veterans();
         let unit = Thing::Unit(0);
         assert!(!w.in_trigger_state(unit, number("under_siege")));
-        w.units[0].besieged = Some(w.ticks);
+        w.units[0].besieged = Some(w.time);
         assert!(w.in_trigger_state(unit, number("under_siege")));
         // A unit's activity is its own.
         assert!(w.in_trigger_state(unit, number("mind_resting")));
@@ -3477,7 +3465,7 @@ mod tests {
         w.rules
             .remains
             .insert(w.units[0].template.clone(), [60.0, 10.0]);
-        let ticks = w.ticks;
+        let ticks = w.time;
         w.units[0].die(ticks);
         run(&mut w, 5.0);
         assert!(w.unit_on_map(0));
@@ -3825,7 +3813,7 @@ mod tests {
             ],
             &[("any", 0.0), ("named", 0.0)],
         );
-        // What stands in it at the start enters on the first tick: the
+        // What stands in it at the start enters on the first time: the
         // regiment and its unit, each.
         w.tick();
         assert_eq!((count(&w, "any"), count(&w, "named")), (2.0, 0.0));
@@ -3842,7 +3830,7 @@ mod tests {
         w.tick();
         assert_eq!((count(&w, "any"), count(&w, "named")), (6.0, 2.0));
         // The dying leave.
-        let ticks = w.ticks;
+        let ticks = w.time;
         w.units[1].die(ticks);
         w.tick();
         assert_eq!(

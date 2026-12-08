@@ -542,7 +542,7 @@ mod tests {
         w.organizations[r].owner = 2;
         assert_eq!(w.check(1, &summon(AT)), Err(Refused::Summoned));
         let u = w.organizations[r].units[0];
-        w.units[u].die(w.ticks);
+        w.units[u].die(w.time);
         assert_eq!(w.check(1, &summon(AT)), Ok(()));
     }
 

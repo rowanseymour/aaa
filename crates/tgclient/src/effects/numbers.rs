@@ -40,7 +40,7 @@ pub(super) struct Words {
 /// The row of damage numbers the last one began or joined.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Row {
-    tick: u64,
+    time: f32,
     to: Target,
     by: Option<Target>,
     /// How far right of the row's first the last one went.
@@ -60,7 +60,7 @@ pub(super) fn lay(row: &mut Option<Row>, d: &Dealt, spacing: f32) -> (String, f3
         *row = None;
         return (whole, 0.0);
     };
-    let same = |r: &Row| r.tick == d.tick && r.to == d.to && r.by == d.by;
+    let same = |r: &Row| r.time == d.time && r.to == d.to && r.by == d.by;
     let (says, right) = match row.filter(same) {
         Some(r) => {
             let says = if additive { format!("+{whole}") } else { whole };
@@ -71,7 +71,7 @@ pub(super) fn lay(row: &mut Option<Row>, d: &Dealt, spacing: f32) -> (String, f3
         None => (whole, 0.0),
     };
     *row = Some(Row {
-        tick: d.tick,
+        time: d.time,
         to: d.to,
         by: d.by,
         right,
@@ -106,7 +106,7 @@ impl Effects {
         let cue = super::bare_cue(vfx, at_spot);
         let when = When {
             at,
-            tick: d.tick,
+            time: d.time,
             weapon: None,
             landed: None,
         };
@@ -114,7 +114,7 @@ impl Effects {
             cue,
             source,
             target: Some(Aim::Thing(d.to)),
-            tick: when.tick,
+            time: when.time,
             landed: None,
             weapon: None,
             holding: None,
@@ -136,7 +136,7 @@ mod tests {
     fn hit(number: u64, to: usize, amount: f32, additive: bool) -> Dealt {
         Dealt {
             number,
-            tick: 7,
+            time: 7.0,
             to: Target::Unit(to),
             amount,
             by: Some(Target::Unit(0)),
@@ -199,7 +199,7 @@ mod tests {
         );
         // A later moment.
         let later = Dealt {
-            tick: 8,
+            time: 8.0,
             ..hit(5, 2, 10.0, false)
         };
         assert_eq!(lay(&mut row, &later, 0.8).1, 0.0);

@@ -158,14 +158,17 @@ fn a_shot_whose_target_dies_while_the_turret_turns_goes_off_at_once_at_the_body(
         tell(&mut w, 20, "Shell", 30);
         run(&mut w, 0.5);
         let yaw = w.buildings[0].turrets[0].yaw;
-        w.buildings[1].state = State::Destroyed(w.ticks);
+        w.buildings[1].state = State::Destroyed(w.time);
         w.tick();
         assert!(w.told.is_empty());
         assert_eq!(w.buildings[0].turrets[0].yaw, yaw);
         w
     };
     let w = destroyed_as_it_turns(2.0);
-    assert_eq!(w.buildings[0].shot.map(|(tick, _)| tick), Some(w.ticks - 1));
+    assert_eq!(
+        w.buildings[0].shot.map(|(tick, _)| tick),
+        Some(w.time - crate::TICK)
+    );
     // What can't be fired at the ground fires nothing, and stays charged.
     let w = destroyed_as_it_turns(0.0);
     assert_eq!(w.buildings[0].shot, None);
@@ -297,7 +300,7 @@ fn a_use_is_refused_on_what_is_immune_to_it_or_lacking_what_it_requires() {
     w.rules.combat_effects.insert(Id::from("brave"), brave);
     w.units[0].properties.push(crate::Held {
         property: Id::from("brave"),
-        until: u64::MAX,
+        until: f32::INFINITY,
         by: None,
     });
     w.buildings[0].fighter.weapons[0].hits = vec![tgdata::WeaponHit {
@@ -411,7 +414,7 @@ fn a_building_not_yet_woken_recharges_what_its_told_to_use() {
 fn a_unit_of_a_routing_regiment_fires_until_its_rout_sets_it_walking() {
     // Routing, but standing for now, with nowhere yet to run to.
     let mut w = performing_skirmish();
-    let later = w.ticks + crate::ticks_in(100.0);
+    let later = w.time + 100.0;
     w.organizations[0].mind = crate::Mind::Routing {
         to: None,
         until: later,
@@ -587,9 +590,9 @@ fn a_units_stop_drops_its_use_under_way_whether_or_not_its_told_one_is_taken() {
     w.units[0].fighter_mut().weapons[0].choice.lasts = 5.0;
     tell(&mut w, 2, "Rifle", 4);
     w.tick();
-    assert!(w.units[0].used_till > w.ticks);
+    assert!(w.units[0].used_till > w.time);
     tell(&mut w, 2, "Mortar", 4);
-    assert_eq!(w.units[0].used_till, 0);
+    assert_eq!(w.units[0].used_till, 0.0);
 }
 
 #[test]
@@ -600,13 +603,13 @@ fn a_unit_playing_its_landing_keeps_its_use_through_a_stop() {
     w.tick();
     let used_till = w.units[0].used_till;
     // Just down by parachute, a second of landing still to play.
-    w.units[0].summoning_till = w.ticks + crate::SECOND;
+    w.units[0].summoning_till = w.time + 1.0;
     tell(&mut w, 2, "Mortar", 4);
     assert_eq!(w.units[0].used_till, used_till);
     // Once it's played, the stop drops it.
-    w.units[0].summoning_till = w.ticks;
+    w.units[0].summoning_till = w.time;
     tell(&mut w, 2, "Mortar", 4);
-    assert_eq!(w.units[0].used_till, 0);
+    assert_eq!(w.units[0].used_till, 0.0);
 }
 
 #[test]

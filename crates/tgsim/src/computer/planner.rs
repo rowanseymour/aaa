@@ -12,15 +12,15 @@ use super::{
     Batch, ComputerPlayer, Turns, air, bombarding, choosing, delivering, economy, fighting, flares,
     keeping, learning, operations,
 };
-use crate::{Command, Piece, SECOND, World};
+use crate::{Command, Piece, World};
 
 /// How near a unit already sent somewhere has to be headed to the place a
 /// goal wants it for the order not to be given again.
 pub(super) const STILL_HEADED: f32 = 10.0;
 
-/// The ticks between thinks `seconds` apart, at least one.
-fn period(seconds: f32) -> u64 {
-    ((seconds.max(0.1) * SECOND as f32) as u64).max(1)
+/// The game seconds between thinks `seconds` apart, at least a tenth.
+fn period(seconds: f32) -> f32 {
+    seconds.max(0.1)
 }
 
 /// What a goal is about, which it keeps from think to think.
@@ -170,15 +170,15 @@ pub struct Planner {
     /// Its current mood, by index into the profile's.
     mood: usize,
     rng: u64,
-    /// The tick of its next plan and reaction.
-    next_plan: u64,
-    next_react: u64,
+    /// The game time of its next plan and reaction.
+    next_plan: f32,
+    next_react: f32,
     /// The share of a period early its second plan comes.
     stagger: f32,
     planned: u32,
     reacted: bool,
-    /// The tick it first thought.
-    since: Option<u64>,
+    /// The game time it first thought.
+    since: Option<f32>,
     /// The random amount each goal carried out last think had.
     carried: HashMap<Key, f32>,
     /// The random amount each goal weighed this think has.
@@ -209,8 +209,8 @@ impl Planner {
             profile,
             mood: 0,
             rng: seed | 1,
-            next_plan: 0,
-            next_react: 0,
+            next_plan: 0.0,
+            next_react: 0.0,
             stagger: stagger.clamp(0.0, 1.0),
             planned: 0,
             reacted: false,
@@ -357,10 +357,10 @@ impl Planner {
     /// One planning think's orders.
     fn plan(&mut self, world: &World, player: u32) -> Vec<Command> {
         let (learnt, settings) = (&self.learning, &self.profile.moods[self.mood].learning);
-        let enemy = |p| learnt.enemy_factor(p, world.ticks, settings);
+        let enemy = |p| learnt.enemy_factor(p, world.time, settings);
         let picture = Picture::learnt(world, player, &mut self.known, &enemy);
         self.choose_mood(&picture);
-        let since = self.since.unwrap_or(world.ticks);
+        let since = self.since.unwrap_or(world.time);
         let obey = self.ego().goal_engine.team_commands.obey_flare_priority;
         self.flares.heed(&picture, since, obey);
         self.fighting.keep_retreating(&picture.organizations);
@@ -436,11 +436,11 @@ impl Planner {
         let given = self.profile.max_ge_commands;
         let struck = chosen.struck.into_iter().filter(|&(_, n)| n <= given);
         let ego = self.held_ego();
-        (self.air).sent(&ego, picture.world.ticks, struck.map(|(p, _)| p));
+        (self.air).sent(&ego, picture.world.time, struck.map(|(p, _)| p));
         for region in chosen.blocked {
             let flare = self.way_blocked(picture, region);
             log::debug!("{}: way blocked at region {region}", picture.player);
-            self.flares.place(flare, picture.world.ticks);
+            self.flares.place(flare, picture.world.time);
         }
         chosen.orders
     }
@@ -465,16 +465,16 @@ impl Planner {
             at: picture.centre(region),
             priority,
             additive: false,
-            ends: world.ticks + crate::ticks_in(n.occluded_target_flare_duration),
+            ends: world.time + n.occluded_target_flare_duration,
         }
     }
 
-    /// The period between plans, in ticks.
-    fn plan_period(&self) -> u64 {
+    /// The period between plans, in game seconds.
+    fn plan_period(&self) -> f32 {
         period(self.ego().goal_engine.general_settings.think_frequency)
     }
 
-    fn react_period(&self) -> u64 {
+    fn react_period(&self) -> f32 {
         period(self.ego().reactive_ai.think_frequency)
     }
 
@@ -493,7 +493,7 @@ impl ComputerPlayer for Planner {
     fn think(&mut self, world: &World, player: u32, turns: &mut Turns) -> Vec<Batch> {
         // It begins once it's first asked, switched off or not, and sees
         // what happens all the while.
-        self.since.get_or_insert(world.ticks);
+        self.since.get_or_insert(world.time);
         // With no moods it has no numbers, so watches with the defaults.
         let ego = self.profile.moods.get(self.mood);
         let numbers = ego
@@ -510,9 +510,9 @@ impl ComputerPlayer for Planner {
         if off || self.profile.moods.is_empty() || world.regions.regions.is_empty() {
             return Vec::new();
         }
-        let now = world.ticks;
+        let now = world.time;
         let mut batches = Vec::new();
-        let gap = crate::ticks_in(self.profile.plan_gap);
+        let gap = self.profile.plan_gap;
         let first = self.planned == 0;
         if now >= self.next_plan && turns.plans.may(player, self.next_plan, now, first, gap) {
             turns.plans.came(player, now);
@@ -522,11 +522,11 @@ impl ComputerPlayer for Planner {
             let period = self.plan_period();
             self.next_plan = now + period;
             if first {
-                self.next_plan -= (period as f32 * self.stagger) as u64;
+                self.next_plan -= period * self.stagger;
             }
             self.planned += 1;
         }
-        let gap = crate::ticks_in(self.profile.react_gap);
+        let gap = self.profile.react_gap;
         let first = !self.reacted;
         if now >= self.next_react
             && turns

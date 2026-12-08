@@ -602,14 +602,14 @@ mod tests {
         assert!(w.move_by_trigger(Thing::Unit(1), [11.0, 35.0], 0.0));
         let mut out = None;
         while w.units[1].astray.is_some() {
-            assert!(w.ticks < crate::ticks_in(30.0), "never went back");
+            assert!(w.time < 30.0, "never went back");
             w.tick();
             if out.is_none() && w.units[1].astray.is_some_and(|a| a.outside.is_some()) {
-                out = Some(w.ticks);
+                out = Some(w.time);
             }
         }
         let out = out.expect("never left the zone");
-        let seconds = (w.ticks - out) as f32 * TICK;
+        let seconds = w.time - out;
         assert!((seconds - w.rules.reattach_seconds).abs() <= 2.0 * TICK);
         assert!(w.units[1].position[1] < 35.0);
         run(&mut w, 20.0);
@@ -711,7 +711,7 @@ mod tests {
         w.plan_pending();
         assert!(near(w.organizations[0].position, [30.0, 35.0]));
         // Once it's gone the attack is over, though its regiment isn't.
-        let tick = w.ticks;
+        let tick = w.time;
         w.units[2].die(tick);
         w.tick();
         assert_eq!(w.organizations[0].order, Order::Move);

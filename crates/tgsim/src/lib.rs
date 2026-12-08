@@ -126,19 +126,12 @@ pub use triggers::{
 pub use value::CombatMeans;
 pub use views::{Pace, Slide, View, ViewMove};
 
-/// Seconds of play one [`World::tick`] advances.
+/// Game seconds a [`World::tick`] moves time on at normal speed, and real
+/// seconds between ticks.
 pub const TICK: f32 = 0.0625;
 
-/// Ticks to a second of play.
-pub(crate) const SECOND: u64 = (1.0 / TICK) as u64;
-
-/// The nearest whole number of ticks to `seconds`.
-pub(crate) fn ticks_in(seconds: f32) -> u64 {
-    (seconds / TICK).round() as u64
-}
-
-/// Ticks [`World::landings`] keeps each landing for: 5 seconds' worth.
-pub const LANDINGS_KEPT: u64 = (5.0 / TICK) as u64;
+/// Game seconds [`World::landings`] keeps each landing for.
+pub const LANDINGS_KEPT: f32 = 5.0;
 
 /// A shot's projectile, flying to where it lands.
 #[derive(Debug, Clone)]
@@ -157,8 +150,8 @@ pub struct Projectile {
     pub set_off: [f32; 2],
     /// Where it lands.
     pub at: [f32; 2],
-    /// The tick it lands on.
-    pub lands: u64,
+    /// The game time it lands on.
+    pub lands: f32,
     /// Whether it was fired as bombardment.
     bombard: bool,
 }
@@ -166,7 +159,11 @@ pub struct Projectile {
 /// A projectile that has landed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Landing {
-    pub tick: u64,
+    /// The game time it landed.
+    pub time: f32,
+    /// The game time it was due to land, which tells it from the others
+    /// that were in flight ([`Projectile::lands`]).
+    pub lands: f32,
     pub from: Target,
     pub weapon: usize,
     /// What it landed on: the thing it was fired at; a regiment it was
@@ -190,18 +187,25 @@ pub const ARRIVAL_REACH: f32 = 0.5;
 
 pub const EXACT_REACH: f32 = 0.1;
 
-/// Ticks between the once-a-second looks at things.
-pub(crate) const BEAT: u64 = SECOND;
+/// Game seconds between the once-a-second looks at things.
+pub(crate) const BEAT: f32 = 1.0;
 
-/// Whether `ticks` falls on the beat of the thing at `i`.
-pub(crate) fn on_beat(ticks: u64, i: usize) -> bool {
-    staggered(ticks, i, BEAT)
+/// Whether the step starting at game time `time` and lasting `step` holds a
+/// whole number of `every` seconds after `from`, `from` itself aside.
+pub(crate) fn falls_due(time: f32, step: f32, from: f32, every: f32) -> bool {
+    let next = ((time - from) / every).ceil().max(1.0) * every + from;
+    next < time + step
 }
 
-/// Whether `ticks` falls on the turn of the thing at `i` of those looked
-/// at `every` ticks, each on its own so the looks are spread out.
-fn staggered(ticks: u64, i: usize, every: u64) -> bool {
-    (ticks + i as u64).is_multiple_of(every)
+/// Whether the step starting at game time `time` and lasting `step` holds a
+/// turn of the thing at `i` of those looked at every `every` seconds. Each
+/// thing's turns are put off by a whole number of normal ticks of its own,
+/// so the looks are spread out.
+pub(crate) fn staggered(time: f32, step: f32, i: usize, every: f32) -> bool {
+    let spread = (every / TICK).round().max(1.0) as usize;
+    let offset = (i % spread) as f32 * TICK;
+    let next = ((time + offset) / every).ceil() * every - offset;
+    next < time + step
 }
 
 /// The share of an organization's control range its pursued enemy has to come
@@ -277,10 +281,10 @@ pub struct World {
     /// The experience of each side with a faction, by player id.
     pub commanders: BTreeMap<u32, Commander>,
     /// The special operations carried out in the last [`LANDINGS_KEPT`]
-    /// ticks, oldest first, for what shows them to find.
+    /// seconds, oldest first, for what shows them to find.
     pub operated: Vec<Operated>,
-    /// The tick each side whose minimap has its fog lifted has it until.
-    pub reveals: BTreeMap<u32, u64>,
+    /// The game time each side whose minimap has its fog lifted has it until.
+    pub reveals: BTreeMap<u32, f32>,
     /// Strikes on their way.
     pub incoming: Vec<Incoming>,
     /// Ground sides are shown for a while.
@@ -304,8 +308,10 @@ pub struct World {
     pub(crate) dealt_before: u64,
     /// What each side sees of the map.
     pub fog: Fog,
-    /// Ticks played.
-    pub ticks: u64,
+    /// Steps played: ticks, paused or not.
+    pub steps: u64,
+    /// Game seconds since the match began.
+    pub time: f32,
     /// Whether defending buildings have had their first look round, which
     /// stands for the map loading.
     loaded: bool,
@@ -313,7 +319,7 @@ pub struct World {
     pub flying: Vec<Projectile>,
     /// The uses things have been told to make, waiting on their turrets.
     pub(crate) told: Vec<told::Told>,
-    /// Projectiles that landed in the last [`LANDINGS_KEPT`] ticks, oldest
+    /// Projectiles that landed in the last [`LANDINGS_KEPT`] seconds, oldest
     /// first, for what shows them to find.
     pub landings: Vec<Landing>,
     /// The regiments ordered as one, timed together.
@@ -443,13 +449,13 @@ pub struct Organization {
     pub terrain: TerrainIndex,
     /// The properties that terrain gives it.
     pub terrain_properties: Vec<Id>,
-    /// The tick it last settled to rest or guard, while it still is.
-    pub settled: Option<u64>,
+    /// The game time it last settled to rest or guard, while it still is.
+    pub settled: Option<f32>,
     /// Whether it's set off along a route of its own and isn't there yet.
     pub travelling: bool,
     /// While it isn't moving, what was near enough for its members to
-    /// take on when it last looked, and the tick it looked.
-    pub candidates: Option<(u64, Vec<Target>)>,
+    /// take on when it last looked, and the game time it looked.
+    pub candidates: Option<(f32, Vec<Target>)>,
     /// While its leader is on its way along a route, where the route
     /// ends, at which the regiment turns and its members make for their
     /// places.
@@ -463,8 +469,8 @@ pub struct Organization {
     pub heading: Option<[f32; 2]>,
     /// How many times it's planned its move or sent its leader again.
     pub tries: u8,
-    /// The tick it was given the move it's on.
-    pub sent: u64,
+    /// The game time it was given the move it's on.
+    pub sent: f32,
     /// Whether it hands its members fresh routes at its next look, for an
     /// order given while it was on its way.
     pub hand_out: bool,
@@ -541,12 +547,12 @@ digest!(Banner { at, aim });
 /// at keeping their places: [movement](../../../docs/spec/movement.toml#regiment-look-times).
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Looks {
-    /// The tick of its next look, which each look sets; until its first,
+    /// The game time of its next look, which each look sets; until its first,
     /// it looks on a second of its own, so organizations' looks are
     /// spread out.
-    next: Option<u64>,
-    /// The tick it last looked.
-    last: Option<u64>,
+    next: Option<f32>,
+    /// The game time it last looked.
+    last: Option<f32>,
 }
 
 digest!(Looks { next, last });
@@ -574,9 +580,9 @@ pub struct Guard {
     /// Where what it guards stood when the post was last worked out.
     from: [f32; 2],
     step: Step,
-    /// An intruder it found no way to, and the tick it tries for it again,
+    /// An intruder it found no way to, and the game time it tries for it again,
     /// standing meanwhile.
-    unreachable: Option<(Piece, u64)>,
+    unreachable: Option<(Piece, f32)>,
 }
 
 /// How far a guard has got toward its post since it last fought.
@@ -809,9 +815,9 @@ pub struct Pending {
     /// turn to it once there.
     pub facing: [f32; 2],
     pub ordered: bool,
-    /// The tick its time before it may give up runs from: the order's, or
+    /// The game time its time before it may give up runs from: the order's, or
     /// that of the move it carries on from; with none, when it's planned.
-    pub since: Option<u64>,
+    pub since: Option<f32>,
 }
 
 /// The leg of its path a unit is driving, to its next waypoint.
@@ -854,7 +860,7 @@ struct Unreached {
     /// Where the target stood, and where the unit stood itself.
     at: [f32; 2],
     from: [f32; 2],
-    tick: u64,
+    time: f32,
 }
 
 #[derive(Clone)]
@@ -883,8 +889,8 @@ pub struct Unit {
     exact: bool,
     /// How many ways there it's taken.
     ways: u8,
-    /// Ticks until it next looks at how its move is going.
-    look: u32,
+    /// Game seconds until it next looks at how its move is going.
+    look: f32,
     /// World units a second it's going at.
     pub speed: f32,
     /// Whether nothing gets in its way, so its moves aren't kept to the
@@ -925,12 +931,12 @@ pub struct Unit {
     /// For one ordered alone after a thing, how many plans in a row have
     /// left it short of reach, and how far short the best of them did.
     short: Option<(u8, f32)>,
-    /// The tick it next decides what to do: once the ability it's using
+    /// The game time it next decides what to do: once the ability it's using
     /// is over, it's waited a while for one, or it's reacted to its
     /// organization engaging.
-    busy: u64,
-    /// The tick it last decided what to do.
-    decided: u64,
+    busy: f32,
+    /// The game time it last decided what to do.
+    decided: f32,
     /// The enemy it last ran into on its way since then.
     met: Option<Target>,
     /// Whether it picks its target afresh when it next decides, having
@@ -938,8 +944,8 @@ pub struct Unit {
     afresh: bool,
     /// The use it's started, while it turns to the target.
     using: Option<Use>,
-    /// The tick the use it last made is over, which it stands still till.
-    used_till: u64,
+    /// The game time the use it last made is over, which it stands still till.
+    used_till: f32,
     /// Whether a use it was told to make may still go off: setting off
     /// drops it, as it drops a use of its own.
     told: bool,
@@ -963,8 +969,8 @@ pub struct Unit {
     /// What its organization last had it bombard, which it goes on
     /// bombarding until it's sent somewhere.
     pub shelling: Option<Bombardment>,
-    /// The tick it last fired on, and the index of the weapon it fired.
-    pub shot: Option<(u64, usize)>,
+    /// The game time it last fired on, and the index of the weapon it fired.
+    pub shot: Option<(f32, usize)>,
     /// What its last shot was aimed at, which its orders and `target` may
     /// have moved on from since.
     pub shot_at: Option<ShotAt>,
@@ -974,17 +980,17 @@ pub struct Unit {
     /// Seconds since each of its fighter's repairs was last used; infinite
     /// for one that hasn't been.
     mended_ago: Vec<f32>,
-    /// The tick it last used a repair on, and the index of the repair.
-    pub mended: Option<(u64, usize)>,
-    /// The tick it died on.
-    pub died: Option<u64>,
-    /// While it's under siege, the tick that may end on.
-    pub besieged: Option<u64>,
+    /// The game time it last used a repair on, and the index of the repair.
+    pub mended: Option<(f32, usize)>,
+    /// The game time it died on.
+    pub died: Option<f32>,
+    /// While it's under siege, the game time that may end at.
+    pub besieged: Option<f32>,
     /// The death it died, by its ids, which plays before its remains start
     /// lying.
     pub death: Option<Id>,
-    /// The ticks its death takes to play.
-    dying: u64,
+    /// The game seconds its death takes to play.
+    dying: f32,
     /// The stance it holds, by its ids, which gives it its look and
     /// property.
     pub stance: Option<Id>,
@@ -992,15 +998,15 @@ pub struct Unit {
     stance_due: Option<Option<Id>>,
     /// The health and states its stance was last decided by.
     stance_heard: Option<(u32, u8)>,
-    /// The tick the animation it plays once, such as an attack's, ends.
-    playing: u64,
-    /// While it stands idle, the tick it fidgets on.
-    idle_until: Option<u64>,
+    /// The game time the animation it plays once, such as an attack's, ends.
+    playing: f32,
+    /// While it stands idle, the game time it fidgets on.
+    idle_until: Option<f32>,
     /// Whether it's fired in the fight it's in, so it idles to attack
     /// rather than fidgeting.
     fired_in_fight: bool,
-    /// The fidget it last started, by its ids, and the tick it did.
-    pub fidget: Option<(u64, Id)>,
+    /// The fidget it last started, by its ids, and the game time it did.
+    pub fidget: Option<(f32, Id)>,
     /// The last hit an enemy dealt it.
     pub struck: Option<Struck>,
     /// How it left the map without dying, if it has.
@@ -1016,11 +1022,11 @@ pub struct Unit {
     /// Whether it's in the air under its own power, as an aircraft
     /// bringing a delivery is until it leaves the map or comes down.
     pub aloft: bool,
-    /// The tick it came down on, for one that died in the air.
-    pub landed: Option<u64>,
-    /// The tick a unit come down by parachute ends playing its landing,
+    /// The game time it came down on, for one that died in the air.
+    pub landed: Option<f32>,
+    /// The game time a unit come down by parachute ends playing its landing,
     /// till which a stop doesn't drop its use.
-    pub summoning_till: u64,
+    pub summoning_till: f32,
     /// The properties it has for a time, such as an operation's.
     pub properties: Vec<Held>,
     /// The terrain it's on, as [`tgmap::TileTerrains::get`] takes it: its
@@ -1097,7 +1103,7 @@ pub struct Defender {
     /// As [`Unit::shot`], [`Unit::shot_at`] and [`Unit::applied`], for
     /// the last of these weapons to fire, kept apart so that it neither
     /// holds the unit up nor plays its attack.
-    pub shot: Option<(u64, usize)>,
+    pub shot: Option<(f32, usize)>,
     pub shot_at: Option<ShotAt>,
     pub applied: Vec<Target>,
 }
@@ -1109,13 +1115,13 @@ impl Unit {
         self.fighter.as_mut().expect("a unit that fights")
     }
 
-    /// Has a living one leave the map, disbanded at `ticks`, and says
+    /// Has a living one leave the map, disbanded at `time`, and says
     /// whether it did.
-    pub(crate) fn disband(&mut self, ticks: u64) -> bool {
+    pub(crate) fn disband(&mut self, time: f32) -> bool {
         if !self.alive() {
             return false;
         }
-        self.left = Some(Left::Disbanded(ticks));
+        self.left = Some(Left::Disbanded(time));
         self.besieged = None;
         self.target = None;
         self.halt();
@@ -1126,28 +1132,28 @@ impl Unit {
     /// Forgets how it died and the stance it died in, for one that's
     /// replaced: the new one is decided afresh.
     pub(crate) fn forget_dying(&mut self) {
-        (self.died, self.death, self.dying, self.landed) = (None, None, 0, None);
+        (self.died, self.death, self.dying, self.landed) = (None, None, 0.0, None);
         (self.idle_until, self.fidget, self.fired_in_fight) = (None, None, false);
         (
             self.stance,
             self.stance_due,
             self.stance_heard,
             self.playing,
-        ) = (None, None, None, 0);
+        ) = (None, None, None, 0.0);
     }
 }
 
-/// How a unit left the map without dying, and the tick it did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// How a unit left the map without dying, and the game time it did.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Left {
     /// Into the building it unpacked into, which packing brings it back
     /// from.
-    Unpacked(u64),
+    Unpacked(f32),
     /// For good.
-    Disbanded(u64),
+    Disbanded(f32),
     /// Its place in its organization given to another, such as a hero
     /// joining as captain.
-    Replaced(u64),
+    Replaced(f32),
 }
 
 /// What a unit tows, dragged after the point it's coupled to so that it
@@ -1206,27 +1212,27 @@ pub struct Building {
     /// What was in its zone when it last looked, so it can tell what's
     /// come in since.
     inside: BTreeMap<Target, Footing>,
-    /// While it's under siege, the tick that may end on.
-    pub besieged: Option<u64>,
+    /// While it's under siege, the game time that may end at.
+    pub besieged: Option<f32>,
     /// The last hit an enemy dealt it.
     pub struck: Option<Struck>,
     /// Where each of its fighter's turrets points.
     pub turrets: Vec<TurretAim>,
-    /// The tick it last fired on, and the index of the weapon it fired.
-    pub shot: Option<(u64, usize)>,
+    /// The game time it last fired on, and the index of the weapon it fired.
+    pub shot: Option<(f32, usize)>,
     /// As [`Unit::shot_at`] and [`Unit::applied`], for that shot.
     pub shot_at: Option<ShotAt>,
     pub applied: Vec<Target>,
     pub state: State,
-    /// The ticks it began and finishes unpacking on, for one that
+    /// The game times it began and finishes unpacking on, for one that
     /// unpacked from a truck during the match.
-    pub unpacking: Option<(u64, u64)>,
-    /// The ticks it began and finishes packing on.
-    pub packing: Option<(u64, u64)>,
+    pub unpacking: Option<(f32, f32)>,
+    /// The game times it began and finishes packing on.
+    pub packing: Option<(f32, f32)>,
     /// What it's been asked to commission, the one under way first.
     pub queue: VecDeque<Commission>,
-    /// Ticks spent on the first of the queue.
-    pub progress: u64,
+    /// Game seconds spent on the first of the queue.
+    pub progress: f32,
     /// Why its queue is held up, once its owner's been told.
     pub paused: Option<Pause>,
     /// Where what it commissions appears, then goes.
@@ -1236,8 +1242,8 @@ pub struct Building {
     pub organization: Option<Box<tgmap::Organization>>,
     /// Where what it commissions moves on to once out, if set.
     pub rally: Option<[f32; 2]>,
-    /// The tick it last changed hands on.
-    pub captured: Option<u64>,
+    /// The game time it last changed hands on.
+    pub captured: Option<f32>,
     /// For one unpacked during the match, the organization it unpacked from,
     /// by index into [`World::organizations`], which packing brings back.
     pub unpacked_from: Option<usize>,
@@ -1252,8 +1258,8 @@ pub struct Building {
     pub supply: Supplying,
     /// The properties it has for a time, such as a saboteur's.
     pub properties: Vec<Held>,
-    /// The tick it was put on the map.
-    pub created: u64,
+    /// The game time it was put on the map.
+    pub created: f32,
     /// Whether it's a site still going up, which does nothing a finished
     /// building does until its health is full.
     pub constructing: bool,
@@ -1261,35 +1267,35 @@ pub struct Building {
     pub airbase: Airbase,
     /// Its fall, for one coming down by parachute.
     pub descent: Option<Descent>,
-    /// The tick it came down on, for one destroyed on its way down.
-    pub landed: Option<u64>,
+    /// The game time it came down on, for one destroyed on its way down.
+    pub landed: Option<f32>,
     /// The sides with a picture of it as they last saw it standing, which
     /// each keeps until it sees the spot again.
     pub pictured: BTreeSet<u32>,
 }
 
 /// How a building stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum State {
     Standing,
     /// Out of health but still there, as buildings that can't be destroyed
     /// are left.
     Disabled,
-    /// Out of health and gone, since the tick it fell on.
-    Destroyed(u64),
-    /// Packed up and gone, since the tick it packed on, into the organization
+    /// Out of health and gone, since the game time it fell on.
+    Destroyed(f32),
+    /// Packed up and gone, since the game time it packed on, into the organization
     /// at this index into [`World::organizations`].
-    Packed(u64, usize),
-    /// Sold and gone, since the tick it was sold on.
-    Sold(u64),
+    Packed(f32, usize),
+    /// Sold and gone, since the game time it was sold on.
+    Sold(f32),
 }
 
 /// Something a building has been asked to commission or research.
 #[derive(Debug, Clone)]
 pub struct Commission {
     pub work: Work,
-    /// Ticks it takes.
-    pub ticks: u64,
+    /// Game seconds it takes.
+    pub seconds: f32,
     /// The money taken for it, given back if it's called off.
     pub paid: f32,
     /// Where it's to be delivered, for one that's flown there rather
@@ -1318,7 +1324,7 @@ impl Commission {
         Commission {
             held: matches!(work, Work::Research(_)),
             work,
-            ticks: ticks_in(seconds).max(1),
+            seconds: seconds.max(TICK),
             paid: 0.0,
             to: None,
             id: 0,
@@ -1854,8 +1860,8 @@ impl World {
 
     /// Kills the unit at `u` now, with all that follows from its death.
     pub(crate) fn kill(&mut self, u: usize) {
-        let ticks = self.ticks;
-        self.units[u].die(ticks);
+        let time = self.time;
+        self.units[u].die(time);
         self.mourn(u);
         self.lost_member(u);
     }
@@ -1880,7 +1886,18 @@ impl World {
         next_chance(&mut self.rng)
     }
 
-    /// Plays one [`TICK`].
+    /// Game seconds the step being played moves time on.
+    pub fn step(&self) -> f32 {
+        TICK
+    }
+
+    /// Whether the step being played holds a once-a-second beat of the
+    /// thing at `i`.
+    pub(crate) fn on_beat(&self, i: usize) -> bool {
+        staggered(self.time, self.step(), i, BEAT)
+    }
+
+    /// Plays one step, moving game time on by [`World::step`].
     pub fn tick(&mut self) {
         self.forget_deaths();
         self.forget_dealt();
@@ -1930,7 +1947,8 @@ impl World {
         self.earn();
         self.lead_sides();
         self.look();
-        self.ticks += 1;
+        self.steps += 1;
+        self.time += self.step();
         self.check_areas();
         self.run_triggers();
         self.settle_outcomes();
@@ -1990,7 +2008,7 @@ impl Sides {
 
 digest!(World {
     organizations, units, buildings, props, deliveries, sorties, next_wave, cleared, technologies, lost, objectives, fates, over,
-    groups, next_group, last_groups, holdings, settlements, treasuries, commanders, pools, triggers, operated, reveals, incoming, watches, summoned, flares, fog, ticks, loaded, flying, told, landings, numbers, next_id,
+    groups, next_group, last_groups, holdings, settlements, treasuries, commanders, pools, triggers, operated, reveals, incoming, watches, summoned, flares, fog, steps, time, loaded, flying, told, landings, numbers, next_id,
     next_commission, rng, sides, badges,
 } skip {
     // Fixed by the map and the game's data.
@@ -2072,7 +2090,7 @@ digest!(Unreached {
     target,
     at,
     from,
-    tick
+    time
 });
 
 digest!(Use { weapon, target, at });
@@ -2145,7 +2163,7 @@ digest!(Building {
 
 digest!(Commission {
     work,
-    ticks,
+    seconds,
     paid,
     to,
     held,
@@ -2167,7 +2185,8 @@ digest!(Projectile { from, by, weapon, target, regiment, set_off, at, lands, bom
 });
 
 digest!(Landing {
-    tick,
+    time,
+    lands,
     from,
     weapon,
     target,
@@ -2269,7 +2288,7 @@ mod tests {
             .iter()
             .map(|b| (b.owner, b.health, b.target, b.state, b.captured))
             .collect();
-        format!("{:?}", (w.ticks, units, organizations, buildings))
+        format!("{:?}", (w.time, units, organizations, buildings))
     }
 
     /// Four organizations of riflemen moving, running and fighting around a
@@ -2307,10 +2326,10 @@ mod tests {
         let f = |x: &f32| u64::from(x.to_bits());
         let mut numbers = Vec::new();
         for w in worlds {
-            numbers.push(w.ticks);
+            numbers.extend([w.steps, f(&w.time)]);
             for u in &w.units {
                 numbers.extend(u.position.iter().chain(&u.facing).map(f));
-                numbers.extend([f(&u.health), u.died.unwrap_or(u64::MAX)]);
+                numbers.extend([f(&u.health), u.died.as_ref().map_or(u64::MAX, f)]);
                 if let Some(t) = &u.trailer {
                     numbers.extend(t.position.iter().chain(&t.facing).map(f));
                 }
@@ -2321,7 +2340,7 @@ mod tests {
             }
             for b in &w.buildings {
                 numbers.extend([u64::from(b.owner), f(&b.health)]);
-                numbers.push(b.captured.unwrap_or(u64::MAX));
+                numbers.push(b.captured.as_ref().map_or(u64::MAX, f));
             }
         }
         let mut h = Hasher::new();
@@ -2491,7 +2510,7 @@ mod tests {
         let played = format!("{}\n{}", snapshot(&battle), snapshot(&towing));
         assert_eq!(
             fingerprint(&[&battle, &towing]),
-            0xa9e1_d771_4557_d414,
+            0x56de_b57c_af00_e011,
             "{played}"
         );
     }

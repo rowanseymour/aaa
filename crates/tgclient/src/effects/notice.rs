@@ -16,9 +16,9 @@ use super::{Aim, Effects, Scenery, Source};
 /// What a view's thing was last seen doing, to notice the events of.
 #[derive(Component, Default)]
 pub(super) struct Seen {
-    pub(super) shot: Option<(u64, usize)>,
+    pub(super) shot: Option<(f32, usize)>,
     /// As a unit, the last shot of its defender weapons.
-    pub(super) defended: Option<(u64, usize)>,
+    pub(super) defended: Option<(f32, usize)>,
     /// A share of its maximum.
     pub(super) health: f32,
     pub(super) states: Vec<&'static str>,
@@ -26,8 +26,8 @@ pub(super) struct Seen {
     pub(super) finished: bool,
     /// The properties it was seen holding that show effects.
     pub(super) held: Vec<Id>,
-    /// As a site, the tick its health last changed.
-    pub(super) worked: Option<u64>,
+    /// As a site, the game time its health last changed.
+    pub(super) worked: Option<f32>,
     /// As a site, whether it was being worked on at its last look, which
     /// it takes once a second.
     pub(super) at_work: bool,
@@ -35,11 +35,11 @@ pub(super) struct Seen {
     pub(super) looked: Option<u64>,
 }
 
-/// When something happened: in seconds played and the sim's ticks.
+/// When something happened: in seconds played and game time.
 #[derive(Clone, Copy)]
 pub(super) struct When {
     pub(super) at: f64,
-    pub(super) tick: u64,
+    pub(super) time: f32,
     /// For an attack, the index of its weapon.
     pub(super) weapon: Option<usize>,
     /// For a projectile, where it landed; for a special operation, its
@@ -51,7 +51,7 @@ pub(super) struct When {
 pub(super) struct Now<'a> {
     pub(super) states: Vec<&'static str>,
     pub(super) health: f32,
-    pub(super) shot: Option<(u64, usize)>,
+    pub(super) shot: Option<(f32, usize)>,
     pub(super) weapon: Option<&'a Weapon>,
     pub(super) target: Option<Aim>,
     /// What that shot was applied to as it went off.
@@ -68,7 +68,7 @@ pub(super) struct Now<'a> {
 /// A thing's last shot, as [`Now`] has it.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Shot<'a> {
-    pub(super) shot: Option<(u64, usize)>,
+    pub(super) shot: Option<(f32, usize)>,
     pub(super) weapon: Option<&'a Weapon>,
     pub(super) target: Option<Aim>,
     /// What that shot was applied to as it went off.
@@ -195,11 +195,11 @@ pub(super) fn notice(
     let ground = &loaded.map.ground;
     let at = When {
         at: time.elapsed_secs_f64(),
-        tick: sim.ticks,
+        time: sim.time,
         weapon: None,
         landed: None,
     };
-    let fresh = |l: &&Landing| effects.landed.is_none_or(|t| l.tick > t);
+    let fresh = |l: &&Landing| effects.landed.is_none_or(|t| l.time > t);
     let landings: Vec<Landing> = sim.landings.iter().filter(fresh).cloned().collect();
     for l in &landings {
         if let Some(w) = fighter(sim, l.from).and_then(|f| f.weapons.get(l.weapon)) {
@@ -226,9 +226,9 @@ pub(super) fn notice(
         }
     }
     if let Some(l) = landings.last() {
-        effects.landed = Some(l.tick);
+        effects.landed = Some(l.time);
     }
-    let fresh = |o: &&Operated| effects.operated.is_none_or(|t| o.tick > t);
+    let fresh = |o: &&Operated| effects.operated.is_none_or(|t| o.time > t);
     let operated: Vec<Operated> = sim.operated.iter().filter(fresh).cloned().collect();
     for o in &operated {
         effects.operate(o, at.at);
@@ -240,7 +240,7 @@ pub(super) fn notice(
         }
     }
     if let Some(o) = operated.last() {
-        effects.operated = Some(o.tick);
+        effects.operated = Some(o.time);
     }
     let seen = effects.dealt;
     for d in sim.dealt().iter().filter(|d| d.number > seen) {
@@ -376,7 +376,7 @@ mod tests {
         let mut w = crate::orders::testing::fresh();
         w.organizations[0].properties.push(tgsim::Held {
             property: Id::from("resupplied"),
-            until: 100,
+            until: 100.0,
             by: None,
         });
         w.organizations[0].leader = Some(0);

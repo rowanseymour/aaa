@@ -74,10 +74,7 @@ pub(super) fn tint_units(
     )>,
 ) {
     let sim = &sim.0;
-    let clocks = [
-        sim.ticks as f64 * f64::from(tgsim::TICK),
-        real.elapsed_secs_f64(),
-    ];
+    let clocks = [f64::from(sim.time), real.elapsed_secs_f64()];
     for (e, view, seen, tinting, tint) in &mut views {
         let tints = effects.tints(sim, Target::Unit(view.unit), &seen.held);
         let tinted = tinting.is_some() || tint.is_some();

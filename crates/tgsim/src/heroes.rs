@@ -3,7 +3,7 @@
 
 use tgdata::Id;
 
-use crate::{Left, NotYours, Notice, Refused, TICK, Target, World};
+use crate::{Left, NotYours, Notice, Refused, Target, World};
 
 /// A hero a side holds.
 #[derive(Debug, Clone, PartialEq)]
@@ -286,10 +286,10 @@ impl World {
         let unit = self.new_unit(&member, r);
         let u = self.units.len();
         self.units.push(unit);
-        let ticks = self.ticks;
+        let now = self.time;
         let replaced = &mut self.units[old];
         if replaced.died.is_none() {
-            replaced.left = Some(Left::Replaced(ticks));
+            replaced.left = Some(Left::Replaced(now));
             replaced.halt();
         }
         let organization = &mut self.organizations[r];
@@ -353,11 +353,12 @@ impl World {
             }
         }
         let rates = &self.rules.resupply_rates;
+        let step = self.step();
         for pool in self.pools.values_mut() {
             let hurt = pool.iter_mut().find(|h| h.unit.is_none() && h.health < 1.0);
             let Some(h) = hurt else { continue };
             let rate = rates.get(&h.hero).copied().unwrap_or(0.0);
-            h.health = (h.health + rate * TICK).min(1.0);
+            h.health = (h.health + rate * step).min(1.0);
             if h.health >= 1.0 {
                 h.fallen = false;
             }
@@ -585,7 +586,7 @@ pub(crate) mod tests {
         let r = grown(&mut w);
         let old = w.organizations[r].units[2];
         w.apply(1, attach(r)).unwrap();
-        assert_eq!(w.units[old].left, Some(Left::Replaced(w.ticks)));
+        assert_eq!(w.units[old].left, Some(Left::Replaced(w.time)));
         assert_eq!(captain(&w, r).template.as_str(), "andyr");
         assert!(captain(&w, r).alive());
         let hero = w.organizations[r].units[2];
@@ -623,7 +624,7 @@ pub(crate) mod tests {
         let (r, other) = (grown(&mut w), grown(&mut w));
         w.apply(1, attach(r)).unwrap();
         let hero = w.organizations[r].units[2];
-        let ticks = w.ticks;
+        let ticks = w.time;
         w.units[hero].die(ticks);
         w.tick();
         let killed = Notice::HeroKilled {

@@ -4,7 +4,7 @@
 use tgmap::Tile;
 use tgmap::pathing::CELL_SIZE;
 
-use crate::{BEAT, on_beat};
+use crate::BEAT;
 use crate::{Command, Refused, World, distance, onto_map, within};
 use crate::{Piece, Shelled};
 
@@ -40,8 +40,8 @@ pub struct Group {
     /// The formation its regiments were all in when it last looked, if
     /// they were in one.
     pub shared: Option<String>,
-    /// While it's in a fight, the tick it next sees to it.
-    pub fight: Option<u64>,
+    /// While it's in a fight, the game time it next sees to it.
+    pub fight: Option<f32>,
     /// Whether it times every regiment that's moving, taking part or
     /// not, as a computer player's does.
     pub times_all: bool,
@@ -780,7 +780,7 @@ impl World {
     /// second otherwise looks for a fight, finishes an order that's done,
     /// takes up the next it has queued, and times its regiments.
     pub(crate) fn keep_groups(&mut self) {
-        let ticks = self.ticks;
+        let now = self.time;
         let leaving: Vec<usize> = (0..self.organizations.len())
             .filter(|&r| {
                 let o = &self.organizations[r];
@@ -801,12 +801,12 @@ impl World {
                 continue;
             }
             if let Some(due) = self.group(id).fight {
-                if ticks >= due {
+                if now >= due {
                     self.see_to_fight(id);
                 }
                 continue;
             }
-            if !on_beat(ticks, id as usize) {
+            if !self.on_beat(id as usize) {
                 continue;
             }
             self.reorder_on_sharing(id);
@@ -816,8 +816,9 @@ impl World {
                 for r in self.group(id).organizations.clone() {
                     self.organizations[r].group_speed = None;
                 }
+                let next = now + self.step();
                 let g = self.group_mut(id);
-                g.fight = Some(ticks + 1);
+                g.fight = Some(next);
                 g.aims.fill(None);
                 continue;
             }
@@ -874,7 +875,7 @@ impl World {
                 self.hand(owner, organization, Command::Stop { organization });
             }
         }
-        self.group_mut(id).fight = Some(self.ticks + BEAT);
+        self.group_mut(id).fight = Some(self.time + BEAT);
     }
 
     /// Whether the group `id` is in a fight, as the first of its
@@ -1017,8 +1018,8 @@ fn queued_target(command: &Command) -> Option<Piece> {
 
 #[cfg(test)]
 mod tests {
+    use crate::Command;
     use crate::testing::*;
-    use crate::{Command, SECOND};
 
     use tgmap::{Domain, Pathing};
 
@@ -1225,7 +1226,7 @@ mod tests {
         let mut w = grouped();
         w.apply(7, moves([[9.0, 50.0], [11.0, 30.0]])).unwrap();
         let id = w.organizations[0].group.unwrap();
-        w.units[1].besieged = Some(w.ticks + 100);
+        w.units[1].besieged = Some(w.time + 100.0 * crate::TICK);
         // A regiment as a whole never is.
         assert!(!w.group_in_fight(id));
         w.units[1].template = w.organizations[1].template.clone();
@@ -1626,7 +1627,7 @@ mod tests {
         let mut w = in_line();
         w.apply(7, moves([[10.0, 30.0], [10.0, 30.0]])).unwrap();
         let id = w.organizations[0].group.unwrap();
-        assert!((0..60 * SECOND).any(|_| {
+        assert!((0..crate::testing::steps_in(60.0)).any(|_| {
             w.tick();
             w.group(id).at.is_some()
         }));
@@ -1649,7 +1650,7 @@ mod tests {
         let mut w = in_line();
         w.apply(7, moves([[10.0, 30.0], [10.0, 30.0]])).unwrap();
         let id = w.organizations[0].group.unwrap();
-        assert!((0..60 * SECOND).any(|_| {
+        assert!((0..crate::testing::steps_in(60.0)).any(|_| {
             w.tick();
             w.group(id).at.is_some()
         }));
@@ -1675,7 +1676,7 @@ mod tests {
             command: Box::new(moves([[40.0, 30.0], [40.0, 30.0]])),
         };
         w.apply(7, queued).unwrap();
-        assert!((0..60 * SECOND).any(|_| {
+        assert!((0..crate::testing::steps_in(60.0)).any(|_| {
             w.tick();
             w.group(id).at.is_some()
         }));
@@ -1708,7 +1709,7 @@ mod tests {
         // With none engaged, the fight is over and the move given again.
         w.organizations[0].engaged.clear();
         w.organizations[0].order = crate::Order::Move;
-        w.group_mut(id).fight = Some(w.ticks);
+        w.group_mut(id).fight = Some(w.time);
         w.see_to_fight(id);
         assert_eq!(w.group(id).fight, None);
         assert_eq!(w.organizations[1].task.guard, None);

@@ -3,9 +3,7 @@
 use tgdata::AirJob;
 
 use crate::bombard::Ended;
-use crate::{
-    Guard, Order, Organization, Piece, Shelled, Step, Target, World, distance, heading, ticks_in,
-};
+use crate::{Guard, Order, Organization, Piece, Shelled, Step, Target, World, distance, heading};
 
 /// Seconds a guard stands before trying again for an intruder it found no
 /// way to.
@@ -113,7 +111,7 @@ impl World {
             let waiting = |e| {
                 guard
                     .unreachable
-                    .is_some_and(|(u, at)| u == e && self.ticks < at)
+                    .is_some_and(|(u, at)| u == e && self.time < at)
             };
             match self.intruder(r, guard, after, &engaging) {
                 // Refused the attack, or with no way to it, it neither passes
@@ -196,7 +194,7 @@ impl World {
     /// Has an organization keeping a guard, which found no way to the
     /// intruder `e`, try for it again in a while.
     pub(crate) fn found_no_way(&mut self, r: usize, e: Piece) {
-        let again = self.ticks + ticks_in(RETRY);
+        let again = self.time + RETRY;
         if let Some(guard) = &mut self.organizations[r].task.guard {
             guard.unreachable = Some((e, again));
         }

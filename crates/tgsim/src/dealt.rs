@@ -12,7 +12,7 @@ pub struct Dealt {
     /// it hasn't seen whenever in a tick it looks: special operations
     /// land between ticks as well as in them.
     pub number: u64,
-    pub tick: u64,
+    pub time: f32,
     pub to: Target,
     /// For a hit, its damage after resistance, even past the health that
     /// was left; for a heal, the health it gave back.
@@ -35,7 +35,7 @@ pub enum Dealing {
 }
 
 impl World {
-    /// The hits and heals of the last [`LANDINGS_KEPT`] ticks, oldest
+    /// The hits and heals of the last [`LANDINGS_KEPT`] seconds, oldest
     /// first.
     pub fn dealt(&self) -> &[Dealt] {
         &self.dealt
@@ -62,7 +62,7 @@ impl World {
         let number = self.dealt.last().map_or(self.dealt_before, |d| d.number) + 1;
         self.dealt.push(Dealt {
             number,
-            tick: self.ticks,
+            time: self.time,
             to,
             amount,
             by,
@@ -72,9 +72,9 @@ impl World {
 
     /// Forgets what's too old for anything still to read.
     pub(crate) fn forget_dealt(&mut self) {
-        let now = self.ticks;
+        let now = self.time;
         let old = (self.dealt.iter())
-            .take_while(|d| d.tick + LANDINGS_KEPT <= now)
+            .take_while(|d| d.time + LANDINGS_KEPT <= now)
             .count();
         if let Some(last) = self.dealt[..old].last() {
             self.dealt_before = last.number;
@@ -94,7 +94,7 @@ mod tests {
         w.note_heal(Target::Unit(0), 1.0, None);
         w.tick();
         w.note_damage(Target::Unit(0), 2.0, None, None, false);
-        for _ in 1..crate::LANDINGS_KEPT {
+        for _ in 1..crate::testing::steps_in(crate::LANDINGS_KEPT) {
             w.tick();
         }
         // The first is as old as it's kept for, and the next tick forgets

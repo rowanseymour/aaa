@@ -3,32 +3,32 @@
 
 use tgdata::{ANY_DAMAGE, BLEEDING, Death, Id};
 
-use crate::{Left, State, World, ticks_in};
+use crate::{Left, State, World};
 
 /// When a dead thing's remains start to sink and are taken off the map,
-/// by tick.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// in game time.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Remains {
-    pub sinking: u64,
-    pub gone: u64,
+    pub sinking: f32,
+    pub gone: f32,
 }
 
 impl World {
-    /// The ticks the remains of a thing made from `template` lie rotting,
+    /// The seconds the remains of a thing made from `template` lie rotting,
     /// then sink.
-    fn remains_ticks(&self, template: &Id) -> [u64; 2] {
+    fn remains_seconds(&self, template: &Id) -> [f32; 2] {
         let seconds = self
             .rules
             .remains
             .get(template)
             .copied()
             .unwrap_or([0.0; 2]);
-        seconds.map(|s| ticks_in(s.max(0.0)))
+        seconds.map(|s| s.max(0.0))
     }
 
     /// The remains `template`'s thing leaves from `from`.
-    fn remains_from(&self, template: &Id, from: u64) -> Remains {
-        let [rot, sink] = self.remains_ticks(template);
+    fn remains_from(&self, template: &Id, from: f32) -> Remains {
+        let [rot, sink] = self.remains_seconds(template);
         Remains {
             sinking: from + rot,
             gone: from + rot + sink,
@@ -43,7 +43,7 @@ impl World {
             .died
             .filter(|_| unit.left.is_none() && !unit.in_air())?;
         // One killed in the air starts again as it comes down.
-        let start = (died + unit.dying).max(unit.landed.unwrap_or(0));
+        let start = (died + unit.dying).max(unit.landed.unwrap_or(0.0));
         Some(self.remains_from(&unit.template, start))
     }
 
@@ -54,24 +54,24 @@ impl World {
         match building.state {
             State::Destroyed(_) if building.descent.is_some() => None,
             State::Destroyed(fell) => {
-                let start = fell.max(building.landed.unwrap_or(0));
+                let start = fell.max(building.landed.unwrap_or(0.0));
                 Some(self.remains_from(&building.template, start))
             }
             _ => None,
         }
     }
 
-    /// The tick the unit at `u` is taken off the map on, if it's to be.
-    fn unit_gone_at(&self, u: usize) -> Option<u64> {
+    /// The game time the unit at `u` is taken off the map, if it's to be.
+    fn unit_gone_at(&self, u: usize) -> Option<f32> {
         match self.units[u].left {
             Some(Left::Unpacked(t) | Left::Disbanded(t) | Left::Replaced(t)) => Some(t),
             None => self.unit_remains(u).map(|r| r.gone),
         }
     }
 
-    /// The tick the building at `b`'s remains are taken off the map on,
+    /// The game time the building at `b`'s remains are taken off the map,
     /// for one destroyed.
-    fn remains_gone_at(&self, b: usize) -> Option<u64> {
+    fn remains_gone_at(&self, b: usize) -> Option<f32> {
         self.building_remains(b).map(|r| r.gone)
     }
 
@@ -81,7 +81,7 @@ impl World {
     pub(crate) fn unit_on_map(&self, u: usize) -> bool {
         let unit = &self.units[u];
         let made = !unit.awaited || unit.descent.is_some();
-        made && self.unit_gone_at(u).is_none_or(|t| self.ticks < t)
+        made && self.unit_gone_at(u).is_none_or(|t| self.time < t)
     }
 
     /// Picks the death the unit at `u` plays as it dies, by the last hit
@@ -91,7 +91,7 @@ impl World {
     /// namesake of it, or failing one its first; with no death to start,
     /// it never does. An aircraft plays none, whatever its data gives it.
     pub(crate) fn pick_death(&mut self, u: usize) {
-        (self.units[u].death, self.units[u].dying) = (None, 0);
+        (self.units[u].death, self.units[u].dying) = (None, 0.0);
         if self.rules.aircraft.contains_key(&self.units[u].template) {
             return;
         }
@@ -140,7 +140,7 @@ impl World {
         let unit = &mut self.units[u];
         unit.stance = into;
         unit.death = Some(played);
-        unit.dying = ticks_in(death.length.max(0.0));
+        unit.dying = death.length.max(0.0);
     }
 
     /// Whether the organization at `r` is on the map: one with no body of
@@ -162,7 +162,7 @@ impl World {
             State::Packed(..) | State::Sold(_) => false,
             State::Destroyed(_) => {
                 let falling = self.buildings[b].descent.is_some();
-                falling || self.remains_gone_at(b).is_some_and(|t| self.ticks < t)
+                falling || self.remains_gone_at(b).is_some_and(|t| self.time < t)
             }
         }
     }
@@ -171,7 +171,7 @@ impl World {
 #[cfg(test)]
 mod tests {
     use crate::testing::*;
-    use crate::{Left, SECOND, State};
+    use crate::{Left, State};
     use tgdata::{ANY_DAMAGE, Death, Id};
 
     fn death(filter: i32, threshold: f32, length: f32) -> Death {
@@ -185,7 +185,7 @@ mod tests {
     }
 
     /// What the unit at 0 dies playing, as the last hit it took was.
-    fn dies(deaths: Vec<Death>, struck: Option<(i32, f32)>) -> u64 {
+    fn dies(deaths: Vec<Death>, struck: Option<(i32, f32)>) -> f32 {
         let mut w = battle(&[1, 2], vec![soldier(vec![]), soldier(vec![])], at_war());
         w.rules
             .animation_sets
@@ -202,19 +202,19 @@ mod tests {
     #[test]
     fn a_death_is_picked_by_the_last_hit() {
         // One alone plays whatever the damage, if its kind fits.
-        assert_eq!(dies(vec![death(0, 25.0, 1.0)], Some((0, 1.0))), SECOND);
-        assert_eq!(dies(vec![death(0, 0.0, 1.0)], Some((2, 50.0))), 0);
+        assert_eq!(dies(vec![death(0, 25.0, 1.0)], Some((0, 1.0))), 1.0);
+        assert_eq!(dies(vec![death(0, 0.0, 1.0)], Some((2, 50.0))), 0.0);
         // Of several, the one for the most damage the hit reaches.
         let several = || vec![death(2, 0.0, 1.0), death(2, 25.0, 2.0), death(0, 0.0, 3.0)];
-        assert_eq!(dies(several(), Some((2, 30.0))), 2 * SECOND);
-        assert_eq!(dies(several(), Some((2, 10.0))), SECOND);
-        assert_eq!(dies(several(), Some((1, 10.0))), 0);
+        assert_eq!(dies(several(), Some((2, 30.0))), 2.0);
+        assert_eq!(dies(several(), Some((2, 10.0))), 1.0);
+        assert_eq!(dies(several(), Some((1, 10.0))), 0.0);
         // Never hit, it bleeds to death, which only one for any fits.
-        assert_eq!(dies(several(), None), 0);
-        assert_eq!(dies(vec![death(ANY_DAMAGE, 0.0, 4.0)], None), 4 * SECOND);
+        assert_eq!(dies(several(), None), 0.0);
+        assert_eq!(dies(vec![death(ANY_DAMAGE, 0.0, 4.0)], None), 4.0);
         // Those as good as each other are picked between.
         let even = vec![death(2, 0.0, 1.0), death(2, 0.0, 2.0)];
-        assert!([SECOND, 2 * SECOND].contains(&dies(even, Some((2, 5.0)))));
+        assert!([1.0, 2.0].contains(&dies(even, Some((2, 5.0)))));
     }
 
     #[test]
@@ -233,19 +233,19 @@ mod tests {
         };
         w.rules.aircraft.insert("soldier".into(), plane);
         w.pick_death(0);
-        assert_eq!((w.units[0].death.clone(), w.units[0].dying), (None, 0));
+        assert_eq!((w.units[0].death.clone(), w.units[0].dying), (None, 0.0));
     }
 
     #[test]
     fn remains_start_lying_once_the_death_has_played() {
         let mut w = battle(&[1, 2], vec![soldier(vec![]), soldier(vec![])], at_war());
         w.rules.remains.insert("soldier".into(), [1.0, 1.0]);
-        w.units[0].died = Some(0);
+        w.units[0].died = Some(0.0);
         w.units[0].death = Some(Id::from("die1"));
-        w.units[0].dying = SECOND;
-        w.ticks = 3 * SECOND - 1;
+        w.units[0].dying = 1.0;
+        w.time = 3.0 - crate::TICK;
         assert!(w.unit_on_map(0));
-        w.ticks = 3 * SECOND;
+        w.time = 3.0;
         assert!(!w.unit_on_map(0));
     }
 
@@ -253,14 +253,14 @@ mod tests {
     fn the_dead_lie_until_their_remains_are_taken_off() {
         let mut w = battle(&[1, 2], vec![soldier(vec![]), soldier(vec![])], at_war());
         w.rules.remains.insert("soldier".into(), [1.0, 1.0]);
-        w.units[0].died = Some(0);
+        w.units[0].died = Some(0.0);
         assert!(w.unit_on_map(0) && !w.organization_on_map(0));
-        w.ticks = 2 * SECOND - 1;
+        w.time = 2.0 - crate::TICK;
         assert!(w.unit_on_map(0));
-        w.ticks = 2 * SECOND;
+        w.time = 2.0;
         assert!(!w.unit_on_map(0));
         // What leaves without dying goes at once.
-        w.units[1].left = Some(Left::Disbanded(w.ticks));
+        w.units[1].left = Some(Left::Disbanded(w.time));
         assert!(!w.unit_on_map(1));
         w.units[1].left = None;
         w.units[1].awaited = true;
@@ -281,7 +281,7 @@ mod tests {
         w.tick();
         sight(&mut w, 5.0);
         w.tick();
-        w.buildings[0].state = State::Destroyed(w.ticks);
+        w.buildings[0].state = State::Destroyed(w.time);
         run(&mut w, 2.0);
         assert!(!w.building_on_map(0));
         assert_eq!(w.by_id(9), Some(crate::targets::Thing::Building(0)));
@@ -302,11 +302,11 @@ mod tests {
         let house = building(9, 2, [40.0, 10.0]);
         let mut w = with_buildings(battle(&[1, 2], vec![soldier(vec![])], at_war()), &[house]);
         w.rules.remains.insert("house".into(), [0.5, 0.5]);
-        w.buildings[0].state = State::Destroyed(w.ticks);
+        w.buildings[0].state = State::Destroyed(w.time);
         // Gone whether or not anyone saw it go.
-        w.ticks = SECOND - 1;
+        w.time = 1.0 - crate::TICK;
         assert!(w.building_on_map(0));
-        w.ticks = SECOND;
+        w.time = 1.0;
         assert!(!w.building_on_map(0));
     }
 }

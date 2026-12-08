@@ -250,7 +250,7 @@ impl World {
     fn take_group_queued(&mut self) {
         for g in 0..self.groups.len() {
             let group = &self.groups[g];
-            let look = crate::on_beat(self.ticks, group.id as usize);
+            let look = self.on_beat(group.id as usize);
             if group.queue.is_empty() || !group.orders.is_empty() || !look || self.group_locked(g) {
                 continue;
             }
@@ -434,7 +434,7 @@ mod tests {
         w.apply(1, to([30.0, 10.0])).unwrap();
         w.apply(1, queued(onto)).unwrap();
         w.apply(1, queued(to([30.0, 30.0]))).unwrap();
-        w.units[1].died = Some(w.ticks);
+        w.units[1].died = Some(w.time);
         assert!(reaches(&mut w, [30.0, 10.0]));
         assert!(reaches(&mut w, [30.0, 30.0]));
         assert!(w.organizations[0].queue.is_empty());
@@ -446,7 +446,7 @@ mod tests {
         w.apply(7, to([10.0, 30.0])).unwrap();
         w.apply(7, queued(to([30.0, 30.0]))).unwrap();
         for &u in &w.organizations[0].units.clone() {
-            w.units[u].died = Some(w.ticks);
+            w.units[u].died = Some(w.time);
         }
         run(&mut w, 2.0);
         assert_eq!(w.organizations[0].queue, [to([30.0, 30.0])]);

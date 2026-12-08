@@ -93,7 +93,7 @@ pub(crate) fn step(
     mut chosen: ResMut<SelectedBuilding>,
     mut fixed: ResMut<Time<Fixed>>,
 ) {
-    let played = sim.0.ticks;
+    let played = sim.0.steps;
     // Only a real change counts as one, as the display goes back from a
     // unit shown on its own when the selection changes.
     let (mut now, mut building) = (selected.0.clone(), chosen.0);
@@ -104,7 +104,7 @@ pub(crate) fn step(
     if building != chosen.0 {
         chosen.0 = building;
     }
-    if sim.0.ticks == played {
+    if sim.0.steps == played {
         wait_for_tick(&mut fixed);
     }
 }
@@ -168,7 +168,7 @@ mod tests {
             ))
             .add_systems(FixedUpdate, step);
         let drawn = |app: &App| {
-            let ticks = app.world().resource::<Sim>().0.ticks;
+            let ticks = app.world().resource::<Sim>().0.steps;
             (
                 ticks,
                 app.world().resource::<Time<Fixed>>().overstep_fraction(),

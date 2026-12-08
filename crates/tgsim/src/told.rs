@@ -88,7 +88,7 @@ impl World {
     /// building has nothing to stop.
     fn stop_thing(&mut self, s: Target) {
         if let Target::Unit(u) = s {
-            if self.ticks >= self.units[u].summoning_till {
+            if self.time >= self.units[u].summoning_till {
                 self.told.retain(|x| x.by != s);
                 self.units[u].drop_use();
             }
@@ -243,6 +243,7 @@ impl World {
     /// Turns the turret building `b`'s weapon `w` is on toward `at`,
     /// returning whether it points there.
     fn turn_told(&mut self, b: usize, w: usize, at: [f32; 2]) -> bool {
+        let step = self.step();
         let building = &self.buildings[b];
         let Some(i) = building.fighter.weapons[w].aimed_by else {
             return true;
@@ -251,7 +252,7 @@ impl World {
         let yaw = building.yaw_to(&turret, at);
         let aim = &mut self.buildings[b].turrets[i];
         aim.idle = 0.0;
-        yaw.is_none_or(|yaw| aim.turn(&turret, yaw))
+        yaw.is_none_or(|yaw| aim.turn(&turret, yaw, step))
     }
 
     /// How far `s`'s weapon `w` reaches, lengthened as any of its shots'.

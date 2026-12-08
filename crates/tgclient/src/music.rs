@@ -199,7 +199,7 @@ fn ask_for_match(
     local: Option<Res<Local>>,
     nations: Res<lobby::Nations>,
 ) {
-    let Some(sim) = sim.filter(|s| s.0.ticks > 0) else {
+    let Some(sim) = sim.filter(|s| s.0.steps > 0) else {
         return;
     };
     commands.remove_resource::<MatchMusicDue>();

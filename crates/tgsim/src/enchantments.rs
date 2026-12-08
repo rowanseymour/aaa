@@ -4,10 +4,9 @@
 use tgdata::{CombatEffect, Enchantment, Id};
 
 use crate::combat::{Hit, caught, damage, resistance};
-use crate::on_beat;
 use crate::strikes::Incoming;
 use crate::targets::{Thing, User};
-use crate::{Held, Piece, Refused, Target, World, bounding_radius, ticks_in};
+use crate::{Held, Piece, Refused, Target, World, bounding_radius};
 
 impl World {
     /// Carries out `player`'s enchantment `operation`, aimed at `at` or
@@ -28,7 +27,7 @@ impl World {
             self.incoming.push(Incoming {
                 by: player,
                 operation: operation.clone(),
-                lands: self.ticks + ticks_in(e.delay),
+                lands: self.time + e.delay,
                 at,
                 on,
             });
@@ -155,7 +154,7 @@ impl World {
         {
             return;
         }
-        let until = self.ticks + ticks_in(seconds);
+        let until = self.time + seconds;
         let Some(timed) = self.held_by_mut(t) else {
             return;
         };
@@ -203,22 +202,22 @@ impl World {
     /// the damage a second of what it holds for a time and its side's
     /// technologies do it.
     pub(crate) fn keep_enchantments(&mut self) {
-        let ticks = self.ticks;
-        let due = |i: usize| on_beat(ticks, i);
+        let (now, step) = (self.time, self.step());
+        let due = |i: usize| crate::staggered(now, step, i, crate::BEAT);
         for r in (0..self.organizations.len()).filter(|&r| due(r)) {
-            self.organizations[r].properties.retain(|h| h.until > ticks);
+            self.organizations[r].properties.retain(|h| h.until > now);
         }
         for b in (0..self.buildings.len()).filter(|&b| due(b)) {
-            self.buildings[b].properties.retain(|h| h.until > ticks);
+            self.buildings[b].properties.retain(|h| h.until > now);
         }
         for u in 0..self.units.len() {
-            if on_beat(ticks, u) {
-                self.units[u].properties.retain(|h| h.until > ticks);
+            if due(u) {
+                self.units[u].properties.retain(|h| h.until > now);
                 self.suffer(Target::Unit(u));
             }
         }
         for b in 0..self.buildings.len() {
-            if on_beat(ticks, b) {
+            if due(b) {
                 self.suffer(Target::Building(b));
             }
         }
@@ -479,7 +478,7 @@ mod tests {
             .unwrap();
         w.units[1].properties.push(crate::Held {
             property: Id::from("bags"),
-            until: u64::MAX,
+            until: f32::INFINITY,
             by: None,
         });
         run(&mut w, 5.0);

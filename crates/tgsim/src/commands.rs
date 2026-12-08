@@ -7,7 +7,7 @@ use crate::flares::FlareAim;
 use crate::packing::unpack_facing;
 use crate::{
     Building, Command, Commission, NotYours, Notice, Order, Piece, Refused, Target, Work, World,
-    heading, normalised, ticks_in,
+    heading, normalised,
 };
 
 impl World {
@@ -660,7 +660,7 @@ impl World {
     }
 
     /// How long the building takes to pack, if it can now.
-    fn may_pack(&self, player: u32, building: usize) -> Result<u64, Refused> {
+    fn may_pack(&self, player: u32, building: usize) -> Result<f32, Refused> {
         let b = self.standing_for(player, building)?;
         if let Some(r) = b.unpacked_from {
             self.may_steer(r)?;
@@ -673,7 +673,7 @@ impl World {
         if b.busy() || working || b.health <= packs.health_min * b.max_health() {
             return Err(Refused::Unable);
         }
-        Ok(ticks_in(packs.seconds))
+        Ok(packs.seconds)
     }
 
     /// The organization of `template` the building would raise.
@@ -791,12 +791,12 @@ impl World {
         let facing = self.organizations[organization].facing;
         self.drop_route(organization);
         self.send_now(organization, here, facing);
-        let ticks = self.ticks;
+        let now = self.time;
         for &u in &self.organizations[organization].units {
             let unit = &mut self.units[u];
             (unit.target, unit.closing) = (None, None);
-            if unit.used_till <= ticks {
-                unit.busy = ticks;
+            if unit.used_till <= now {
+                unit.busy = now;
             }
         }
     }
@@ -915,10 +915,10 @@ impl World {
     }
 
     pub(crate) fn order_pack(&mut self, player: u32, building: usize) -> Result<(), Refused> {
-        let ticks = self.may_pack(player, building)?;
+        let seconds = self.may_pack(player, building)?;
         self.drop_queue(building);
         let b = &mut self.buildings[building];
-        b.packing = Some((self.ticks, self.ticks + ticks));
+        b.packing = Some((self.time, self.time + seconds));
         Ok(())
     }
 
@@ -977,7 +977,7 @@ impl World {
         self.refund(player, paid);
         let b = &mut self.buildings[building];
         if index == 0 {
-            b.progress = 0;
+            b.progress = 0.0;
             b.paused = None;
         }
         Ok(())

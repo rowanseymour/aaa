@@ -102,7 +102,9 @@ mod tests {
         w.organizations[0].travelling = true;
         assert_eq!(w.idle_builders(1), [3]);
         w.organizations[0].travelling = false;
-        w.organizations[3].mind = Mind::Reforming { until: u64::MAX };
+        w.organizations[3].mind = Mind::Reforming {
+            until: f32::INFINITY,
+        };
         assert_eq!(w.idle_builders(1), [0]);
         w.organizations[3].mind = Mind::Steady;
         w.organizations[0]

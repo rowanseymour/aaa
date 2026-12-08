@@ -134,7 +134,7 @@ pub(crate) fn stop_awaiting(
     orders: Res<Orders>,
     awaiting: Query<Entity, With<AwaitingPlay>>,
 ) {
-    if sim.0.ticks > 0 || orders.gone() {
+    if sim.0.steps > 0 || orders.gone() {
         awaiting.iter().for_each(|e| commands.entity(e).despawn());
     }
 }
@@ -798,7 +798,7 @@ mod tests {
         world.resource_scope(|world, mut orders: Mut<Orders>| {
             orders.step(&mut world.resource_mut::<Sim>().0);
         });
-        assert_eq!(app.world().resource::<Sim>().0.ticks, 0);
+        assert_eq!(app.world().resource::<Sim>().0.steps, 0);
         app.update();
         assert!(app.world().get_entity(screen).is_err());
     }

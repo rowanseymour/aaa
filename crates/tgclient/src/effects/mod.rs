@@ -56,8 +56,8 @@ pub struct Effects {
     queued: Vec<(f64, Play)>,
     /// Shots each weapon has fired, by who fired it and the weapon's index.
     shots: HashMap<(Target, usize), u32>,
-    /// The tick of the last projectile landing seen.
-    landed: Option<u64>,
+    /// The game time of the last projectile landing seen.
+    landed: Option<f32>,
     /// The projectiles drawn in flight, and those landed while their
     /// landings are kept.
     flying: HashMap<projectiles::Key, projectiles::Flying>,
@@ -66,8 +66,8 @@ pub struct Effects {
     spreads: HashMap<Id, f32>,
     /// How hard a lobbed projectile is pulled down.
     gravity: f32,
-    /// The tick of the last special operation seen carried out.
-    operated: Option<u64>,
+    /// The game time of the last special operation seen carried out.
+    operated: Option<f32>,
     /// How damage and heal numbers show.
     numbers: tgdata::DamageNumbers,
     /// The number of the last hit or heal seen dealt.
@@ -98,8 +98,8 @@ struct Play {
     source: Source,
     /// What the event was aimed at, if anything.
     target: Option<Aim>,
-    /// The sim tick it happened on.
-    tick: u64,
+    /// The game time it happened at.
+    time: f32,
     /// For a projectile, where it landed; for a special operation, its
     /// centre.
     landed: Option<[f32; 2]>,
@@ -322,7 +322,7 @@ impl Effects {
                 cue: cue.clone(),
                 source,
                 target,
-                tick: when.tick,
+                time: when.time,
                 landed: when.landed,
                 weapon: when.weapon,
                 holding: holding.cloned(),
@@ -338,7 +338,7 @@ impl Effects {
     fn land(&mut self, landing: &Landing, weapon: &Weapon, at: f64) {
         let when = When {
             at,
-            tick: landing.tick,
+            time: landing.time,
             weapon: Some(landing.weapon),
             landed: Some(self.drawn_landing(landing)),
         };
@@ -363,7 +363,7 @@ impl Effects {
     fn operate(&mut self, operated: &Operated, at: f64) {
         let when = When {
             at,
-            tick: operated.tick,
+            time: operated.time,
             weapon: None,
             landed: operated.at,
         };
@@ -374,8 +374,8 @@ impl Effects {
     }
 
     /// Queues the effect `vfx` a trigger plays on the ground at `landed`,
-    /// turned `degrees` about the vertical, at the sim's `tick`.
-    fn scripted(&mut self, vfx: &Id, landed: [f32; 2], degrees: f32, tick: u64, at: f64) {
+    /// turned `degrees` about the vertical, at game time `time`.
+    fn scripted(&mut self, vfx: &Id, landed: [f32; 2], degrees: f32, time: f32, at: f64) {
         let (sin, cos) = degrees.to_radians().sin_cos();
         let cue = VfxCue {
             // Turned from the way the game's models face, -y.
@@ -384,7 +384,7 @@ impl Effects {
         };
         let when = When {
             at,
-            tick,
+            time,
             weapon: None,
             landed: Some(landed),
         };
@@ -406,12 +406,12 @@ impl Effects {
         let mut now = now;
         if now.site {
             if now.health != seen.health {
-                seen.worked = Some(at.tick);
+                seen.worked = Some(at.time);
             }
-            let second = (at.tick as f32 * tgsim::TICK) as u64;
+            let second = at.time as u64;
             if seen.looked != Some(second) {
                 seen.looked = Some(second);
-                let ago = |t: u64| (at.tick - t) as f32 * tgsim::TICK;
+                let ago = |t: f32| at.time - t;
                 let within = |s: f32| seen.worked.is_some_and(|t| ago(t) <= s);
                 seen.at_work = self.at_work.is_some_and(within);
             }
@@ -498,7 +498,7 @@ impl Effects {
 
     /// Queues the commands of `me`'s shot `now`, if it isn't the one it
     /// was `seen` to fire last.
-    fn witness_shot(&mut self, me: Target, seen: Option<(u64, usize)>, now: Shot, at: When) {
+    fn witness_shot(&mut self, me: Target, seen: Option<(f32, usize)>, now: Shot, at: When) {
         if now.shot != seen
             && let (Some((_, w)), Some(weapon)) = (now.shot, now.weapon)
         {
@@ -737,14 +737,13 @@ mod tests {
             ..Seen::default()
         };
         let me = Target::Building(0);
-        let second = (1.0 / tgsim::TICK) as u64;
         // Healed in its first second, left alone for three, then finished.
         let looks = [
-            (0, 0.1, true),
-            (1, 0.2, true),
-            (second, 0.2, true),
-            (4 * second, 0.2, true),
-            (5 * second, 1.0, false),
+            (0.0, 0.1, true),
+            (tgsim::TICK, 0.2, true),
+            (1.0, 0.2, true),
+            (4.0, 0.2, true),
+            (5.0, 1.0, false),
         ];
         let mut played = Vec::new();
         for (tick, health, site) in looks {
@@ -833,9 +832,9 @@ mod tests {
         assert_eq!(opacity([0.0, 0.0], 3.0, Some(2.0)), 0.0);
         assert_eq!(opacity([0.0, 0.0], 3.0, None), 1.0);
         // Only what starts with the match skips coming in.
-        assert_eq!(fade_in(10.0, 0, 0.0), 0.0);
-        assert_eq!(fade_in(10.0, 0, 0.5), 10.0);
-        assert_eq!(fade_in(10.0, 3, 0.0), 10.0);
+        assert_eq!(fade_in(10.0, 0.0, 0.0), 0.0);
+        assert_eq!(fade_in(10.0, 0.0, 0.5), 10.0);
+        assert_eq!(fade_in(10.0, 3.0, 0.0), 10.0);
     }
 
     #[test]
@@ -1082,10 +1081,10 @@ mod tests {
         }
     }
 
-    fn at(tick: u64) -> When {
+    fn at(time: f32) -> When {
         When {
-            at: tick as f64,
-            tick,
+            at: f64::from(time),
+            time,
             weapon: None,
             landed: None,
         }
@@ -1184,7 +1183,8 @@ mod tests {
         let mut land = |weapon: &Weapon, target, applied: Vec<Target>| {
             effects.queued.clear();
             let landing = Landing {
-                tick: 9,
+                time: 9.0,
+                lands: 9.0,
                 from: me,
                 weapon: 0,
                 target,
@@ -1227,11 +1227,11 @@ mod tests {
             health: 1.0,
             ..Seen::default()
         };
-        for tick in [1, 2] {
+        for tick in [1.0, 2.0] {
             let now = Now {
                 states: Vec::new(),
                 health: 1.0,
-                shot: Some((1, 0)),
+                shot: Some((1.0, 0)),
                 weapon: Some(&cannon),
                 target: None,
                 applied: &[],
@@ -1290,7 +1290,7 @@ mod tests {
         };
         // Fired directly, its per-target effects play with the shot.
         let direct = gun(weapon_effects.clone(), false);
-        for tick in [1, 2, 3] {
+        for tick in [1.0, 2.0, 3.0] {
             shooting(&direct, &mut effects, &mut seen, tick);
         }
         let queued = |effects: &Effects| -> Vec<(f64, String, Source)> {
@@ -1316,10 +1316,11 @@ mod tests {
         // A projectile's land with it, where it landed.
         effects.queued.clear();
         let shelled = gun(weapon_effects, true);
-        shooting(&shelled, &mut effects, &mut seen, 4);
+        shooting(&shelled, &mut effects, &mut seen, 4.0);
         assert_eq!(queued(&effects), [q(4.0, "muzzle", thing)]);
         let landing = Landing {
-            tick: 9,
+            time: 9.0,
+            lands: 9.0,
             from: me,
             weapon: 0,
             target: Aim::Thing(Target::Unit(1)),
@@ -1328,13 +1329,13 @@ mod tests {
         };
         effects.land(&landing, &shelled, 9.0);
         let landed: Vec<_> = (effects.queued[1..].iter())
-            .map(|(_, p)| (p.cue.vfx.as_str(), p.source, p.tick, p.landed))
+            .map(|(_, p)| (p.cue.vfx.as_str(), p.source, p.time, p.landed))
             .collect();
         assert_eq!(
             landed,
             [
-                ("boom", Source::Projectile(me), 9, Some([5.0, 6.0])),
-                ("spark", thing, 9, None),
+                ("boom", Source::Projectile(me), 9.0, Some([5.0, 6.0])),
+                ("spark", thing, 9.0, None),
             ]
         );
     }
@@ -1373,7 +1374,7 @@ mod tests {
                 held: Vec::new(),
                 defended: Shot::default(),
             };
-            effects.witness(me, "depot", &mut seen, now, at(0));
+            effects.witness(me, "depot", &mut seen, now, at(0.0));
         }
         let queued: Vec<&str> = (effects.queued.iter())
             .map(|(_, p)| p.cue.vfx.as_str())
@@ -1404,7 +1405,7 @@ mod tests {
                 held,
                 defended: Shot::default(),
             };
-            effects.witness(me, "tank", &mut seen, now, at(0));
+            effects.witness(me, "tank", &mut seen, now, at(0.0));
             (effects.queued.iter())
                 .map(|(_, p)| {
                     (
@@ -1466,8 +1467,8 @@ mod tests {
         };
         let mut effects = effects(HashMap::from([(Id::from("wreck"), wreck)]));
         let scenery = Source::Scenery(Entity::PLACEHOLDER);
-        effects.create(scenery, "wreck", at(0));
-        effects.create(scenery, "rock", at(0));
+        effects.create(scenery, "wreck", at(0.0));
+        effects.create(scenery, "rock", at(0.0));
         let queued: Vec<(&str, Source)> = (effects.queued.iter())
             .map(|(_, p)| (p.cue.vfx.as_str(), p.source))
             .collect();
@@ -1545,7 +1546,7 @@ mod tests {
             let now = Now {
                 states: Vec::new(),
                 health: 0.0,
-                shot: Some((tick as u64, 0)),
+                shot: Some((tick as f32, 0)),
                 weapon: Some(&rifle),
                 target: Some(aim),
                 applied: &[],
@@ -1554,7 +1555,7 @@ mod tests {
                 held: Vec::new(),
                 defended: Shot::default(),
             };
-            effects.witness(me, "rifleman", &mut seen, now, at(tick as u64));
+            effects.witness(me, "rifleman", &mut seen, now, at(tick as f32));
         }
         let targets: Vec<_> = effects.queued.iter().map(|(_, p)| p.target).collect();
         assert_eq!(targets, aims.map(Some));
@@ -1562,7 +1563,8 @@ mod tests {
         effects.queued.clear();
         let shell = gun(weapon_effects, true);
         let landing = Landing {
-            tick: 9,
+            time: 9.0,
+            lands: 9.0,
             from: me,
             weapon: 0,
             target: Aim::Ground([5.0, 6.0]),

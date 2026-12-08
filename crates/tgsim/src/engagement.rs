@@ -6,9 +6,8 @@ use std::collections::BTreeMap;
 use tgmap::{Obstacle, Tile, Zone};
 
 use crate::astray::Errand;
-use crate::on_beat;
 use crate::{
-    CONTACT, Footing, Mind, Order, Piece, Relation, SECOND, Step, TICK, Target, Unreached, World,
+    CONTACT, Footing, Mind, Order, Piece, Relation, Step, Target, Unreached, World,
     bounding_radius, distance, drifted, heading, within, within_strictly,
 };
 
@@ -27,9 +26,9 @@ pub(crate) fn came_in(was: Option<&Footing>, (tiles, owner): &Footing) -> bool {
 /// look again.
 const UNMOVED: f32 = 0.5;
 
-/// Ticks after which a unit that found no way to its target looks again,
+/// Game seconds after which a unit that found no way to its target looks again,
 /// as the way may have opened.
-const UNREACHED_RETRY: u64 = 5 * SECOND;
+const UNREACHED_RETRY: f32 = 5.0;
 
 /// The plans in a row that leave a unit ordered alone short of its target
 /// before it gives up.
@@ -66,7 +65,7 @@ impl World {
             {
                 self.pursue(r, e);
             }
-            if on_beat(self.ticks, r) {
+            if self.on_beat(r) {
                 self.hand_out_target(r, false);
             }
         }
@@ -144,7 +143,7 @@ impl World {
         if let Order::Pursue(e) = self.organizations[r].order {
             if self.lost(r, e) {
                 self.give_up(r);
-            } else if on_beat(self.ticks, r) {
+            } else if self.on_beat(r) {
                 self.keep_chasing(r, e);
             }
         }
@@ -235,8 +234,13 @@ impl World {
     /// weapon for it: its blocking shape against the enemy's, where this
     /// step takes it or, as it looks at its move, swept ahead.
     fn run_into(&self, u: usize) -> Option<Target> {
+        let step = self.step();
         let unit = &self.units[u];
-        let bodies: Vec<Obstacle> = unit.next_step().into_iter().chain(unit.sweep()).collect();
+        let bodies: Vec<Obstacle> = unit
+            .next_step(step)
+            .into_iter()
+            .chain(unit.sweep(step))
+            .collect();
         if bodies.is_empty() {
             return None;
         }
@@ -488,13 +492,13 @@ impl World {
             let on_course = unit.course.path.first().is_some_and(|&end| near(end));
             // One that found no way waits a while for it or its target to
             // move.
-            let ticks = self.ticks;
+            let now = self.time;
             let stuck = unit.course.path.is_empty()
                 && (unit.unreached).is_some_and(|n| {
                     n.target == t
                         && near(n.at)
                         && within(n.from, unit.position, UNMOVED)
-                        && ticks < n.tick + UNREACHED_RETRY
+                        && now < n.time + UNREACHED_RETRY
                 });
             if on_course || stuck {
                 continue;
@@ -527,7 +531,7 @@ impl World {
                 target: t,
                 at: goal,
                 from: unit.position,
-                tick: ticks,
+                time: now,
             });
             // Going to another thing, it has to get right there.
             unit.take_route(route, goal, true);
@@ -832,16 +836,16 @@ impl World {
     /// decides what to do about it, standing meanwhile. Returns whether
     /// it waits at all.
     pub(crate) fn react(&mut self, u: usize) -> bool {
-        let longest = self.rules.engage_reaction / TICK;
+        let longest = self.rules.engage_reaction;
         if longest <= 0.0 {
             return false;
         }
-        let pause = (self.chance() * longest).round() as u64;
-        if pause == 0 {
+        let pause = self.chance() * longest;
+        if pause <= 0.0 {
             return false;
         }
         let unit = &mut self.units[u];
-        unit.busy = unit.busy.max(self.ticks + pause);
+        unit.busy = unit.busy.max(self.time + pause);
         if unit.closing.take().is_some() {
             unit.halt();
         }
@@ -1525,7 +1529,7 @@ mod tests {
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(2)]);
         // What it chased is still on the move out of its zone and in its
         // reach, but it fights on.
-        for _ in 0..crate::ticks_in(4.0) {
+        for _ in 0..crate::testing::steps_in(4.0) {
             w.tick();
             assert!(!w.organizations[0].chasing());
         }
@@ -1593,7 +1597,7 @@ mod tests {
         assert_eq!(w.organizations[0].engaged, [Piece::Building(0)]);
         assert!((20.0..21.0).contains(&w.units[0].position[1]));
         // Gone, the attack's over.
-        w.buildings[0].state = State::Destroyed(w.ticks);
+        w.buildings[0].state = State::Destroyed(w.time);
         run(&mut w, 1.0);
         assert_eq!(w.organizations[0].order, Order::Move);
     }
@@ -1741,10 +1745,10 @@ mod tests {
         w.units[0].closing = Some(4.0);
         w.close_in();
         w.pathing = open;
-        w.ticks += super::UNREACHED_RETRY - 1;
+        w.time += super::UNREACHED_RETRY - crate::TICK;
         w.close_in();
         assert!(w.units[0].course.path.is_empty());
-        w.ticks += 1;
+        w.time += crate::TICK;
         w.close_in();
         assert!(!w.units[0].course.path.is_empty());
     }
@@ -2047,7 +2051,7 @@ mod tests {
         w.organizations[1].order = Order::Run;
         assert!(w.aggressive(1));
         // Reforming, always; building or repairing, never.
-        w.organizations[0].mind = crate::Mind::Reforming { until: 100 };
+        w.organizations[0].mind = crate::Mind::Reforming { until: 100.0 };
         assert!(w.aggressive(0));
         w.organizations[1].order = Order::Move;
         w.organizations[1].task.mending = Some(Piece::Building(0));
@@ -2094,7 +2098,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(w.organizations[0].order, Order::Run);
-        for _ in 0..crate::ticks_in(20.0) {
+        for _ in 0..crate::testing::steps_in(20.0) {
             w.tick();
             assert!(w.organizations[0].engaged.is_empty());
         }

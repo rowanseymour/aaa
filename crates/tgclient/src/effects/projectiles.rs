@@ -10,7 +10,7 @@ use bevy::prelude::*;
 use tgdata::{FlightKind, Footing, Id};
 use tgrender::MapObject;
 use tgrender::space::{map_point, world};
-use tgsim::{Landing, Projectile, TICK, Target};
+use tgsim::{Landing, Projectile, Target};
 
 use crate::views::{BuildingView, UnitView, thing_at};
 use crate::{Drawn, Loaded, Sim};
@@ -31,7 +31,7 @@ const NO_OBJECT: u32 = u32::MAX;
 pub(super) struct Key {
     from: Target,
     weapon: usize,
-    lands: u64,
+    lands: u32,
     at: [u32; 2],
 }
 
@@ -40,7 +40,7 @@ impl Key {
         Key {
             from: p.from,
             weapon: p.weapon,
-            lands: p.lands,
+            lands: p.lands.to_bits(),
             at: p.at.map(f32::to_bits),
         }
     }
@@ -49,7 +49,7 @@ impl Key {
         Key {
             from: l.from,
             weapon: l.weapon,
-            lands: l.tick,
+            lands: l.lands.to_bits(),
             at: l.at.map(f32::to_bits),
         }
     }
@@ -62,8 +62,7 @@ pub(super) struct Flying {
     kind: FlightKind,
     /// Where it set off from, in Bevy's space.
     from: Vec3,
-    /// The ticks, on the clock things are drawn by, it set off and lands
-    /// at.
+    /// The game times it set off and lands at.
     left: f32,
     lands: f32,
     /// How far from where the sim has it land it's drawn landing, in the
@@ -144,9 +143,9 @@ pub(super) fn fly(
     let sim = &sim.0;
     let ground = &loaded.map.ground;
     let t = fixed.overstep_fraction();
-    // The tick things are drawn at: a fraction of the way from where they
-    // were a tick ago to where they are.
-    let now = sim.ticks as f32 - 1.0 + t;
+    // The game time things are drawn at: a fraction of the way from where
+    // they were a step ago to where they are.
+    let now = sim.time - sim.step() + t * sim.step();
     let mut views: HashMap<Target, Entity> = HashMap::new();
     for (e, v) in &units {
         let drawn = flights.model_of(sim, v.unit).unwrap_or(e);
@@ -159,14 +158,14 @@ pub(super) fn fly(
     let flying: HashMap<Key, &Projectile> = sim.flying.iter().map(|p| (Key::of(p), p)).collect();
     // Those landed are kept as long as their landings are, for their
     // effects to be placed by.
-    let ticks = sim.ticks;
+    let time = sim.time;
     effects.flying.retain(|k, f| {
         if !flying.contains_key(k)
             && let Some(e) = f.model.take()
         {
             commands.entity(e).despawn();
         }
-        flying.contains_key(k) || k.lands.saturating_add(tgsim::LANDINGS_KEPT) > ticks
+        flying.contains_key(k) || f32::from_bits(k.lands) + tgsim::LANDINGS_KEPT > time
     });
     let mut moves = Vec::new();
     for (key, p) in flying {
@@ -233,8 +232,8 @@ pub(super) fn fly(
                 model,
                 kind,
                 from,
-                left: now.min(p.lands as f32),
-                lands: p.lands as f32,
+                left: now.min(p.lands),
+                lands: p.lands,
                 offset,
             };
             effects.flying.insert(key, flying);
@@ -263,7 +262,7 @@ pub(super) fn fly(
         let [dx, dy, dz] = f.offset;
         let to = world(x + dx, y + dy, height + dz);
         let flight = f.lands - f.left;
-        let seconds = flight.max(0.0) * TICK;
+        let seconds = flight.max(0.0);
         let s = match flight > 0.0 {
             true => (now - f.left) / flight,
             false => 1.0,

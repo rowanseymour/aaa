@@ -132,7 +132,7 @@ pub struct Formations {
     was: Option<Shared>,
     /// The selection they were worked out for.
     selection: Vec<usize>,
-    /// The tick a button was pressed on, until the match has played it.
+    /// The step a button was pressed on, until the match has played it.
     pressed: Option<u64>,
 }
 
@@ -246,7 +246,7 @@ pub fn light(
     }
     let now = shared(sim, local.0, &selected.0);
     let opened = state.was.is_none();
-    let played = state.pressed.is_some_and(|tick| sim.ticks > tick);
+    let played = state.pressed.is_some_and(|step| sim.steps > step);
     if played {
         state.pressed = None;
     }
@@ -312,7 +312,7 @@ pub fn press(
         crate::heard::hear(sim, &mut orders, player, &command);
     }
     formations.lit = Some(formation);
-    formations.pressed = Some(sim.ticks);
+    formations.pressed = Some(sim.steps);
 }
 
 /// Orders each of `organizations` into the formation `pick` finds among
@@ -616,8 +616,8 @@ mod tests {
         for r in [0, 1] {
             app.world_mut().resource_mut::<Sim>().0.organizations[r].mind = tgsim::Mind::Routing {
                 to: None,
-                until: u64::MAX,
-                retry: u64::MAX,
+                until: f32::INFINITY,
+                retry: f32::INFINITY,
             };
         }
         assert_eq!(lit(&mut app), None);

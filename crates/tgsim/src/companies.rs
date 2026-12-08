@@ -278,7 +278,7 @@ pub(crate) mod tests {
         run(&mut w, 2.0);
         assert!(distance(w.units[captain].position, [30.0, 30.0]) < before);
         // Not while it's under siege, as it can't recruit then.
-        w.buildings[0].besieged = Some(w.ticks + 100);
+        w.buildings[0].besieged = Some(w.time + 100.0 * crate::TICK);
         assert_eq!(w.apply(1, rally([10.0, 10.0])), Err(Refused::Unable));
         assert_eq!(w.buildings[0].rally, Some([30.0, 30.0]));
     }
@@ -314,7 +314,7 @@ pub(crate) mod tests {
             Err(Refused::Unaffordable)
         );
         w.set_stockpile(1, 500.0);
-        w.buildings[0].besieged = Some(w.ticks + 100);
+        w.buildings[0].besieged = Some(w.time + 100.0 * crate::TICK);
         assert_eq!(
             w.apply(1, recruit("company_pikeman")),
             Err(Refused::Besieged)

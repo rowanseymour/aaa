@@ -3,9 +3,9 @@
 
 use tgdata::{CombatEffect, Efficiency, Id};
 
+use crate::BEAT;
 use crate::value::MULTIPLY_FLOOR;
-use crate::{BEAT, on_beat};
-use crate::{TICK, Target, World};
+use crate::{Target, World};
 
 /// The efficiency `e` sets, full strength where it sets none.
 fn strength(e: Efficiency) -> f32 {
@@ -111,9 +111,9 @@ impl World {
     /// unpacked into a building still has that building.
     pub(crate) fn keep_efficiency(&mut self) {
         let [climbing, falling] = self.rules.efficiency_rates;
-        let seconds = BEAT as f32 * TICK;
+        let seconds = BEAT;
         for r in 0..self.organizations.len() {
-            let beat = on_beat(self.ticks, r);
+            let beat = self.on_beat(r);
             let gone = self.destroyed(r) && self.organizations[r].unpacked_into.is_none();
             if !beat || self.lone(r) || gone {
                 continue;
@@ -193,7 +193,7 @@ mod tests {
         w.rules
             .combat_effects
             .insert(Id::from(tgdata::REFORMING), reforming);
-        w.organizations[0].mind = Mind::Reforming { until: 1000 };
+        w.organizations[0].mind = Mind::Reforming { until: 1000.0 };
         assert_eq!(w.efficiency_target(0), 1.0);
     }
 

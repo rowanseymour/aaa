@@ -2124,9 +2124,9 @@ fn measure(sim: &World, fill: Fill) -> (f32, f32) {
         }
         Fill::Progress(b) => {
             let b = &sim.buildings[b];
-            b.queue.front().map_or((0.0, 0.0), |c| {
-                (100.0 * b.progress as f32 / c.ticks as f32, 100.0)
-            })
+            b.queue
+                .front()
+                .map_or((0.0, 0.0), |c| (100.0 * b.progress / c.seconds, 100.0))
         }
         Fill::Stockpile(b) => {
             let max = sim.supply_of(b).map_or(0.0, |s| s.stockpile_max);
@@ -3068,7 +3068,7 @@ mod tests {
     #[test]
     fn an_empty_position_shows_its_replacements_progress_as_health() {
         let mut w = crate::orders::testing::fresh();
-        w.units[0].died = Some(0);
+        w.units[0].died = Some(0.0);
         w.organizations[0].replacing[0] = 0.25;
         assert_eq!(measure(&w, Fill::Unit(0)).0, 0.25);
     }
@@ -3246,7 +3246,7 @@ mod tests {
         sim.buildings[0].state = State::Standing;
         sim.buildings[0].constructing = true;
         assert_eq!(building_state(&sim, 0), "construction");
-        sim.buildings[0].besieged = Some(u64::MAX);
+        sim.buildings[0].besieged = Some(f32::INFINITY);
         assert_eq!(building_state(&sim, 0), "under_siege");
     }
 
@@ -3283,10 +3283,10 @@ mod tests {
     fn an_hq_says_what_its_organization_is_doing_but_while_it_moves_in_or_out() {
         let mut sim = unpacked_hq();
         assert_eq!(hq_state(&sim, 0), Some(Some("mind_resting")));
-        sim.buildings[0].unpacking = Some((0, 10));
+        sim.buildings[0].unpacking = Some((0.0, 10.0));
         assert_eq!(hq_state(&sim, 0), None);
         sim.buildings[0].unpacking = None;
-        sim.buildings[0].packing = Some((0, 10));
+        sim.buildings[0].packing = Some((0.0, 10.0));
         assert_eq!(hq_state(&sim, 0), None);
         // Once taken, it's the building's own.
         sim.buildings[0].packing = None;
@@ -3298,7 +3298,7 @@ mod tests {
     fn a_relay_shows_its_stockpile_once_its_unpacked() {
         let mut sim = unpacked_hq();
         assert!(shows_stockpile(&sim, 0));
-        sim.buildings[0].unpacking = Some((0, 10));
+        sim.buildings[0].unpacking = Some((0.0, 10.0));
         assert!(!shows_stockpile(&sim, 0));
     }
 

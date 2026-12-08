@@ -32,8 +32,8 @@ pub struct Flare {
     pub over: Option<u32>,
     /// Where it was placed; one on a thing is drawn where that is.
     pub at: [f32; 2],
-    /// The tick it goes on.
-    pub ends: u64,
+    /// The game time it goes.
+    pub ends: f32,
     /// Whether a trigger placed it, which a computer player takes as less
     /// pressing than a person's.
     #[serde(default)]
@@ -200,7 +200,7 @@ impl World {
             on,
             over,
             at,
-            ends: self.ticks + crate::ticks_in(seconds),
+            ends: self.time + seconds,
             scripted,
         });
         self.notices.push(Notice::Flared { flare: id });
@@ -286,12 +286,10 @@ impl World {
         Ok(())
     }
 
-    /// The tick a flare was placed.
-    pub fn flare_placed(&self, flare: &Flare) -> u64 {
+    /// The game time a flare was placed.
+    pub fn flare_placed(&self, flare: &Flare) -> f32 {
         let seconds = self.rules.flares.get(&flare.template).map(|t| t.duration);
-        flare
-            .ends
-            .saturating_sub(seconds.map_or(0, crate::ticks_in))
+        flare.ends - seconds.unwrap_or(0.0)
     }
 
     /// The flare `id`, while it's there.
@@ -361,7 +359,7 @@ impl World {
     /// Takes away the flares whose time is up, or whose thing has gone or
     /// no longer suits them; nothing that happens to a side ends one.
     pub(crate) fn keep_flares(&mut self) {
-        let ticks = self.ticks;
+        let now = self.time;
         let keep: Vec<bool> = (self.flares.iter())
             .map(|f| {
                 let order = self.rules.flares.get(&f.template).map(|t| &t.command);
@@ -373,7 +371,7 @@ impl World {
                 let under = f.over.is_none_or(|id| {
                     self.flare(id).is_some() && order != Some(&CommandId::Construct)
                 });
-                ticks < f.ends && thing && under
+                now < f.ends && thing && under
             })
             .collect();
         let mut keep = keep.into_iter();
@@ -478,14 +476,11 @@ mod tests {
         assert!(w.flare_by_trigger(1, &attack, FlareAim::Place([5.0, 5.0]), 300.0));
         let flare = w.flares.last().unwrap();
         assert!(flare.scripted && flare.to.is_none());
-        assert_eq!(flare.ends, w.ticks + crate::ticks_in(300.0));
+        assert_eq!(flare.ends, w.time + 300.0);
         // Below 0 it lasts the template's own time.
         let defend = Id::from("defend_actor_flare");
         assert!(w.flare_by_trigger(1, &defend, on(0), -1.0));
-        assert_eq!(
-            w.flares.last().unwrap().ends,
-            w.ticks + crate::ticks_in(180.0)
-        );
+        assert_eq!(w.flares.last().unwrap().ends, w.time + 180.0);
     }
 
     #[test]

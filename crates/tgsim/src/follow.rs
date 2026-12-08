@@ -1,6 +1,5 @@
 //! Organizations moved onto something, keeping near it.
 
-use crate::on_beat;
 use crate::{PURSUIT_REACH, Piece, World, ahead, drifted, heading, within};
 
 /// The share of its reach short of what it's moved onto that an
@@ -64,7 +63,7 @@ impl World {
                 }
                 continue;
             }
-            if !on_beat(self.ticks, r) {
+            if !self.on_beat(r) {
                 continue;
             }
             let (to, facing) = self.near(r, piece);
@@ -204,7 +203,7 @@ mod tests {
         };
         let itself = onto(Piece::Organization(0));
         assert_eq!(w.apply(1, itself), Err(Refused::Unable));
-        w.units[1].die(0);
+        w.units[1].die(0.0);
         assert_eq!(
             w.apply(1, onto(Piece::Organization(1))),
             Err(Refused::Unable)

@@ -60,7 +60,7 @@ How lines are written, and how scripts and a port feed them in, is in [the conso
 | `build organization template x y [degrees]` | sends an organization, by its id, to put up a building of template at x y, facing that far counter-clockwise from the map's x axis |  | ✓ |
 | `repair organization building` | sends an organization, by its id, to repair a building, by its id |  | ✓ |
 | `cancelsite` | calls off the selected building site |  | ✓ |
-| `record [file]` | says how many ticks the match has played, how many orders it's carried out and its hash, which copies of a match share while they've played out the same way; given a file, keeps the match so far there as a film, for tgserver to play again |  | ✓ |
+| `record [file]` | says how many steps the match has played, how many orders it's carried out and its hash, which copies of a match share while they've played out the same way; given a file, keeps the match so far there as a film, for tgserver to play again |  | ✓ |
 | `gamespeed [speed]` | runs the game that many times as fast, 0.05 to 16; without, says how fast | ✓ |  |
 | `gamepause [1/0]` | pauses or resumes the game; without, switches | ✓ |  |
 | `set setting true\|false` | changes a user setting the console can, e.g. ViewShowSubtitles | ✓ |  |

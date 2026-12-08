@@ -542,7 +542,7 @@ mod tests {
         w.technologies.clear();
         w.buildings[0].properties.push(crate::Held {
             property: Id::from("heavy_guns"),
-            until: u64::MAX,
+            until: f32::INFINITY,
             by: None,
         });
         assert!(w.target_value(house) > plain);

@@ -11,7 +11,7 @@ use super::air::fighting;
 use super::liking;
 use super::picture::Picture;
 use super::planner::{Goal, Key, Planner, Work};
-use crate::{Balance, Command, Piece, Seen, TICK, Target, World};
+use crate::{Balance, Command, Piece, Seen, Target, World};
 
 /// What a ratio of friendly to enemy influence is taken as where there's
 /// no enemy influence, per point of friendly.
@@ -24,8 +24,8 @@ pub(super) struct Memory {
     /// in it to draw again at the next think.
     order: Vec<Id>,
     redraw_from: Option<usize>,
-    /// The tick its side last saw enough of each region.
-    explored: Vec<u64>,
+    /// The game time its side last saw enough of each region.
+    explored: Vec<f32>,
 }
 
 pub(super) fn goals(planner: &mut Planner, picture: &Picture) -> Vec<Goal> {
@@ -136,9 +136,9 @@ fn times_exploring(power: &GeneralPower) -> bool {
 }
 
 impl Memory {
-    /// The tick its side last saw enough of `region`, the match's start if
+    /// The game time its side last saw enough of `region`, the match's start if
     /// never.
-    pub(super) fn explored_at(&self, region: usize) -> Option<u64> {
+    pub(super) fn explored_at(&self, region: usize) -> Option<f32> {
         self.explored.get(region).copied()
     }
 }
@@ -162,7 +162,7 @@ fn note_explored(planner: &mut Planner, picture: &Picture) {
     let regions = world.regions.regions.len();
     if planner.operations.explored.len() != regions {
         // One never seen counts from the start of the match.
-        planner.operations.explored = vec![0; regions];
+        planner.operations.explored = vec![0.0; regions];
     }
     let sharing = world.sharing_sight(picture.player);
     let side = world.pathing.side;
@@ -182,7 +182,7 @@ fn note_explored(planner: &mut Planner, picture: &Picture) {
     let share = planner.explored_share();
     for region in 0..regions {
         if all[region] > 0 && seen[region] as f32 >= share * all[region] as f32 {
-            planner.operations.explored[region] = world.ticks;
+            planner.operations.explored[region] = world.time;
         }
     }
 }
@@ -383,9 +383,7 @@ impl Weighing<'_> {
         score += capped(v * r.multiplier, r.maximum, r.minimum)?;
         let t = &p.time_since_explored;
         let explored = region.and_then(|g| self.planner.operations.explored.get(g));
-        let since = explored.map_or(0.0, |&tick| {
-            picture.world.ticks.saturating_sub(tick) as f32 * TICK
-        });
+        let since = explored.map_or(0.0, |&at| picture.world.time - at);
         score += capped(since * t.multiplier, t.maximum, t.minimum)?;
         let g = &p.economy_generated;
         let mut made = crate::economy::Amounts::default();

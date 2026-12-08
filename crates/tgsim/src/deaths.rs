@@ -3,18 +3,18 @@
 
 use tgdata::Id;
 
-use crate::{SECOND, Target, World};
+use crate::{Target, World};
 
 /// How long a death is kept for computer players to read it.
-const KEPT: u64 = 10 * SECOND;
+const KEPT: f32 = 10.0;
 
 /// A unit's or building's death.
 #[derive(Debug, Clone)]
 pub struct Death {
     /// Counts deaths from 1, in the order they came.
     pub number: u64,
-    /// The tick it died on.
-    pub at: u64,
+    /// The game time it died.
+    pub at: f32,
     pub what: Target,
     pub owner: u32,
     /// Its kind: a unit's own template, not its regiment's.
@@ -55,7 +55,7 @@ impl World {
         let number = self.deaths.last().map_or(self.deaths_before, |d| d.number) + 1;
         let death = Death {
             number,
-            at: self.ticks,
+            at: self.time,
             what,
             owner,
             kind,
@@ -68,7 +68,7 @@ impl World {
 
     /// Forgets deaths too old for anyone to be still to read.
     pub(crate) fn forget_deaths(&mut self) {
-        let now = self.ticks;
+        let now = self.time;
         let old = self.deaths.iter().take_while(|d| d.at + KEPT < now).count();
         if let Some(last) = self.deaths[..old].last() {
             self.deaths_before = last.number;

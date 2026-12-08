@@ -40,22 +40,22 @@ impl Batch {
 /// may come.
 #[derive(Debug, Default)]
 pub struct Gap {
-    /// The tick the last of them came on.
-    last: Option<u64>,
-    /// Those due and held back, by player: the tick each was due on and
-    /// the tick it last asked on.
-    waiting: BTreeMap<u32, (u64, u64)>,
-    /// The tick asked on now, and the one before.
-    now: u64,
-    before: u64,
+    /// The game time the last of them came at.
+    last: Option<f32>,
+    /// Those due and held back, by player: the game time each was due at
+    /// and the game time it last asked at.
+    waiting: BTreeMap<u32, (f32, f32)>,
+    /// The game time asked at now, and the one before.
+    now: f32,
+    before: f32,
 }
 
 impl Gap {
-    /// Whether `player`'s think, due on tick `due`, may come on `now`: its
-    /// first comes at once, short of another of the kind on the same tick,
-    /// and the rest at least `every` ticks after the last of the kind,
-    /// those due soonest first.
-    pub fn may(&mut self, player: u32, due: u64, now: u64, first: bool, every: u64) -> bool {
+    /// Whether `player`'s think, due at game time `due`, may come at `now`:
+    /// its first comes at once, short of another of the kind on the same
+    /// step, and the rest at least `every` seconds after the last of the
+    /// kind, those due soonest first.
+    pub fn may(&mut self, player: u32, due: f32, now: f32, first: bool, every: f32) -> bool {
         if now != self.now {
             (self.before, self.now) = (self.now, now);
         }
@@ -68,12 +68,13 @@ impl Gap {
         let before = self.before;
         self.waiting.retain(|_, &mut (_, asked)| asked >= before);
         let open = self.last.is_none_or(|last| now >= last + every);
-        let soonest = (self.waiting.iter()).min_by_key(|&(&p, &(due, _))| (due, p));
+        let soonest =
+            (self.waiting.iter()).min_by(|(p, (a, _)), (q, (b, _))| a.total_cmp(b).then(p.cmp(q)));
         open && soonest.is_some_and(|(&p, _)| p == player)
     }
 
     /// Notes that `player`'s think came on `now`.
-    pub fn came(&mut self, player: u32, now: u64) {
+    pub fn came(&mut self, player: u32, now: f32) {
         self.last = Some(now);
         self.waiting.remove(&player);
     }
@@ -114,7 +115,7 @@ impl Pacing {
     ) {
         // Not before the first tick, so the map's opening triggers (which
         // can switch it off) have run.
-        if world.ticks == 0 {
+        if world.steps == 0 {
             return;
         }
         for batch in computer.think(world, player, &mut self.turns) {
@@ -169,29 +170,29 @@ mod tests {
     #[test]
     fn waiting_thinks_come_the_gap_apart_soonest_due_first() {
         let mut gap = Gap::default();
-        assert!(gap.may(2, 0, 0, true, 0));
-        gap.came(2, 0);
+        assert!(gap.may(2, 0.0, 0.0, true, 0.0));
+        gap.came(2, 0.0);
         // Another first think waits a tick.
-        assert!(!gap.may(3, 0, 0, true, 0));
-        assert!(gap.may(3, 0, 1, true, 0));
-        gap.came(3, 1);
+        assert!(!gap.may(3, 0.0, 0.0, true, 0.0));
+        assert!(gap.may(3, 0.0, 1.0, true, 0.0));
+        gap.came(3, 1.0);
         // Both due by tick 5, but 3 sooner; the gap's 10 ticks.
-        assert!(!gap.may(2, 5, 5, false, 10));
-        assert!(!gap.may(3, 4, 5, false, 10));
-        assert!(!gap.may(2, 5, 11, false, 10));
-        assert!(gap.may(3, 4, 11, false, 10));
-        gap.came(3, 11);
-        assert!(!gap.may(2, 5, 12, false, 10));
-        assert!(gap.may(2, 5, 21, false, 10));
+        assert!(!gap.may(2, 5.0, 5.0, false, 10.0));
+        assert!(!gap.may(3, 4.0, 5.0, false, 10.0));
+        assert!(!gap.may(2, 5.0, 11.0, false, 10.0));
+        assert!(gap.may(3, 4.0, 11.0, false, 10.0));
+        gap.came(3, 11.0);
+        assert!(!gap.may(2, 5.0, 12.0, false, 10.0));
+        assert!(gap.may(2, 5.0, 21.0, false, 10.0));
     }
 
     #[test]
     fn one_that_stops_asking_holds_no_one_back() {
         let mut gap = Gap::default();
-        gap.came(1, 0);
-        assert!(!gap.may(1, 1, 5, false, 10));
-        assert!(!gap.may(2, 2, 6, false, 10));
-        assert!(gap.may(2, 2, 10, false, 10));
+        gap.came(1, 0.0);
+        assert!(!gap.may(1, 1.0, 5.0, false, 10.0));
+        assert!(!gap.may(2, 2.0, 6.0, false, 10.0));
+        assert!(gap.may(2, 2.0, 10.0, false, 10.0));
     }
 
     #[test]
@@ -242,10 +243,10 @@ mod tests {
         let now = Instant::now();
         let mut pacing = Pacing::default();
         let mut world = crate::testing::skirmish();
-        world.ticks = 0;
+        world.steps = 0;
         pacing.think(&mut Eager, &world, 2, now);
         assert_eq!(pacing.due(now), []);
-        world.ticks = 1;
+        world.steps = 1;
         pacing.think(&mut Eager, &world, 2, now);
         assert_eq!(pacing.due(now), [(2, moving(0))]);
     }

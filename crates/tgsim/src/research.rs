@@ -520,7 +520,7 @@ mod tests {
         // Once under way, it's not offered again.
         assert_eq!(w.researchable(1, 0, &heavy), Researchable::Taken);
         assert_eq!(w.apply(1, research("tech_heavy")), Err(Refused::Unable));
-        for _ in 0..crate::ticks_in(1.0) {
+        for _ in 0..crate::testing::steps_in(1.0) {
             assert!(!w.holds(1, &Id::from("tech_heavy")));
             w.tick();
         }
@@ -610,13 +610,13 @@ mod tests {
         assert!(w.holds(1, &line) && w.holds(2, &line));
         assert_eq!(told(&w), [(1, true), (2, true)]);
         // The last grant goes with the building, told.
-        w.buildings[1].state = State::Sold(w.ticks);
+        w.buildings[1].state = State::Sold(w.time);
         w.tick();
         assert!(!w.holds(1, &line));
         assert_eq!(told(&w), [(1, true), (2, true), (1, false)]);
         // A destroyed one grants while its remains stand.
         w.rules.remains.insert(Id::from("parts"), [1.0, 1.0]);
-        w.buildings[0].state = State::Destroyed(w.ticks);
+        w.buildings[0].state = State::Destroyed(w.time);
         run(&mut w, 1.9);
         assert!(w.holds(2, &line));
         run(&mut w, 0.2);

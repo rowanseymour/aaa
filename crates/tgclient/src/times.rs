@@ -1,5 +1,5 @@
 //! The match's elapsed game time and a trigger's countdown, as either
-//! interface shows them, in game time and moving smoothly between ticks.
+//! interface shows them, in game time and moving smoothly between steps.
 
 use bevy::prelude::*;
 
@@ -59,11 +59,11 @@ pub fn follow(
     elapsed: Res<Elapsed>,
     mut times: ResMut<Times>,
 ) {
-    // As drawn, between the last two ticks.
-    let ticks = (sim.0.ticks as f32 - 1.0 + fixed.overstep_fraction()).max(0.0);
+    // As drawn, between the last two steps.
+    let now = sim.time_at(fixed.overstep_fraction() - 1.0).max(0.0);
     times.set_if_neq(Times {
-        elapsed: elapsed.0.then(|| written(ticks * tgsim::TICK)),
-        counter: (sim.0.triggers.counter).map(|c| written(c.left(ticks))),
+        elapsed: elapsed.0.then(|| written(now)),
+        counter: (sim.0.triggers.counter).map(|c| written(c.left(now))),
     });
 }
 
@@ -84,8 +84,7 @@ mod tests {
     fn the_labels_follow_the_option_and_the_counter() {
         let mut app = App::new();
         let mut world = crate::special_ops::tests::operating(0.0);
-        let second = (1.0 / tgsim::TICK) as u64;
-        world.ticks = 60 * second;
+        world.time = 60.0;
         app.insert_resource(Sim(world.clone()))
             .insert_resource(Elapsed(false))
             .init_resource::<Time<Fixed>>()
@@ -95,19 +94,19 @@ mod tests {
         assert_eq!(*app.world().resource::<Times>(), Times::default());
         app.insert_resource(Elapsed(true));
         world.triggers.counter = Some(tgsim::Counter {
-            at: 30 * second,
+            at: 30.0,
             seconds: 1200.0,
         });
         let fresh = tgsim::Counter {
-            at: 60 * second,
+            at: 60.0,
             seconds: 1200.0,
         };
-        // Shown this tick, so none of it has been drawn passing yet.
-        assert_eq!(written(fresh.left((60 * second - 1) as f32)), "0:20:00");
+        // Shown this step, so none of it has been drawn passing yet.
+        assert_eq!(written(fresh.left(60.0 - tgsim::TICK)), "0:20:00");
         app.insert_resource(Sim(world));
         app.update();
         let times = app.world().resource::<Times>();
-        // A tick behind the sim's, as drawn.
+        // A step behind the sim's, as drawn.
         assert_eq!(times.elapsed.as_deref(), Some("0:00:59"));
         assert_eq!(times.counter.as_deref(), Some("0:19:30"));
     }

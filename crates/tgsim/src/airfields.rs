@@ -14,8 +14,8 @@ use crate::combat::Aimed;
 use crate::delivery::Plunge;
 use crate::targets::User;
 use crate::{
-    Footing, Left, Notice, Piece, Refused, Relation, State, TICK, Target, World, ahead,
-    bounding_radius, distance, dot, rotated, ticks_in, turn_between, within, within_strictly,
+    Footing, Left, Notice, Piece, Refused, Relation, State, Target, World, ahead, bounding_radius,
+    distance, dot, rotated, turn_between, within, within_strictly,
 };
 
 /// How far short of its target a plane starts its run in, as a share of
@@ -107,8 +107,8 @@ pub struct Sortie {
     /// How fast its height changed over the last tick it flew.
     rising: f32,
     pub attitude: Attitude,
-    /// The tick it took off on.
-    took_off: Option<u64>,
+    /// The game time it took off.
+    took_off: Option<f32>,
     /// What it has left to pay its weapons' mana with.
     pub mana: f32,
     /// The thing it's after now, for an attack on a thing.
@@ -173,7 +173,7 @@ pub enum AirAim {
 }
 
 /// Where a plane is in its sortie.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Stage {
     /// At its airfield's hangar, waiting its turn on the runway.
     Waiting,
@@ -183,14 +183,14 @@ pub enum Stage {
     Out,
     /// Flying home and landing.
     Home,
-    /// Back in its stock, since this tick.
-    Landed(u64),
+    /// Back in its stock, since this game time.
+    Landed(f32),
     /// Shot down, falling.
     Falling,
-    /// Down, since this tick.
-    Down(u64),
-    /// Gone with the airfield it can't come home to, since this tick.
-    Lost(u64),
+    /// Down, since this game time.
+    Down(f32),
+    /// Gone with the airfield it can't come home to, since this game time.
+    Lost(f32),
 }
 
 impl Stage {
@@ -513,14 +513,14 @@ fn beside(o: [f32; 2], line: [f32; 2], p: [f32; 3]) -> Option<f32> {
 }
 
 /// The way a plane flies a leg: the pieces from where it was to the leg's
-/// point, or for want of any, a circle to its right since the tick it
+/// point, or for want of any, a circle to its right since the game time it
 /// started it; and how far along it it's come.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Path {
     plan: Plan,
     bends: Vec<Bend>,
     along: f32,
-    circling: Option<u64>,
+    circling: Option<f32>,
 }
 
 /// How many straight pieces a curve's length is measured over, and its
@@ -540,7 +540,7 @@ const CIRCLE_FOR: f32 = 2.0;
 impl Path {
     /// From `at`, its nose `nose`, at `speed`, through `plan`'s point, a
     /// piece at a time; or near the ground, in one piece.
-    fn new(at: [f32; 3], nose: [f32; 3], speed: f32, plan: Plan, lay: &Lay, ticks: u64) -> Path {
+    fn new(at: [f32; 3], nose: [f32; 3], speed: f32, plan: Plan, lay: &Lay, time: f32) -> Path {
         let mut bends = Vec::new();
         let mut now = (at, nose, speed);
         let way = plan.way();
@@ -592,7 +592,7 @@ impl Path {
                 false
             });
         if !reached {
-            return Path::circle(at, nose, speed, plan, lay, ticks);
+            return Path::circle(at, nose, speed, plan, lay, time);
         }
         lay.lay(&mut bends, now, plan.to, way, goal);
         Path::of(plan, bends, None)
@@ -601,7 +601,7 @@ impl Path {
     /// A circle to the right of the plane's `turn_radius` from `at`, its
     /// nose `nose`, four quarter turns at its height and `speed`, for
     /// want of a path to `plan`'s point.
-    fn circle(at: [f32; 3], nose: [f32; 3], speed: f32, plan: Plan, lay: &Lay, ticks: u64) -> Path {
+    fn circle(at: [f32; 3], nose: [f32; 3], speed: f32, plan: Plan, lay: &Lay, time: f32) -> Path {
         let radius = lay.turns.radius;
         let level = Lay {
             turns: lay.turns,
@@ -614,7 +614,7 @@ impl Path {
             let (p, w) = level.quarter(&mut bends, now, -1.0, radius, [at[2], speed]);
             now = (p, w, speed);
         }
-        Path::of(plan, bends, Some(ticks))
+        Path::of(plan, bends, Some(time))
     }
 
     /// For a plane at `at`, pointed `facing` at `height` and `speed`,
@@ -627,7 +627,7 @@ impl Path {
         to: [f32; 2],
         end: [f32; 2],
         [radius, speed_max]: [f32; 2],
-        ticks: u64,
+        now: f32,
     ) -> Path {
         let plan = Plan::level(to, Some(end), height, speed);
         let lay = Lay {
@@ -637,7 +637,7 @@ impl Path {
         };
         let at = [at[0], at[1], height];
         let nose = [facing[0], facing[1], 0.0];
-        Path::new(at, nose, speed, plan, &lay, ticks)
+        Path::new(at, nose, speed, plan, &lay, now)
     }
 
     /// Flies `step` further along it: where it then is, the way it points
@@ -667,7 +667,7 @@ impl Path {
         }
     }
 
-    fn of(plan: Plan, bends: Vec<Bend>, circling: Option<u64>) -> Path {
+    fn of(plan: Plan, bends: Vec<Bend>, circling: Option<f32>) -> Path {
         Path {
             plan,
             bends,
@@ -693,9 +693,8 @@ impl Path {
     }
 
     /// Whether it's a circle flown long enough to decide again.
-    pub(crate) fn stale(&self, ticks: u64) -> bool {
-        self.circling
-            .is_some_and(|t| ticks >= t + ticks_in(CIRCLE_FOR))
+    pub(crate) fn stale(&self, now: f32) -> bool {
+        self.circling.is_some_and(|t| now >= t + CIRCLE_FOR)
     }
 }
 
@@ -1241,7 +1240,7 @@ impl World {
             job,
             stage: match plane {
                 Some(_) => Stage::Waiting,
-                None => Stage::Lost(self.ticks),
+                None => Stage::Lost(self.time),
             },
             plane,
             height: taxi.taxi_height + strip.hangar_height,
@@ -1277,12 +1276,12 @@ impl World {
     /// Takes the plane of sortie `s`, still waiting, off the map and back
     /// into its place.
     fn stay_home(&mut self, s: usize) {
-        let ticks = self.ticks;
+        let now = self.time;
         let sortie = &mut self.sorties[s];
-        sortie.stage = Stage::Landed(ticks);
+        sortie.stage = Stage::Landed(now);
         if let Some(u) = sortie.plane {
             let unit = &mut self.units[u];
-            (unit.aloft, unit.left) = (false, Some(Left::Disbanded(ticks)));
+            (unit.aloft, unit.left) = (false, Some(Left::Disbanded(now)));
         }
         let (base, berth) = (sortie.airfield, sortie.berth);
         self.airbase_mut(base).hangar[berth].out = None;
@@ -1342,6 +1341,7 @@ impl World {
             self.send_escorts(base);
             self.launch_next(base);
         }
+        let step = self.step();
         for s in 0..self.sorties.len() {
             let sortie = &mut self.sorties[s];
             sortie.attitude.next_tick();
@@ -1365,7 +1365,7 @@ impl World {
                     let from = self.sorties[s].plane.map(|u| self.units[u].position);
                     self.fly_sortie(s);
                     let sortie = &mut self.sorties[s];
-                    sortie.rising = (sortie.height - before) / TICK;
+                    sortie.rising = (sortie.height - before) / step;
                     if let Some(from) = from {
                         self.nose_along(s, from);
                     }
@@ -1432,12 +1432,11 @@ impl World {
         if delay <= 0.0 || !self.base_standing(base) {
             return;
         }
-        let delay = ticks_in(delay);
         let last = (self.sorties.iter())
             .filter(|o| o.airfield == base && !o.elsewhere)
             .filter_map(|o| o.took_off)
-            .max();
-        if last.is_some_and(|t| self.ticks < t + delay) {
+            .reduce(f32::max);
+        if last.is_some_and(|t| self.time < t + delay) {
             return;
         }
         let alive = |o: &Sortie| o.plane.is_some_and(|u| self.units[u].died.is_none());
@@ -1483,7 +1482,7 @@ impl World {
             speed: full,
         });
         let sortie = &mut self.sorties[s];
-        (sortie.stage, sortie.took_off, sortie.legs) = (Stage::TakingOff, Some(self.ticks), legs);
+        (sortie.stage, sortie.took_off, sortie.legs) = (Stage::TakingOff, Some(self.time), legs);
         sortie.speed = taxi.taxi_speed;
         log::debug!("{template} took off from {base:?}");
     }
@@ -1502,9 +1501,9 @@ impl World {
     /// Takes sortie `s` up or down a tick towards `height`, at most `rate`
     /// a second.
     fn towards_height(&mut self, s: usize, height: f32, rate: f32) {
+        let most = rate * self.step();
         let sortie = &mut self.sorties[s];
-        let step = (height - sortie.height).clamp(-rate * TICK, rate * TICK);
-        sortie.height += step;
+        sortie.height += (height - sortie.height).clamp(-most, most);
     }
 
     /// Flies the plane of sortie `s`, at `u`, a tick along its path for
@@ -1516,10 +1515,9 @@ impl World {
             speed_max: self.units[u].speed_max,
         };
         let low = self.drawn_small(s);
-        let ticks = self.ticks;
+        let now = self.time;
         let at = self.units[u].position;
-        let kept =
-            (self.sorties[s].path.as_ref()).is_some_and(|p| p.plan == plan && !p.stale(ticks));
+        let kept = (self.sorties[s].path.as_ref()).is_some_and(|p| p.plan == plan && !p.stale(now));
         let path = match self.sorties[s].path.take().filter(|_| kept) {
             Some(path) => path,
             None => {
@@ -1531,14 +1529,7 @@ impl World {
                     low,
                 };
                 let from = [at[0], at[1], sortie.height + ground(at)];
-                Path::new(
-                    from,
-                    sortie.attitude.nose(),
-                    sortie.speed,
-                    plan,
-                    &lay,
-                    ticks,
-                )
+                Path::new(from, sortie.attitude.nose(), sortie.speed, plan, &lay, now)
             }
         };
         self.fly_path(s, u, path)
@@ -1563,7 +1554,7 @@ impl World {
                 let from = [at[0], at[1], sortie.height + self.pathing.float_height(at)];
                 let plan = Plan::level(at, None, sortie.height, sortie.speed);
                 let nose = sortie.attitude.nose();
-                Path::circle(from, nose, sortie.speed, plan, &lay, self.ticks)
+                Path::circle(from, nose, sortie.speed, plan, &lay, self.time)
             }
         };
         self.fly_path(s, u, path);
@@ -1572,6 +1563,7 @@ impl World {
     /// Flies the plane of sortie `s`, at `u`, a tick along `path`, whether
     /// that's its end.
     fn fly_path(&mut self, s: usize, u: usize, mut path: Path) -> bool {
+        let step = self.step();
         let (at, facing) = (self.units[u].position, self.units[u].facing);
         let sortie = &mut self.sorties[s];
         let Flown {
@@ -1579,7 +1571,7 @@ impl World {
             way,
             speed,
             done,
-        } = path.fly(sortie.speed.max(f32::MIN_POSITIVE) * TICK);
+        } = path.fly(sortie.speed.max(f32::MIN_POSITIVE) * step);
         sortie.speed = speed;
         sortie.path = (!done).then_some(path);
         sortie.pathed = true;
@@ -1613,7 +1605,7 @@ impl World {
     fn turning(&self, u: usize, speed: f32) -> f32 {
         let radius = self.turn_radius(u);
         match radius > 0.0 {
-            true => speed / radius * TICK,
+            true => speed / radius * self.step(),
             false => std::f32::consts::PI,
         }
     }
@@ -1970,7 +1962,7 @@ impl World {
         let owner = self.sorties[s].owner;
         let hit = (wave_planes.filter_map(|p| self.units[p].struck))
             .filter(|h| self.sides.relation(h.by, owner) == Relation::Enemy)
-            .max_by_key(|h| h.at)
+            .max_by(|a, b| a.at.total_cmp(&b.at))
             .and_then(|h| h.from)
             .filter(|&t| self.can_attack(s, u, t));
         if let Some(t) = hit {
@@ -2007,12 +1999,13 @@ impl World {
             .find(|o| o.plane == Some(lead))
             .map_or(speed, |o| o.speed);
         if within(at, slot, HOLD) {
-            let step = distance(at, slot).min(speed * TICK);
+            let seconds = self.step();
+            let step = distance(at, slot).min(speed * seconds);
             let way = crate::heading(at, slot).unwrap_or(lead_facing);
             let held = ahead(
                 ahead(at, way, step),
                 lead_facing.map(|f| f * lead_speed),
-                TICK,
+                seconds,
             );
             let held = self.pathing.inside(held);
             let unit = &mut self.units[u];
@@ -2520,10 +2513,10 @@ impl World {
     /// airfield's stock, keeping its health; at another building, into
     /// one of its empty places of its kind, or off the map with none.
     fn land_sortie(&mut self, s: usize, u: usize) {
-        let ticks = self.ticks;
+        let now = self.time;
         let health = self.health_share(Target::Unit(u)).unwrap_or(0.0);
         let unit = &mut self.units[u];
-        (unit.aloft, unit.left) = (false, Some(Left::Disbanded(ticks)));
+        (unit.aloft, unit.left) = (false, Some(Left::Disbanded(now)));
         let sortie = &self.sorties[s];
         let base = sortie.airfield;
         let hangar = &self.airbase(base).hangar;
@@ -2533,8 +2526,8 @@ impl World {
                 .position(|p| p.template == sortie.template && p.out.is_none() && p.health <= 0.0),
         };
         self.sorties[s].stage = match berth {
-            Some(_) => Stage::Landed(ticks),
-            None => Stage::Lost(ticks),
+            Some(_) => Stage::Landed(now),
+            None => Stage::Lost(now),
         };
         if let Some(berth) = berth {
             let place = &mut self.airbase_mut(base).hangar[berth];
@@ -2586,21 +2579,22 @@ impl World {
             return;
         }
         sortie.height = floor;
-        sortie.stage = Stage::Down(self.ticks);
-        let ticks = self.ticks;
+        sortie.stage = Stage::Down(self.time);
+        let now = self.time;
         let unit = &mut self.units[u];
-        (unit.aloft, unit.landed) = (false, Some(ticks));
+        (unit.aloft, unit.landed) = (false, Some(now));
         self.set_off_death(crate::Target::Unit(u));
     }
 
     /// Turns the plane at `u` towards `want` by at most `most` radians and
     /// flies it on at `speed`.
     fn steer(&mut self, u: usize, want: [f32; 2], most: f32, speed: f32) {
+        let step = self.step();
         let unit = &mut self.units[u];
         let turn = turn_between(unit.facing, want).clamp(-most, most);
         unit.facing = rotated(unit.facing, turn);
         unit.previous = unit.position;
-        let on = ahead(unit.position, unit.facing.map(|f| f * speed), TICK);
+        let on = ahead(unit.position, unit.facing.map(|f| f * speed), step);
         unit.position = self.pathing.inside(on);
         unit.speed = speed;
     }
@@ -2609,6 +2603,7 @@ impl World {
     /// it's pointed at it and within reach, with the ability it would
     /// choose against it: picked on one tick, it goes off on the next.
     pub(crate) fn air_shots(&mut self, fired: &mut crate::combat::Fired) {
+        let step = self.step();
         for s in 0..self.sorties.len() {
             let sortie = &self.sorties[s];
             let Some(u) = sortie.plane.filter(|_| sortie.stage == Stage::Out) else {
@@ -2618,7 +2613,7 @@ impl World {
                 continue;
             }
             for ago in &mut self.units[u].fired_ago {
-                *ago += TICK;
+                *ago += step;
             }
             let sortie = &self.sorties[s];
             // A held plane fires only what it's told to.
@@ -2730,7 +2725,7 @@ impl World {
                 true => self.rules.denizen_siege_rate,
                 false => 1.0,
             };
-            let gain = rate * (1.0 - short) * siege * TICK;
+            let gain = rate * (1.0 - short) * siege * self.step();
             let place = &mut self.airbase_mut(base).hangar[i];
             place.health = (place.health + gain).min(1.0);
         }
@@ -3185,11 +3180,11 @@ pub(crate) mod tests {
             })
             .unwrap();
         assert_eq!(first, Some(Target::Unit(nearest)));
-        w.units[nearest].die(w.ticks);
+        w.units[nearest].die(w.time);
         w.tick();
         let other = units.into_iter().find(|&v| v != nearest).unwrap();
         assert_eq!(w.sorties[0].target, Some(Target::Unit(other)));
-        w.units[other].die(w.ticks);
+        w.units[other].die(w.time);
         w.tick();
         assert_eq!(w.sorties[0].stage, Stage::Home);
     }
@@ -3201,7 +3196,7 @@ pub(crate) mod tests {
         run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
         let u = w.sorties[0].plane.unwrap();
         w.land(crate::combat::Hit::strike(Target::Unit(u), 1000.0, 2, None));
-        let shot = w.ticks;
+        let shot = w.time;
         w.tick();
         assert_eq!(w.sorties[0].stage, Stage::Falling);
         let place = &w.buildings[FIELD].airbase.hangar[0];
@@ -3215,7 +3210,7 @@ pub(crate) mod tests {
         run_until(&mut w, 30.0, |w| {
             w.buildings[FIELD].airbase.hangar[0].ready()
         });
-        let seconds = (w.ticks - shot) as f32 * TICK;
+        let seconds = w.time - shot;
         assert!((seconds - 20.0).abs() < 0.5, "{seconds}s");
     }
 
@@ -3282,7 +3277,7 @@ pub(crate) mod tests {
         // A quarter as fast under siege.
         let mut w = field();
         w.empty_hangar(BASE);
-        w.buildings[FIELD].besieged = Some(u64::MAX);
+        w.buildings[FIELD].besieged = Some(f32::INFINITY);
         run(&mut w, 4.0);
         let h = healths(&w);
         assert!((h[0] - 0.05).abs() < 0.01, "{h:?}");
@@ -3302,7 +3297,7 @@ pub(crate) mod tests {
         w.apply(1, attack(None, [70.0, 80.0])).unwrap();
         run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
         let u = w.sorties[0].plane.unwrap();
-        w.buildings[FIELD].state = State::Destroyed(w.ticks);
+        w.buildings[FIELD].state = State::Destroyed(w.time);
         // Still on its job, until that's done.
         run(&mut w, 2.0);
         assert!(w.units[u].alive());
@@ -3349,7 +3344,7 @@ pub(crate) mod tests {
             .unwrap();
         let regiment = enemy;
         let enemy = w.organizations[enemy].units[0];
-        w.units[bomber].struck = Some(struck(2, Some(Target::Unit(enemy)), w.ticks));
+        w.units[bomber].struck = Some(struck(2, Some(Target::Unit(enemy)), w.time));
         w.tick();
         assert_eq!(
             w.sorties[1].job,
@@ -3400,7 +3395,7 @@ pub(crate) mod tests {
         assert_eq!(w.sorties[0].stage, Stage::TakingOff);
         assert_eq!(w.sorties[1].stage, Stage::Waiting);
         run_until(&mut w, 2.0, |w| w.sorties[1].stage == Stage::TakingOff);
-        let delay = ticks_in(1.0);
+        let delay = 1.0;
         let [first, second] = [0, 1].map(|s| w.sorties[s].took_off.unwrap());
         assert_eq!(second - first, delay);
     }
@@ -3450,7 +3445,7 @@ pub(crate) mod tests {
             ground: &|_| 0.0,
             low: direct,
         };
-        let path = Path::new([0.0, 0.0, 10.0], [0.0, 1.0, 0.0], 11.0, plan, &lay, 0);
+        let path = Path::new([0.0, 0.0, 10.0], [0.0, 1.0, 0.0], 11.0, plan, &lay, 0.0);
         assert!(path.circling.is_none());
         (path.bends.iter())
             .map(|b| b.end())
@@ -3530,7 +3525,7 @@ pub(crate) mod tests {
             ground: &|_| 0.0,
             low: false,
         };
-        let path = Path::new([0.0, 0.0, 10.0], [0.0, 1.0, 0.0], 11.0, plan, &lay, 0);
+        let path = Path::new([0.0, 0.0, 10.0], [0.0, 1.0, 0.0], 11.0, plan, &lay, 0.0);
         assert!(path.circling.is_none());
         let (at, way) = path.bends.last().unwrap().end();
         assert!(near(flat(at), [0.0, -40.0]) && near(facing_of(way), [0.0, -1.0]));
@@ -3554,7 +3549,7 @@ pub(crate) mod tests {
             ground: &|_| 0.0,
             low: false,
         };
-        let path = Path::circle([0.0, 0.0, 12.0], [0.0, 1.0, 0.0], 11.0, plan, &lay, 100);
+        let path = Path::circle([0.0, 0.0, 12.0], [0.0, 1.0, 0.0], 11.0, plan, &lay, 100.0);
         let ends: Vec<_> = (path.bends.iter())
             .map(|b| b.end())
             .map(|(at, way)| (flat(at), facing_of(way)))
@@ -3568,8 +3563,8 @@ pub(crate) mod tests {
         assert!(ends_near(&ends, &want), "{ends:?}");
         let heights = path.bends.iter().flat_map(|b| b.curve.map(|c| c[2]));
         assert!(heights.into_iter().all(|h| h == 12.0));
-        assert!(!path.stale(100 + ticks_in(1.9)));
-        assert!(path.stale(100 + ticks_in(2.0)));
+        assert!(!path.stale(100.0 + 1.9));
+        assert!(path.stale(100.0 + 2.0));
     }
 
     #[test]
@@ -3728,17 +3723,17 @@ pub(crate) mod tests {
             let (mana, leg) = (w.sorties[0].mana, w.sorties[0].leg);
             w.tick();
             if w.sorties[0].mana < mana {
-                drops.push((w.ticks, leg));
+                drops.push((w.time, leg));
             }
             last_leg = leg;
-            assert!(w.ticks < ticks_in(600.0), "never came home");
+            assert!(w.time < 600.0, "never came home");
         }
         assert_eq!(drops.len(), 12, "{drops:?}");
         // Four on four ticks in a row: the first as it levels off after
         // the run in, the second looping back over the target in the turn
         // away, the third at the next climb out.
         for stick in drops.chunks(4) {
-            assert_eq!(stick[3].0 - stick[0].0, 3, "{drops:?}");
+            assert_eq!(stick[3].0 - stick[0].0, 3.0 * crate::TICK, "{drops:?}");
         }
         let legs: Vec<_> = drops.chunks(4).map(|stick| stick[0].1).collect();
         assert!(
@@ -3746,7 +3741,7 @@ pub(crate) mod tests {
             "{drops:?}"
         );
         // Each stick five seconds or more after the last.
-        assert!(drops.windows(5).all(|d| d[4].0 - d[0].0 >= ticks_in(5.0)));
+        assert!(drops.windows(5).all(|d| d[4].0 - d[0].0 >= 5.0));
         // Spent with the last, it finished its pass and went home at the
         // turn away.
         assert!(matches!(last_leg, Leg::Turn(_)), "{last_leg:?}");
@@ -3758,7 +3753,7 @@ pub(crate) mod tests {
         let mut w = field();
         w.apply(1, on_house()).unwrap();
         run_until(&mut w, 120.0, |w| matches!(w.sorties[0].leg, Leg::Run(_)));
-        w.buildings[2].state = State::Destroyed(w.ticks);
+        w.buildings[2].state = State::Destroyed(w.time);
         let mana = w.sorties[0].mana;
         // It breaks off into the rising part of the climb out, dropping
         // nothing more.
@@ -3858,10 +3853,10 @@ pub(crate) mod tests {
         let (first, other) = (w.organizations[r].units[0], w.organizations[r].units[1]);
         let bomber = w.sorties[0].plane.unwrap();
         // Only an enemy's hit counts.
-        w.units[bomber].struck = Some(struck(1, Some(Target::Unit(first)), 0));
+        w.units[bomber].struck = Some(struck(1, Some(Target::Unit(first)), 0.0));
         w.tick();
         assert_eq!(w.sorties[1].job, Job::Escort { after: None });
-        let hit = struck(2, Some(Target::Unit(first)), w.ticks);
+        let hit = struck(2, Some(Target::Unit(first)), w.time);
         w.units[bomber].struck = Some(hit);
         w.tick();
         let after = Job::Escort {
@@ -3871,7 +3866,7 @@ pub(crate) mod tests {
         // Its weapons spent, it stays with the attack.
         w.sorties[1].mana = 0.0;
         // As an attack on the regiment: the next nearest once one dies.
-        w.units[first].die(w.ticks);
+        w.units[first].die(w.time);
         w.tick();
         assert_eq!(w.sorties[1].target, Some(Target::Unit(other)));
         assert_eq!(w.sorties[1].stage, Stage::Out);
@@ -4034,7 +4029,7 @@ pub(crate) mod tests {
                 on: Some(Piece::Organization(r))
             }
         );
-        w.units[u].die(w.ticks);
+        w.units[u].die(w.time);
         // Any mid-pass finish it first.
         run_until(&mut w, 60.0, |w| {
             w.sorties.iter().all(|s| s.stage == Stage::Home)
@@ -4053,7 +4048,7 @@ pub(crate) mod tests {
         assert_eq!(w.sorties[0].stage, Stage::Home);
         let u = w.sorties[0].plane.unwrap();
         assert!(w.units[u].alive());
-        w.buildings[FIELD].state = State::Destroyed(w.ticks);
+        w.buildings[FIELD].state = State::Destroyed(w.time);
         w.tick();
         assert!(!w.units[u].alive());
     }
@@ -4082,9 +4077,9 @@ pub(crate) mod tests {
         w.apply(1, escort(true)).unwrap();
         w.tick();
         let second = w.sorties[1].plane.unwrap();
-        w.units[second].die(w.ticks);
+        w.units[second].die(w.time);
         run_until(&mut w, 2.0, |w| w.sorties[2].stage == Stage::TakingOff);
-        let delay = ticks_in(1.0);
+        let delay = 1.0;
         let took = |s: usize| w.sorties[s].took_off.unwrap();
         assert_eq!(took(2) - took(0), delay);
         let mut w = field();
@@ -4107,7 +4102,7 @@ pub(crate) mod tests {
         w.buildings[FIELD].state = State::Disabled;
         w.tick();
         assert!(w.units[u].alive());
-        w.buildings[FIELD].state = State::Destroyed(w.ticks);
+        w.buildings[FIELD].state = State::Destroyed(w.time);
         w.tick();
         assert!(!w.units[u].alive());
     }
@@ -4123,7 +4118,7 @@ pub(crate) mod tests {
         });
         for s in 1..3 {
             let u = w.sorties[s].plane.unwrap();
-            w.units[u].die(w.ticks);
+            w.units[u].die(w.time);
         }
         w.tick();
         for berth in &mut w.buildings[FIELD].airbase.hangar[2..] {
@@ -4195,7 +4190,7 @@ pub(crate) mod tests {
         });
         assert_eq!(defending(&w, 0), Some(Piece::Organization(near)));
         let v = w.organizations[near].units[0];
-        w.units[v].die(w.ticks);
+        w.units[v].die(w.time);
         w.tick();
         assert_eq!(w.sorties[0].stage, Stage::Out);
         assert_eq!(defending(&w, 0), Some(Piece::Organization(far)));
@@ -4219,7 +4214,7 @@ pub(crate) mod tests {
         run(&mut w, 1.0);
         assert_eq!(defending(&w, 0), Some(Piece::Organization(plane)));
         let v = w.organizations[plane].units[0];
-        w.units[v].die(w.ticks);
+        w.units[v].die(w.time);
         w.tick();
         assert_eq!(w.sorties[0].stage, Stage::Out);
         assert_eq!(defending(&w, 0), Some(Piece::Organization(ground)));
@@ -4230,7 +4225,7 @@ pub(crate) mod tests {
         run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
         run(&mut w, 1.0);
         let v = w.organizations[plane].units[0];
-        w.units[v].die(w.ticks);
+        w.units[v].die(w.time);
         w.tick();
         assert_eq!(w.sorties[0].stage, Stage::Home);
     }
@@ -4247,7 +4242,7 @@ pub(crate) mod tests {
         w.tick();
         assert_eq!(defending(&w, 0), Some(Piece::Building(house)));
         run_until(&mut w, 30.0, |w| matches!(w.sorties[0].leg, Leg::Run(_)));
-        w.buildings[house].state = State::Destroyed(w.ticks);
+        w.buildings[house].state = State::Destroyed(w.time);
         w.tick();
         assert_eq!(defending(&w, 0), Some(Piece::Building(house)));
         assert!(w.sorties[0].cease);
@@ -4281,7 +4276,7 @@ pub(crate) mod tests {
     fn circles_on(w: &mut World, seconds: f32) {
         let u = w.sorties[0].plane.unwrap();
         let (at, mana) = (w.units[u].position, w.sorties[0].mana);
-        for _ in 0..ticks_in(seconds) {
+        for _ in 0..crate::testing::steps_in(seconds) {
             w.tick();
             assert_eq!(w.sorties[0].stage, Stage::Out);
             assert!(w.sorties[0].circling);
@@ -4294,7 +4289,7 @@ pub(crate) mod tests {
     fn a_defender_whose_intruder_is_sold_mid_pass_circles_until_its_airfield_goes() {
         // `airfields#defender-circles`, `airfields#circling`
         let (mut w, house, other) = running_in_at_a_house();
-        w.buildings[house].state = State::Sold(w.ticks);
+        w.buildings[house].state = State::Sold(w.time);
         w.tick();
         assert!(w.sorties[0].circling);
         // Other intruders, being out of shots, the airfield captured or
@@ -4307,13 +4302,13 @@ pub(crate) mod tests {
         let truck = w
             .raise(&Id::from("truck"), 3, [20.0, 50.0], [0.0, 1.0])
             .unwrap();
-        w.buildings[FIELD].state = State::Packed(w.ticks, truck);
+        w.buildings[FIELD].state = State::Packed(w.time, truck);
         circles_on(&mut w, 5.0);
         // With the truck gone it comes home, which with no runway is
         // dying where it is.
         let u = w.sorties[0].plane.unwrap();
         let t = w.organizations[truck].units[0];
-        w.units[t].die(w.ticks);
+        w.units[t].die(w.time);
         run(&mut w, 0.5);
         assert!(!w.units[u].alive());
     }
@@ -4337,7 +4332,7 @@ pub(crate) mod tests {
         circles_on(&mut w, 10.0);
         // Its airfield destroyed, it comes home, and so dies.
         let u = w.sorties[0].plane.unwrap();
-        w.buildings[FIELD].state = State::Destroyed(w.ticks);
+        w.buildings[FIELD].state = State::Destroyed(w.time);
         run(&mut w, 0.5);
         assert!(!w.units[u].alive());
     }
@@ -4351,14 +4346,14 @@ pub(crate) mod tests {
         run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
         run_until(&mut w, 30.0, |w| matches!(w.sorties[0].leg, Leg::Run(_)));
         let v = w.organizations[r].units[0];
-        w.units[v].die(w.ticks);
+        w.units[v].die(w.time);
         w.tick();
         assert!(w.sorties[0].cease && !w.sorties[0].circling);
         run_until(&mut w, 30.0, |w| w.sorties[0].stage == Stage::Home);
         // Out of shots it has given its intruder up.
         let (mut w, house, _) = running_in_at_a_house();
         w.sorties[0].mana = 0.0;
-        w.buildings[house].state = State::Sold(w.ticks);
+        w.buildings[house].state = State::Sold(w.time);
         w.tick();
         assert!(!w.sorties[0].circling);
         run_until(&mut w, 30.0, |w| w.sorties[0].stage == Stage::Home);
@@ -4369,7 +4364,7 @@ pub(crate) mod tests {
         // `airfields#defender-circles`
         let (mut w, house, _) = running_in_at_a_house();
         let truck = intruder(&mut w, [32.0, 62.0]);
-        w.buildings[house].state = State::Packed(w.ticks, truck);
+        w.buildings[house].state = State::Packed(w.time, truck);
         w.tick();
         assert!(!w.sorties[0].circling && !w.sorties[0].cease);
         assert_eq!(defending(&w, 0), Some(Piece::Organization(truck)));
@@ -4398,13 +4393,13 @@ pub(crate) mod tests {
         let truck = w
             .raise(&Id::from("truck"), 1, [20.0, 50.0], [0.0, 1.0])
             .unwrap();
-        w.buildings[FIELD].state = State::Packed(w.ticks, truck);
+        w.buildings[FIELD].state = State::Packed(w.time, truck);
         run(&mut w, 2.0);
         assert!(w.units[u].alive());
         assert_eq!(defending(&w, 0), Some(Piece::Organization(r)));
         assert_eq!(w.sorties[0].target, Some(Target::Unit(v)));
         // Losing it mid-pass, it finishes the pass, then dies coming home.
-        w.units[v].die(w.ticks);
+        w.units[v].die(w.time);
         w.tick();
         assert!(w.units[u].alive() && w.sorties[0].cease);
         run_until(&mut w, 40.0, |w| !w.units[u].alive());
@@ -4446,7 +4441,7 @@ pub(crate) mod tests {
         let truck = w
             .raise(&Id::from("truck"), 1, [20.0, 50.0], [0.0, 1.0])
             .unwrap();
-        w.buildings[FIELD].state = State::Packed(w.ticks, truck);
+        w.buildings[FIELD].state = State::Packed(w.time, truck);
         w.tick();
         assert!(w.buildings[FIELD].airbase.intruders.is_empty());
         assert!(!w.units[u].alive());
@@ -4517,7 +4512,7 @@ pub(crate) mod tests {
         run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
         let u = w.sorties[0].plane.unwrap();
         w.units[u].health = 150.0;
-        w.buildings[FIELD].state = State::Destroyed(w.ticks);
+        w.buildings[FIELD].state = State::Destroyed(w.time);
         w.head_home(0);
         w.tick();
         assert!(w.units[u].alive());
@@ -4542,7 +4537,7 @@ pub(crate) mod tests {
         w.apply(1, attack(None, [70.0, 80.0])).unwrap();
         run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
         let u = w.sorties[0].plane.unwrap();
-        w.buildings[FIELD].state = State::Destroyed(w.ticks);
+        w.buildings[FIELD].state = State::Destroyed(w.time);
         w.head_home(0);
         w.tick();
         assert!(!w.units[u].alive());
@@ -4756,7 +4751,7 @@ pub(crate) mod tests {
         let (mut w, c) = fleet();
         let carrier = Target::Unit(c);
         w.empty_hangar(carrier);
-        w.units[c].besieged = Some(u64::MAX);
+        w.units[c].besieged = Some(f32::INFINITY);
         run(&mut w, 1.0);
         let healths: Vec<_> = (w.airbase(carrier).hangar.iter())
             .map(|p| p.health)
@@ -4840,7 +4835,7 @@ pub(crate) mod tests {
         w.airbase_mut(carrier).hangar[0].health = 0.0;
         w.apply(1, attack(None, [70.0, 80.0])).unwrap();
         run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
-        w.buildings[FIELD].state = State::Destroyed(w.ticks);
+        w.buildings[FIELD].state = State::Destroyed(w.time);
         w.head_home(0);
         w.tick();
         assert_eq!(w.sorties[0].airfield, carrier);

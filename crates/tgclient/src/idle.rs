@@ -94,7 +94,7 @@ pub fn refresh(
     if !sim.is_changed() && !local.is_changed() {
         return;
     }
-    let second = sim.0.ticks / (1.0 / tgsim::TICK).round() as u64;
+    let second = sim.0.time as u64;
     let due = local.is_changed() || *looked != Some(second);
     *looked = Some(second);
     let mut now = *shown;
@@ -223,9 +223,9 @@ mod tests {
         sim.0.tick();
         app.update();
         assert!(shown(&app));
-        let second = (1.0 / tgsim::TICK).round() as u64;
         let mut sim = app.world_mut().resource_mut::<Sim>();
-        while !sim.0.ticks.is_multiple_of(second) {
+        let second = sim.0.time as u64;
+        while sim.0.time as u64 == second {
             sim.0.tick();
         }
         app.update();

@@ -5,13 +5,13 @@
 use serde::{Deserialize, Serialize};
 use tgdata::Id;
 
-use crate::{Command, Refused, SECOND, World};
+use crate::{Command, Refused, World};
 
 /// How many times as fast a match can be played.
 pub const SPEEDS: std::ops::RangeInclusive<f32> = 0.05..=16.0;
 
 /// Steps between the hashes a [`Record`] keeps of its match.
-const CHECK_EVERY: u64 = SECOND;
+const CHECK_EVERY: u64 = 16;
 
 /// Something a match is given: the only ways it's changed besides playing
 /// on.
@@ -340,7 +340,7 @@ impl Schedule {
             if let (Action::Skip(skip), Some(film)) = (&action, &mut self.film) {
                 film.hurried = *skip;
             }
-            let step = world.ticks;
+            let step = world.steps;
             self.record.given.push(Given {
                 step,
                 action: action.clone(),
@@ -356,9 +356,9 @@ impl Schedule {
         let refused = self.carry_out(world);
         world.tick();
         self.follow_film(world);
-        self.record.steps = world.ticks;
-        if world.ticks.is_multiple_of(CHECK_EVERY) {
-            self.record.checks.push((world.ticks, world.hash()));
+        self.record.steps = world.steps;
+        if world.steps.is_multiple_of(CHECK_EVERY) {
+            self.record.checks.push((world.steps, world.hash()));
         }
         refused
     }
@@ -373,24 +373,24 @@ impl Record {
     /// was given, stopping where it no longer stands as this one did: at
     /// once for one that has already been played.
     pub fn replay(&self, world: &mut World) -> Result<(), Diverged> {
-        if world.ticks != 0 {
-            return Err(Diverged { step: world.ticks });
+        if world.steps != 0 {
+            return Err(Diverged { step: world.steps });
         }
         let mut given = self.given.iter().peekable();
         let mut checks = self.checks.iter().peekable();
         let mut carry_out = |world: &mut World| {
-            while let Some(g) = given.next_if(|g| g.step <= world.ticks) {
+            while let Some(g) = given.next_if(|g| g.step <= world.steps) {
                 // Refused here as it was there.
                 let _ = g.action.clone().apply(world);
             }
         };
-        while world.ticks < self.steps {
+        while world.steps < self.steps {
             carry_out(world);
             world.tick();
-            if let Some(&(step, hash)) = checks.next_if(|c| c.0 <= world.ticks)
-                && (step != world.ticks || hash != world.hash())
+            if let Some(&(step, hash)) = checks.next_if(|c| c.0 <= world.steps)
+                && (step != world.steps || hash != world.hash())
             {
-                return Err(Diverged { step: world.ticks });
+                return Err(Diverged { step: world.steps });
             }
         }
         // Those given since the last tick.
@@ -444,14 +444,14 @@ mod tests {
     fn orders_are_recorded_with_the_step_they_were_carried_out_on() {
         let (w, s) = played();
         let record = s.record();
-        assert_eq!(record.steps, w.ticks);
+        assert_eq!(record.steps, w.steps);
         let by = |g: &Given| match g.action {
             Action::Order { player, .. } => player,
             _ => 0,
         };
         let given: Vec<_> = record.given.iter().map(|g| (g.step, by(g))).collect();
         assert_eq!(given, [(0, 1), (30, 3), (30, 2), (30, 2)]);
-        assert_eq!(record.checks.len() as u64, w.ticks / CHECK_EVERY);
+        assert_eq!(record.checks.len() as u64, w.steps / CHECK_EVERY);
     }
 
     #[test]
@@ -460,7 +460,7 @@ mod tests {
         assert!(w.units.iter().any(|u| u.died.is_some()));
         let mut again = fresh();
         assert_eq!(s.record().replay(&mut again), Ok(()));
-        assert_eq!((again.ticks, again.hash()), (w.ticks, w.hash()));
+        assert_eq!((again.steps, again.hash()), (w.steps, w.hash()));
     }
 
     #[test]

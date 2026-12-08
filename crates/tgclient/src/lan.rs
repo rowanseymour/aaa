@@ -1778,8 +1778,7 @@ fn host(mut hosting: ResMut<Hosting>, data: Res<Data>, sim: Option<Res<crate::Si
             }
         }
         None => {
-            let ticks = sim.map_or(0, |s| s.0.ticks);
-            let seconds = (ticks as f32 * tgsim::TICK) as u64;
+            let seconds = sim.map_or(0, |s| s.0.time as u64);
             if let Some(advertiser) = hosting.advertiser.as_mut() {
                 advertiser.playing(seconds);
             }

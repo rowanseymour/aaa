@@ -3,11 +3,11 @@
 
 use std::collections::BTreeSet;
 
-use crate::{Notice, Outcome, SECOND, State, World};
+use crate::{Notice, Outcome, State, World};
 
-/// Ticks played before sides are first judged, which gives them time to
-/// be given what they start with.
-const GRACE: u64 = SECOND;
+/// Game seconds played before sides are first judged, which gives them
+/// time to be given what they start with.
+const GRACE: f32 = 1.0;
 
 /// Where a side stands in the match.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,7 +126,8 @@ impl World {
     /// organization disbanded once it can be and each building sold once
     /// it can be. What can be neither stays.
     pub(crate) fn clear_out_resigned(&mut self) {
-        if !self.ticks.is_multiple_of(SECOND) || !self.fates.values().any(|f| f.resigned) {
+        let second = crate::staggered(self.time, self.step(), 0, crate::BEAT);
+        if !second || !self.fates.values().any(|f| f.resigned) {
             return;
         }
         for r in 0..self.organizations.len() {
@@ -162,7 +163,7 @@ impl World {
     /// tick, the earlier is defeated and the later wins.
     pub(crate) fn settle_outcomes(&mut self) {
         // Once it's over every outcome is decided, for good.
-        if self.over || self.ticks < GRACE {
+        if self.over || self.time < GRACE {
             return;
         }
         let ids = self.contenders();
@@ -673,7 +674,7 @@ mod tests {
         run(&mut w, 1.0);
         assert_eq!(outcomes(&w), [Playing, Lost, Playing]);
         let b = (w.buildings.iter()).position(|b| b.id == 50).unwrap();
-        w.buildings[b].state = State::Destroyed(w.ticks);
+        w.buildings[b].state = State::Destroyed(w.time);
         w.tick();
         assert_eq!(outcomes(&w), [Lost, Lost, Won]);
     }
@@ -859,7 +860,7 @@ mod tests {
         told(&mut w);
         // A city that's gone is nobody's, and no longer one of the map's.
         w.rules.city_victory_ratio = 50;
-        w.buildings[1].state = State::Destroyed(w.ticks);
+        w.buildings[1].state = State::Destroyed(w.time);
         w.tick();
         assert!(!w.over);
         w.buildings[1].state = State::Standing;
