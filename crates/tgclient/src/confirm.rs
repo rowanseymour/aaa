@@ -10,7 +10,7 @@ use crate::Screen;
 use crate::ui::{self, Font, layer};
 
 /// What the dialog's buttons say, and the game's question.
-#[derive(Resource)]
+#[derive(Resource, Clone)]
 pub struct Words {
     pub ok: String,
     cancel: String,

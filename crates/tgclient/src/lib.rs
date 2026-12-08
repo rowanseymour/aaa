@@ -94,6 +94,7 @@ mod views;
 use tghost::presets;
 mod resource_bar;
 mod saved;
+mod saves;
 mod scenario;
 mod scripted_camera;
 mod scrolling;
@@ -1037,7 +1038,11 @@ pub fn run(program: Program) -> ExitCode {
     };
     app.insert_resource(progress)
         .insert_resource(saved)
-        .add_plugins(saved::SavedPlugin);
+        .add_plugins(saved::SavedPlugin)
+        .add_plugins(saves::SavesPlugin)
+        .insert_resource(saves::game_menu::UserFolder(
+            (options.as_deref().and_then(std::path::Path::parent)).map(Into::into),
+        ));
     let setup = match &joined {
         Some((_, welcome, _)) => Some(welcome.setup.clone()),
         None => map.map(|name| tghost::Setup {

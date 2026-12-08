@@ -71,6 +71,14 @@ impl GameData {
         })
     }
 
+    /// Where saved games outside a campaign are kept in the user folder,
+    /// if the data says, without a trailing slash.
+    pub fn saved_games_folder(&self) -> Option<String> {
+        let folder = self.avar(|v| v.path_saved_games.clone())?;
+        let folder = folder.trim().trim_end_matches(['/', '\\']);
+        (!folder.is_empty()).then(|| folder.to_string())
+    }
+
     /// The campaigns, in the order the campaign screen lists them.
     pub fn campaigns(&self) -> Vec<Campaign> {
         let strings = self.strings();

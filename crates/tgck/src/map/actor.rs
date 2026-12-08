@@ -422,9 +422,25 @@ fn skip_items(cur: &mut Cursor, size: usize) -> Result<()> {
     cur.bytes(len).map(drop)
 }
 
+/// An experience component's state holding `experience` points.
+fn experience_state(experience: f32) -> Vec<u8> {
+    let mut w = Writer::default();
+    w.u32(0);
+    w.f32(experience);
+    w.0
+}
+
 impl Component {
+    /// An experience component holding `experience` points.
+    pub fn experience(experience: f32) -> Component {
+        Component::Framed {
+            bit: EXPERIENCE,
+            data: experience_state(experience),
+        }
+    }
+
     /// Its bit in [`COMPONENTS`].
-    fn bit(&self) -> u32 {
+    pub fn bit(&self) -> u32 {
         match self {
             Component::Construction(_) => CONSTRUCTION,
             Component::Body(_) => BODY,
@@ -1560,6 +1576,34 @@ impl Actor {
         let mut cur = self.framed(EXPERIENCE)?;
         let _version = cur.u32().ok()?;
         cur.f32().ok()
+    }
+
+    /// Sets the experience it's earned, if its record holds an experience
+    /// component; whether it does.
+    pub fn set_experience(&mut self, experience: f32) -> bool {
+        let State::Decoded { components, .. } = &mut self.state else {
+            return false;
+        };
+        let held = components.iter_mut().find_map(|c| match c {
+            Component::Framed { bit, data } if *bit == EXPERIENCE => Some(data),
+            _ => None,
+        });
+        let Some(data) = held else {
+            return false;
+        };
+        *data = experience_state(experience);
+        true
+    }
+
+    /// [`Actor::body`], mutably.
+    pub fn body_mut(&mut self) -> Option<&mut Body> {
+        let State::Decoded { components, .. } = &mut self.state else {
+            return None;
+        };
+        components.iter_mut().find_map(|c| match c {
+            Component::Body(b) => Some(b),
+            _ => None,
+        })
     }
 
     pub fn body(&self) -> Option<&Body> {

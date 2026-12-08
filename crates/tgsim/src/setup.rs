@@ -98,6 +98,17 @@ impl World {
         &self.rules
     }
 
+    /// The last number each side has given a numbered template, by side
+    /// and template.
+    pub fn numbers(&self) -> &BTreeMap<(u32, Id), u32> {
+        &self.numbers
+    }
+
+    /// What the match's next chance is drawn from.
+    pub fn random_state(&self) -> u64 {
+        self.rng
+    }
+
     /// A world of `organizations` played by the default [`Rules`].
     pub fn from_organizations(
         sides: Sides,

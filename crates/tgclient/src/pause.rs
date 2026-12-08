@@ -219,6 +219,7 @@ fn open(
         .id();
     let column = commands.spawn((ChildOf(overlay), ui::dialog())).id();
     commands.spawn_button(column, "Options", Font::Large, "pause.options", options);
+    commands.queue(move |world: &mut World| crate::saves::game_menu::add_buttons(world, column));
     let connection = words.connection.clone();
     // Greyed where there's nobody else to be connected to.
     if crate::connection::openable(&orders) {
@@ -531,6 +532,22 @@ mod tests {
         let world = app.world_mut();
         let mut texts = world.query::<&Text>();
         texts.iter(world).map(|t| t.0.clone()).collect()
+    }
+
+    #[test]
+    fn save_and_load_are_greyed_with_nowhere_to_keep_saves() {
+        let mut app = playing(Some(1));
+        escape(&mut app);
+        let texts = labels(&mut app);
+        assert!(texts.contains(&"Save".to_string()) && texts.contains(&"Load".to_string()));
+        let world = app.world_mut();
+        let mut ids = world.query::<&crate::ui::ButtonId>();
+        let ids: Vec<_> = ids.iter(world).map(|id| id.0.clone()).collect();
+        assert!(ids.contains(&"pause.options".to_string()));
+        assert!(
+            !ids.iter()
+                .any(|id| id == "pause.save" || id == "pause.load")
+        );
     }
 
     #[test]

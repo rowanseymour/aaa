@@ -1186,6 +1186,9 @@ pub mod layer {
     pub const MATCH_VIDEO: i32 = 95;
     /// A menu over the match, on a [`scrim`](super::scrim).
     pub const DIALOG: i32 = 100;
+    /// A dialog that opens over a menu, such as the Save dialog over the
+    /// game menu.
+    pub const FILE_DIALOG: i32 = 110;
     /// A page over the whole screen, such as the options or the loading
     /// screen.
     pub const PAGE: i32 = 150;

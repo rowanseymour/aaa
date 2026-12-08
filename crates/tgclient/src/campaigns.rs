@@ -18,6 +18,7 @@ use crate::loading::Pending;
 use crate::options::Options;
 use crate::ui::{Font, Ink, SpawnButton, Surface, called, coloured, label, panel, toggle};
 use crate::{Data, Screen, Seed, confirm, menu};
+pub(crate) use load::load as load_save;
 pub(crate) use progress::COMPLETE;
 pub(crate) use progress::Progress;
 use progress::{LOCKED, OPEN};
@@ -31,27 +32,15 @@ impl Plugin for CampaignsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Picked>()
             .init_resource::<Remembered>()
-            .init_resource::<load::LastLoaded>()
             .add_systems(OnEnter(Screen::MainMenu), |mut commands: Commands| {
                 commands.remove_resource::<Playing>()
             })
             .add_systems(OnEnter(Screen::Campaign), (arrive, bind_complete))
-            .add_systems(OnExit(Screen::Campaign), |mut commands: Commands| {
-                commands.remove_resource::<load::Dialog>()
-            })
             .add_systems(
                 Update,
                 (
-                    complete_by_key.run_if(not(resource_exists::<load::Dialog>)),
+                    complete_by_key.run_if(not(resource_exists::<crate::saves::Dialog>)),
                     spawn.run_if(resource_changed::<Picked>.or_else(resource_changed::<Progress>)),
-                    // Each asks for the dialog, as one before it can close it.
-                    (
-                        load::escape.run_if(crate::console::closed),
-                        load::hold_keyboard.run_if(resource_exists::<load::Dialog>),
-                        load::follow_typing.run_if(resource_exists::<load::Dialog>),
-                        load::show_selection.run_if(resource_exists_and_changed::<load::Dialog>),
-                    )
-                        .chain(),
                 )
                     .chain()
                     .run_if(in_state(Screen::Campaign)),
@@ -126,7 +115,7 @@ impl Remembered {
 /// What the campaign screen has picked.
 #[derive(Resource, Default, Clone, Debug)]
 pub(crate) struct Picked {
-    campaign: usize,
+    pub(crate) campaign: usize,
     /// None where every mission is complete and none's been picked.
     mission: Option<usize>,
 }

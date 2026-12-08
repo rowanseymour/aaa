@@ -169,6 +169,18 @@ impl World {
         index.map_or(Seen::Unexplored, |i| self.fog.seen_by(allies, i))
     }
 
+    /// Which tiles `player` itself has explored, row-major from the
+    /// south-west corner.
+    pub fn explored(&self, player: u32) -> Vec<bool> {
+        match self.fog.sides.get(&player) {
+            Some(side) => side.ever.clone(),
+            None => {
+                let tiles = self.fog.side * self.fog.side;
+                vec![self.fog.setting == FogSetting::Explored; tiles]
+            }
+        }
+    }
+
     /// How every tile stands for `player`, row-major from the south-west
     /// corner.
     pub fn view(&self, player: u32) -> Vec<Seen> {
@@ -504,6 +516,22 @@ mod tests {
         let w = pair(tgdata::FogSetting::None);
         assert_eq!(w.seen(2, [70.0, 70.0]), Seen::Visible);
         assert!(w.sees_unit(2, 0));
+    }
+
+    #[test]
+    fn what_a_side_has_explored_is_its_own_and_all_under_explored() {
+        let w = pair(tgdata::FogSetting::Full);
+        let tile = |at: [f32; 2]| tgmap::Tile::at(at);
+        let index = |at| {
+            let t = tile(at);
+            t.y as usize * w.fog.side + t.x as usize
+        };
+        let explored = w.explored(1);
+        assert!(explored[index([10.0, 10.0])] && !explored[index([70.0, 70.0])]);
+        // A side nothing of which has looked yet.
+        assert!(w.explored(9).iter().all(|&e| !e));
+        let w = pair(tgdata::FogSetting::Explored);
+        assert!(w.explored(9).iter().all(|&e| e));
     }
 
     #[test]

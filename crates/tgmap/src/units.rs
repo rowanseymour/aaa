@@ -387,6 +387,18 @@ impl Organization {
     }
 }
 
+/// How an organization's members are arranged, as its template says.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Arrangement {
+    /// The layout they're arranged by.
+    pub layout: Id,
+    /// Each slot's element template; empty for an empty slot.
+    pub slots: Vec<String>,
+    /// The slot each place of the starting formation is in, in order: a
+    /// place of a filled slot holds a member, in the members' order.
+    pub places: Vec<usize>,
+}
+
 /// What a packed building unpacks into.
 #[derive(Debug, Clone)]
 pub struct Unpacks {
@@ -1013,6 +1025,21 @@ impl Recruits {
         templates
             .filter_map(|t| Some((t.clone(), self.raise_anywhere(t.as_str()).ok()?)))
             .collect()
+    }
+
+    /// How an organization of `template` is arranged, if it's one with a
+    /// layout.
+    pub fn arrangement(&self, template: &str) -> Option<Arrangement> {
+        let component = self.components.get(&Id::from(template))?;
+        let layout = self.layouts.get(&component.layout)?;
+        let slots = (component.slots.iter())
+            .map(|s| s.as_ref().map(Id::to_string).unwrap_or_default())
+            .collect();
+        Some(Arrangement {
+            layout: component.layout.clone(),
+            slots,
+            places: per_place(layout, |i| i).collect(),
+        })
     }
 
     /// [`Recruits::raise`]s an organization of `template` standing anywhere

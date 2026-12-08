@@ -44,7 +44,7 @@ pub use players::{
     RestrictionGroups, SavedGroup, Snapshot, Team, Totals, World,
 };
 pub use scenery::{ReactiveScenery, Topple, ToppleState};
-pub use triggers::{Element, Parameter, Trigger, Triggers, Value};
+pub use triggers::{Element, LOCALIZED_STRING, Parameter, Trigger, Triggers, Value};
 
 use crate::container::{Container, Section};
 use crate::{Cursor, Error, Result, Writer};

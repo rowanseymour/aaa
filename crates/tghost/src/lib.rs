@@ -13,6 +13,7 @@ mod names;
 mod pausing;
 pub mod presets;
 pub mod protocol;
+pub mod save;
 mod setup;
 mod slots;
 #[cfg(test)]
