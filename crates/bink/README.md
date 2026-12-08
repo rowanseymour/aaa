@@ -16,9 +16,8 @@ Run `bink` with no arguments for usage. Extract the game's videos first with
 ## Library
 
 ```rust
-let data = std::fs::read("AlliesIntro.bik")?;
-let video = bink::Bink::parse(&data)?;
-let mut pictures = video.video_decoder()?;
+let video = bink::Bink::parse(std::fs::read("AlliesIntro.bik")?)?;
+let mut pictures = video.video_decoder();
 let mut sound = video.audio_decoder(0)?;
 let mut samples = Vec::new();
 for i in 0..video.frame_count() {

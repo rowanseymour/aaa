@@ -69,7 +69,7 @@ fn invalid<T>(why: impl Into<String>) -> Result<T> {
 
 /// A video's header, frame table and the bytes they refer to.
 #[derive(Debug, Clone)]
-pub struct Bink<'a> {
+pub struct Bink {
     /// The letter after "BIK".
     pub revision: u8,
     pub width: u32,
@@ -79,7 +79,7 @@ pub struct Bink<'a> {
     pub has_alpha: bool,
     pub audio: Vec<AudioTrack>,
     frames: Vec<FrameEntry>,
-    data: &'a [u8],
+    data: Vec<u8>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,28 +113,30 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
-    fn u32(&mut self) -> Result<u32> {
+    fn take<const N: usize>(&mut self) -> Result<[u8; N]> {
         let bytes = self
             .data
-            .get(self.pos..self.pos + 4)
-            .ok_or(Error::Invalid("header cut short".into()))?;
-        self.pos += 4;
-        Ok(u32::from_le_bytes(bytes.try_into().unwrap()))
+            .get(self.pos..self.pos + N)
+            .ok_or_else(|| Error::Invalid("header cut short".into()))?;
+        self.pos += N;
+        Ok(bytes.try_into().unwrap())
+    }
+
+    fn u32(&mut self) -> Result<u32> {
+        self.take().map(u32::from_le_bytes)
     }
 
     fn u16(&mut self) -> Result<u16> {
-        let bytes = self
-            .data
-            .get(self.pos..self.pos + 2)
-            .ok_or(Error::Invalid("header cut short".into()))?;
-        self.pos += 2;
-        Ok(u16::from_le_bytes(bytes.try_into().unwrap()))
+        self.take().map(u16::from_le_bytes)
     }
 }
 
-impl<'a> Bink<'a> {
-    pub fn parse(data: &'a [u8]) -> Result<Self> {
-        let mut r = Reader { data, pos: 0 };
+impl Bink {
+    pub fn parse(data: Vec<u8>) -> Result<Self> {
+        let mut r = Reader {
+            data: &data,
+            pos: 0,
+        };
         let tag = r.u32()?.to_le_bytes();
         if &tag[..3] != b"BIK" {
             return Err(Error::Unsupported(format!(
@@ -234,42 +236,40 @@ impl<'a> Bink<'a> {
     }
 
     /// The packets of frame `index`.
-    pub fn frame(&self, index: usize) -> Result<Packets<'a>> {
+    pub fn frame(&self, index: usize) -> Result<Packets<'_>> {
         let entry = self
             .frames
             .get(index)
-            .ok_or(Error::Invalid(format!("no frame {index}")))?;
-        let mut pos = entry.start;
+            .ok_or_else(|| Error::Invalid(format!("no frame {index}")))?;
+        let mut r = Reader {
+            data: &self.data[..entry.end],
+            pos: entry.start,
+        };
         let mut audio = Vec::with_capacity(self.audio.len());
         for _ in &self.audio {
-            let mut r = Reader {
-                data: &self.data[..entry.end],
-                pos,
-            };
             let size = r.u32()? as usize;
-            pos = r.pos;
-            if size > entry.end - pos {
+            if size > entry.end - r.pos {
                 return invalid(format!("frame {index}'s audio runs past the frame"));
             }
-            audio.push((size >= 4).then(|| &self.data[pos..pos + size]));
-            pos += size;
+            audio.push((size >= 4).then(|| &r.data[r.pos..r.pos + size]));
+            r.pos += size;
         }
         Ok(Packets {
             audio,
-            video: &self.data[pos..entry.end],
+            video: &r.data[r.pos..],
             keyframe: entry.keyframe,
         })
     }
 
-    pub fn video_decoder(&self) -> Result<VideoDecoder> {
-        VideoDecoder::new(self.revision, self.width, self.height, self.has_alpha)
+    pub fn video_decoder(&self) -> VideoDecoder {
+        VideoDecoder::new(self)
     }
 
     pub fn audio_decoder(&self, track: usize) -> Result<AudioDecoder> {
         let track = self
             .audio
             .get(track)
-            .ok_or(Error::Invalid(format!("no audio track {track}")))?;
+            .ok_or_else(|| Error::Invalid(format!("no audio track {track}")))?;
         AudioDecoder::new(track)
     }
 }

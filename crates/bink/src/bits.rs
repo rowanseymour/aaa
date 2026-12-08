@@ -12,11 +12,7 @@ impl<'a> Bits<'a> {
         Self { data, pos: 0 }
     }
 
-    pub fn position(&self) -> usize {
-        self.pos
-    }
-
-    pub fn len(&self) -> usize {
+    fn len(&self) -> usize {
         self.data.len() * 8
     }
 
@@ -27,6 +23,9 @@ impl<'a> Bits<'a> {
     /// The next 32 bits without consuming them, as zeros past the end.
     fn peek32(&self) -> u32 {
         let byte = self.pos / 8;
+        if let Some(window) = self.data.get(byte..byte + 8) {
+            return (u64::from_le_bytes(window.try_into().unwrap()) >> (self.pos % 8)) as u32;
+        }
         let mut window = [0u8; 8];
         if byte < self.data.len() {
             let n = (self.data.len() - byte).min(8);

@@ -4,7 +4,7 @@
 
 use crate::bits::{Bits, Tree};
 use crate::tables::{INTER_QUANT, INTRA_QUANT, PATTERNS, SCAN};
-use crate::{Error, Result, invalid};
+use crate::{Bink, Error, Result, invalid};
 
 /// A decoded picture: YUV 4:2:0, with an alpha plane if the video has one.
 #[derive(Debug, Clone)]
@@ -81,10 +81,12 @@ impl Frame {
         }
     }
 
-    /// The picture as RGBA, 8 bits a channel, using BT.601's matrix.
-    pub fn to_rgba(&self) -> Vec<u8> {
+    /// Writes the picture to `out` as RGBA, 8 bits a channel, using BT.601's
+    /// matrix.
+    pub fn write_rgba(&self, out: &mut Vec<u8>) {
         let (w, h) = (self.width as usize, self.height as usize);
-        let mut out = Vec::with_capacity(w * h * 4);
+        out.clear();
+        out.reserve(w * h * 4);
         for row in 0..h {
             for col in 0..w {
                 let sample = |p: &Plane, x: usize, y: usize| p.data[y * p.stride + x] as f32;
@@ -107,7 +109,6 @@ impl Frame {
                 );
             }
         }
-        out
     }
 }
 
@@ -187,10 +188,18 @@ impl Bundle {
 }
 
 pub struct VideoDecoder {
-    revision: u8,
     width: u32,
     height: u32,
     has_alpha: bool,
+    /// Revision `k`, which codes block type counts XORed with 0xBB, can fill
+    /// a whole plane with one value, and has full range samples.
+    revision_k: bool,
+    /// From revision `i`, the alpha plane and the colour planes as a group
+    /// each start with 32 bits to skip.
+    plane_sizes: bool,
+    /// Before revision `i`, colours are coded as sign and magnitude.
+    old_colors: bool,
+    /// From revision `h`, the V plane comes before the U.
     swap_planes: bool,
     bundles: [Bundle; 9],
     color_high: [Tree; 16],
@@ -200,16 +209,8 @@ pub struct VideoDecoder {
 }
 
 impl VideoDecoder {
-    pub fn new(revision: u8, width: u32, height: u32, has_alpha: bool) -> Result<Self> {
-        if width == 0 || width > crate::MAX_WIDTH || height == 0 || height > crate::MAX_HEIGHT {
-            return invalid(format!("size {width}x{height}"));
-        }
-        if !matches!(revision, b'c'..=b'k') {
-            return Err(Error::Unsupported(format!(
-                "video revision {:?}",
-                revision as char
-            )));
-        }
+    pub(crate) fn new(video: &Bink) -> Self {
+        let (width, height, revision) = (video.width, video.height, video.revision);
         let blocks = (width as usize).div_ceil(8) * (height as usize).div_ceil(8);
         let mut bundles: [Bundle; 9] = Default::default();
         for (bundle, source) in bundles.iter_mut().zip(SOURCES) {
@@ -221,30 +222,32 @@ impl VideoDecoder {
             };
             bundle.data = vec![0; blocks * per_block];
         }
-        Ok(VideoDecoder {
-            revision,
+        VideoDecoder {
             width,
             height,
-            has_alpha,
+            has_alpha: video.has_alpha,
+            revision_k: revision == b'k',
+            plane_sizes: revision >= b'i',
+            old_colors: revision < b'i',
             swap_planes: revision >= b'h',
             bundles,
             color_high: [Tree::default(); 16],
             color_last: 0,
             last: None,
             frame: None,
-        })
+        }
+    }
+
+    /// The last frame decoded without an error.
+    pub fn last_frame(&self) -> Option<&Frame> {
+        self.last.as_ref()
     }
 
     /// Decodes one frame's video packet. On an error the previous frame is
     /// kept as the reference for the next.
     pub fn decode(&mut self, packet: &[u8]) -> Result<&Frame> {
         let mut frame = self.frame.take().unwrap_or_else(|| {
-            Frame::new(
-                self.width,
-                self.height,
-                self.has_alpha,
-                self.revision == b'k',
-            )
+            Frame::new(self.width, self.height, self.has_alpha, self.revision_k)
         });
         let result = self.decode_into(&mut frame, packet);
         match result {
@@ -262,12 +265,12 @@ impl VideoDecoder {
     fn decode_into(&mut self, frame: &mut Frame, packet: &[u8]) -> Result<()> {
         let mut bits = Bits::new(packet);
         if self.has_alpha {
-            if self.revision >= b'i' {
+            if self.plane_sizes {
                 bits.skip(32);
             }
-            self.decode_plane(frame, &mut bits, 3, false)?;
+            self.decode_plane(frame, &mut bits, 3)?;
         }
-        if self.revision >= b'i' {
+        if self.plane_sizes {
             bits.skip(32);
         }
         for plane in 0..3 {
@@ -276,8 +279,8 @@ impl VideoDecoder {
             } else {
                 plane ^ 3
             };
-            self.decode_plane(frame, &mut bits, index, plane != 0)?;
-            if bits.position() >= bits.len() {
+            self.decode_plane(frame, &mut bits, index)?;
+            if bits.left() <= 0 {
                 break;
             }
         }
@@ -308,13 +311,12 @@ impl VideoDecoder {
     fn read_bundle(&mut self, bits: &mut Bits, source: Source) -> Result<()> {
         if source == Source::Colors {
             for tree in &mut self.color_high {
-                *tree = Tree::read(bits).ok_or(Error::Invalid("cut short".into()))?;
+                *tree = Tree::read(bits).ok_or_else(cut_short)?;
             }
             self.color_last = 0;
         }
         if !matches!(source, Source::IntraDc | Source::InterDc) {
-            self.bundle(source).tree =
-                Tree::read(bits).ok_or(Error::Invalid("cut short".into()))?;
+            self.bundle(source).tree = Tree::read(bits).ok_or_else(cut_short)?;
         }
         let bundle = self.bundle(source);
         bundle.decoded = Some(0);
@@ -322,44 +324,30 @@ impl VideoDecoder {
         Ok(())
     }
 
-    fn read_runs(&mut self, bits: &mut Bits) -> Result<()> {
-        let b = self.bundle(Source::Run);
-        let Some((at, count)) = b.next_chunk(bits) else {
-            return Ok(());
-        };
-        b.check(at, count, "runs")?;
-        if bits.left() < 1 {
-            return invalid("cut short");
-        }
-        if bits.bit() {
-            let v = bits.read(4) as i32;
-            b.data[at..at + count].fill(v);
-        } else {
-            for i in 0..count {
-                b.data[at + i] = bits.huffman(&b.tree) as i32;
-            }
-        }
-        b.decoded = Some(at + count);
-        Ok(())
-    }
-
-    fn read_motion_values(&mut self, bits: &mut Bits, source: Source) -> Result<()> {
+    /// Reads runs or motion values: either one 4-bit value for the whole
+    /// chunk, or a Huffman-coded value each, signed for motion values.
+    fn read_values(&mut self, bits: &mut Bits, source: Source, what: &str) -> Result<()> {
+        let signed = source != Source::Run;
         let b = self.bundle(source);
         let Some((at, count)) = b.next_chunk(bits) else {
             return Ok(());
         };
-        b.check(at, count, "motion values")?;
+        b.check(at, count, what)?;
         if bits.left() < 1 {
             return invalid("cut short");
         }
+        let sign = |bits: &mut Bits, v: u32| {
+            let v = v as i32;
+            if signed { bits.signed_after(v) } else { v }
+        };
         if bits.bit() {
-            let v = bits.read(4) as i32;
-            let v = bits.signed_after(v);
+            let v = bits.read(4);
+            let v = sign(bits, v);
             b.data[at..at + count].fill(v);
         } else {
             for i in 0..count {
-                let v = bits.huffman(&b.tree) as i32;
-                b.data[at + i] = bits.signed_after(v);
+                let v = bits.huffman(&b.tree) as u32;
+                b.data[at + i] = sign(bits, v);
             }
         }
         b.decoded = Some(at + count);
@@ -367,12 +355,12 @@ impl VideoDecoder {
     }
 
     fn read_block_types(&mut self, bits: &mut Bits, source: Source) -> Result<()> {
-        let revision = self.revision;
+        let xor_counts = self.revision_k;
         let b = self.bundle(source);
         let Some((at, mut count)) = b.next_chunk(bits) else {
             return Ok(());
         };
-        if revision == b'k' {
+        if xor_counts {
             count ^= 0xBB;
             if count == 0 {
                 b.decoded = None;
@@ -430,7 +418,7 @@ impl VideoDecoder {
     }
 
     fn read_colors(&mut self, bits: &mut Bits) -> Result<()> {
-        let old_colors = self.revision < b'i';
+        let old_colors = self.old_colors;
         let Some((at, count)) = self.bundle(Source::Colors).next_chunk(bits) else {
             return Ok(());
         };
@@ -487,13 +475,11 @@ impl VideoDecoder {
             b.check(pos, len, "DC values")?;
             let size = bits.read(4);
             for _ in 0..len {
-                if size != 0 {
-                    let delta = bits.read(size) as i32;
-                    v += bits.signed_after(delta);
-                }
+                let delta = bits.read(size) as i32;
+                v += bits.signed_after(delta);
                 b.data[pos] = v as i16 as i32;
                 pos += 1;
-                if size != 0 && !(-32768..=32767).contains(&v) {
+                if !(-32768..=32767).contains(&v) {
                     return invalid(format!("DC value {v}"));
                 }
             }
@@ -502,20 +488,15 @@ impl VideoDecoder {
         Ok(())
     }
 
-    fn decode_plane(
-        &mut self,
-        frame: &mut Frame,
-        bits: &mut Bits,
-        index: usize,
-        chroma: bool,
-    ) -> Result<()> {
+    fn decode_plane(&mut self, frame: &mut Frame, bits: &mut Bits, index: usize) -> Result<()> {
+        let chroma = matches!(index, 1 | 2);
         let shift = chroma as u32;
         let bw = (self.width as usize).div_ceil(8 << shift);
         let bh = (self.height as usize).div_ceil(8 << shift);
         let width = (self.width >> shift) as usize;
         let height = (self.height >> shift) as usize;
 
-        if self.revision == b'k' && bits.bit() {
+        if self.revision_k && bits.bit() {
             let fill = bits.read(8) as u8;
             let plane = frame.plane_mut(index);
             for row in 0..height {
@@ -558,26 +539,23 @@ impl VideoDecoder {
         let dst = frame.plane_mut(index);
         let stride = dst.stride;
         let ref_end = ((bw - 1) + stride * (bh - 1)) * 8;
-        let coord = |i: u8| (i & 7) as usize + (i >> 3) as usize * stride;
         let mut ublock = [0u8; 64];
-        let mut dct = [0i32; 64];
-        let mut residue = [0i16; 64];
 
         for by in 0..bh {
             self.read_block_types(bits, Source::BlockTypes)?;
             self.read_block_types(bits, Source::SubBlockTypes)?;
             self.read_colors(bits)?;
             self.read_patterns(bits)?;
-            self.read_motion_values(bits, Source::XOff)?;
-            self.read_motion_values(bits, Source::YOff)?;
+            self.read_values(bits, Source::XOff, "motion values")?;
+            self.read_values(bits, Source::YOff, "motion values")?;
             self.read_dcs(bits, Source::IntraDc, false)?;
             self.read_dcs(bits, Source::InterDc, true)?;
-            self.read_runs(bits)?;
+            self.read_values(bits, Source::Run, "runs")?;
 
             let mut bx = 0;
             while bx < bw {
                 let at = 8 * by * stride + bx * 8;
-                let mut block = self.value(Source::BlockTypes) as u8;
+                let block = self.value(Source::BlockTypes) as u8;
                 // The other three quarters of a 16x16 block already drawn.
                 if (by & 1 == 1 || bx & 1 == 1) && block == SCALED {
                     bx += 2;
@@ -586,59 +564,21 @@ impl VideoDecoder {
                 match block {
                     SKIP => copy_block(dst, prev, at, at as isize),
                     SCALED => {
-                        block = self.value(Source::SubBlockTypes) as u8;
-                        match block {
-                            RUN => {
-                                if bits.left() < 4 {
-                                    return invalid("cut short");
-                                }
-                                self.read_run_block(bits, |i, v| ublock[i as usize] = v)?;
-                            }
-                            INTRA => {
-                                dct.fill(0);
-                                dct[0] = self.value(Source::IntraDc);
-                                let q = read_dct_coeffs(bits, &mut dct)?;
-                                unquantize(&mut dct, &INTRA_QUANT[q]);
-                                idct_put(&mut ublock, 0, 8, &mut dct);
-                            }
-                            FILL => {
-                                let v = self.value(Source::Colors) as u8;
-                                for row in 0..16 {
-                                    dst.data[at + row * stride..][..16].fill(v);
-                                }
-                            }
-                            PATTERN => {
-                                let colors = [
-                                    self.value(Source::Colors) as u8,
-                                    self.value(Source::Colors) as u8,
-                                ];
-                                for j in 0..8 {
-                                    let mut v = self.value(Source::Pattern);
-                                    for i in 0..8 {
-                                        ublock[i + j * 8] = colors[(v & 1) as usize];
-                                        v >>= 1;
-                                    }
-                                }
-                            }
-                            RAW => {
-                                for v in &mut ublock {
-                                    *v = self.value(Source::Colors) as u8;
-                                }
-                            }
-                            _ => return invalid(format!("16x16 block type {block}")),
+                        let block = self.value(Source::SubBlockTypes) as u8;
+                        if !matches!(block, RUN | INTRA | FILL | PATTERN | RAW) {
+                            return invalid(format!("16x16 block type {block}"));
                         }
-                        if block != FILL {
-                            scale_block(&ublock, &mut dst.data, at, stride);
+                        if block == RUN && bits.left() < 4 {
+                            return invalid("cut short");
                         }
+                        self.draw_block(block, bits, &mut ublock, 0, 8)?;
+                        scale_block(&ublock, &mut dst.data, at, stride);
                         bx += 1;
                     }
                     MOTION => self.motion_copy(dst, prev, at, ref_end)?,
-                    RUN => {
-                        self.read_run_block(bits, |i, v| dst.data[at + coord(i)] = v)?;
-                    }
                     RESIDUE => {
                         self.motion_copy(dst, prev, at, ref_end)?;
-                        residue.fill(0);
+                        let mut residue = [0i16; 64];
                         let masks = bits.read(7) as i32;
                         read_residue(bits, &mut residue, masks);
                         for row in 0..8 {
@@ -648,46 +588,13 @@ impl VideoDecoder {
                             }
                         }
                     }
-                    INTRA => {
-                        dct.fill(0);
-                        dct[0] = self.value(Source::IntraDc);
-                        let q = read_dct_coeffs(bits, &mut dct)?;
-                        unquantize(&mut dct, &INTRA_QUANT[q]);
-                        idct_put(&mut dst.data, at, stride, &mut dct);
-                    }
-                    FILL => {
-                        let v = self.value(Source::Colors) as u8;
-                        for row in 0..8 {
-                            dst.data[at + row * stride..][..8].fill(v);
-                        }
-                    }
                     INTER => {
                         self.motion_copy(dst, prev, at, ref_end)?;
-                        dct.fill(0);
-                        dct[0] = self.value(Source::InterDc);
-                        let q = read_dct_coeffs(bits, &mut dct)?;
-                        unquantize(&mut dct, &INTER_QUANT[q]);
-                        idct_add(&mut dst.data, at, stride, &mut dct);
+                        let dct = self.read_dct_block(bits, Source::InterDc, &INTER_QUANT)?;
+                        idct_add(&mut dst.data, at, stride, &dct);
                     }
-                    PATTERN => {
-                        let colors = [
-                            self.value(Source::Colors) as u8,
-                            self.value(Source::Colors) as u8,
-                        ];
-                        for i in 0..8 {
-                            let mut v = self.value(Source::Pattern);
-                            for j in 0..8 {
-                                dst.data[at + i * stride + j] = colors[(v & 1) as usize];
-                                v >>= 1;
-                            }
-                        }
-                    }
-                    RAW => {
-                        for i in 0..8 {
-                            for j in 0..8 {
-                                dst.data[at + i * stride + j] = self.value(Source::Colors) as u8;
-                            }
-                        }
+                    RUN | INTRA | FILL | PATTERN | RAW => {
+                        self.draw_block(block, bits, &mut dst.data, at, stride)?;
                     }
                     _ => return invalid(format!("block type {block}")),
                 }
@@ -695,6 +602,70 @@ impl VideoDecoder {
             }
         }
         Ok(())
+    }
+
+    /// Draws an 8x8 block of a kind that needs nothing from another frame
+    /// into `out` at `at`.
+    fn draw_block(
+        &mut self,
+        block: u8,
+        bits: &mut Bits,
+        out: &mut [u8],
+        at: usize,
+        stride: usize,
+    ) -> Result<()> {
+        match block {
+            RUN => {
+                let coord = |i: u8| (i & 7) as usize + (i >> 3) as usize * stride;
+                self.read_run_block(bits, |i, v| out[at + coord(i)] = v)?;
+            }
+            INTRA => {
+                let dct = self.read_dct_block(bits, Source::IntraDc, &INTRA_QUANT)?;
+                idct_put(out, at, stride, &dct);
+            }
+            FILL => {
+                let v = self.value(Source::Colors) as u8;
+                for row in 0..8 {
+                    out[at + row * stride..][..8].fill(v);
+                }
+            }
+            PATTERN => {
+                let colors = [
+                    self.value(Source::Colors) as u8,
+                    self.value(Source::Colors) as u8,
+                ];
+                for row in 0..8 {
+                    let mut v = self.value(Source::Pattern);
+                    for col in 0..8 {
+                        out[at + row * stride + col] = colors[(v & 1) as usize];
+                        v >>= 1;
+                    }
+                }
+            }
+            RAW => {
+                for row in 0..8 {
+                    for col in 0..8 {
+                        out[at + row * stride + col] = self.value(Source::Colors) as u8;
+                    }
+                }
+            }
+            _ => unreachable!("block type {block}"),
+        }
+        Ok(())
+    }
+
+    /// Reads a DCT block's coefficients, scaled by their quantizer.
+    fn read_dct_block(
+        &mut self,
+        bits: &mut Bits,
+        dc: Source,
+        quant: &[[i32; 64]; 16],
+    ) -> Result<[i32; 64]> {
+        let mut dct = [0i32; 64];
+        dct[0] = self.value(dc);
+        let q = read_dct_coeffs(bits, &mut dct)?;
+        unquantize(&mut dct, &quant[q]);
+        Ok(dct)
     }
 
     /// Fills a block from runs of colours along one of the scan patterns.
@@ -747,6 +718,10 @@ impl VideoDecoder {
     }
 }
 
+fn cut_short() -> Error {
+    Error::Invalid("cut short".into())
+}
+
 /// Copies an 8x8 block into `dst` at `at` from `from` in `prev`, or from
 /// `dst` itself a row at a time when there's no previous frame.
 fn copy_block(dst: &mut Plane, prev: Option<&Plane>, at: usize, from: isize) {
@@ -770,13 +745,8 @@ fn read_dct_coeffs(bits: &mut Bits, block: &mut [i32; 64]) -> Result<usize> {
     let mut level = bits.read(4) as i32 - 1;
     while level >= 0 {
         lists.pass(bits, &mut |bits, index| {
-            let value = if level == 0 {
-                if bits.bit() { -1 } else { 1 }
-            } else {
-                let v = (bits.read(level as u32) | (1 << level)) as i32;
-                if bits.bit() { -v } else { v }
-            };
-            block[SCAN[index] as usize] = value;
+            let v = (bits.read(level as u32) | (1 << level)) as i32;
+            block[SCAN[index] as usize] = bits.signed_after(v);
             true
         });
         level -= 1;
@@ -788,10 +758,12 @@ fn read_dct_coeffs(bits: &mut Bits, block: &mut [i32; 64]) -> Result<usize> {
 /// time until `masks` values have been read.
 fn read_residue(bits: &mut Bits, block: &mut [i16; 64], mut masks: i32) {
     let mut lists = CoefficientLists::new(&[(4, 0), (24, 0), (44, 0), (0, 2)]);
-    let mut nonzero = Vec::with_capacity(64);
+    // Each coefficient joins at most once.
+    let mut nonzero = [0usize; 64];
+    let mut count = 0;
     let mut mask = 1i16 << bits.read(3);
     while mask != 0 {
-        for &at in &nonzero {
+        for &at in &nonzero[..count] {
             if !bits.bit() {
                 continue;
             }
@@ -808,8 +780,9 @@ fn read_residue(bits: &mut Bits, block: &mut [i16; 64], mut masks: i32) {
         }
         let more = lists.pass(bits, &mut |bits, index| {
             let at = SCAN[index] as usize;
-            nonzero.push(at);
-            block[at] = if bits.bit() { -mask } else { mask };
+            nonzero[count] = at;
+            count += 1;
+            block[at] = bits.signed_after(mask as i32) as i16;
             masks -= 1;
             masks >= 0
         });
@@ -971,7 +944,7 @@ fn idct(block: &[i32; 64]) -> [i32; 64] {
     result
 }
 
-fn idct_put(dst: &mut [u8], at: usize, stride: usize, block: &mut [i32; 64]) {
+fn idct_put(dst: &mut [u8], at: usize, stride: usize, block: &[i32; 64]) {
     let out = idct(block);
     for row in 0..8 {
         for col in 0..8 {
@@ -980,7 +953,7 @@ fn idct_put(dst: &mut [u8], at: usize, stride: usize, block: &mut [i32; 64]) {
     }
 }
 
-fn idct_add(dst: &mut [u8], at: usize, stride: usize, block: &mut [i32; 64]) {
+fn idct_add(dst: &mut [u8], at: usize, stride: usize, block: &[i32; 64]) {
     let out = idct(block);
     for row in 0..8 {
         for col in 0..8 {

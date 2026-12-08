@@ -50,11 +50,10 @@ type Then = Box<dyn FnOnce(&mut World) + Send + Sync>;
 #[derive(Component)]
 pub(crate) struct Playing {
     path: String,
-    data: Vec<u8>,
+    video: bink::Bink,
     decoder: bink::VideoDecoder,
     /// How many frames have been drawn.
     drawn: usize,
-    frames: usize,
     /// How long each frame shows.
     frame: Duration,
     /// The real time it started.
@@ -99,14 +98,11 @@ fn start(
     let Some(data) = world.resource::<Data>().0.read(&name) else {
         return Err(("can't be read".into(), then));
     };
-    let video = match bink::Bink::parse(&data) {
+    let video = match bink::Bink::parse(data) {
         Ok(video) => video,
         Err(e) => return Err((e.to_string(), then)),
     };
-    let decoder = match video.video_decoder() {
-        Ok(decoder) => decoder,
-        Err(e) => return Err((e.to_string(), then)),
-    };
+    let decoder = video.video_decoder();
     let sound = (!video.audio.is_empty())
         .then(|| sound(&video, path))
         .and_then(|s| match s {
@@ -131,7 +127,6 @@ fn start(
     );
     let image = world.resource_mut::<Assets<Image>>().add(image);
     let aspect = video.width as f32 / video.height as f32;
-    let frames = video.frame_count();
 
     let mut playing =
         world.query_filtered::<(Entity, &AudioSink), (Without<Held>, Without<VideoSound>)>();
@@ -184,10 +179,9 @@ fn start(
         }),
         Playing {
             path: path.to_string(),
-            data,
+            video,
             decoder,
             drawn: 0,
-            frames,
             frame,
             started: None,
             image: image.clone(),
@@ -314,23 +308,25 @@ fn show(
         let p = &mut *p;
         let started = *p.started.get_or_insert(now);
         let due = ((now - started).as_secs_f64() / p.frame.as_secs_f64()) as usize + 1;
-        let mut latest = None;
-        while !p.stopped && p.drawn < due.min(p.frames) {
-            let decoded = bink::Bink::parse(&p.data)
-                .and_then(|v| v.frame(p.drawn))
-                .and_then(|packets| p.decoder.decode(packets.video).map(|f| f.to_rgba()));
-            p.drawn += 1;
-            match decoded {
-                Ok(rgba) => latest = Some(rgba),
-                Err(e) => warn!("{}: frame {}: {e}", p.path, p.drawn - 1),
+        let frames = p.video.frame_count();
+        let mut decoded = false;
+        while !p.stopped && p.drawn < due.min(frames) {
+            let result =
+                (p.video.frame(p.drawn)).and_then(|packets| p.decoder.decode(packets.video));
+            match result {
+                Ok(_) => decoded = true,
+                Err(e) => warn!("{}: frame {}: {e}", p.path, p.drawn),
             }
+            p.drawn += 1;
         }
-        if let Some(rgba) = latest
+        // Only the newest of the frames due is shown.
+        if decoded
+            && let Some(frame) = p.decoder.last_frame()
             && let Some(mut image) = images.get_mut(&p.image)
         {
-            image.data = Some(rgba);
+            frame.write_rgba(image.data.get_or_insert_default());
         }
-        if p.stopped || due > p.frames {
+        if p.stopped || due > frames {
             info!(
                 "{}: {}",
                 p.path,
