@@ -237,6 +237,15 @@ id = "save-commander-abilities"
 tags = ["code", "game"]
 text = '''A side's commander record in KINGDOMS holds its experience and then one entry per special operation, in the order the commander's data lists them. If the number of entries isn't the commander's number of operations, loading keeps the experience but throws every entry away, so each operation comes back as at the start of a match (no recharge under way), and the game logs a warning. A (2v2)Berlin skirmish saved by another program did this for all four sides.'''
 
+[[topic.rule]]
+id = "save-named-positions"
+tags = ["code", "game"]
+text = '''
+A regiment's `position_templates` are empty except where the member at that position is one of its side's named units (a hero or a unit a trigger gave, listed under the side's `recruits` in KINGDOMS as a named entry). There the template must be that unit's, and the side's named entry for it must name this unit and this regiment. An ordinary member, recruited by count, has an empty template.
+
+A position naming a template the side has no named entry for isn't accepted: loading shows a warning box listing each such regiment ("failed to init") and leaves the regiment out of the match. A (2v2)Berlin save written by another program, whose positions named their members' ordinary templates, lost a British infantry regiment and a German infantry artillery regiment this way. A named entry that doesn't point back at that unit and regiment is also refused.
+'''
+
 [[topic]]
 title = "Saving"
 
