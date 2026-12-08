@@ -16,7 +16,9 @@ says whether it's zlib-compressed.
   videos and data. A `Files` section holds their data and a `Footer`
   section their directory.
 - **`.rmp` maps** hold a saved world: terrain, heights, water, placed
-  objects, players and scripting, a section each.
+  objects, players and scripting, a section each. **Saved games**
+  (`.rsg`, and `.rcg` for a campaign mission) are the same format, with
+  the state of a game under way.
 
 Not every file is a container: **`.rcs` files** hold one campaign's
 progress, packed fields with no sections.
@@ -51,8 +53,8 @@ What `rmp.ksy` keeps as bytes, or reads without naming:
 
 | Section | Undecoded |
 |---|---|
-| DYNAMIC_THINGS | What no shipped map has: things of other classes, kingdoms' memories of things, and actors with a Projectile, Wall, Settlement, Aircraft, Flare or MetaGame component or an aircraft mind |
-| DENIZEN_GROUPS | A group's layout; no shipped map has any |
+| DYNAMIC_THINGS | Things of classes no shipped map has, such as the groups regiments move in, and actors with a Wall, Settlement, Flare or MetaGame component |
+| DENIZEN_GROUPS | The sorties planes fly in; no shipped map has any |
 
 Every other section is decoded.
 

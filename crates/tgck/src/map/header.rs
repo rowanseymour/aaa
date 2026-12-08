@@ -14,7 +14,11 @@ pub struct MapHeader {
     pub header_version: u32,
     pub checksum: u32,
     pub name: String,
+    /// In a saved game, the text `name` stood for, as for every string id
+    /// shown to the player.
+    pub name_text: Option<String>,
     pub description: String,
+    pub description_text: Option<String>,
     pub size: Option<[f32; 2]>,
     pub build: f32,
     pub version_number: u32,
@@ -68,6 +72,7 @@ pub struct WorldParameters {
 pub struct TeamSetup {
     pub name: String,
     pub display_name: String,
+    pub display_text: Option<String>,
 }
 
 /// A `kingdom_setup` of `rmp.ksy`.
@@ -80,6 +85,7 @@ pub struct KingdomSetup {
     pub color: String,
     pub handicap: String,
     pub display_name: String,
+    pub display_text: Option<String>,
     pub color_markup: Option<String>,
     pub ai: String,
     pub required: bool,
@@ -116,18 +122,37 @@ pub struct WorldCreator {
 
 const CREATOR_CLASS: &str = "KKC_WorldCreator";
 
+impl WorldRules {
+    /// Whether these are a saved game's rather than a map's, which only
+    /// MAP_HEADER's copy says.
+    pub fn saved_game(&self) -> bool {
+        matches!(self.map_type, 2 | 4 | 5 | 6)
+    }
+}
+
 impl MapHeader {
     pub fn parse(data: &[u8]) -> Result<Self> {
         Cursor::whole(data, "MAP_HEADER", |cur| {
             let version = cur.version("map header", 4..=7)?;
+            let rules = WorldRules::read(cur)?;
+            cur.saved = rules.saved_game();
+            let parameters = WorldParameters::parse(cur)?;
+            let header_version = cur.u32()?;
+            let checksum = cur.u32()?;
+            let name = cur.string()?;
+            let name_text = cur.shown(&name)?;
+            let description = cur.string()?;
+            let description_text = cur.shown(&description)?;
             Ok(MapHeader {
                 version,
-                rules: WorldRules::read(cur)?,
-                parameters: WorldParameters::parse(cur)?,
-                header_version: cur.u32()?,
-                checksum: cur.u32()?,
-                name: cur.string()?,
-                description: cur.string()?,
+                rules,
+                parameters,
+                header_version,
+                checksum,
+                name,
+                name_text,
+                description,
+                description_text,
                 size: cur.optional(version >= 7, Cursor::f32s)?,
                 build: cur.f32()?,
                 version_number: cur.u32()?,
@@ -165,7 +190,9 @@ impl MapHeader {
         w.u32(self.header_version);
         w.u32(self.checksum);
         w.string(&self.name)?;
+        w.shown(&self.name, self.name_text.as_deref())?;
         w.string(&self.description)?;
+        w.shown(&self.description, self.description_text.as_deref())?;
         w.optional(version >= 7, "size", self.size, |w, size| w.f32s(&size))?;
         w.f32(self.build);
         w.u32(self.version_number);
@@ -209,7 +236,7 @@ impl WorldRules {
         Ok(w.0)
     }
 
-    fn read(cur: &mut Cursor) -> Result<Self> {
+    pub(super) fn read(cur: &mut Cursor) -> Result<Self> {
         cur.expect("world rules version", Self::VERSION)?;
         let map_type = cur.u32()?;
         let game_type = cur.string()?;
@@ -271,9 +298,12 @@ impl WorldParameters {
     fn parse(cur: &mut Cursor) -> Result<Self> {
         let version = cur.version("world parameters", 11..=13)?;
         let teams = cur.list(|cur| {
+            let name = cur.string()?;
+            let display_name = cur.string()?;
             Ok(TeamSetup {
-                name: cur.string()?,
-                display_name: cur.string()?,
+                name,
+                display_text: cur.shown(&display_name)?,
+                display_name,
             })
         })?;
         let kingdoms = cur.list(|cur| KingdomSetup::parse(cur, version))?;
@@ -289,7 +319,7 @@ impl WorldParameters {
         w.list("teams", &self.teams, |w, team| {
             w.string(&team.name)?;
             w.string(&team.display_name)?;
-            Ok(())
+            w.shown(&team.display_name, team.display_text.as_deref())
         })?;
         w.list("kingdoms", &self.kingdoms, |w, k| k.write(w, self.version))
     }
@@ -297,14 +327,22 @@ impl WorldParameters {
 
 impl KingdomSetup {
     fn parse(cur: &mut Cursor, version: u32) -> Result<Self> {
+        let name = cur.string()?;
+        let independent = cur.bool("independent")?;
+        let nation = cur.string()?;
+        let faction = cur.string()?;
+        let color = cur.string()?;
+        let handicap = cur.string()?;
+        let display_name = cur.string()?;
         Ok(KingdomSetup {
-            name: cur.string()?,
-            independent: cur.bool("independent")?,
-            nation: cur.string()?,
-            faction: cur.string()?,
-            color: cur.string()?,
-            handicap: cur.string()?,
-            display_name: cur.string()?,
+            name,
+            independent,
+            nation,
+            faction,
+            color,
+            handicap,
+            display_text: cur.shown(&display_name)?,
+            display_name,
             color_markup: cur.optional(version >= 12, Cursor::string)?,
             ai: cur.string()?,
             required: cur.bool("required")?,
@@ -332,6 +370,7 @@ impl KingdomSetup {
         ] {
             w.string(s)?;
         }
+        w.shown(&self.display_name, self.display_text.as_deref())?;
         w.optional(
             version >= 12,
             "color_markup",
@@ -423,6 +462,7 @@ pub(super) mod tests {
             teams: vec![TeamSetup {
                 name: "team_0".into(),
                 display_name: "team_0".into(),
+                display_text: None,
             }],
             kingdoms: vec![KingdomSetup {
                 name: "kingdom_0".into(),
@@ -432,6 +472,7 @@ pub(super) mod tests {
                 color: "blue".into(),
                 handicap: String::new(),
                 display_name: "kingdom_0".into(),
+                display_text: None,
                 color_markup: (version >= 12).then(|| "<color=0,0.3,1>".into()),
                 ai: "ger_sai".into(),
                 required: true,
@@ -456,7 +497,9 @@ pub(super) mod tests {
             header_version: version,
             checksum: 0,
             name: "map_name".into(),
+            name_text: None,
             description: "map_description".into(),
+            description_text: None,
             size: (version >= 7).then_some([448.0, 448.0]),
             build: 4250.0,
             version_number: 30100,
@@ -492,6 +535,23 @@ pub(super) mod tests {
             let bytes = header.to_bytes().unwrap();
             assert_eq!(MapHeader::parse(&bytes).unwrap(), header);
         }
+    }
+
+    #[test]
+    fn reads_a_saved_games_text() {
+        let mut header = header(7, 13);
+        header.rules.map_type = 6;
+        header.name_text = Some("Battle of El Alamein".into());
+        header.description_text = Some("Hold the line.".into());
+        for parameters in [&mut header.parameters, &mut header.creator.parameters] {
+            parameters.teams[0].display_text = Some("Allies".into());
+            parameters.kingdoms[0].display_text = Some("Germany".into());
+        }
+        let bytes = header.to_bytes().unwrap();
+        assert_eq!(MapHeader::parse(&bytes).unwrap(), header);
+        // The same bytes as a map's leave text over.
+        header.rules.map_type = 0;
+        assert!(MapHeader::parse(&header.to_bytes().unwrap()).is_err());
     }
 
     #[test]

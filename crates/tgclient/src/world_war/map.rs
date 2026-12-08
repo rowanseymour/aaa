@@ -112,6 +112,7 @@ fn thing(template: &str, id: u32, [x, y]: [f32; 2]) -> Thing {
             class: tgck::map::ACTOR,
             id,
             name: String::new(),
+            created: 0.0,
             position: [x, y, 0.0],
             facing: [0.0, -1.0, 0.0],
             flags: 0,
@@ -120,6 +121,7 @@ fn thing(template: &str, id: u32, [x, y]: [f32; 2]) -> Thing {
             scale: 1.0,
             variation: -1,
             seen_by: 0,
+            remembered: Vec::new(),
         },
         detail: Detail::None,
     }

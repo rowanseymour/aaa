@@ -617,6 +617,7 @@ fn actor(
         saved_group: None,
         group: None,
         map_string: None,
+        map_text: None,
         towing: None,
         number: None,
         lists: None,
@@ -632,7 +633,7 @@ fn actor(
         components: 0,
         state: State::Decoded {
             components: Vec::new(),
-            trailer,
+            trailer: Box::new(trailer),
         },
     });
     thing
@@ -653,6 +654,7 @@ fn scenery(
             class: tgck::map::SCENERY,
             id,
             name: String::new(),
+            created: 0.0,
             position: standing_at(ground, at, water_based),
             facing: [facing[0], facing[1], 0.0],
             flags: 0,
@@ -661,6 +663,7 @@ fn scenery(
             scale: 1.0,
             variation: -1,
             seen_by: 0,
+            remembered: Vec::new(),
         },
         detail: Detail::None,
     }

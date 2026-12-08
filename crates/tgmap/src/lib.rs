@@ -1370,6 +1370,7 @@ mod tests {
             source: source.into(),
             set: true,
             value,
+            text: None,
         };
         let trigger = Trigger {
             id: 1,

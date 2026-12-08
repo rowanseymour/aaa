@@ -13,6 +13,11 @@ doc: |
 
   The GWORLD section's first field, the world version, decides the layout
   of several other sections; each section's own version decides the rest.
+
+  A saved game is the same kind of file, told apart by MAP_HEADER's
+  `rules.map_type`. It has no MAPSTRINGS: wherever a map has a string id
+  for text the player is shown, a save follows a non-empty id with that
+  text, and it adds records only a game under way has.
   World coordinates run from 0 to (height-map side - 1) * 2, two units per
   height-map cell, with z up.
 doc-ref: README.md
@@ -28,6 +33,14 @@ seq:
 instances:
   world_version:
     value: gworld.version
+  is_saved_game:
+    value: map_header.rules.is_saved_game
+  map_header:
+    value: sections[map_header_index.index].body.as<section_body>.value.as<map_header>
+  map_header_index:
+    pos: 0
+    size: 0
+    type: find_section('MAP_HEADER', 0)
   gworld:
     value: sections[gworld_index.index].body.as<section_body>.value.as<gworld>
   gworld_index:
@@ -284,7 +297,9 @@ types:
         type: f4
         doc: Seconds it counts down from.
   denizen_groups:
-    doc: DENIZEN_GROUPS, the herds wildlife keeps to.
+    doc: |
+      DENIZEN_GROUPS, the sorties under way: planes sent out together from a
+      building to attack, defend, scout, escort or deliver.
     seq:
       - id: num_groups
         type: u4
@@ -296,7 +311,8 @@ types:
   map_strings:
     doc: |
       MAPSTRINGS, the map's string table: text in `.tgi` syntax mapping the
-      string ids other sections use (map name, objectives, ...) to text.
+      string ids other sections use (map name, objectives, ...) to text. A
+      saved game has none.
     seq:
       - id: text
         type: str
@@ -725,7 +741,7 @@ types:
       - id: rules
         type: world_rules
       - id: parameters
-        type: world_parameters
+        type: world_parameters(rules.is_saved_game)
       - id: header_version
         type: u4
         doc: The version again, so that it travels with the header.
@@ -735,9 +751,17 @@ types:
       - id: name
         type: string
         doc: A string id, defined in MAPSTRINGS.
+      - id: name_text
+        type: string
+        if: rules.is_saved_game and name.len != 0
+        doc: In a saved game, the text `name` stood for (see `is_saved_game`).
       - id: description
         type: string
         doc: A string id, defined in MAPSTRINGS.
+      - id: description_text
+        type: string
+        if: rules.is_saved_game and description.len != 0
+        doc: In a saved game, the text `description` stood for (see `is_saved_game`).
       - id: size
         type: f4
         repeat: expr
@@ -818,7 +842,7 @@ types:
       - id: rules
         type: world_rules
       - id: parameters
-        type: world_parameters
+        type: world_parameters(_parent.rules.is_saved_game)
       - id: size
         type: f4
         repeat: expr
@@ -840,7 +864,12 @@ types:
         valid: 4
       - id: map_type
         type: u4
-        doc: An index into the game's map types; 0 in every shipped map.
+        doc: |
+          What the file is: 0 a playable map, 1 a cutscene, 2 a saved game
+          (a skirmish or any single map), 3 a film, 4 a World War II battle
+          saved part-way, 5 the World War II campaign map saved, 6 a
+          scripted-campaign mission saved part-way. Only MAP_HEADER's copy
+          says so; RULES' stays 0 in a save.
       - id: game_type
         type: string
       - id: num_rules
@@ -849,6 +878,9 @@ types:
         type: rule
         repeat: expr
         repeat-expr: num_rules
+    instances:
+      is_saved_game:
+        value: map_type == 2 or map_type == 4 or map_type == 5 or map_type == 6
   rule:
     seq:
       - id: name
@@ -876,6 +908,9 @@ types:
         doc: The index of one of the rule's choices.
   world_parameters:
     doc: The sides a map is set up with.
+    params:
+      - id: saved
+        type: bool
     seq:
       - id: version
         type: u4
@@ -885,25 +920,34 @@ types:
       - id: num_teams
         type: u4
       - id: teams
-        type: team_setup
+        type: team_setup(saved)
         repeat: expr
         repeat-expr: num_teams
       - id: num_kingdoms
         type: u4
       - id: kingdoms
-        type: kingdom_setup(version)
+        type: kingdom_setup(version, saved)
         repeat: expr
         repeat-expr: num_kingdoms
   team_setup:
+    params:
+      - id: saved
+        type: bool
     seq:
       - id: name
         type: string
       - id: display_name
         type: string
+      - id: display_name_text
+        type: string
+        if: saved and display_name.len != 0
+        doc: In a saved game, the text `display_name` stood for (see `is_saved_game`).
   kingdom_setup:
     params:
       - id: version
         type: u4
+      - id: saved
+        type: bool
     seq:
       - id: name
         type: string
@@ -919,6 +963,10 @@ types:
         type: string
       - id: display_name
         type: string
+      - id: display_name_text
+        type: string
+        if: saved and display_name.len != 0
+        doc: In a saved game, the text `display_name` stood for (see `is_saved_game`).
       - id: color_markup
         type: string
         if: version >= 12
@@ -982,6 +1030,10 @@ types:
       - id: text
         type: string
         doc: A string id; the same as the name in every shipped map.
+      - id: text_text
+        type: string
+        if: _root.is_saved_game and text.len != 0
+        doc: In a saved game, the text `text` stood for (see `is_saved_game`).
       - id: primary
         type: flag
         doc: Shown with the primary objectives rather than the optional ones.
@@ -1179,6 +1231,12 @@ types:
         doc: |
           An integer, or the id or index of what the source names; a fixed
           number; a location; or a name or string id.
+      - id: value_text
+        type: string
+        if: |
+          _root.is_saved_game and source.value == "mi_localized_string"
+            and value.as<string>.len != 0
+        doc: In a saved game, the text a localized string's id stood for.
 
   # Teams, kingdoms and restriction groups.
   restriction_groups:
@@ -1212,6 +1270,10 @@ types:
       - id: display_name
         type: string
         doc: A string id; the same as the name in every shipped map.
+      - id: display_name_text
+        type: string
+        if: _root.is_saved_game and display_name.len != 0
+        doc: In a saved game, the text `display_name` stood for (see `is_saved_game`).
       - id: allowed_actors
         type: strings
         doc: Actor templates.
@@ -1256,6 +1318,10 @@ types:
         type: string
         if: present.value == 1
         doc: A string id.
+      - id: display_name_text
+        type: string
+        if: present.value == 1 and _root.is_saved_game and display_name.len != 0
+        doc: In a saved game, the text `display_name` stood for (see `is_saved_game`).
       - id: kingdom_relations
         type: u4s
         if: present.value == 1
@@ -1323,6 +1389,10 @@ types:
         doc: 1 if independent.
       - id: name
         type: string
+      - id: name_text
+        type: string
+        if: _root.is_saved_game and name.len != 0
+        doc: In a saved game, the text `name` stood for (see `is_saved_game`).
       - id: color
         type: string
       - id: relations
@@ -1345,10 +1415,14 @@ types:
         valid: 1
       - id: num_recruits
         type: u4
-        valid: 0
+      - id: recruits
+        type: kingdom_recruit
+        repeat: expr
+        repeat-expr: num_recruits
+        doc: The units it may recruit again; none in a shipped map.
       - id: current_recruit
         type: s4
-        doc: The recruit being worked on; -1 for none.
+        doc: The position in `recruits` of the one recovering now; -1 for none.
       - id: has_faction
         type: u1
       - id: faction
@@ -1420,6 +1494,61 @@ types:
         type: amounts
         if: version >= 20
         doc: Amounts added to the stockpiles when the mission starts.
+  kingdom_recruit:
+    doc: A unit a kingdom may recruit again.
+    seq:
+      - id: kind
+        type: u4
+        valid:
+          max: 1
+        doc: 0 a named unit, recruitable once at a time; 1 a counted one.
+      - id: version
+        type: u4
+        valid: 0
+      - id: template
+        type: string
+      - id: available
+        type: flag
+        doc: Whether it may be recruited now.
+      - id: named
+        type: named_recruit
+        if: kind == 0
+      - id: counted_version
+        type: u4
+        valid: 0
+        if: kind == 1
+      - id: count
+        type: u4
+        if: kind == 1
+        doc: How many more may be recruited.
+  named_recruit:
+    doc: |
+      A hero or a unit given by a trigger. Only the entry recovering heals,
+      at its template's resupply rate, and is available again once whole.
+    seq:
+      - id: version
+        type: u4
+        valid:
+          max: 2
+      - id: unit
+        type: u4
+        doc: Its thing id while it's on the map.
+      - id: organization
+        type: u4
+        if: version >= 1
+        doc: The thing id of the organization it serves in.
+      - id: experience
+        type: f4
+      - id: old
+        type: u1
+        if: version == 0
+        doc: Ignored by the game.
+      - id: health
+        type: f4
+        doc: As a share of full.
+      - id: unused
+        type: u4
+        if: version >= 2
   relations:
     seq:
       - id: num_items
@@ -1716,10 +1845,58 @@ types:
           map types keep it.
       - id: num_remembered
         type: u4
-        valid: 0
         doc: |
-          Undecoded: for each kingdom slot, a flag and then what that
-          kingdom last saw of it. No shipped map has any.
+          The kingdom slots, each with what that kingdom remembers of it
+          under the fog; none in a shipped map.
+      - id: remembered
+        type: remembered_slot
+        repeat: expr
+        repeat-expr: num_remembered
+  remembered_slot:
+    seq:
+      - id: present
+        type: flag
+      - id: view
+        type: remembered_view
+        if: present.value == 1
+  remembered_view:
+    doc: The picture of a thing a kingdom keeps once it has lost sight of it.
+    seq:
+      - id: version
+        type: u4
+        valid: 4
+      - id: time
+        type: f4
+        doc: The game time it was taken.
+      - id: name
+        type: string
+        doc: The thing's shown name, e.g. "Tree (Pine)".
+      - id: position
+        type: f4
+        repeat: expr
+        repeat-expr: 2
+      - id: template
+        type: string
+      - id: owner
+        type: u4
+        doc: The thing id of the kingdom that owned it.
+      - id: look
+        type: s4
+        doc: Which of its looks it showed; set back to -1 on loading.
+      - id: health
+        type: f4
+        doc: Held to `max_health` on loading.
+      - id: max_health
+        type: f4
+      - id: running
+        type: u1
+        doc: A copy of one bit of the thing's running state, bit 30 of `flags`.
+      - id: progress
+        type: f4
+        doc: Thought to be how far a building was built.
+      - id: flags
+        type: u4
+        doc: The thing's `flags` word.
   thing:
     doc: A record in a thing list, sized by its index.
     seq:
@@ -1830,6 +2007,11 @@ types:
         doc: 1 or 2.
       - id: name
         type: string
+        doc: A plain name from version 2; a string id at version 1.
+      - id: name_text
+        type: string
+        if: version == 1 and _root.is_saved_game and name.len != 0
+        doc: In a saved game, the text a version 1 `name` stood for, which the game drops.
       - id: zoom
         type: f4
         doc: |
@@ -1944,13 +2126,12 @@ types:
     instances:
       is_decoded:
         value: |
-          (components & 0x0c805002) == 0 and ((components & 0x10) == 0
-            or (template_components & 0x80) != 0
-            or ((template_components & 0x800000) == 0 and (template_components & 0x100) != 0))
+          (components & 0x0c005000) == 0 and ((components & 0x10) == 0
+            or (template_components & 0x800180) != 0)
         doc: |
-          Whether every component's layout is decoded: not a Projectile,
-          Wall, Settlement, Aircraft, Flare or MetaGame, nor an aircraft's
-          mind.
+          Whether every component's layout is decoded: not a Wall,
+          Settlement, Flare or MetaGame, nor the mind of a template that's
+          neither an organization, an aircraft nor an element.
   component_slot:
     params:
       - id: slot
@@ -1974,6 +2155,7 @@ types:
           switch-on: bit
           cases:
             0: body
+            1: projectile
             2: character
             3: mover
             4: mind(template_components)
@@ -1993,6 +2175,7 @@ types:
             20: defender
             21: research
             22: plain_component
+            23: aircraft
             24: transport
             25: lair
             28: plain_component
@@ -2044,6 +2227,10 @@ types:
         doc: |
           The MAPSTRINGS key of its own name, such as `name_11542`; empty
           for the template's.
+      - id: map_text
+        type: string
+        if: version >= 6 and _root.is_saved_game and map_string.len != 0
+        doc: In a saved game, the text `map_string` stood for (see `is_saved_game`).
       - id: towing
         type: u4
         if: version >= 8
@@ -2668,9 +2855,13 @@ types:
         if: version < 1
       - id: num_queued
         type: u4
-        valid: 0
         if: version >= 2
-        doc: Queued items' layout is undecoded; no shipped map has any.
+      - id: queued
+        type: queued_item(version)
+        repeat: expr
+        repeat-expr: num_queued
+        if: version >= 2
+        doc: What it's making or researching, the item under way first; none in a shipped map.
       - id: queue_end_time
         type: f4
         if: version >= 2
@@ -2691,6 +2882,53 @@ types:
         type: u4
         if: version >= 7
         doc: The thing id of the city it belongs to.
+  queued_item:
+    params:
+      - id: version
+        type: u4
+        doc: The building's.
+    seq:
+      - id: id
+        type: u4
+        if: version >= 13
+        doc: |
+          Unique among queued items; the headquarters slot it's bound for is
+          reserved under it.
+      - id: kind
+        type: u4
+        valid:
+          max: 2
+        doc: 0 a unit, 1 a technology, 2 a unit to be delivered to a place.
+      - id: unit
+        type: recruit_entry
+        if: kind != 1
+      - id: place
+        type: f4
+        repeat: expr
+        repeat-expr: 2
+        if: kind == 2
+      - id: technology
+        type: string
+        if: kind == 1
+      - id: cost
+        type: resource_amounts
+        if: version >= 4
+        doc: What was paid, given back if it's cancelled.
+      - id: upkeep
+        type: resource_amounts
+        if: version >= 4
+        doc: What the unit will cost to keep.
+      - id: upkeep_held
+        type: resource_amounts
+        if: version >= 8
+        doc: |
+          The part of `upkeep` already held against the kingdom's limits while
+          it waits at the head of the queue, added back to its upkeep on
+          loading.
+      - id: old
+        type: u4
+        if: version == 9
+        doc: Ignored by the game.
   layout:
     seq:
       - id: id
@@ -2994,6 +3232,345 @@ types:
   # `cai_move` or `uai_guard`, each with an activity, 0 to 3 (2 for the
   # state it's in), and fields of its own; the fields below are prefixed
   # with their state's name.
+  projectile:
+    doc: A shell, bomb or grenade in flight.
+    seq:
+      - id: updatable
+        type: updatable
+      - id: version
+        type: u4
+        valid:
+          min: 1
+          max: 4
+      - id: shooter
+        type: u4
+      - id: target
+        type: u4
+        doc: 0 for a spot on the ground.
+      - id: start
+        type: f4
+        repeat: expr
+        repeat-expr: 3
+        doc: Where it left the weapon.
+      - id: end
+        type: f4
+        repeat: expr
+        repeat-expr: 3
+        doc: Where it will come down.
+      - id: ability
+        type: string
+        doc: What fired it, whose effects it applies on arrival.
+      - id: damage
+        type: f4
+        if: version >= 2
+        doc: Fixed when it's fired.
+      - id: time_left
+        type: f4
+      - id: flight_time
+        type: f4
+        doc: The whole flight's seconds.
+      - id: fired_at
+        type: f4
+      - id: old
+        type: u1
+        if: version == 3
+        doc: Ignored by the game.
+      - id: reason
+        type: u4
+        if: version >= 4
+        doc: |
+          Why it was fired, which decides what its hit counts as: 1 an
+          attack, 2 a reaction, 3 a bombardment, 5 a trigger.
+  aircraft:
+    doc: A plane.
+    seq:
+      - id: version
+        type: u4
+        valid:
+          max: 3
+      - id: low
+        type: flag
+        if: version >= 1
+        doc: Whether it's flying low, taking off, landing or dropping.
+      - id: speed
+        type: f4
+        if: version >= 1
+        doc: As a share of the template's top speed.
+      - id: height
+        type: f4
+        if: version >= 1
+        doc: As a share of the template's `operational_height`.
+      - id: unknown
+        type: f4
+        repeat: expr
+        repeat-expr: 3
+        if: version >= 1
+        doc: Never set.
+      - id: path
+        type: flight_path
+        if: version >= 1
+      - id: circling
+        type: flag
+        if: version >= 1
+      - id: old
+        type: u4
+        if: version == 1
+        doc: Ignored by the game.
+      - id: sortie
+        type: u4
+        if: version >= 1
+        doc: Its own sortie's id, as in DENIZEN_GROUPS.
+      - id: flies_with
+        type: u4
+        if: version >= 1
+        doc: The sortie it flies with.
+      - id: escorting
+        type: u4
+        if: version >= 1
+        doc: The sortie it escorts.
+      - id: old2
+        type: u1
+        repeat: expr
+        repeat-expr: 2
+        if: version >= 1 and version < 3
+        doc: Ignored by the game.
+      - id: updatable
+        type: updatable
+  flight_path:
+    seq:
+      - id: version
+        type: u4
+        valid:
+          max: 1
+      - id: num_pieces
+        type: u4
+        if: version >= 1
+      - id: pieces
+        type: flight_piece
+        repeat: expr
+        repeat-expr: num_pieces
+        if: version >= 1
+      - id: along
+        type: f4
+        if: version >= 1
+        doc: How far along the current piece it is, 0 to 1.
+      - id: height
+        type: f4
+        if: version >= 1
+        doc: The height it flies the path at.
+      - id: target_speed
+        type: f4
+        if: version >= 1
+      - id: length
+        type: f4
+        if: version >= 1
+        doc: The whole path's.
+      - id: speed
+        type: f4
+        if: version >= 1
+        doc: Its speed along the path.
+  flight_piece:
+    doc: A cubic curve.
+    seq:
+      - id: version
+        type: u4
+        valid:
+          max: 2
+      - id: points
+        type: f4
+        repeat: expr
+        repeat-expr: 12
+        if: version >= 1
+        doc: Start, two control points and end, each x, y and z.
+      - id: length
+        type: f4
+        if: version >= 1
+      - id: ground_length
+        type: f4
+        if: version >= 2
+        doc: Its length over the ground, worked out again when missing.
+      - id: end_direction
+        type: f4
+        repeat: expr
+        repeat-expr: 3
+        if: version >= 1
+      - id: end_speed
+        type: f4
+        if: version >= 1
+      - id: start_speed
+        type: f4
+        if: version >= 1
+  aircraft_mind:
+    doc: |
+      The mind of a template that flies and isn't an organization: its
+      sortie, then the state of each of its flight activities, kept whether
+      current or not. Fields described only by type have no known meaning.
+    seq:
+      - id: version
+        type: u4
+        valid:
+          max: 3
+      - id: base
+        type: mind_base
+      - id: sortie
+        type: u4
+        if: version >= 1
+      - id: move
+        type: flight_activity(0)
+        if: version >= 1
+      - id: guard
+        type: flight_activity(1)
+        if: version >= 1
+      - id: recon
+        type: flight_activity(2)
+        if: version >= 1
+      - id: escort
+        type: flight_activity(3)
+        if: version >= 1
+      - id: attack
+        type: flight_activity(4)
+        if: version >= 1
+      - id: join
+        type: flight_activity(5)
+        if: version >= 1
+        doc: Joining its sortie or flying home.
+      - id: take_off
+        type: flight_activity(6)
+        if: version >= 1
+      - id: landing
+        type: flight_activity(7)
+        if: version >= 1
+      - id: waiting
+        type: flight_activity(8)
+        if: version >= 1
+        doc: Waiting its turn to take off.
+      - id: delivery
+        type: flight_activity(9)
+        if: version >= 3
+  flight_activity:
+    params:
+      - id: kind
+        type: u4
+    seq:
+      - id: base_version
+        type: u4
+        valid: 0
+      - id: step
+        type: u4
+        doc: How far through the activity it is.
+      - id: version
+        type: u4
+        valid:
+          max: 4
+      - id: state
+        type:
+          switch-on: kind
+          cases:
+            0: move_activity(version)
+            1: plain_activity(8)
+            2: plain_activity(9)
+            3: plain_activity(8)
+            4: attack_activity(version)
+            5: join_activity(version)
+            6: plain_activity(5)
+            7: plain_activity(4)
+            8: plain_activity(0)
+            9: plain_activity(45)
+        doc: |
+          Recon holds whether it has arrived (u1) and the spot it's scouting
+          (vec2); escort the escorted sortie's id (u4) then a u4; delivery
+          whether it has started dropping (u1), a vec2 that's overwritten,
+          where the load is going (vec2), how far short of it the drop starts
+          (f4), and where its run starts, its direction and where it lets the
+          next unit go (vec2 each).
+  plain_activity:
+    params:
+      - id: len_data
+        type: u4
+    seq:
+      - id: data
+        size: len_data
+  move_activity:
+    params:
+      - id: version
+        type: u4
+    seq:
+      - id: unknown
+        type: u1
+      - id: unknown2
+        type: u4
+      - id: point
+        type: f4
+        repeat: expr
+        repeat-expr: 3
+        doc: Where it's flying to.
+      - id: unknown3
+        type: f4
+        repeat: expr
+        repeat-expr: 3
+        doc: A transport on a drop keeps its heading here.
+      - id: unknown4
+        type: u1
+      - id: speed
+        type: f4
+        doc: As a share of top speed.
+      - id: unknown5
+        type: u1
+      - id: old
+        size: 5
+        if: version == 1
+        doc: Ignored by the game.
+  attack_activity:
+    params:
+      - id: version
+        type: u4
+    seq:
+      - id: target
+        type: u4
+      - id: arrived
+        type: flag
+        if: version >= 1
+      - id: range
+        type: f4
+        if: version >= 1
+      - id: unknown
+        type: u4
+        if: version >= 2
+      - id: unknown2
+        type: u1
+        if: version >= 2
+      - id: unknown3
+        type: f4
+        repeat: expr
+        repeat-expr: 3
+        if: version >= 2
+      - id: old
+        type: u1
+        if: version == 2
+        doc: Ignored by the game.
+      - id: run_part
+        type: u4
+        if: version >= 3
+        doc: The part of its attack run it's in.
+      - id: turn
+        type: u4
+        if: version >= 4
+        doc: Which way it turns to come round.
+  join_activity:
+    params:
+      - id: version
+        type: u4
+    seq:
+      - id: unknown
+        type: u4
+      - id: unknown2
+        type: f4
+        repeat: expr
+        repeat-expr: 6
+        if: version >= 1
+      - id: unknown3
+        type: u1
+        if: version >= 1
   mind:
     params:
       - id: template_components
@@ -3001,10 +3578,13 @@ types:
     seq:
       - id: state
         type:
-          switch-on: (template_components & 0x80) != 0
+          switch-on: |
+            (template_components & 0x80) != 0 ? 0
+              : ((template_components & 0x800000) != 0 ? 1 : 2)
           cases:
-            true: organization_mind
-            false: element_mind
+            0: organization_mind
+            1: aircraft_mind
+            2: element_mind
   mind_base:
     doc: What every mind's state starts with.
     seq:

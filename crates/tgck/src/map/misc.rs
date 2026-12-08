@@ -3,27 +3,21 @@
 //!
 //! [`rmp.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/rmp.ksy
 
-use crate::{Cursor, Error, Result, Writer, check_version};
+use crate::{Cursor, Result, Writer, check_version};
 
 /// Reads the MAP section.
 pub(super) fn parse_data_version(data: &[u8]) -> Result<u32> {
     Cursor::whole(data, "MAP", |cur| cur.version("map data", 0..=0))
 }
 
-/// Reads DENIZEN_GROUPS as [`super::Map::denizen_groups`] describes.
-pub(super) fn parse_denizen_groups(data: &[u8]) -> Result<()> {
+/// Checks DENIZEN_GROUPS reads as a count of sorties followed by them, which
+/// stay undecoded.
+pub(super) fn check_denizen_groups(data: &[u8]) -> Result<()> {
     let mut cur = Cursor::new(data);
     match cur.u32()? {
         0 => cur.finish("DENIZEN_GROUPS"),
-        n => Err(Error::Corrupt(format!(
-            "{n} denizen groups; their layout isn't decoded"
-        ))),
+        _ => Ok(()),
     }
-}
-
-/// The DENIZEN_GROUPS section holding no groups.
-pub(super) fn write_denizen_groups() -> Vec<u8> {
-    0u32.to_le_bytes().to_vec()
 }
 
 /// The MISC_DATA section, the `misc_data` of `rmp.ksy`.
@@ -208,7 +202,9 @@ pub(super) mod tests {
         assert_eq!(parse_data_version(&[0; 4]).unwrap(), 0);
         assert!(parse_data_version(&[1, 0, 0, 0]).is_err());
         assert!(parse_data_version(&[0; 5]).is_err());
-        assert!(parse_denizen_groups(&write_denizen_groups()).is_ok());
-        assert!(parse_denizen_groups(&[1, 0, 0, 0]).is_err());
+        assert!(check_denizen_groups(&0u32.to_le_bytes()).is_ok());
+        assert!(check_denizen_groups(&[0, 0, 0, 0, 1]).is_err());
+        assert!(check_denizen_groups(&[1, 0, 0, 0, 9, 9]).is_ok(), "sorties");
+        assert!(check_denizen_groups(&[1, 0]).is_err());
     }
 }

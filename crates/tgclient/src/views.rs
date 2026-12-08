@@ -366,6 +366,7 @@ pub(crate) fn thing_at(
             class: tgck::map::ACTOR,
             id,
             name: String::new(),
+            created: 0.0,
             position: [x, y, ground.stand_at(footing, [x, y])],
             facing: [fx, fy, 0.0],
             flags: 0,
@@ -374,6 +375,7 @@ pub(crate) fn thing_at(
             scale: 1.0,
             variation: -1,
             seen_by: 0,
+            remembered: Vec::new(),
         },
         detail: Detail::None,
     }

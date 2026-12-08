@@ -36,6 +36,8 @@ pub struct RestrictionGroup {
     pub name: String,
     pub number: u32,
     pub display_name: String,
+    /// In a saved game, the text `display_name` stood for.
+    pub display_text: Option<String>,
     pub allowed_actors: Vec<String>,
     pub allowed_technologies: Vec<String>,
     pub required_actors: Vec<String>,
@@ -43,17 +45,21 @@ pub struct RestrictionGroup {
 }
 
 impl RestrictionGroups {
-    pub fn parse(data: &[u8]) -> Result<Self> {
-        Cursor::whole(data, "RESTRICTION_GROUPS", |cur| {
+    pub fn parse(data: &[u8], saved: bool) -> Result<Self> {
+        Cursor::whole_in(data, "RESTRICTION_GROUPS", saved, |cur| {
             cur.expect("restriction groups version", 0)?;
             let next_number = cur.u32()?;
             let groups = cur.list(|cur| {
                 // Older groups are laid out differently.
                 cur.expect("restriction group version", RestrictionGroup::VERSION)?;
+                let name = cur.string()?;
+                let number = cur.u32()?;
+                let display_name = cur.string()?;
                 Ok(RestrictionGroup {
-                    name: cur.string()?,
-                    number: cur.u32()?,
-                    display_name: cur.string()?,
+                    name,
+                    number,
+                    display_text: cur.shown(&display_name)?,
+                    display_name,
                     allowed_actors: cur.strings()?,
                     allowed_technologies: cur.strings()?,
                     required_actors: cur.strings()?,
@@ -76,6 +82,7 @@ impl RestrictionGroups {
             w.string(&group.name)?;
             w.u32(group.number);
             w.string(&group.display_name)?;
+            w.shown(&group.display_name, group.display_text.as_deref())?;
             w.strings("allowed actors", &group.allowed_actors)?;
             w.strings("allowed technologies", &group.allowed_technologies)?;
             w.strings("required actors", &group.required_actors)?;
@@ -147,6 +154,8 @@ pub struct Team {
     pub head: Head,
     pub version: u32,
     pub display_name: String,
+    /// In a saved game, the text `display_name` stood for.
+    pub display_text: Option<String>,
     /// Each a [`Relation`].
     pub kingdom_relations: Vec<u32>,
     /// Each a [`Relation`].
@@ -154,8 +163,10 @@ pub struct Team {
     pub restriction_group: Option<String>,
 }
 
-pub(super) fn parse_teams(data: &[u8]) -> Result<Vec<Option<Team>>> {
-    Cursor::whole(data, "TEAMS", |cur| cur.slots("team presence", Team::parse))
+pub(super) fn parse_teams(data: &[u8], saved: bool) -> Result<Vec<Option<Team>>> {
+    Cursor::whole_in(data, "TEAMS", saved, |cur| {
+        cur.slots("team presence", Team::parse)
+    })
 }
 
 /// The TEAMS section holding `teams`.
@@ -183,10 +194,12 @@ impl Team {
         let head = parse_head(cur, TEAM)?;
         let version = cur.version("team", 0..=Self::MAX_VERSION)?;
         cur.expect("team index", index)?;
+        let display_name = cur.string()?;
         Ok(Team {
             head,
             version,
-            display_name: cur.string()?,
+            display_text: cur.shown(&display_name)?,
+            display_name,
             kingdom_relations: cur.u32s()?,
             team_relations: cur.u32s()?,
             restriction_group: cur.optional(version >= 1, Cursor::string)?,
@@ -198,6 +211,7 @@ impl Team {
         w.u32(self.version);
         w.u32(index);
         w.string(&self.display_name)?;
+        w.shown(&self.display_name, self.display_text.as_deref())?;
         w.u32s("kingdom relations", &self.kingdom_relations)?;
         w.u32s("team relations", &self.team_relations)?;
         let group = self.restriction_group.as_deref();
@@ -229,6 +243,8 @@ pub struct Kingdom {
     pub major_index: i32,
     pub independent: u32,
     pub name: String,
+    /// In a saved game, the text `name` stood for.
+    pub name_text: Option<String>,
     pub color: String,
     /// Each a [`Relation`].
     pub relations: Vec<u32>,
@@ -238,6 +254,9 @@ pub struct Kingdom {
     /// Each a [`Relation`].
     pub team_relations: Vec<u32>,
     pub use_default_stockpile: bool,
+    /// The units it may recruit again.
+    pub recruits: Vec<Recruit>,
+    /// The index in `recruits` of the one recovering now; -1 for none.
     pub current_recruit: i32,
     /// `None` where the map leaves it to the lobby.
     pub faction: Option<Faction>,
@@ -259,6 +278,37 @@ pub struct Kingdom {
     pub resigned: Option<bool>,
     pub city_ratio_victory: Option<bool>,
     pub bonus_stockpile: Option<Vec<(String, f32)>>,
+}
+
+/// A `recruit` of `rmp.ksy`: a unit a kingdom may recruit again.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Recruit {
+    pub template: String,
+    /// Whether it may be recruited now.
+    pub available: bool,
+    pub kind: RecruitKind,
+}
+
+/// What sort of [`Recruit`] it is, with what that sort keeps.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RecruitKind {
+    /// One particular unit, recruitable once at a time.
+    Named {
+        version: u32,
+        /// Its thing id while it's on the map.
+        unit: u32,
+        /// The organization it serves in, from version 1.
+        organization: Option<u32>,
+        experience: f32,
+        /// At version 0 only.
+        unused: Option<u8>,
+        /// As a share of full.
+        health: f32,
+        /// From version 2.
+        unused2: Option<u32>,
+    },
+    /// How many more may be recruited.
+    Counted(u32),
 }
 
 /// A `relation` of `rmp.ksy`.
@@ -345,8 +395,8 @@ pub struct Ability {
 const UPDATABLE_WORLD_VERSION: u32 = 22;
 
 impl Kingdoms {
-    pub(super) fn parse(data: &[u8], world_version: u32) -> Result<Self> {
-        Cursor::whole(data, "KINGDOMS", |cur| {
+    pub(super) fn parse(data: &[u8], world_version: u32, saved: bool) -> Result<Self> {
+        Cursor::whole_in(data, "KINGDOMS", saved, |cur| {
             let majors = cur.u32()?;
             let kingdoms = cur.slots("kingdom presence", |cur, index| {
                 Kingdom::parse(cur, world_version, index)
@@ -385,6 +435,7 @@ impl Kingdom {
         let major_index = cur.i32()?;
         let independent = cur.u32()?;
         let name = cur.string()?;
+        let name_text = cur.shown(&name)?;
         let color = cur.string()?;
         let relations = cur.u32s()?;
         let resources = cur.pairs(Cursor::f32)?;
@@ -392,7 +443,7 @@ impl Kingdom {
         let team_relations = cur.u32s()?;
         let use_default_stockpile = cur.bool("use default stockpile")?;
         cur.expect("recruits version", 1)?;
-        cur.expect("recruit count", 0)?;
+        let recruits = cur.list(Recruit::parse)?;
         let current_recruit = cur.i32()?;
         let has_faction = cur.bool("faction flag")?;
         let faction = cur.optional(has_faction, Faction::parse)?;
@@ -418,12 +469,14 @@ impl Kingdom {
             major_index,
             independent,
             name,
+            name_text,
             color,
             relations,
             resources,
             team,
             team_relations,
             use_default_stockpile,
+            recruits,
             current_recruit,
             faction,
             nation,
@@ -455,7 +508,7 @@ impl Kingdom {
             )));
         }
         self.head.write(w)?;
-        self.placement.write(w);
+        self.placement.write(w)?;
         self.actor.write(w)?;
         let has_updatable = world_version >= UPDATABLE_WORLD_VERSION;
         w.optional(
@@ -472,6 +525,7 @@ impl Kingdom {
         w.i32(self.major_index);
         w.u32(self.independent);
         w.string(&self.name)?;
+        w.shown(&self.name, self.name_text.as_deref())?;
         w.string(&self.color)?;
         w.u32s("relations", &self.relations)?;
         w.pairs("resources", &self.resources, Writer::f32)?;
@@ -479,7 +533,7 @@ impl Kingdom {
         w.u32s("team relations", &self.team_relations)?;
         w.bool(self.use_default_stockpile);
         w.u32(1);
-        w.u32(0);
+        w.list("recruits", &self.recruits, |w, r| r.write(w))?;
         w.i32(self.current_recruit);
         w.bool(self.faction.is_some());
         if let Some(faction) = &self.faction {
@@ -653,6 +707,78 @@ impl Snapshot {
     }
 }
 
+impl Recruit {
+    fn parse(cur: &mut Cursor) -> Result<Self> {
+        let kind = cur.u32()?;
+        cur.expect("recruit version", 0)?;
+        let template = cur.string()?;
+        let available = cur.bool("recruit available")?;
+        let kind = match kind {
+            0 => {
+                let version = cur.version("named recruit", 0..=2)?;
+                RecruitKind::Named {
+                    version,
+                    unit: cur.u32()?,
+                    organization: cur.optional(version >= 1, Cursor::u32)?,
+                    experience: cur.f32()?,
+                    unused: cur.optional(version == 0, Cursor::u8)?,
+                    health: cur.f32()?,
+                    unused2: cur.optional(version >= 2, Cursor::u32)?,
+                }
+            }
+            1 => {
+                cur.expect("counted recruit version", 0)?;
+                RecruitKind::Counted(cur.u32()?)
+            }
+            k => return Err(Error::Corrupt(format!("recruit of kind {k}"))),
+        };
+        Ok(Recruit {
+            template,
+            available,
+            kind,
+        })
+    }
+
+    fn write(&self, w: &mut Writer) -> Result<()> {
+        w.u32(match self.kind {
+            RecruitKind::Named { .. } => 0,
+            RecruitKind::Counted(_) => 1,
+        });
+        w.u32(0);
+        w.string(&self.template)?;
+        w.bool(self.available);
+        match self.kind {
+            RecruitKind::Named {
+                version,
+                unit,
+                organization,
+                experience,
+                unused,
+                health,
+                unused2,
+            } => {
+                w.u32(version);
+                w.u32(unit);
+                w.optional(
+                    version >= 1,
+                    "recruit's organization",
+                    organization,
+                    Writer::u32,
+                )?;
+                w.f32(experience);
+                w.optional(version == 0, "recruit's unused byte", unused, Writer::u8)?;
+                w.f32(health);
+                w.optional(version >= 2, "recruit's unused u32", unused2, Writer::u32)?;
+            }
+            RecruitKind::Counted(n) => {
+                w.u32(0);
+                w.u32(n);
+            }
+        }
+        Ok(())
+    }
+}
+
 impl SavedGroup {
     fn parse(cur: &mut Cursor) -> Result<Self> {
         cur.expect("saved group version", 0)?;
@@ -753,6 +879,7 @@ pub(super) mod tests {
                 name: "restriction_group_0003".into(),
                 number: 3,
                 display_name: "restriction_group_0003".into(),
+                display_text: None,
                 allowed_actors: vec!["gbr_tank_flame".into(), "sas_commando".into()],
                 allowed_technologies: vec!["tech_usa_gyrostabilizers".into()],
                 required_actors: vec!["ger_hq_mechanized_bunker".into()],
@@ -764,14 +891,14 @@ pub(super) mod tests {
             &bytes[..16],
             &[0, 0, 0, 0, 4, 0, 0, 0, 1, 0, 0, 0, 4, 0, 0, 0]
         );
-        assert_eq!(RestrictionGroups::parse(&bytes).unwrap(), groups);
+        assert_eq!(RestrictionGroups::parse(&bytes, false).unwrap(), groups);
         let empty = [0; 12];
-        let parsed = RestrictionGroups::parse(&empty).unwrap();
+        let parsed = RestrictionGroups::parse(&empty, false).unwrap();
         assert_eq!(parsed.to_bytes().unwrap(), empty);
         let mut old = bytes.clone();
         old[12] = 3;
         assert!(
-            RestrictionGroups::parse(&old).is_err(),
+            RestrictionGroups::parse(&old, false).is_err(),
             "laid out differently"
         );
     }
@@ -799,6 +926,7 @@ pub(super) mod tests {
             class,
             id,
             name: format!("{template}_{id}"),
+            created: 0.0,
             position: [0.0; 3],
             facing: [0.0, -1.0, 0.0],
             flags: 0x2004_2800,
@@ -820,7 +948,7 @@ pub(super) mod tests {
         w.u32s("test", &[1, 3]).unwrap();
         w.string("restriction_group_0000").unwrap();
         w.u8(0);
-        let teams = parse_teams(&w.0).unwrap();
+        let teams = parse_teams(&w.0, false).unwrap();
         let team = teams[0].as_ref().unwrap();
         assert_eq!((team.head.id, team.display_name.as_str()), (30, "team_0"));
         assert_eq!(team.kingdom_relations, [3, 2]);
@@ -851,13 +979,14 @@ pub(super) mod tests {
                     version: 1,
                     properties: Vec::new(),
                 })],
-                trailer: Trailer {
+                trailer: Box::new(Trailer {
                     main_component: -1,
                     required_object: Some(0),
                     old_stance: None,
                     saved_group: Some(None),
                     group: Some(None),
                     map_string: Some(String::new()),
+                    map_text: None,
                     towing: Some([0; 2]),
                     number: Some(0),
                     lists: Some(TrailerLists {
@@ -865,7 +994,7 @@ pub(super) mod tests {
                         recent_attacks: Vec::new(),
                     }),
                     num_deploying: Some(0),
-                },
+                }),
             },
         }
         .write(w)
@@ -984,12 +1113,14 @@ pub(super) mod tests {
                 class: TEAM,
                 id: 30,
                 name: "team_30".into(),
+                created: 0.0,
                 position: [0.0; 3],
                 facing: [0.0, -1.0, 0.0],
                 flags: 0,
             },
             version,
             display_name: String::new(),
+            display_text: None,
             kingdom_relations: Vec::new(),
             team_relations: Vec::new(),
             restriction_group: restriction_group.map(Into::into),
@@ -998,6 +1129,50 @@ pub(super) mod tests {
         assert!(write(team(0, None)).is_ok());
         assert!(write(team(0, Some("group"))).is_err());
         assert!(write(team(1, None)).is_err());
+    }
+
+    #[test]
+    fn round_trips_recruits() {
+        let recruits = [
+            Recruit {
+                template: "hero".into(),
+                available: false,
+                kind: RecruitKind::Named {
+                    version: 2,
+                    unit: 40,
+                    organization: Some(41),
+                    experience: 120.0,
+                    unused: None,
+                    health: 0.25,
+                    unused2: Some(0),
+                },
+            },
+            Recruit {
+                template: "old_hero".into(),
+                available: true,
+                kind: RecruitKind::Named {
+                    version: 0,
+                    unit: 0,
+                    organization: None,
+                    experience: 0.0,
+                    unused: Some(0),
+                    health: 1.0,
+                    unused2: None,
+                },
+            },
+            Recruit {
+                template: "ger_tank".into(),
+                available: true,
+                kind: RecruitKind::Counted(3),
+            },
+        ];
+        for recruit in recruits {
+            let mut w = Writer::default();
+            recruit.write(&mut w).unwrap();
+            let mut cur = Cursor::new(&w.0);
+            assert_eq!(Recruit::parse(&mut cur).unwrap(), recruit);
+            assert!(cur.at_end());
+        }
     }
 
     #[test]
@@ -1012,7 +1187,7 @@ pub(super) mod tests {
         w.u8(1);
         kingdom(&mut w, 3, None);
 
-        let kingdoms = Kingdoms::parse(&w.0, 28).unwrap();
+        let kingdoms = Kingdoms::parse(&w.0, 28, false).unwrap();
         assert_eq!(kingdoms.majors, 1);
         let present: Vec<_> = kingdoms.kingdoms.iter().map(Option::is_some).collect();
         assert_eq!(present, [true, false, false, true]);
@@ -1055,7 +1230,7 @@ pub(super) mod tests {
         assert!(last.stats.is_none(), "independents have no stats");
         assert_eq!(last.instance_numbers.as_ref().unwrap()[0].1, 3);
         assert_eq!(kingdoms.to_bytes(28).unwrap(), w.0);
-        assert_eq!(Kingdoms::parse(&w.0, 28).unwrap(), kingdoms);
+        assert_eq!(Kingdoms::parse(&w.0, 28, false).unwrap(), kingdoms);
         assert!(
             kingdoms.to_bytes(21).is_err(),
             "updatable ids need world 22"
