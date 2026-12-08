@@ -131,6 +131,15 @@ why = '''To keep it off the screen while playing.'''
 see = ["crates/tgclient/src/hud/modern/politics.rs"]
 
 [[group.divergence]]
+id = "save-times"
+title = "Save times"
+kind = "presentation"
+plays-out = "same"
+rules = ["saved-games#save-preview"]
+text = '''A save's preview gives the time it was saved as year, month, day and 24-hour time in the system's time zone, rather than in the system's own date and time format.'''
+see = ["crates/tgclient/src/campaigns/load.rs#shown_time"]
+
+[[group.divergence]]
 id = "teams-dropdown"
 title = "Teams dropdown"
 kind = "fix"

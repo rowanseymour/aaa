@@ -1406,14 +1406,16 @@ impl Brief {
             .map(|p| p.id);
         Ok(Brief {
             local,
-            name: map
-                .string(&header.name)
-                .map_err(err)?
-                .unwrap_or_else(|| title(&mut map, &header, name)),
-            description: map
-                .string(&header.description)
-                .map_err(err)?
-                .unwrap_or_default(),
+            // A saved game keeps the text with the id rather than in a table.
+            name: match header.name_text.clone() {
+                Some(text) => text,
+                None => (map.string(&header.name).map_err(err)?)
+                    .unwrap_or_else(|| title(&mut map, &header, name)),
+            },
+            description: match header.description_text.clone() {
+                Some(text) => text,
+                None => (map.string(&header.description).map_err(err)?).unwrap_or_default(),
+            },
             size: header.size,
             players,
             teams,
@@ -1435,6 +1437,61 @@ impl Brief {
     pub fn sides(&self) -> impl Iterator<Item = &Player> {
         sides(&self.players)
     }
+}
+
+/// What a saved game's MAP_HEADER says of it, read without the rest of
+/// the file, as a list of saves shows it ([saved-games#save-header]).
+///
+/// [saved-games#save-header]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+#[derive(Debug, Clone, PartialEq)]
+pub struct SaveHeader {
+    /// The played map's title, which a save keeps rather than the name it
+    /// was saved under.
+    pub title: String,
+    /// The path of the map it was saved from.
+    pub map: String,
+    /// MAP_HEADER's `map_type`.
+    pub kind: u32,
+    /// The scripted campaign it belongs to, by id, and the mission's place
+    /// in that campaign's list.
+    pub campaign: Option<String>,
+    pub mission: Option<usize>,
+    /// When it was saved.
+    pub saved: Option<std::time::SystemTime>,
+}
+
+impl SaveHeader {
+    pub fn read(path: &std::path::Path) -> Result<SaveHeader, String> {
+        let shown = path.display().to_string();
+        let header = tgck::Map::open(path)
+            .and_then(|mut map| map.header())
+            .map_err(in_map(&shown))?;
+        let title = header.name_text.clone().unwrap_or(header.name.clone());
+        Ok(SaveHeader {
+            title,
+            map: header.path,
+            kind: header.rules.map_type,
+            campaign: (!header.campaign.is_empty()).then_some(header.campaign),
+            mission: header
+                .campaign_mission
+                .and_then(|m| usize::try_from(m).ok()),
+            saved: from_filetime(header.saved),
+        })
+    }
+
+    /// Whether it's of the World War II campaign, its map or one of its
+    /// battles, which only that campaign loads.
+    pub fn world_war(&self) -> bool {
+        matches!(self.kind, 4 | 5)
+    }
+}
+
+/// The time a Windows FILETIME, in 100 ns steps since 1601, stands for.
+fn from_filetime(filetime: u64) -> Option<std::time::SystemTime> {
+    const TO_UNIX_EPOCH: u64 = 11_644_473_600;
+    let since = std::time::Duration::from_nanos(filetime.checked_mul(100)?);
+    let unix = since.checked_sub(std::time::Duration::from_secs(TO_UNIX_EPOCH))?;
+    std::time::UNIX_EPOCH.checked_add(unix)
 }
 
 /// The players that play to win, in the order the lobby numbers its sides.
@@ -1481,6 +1538,15 @@ mod tests {
     use super::*;
     use crate::fixtures::{placed, stored_organization};
     use tgdata::Fighter;
+
+    #[test]
+    fn a_saves_time_is_counted_from_1601() {
+        let epoch = 116_444_736_000_000_000;
+        assert_eq!(from_filetime(epoch), Some(std::time::UNIX_EPOCH));
+        let later = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1);
+        assert_eq!(from_filetime(epoch + 10_000_000), Some(later));
+        assert_eq!(from_filetime(0), None);
+    }
 
     #[test]
     fn random_things_become_one_of_their_list_whoever_owns_them() {

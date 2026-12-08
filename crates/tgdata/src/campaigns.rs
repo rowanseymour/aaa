@@ -50,7 +50,27 @@ pub enum MissionKind {
     Cinematic(String),
 }
 
+/// Where campaigns are kept in the user folder.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CampaignFolder {
+    /// The folder progress files go in, and each campaign's saves in a
+    /// folder of its own, named by its id, inside it.
+    pub folder: String,
+    /// A campaign save's extension, without the dot.
+    pub extension: String,
+}
+
 impl GameData {
+    /// Where campaigns are kept in the user folder, if the data says.
+    pub fn campaign_folder(&self) -> Option<CampaignFolder> {
+        let var =
+            |of: fn(&defs::AVars) -> Option<String>| self.avar(of).filter(|v| !v.trim().is_empty());
+        Some(CampaignFolder {
+            folder: var(|v| v.campaign_save_directory.clone())?,
+            extension: var(|v| v.campaign_saved_mission_extension.clone())?,
+        })
+    }
+
     /// The campaigns, in the order the campaign screen lists them.
     pub fn campaigns(&self) -> Vec<Campaign> {
         let strings = self.strings();
