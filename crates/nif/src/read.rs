@@ -211,10 +211,8 @@ impl Object {
                 Ok(ExtraValue::Binary(r.bytes(n)?.to_vec()))
             })?),
             "NiStringsExtraData" => Object::ExtraData(extra_data(r, |r| {
-                let n = r.u32()?;
-                Ok(ExtraValue::Strings(
-                    (0..n).map(|_| r.string()).collect::<Result<_>>()?,
-                ))
+                let n = r.u32()? as usize;
+                Ok(ExtraValue::Strings(r.list(n, 4, Reader::string)?))
             })?),
             "NiCamera" => Object::Camera(camera(r)?),
             "NiTextKeyExtraData" => Object::TextKeys(text_keys(r)?),
@@ -240,7 +238,10 @@ impl Object {
                 other()
             }
             "NiVisController" => Object::Controller(vis_controller(r)?),
-            "NiPSysUpdateCtlr" => Object::Controller(particle_update_controller(r)?),
+            "NiPSysUpdateCtlr" => Object::Controller(Controller {
+                kind: ControllerKind::ParticleUpdate,
+                ..time_controller(r)?
+            }),
             "NiLookAtController" | "NiMaterialColorController" | "NiLightColorController" => {
                 Object::Controller(flagged_controller(r)?)
             }
@@ -464,11 +465,18 @@ fn tri_strips_data(r: &mut Reader) -> Result<Geometry> {
     Ok(g)
 }
 
-fn texturing(r: &mut Reader) -> Result<Texturing> {
+/// The start of a property whose flags older files store up front: its
+/// controller.
+fn flagged_property(r: &mut Reader) -> Result<Ref> {
     let (_, _, controller) = named(r)?;
     if r.old() {
         r.u16()?;
     }
+    Ok(controller)
+}
+
+fn texturing(r: &mut Reader) -> Result<Texturing> {
+    let controller = flagged_property(r)?;
     let apply_mode = r.u32()?;
     let count = r.u32()?;
     let mut slot = || r.bool()?.then(|| texture_slot(r)).transpose();
@@ -532,9 +540,7 @@ fn pixels(r: &mut Reader) -> Result<Pixels> {
     r.reference()?;
     let count = r.u32()?;
     r.u32()?;
-    let mipmaps = (0..count)
-        .map(|_| Ok([r.u32()?, r.u32()?, r.u32()?]))
-        .collect::<Result<_>>()?;
+    let mipmaps = r.list(count as usize, 12, |r| Ok([r.u32()?, r.u32()?, r.u32()?]))?;
     let n = r.u32()? as usize;
     let data = r.bytes(n)?.to_vec();
     Ok(Pixels {
@@ -545,10 +551,7 @@ fn pixels(r: &mut Reader) -> Result<Pixels> {
 }
 
 fn material(r: &mut Reader) -> Result<Material> {
-    let (_, _, controller) = named(r)?;
-    if r.old() {
-        r.u16()?;
-    }
+    let controller = flagged_property(r)?;
     Ok(Material {
         controller,
         ambient: r.floats()?,
@@ -569,10 +572,7 @@ fn alpha(r: &mut Reader) -> Result<Alpha> {
 }
 
 fn stencil(r: &mut Reader) -> Result<Stencil> {
-    named(r)?;
-    if r.old() {
-        r.u16()?;
-    }
+    flagged_property(r)?;
     r.skip(1 + 6 * 4)?;
     Ok(Stencil {
         draw_mode: r.u32()?,
@@ -639,16 +639,12 @@ fn text_keys(r: &mut Reader) -> Result<TextKeys> {
         r.u32()?;
     }
     let n = r.u32()? as usize;
-    // Each key takes at least eight bytes.
-    r.ensure(n.saturating_mul(8))?;
-    let keys = (0..n)
-        .map(|_| {
-            Ok(TextKey {
-                time: r.f32()?,
-                text: r.string()?,
-            })
+    let keys = r.list(n, 8, |r| {
+        Ok(TextKey {
+            time: r.f32()?,
+            text: r.string()?,
         })
-        .collect::<Result<_>>()?;
+    })?;
     Ok(TextKeys { name, keys })
 }
 
@@ -657,15 +653,12 @@ fn sequence(r: &mut Reader) -> Result<Sequence> {
     let accumulation_root = r.string()?;
     let text_keys = r.reference()?;
     let n = r.u32()? as usize;
-    r.ensure(n.saturating_mul(8))?;
-    let blocks = (0..n)
-        .map(|_| {
-            Ok(ControlledBlock {
-                target: r.string()?,
-                controller: r.reference()?,
-            })
+    let blocks = r.list(n, 8, |r| {
+        Ok(ControlledBlock {
+            target: r.string()?,
+            controller: r.reference()?,
         })
-        .collect::<Result<_>>()?;
+    })?;
     Ok(Sequence {
         name,
         accumulation_root,
@@ -717,26 +710,20 @@ fn skin_data(r: &mut Reader) -> Result<SkinData> {
     let n = r.u32()? as usize;
     let partition = r.reference()?;
     let has_weights = r.bool()?;
-    // Each bone takes at least 70 bytes.
-    r.ensure(n.saturating_mul(70))?;
-    let bones = (0..n)
-        .map(|_| {
-            let transform = bone_transform(r)?;
-            let bound = r.floats()?;
-            let n = r.u16()? as usize;
-            let weights = match has_weights {
-                true => (0..n)
-                    .map(|_| Ok((r.u16()?, r.f32()?)))
-                    .collect::<Result<_>>()?,
-                false => Vec::new(),
-            };
-            Ok(Bone {
-                transform,
-                bound,
-                weights,
-            })
+    let bones = r.list(n, 70, |r| {
+        let transform = bone_transform(r)?;
+        let bound = r.floats()?;
+        let n = r.u16()? as usize;
+        let weights = match has_weights {
+            true => r.list(n, 6, |r| Ok((r.u16()?, r.f32()?)))?,
+            false => Vec::new(),
+        };
+        Ok(Bone {
+            transform,
+            bound,
+            weights,
         })
-        .collect::<Result<_>>()?;
+    })?;
     Ok(SkinData {
         transform,
         partition,
@@ -785,13 +772,6 @@ fn vis_controller(r: &mut Reader) -> Result<Controller> {
     let c = time_controller(r)?;
     r.reference()?;
     Ok(c)
-}
-
-fn particle_update_controller(r: &mut Reader) -> Result<Controller> {
-    Ok(Controller {
-        kind: ControllerKind::ParticleUpdate,
-        ..time_controller(r)?
-    })
 }
 
 /// A look-at, material colour or light colour controller.
@@ -1007,20 +987,17 @@ fn old_particle_controller(r: &mut Reader) -> Result<OldParticleController> {
     let [spawn_speed_chaos, spawn_direction_chaos] = r.floats()?;
     let n = r.u16()? as usize;
     let valid = r.u16()?;
-    r.ensure(n * PARTICLE_INFO_SIZE)?;
-    let particles = (0..n)
-        .map(|_| {
-            Ok(SavedParticle {
-                velocity: r.floats()?,
-                axis: r.floats()?,
-                age: r.f32()?,
-                life_span: r.f32()?,
-                last_update: r.f32()?,
-                generation: r.u16()?,
-                vertex: r.u16()?,
-            })
+    let particles = r.list(n, PARTICLE_INFO_SIZE, |r| {
+        Ok(SavedParticle {
+            velocity: r.floats()?,
+            axis: r.floats()?,
+            age: r.f32()?,
+            life_span: r.f32()?,
+            last_update: r.f32()?,
+            generation: r.u16()?,
+            vertex: r.u16()?,
         })
-        .collect::<Result<_>>()?;
+    })?;
     Ok(OldParticleController {
         timing,
         speed,
@@ -1058,8 +1035,7 @@ fn old_particle_controller(r: &mut Reader) -> Result<OldParticleController> {
 
 fn bool_keys(r: &mut Reader) -> Result<BoolKeys> {
     let n = r.u32()? as usize;
-    r.ensure(n.saturating_mul(5))?;
-    (0..n).map(|_| Ok((r.f32()?, r.u8()? != 0))).collect()
+    r.list(n, 5, |r| Ok((r.f32()?, r.bool()?)))
 }
 
 /// The particle count and particle data, as points: the types that are more
@@ -1072,7 +1048,7 @@ fn particles_data(r: &mut Reader) -> Result<(usize, OldParticleData)> {
         false => Vec::new(),
     };
     let active = r.u16()?;
-    let sizes = if r.bool()? { r.f32s(n)? } else { Vec::new() };
+    let sizes = r.flagged(|r| r.f32s(n))?;
     let rotations = if !r.netimmerse() && r.bool()? {
         r.float_array(n)?
     } else {
@@ -1237,27 +1213,17 @@ fn geometry(r: &mut Reader) -> Result<(usize, Geometry)> {
     if !r.old() {
         r.skip(2)?;
     }
-    let positions = if r.bool()? {
-        r.float_array(n)?
-    } else {
-        Vec::new()
-    };
+    let positions = r.flagged(|r| r.float_array(n))?;
     let flags = if r.netimmerse() { 0 } else { r.u16()? };
-    let normals = if r.bool()? {
+    let normals = r.flagged(|r| {
         let normals = r.float_array(n)?;
         if flags & 0x1000 != 0 && !r.old() {
-            r.float_array::<6>(n)?;
+            r.skip(n * 6 * 4)?; // tangents and bitangents
         }
-        normals
-    } else {
-        Vec::new()
-    };
+        Ok(normals)
+    })?;
     r.floats::<4>()?;
-    let colors = if r.bool()? {
-        r.float_array(n)?
-    } else {
-        Vec::new()
-    };
+    let colors = r.flagged(|r| r.float_array(n))?;
     let sets = if r.netimmerse() {
         r.u16()?
     } else {
@@ -1347,28 +1313,24 @@ fn keys<T: ReadValue>(
     interpolation: Interpolation,
     tangents: bool,
 ) -> Result<Keys<T>> {
-    // Each key takes at least eight bytes.
-    r.ensure(n.saturating_mul(8))?;
-    let keys = (0..n)
-        .map(|_| {
-            let time = r.f32()?;
-            let value = T::read(r)?;
-            let tangents = match interpolation {
-                Interpolation::Quadratic if tangents => Some([T::read(r)?, T::read(r)?]),
-                Interpolation::Quadratic => None,
-                Interpolation::Tcb => {
-                    r.floats::<3>()?;
-                    None
-                }
-                Interpolation::Linear => None,
-            };
-            Ok(Key {
-                time,
-                value,
-                tangents,
-            })
+    let keys = r.list(n, 8, |r| {
+        let time = r.f32()?;
+        let value = T::read(r)?;
+        let tangents = match interpolation {
+            Interpolation::Quadratic if tangents => Some([T::read(r)?, T::read(r)?]),
+            Interpolation::Quadratic => None,
+            Interpolation::Tcb => {
+                r.floats::<3>()?;
+                None
+            }
+            Interpolation::Linear => None,
+        };
+        Ok(Key {
+            time,
+            value,
+            tangents,
         })
-        .collect::<Result<_>>()?;
+    })?;
     Ok(Keys {
         interpolation,
         keys,

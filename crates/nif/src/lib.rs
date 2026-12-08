@@ -115,9 +115,7 @@ impl Nif {
             (Vec::new(), Vec::new())
         } else {
             let type_count = r.u16()? as usize;
-            let types = (0..type_count)
-                .map(|_| r.string())
-                .collect::<Result<Vec<_>>>()?;
+            let types = r.list(type_count, 4, Reader::string)?;
             let index = r.u16s(count)?;
             let groups = r.u32()? as usize;
             r.skip(groups * 4)?;
@@ -151,8 +149,7 @@ impl Nif {
             }
         }
         let roots = if incomplete.is_none() {
-            let n = r.u32()? as usize;
-            let roots = (0..n).map(|_| r.reference()).collect::<Result<_>>()?;
+            let roots = r.references()?;
             if r.remaining() != 0 {
                 return Err(Error::Corrupt(format!("{} trailing bytes", r.remaining())));
             }
@@ -227,15 +224,10 @@ impl Nif {
                 .iter()
                 .filter_map(|&c| Some((c?, self.get_as::<OldParticles>(c)?)))
                 .map(|(c, p)| {
-                    let mut path = place.path.to_vec();
-                    path.push(c);
-                    let properties = p.shape.av.properties.iter();
-                    let placed = Placed {
-                        shape: &p.shape,
-                        transform: place.transform,
-                        properties: properties.chain(place.properties).copied().collect(),
-                        path,
-                    };
+                    let mut placed = place.of(&p.shape);
+                    placed.path.push(c);
+                    let own = p.shape.av.properties.iter().copied();
+                    placed.properties.splice(0..0, own);
                     (p, placed)
                 })
                 .collect();
@@ -272,13 +264,13 @@ impl Nif {
         pick: impl Fn(&'a Object, &'a SceneObject, Place<'_>) -> Option<T>,
     ) -> Vec<T> {
         let mut out = Vec::new();
-        let mut budget = self.objects.len().saturating_mul(VISITS_PER_OBJECT);
+        // Each walk below leaves `props` and `path` empty again.
+        let mut walk = Walk {
+            props: Vec::new(),
+            path: Vec::new(),
+            budget: self.objects.len().saturating_mul(VISITS_PER_OBJECT),
+        };
         for &root in roots {
-            let mut walk = Walk {
-                props: Vec::new(),
-                path: Vec::new(),
-                budget: &mut budget,
-            };
             let parent = match self.get(root).and_then(Object::scene) {
                 Some(av) if !root_placed => av.transform.inverse(),
                 _ => Transform::IDENTITY,
@@ -292,7 +284,7 @@ impl Nif {
         &'a self,
         r: Ref,
         parent: Transform,
-        walk: &mut Walk<'_>,
+        walk: &mut Walk,
         pick: &impl Fn(&'a Object, &'a SceneObject, Place<'_>) -> Option<T>,
         out: &mut Vec<T>,
     ) {
@@ -304,7 +296,7 @@ impl Nif {
         let Some(left) = walk.budget.checked_sub(1) else {
             return;
         };
-        *walk.budget = left;
+        walk.budget = left;
         let Some(object) = self.get(r) else { return };
         let Some(av) = object.scene().filter(|av| !av.hidden()) else {
             return;
@@ -343,10 +335,10 @@ impl Nif {
 }
 
 /// The state of a walk down the scene graph.
-struct Walk<'b> {
+struct Walk {
     props: Vec<Ref>,
     path: Vec<usize>,
-    budget: &'b mut usize,
+    budget: usize,
 }
 
 /// Where the walk has reached a scene object.
@@ -506,38 +498,49 @@ impl<'a> Reader<'a> {
         }
         Ok(out)
     }
-    /// `n` items of `N` floats each.
-    fn float_array<const N: usize>(&mut self, n: usize) -> Result<Vec<[f32; N]>> {
+    /// `n` items of `N` values each.
+    fn array<T: Le<W>, const W: usize, const N: usize>(&mut self, n: usize) -> Result<Vec<[T; N]>> {
         // Check the length up front so a corrupt count cannot allocate much.
-        let bytes = self.bytes(n.saturating_mul(N * 4))?;
+        let bytes = self.bytes(n.saturating_mul(N * W))?;
         Ok(bytes
-            .as_chunks::<4>()
+            .as_chunks::<W>()
             .0
             .as_chunks::<N>()
             .0
             .iter()
-            .map(|c| c.map(f32::from_le_bytes))
+            .map(|c| c.map(T::from_le))
             .collect())
     }
-    /// `n` items of `N` u16s each.
+    fn float_array<const N: usize>(&mut self, n: usize) -> Result<Vec<[f32; N]>> {
+        self.array(n)
+    }
     fn u16_array<const N: usize>(&mut self, n: usize) -> Result<Vec<[u16; N]>> {
-        let bytes = self.bytes(n.saturating_mul(N * 2))?;
-        Ok(bytes
-            .as_chunks::<2>()
-            .0
-            .as_chunks::<N>()
-            .0
-            .iter()
-            .map(|c| c.map(u16::from_le_bytes))
-            .collect())
+        self.array(n)
     }
-    /// `n` f32s.
     fn f32s(&mut self, n: usize) -> Result<Vec<f32>> {
         Ok(self.float_array::<1>(n)?.into_iter().map(|[v]| v).collect())
     }
-    /// `n` u16s.
     fn u16s(&mut self, n: usize) -> Result<Vec<u16>> {
         Ok(self.u16_array::<1>(n)?.into_iter().map(|[v]| v).collect())
+    }
+    /// `n` items read by `item`, each taking at least `min_size` bytes, so a
+    /// corrupt count fails before reading any.
+    fn list<T>(
+        &mut self,
+        n: usize,
+        min_size: usize,
+        mut item: impl FnMut(&mut Self) -> Result<T>,
+    ) -> Result<Vec<T>> {
+        self.ensure(n.saturating_mul(min_size))?;
+        (0..n).map(|_| item(self)).collect()
+    }
+    /// An array that's there only if a flag before it is set; empty if not.
+    fn flagged<T>(&mut self, read: impl FnOnce(&mut Self) -> Result<Vec<T>>) -> Result<Vec<T>> {
+        if self.bool()? {
+            read(self)
+        } else {
+            Ok(Vec::new())
+        }
     }
     fn reference(&mut self) -> Result<Ref> {
         let v = self.u32()? as i32;
@@ -545,12 +548,28 @@ impl<'a> Reader<'a> {
     }
     fn references(&mut self) -> Result<Vec<Ref>> {
         let n = self.u32()? as usize;
-        self.ensure(n.saturating_mul(4))?;
-        (0..n).map(|_| self.reference()).collect()
+        self.list(n, 4, Reader::reference)
     }
     fn string(&mut self) -> Result<String> {
         let n = self.u32()? as usize;
         Ok(self.bytes(n)?.iter().map(|&b| b as char).collect())
+    }
+}
+
+/// A value stored as `W` little-endian bytes.
+trait Le<const W: usize>: Sized {
+    fn from_le(bytes: [u8; W]) -> Self;
+}
+
+impl Le<4> for f32 {
+    fn from_le(bytes: [u8; 4]) -> Self {
+        f32::from_le_bytes(bytes)
+    }
+}
+
+impl Le<2> for u16 {
+    fn from_le(bytes: [u8; 2]) -> Self {
+        u16::from_le_bytes(bytes)
     }
 }
 
