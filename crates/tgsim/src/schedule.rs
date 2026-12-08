@@ -354,6 +354,7 @@ impl Schedule {
     /// orders refused.
     pub fn step(&mut self, world: &mut World) -> Vec<(u32, Refused)> {
         let refused = self.carry_out(world);
+        world.speed = self.speed;
         world.tick();
         self.follow_film(world);
         self.record.steps = world.steps;
@@ -376,17 +377,20 @@ impl Record {
         if world.steps != 0 {
             return Err(Diverged { step: world.steps });
         }
+        // Played through a schedule of its own, for the pause and speed
+        // the actions leave it at.
+        let mut schedule = Schedule::default();
         let mut given = self.given.iter().peekable();
         let mut checks = self.checks.iter().peekable();
-        let mut carry_out = |world: &mut World| {
-            while let Some(g) = given.next_if(|g| g.step <= world.steps) {
-                // Refused here as it was there.
-                let _ = g.action.clone().apply(world);
+        let mut take = |schedule: &mut Schedule, steps: u64| {
+            while let Some(g) = given.next_if(|g| g.step <= steps) {
+                schedule.act(g.action.clone());
             }
         };
         while world.steps < self.steps {
-            carry_out(world);
-            world.tick();
+            take(&mut schedule, world.steps);
+            // Refused here as it was there.
+            schedule.step(world);
             if let Some(&(step, hash)) = checks.next_if(|c| c.0 <= world.steps)
                 && (step != world.steps || hash != world.hash())
             {
@@ -394,7 +398,8 @@ impl Record {
             }
         }
         // Those given since the last tick.
-        carry_out(world);
+        take(&mut schedule, world.steps);
+        schedule.carry_out(world);
         Ok(())
     }
 }
@@ -461,6 +466,19 @@ mod tests {
         let mut again = fresh();
         assert_eq!(s.record().replay(&mut again), Ok(()));
         assert_eq!((again.steps, again.hash()), (w.steps, w.hash()));
+    }
+
+    #[test]
+    fn each_step_moves_game_time_on_by_the_speed_and_replays_so() {
+        let (mut w, mut s) = (fresh(), Schedule::default());
+        steps(&mut s, &mut w, 16);
+        assert_eq!(w.time, 1.0);
+        s.act(Action::Speed(4.0));
+        steps(&mut s, &mut w, 16);
+        assert_eq!((w.steps, w.time), (32, 5.0));
+        let mut again = fresh();
+        assert_eq!(s.record().replay(&mut again), Ok(()));
+        assert_eq!((again.time, again.hash()), (w.time, w.hash()));
     }
 
     #[test]

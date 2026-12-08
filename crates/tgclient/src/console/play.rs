@@ -948,8 +948,15 @@ pub(super) fn advance(world: &mut World, args: &[&str]) -> Reply {
     let mut selected = std::mem::take(&mut world.resource_mut::<Selected>().0);
     let mut chosen = world.resource::<SelectedBuilding>().0;
     let sim = &mut world.resource_mut::<Sim>().0;
-    for _ in 0..(seconds / tgsim::TICK).round() as u32 {
+    // Game seconds, however far the match's speed has each step go.
+    let until = sim.time + seconds - sim.step() / 2.0;
+    while sim.time < until {
+        let steps = sim.steps;
         crate::ticking::step_world(sim, &mut orders, &mut selected, &mut chosen);
+        // A host elsewhere that's sent no step holds it.
+        if sim.steps == steps {
+            break;
+        }
     }
     world.insert_resource(orders);
     world.resource_mut::<Selected>().0 = selected;

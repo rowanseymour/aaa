@@ -10,7 +10,7 @@ use tgck::map::Thing;
 use tgdata::Footing;
 use tgrender::models::{ModelAssets, Models, pose};
 use tgrender::{MapAssets, Playing};
-use tgsim::{Attitude, Descent, Moved, Seen, Stage, TICK};
+use tgsim::{Attitude, Descent, Moved, Seen, Stage};
 
 use crate::views::thing_at;
 use crate::{Drawn, Loaded, Local, Screen, Sim, fog};
@@ -150,6 +150,7 @@ pub fn show(
                     dive: delivery.falling().then(|| delivery.dive()),
                     altitude: height,
                     plane: &plane,
+                    step: sim.0.step(),
                 };
                 let bank = banks.entry(e).or_default();
                 let (over, turned) = flying.pose(ground, at, delivery.facing, bank, dt, t);
@@ -294,6 +295,7 @@ pub fn show(
                 dive: matches!(sortie.stage, Stage::Falling).then(|| sim.0.sortie_dive(s)),
                 altitude: height,
                 plane: &plane,
+                step: sim.0.step(),
             };
             let bank = banks.entry(e).or_default();
             let (over, turned) = flying.pose(ground, at, unit.facing, bank, dt, t);
@@ -316,6 +318,8 @@ struct Flying<'a> {
     /// How high it's drawn, over the level the map's heights are from.
     altitude: f32,
     plane: &'a tgdata::Aircraft,
+    /// The game seconds of the step its attitude turned over.
+    step: f32,
 }
 
 impl Flying<'_> {
@@ -341,7 +345,7 @@ impl Flying<'_> {
         let (mut over, turned) = pose(ground, at, [nose[0], nose[1]], None, Footing::Ground);
         // From the drawn ground under it, over water the bed.
         let above = self.altitude - over.y;
-        *bank = banked(*bank, self.attitude.nose, above, self.plane, dt);
+        *bank = banked(*bank, self.attitude.nose, self.step, above, self.plane, dt);
         over.y = self.altitude;
         (over, attitude(nose, *bank) * turned)
     }
@@ -360,17 +364,24 @@ fn drawn_altitude(attitude: &Attitude, t: f32) -> f32 {
     from + (to - from) * t
 }
 
-/// Heading turns slower than this in a tick count as none.
+/// Heading turns slower than this in a step count as none.
 const STILL: f32 = 0.1;
 
 /// Most a plane banks, in radians.
 const MOST_BANK: f32 = FRAC_PI_2;
 
 /// A plane's bank, eased on from `bank` over a frame of `dt` seconds of
-/// game time towards what its turning from the last tick's `nose` to this
-/// one's asks, and less the nearer it is to the drawn ground, `height`
-/// above it.
-fn banked(bank: f32, nose: [[f32; 3]; 2], height: f32, plane: &tgdata::Aircraft, dt: f32) -> f32 {
+/// game time towards what its turning from the last step's `nose` to this
+/// one's, `step` seconds on, asks, and less the nearer it is to the drawn
+/// ground, `height` above it.
+fn banked(
+    bank: f32,
+    nose: [[f32; 3]; 2],
+    step: f32,
+    height: f32,
+    plane: &tgdata::Aircraft,
+    dt: f32,
+) -> f32 {
     // Paused, it holds its bank.
     if dt <= 0.0 {
         return bank;
@@ -382,7 +393,7 @@ fn banked(bank: f32, nose: [[f32; 3]; 2], height: f32, plane: &tgdata::Aircraft,
     } else {
         0.0
     };
-    let want = (plane.bank_factor * 0.2 * turn / TICK).clamp(-MOST_BANK, MOST_BANK);
+    let want = (plane.bank_factor * 0.2 * turn / step).clamp(-MOST_BANK, MOST_BANK);
     let eased = bank + (want - bank) * (1.0 - 0.5f32.powf(dt / 2.0));
     let low = match plane.height > 0.0 {
         true => ((height - plane.taxi_height) / plane.height).clamp(0.0, 1.0),
@@ -480,6 +491,7 @@ fn falling_height(ground: &tgmap::Ground, descent: &Descent, base: f32, t: f32) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tgsim::TICK;
 
     #[test]
     fn a_plane_banks_into_its_turns_easing_there_and_less_low_down() {
@@ -496,16 +508,16 @@ mod tests {
         let left = [[1.0, 0.0, 0.0], [turn.cos(), turn.sin(), 0.0]];
         let want = 5.0 * 0.2 * turn / TICK;
         // Half the gap closed in 2 seconds, high up.
-        let bank = banked(0.0, left, 100.0, &plane, 2.0);
+        let bank = banked(0.0, left, TICK, 100.0, &plane, 2.0);
         assert!((bank - want / 2.0).abs() < 1e-4, "{bank}");
         // The other way to the right, and not at all on the runway.
         let right = [left[1], left[0]];
-        assert!(banked(0.0, right, 100.0, &plane, 2.0) < 0.0);
-        assert_eq!(banked(0.5, left, 1.0, &plane, 0.1), 0.0);
-        assert_eq!(banked(0.5, left, 1.0, &plane, 0.0), 0.5);
+        assert!(banked(0.0, right, TICK, 100.0, &plane, 2.0) < 0.0);
+        assert_eq!(banked(0.5, left, TICK, 1.0, &plane, 0.1), 0.0);
+        assert_eq!(banked(0.5, left, TICK, 1.0, &plane, 0.0), 0.5);
         // Turning not at all, it eases back level.
         let straight = [[1.0, 0.0, 0.0]; 2];
-        assert!((banked(0.4, straight, 100.0, &plane, 2.0) - 0.2).abs() < 1e-4);
+        assert!((banked(0.4, straight, TICK, 100.0, &plane, 2.0) - 0.2).abs() < 1e-4);
     }
 
     #[test]
@@ -533,6 +545,7 @@ mod tests {
                 dive: None,
                 altitude: plane.height,
                 plane: &plane,
+                step: TICK,
             };
             let mut bank = 0.0;
             for _ in 0..3600 {
