@@ -1172,6 +1172,7 @@ text = '''
 - An effect that would go to the user (Radar Scan's) does nothing.
 - One with `summon_unique` (Reorganization) crashes the game.
 '''
+quirk = '''Crashing is evidently not meant: no map would ask for it, and every other operation the effect can't use does nothing.'''
 
 [[topic]]
 title = "A regiment's unit ordered alone"

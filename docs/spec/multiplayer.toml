@@ -501,6 +501,7 @@ Pause, in multiplayer:
 - A hold for a slow or lost player doesn't change the pause: the match stays paused or running as it was, and pause orders given during the hold take effect when stepping resumes, like any order.
 - The pause key is part of the match's key bindings, so it does nothing on the multiplayer loading screen.
 '''
+quirk = '''Machines disagreeing about the outcome at the 5-minute mark is evidently not meant: pausing is otherwise decided identically everywhere.'''
 
 [[topic.rule]]
 id = "single-player-pause"
@@ -617,6 +618,7 @@ intro = '''The options screen's game play page has a Game Speed slider (`GameSpe
 id = "game-speed-slider-shows"
 tags = ["code"]
 text = '''The slider only shows the speed; it never changes it. Moving it and pressing Ok (or Cancel) leaves the match's speed as it was, and posts no "Game speed changed" line. Each time the options window opens, the slider is set afresh from the current speed, so a change made by the speed keys, the panel's buttons, a trigger or the host shows the next time it opens.'''
+quirk = '''A slider that can be moved but does nothing looks unfinished rather than meant, since the speed keys and buttons do change the speed.'''
 
 [[topic.rule]]
 id = "game-speed-slider-live"
@@ -1008,6 +1010,7 @@ text = '''A hosted lobby starts on the first of these that fits the map: the tea
 id = "teams-dropdown-setups"
 tags = ["code"]
 text = '''The Teams dropdown lists "Custom" (`team_format_custom`) first, then the setups worked out for the map. The current setup is added if it isn't among them. When every playable side of the map can go on any team, the setups are as follows. First, every way of filling the map's teams in order with at least two sides each, each team no bigger than the one before. Fewer than two sides left over are left out; two or more left over play on no team, as two, three and so on up to all of them (`4v4`, `3v3v1v1`, `4v2v1v1`). Second, free-for-alls with no teams, from two sides up to all of them. When some sides already belong to a team, see teams-dropdown-fixed-teams. If any setup is even (every team in it has the same number of sides), only the even ones are listed. A setup shows as written without its 0s, except one with no teams, which shows as "%d Free For All" (`team_management_ffa_label`).'''
+quirk = '''A setup that both ways of working out setups produce (`7` on AA's random maps) is listed twice, where one entry is evidently meant.'''
 
 [[topic.rule]]
 id = "teams-dropdown-fixed-teams"

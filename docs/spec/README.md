@@ -31,6 +31,7 @@ intro = '''<Optional: what the topic is about.>'''
 id = "<rule-id>"
 tags = ["<code|game|data|guess>", ...]
 text = '''<Rule, Markdown.>'''
+quirk = '''<Optional: why this looks like a mistake in the game, and what it evidently meant.>'''
 
 [[topic.rule.example]]            # optional, any number
 given = { <name> = <value>, ... }
@@ -48,6 +49,10 @@ asked = <date asked>
 - `tags` are the rule's, in that order, and hold for all of it: a rule
   that is partly a guess is two rules. A rule with none hasn't been
   tagged yet.
+- A `quirk` marks a rule where the game evidently does something it didn't
+  mean (a crash, a doubled entry, a stale value). The rule still says what
+  the game does; whether ours copies it or fixes it is aaa's decision, in
+  its divergences.
 - Examples are worked cases of their rule, in the rule's own terms, for
   tests to load and check.
 - A link's `#fragment` names a topic (its title in kebab case) or a
@@ -101,7 +106,8 @@ A new spec goes under the heading it fits.
 - **Sound and look**: [sounds](sounds.toml), [music](music.toml),
   [effects](effects.toml), [particles](particles.toml), [models](models.toml).
 - **Data**: [data files](data.toml) (loading, textures, string
-  tables), [saved state](saved-state.toml), [games](games.toml) (what the
+  tables), [saved state](saved-state.toml), [saved games](saved-games.toml)
+  (the files, and the Save and Load dialogs), [games](games.toml) (what the
   engine fixes and what each game's data decides, across AA and Kohan II).
 
 ## What goes in

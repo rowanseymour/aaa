@@ -1436,6 +1436,7 @@ A note counts in full, or, where the setting below is true, by 1 − its age ÷ 
 - departures from a region ([learning-departures](#learning-departures)): `defend_duration`, with `cv_scale_over_duration`; `defend_scale_over_duration` is never used.
 `recruit_scale_over_duration` and `cv_scale_over_duration` are read once, from the first mood that needs them after the game program starts, and then hold for every computer player and every match until it's closed. With every mood on the template's values, that's false and true.
 '''
+quirk = '''Every other learning setting comes from the computer player's current mood ([learning-kept](#learning-kept)); these two keeping the first mood's values for every computer player is evidently not meant.'''
 
 [[topic.rule.example]]
 given = { worth = 0.8, age = 90, duration = 180, scale_over_duration = true }

@@ -258,6 +258,7 @@ text = '''Values the settings are held to, whatever sets them: `CameraScrollSpee
 id = "scroll-speed-kept"
 tags = ["code", "game"]
 text = '''Of the three, only the starting speed, `CameraScrollSpeed`, is a user setting kept between runs (in the player's `User/UVars.tgi`, [zoom kept](#zoom-kept)); the top speed and the acceleration aren't. So after a restart the slider and the top speed are back at `UVars.tgi`'s 10 and the acceleration is stock, but scrolls start at the starting speed the slider last gave: after setting it to 30, a restarted game starts each scroll at 6, close to its top speed of 10.'''
+quirk = '''Keeping one of the three settings and not the slider that sets it is evidently not meant: after a restart the slider no longer shows the speed scrolls start at.'''
 
 [[topic]]
 title = "Turning the view"
