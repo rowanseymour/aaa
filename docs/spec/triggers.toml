@@ -821,6 +821,7 @@ text = '''
 A subtitle lasts its `duration` in seconds. A `duration` of 0, which every shipped entry has, means the length of the line's sound file, measured when the data loads; so the subtitle lasts exactly as long as the speech. `ldf_length` is used only for a line that can't be played (above).
 - The measuring needs the game's sound output. When the game starts with no sound device to play on (no audio driver, as under Wine set up without one), each such line's file measures as 0 seconds. Lines still start as usual (silently), so they count as played, and show no subtitle at all: no panel, banner or message log line. Only lines that can't be played (while skipping) still show theirs, for their `ldf_length`. With sound, the shipped lines all measure above 0 and are subtitled.
 '''
+quirk = '''Losing every subtitle because there's no sound device to measure through is evidently not meant: the subtitle is meant to last as long as its line.'''
 
 [[topic.rule]]
 id = "subtitle-parts"
