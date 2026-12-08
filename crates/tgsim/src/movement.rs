@@ -845,7 +845,7 @@ impl World {
         r.route_end = end.or(lead.filter(|_| held).map(|(_, place)| place));
         r.route.clone_from(&route.points);
         r.heading = first_leg.or(end.map(|_| r.facing));
-        r.stage = route.stage;
+        (r.stage, r.stage_area) = (route.stage, route.area);
         r.resend_places = false;
         // Each plan's a try, one that's closed in too, but for one moved
         // onto something.
@@ -974,7 +974,15 @@ impl World {
             let Some(l) = self.pacer_unit(r) else {
                 continue;
             };
-            let left = self.units[l].course.path.len();
+            let leader = &self.units[l];
+            // A leader stopped short of its next point leaves the route
+            // there for the regiment to send it along again.
+            let halted = leader.course.goal.is_none()
+                && self.organizations[r].route.last() != Some(&leader.from);
+            if halted {
+                continue;
+            }
+            let left = leader.course.path.len();
             let organization = &mut self.organizations[r];
             while organization.route.len() > left {
                 let passed = organization.route.pop();
@@ -1185,6 +1193,7 @@ impl World {
             true => Some(Route {
                 points: left,
                 stage: organization.stage,
+                area: organization.stage_area,
                 ..Route::default()
             }),
             false => self.plan(l, place, exact, false),
@@ -1196,7 +1205,7 @@ impl World {
         };
         let organization = &mut self.organizations[r];
         organization.tries = organization.tries.saturating_add(1);
-        organization.stage = route.stage;
+        (organization.stage, organization.stage_area) = (route.stage, route.area);
         // Closed in, it stays where it is, trying, until it may give up.
         let Some(&end) = route.points.first() else {
             return;
@@ -3141,19 +3150,19 @@ mod tests {
         move_to(&mut w, 7, 0, [10.0, 70.0]);
         run(&mut w, 1.0);
         assert_eq!(w.organizations[0].tries, 1);
-        let look = crate::SECOND as f32 * crate::TICK;
-        // Its leader stops short, and is sent on again at its next look.
+        // Its leader stops short, and is sent on again along the route at
+        // its next look, which then waits 2 s.
+        let resent = super::RESENT_LOOK as f32 * crate::TICK;
         for tries in [2, 3] {
             w.units[0].halt();
-            run(&mut w, look);
+            run(&mut w, resent);
             assert_eq!(w.organizations[0].tries, tries);
             assert!(w.units[0].moving());
         }
         // Tried three times, it gives up only once 5 seconds have gone by
         // since the order, resting where it stands.
-        run(&mut w, 2.0);
         w.units[0].halt();
-        run(&mut w, look);
+        run(&mut w, resent);
         let r = &w.organizations[0];
         assert!(r.route_end.is_none() && !r.travelling);
         assert!(distance(r.position, [10.0, 70.0]) > 10.0);

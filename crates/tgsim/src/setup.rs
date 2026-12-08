@@ -310,6 +310,7 @@ impl World {
                 .or((!organization.members.is_empty()).then_some(0)),
             checked_as: None,
             stage: false,
+            stage_area: None,
             resend_places: false,
             turn_to: None,
             group: None,

@@ -493,6 +493,9 @@ pub struct Organization {
     /// Whether its leader's route is only the first stage of a way too
     /// long to plan at once.
     pub stage: bool,
+    /// On a stage of a move over areas, the area the stage heads for,
+    /// which a leader sent again along the route keeps.
+    stage_area: Option<u32>,
     /// Whether, come to rest, it's yet to send the members that didn't get
     /// to their places once more.
     pub resend_places: bool,
@@ -2012,7 +2015,7 @@ digest!(Organization {
     group, group_speed, taking_part,
     id, template, task, number, owner, units, speed, position, banner, facing, formation, combat, retreat,
     operational_range, control_range, order, engaged, joined_tiers, unpacked_into, packed_health, leader, hq, in_supply, replacing, bombarded, properties,
-    arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, targeted, given_speed, handed, looks, leader_there, moving_in, pacer, checked_as, stage, resend_places, turn_to, entrenched, morale, morale_max,
+    arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, targeted, given_speed, handed, looks, leader_there, moving_in, pacer, checked_as, stage, stage_area, resend_places, turn_to, entrenched, morale, morale_max,
     mind, engaged_before, experience, level, engaging_before, efficiency, struck, broken_places,
     left_behind, zone_inside, queue,
 } skip {
