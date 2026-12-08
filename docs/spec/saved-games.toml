@@ -75,7 +75,7 @@ text = '''A group (thing class 8, the invisible leader of regiments moving toget
 [[topic.rule]]
 id = "layout-projectile"
 tags = ["code", "game"]
-text = '''A shell, bomb or grenade in flight (component bit 1): its `updatable`; version (1 to 4); the shooter and its target (thing ids, the target 0 for a spot on the ground); where it left the weapon and where it will come down (vec3 each); the ability that fired it (string id), whose effects it applies on arrival; from version 2 the damage it will do (f4, fixed when fired); seconds left, its whole flight's seconds, and the game time it was fired (f4 each); at version 3 only an ignored u1; from version 4 why it was fired (u4: 1 an attack, 2 a reaction, 3 a bombardment, 5 a trigger), which decides what its hit counts as.'''
+text = '''A shell, bomb or grenade in flight (component bit 1): its `updatable`; version (1 to 4); the shooter and its target (thing ids, the target 0 for a spot on the ground); where it left the weapon and where it will come down (vec3 each); the ability that fired it (string id), whose effects it applies on arrival; from version 2 the damage it will do (f4, fixed when fired); seconds left, its whole flight's seconds, and the game time it was fired (f4 each); at version 3 only an ignored u1; from version 4 why it was fired (u4: 1 an attack, 2 a reaction, 3 a bombardment, 5 a trigger), which decides what its hit counts as ([combat](combat.toml#kinds-of-use)).'''
 
 [[topic.rule]]
 id = "layout-aircraft"

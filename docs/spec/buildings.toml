@@ -77,7 +77,12 @@ text = '''Packing makes a single truck, not a new organization, unless the truck
 [[topic.rule]]
 id = "id-handed-over"
 tags = ["code"]
-text = '''Each change hands over the thing's id: the building gets the truck's id, and the truck that packs gets the building's. So a truck that unpacks and packs again comes back under its old id, though it's made afresh from the truck template (only its health fraction carries over). Selection passes to the new thing as well.'''
+text = '''Each change hands over the thing's id: the building gets the truck's id, and the truck that packs gets the building's. So a truck that unpacks and packs again comes back under its old id, though it's made afresh from the truck template. Selection passes to the new thing as well.'''
+
+[[topic.rule]]
+id = "health-across-packing"
+tags = ["code"]
+text = '''A building's damage outlasts packing, and the truck's doesn't reach the building. Packing stores the building's health as a share of its maximum with the truck, and the truck itself starts at full health. Unpacking gives the building that stored share of its own maximum, whatever the truck's health is then: damage the truck took, or repairs to it, while packed don't change the building. A truck that never was a building carries a share of 1, so its building unpacks whole.'''
 
 [[topic]]
 title = "An unpack order, from start to finish"
@@ -376,7 +381,7 @@ text = '''A building can be captured by damage when its `captureable` is true, u
 [[topic.rule]]
 id = "captured-at-no-health"
 tags = ["code", "data"]
-text = '''When an attack by another player brings a capturable building to no health, it isn't destroyed: it goes to the attacker's owner with its health set to `CaptureHealthFactor` (0.3) of its maximum.'''
+text = '''When an attack by another player (an attack's hit, not a bombardment's or the like: [combat](combat.toml#kinds-of-use)) brings a capturable building to no health, it isn't destroyed: it goes to the attacker's owner with its health set to `CaptureHealthFactor` (0.3) of its maximum.'''
 
 [[topic.rule]]
 id = "capture-events"
