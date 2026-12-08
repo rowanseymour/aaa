@@ -655,12 +655,16 @@ text = '''Before planning, the destination is made a spot the unit could stand o
 [[topic.rule]]
 id = "destination-pulled-back"
 tags = ["code"]
-text = '''So an order into a lake, onto ground closed to the unit, or onto a building heads for the first spot short of it on the line from the unit: the near shore, the edge of that ground, the building's near side. Only the route is aimed there: arriving is still judged against the spot the unit was sent to. So once there it hasn't arrived, plans again (reaching the same spot) and gives up as under [Arriving](#arriving): a lone unit after its third plan, a regiment from its third try once `CAIMoveMinSecondsBeforeFail` (5 s) has passed since the order. It then comes to rest where it stopped as a failed move does (below).'''
+text = '''So an order into a lake, onto ground closed to the unit, or onto a building heads for the first spot short of it on the line from the unit: the near shore, the edge of that ground, the building's near side. Only the route is aimed there: arriving is still judged against the spot the unit was sent to. So once there it hasn't arrived and plans again, pulling back along the line from where it now stands. Whether that finds a spot or fails depends on where the unit stopped (below); while it finds one, each plan is a try and the move gives up as under [Arriving](#arriving): a lone unit after its third plan, a regiment from its third try once `CAIMoveMinSecondsBeforeFail` (5 s) has passed since the order. It then comes to rest where it stopped as a failed move does (below).'''
 
 [[topic.rule]]
 id = "no-spot-found"
 tags = ["code"]
-text = '''If that pulling back reaches the unit before it finds a spot, or the spot it finds is where the unit already stands, there's no route and the move fails (below).'''
+text = '''
+If that pulling back reaches the unit before it finds a spot, or the spot it finds is where the unit already stands, there's no route and the move fails at once (below), for a lone unit and a regiment alike: no try is waited out and the 5 s doesn't apply. For a regiment the unit is its leader. "Where it already stands" is the very same point: the spot and the unit's position differ by less than 0.0002 in x and y added together. Being in the same tile, or within reach of arriving, doesn't count.
+
+The pulling back steps from the destination a tile (2) at a time, and the last step is cut short at the unit itself. So once a unit has stopped at the spot an earlier plan pulled back to, or anywhere between it and the destination, the re-plan steps along the same line and either lands on that point again or runs out at the unit: the move fails at once. Only a unit that stopped more than a step short of the spot finds a spot ahead of it again, and goes on trying.
+'''
 
 [[topic]]
 title = "Areas"
@@ -705,6 +709,15 @@ text = '''A chain longer than 254 areas is cut short at the area reached that is
 id = "area-stages"
 tags = ["code"]
 text = '''A move with a chain of areas goes in stages. Each stage heads for the centre of the first area along the chain, after the unit's own, that a straight line from the unit can't reach without crossing a tile closed to it, passing over areas whose centre has a thing on it; with no such area, it heads for the destination (for a cut chain, the end of the cut chain is no stopping point then). The centre is first made a spot the unit could stand on, as the destination is ([Where the move is aimed](#where-the-move-is-aimed)); if none is found there's no route and the move fails. The stage is done once the unit stands in that area or in any area bordering it (sharing a tile edge with it, whatever its kind), and it plans the next one from there. So a unit usually starts its next stage a step short of the area it was heading for.'''
+
+[[topic.rule]]
+id = "stage-area-chosen-again"
+tags = ["code"]
+text = '''
+The next stage is chosen afresh from where the unit then stands, by the same test, and nothing remembers the area just reached. So if the unit stands in a bordering area and a straight line from there still can't reach that area's centre, the next stage heads for the same area again. That stage is done at once, so the unit plans again every time it looks at its move, going a little way along each new route in between. It doesn't skip the area or aim past it: it keeps planning towards the same centre until a straight line from where it stands reaches it, or the chain from there no longer passes through that area.
+
+Each finished stage starts the tries over ([Arriving](#arriving)), so this re-planning never fails the move by itself.
+'''
 
 [[topic.rule]]
 id = "region-path-planner-switch"
