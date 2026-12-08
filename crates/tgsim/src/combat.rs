@@ -55,6 +55,8 @@ pub struct Struck {
     pub filter: i32,
     /// The health it took.
     pub damage: f32,
+    /// How the use that dealt it was started.
+    pub used: UseKind,
 }
 
 crate::hash::digest!(Struck {
@@ -62,8 +64,36 @@ crate::hash::digest!(Struck {
     by,
     at,
     filter,
-    damage
+    damage,
+    used
 });
+
+/// How the use of an ability that makes a hit was started, which decides
+/// what the hit sets off: only an attack's makes what it hits fight back
+/// or takes a building, and only a bombardment's counts against supply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UseKind {
+    /// A thing's ordinary use of its weapons.
+    #[default]
+    Attack,
+    /// What a thing fires because of what befell it, such as its on-death
+    /// ability.
+    Reaction,
+    /// A shot started as bombardment, or a side's special operation.
+    Bombardment,
+}
+
+crate::hash::digest_fieldless!(UseKind);
+
+impl UseKind {
+    /// A shot's, bombardment or not as `bombard` says.
+    pub(crate) fn shot(bombard: bool) -> UseKind {
+        match bombard {
+            true => UseKind::Bombardment,
+            false => UseKind::Attack,
+        }
+    }
+}
 
 /// What a tick's shots do as they're fired: the hits landing at once,
 /// and the projectiles set flying.
@@ -80,8 +110,11 @@ pub(crate) struct Hit {
     /// What fired it, unless it's a special operation's.
     from: Option<Target>,
     by: u32,
-    /// For bombardment, its weapon's seconds between shots.
-    bombard: Option<f32>,
+    /// How its use was started.
+    used: UseKind,
+    /// Its weapon's seconds between shots, which a bombardment's hit holds
+    /// what it lands on by.
+    recharge: f32,
     /// The morale it takes from the organization of the unit it lands on.
     morale: f32,
     /// Its damage's kind.
@@ -111,6 +144,11 @@ impl Hit {
         building.owner == self.by && self.was.is_some_and(|was| was != building.owner)
     }
 
+    /// For a bombardment's hit, its weapon's seconds between shots.
+    fn bombard(&self) -> Option<f32> {
+        (self.used == UseKind::Bombardment).then_some(self.recharge)
+    }
+
     #[cfg(test)]
     pub(crate) fn target(&self) -> Target {
         self.target
@@ -121,15 +159,17 @@ impl Hit {
         self.amount
     }
 
-    /// A hit of `by`'s special operation: the side's as a whole, so neither
-    /// bombardment nor drawing fire.
+    /// A hit of `by`'s special operation: a bombardment's, but the side's
+    /// as a whole, so by nothing that could be kept out of supply or fired
+    /// back at.
     pub(crate) fn strike(target: Target, amount: f32, by: u32, kind: Option<Id>) -> Hit {
         Hit {
             target,
             amount,
             from: None,
             by,
-            bombard: None,
+            used: UseKind::Bombardment,
+            recharge: 0.0,
             morale: 0.0,
             kind,
             additive: false,
@@ -1097,7 +1137,14 @@ impl World {
             });
             let applied = match unfit {
                 true => Vec::new(),
-                false => self.strike(&p.shot, p.at, p.target, (p.from, p.by), p.bombard, hits),
+                false => self.strike(
+                    &p.shot,
+                    p.at,
+                    p.target,
+                    (p.from, p.by),
+                    UseKind::shot(p.bombard),
+                    hits,
+                ),
             };
             let target = match (p.target, p.regiment) {
                 (Some(t), _) => ShotAt::Thing(t),
@@ -1286,7 +1333,14 @@ impl World {
             }
             None => {
                 let at = self.impact(s, weapon, self.aimed_point(aimed));
-                self.strike(weapon, at, aimed.thing(), (s, by), bombard, &mut fired.hits)
+                self.strike(
+                    weapon,
+                    at,
+                    aimed.thing(),
+                    (s, by),
+                    UseKind::shot(bombard),
+                    &mut fired.hits,
+                )
             }
         }
     }
@@ -1338,7 +1392,8 @@ impl World {
                 false => self.position(t),
             };
             let hits = &mut fired.hits;
-            applied.extend(self.strike(weapon, strike_at, Some(t), (s, by), bombard, hits));
+            let used = UseKind::shot(bombard);
+            applied.extend(self.strike(weapon, strike_at, Some(t), (s, by), used, hits));
         }
         applied
     }
@@ -1440,7 +1495,7 @@ impl World {
                 // Only what carries damage, its kind, is bombardment: an
                 // effect that only takes morale or gives a property isn't.
                 let damages = hit.kind.is_some();
-                match (hit.bombard, hit.from) {
+                match (hit.bombard(), hit.from) {
                     // Bombardment keeps what it hurts out of supply rather
                     // than drawing its fire. A member away from its
                     // organization counts as itself, so not against it.
@@ -1449,7 +1504,8 @@ impl World {
                             self.shell(r, from, recharge);
                         }
                     }
-                    (None, Some(from)) => fired_on.push((r, from)),
+                    // Only an attack's hit draws its fire.
+                    (None, Some(from)) if hit.used == UseKind::Attack => fired_on.push((r, from)),
                     _ => {}
                 }
             }
@@ -1514,7 +1570,7 @@ impl World {
         };
         let (at, by) = (self.position(s), self.owner(s));
         let mut hits = Vec::new();
-        self.strike(&weapon, at, Some(s), (s, by), false, &mut hits);
+        self.strike(&weapon, at, Some(s), (s, by), UseKind::Reaction, &mut hits);
         self.land_all(hits, &mut Vec::new());
     }
 
@@ -1539,6 +1595,7 @@ impl World {
                 .and_then(|k| filters.get(k).copied())
                 .unwrap_or(tgdata::ANY_DAMAGE),
             damage: hit.amount,
+            used: hit.used,
         };
         match hit.target {
             Target::Unit(u) => {
@@ -1579,7 +1636,7 @@ impl World {
             Target::Building(b) => {
                 // A bombarder holds it for as long as it keeps an
                 // organization out of supply, if that's longer.
-                let held = (hit.bombard.zip(hit.from))
+                let held = (hit.bombard().zip(hit.from))
                     .map_or(0.0, |(recharge, from)| self.bombard_hold(from, recharge));
                 let building = &mut self.buildings[b];
                 // What a side took over earlier in the tick isn't hurt by
@@ -1602,7 +1659,9 @@ impl World {
                     self.note_damage(hit.target, hit.amount, hit.from, kind, hit.additive);
                 }
                 if fell {
-                    match hit.from {
+                    // Only an attack's hit takes a building; any other
+                    // leaves it as a special operation's does.
+                    match hit.from.filter(|_| hit.used == UseKind::Attack) {
                         Some(from) => {
                             let owner = self.buildings[b].owner;
                             self.fall(b, Some(hit.by));
@@ -2003,8 +2062,8 @@ impl World {
         }
     }
 
-    /// Records what a shot fired by `from` of `by`'s side, as bombardment
-    /// or not, landing at `at` and aimed at `t`, or the ground, does to what
+    /// Records what a shot fired by `from` of `by`'s side, its use `used`,
+    /// landing at `at` and aimed at `t`, or the ground, does to what
     /// it hits: `t`, or for an area shot whatever around `at` the weapon fires on. Each
     /// of its effects that reaches a thing hit is a hit of its own, in the
     /// order the weapon lists them. Gives the things it's applied to: `t`,
@@ -2015,7 +2074,7 @@ impl World {
         at: [f32; 2],
         t: Option<Target>,
         (from, by): (Target, u32),
-        bombard: bool,
+        used: UseKind,
         hits: &mut Vec<Hit>,
     ) -> Vec<Target> {
         let user = User {
@@ -2038,7 +2097,6 @@ impl World {
             let caught = caught(at, weapon.area, weapon.max_targets, things, fits);
             reached.extend(caught.into_iter().map(|(t, d)| (t, falloff(weapon, d))));
         }
-        let bombard = bombard.then_some(weapon.recharge);
         // What its user's properties have each of its attacks do besides.
         let extra = match weapon.main_damage().next() {
             Some(_) => self.effect(from).extra,
@@ -2058,7 +2116,8 @@ impl World {
                 let (amount, morale, kind) = effect_does(h, f, &ground, scale, blow);
                 hits.push(Hit {
                     from: Some(from),
-                    bombard,
+                    used,
+                    recharge: weapon.recharge,
                     morale,
                     additive: matches!(h.does, Does::Add(_)),
                     gives: given(h),
@@ -2070,7 +2129,8 @@ impl World {
             for d in extra.iter().filter(|_| struck) {
                 hits.push(Hit {
                     from: Some(from),
-                    bombard,
+                    used,
+                    recharge: weapon.recharge,
                     additive: true,
                     was: Some(self.owner(target)),
                     ..Hit::strike(target, added(d, f, &ground), by, Some(d.kind.clone()))
@@ -3840,14 +3900,28 @@ mod tests {
         };
         let mut hits = Vec::new();
         let s = Target::Unit(0);
-        w.strike(&blast, [10.0, 20.0], None, (s, 1), false, &mut hits);
+        w.strike(
+            &blast,
+            [10.0, 20.0],
+            None,
+            (s, 1),
+            UseKind::Attack,
+            &mut hits,
+        );
         w.land_all(hits, &mut Vec::new());
         assert_eq!(w.buildings[0].health, 60.0);
         // But one made at it while another side's spares it once its own
         // side has taken it over.
         let mut hits = Vec::new();
         w.buildings[0].owner = 2;
-        w.strike(&blast, [10.0, 20.0], None, (s, 1), false, &mut hits);
+        w.strike(
+            &blast,
+            [10.0, 20.0],
+            None,
+            (s, 1),
+            UseKind::Attack,
+            &mut hits,
+        );
         w.buildings[0].owner = 1;
         w.land_all(hits, &mut Vec::new());
         assert_eq!(w.buildings[0].health, 60.0);
@@ -3966,6 +4040,27 @@ mod tests {
     }
 
     #[test]
+    fn only_an_attacks_hit_takes_a_building() {
+        let brought_down = |used: UseKind| {
+            let mut bunker = building(20, 2, [10.0, 40.0]);
+            bunker.fighter.capturable = true;
+            let mut w = siege(&[bunker]);
+            w.land(Hit {
+                from: Some(Target::Unit(0)),
+                used,
+                ..Hit::strike(Target::Building(0), 1e6, 1, None)
+            });
+            let b = &w.buildings[0];
+            (b.owner, b.state, b.health)
+        };
+        assert_eq!(brought_down(UseKind::Attack).0, 1);
+        // Anything else leaves it disabled with 1 health, still its owner's.
+        for used in [UseKind::Bombardment, UseKind::Reaction] {
+            assert_eq!(brought_down(used), (2, State::Disabled, 1.0), "{used:?}");
+        }
+    }
+
+    #[test]
     fn a_bombarder_under_orders_keeps_a_building_under_siege_longer() {
         let besieged = |ordered: bool| {
             let mut w = siege(&[building(20, 2, [10.0, 40.0])]);
@@ -3973,7 +4068,8 @@ mod tests {
             w.organizations[0].task.bombarding = ordered;
             w.land(Hit {
                 from: Some(Target::Unit(0)),
-                bombard: Some(10.0),
+                used: UseKind::Bombardment,
+                recharge: 10.0,
                 ..Hit::strike(Target::Building(0), 1.0, 1, None)
             });
             w.buildings[0].besieged.unwrap() - w.ticks
@@ -4148,7 +4244,7 @@ mod tests {
         let mut hits = Vec::new();
         w.use_on_user(&weapon, (s, 1), &mut hits);
         let at = w.impact(s, &weapon, w.position(t));
-        w.strike(&weapon, at, Some(t), (s, 1), false, &mut hits);
+        w.strike(&weapon, at, Some(t), (s, 1), UseKind::Attack, &mut hits);
         let done = hits.iter().map(|h| (h.target, h.amount)).collect();
         (w, done)
     }
@@ -4180,7 +4276,14 @@ mod tests {
         w.rules.damage_filters.insert("gunfire".into(), 4);
         let mut hits = Vec::new();
         let (s, t) = (Target::Unit(0), Target::Unit(1));
-        w.strike(&sniper(), w.position(t), Some(t), (s, 1), false, &mut hits);
+        w.strike(
+            &sniper(),
+            w.position(t),
+            Some(t),
+            (s, 1),
+            UseKind::Attack,
+            &mut hits,
+        );
         for hit in hits {
             w.land(hit);
         }
@@ -4219,7 +4322,14 @@ mod tests {
         w.units[1].health = 5.0;
         let mut hits = Vec::new();
         let (s, t) = (Target::Unit(0), Target::Unit(1));
-        w.strike(&sniper(), w.position(t), Some(t), (s, 1), false, &mut hits);
+        w.strike(
+            &sniper(),
+            w.position(t),
+            Some(t),
+            (s, 1),
+            UseKind::Attack,
+            &mut hits,
+        );
         w.land_all(hits, &mut Vec::new());
         assert!(!w.units[1].alive());
         assert_eq!(w.units[1].death, Some(Id::from("shot")));
@@ -4235,7 +4345,14 @@ mod tests {
         w.units[1].health = 5.0;
         let mut hits = Vec::new();
         let (s, t) = (Target::Unit(0), Target::Unit(1));
-        w.strike(&sniper(), w.position(t), Some(t), (s, 1), false, &mut hits);
+        w.strike(
+            &sniper(),
+            w.position(t),
+            Some(t),
+            (s, 1),
+            UseKind::Attack,
+            &mut hits,
+        );
         w.land_all(hits, &mut Vec::new());
         let dealt: Vec<_> = (w.dealt().iter())
             .map(|d| (d.number, d.to, d.amount, d.by, d.what.clone()))
@@ -4263,7 +4380,14 @@ mod tests {
         assert_eq!(hits, [(Target::Unit(1), 0.0)]);
         let mut hits = Vec::new();
         let (s, t) = (Target::Unit(0), Target::Unit(1));
-        w.strike(&gun, w.position(t), Some(t), (s, 1), false, &mut hits);
+        w.strike(
+            &gun,
+            w.position(t),
+            Some(t),
+            (s, 1),
+            UseKind::Attack,
+            &mut hits,
+        );
         w.land_all(hits, &mut Vec::new());
         assert!(w.dealt().is_empty());
     }
@@ -4317,7 +4441,7 @@ mod tests {
         let (s, t) = (Target::Unit(0), Target::Unit(1));
         let mut hits = Vec::new();
         let at = w.impact(s, &charge, w.position(t));
-        w.strike(&charge, at, Some(t), (s, 1), false, &mut hits);
+        w.strike(&charge, at, Some(t), (s, 1), UseKind::Attack, &mut hits);
         let hit: Vec<Target> = hits.iter().map(|h| h.target).collect();
         assert_eq!(hit, [Target::Unit(2)]);
     }
@@ -4332,7 +4456,7 @@ mod tests {
         let hit = |w: &World, charge: &Weapon| {
             let mut hits = Vec::new();
             let at = w.impact(s, charge, w.position(t));
-            w.strike(charge, at, Some(t), (s, 1), false, &mut hits);
+            w.strike(charge, at, Some(t), (s, 1), UseKind::Attack, &mut hits);
             hits.len()
         };
         assert_eq!(hit(&w, &charge), 0);
@@ -4357,7 +4481,7 @@ mod tests {
         let (s, t) = (Target::Unit(0), Target::Unit(1));
         let mut hits = Vec::new();
         let at = [w.position(t)[0] + 4.0, w.position(t)[1]];
-        w.strike(&shell, at, Some(t), (s, 1), false, &mut hits);
+        w.strike(&shell, at, Some(t), (s, 1), UseKind::Attack, &mut hits);
         let done: Vec<(f32, f32)> = hits.iter().map(|h| (h.amount, h.morale)).collect();
         assert_eq!(done, [(50.0, 0.0), (40.0, 0.0), (0.0, 1.0)]);
     }
@@ -4434,7 +4558,14 @@ mod tests {
         w.units[2].fighter_mut().targetable = false;
         let (s, t) = (Target::Unit(0), Target::Unit(1));
         let mut hits = Vec::new();
-        w.strike(&shell, w.position(t), Some(t), (s, 1), false, &mut hits);
+        w.strike(
+            &shell,
+            w.position(t),
+            Some(t),
+            (s, 1),
+            UseKind::Attack,
+            &mut hits,
+        );
         let hit: Vec<Target> = hits.iter().map(|h| h.target).collect();
         assert_eq!(hit, [Target::Unit(1)]);
     }

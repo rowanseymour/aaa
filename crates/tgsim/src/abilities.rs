@@ -751,7 +751,10 @@ impl World {
         if self.locked(unit.id) {
             return None;
         }
-        unit.struck.filter(|s| s.at >= unit.decided)?.from
+        // Only an attack's hit has it turn on what made it.
+        let fresh =
+            |s: &crate::Struck| s.at >= unit.decided && s.used == crate::combat::UseKind::Attack;
+        unit.struck.filter(fresh)?.from
     }
 
     /// What the unit at `u`, ordered alone after `t`, takes on: `t`,
@@ -1207,6 +1210,40 @@ mod tests {
         locked.triggers.locks.things.insert(id);
         locked.tick();
         assert_eq!(locked.units[0].target, Some(Target::Unit(1)));
+    }
+
+    #[test]
+    fn units_turn_only_on_what_hits_them_in_an_attack() {
+        let mut w = battle(
+            &[1, 2, 2],
+            vec![
+                soldier(vec![rifle(30.0, 1.0)]),
+                soldier(Vec::new()),
+                soldier(vec![rifle(30.0, 10.0)]),
+            ],
+            at_war(),
+        );
+        for r in &mut w.organizations[1..] {
+            r.formations[0].aggressive = false;
+        }
+        engage(
+            &mut w,
+            0,
+            vec![Piece::Organization(1), Piece::Organization(2)],
+        );
+        engage(&mut w, 2, vec![Piece::Organization(0)]);
+        w.units[0].target = Some(Target::Unit(1));
+        w.tick();
+        // Had the other's hit been a bombardment's or a reaction's, it
+        // would keep to the one it had.
+        for used in [crate::UseKind::Bombardment, crate::UseKind::Reaction] {
+            let mut hit = w.clone();
+            hit.units[0].struck.as_mut().unwrap().used = used;
+            hit.tick();
+            assert_eq!(hit.units[0].target, Some(Target::Unit(1)), "{used:?}");
+        }
+        w.tick();
+        assert_eq!(w.units[0].target, Some(Target::Unit(2)));
     }
 
     /// Player 1's pair of riflemen reaching 30 at 9,10 and 11,10, and

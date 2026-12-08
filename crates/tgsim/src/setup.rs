@@ -270,6 +270,7 @@ impl World {
             joined_tiers: Vec::new(),
             unpacks: organization.unpacks.clone(),
             unpacked_into: None,
+            packed_health: 1.0,
             leader: organization.primary,
             primary: organization.primary,
             slots: organization.slots.clone(),

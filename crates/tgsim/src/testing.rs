@@ -827,6 +827,7 @@ pub(crate) fn rate(w: &mut World, template: &str, damage: f32) {
 /// A hit by player `by`'s `from` at tick `at`, of any damage.
 pub(crate) fn struck(by: u32, from: Option<crate::Target>, at: u64) -> crate::Struck {
     crate::Struck {
+        used: crate::combat::UseKind::Attack,
         from,
         by,
         at,
