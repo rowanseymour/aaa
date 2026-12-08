@@ -43,6 +43,22 @@ id = "building-damage"
 tags = ["code"]
 text = '''Buildings work the same way as units here. The `AV`, `AV_MELEE`, `AV_RANGED`, `DV`, resistance and `HEALTH` modifiers of whatever properties a building holds count as they do for a unit, however it came by them (its own list, a technology, a timed property from an ability). The attack modifiers raise every weapon it fires, those of its `[DefenderComponent]` included, and a change to them takes effect on its next shot.'''
 
+[[topic.rule]]
+id = "kinds-of-use"
+tags = ["code", "data"]
+text = '''
+Every use of an ability is one of four kinds, and each hit it makes, landing at once or when its projectile arrives, keeps that kind:
+- an attack: a thing's ordinary use of its weapons, a defending building's included;
+- a reaction: an ability a thing fires because of what happened to it, which is its on-death ability ([death](#death)) and any ability a `REVERSE_ABILITY` modifier it holds names, fired back at whatever hit it (no AA data has such a modifier);
+- a bombardment: a shot started as one ([supply](supply.toml#bombardment-by-how-started)), and a side's special operation;
+- a trigger's: a special operation used by `ability_used_by_kingdom_from_location_at_location` ([triggers](triggers.toml#ability-used-by-kingdom)).
+'''
+
+[[topic.rule]]
+id = "what-the-kind-changes"
+tags = ["code"]
+text = '''Only an attack's hit makes the thing hit fight back: the unit turns on its attacker ([unit-own-target](#unit-own-target)), its regiment engages the attacker ([engagement-triggers](#engagement-triggers)), and, if the hit did damage, the thing fires any `REVERSE_ABILITY` abilities back at the attacker. Only an attack's hit can capture a building ([buildings](buildings.toml#captured-at-no-health)), and only a bombardment's counts against supply ([supply](supply.toml#bombardment)). Otherwise the kind changes nothing: every kind deals its damage alike, is remembered as the last hit, puts buildings under siege and shows its damage number. Kills are credited to whoever used the ability, a reaction's to the thing that fired it, and a trigger's, like a strike's, to the side, which earns no regiment anything ([special operations](special-ops.toml#kill-gains)).'''
+
 [[topic]]
 title = "Attack efficiency"
 intro = '''How hard a regiment hits at the moment, as a fraction of full strength. It multiplies main damage (above) and shows as the regiment's efficiency bar and its tooltip's "Efficiency" percentage ([object display](object-display.toml#the-thing-tooltip)).'''
@@ -219,8 +235,11 @@ A projectile in flight is drawn as its own model (its `[View]` `resource_prefix`
 
 [[topic.rule]]
 id = "projectile-drawn-landing"
-tags = ["guess"]
-text = '''The drawn projectile points the way it's moving at each moment, so a bomb tips nose down as it falls. Its landing effects at `SELF` ([effects](effects.toml#bomb-drop-effects)) appear where it's drawn as it lands, within the spread of the point the damage is centred on, so successive bombs on one target burst in a scatter rather than on one spot.'''
+tags = ["code"]
+text = '''
+- The drawn projectile is turned each frame so that its model's forward (the model's own negative y) points along the way it's moving then, in three dimensions. A bomb leaves the plane level and tips nose down as it falls, steepest as it lands; a lobbed shell noses up, over and down its arc. Once its flight time is over it keeps the last way it was pointing.
+- Its `SELF` effects as it lands (`WhenDestroyed`, [effects](effects.toml#bomb-drop-effects)) take where it's drawn, not the point the hit is reckoned at. So a bomb's explosion and scorch mark sit within the spread of the point its damage is centred on, and successive bombs on one target burst in a scatter rather than on one spot.
+'''
 
 [[topic]]
 title = "Target filters"
@@ -1214,7 +1233,7 @@ id = "engagement-triggers"
 tags = ["code", "data"]
 text = '''
 What starts one:
-- being hit by an enemy within its `operational_range` (34 for all ground regiments), unless it's retreating or routing; it answers fire whether or not it's aggressive, but not a hit from a bombardment or a commander's ability;
+- being hit by an enemy within its `operational_range` (34 for all ground regiments), unless it's retreating or routing; it answers fire whether or not it's aggressive, but only a hit from an attack, not a bombardment, a reaction or a trigger's ([kinds-of-use](#kinds-of-use));
 - an enemy coming within its `control_range` (18), if the regiment is aggressive or that enemy is its attack target. The attack target counts whatever the regiment's formation, so on an attack order's approach, a move onto an enemy in column included, the target is engaged as soon as it comes into the control zone, before the regiment is within the order's own closing distance ([attack-thing](#attack-thing)), which engages it only if it hasn't come in by then (it was already inside the zone when the order was given and hasn't moved onto another tile since, say). An enemy counts as the attack target when the order names it, or names the regiment it's with; an order naming one unit of a regiment doesn't make that unit's coming near count (only an aggressive regiment engages it then, as any enemy);
 - a moving unit running into an enemy it can attack ([running-into](#running-into)), if aggressive.
 '''

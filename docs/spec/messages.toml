@@ -195,8 +195,8 @@ text = '''The ordinal comes from the `actor_name_numbered*` strings in `strings_
 
 [[topic.rule]]
 id = "saved-numbers"
-tags = ["code"]
-text = '''In a saved game each regiment keeps its number, but the count isn't saved: after loading, a side's next regiment of a template starts again at 1.'''
+tags = ["code", "data"]
+text = '''A map or saved game keeps each regiment's number and each side's count for each template: the number last handed out (kingdom version 15 on). Loading restores the counts, so a side's next regiment of a template after loading is numbered one past the last given out before the save, as if play had gone on. A map can hold counts too (Kursk's does), and its side then carries on from them. A count for a template the game no longer has is dropped.'''
 
 [[topic.rule]]
 id = "side-names"

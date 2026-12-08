@@ -126,7 +126,7 @@ text = '''`unknown2`: the damage dealt (f4) and the game time it landed (f4).'''
 [[topic.rule]]
 id = "damage-how-started"
 tags = ["code"]
-text = '''`unknown3_v15` (world versions 15 to 17) is read and ignored. `unknown3` (18 on) is how the attack was started, as the performer's value above.'''
+text = '''`unknown3_v15` (world versions 15 to 17) is read and ignored. `unknown3` (18 on) is the kind of use that dealt it, as a projectile's reason: 1 an attack, 2 a reaction, 3 a bombardment, 5 a trigger's. What each changes is in [combat](combat.toml#kinds-of-use).'''
 
 [[topic.rule]]
 id = "damage-cause"
@@ -145,7 +145,7 @@ text = '''An element keeps the hits it took in the last `ROEPrimaryDamageHistory
 [[topic.rule]]
 id = "regiment-last-hit"
 tags = ["code"]
-text = '''A regiment's single record is the last hit any of its members took. A hit started as a bombardment doesn't make the regiment engage the attacker (see [combat](combat.toml)).'''
+text = '''A regiment's single record is the last hit any of its members took.'''
 
 [[topic]]
 title = "Regiments"
@@ -169,6 +169,16 @@ text = '''`unknown3` is whether its current formation is aggressive, `unknown4` 
 id = "organization-damage"
 tags = ["code"]
 text = '''`damage`: the last hit a member took (above).'''
+
+[[topic.rule]]
+id = "organization-formations"
+tags = ["code"]
+text = '''`formation` is the formation the regiment has been told to take, by its player or a computer player, kept whatever it's doing. `desired_formation`, despite its name, is the one it stands in now, which its activity decides ([movement](movement.toml#formation-speed-modifiers)): the chosen one while it moves or rests under orders, its combat formation while it attacks, fights, guards or bombards, its retreat formation while retreating, and none (-1) while its activity breaks formation, as routing does. So the two differ only while its activity calls for a formation of its own. Loading works the second out again from the first and the regiment's activity, so its saved value changes nothing.'''
+
+[[topic.rule]]
+id = "organization-entrench-start"
+tags = ["code"]
+text = '''`time` (version 6 on): when the regiment last went into resting or guarding from another activity, which its entrenchment counts from ([stances](stances.toml#entrench-count-start)). A time later than the game time being loaded loads as 0, so a map's regiments count from the start of the match.'''
 
 [[topic]]
 title = "Buildings that house denizens"
@@ -217,7 +227,7 @@ title = "Packing"
 [[topic.rule]]
 id = "packed-health-share"
 tags = ["code"]
-text = '''`mobile_deployment` `unused` is the share of full health carried across packing, in both games. Packing a building into its truck stores the building's health over its maximum here, on the truck; unpacking gives the new building that share of its own maximum. It starts at 1, so a truck that never was a building unpacks at full health.'''
+text = '''`mobile_deployment` `unused` is the share of full health the building had when it packed, which the truck carries for it ([buildings](buildings.toml#health-across-packing)), in both games. It starts at 1, so a truck that never was a building unpacks at full health.'''
 
 [[topic]]
 title = "Defensive abilities"
@@ -303,12 +313,17 @@ text = '''`hq` `old` (version 1 only) is read and thrown away.'''
 [[topic.rule]]
 id = "hq-attachment-kind"
 tags = ["code"]
-text = '''`hq_attachment` `kind` is what's attached: 0 an organization, 1 a transport, 3 none (an empty slot, dropped as the HQ loads). `unused` is -1 for all of these.'''
+text = '''`hq_attachment` `kind` is what's in the place: 0 an organization, 1 a transport bringing one, 2 a regiment still being recruited (below), 3 nothing (dropped as the HQ loads). `queue_entry` is -1 for all but kind 2.'''
 
 [[topic.rule]]
 id = "hq-queued-slot"
 tags = ["code", "data"]
-text = '''Kind 2 is a slot held for an organization still waiting in the recruit queue of the HQ's building: `organization` is then the building's thing id and `unused` the queue entry, which the interface uses to show what's coming. The slot is given up if the entry leaves the queue, and becomes kind 0 or 1 when the organization arrives. Both games make these ([supply](supply.toml), Attaching to an HQ), so a game saved with a regiment queued at an HQ holds one; shipped AA maps have none, so there `unused` is always -1.'''
+text = '''Kind 2 is the place an HQ holds for a regiment ordered at its building and still in that building's queue ([supply](supply.toml#recruiting-attaches)). AA makes these as Kohan II does, so a game saved with a regiment queued at an HQ holds one. `organization` is then the building's thing id and `queue_entry` the id its queue item carries (version 13 on), which the HQ's panel uses to show the regiment's icon and progress. The place is given up if the item leaves the queue, and the regiment takes that same place when it appears. A map saved from the editor has none, as nothing is queued.'''
+
+[[topic.rule]]
+id = "hq-place-order-saved"
+tags = ["code"]
+text = '''The attachments are the HQ's places in order ([supply](supply.toml#hq-place-order)). A save writes every place, an empty one as not present; loading puts the places that hold something into the first places in the order written, so a gap left by a regiment that detached closes up, and a kind 3 entry is dropped without taking a place.'''
 
 [[topic]]
 title = "Areas"
@@ -371,6 +386,11 @@ text = '''`sleep_unknown` (version 9 on): when an idle unit next checks whether 
 id = "unit-path-plans"
 tags = ["code"]
 text = '''`move_unknown1`: how many times the unit has planned its path for this move. On a third failed plan the move is given up. Reset when a move starts, when it reaches the next point of its path, and when a target it follows moves.'''
+
+[[topic.rule]]
+id = "unit-move-state"
+tags = ["code"]
+text = '''`move_state`: how the unit is getting there. 0: it has just set off and heads straight for the destination without a path; the first time something blocks it, it plans one. 1: it follows a path, its own or one its regiment handed it. 2: something has just blocked it on its path, and it deals with the blocker on its next step (`move_unknown5`, below), then goes back to 1. Every new move starts at 0, or at 1 when the path comes with the order. A 2 in a map older than version 10, which has no blocker saved, loads as 1.'''
 
 [[topic.rule]]
 id = "unit-planned-destination"
@@ -509,7 +529,17 @@ text = '''`engage_unknown1` (version 18 on): the city under siege when the fight
 [[topic.rule]]
 id = "group-all-engaged"
 tags = ["code"]
-text = '''`engage_unknown2` (version 19 on): set while every member is fighting a target the group may attack. Its members' choice of ability takes it into account. How is open.'''
+text = '''`engage_all_fighting` (`engage_unknown2`, version 19 on): set while the regiment is engaged and every member is attacking a target the regiment may attack; it's worked out again each time the engagement is checked, and cleared as an engagement starts. While it's set, a member passes over any ability whose `targets` require `friend` (a heal, say) that would rate "wait" ([combat](combat.toml#ability-rating)): it isn't weighed at all, so it can't keep the member waiting while the whole regiment is fighting.'''
+
+[[topic.rule]]
+id = "group-joiners"
+tags = ["code"]
+text = '''`actors`: members waiting to be put in their places, by thing id. A member is added when it joins the regiment and whenever it comes back within the regiment after being apart from it (out of its zone). A resting regiment sends each one still in it to its formation place; a regiment moving in its chosen formation sends each one to fall in on the move. Either empties the list.'''
+
+[[topic.rule]]
+id = "group-regroup"
+tags = ["code"]
+text = '''`regroup_activity` is the activity of regrouping (`mind_regrouping`), which nothing ever starts, so a regiment never regroups and the value is always that of a state not in use.'''
 
 [[topic.rule]]
 id = "explore-points"
@@ -577,11 +607,6 @@ asked = 2026-11-08
 
 [[open]]
 q = '''What a building does with the number a build order hands it (a group mind's `construct_unknown2`).'''
-by = "analysis"
-asked = 2026-11-09
-
-[[open]]
-q = '''How a group's "all fighting" flag (`engage_unknown2`) changes which abilities its members use.'''
 by = "analysis"
 asked = 2026-11-09
 

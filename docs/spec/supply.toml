@@ -315,6 +315,11 @@ Recruiting attaches:
 '''
 
 [[topic.rule]]
+id = "hq-place-order"
+tags = ["code"]
+text = '''An HQ's places are kept in order, and each keeps its position: a regiment attaching, or a transport or queued regiment being given a place, takes the first free one; one that leaves frees its place where it is, leaving a gap until something takes it; a queued regiment that appears takes the place held for it. The HQ's panel shows the places in that order, gaps included ([hq-panel-slots](#hq-panel-slots)). What a save keeps of the order: [saved state](saved-state.toml#hq-place-order-saved).'''
+
+[[topic.rule]]
 id = "attach-order"
 tags = ["code", "game"]
 text = '''
