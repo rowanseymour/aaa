@@ -160,20 +160,28 @@ impl World {
         }
     }
 
-    /// The properties `t` holds for a time: for a unit, its
-    /// organization's, which it shares, then its own, each once.
+    /// The properties `t` holds for a time: for a unit, or a building a
+    /// regiment stands as, the regiment's, which it shares, then its own,
+    /// each once.
     pub(crate) fn timed_on(&self, t: crate::Target) -> impl Iterator<Item = &Held> + Clone {
         let (handed, own) = match t {
             crate::Target::Unit(u) => {
                 let unit = &self.units[u];
                 (Some(unit.organization), &unit.properties)
             }
-            crate::Target::Building(b) => (None, &self.buildings[b].properties),
+            crate::Target::Building(b) => (self.stood_as(b), &self.buildings[b].properties),
         };
         let handed = handed.into_iter().flat_map(|r| self.handed_down(r));
         let shared = handed.clone();
         let fresh = move |h: &&Held| !shared.clone().any(|o| o.property == h.property);
         handed.chain(own.iter().filter(fresh))
+    }
+
+    /// The regiment the building at `b` stands as, unpacked, handing it
+    /// down what it holds as it would to a unit; a lone truck's building
+    /// stands as no regiment.
+    pub(crate) fn stood_as(&self, b: usize) -> Option<usize> {
+        self.buildings[b].unpacked_from.filter(|&r| !self.lone(r))
     }
 
     /// What the organization at `r` holds for a time that its members

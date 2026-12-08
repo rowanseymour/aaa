@@ -59,8 +59,6 @@ pub struct Fog {
     /// Each building's owner when last seen, for those the person has a
     /// picture of.
     owners: Vec<Option<u32>>,
-    /// The templates of what every side has explored from the start.
-    revealed: HashSet<Id>,
     /// The tick and lifting it was taken for.
     taken: Option<(u64, bool)>,
     /// Whether it was taken afresh this frame.
@@ -129,23 +127,29 @@ impl Fog {
     pub fn fresh(&self) -> bool {
         self.fresh
     }
+
+    /// The fog at the start of a match, where only the Explored setting
+    /// gives every side a picture of the `revealed` templates' buildings.
+    fn new(sim: &tgsim::World, revealed: &HashSet<Id>) -> Fog {
+        let explored = sim.fog.setting == tgdata::FogSetting::Explored;
+        let known: Vec<bool> = (sim.buildings.iter())
+            .map(|b| explored && revealed.contains(&b.template))
+            .collect();
+        // What's known from the start is known as the map has it.
+        let owners = (sim.buildings.iter().zip(&known))
+            .map(|(b, &known)| known.then_some(b.owner))
+            .collect();
+        Fog {
+            known,
+            owners,
+            ..default()
+        }
+    }
 }
 
 /// Starts the fog for a match.
 pub fn setup(mut commands: Commands, loaded: Res<Loaded>, sim: Res<Sim>) {
-    let revealed = loaded.game.revealed();
-    let mut fog = Fog {
-        revealed,
-        ..default()
-    };
-    fog.known = (sim.0.buildings.iter())
-        .map(|b| fog.revealed.contains(&b.template))
-        .collect();
-    // What's known from the start is known as the map has it.
-    fog.owners = (sim.0.buildings.iter().zip(&fog.known))
-        .map(|(b, &known)| known.then_some(b.owner))
-        .collect();
-    commands.insert_resource(fog);
+    commands.insert_resource(Fog::new(&sim.0, &loaded.game.revealed()));
 }
 
 /// Takes the person's view afresh once a tick, and as the cheat lifts or
@@ -301,6 +305,18 @@ mod tests {
         assert_eq!(hq_destroyed(None), Look::Remembered);
         assert_eq!(hq_destroyed(Some(second)), Look::Remembered);
         assert_eq!(hq_destroyed(Some(3 * second)), Look::Remembered);
+    }
+
+    #[test]
+    fn only_explored_fog_starts_with_revealed_buildings_pictured() {
+        let revealed = HashSet::from([Id::from("hq")]);
+        let starts = |setting| {
+            let mut world = crate::orders::testing::with_hq_by(1, tgsim::Rules::default());
+            world.set_fog(setting);
+            Fog::new(&world, &revealed).known
+        };
+        assert_eq!(starts(tgdata::FogSetting::Explored), [true]);
+        assert_eq!(starts(tgdata::FogSetting::Full), [false]);
     }
 
     #[test]

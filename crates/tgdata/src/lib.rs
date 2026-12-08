@@ -1822,6 +1822,30 @@ mod tests {
     }
 
     #[test]
+    fn only_things_flagged_radar_are_on_it_as_their_templates_last_set_it() {
+        let dir = folder(
+            "radar",
+            &[
+                ("index.lst", "Templates/actor.tgi\nThings/things.tgi\n"),
+                (
+                    "Templates/actor.tgi",
+                    "[template Actor]\n{\n\t[Flags]\n\t{\n\t\tbool radar = true\n\t}\n}\n",
+                ),
+                (
+                    "Things/things.tgi",
+                    "[Thing Template=Actor]\n{\n\tIDS = house\n}\n\
+                     [Thing Template=Actor]\n{\n\tIDS = block\n\t[Flags]\n\t{\n\t\tradar = false\n\t}\n}\n\
+                     [Thing]\n{\n\tIDS = tree\n}\n",
+                ),
+            ],
+        );
+        let mut game = empty();
+        game.add_depot(&dir).unwrap();
+        assert_eq!(game.on_radar(), HashSet::from([Id::from("house")]));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn a_renamed_template_has_a_profile_under_both_ids_but_is_one_template() {
         let thing = |id: &str| {
             format!(

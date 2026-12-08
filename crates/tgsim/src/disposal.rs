@@ -66,7 +66,8 @@ impl World {
     }
 
     /// Whether `t` holds a `NOT_DISPOSABLE` modifier, from its template,
-    /// its side's technologies or what it's been given, which keeps it from
+    /// its side's technologies or what it, or the regiment a building
+    /// stands as, has been given, which keeps it from
     /// being sold, packed or disbanded.
     pub(crate) fn not_disposable(&self, t: Thing) -> bool {
         let table = &self.rules.not_disposable;
@@ -74,7 +75,12 @@ impl World {
             return false;
         };
         let requires: fn(&Vec<tgdata::Id>) -> &[tgdata::Id] = Vec::as_slice;
-        let held = self.held_by(t);
+        let stood_as = match t {
+            Thing::Building(b) => self.stood_as(b),
+            _ => None,
+        };
+        let handed = stood_as.into_iter().flat_map(|r| self.handed_down(r));
+        let held = self.held_by(t).iter().chain(handed);
         (self.bearing_with_own(table, requires, owner, template, held, &[t]))
             .next()
             .is_some()
@@ -366,6 +372,25 @@ mod tests {
         assert_eq!(w.check(1, &sell), Err(Refused::Unable));
         assert_eq!(w.check(1, &pack), Err(Refused::Unable));
         assert!(!w.offers_pack(depot));
+    }
+
+    #[test]
+    fn a_regiment_hands_indispensable_down_to_the_building_it_stands_as() {
+        let mut w = economy();
+        let r = stored_hq(&mut w);
+        w.rules.sellable.insert(w.buildings[0].template.clone());
+        let indispensable = Id::from("indispensable");
+        (w.rules.not_disposable).insert(indispensable.clone(), Vec::new());
+        let owner = w.buildings[0].owner;
+        let sell = Command::Sell { building: 0 };
+        assert_eq!(w.check(owner, &sell), Ok(()));
+        w.organizations[r].properties.push(crate::Held {
+            property: indispensable,
+            until: crate::properties::KEPT,
+            by: None,
+        });
+        assert_eq!(w.check(owner, &sell), Err(Refused::Unable));
+        assert!(!w.offers_pack(0));
     }
 
     #[test]

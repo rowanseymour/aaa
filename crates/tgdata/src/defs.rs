@@ -1183,6 +1183,8 @@ pub struct Flags {
     /// Every side has it explored from the start, when the match's fog
     /// starts explored.
     pub revealed: Option<bool>,
+    /// The minimap can mark it.
+    pub radar: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
