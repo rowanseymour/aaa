@@ -254,10 +254,14 @@ impl<'a> Loader<'a, '_> {
         let meshes = nif
             .get_as::<nif::OldParticleData>(particles.shape.data)
             .is_some_and(|d| matches!(d.kind, nif::OldParticleKind::Meshes { .. }));
-        let Some(c) = particles::old_controller(nif, particles).filter(|_| meshes) else {
+        let Some(c) = nif
+            .old_particle_controller(particles.shape.av.controller)
+            .filter(|_| meshes)
+        else {
             return Vec::new();
         };
-        let list: Vec<nif::Ref> = particles::old_modifiers(nif, c)
+        let list: Vec<nif::Ref> = nif
+            .chain::<nif::OldModifier>(c.modifier)
             .flat_map(|m| match &m.kind {
                 nif::OldModifierKind::Meshes { meshes } => meshes.clone(),
                 _ => Vec::new(),

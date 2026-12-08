@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use nif::{BoolKeys, ControllerKind, EmitterShape, Keys, ModifierKind, Nif, Object};
+use nif::{BoolKeys, EmitterShape, Keys, ModifierKind, Nif, ParticleDrive};
 
 use crate::models::{Part, controllers};
 use crate::space::in_world;
@@ -120,7 +120,7 @@ impl<K: nif::ObjectType + Clone> Timed<K> {
 
 impl<K> Timed<K> {
     fn time(&self, t: f32, phase: Option<f32>) -> f32 {
-        crate::models::key_time(&self.controller, t, phase)
+        self.controller.key_time(t, phase)
     }
 
     /// Whether its key time wraps round to the start, rather than holding
@@ -246,10 +246,10 @@ impl System {
         let mut anchors = vec![*frames.0.get(&at)?];
         let mut anchor = |r| frames.add_anchor(&mut anchors, r);
         let chain: Vec<&nif::Controller> = controllers(nif, system.shape.av.controller).collect();
-        let timed = |kind: ControllerKind, name: &str| {
+        let timed = |drives: ParticleDrive, name: &str| {
             chain
                 .iter()
-                .find(|c| c.kind == kind && c.modifier == name)
+                .find(|c| c.drives(name) == Some(drives))
                 .copied()
         };
         let mut steps = Vec::new();
@@ -263,12 +263,7 @@ impl System {
                 ModifierKind::Position => StepKind::Move,
                 ModifierKind::ColliderManager { collider } => {
                     let mut colliders = Vec::new();
-                    let mut next = *collider;
-                    while let Some(c) = nif.get_as::<nif::Collider>(next) {
-                        if colliders.len() >= 16 {
-                            break;
-                        }
-                        next = c.next;
+                    for c in nif.chain::<nif::Collider>(*collider) {
                         let shape = match &c.shape {
                             nif::ColliderShape::Plane {
                                 width,
@@ -379,17 +374,17 @@ impl System {
                     StepKind::Emit(Box::new(Emitter {
                         settings: e.clone(),
                         shape,
-                        keys: keyed(ControllerKind::Emitter).and_then(|c| Timed::of(nif, c)),
-                        radius: keyed(ControllerKind::EmitterInitialRadius)
+                        keys: keyed(ParticleDrive::Emitter).and_then(|c| Timed::of(nif, c)),
+                        radius: keyed(ParticleDrive::EmitterInitialRadius)
                             .and_then(|c| Timed::of(nif, c)),
-                        speed: keyed(ControllerKind::EmitterSpeed).and_then(|c| Timed::of(nif, c)),
+                        speed: keyed(ParticleDrive::EmitterSpeed).and_then(|c| Timed::of(nif, c)),
                         reset: false,
                     }))
                 }
                 _ => continue,
             };
             let active =
-                timed(ControllerKind::ModifierActive, &m.name).and_then(|c| Timed::of(nif, c));
+                timed(ParticleDrive::ModifierActive, &m.name).and_then(|c| Timed::of(nif, c));
             steps.push(Step {
                 kind,
                 active,
@@ -425,7 +420,7 @@ impl System {
     ) -> Option<System> {
         let (&at, parents) = placed.path.split_last()?;
         let old = nif.get_as::<nif::OldParticles>(Some(at))?;
-        let c = old_controller(nif, old)?;
+        let c = nif.old_particle_controller(old.shape.av.controller)?;
         let data = nif.get_as::<nif::OldParticleData>(old.shape.data)?;
         // It sits at its parent node, without its own transform.
         let home = *frames.0.get(parents.last()?)?;
@@ -489,7 +484,7 @@ impl System {
         let mut kinds = vec![StepKind::Age, StepKind::Emit(Box::new(emitter))];
         let mut gravity = Vec::new();
         let own = &old.shape.av.transform;
-        for m in old_modifiers(nif, c) {
+        for m in nif.chain::<nif::OldModifier>(c.modifier) {
             match &m.kind {
                 nif::OldModifierKind::GrowFade { grow, fade } => {
                     kinds.push(StepKind::GrowFade(nif::GrowFade {
@@ -567,36 +562,6 @@ impl System {
             copies,
         })
     }
-}
-
-/// The controller playing an older-format particle object, found down its
-/// chain whether or not it's marked active.
-pub(crate) fn old_controller<'a>(
-    nif: &'a Nif,
-    old: &nif::OldParticles,
-) -> Option<&'a nif::OldParticleController> {
-    let mut next = old.shape.av.controller;
-    for _ in 0..16 {
-        if let Some(Object::OldParticleController(c)) = nif.get(next) {
-            return Some(c);
-        }
-        next = nif.get_as::<nif::Controller>(next)?.next;
-    }
-    None
-}
-
-/// An older-format controller's modifiers, in the order of its chain.
-pub(crate) fn old_modifiers<'a>(
-    nif: &'a Nif,
-    c: &nif::OldParticleController,
-) -> impl Iterator<Item = &'a nif::OldModifier> {
-    let mut next = c.modifier;
-    std::iter::from_fn(move || {
-        let m = nif.get_as::<nif::OldModifier>(next)?;
-        next = m.next;
-        Some(m)
-    })
-    .take(16)
 }
 
 /// An older-format emitter's stop time, kept apart from its start.

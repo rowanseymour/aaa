@@ -38,11 +38,7 @@ impl MaterialExtension for Team {
 
 /// Whether a shape is one the owner's colour shows through.
 pub(crate) fn marked(nif: &nif::Nif, shape: &nif::SceneObject) -> bool {
-    shape.extra_data.iter().any(|&r| {
-        nif.get_as::<nif::ExtraData>(r).is_some_and(|e| {
-            e.name == "RepColor" && matches!(e.value, nif::ExtraValue::Integer(n) if n != 0)
-        })
-    })
+    nif.extra_flag(shape, "RepColor")
 }
 
 /// Draws the meshes of the model under the entity this is on in their own

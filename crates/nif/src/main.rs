@@ -227,12 +227,8 @@ fn timing(c: &Controller) -> String {
 }
 
 fn controller(c: &Controller) -> String {
-    let modifier = match c.modifier.as_str() {
-        "" => String::new(),
-        m => format!(" modifier {m:?}"),
-    };
     format!(
-        "{:?} controller target {:?}{modifier} data {:?} {}",
+        "{:?} controller target {:?} data {:?} {}",
         c.kind,
         c.target,
         c.data,

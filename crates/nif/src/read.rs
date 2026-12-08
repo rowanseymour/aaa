@@ -182,7 +182,7 @@ impl Object {
             "NiTriShape" | "NiTriStrips" => Object::Shape(shape(r)?),
             "NiTriShapeData" => Object::Geometry(tri_shape_data(r)?),
             "NiTriStripsData" => Object::Geometry(tri_strips_data(r)?),
-            "NiTexturingProperty" => Object::Texturing(texturing(r)?),
+            "NiTexturingProperty" => Object::Texturing(Box::new(texturing(r)?)),
             "NiSourceTexture" => Object::SourceTexture(source_texture(r)?),
             "NiPixelData" => Object::Pixels(pixels(r)?),
             "NiMaterialProperty" => Object::Material(material(r)?),
@@ -254,13 +254,15 @@ impl Object {
             "NiParticles" | "NiRotatingParticles" | "NiParticleMeshes" => {
                 Object::OldParticles(OldParticles { shape: shape(r)? })
             }
-            "NiParticleSystem" => Object::ParticleSystem(particle_system(r)?),
-            "NiParticlesData" => Object::OldParticleData(particles_data(r)?.1),
-            "NiRotatingParticlesData" => Object::OldParticleData(rotating_particles_data(r)?),
-            "NiParticleMeshesData" => Object::OldParticleData(particle_meshes_data(r)?),
+            "NiParticleSystem" => Object::ParticleSystem(Box::new(particle_system(r)?)),
+            "NiParticlesData" => Object::OldParticleData(Box::new(particles_data(r)?.1)),
+            "NiRotatingParticlesData" => {
+                Object::OldParticleData(Box::new(rotating_particles_data(r)?))
+            }
+            "NiParticleMeshesData" => Object::OldParticleData(Box::new(particle_meshes_data(r)?)),
             "NiPSysData" => Object::ParticleData(particle_data(r)?),
             "NiParticleSystemController" => {
-                Object::OldParticleController(old_particle_controller(r)?)
+                Object::OldParticleController(Box::new(old_particle_controller(r)?))
             }
             "NiGravity" => Object::OldModifier(old_modifier(r, |r| {
                 Ok(OldModifierKind::Gravity {
@@ -403,17 +405,16 @@ impl Object {
                 Ok(ColliderShape::Sphere { radius: r.f32()? })
             })?),
             "NiPSysEmitterCtlr" => {
-                Object::Controller(particle_controller(r, ControllerKind::Emitter)?)
+                Object::Controller(particle_controller(r, ParticleDrive::Emitter)?)
             }
             "NiPSysModifierActiveCtlr" => {
-                Object::Controller(particle_controller(r, ControllerKind::ModifierActive)?)
+                Object::Controller(particle_controller(r, ParticleDrive::ModifierActive)?)
             }
-            "NiPSysEmitterInitialRadiusCtlr" => Object::Controller(particle_controller(
-                r,
-                ControllerKind::EmitterInitialRadius,
-            )?),
+            "NiPSysEmitterInitialRadiusCtlr" => {
+                Object::Controller(particle_controller(r, ParticleDrive::EmitterInitialRadius)?)
+            }
             "NiPSysEmitterSpeedCtlr" => {
-                Object::Controller(particle_controller(r, ControllerKind::EmitterSpeed)?)
+                Object::Controller(particle_controller(r, ParticleDrive::EmitterSpeed)?)
             }
             "NiPSysEmitterCtlrData" => Object::EmitterKeys(emitter_keys(r)?),
             _ => return Ok(None),
@@ -899,11 +900,13 @@ fn collider(
 }
 
 /// A controller of a particle system's modifier.
-fn particle_controller(r: &mut Reader, kind: ControllerKind) -> Result<Controller> {
+fn particle_controller(r: &mut Reader, drives: ParticleDrive) -> Result<Controller> {
     let c = time_controller(r)?;
     Ok(Controller {
-        kind,
-        modifier: r.string()?,
+        kind: ControllerKind::Particle {
+            drives,
+            modifier: r.string()?,
+        },
         data: r.reference()?,
         ..c
     })
@@ -939,7 +942,6 @@ fn stored_time_controller(r: &mut Reader) -> Result<(Controller, u16)> {
     let [frequency, phase, start, stop] = r.floats::<4>()?;
     let c = Controller {
         kind: ControllerKind::Unread,
-        modifier: String::new(),
         next,
         flags,
         frequency,
