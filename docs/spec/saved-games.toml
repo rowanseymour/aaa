@@ -218,6 +218,25 @@ Besides the clock (`rng_seed`, `game_ticks`, the two game times) and MAP_HEADER'
 The match-started flag and the first score snapshot aren't saved: loading a save sets both ([load-not-redone](#load-not-redone)). Everything else in GWORLD (the editor's counters, `next_player_id`, `map_status`) stays as the map has it.
 '''
 
+[[topic.rule]]
+id = "save-match-setup"
+tags = ["code", "game"]
+text = '''
+MAP_HEADER's setup (`parameters`) must be the match as launched, not the map's. Launching a match marks every side taking part `required` (the map has them all 0) and fills in each side's nation, commander, team and display name, and, for a side a computer plays, its `ai` profile. Loading gives computer players only to required sides ([load-who-plays](#load-who-plays)), so a save that keeps the map's `required` 0 loads with no computer players: their sides keep their things but nothing plays them. A (2v2)Berlin skirmish saved by another program with every side's `required` 0 loaded with only the person's side played, where the game's own save of the same match gave three computer players.
+
+The `players` list needn't name the computer players: they're made again from the setup. The game's own saves list them anyway.
+'''
+
+[[topic.rule]]
+id = "save-explored-ground"
+tags = ["code", "game"]
+text = '''TERRAIN's per-tile `seen_by` must be what each side has explored as play stands ([seen-masks](#seen-masks)), not the map's values. Under the Explored fog setting every side has explored every tile from the start ([fog](fog.toml#fogofwar-setting)), and the game's own saves hold every bit set. A save that keeps the map's zeros loads with the whole map unexplored (black) apart from what each side's things see now, as a (2v2)Berlin skirmish saved by another program did.'''
+
+[[topic.rule]]
+id = "save-commander-abilities"
+tags = ["code", "game"]
+text = '''A side's commander record in KINGDOMS holds its experience and then one entry per special operation, in the order the commander's data lists them. If the number of entries isn't the commander's number of operations, loading keeps the experience but throws every entry away, so each operation comes back as at the start of a match (no recharge under way), and the game logs a warning. A (2v2)Berlin skirmish saved by another program did this for all four sides.'''
+
 [[topic]]
 title = "Saving"
 
