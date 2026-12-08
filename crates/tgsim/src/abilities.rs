@@ -1382,7 +1382,7 @@ mod tests {
         let first_shot = |mut w: crate::World, reaction: f32| {
             w.rules.engage_reaction = reaction;
             let mut ticks = 0;
-            while w.units[1].health == 100.0 && ticks < 200 {
+            while w.units[1].health == 100.0 && ticks < 2 * crate::ticks_in(10.0) {
                 w.tick();
                 ticks += 1;
             }
@@ -1392,7 +1392,7 @@ mod tests {
         // and some time in the next 10 s with one.
         assert_eq!(first_shot(w.clone(), 0.0), 2);
         let ticks = first_shot(w, 10.0);
-        assert!((3..=102).contains(&ticks), "{ticks}");
+        assert!((3..=2 + crate::ticks_in(10.0)).contains(&ticks), "{ticks}");
     }
 
     #[test]
@@ -1456,7 +1456,11 @@ mod tests {
         // ...and for less when it's sooner ready.
         w.units[0].fired_ago[0] = 1.75;
         w.tick();
-        assert_eq!([held, w.units[0].busy - w.units[0].decided], [6, 2]);
+        let sooner = crate::ticks_in(0.25 - crate::TICK);
+        assert_eq!(
+            [held, w.units[0].busy - w.units[0].decided],
+            [crate::ticks_in(0.6), sooner]
+        );
     }
 
     #[test]
@@ -1493,7 +1497,9 @@ mod tests {
         assert!(crate::distance(w.units[0].position, place) >= there);
         run(&mut w, 10.0);
         assert!(!w.units[2].alive());
-        assert!(near(w.units[0].position, place) && w.units[0].closing.is_none());
+        // Back within reach of its place, which is arriving.
+        let back = crate::distance(w.units[0].position, place) < crate::EXACT_REACH;
+        assert!(back && w.units[0].closing.is_none());
     }
 
     /// Player 1's rifleman reaching 30 standing alone at 10,10, and player

@@ -885,9 +885,7 @@ mod tests {
         let order = commission(0, "company");
         // Accepted and paid for though there's no room.
         w.apply(1, order).unwrap();
-        for _ in 0..20 {
-            w.tick();
-        }
+        run(&mut w, 2.0);
         assert_eq!(w.buildings[0].progress, 0);
         assert_eq!(
             w.buildings[0].paused,
@@ -907,9 +905,7 @@ mod tests {
         assert_eq!(w.balance(1).limits[0].used, 1.0);
         let own = w.building_ledger(0).upkeep.get("unit_limit_consumed");
         assert_eq!(own, 0.0, "the side's, not the building's own");
-        for _ in 0..10 {
-            w.tick();
-        }
+        run(&mut w, 1.0);
         assert!(w.buildings[0].queue.is_empty());
         assert_eq!(
             w.balance(1).limits[0].used,

@@ -1408,11 +1408,12 @@ mod tests {
         let mut orders = Orders::hosting(Setup::default(), world.clone(), None, "Player");
         // Held still or not: the game's clock is what's held.
         orders.act(Action::Pause(true));
-        for _ in 0..25 {
+        let ticks = (2.5 / tgsim::TICK) as u64;
+        for _ in 0..ticks {
             assert!(orders.step(&mut world).is_empty());
         }
-        assert_eq!(world.ticks, 25);
-        assert_eq!(orders.host().world().ticks, 25);
+        assert_eq!(world.ticks, ticks);
+        assert_eq!(orders.host().world().ticks, ticks);
         assert_eq!(orders.host().world().hash(), world.hash());
         assert_eq!(orders.record(), orders.host().schedule().record());
         assert_eq!(orders.record().checks.len(), 2);

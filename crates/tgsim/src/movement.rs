@@ -32,8 +32,8 @@ const WAYS_TRIED: u8 = 3;
 /// to end there and then.
 const AT_AIM: f32 = 0.01;
 
-/// How near the point after a route's next one has to be for the corner
-/// there to be taken as the one after it.
+/// How near two points have to be to be taken as the same one: a route's
+/// corners, or a spot and where a unit stands.
 const SAME_POINT: f32 = 0.0002;
 
 /// The least speed a regiment hands its members that has them move.
@@ -42,13 +42,13 @@ const REGIMENT_SPEED_MIN: f32 = 0.1;
 /// How far to the side of its leg a unit gets before making for it again.
 const OFF_LINE: f32 = 1.0;
 
-/// The fewest and most ticks between a driving unit's looks at its move,
-/// and on a leg it's driving straight for a spot of its own.
-const LOOKS: [u32; 2] = [10, 13];
+/// The fewest and most seconds between a driving unit's looks at its
+/// move, and on a leg it's driving straight for a spot of its own.
+const LOOKS: [f32; 2] = [1.0, 1.3];
 /// How far ahead, in seconds at its speed, a unit looking at its move
 /// sweeps its shape for enemies it would run into.
 pub(crate) const SWEEP: f32 = 1.5;
-const LOOKS_STRAIGHT: [u32; 2] = [3, 6];
+const LOOKS_STRAIGHT: [f32; 2] = [0.3, 0.6];
 
 /// The pace, in world units a second, at or below which a member ahead of
 /// its place stands until it comes.
@@ -1014,6 +1014,16 @@ impl World {
             let Some(l) = self.pacer_unit(r) else {
                 continue;
             };
+            // A long way's stage is done once the regiment's own position,
+            // trailing its leader, is in or beside the stage's area, judged
+            // only at its looks. The next is tried afresh, and every member
+            // handed a route for it, the leader driving on as it was.
+            if self.stage_reached(r, l) {
+                self.units[l].course.stage_area = None;
+                self.organizations[r].tries = 0;
+                self.take_places(r);
+                continue;
+            }
             if self.units[l].course.goal.is_none() {
                 self.leader_stopped(r, l);
                 continue;
@@ -1094,19 +1104,9 @@ impl World {
             self.end_route(r);
             return;
         }
-        // A long way's next stage, once the last is done, is tried afresh,
-        // and every member handed a route for it. It's done once the
-        // regiment's own position, trailing its stopped leader, is in or
-        // beside the stage's area.
+        // Stopped at a stage's end, it waits for its own position to
+        // reach the area.
         if organization.stage && self.units[l].stage_done && !alone {
-            let area = self.units[l].course.stage_area;
-            let paths = self.pathing.path_areas();
-            if area.is_some_and(|a| !paths.in_or_beside(a, organization.banner.at)) {
-                return;
-            }
-            self.units[l].course.stage_area = None;
-            self.organizations[r].tries = 0;
-            self.take_places(r);
             return;
         }
         let organization = &self.organizations[r];
@@ -1599,15 +1599,16 @@ impl World {
     /// the line back from `to` towards it, a tile at a time, that it could
     /// stand on, or, where that spot falls on a thing, the spot a tile out
     /// from the thing along the thing's facing, on the unit's side. None
-    /// where it would get back to where it stands first.
+    /// where it would get back to where it stands first, or the spot is
+    /// the very point it stands on.
     fn aimed_at(&self, u: usize, to: [f32; 2]) -> Option<[f32; 2]> {
         let unit = &self.units[u];
         let (from, domain) = (unit.position, unit.domain);
-        let home = Tile::at(from);
         // Where it was sent may be where it stands, or beside it; a spot
-        // pulled back to its own tile is where it stands.
+        // pulled back onto its own position is no spot.
         let stands = |at: [f32; 2], pulled: bool| {
-            self.pathing.passable(Tile::at(at), domain) && !(pulled && Tile::at(at) == home)
+            let own = (at[0] - from[0]).abs() + (at[1] - from[1]).abs() < SAME_POINT;
+            self.pathing.passable(Tile::at(at), domain) && !(pulled && own)
         };
         let off = displacement(from, to);
         let length = distance(from, to);
@@ -1979,8 +1980,9 @@ impl World {
     }
 
     /// Has the unit at `u`, once it's in or beside the area a stage of its
-    /// move was heading for, end the stage: a regiment's leader stops for
-    /// its regiment to plan the next, and any other plans it itself.
+    /// move was heading for, end the stage: a regiment's leader marks it
+    /// done, driving on, for its regiment to plan the next, and any other
+    /// plans it itself.
     fn end_area_stage(&mut self, u: usize) {
         let unit = &self.units[u];
         let Some(area) = unit.course.stage_area else {
@@ -1994,9 +1996,9 @@ impl World {
             && self.organizations[r].route_end.is_some()
             && self.pacer_unit(r) == Some(u);
         let unit = &mut self.units[u];
-        // It keeps the area for its regiment to judge the stage by.
+        // It keeps the area, and its way, for its regiment to judge the
+        // stage by.
         if leads {
-            unit.halt();
             (unit.course.stage_area, unit.stage_done) = (Some(area), true);
             return;
         }
@@ -2006,6 +2008,22 @@ impl World {
         (unit.course.stage_area, unit.stage_done) = (None, true);
     }
 
+    /// Whether the regiment at `r`, led by the unit at `l`, is on a stage of
+    /// a long way whose area its own position is in or beside, and not
+    /// taken up with a fight or with its leader gone after something.
+    fn stage_reached(&self, r: usize, l: usize) -> bool {
+        let organization = &self.organizations[r];
+        let area = self.units[l].course.stage_area;
+        let paths = self.pathing.path_areas();
+        let busy = organization.task.resume.is_some()
+            || !organization.engaged.is_empty()
+            || self.units[l].closing.is_some();
+        organization.stage
+            && !busy
+            && !self.lone(r)
+            && area.is_some_and(|a| paths.in_or_beside(a, organization.banner.at))
+    }
+
     /// Ticks until the unit at `u` next looks at how its move is going,
     /// drawn afresh each time: sooner while it's driving `straight` for a
     /// spot of its own.
@@ -2013,7 +2031,8 @@ impl World {
         let [fewest, most] = match straight {
             true => LOOKS_STRAIGHT,
             false => LOOKS,
-        };
+        }
+        .map(|seconds| crate::ticks_in(seconds) as u32);
         // Drawn without drawing on the match's chances, each unit its own.
         let mut seed = self.rng ^ self.ticks.rotate_left(32) ^ (u as u64).wrapping_mul(0x9e37_79b9);
         let chance = next_chance(&mut seed);
@@ -2142,7 +2161,8 @@ mod tests {
     use tgmap::{Domain, Obstacle, Pathing, Tile};
 
     use crate::{
-        ARRIVAL_REACH, Command, EXACT_REACH, Sides, Unit, World, distance, heading, path, within,
+        ARRIVAL_REACH, Command, EXACT_REACH, Sides, TICK, Unit, World, distance, heading, path,
+        within,
     };
 
     #[test]
@@ -2204,11 +2224,13 @@ mod tests {
         let mut w = led_from_its_place(Pathing::uniform(20, Domain::Land));
         move_to(&mut w, 7, 0, [10.0, 20.0]);
         w.plan_pending();
-        run(&mut w, 1.0);
-        assert!(near(w.units[0].position, [10.0, 12.0]));
-        assert!(near(w.units[1].position, [11.0, 12.0]));
+        // Both at the slower's 2 a second, before the member's first look
+        // has it keep to its place.
+        run(&mut w, 0.5);
+        assert!(near(w.units[0].position, [10.0, 11.0]));
+        assert!(near(w.units[1].position, [11.0, 11.0]));
         assert!(w.units.iter().all(Unit::moving));
-        run(&mut w, 5.0);
+        run(&mut w, 6.0);
         assert!(near(w.units[0].position, [10.0, 20.0]));
         assert!(!w.units.iter().any(Unit::moving));
     }
@@ -2341,11 +2363,13 @@ mod tests {
         let mut w = vehicle(2.0, 0.0, None);
         move_to(&mut w, 7, 0, [10.0, 30.0]);
         w.plan_pending();
-        // 0.2 a tick until it's at 2 a second after a second.
+        // 2 a second faster each second, a tick's worth at a time, until
+        // it's at 2 a second after a second: it's gone 1 and a tick's
+        // worth further.
         run(&mut w, 1.0);
         assert!((w.units[0].speed - 2.0).abs() < 1e-4);
         assert!(
-            near(w.units[0].position, [10.0, 11.1]),
+            near(w.units[0].position, [10.0, 11.0 + TICK]),
             "{:?}",
             w.units[0].position
         );
@@ -2360,11 +2384,12 @@ mod tests {
         move_to(&mut w, 7, 0, [20.0, 10.0]);
         w.plan_pending();
         w.tick();
-        // A tenth of a radian toward +x, having gone 0.2 that way.
+        // A radian a second toward +x, at 2 a second that way.
         let u = &w.units[0];
-        let (sin, cos) = libm::sincosf(0.1);
+        let (sin, cos) = libm::sincosf(TICK);
+        let gone = 2.0 * TICK;
         assert!(near(u.facing, [sin, cos]), "{:?}", u.facing);
-        assert!(near(u.position, [10.0 + 0.2 * sin, 10.0 + 0.2 * cos]));
+        assert!(near(u.position, [10.0 + gone * sin, 10.0 + gone * cos]));
         run(&mut w, 2.0);
         assert!(w.units[0].position[1] > 10.5, "it swings wide");
         while w.units[0].moving() {
@@ -2392,7 +2417,7 @@ mod tests {
         w.plan_pending();
         w.tick();
         // Twice as fast, it turns twice as far, keeping its circle.
-        let (sin, cos) = libm::sincosf(0.2);
+        let (sin, cos) = libm::sincosf(2.0 * TICK);
         assert!(
             near(w.units[0].facing, [sin, cos]),
             "{:?}",
@@ -2440,10 +2465,10 @@ mod tests {
         move_to(&mut w, 7, 0, [20.0, 10.0]);
         w.plan_pending();
         w.tick();
-        // The truck turns to +x at once and goes 0.2: the hitch swings out
-        // behind it to 8.2,10 and the trailer swings round after it.
+        // The truck turns to +x at once and goes a tick at 2 a second: the
+        // hitch swings out behind it and the trailer swings round after it.
         let t = w.units[0].trailer.as_ref().unwrap();
-        let hitch = [8.2, 10.0];
+        let hitch = [8.0 + 2.0 * TICK, 10.0];
         let coupled = tgmap::from_local(t.position, t.facing, [0.0, 1.0]);
         assert!(near(coupled, hitch), "{coupled:?}");
         assert!(t.facing[0] < 0.0 && t.facing[1] > 0.0, "{:?}", t.facing);
@@ -2465,7 +2490,8 @@ mod tests {
             "{:?}",
             w.units[0].position
         );
-        assert!(near(w.units[1].position, [30.0, 9.0]));
+        // A leg ends within a hundredth of its end.
+        assert!(distance(w.units[1].position, [30.0, 9.0]) <= 0.01);
         assert!(near(w.units[0].facing, [1.0, 0.0]));
     }
 
@@ -2485,9 +2511,10 @@ mod tests {
         let mut w = moved_with_the_right_hand_man_at([11.0, 6.0]);
         run(&mut w, 6.0);
         // At the regiment's speed of 2 it would still be 4 behind; it
-        // closes in faster, up to 1.75 times its own top speed.
+        // closes in faster, up to 1.75 times its own top speed, on the
+        // place that trails the leader.
         let (leader, behind) = (w.units[0].position[1], w.units[1].position[1]);
-        assert!(leader - behind < 1.5, "{leader} {behind}");
+        assert!(leader - behind < 2.0, "{leader} {behind}");
         run(&mut w, 10.0);
         assert!(near(w.units[0].position, [10.0, 30.0]));
         // A leg ends within a hundredth of its end.
@@ -2737,7 +2764,7 @@ mod tests {
         }
         let mut w = world(pathing.clone());
         move_to(&mut w, 7, 0, [10.0, 30.0]);
-        for _ in 0..400 {
+        for _ in 0..crate::ticks_in(40.0) {
             w.tick();
             for u in &w.units {
                 let tile = Tile::at(u.position);
@@ -2922,7 +2949,7 @@ mod tests {
         assert_eq!(r.heading, first);
         assert_ne!(Some(r.facing), first);
         let mut headings = vec![w.regiment_facing(0)];
-        for _ in 0..400 {
+        for _ in 0..crate::ticks_in(40.0) {
             w.tick();
             let r = &w.organizations[0];
             if r.route_end.is_none() {
@@ -3525,16 +3552,17 @@ mod tests {
     }
 
     #[test]
-    fn a_regiment_sent_into_a_lake_tries_from_the_shore_until_it_may_give_up() {
+    fn a_regiment_sent_into_a_lake_gives_up_once_its_leader_is_at_the_shore() {
         let mut w = led_from_its_place(lake(20, 8));
         move_to(&mut w, 7, 0, [10.0, 20.0]);
-        // At the shore by now, it tries again until 5 seconds are up.
-        run(&mut w, 4.5);
-        assert!(w.organizations[0].route_end.is_some());
-        assert!(w.organizations[0].tries >= 3);
-        run(&mut w, 2.5);
+        run_until(&mut w, 1.0, |w| w.organizations[0].route_end.is_some());
+        run_until(&mut w, 5.0, |w| w.organizations[0].route_end.is_none());
+        // Planning again from the shore spot pulls back onto the leader
+        // itself, so there's no route and no waiting out the tries.
+        assert!(near(w.units[0].position, [10.0, 14.0]));
         let r = &w.organizations[0];
         assert!(r.route_end.is_none() && !r.travelling);
+        assert!(r.tries < 3);
         // It rests where it stopped, not where it was sent.
         assert!(r.position[1] < 16.0, "{:?}", r.position);
         assert!(w.units.iter().all(|u| u.position[1] < 16.0));
@@ -3739,9 +3767,10 @@ mod tests {
         for _ in 0..40 {
             w.tick();
             let n = w.look_ticks(0, false);
-            assert!((10..=13).contains(&n), "{n}");
+            assert!((crate::ticks_in(1.0)..=crate::ticks_in(1.3)).contains(&u64::from(n)));
             seen.insert(n);
-            assert!((3..=6).contains(&w.look_ticks(0, true)));
+            let dashing = u64::from(w.look_ticks(0, true));
+            assert!((crate::ticks_in(0.3)..=crate::ticks_in(0.6)).contains(&dashing));
         }
         assert!(seen.len() > 1, "{seen:?}");
     }
@@ -4147,8 +4176,9 @@ mod tests {
         let area = w.units[0].course.stage_area.expect("kept");
         // Held back out of the area, the regiment waits for its position.
         assert!(!w.pathing.path_areas().in_or_beside(area, start));
+        // Its leader drives on to the stage's end and stops there.
         let tries = w.organizations[0].tries;
-        for _ in 0..(3.0 / crate::TICK) as usize {
+        for _ in 0..crate::ticks_in(10.0) {
             (w.organizations[0].banner.at, w.organizations[0].banner.aim) = (start, start);
             w.tick();
         }

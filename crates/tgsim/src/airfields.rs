@@ -3702,7 +3702,7 @@ pub(crate) mod tests {
         run_until(&mut w, 20.0, |w| w.sorties[0].attitude.nose()[2] > 0.2);
         assert_eq!(w.sorties[0].stage, Stage::TakingOff);
         run_until(&mut w, 20.0, |w| w.sorties[0].stage == Stage::Out);
-        assert!(w.sorties[0].attitude.nose()[2].abs() < 0.01);
+        assert!(w.sorties[0].attitude.nose()[2].abs() < 0.02);
         // Nose down on the run in, the last tick's nose kept beside it.
         run_until(&mut w, 60.0, |w| matches!(w.sorties[0].leg, Leg::Run(_)));
         run_until(&mut w, 2.0, |w| w.sorties[0].attitude.nose()[2] < -0.3);

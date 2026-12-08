@@ -234,8 +234,12 @@ mod tests {
         };
         assert!(!letterboxed(None, 0.0));
         assert!(letterboxed(Some(slide(true)), 10.0), "as it starts in");
-        assert!(letterboxed(Some(slide(false)), 25.0), "still going out");
-        assert!(!letterboxed(Some(slide(false)), 30.0));
+        let gone = 10.0 + 2.0 / tgsim::TICK;
+        assert!(
+            letterboxed(Some(slide(false)), gone - 5.0),
+            "still going out"
+        );
+        assert!(!letterboxed(Some(slide(false)), gone));
         assert_eq!(shown(None, 0.0), 0.0);
     }
 

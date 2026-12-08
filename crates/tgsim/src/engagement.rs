@@ -881,7 +881,7 @@ mod tests {
     use tgdata::Id;
     use tgmap::{Domain, Pathing, Tile};
 
-    use crate::{Command, Order, Piece, Refused, State, Target, Unit, distance};
+    use crate::{Command, Order, Piece, Refused, State, TICK, Target, Unit, distance};
 
     #[test]
     fn regiments_standing_in_a_fight_stay_where_they_stand() {
@@ -1133,7 +1133,8 @@ mod tests {
         w.plan_pending();
         run_until(&mut w, 9.5, |w| !w.organizations[0].engaged.is_empty());
         assert_eq!(w.organizations[0].engaged, [Piece::Organization(1)]);
-        w.tick();
+        // It closes to its rifle's reach and stops there.
+        run_until(&mut w, 1.0, |w| !w.units[0].moving());
         assert!(!w.units[0].moving());
         // Seen in its way as it looked at its move, short of touching.
         assert!(distance(w.units[0].position, w.units[1].position) <= 5.0);
@@ -1772,7 +1773,10 @@ mod tests {
         // fires on it...
         run(&mut w, 12.0);
         assert!(w.units[1].alive() && !w.units[2].alive());
-        assert!(near(w.organizations[0].banner.at, [10.0, 10.2]));
+        assert!(near(
+            w.organizations[0].banner.at,
+            [10.0, 10.0 + 2.0 * TICK]
+        ));
         // ...and then back at what fired on it.
         run(&mut w, 10.0);
         assert!(!w.units[1].alive());
@@ -2089,7 +2093,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(w.organizations[0].order, Order::Run);
-        for _ in 0..200 {
+        for _ in 0..crate::ticks_in(20.0) {
             w.tick();
             assert!(w.organizations[0].engaged.is_empty());
         }
@@ -2149,9 +2153,11 @@ mod tests {
         order(&mut w, 7, Command::Stop { organization: 0 });
         run(&mut w, 5.0);
         // Under way, it stops round where its members stand on average.
-        assert!(near(w.organizations[0].position, [10.5, 12.0]));
-        assert!(near(w.units[0].position, [10.5, 12.0]));
-        assert!(distance(w.units[1].position, [11.5, 12.0]) < 0.01);
+        // Members end within a tenth of their places.
+        let at = w.organizations[0].position;
+        assert!(distance(at, [10.5, 12.0]) < 0.1, "{at:?}");
+        assert!(distance(w.units[0].position, at) < 0.1);
+        assert!(distance(w.units[1].position, [at[0] + 1.0, at[1]]) < 0.1);
         assert!(!w.units.iter().any(Unit::moving));
         assert!(
             w.apply(1, crate::Command::Stop { organization: 0 })

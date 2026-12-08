@@ -1473,11 +1473,12 @@ mod tests {
     #[test]
     fn every_copy_plays_what_the_clients_ask_the_same_way() {
         let (mut host, mut clients) = hosted(&[&[1], &[2], &[]]);
+        let turns = (2.5 / tgsim::TICK) as usize;
         clients[0].ask(go(1, 0, [30.0, 12.0])).unwrap();
-        play(&mut host, &mut clients, 25);
+        play(&mut host, &mut clients, turns);
         clients[1].ask(go(2, 1, [5.0, 30.0])).unwrap();
-        play(&mut host, &mut clients, 25);
-        assert_eq!(host.world().ticks, 50);
+        play(&mut host, &mut clients, turns);
+        assert_eq!(host.world().ticks, 2 * turns as u64);
         assert!(host.world().units[0].position[0] > 12.0);
         assert!(host.world().units[1].position[0] < 9.0);
         let record = host.schedule().record();
@@ -1757,16 +1758,17 @@ mod tests {
             }
         }
         assert_ne!(clients[1].world().hash(), host.world().hash());
-        // Once, at the first hash that differed.
+        // Once, at the first hash that differed, a second in.
+        let second = (1.0 / tgsim::TICK) as u64;
         let found = Event::Diverged {
             client: 2,
-            step: 20,
+            step: second,
         };
         // It holds the match, which waits on it to be dropped.
         assert_eq!(events, [found, Event::Held(true)]);
-        assert_eq!(host.world().ticks, 20);
+        assert_eq!(host.world().ticks, second);
         for c in &clients {
-            assert_eq!(c.diverged(), [(2, 20)]);
+            assert_eq!(c.diverged(), [(2, second)]);
         }
         assert_eq!(clients[0].world().hash(), host.world().hash());
         let standing: Vec<_> = host.status().seats.iter().map(|s| s.standing).collect();

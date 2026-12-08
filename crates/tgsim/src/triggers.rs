@@ -2183,7 +2183,7 @@ mod tests {
         let mut w = with(pool(), vec![first, second], &[("n", 0.0)]);
         run(&mut w, 2.0);
         // On every tick until the one that switched it off.
-        assert_eq!(count(&w, "n"), 9.0);
+        assert_eq!(count(&w, "n"), (crate::SECOND - 1) as f32);
         assert!(!w.triggers.switches[1].active);
     }
 
@@ -2264,8 +2264,8 @@ mod tests {
         assert_eq!(counter.seconds, 30.0);
         let shown = counter.at as f32;
         assert_eq!(counter.left(shown), 30.0);
-        assert_eq!(counter.left(shown + 100.0), 20.0);
-        assert_eq!(counter.left(shown + 1000.0), 0.0);
+        assert_eq!(counter.left(shown + crate::ticks_in(10.0) as f32), 20.0);
+        assert_eq!(counter.left(shown + crate::ticks_in(100.0) as f32), 0.0);
         run(&mut w, 60.0);
         assert_eq!(w.triggers.counter, None);
     }
@@ -2358,16 +2358,25 @@ mod tests {
         let letterbox = w.triggers.letterbox.expect("switched on");
         assert!(letterbox.on);
         assert_eq!(letterbox.shown(letterbox.at as f32), 0.0);
-        assert_eq!(letterbox.shown(letterbox.at as f32 + 20.0), 0.5);
-        assert_eq!(letterbox.shown(ticks + 1000.0), 1.0);
+        assert_eq!(
+            letterbox.shown(letterbox.at as f32 + crate::ticks_in(2.0) as f32),
+            0.5
+        );
+        assert_eq!(letterbox.shown(ticks + crate::ticks_in(100.0) as f32), 1.0);
         let screenfade = w.triggers.screenfade.expect("switched on");
         assert_eq!(screenfade.shown(screenfade.at as f32), 1.0, "at once");
         run(&mut w, 2.0);
         for slide in [w.triggers.letterbox, w.triggers.screenfade].map(Option::unwrap) {
             assert!(!slide.on);
             assert_eq!(slide.shown(slide.at as f32), 1.0, "from fully in");
-            assert_eq!(slide.shown(slide.at as f32 + 10.0), 0.5);
-            assert_eq!(slide.shown(slide.at as f32 + 20.0), 0.0);
+            assert_eq!(
+                slide.shown(slide.at as f32 + crate::ticks_in(1.0) as f32),
+                0.5
+            );
+            assert_eq!(
+                slide.shown(slide.at as f32 + crate::ticks_in(2.0) as f32),
+                0.0
+            );
         }
     }
 
