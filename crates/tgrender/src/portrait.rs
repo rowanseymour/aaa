@@ -146,7 +146,7 @@ impl Stage {
     ///
     /// The light falls on everything the camera sees, so a face's few
     /// unskinned shapes take the sun too, and a fitted model's skinned
-    /// ones the white light; see `docs/divergences.md`.
+    /// ones the white light; see `portrait-lighting` in `docs/divergences.toml`.
     fn shine(&self, commands: &mut Commands) {
         let Some(light) = self.light else { return };
         let [diffuse, ambient] = match self.sunlit {
