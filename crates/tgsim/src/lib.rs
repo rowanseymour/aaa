@@ -86,7 +86,7 @@ pub use airfields::{AirAim, Airbase, Attitude, Berth, Job, Sortie, Stage};
 pub use attach::Hq;
 pub use badges::Badge;
 pub use bombard::{Bombardment, Shelled};
-pub use combat::{ShotAt, Struck};
+pub use combat::{ShotAt, Struck, UseKind};
 pub use computer::{Batch, ComputerPlayer, Gap, Idle, Pacing, Planner, Turns};
 pub use dealt::{Dealing, Dealt};
 pub use deaths::Death;
@@ -408,6 +408,10 @@ pub struct Organization {
     pub locked_bombard: bool,
     /// The building it unpacked into, by index into [`World::buildings`].
     pub unpacked_into: Option<usize>,
+    /// For a packed building, the share of its full health the building
+    /// had as it packed, which it unpacks with whatever befalls the truck:
+    /// 1 for one that never was a building.
+    pub packed_health: f32,
     /// The place in `units` of its leader, whose position is the
     /// organization's for supply.
     pub leader: Option<usize>,
@@ -1997,7 +2001,7 @@ digest!(Sides { names, computers } skip {
 digest!(Organization {
     group, group_speed, taking_part,
     id, template, task, number, owner, units, speed, position, banner, facing, formation, combat, retreat,
-    operational_range, control_range, order, engaged, joined_tiers, unpacked_into, leader, hq, in_supply, replacing, bombarded, properties,
+    operational_range, control_range, order, engaged, joined_tiers, unpacked_into, packed_health, leader, hq, in_supply, replacing, bombarded, properties,
     arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, targeted, given_speed, handed, moving_in, pacer, checked_as, stage, resend_places, turn_to, entrenched, morale, morale_max,
     mind, engaged_before, experience, level, engaging_before, efficiency, struck, broken_places,
     left_behind, zone_inside, queue,

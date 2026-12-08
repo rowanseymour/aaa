@@ -140,11 +140,9 @@ impl World {
         facing: [f32; 2],
     ) {
         let truck_id = self.units[truck].id;
-        // It keeps the share of its health it had as a truck.
-        let health = self
-            .survivors(r)
-            .filter_map(|u| self.health_share(crate::Target::Unit(u)))
-            .fold(1.0_f32, f32::min);
+        // It has the share of its health it packed with, whatever the
+        // truck went through.
+        let health = self.organizations[r].packed_health;
         for &u in &self.organizations[r].units {
             let unit = &mut self.units[u];
             if unit.alive() {
@@ -266,11 +264,14 @@ impl World {
                 r
             }
         };
+        // The truck carries the building's share of health for it, and is
+        // whole itself.
+        self.organizations[r].packed_health = share;
         for u in self.organizations[r].units.clone() {
             let full = self.max_health(u);
             let unit = &mut self.units[u];
             if unit.alive() && unit.fighter.is_some() {
-                unit.health = full * share;
+                unit.health = full;
             }
         }
         self.buildings[b].state = State::Packed(self.ticks, r);
@@ -831,11 +832,16 @@ mod tests {
         assert_eq!(w.units[u].id, 31);
         assert!(near(w.units[u].position, [30.0, 40.0]));
         assert!(near(w.units[u].facing, [1.0, 0.0]));
-        assert!((w.units[u].health - 80.0).abs() < 1e-3);
-        // And it can go and unpack again.
+        // The truck is whole, carrying the depot's share of health for it.
+        assert!((w.units[u].health - 100.0).abs() < 1e-3);
+        assert!((w.organizations[r].packed_health - 0.8).abs() < 1e-6);
+        // What befalls the truck doesn't reach the depot it unpacks into.
+        w.units[u].health = 30.0;
         w.apply(1, unpack(r, [30.0, 60.0])).unwrap();
         run(&mut w, 15.0);
         assert_eq!(w.organizations[r].unpacked_into, Some(2));
+        let share = w.health_share(crate::Target::Building(2)).unwrap();
+        assert!((share - 0.8).abs() < 1e-6);
     }
 
     /// Player 1's [`convoy`], numbered from 30, unpacked into its depot,
@@ -1032,7 +1038,7 @@ mod tests {
         assert_eq!(w.organizations[packed].owner, 1);
         assert!(near(w.units[u].position, [30.0, 40.0]));
         assert!(near(w.units[u].facing, [1.0, 0.0]));
-        assert!((w.units[u].health - 80.0).abs() < 1e-3);
+        assert!((w.units[u].health - 100.0).abs() < 1e-3);
         // And the truck can go and unpack again.
         w.apply(1, unpack(packed, [30.0, 60.0])).unwrap();
     }
