@@ -1382,6 +1382,15 @@ mod tests {
     }
 
     #[test]
+    fn a_groups_regiments_are_all_headed_for_its_point() {
+        let mut w = in_line();
+        w.apply(7, moves([[10.0, 50.0], [10.0, 50.0]])).unwrap();
+        for r in [0, 1] {
+            assert_eq!(w.heading(r), Some(crate::Aimed::Place([10.0, 50.0])));
+        }
+    }
+
+    #[test]
     fn a_move_or_run_dragged_out_faces_the_group_that_way() {
         for running in [false, true] {
             let mut w = in_line();

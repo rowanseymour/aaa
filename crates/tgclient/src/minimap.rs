@@ -47,6 +47,10 @@ pub struct Minimap {
     size: f32,
     /// The icons buildings are marked with, by template id.
     icons: HashMap<Id, Icon>,
+    /// What marks where a selected unit is headed, and a selected
+    /// building's rally point.
+    waypoint: Option<Icon>,
+    rallypoint: Option<Icon>,
     /// The templates whose things can be marked at all
     /// (`minimap#radar-flag`).
     radar: HashSet<Id>,
@@ -286,10 +290,11 @@ struct Icon {
 }
 
 impl Icon {
-    /// Its texels, a pixel each, centred on a point of the picture.
+    /// Its texels, a pixel each, centred on the pixel a point of the
+    /// picture falls in (`minimap#icon-marks`).
     fn texels(&self, centre: Vec2) -> impl Iterator<Item = (i32, i32, [u8; 4])> + '_ {
-        let x0 = (centre.x - self.width as f32 / 2.0).floor() as i32;
-        let y0 = (centre.y - self.height as f32 / 2.0).floor() as i32;
+        let x0 = centre.x.floor() as i32 - (self.width / 2) as i32;
+        let y0 = centre.y.floor() as i32 - (self.height / 2) as i32;
         (0..self.height).flat_map(move |v| {
             (0..self.width).map(move |u| {
                 let at = (v * self.width + u) * 4;
@@ -443,6 +448,15 @@ pub fn setup(
             icons.insert(template, icon);
         }
     }
+    let mut destination = |path: Option<&String>| {
+        let icon = decode(path?);
+        if icon.is_none() {
+            warn!("no minimap destination picture at {path:?}");
+        }
+        icon
+    };
+    let waypoint = destination(settings.as_ref().and_then(|m| m.waypoint_icon.as_ref()));
+    let rallypoint = destination(settings.as_ref().and_then(|m| m.rallypoint_icon.as_ref()));
     let mut created = HashMap::new();
     for (template, blips) in game.created_blips() {
         let looks: Vec<Look> = blips
@@ -492,6 +506,8 @@ pub fn setup(
         base,
         size: map.ground.size(),
         icons,
+        waypoint,
+        rallypoint,
         radar: game.on_radar(),
         radar_factors: game.radar_factors(),
         soft: (game.bodies().into_iter())
@@ -789,6 +805,8 @@ fn take_marks(
     let mine = |owner: u32| local == Some(owner);
     let neutral = colours.buildings[Colours::of(Relation::Neutral)];
     let mut picture = Picture::new(minimap.sizes.picture);
+    // The selected thing drawn last, whose destination is shown.
+    let mut last_picked = None;
     let painter = Painter {
         icons: &minimap.icons,
         border: colours.outline,
@@ -858,6 +876,9 @@ fn take_marks(
             _ if sim.out_of_supply(b) => Some(colours.requires_supply),
             _ => None,
         };
+        if picked {
+            last_picked = Some(tgsim::Piece::Building(b));
+        }
         let look = look(&building.template, building.facing, true);
         let rank = rank(&building.template, stands, picked, true);
         painter.mark(
@@ -939,6 +960,9 @@ fn take_marks(
             false => colour(&colours.units, owner),
         };
         let warning = (own && !picked && fighting(sim, u)).then_some(colours.under_siege);
+        if picked {
+            last_picked = Some(tgsim::Piece::Organization(unit.organization));
+        }
         let look = look(&unit.template, unit.facing, false);
         let rank = rank(&unit.template, stands, picked, false);
         painter.mark(
@@ -949,7 +973,50 @@ fn take_marks(
             rank,
         );
     }
+    // Over the rest, just short of the icon's own colours.
+    let shown = last_picked.and_then(|piece| destination(sim, piece));
+    let icon = |rally| match rally {
+        true => minimap.rallypoint.as_ref(),
+        false => minimap.waypoint.as_ref(),
+    };
+    if let Some((icon, at)) = shown.and_then(|(rally, at)| Some((icon(rally)?, at))) {
+        let ink = Ink {
+            rgb: DESTINATION,
+            warning: None,
+        };
+        painter.icon(&mut picture, icon, at, ink, u8::MAX);
+    }
     picture
+}
+
+/// What a destination's icon is tinted by (`minimap#destination-colours`).
+const DESTINATION: [u8; 3] = [254, 255, 255];
+
+/// Where a selected thing is headed, if anywhere: a building's rally
+/// point (`true`), or the place or thing its regiment's current order is
+/// aimed at (`false`), followed wherever it is until it's gone.
+fn destination(sim: &tgsim::World, piece: tgsim::Piece) -> Option<(bool, [f32; 2])> {
+    let r = match piece {
+        tgsim::Piece::Building(b) => return sim.buildings[b].rally.map(|at| (true, at)),
+        tgsim::Piece::Organization(r) => r,
+    };
+    let at = match sim.heading(r)? {
+        tgsim::Aimed::Place(at) => at,
+        tgsim::Aimed::Thing(tgsim::Piece::Organization(o)) => {
+            if sim.destroyed(o) {
+                return None;
+            }
+            sim.centre(o)
+        }
+        tgsim::Aimed::Thing(tgsim::Piece::Building(b)) => {
+            let building = &sim.buildings[b];
+            if building.gone() {
+                return None;
+            }
+            building.position
+        }
+    };
+    Some((false, at))
 }
 
 /// Draws marks into a picture of the map.
@@ -964,6 +1031,25 @@ struct Painter<'a> {
 }
 
 impl Painter<'_> {
+    /// An icon centred on a world position, tinted by its colour, or a
+    /// silhouette in pure white.
+    fn icon(&self, picture: &mut Picture, icon: &Icon, at: [f32; 2], ink: Ink, rank: u8) {
+        let flat = ink.rgb == [255; 3];
+        for (x, y, [r, g, b, a]) in icon.texels(Vec2::from(at) * self.scale) {
+            if a == 0 {
+                continue;
+            }
+            let paint = |rgb| match flat {
+                true => rgb,
+                false => tint([r, g, b], rgb),
+            };
+            let i = picture.take(x, y, paint(ink.rgb), rank);
+            if let (Some(i), Some(warning)) = (i, ink.warning) {
+                picture.blinking.push((i, paint(ink.rgb), paint(warning)));
+            }
+        }
+    }
+
     /// A thing's mark at a world position, in its look, colour and rank.
     fn mark(&self, picture: &mut Picture, at: [f32; 2], form: &Form, ink: Ink, rank: u8) {
         let centre = Vec2::from(at) * self.scale;
@@ -976,19 +1062,8 @@ impl Painter<'_> {
         };
         match form {
             Form::Icon(template) => {
-                let Some(icon) = self.icons.get(template) else {
-                    return;
-                };
-                let flat = ink.rgb == [255; 3];
-                for (x, y, [r, g, b, a]) in icon.texels(centre) {
-                    if a == 0 {
-                        continue;
-                    }
-                    let paint = |rgb| match flat {
-                        true => rgb,
-                        false => tint([r, g, b], rgb),
-                    };
-                    won(picture, x, y, paint(ink.rgb), ink.warning.map(paint));
+                if let Some(icon) = self.icons.get(template) {
+                    self.icon(picture, icon, at, ink, rank);
                 }
             }
             Form::Footprint(shape, facing) => {
@@ -1598,6 +1673,42 @@ mod tests {
         let mut picture = Picture::new([4, 1]);
         painter(&icons).mark(&mut picture, [1.5, 0.5], &form, ink([255; 3]), 2);
         assert_eq!(picture.rgb[..2], [Some([255; 3]); 2]);
+    }
+
+    #[test]
+    fn a_regiments_destination_is_where_its_order_is_taking_it() {
+        let mut sim = crate::orders::testing::fresh();
+        let regiment = tgsim::Piece::Organization(0);
+        assert_eq!(destination(&sim, regiment), None);
+        let order = tgsim::Command::Move {
+            organization: 0,
+            to: [30.0, 40.0],
+            facing: None,
+        };
+        sim.apply(sim.organizations[0].owner, order).unwrap();
+        assert_eq!(destination(&sim, regiment), Some((false, [30.0, 40.0])));
+    }
+
+    #[test]
+    fn destinations_cover_every_mark_just_short_of_their_own_colours() {
+        let icons = HashMap::new();
+        let painter = painter(&icons);
+        let mut picture = Picture::new([4, 4]);
+        painter.mark(&mut picture, [1.5, 1.5], &Form::Square, ink(RED), 120);
+        let icon = Icon {
+            width: 1,
+            height: 1,
+            rgba: Arc::from([255, 128, 0, 255].as_slice()),
+        };
+        let ink = Ink {
+            rgb: DESTINATION,
+            warning: None,
+        };
+        painter.icon(&mut picture, &icon, [1.5, 1.5], ink, u8::MAX);
+        assert_eq!(
+            picture.rgb[picture.index(1, 1).unwrap()],
+            Some([253, 127, 0])
+        );
     }
 
     #[test]

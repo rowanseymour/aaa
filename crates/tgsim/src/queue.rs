@@ -77,6 +77,20 @@ impl World {
         out
     }
 
+    /// Where the regiment at `r` is headed under its current order, if
+    /// it's aimed anywhere: for one in a group, the group's order as it
+    /// was given, the same for all of the group.
+    pub fn heading(&self, r: usize) -> Option<Aimed> {
+        let current = self.current_marked(r)?;
+        let group = self.organizations[r]
+            .group
+            .and_then(|id| self.find_group(id));
+        let given = group
+            .filter(|g| !g.orders.is_empty())
+            .and_then(|g| g.given.as_ref());
+        Some(given.and_then(marked).map_or(current.at, |m| m.at))
+    }
+
     /// How the order the regiment at `r` is carrying out is marked, if
     /// it's aimed anywhere.
     fn current_marked(&self, r: usize) -> Option<Marked> {

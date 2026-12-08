@@ -1610,6 +1610,10 @@ pub struct KingdomColor {
 /// each kind of thing multiplies its mark's rank by.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Minimap {
+    /// The pictures marking where the selected unit is headed and the
+    /// selected building's rally point, relative to the file's folder.
+    pub waypoint_icon: Option<String>,
+    pub rallypoint_icon: Option<String>,
     pub min_icon_radius: Option<f32>,
     pub object_point_size: Option<u32>,
     pub priority_multiplier_selected: Option<u32>,
