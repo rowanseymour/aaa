@@ -1,0 +1,221 @@
+//! The game menu's Save and Load, which save the match into the user
+//! folder and carry on one saved there, by the Saving and Loading rules of
+//! `docs/spec/saved-games.toml`.
+
+use std::path::PathBuf;
+use std::time::SystemTime;
+
+use bevy::prelude::*;
+use bevy::ui_widgets::Activate;
+
+use super::{Opening, Purpose, SINGLE_MAP_EXTENSION, Words};
+use crate::campaigns::{Campaigns, Playing, Progress};
+use crate::messages::MessageLog;
+use crate::ui::{self, Font, SpawnButton};
+use crate::{Data, Loaded, Orders, Raising, Screen, Sim, lobby};
+
+/// The user folder: where the options are kept, which saves go beside.
+#[derive(Resource, Default)]
+pub(crate) struct UserFolder(pub(crate) Option<PathBuf>);
+
+/// Where the match's saves go, how messages show that folder and their
+/// extension: the campaign's own in a campaign mission, else the single
+/// maps' folder.
+fn folder(world: &World) -> Option<(PathBuf, String, String)> {
+    if let Some(playing) = world.get_resource::<Playing>() {
+        let campaigns = world.get_resource::<Campaigns>()?;
+        let (c, kept) = (
+            campaigns.list.get(playing.campaign)?,
+            campaigns.folder.as_ref()?,
+        );
+        let folder = world.get_resource::<Progress>()?.saves(c.id.as_str())?;
+        return Some((
+            folder,
+            format!("{}/{}", kept.folder, c.id),
+            kept.extension.clone(),
+        ));
+    }
+    let user = world.get_resource::<UserFolder>()?.0.clone()?;
+    let shown = world.get_resource::<Data>()?.0.saved_games_folder()?;
+    Some((user.join(&shown), shown, SINGLE_MAP_EXTENSION.to_string()))
+}
+
+/// Whether the game menu's Save can be used: by the match's host, where
+/// there's somewhere to save to.
+pub(crate) fn can_save(world: &World) -> bool {
+    let film = world
+        .get_resource::<Sim>()
+        .is_some_and(|s| s.0.triggers.cutscene);
+    world.resource::<Orders>().hosts() && !film && folder(world).is_some()
+}
+
+/// Whether the game menu's Load can be used: in a match of the game's
+/// own, where there's somewhere to load from.
+pub(crate) fn can_load(world: &World) -> bool {
+    !world.resource::<Orders>().multiplayer() && folder(world).is_some()
+}
+
+/// Puts Load and Save in the game menu's `column`, after its first entry,
+/// greyed where they can't be used.
+pub(crate) fn add_buttons(world: &mut World, column: Entity) {
+    let strings = (world.get_resource::<Data>()).map_or_else(Default::default, |d| d.0.strings());
+    let said = crate::ui::said(&strings);
+    let load = said("game_menu_ButtonLoad_Client_View_text", "Load");
+    let save = said("game_menu_ButtonSave_Client_View_text", "Save");
+    let (loadable, savable) = (can_load(world), can_save(world));
+    let mut commands = world.commands();
+    let load = match loadable {
+        true => (commands.spawn_button(column, load, Font::Large, "pause.load", open_load)).id(),
+        false => commands
+            .spawn((ui::disabled(load, Font::Large), ChildOf(column)))
+            .id(),
+    };
+    let save = match savable {
+        true => (commands.spawn_button(column, save, Font::Large, "pause.save", open_save)).id(),
+        false => commands
+            .spawn((ui::disabled(save, Font::Large), ChildOf(column)))
+            .id(),
+    };
+    commands.entity(column).insert_children(1, &[load, save]);
+    world.flush();
+}
+
+/// Opens the Save dialog over the game menu.
+pub(crate) fn open_save(_: On<Activate>, mut commands: Commands) {
+    commands.queue(|world: &mut World| open(world, Purpose::Save(save)));
+}
+
+/// Opens the Load dialog over the game menu.
+pub(crate) fn open_load(_: On<Activate>, mut commands: Commands) {
+    commands.queue(|world: &mut World| {
+        // A campaign's saves load as from the campaign screen, into the
+        // campaign being played.
+        let load = match world.get_resource::<Playing>().map(|p| p.campaign) {
+            Some(campaign) => {
+                world.resource_mut::<crate::campaigns::Picked>().campaign = campaign;
+                crate::campaigns::load_save
+            }
+            None => load,
+        };
+        open(world, Purpose::Load(load));
+    });
+}
+
+fn open(world: &mut World, purpose: Purpose) {
+    let Some((folder, shown, extension)) = folder(world) else {
+        return;
+    };
+    let title = (world.get_resource::<Loaded>())
+        .map(|l| l.map.title.clone())
+        .unwrap_or_default();
+    let opening = Opening {
+        folder,
+        shown,
+        extension,
+        purpose,
+        screen: Screen::Match,
+        title,
+    };
+    super::open(world, opening);
+}
+
+/// Saves the match as `file`, saying so, or why not, in the message log as
+/// `shown`.
+fn save(world: &mut World, file: PathBuf, shown: String) {
+    let words = Words::of(&world.resource::<Data>().0.strings());
+    let written = saved(world).and_then(|bytes| crate::saved::write_whole(&file, bytes));
+    let (kind, said) = match written {
+        Ok(()) => ("GENERIC_EVENT", words.saved_game.replacen("%s", &shown, 1)),
+        Err(e) => {
+            error!("saving {}: {e}", file.display());
+            let said = words.not_saved.replacen("%s", &shown, 1);
+            ("GENERIC_ERROR", said.replacen("%s", &e, 1))
+        }
+    };
+    let now = world.resource::<Time>().elapsed_secs();
+    if let Some(mut log) = world.get_resource_mut::<MessageLog>() {
+        log.post(kind, said, None, now);
+    }
+}
+
+/// The match as a saved game.
+fn saved(world: &World) -> Result<Vec<u8>, String> {
+    let missing = || "the match isn't loaded".to_string();
+    let loaded = world.get_resource::<Loaded>().ok_or_else(missing)?;
+    let sim = world.get_resource::<Sim>().ok_or_else(missing)?;
+    let raising = world.get_resource::<Raising>().ok_or_else(missing)?;
+    let computers = world.get_resource::<lobby::Computers>();
+    let campaign = world.get_resource::<Playing>().and_then(|p| {
+        let campaigns = world.resource::<Campaigns>();
+        let c = campaigns.list.get(p.campaign)?;
+        Some((c.id.to_string(), p.mission as i32))
+    });
+    let saving = tghost::save::Saving {
+        game: &loaded.game,
+        setup: world.resource::<Orders>().setup(),
+        map: &loaded.map,
+        raising: &raising.0,
+        world: &sim.0,
+        computers: &computers.map(|c| c.0.clone()).unwrap_or_default(),
+        campaign,
+        at: SystemTime::now(),
+    };
+    saving.to_bytes()
+}
+
+/// Carries on the save the dialog names, outside a campaign.
+fn load(world: &mut World) {
+    let Some(dialog) = world.get_resource::<super::Dialog>() else {
+        return;
+    };
+    let typed = (world.get::<crate::fields::Field>(dialog.field))
+        .map_or("", |f| f.text.as_str())
+        .trim()
+        .to_string();
+    let (file, shown) = dialog.chosen(&typed);
+    let folder = dialog.folder.clone();
+    let game = world.resource::<Data>().0.clone();
+    let words = Words::of(&game.strings());
+    let header = match dialog.selection() {
+        Some(save) => Some(save.header.clone()),
+        None => tgmap::SaveHeader::read(&file).ok(),
+    };
+    match header {
+        None => return super::tell(world, words.missing.replacen("%s", &shown, 1)),
+        Some(h) if h.world_war() => {
+            return super::tell(world, words.wrong_kind.replacen("%s", &shown, 1));
+        }
+        Some(_) => {}
+    }
+    let brief = match tgmap::Brief::load_saved(&game, &file) {
+        Ok(brief) => brief,
+        Err(e) => {
+            error!("{e}");
+            let said = words.not_loaded.replacen("%s", &shown, 1);
+            return super::tell(world, said.replacen("%s", &e, 1));
+        }
+    };
+    (world.resource_mut::<super::LastUsed>().0).insert(folder, file.clone());
+    super::close(world);
+    // Who plays which side is as a new match's launch gives them out.
+    let person = lobby::default_person(&brief.players, crate::Side(None));
+    let setup = tghost::Setup {
+        map: file.display().to_string(),
+        saved: Some(file),
+        seed: world.resource::<crate::Seed>().get(),
+        computers: lobby::computer_sides(&brief.players, person),
+        ..Default::default()
+    };
+    world.insert_resource(crate::loading::Pending {
+        title: brief.name,
+        description: brief.description,
+        pictures: None,
+        person,
+        from_menu: true,
+        mission: false,
+        back: Some(Screen::MainMenu),
+        joined: None,
+        setup,
+    });
+    (world.resource_mut::<NextState<Screen>>()).set(Screen::Loading);
+}

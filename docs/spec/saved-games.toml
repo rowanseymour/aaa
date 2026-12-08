@@ -124,7 +124,7 @@ text = '''Loading a save sets nothing up as a new match does: the lobby's sides,
 [[topic.rule]]
 id = "load-made-again"
 tags = ["code"]
-text = '''Some things aren't saved and start afresh on loading: the camera, which opens on the player's start location rather than where it was; the computer players' learning and exploring times ([computer players](computer-players.toml#learning-not-saved)); decals ([effects](effects.toml#decals-not-saved)); the regiment number count ([messages](messages.toml#saved-numbers)); what buildings had noticed in their zones ([combat](combat.toml#idle-until-woken)); models' clocks ([models](models.toml#saved-game-model-clock)). The match music doesn't start ([music](music.toml#match-music-start)). The sun is kept ([lighting](lighting.toml#saved-sun)), as are outcomes ([outcome](outcome.toml#saved-outcomes)), objectives ([objectives](objectives.toml#saved-lists)) and queued orders ([commands](commands.toml#queue-saved)).'''
+text = '''Some things aren't saved and start afresh on loading: the camera, which opens on the player's start location rather than where it was; the computer players' learning and exploring times ([computer players](computer-players.toml#learning-not-saved)); decals ([effects](effects.toml#decals-not-saved)); what buildings had noticed in their zones ([combat](combat.toml#idle-until-woken)); models' clocks ([models](models.toml#saved-game-model-clock)). The match music doesn't start ([music](music.toml#match-music-start)). The sun is kept ([lighting](lighting.toml#saved-sun)), as are outcomes ([outcome](outcome.toml#saved-outcomes)), objectives ([objectives](objectives.toml#saved-lists)) and queued orders ([commands](commands.toml#queue-saved)).'''
 
 [[topic.rule]]
 id = "load-who-plays"
@@ -159,6 +159,83 @@ Each side's stockpile and technologies are loaded as saved, and nothing that set
 
 The technologies a side has, whether researched, captured or given, are saved in a list of their own and loaded as they are.
 '''
+
+[[topic]]
+title = "What a save must keep consistent"
+
+[[topic.rule]]
+id = "load-missing-components"
+tags = ["code"]
+text = '''
+An actor's record needn't hold every component its template gives it. For each component the template has that the record's `components` leaves out, loading makes a fresh one with the starting values a newly made thing of that template gets (a body at full health, for one), and the debug log notes it. Only if the record's `template_components` has that bit is it left out, taken as lost in play; properties (bit 6) are made even then. So a record with `components` 0 and `template_components` 0 loads as a thing just made from its template, with only its head and trailer saved.
+
+What can't be loaded is the reverse: a component in `components` that the template doesn't have, other than a mind (bit 4), stops the load with a warning. A body or experience (bits 0 and 17) the template lacks is read and then thrown away. After its components are loaded, each one that needs another must find it there, or loading fails; a record made only of the template's components, or none, always passes.
+'''
+
+[[topic.rule]]
+id = "load-updatable-ids"
+tags = ["code"]
+text = '''
+UPDATABLES `count` sizes the table of updatable ids before any thing loads. Each component's `updatable` is -1 (not scheduled) or an id below `count` that no other component holds; anything else fails the load (the game's own check lets an id equal to `count` through and then writes past its table, so never write one). A `count` larger than needed is harmless.
+
+Queue entries are checked against that table as the queues load. An id below -1 or above `count` fails the load. An entry naming -1, or an id that no loaded component holds, is quietly dropped, so entries for things left out of DYNAMIC_THINGS do no harm. The reverse isn't repaired: a component that holds an id but has no entry in any queue isn't updated after loading until something in play schedules it again. A thing that must carry on (a regiment moving, a building producing) needs its entries; a thing at rest can have its id set to -1 and no entries.
+'''
+
+[[topic.rule]]
+id = "load-thing-ids"
+tags = ["code"]
+text = '''
+IDMGR isn't a list of the ids in use. Loading a thing marks its id's slot (the low 16 bits) as taken, and the game accepts any id it would never have handed out itself, as long as:
+- no thing loaded before it holds the same slot, else the load fails (an id of 0 means no thing, so slots start at 1);
+- the id's generation (the high 16 bits) equals IDMGR's `generations` entry for that slot, else the load fails. Slots from `num_generations` up have no entry and count as generation 0.
+
+So ids counted up from the map's highest, with generation 0, load as long as `num_generations` doesn't reach past slots whose generation isn't 0. `capacity` must be 65536. `next_slot`, where the search for a free slot starts, may be anything from 1 to 65535; the game passes over slots in use. `num_generations` should be one past the highest slot in use: the game's own saves write it as the highest slot, which leaves that slot's generation out, so a highest thing whose slot has been reused doesn't load from them. At most 32768 things can exist at once; past that, nothing new can be made.
+'''
+
+[[topic.rule]]
+id = "kingdom-held-state"
+tags = ["code"]
+text = '''A side's stockpile, the technologies it has, its commanders' experience, its regiment numbering ([messages](messages.toml#saved-numbers)), its objectives' states and its scores are held in its KINGDOMS record and nowhere else. What other records hold for a side is their own part of it: a building's queue keeps what was paid for each item ([layout](#layout-queue-item)), and each regiment keeps its own number.'''
+
+[[topic.rule]]
+id = "trigger-state"
+tags = ["code"]
+text = '''
+A trigger's state is its `active` and `activation_time`: a trigger that has run and doesn't repeat is just one that's no longer active, and delays are `activation_time` conditions ([triggers](triggers.toml#delays)). Besides those, TRIGGERS holds the variables and the id counters. Areas keep the things inside them in their own records ([triggers](triggers.toml#lists-empty-at-start)); the interface commands listened for and an on-screen countdown are in MISC_DATA; overlays such as a letterbox or fade are in SUN.
+
+OBJECTIVES only defines the objectives. Which a side has been given, and their states, are in its KINGDOMS record ([objectives](objectives.toml#saved-lists)).
+'''
+
+[[topic.rule]]
+id = "save-world-fields"
+tags = ["code"]
+text = '''
+Besides the clock (`rng_seed`, `game_ticks`, the two game times) and MAP_HEADER's saved time, a save changes these from the map:
+- GWORLD `mission_state` must be 1 while the match is under way (2 once won). Left at the map's 0, the match behaves as if not started: sides aren't defeated for having nothing left, some game events aren't announced, and a building made later lays its ground as map setup does.
+- GWORLD `next_structure_queue_item_id` is the id the next queued item gets, so it should be above every queue item's id in the save.
+- MISC_DATA holds what play has changed: names already handed out, the weather, the UI script listens, the countdown, and the speed to go back to after a cutscene. Each must be as it stood at the save.
+
+The match-started flag and the first score snapshot aren't saved: loading a save sets both ([load-not-redone](#load-not-redone)). Everything else in GWORLD (the editor's counters, `next_player_id`, `map_status`) stays as the map has it.
+'''
+
+[[topic.rule]]
+id = "save-match-setup"
+tags = ["code", "game"]
+text = '''
+MAP_HEADER's setup (`parameters`) must be the match as launched, not the map's. Launching a match marks every side taking part `required` (the map has them all 0) and fills in each side's nation, commander, team and display name, and, for a side a computer plays, its `ai` profile. Loading gives computer players only to required sides ([load-who-plays](#load-who-plays)), so a save that keeps the map's `required` 0 loads with no computer players: their sides keep their things but nothing plays them. A (2v2)Berlin skirmish saved by another program with every side's `required` 0 loaded with only the person's side played, where the game's own save of the same match gave three computer players.
+
+The `players` list needn't name the computer players: they're made again from the setup. The game's own saves list them anyway.
+'''
+
+[[topic.rule]]
+id = "save-explored-ground"
+tags = ["code", "game"]
+text = '''TERRAIN's per-tile `seen_by` must be what each side has explored as play stands ([seen-masks](#seen-masks)), not the map's values. Under the Explored fog setting every side has explored every tile from the start ([fog](fog.toml#fogofwar-setting)), and the game's own saves hold every bit set. A save that keeps the map's zeros loads with the whole map unexplored (black) apart from what each side's things see now, as a (2v2)Berlin skirmish saved by another program did.'''
+
+[[topic.rule]]
+id = "save-commander-abilities"
+tags = ["code", "game"]
+text = '''A side's commander record in KINGDOMS holds its experience and then one entry per special operation, in the order the commander's data lists them. If the number of entries isn't the commander's number of operations, loading keeps the experience but throws every entry away, so each operation comes back as at the start of a match (no recharge under way), and the game logs a warning. A (2v2)Berlin skirmish saved by another program did this for all four sides.'''
 
 [[topic]]
 title = "Saving"

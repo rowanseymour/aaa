@@ -126,6 +126,12 @@ impl MapFile {
     pub fn sections(&self) -> &[Section] {
         &self.sections
     }
+
+    /// Leaves the section `name` out when the map is written, as a saved
+    /// game leaves out MAPSTRINGS.
+    pub fn drop_section(&mut self, name: &str) {
+        self.sections.retain(|s| !s.name.eq_ignore_ascii_case(name));
+    }
 }
 
 /// The pairs of thing sections a save has encoded, each half kept until

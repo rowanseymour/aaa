@@ -3202,10 +3202,11 @@ mod tests {
     }
 
     #[test]
-    fn the_campaign_folder_comes_from_the_vars() {
-        let vars = "[Vars]\n{\n\tstring CampaignSaveDirectory = CampaignSave\n\tstring CampaignSavedMissionExtension = RCG\n}\n";
+    fn the_save_folders_come_from_the_vars() {
+        let vars = "[Vars]\n{\n\tstring CampaignSaveDirectory = CampaignSave\n\tstring CampaignSavedMissionExtension = RCG\n\tstring PathSavedGames = Save/\n}\n";
         let mut game = empty();
         assert_eq!(game.campaign_folder(), None);
+        assert_eq!(game.saved_games_folder(), None);
         game.add_depot(&folder("campaign-folder", &[("AVars.tgi", vars)]))
             .unwrap();
         let found = game.campaign_folder().unwrap();
@@ -3213,6 +3214,7 @@ mod tests {
             (found.folder.as_str(), found.extension.as_str()),
             ("CampaignSave", "RCG")
         );
+        assert_eq!(game.saved_games_folder().as_deref(), Some("Save"));
     }
 
     #[test]

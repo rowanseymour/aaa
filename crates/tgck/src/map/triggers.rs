@@ -145,7 +145,7 @@ impl Value {
 }
 
 /// The source of text shown to the player, which a saved game keeps.
-const LOCALIZED_STRING: &str = "mi_localized_string";
+pub const LOCALIZED_STRING: &str = "mi_localized_string";
 
 const TRIGGER_VERSION: u32 = 4;
 const PARAMETER_VERSION: u32 = 4;

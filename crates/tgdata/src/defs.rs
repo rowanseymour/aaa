@@ -2113,6 +2113,9 @@ pub struct AVars {
     /// in, and the extension of a campaign save.
     pub campaign_save_directory: Option<String>,
     pub campaign_saved_mission_extension: Option<String>,
+    /// The folder in the user folder that saved games outside a campaign
+    /// go in, such as `Save/`.
+    pub path_saved_games: Option<String>,
 }
 
 /// A screen of the interface.

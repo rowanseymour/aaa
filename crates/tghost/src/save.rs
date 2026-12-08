@@ -1,0 +1,903 @@
+//! Writing the match being played as a saved game, laid out as a map is
+//! ([saved-games](../../../docs/spec/saved-games.toml)), so that it carries
+//! on from where it stood.
+//!
+//! A save starts from the sections of the file the match was loaded from,
+//! with what the match has changed written over them: where things stand
+//! and who owns them, what each side holds, the clock and the triggers.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::time::SystemTime;
+
+use tgck::map::{
+    Ability, Actor, Body, COMPONENTS, Component, Damage, DamageTail, Detail, Faction, Fighting,
+    Head, IdManager, MapFile, Organization as Record, Placement, Position, Property, State, Thing,
+    Trailer, TrailerLists, Updatable,
+};
+use tgdata::{GameData, Id};
+use tgmap::{Domain, Map, Recruits};
+use tgsim::{Standing, World};
+
+use crate::Setup;
+
+/// MAP_HEADER's `map_type` of a skirmish's or any single map's save.
+const SINGLE_MAP_SAVE: u32 = 2;
+/// MAP_HEADER's `map_type` of a scripted-campaign mission's save.
+const CAMPAIGN_SAVE: u32 = 6;
+/// The `source` of a property granted kingdom-wide.
+const GRANTED: u32 = 2;
+/// The version records made here are written in, the latest each has.
+const ACTOR_VERSION: u32 = 14;
+const BODY_VERSION: u32 = 4;
+const ORGANIZATION_VERSION: u32 = 10;
+const PROPERTY_VERSION: u32 = 3;
+/// An ability's `last_used` when it never has been.
+const NEVER_USED: f32 = -1000.0;
+/// The most thing ids an id slot holds, as the file's ids are numbered.
+const ID_SLOTS: u32 = 0x10000;
+
+/// The match to save, and what it was set up from.
+pub struct Saving<'a> {
+    pub game: &'a GameData,
+    pub setup: &'a Setup,
+    /// The map as the match was set up on it.
+    pub map: &'a Map,
+    pub raising: &'a Recruits,
+    pub world: &'a World,
+    /// The profile each computer player plays by, by player id.
+    pub computers: &'a BTreeMap<u32, Id>,
+    /// For a scripted campaign's mission, the campaign's id and the
+    /// mission's place in its list.
+    pub campaign: Option<(String, i32)>,
+    /// When it's saved.
+    pub at: SystemTime,
+}
+
+impl Saving<'_> {
+    /// The saved game, as a file.
+    pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
+        let mut file = self.base()?;
+        let text = Text::new(self.game, self.map);
+        self.header(&mut file, &text);
+        self.clock(&mut file);
+        self.kingdoms(&mut file, &text);
+        shown(&mut file, &text);
+        self.triggers(&mut file);
+        self.explored(&mut file);
+        file.things = self.things()?;
+        for thing in &mut file.things {
+            shown_name(thing, &text);
+        }
+        let things = (file.things.iter()).flat_map(|t| std::iter::once(t).chain(t.members()));
+        let ids: Vec<u32> = things.map(|t| t.head.id).collect();
+        cover_ids(&mut file.ids, ids)?;
+        // A save keeps its text beside the ids instead.
+        file.drop_section("MAPSTRINGS");
+        file.to_bytes().map_err(|e| e.to_string())
+    }
+
+    /// The file the match was loaded from, whole.
+    fn base(&self) -> Result<MapFile, String> {
+        if self.setup.random.is_some() {
+            return Err("a random map's match can't be saved".into());
+        }
+        match &self.setup.saved {
+            Some(path) => MapFile::open(path).map_err(|e| format!("{}: {e}", path.display())),
+            None => (self.game.open_map(&self.setup.map)?.load())
+                .map_err(|e| format!("{}: {e}", self.setup.map)),
+        }
+    }
+
+    /// What MAP_HEADER says of a save ([saved-games#save-header]), and the
+    /// match setup it keeps ([saved-games#save-match-setup]).
+    ///
+    /// [saved-games#save-header]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#save-match-setup]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    fn header(&self, file: &mut MapFile, text: &Text) {
+        let header = &mut file.header;
+        header.rules.map_type = match self.campaign {
+            Some(_) => CAMPAIGN_SAVE,
+            None => SINGLE_MAP_SAVE,
+        };
+        header.saved = filetime(self.at);
+        let (campaign, mission) = self.campaign.clone().unwrap_or((String::new(), -1));
+        header.campaign = campaign;
+        if header.campaign_mission.is_some() {
+            header.campaign_mission = Some(mission);
+        }
+        header.checksum = 0;
+        header.name_text = text.of(&header.name);
+        header.description_text = text.of(&header.description);
+        let players = &self.map.players;
+        for parameters in [&mut header.parameters, &mut header.creator.parameters] {
+            for team in &mut parameters.teams {
+                team.display_text = text.of(&team.display_name);
+            }
+            for kingdom in &mut parameters.kingdoms {
+                kingdom.display_text = text.of(&kingdom.display_name);
+                let Some(player) = players.iter().find(|p| p.name == kingdom.name) else {
+                    continue;
+                };
+                // Only sides taking part get computer players on loading
+                // ([saved-games#save-match-setup]).
+                kingdom.required = true;
+                if let Some(team) = player.team.and_then(|t| self.map.teams.get(t)) {
+                    kingdom.team.clone_from(&team.name);
+                }
+                let profile = self.computers.get(&player.id);
+                kingdom.ai = profile.map(Id::to_string).unwrap_or_default();
+                if let Some(nation) = &player.nation {
+                    kingdom.nation.clone_from(nation);
+                }
+                if let Some(faction) = &player.faction {
+                    kingdom.faction.clone_from(faction);
+                }
+            }
+        }
+    }
+
+    /// The match's steps, game time and random state
+    /// ([saved-games#load-clock-carries-on]).
+    ///
+    /// [saved-games#load-clock-carries-on]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    fn clock(&self, file: &mut MapFile) {
+        let world = &mut file.world;
+        world.game_ticks = self.world.steps as u32;
+        world.game_time_end = self.world.time;
+        world.game_time_begin = self.world.time - world.game_time_per_tick;
+        // The file keeps 32 bits of it.
+        world.rng_seed = self.world.random_state() as u32;
+        // A map's 0 would load as a match not yet begun
+        // ([saved-games#save-world-fields]).
+        world.mission_state = Some(if self.world.over { 2 } else { 1 });
+    }
+
+    /// Each side's money, technologies, general, objectives, outcome and
+    /// regiment numbers ([saved-games#load-kingdom-stockpiles]).
+    ///
+    /// [saved-games#load-kingdom-stockpiles]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    fn kingdoms(&self, file: &mut MapFile, text: &Text) {
+        let world = self.world;
+        let stockpiled = world.rules().economy.stockpiled().next().cloned();
+        for kingdom in file.kingdoms.kingdoms.iter_mut().flatten() {
+            kingdom.name_text = text.of(&kingdom.name);
+            let id = kingdom.head.id;
+            let Some(player) = self.map.players.iter().find(|p| p.id == id) else {
+                continue;
+            };
+            if let (Some(treasury), Some(resource)) = (world.treasuries.get(&id), &stockpiled) {
+                let held = (kingdom.resources.iter_mut())
+                    .find(|(r, _)| r.eq_ignore_ascii_case(resource.as_str()));
+                match held {
+                    Some((_, amount)) => *amount = treasury.stockpile,
+                    None => (kingdom.resources).push((resource.to_string(), treasury.stockpile)),
+                }
+            }
+            kingdom.properties = (world.technologies.get(&id).into_iter().flatten())
+                .filter(|g| matches!(g.source, tgsim::Source::Kept | tgsim::Source::Given))
+                .map(|g| Property {
+                    class: 0,
+                    version: PROPERTY_VERSION,
+                    gained_at: 0.0,
+                    source: Some(GRANTED),
+                    id: g.technology.to_string(),
+                    duplicate: Some(0),
+                    from_actor: Some(0),
+                    extra: None,
+                })
+                .collect();
+            if let Some(nation) = &player.nation {
+                kingdom.nation.clone_from(nation);
+            }
+            if let (Some(commander), Some(name)) = (world.commanders.get(&id), &player.faction) {
+                let faction = kingdom.faction.get_or_insert_with(|| Faction {
+                    name: String::new(),
+                    experience: 0.0,
+                    abilities: Vec::new(),
+                });
+                faction.name.clone_from(name);
+                faction.experience = commander.experience;
+                faction.abilities = (commander.operations.iter())
+                    .map(|op| ability(op, world.time))
+                    .collect();
+            }
+            if let Some(held) = world.objectives.get(&id) {
+                kingdom.objectives = (held.0.iter())
+                    .map(|o| (o.name.clone(), standing(o.standing)))
+                    .collect();
+            }
+            if let Some(fate) = world.fates.get(&id) {
+                kingdom.outcome = match fate.outcome {
+                    tgmap::Outcome::Playing => 0,
+                    tgmap::Outcome::Won => 1,
+                    tgmap::Outcome::Lost => 2,
+                };
+                if kingdom.resigned.is_some() {
+                    kingdom.resigned = Some(fate.resigned);
+                }
+            }
+            if kingdom.instance_numbers.is_some() {
+                let numbers = (world.numbers().iter()).filter(|((side, _), _)| *side == id);
+                kingdom.instance_numbers =
+                    Some(numbers.map(|((_, t), &n)| (t.to_string(), n)).collect());
+            }
+        }
+    }
+
+    /// Where each trigger stands, and the trigger variables.
+    fn triggers(&self, file: &mut MapFile) {
+        let switches = &self.world.triggers.switches;
+        for (trigger, switch) in file.triggers.triggers.iter_mut().zip(switches) {
+            trigger.active = switch.active;
+            trigger.activation_time = switch.activated;
+        }
+        file.triggers.variables = (self.world.triggers.variables.iter())
+            .map(|(k, v)| (k.clone(), *v))
+            .collect();
+    }
+
+    /// What each side has explored, a bit per kingdom slot on each tile
+    /// ([saved-games#save-explored-ground]).
+    ///
+    /// [saved-games#save-explored-ground]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    fn explored(&self, file: &mut MapFile) {
+        let slots = (file.kingdoms.kingdoms.iter().enumerate())
+            .filter_map(|(slot, k)| Some((slot, k.as_ref()?.head.id)))
+            .filter(|&(slot, _)| slot < 16);
+        let explored: Vec<(u16, Vec<bool>)> = slots
+            .map(|(slot, id)| (1 << slot, self.world.explored(id)))
+            .collect();
+        for (i, tile) in file.terrain.tiles.iter_mut().enumerate() {
+            tile.seen_by = (explored.iter())
+                .filter(|(_, tiles)| tiles.get(i).copied().unwrap_or(false))
+                .fold(0, |bits, (bit, _)| bits | bit);
+        }
+    }
+
+    /// The things as they stand: the map's, less those gone and changed as
+    /// the match has changed them, then those made in play.
+    fn things(&self) -> Result<Vec<Thing>, String> {
+        let world = self.world;
+        let units: HashMap<u32, usize> = (world.units.iter().enumerate())
+            .map(|(i, u)| (u.id, i))
+            .collect();
+        let organizations: HashMap<u32, usize> = (world.organizations.iter().enumerate())
+            .map(|(i, o)| (o.id, i))
+            .collect();
+        let buildings: HashMap<u32, usize> = (world.buildings.iter().enumerate())
+            .map(|(i, b)| (b.id, i))
+            .collect();
+        let cleared: HashSet<u32> = world.cleared.iter().copied().collect();
+        let ids = Ids {
+            units,
+            organizations,
+            buildings,
+        };
+        let mut things = Vec::new();
+        let mut written = HashSet::new();
+        for thing in &self.map.things {
+            let id = thing.head.id;
+            if cleared.contains(&id) {
+                continue;
+            }
+            let kept = match (ids.organizations.get(&id), ids.buildings.get(&id)) {
+                (Some(&r), _) => self.organization(r, Some(thing)),
+                (None, Some(&b)) => self.building(b, Some(thing)),
+                // A lone unit the match no longer has is gone.
+                (None, None) if ids.units.contains_key(&id) => None,
+                (None, None) => Some(thing.clone()),
+            };
+            if let Some(kept) = kept {
+                written.extend(ids_in(&kept));
+                things.push(kept);
+            }
+        }
+        for (r, o) in world.organizations.iter().enumerate() {
+            if written.contains(&o.id) {
+                continue;
+            }
+            if let Some(made) = self.organization(r, None) {
+                written.extend(ids_in(&made));
+                things.push(made);
+            }
+        }
+        for (b, building) in world.buildings.iter().enumerate() {
+            // One an organization stands in went with it.
+            if written.contains(&building.id) || building.unpacked_from.is_some() {
+                continue;
+            }
+            if let Some(made) = self.building(b, None) {
+                written.extend(ids_in(&made));
+                things.push(made);
+            }
+        }
+        Ok(things)
+    }
+
+    /// The organization at `r`, written over its record in the map where
+    /// it has one; none where it's gone.
+    fn organization(&self, r: usize, record: Option<&Thing>) -> Option<Thing> {
+        let world = self.world;
+        let o = &world.organizations[r];
+        let domain = (o.units.first()).map_or(Domain::Land, |&u| world.units[u].domain);
+        let at = self.standing_at(o.position, domain);
+        // A lone unit is its own organization.
+        let lone = matches!(&o.units[..], [u] if world.units[*u].id == o.id);
+        // A lone truck unpacked is the building it unpacked into.
+        if let (true, Some(b)) = (lone, o.unpacked_into) {
+            return self.building(b, record);
+        }
+        if lone {
+            let u = o.units[0];
+            let record = record.or_else(|| self.member_record(o.id));
+            return self.unit(u, record);
+        }
+        let record = own(record, &o.template);
+        let mut thing = match record {
+            Some(record) => record.clone(),
+            None => self.fresh(o.id, &o.template, o.owner, at, o.facing, Vec::new()),
+        };
+        place(&mut thing, at, o.facing, o.owner);
+        let actor = thing.actor_mut()?;
+        actor.set_experience(o.experience);
+        if let State::Decoded { trailer, .. } = &mut actor.state
+            && trailer.number.is_some()
+        {
+            trailer.number = Some(o.number.unwrap_or(0));
+        }
+        let members = self.members(r, record);
+        let stored = actor.organization().cloned();
+        let arrangement = self.raising.arrangement(o.template.as_str());
+        let mut organization = match stored {
+            Some(stored) => stored,
+            None => self.fresh_organization(r, arrangement.as_ref())?,
+        };
+        let layout_places = arrangement.as_ref().map(|a| {
+            (a.places.iter())
+                .map(|&slot| a.slots.get(slot).is_some_and(|s| !s.is_empty()))
+                .collect::<Vec<_>>()
+        });
+        let old_positions: Vec<Option<&Position>> =
+            organization.positions.iter().map(Some).collect();
+        let (positions, records, leader) =
+            self.positions(r, &old_positions, layout_places.as_deref(), members);
+        if records.is_empty() {
+            return None;
+        }
+        organization.members = records;
+        organization.positions = positions;
+        organization.leader = leader;
+        organization.morale = match o.morale_max > 0.0 {
+            true => (o.morale / o.morale_max).clamp(0.0, 1.0),
+            false => 1.0,
+        };
+        organization.formation = o.formation as i32;
+        if organization.desired_formation.is_some() {
+            organization.desired_formation = Some(o.formation as i32);
+        }
+        if let Some(fighting) = &mut organization.fighting {
+            fighting.efficiency = o.efficiency;
+        }
+        if organization.position.is_some() {
+            organization.position = Some(o.position);
+        }
+        if organization.hq.is_some() {
+            organization.hq = Some(o.hq.unwrap_or(0));
+        }
+        let held = thing.actor_mut()?;
+        match held.organization_mut() {
+            Some(stored) => *stored = organization,
+            None => add_component(held, Component::Organization(organization)),
+        }
+        if held.experience().is_none() {
+            add_component(held, Component::experience(o.experience));
+        }
+        Some(thing)
+    }
+
+    /// The record of the member of an organization of the map's with
+    /// thing id `id`.
+    fn member_record(&self, id: u32) -> Option<&Thing> {
+        (self.map.things.iter())
+            .flat_map(Thing::members)
+            .find(|m| m.head.id == id)
+    }
+
+    /// The records of the organization at `r`'s members as they stand, in
+    /// the order of its places: each place's record, or none for one lost
+    /// or waiting to arrive. An organization that stands in a building
+    /// has the building as its one member.
+    fn members(&self, r: usize, record: Option<&Thing>) -> Vec<Result<Thing, usize>> {
+        let world = self.world;
+        let o = &world.organizations[r];
+        let stored = |id: u32| record.and_then(|t| t.members().iter().find(|m| m.head.id == id));
+        if let Some(b) = o.unpacked_into {
+            let building = &world.buildings[b];
+            let kept = self.building(
+                b,
+                stored(building.id).or_else(|| self.member_record(building.id)),
+            );
+            return kept.into_iter().map(Ok).collect();
+        }
+        (o.units.iter().enumerate())
+            .map(|(p, &u)| {
+                let unit = &world.units[u];
+                let base = stored(unit.id).or_else(|| self.member_record(unit.id));
+                self.unit(u, base).ok_or(p)
+            })
+            .collect()
+    }
+
+    /// The organization at `r`'s positions, member records and leader's
+    /// position, from its `members` in place order: laid out as its
+    /// record's `stored` positions were where they account for them, else
+    /// as its layout's starting formation's `places` are filled, else one
+    /// position each.
+    fn positions(
+        &self,
+        r: usize,
+        stored: &[Option<&Position>],
+        places: Option<&[bool]>,
+        members: Vec<Result<Thing, usize>>,
+    ) -> (Vec<Position>, Vec<Thing>, i32) {
+        let world = self.world;
+        let o = &world.organizations[r];
+        // Which positions hold a member, by place, whatever stands there now.
+        let held_by_record: Vec<bool> = (stored.iter())
+            .map(|p| {
+                p.is_some_and(|p| {
+                    p.index >= 0 || p.template.as_ref().is_some_and(|t| !t.is_empty())
+                })
+            })
+            .collect();
+        let count = |held: &[bool]| held.iter().filter(|&&h| h).count();
+        let held = match (count(&held_by_record) == members.len(), places) {
+            (true, _) => held_by_record,
+            (false, Some(places)) if count(places) == members.len() => places.to_vec(),
+            _ => vec![true; members.len()],
+        };
+        let mut positions = Vec::new();
+        let mut records = Vec::new();
+        let mut leader = -1;
+        let mut members = members.into_iter().enumerate();
+        for (i, &holds) in held.iter().enumerate() {
+            let base = stored.get(i).copied().flatten();
+            let mut position = base.cloned().unwrap_or(Position {
+                index: -1,
+                old: None,
+                template: Some(String::new()),
+                offset: [0.0; 2],
+                replenished: Some(0.0),
+            });
+            position.index = -1;
+            if holds && let Some((p, member)) = members.next() {
+                if o.leader == Some(p) {
+                    leader = i as i32;
+                }
+                match member {
+                    Ok(record) => {
+                        position.index = i as i32;
+                        records.push(record);
+                    }
+                    Err(p) => {
+                        let unit = &world.units[o.units[p]];
+                        position.template = Some(unit.template.to_string());
+                        position.replenished = Some(o.replacing.get(p).copied().unwrap_or(0.0));
+                    }
+                }
+            }
+            positions.push(position);
+        }
+        (positions, records, leader)
+    }
+
+    /// An organization component for the organization at `r`, which the
+    /// map has no record of, arranged as `arrangement` says.
+    fn fresh_organization(
+        &self,
+        r: usize,
+        arrangement: Option<&tgmap::Arrangement>,
+    ) -> Option<Record> {
+        let o = &self.world.organizations[r];
+        let (layout, slots) = match arrangement {
+            Some(a) => (a.layout.to_string(), a.slots.clone()),
+            None => (String::new(), Vec::new()),
+        };
+        Some(Record {
+            updatable: idle(),
+            version: ORGANIZATION_VERSION,
+            layout,
+            slots,
+            members: Vec::new(),
+            positions: Vec::new(),
+            leader: -1,
+            morale: 1.0,
+            formation: o.formation as i32,
+            desired_formation: Some(o.formation as i32),
+            old: None,
+            fighting: Some(Fighting {
+                efficiency: o.efficiency,
+                formation_aggressive: 0,
+                aggressive: 0,
+                damage: Damage {
+                    attacker: 0,
+                    credited: 0,
+                    name: String::new(),
+                    amount: 0.0,
+                    time: 0.0,
+                    tail: DamageTail::Words([0, 0]),
+                },
+            }),
+            level: Some(1.0),
+            time: Some(0.0),
+            position: Some(o.position),
+            hq: Some(o.hq.unwrap_or(0)),
+            transport: Some(0),
+        })
+    }
+
+    /// The unit at `u`, written over `record` where it has one; none where
+    /// it's gone.
+    fn unit(&self, u: usize, record: Option<&Thing>) -> Option<Thing> {
+        let world = self.world;
+        let unit = &world.units[u];
+        if !unit.alive() {
+            return None;
+        }
+        let owner = world.organizations[unit.organization].owner;
+        let at = self.standing_at(unit.position, unit.domain);
+        let mut thing = match own(record, &unit.template) {
+            Some(record) => record.clone(),
+            None => self.fresh(unit.id, &unit.template, owner, at, unit.facing, Vec::new()),
+        };
+        place(&mut thing, at, unit.facing, owner);
+        let most = world.max_health(u);
+        let share = if most > 0.0 { unit.health / most } else { 1.0 };
+        set_health(&mut thing, share);
+        Some(thing)
+    }
+
+    /// The building at `b`, written over `record` where it has one; none
+    /// where it's gone.
+    fn building(&self, b: usize, record: Option<&Thing>) -> Option<Thing> {
+        let building = &self.world.buildings[b];
+        if building.gone() {
+            return None;
+        }
+        let at = self.standing_at(building.position, Domain::Land);
+        let mut thing = match own(record, &building.template) {
+            Some(record) => record.clone(),
+            None => self.fresh(
+                building.id,
+                &building.template,
+                building.owner,
+                at,
+                building.facing,
+                Vec::new(),
+            ),
+        };
+        if let Some(actor) = thing.actor_mut() {
+            actor.kingdom = building.owner;
+        }
+        let most = building.max_health();
+        let share = if most > 0.0 {
+            building.health / most
+        } else {
+            1.0
+        };
+        set_health(&mut thing, share);
+        Some(thing)
+    }
+
+    /// A record of an actor the map has none of: its head, a body and
+    /// `components`.
+    fn fresh(
+        &self,
+        id: u32,
+        template: &Id,
+        owner: u32,
+        at: [f32; 3],
+        facing: [f32; 2],
+        mut components: Vec<Component>,
+    ) -> Thing {
+        components.push(Component::Body(Body {
+            version: BODY_VERSION,
+            updatable: Some(idle()),
+            death_time: Some(-1.0),
+            health: 1.0,
+            sink_time: Some(0.0),
+            last_damage_time: Some(-1.0),
+        }));
+        let mut actor = Actor {
+            version: ACTOR_VERSION,
+            kingdom: owner,
+            states: 0,
+            template_components: 0,
+            components: 0,
+            state: State::Decoded {
+                components: Vec::new(),
+                trailer: Box::new(Trailer {
+                    main_component: -1,
+                    required_object: Some(0),
+                    old_stance: None,
+                    saved_group: Some(None),
+                    group: Some(None),
+                    map_string: Some(String::new()),
+                    map_text: None,
+                    towing: Some([0, 0]),
+                    number: Some(0),
+                    lists: Some(TrailerLists {
+                        lists: [Vec::new(), Vec::new(), Vec::new()],
+                        recent_attacks: Vec::new(),
+                    }),
+                    num_deploying: Some(0),
+                }),
+            },
+        };
+        for component in components {
+            add_component(&mut actor, component);
+        }
+        Thing {
+            head: Head {
+                template: template.to_string(),
+                class: tgck::map::ACTOR,
+                id,
+                name: String::new(),
+                created: 0.0,
+                position: at,
+                facing: [facing[0], facing[1], 0.0],
+                flags: 0,
+            },
+            placement: Placement {
+                scale: 1.0,
+                variation: -1,
+                seen_by: 0,
+                remembered: Vec::new(),
+            },
+            detail: Detail::Actor(actor),
+        }
+    }
+
+    /// Where something in `domain` stands at `at`, with its height.
+    fn standing_at(&self, at: [f32; 2], domain: Domain) -> [f32; 3] {
+        let ground = &self.map.ground;
+        let z = match domain {
+            Domain::Land => ground.height_at(at),
+            Domain::Naval => ground.float_at(at),
+        };
+        [at[0], at[1], z]
+    }
+}
+
+/// Gives IDMGR a generation for every slot that `ids` use, counting one
+/// past the highest ([saved-games#load-thing-ids]); new things' ids are
+/// counted up from the map's highest, with generation 0.
+///
+/// [saved-games#load-thing-ids]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+fn cover_ids(manager: &mut IdManager, ids: impl IntoIterator<Item = u32>) -> Result<(), String> {
+    let mut highest = 0;
+    for id in ids {
+        let (slot, generation) = (id & (ID_SLOTS - 1), id >> 16);
+        let kept = manager.generations.get(slot as usize).copied().unwrap_or(0);
+        if u32::from(kept) != generation {
+            return Err(format!("thing id {id} is past the ids a file can hold"));
+        }
+        highest = highest.max(slot);
+    }
+    let slots = highest as usize + 1;
+    if manager.generations.len() < slots {
+        manager.generations.resize(slots, 0);
+    }
+    Ok(())
+}
+
+/// The world's indices of its units, organizations and buildings, by
+/// thing id.
+struct Ids {
+    units: HashMap<u32, usize>,
+    organizations: HashMap<u32, usize>,
+    buildings: HashMap<u32, usize>,
+}
+
+/// The text the player is shown for string ids, as the map and the game
+/// have it.
+struct Text {
+    map: std::sync::Arc<tgdata::Strings>,
+    game: std::sync::Arc<tgdata::Strings>,
+}
+
+impl Text {
+    fn new(game: &GameData, map: &Map) -> Text {
+        Text {
+            map: map.strings.clone(),
+            game: game.strings(),
+        }
+    }
+
+    /// The text a save keeps after `id` ([saved-games#display-strings]):
+    /// none for an empty id, and the id itself for one with no text.
+    ///
+    /// [saved-games#display-strings]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    fn of(&self, id: &str) -> Option<String> {
+        if id.is_empty() {
+            return None;
+        }
+        let found = self.map.get(id).or_else(|| self.game.get(id));
+        Some(found.cloned().unwrap_or_else(|| id.to_string()))
+    }
+}
+
+/// The text kept beside each string id the sections other than the
+/// things' show the player.
+fn shown(file: &mut MapFile, text: &Text) {
+    for team in file.teams.iter_mut().flatten() {
+        team.display_text = text.of(&team.display_name);
+    }
+    for group in &mut file.restriction_groups.groups {
+        group.display_text = text.of(&group.display_name);
+    }
+    for objective in &mut file.objectives.objectives {
+        objective.text_shown = text.of(&objective.text);
+    }
+    let triggers = file.triggers.triggers.iter_mut();
+    let elements = triggers.flat_map(|t| {
+        (t.events.iter_mut())
+            .chain(&mut t.conditions)
+            .chain(&mut t.effects)
+    });
+    for parameter in elements.flat_map(|e| &mut e.parameters) {
+        if let tgck::map::Value::String(id) = &parameter.value
+            && parameter.source == tgck::map::LOCALIZED_STRING
+        {
+            parameter.text = text.of(id);
+        }
+    }
+}
+
+/// The text kept beside an actor's map name, and its members'.
+fn shown_name(thing: &mut Thing, text: &Text) {
+    if let Some(Actor {
+        state: State::Decoded { trailer, .. },
+        ..
+    }) = thing.actor_mut()
+    {
+        trailer.map_text = text.of(trailer.map_string.as_deref().unwrap_or_default());
+    }
+    for member in thing.members_mut().into_iter().flatten() {
+        shown_name(member, text);
+    }
+}
+
+/// `record`, if it's a record of a `template`: a truck packed from a
+/// building, or unpacked into one, keeps the other's id but not its record.
+fn own<'a>(record: Option<&'a Thing>, template: &Id) -> Option<&'a Thing> {
+    record.filter(|r| r.head.template.eq_ignore_ascii_case(template.as_str()))
+}
+
+/// Stands `thing` at `at` facing `facing`, owned by `owner`.
+fn place(thing: &mut Thing, at: [f32; 3], facing: [f32; 2], owner: u32) {
+    thing.head.position = at;
+    thing.head.facing = [facing[0], facing[1], 0.0];
+    if let Some(actor) = thing.actor_mut() {
+        actor.kingdom = owner;
+    }
+}
+
+/// Sets `thing`'s health, as a share of its most, giving it a body if it
+/// has none.
+fn set_health(thing: &mut Thing, share: f32) {
+    let Some(actor) = thing.actor_mut() else {
+        return;
+    };
+    match actor.body_mut() {
+        Some(body) => body.health = share,
+        None => add_component(
+            actor,
+            Component::Body(Body {
+                version: BODY_VERSION,
+                updatable: Some(idle()),
+                death_time: Some(-1.0),
+                health: share,
+                sink_time: Some(0.0),
+                last_damage_time: Some(-1.0),
+            }),
+        ),
+    }
+}
+
+/// Adds `component` to `actor`'s record, in record order, as one its
+/// template gives it.
+fn add_component(actor: &mut Actor, component: Component) {
+    let State::Decoded { components, .. } = &mut actor.state else {
+        return;
+    };
+    let bit = component.bit();
+    actor.components |= 1 << bit;
+    actor.template_components |= 1 << bit;
+    components.push(component);
+    components.sort_by_key(|c| record_place(c.bit()));
+}
+
+/// Where a component's state comes in an actor's record: Construction
+/// first, Mind last, the others by bit.
+fn record_place(bit: u32) -> u32 {
+    let named = |name| COMPONENTS.iter().position(|&c| c == name).map(|b| b as u32);
+    match bit {
+        b if Some(b) == named("Construction") => 0,
+        b if Some(b) == named("Mind") => u32::MAX,
+        b => b + 1,
+    }
+}
+
+/// An updatable that isn't scheduled.
+fn idle() -> Updatable {
+    Updatable { version: 1, id: -1 }
+}
+
+/// The ids of `thing` and its members.
+fn ids_in(thing: &Thing) -> Vec<u32> {
+    std::iter::once(thing.head.id)
+        .chain(thing.members().iter().flat_map(ids_in))
+        .collect()
+}
+
+/// A commander's record of a special operation at game time `now`: when
+/// it was last used, where it's still recharging.
+fn ability(op: &tgsim::SpecialOp, now: f32) -> Ability {
+    let recharging = op.left > 0.0;
+    Ability {
+        version: 1,
+        use_count: u32::from(recharging),
+        last_used: match recharging {
+            true => now - (op.recharge - op.left),
+            false => NEVER_USED,
+        },
+        unused1: 0,
+        usable: 1,
+        active_targets: Some(Vec::new()),
+    }
+}
+
+/// The value KINGDOMS keeps for where an objective stands.
+fn standing(standing: Standing) -> u32 {
+    match standing {
+        Standing::Active => 0,
+        Standing::Completed => 1,
+        Standing::Failed => 2,
+    }
+}
+
+/// `at` as a Windows file time: 100-nanosecond ticks since 1601.
+fn filetime(at: SystemTime) -> u64 {
+    const FROM_1601: u64 = 11_644_473_600;
+    let since = at
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default();
+    (since.as_secs() + FROM_1601) * 10_000_000 + u64::from(since.subsec_nanos() / 100)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_get_generations_up_to_one_past_the_highest_slot() {
+        let mut ids = IdManager {
+            next_slot: 7,
+            generations: vec![0, 0, 3],
+        };
+        cover_ids(&mut ids, [1, 2 | 3 << 16, 5]).unwrap();
+        assert_eq!(ids.generations, [0, 0, 3, 0, 0, 0]);
+        assert_eq!(ids.next_slot, 7);
+        // A generation the slot doesn't have can't be loaded.
+        assert!(cover_ids(&mut ids, [1 | 1 << 16]).is_err());
+        assert!(cover_ids(&mut ids, [9 | 2 << 16]).is_err());
+    }
+
+    #[test]
+    fn a_file_time_counts_tenths_of_microseconds_from_1601() {
+        assert_eq!(filetime(SystemTime::UNIX_EPOCH), 116_444_736_000_000_000);
+        let later = SystemTime::UNIX_EPOCH + std::time::Duration::from_micros(1_000_001);
+        assert_eq!(filetime(later), 116_444_736_010_000_010);
+    }
+}
