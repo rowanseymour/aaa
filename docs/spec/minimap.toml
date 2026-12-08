@@ -26,6 +26,16 @@ id = "fog-ground-only"
 tags = ["code"]
 text = '''So fog darkens only the ground: the supply border and the marks are never shaded by it.'''
 
+[[topic.rule]]
+id = "widget-diamond"
+tags = ["code", "data"]
+text = '''On screen the picture fills a diamond: a square turned 45° whose corners touch the middle of each side of the widget's box (`UI/Game/minimap.tgi`'s 200 by 200 view, so the diamond is 200 pixels from corner to corner and about 141.4 along a side). The map's first corner (0, 0) is at the diamond's left corner; the picture's x (the map's x) runs down and right to the bottom corner and its y up and right to the top corner, so the map's far corner is the right one. This comes from the widget's `MiniMapVE`: `orientation` (1, −1, up and right) is the direction of the map's y, and `minimap_is_square` makes the diamond the largest square that fits the box at that turn.'''
+
+[[topic.rule]]
+id = "widget-sampling"
+tags = ["game"]
+text = '''Each screen pixel takes the colour of the one picture pixel under it, with no smoothing: edges between colours stay hard, stepped one screen pixel at a time along the diamond's diagonals. With 172 picture pixels squeezed into about 141 screen pixels along each side, some picture rows and columns don't show at all.'''
+
 [[topic]]
 title = "Ground colours"
 
@@ -97,6 +107,16 @@ tags = ["code", "data"]
 text = '''A `radar` thing with a `minimap_icon` is marked whatever its side, even when it belongs to nobody: oil and ammunition resources and the objective markers show, in the neutral colour.'''
 
 [[topic.rule]]
+id = "flares-marked"
+tags = ["code", "data"]
+text = '''Team command flares ([team commands](team-commands.toml#flare-templates)) are marked like any other thing: their templates inherit `Actor`, so they're `radar` things, with no `minimap_icon`, and they belong to the side that placed them. Whether the viewer sees one is the flare's own rule ([team commands](team-commands.toml#flare-visibility)): the placer and the side or sides it's for, and a flare on a thing only while that thing is seen. Under the fog cheat and during Radar Scan that test is passed, as for every thing, so other sides' flares, enemies' included, show then too.'''
+
+[[topic.rule]]
+id = "flare-marks"
+tags = ["code", "data"]
+text = '''A flare on a place counts as a building; one on a thing counts as a building or a unit as that thing does. So on a place or a building it's a footprint of the default soft shape, a circle of radius 0.5 drawn as a 1 by 1 square, which on any map more than `minimap_size` units across fills a single pixel in a black ring; on a unit it's an ordinary 2 × 2 square at the unit's spot. Its colour and rank are those of any thing of its side: the placer's own flare in `color_owned_*` (white when selected, as a flare can be), an ally's in `color_allied_*`, so an own flare on a place ranks 6 and an ally's 4.'''
+
+[[topic.rule]]
 id = "enemy-units-unremembered"
 tags = ["code"]
 text = '''So enemy units out of sight aren't marked: units leave no remembered picture on the minimap any more than on the map.'''
@@ -139,7 +159,7 @@ text = '''Independent sides that are enemies (Berlin's "Civilian (Aggressive)") 
 [[topic.rule]]
 id = "trouble-blink"
 tags = ["code"]
-text = '''Things of the viewer's own side also blink when in trouble ([supply](supply.toml), What the player sees).'''
+text = '''Things of the viewer's own side also blink when in trouble ([supply](supply.toml), What the player sees), except one drawn as selected (`color_owned_selected`), which never blinks.'''
 
 [[topic.rule]]
 id = "color-white-unused"
@@ -152,12 +172,39 @@ title = "Shapes and sizes"
 [[topic.rule]]
 id = "icon-marks"
 tags = ["code", "game"]
-text = '''A thing with a `minimap_icon` is drawn as that picture, at its own pixel size (one texel to one pixel), centred on the thing. Only its texels that aren't fully transparent are drawn, fully opaque, each the texel's colour times the mark's colour channel by channel, so dark parts of the icon stay dark. If the mark's colour is pure white (`color_owned_selected`), every drawn texel is white instead, frame included, so a selected HQ shows as a solid white silhouette. Icons get no outline.'''
+text = '''A thing with a `minimap_icon` is drawn as that picture, at its own pixel size (one texel to one pixel), centred on the thing. Only its texels that aren't fully transparent are drawn, fully opaque, each the texel's colour times the mark's colour channel by channel (texel × colour / 256, rounded down, on 0 to 255), so dark parts of the icon stay dark. If the mark's colour is pure white (`color_owned_selected`), every drawn texel is white instead, frame included, so a selected HQ shows as a solid white silhouette. Icons get no outline.'''
 
 [[topic.rule]]
 id = "footprint-marks"
 tags = ["code", "data"]
-text = '''A thing without an icon that's a building, or whose shape's radius is at least `min_icon_radius` (2.0 units), is drawn as its footprint: its shape's rectangle turned to its facing (a round shape as a square as wide as the circle), scaled to the picture, filled with the mark's colour.'''
+text = '''A thing without an icon is drawn as its footprint, filled with the mark's colour, when it's a building, or when its soft shape's bounding radius (a circle's radius, half the diagonal of a `RECT` or `SQUARE`, as in [objects](objects.toml#blocking-flag)) is at least `min_icon_radius` (2.0 units). The footprint is the soft shape ([objects](objects.toml#three-shapes)): a `RECT` or `SQUARE` as its rectangle, `rect_width` across the thing's facing and `rect_height` along it; a `CIRCLE` as a square as wide as the circle, turned the same way.'''
+
+[[topic.rule]]
+id = "footprint-placement"
+tags = ["code"]
+text = '''The footprint is centred on the thing's exact position scaled to the picture, not on its rounded-down pixel. Each half-size is scaled by the picture's pixels per map unit on its own axis (the half-width by the x scale, the half-length by the y scale) before it's turned; on a square map that's one scale.'''
+
+[[topic.rule]]
+id = "footprint-units"
+tags = ["data"]
+text = '''In AA's data the units that pass the radius test are the heavy tanks (`gbr_tank_heavy`, `ger_tank_heavy`, `ger_tank_king_tiger`, `rus_tank_heavy`, `usa_tank_heavy`), whose soft shape is a 2 by 3.5 `RECT` (radius about 2.02, from `AAUnitVehicleHeavyTank`); every other unit is a dot. Ships pass too, but have icons.'''
+
+[[topic.rule]]
+id = "footprint-fill"
+tags = ["code"]
+text = '''
+Which pixels a footprint fills, in picture pixels:
+- It's sampled in rows one pixel apart, the first at its bounding box's smallest y ([objects](objects.toml#shape-bounding-box)) and the rest while still short of the box's largest y. A box less than a pixel tall gets one row, through its middle.
+- On each row the line at that y is crossed with the footprint's four edges, corners included. With fewer than two crossings the row is skipped; otherwise samples are taken from the leftmost crossing, one pixel apart, while still short of the rightmost.
+- Each sample fills the pixel it falls in (x and y rounded down).
+
+So a footprint at no turn fills its first row's whole width, while a turned one's first row meets only its lowest corner and fills nothing; and a footprint smaller than a pixel still fills one pixel.
+'''
+
+[[topic.rule]]
+id = "round-footprint-rows"
+tags = ["code"]
+text = '''A round shape's square is sampled only within the circle's own bounding box: rows run over the circle's height, and each row is crossed with the square's edges only out to one pixel beyond the circle's sides, so a row where the turned square reaches further than that on a side has fewer than two crossings and is skipped. At no turn (or a quarter turn) the square fits the box and nothing is lost; turned, its upper and lower corners are cut off.'''
 
 [[topic.rule]]
 id = "unit-squares"
@@ -167,7 +214,7 @@ text = '''Any other thing (an ordinary unit) is a square `object_point_size` (2)
 [[topic.rule]]
 id = "mark-outline"
 tags = ["code", "data"]
-text = '''Footprints and squares get a one-pixel outline in `color_object_border` (black) on every pixel round them, diagonals included, so a unit is a 2 × 2 dot in a 4 × 4 black-edged square. The outline goes only where a lower-ranked mark (below), or nothing, lies; it never covers a pixel already of the mark's own colour, and a mark drawn later can cover it.'''
+text = '''Footprints and squares get a one-pixel outline in `color_object_border` (black). A square's is on every pixel round it, diagonals included, so a unit is a 2 × 2 dot in a 4 × 4 black-edged square. A footprint's is on the pixels above and below each pixel it fills, and beside the first and last pixel of each row (the three on that side, diagonals included), so a one-pixel footprint sits in a 3 × 3 black ring. The outline goes only where a lower-ranked mark (below), or nothing, lies; it never covers a pixel already of the mark's own colour, and a mark drawn later can cover it.'''
 
 [[topic]]
 title = "Which mark is on top"
@@ -202,13 +249,23 @@ id = "rank-wraps"
 tags = ["code"]
 text = '''The rank is kept in a byte: it wraps past 255, which the stock values never reach.'''
 
+[[topic.rule]]
+id = "blinking-unranked"
+tags = ["code"]
+text = '''Blinking isn't ranked. Blips ([game events](game-events.toml#blip-layer)) and trouble blinking are written over the finished marks, the destination mark included, each time they swap colour. A thing blinking for trouble keeps its usual rank: the pixels that blink are those its mark won as it was drawn (not its outline), and they go on blinking, in its colour and the warning colour, even where a higher-ranked mark drawn after it has since taken the pixel.'''
+
 [[topic]]
 title = "The selected thing's destination"
 
 [[topic.rule]]
 id = "destination-mark"
 tags = ["code", "data", "guess"]
-text = '''When the viewer has a thing of its own selected, the minimap also marks where one of them is headed: for a unit, the place (or the thing) its current order is taking it to, drawn as `waypoint_icon`; for a building, its rally point, drawn as `rallypoint_icon`. Nothing is drawn when there's no such place. It's drawn over every other mark, in the icon's own colours, centred on the place. Only one is shown, for one of the selected things, however many are selected.'''
+text = '''When the viewer has a thing of its own selected, the minimap also marks where one of them is headed: for a unit, the place (or the thing) its current order is taking it to, drawn as `waypoint_icon`; for a building, its rally point, drawn as `rallypoint_icon`. Nothing is drawn when there's no such place. Centred on the place, it's drawn after every other mark at the top rank (255), so it covers them all; only blinking goes over it ([above](#blinking-unranked)). Only one is shown, for one of the selected things, however many are selected.'''
+
+[[topic.rule]]
+id = "destination-colours"
+tags = ["code"]
+text = '''It's drawn as an icon mark whose colour is a hair off white, so it keeps the icon's own colours, just short of full: each channel is texel × 255 / 256 for green and blue and texel × 254 / 256 for red, rounded down. It gets no outline and never blinks.'''
 
 [[topic.rule]]
 id = "current-order-only"

@@ -86,6 +86,11 @@ tags = ["code"]
 text = '''Layer: it's drawn into the minimap's layer of things' marks, over the ordinary marks, but a mark that's blinking for its own reasons (a thing under siege or out of supply, see [supply](supply.toml)) is drawn over the blip where they overlap. Where blips overlap, the newest is on top.'''
 
 [[topic.rule]]
+id = "blip-unfiltered"
+tags = ["code"]
+text = '''A blip isn't a thing, so the minimap's tests for marking things ([minimap](minimap.toml#which-things-are-marked): the `radar` flag, sight, side) don't apply to it, and it shows under fog. Whether a player gets one is up to what plays it: a game event's only for the side it's told to ([who is told](#who-is-told)), an objective marker's when the marker is made, Radar Scan's when it's used.'''
+
+[[topic.rule]]
 id = "blip-users"
 tags = ["data"]
 text = '''No other operation or ability uses it.'''
