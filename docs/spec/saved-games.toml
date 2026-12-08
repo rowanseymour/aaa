@@ -59,7 +59,7 @@ text = '''A remembered picture (`num_remembered` slots, each a u1 flag and, if s
 
 [[topic.rule]]
 id = "layout-queue-item"
-tags = ["code"]
+tags = ["code", "game"]
 text = '''A building's queue (`num_queued` items before `queue_end_time`, from the building's version 2), first item under way. Each item, its fields following the building's version: an id (u4, version 13 on: a number unique among queued items, under which the headquarters slot it's bound for is reserved); its kind (u4: 0 a unit, 1 a technology, 2 a unit to be delivered to a place); for a unit, the unit as `recruit_entry` lays it out, and for kind 2 the place (vec2) after it; for a technology, its id (string); then, from version 4, the cost paid (given back if it's cancelled) and the upkeep the unit will cost, each as resource amounts; from version 8 the part of that upkeep already held against the kingdom's limits while the item waits at the head of the queue, added back to the kingdom's upkeep on loading; at version 9 only, a u4 that's ignored.'''
 
 [[topic.rule]]
@@ -183,7 +183,7 @@ by = "analysis"
 asked = 2026-12-07
 
 [[open]]
-q = '''What the unnamed fields of a plane's flight and its mind's activities, and a flare's unnamed fields, mean. The samples have a transport plane on a drop (its move's second vec3 then holds its heading), but no plane on any other errand, and no flare, building queue, recruit or group, so those layouts are untested.'''
+q = '''What the unnamed fields of a plane's flight and its mind's activities, and a flare's unnamed fields, mean. The samples have a transport plane on a drop (its move's second vec3 then holds its heading), and building queues (research and units), but no plane on any other errand, and no flare, recruit, group or sortie, so those layouts are untested.'''
 by = "analysis"
 asked = 2026-12-07
 
