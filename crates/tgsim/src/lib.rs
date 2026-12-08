@@ -340,8 +340,9 @@ pub struct World {
     next_id: u32,
     /// An id no commission has yet.
     next_commission: u32,
-    /// What the next [`World::chance`] is drawn from.
-    rng: u64,
+    /// What the next [`World::chance`] is drawn from: 32 bits, so a save
+    /// keeps all of it.
+    rng: u32,
     /// The badge each HQ holds, by its organization's object id.
     badges: BTreeMap<u32, Badge>,
 }
@@ -773,12 +774,15 @@ pub enum Order {
 
 /// A number from 0 up to 1 drawn from `rng`, the same in every copy of a
 /// match.
-pub(crate) fn next_chance(rng: &mut u64) -> f32 {
-    *rng = rng.wrapping_add(0x9e37_79b9_7f4a_7c15);
+///
+/// `rng` counts on by a fixed odd step, so it runs through every value
+/// before repeating, and the count is scrambled into the chance.
+pub(crate) fn next_chance(rng: &mut u32) -> f32 {
+    *rng = rng.wrapping_add(0x9e37_79b9);
     let mut z = *rng;
-    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    ((z ^ (z >> 31)) >> 40) as f32 / (1u64 << 24) as f32
+    z = (z ^ (z >> 16)).wrapping_mul(0x21f0_aaad);
+    z = (z ^ (z >> 15)).wrapping_mul(0x735a_2d97);
+    ((z ^ (z >> 15)) >> 8) as f32 / (1u32 << 24) as f32
 }
 
 /// The index of `n` items that `chance`, from 0 up to 1, falls on, each as
@@ -2514,7 +2518,7 @@ mod tests {
         let played = format!("{}\n{}", snapshot(&battle), snapshot(&towing));
         assert_eq!(
             fingerprint(&[&battle, &towing]),
-            0x56de_b57c_af00_e011,
+            0xc511_22dd_7d76_b782,
             "{played}"
         );
     }

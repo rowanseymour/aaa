@@ -145,8 +145,7 @@ impl Saving<'_> {
         world.game_ticks = self.world.steps as u32;
         world.game_time_end = self.world.time;
         world.game_time_begin = self.world.time - world.game_time_per_tick;
-        // The file keeps 32 bits of it.
-        world.rng_seed = self.world.random_state() as u32;
+        world.rng_seed = self.world.random_state();
         // A map's 0 would load as a match not yet begun
         // ([saved-games#save-world-fields]).
         world.mission_state = Some(if self.world.over { 2 } else { 1 });

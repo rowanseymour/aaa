@@ -33,8 +33,8 @@ impl World {
         let mut world = World::from_organizations_by(sides, map.pathing.clone(), rules, &[]);
         // A saved game carries on from where it was saved, and what's
         // placed is stamped with that time.
-        if let Some((steps, time, rng)) = map.clock {
-            (world.steps, world.time, world.rng) = (steps, time, u64::from(rng));
+        if let Some(clock) = map.clock {
+            world.resume(clock);
         }
         for organization in &map.organizations {
             world.add_organization(organization);
@@ -105,8 +105,14 @@ impl World {
     }
 
     /// What the match's next chance is drawn from.
-    pub fn random_state(&self) -> u64 {
+    pub fn random_state(&self) -> u32 {
         self.rng
+    }
+
+    /// Carries on from a saved game's steps, the game time they brought it
+    /// to and its random state.
+    fn resume(&mut self, (steps, time, rng): (u64, f32, u32)) {
+        (self.steps, self.time, self.rng) = (steps, time, rng);
     }
 
     /// A world of `organizations` played by the default [`Rules`].
@@ -140,7 +146,9 @@ impl World {
         let contending: Vec<Outcome> = (tgmap::sides(&sides.players)).map(|p| p.outcome).collect();
         let over = contending.contains(&Outcome::Won)
             || !contending.is_empty() && !contending.contains(&Outcome::Playing);
-        let rng = rules.seed;
+        // Folded so a seed differing only in its high half still plays
+        // another match.
+        let rng = (rules.seed ^ rules.seed >> 32) as u32;
         let mut world = World {
             sides,
             regions: Default::default(),
@@ -645,6 +653,39 @@ mod tests {
         };
         assert_eq!(drawn(7), drawn(7));
         assert_ne!(drawn(7), drawn(8));
+    }
+
+    #[test]
+    fn a_saved_clock_carries_the_chances_on() {
+        let fresh = || {
+            let rules = Rules {
+                seed: 0x1234_5678_9abc_def0,
+                ..Default::default()
+            };
+            World::from_organizations_by(
+                Sides::default(),
+                Pathing::uniform(4, Domain::Land),
+                rules,
+                &[],
+            )
+        };
+        let play = |w: &mut World| -> Vec<f32> {
+            (0..20)
+                .flat_map(|_| {
+                    w.tick();
+                    [w.chance(), w.chance()]
+                })
+                .collect()
+        };
+        let mut unbroken = fresh();
+        play(&mut unbroken);
+        let saved = (unbroken.steps, unbroken.time, unbroken.random_state());
+        let after = play(&mut unbroken);
+
+        let mut loaded = fresh();
+        loaded.resume(saved);
+        assert_eq!(play(&mut loaded), after);
+        assert_eq!((loaded.steps, loaded.time), (unbroken.steps, unbroken.time));
     }
 
     #[test]

@@ -2130,8 +2130,8 @@ impl World {
             false => LOOKS,
         };
         // Drawn without drawing on the match's chances, each unit its own.
-        let time = u64::from(self.time.to_bits());
-        let mut seed = self.rng ^ time.rotate_left(32) ^ (u as u64).wrapping_mul(0x9e37_79b9);
+        let time = self.time.to_bits().rotate_left(16);
+        let mut seed = self.rng ^ time ^ (u as u32).wrapping_mul(0x9e37_79b9);
         fewest + next_chance(&mut seed) * (most - fewest)
     }
 
