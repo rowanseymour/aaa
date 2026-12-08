@@ -219,8 +219,12 @@ fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     std::array::from_fn(|i| a[i] - b[i])
 }
 
+fn length<const N: usize>(v: [f32; N]) -> f32 {
+    v.iter().map(|c| c * c).sum::<f32>().sqrt()
+}
+
 fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
-    sub(a, b).iter().map(|v| v * v).sum::<f32>().sqrt()
+    length(sub(a, b))
 }
 
 fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -232,7 +236,7 @@ fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
 }
 
 fn normalized(v: [f32; 3]) -> Option<[f32; 3]> {
-    let len = v.iter().map(|c| c * c).sum::<f32>().sqrt();
+    let len = length(v);
     (len > 1e-6).then(|| v.map(|c| c / len))
 }
 
@@ -282,7 +286,7 @@ impl Keys<[f32; 4]> {
             b.value
         };
         let q = a.value.scaled(1.0 - u).plus(b.scaled(u));
-        let len = q.iter().map(|v| v * v).sum::<f32>().sqrt();
+        let len = length(q);
         (len > 0.0).then(|| q.map(|v| v / len))
     }
 }

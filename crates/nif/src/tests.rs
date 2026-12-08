@@ -648,35 +648,40 @@ fn samples_keys() {
         ..Default::default()
     };
     let t = base.apply(&Transform::IDENTITY, 1.0);
-    let p = t.apply([1.0, 0.0, 0.0]);
-    assert!((p[0] + 1.0).abs() < 1e-6 && p[1].abs() < 1e-6);
+    assert_near([t.apply([1.0, 0.0, 0.0])], [[-1.0, 0.0, 0.0]]);
 }
 
 /// A path along x, 1 long up to key time 0.9 then 2 more by time 1,
 /// constant speed or not, following or not.
 fn straight_path(flags: u16) -> Path {
+    path(
+        flags,
+        2,
+        &[
+            (0.0, [0.0, 0.0, 0.0]),
+            (0.9, [1.0, 0.0, 0.0]),
+            (1.0, [3.0, 0.0, 0.0]),
+        ],
+    )
+}
+
+/// A path with these flags followed by `axis` through `positions`, its
+/// fraction along the key time itself.
+fn path(flags: u16, axis: i16, positions: &[(f32, [f32; 3])]) -> Path {
     let settings = PathSettings {
         flags,
         bank_direction: 1,
         max_bank: 0.0,
         smoothing: 0.0,
-        follow_axis: 2,
+        follow_axis: axis,
         positions: None,
     };
-    let positions = keys(
-        Interpolation::Linear,
-        &[
-            (0.0, [0.0, 0.0, 0.0], None),
-            (0.9, [1.0, 0.0, 0.0], None),
-            (1.0, [3.0, 0.0, 0.0], None),
-        ],
-    );
-    // The fraction along is the key time itself.
     let percent = keys(
         Interpolation::Linear,
         &[(-10.0, -10.0, None), (10.0, 10.0, None)],
     );
-    Path::new(settings, positions, percent)
+    let positions: Vec<_> = positions.iter().map(|&(t, v)| (t, v, None)).collect();
+    Path::new(settings, keys(Interpolation::Linear, &positions), percent)
 }
 
 fn x_at(path: &Path, p: f32) -> f32 {
@@ -719,72 +724,35 @@ fn turns_to_follow_paths() {
     assert_eq!(still.rotation, base.rotation);
 
     // Along x: z along it, y level across it, and so x straight down.
-    let t = straight_path(0x30).apply(&base, 0.5);
-    let axis = |i: usize| t.rotation.map(|row| row[i]);
-    for (a, b) in [
-        (axis(0), [0.0, 0.0, -1.0]),
-        (axis(1), [0.0, 1.0, 0.0]),
-        (axis(2), [1.0, 0.0, 0.0]),
-    ] {
-        assert!((0..3).all(|i| close(a[i], b[i])), "{a:?} is not {b:?}");
-    }
+    let along_x = straight_path(0x30).apply(&base, 0.5);
+    assert_near(
+        std::array::from_fn(|i| along_x.rotation.map(|row| row[i])),
+        [[0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]],
+    );
 
     // Climbing along y, y still lies level.
-    let settings = PathSettings {
-        flags: 0x30,
-        bank_direction: 1,
-        max_bank: 0.0,
-        smoothing: 0.0,
-        follow_axis: 2,
-        positions: None,
-    };
-    let climb = keys(
-        Interpolation::Linear,
-        &[(0.0, [0.0, 0.0, 0.0], None), (1.0, [0.0, 1.0, 1.0], None)],
-    );
-    let percent = keys(Interpolation::Linear, &[(0.0, 0.5, None)]);
-    let t = Path::new(settings, climb, percent).apply(&Transform::IDENTITY, 0.0);
-    let axis = |i: usize| t.rotation.map(|row| row[i]);
+    let climb = followed(0x10, 2, &[[0.0; 3], [0.0, 1.0, 1.0]]);
     let h = std::f32::consts::FRAC_1_SQRT_2;
-    for (a, b) in [
-        (axis(0), [0.0, h, -h]),
-        (axis(1), [-1.0, 0.0, 0.0]),
-        (axis(2), [0.0, h, h]),
-    ] {
-        assert!((0..3).all(|i| close(a[i], b[i])), "{a:?} is not {b:?}");
-    }
-    assert!(close(t.translation[1], 0.5) && close(t.translation[2], 0.5));
+    assert_near(
+        axes(&climb, 0.5),
+        [[0.0, h, -h], [-1.0, 0.0, 0.0], [0.0, h, h]],
+    );
+    assert_near(
+        [climb.apply(&Transform::IDENTITY, 0.5).translation],
+        [[0.0, 0.5, 0.5]],
+    );
 }
 
 /// A path followed by `axis` with these flags, through `points` at even
 /// key times from 0 to 1, its fraction along the key time itself.
 fn followed(flags: u16, axis: i16, points: &[[f32; 3]]) -> Path {
-    let settings = PathSettings {
-        flags: 0x20 | flags,
-        bank_direction: 1,
-        max_bank: 0.0,
-        smoothing: 0.0,
-        follow_axis: axis,
-        positions: None,
-    };
     let last = (points.len() - 1) as f32;
-    let positions = Keys {
-        interpolation: Interpolation::Linear,
-        keys: points
-            .iter()
-            .enumerate()
-            .map(|(i, &value)| Key {
-                time: i as f32 / last,
-                value,
-                tangents: None,
-            })
-            .collect(),
-    };
-    let percent = keys(
-        Interpolation::Linear,
-        &[(-10.0, -10.0, None), (10.0, 10.0, None)],
-    );
-    Path::new(settings, positions, percent)
+    let positions: Vec<_> = points
+        .iter()
+        .enumerate()
+        .map(|(i, &value)| (i as f32 / last, value))
+        .collect();
+    path(0x20 | flags, axis, &positions)
 }
 
 /// The node's x, y and z axes where `path` puts it at `p`.
@@ -1608,9 +1576,7 @@ fn transforms_undo() {
         scale: 2.0,
     };
     let p = t.inverse().apply(t.apply([0.5, -1.0, 4.0]));
-    for (a, b) in p.iter().zip([0.5, -1.0, 4.0]) {
-        assert!((a - b).abs() < 1e-5);
-    }
+    assert_near([p], [[0.5, -1.0, 4.0]]);
 }
 
 #[test]
