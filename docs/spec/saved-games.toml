@@ -126,6 +126,40 @@ id = "load-made-again"
 tags = ["code"]
 text = '''Some things aren't saved and start afresh on loading: the camera, which opens on the player's start location rather than where it was; the computer players' learning and exploring times ([computer players](computer-players.toml#learning-not-saved)); decals ([effects](effects.toml#decals-not-saved)); the regiment number count ([messages](messages.toml#saved-numbers)); what buildings had noticed in their zones ([combat](combat.toml#idle-until-woken)); models' clocks ([models](models.toml#saved-game-model-clock)). The match music doesn't start ([music](music.toml#match-music-start)). The sun is kept ([lighting](lighting.toml#saved-sun)), as are outcomes ([outcome](outcome.toml#saved-outcomes)), objectives ([objectives](objectives.toml#saved-lists)) and queued orders ([commands](commands.toml#queue-saved)).'''
 
+[[topic.rule]]
+id = "load-who-plays"
+tags = ["code", "game"]
+text = '''
+In single player, loading a save gives the sides out as a new match's launch does. The person goes to the first side the match setup lets a person play. Every other side the setup requires is taken by a computer player, created as the save loads. Each computer player gets the profile the setup names for its side, or a random profile for its nation if none is named.
+
+The match setup saved with the game keeps each side's computer player profile, so the computer players come back with the profiles they had. Loading Fall of Berlin saved with the person on kingdom_0 and three computer players gave the person kingdom_0 again, and gave kingdoms 1, 3 and 4 to Zhukov, Rundstedt and Konev, as when saved. That held both from a match with the same computer players and from one with none.
+
+A side's own `ai_profile` in KINGDOMS doesn't decide this. Players that the match being left had are kept and handed sides the same way. Players the setup needs that aren't there are made new.
+'''
+
+[[topic.rule]]
+id = "load-clock-carries-on"
+tags = ["code"]
+text = '''The match's step count, its clock and its random numbers carry on from the save. Loading restores the step count, the match time and the time the next step ends at as they were saved, so the first step after loading has the next number and starts at the saved time. The random number generator's state is restored too, so it continues the sequence it was in rather than being seeded afresh.'''
+
+[[topic.rule]]
+id = "load-game-speed"
+tags = ["code"]
+text = '''Game speed isn't saved. It belongs to the running program, not the match: it starts at normal (100%) when the game starts and nothing sets it back between matches. So a loaded game plays at whatever speed was last set in this run of the program: the speed of the match it was loaded from, or normal if the speed hasn't been changed since the game started.'''
+
+[[topic.rule]]
+id = "load-kingdom-stockpiles"
+tags = ["code"]
+text = '''
+Each side's stockpile and technologies are loaded as saved, and nothing that sets up a new match's sides is applied again. The following are only used when a new match starts, so loading ignores them even though the save still holds them:
+- the starting stockpile (`use_default_stockpile`, the Money rule's amount);
+- `bonus_stockpile`;
+- the handicap's extra resources and technologies;
+- `start_technologies`.
+
+The technologies a side has, whether researched, captured or given, are saved in a list of their own and loaded as they are.
+'''
+
 [[topic]]
 title = "Saving"
 
@@ -176,6 +210,11 @@ text = '''Loading a campaign save makes its campaign the selected one and its mi
 id = "load-to-play"
 tags = ["code", "game"]
 text = '''After Load the loading screen shows, the same as for a new mission: in a campaign the mission's pictures and the player's objectives, otherwise the nation's pictures; the map's name and description. In single player it waits at "Finished Loading" for Continue (Enter). Events raised as the save loads aren't shown ([game events](game-events.toml)). Play resumes unpaused, whatever the menu had paused, once Continue is pressed; the camera, music and other things made again are as above.'''
+
+[[open]]
+q = '''In a save where the person played a side other than the first one a person may play (say kingdom_1 of Fall of Berlin), does loading give the person that side again, or the first side?'''
+by = "analysis"
+asked = 2026-12-08
 
 [[open]]
 q = '''What the remembered picture's u1 (a copy of one running-state bit) means, and whether its `progress` is a building's construction progress.'''
