@@ -217,6 +217,9 @@ pub struct FormationLook {
     pub modifiers: Vec<String>,
 }
 
+/// The file that says how the minimap marks things.
+const MINIMAP_FILE: &str = "minimap/minimap.tgi";
+
 /// Seconds between redraws of each of the minimap's layers.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MinimapPeriods {
@@ -303,10 +306,21 @@ impl GameData {
         })
     }
 
-    /// The minimap's colours.
+    /// How the minimap marks things, with its pictures' paths made the
+    /// archive's.
     pub fn minimap(&self) -> Option<defs::Minimap> {
-        let minimaps = self.read_all(|n| n == "minimap/minimap.tgi", "Minimap");
-        minimaps.into_iter().next()
+        let minimaps = self.read_all(|n| n == MINIMAP_FILE, "Minimap");
+        let mut minimap: defs::Minimap = minimaps.into_iter().next()?;
+        let folder = &MINIMAP_FILE[..MINIMAP_FILE.rfind('/').map_or(0, |i| i + 1)];
+        // Relative to the file's folder, unless from the top of the data.
+        for path in [&mut minimap.waypoint_icon, &mut minimap.rallypoint_icon] {
+            let from_top = path.as_deref().is_some_and(|p| p.trim().starts_with('/'));
+            let within = if from_top { "" } else { folder };
+            *path = (path.as_deref())
+                .and_then(ui_path)
+                .map(|p| format!("{within}{p}"));
+        }
+        Some(minimap)
     }
 
     /// The side, in world units, of the square blocks the map is cut

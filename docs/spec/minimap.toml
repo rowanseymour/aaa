@@ -172,7 +172,7 @@ title = "Shapes and sizes"
 [[topic.rule]]
 id = "icon-marks"
 tags = ["code", "game"]
-text = '''A thing with a `minimap_icon` is drawn as that picture, at its own pixel size (one texel to one pixel), centred on the thing. Only its texels that aren't fully transparent are drawn, fully opaque, each the texel's colour times the mark's colour channel by channel (texel × colour / 256, rounded down, on 0 to 255), so dark parts of the icon stay dark. If the mark's colour is pure white (`color_owned_selected`), every drawn texel is white instead, frame included, so a selected HQ shows as a solid white silhouette. Icons get no outline.'''
+text = '''A thing with a `minimap_icon` is drawn as that picture, at its own pixel size (one texel to one pixel), centred on the thing's pixel: its top-left texel goes half the icon's width and half its height (each rounded down) left of and above that pixel. Only its texels that aren't fully transparent are drawn, fully opaque, each the texel's colour times the mark's colour channel by channel (texel × colour / 256, rounded down, on 0 to 255), so dark parts of the icon stay dark. If the mark's colour is pure white (`color_owned_selected`), every drawn texel is white instead, frame included, so a selected HQ shows as a solid white silhouette. Icons get no outline.'''
 
 [[topic.rule]]
 id = "footprint-marks"
@@ -259,23 +259,58 @@ title = "The selected thing's destination"
 
 [[topic.rule]]
 id = "destination-mark"
-tags = ["code", "data", "guess"]
-text = '''When the viewer has a thing of its own selected, the minimap also marks where one of them is headed: for a unit, the place (or the thing) its current order is taking it to, drawn as `waypoint_icon`; for a building, its rally point, drawn as `rallypoint_icon`. Nothing is drawn when there's no such place. Centred on the place, it's drawn after every other mark at the top rank (255), so it covers them all; only blinking goes over it ([above](#blinking-unranked)). Only one is shown, for one of the selected things, however many are selected.'''
+tags = ["code"]
+text = '''When the viewer has things of its own selected, the minimap also marks where one of them is headed: for a thing that can move, the place or thing its regiment's current order is aimed at, drawn as `waypoint_icon`; for a building (anything that never moves), its rally point, drawn as `rallypoint_icon`. It's drawn after every other mark at the top rank (255), so it covers them all; only blinking goes over it ([above](#blinking-unranked)). At most one is shown.'''
 
 [[topic.rule]]
-id = "destination-colours"
+id = "destination-whose"
 tags = ["code"]
-text = '''It's drawn as an icon mark whose colour is a hair off white, so it keeps the icon's own colours, just short of full: each channel is texel × 255 / 256 for green and blue and texel × 254 / 256 for red, rounded down. It gets no outline and never blinks.'''
+text = '''The one shown is for whichever selected thing is drawn last among the marks ([marked-things](#marked-things); a unit counts as selected when its regiment is, as for [selected-colour](#selected-colour)). It doesn't depend on the order things were selected in, on a group's lead, or on distance; within one regiment every unit gives the same answer, the regiment's. There's no falling back: when that thing has nothing to show (a building with no rally point, a regiment with no order aimed anywhere) nothing is drawn, even if another selected thing has a destination.'''
+
+[[topic.rule]]
+id = "destination-from-regiment"
+tags = ["code"]
+text = '''A unit's destination is its regiment's current order, not the unit's own movement, so the units' own spots in the formation never show. A unit that isn't in a regiment uses its own current order. With Group Behavior on ([movement](movement.toml#group-behavior)) it's the group's destination, the same for every regiment of the group, not the regiment's own spot in the group that its ground marker shows ([commands](commands.toml#place-marker)); without it, each regiment's order already holds its own spread point ([movement](movement.toml#spread-from-selection-centre)).'''
+
+[[topic.rule]]
+id = "destination-orders"
+tags = ["code"]
+text = '''Any current order aimed at a place or a thing counts, whatever the command: a move, attack or attack-ground, retreat, guard of a post or a thing, explore, bombard, repair, build and unpack all do ([commands](commands.toml#command-targets) lists what each takes). An order with no target (Stop, Pack, Disband and the like) shows nothing. The mark stays for as long as the order is the regiment's current one, which ends only when the regiment has finished with it and goes idle: a move's goes when it arrives, while a guard's stays the whole time the regiment stands guard at the post or by the thing, and an explore's stays at the place picked until another order. A fight doesn't end the order ([commands](commands.toml#engagement-keeps-queue)), so the mark stays through it.'''
+
+[[topic.rule]]
+id = "destination-on-thing"
+tags = ["code"]
+text = '''For an order on a thing the mark is centred on where that thing is now, followed each time the marks are redrawn, whether or not the viewer can see it: out of sight or hidden, it's still drawn at its real position. Once the thing is gone, nothing is drawn.'''
 
 [[topic.rule]]
 id = "current-order-only"
 tags = ["code"]
 text = '''Only the current order counts: orders waiting in a regiment's queue ([commands](commands.toml#queued-orders)) are never marked on the minimap, and the mark moves on to the next one only once it has become the current order.'''
 
+[[topic.rule]]
+id = "rally-point-mark"
+tags = ["code"]
+text = '''A building's rally point is the one the player set on it with Set Rally Point ([commands](commands.toml#set-rally-point)), so only buildings that deploy units can have one, and a building has none until it's set. A thing that can move never shows a rally point, only its order's destination.'''
+
+[[topic.rule]]
+id = "destination-icons"
+tags = ["code", "data"]
+text = '''`waypoint_icon` and `rallypoint_icon` name files relative to the folder of the file that sets them (stock `MiniMap/minimap.tgi`, so `MiniMap/textures/waypoint.png`, found as `MiniMap/Textures/Waypoint.PNG` since paths match ignoring case, [data](data.toml#one-copy-per-path)); one starting with `/` is from the top of the data. The mark is drawn as an [icon mark](#icon-marks), placed and filtered the same way, centred on the place's pixel.'''
+
+[[topic.rule]]
+id = "destination-colours"
+tags = ["code"]
+text = '''Its colour is a hair off white, so it keeps the icon's own colours, just short of full: each channel is texel × 255 / 256 for green and blue and texel × 254 / 256 for red, rounded down. It gets no outline and never blinks.'''
+
+[[topic.rule]]
+id = "destination-clock"
+tags = ["code"]
+text = '''It's part of the things' marks layer, redrawn with them every `MinimapPeriodUpdateObjects` seconds ([layers](#layers)), not every frame: a new selection or order shows at the next redraw.'''
+
 [[open]]
-q = '''Which selected thing's destination is shown when several are selected?'''
+q = '''In what order are things drawn on the minimap? It decides which of two overlapping marks of equal rank ends up on top and which selected thing's destination is shown ([destination-whose](#destination-whose)); whether it's the order things were made in hasn't been traced.'''
 by = "analysis"
-asked = 2026-11-22
+asked = 2026-12-07
 
 [[open]]
 q = '''A further test, not identified yet, can leave things off even during Radar Scan (the open question in [special operations](special-ops.toml)).'''
