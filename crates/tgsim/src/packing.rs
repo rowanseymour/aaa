@@ -504,7 +504,7 @@ mod tests {
             depot.position
         );
         let (from, to) = depot.unpacking.unwrap();
-        assert_eq!(to - from, 70);
+        assert_eq!(to - from, crate::ticks_in(7.0));
         assert!(!w.pathing.passable(Tile::new(15, 20), Domain::Land));
         run(&mut w, 7.0);
         assert!(w.buildings[1].unpacking.is_none());

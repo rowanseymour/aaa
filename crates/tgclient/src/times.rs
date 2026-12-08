@@ -84,7 +84,8 @@ mod tests {
     fn the_labels_follow_the_option_and_the_counter() {
         let mut app = App::new();
         let mut world = crate::special_ops::tests::operating(0.0);
-        world.ticks = 600;
+        let second = (1.0 / tgsim::TICK) as u64;
+        world.ticks = 60 * second;
         app.insert_resource(Sim(world.clone()))
             .insert_resource(Elapsed(false))
             .init_resource::<Time<Fixed>>()
@@ -94,15 +95,15 @@ mod tests {
         assert_eq!(*app.world().resource::<Times>(), Times::default());
         app.insert_resource(Elapsed(true));
         world.triggers.counter = Some(tgsim::Counter {
-            at: 300,
+            at: 30 * second,
             seconds: 1200.0,
         });
         let fresh = tgsim::Counter {
-            at: 600,
+            at: 60 * second,
             seconds: 1200.0,
         };
         // Shown this tick, so none of it has been drawn passing yet.
-        assert_eq!(written(fresh.left(599.0)), "0:20:00");
+        assert_eq!(written(fresh.left((60 * second - 1) as f32)), "0:20:00");
         app.insert_resource(Sim(world));
         app.update();
         let times = app.world().resource::<Times>();

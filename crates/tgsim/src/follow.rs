@@ -144,7 +144,7 @@ mod tests {
             facing: None,
         };
         order(&mut w, 1, towards);
-        run(&mut w, 6.0);
+        run(&mut w, 7.0);
         // Within reach well short of where it set off for, it's stopped.
         assert!(distance(w.centre(0), w.centre(1)) <= 10.8);
         assert!(w.organizations[0].position[1] < 22.0);

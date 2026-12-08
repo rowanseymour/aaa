@@ -1315,7 +1315,7 @@ mod tests {
         // What the shelled organization is doing plays no part.
         w.organizations[1].task.bombarding = true;
         w.shell(1, gun, 4.0);
-        assert_eq!(w.organizations[1].bombarded[0].length, 10);
+        assert_eq!(w.organizations[1].bombarded[0].length, crate::ticks_in(1.0));
         w.organizations[1].task.bombarding = false;
         run(&mut w, 2.0);
         // One carrying out a bombard order when its first hit lands waits
@@ -1330,7 +1330,7 @@ mod tests {
         run(&mut w, 3.0);
         w.organizations[2].task.bombarding = false;
         w.shell(1, mortar, 4.0);
-        assert_eq!(w.organizations[1].bombarded[0].length, 50);
+        assert_eq!(w.organizations[1].bombarded[0].length, crate::ticks_in(5.0));
         run(&mut w, 4.0);
         assert!(!w.organizations[1].in_supply);
         run(&mut w, 2.0);

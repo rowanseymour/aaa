@@ -398,7 +398,7 @@ mod tests {
         });
         let house = Some(Piece::Building(0));
         assert_eq!(one(&hit), (Asks::Defend, house, 500.0, false));
-        assert_eq!(hit[0].ends, w.ticks + 2400);
+        assert_eq!(hit[0].ends, w.ticks + crate::ticks_in(240.0));
         // An old hit, or one of its own, isn't news.
         let old = flared(&mut w, |w| w.buildings[0].struck = Some(struck(2, None, 0)));
         assert!(old.is_empty());
@@ -429,7 +429,7 @@ mod tests {
         let done = flared(&mut w, |w| w.buildings[0].constructing = false);
         let house = Some(Piece::Building(0));
         assert_eq!(one(&done), (Asks::Defend, house, 500.0, false));
-        assert_eq!(done[0].ends, w.ticks + 1200);
+        assert_eq!(done[0].ends, w.ticks + crate::ticks_in(120.0));
     }
 
     #[test]

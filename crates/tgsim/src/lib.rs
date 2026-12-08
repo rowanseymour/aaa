@@ -127,7 +127,7 @@ pub use value::CombatMeans;
 pub use views::{Pace, Slide, View, ViewMove};
 
 /// Seconds of play one [`World::tick`] advances.
-pub const TICK: f32 = 0.1;
+pub const TICK: f32 = 0.0625;
 
 /// Ticks to a second of play.
 pub(crate) const SECOND: u64 = (1.0 / TICK) as u64;
@@ -137,8 +137,8 @@ pub(crate) fn ticks_in(seconds: f32) -> u64 {
     (seconds / TICK).round() as u64
 }
 
-/// Ticks [`World::landings`] keeps each landing for.
-pub const LANDINGS_KEPT: u64 = 50;
+/// Ticks [`World::landings`] keeps each landing for: 5 seconds' worth.
+pub const LANDINGS_KEPT: u64 = (5.0 / TICK) as u64;
 
 /// A shot's projectile, flying to where it lands.
 #[derive(Debug, Clone)]
@@ -191,8 +191,8 @@ pub const ARRIVAL_REACH: f32 = 0.5;
 pub const EXACT_REACH: f32 = 0.1;
 
 /// Ticks between an organization's looks at how its move is going, and
-/// its members' at keeping their places.
-const LOOK: u32 = 12;
+/// its members' at keeping their places: 1.2 seconds' worth.
+const LOOK: u32 = (1.2 / TICK) as u32;
 
 /// Whether `ticks` falls on the look of the thing at `i`.
 fn on_look(ticks: u64, i: usize) -> bool {
@@ -2478,7 +2478,7 @@ mod tests {
         let played = format!("{}\n{}", snapshot(&battle), snapshot(&towing));
         assert_eq!(
             fingerprint(&[&battle, &towing]),
-            0x90f8_87ca_12cf_cf1a,
+            0x8278_0094_4109_9d79,
             "{played}"
         );
     }

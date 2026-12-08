@@ -2391,14 +2391,19 @@ mod tests {
         assert_eq!(w.units[0].shot, Some((1, 0)));
         assert_eq!((w.units[0].health, w.units[1].health), (100.0, 100.0));
         assert_eq!(w.flying.len(), 2);
-        run(&mut w, 0.3);
+        // It lands on the first tick its 0.4s are up.
+        let lands = w.flying.iter().map(|p| p.lands).min().unwrap();
+        assert_eq!(lands, 1 + (0.4 / TICK).ceil() as u64);
+        while w.ticks < lands {
+            w.tick();
+        }
         assert_eq!((w.units[0].health, w.units[1].health), (100.0, 100.0));
         w.tick();
         assert_eq!((w.units[0].health, w.units[1].health), (100.0, 70.0));
         let landed = &w.landings[0];
         assert_eq!(
             (landed.tick, landed.from, landed.target),
-            (5, Target::Unit(0), ShotAt::Thing(Target::Unit(1)))
+            (lands, Target::Unit(0), ShotAt::Thing(Target::Unit(1)))
         );
         assert_eq!(landed.applied, [Target::Unit(1)]);
         // An instant shot's are noted on its shooter; a projectile's aren't.
@@ -2585,7 +2590,7 @@ mod tests {
             ..flight
         };
         let fired = w.launch(Target::Unit(0), 1, 0, &bomb, shell, aimed);
-        assert_eq!(fired.lands, w.ticks + ticks_in(0.4));
+        assert_eq!(fired.lands, w.ticks + (0.4 / TICK).ceil() as u64);
         // Dropped by what's standing still, a bomb never lands.
         w.units[0].speed = 0.0;
         let dropped = w.launch(Target::Unit(0), 1, 0, &bomb, flight, aimed);
@@ -4027,7 +4032,7 @@ mod tests {
         w.tick();
         // Given as the last tick began, for 60 seconds.
         let until = w.buildings[0].properties[0].until;
-        assert_eq!(until, w.ticks - 1 + 600);
+        assert_eq!(until, w.ticks - 1 + ticks_in(60.0));
         assert_eq!(w.supply_range(0), Some(-80.0));
         run(&mut w, 1.0);
         assert!(w.buildings[0].supply.zone.is_none());
@@ -4075,8 +4080,8 @@ mod tests {
             w.buildings[0].besieged.unwrap() - w.ticks
         };
         // Its own 7 seconds, or the bombarder's 1 and 10 to fire again.
-        assert_eq!(besieged(false), 70);
-        assert_eq!(besieged(true), 110);
+        assert_eq!(besieged(false), ticks_in(7.0));
+        assert_eq!(besieged(true), ticks_in(11.0));
     }
 
     #[test]

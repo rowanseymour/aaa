@@ -592,7 +592,7 @@ mod tests {
     fn nobody_is_judged_in_the_first_second() {
         let mut w = free_for_all();
         rout(&mut w, 3);
-        run(&mut w, 0.9);
+        run(&mut w, 1.0 - crate::TICK);
         assert_eq!(outcomes(&w), [Playing; 3]);
         w.tick();
         assert_eq!(outcomes(&w), [Playing, Playing, Lost]);

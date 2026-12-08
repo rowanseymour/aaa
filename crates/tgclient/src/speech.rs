@@ -101,7 +101,12 @@ mod tests {
             due(&new, 12, 5.0, any).map(|l| l.audio.as_str()),
             Some("second")
         );
-        assert_eq!(due(&new, 70, 5.0, any), None, "asked for six seconds ago");
+        let later = 10 + (6.0 / tgsim::TICK) as u64;
+        assert_eq!(
+            due(&new, later, 5.0, any),
+            None,
+            "asked for six seconds ago"
+        );
         assert_eq!(due(&[], 12, 5.0, any), None);
     }
 
