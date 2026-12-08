@@ -1031,7 +1031,9 @@ pub fn run(program: Program) -> ExitCode {
     let progress = {
         let campaigns = app.world().resource::<campaigns::Campaigns>();
         let levels = campaigns.difficulties.iter().map(|(id, _)| id.clone());
-        campaigns::Progress::beside(options.as_deref(), levels.collect(), &campaigns.default)
+        let folder = campaigns.folder.as_ref().map(|f| f.folder.as_str());
+        let levels = levels.collect();
+        campaigns::Progress::beside(options.as_deref(), folder, levels, &campaigns.default)
     };
     app.insert_resource(progress)
         .insert_resource(saved)

@@ -63,7 +63,7 @@ pub use audio::{
     AnimationAudio, Audio, AudioCategory, AudioControl, AudioPriority, AudioSubtitle, AudioWho,
     AudioWorld, Cue, MusicSettings, ObjectAudio, SoundSwitches, Volumes,
 };
-pub use campaigns::{Campaign, Mission, MissionKind};
+pub use campaigns::{Campaign, CampaignFolder, Mission, MissionKind};
 pub use combat::{
     AimHeights, Body, Choice, Damage, Does, Fighter, Flight, FlightKind, PropertyTypes, Ratings,
     Repair, Shape, Targets, Turret, Weapon, WeaponHit, WeaponShown,
@@ -3199,6 +3199,20 @@ mod tests {
         );
         assert_eq!(flame.color, Some([1.0, 0.5, 0.0]));
         assert!(game.shows_damage());
+    }
+
+    #[test]
+    fn the_campaign_folder_comes_from_the_vars() {
+        let vars = "[Vars]\n{\n\tstring CampaignSaveDirectory = CampaignSave\n\tstring CampaignSavedMissionExtension = RCG\n}\n";
+        let mut game = empty();
+        assert_eq!(game.campaign_folder(), None);
+        game.add_depot(&folder("campaign-folder", &[("AVars.tgi", vars)]))
+            .unwrap();
+        let found = game.campaign_folder().unwrap();
+        assert_eq!(
+            (found.folder.as_str(), found.extension.as_str()),
+            ("CampaignSave", "RCG")
+        );
     }
 
     #[test]

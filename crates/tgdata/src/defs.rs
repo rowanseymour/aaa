@@ -2109,6 +2109,10 @@ pub struct AVars {
     /// The effects damage and heal numbers are, by id.
     pub vfx_damage_numbers: Option<Id>,
     pub vfx_heal_numbers: Option<Id>,
+    /// The folder in the user folder that campaign progress and saves go
+    /// in, and the extension of a campaign save.
+    pub campaign_save_directory: Option<String>,
+    pub campaign_saved_mission_extension: Option<String>,
 }
 
 /// A screen of the interface.

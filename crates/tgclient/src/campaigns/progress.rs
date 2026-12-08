@@ -7,8 +7,6 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 use tgdata::Id;
 
-/// The folder the progress files are kept in, beside the options file.
-const FOLDER: &str = "CampaignSave";
 const EXTENSION: &str = "rcs";
 
 /// A mission's state as the files hold it. Others may be read, and are
@@ -133,15 +131,28 @@ pub(crate) struct Progress {
 }
 
 impl Progress {
-    /// What's kept beside the options file at `options`, at the
-    /// difficulties `levels`, a campaign starting at `default`.
-    pub(crate) fn beside(options: Option<&Path>, levels: Vec<Id>, default: &Id) -> Progress {
+    /// What's kept in `folder` beside the options file at `options`, at
+    /// the difficulties `levels`, a campaign starting at `default`.
+    pub(crate) fn beside(
+        options: Option<&Path>,
+        folder: Option<&str>,
+        levels: Vec<Id>,
+        default: &Id,
+    ) -> Progress {
         Progress {
-            folder: options.and_then(Path::parent).map(|d| d.join(FOLDER)),
+            folder: options
+                .and_then(Path::parent)
+                .zip(folder)
+                .map(|(d, f)| d.join(f)),
             default: levels.iter().position(|l| l == default).unwrap_or(0),
             levels,
             ..Progress::default()
         }
+    }
+
+    /// The folder `campaign`'s saves are kept in.
+    pub(crate) fn saves(&self, campaign: &str) -> Option<PathBuf> {
+        self.folder.as_ref().map(|f| f.join(campaign))
     }
 
     fn path(&self, campaign: &str) -> Option<PathBuf> {
@@ -353,7 +364,7 @@ mod tests {
     }
 
     fn progress(missions: usize) -> (Progress, Id) {
-        let mut progress = Progress::beside(None, levels(), &Id::from("medium"));
+        let mut progress = Progress::beside(None, None, levels(), &Id::from("medium"));
         let id = Id::from(ID);
         progress.need(&id, missions);
         (progress, id)
@@ -389,7 +400,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("campaigns-{}", std::process::id()));
         let options = dir.join("options.toml");
         let id = &Id::from(ID);
-        let mut progress = Progress::beside(Some(&options), levels(), &Id::from("medium"));
+        let mut progress = Progress::beside(
+            Some(&options),
+            Some("CampaignSave"),
+            levels(),
+            &Id::from("medium"),
+        );
         progress.need(id, 2);
         assert_eq!(
             std::fs::read(dir.join("CampaignSave").join(format!("{ID}.rcs"))).unwrap(),
@@ -400,13 +416,23 @@ mod tests {
         progress.select(id, 0);
         progress.select(id, 1);
         progress.choose(id, &Id::from("easy"));
-        let mut again = Progress::beside(Some(&options), levels(), &Id::from("medium"));
+        let mut again = Progress::beside(
+            Some(&options),
+            Some("CampaignSave"),
+            levels(),
+            &Id::from("medium"),
+        );
         again.need(id, 2);
         assert_eq!(again.difficulty(id), Some(Id::from("hard")));
         // Completing a mission, even one complete already, writes it.
         progress.completed(id, 0);
         progress.completed(id, 0);
-        let mut again = Progress::beside(Some(&options), levels(), &Id::from("medium"));
+        let mut again = Progress::beside(
+            Some(&options),
+            Some("CampaignSave"),
+            levels(),
+            &Id::from("medium"),
+        );
         again.need(id, 2);
         assert_eq!(again.difficulty(id), Some(Id::from("easy")));
         assert_eq!(again.state(id, 0), COMPLETE);

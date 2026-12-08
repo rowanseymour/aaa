@@ -46,6 +46,9 @@ differences in what you can see or do are.
   the match still and takes another's place, rather than a panel left open
   beside the others, to keep it off the screen while playing. See
   [hud/modern/politics.rs](../crates/tgclient/src/hud/modern/politics.rs).
+- **Save times.** A save's preview gives the time it was saved as year, month, day
+  and 24-hour time in the system's time zone, rather than in the system's own date
+  and time format. See [load.rs](../crates/tgclient/src/campaigns/load.rs).
 - **Teams dropdown.** A team setup worked out more than one way is listed once,
   where the original can list it twice (`7` on AA's random maps). See
   [presets.rs](../crates/tghost/src/presets.rs).

@@ -5,6 +5,7 @@
 //! Progress is kept in the original's files, in this project's own
 //! folder beside the options file.
 
+mod load;
 mod progress;
 
 use bevy::image::CompressedImageFormatSupport;
@@ -30,15 +31,27 @@ impl Plugin for CampaignsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Picked>()
             .init_resource::<Remembered>()
+            .init_resource::<load::LastLoaded>()
             .add_systems(OnEnter(Screen::MainMenu), |mut commands: Commands| {
                 commands.remove_resource::<Playing>()
             })
             .add_systems(OnEnter(Screen::Campaign), (arrive, bind_complete))
+            .add_systems(OnExit(Screen::Campaign), |mut commands: Commands| {
+                commands.remove_resource::<load::Dialog>()
+            })
             .add_systems(
                 Update,
                 (
-                    complete_by_key,
+                    complete_by_key.run_if(not(resource_exists::<load::Dialog>)),
                     spawn.run_if(resource_changed::<Picked>.or_else(resource_changed::<Progress>)),
+                    // Each asks for the dialog, as one before it can close it.
+                    (
+                        load::escape.run_if(crate::console::closed),
+                        load::hold_keyboard.run_if(resource_exists::<load::Dialog>),
+                        load::follow_typing.run_if(resource_exists::<load::Dialog>),
+                        load::show_selection.run_if(resource_exists_and_changed::<load::Dialog>),
+                    )
+                        .chain(),
                 )
                     .chain()
                     .run_if(in_state(Screen::Campaign)),
@@ -55,6 +68,8 @@ pub(crate) struct Campaigns {
     pub(crate) difficulties: Vec<(Id, String)>,
     /// What a campaign starts at.
     pub(crate) default: Id,
+    /// Where progress and saves are kept in the user folder.
+    pub(crate) folder: Option<tgdata::CampaignFolder>,
 }
 
 impl Campaigns {
@@ -78,6 +93,7 @@ impl Campaigns {
             list: game.campaigns(),
             difficulties,
             default,
+            folder: game.campaign_folder(),
         }
     }
 }
@@ -342,6 +358,15 @@ fn spawn(
             ask_play,
         );
     }
+    if campaigns.folder.is_some() {
+        commands.spawn_button(
+            right,
+            said("choose_campaign_Client_View_text_3", "Load"),
+            Font::Large,
+            "campaign.load",
+            |_: On<Activate>, mut commands: Commands| commands.run_system_cached(load::open),
+        );
+    }
     commands.spawn_button(
         right,
         said("choose_campaign_Client_View_text_4", "Back"),
@@ -565,10 +590,30 @@ pub(crate) fn play(world: &mut World, campaign: usize, mission: usize, replay: b
             .collect(),
         ..Default::default()
     };
+    launch(world, campaign, at, brief, person, setup);
+}
+
+/// Loads mission `mission` of campaign `campaign` from `setup`, through
+/// the loading screen, to be played by `person`.
+fn launch(
+    world: &mut World,
+    campaign: usize,
+    mission: usize,
+    brief: tgmap::Brief,
+    person: Option<u32>,
+    setup: tghost::Setup,
+) {
+    let campaigns = world.resource::<Campaigns>();
+    let pictures = (campaigns.list.get(campaign))
+        .and_then(|c| c.missions.get(mission))
+        .and_then(|m| m.loading_pictures.clone());
+    if let Some(c) = campaigns.list.get(campaign).map(|c| c.id.clone()) {
+        world.resource_mut::<Progress>().select(&c, mission);
+    }
     world.insert_resource(Pending {
         title: brief.name,
         description: brief.description,
-        pictures: m.loading_pictures.clone(),
+        pictures,
         person,
         from_menu: true,
         mission: true,
@@ -576,10 +621,7 @@ pub(crate) fn play(world: &mut World, campaign: usize, mission: usize, replay: b
         joined: None,
         setup,
     });
-    world.insert_resource(Playing {
-        campaign,
-        mission: at,
-    });
+    world.insert_resource(Playing { campaign, mission });
     world
         .resource_mut::<NextState<Screen>>()
         .set(Screen::Loading);
@@ -614,7 +656,7 @@ mod tests {
     fn the_missions_listed_are_those_not_locked_and_the_first_open_is_picked() {
         let c = campaign(4);
         let levels = vec![Id::from("medium")];
-        let mut progress = Progress::beside(None, levels, &Id::from("medium"));
+        let mut progress = Progress::beside(None, None, levels, &Id::from("medium"));
         progress.need(&c.id, 4);
         assert_eq!(
             (listed(&progress, &c), open(&progress, &c)),
