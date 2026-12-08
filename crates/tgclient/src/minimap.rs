@@ -1,7 +1,8 @@
 //! The minimap: the map drawn as a diamond, for either interface to place
 //! a [view](Minimap::view) of, turned the way the game camera sees it,
 //! with units and buildings coloured by how their owner stands toward the
-//! player, buildings such as HQs marked by their own icons, and the ground
+//! player, buildings drawn by their footprints or, such as HQs, by their
+//! own icons, overlapping marks ranked, and the ground
 //! the camera sees outlined in white. Each layer over the ground is
 //! redrawn on its own clock, set by the game's settings.
 //! Clicking or dragging on it moves the camera there, unless an order is
@@ -15,7 +16,7 @@ use bevy::image::CompressedImageFormatSupport;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui::RelativeCursorPosition;
-use tgdata::{GameData, Id};
+use tgdata::{GameData, Id, Shape};
 use tgmap::{Map, Tile};
 use tgrender::camera::RtsCamera;
 use tgrender::space::{map_point, world};
@@ -27,9 +28,8 @@ use tgsim::{Relation, State};
 /// high-density screen.
 const PIXELS: usize = 512;
 
-/// How much of the map's side one texel of an icon covers, going by the
-/// game's Corps HQ icon on its Berlin map.
-const ICON_TEXEL: f32 = 0.0058;
+/// The picture's pixels across and down where the interface doesn't say.
+const PICTURE: [u32; 2] = [172, 172];
 
 #[derive(Resource)]
 pub struct Minimap {
@@ -50,7 +50,16 @@ pub struct Minimap {
     /// The templates whose things can be marked at all
     /// (`minimap#radar-flag`).
     radar: HashSet<Id>,
+    /// What each template's marks start their rank from, where it says.
+    radar_factors: HashMap<Id, u32>,
+    /// Each template's soft shape, which its footprint is.
+    soft: HashMap<Id, Shape>,
     colours: Colours,
+    sizes: Sizes,
+    ranks: Ranks,
+    /// Where each pixel of the image on the map takes its mark from in
+    /// the picture.
+    spots: Vec<(usize, usize)>,
     /// When each layer over the ground was last redrawn, and what it drew:
     /// the fog, whether it was lifted, the supply border's lines and the
     /// things' marks.
@@ -59,7 +68,7 @@ pub struct Minimap {
     supply_clock: Clock,
     supply: Vec<(Vec2, Vec2)>,
     marks_clock: Clock,
-    marks: Marks,
+    marks: Picture,
     /// The blips each template's things blink as they're made.
     created: HashMap<Id, Vec<Look>>,
     /// How many of the world's props have been looked at for blips, and
@@ -157,23 +166,115 @@ struct Ink {
     warning: Option<[u8; 3]>,
 }
 
-impl Ink {
-    fn now(self, warn: bool) -> [u8; 3] {
-        match self.warning {
-            Some(rgb) if warn => rgb,
-            _ => self.rgb,
+/// The things' marks as last drawn, in the map's own axes, a pixel to
+/// each `minimap_size` pixel: each pixel's colour and the rank of the mark
+/// holding it (`minimap#mark-rank`), and the pixels blinking, in their
+/// colour and their warning's.
+#[derive(Default)]
+struct Picture {
+    width: usize,
+    height: usize,
+    rgb: Vec<Option<[u8; 3]>>,
+    rank: Vec<u8>,
+    blinking: Vec<(usize, [u8; 3], [u8; 3])>,
+}
+
+impl Picture {
+    fn new([width, height]: [usize; 2]) -> Self {
+        Picture {
+            width,
+            height,
+            rgb: vec![None; width * height],
+            rank: vec![0; width * height],
+            blinking: Vec::new(),
         }
+    }
+
+    fn index(&self, x: i32, y: i32) -> Option<usize> {
+        let on = |v: i32, n: usize| (0..n as i32).contains(&v);
+        (on(x, self.width) && on(y, self.height)).then(|| y as usize * self.width + x as usize)
+    }
+
+    /// Gives the pixel to a mark of `rank` unless one as high holds it,
+    /// returning it if so.
+    fn take(&mut self, x: i32, y: i32, rgb: [u8; 3], rank: u8) -> Option<usize> {
+        let i = self.index(x, y)?;
+        if self.rgb[i].is_some() && rank <= self.rank[i] {
+            return None;
+        }
+        self.rgb[i] = Some(rgb);
+        self.rank[i] = rank;
+        Some(i)
+    }
+
+    /// Edges a mark of `rank` and colour `rgb` at a pixel, unless a mark
+    /// within `gap` of its rank, or of its own colour, holds it. Any mark
+    /// can take an edge.
+    fn edge(&mut self, x: i32, y: i32, border: [u8; 3], rgb: [u8; 3], rank: u8, gap: u8) {
+        let Some(i) = self.index(x, y) else {
+            return;
+        };
+        if let Some(held) = self.rgb[i]
+            && (held == rgb || self.rank[i] as i32 > rank as i32 - gap as i32)
+        {
+            return;
+        }
+        self.rgb[i] = Some(border);
+        self.rank[i] = 0;
     }
 }
 
-/// The things' marks as last taken: units' dots, with whether each is the
-/// player's selected, drawn over the rest; buildings without an icon as
-/// squares; and buildings' icons, with whether each is selected.
-#[derive(Default)]
-struct Marks {
-    dots: Vec<(Vec2, bool, Ink)>,
-    squares: Vec<(Vec2, Ink)>,
-    icons: Vec<(bool, Id, [f32; 2], Ink)>,
+/// How big marks are, from the minimap's settings.
+struct Sizes {
+    /// The picture's pixels across and down.
+    picture: [usize; 2],
+    /// An ordinary unit's square's side, in pixels.
+    point: i32,
+    /// The smallest soft shape's bounding radius a unit is drawn by its
+    /// footprint for.
+    min_icon_radius: f32,
+}
+
+/// What a mark's rank is multiplied by, from the minimap's settings
+/// (`minimap#rank-values`).
+struct Ranks {
+    icon: u32,
+    enemy: u32,
+    owned: u32,
+    selected: u32,
+    friendly: u32,
+    fixed: u32,
+}
+
+impl Ranks {
+    fn load(m: Option<&tgdata::defs::Minimap>) -> Self {
+        let or = |f: fn(&tgdata::defs::Minimap) -> Option<u32>, default| {
+            m.and_then(f).unwrap_or(default)
+        };
+        Ranks {
+            icon: or(|m| m.priority_multiplier_icon, 2),
+            enemy: or(|m| m.priority_multiplier_enemy, 4),
+            owned: or(|m| m.priority_multiplier_owned, 3),
+            selected: or(|m| m.priority_multiplier_selected, 10),
+            friendly: or(|m| m.priority_multiplier_friendly, 2),
+            fixed: or(|m| m.priority_multiplier_static, 2),
+        }
+    }
+
+    /// A mark's rank from what it starts at, how its side stands toward
+    /// the viewer, whether it's selected and whether it never moves. Kept
+    /// in a byte, it wraps past 255.
+    fn of(&self, start: u32, stands: Option<Relation>, selected: bool, fixed: bool) -> u8 {
+        let by = match stands {
+            Some(Relation::Enemy) => self.enemy,
+            Some(Relation::Itself) if selected => self.owned.wrapping_mul(self.selected),
+            Some(Relation::Itself) => self.owned,
+            Some(Relation::Ally) => self.friendly,
+            Some(Relation::Neutral) | None => 1,
+        };
+        let fixed = if fixed { self.fixed } else { 1 };
+        start.wrapping_mul(by).wrapping_mul(fixed) as u8
+    }
 }
 
 /// An icon's pixels, RGBA, rows running along the map's y axis.
@@ -182,6 +283,21 @@ struct Icon {
     width: usize,
     height: usize,
     rgba: Arc<[u8]>,
+}
+
+impl Icon {
+    /// Its texels, a pixel each, centred on a point of the picture.
+    fn texels(&self, centre: Vec2) -> impl Iterator<Item = (i32, i32, [u8; 4])> + '_ {
+        let x0 = (centre.x - self.width as f32 / 2.0).floor() as i32;
+        let y0 = (centre.y - self.height as f32 / 2.0).floor() as i32;
+        (0..self.height).flat_map(move |v| {
+            (0..self.width).map(move |u| {
+                let at = (v * self.width + u) * 4;
+                let texel = [0, 1, 2, 3].map(|i| self.rgba[at + i]);
+                (x0 + u as i32, y0 + v as i32, texel)
+            })
+        })
+    }
 }
 
 const UNDER_SIEGE: [f32; 3] = [1.0, 0.0, 0.0];
@@ -200,12 +316,14 @@ struct Colours {
     selected: [u8; 3],
     /// What the supply border is drawn in.
     border: [u8; 3],
+    /// What marks are edged in.
+    outline: [u8; 3],
 }
 
 impl Colours {
-    fn load(game: &GameData) -> Self {
+    fn load(game: &GameData, minimap: Option<&tgdata::defs::Minimap>) -> Self {
         let border = rgb(game.supply_border().colour);
-        match game.minimap() {
+        match minimap {
             Some(m) => Colours {
                 buildings: [
                     m.color_owned_static,
@@ -225,6 +343,7 @@ impl Colours {
                 requires_supply: rgb(m.color_requires_supply.unwrap_or(REQUIRES_SUPPLY)),
                 selected: rgb(m.color_owned_selected.unwrap_or(OWNED_SELECTED)),
                 border,
+                outline: rgb(m.color_object_border),
             },
             None => {
                 warn!("no minimap colours; using the marks' tints");
@@ -239,6 +358,7 @@ impl Colours {
                     requires_supply: rgb(REQUIRES_SUPPLY),
                     selected: rgb(OWNED_SELECTED),
                     border,
+                    outline: [0; 3],
                 }
             }
         }
@@ -295,7 +415,21 @@ pub fn setup(
     formats: Res<CompressedImageFormatSupport>,
 ) {
     let Loaded { game, map } = &*loaded;
-    let palette = Colours::load(game);
+    let settings = game.minimap();
+    let palette = Colours::load(game, settings.as_ref());
+    let picture = game.minimap_picture_size().unwrap_or_else(|| {
+        warn!("no minimap picture size; using {PICTURE:?}");
+        PICTURE
+    });
+    let sizes = Sizes {
+        picture: picture.map(|n| n as usize),
+        point: (settings.as_ref())
+            .and_then(|m| m.object_point_size)
+            .unwrap_or(2) as i32,
+        min_icon_radius: (settings.as_ref())
+            .and_then(|m| m.min_icon_radius)
+            .unwrap_or(2.0),
+    };
     let mut by_path: HashMap<String, Option<Icon>> = HashMap::new();
     let mut icons = HashMap::new();
     let mut decode = |path: &str| {
@@ -359,13 +493,20 @@ pub fn setup(
         size: map.ground.size(),
         icons,
         radar: game.on_radar(),
+        radar_factors: game.radar_factors(),
+        soft: (game.bodies().into_iter())
+            .map(|(id, body)| (id, body.soft))
+            .collect(),
         colours: palette,
+        spots: spots(map.ground.size(), sizes.picture),
+        marks: Picture::new(sizes.picture),
+        sizes,
+        ranks: Ranks::load(settings.as_ref()),
         fog_clock: Clock::new(periods.fog),
         revealed: false,
         supply_clock: Clock::new(periods.supply),
         supply: Vec::new(),
         marks_clock: Clock::new(periods.objects),
-        marks: Marks::default(),
         created,
         // Those on the map from the start were made before the match.
         props: sim.0.props.len(),
@@ -445,6 +586,25 @@ fn samples(size: f32) -> Vec<Sample> {
     samples
 }
 
+/// Each pixel of the image on the map and the picture's pixel under it
+/// (`minimap#picture-size`).
+fn spots(size: f32, [width, height]: [usize; 2]) -> Vec<(usize, usize)> {
+    let mut spots = Vec::new();
+    for row in 0..PIXELS {
+        for col in 0..PIXELS {
+            let centre = (Vec2::new(col as f32, row as f32) + 0.5) / PIXELS as f32;
+            let [x, y] = from_image(size, centre);
+            if !(0.0..size).contains(&x) || !(0.0..size).contains(&y) {
+                continue;
+            }
+            let px = ((x * width as f32 / size) as usize).min(width - 1);
+            let py = ((y * height as f32 / size) as usize).min(height - 1);
+            spots.push(((row * PIXELS + col) * 4, py * width + px));
+        }
+    }
+    spots
+}
+
 /// How bright the minimap's ground is under the fog, of its full
 /// brightness, with a shade of its own for explored ground.
 fn brightness(seen: tgsim::Seen) -> f32 {
@@ -493,7 +653,11 @@ pub fn update(
     fog: Res<crate::fog::Fog>,
     sim: Res<Sim>,
     local: Res<crate::Local>,
-    (selected, selected_building): (Res<crate::Selected>, Res<crate::SelectedBuilding>),
+    (selected, selected_building, selected_flare): (
+        Res<crate::Selected>,
+        Res<crate::SelectedBuilding>,
+        Res<crate::SelectedFlare>,
+    ),
     outline: Res<crate::supply::Outline>,
     time: Res<Time<Real>>,
     cameras: Query<(&Camera, &RtsCamera)>,
@@ -518,14 +682,18 @@ pub fn update(
     minimap.props = sim.0.props.len();
     if minimap.marks_clock.due(now) {
         blink(&mut minimap.blips);
+        let mut seen_props = std::mem::take(&mut minimap.seen_props);
         minimap.marks = take_marks(
             minimap,
+            &mut seen_props,
             &sim.0,
             &fog,
             local.0,
             &selected,
             &selected_building,
+            &selected_flare,
         );
+        minimap.seen_props = seen_props;
     }
     let Some(mut image) = images.get_mut(&minimap.image) else {
         return;
@@ -543,7 +711,12 @@ pub fn update(
         canvas.line(from, to, border);
     }
     let warn = minimap.marks_clock.first_half(now);
-    draw_marks(&mut canvas, minimap, warn);
+    let marks = blinking(minimap, warn);
+    for &(pixel, at) in &minimap.spots {
+        if let Some(rgb) = marks[at] {
+            canvas.0[pixel..pixel + 3].copy_from_slice(&rgb);
+        }
+    }
     if let Ok((camera, rts)) = cameras.single() {
         // From where the camera is this frame rather than where it was
         // last drawn.
@@ -575,18 +748,37 @@ fn supply_lines(size: f32, paths: &[Vec<[f32; 2]>]) -> Vec<(Vec2, Vec2)> {
     lines
 }
 
-/// Where each thing the player can see is marked, and in what.
+/// How a thing is marked: by its icon, its footprint or a unit's square.
+enum Form {
+    Icon(Id),
+    Footprint(Shape, [f32; 2]),
+    Square,
+}
+
+/// A shape's bounding radius.
+fn radius(shape: Shape) -> f32 {
+    match shape {
+        Shape::Point => 0.0,
+        Shape::Circle { radius } => radius,
+        Shape::Rect { width, height } => Vec2::new(width, height).length() / 2.0,
+    }
+}
+
+/// Draws the marks of each thing the player can see, in the order of
+/// things, each taking the pixels it outranks.
+#[allow(clippy::too_many_arguments)]
 fn take_marks(
-    minimap: &mut Minimap,
+    minimap: &Minimap,
+    seen_props: &mut Vec<bool>,
     sim: &tgsim::World,
     fog: &crate::fog::Fog,
     local: Option<u32>,
     selected: &crate::Selected,
     selected_building: &crate::SelectedBuilding,
-) -> Marks {
+    selected_flare: &crate::SelectedFlare,
+) -> Picture {
     let revealed = minimap.revealed;
     let colours = &minimap.colours;
-    let to_px = |p| to_px(minimap.size, p);
     // With nobody to play, there's no one to stand toward, so each side
     // keeps its own colour.
     let colour = |palette: &[[u8; 3]; 4], owner: u32| match local {
@@ -596,7 +788,35 @@ fn take_marks(
     // Only the player's own things in trouble blink.
     let mine = |owner: u32| local == Some(owner);
     let neutral = colours.buildings[Colours::of(Relation::Neutral)];
-    let mut marks = Marks::default();
+    let mut picture = Picture::new(minimap.sizes.picture);
+    let painter = Painter {
+        icons: &minimap.icons,
+        border: colours.outline,
+        point: minimap.sizes.point,
+        scale: Vec2::new(
+            minimap.sizes.picture[0] as f32,
+            minimap.sizes.picture[1] as f32,
+        ) / minimap.size,
+    };
+    // Where it has no icon, a thing's footprint if it's fixed or big
+    // enough, else a unit's square.
+    let look = |template: &Id, facing: [f32; 2], fixed: bool| {
+        if minimap.icons.contains_key(template) {
+            return Form::Icon(template.clone());
+        }
+        let soft = minimap.soft.get(template).copied().unwrap_or_default();
+        match fixed || radius(soft) >= minimap.sizes.min_icon_radius {
+            true => Form::Footprint(soft, facing),
+            false => Form::Square,
+        }
+    };
+    let start = |template: &Id| match minimap.icons.contains_key(template) {
+        true => minimap.ranks.icon,
+        false => minimap.radar_factors.get(template).copied().unwrap_or(1),
+    };
+    let rank = |template: &Id, stands, picked, fixed| {
+        minimap.ranks.of(start(template), stands, picked, fixed)
+    };
     for (b, building) in sim.buildings.iter().enumerate() {
         if !minimap.radar.contains(&building.template) {
             continue;
@@ -631,61 +851,73 @@ fn take_marks(
             State::Disabled => [100; 3],
             _ => colour(&colours.buildings, owner),
         };
+        // What's drawn as selected never blinks.
         let warning = match () {
-            _ if !own || independent => None,
+            _ if !own || independent || picked => None,
             _ if building.besieged.is_some() => Some(colours.under_siege),
             _ if sim.out_of_supply(b) => Some(colours.requires_supply),
             _ => None,
         };
-        let ink = Ink { rgb, warning };
-        match icon {
-            true => (marks.icons).push((picked, building.template.clone(), building.position, ink)),
-            false => marks.squares.push((to_px(building.position), ink)),
-        }
+        let look = look(&building.template, building.facing, true);
+        let rank = rank(&building.template, stands, picked, true);
+        painter.mark(
+            &mut picture,
+            building.position,
+            &look,
+            Ink { rgb, warning },
+            rank,
+        );
     }
     // Props with icons, such as objective markers, are marked whoever's
     // they are, as last seen.
-    minimap.seen_props.resize(sim.props.len(), false);
+    seen_props.resize(sim.props.len(), false);
     for (p, prop) in sim.props.iter().enumerate() {
         let marked = minimap.icons.contains_key(&prop.template);
         if prop.gone || !marked || !minimap.radar.contains(&prop.template) {
             continue;
         }
-        let seen = &mut minimap.seen_props[p];
+        let seen = &mut seen_props[p];
         *seen |= revealed || fog.at(prop.position) == tgsim::Seen::Visible;
         if *seen {
             let ink = Ink {
                 rgb: neutral,
                 warning: None,
             };
-            (marks.icons).push((false, prop.template.clone(), prop.position, ink));
+            let look = Form::Icon(prop.template.clone());
+            let rank = rank(&prop.template, None, false, true);
+            painter.mark(&mut picture, prop.position, &look, ink, rank);
         }
     }
     // A flare's marked as what it stands on: a footprint on a place or a
-    // building, a unit's dot on what moves.
+    // building, a unit's square on what moves.
     for flare in &sim.flares {
-        if local.is_some_and(|p| !sim.sees_flare(p, flare)) {
+        if !revealed && local.is_some_and(|p| !sim.sees_flare(p, flare)) {
             continue;
         }
-        let at = to_px(sim.flare_position(flare));
-        match flare.on {
-            Some(tgsim::Piece::Organization(_)) => {
-                let ink = Ink {
-                    rgb: colour(&colours.units, flare.owner),
-                    warning: None,
-                };
-                marks.dots.push((at, false, ink));
-            }
-            _ => {
-                let ink = Ink {
-                    rgb: colour(&colours.buildings, flare.owner),
-                    warning: None,
-                };
-                marks.squares.push((at, ink));
-            }
+        if !minimap.radar.contains(&flare.template) {
+            continue;
         }
+        let fixed = !matches!(sim.flare_anchor(flare), Some(tgsim::Piece::Organization(_)));
+        let palette = match fixed {
+            true => &colours.buildings,
+            false => &colours.units,
+        };
+        let picked = mine(flare.owner) && selected_flare.0 == Some(flare.id);
+        let ink = Ink {
+            rgb: match picked {
+                true => colours.selected,
+                false => colour(palette, flare.owner),
+            },
+            warning: None,
+        };
+        let stands = local.map(|p| sim.sides.relation(flare.owner, p));
+        let look = match fixed {
+            true => look(&flare.template, [0.0, 1.0], true),
+            false => Form::Square,
+        };
+        let rank = rank(&flare.template, stands, picked, fixed);
+        painter.mark(&mut picture, sim.flare_position(flare), &look, ink, rank);
     }
-    marks.icons.sort_by_key(|&(picked, ..)| picked);
     let shown = |(u, unit): &(usize, &tgsim::Unit)| {
         let marked = minimap.radar.contains(&unit.template);
         marked && unit.alive() && (revealed || fog.shows_unit(*u))
@@ -695,23 +927,207 @@ fn take_marks(
         let owner = organization.owner;
         let side = sim.sides.player(owner).map(|p| p.independent);
         let stands = local.map(|p| sim.sides.relation(owner, p));
-        let Some(grey) = mark(side, stands, false) else {
+        let icon = minimap.icons.contains_key(&unit.template);
+        let Some(grey) = mark(side, stands, icon) else {
             continue;
         };
         let own = mine(owner);
-        let fighting = fighting(sim, u);
         let picked = own && selected.0.contains(&unit.organization);
         let rgb = match picked {
             _ if grey => colours.units[Colours::of(Relation::Neutral)],
             true => colours.selected,
             false => colour(&colours.units, owner),
         };
-        let warning = (own && fighting).then_some(colours.under_siege);
-        marks
-            .dots
-            .push((to_px(unit.position), picked, Ink { rgb, warning }));
+        let warning = (own && !picked && fighting(sim, u)).then_some(colours.under_siege);
+        let look = look(&unit.template, unit.facing, false);
+        let rank = rank(&unit.template, stands, picked, false);
+        painter.mark(
+            &mut picture,
+            unit.position,
+            &look,
+            Ink { rgb, warning },
+            rank,
+        );
     }
-    marks
+    picture
+}
+
+/// Draws marks into a picture of the map.
+struct Painter<'a> {
+    icons: &'a HashMap<Id, Icon>,
+    /// What footprints and squares are edged in.
+    border: [u8; 3],
+    /// A unit's square's side, in pixels.
+    point: i32,
+    /// The picture's pixels per world unit, across and down.
+    scale: Vec2,
+}
+
+impl Painter<'_> {
+    /// A thing's mark at a world position, in its look, colour and rank.
+    fn mark(&self, picture: &mut Picture, at: [f32; 2], form: &Form, ink: Ink, rank: u8) {
+        let centre = Vec2::from(at) * self.scale;
+        let border = self.border;
+        let won = |picture: &mut Picture, x, y, rgb, warning: Option<[u8; 3]>| {
+            let i = picture.take(x, y, rgb, rank);
+            if let (Some(i), Some(warning)) = (i, warning) {
+                picture.blinking.push((i, rgb, warning));
+            }
+        };
+        match form {
+            Form::Icon(template) => {
+                let Some(icon) = self.icons.get(template) else {
+                    return;
+                };
+                let flat = ink.rgb == [255; 3];
+                for (x, y, [r, g, b, a]) in icon.texels(centre) {
+                    if a == 0 {
+                        continue;
+                    }
+                    let paint = |rgb| match flat {
+                        true => rgb,
+                        false => tint([r, g, b], rgb),
+                    };
+                    won(picture, x, y, paint(ink.rgb), ink.warning.map(paint));
+                }
+            }
+            Form::Footprint(shape, facing) => {
+                let rows = footprint(centre, self.scale, *shape, *facing);
+                for &(y, first, last) in &rows {
+                    for x in first..=last {
+                        won(picture, x, y, ink.rgb, ink.warning);
+                    }
+                }
+                let mut edge = |x, y| picture.edge(x, y, border, ink.rgb, rank, 2);
+                for &(y, first, last) in &rows {
+                    for x in first..=last {
+                        edge(x, y - 1);
+                        edge(x, y + 1);
+                    }
+                    for dy in -1..=1 {
+                        edge(first - 1, y + dy);
+                        edge(last + 1, y + dy);
+                    }
+                }
+            }
+            Form::Square => {
+                // From one pixel up and left of the thing's.
+                let n = self.point;
+                let [x0, y0] = [centre.x.floor() as i32 - 1, centre.y.floor() as i32 - 1];
+                for y in y0..y0 + n {
+                    for x in x0..x0 + n {
+                        won(picture, x, y, ink.rgb, ink.warning);
+                    }
+                }
+                for y in y0 - 1..=y0 + n {
+                    for x in x0 - 1..=x0 + n {
+                        let inside = (x0..x0 + n).contains(&x) && (y0..y0 + n).contains(&y);
+                        if !inside {
+                            picture.edge(x, y, border, ink.rgb, rank, 1);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The pixels a footprint fills, as each row's y and its first and last
+/// x, for a shape centred on a point of the picture and turned to a facing
+/// (`minimap#footprint-fill`).
+fn footprint(centre: Vec2, scale: Vec2, shape: Shape, facing: [f32; 2]) -> Vec<(i32, i32, i32)> {
+    let along = Vec2::from(facing).normalize_or(Vec2::Y);
+    let across = Vec2::new(along.y, -along.x);
+    let (half, round) = match shape {
+        Shape::Rect { width, height } => (Vec2::new(width, height) / 2.0, None),
+        Shape::Circle { radius } => (Vec2::splat(radius), Some(radius)),
+        Shape::Point => (Vec2::ZERO, Some(0.0)),
+    };
+    let half = half * scale;
+    let corners = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]]
+        .map(|[a, b]| centre + across * half.x * a + along * half.y * b);
+    let ys = corners.map(|c| c.y);
+    let (mut lo, mut hi) = (
+        ys.into_iter().fold(f32::MAX, f32::min),
+        ys.into_iter().fold(f32::MIN, f32::max),
+    );
+    // A round shape's square is taken only within the circle's own box,
+    // and a pixel beyond its sides.
+    let mut reach = None;
+    if let Some(radius) = round {
+        let r = radius * scale;
+        (lo, hi) = (centre.y - r.y, centre.y + r.y);
+        reach = Some(centre.x - r.x - 1.0..=centre.x + r.x + 1.0);
+    }
+    let mut ys = Vec::new();
+    match hi - lo < 1.0 {
+        true => ys.push((lo + hi) / 2.0),
+        false => {
+            let mut y = lo;
+            while y < hi {
+                ys.push(y);
+                y += 1.0;
+            }
+        }
+    }
+    let mut rows = Vec::new();
+    for y in ys {
+        let mut xs = Vec::new();
+        for i in 0..4 {
+            let (a, b) = (corners[i], corners[(i + 1) % 4]);
+            if a.y == b.y || y < a.y.min(b.y) || y > a.y.max(b.y) {
+                continue;
+            }
+            let x = a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y);
+            if reach.as_ref().is_none_or(|r| r.contains(&x)) {
+                xs.push(x);
+            }
+        }
+        if xs.len() < 2 {
+            continue;
+        }
+        let left = xs.iter().copied().fold(f32::MAX, f32::min);
+        let right = xs.iter().copied().fold(f32::MIN, f32::max);
+        let (mut x, mut last) = (left, None);
+        while x < right {
+            last = Some(x.floor() as i32);
+            x += 1.0;
+        }
+        if let Some(last) = last {
+            rows.push((y.floor() as i32, left.floor() as i32, last));
+        }
+    }
+    rows
+}
+
+/// The marks as they show now: blips over them, then what's blinking for
+/// trouble over those (`minimap#blinking-unranked`).
+fn blinking(minimap: &Minimap, warn: bool) -> Vec<Option<[u8; 3]>> {
+    blinking_over(&minimap.marks, &minimap.blips, minimap.size, warn)
+}
+
+fn blinking_over(
+    marks: &Picture,
+    blips: &[Blinking],
+    size: f32,
+    warn: bool,
+) -> Vec<Option<[u8; 3]>> {
+    let mut rgb = marks.rgb.clone();
+    let scale = Vec2::new(marks.width as f32, marks.height as f32) / size;
+    // The newest on top.
+    for blip in blips.iter().filter(|b| !b.waiting) {
+        let look = &blip.look;
+        let colour = if warn { look.from } else { look.to };
+        for (x, y, [r, g, b, a]) in look.icon.texels(Vec2::from(blip.at) * scale) {
+            if let (true, Some(i)) = (a > 127, marks.index(x, y)) {
+                rgb[i] = Some(tint([r, g, b], colour));
+            }
+        }
+    }
+    for &(i, calm, warning) in &marks.blinking {
+        rgb[i] = Some(if warn { warning } else { calm });
+    }
+    rgb
 }
 
 /// Whether a thing is marked, given whether its side is independent
@@ -736,62 +1152,9 @@ fn fighting(sim: &tgsim::World, u: usize) -> bool {
     !organization.engaged.is_empty() || sim.unit_engaged(u) || unit.besieged.is_some()
 }
 
-/// Draws the marks from the lowest rank up: units' dots edged in black,
-/// then buildings, then icons, then the player's selected units over all.
-/// A selected unit blinking for trouble is drawn among the rest.
-fn draw_marks(canvas: &mut Canvas, minimap: &Minimap, warn: bool) {
-    let marks = &minimap.marks;
-    let on_top =
-        |&&(_, picked, ink): &&(Vec2, bool, Ink)| picked && !(warn && ink.warning.is_some());
-    let (top, under): (Vec<_>, Vec<_>) = marks.dots.iter().partition(on_top);
-    let inked = |dots: Vec<&(Vec2, bool, Ink)>| -> Vec<(Vec2, [u8; 3])> {
-        dots.into_iter()
-            .map(|&(at, _, ink)| (at, ink.now(warn)))
-            .collect()
-    };
-    canvas.dots(&inked(under));
-    for &(at, ink) in &marks.squares {
-        canvas.square(at, 4.0, [0; 3]);
-        canvas.square(at, 3.0, ink.now(warn));
-    }
-    let icons = |canvas: &mut Canvas, only_warned: bool| {
-        for (_, template, at, ink) in &marks.icons {
-            if only_warned && ink.warning.is_none() {
-                continue;
-            }
-            if let Some(icon) = minimap.icons.get(template) {
-                canvas.icon(minimap.size, icon, *at, ink.now(warn));
-            }
-        }
-    };
-    icons(canvas, false);
-    canvas.dots(&inked(top));
-    if minimap.blips.is_empty() {
-        return;
-    }
-    // Blips go over the rest, the newest on top, but under marks blinking
-    // for their own reasons.
-    for blip in minimap.blips.iter().filter(|b| !b.waiting) {
-        let look = &blip.look;
-        let rgb = if warn { look.from } else { look.to };
-        canvas.blip(minimap.size, &look.icon, blip.at, rgb);
-    }
-    let warned = |&&(_, _, ink): &&(Vec2, bool, Ink)| ink.warning.is_some();
-    canvas.dots(&inked(marks.dots.iter().filter(warned).collect()));
-    for &(at, ink) in marks
-        .squares
-        .iter()
-        .filter(|(_, ink)| ink.warning.is_some())
-    {
-        canvas.square(at, 4.0, [0; 3]);
-        canvas.square(at, 3.0, ink.now(warn));
-    }
-    icons(canvas, true);
-}
-
-/// A texel's colour times a mark's, channel by channel.
+/// A texel's colour times a mark's, channel by channel, out of 256.
 fn tint(texel: [u8; 3], rgb: [u8; 3]) -> [u8; 3] {
-    [0, 1, 2].map(|i| (texel[i] as u32 * rgb[i] as u32 / 255) as u8)
+    [0, 1, 2].map(|i| (texel[i] as u32 * rgb[i] as u32 / 256) as u8)
 }
 
 /// Where the corners of the camera's view meet the ground, taken as flat
@@ -827,79 +1190,6 @@ impl Canvas<'_> {
         if (0..n).contains(&x) && (0..n).contains(&y) {
             let at = (y * n + x) as usize * 4;
             self.0[at..at + 4].copy_from_slice(&[r, g, b, 255]);
-        }
-    }
-
-    /// An icon tinted by `rgb`, centred on a world position, its texels
-    /// [`ICON_TEXEL`] of the map's side apart along the map's axes. In pure
-    /// white it's a white silhouette, its dark outlines included.
-    fn icon(&mut self, size: f32, icon: &Icon, at: [f32; 2], rgb: [u8; 3]) {
-        let flat = rgb == [255; 3];
-        self.picture(size, icon, at, 0, |texel| match flat {
-            true => rgb,
-            false => tint(texel, rgb),
-        });
-    }
-
-    /// A blip's picture tinted by `rgb`, laid like an icon but only where
-    /// it's more than half opaque.
-    fn blip(&mut self, size: f32, icon: &Icon, at: [f32; 2], rgb: [u8; 3]) {
-        self.picture(size, icon, at, 127, |texel| tint(texel, rgb));
-    }
-
-    /// A picture centred on a world position, each texel more opaque than
-    /// `alpha` drawn in the colour `colour` makes of it.
-    fn picture(
-        &mut self,
-        size: f32,
-        icon: &Icon,
-        [x, y]: [f32; 2],
-        alpha: u8,
-        colour: impl Fn([u8; 3]) -> [u8; 3],
-    ) {
-        let texel = size * ICON_TEXEL;
-        let (w, h) = (icon.width as f32, icon.height as f32);
-        let (hw, hh) = (w * texel / 2.0, h * texel / 2.0);
-        let corners = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]]
-            .map(|[dx, dy]| to_image(size, [x + dx, y + dy]) * PIXELS as f32);
-        let lo = corners.iter().fold(Vec2::MAX, |a, &c| a.min(c)).floor();
-        let hi = corners.iter().fold(Vec2::MIN, |a, &c| a.max(c)).ceil();
-        for row in lo.y as i32..hi.y as i32 {
-            for col in lo.x as i32..hi.x as i32 {
-                let centre = (Vec2::new(col as f32, row as f32) + 0.5) / PIXELS as f32;
-                let [px, py] = from_image(size, centre);
-                let u = ((px - x) / texel + w / 2.0).floor();
-                let v = ((py - y) / texel + h / 2.0).floor();
-                if !(0.0..w).contains(&u) || !(0.0..h).contains(&v) {
-                    continue;
-                }
-                let at = (v as usize * icon.width + u as usize) * 4;
-                let [r, g, b, a] = [0, 1, 2, 3].map(|i| icon.rgba[at + i]);
-                if a > alpha {
-                    self.set(col, row, colour([r, g, b]));
-                }
-            }
-        }
-    }
-
-    /// Units' dots, each edged in black where it doesn't cover another's
-    /// dot.
-    fn dots(&mut self, dots: &[(Vec2, [u8; 3])]) {
-        for &(at, _) in dots {
-            self.square(at, 3.0, [0; 3]);
-        }
-        for &(at, rgb) in dots {
-            self.square(at, 2.0, rgb);
-        }
-    }
-
-    /// A square `half` pixels each way from a centre.
-    fn square(&mut self, centre: Vec2, half: f32, rgb: [u8; 3]) {
-        let (lo, hi) = ((centre - half).round(), (centre + half).round());
-        for y in lo.y as i32..hi.y as i32 {
-            for x in lo.x as i32..hi.x as i32 {
-                self.set(x, y, rgb);
-            }
         }
     }
 
@@ -1067,48 +1357,6 @@ mod tests {
     }
 
     #[test]
-    fn icons_lie_along_the_map() {
-        // Two texels, white then black, along the map's x axis.
-        let icon = Icon {
-            width: 2,
-            height: 1,
-            rgba: Arc::from([255, 255, 255, 255, 0, 0, 0, 255].as_slice()),
-        };
-        let mut pixels = vec![9; PIXELS * PIXELS * 4];
-        let size = 1.0 / ICON_TEXEL;
-        let centre = [size / 2.0; 2];
-        Canvas(&mut pixels).icon(size, &icon, centre, [0, 255, 0]);
-        let at = |[x, y]: [f32; 2]| {
-            let p = to_image(size, [x, y]) * PIXELS as f32;
-            let i = (p.y as usize * PIXELS + p.x as usize) * 4;
-            pixels[i..i + 3].to_vec()
-        };
-        // Tinted where white, black where black, and untouched off it.
-        assert_eq!(at([centre[0] - 0.5, centre[1]]), [0, 255, 0]);
-        assert_eq!(at([centre[0] + 0.5, centre[1]]), [0, 0, 0]);
-        assert_eq!(at([centre[0] - 0.5, centre[1] + 1.0]), [9; 3]);
-    }
-
-    #[test]
-    fn white_icons_are_flat() {
-        // A white texel and a black outline one, both drawn white.
-        let icon = Icon {
-            width: 2,
-            height: 1,
-            rgba: Arc::from([255, 255, 255, 255, 0, 0, 0, 255].as_slice()),
-        };
-        let mut pixels = vec![9; PIXELS * PIXELS * 4];
-        let size = 1.0 / ICON_TEXEL;
-        let centre = [size / 2.0; 2];
-        Canvas(&mut pixels).icon(size, &icon, centre, [255; 3]);
-        for dx in [-0.5, 0.5] {
-            let p = to_image(size, [centre[0] + dx, centre[1]]) * PIXELS as f32;
-            let i = (p.y as usize * PIXELS + p.x as usize) * 4;
-            assert_eq!(pixels[i..i + 3], [255; 3]);
-        }
-    }
-
-    #[test]
     fn blips_blink_from_the_next_redraw_for_their_count() {
         let look = |blinks| Look {
             icon: Icon {
@@ -1133,27 +1381,6 @@ mod tests {
     }
 
     #[test]
-    fn blips_draw_only_their_more_than_half_opaque_texels_tinted() {
-        // An opaque white texel, then a faint one along the map's x axis.
-        let icon = Icon {
-            width: 2,
-            height: 1,
-            rgba: Arc::from([255, 255, 255, 255, 255, 255, 255, 100].as_slice()),
-        };
-        let mut pixels = vec![9; PIXELS * PIXELS * 4];
-        let size = 1.0 / ICON_TEXEL;
-        let centre = [size / 2.0; 2];
-        Canvas(&mut pixels).blip(size, &icon, centre, [255; 3]);
-        let at = |[x, y]: [f32; 2]| {
-            let p = to_image(size, [x, y]) * PIXELS as f32;
-            let i = (p.y as usize * PIXELS + p.x as usize) * 4;
-            pixels[i..i + 3].to_vec()
-        };
-        assert_eq!(at([centre[0] - 0.5, centre[1]]), [255; 3]);
-        assert_eq!(at([centre[0] + 0.5, centre[1]]), [9; 3]);
-    }
-
-    #[test]
     fn layers_redraw_on_their_own_clocks() {
         let mut clock = Clock::new(1.0);
         assert!(clock.due(0.25));
@@ -1173,21 +1400,6 @@ mod tests {
         let mut clock = Clock::new(0.0);
         assert!(clock.due(1.0));
         assert!(clock.first_half(1.0));
-    }
-
-    #[test]
-    fn marks_blink_to_their_warning() {
-        let calm = Ink {
-            rgb: [1; 3],
-            warning: None,
-        };
-        let fought = Ink {
-            rgb: [1; 3],
-            warning: Some([2; 3]),
-        };
-        assert_eq!(calm.now(true), [1; 3]);
-        assert_eq!(fought.now(true), [2; 3]);
-        assert_eq!(fought.now(false), [1; 3]);
     }
 
     #[test]
@@ -1222,6 +1434,208 @@ mod tests {
         // Nobody's, only by an icon.
         assert_eq!(mark(None, Some(Neutral), false), None);
         assert_eq!(mark(None, Some(Neutral), true), Some(true));
+    }
+
+    /// A painter at a pixel to a world unit, with these icons.
+    fn painter(icons: &HashMap<Id, Icon>) -> Painter<'_> {
+        Painter {
+            icons,
+            border: [0; 3],
+            point: 2,
+            scale: Vec2::ONE,
+        }
+    }
+
+    const RED: [u8; 3] = [200, 0, 0];
+    const BLUE: [u8; 3] = [0, 0, 200];
+
+    fn ink(rgb: [u8; 3]) -> Ink {
+        Ink { rgb, warning: None }
+    }
+
+    /// The picture's rows, `.` for nothing, `#` for the border, `r` and
+    /// `b` for red and blue.
+    fn rows(picture: &Picture) -> Vec<String> {
+        (0..picture.height)
+            .map(|y| {
+                (0..picture.width)
+                    .map(|x| match picture.rgb[y * picture.width + x] {
+                        None => '.',
+                        Some([0, 0, 0]) => '#',
+                        Some(RED) => 'r',
+                        Some(BLUE) => 'b',
+                        Some(_) => '?',
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn stock_ranks() {
+        use Relation::*;
+        let ranks = Ranks::load(None);
+        let unit = |stands, picked| ranks.of(1, stands, picked, false);
+        assert_eq!(
+            [Neutral, Ally, Itself, Enemy].map(|r| unit(Some(r), false)),
+            [1, 2, 3, 4]
+        );
+        assert_eq!(unit(Some(Itself), true), 30);
+        assert_eq!(ranks.of(1, Some(Enemy), false, true), 8);
+        // A Corps HQ's icon, own, selected and an enemy's.
+        assert_eq!(ranks.of(ranks.icon, Some(Itself), false, true), 12);
+        assert_eq!(ranks.of(ranks.icon, Some(Itself), true, true), 120);
+        assert_eq!(ranks.of(ranks.icon, Some(Enemy), false, true), 16);
+        // Kept in a byte.
+        assert_eq!(ranks.of(100, Some(Enemy), false, false), 144);
+    }
+
+    #[test]
+    fn units_are_edged_squares_up_and_left_of_their_pixel() {
+        let icons = HashMap::new();
+        let mut picture = Picture::new([6, 6]);
+        painter(&icons).mark(&mut picture, [3.5, 3.5], &Form::Square, ink(RED), 1);
+        assert_eq!(
+            rows(&picture),
+            ["......", ".####.", ".#rr#.", ".#rr#.", ".####.", "......"]
+        );
+    }
+
+    #[test]
+    fn small_footprints_fill_a_pixel_in_a_ring() {
+        let icons = HashMap::new();
+        let mut picture = Picture::new([5, 5]);
+        let form = Form::Footprint(Shape::Circle { radius: 0.3 }, [0.0, 1.0]);
+        painter(&icons).mark(&mut picture, [2.5, 2.5], &form, ink(RED), 2);
+        assert_eq!(
+            rows(&picture),
+            [".....", ".###.", ".#r#.", ".###.", "....."]
+        );
+    }
+
+    #[test]
+    fn footprints_fill_their_turned_rectangle() {
+        // Square to the map, a 3 by 2 rectangle fills its first row whole.
+        let rows = footprint(
+            Vec2::new(5.0, 5.0),
+            Vec2::ONE,
+            Shape::Rect {
+                width: 3.0,
+                height: 2.0,
+            },
+            [0.0, 1.0],
+        );
+        assert_eq!(rows, [(4, 3, 5), (5, 3, 5)]);
+        // Turned a quarter, it lies the other way.
+        let turned = footprint(
+            Vec2::new(5.0, 5.0),
+            Vec2::ONE,
+            Shape::Rect {
+                width: 3.0,
+                height: 2.0,
+            },
+            [1.0, 0.0],
+        );
+        assert_eq!(turned, [(3, 4, 5), (4, 4, 5), (5, 4, 5)]);
+        // Turned an eighth, the first row meets only the lowest corner.
+        let diagonal = std::f32::consts::FRAC_1_SQRT_2;
+        let diamond = footprint(
+            Vec2::new(5.0, 5.0),
+            Vec2::ONE,
+            Shape::Rect {
+                width: 2.0,
+                height: 2.0,
+            },
+            [diagonal, diagonal],
+        );
+        assert!(diamond.iter().all(|&(y, ..)| y > 3));
+        assert_eq!(diamond.len(), 2);
+    }
+
+    #[test]
+    fn higher_ranks_win_and_equals_keep_the_first() {
+        let icons = HashMap::new();
+        let painter = painter(&icons);
+        let mut picture = Picture::new([6, 6]);
+        painter.mark(&mut picture, [2.5, 2.5], &Form::Square, ink(RED), 3);
+        painter.mark(&mut picture, [3.5, 3.5], &Form::Square, ink(BLUE), 3);
+        assert_eq!(
+            rows(&picture),
+            ["####..", "#rr##.", "#rrb#.", "##bb#.", ".####.", "......"]
+        );
+        // A higher one's edge covers a lower mark.
+        let mut picture = Picture::new([6, 6]);
+        painter.mark(&mut picture, [2.5, 2.5], &Form::Square, ink(RED), 3);
+        painter.mark(&mut picture, [3.5, 3.5], &Form::Square, ink(BLUE), 4);
+        assert_eq!(
+            rows(&picture),
+            ["####..", "#####.", "##bb#.", "##bb#.", ".####.", "......"]
+        );
+        // A lower one's edge doesn't cover a higher mark, nor one of its
+        // own colour.
+        let mut picture = Picture::new([6, 6]);
+        painter.mark(&mut picture, [2.5, 2.5], &Form::Square, ink(RED), 3);
+        painter.mark(&mut picture, [3.5, 3.5], &Form::Square, ink(RED), 1);
+        assert_eq!(
+            rows(&picture),
+            ["####..", "#rr##.", "#rrr#.", "##rr#.", ".####.", "......"]
+        );
+    }
+
+    #[test]
+    fn icons_are_tinted_and_white_ones_flat() {
+        // A white texel, a black one and a clear one, along the map's x.
+        let icon = Icon {
+            width: 3,
+            height: 1,
+            rgba: Arc::from([255, 255, 255, 255, 0, 0, 0, 255, 9, 9, 9, 0].as_slice()),
+        };
+        let icons = HashMap::from([(Id::from("hq"), icon)]);
+        let form = Form::Icon(Id::from("hq"));
+        let mut picture = Picture::new([4, 1]);
+        painter(&icons).mark(&mut picture, [1.5, 0.5], &form, ink([0, 255, 0]), 2);
+        assert_eq!(picture.rgb, [Some([0, 254, 0]), Some([0; 3]), None, None]);
+        let mut picture = Picture::new([4, 1]);
+        painter(&icons).mark(&mut picture, [1.5, 0.5], &form, ink([255; 3]), 2);
+        assert_eq!(picture.rgb[..2], [Some([255; 3]); 2]);
+    }
+
+    #[test]
+    fn blinking_goes_over_later_marks_and_blips() {
+        let icons = HashMap::new();
+        let painter = painter(&icons);
+        let mut picture = Picture::new([6, 6]);
+        let fought = Ink {
+            rgb: RED,
+            warning: Some([255, 0, 0]),
+        };
+        painter.mark(&mut picture, [2.5, 2.5], &Form::Square, fought, 3);
+        painter.mark(&mut picture, [2.5, 2.5], &Form::Square, ink(BLUE), 30);
+        let at = picture.index(1, 1).unwrap();
+        assert_eq!(picture.rgb[at], Some(BLUE));
+        let blip = Blinking {
+            look: Look {
+                icon: Icon {
+                    width: 2,
+                    height: 1,
+                    rgba: Arc::from([255, 255, 255, 255, 255, 255, 255, 100].as_slice()),
+                },
+                centred: false,
+                from: [0, 0, 255],
+                to: [255; 3],
+                blinks: 1,
+            },
+            at: [4.0, 3.5],
+            left: 1,
+            waiting: false,
+        };
+        let shown = blinking_over(&picture, std::slice::from_ref(&blip), 6.0, true);
+        assert_eq!(shown[at], Some([255, 0, 0]));
+        // The blip's opaque texel; its faint one leaves the mark.
+        assert_eq!(shown[picture.index(3, 3).unwrap()], Some([0, 0, 254]));
+        assert_eq!(shown[picture.index(4, 3).unwrap()], None);
+        let shown = blinking_over(&picture, std::slice::from_ref(&blip), 6.0, false);
+        assert_eq!(shown[at], Some(RED));
     }
 
     #[test]

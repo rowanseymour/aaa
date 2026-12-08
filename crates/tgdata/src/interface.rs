@@ -268,6 +268,30 @@ impl GameData {
         self.templates_where(|t| t.has(|f| f.radar))
     }
 
+    /// What each template's marks on the minimap start their rank from,
+    /// where it sets it.
+    pub fn radar_factors(&self) -> HashMap<Id, u32> {
+        self.by_template(|t| t.view.as_ref()?.radar_factor)
+    }
+
+    /// The pixels across and down the in-match minimap widget's picture of
+    /// the map, its `minimap_size`.
+    pub fn minimap_picture_size(&self) -> Option<[u32; 2]> {
+        fn find(widgets: &[crate::widgets::Widget]) -> Option<&crate::widgets::Widget> {
+            widgets
+                .iter()
+                .find_map(|w| match w.fields.value("minimap_size") {
+                    Some(_) => Some(w),
+                    None => find(&w.children),
+                })
+        }
+        let widgets = self.game_widgets();
+        let size = find(&widgets)?.fields.value("minimap_size")?;
+        let mut sides = size.split(',').map(|v| v.trim().parse::<f32>().ok());
+        let [w, h] = [sides.next()??, sides.next()??];
+        (w >= 1.0 && h >= 1.0).then_some([w as u32, h as u32])
+    }
+
     /// The minimap blips each template's things blink as they're made.
     pub fn created_blips(&self) -> HashMap<Id, Vec<Blip>> {
         self.by_template(|t| {
