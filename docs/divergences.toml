@@ -96,7 +96,7 @@ see = ["crates/tgclient/src/hud/modern/groups.rs"]
 [[group.divergence]]
 id = "idle-buttons"
 title = "Idle buttons"
-kind = "fix"
+kind = "presentation"
 plays-out = "same"
 rules = ["selection#idle-button-shown", "interface#idle-buttons-shown"]
 text = '''In both interfaces they show or hide as soon as there's something for them to step through, rather than up to a second late.'''
@@ -154,15 +154,6 @@ see = ["crates/tgclient/src/hud/original/mod.rs", "data/common/Fonts/system.tgi"
 
 [[group]]
 title = "View"
-
-[[group.divergence]]
-id = "first-frame"
-title = "First frame"
-kind = "presentation"
-plays-out = "same"
-rules = ["match-start#first-tick", "match-start#map-first-seen"]
-text = '''The loading screen stays up until the match's first tick has played, so the map is first seen after its start-up triggers have run. The original shows the map as play begins, so depending on timing it can flash a frame of how it stood before play began (Berlin's daylight before its trigger turns it to night).'''
-see = ["crates/tgclient/src/loading.rs"]
 
 [[group.divergence]]
 id = "loading-pictures"
@@ -383,7 +374,7 @@ id = "protocol"
 title = "Protocol"
 kind = "platform"
 plays-out = "same"
-rules = ["multiplayer#join-request"]
+rules = []
 text = '''The messages are ours, not the original's.'''
 see = ["crates/tghost/src/protocol.rs"]
 
@@ -392,7 +383,7 @@ id = "transport"
 title = "Transport"
 kind = "platform"
 plays-out = "same"
-rules = ["multiplayer#finding-games"]
+rules = []
 text = '''Machines connect over QUIC, which is encrypted, rather than the original's networking.'''
 see = ["crates/tgnet/src/quic.rs"]
 
