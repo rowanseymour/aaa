@@ -33,6 +33,8 @@ impl World {
         let mut world =
             World::from_organizations_by(sides, map.pathing.clone(), rules, &map.organizations);
         world.add_buildings(&map.buildings);
+        world.next_id = world.next_id.max(map.next_id());
+        world.raise_stored_organizations();
         world.give_for_good(&map.given);
         world.detach_from_missing();
         world.tile_terrains = map.tile_terrains.clone();
@@ -78,7 +80,6 @@ impl World {
                 },
             );
         }
-        world.next_id = world.next_id.max(map.next_id());
         world.grant_from_buildings();
         world
     }

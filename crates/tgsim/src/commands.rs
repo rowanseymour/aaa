@@ -648,10 +648,15 @@ impl World {
     /// Whether a building has a Pack button at all, greyed or not: it packs,
     /// it can ever have health enough to, and it isn't indispensable.
     pub fn offers_pack(&self, building: usize) -> bool {
+        self.pack_offered(building).is_some()
+    }
+
+    /// How the building packs, if it offers to.
+    fn pack_offered(&self, building: usize) -> Option<&tgmap::Packs> {
         let b = &self.buildings[building];
-        let packs = self.rules.packing.get(&b.template);
-        packs.is_some_and(|p| p.health_min < 1.0)
-            && !self.not_disposable(crate::targets::Thing::Building(building))
+        let packs = self.rules.packing.get(&b.template)?;
+        let kept = self.not_disposable(crate::targets::Thing::Building(building));
+        (packs.health_min < 1.0 && !kept).then_some(packs)
     }
 
     /// How long the building takes to pack, if it can now.
@@ -660,12 +665,9 @@ impl World {
         if let Some(r) = b.unpacked_from {
             self.may_steer(r)?;
         }
-        let Some(packs) = self.rules.packing.get(&b.template) else {
+        let Some(packs) = self.pack_offered(building) else {
             return Err(Refused::Unable);
         };
-        if !self.offers_pack(building) {
-            return Err(Refused::Unable);
-        }
         // Nor while it researches or recruits.
         let working = !b.queue.is_empty();
         if b.busy() || working || b.health <= packs.health_min * b.max_health() {

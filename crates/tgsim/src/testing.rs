@@ -520,6 +520,26 @@ pub(crate) fn numbered_truck(w: &mut World, id: u32, owner: u32, at: [f32; 2]) -
     w.add_organization(&t)
 }
 
+/// Stands building 0 in organization 7000, a `regiment_hq_unpacked`, as a
+/// map stores a Division HQ, packing into a `regiment_hq` truck, and
+/// raises the regiment that makes, which it gives.
+pub(crate) fn stored_hq(w: &mut World) -> usize {
+    let mut packs = packs();
+    packs.truck.template = "regiment_hq".into();
+    w.rules
+        .packing
+        .insert(w.buildings[0].template.clone(), packs);
+    let within = tgmap::Organization {
+        id: 7000,
+        template: "regiment_hq_unpacked".into(),
+        members: Vec::new(),
+        ..raised_company(w, w.buildings[0].owner)
+    };
+    w.buildings[0].organization = Some(Box::new(within));
+    w.raise_stored_organizations();
+    w.buildings[0].unpacked_from.expect("raised")
+}
+
 /// Has player 1 unpack organization 0 at 30,40 facing [`NORTH`], and runs
 /// until it's unpacked into a building, which it gives.
 pub(crate) fn unpack_hq(w: &mut World) -> usize {

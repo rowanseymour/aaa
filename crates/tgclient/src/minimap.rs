@@ -7,7 +7,7 @@
 //! Clicking or dragging on it moves the camera there, unless an order is
 //! being aimed, which a click on it gives there instead.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use bevy::asset::RenderAssetUsages;
@@ -47,6 +47,9 @@ pub struct Minimap {
     size: f32,
     /// The icons buildings are marked with, by template id.
     icons: HashMap<Id, Icon>,
+    /// The templates whose things can be marked at all
+    /// (`minimap#radar-flag`).
+    radar: HashSet<Id>,
     colours: Colours,
     /// When each layer over the ground was last redrawn, and what it drew:
     /// the fog, whether it was lifted, the supply border's lines and the
@@ -355,6 +358,7 @@ pub fn setup(
         base,
         size: map.ground.size(),
         icons,
+        radar: game.on_radar(),
         colours: palette,
         fog_clock: Clock::new(periods.fog),
         revealed: false,
@@ -594,6 +598,9 @@ fn take_marks(
     let neutral = colours.buildings[Colours::of(Relation::Neutral)];
     let mut marks = Marks::default();
     for (b, building) in sim.buildings.iter().enumerate() {
+        if !minimap.radar.contains(&building.template) {
+            continue;
+        }
         // Marked as last seen, gone or not.
         let shown = match fog.building(b) {
             _ if revealed => !building.gone(),
@@ -640,7 +647,8 @@ fn take_marks(
     // they are, as last seen.
     minimap.seen_props.resize(sim.props.len(), false);
     for (p, prop) in sim.props.iter().enumerate() {
-        if prop.gone || !minimap.icons.contains_key(&prop.template) {
+        let marked = minimap.icons.contains_key(&prop.template);
+        if prop.gone || !marked || !minimap.radar.contains(&prop.template) {
             continue;
         }
         let seen = &mut minimap.seen_props[p];
@@ -678,8 +686,10 @@ fn take_marks(
         }
     }
     marks.icons.sort_by_key(|&(picked, ..)| picked);
-    let shown =
-        |(u, unit): &(usize, &tgsim::Unit)| unit.alive() && (revealed || fog.shows_unit(*u));
+    let shown = |(u, unit): &(usize, &tgsim::Unit)| {
+        let marked = minimap.radar.contains(&unit.template);
+        marked && unit.alive() && (revealed || fog.shows_unit(*u))
+    };
     for (u, unit) in sim.units.iter().enumerate().filter(shown) {
         let organization = &sim.organizations[unit.organization];
         let owner = organization.owner;

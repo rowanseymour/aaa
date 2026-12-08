@@ -71,13 +71,15 @@ impl World {
     }
 
     /// Whether building `b` holds property `p`: from its template, its
-    /// side's technologies or what it holds for a time.
+    /// side's technologies or what it, or the regiment it stands as, holds
+    /// for a time.
     pub(crate) fn building_holds(&self, b: usize, p: &Id) -> bool {
         let building = &self.buildings[b];
         let kind = self.rules.kinds.get(&building.template);
         let on = self.weighed(crate::Target::Building(b));
         (kind.is_some_and(|k| k.properties.contains(p)) && self.keeps_own(&on, p))
             || (self.holds(building.owner, p) && self.keeps_side_copy(building.owner, &on, p))
+            || (self.stood_as(b)).is_some_and(|r| self.handed_down(r).any(|h| &h.property == p))
             || building.properties.iter().any(|h| &h.property == p)
     }
 

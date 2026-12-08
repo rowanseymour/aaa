@@ -1,6 +1,6 @@
 //! How the interface looks and behaves, such as its commands and cursors.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
@@ -261,6 +261,11 @@ impl GameData {
             true => None,
             false => ui_path(t.view.as_ref()?.minimap_icon.as_deref()?),
         })
+    }
+
+    /// The templates whose things the minimap can mark at all.
+    pub fn on_radar(&self) -> HashSet<Id> {
+        self.templates_where(|t| t.has(|f| f.radar))
     }
 
     /// The minimap blips each template's things blink as they're made.

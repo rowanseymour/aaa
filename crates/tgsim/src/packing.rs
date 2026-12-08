@@ -256,25 +256,8 @@ impl World {
                 r
             }
             None => {
-                // It hands the truck its id.
-                let mut truck = packs.truck;
-                match truck.lone() {
-                    true => truck.renumber(id),
-                    // A truck that's an organization takes the id itself,
-                    // its members new ones.
-                    false => {
-                        let first = self.take_ids(truck.members.len() as u32);
-                        for (m, id) in truck.members.iter_mut().zip(first..) {
-                            m.id = id;
-                        }
-                        truck.id = id;
-                    }
-                }
-                if let Some(mut within) = organization.map(|o| *o) {
-                    within.members = std::mem::take(&mut truck.members);
-                    within.unpacks = truck.unpacks.take();
-                    truck = within;
-                }
+                let within = organization.map(|o| *o);
+                let mut truck = self.truck_of(packs.truck, id, within);
                 truck.owner = owner;
                 truck.place(stand, packs.facing);
                 // It keeps the building's number rather than taking one.
@@ -293,6 +276,67 @@ impl World {
         self.buildings[b].state = State::Packed(self.ticks, r);
         // A truck keeps no stock.
         self.empty_hangar(crate::Target::Building(b));
+    }
+
+    /// `truck`, as a building with id `id` packs into it, in `within`, the
+    /// organization a map stores the building in, if any.
+    fn truck_of(
+        &mut self,
+        mut truck: tgmap::Organization,
+        id: u32,
+        within: Option<tgmap::Organization>,
+    ) -> tgmap::Organization {
+        // It hands the truck its id.
+        match truck.lone() {
+            true => truck.renumber(id),
+            // A truck that's an organization takes the id itself, its
+            // members new ones.
+            false => {
+                let first = self.take_ids(truck.members.len() as u32);
+                for (m, id) in truck.members.iter_mut().zip(first..) {
+                    m.id = id;
+                }
+                truck.id = id;
+            }
+        }
+        if let Some(mut within) = within {
+            within.members = std::mem::take(&mut truck.members);
+            within.unpacks = truck.unpacks.take();
+            truck = within;
+        }
+        truck
+    }
+
+    /// Stands each building a map stores in an organization, as a Division
+    /// HQ's, in a regiment of that organization, as if its truck had just
+    /// unpacked there: the regiment a commissioned HQ would be
+    /// (`buildings#map-stored-hq`).
+    pub(crate) fn raise_stored_organizations(&mut self) {
+        for b in 0..self.buildings.len() {
+            let building = &self.buildings[b];
+            let Some(within) = building.organization.as_deref().cloned() else {
+                continue;
+            };
+            let Some(packs) = self.rules.packing.get(&building.template).cloned() else {
+                continue;
+            };
+            let (id, owner, at) = (building.id, building.owner, building.position);
+            let stand = [at[0] + packs.offset[0], at[1] + packs.offset[1]];
+            let mut regiment = self.truck_of(packs.truck, id, Some(within));
+            regiment.owner = owner;
+            regiment.place(stand, packs.facing);
+            let r = self.push_organization(&regiment, false);
+            self.organizations[r].number = self.buildings[b].number;
+            for u in self.organizations[r].units.clone() {
+                self.units[u].left = Some(Left::Unpacked(self.ticks));
+            }
+            self.organizations[r].unpacked_into = Some(b);
+            // It keeps the share of morale the map gives it.
+            self.refigure_morale(r, false);
+            let building = &mut self.buildings[b];
+            building.unpacked_from = Some(r);
+            building.organization = None;
+        }
     }
 
     /// Puts the members of an organization that unpacked back on the map, in
@@ -329,6 +373,29 @@ mod tests {
     use tgmap::{Domain, Obstacle, Tile};
 
     use crate::{Command, LOOK, Notice, Refused, State, World};
+
+    #[test]
+    fn a_division_hq_a_map_stores_stands_unpacked_in_its_own_regiment() {
+        let mut w = economy();
+        let r = stored_hq(&mut w);
+        let regiment = &w.organizations[r];
+        assert_eq!(
+            (regiment.id, regiment.template.as_str()),
+            (7000, "regiment_hq_unpacked")
+        );
+        assert_eq!(w.unpacked_hq(r), Some(0));
+        assert!(w.buildings[0].organization.is_none());
+        // Its truck is off the map until it packs, then back in it.
+        assert_eq!(w.survivors(r).count(), 0);
+        let owner = w.buildings[0].owner;
+        w.apply(owner, Command::Pack { building: 0 }).unwrap();
+        run_until(&mut w, 30.0, |w| w.survivors(r).count() > 0);
+        assert_eq!(
+            w.organizations[r].template,
+            Id::from("regiment_hq_unpacked")
+        );
+        assert_eq!(w.organizations[r].unpacked_into, None);
+    }
 
     /// Player 1's [`truck`], made as `tweak` has it, numbered from 9 and
     /// put at 30,30 facing +y.
