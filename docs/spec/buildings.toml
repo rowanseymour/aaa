@@ -384,6 +384,11 @@ tags = ["code", "data"]
 text = '''When an attack by another player (an attack's hit, not a bombardment's or the like: [combat](combat.toml#kinds-of-use)) brings a capturable building to no health, it isn't destroyed: it goes to the attacker's owner with its health set to `CaptureHealthFactor` (0.3) of its maximum.'''
 
 [[topic.rule]]
+id = "not-captured-at-no-health"
+tags = ["code"]
+text = '''Any other hit that brings a capturable building to no health (a bombardment's, a reaction's such as an on-death blast, a trigger's, a special operation's, or one from the building's own side) leaves it where it is: its health is set to 1, it keeps its owner, and it is disabled rather than destroyed, so nobody is credited with a kill or a capture. The one exception is a building being razed, which is destroyed. This is the same outcome [special operations](special-ops.toml) describe for their own hits.'''
+
+[[topic.rule]]
 id = "capture-events"
 tags = ["code"]
 text = '''Either way of changing hands tells both players: [game events](game-events.toml) (Capture).'''
