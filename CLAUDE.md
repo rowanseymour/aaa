@@ -18,7 +18,7 @@
   not the game UI's.
 - File formats are documented once: as Kaitai specs in `docs/formats/`, or in
   the reading crate's module docs. Elsewhere, link to them.
-- Intentional differences from the original go in `docs/divergences.md`.
+- Intentional differences from the original go in `docs/divergences.toml`.
 
 ## UI
 
