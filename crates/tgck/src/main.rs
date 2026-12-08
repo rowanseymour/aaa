@@ -231,7 +231,10 @@ fn each_map(paths: &[&str], failing: &str, mut each: impl FnMut(&str) -> Res) ->
 fn map(path: &str) -> Res {
     let mut m = Map::open(path)?;
     let header = m.header()?;
-    let name = m.string(&header.name)?;
+    let name = match &header.name_text {
+        Some(text) => Some(text.clone()),
+        None => m.string(&header.name)?,
+    };
     let hm = m.height_map()?;
     let terrain = m.terrain()?;
     if terrain.side + 1 != hm.side {
@@ -251,6 +254,17 @@ fn map(path: &str) -> Res {
         header.edition,
         if weather.is_empty() { "none" } else { weather }
     );
+    if header.rules.saved_game() {
+        let mut from = format!(
+            "saved game of type {}, from {}",
+            header.rules.map_type, header.path
+        );
+        if !header.campaign.is_empty() {
+            let mission = header.campaign_mission.unwrap_or(-1);
+            from += &format!(", {} mission {mission}", header.campaign);
+        }
+        outln!("  {from}");
+    }
     print_things(&things)?;
     print_kingdoms(&mut m)
 }
@@ -336,8 +350,31 @@ fn check(path: &str) -> Res {
     } else {
         "recompressed"
     };
-    outln!("{path}: ok, file {file}");
+    let raw = undecoded(&tgck::map::MapFile::open(path)?.things);
+    let raw = if raw.is_empty() {
+        String::new()
+    } else {
+        format!("; kept as bytes: {raw}")
+    };
+    outln!("{path}: ok, file {file}{raw}");
     Ok(())
+}
+
+/// The things whose records are kept as bytes rather than decoded, as
+/// "template count, ...".
+fn undecoded(things: &[Thing]) -> String {
+    use tgck::map::{Detail, State};
+    let raw = things.iter().filter(|t| match &t.detail {
+        Detail::Raw(_) => true,
+        Detail::Actor(actor) => matches!(actor.state, State::Raw(_)),
+        _ => false,
+    });
+    let (n, top) = top_counts(raw.clone().map(|t| t.head.template.as_str()), 8);
+    if n == 0 {
+        String::new()
+    } else {
+        format!("{} things ({top})", raw.count())
+    }
 }
 
 /// The sections that differ once `path` is saved again, and whether the

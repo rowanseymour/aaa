@@ -16,17 +16,22 @@ pub struct Objectives {
 pub struct Objective {
     pub name: String,
     pub text: String,
+    /// In a saved game, the text `text` stood for.
+    pub text_shown: Option<String>,
     pub primary: bool,
 }
 
 impl Objectives {
-    pub fn parse(data: &[u8]) -> Result<Self> {
-        Cursor::whole(data, "OBJECTIVES", |cur| {
+    pub fn parse(data: &[u8], saved: bool) -> Result<Self> {
+        Cursor::whole_in(data, "OBJECTIVES", saved, |cur| {
             let objectives = cur.list(|cur| {
                 cur.expect("objective version", 0)?;
+                let name = cur.string()?;
+                let text = cur.string()?;
                 Ok(Objective {
-                    name: cur.string()?,
-                    text: cur.string()?,
+                    name,
+                    text_shown: cur.shown(&text)?,
+                    text,
                     primary: cur.bool("objective primary")?,
                 })
             })?;
@@ -44,6 +49,7 @@ impl Objectives {
             w.u32(0);
             w.string(&objective.name)?;
             w.string(&objective.text)?;
+            w.shown(&objective.text, objective.text_shown.as_deref())?;
             w.bool(objective.primary);
             Ok(())
         })?;
@@ -60,6 +66,7 @@ mod tests {
         let name = format!("objective_{n}");
         Objective {
             text: name.clone(),
+            text_shown: None,
             name,
             primary,
         }
@@ -78,7 +85,7 @@ mod tests {
             },
         ] {
             let bytes = objectives.to_bytes().unwrap();
-            assert_eq!(Objectives::parse(&bytes).unwrap(), objectives);
+            assert_eq!(Objectives::parse(&bytes, false).unwrap(), objectives);
         }
     }
 
@@ -107,9 +114,9 @@ mod tests {
         .to_bytes()
         .unwrap();
         bytes.push(0);
-        assert!(Objectives::parse(&bytes).is_err());
+        assert!(Objectives::parse(&bytes, false).is_err());
         bytes.pop();
         bytes[4] = 1;
-        assert!(Objectives::parse(&bytes).is_err());
+        assert!(Objectives::parse(&bytes, false).is_err());
     }
 }

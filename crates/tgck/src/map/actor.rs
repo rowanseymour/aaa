@@ -28,7 +28,7 @@ pub enum State {
     Decoded {
         /// In record order.
         components: Vec<Component>,
-        trailer: Trailer,
+        trailer: Box<Trailer>,
     },
     /// The state and trailer as bytes, where `Actor::parse_whole` can't
     /// decode them.
@@ -231,6 +231,8 @@ pub struct Trailer {
     pub saved_group: Option<Option<String>>,
     pub group: Option<Option<u32>>,
     pub map_string: Option<String>,
+    /// In a saved game, the text `map_string` stood for.
+    pub map_text: Option<String>,
     /// `towing`, then `towed_by`.
     pub towing: Option<[u32; 2]>,
     pub number: Option<u32>,
@@ -308,7 +310,7 @@ impl Actor {
             .collect::<Result<_>>()?;
         Ok(State::Decoded {
             components,
-            trailer: Trailer::parse(cur, self.version)?,
+            trailer: Box::new(Trailer::parse(cur, self.version)?),
         })
     }
 
@@ -722,7 +724,7 @@ impl Property {
 
 impl Trailer {
     fn parse(cur: &mut Cursor, v: u32) -> Result<Self> {
-        Ok(Trailer {
+        let mut trailer = Trailer {
             main_component: cur.i32()?,
             required_object: cur.optional(v >= 2, Cursor::u32)?,
             old_stance: cur.optional((3..12).contains(&v), Cursor::u32)?,
@@ -735,16 +737,26 @@ impl Trailer {
                 cur.optional(set, Cursor::u32)
             })?,
             map_string: cur.optional(v >= 6, Cursor::string)?,
-            towing: cur.optional(v >= 8, |cur| Ok([cur.u32()?, cur.u32()?]))?,
-            number: cur.optional(v >= 10, Cursor::u32)?,
-            lists: cur.optional(v >= 11, |cur| {
-                Ok(TrailerLists {
-                    lists: [cur.u32s()?, cur.u32s()?, cur.u32s()?],
-                    recent_attacks: cur.list(|c| Ok([c.u32()?, c.u32()?, c.u32()?]))?,
-                })
-            })?,
-            num_deploying: cur.optional(v >= 13, Cursor::u32)?,
-        })
+            map_text: None,
+            towing: None,
+            number: None,
+            lists: None,
+            num_deploying: None,
+        };
+        trailer.map_text = match &trailer.map_string {
+            Some(id) => cur.shown(id)?,
+            None => None,
+        };
+        trailer.towing = cur.optional(v >= 8, |cur| Ok([cur.u32()?, cur.u32()?]))?;
+        trailer.number = cur.optional(v >= 10, Cursor::u32)?;
+        trailer.lists = cur.optional(v >= 11, |cur| {
+            Ok(TrailerLists {
+                lists: [cur.u32s()?, cur.u32s()?, cur.u32s()?],
+                recent_attacks: cur.list(|c| Ok([c.u32()?, c.u32()?, c.u32()?]))?,
+            })
+        })?;
+        trailer.num_deploying = cur.optional(v >= 13, Cursor::u32)?;
+        Ok(trailer)
     }
 
     fn write(&self, w: &mut Writer, v: u32) -> Result<()> {
@@ -766,6 +778,10 @@ impl Trailer {
             "map string",
             self.map_string.as_deref(),
             Writer::string,
+        )?;
+        w.shown(
+            self.map_string.as_deref().unwrap_or_default(),
+            self.map_text.as_deref(),
         )?;
         w.optional(v >= 8, "towing", self.towing, |w, t| {
             t.iter().for_each(|&id| w.u32(id));
@@ -811,6 +827,8 @@ fn skip_component(cur: &mut Cursor, bit: u32, template_components: u32) -> Resul
             skip_strings(cur)
         }
         TRANSPORT => skip_transport(cur),
+        PROJECTILE => skip_projectile(cur),
+        AIRCRAFT => skip_aircraft(cur),
         LAIR => {
             Updatable::parse(cur)?;
             cur.expect("lair version", 0)?;
@@ -831,7 +849,7 @@ fn skip_mind(cur: &mut Cursor, template_components: u32) -> Result<()> {
     if has(ORGANIZATION) {
         skip_organization_mind(cur)
     } else if has(AIRCRAFT) {
-        Err(Error::Corrupt("aircraft minds aren't decoded".into()))
+        skip_aircraft_mind(cur)
     } else if has(ELEMENT) {
         skip_element_mind(cur)
     } else {
@@ -967,9 +985,8 @@ fn skip_structure(cur: &mut Cursor) -> Result<()> {
         skip_strings(cur)?;
     }
     if v >= 2 {
-        // Queued items hold objects of their own, and no map has any.
-        if cur.u32()? != 0 {
-            return Err(Error::Corrupt("structure queue isn't decoded".into()));
+        for _ in 0..cur.u32()? {
+            skip_queued(cur, v)?;
         }
         cur.bytes(8)?;
         for from in [11, 12, 7] {
@@ -977,6 +994,156 @@ fn skip_structure(cur: &mut Cursor) -> Result<()> {
                 cur.u32()?;
             }
         }
+    }
+    Ok(())
+}
+
+/// An item in a building's queue, laid out by the building's version `v`.
+fn skip_queued(cur: &mut Cursor, v: u32) -> Result<()> {
+    if v >= 13 {
+        cur.u32()?;
+    }
+    match cur.u32()? {
+        kind @ (0 | 2) => {
+            skip_recruit_entry(cur)?;
+            if kind == 2 {
+                cur.bytes(8)?;
+            }
+        }
+        1 => drop(cur.string()?),
+        kind => return Err(Error::Corrupt(format!("queued item of kind {kind}"))),
+    }
+    if v >= 4 {
+        // What it cost and the upkeep it will cost.
+        skip_resource_amounts(cur)?;
+        skip_resource_amounts(cur)?;
+    }
+    if v >= 8 {
+        skip_resource_amounts(cur)?;
+    }
+    if v == 9 {
+        cur.u32()?;
+    }
+    Ok(())
+}
+
+fn skip_recruit_entry(cur: &mut Cursor) -> Result<()> {
+    cur.string()?;
+    if cur.u8()? != 0 {
+        skip_layout(cur)?;
+    }
+    Ok(())
+}
+
+fn skip_projectile(cur: &mut Cursor) -> Result<()> {
+    Updatable::parse(cur)?;
+    let v = cur.version("projectile", 1..=4)?;
+    // Shooter and target, then where it left and will land.
+    cur.bytes(8 + 24)?;
+    cur.string()?;
+    if v >= 2 {
+        cur.f32()?;
+    }
+    cur.bytes(12)?;
+    if v == 3 {
+        cur.u8()?;
+    }
+    if v >= 4 {
+        cur.u32()?;
+    }
+    Ok(())
+}
+
+fn skip_aircraft(cur: &mut Cursor) -> Result<()> {
+    let v = cur.version("aircraft", 0..=3)?;
+    if v >= 1 {
+        cur.u8()?;
+        cur.bytes(8 + 12)?;
+        skip_flight_path(cur)?;
+        cur.u8()?;
+        if v < 2 {
+            cur.u32()?;
+        }
+        // Its own sortie, the one it flies with and the one it escorts.
+        cur.bytes(12)?;
+        if v < 3 {
+            cur.bytes(2)?;
+        }
+    }
+    Updatable::parse(cur).map(drop)
+}
+
+fn skip_flight_path(cur: &mut Cursor) -> Result<()> {
+    if cur.version("flight path", 0..=1)? >= 1 {
+        for _ in 0..cur.u32()? {
+            let v = cur.version("flight path piece", 0..=2)?;
+            if v >= 1 {
+                // Four points and the length.
+                cur.bytes(48 + 4)?;
+                if v >= 2 {
+                    cur.f32()?;
+                }
+                // The direction at its end and the speeds at either end.
+                cur.bytes(12 + 8)?;
+            }
+        }
+        cur.bytes(5 * 4)?;
+    }
+    Ok(())
+}
+
+/// A plane's mind: its sortie and each of its flight activities.
+fn skip_aircraft_mind(cur: &mut Cursor) -> Result<()> {
+    let v = cur.version("aircraft mind", 0..=3)?;
+    skip_mind_base(cur)?;
+    if v == 0 {
+        return Ok(());
+    }
+    cur.u32()?;
+    let activity = |cur: &mut Cursor, what: &str, max: u32| -> Result<u32> {
+        cur.expect("activity version", 0)?;
+        cur.u32()?;
+        cur.version(what, 0..=max)
+    };
+    let a = activity(cur, "move activity", 2)?;
+    cur.bytes(1 + 4 + 12 + 12 + 1 + 4 + 1)?;
+    if a == 1 {
+        cur.bytes(5)?;
+    }
+    activity(cur, "guard activity", 0)?;
+    cur.bytes(8)?;
+    activity(cur, "recon activity", 0)?;
+    cur.bytes(1 + 8)?;
+    activity(cur, "escort activity", 0)?;
+    cur.bytes(8)?;
+    let a = activity(cur, "attack activity", 4)?;
+    cur.u32()?;
+    for (from, size) in [(1, 5), (2, 17)] {
+        if a >= from {
+            cur.bytes(size)?;
+        }
+    }
+    if a == 2 {
+        cur.u8()?;
+    }
+    for from in [3, 4] {
+        if a >= from {
+            cur.u32()?;
+        }
+    }
+    let a = activity(cur, "join activity", 1)?;
+    cur.u32()?;
+    if a >= 1 {
+        cur.bytes(25)?;
+    }
+    activity(cur, "take-off activity", 0)?;
+    cur.bytes(5)?;
+    activity(cur, "landing activity", 0)?;
+    cur.u32()?;
+    activity(cur, "waiting activity", 0)?;
+    if v >= 3 {
+        activity(cur, "delivery activity", 0)?;
+        cur.bytes(1 + 8 + 8 + 4 + 8 + 8 + 8)?;
     }
     Ok(())
 }
@@ -1444,6 +1611,7 @@ mod tests {
             saved_group: Some(Some("order".into())),
             group: Some(None),
             map_string: Some(String::new()),
+            map_text: None,
             towing: Some([2, 3]),
             number: Some(4),
             lists: Some(TrailerLists {
@@ -1463,7 +1631,7 @@ mod tests {
             components,
             state: State::Decoded {
                 components: state,
-                trailer: trailer(),
+                trailer: Box::new(trailer()),
             },
         }
     }
@@ -1703,12 +1871,159 @@ mod tests {
 
     #[test]
     fn keeps_undecoded_state_whole() {
-        // A projectile's layout isn't decoded.
-        let mut w = hollow(1 << 1);
+        // A wall's layout isn't decoded.
+        let mut w = hollow(1 << WALL);
         w.bytes(&[0xAA; 5]);
         let parsed = Actor::parse_whole(&mut Cursor::new(&w.0), WORLD).unwrap();
         assert!(matches!(&parsed.state, State::Raw(raw) if raw.len() == w.0.len() - 24));
         assert!(Actor::parse(&mut Cursor::new(&w.0), WORLD).is_err());
+    }
+
+    /// Writes an updatable.
+    fn updatable(w: &mut Writer) {
+        w.u32(1);
+        w.i32(3);
+    }
+
+    /// Whether `skip` reads exactly what `w` holds.
+    fn skips_whole(w: &Writer, skip: impl Fn(&mut Cursor) -> Result<()>) -> bool {
+        let mut cur = Cursor::new(&w.0);
+        skip(&mut cur).is_ok() && cur.at_end()
+    }
+
+    #[test]
+    fn skips_projectiles() {
+        for v in 1..=4 {
+            let mut w = Writer::default();
+            updatable(&mut w);
+            w.u32(v);
+            w.bytes(&[0; 32]);
+            w.string("ability_mortar").unwrap();
+            if v >= 2 {
+                w.f32(10.0);
+            }
+            w.bytes(&[0; 12]);
+            if v == 3 {
+                w.u8(0);
+            }
+            if v >= 4 {
+                w.u32(1);
+            }
+            assert!(skips_whole(&w, skip_projectile), "version {v}");
+        }
+    }
+
+    #[test]
+    fn skips_aircraft() {
+        for v in 0..=3 {
+            let mut w = Writer::default();
+            w.u32(v);
+            if v >= 1 {
+                w.u8(1);
+                w.bytes(&[0; 20]);
+                // A flight path of two pieces.
+                w.u32(1);
+                w.u32(2);
+                for piece in [1, 2] {
+                    w.u32(piece);
+                    w.bytes(&[0; 52]);
+                    if piece >= 2 {
+                        w.f32(1.0);
+                    }
+                    w.bytes(&[0; 20]);
+                }
+                w.bytes(&[0; 20]);
+                w.u8(0);
+                if v < 2 {
+                    w.u32(0);
+                }
+                w.bytes(&[0; 12]);
+                if v < 3 {
+                    w.bytes(&[0; 2]);
+                }
+            }
+            updatable(&mut w);
+            assert!(skips_whole(&w, skip_aircraft), "version {v}");
+        }
+    }
+
+    #[test]
+    fn skips_aircraft_minds() {
+        let mut w = Writer::default();
+        w.u32(3);
+        // An empty mind base.
+        updatable(&mut w);
+        w.u32(0);
+        w.bytes(&[0; 8]);
+        w.u32(0);
+        w.u32(7);
+        let activity = |w: &mut Writer, version: u32, size: usize| {
+            w.u32(0);
+            w.u32(0);
+            w.u32(version);
+            w.bytes(&vec![0; size]);
+        };
+        activity(&mut w, 2, 35);
+        activity(&mut w, 0, 8);
+        activity(&mut w, 0, 9);
+        activity(&mut w, 0, 8);
+        activity(&mut w, 4, 4 + 5 + 17 + 8);
+        activity(&mut w, 1, 4 + 25);
+        activity(&mut w, 0, 5);
+        activity(&mut w, 0, 4);
+        activity(&mut w, 0, 0);
+        activity(&mut w, 0, 45);
+        assert!(skips_whole(&w, skip_aircraft_mind));
+    }
+
+    #[test]
+    fn skips_queued_items() {
+        let amounts = |w: &mut Writer| {
+            w.u32(0);
+            w.u32(1);
+            w.f32(150.0);
+        };
+        // A unit delivered to a place, with its layout, at version 13.
+        let mut w = Writer::default();
+        w.u32(4);
+        w.u32(2);
+        w.string("regiment_rus_hq_infantry").unwrap();
+        w.u8(1);
+        w.string("layout").unwrap();
+        w.u32(0);
+        w.string("layout").unwrap();
+        w.strings("slots", &["rus_rifle".into(), String::new()])
+            .unwrap();
+        w.f32s(&[1.0, 2.0]);
+        (0..3).for_each(|_| amounts(&mut w));
+        assert!(skips_whole(&w, |cur| skip_queued(cur, 13)));
+        // A technology at version 9.
+        let mut w = Writer::default();
+        w.u32(1);
+        w.string("tech_military_surplus").unwrap();
+        (0..3).for_each(|_| amounts(&mut w));
+        w.u32(0);
+        assert!(skips_whole(&w, |cur| skip_queued(cur, 9)));
+        let mut w = Writer::default();
+        w.u32(3);
+        assert!(skip_queued(&mut Cursor::new(&w.0), 3).is_err(), "kind 3");
+    }
+
+    #[test]
+    fn reads_a_saved_games_map_name() {
+        let mut t = trailer();
+        t.map_string = Some("name_11542".into());
+        t.map_text = Some("Tobruk".into());
+        let mut w = Writer::default();
+        t.write(&mut w, 14).unwrap();
+        let mut cur = Cursor::new_in(&w.0, true);
+        assert_eq!(Trailer::parse(&mut cur, 14).unwrap(), t);
+        assert!(cur.at_end());
+        assert_ne!(
+            Trailer::parse(&mut Cursor::new(&w.0), 14).ok(),
+            Some(t),
+            "as a map's"
+        );
     }
 
     /// A sheep: body and mover only.
@@ -1720,6 +2035,7 @@ mod tests {
                 class: super::super::ACTOR,
                 id,
                 name: String::new(),
+                created: 0.0,
                 position: [1.0, 2.0, 3.0],
                 facing: [0.0, -1.0, 0.0],
                 flags: 0,
@@ -1728,6 +2044,7 @@ mod tests {
                 scale: 1.0,
                 variation: -1,
                 seen_by: 0,
+                remembered: Vec::new(),
             },
             detail: Detail::Actor(actor(1 | 1 << 3, vec![body(), mover()])),
         }

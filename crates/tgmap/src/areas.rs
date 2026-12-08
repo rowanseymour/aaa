@@ -188,6 +188,7 @@ mod tests {
                 class: tgck::map::AREA,
                 id: 7,
                 name: String::new(),
+                created: 0.0,
                 position: [3.0, 4.0, 1.0],
                 facing: [0.0, -2.0, 0.0],
                 flags: 0,
@@ -196,6 +197,7 @@ mod tests {
                 scale: 1.0,
                 variation: -1,
                 seen_by: 0,
+                remembered: Vec::new(),
             },
             detail: Detail::Area(tgck::map::Area {
                 version: 1,

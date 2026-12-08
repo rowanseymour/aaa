@@ -56,11 +56,42 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub(crate) struct Cursor<'a> {
     buf: &'a [u8],
     pos: usize,
+    /// Whether this is a saved game's, which keeps the text of what it
+    /// shows the player beside each string id (see [`Cursor::shown`]).
+    pub(crate) saved: bool,
 }
 
 impl<'a> Cursor<'a> {
     pub(crate) fn new(buf: &'a [u8]) -> Self {
-        Cursor { buf, pos: 0 }
+        Cursor {
+            buf,
+            pos: 0,
+            saved: false,
+        }
+    }
+    /// A cursor over `buf` that reads it as a saved game's if `saved`.
+    pub(crate) fn new_in(buf: &'a [u8], saved: bool) -> Self {
+        Cursor {
+            saved,
+            ..Cursor::new(buf)
+        }
+    }
+    /// [`Cursor::whole`] for a saved game's data if `saved`.
+    pub(crate) fn whole_in<T>(
+        data: &'a [u8],
+        what: &str,
+        saved: bool,
+        read: impl FnOnce(&mut Cursor<'a>) -> Result<T>,
+    ) -> Result<T> {
+        let mut cur = Cursor::new_in(data, saved);
+        let value = read(&mut cur)?;
+        cur.finish(what)?;
+        Ok(value)
+    }
+    /// The text a saved game keeps after a string id the player is shown,
+    /// `id`; None in a map, or for an empty id.
+    pub(crate) fn shown(&mut self, id: &str) -> Result<Option<String>> {
+        self.optional(self.saved && !id.is_empty(), Cursor::string)
     }
     /// Reads the whole of `data` with `read`, refusing bytes it leaves;
     /// `what` names the data if it does.
@@ -69,10 +100,7 @@ impl<'a> Cursor<'a> {
         what: &str,
         read: impl FnOnce(&mut Cursor<'a>) -> Result<T>,
     ) -> Result<T> {
-        let mut cur = Cursor::new(data);
-        let value = read(&mut cur)?;
-        cur.finish(what)?;
-        Ok(value)
+        Cursor::whole_in(data, what, false, read)
     }
     pub(crate) fn bytes(&mut self, n: usize) -> Result<&'a [u8]> {
         let end = self.pos.checked_add(n).filter(|&e| e <= self.buf.len());
@@ -220,6 +248,17 @@ impl<'a> Cursor<'a> {
 pub(crate) struct Writer(pub(crate) Vec<u8>);
 
 impl Writer {
+    /// The inverse of [`Cursor::shown`]: `text` after the id `id`, which
+    /// is never followed by text when it's empty.
+    pub(crate) fn shown(&mut self, id: &str, text: Option<&str>) -> Result<()> {
+        match text {
+            Some(_) if id.is_empty() => {
+                Err(Error::Unwritable("text after an empty string id".into()))
+            }
+            Some(text) => self.string(text),
+            None => Ok(()),
+        }
+    }
     pub(crate) fn bytes(&mut self, b: &[u8]) {
         self.0.extend_from_slice(b);
     }

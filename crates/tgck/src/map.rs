@@ -118,6 +118,8 @@ pub struct Map<R> {
     /// [`Map::world_version`] once read, so the accessors that need it
     /// don't each inflate GWORLD.
     world_version: Option<u32>,
+    /// [`Map::saved_game`] once read.
+    saved: Option<bool>,
     /// [`Map::strings`] once read, so that looking up several ids inflates
     /// MAPSTRINGS once.
     strings: Option<String>,
@@ -136,6 +138,7 @@ impl<R: Read + Seek> Map<R> {
         Ok(Map {
             container,
             world_version: None,
+            saved: None,
             strings: None,
         })
     }
@@ -185,7 +188,14 @@ impl<R: Read + Seek> Map<R> {
         let world_version = self.world_version()?;
         let index = self.read(SectionName::ThingsIndex)?;
         let data = self.read(SectionName::Things)?;
-        parse_things(SectionName::Things.name(), &index, &data, world_version)
+        let saved = self.saved_game()?;
+        parse_things(
+            SectionName::Things.name(),
+            &index,
+            &data,
+            world_version,
+            saved,
+        )
     }
 
     /// None if the map is older than the sections.
@@ -204,11 +214,13 @@ impl<R: Read + Seek> Map<R> {
         let world_version = self.world_version()?;
         let index = self.read(SectionName::UsedRequiredObjectsIndex)?;
         let data = self.read(SectionName::UsedRequiredObjects)?;
+        let saved = self.saved_game()?;
         parse_things(
             SectionName::UsedRequiredObjects.name(),
             &index,
             &data,
             world_version,
+            saved,
         )
         .map(Some)
     }
@@ -225,6 +237,20 @@ impl<R: Read + Seek> Map<R> {
         Ok(version)
     }
 
+    /// Whether this is a saved game rather than a map, as MAP_HEADER's
+    /// rules say.
+    pub fn saved_game(&mut self) -> Result<bool> {
+        if let Some(saved) = self.saved {
+            return Ok(saved);
+        }
+        let header = self.read(SectionName::MapHeader)?;
+        let mut cur = Cursor::new(&header);
+        cur.version("map header", 4..=7)?;
+        let saved = WorldRules::read(&mut cur)?.saved_game();
+        self.saved = Some(saved);
+        Ok(saved)
+    }
+
     pub fn world(&mut self) -> Result<World> {
         World::parse(&self.read(SectionName::World)?)
     }
@@ -239,7 +265,8 @@ impl<R: Read + Seek> Map<R> {
     }
 
     pub fn restriction_groups(&mut self) -> Result<RestrictionGroups> {
-        RestrictionGroups::parse(&self.read(SectionName::RestrictionGroups)?)
+        let saved = self.saved_game()?;
+        RestrictionGroups::parse(&self.read(SectionName::RestrictionGroups)?, saved)
     }
 
     pub fn rules(&mut self) -> Result<WorldRules> {
@@ -256,18 +283,23 @@ impl<R: Read + Seek> Map<R> {
         misc::parse_data_version(&self.read(SectionName::Map)?)
     }
 
-    /// Checks the map saves no denizen groups, whose layout isn't decoded.
-    pub fn denizen_groups(&mut self) -> Result<()> {
-        misc::parse_denizen_groups(&self.read(SectionName::DenizenGroups)?)
+    /// The DENIZEN_GROUPS section's bytes: the sorties under way, which
+    /// aren't decoded.
+    pub fn denizen_groups(&mut self) -> Result<Vec<u8>> {
+        let data = self.read(SectionName::DenizenGroups)?;
+        misc::check_denizen_groups(&data)?;
+        Ok(data)
     }
 
     pub fn teams(&mut self) -> Result<Vec<Option<Team>>> {
-        players::parse_teams(&self.read(SectionName::Teams)?)
+        let saved = self.saved_game()?;
+        players::parse_teams(&self.read(SectionName::Teams)?, saved)
     }
 
     pub fn kingdoms(&mut self) -> Result<Kingdoms> {
         let world_version = self.world_version()?;
-        Kingdoms::parse(&self.read(SectionName::Kingdoms)?, world_version)
+        let saved = self.saved_game()?;
+        Kingdoms::parse(&self.read(SectionName::Kingdoms)?, world_version, saved)
     }
 
     pub fn header(&mut self) -> Result<MapHeader> {
@@ -275,11 +307,13 @@ impl<R: Read + Seek> Map<R> {
     }
 
     pub fn objectives(&mut self) -> Result<Objectives> {
-        Objectives::parse(&self.read(SectionName::Objectives)?)
+        let saved = self.saved_game()?;
+        Objectives::parse(&self.read(SectionName::Objectives)?, saved)
     }
 
     pub fn triggers(&mut self) -> Result<Triggers> {
-        Triggers::parse(&self.read(SectionName::Triggers)?)
+        let saved = self.saved_game()?;
+        Triggers::parse(&self.read(SectionName::Triggers)?, saved)
     }
 
     pub fn sun(&mut self) -> Result<Sun> {
@@ -288,6 +322,15 @@ impl<R: Read + Seek> Map<R> {
 
     /// The MAPSTRINGS section's bytes.
     pub fn string_table(&mut self) -> Result<Vec<u8>> {
+        // A saved game keeps its text beside each id instead.
+        if self
+            .container
+            .section(SectionName::Strings.name())
+            .is_none()
+            && self.saved_game()?
+        {
+            return Ok(Vec::new());
+        }
         self.read(SectionName::Strings)
     }
 
@@ -694,11 +737,70 @@ pub struct Thing {
 }
 
 /// A `placement` of `rmp.ksy`.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Placement {
     pub scale: f32,
     pub variation: i32,
     pub seen_by: u16,
+    /// What each kingdom slot remembers of it under the fog, if anything;
+    /// empty in a map.
+    pub remembered: Vec<Option<Remembered>>,
+}
+
+/// A `remembered_view` of `rmp.ksy`: the picture of a thing a kingdom keeps
+/// once it has lost sight of it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Remembered {
+    /// The game time it was taken.
+    pub time: f32,
+    pub name: String,
+    pub position: [f32; 2],
+    pub template: String,
+    /// The thing id of the kingdom that owned it.
+    pub owner: u32,
+    pub look: i32,
+    pub health: f32,
+    pub max_health: f32,
+    pub running: u8,
+    pub progress: f32,
+    pub flags: u32,
+}
+
+const REMEMBERED_VERSION: u32 = 4;
+
+impl Remembered {
+    fn parse(cur: &mut Cursor) -> Result<Self> {
+        cur.expect("remembered view version", REMEMBERED_VERSION)?;
+        Ok(Remembered {
+            time: cur.f32()?,
+            name: cur.string()?,
+            position: cur.f32s()?,
+            template: cur.string()?,
+            owner: cur.u32()?,
+            look: cur.i32()?,
+            health: cur.f32()?,
+            max_health: cur.f32()?,
+            running: cur.u8()?,
+            progress: cur.f32()?,
+            flags: cur.u32()?,
+        })
+    }
+
+    fn write(&self, w: &mut Writer) -> Result<()> {
+        w.u32(REMEMBERED_VERSION);
+        w.f32(self.time);
+        w.string(&self.name)?;
+        w.f32s(&self.position);
+        w.string(&self.template)?;
+        w.u32(self.owner);
+        w.i32(self.look);
+        w.f32(self.health);
+        w.f32(self.max_health);
+        w.u8(self.running);
+        w.f32(self.progress);
+        w.u32(self.flags);
+        Ok(())
+    }
 }
 
 /// The [`Head::class`] of plain scenery, such as rocks and street lights,
@@ -750,6 +852,9 @@ pub struct Area {
 pub struct Camera {
     pub version: u32,
     pub name: String,
+    /// In a saved game, the text a version 1 camera's `name` stood for;
+    /// later versions' names are plain.
+    pub name_text: Option<String>,
     pub zoom: f32,
 }
 
@@ -768,7 +873,13 @@ const AREA_OUTLINE_LEN: usize = 24;
 const AREA_OCCUPANT_LEN: usize = 5;
 
 /// Reads a thing list from its `{name}_INDEX` and `{name}` sections.
-fn parse_things(name: &str, index: &[u8], data: &[u8], world_version: u32) -> Result<Vec<Thing>> {
+fn parse_things(
+    name: &str,
+    index: &[u8],
+    data: &[u8],
+    world_version: u32,
+    saved: bool,
+) -> Result<Vec<Thing>> {
     let index_name = format!("{name}_INDEX");
     let mut idx = Cursor::new(index);
     idx.expect(&format!("{index_name} data version"), 0)?;
@@ -780,10 +891,11 @@ fn parse_things(name: &str, index: &[u8], data: &[u8], world_version: u32) -> Re
         let mut things = Vec::with_capacity((count as usize).min(idx.remaining() / 4));
         for i in 0..count {
             let size = idx.u32()? as usize;
-            let thing = Thing::parse(cur.bytes(size)?, world_version).map_err(|e| match e {
-                Error::Corrupt(m) => Error::Corrupt(format!("thing {i}: {m}")),
-                e => e,
-            })?;
+            let thing =
+                Thing::parse(cur.bytes(size)?, world_version, saved).map_err(|e| match e {
+                    Error::Corrupt(m) => Error::Corrupt(format!("thing {i}: {m}")),
+                    e => e,
+                })?;
             things.push(thing);
         }
         idx.finish(&index_name)?;
@@ -819,6 +931,8 @@ pub struct Head {
     pub class: u32,
     pub id: u32,
     pub name: String,
+    /// The game time it was made in play; 0 for one the map placed.
+    pub created: f32,
     pub position: [f32; 3],
     pub facing: [f32; 3],
     pub flags: u32,
@@ -831,21 +945,24 @@ impl Placement {
         let variation = rec.i32()?;
         rec.expect("placement's actor", 0)?;
         let seen_by = rec.u16()?;
-        rec.expect("remembered views", 0)?;
+        let remembered = rec.slots("remembered view", |cur, _| Remembered::parse(cur))?;
         Ok(Placement {
             scale,
             variation,
             seen_by,
+            remembered,
         })
     }
 
-    pub(super) fn write(&self, w: &mut Writer) {
+    pub(super) fn write(&self, w: &mut Writer) -> Result<()> {
         w.u32(PLACEMENT_VERSION);
         w.f32(self.scale);
         w.i32(self.variation);
         w.u32(0);
         w.u16(self.seen_by);
-        w.u32(0);
+        w.slots("remembered views", &self.remembered, |w, view, _| {
+            view.write(w)
+        })
     }
 }
 
@@ -856,12 +973,12 @@ impl Head {
         let id = rec.u32()?;
         rec.expect("thing version", THING_RECORD_VERSION)?;
         let name = rec.string()?;
-        rec.expect("creation time", 0)?;
         Ok(Head {
             template,
             class,
             id,
             name,
+            created: rec.f32()?,
             position: rec.f32s()?,
             facing: rec.f32s()?,
             flags: rec.u32()?,
@@ -874,7 +991,7 @@ impl Head {
         w.u32(self.id);
         w.u32(THING_RECORD_VERSION);
         w.string(&self.name)?;
-        w.u32(0);
+        w.f32(self.created);
         w.f32s(&self.position);
         w.f32s(&self.facing);
         w.u32(self.flags);
@@ -883,10 +1000,10 @@ impl Head {
 }
 
 impl Thing {
-    fn parse(record: &[u8], world_version: u32) -> Result<Self> {
-        let mut rec = Cursor::new(record);
+    fn parse(record: &[u8], world_version: u32, saved: bool) -> Result<Self> {
+        let mut rec = Cursor::new_in(record, saved);
         let mut thing = Thing::parse_shared(&mut rec)?;
-        thing.detail = Detail::parse(thing.head.class, rec.rest(), world_version)?;
+        thing.detail = Detail::parse(thing.head.class, rec.rest(), world_version, saved)?;
         Ok(thing)
     }
 
@@ -927,7 +1044,7 @@ impl Thing {
             )));
         }
         self.head.write(w)?;
-        self.placement.write(w);
+        self.placement.write(w)?;
         self.detail.write(w)
     }
 
@@ -989,8 +1106,8 @@ impl Thing {
 }
 
 impl Detail {
-    fn parse(class: u32, data: &[u8], world_version: u32) -> Result<Self> {
-        Cursor::whole(data, "thing record", |cur| {
+    fn parse(class: u32, data: &[u8], world_version: u32, saved: bool) -> Result<Self> {
+        Cursor::whole_in(data, "thing record", saved, |cur| {
             Ok(match class {
                 ACTOR => Detail::Actor(Actor::parse_whole(cur, world_version)?),
                 AREA => Detail::Area(Area::parse(cur)?),
@@ -1100,10 +1217,17 @@ impl Area {
 
 impl Camera {
     fn parse(cur: &mut Cursor) -> Result<Self> {
+        // Version 0 holds other fields; no shipped map has one.
+        let version = cur.version("camera", 1..=2)?;
+        let name = cur.string()?;
+        let name_text = match version {
+            1 => cur.shown(&name)?,
+            _ => None,
+        };
         Ok(Camera {
-            // Version 0 holds other fields; no shipped map has one.
-            version: cur.version("camera", 1..=2)?,
-            name: cur.string()?,
+            version,
+            name,
+            name_text,
             zoom: cur.f32()?,
         })
     }
@@ -1111,6 +1235,7 @@ impl Camera {
     fn write(&self, w: &mut Writer) -> Result<()> {
         w.u32(self.version);
         w.string(&self.name)?;
+        w.shown(&self.name, self.name_text.as_deref())?;
         w.f32(self.zoom);
         Ok(())
     }
@@ -1130,6 +1255,41 @@ mod tests {
     use super::*;
     use crate::tests::{build_container, string};
     use std::io;
+
+    #[test]
+    fn round_trips_remembered_views() {
+        let placement = Placement {
+            scale: 1.0,
+            variation: -1,
+            seen_by: 0b101,
+            remembered: vec![
+                None,
+                Some(Remembered {
+                    time: 61.5,
+                    name: "Tree (Pine)".into(),
+                    position: [10.0, 20.0],
+                    template: "desert_trees".into(),
+                    owner: 0,
+                    look: 2,
+                    health: 100.0,
+                    max_health: 100.0,
+                    running: 0,
+                    progress: 1.0,
+                    flags: 0,
+                }),
+            ],
+        };
+        let mut w = Writer::default();
+        placement.write(&mut w).unwrap();
+        let mut cur = Cursor::new(&w.0);
+        assert_eq!(Placement::parse(&mut cur).unwrap(), placement);
+        assert!(cur.at_end());
+    }
+
+    /// A map's MAP_HEADER, which says the file isn't a saved game.
+    fn map_header() -> Vec<u8> {
+        header::tests::header(7, 13).to_bytes().unwrap()
+    }
 
     pub(super) fn height_section(side: u32, water_at: usize) -> Vec<u8> {
         let n = (side * side) as usize;
@@ -1328,7 +1488,7 @@ mod tests {
         ]);
         let bytes = build_container(&[
             ("MAP", &[0; 4], false),
-            ("MAP_HEADER", &[0; 64], true),
+            ("MAP_HEADER", &map_header(), true),
             ("GWORLD", &28u32.to_le_bytes(), true),
             ("HEIGHT_MAP", &height_section(3, 4), true),
             ("DYNAMIC_THINGS", &things, true),
@@ -1382,7 +1542,7 @@ mod tests {
     #[test]
     fn decoded_classes_are_those_parse_decodes() {
         for class in 0..32 {
-            let raw = matches!(Detail::parse(class, &[], 28), Ok(Detail::Raw(_)));
+            let raw = matches!(Detail::parse(class, &[], 28, false), Ok(Detail::Raw(_)));
             assert_eq!(DECODED_CLASSES.contains(&class), !raw, "class {class}");
         }
         assert!(Detail::None.fits(SCENERY) && !Detail::Raw(Vec::new()).fits(SCENERY));
@@ -1428,7 +1588,7 @@ mod tests {
         for (depth, decoded) in [(2, true), (100_000, false)] {
             let record = thing_record(ACTOR, "x", 1, [0.0; 3], &nested_organizations(depth));
             let (index, data) = things_sections(&[record]);
-            let things = parse_things("DYNAMIC_THINGS", &index, &data, 28).unwrap();
+            let things = parse_things("DYNAMIC_THINGS", &index, &data, 28, false).unwrap();
             let Detail::Actor(actor) = &things[0].detail else {
                 panic!("{:?}", things[0].detail)
             };
@@ -1482,7 +1642,7 @@ mod tests {
             thing_record(AREA, "circle_area", 5, [0.0; 3], &occupied_circle),
             thing_record(AREA, "circle_area", 6, [0.0; 3], &occupied_no_id),
         ]);
-        let things = parse_things("DYNAMIC_THINGS", &index, &data, 28).unwrap();
+        let things = parse_things("DYNAMIC_THINGS", &index, &data, 28, false).unwrap();
         let Detail::Area(area) = &things[0].detail else {
             panic!("{:?}", things[0].detail)
         };
@@ -1502,6 +1662,7 @@ mod tests {
             Detail::Camera(Camera {
                 version: 2,
                 name: "Intro".into(),
+                name_text: None,
                 zoom: 1.3
             })
         );
@@ -1519,7 +1680,7 @@ mod tests {
     #[test]
     fn rejects_versions_and_components_the_game_does_not_know() {
         let bytes = build_container(&[
-            ("MAP_HEADER", &[0; 64], true),
+            ("MAP_HEADER", &map_header(), true),
             ("GWORLD", &29u32.to_le_bytes(), true),
         ]);
         let mut map = Map::new(io::Cursor::new(bytes)).unwrap();
@@ -1530,7 +1691,7 @@ mod tests {
         camera.extend(1.3f32.to_le_bytes());
         let (index, data) =
             things_sections(&[thing_record(CAMERA, "camera", 1, [0.0; 3], &camera)]);
-        assert!(parse_things("DYNAMIC_THINGS", &index, &data, 28).is_err());
+        assert!(parse_things("DYNAMIC_THINGS", &index, &data, 28, false).is_err());
 
         // An actor with no components but bit 31 set keeps its state raw.
         let mut actor = [14u32, 0].map(u32::to_le_bytes).concat();
@@ -1539,7 +1700,7 @@ mod tests {
         let trailer = empty_trailer();
         actor.extend(trailer);
         let (index, data) = things_sections(&[thing_record(ACTOR, "x", 1, [0.0; 3], &actor)]);
-        let things = parse_things("DYNAMIC_THINGS", &index, &data, 28).unwrap();
+        let things = parse_things("DYNAMIC_THINGS", &index, &data, 28, false).unwrap();
         let Detail::Actor(actor) = &things[0].detail else {
             panic!("{:?}", things[0].detail)
         };
@@ -1552,7 +1713,7 @@ mod tests {
         for (world_version, flag, want) in [(28, &[1][..], Some(true)), (9, &[], None)] {
             let mountain = [&hm[..], flag].concat();
             let bytes = build_container(&[
-                ("MAP_HEADER", &[0; 64], true),
+                ("MAP_HEADER", &map_header(), true),
                 ("GWORLD", &(world_version as u32).to_le_bytes(), true),
                 ("MOUNTAIN_HEIGHT_MAP", &mountain, true),
             ]);
@@ -1570,8 +1731,10 @@ mod tests {
         let bytes = write_strings(text).unwrap();
         assert_eq!(bytes.len(), text.chars().count());
         assert!(bytes.contains(&0xf6), "one byte per character");
-        let container =
-            build_container(&[("MAP_HEADER", &[0; 64], true), ("MAPSTRINGS", &bytes, true)]);
+        let container = build_container(&[
+            ("MAP_HEADER", &map_header(), true),
+            ("MAPSTRINGS", &bytes, true),
+        ]);
         let mut map = Map::new(io::Cursor::new(container)).unwrap();
         assert_eq!(
             map.string("team_0").unwrap().as_deref(),
@@ -1587,7 +1750,7 @@ mod tests {
         let (index, data) = write_things(&[]).unwrap();
         assert_eq!(data, [0, 0, 0, 0, 11, 0, 0, 0]);
         let bytes = build_container(&[
-            ("MAP_HEADER", &[0; 64], true),
+            ("MAP_HEADER", &map_header(), true),
             ("GWORLD", &25u32.to_le_bytes(), true),
             ("USED_REQUIRED_OBJECTS", &data, true),
             ("USED_REQUIRED_OBJECTS_INDEX", &index, true),
@@ -1605,13 +1768,13 @@ mod tests {
         let at = string("tree").len() + 8;
         record[at] = 3;
         let (index, data) = things_sections(&[record]);
-        assert!(parse_things("DYNAMIC_THINGS", &index, &data, 28).is_err());
+        assert!(parse_things("DYNAMIC_THINGS", &index, &data, 28, false).is_err());
 
         let mut actor = actor_detail(0, &[]);
         actor[0] = 15;
         let (index, data) = things_sections(&[thing_record(ACTOR, "tank", 1, [0.0; 3], &actor)]);
         assert!(
-            parse_things("DYNAMIC_THINGS", &index, &data, 28).is_err(),
+            parse_things("DYNAMIC_THINGS", &index, &data, 28, false).is_err(),
             "newer than the game"
         );
     }

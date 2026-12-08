@@ -325,8 +325,8 @@ text = '''Kohan II keeps its campaigns' progress the same way, in the same folde
 
 [[topic.rule]]
 id = "campaign-saves"
-tags = ["code", "data", "guess"]
-text = '''A mission can be saved part-way like any game, as a campaign save (extension `RCG`). The campaign screen's Load lists them; loading one for another campaign is refused ("Attempted to load a saved game that was for a different campaign"), as is one for a mission not yet reached ("The saved game you selected is for a mission you have not yet reached.").'''
+tags = ["code", "data"]
+text = '''A mission can be saved part-way like any game, as a campaign save, which records the campaign and mission it belongs to ([saved games](saved-games.toml)). The campaign screen's Load lists the selected campaign's saves; loading one makes its mission the current one, so winning it goes on to the debriefing and the next mission as if it had been played through.'''
 
 [[topic]]
 title = "Losing and quitting"

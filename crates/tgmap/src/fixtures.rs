@@ -80,6 +80,7 @@ pub(crate) fn placed(
         saved_group: None,
         group: None,
         map_string: None,
+        map_text: None,
         towing: towing.map(|t| [t, 0]),
         number: None,
         lists: None,
@@ -95,6 +96,7 @@ pub(crate) fn placed(
             class: tgck::map::ACTOR,
             id,
             name: String::new(),
+            created: 0.0,
             position: [id as f32, 0.0, 0.0],
             facing: [0.0, 1.0, 0.0],
             flags: 0,
@@ -103,6 +105,7 @@ pub(crate) fn placed(
             scale: 1.0,
             variation: -1,
             seen_by: 0,
+            remembered: Vec::new(),
         },
         detail: Detail::Actor(Actor {
             version: 14,
@@ -112,7 +115,7 @@ pub(crate) fn placed(
             components: 0,
             state: State::Decoded {
                 components,
-                trailer,
+                trailer: Box::new(trailer),
             },
         }),
     }

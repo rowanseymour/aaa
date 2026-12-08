@@ -1,8 +1,8 @@
 # tgck
 
 A Rust library and command-line tool for reading the TGCK containers of
-**Axis & Allies (2004)**, the real-time strategy game: its `.rwd` archives
-and `.rmp` maps ([the files](../../docs/formats/README.md#the-files)).
+**Axis & Allies (2004)**, the real-time strategy game: its `.rwd` archives,
+`.rmp` maps and saved games ([the files](../../docs/formats/README.md#the-files)).
 
 You need your own copy of the game. This project contains no game code or data.
 

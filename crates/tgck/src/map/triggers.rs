@@ -49,6 +49,8 @@ pub struct Parameter {
     pub source: String,
     pub set: bool,
     pub value: Value,
+    /// In a saved game, the text a localized string's id stood for.
+    pub text: Option<String>,
 }
 
 /// A [`Parameter`]'s value.
@@ -142,12 +144,15 @@ impl Value {
     }
 }
 
+/// The source of text shown to the player, which a saved game keeps.
+const LOCALIZED_STRING: &str = "mi_localized_string";
+
 const TRIGGER_VERSION: u32 = 4;
 const PARAMETER_VERSION: u32 = 4;
 
 impl Triggers {
-    pub fn parse(data: &[u8]) -> Result<Self> {
-        Cursor::whole(data, "TRIGGERS", |cur| {
+    pub fn parse(data: &[u8], saved: bool) -> Result<Self> {
+        Cursor::whole_in(data, "TRIGGERS", saved, |cur| {
             let version = cur.version("triggers", 4..=5)?;
             let next_id = cur.u32()?;
             let triggers = cur.list(Trigger::parse)?;
@@ -258,11 +263,16 @@ impl Parameter {
             ValueKind::Location => Value::Location(cur.f32s()?),
             ValueKind::String => Value::String(cur.string()?),
         };
+        let text = match &value {
+            Value::String(id) if source == LOCALIZED_STRING => cur.shown(id)?,
+            _ => None,
+        };
         Ok(Parameter {
             kind,
             source,
             set,
             value,
+            text,
         })
     }
 
@@ -284,7 +294,14 @@ impl Parameter {
             Value::Location(v) => w.f32s(v),
             Value::String(s) => w.string(s)?,
         }
-        Ok(())
+        match &self.value {
+            Value::String(id) => w.shown(id, self.text.as_deref()),
+            _ if self.text.is_some() => Err(Error::Unwritable(format!(
+                "text for a {} parameter",
+                self.source
+            ))),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -298,6 +315,7 @@ pub(super) mod tests {
             source: source.into(),
             set: true,
             value,
+            text: None,
         }
     }
 
@@ -357,7 +375,7 @@ pub(super) mod tests {
         for version in [4, 5] {
             let triggers = triggers(version);
             let bytes = triggers.to_bytes().unwrap();
-            assert_eq!(Triggers::parse(&bytes).unwrap(), triggers);
+            assert_eq!(Triggers::parse(&bytes, false).unwrap(), triggers);
         }
     }
 
@@ -390,6 +408,6 @@ pub(super) mod tests {
         assert!(t.to_bytes().is_err());
         let mut bytes = triggers(4).to_bytes().unwrap();
         bytes[12] = 3;
-        assert!(Triggers::parse(&bytes).is_err());
+        assert!(Triggers::parse(&bytes, false).is_err());
     }
 }

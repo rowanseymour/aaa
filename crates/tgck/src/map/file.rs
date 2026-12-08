@@ -7,7 +7,7 @@ use std::path::Path;
 use super::{
     CUTSCENE_WORLD_VERSION, HeightMap, IdManager, Kingdoms, Map, MapHeader, MiscData, Objectives,
     RestrictionGroups, SectionName, Sun, Team, Terrain, Thing, Triggers, Updatables, World,
-    WorldRules, misc, players, write_things,
+    WorldRules, players, write_things,
 };
 use crate::container::{self, Section};
 use crate::{Error, Result};
@@ -37,6 +37,8 @@ pub struct MapFile {
     pub sun: Sun,
     pub updatables: Updatables,
     pub misc_data: MiscData,
+    /// DENIZEN_GROUPS as bytes.
+    pub denizen_groups: Vec<u8>,
     pub strings: String,
     /// The sections in file order, for their names and compression.
     sections: Vec<Section>,
@@ -113,7 +115,7 @@ impl MapFile {
             SectionName::UsedRequiredObjects => used_required(Half::Data)?,
             SectionName::UsedRequiredObjectsIndex => used_required(Half::Index)?,
             SectionName::Triggers => self.triggers.to_bytes()?,
-            SectionName::DenizenGroups => misc::write_denizen_groups(),
+            SectionName::DenizenGroups => self.denizen_groups.clone(),
             SectionName::Sun => self.sun.to_bytes()?,
             SectionName::Updatables => self.updatables.to_bytes(world_version)?,
             SectionName::MiscData => self.misc_data.to_bytes(world_version)?,
@@ -170,32 +172,47 @@ impl<R: Read + Seek> Map<R> {
                 s.name
             )));
         }
-        self.denizen_groups()?;
-        let (mountain_height_map, cutscene_mode) = self.mountain_section()?;
+        let (mountain_height_map, cutscene_mode) =
+            in_section(SectionName::MountainHeightMap, self.mountain_section())?;
         Ok(MapFile {
-            header: self.header()?,
-            data_version: self.data_version()?,
-            world: self.world()?,
-            rules: self.rules()?,
-            terrain: self.terrain()?,
-            height_map: self.height_map()?,
+            header: in_section(SectionName::MapHeader, self.header())?,
+            data_version: in_section(SectionName::Map, self.data_version())?,
+            world: in_section(SectionName::World, self.world())?,
+            rules: in_section(SectionName::Rules, self.rules())?,
+            terrain: in_section(SectionName::Terrain, self.terrain())?,
+            height_map: in_section(SectionName::HeightMap, self.height_map())?,
             mountain_height_map,
             cutscene_mode,
-            ids: self.ids()?,
-            restriction_groups: self.restriction_groups()?,
-            teams: self.teams()?,
-            objectives: self.objectives()?,
-            kingdoms: self.kingdoms()?,
-            things: self.things()?,
-            used_required_objects: self.used_required_objects()?,
-            triggers: self.triggers()?,
-            sun: self.sun()?,
-            updatables: self.updatables()?,
-            misc_data: self.misc_data()?,
-            strings: self.strings()?,
+            ids: in_section(SectionName::Ids, self.ids())?,
+            restriction_groups: in_section(
+                SectionName::RestrictionGroups,
+                self.restriction_groups(),
+            )?,
+            teams: in_section(SectionName::Teams, self.teams())?,
+            objectives: in_section(SectionName::Objectives, self.objectives())?,
+            kingdoms: in_section(SectionName::Kingdoms, self.kingdoms())?,
+            things: in_section(SectionName::Things, self.things())?,
+            used_required_objects: in_section(
+                SectionName::UsedRequiredObjects,
+                self.used_required_objects(),
+            )?,
+            triggers: in_section(SectionName::Triggers, self.triggers())?,
+            sun: in_section(SectionName::Sun, self.sun())?,
+            updatables: in_section(SectionName::Updatables, self.updatables())?,
+            misc_data: in_section(SectionName::MiscData, self.misc_data())?,
+            denizen_groups: in_section(SectionName::DenizenGroups, self.denizen_groups())?,
+            strings: in_section(SectionName::Strings, self.strings())?,
             sections,
         })
     }
+}
+
+/// `result`, its error naming `section`.
+fn in_section<T>(section: SectionName, result: Result<T>) -> Result<T> {
+    result.map_err(|e| match e {
+        Error::Corrupt(why) => Error::Corrupt(format!("{}: {why}", section.name())),
+        e => e,
+    })
 }
 
 #[cfg(test)]
@@ -222,6 +239,7 @@ mod tests {
             objectives: vec![Objective {
                 name: "objective_0".into(),
                 text: "objective_0".into(),
+                text_shown: None,
                 primary: true,
             }],
             next_number: 1,
@@ -270,7 +288,7 @@ mod tests {
                 triggers::tests::triggers(5).to_bytes().unwrap(),
                 true,
             ),
-            ("DENIZEN_GROUPS", misc::write_denizen_groups(), true),
+            ("DENIZEN_GROUPS", 0u32.to_le_bytes().to_vec(), true),
             ("SUN", sun_section(2), true),
             ("UPDATABLES", updatables(), true),
             (
