@@ -1287,7 +1287,7 @@ mod tests {
                 }
             }
         }
-        w.rules.move_fail_seconds = 10.0;
+        w.rules.move_fail_seconds = 8.0;
         w.organizations[0].control_range = 4.0;
         w.apply(1, bombard(ENEMY)).unwrap();
         run(&mut w, 6.0);
@@ -1295,7 +1295,7 @@ mod tests {
         // Off to the side, far enough for it to turn after it.
         w.units[1].position = [25.0, 35.0];
         put_organization(&mut w, 1, [25.0, 35.0]);
-        run(&mut w, 4.5);
+        run(&mut w, 2.5);
         // Past its time, but it's not tried three times since.
         assert!(w.organizations[0].task.bombard.is_some_and(|b| b.moving));
         run(&mut w, 3.0);

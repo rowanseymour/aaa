@@ -4,8 +4,7 @@
 use tgmap::{Obstacle, Unpacks};
 
 use crate::{
-    ARRIVAL_REACH, EXACT_REACH, Left, Notice, Order, State, World, normalised, on_look, ticks_in,
-    within,
+    ARRIVAL_REACH, EXACT_REACH, Left, Notice, Order, State, World, normalised, ticks_in, within,
 };
 
 /// The way a building ordered to unpack facing `facing` faces, as a unit
@@ -81,7 +80,7 @@ impl World {
             return;
         }
         let lone = self.lone(r);
-        let look = on_look(self.ticks, r);
+        let look = self.looking(r);
         // Still on its way, its leader stopped short or not.
         let on_way = self.organizations[r].route_end.is_some();
         if self.underway(r) || on_way || !(lone || look) {
@@ -373,7 +372,7 @@ mod tests {
     use tgdata::{Id, Shape};
     use tgmap::{Domain, Obstacle, Tile};
 
-    use crate::{Command, LOOK, Notice, Refused, State, World};
+    use crate::{Command, Notice, Refused, SECOND, State, World};
 
     #[test]
     fn a_division_hq_a_map_stores_stands_unpacked_in_its_own_regiment() {
@@ -489,7 +488,7 @@ mod tests {
         run(&mut w, 3.0);
         assert!(w.units[0].alive());
         assert_eq!(w.buildings.len(), 1);
-        run(&mut w, 1.0);
+        run(&mut w, 1.5);
         assert!(!w.units[0].alive());
         assert!(w.units[0].died.is_none());
         assert!(w.destroyed(r));
@@ -568,7 +567,7 @@ mod tests {
         .unwrap();
         run(&mut w, 2.0);
         assert!(w.cleared.is_empty());
-        run(&mut w, 2.0);
+        run(&mut w, 2.5);
         assert_eq!(w.buildings.len(), 2);
         assert_eq!(w.cleared, [50, 51]);
         let ids: Vec<u32> = w.clearable.iter().map(|(id, _)| *id).collect();
@@ -650,7 +649,7 @@ mod tests {
         // Told as it stops and again a look later, it says so at the look
         // after that.
         let waited = w.ticks - stopped.unwrap();
-        assert_eq!(waited, 2 * u64::from(LOOK));
+        assert_eq!(waited, 2 * SECOND);
         assert!(w.units[0].alive() && w.commands(1, r));
         let told = cannot(r);
         assert_eq!(w.notices, [told]);
@@ -919,7 +918,7 @@ mod tests {
         w.rules.packing.insert("depot".into(), packs());
         let r = owned_truck(&mut w, 1, [30.0, 30.0]);
         w.apply(1, unpack(r, [30.0, 40.0])).unwrap();
-        run(&mut w, 11.0);
+        run(&mut w, 11.5);
         let depot = w.organizations[r].unpacked_into.unwrap();
         w.change_hands(depot, 2);
         w.apply(2, Command::Pack { building: depot }).unwrap();

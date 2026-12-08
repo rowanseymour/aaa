@@ -190,15 +190,6 @@ pub const ARRIVAL_REACH: f32 = 0.5;
 
 pub const EXACT_REACH: f32 = 0.1;
 
-/// Ticks between an organization's looks at how its move is going, and
-/// its members' at keeping their places: 1.2 seconds' worth.
-const LOOK: u32 = (1.2 / TICK) as u32;
-
-/// Whether `ticks` falls on the look of the thing at `i`.
-fn on_look(ticks: u64, i: usize) -> bool {
-    staggered(ticks, i, u64::from(LOOK))
-}
-
 /// Ticks between the once-a-second looks at things.
 pub(crate) const BEAT: u64 = SECOND;
 
@@ -477,6 +468,11 @@ pub struct Organization {
     /// Whether it hands its members fresh routes at its next look, for an
     /// order given while it was on its way.
     pub hand_out: bool,
+    /// When it looks at how its move is going.
+    looks: Looks,
+    /// Whether its leader, there already when handed the route's last leg,
+    /// stands on it without using it up.
+    leader_there: bool,
     /// The formation it last handed its members routes in; members joining
     /// on the way are handed copies only while it's still in it.
     pub moving_in: usize,
@@ -497,6 +493,9 @@ pub struct Organization {
     /// Whether its leader's route is only the first stage of a way too
     /// long to plan at once.
     pub stage: bool,
+    /// On a stage of a move over areas, the area the stage heads for,
+    /// which a leader sent again along the route keeps.
+    stage_area: Option<u32>,
     /// Whether, come to rest, it's yet to send the members that didn't get
     /// to their places once more.
     pub resend_places: bool,
@@ -537,6 +536,20 @@ pub struct Banner {
 }
 
 digest!(Banner { at, aim });
+
+/// When an organization looks at how its move is going, and its members
+/// at keeping their places: [movement](../../../docs/spec/movement.toml#regiment-look-times).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Looks {
+    /// The tick of its next look, which each look sets; until its first,
+    /// it looks on a second of its own, so organizations' looks are
+    /// spread out.
+    next: Option<u64>,
+    /// The tick it last looked.
+    last: Option<u64>,
+}
+
+digest!(Looks { next, last });
 
 /// An organization's order to put up a building where it's going.
 #[derive(Debug, Clone, PartialEq)]
@@ -2002,7 +2015,7 @@ digest!(Organization {
     group, group_speed, taking_part,
     id, template, task, number, owner, units, speed, position, banner, facing, formation, combat, retreat,
     operational_range, control_range, order, engaged, joined_tiers, unpacked_into, packed_health, leader, hq, in_supply, replacing, bombarded, properties,
-    arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, targeted, given_speed, handed, moving_in, pacer, checked_as, stage, resend_places, turn_to, entrenched, morale, morale_max,
+    arriving, terrain_properties, settled, travelling, candidates, route_end, route, heading, tries, sent, hand_out, targeted, given_speed, handed, looks, leader_there, moving_in, pacer, checked_as, stage, stage_area, resend_places, turn_to, entrenched, morale, morale_max,
     mind, engaged_before, experience, level, engaging_before, efficiency, struck, broken_places,
     left_behind, zone_inside, queue,
 } skip {
@@ -2478,7 +2491,7 @@ mod tests {
         let played = format!("{}\n{}", snapshot(&battle), snapshot(&towing));
         assert_eq!(
             fingerprint(&[&battle, &towing]),
-            0x8278_0094_4109_9d79,
+            0xa9e1_d771_4557_d414,
             "{played}"
         );
     }

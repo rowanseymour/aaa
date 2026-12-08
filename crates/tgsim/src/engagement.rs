@@ -153,6 +153,7 @@ impl World {
             && organization.engaged.is_empty()
             && !organization.hand_out
             && organization.task.pending.is_none()
+            && organization.route_end.is_none()
             && !self.survivors(r).any(|u| self.units[u].moving())
         {
             let before = organization.current_formation();
