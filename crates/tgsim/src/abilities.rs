@@ -512,15 +512,15 @@ impl World {
     /// standing alone outside any regiment takes on what
     /// [`decide_lone`](World::decide_lone) has it; one
     /// ordered alone after a thing takes on only that, and one bombarding
-    /// or heading back to its regiment alone takes on nothing.
+    /// or going back to its regiment takes on nothing.
     pub(crate) fn decide_attack(&self, u: usize, rng: &mut u32) -> Option<(Target, Pick)> {
         let unit = &self.units[u];
         let r = unit.organization;
         let fighting = match unit.errand {
             Some(Errand::Attack(t)) => return self.decide_alone(u, t, rng),
-            Some(Errand::Bombard(_)) => return None,
+            Some(Errand::Bombard(_) | Errand::Rejoin) => return None,
             Some(Errand::Fight) => true,
-            Some(Errand::Rejoin) | None => false,
+            None => false,
         };
         if self.lone(r) {
             return self.decide_lone(u, rng);

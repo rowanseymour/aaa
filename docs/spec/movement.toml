@@ -334,6 +334,46 @@ tags = ["code"]
 text = '''A unit making its way back to its regiment (returning after being cut off, not yet with it) while the regiment is moving drives at `MoverCatchupSpeed` × its own top speed instead of R, stretched as above when it's heading for its place. It keeps that speed until the regiment next hands it a speed.'''
 
 [[topic]]
+title = "Straying from the regiment"
+intro = '''A member cut off from its regiment, or left behind by it, goes back to it of its own accord. What counts is whether it's with its regiment, not how far it is from its place.'''
+
+[[topic.rule]]
+id = "with-regiment"
+tags = ["code"]
+text = '''A member is **with its regiment** while it's the regiment's leader, or stands inside the regiment's control zone, the zone `control_range` round the regiment's own position ([objects](objects.toml#zones)), and isn't falling. The leader always counts, so it never strays. This is judged about once a second, when the member reaches the end of a move, and when it's going back (below); in between, the last judgement stands.'''
+
+[[topic.rule]]
+id = "stray-move-give-up"
+tags = ["code", "data"]
+text = '''
+A member walking a move of its own gives the move up and goes back once it has not been with its regiment for `MoverDetachedSecondsUntilReattach` seconds (2 in AA and Kohan II). Moves of its own are those it walks as its main activity: its copy of the regiment's route (on any regiment move: moving, attacking on the way, exploring, retreating, routing), its walk to its place when the regiment stops or arrives, and a move ordered to it alone ([triggers](triggers.toml#kingdom-actors-in-area-move)).
+- The count starts when the move starts, and starts again at every look the member is with its regiment. Every route the regiment hands it is a new move: so the count starts afresh at each stage of a long move, when the regiment sets off afresh (its formation changed, a new order) and when it's handed a copy on coming back. So it runs only while the member is outside the zone and still on that move, whether driving or stuck.
+- It doesn't run while the move's destination is inside the regiment's control zone and the regiment isn't retreating or routing: a member heading for a spot inside the zone keeps going however long it takes. A member's own route copy ends at its place at the end of the route, so this mostly spares a walk to its place, not a regiment move.
+'''
+
+[[topic.rule]]
+id = "stray-busy-no-give-up"
+tags = ["code"]
+text = '''Nothing calls a member back while its main activity is something other than a move, even when that activity walks it somewhere: fighting in its regiment's engagement (closing on or chasing its target, or walking back to its place; [combat](combat.toml#no-leash)), attacking or bombarding a target, repairing or building, joining or unpacking. When that activity ends, the member rests (below).'''
+
+[[topic.rule]]
+id = "stray-resting"
+tags = ["code"]
+text = '''A member resting (nothing to do) while not with its regiment goes back at its next look, every 2 seconds, without waiting out any count. So one left standing outside the zone (its route copy run out, its move failed, its fight over) is on its way back within about 2 seconds.'''
+
+[[topic.rule]]
+id = "going-back"
+tags = ["code"]
+text = '''
+**Going back** drops whatever the member was doing. Its state reads Reattaching ([object-display](object-display.toml)).
+- It heads alone, out of formation, for the regiment's position, following it as it moves: at its own top speed, or at `MoverCatchupSpeed` × that while the regiment is moving ([returning-member-speed](#returning-member-speed)).
+- It picks no targets on the way and fires at nothing; an engaged regiment doesn't hand it a target while it's going back.
+- It's back the moment it's with its regiment again, judged at each of its looks: on entering the zone, not at its place. It then rests where it is, and the regiment takes it up as it does any member: a moving regiment hands it a copy of the route at its next look ([joining-member-route](#joining-member-route)), a resting one sends it to its place at its next look (every 2 seconds), and so does one standing at its guard post (Guarding), regrouping or Exhausted; an engaged one hands it its target within about a second ([combat](combat.toml#regiment-handed-target)).
+- Going back has no count of its own, so it keeps going however long the way is.
+- The regiment takes it up because it came back into the zone, not because it went back: any member that comes to be with its regiment after being away is listed for this, whatever brought it back, and the list is dealt with the next time the regiment is resting (as above) or moving. A regiment bombarding, building or repairing deals with it only while it walks to its work; standing still at it, it leaves the member where it stands until it next rests or moves. A member that never left the zone isn't listed, so one standing inside the zone with nothing to do stays where it is until the regiment's next order.
+'''
+
+[[topic]]
 title = "Several regiments ordered together"
 under = "A regiment's speed"
 

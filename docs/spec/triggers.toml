@@ -1150,7 +1150,7 @@ text = '''
 - The list holds regiments and their units alike, so a regiment in the area is ordered and so is each of its units that is in it.
 - A unit in a regiment takes a move order of its own: it sets off for the place alone, out of formation.
 - When its regiment is ordered too, the regiment's move wins: at its first look after the order it hands every member its place on the regiment's route, as for any regiment move ([movement](movement.toml#members-routes)), replacing the units' own orders. So a regiment in the area moves as a regiment.
-- A unit ordered without its regiment (it's in the area, its regiment's position isn't) heads off alone. While it's still within its regiment's control zone nothing pulls it back. Once outside, it keeps going only if the place lies inside the regiment's control zone and the regiment isn't retreating or routing; otherwise after `MoverDetachedSecondsUntilReattach` seconds (stock 2) outside, it gives up the move and goes back to its regiment.
+- A unit ordered without its regiment (it's in the area, its regiment's position isn't) heads off alone. Outside its regiment's control zone it may give the move up and go back to its regiment ([movement](movement.toml#stray-move-give-up)).
 - If that unit is its regiment's leader, the regiment's position follows it as usual ([movement](movement.toml#arriving)), so the leader stays with its regiment and the regiment's place goes along with it.
 - Things that can't move (buildings) take no order. It succeeds whenever the side, area and place all name something, even if nothing is ordered.
 - No shipped AA map uses it.
@@ -1250,7 +1250,7 @@ At a place it never ends by itself. No distance from its regiment ends it (no `M
 [[topic.rule]]
 id = "member-order-ends"
 tags = ["code"]
-text = '''When its own attack or bombard order ends (the target dead, no longer an enemy or no longer to be bombarded, gone, or no way to it, below), a unit still with its regiment (its leader, or inside the regiment's control zone, as [supply](supply.toml#member-with-regiment) has it) stands where it is. One outside heads back to the regiment, out of formation, and stands as soon as it's inside the control zone. It doesn't go back to its place in the formation by itself; the regiment's next order puts it there.'''
+text = '''When its own attack or bombard order ends (the target dead, no longer an enemy or no longer to be bombarded, gone, or no way to it, below), a unit still with its regiment (its leader, or inside the regiment's control zone, as [supply](supply.toml#member-with-regiment) has it) stands where it is. It doesn't go back to its place in the formation by itself; the regiment's next order puts it there. One outside goes back to the regiment ([movement](movement.toml#going-back)), which, coming back into the zone, does take it to its place if the regiment is resting.'''
 
 [[topic.rule]]
 id = "member-order-replaced"

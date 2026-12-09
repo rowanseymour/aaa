@@ -377,7 +377,12 @@ impl World {
     pub(crate) fn judge_with(&mut self, u: usize, zones: &mut BTreeMap<usize, Zone>) {
         let r = self.units[u].organization;
         let zone = zones.entry(r).or_insert_with(|| self.members_zone(r));
-        self.units[u].judged_with = Some(self.with_organization_in(zone, u));
+        let with = self.with_organization_in(zone, u);
+        let unit = &mut self.units[u];
+        if with && unit.judged_with == Some(false) {
+            unit.came_back = true;
+        }
+        unit.judged_with = Some(with);
     }
 
     /// Looks at whether each living unit on its beat is with its

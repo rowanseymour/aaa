@@ -498,8 +498,7 @@ pub struct Organization {
     /// For one on its own, the speed it was last given, which a rise in
     /// its top speed doesn't take it past until its next move.
     pub given_speed: f32,
-    /// The speed it handed its members last tick: a change hands them
-    /// the new one, ending a returning member's catch-up speed.
+    /// The speed it handed its members last tick.
     pub handed: f32,
     /// The place in `units` of the member the rest follow on the move:
     /// its leader while that's present, else the one that took over.
@@ -915,15 +914,17 @@ pub struct Unit {
     /// Whether it was with its organization for supply as of its last
     /// look; `None` until it's had one.
     judged_with: Option<bool>,
+    /// Whether it's come to be with its organization after being away,
+    /// for the organization to take it up.
+    came_back: bool,
     /// The move of its own it's on, out of its regiment's formation.
     pub(crate) astray: Option<crate::astray::Astray>,
     /// The order other than a move it's carrying out on its own, out of
     /// its regiment's formation.
     pub(crate) errand: Option<crate::astray::Errand>,
-    /// Whether it's making its way back to its moving regiment after
-    /// being cut off from it, which it does at its catch-up speed until
-    /// it's handed another.
-    returning: bool,
+    /// The game time it was last with its regiment on the move it's on,
+    /// from when the move started; `None` for a move yet to be driven.
+    kept_up: Option<f32>,
     /// Whether it's done a stage of its move, so plans the next afresh.
     stage_done: bool,
     /// Its template's top speed, before its properties change it.
@@ -1943,6 +1944,7 @@ impl World {
         self.keep_routes();
         self.keep_astray();
         self.keep_errands();
+        self.keep_with_regiments();
         self.stand();
         self.notice();
         let fired_on = self.fight();
@@ -2138,7 +2140,7 @@ digest!(Leg {
 
 digest!(Unit {
     id, template, organization, position, previous, facing, end_facing, course, from,
-    exact, ways, look, speed, with, judged_with, astray, errand, returning, stage_done, acceleration, turn_radius, trailer, closing, approaching, unreached, short, busy, decided, met, afresh, using, used_till, told,
+    exact, ways, look, speed, with, judged_with, came_back, astray, errand, kept_up, stage_done, acceleration, turn_radius, trailer, closing, approaching, unreached, short, busy, decided, met, afresh, using, used_till, told,
     turrets, health,
     health_factor,
     fired_ago, target, handed, shelling, shot, shot_at, applied, mended_ago, mended, died, death, dying, stance, stance_due,

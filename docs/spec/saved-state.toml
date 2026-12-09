@@ -447,7 +447,7 @@ After loading, every unit drives on along its own saved path, and the regiment h
 id = "members-with-regiment-on-load"
 tags = ["code", "game"]
 text = '''
-A member counts as with its regiment while it stands inside the regiment's control zone, the zone `control_range` tiles round the regiment's own position ([objects](objects.toml#zones)); the leader always counts. The regiment's position follows its leader's ([movement](movement.toml)), so in AA's own saves a regiment's position is among its members, a median of about 3 from them. Loading keeps the saved position and judges every member against it as the zone is first made, then again once a second.
+Whether a member is with its regiment depends on the regiment's position, round which its control zone lies ([movement](movement.toml#with-regiment)). The regiment's position follows its leader's ([movement](movement.toml)), so in AA's own saves a regiment's position is among its members, a median of about 3 from them. Loading keeps the saved position and judges every member against it as the zone is first made, then again once a second.
 
 So for members to stay with a saved fight or move:
 - save the regiment at its leader's position, or close to it, so that its members are inside its control zone;
@@ -515,7 +515,7 @@ text = '''`move_unknown5` (version 10 on, 24 bytes): the last thing that blocked
 id = "unit-regiment-reattach"
 tags = ["code", "game"]
 text = '''
-`move_unknown6` (version 7 on): when the unit was last keeping up with its regiment while moving. A unit moving outside its regiment for `MoverDetachedSecondsUntilReattach` (stock 2) seconds goes back to it. Set to the time the move starts, and again at every look while the unit is with its regiment, so a moving unit in AA's own saves holds a time within a second or two of the save's.
+`move_unknown6` (version 7 on): when the unit was last keeping up with its regiment while moving. It's the start of the count after which a member strays from its regiment ([movement](movement.toml#stray-move-give-up)): set when the move starts and at every look while the unit is with its regiment, so a moving unit in AA's own saves holds a time within a second or two of the save's.
 
 So a save should write the save's own game time here for every unit whose `move` block is running. An older time, 0 above all, sends any member the regiment doesn't count as with it at its first look after loading straight back to the regiment, dropping what it was doing: a save that wrote 0 had about 20 members of moving and fighting regiments do so on the first tick, where AA's own save of the same map has none.
 '''

@@ -72,15 +72,16 @@ impl World {
     }
 
     /// Has the organization at `r`, while engaged, hand what
-    /// [`World::handed`] picks to each of its members on the ground: to
-    /// `all`, or only those not fighting.
+    /// [`World::handed`] picks to each of its members on the ground but
+    /// those going back to it: to `all`, or only those not fighting.
     pub(crate) fn hand_out_target(&mut self, r: usize, all: bool) {
         let Some(handed) = self.handed(r) else {
             return;
         };
         for u in self.survivors(r).collect::<Vec<_>>() {
             let unit = &mut self.units[u];
-            if unit.descent.is_none() && (all || unit.target.is_none()) {
+            let back = unit.errand == Some(Errand::Rejoin);
+            if unit.descent.is_none() && !back && (all || unit.target.is_none()) {
                 unit.handed = Some(handed);
             }
         }
