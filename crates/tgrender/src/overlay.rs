@@ -9,8 +9,8 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use nif::{Nif, Object};
 use tgck::map::CELL_SIZE;
-use tgdata::Shape;
 use tgdata::{BannerDecal, GameData, Id};
+use tgdata::{Footing, Shape};
 use tgmap::{Division, Ground, from_local};
 
 use crate::loader::embedded_image;
@@ -412,9 +412,11 @@ pub fn mark_material(image: Option<Handle<Image>>, colour: Color) -> StandardMat
 pub struct Mark;
 
 /// Where a mark `size` across (width, length) at `position` facing
-/// `facing` lies: on the ground under it, tilted with it.
+/// `facing` lies under a thing of `footing`: on the ground under it, tilted
+/// with it, or flat on the water a thing floats on.
 pub fn mark_transform(
     ground: &Ground,
+    footing: Footing,
     position: [f32; 2],
     facing: [f32; 2],
     size: Vec2,
@@ -423,7 +425,15 @@ pub fn mark_transform(
         width: size.x,
         height: size.y,
     };
-    let tilt = ground.tilt(position, heading(facing).to_array(), footprint);
+    let [fx, fy] = heading(facing).to_array();
+    let tilt = match footing {
+        Footing::Water => tgmap::Tilt {
+            height: ground.float_at(position),
+            forward: [fx, fy, 0.0],
+            up: [0.0, 0.0, 1.0],
+        },
+        Footing::Ground | Footing::Air => ground.tilt(position, [fx, fy], footprint),
+    };
     let up = in_world(tilt.up).normalize();
     // The square's -z, its image's top, points ahead.
     let ahead = in_world(tilt.forward);
@@ -663,6 +673,18 @@ pub fn border(ground: &Ground, loops: &[Vec<[f32; 2]>], width: f32) -> Mesh {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mark_under_what_floats_lies_on_the_water() {
+        let sea = Ground::sea(vec![1.0; 9], 5.0);
+        let size = Vec2::splat(2.0);
+        let afloat = mark_transform(&sea, Footing::Water, [4.0, 4.0], [0.0, 1.0], size);
+        let below = mark_transform(&sea, Footing::Ground, [4.0, 4.0], [0.0, 1.0], size);
+        let surface = sea.float_at([4.0, 4.0]);
+        assert!((afloat.translation.y - surface).abs() < 0.1);
+        assert!(below.translation.y < surface - 1.0);
+        assert!((afloat.rotation * Vec3::Y).abs_diff_eq(Vec3::Y, 1e-5));
+    }
 
     #[test]
     fn a_plate_is_framed_where_the_portrait_camera_sees_it() {

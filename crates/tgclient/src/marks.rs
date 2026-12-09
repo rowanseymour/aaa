@@ -3,7 +3,7 @@
 
 use bevy::image::CompressedImageFormatSupport;
 use bevy::prelude::*;
-use tgdata::Shape;
+use tgdata::{Footing, Shape};
 use tgrender::MapObject;
 use tgrender::camera::RtsCamera;
 use tgrender::models::Footprint;
@@ -262,7 +262,7 @@ pub(crate) fn show_focus(
             let material = &marks.rings[tint(&sim.0, local.0, flare.owner)];
             let at = sim.0.flare_position(flare);
             let size = Vec2::splat(FLARE_RING) / RING_FILL;
-            let transform = overlay::mark_transform(ground, at, [0.0, 1.0], size);
+            let transform = overlay::mark_transform(ground, Footing::Ground, at, [0.0, 1.0], size);
             wanted.push((transform, material.clone()));
         }
     }
@@ -303,7 +303,7 @@ pub(crate) fn show_focus(
         let at = unit.drawn_at(t);
         // An oval through the footprint's corners.
         let size = footprint.map_or(SMALLEST, |f| f.0) * std::f32::consts::SQRT_2 / RING_FILL;
-        let transform = overlay::mark_transform(ground, at, unit.facing, size);
+        let transform = overlay::mark_transform(ground, view.footing, at, unit.facing, size);
         wanted.push((transform, material.clone()));
     }
     for b in boxed {
