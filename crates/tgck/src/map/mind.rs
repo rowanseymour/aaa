@@ -583,6 +583,29 @@ impl ElementMind {
     }
 }
 
+/// The mind of a unit with no orders, resting, in the newest version.
+impl Default for ElementMind {
+    fn default() -> ElementMind {
+        let v = Self::MAX_VERSION;
+        let mut rest = ElementMindRest::empty(v);
+        rest.aggressiveness = 1;
+        rest.sleep_activity = ACTIVE;
+        rest.move_facing = NO_FACING;
+        rest.move_blocked = Some(Blocked::default());
+        rest.engage_unused = 3;
+        rest.unpack_facing = Some(NO_FACING);
+        let base = MindBase {
+            states: Some(vec!["uai_sleep".into()]),
+            ..MindBase::default()
+        };
+        ElementMind {
+            version: v,
+            base: Some(base),
+            rest: Some(rest),
+        }
+    }
+}
+
 /// The mind of an organization with no orders, in the newest version.
 impl Default for OrganizationMind {
     fn default() -> OrganizationMind {
@@ -712,6 +735,16 @@ mod tests {
             };
             round_trip(&Mind::Element(mind), false);
         }
+    }
+
+    #[test]
+    fn a_new_mind_rests_and_writes_back_as_read() {
+        let unit = ElementMind::default();
+        let base = unit.base.as_ref().unwrap();
+        assert_eq!(base.states, Some(vec!["uai_sleep".to_string()]));
+        assert_eq!(unit.rest.as_ref().unwrap().sleep_activity, ACTIVE);
+        round_trip(&Mind::Element(unit), false);
+        round_trip(&Mind::Organization(OrganizationMind::default()), true);
     }
 
     #[test]

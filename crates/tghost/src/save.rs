@@ -11,8 +11,8 @@ use std::time::SystemTime;
 
 use tgck::map::{
     Ability, Actor, Body, COMPONENTS, Component, Damage, DamageTail, Detail, Experience, Faction,
-    Fighting, Head, IdManager, MapFile, Mind, Organization as Record, OrganizationMind, Placement,
-    Position, Property, State, Thing, Trailer, TrailerLists, Updatable,
+    Fighting, Head, IdManager, MapFile, Organization as Record, Placement, Position, Property,
+    State, Thing, Trailer, TrailerLists, Updatable,
 };
 use tgdata::{GameData, Id};
 use tgmap::{Domain, Map, Recruits};
@@ -330,9 +330,12 @@ impl Saving<'_> {
             let u = o.units[0];
             let record = record.or_else(|| self.member_record(o.id));
             let mut thing = self.unit(u, record)?;
-            // A lone unit with no mind of its own keeps no orders.
-            if let Some(mind) = thing.actor_mut().and_then(Actor::mind_mut) {
-                world.orders(r).put(mind);
+            if let Some(actor) = thing.actor_mut() {
+                give_mind(actor);
+                // A plane has no mind to keep orders in.
+                if let Some(mind) = actor.mind_mut() {
+                    world.orders(r).put(mind);
+                }
             }
             return Some(thing);
         }
@@ -399,10 +402,7 @@ impl Saving<'_> {
             };
             add_component(held, Component::Experience(experience));
         }
-        if held.mind().is_none() {
-            let mind = Mind::Organization(OrganizationMind::default());
-            add_component(held, Component::Mind(Box::new(mind)));
-        }
+        minds_together(held);
         if let Some(mind) = held.mind_mut() {
             world.orders(r).put(mind);
         }
@@ -493,9 +493,10 @@ impl Saving<'_> {
                         position.index = i as i32;
                         records.push(record);
                     }
+                    // Its place stays empty to be filled again, its
+                    // template left unnamed unless the record names it
+                    // ([saved-games#save-named-positions]).
                     Err(p) => {
-                        let unit = &world.units[o.units[p]];
-                        position.template = Some(unit.template.to_string());
                         position.replenished = Some(o.replacing.get(p).copied().unwrap_or(0.0));
                     }
                 }
@@ -612,64 +613,18 @@ impl Saving<'_> {
         owner: u32,
         at: [f32; 3],
         facing: [f32; 2],
-        mut components: Vec<Component>,
+        components: Vec<Component>,
     ) -> Thing {
-        components.push(Component::Body(Body {
-            version: BODY_VERSION,
-            updatable: Some(idle()),
-            death_time: Some(-1.0),
-            health: 1.0,
-            sink_time: Some(0.0),
-            last_damage_time: Some(-1.0),
-        }));
-        let mut actor = Actor {
-            version: ACTOR_VERSION,
-            kingdom: owner,
-            states: 0,
-            template_components: 0,
-            components: 0,
-            state: State::Decoded {
-                components: Vec::new(),
-                trailer: Box::new(Trailer {
-                    main_component: -1,
-                    required_object: Some(0),
-                    old_stance: None,
-                    saved_group: Some(None),
-                    group: Some(None),
-                    map_string: Some(String::new()),
-                    map_text: None,
-                    towing: Some([0, 0]),
-                    number: Some(0),
-                    lists: Some(TrailerLists {
-                        lists: [Vec::new(), Vec::new(), Vec::new()],
-                        recent_attacks: Vec::new(),
-                    }),
-                    num_deploying: Some(0),
-                }),
-            },
-        };
-        for component in components {
-            add_component(&mut actor, component);
-        }
-        Thing {
-            head: Head {
-                template: template.to_string(),
-                class: tgck::map::ACTOR,
-                id,
-                name: String::new(),
-                created: 0.0,
-                position: at,
-                facing: [facing[0], facing[1], 0.0],
-                flags: 0,
-            },
-            placement: Placement {
-                scale: 1.0,
-                variation: -1,
-                seen_by: 0,
-                remembered: Vec::new(),
-            },
-            detail: Detail::Actor(actor),
-        }
+        let templates = self.game.template_components();
+        let template_components = templates.get(template).copied().unwrap_or(0);
+        new_thing(
+            id,
+            template.as_str(),
+            owner,
+            (at, facing),
+            template_components,
+            components,
+        )
     }
 
     /// Where something in `domain` stands at `at`, with its height.
@@ -680,6 +635,75 @@ impl Saving<'_> {
             Domain::Naval => ground.float_at(at),
         };
         [at[0], at[1], z]
+    }
+}
+
+/// A record of an actor of `template`, whose components are
+/// `template_components`: its head at `at` and facing its way, a body and
+/// `components`.
+fn new_thing(
+    id: u32,
+    template: &str,
+    owner: u32,
+    at: ([f32; 3], [f32; 2]),
+    template_components: u32,
+    mut components: Vec<Component>,
+) -> Thing {
+    components.push(Component::Body(Body {
+        version: BODY_VERSION,
+        updatable: Some(idle()),
+        death_time: Some(-1.0),
+        health: 1.0,
+        sink_time: Some(0.0),
+        last_damage_time: Some(-1.0),
+    }));
+    let mut actor = Actor {
+        version: ACTOR_VERSION,
+        kingdom: owner,
+        states: 0,
+        template_components,
+        components: 0,
+        state: State::Decoded {
+            components: Vec::new(),
+            trailer: Box::new(Trailer {
+                main_component: -1,
+                required_object: Some(0),
+                old_stance: None,
+                saved_group: Some(None),
+                group: Some(None),
+                map_string: Some(String::new()),
+                map_text: None,
+                towing: Some([0, 0]),
+                number: Some(0),
+                lists: Some(TrailerLists {
+                    lists: [Vec::new(), Vec::new(), Vec::new()],
+                    recent_attacks: Vec::new(),
+                }),
+                num_deploying: Some(0),
+            }),
+        },
+    };
+    for component in components {
+        add_component(&mut actor, component);
+    }
+    Thing {
+        head: Head {
+            template: template.to_string(),
+            class: tgck::map::ACTOR,
+            id,
+            name: String::new(),
+            created: 0.0,
+            position: at.0,
+            facing: [at.1[0], at.1[1], 0.0],
+            flags: 0,
+        },
+        placement: Placement {
+            scale: 1.0,
+            variation: -1,
+            seen_by: 0,
+            remembered: Vec::new(),
+        },
+        detail: Detail::Actor(actor),
     }
 }
 
@@ -827,9 +851,67 @@ fn add_component(actor: &mut Actor, component: Component) {
     };
     let bit = component.bit();
     actor.components |= 1 << bit;
-    actor.template_components |= 1 << bit;
+    // A mind comes of an actor's class, not its template.
+    if !matches!(component, Component::Mind(_)) {
+        actor.template_components |= 1 << bit;
+    }
     components.push(component);
     components.sort_by_key(|c| record_place(c.bit()));
+}
+
+/// Gives `actor` a mind with no orders if it has none and its class has
+/// one; whether it has one now.
+fn give_mind(actor: &mut Actor) -> bool {
+    if actor.components & mind_bit() == 0
+        && let Some(mind) = actor.new_mind()
+    {
+        add_component(actor, Component::Mind(Box::new(mind)));
+    }
+    actor.components & mind_bit() != 0
+}
+
+/// A mind's bit in an actor's components.
+fn mind_bit() -> u32 {
+    let bit = COMPONENTS.iter().position(|&c| c == "Mind");
+    bit.map_or(0, |b| 1 << b)
+}
+
+/// Gives a regiment and each of its members a mind, or, where one of them
+/// can't have one, takes every mind away: a regiment with a mind whose
+/// member has none crashes the game ([saved-games#load-minds-not-made]).
+///
+/// [saved-games#load-minds-not-made]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+fn minds_together(regiment: &mut Actor) {
+    let members = (regiment.organization_mut())
+        .map(|o| {
+            o.members
+                .iter_mut()
+                .filter_map(Thing::actor_mut)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let mut all = true;
+    for member in members {
+        all &= give_mind(member);
+    }
+    if all && give_mind(regiment) {
+        return;
+    }
+    remove_mind(regiment);
+    for member in (regiment.organization_mut().into_iter())
+        .flat_map(|o| o.members.iter_mut().filter_map(Thing::actor_mut))
+    {
+        remove_mind(member);
+    }
+}
+
+/// Takes `actor`'s mind out of its record.
+fn remove_mind(actor: &mut Actor) {
+    let State::Decoded { components, .. } = &mut actor.state else {
+        return;
+    };
+    components.retain(|c| !matches!(c, Component::Mind(_)));
+    actor.components &= !mind_bit();
 }
 
 /// Where a component's state comes in an actor's record: Construction
@@ -893,6 +975,64 @@ fn filetime(at: SystemTime) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The bits of the components named.
+    fn bits(names: &[&str]) -> u32 {
+        (names.iter())
+            .map(|n| 1 << COMPONENTS.iter().position(|c| c == n).unwrap())
+            .fold(0, |a, b| a | b)
+    }
+
+    /// A regiment whose members' templates have `members`' components.
+    fn regiment(members: &[u32]) -> Thing {
+        let members = (members.iter().enumerate())
+            .map(|(i, &c)| new_thing(2 + i as u32, "man", 0, Default::default(), c, Vec::new()))
+            .collect();
+        let organization = Record {
+            updatable: idle(),
+            version: ORGANIZATION_VERSION,
+            layout: String::new(),
+            slots: Vec::new(),
+            members,
+            positions: Vec::new(),
+            leader: -1,
+            morale: 1.0,
+            formation: 0,
+            desired_formation: None,
+            old: None,
+            fighting: None,
+            level: None,
+            time: None,
+            position: None,
+            hq: None,
+            transport: None,
+        };
+        let template = bits(&["Body", "Organization"]);
+        let components = vec![Component::Organization(organization)];
+        new_thing(1, "regiment", 0, Default::default(), template, components)
+    }
+
+    /// Whether the regiment and each member have minds.
+    fn minds(regiment: &Thing) -> Vec<bool> {
+        (std::iter::once(regiment).chain(regiment.members()))
+            .map(|t| t.actor().unwrap().mind().is_some())
+            .collect()
+    }
+
+    #[test]
+    fn a_regiment_and_its_members_have_minds_together() {
+        let man = bits(&["Body", "Mover", "Element"]);
+        let mut whole = regiment(&[man, man]);
+        minds_together(whole.actor_mut().unwrap());
+        assert_eq!(minds(&whole), [true, true, true]);
+
+        let plane = bits(&["Body", "Mover", "Element", "Aircraft"]);
+        let mut mixed = regiment(&[man, plane]);
+        let actor = mixed.actor_mut().unwrap();
+        give_mind(actor);
+        minds_together(actor);
+        assert_eq!(minds(&mixed), [false, false, false]);
+    }
 
     #[test]
     fn ids_get_generations_up_to_one_past_the_highest_slot() {
