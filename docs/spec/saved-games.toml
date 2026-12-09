@@ -256,6 +256,8 @@ text = '''
 A mind is the one component loading never makes again. An actor whose record leaves it out loads with no mind, and stays that way: it takes no orders and does nothing of its own accord.
 
 So a regiment and its members must have minds together. If a regiment has a mind but any member has none, the game crashes the first time the regiment's formation or pace changes. Computer players set their regiments' formations as soon as play starts, so a match with computer players crashes within its first second. A save with no minds at all loads and runs, but none of its saved actors ever act.
+
+A unit's or building's mind needs its element (bit 8), the component that makes it a member of a regiment. A record whose `components` has the mind must also have the element, or leave it to be made: out of `components` and out of `template_components`. A mind without its element fails the component check, so the unit is dropped and its whole regiment with it ("Failed to load element for organization").
 '''
 
 [[topic.rule]]
