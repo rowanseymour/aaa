@@ -443,6 +443,25 @@ A moving regiment's `move_path` is its own copy of the route, which it shortens 
 After loading, every unit drives on along its own saved path, and the regiment hands nothing out again for as long as its leader is still on the move and the regiment's `move_formation` is the formation it stands in now (the one its activity gives, [organization-formations](#organization-formations)). If the formation differs, or its leader has stopped short of the destination, the regiment sets off afresh from where it is at its next look, about a second later: each member gets a new copy of the regiment's saved route and its own saved path is dropped. So a save should hold the regiment's route and each unit's copy, with `move_formation` the regiment's present formation; a member whose own path is missing or wrong is put right only when the regiment sets off afresh.
 '''
 
+[[topic.rule]]
+id = "members-with-regiment-on-load"
+tags = ["code", "game"]
+text = '''
+A member counts as with its regiment while it stands inside the regiment's control zone, the zone `control_range` tiles round the regiment's own position ([objects](objects.toml#zones)); the leader always counts. The regiment's position follows its leader's ([movement](movement.toml)), so in AA's own saves a regiment's position is among its members, a median of about 3 from them. Loading keeps the saved position and judges every member against it as the zone is first made, then again once a second.
+
+So for members to stay with a saved fight or move:
+- save the regiment at its leader's position, or close to it, so that its members are inside its control zone;
+- give each member with a running `move` block the save's own time in `move_kept_up` ([unit-regiment-reattach](#unit-regiment-reattach));
+- list only targets in reach ([engage-targets-in-reach](#engage-targets-in-reach)).
+
+A member outside the zone with a stale `move_kept_up` goes back to its regiment at once; with the save's time it does so two seconds on if it is still outside. A save whose regiments stood a median of 36 from their members, many over 200, had members of moving and fighting regiments turn back to them on the first tick.
+'''
+
+[[topic.rule]]
+id = "saved-unit-room"
+tags = ["code", "game"]
+text = '''A saved unit loads only where it has room by [objects](objects.toml#room-conditions): every tile its shape overlaps must be passable for it, and it must lie on the map. Other units are no obstacle then, and a unit gets no padding. A unit on ground it can't cross, such as the water beside a bridge's end, is dropped with its whole regiment ([objects](objects.toml#member-drops-organization)). That a unit got there in play doesn't help. So a save should only hold units whose shape covers passable tiles; a unit that has strayed onto impassable ground has to be written at the nearest spot where it fits. Three machine-gun units saved on such ground, two of them just beside a bridge's end, were dropped along with their regiments, while riflemen beside them loaded.'''
+
 [[topic]]
 title = "A unit's mind"
 under = "Orders and minds"
