@@ -36,6 +36,11 @@ tags = ["code", "data"]
 text = '''Room to unpack is the room-to-stand check in [objects](objects.toml), as it applies to unpacking. Nothing else in placing the building refuses an unpack (see [Settlements and spacing](#settlements-and-spacing)), so a spot the placement refuses is always one without room.'''
 
 [[topic.rule]]
+id = "units-under-unpack"
+tags = ["code"]
+text = '''Units don't refuse an unpack either, and nothing happens to those standing where the building appears: they aren't moved, harmed or warned, and stand inside its footprint until they next move, when they drive out of it in any direction ([movement](movement.toml#already-overlapping-ignored)).'''
+
+[[topic.rule]]
 id = "scenery-never-refuses"
 tags = ["code"]
 text = '''Scenery (trees, hedges, tall grass) never refuses an unpack; the building clears the scenery under its footprint as it arrives, and packing doesn't bring it back. See [objects](objects.toml#scenery-under-a-building).'''
