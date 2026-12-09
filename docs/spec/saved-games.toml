@@ -40,8 +40,12 @@ text = '''Every placed thing's `num_remembered` counts the kingdom slots, and fo
 
 [[topic.rule]]
 id = "seen-masks"
-tags = ["code"]
-text = '''TERRAIN's per-tile `seen_by` and each placed thing's `seen_by` (which kingdoms have explored or seen it) are read from any file but used only when it's a saved game: loading a save restores what each kingdom had explored and seen, while a map's values are ignored.'''
+tags = ["code", "game"]
+text = '''
+TERRAIN's per-tile `seen_by` and each placed thing's `seen_by` are read from any file but used only when it's a saved game: loading a save restores what each kingdom had explored, while a map's values are ignored. A bit is set for each kingdom slot that has ever explored the tile or thing, and stays set when the kingdom loses sight of it; what each kingdom sees now isn't saved, and is worked out again from its things' sight as play resumes.
+
+On a thing, the bits decide its remembered pictures as it loads ([fog](fog.toml#remembered-things)): a kingdom whose bit is clear, and whose allies' bits are clear too, loses any picture the save gave it and doesn't see the thing under the fog, so a building with a picture but no bit doesn't show. One whose bit is set and has no picture gets one of the thing as it loads, if it's a thing that keeps pictures. So a save should set the bit on everything a side has explored (the game's own saves under the Explored setting set every bit on nearly every thing) and give each picture saved a set bit.
+'''
 
 [[topic.rule]]
 id = "running-state-records"
@@ -55,7 +59,11 @@ intro = '''Field types as in `rmp.ksy` (u1, u4, s4, f4, vec2, vec3, string); "a 
 [[topic.rule]]
 id = "layout-remembered-view"
 tags = ["code", "game"]
-text = '''A remembered picture (`num_remembered` slots, each a u1 flag and, if set, this): version (4); time (f4, the game time it was taken); name (string, the thing's shown name, e.g. "Tree (Pine)"); position (f4 x, f4 y); template (string); owner (the thing id of the kingdom that owned it); look (s4, which of its looks it showed); health and max health (f4 each); a u1 copying one bit of the thing's running state (bit 30 of `flags`); progress (f4, guessed to be how far a building was built); flags (u4, the thing's `flags` word). On loading, look is set back to -1 and health is held to max health.'''
+text = '''
+A remembered picture (`num_remembered` slots, each a u1 flag and, if set, this): version (4); time (f4, the game time it was taken); name (string, the thing's shown name, e.g. "Tree (Pine)"); position (f4 x, f4 y); template (string); owner (the thing id of the kingdom that owned it); look (s4, which of its looks it showed); health and max health (f4 each); a u1 copying one bit of the thing's running state (bit 30 of `flags`); progress (f4, how far a building under construction was built); flags (u4, the thing's `flags` word). On loading, look is set back to -1 and health is held to max health.
+
+While a side sees the picture, the game reads these from it in place of the thing's own: owner (the colour it's drawn in, its minimap mark, whose it is), template (what it's named and shown as, and what the side's computer player takes it for), position (where that computer player places it), health, max health and progress (its panel), and flags (whether it can be pointed at and targeted). Look, name and time are never read back, so they can be anything; the running-state copy is read but what for isn't known, so it should be the thing's own. A save should write each field as the thing was when the side last saw it, which for a thing that hasn't changed since is its present state.
+'''
 
 [[topic.rule]]
 id = "layout-queue-item"
@@ -400,7 +408,7 @@ by = "analysis"
 asked = 2026-12-08
 
 [[open]]
-q = '''What the remembered picture's u1 (a copy of one running-state bit) means, and whether its `progress` is a building's construction progress.'''
+q = '''What the remembered picture's u1 (a copy of one running-state bit) means.'''
 by = "analysis"
 asked = 2026-12-07
 
