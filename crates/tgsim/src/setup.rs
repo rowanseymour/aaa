@@ -334,6 +334,7 @@ impl World {
             moving_in: organization.formation,
             targeted: false,
             given_speed: f32::INFINITY,
+            handed: 0.0,
             // The leader the map records, else the primary slot's member,
             // else, with no primary slot, the first.
             pacer: (organization.leader)

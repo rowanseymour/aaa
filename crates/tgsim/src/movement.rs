@@ -2108,6 +2108,9 @@ impl World {
         let tops: Vec<f32> = (0..self.organizations.len())
             .map(|r| self.handed_speed(r))
             .collect();
+        for (r, &top) in tops.iter().enumerate() {
+            self.organizations[r].handed = top;
+        }
         self.keep_places(&tops);
         let underway: Vec<bool> = (0..self.organizations.len())
             .map(|r| self.regiment_moving(r))
