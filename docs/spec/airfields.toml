@@ -215,42 +215,61 @@ tags = ["code"]
 text = '''Each plane is given an attack on the target and flies it on its own.'''
 
 [[topic.rule]]
+id = "strafers-and-bombers"
+tags = ["code", "data"]
+text = '''How a plane attacks depends on its weapons, the abilities of its `[PerformerComponent]`. If any of them has no projectile, or a projectile whose `projectile_type` is `ANTIGRAV` (a straight shot), it attacks a thing on the ground in diving passes ([attack-passes](#attack-passes)): every stock fighter, whose guns fire no projectile. If every one of them drops or lobs its projectile (`BOMB` or `LOB`), it makes no passes and never dives, but flies straight at the target at its operational height ([bomber-runs](#bomber-runs)): every stock bomber, whose bombs and napalm are all `BOMB`.'''
+
+[[topic.rule]]
 id = "attack-passes"
 tags = ["code"]
 text = '''
-On a thing on the ground, or a place, it goes round in passes, each made of:
-- an approach to a point short of the target, 1.75 times its longest weapon range back along the line from the plane to the target (a bomber's bombs reach 15, so about 26), at its operational height above the ground there, aiming ahead of a moving target by how far it will have moved in the plane's flight time, and arriving pointed from that point straight at the target, nose down towards it;
+A plane that makes passes ([strafers-and-bombers](#strafers-and-bombers)) goes round a thing on the ground in passes, each made of:
+- an approach to a point short of the target, 1.75 times its longest weapon range back along the line from the plane to the target (a fighter's guns reach 14, so 24.5), at its operational height above the ground there, aiming ahead of a moving target by how far it will have moved in the plane's flight time, and arriving pointed from that point straight at the target, nose down towards it;
 - a run in at the target (from here until the turn away it flies as near the ground, [Drawn size](#drawn-size)), again aiming ahead of it, heading for a point half its operational height below the ground there, so that it comes down steadily along that line;
 - when it's below half its operational height above the ground, or pointed more than 60° away from the target (cosine 0.5), a climb out: first straight ahead for two seconds' flight at full speed at the height it had then (ahead across the map along its nose, which, pitched as it is, makes that leg shorter by the cosine of the pitch), then straight ahead for three seconds' more, rising steadily to its operational height, which it has again at the end of that leg;
 - a turn away, at its operational height, to a point 1.75 times its weapon range from the target, on the line to it turned 45° alternately to the left and to the right on successive passes, arriving pointed along that turned line towards the target.
 
 The approach is flown only on the first pass: every later pass's run in starts where the turn away ends, which is the same distance out and pointed at the target as an approach.
+
+Sent at a place rather than a thing, such a plane heads home at once.
+'''
+
+[[topic.rule]]
+id = "bomber-runs"
+tags = ["code"]
+text = '''
+A plane that makes no passes ([strafers-and-bombers](#strafers-and-bombers)) attacks a thing by flying at it, one leg at a time ([Flying a leg](#flying-a-leg)), at its operational height, asking no way to arrive pointed:
+- Each leg ends over the target, aimed ahead of a moving one by how far it will move while the plane covers the distance between them (less both their sizes, as reach is measured). The leg is aimed afresh whenever that point has moved by 1 or more.
+- On reaching the end of a leg it starts another to the target from where it is, so it turns round on its turning circle ([leg-behind](#leg-behind)) and comes back over it, again and again.
+- On a place, it flies to the point (kept within the map) and, having reached it, starts no other leg: it circles over it ([Circling](#circling)).
+
+So it never comes down: it crosses the target at its cruising height, along a single curve from wherever it is when the attack starts.
 '''
 
 [[topic.rule]]
 id = "air-target-chase"
 tags = ["code"]
-text = '''On a plane in the air it makes no passes: it flies straight after it, at that plane's operational height, and fires whenever it's pointed at it within reach as above. Once that plane is shot down, or can no longer be attacked, it heads home at once ([Then home](#attack-then-home)).'''
+text = '''A plane in the air is attacked that way too, by a plane that would make passes as well: it flies straight after it, at that plane's operational height. Once that plane is shot down, or can no longer be attacked, it heads home at once ([Then home](#attack-then-home)).'''
 
 [[topic.rule]]
 id = "bomb-drop"
 tags = ["code", "data"]
 text = '''
-It drops a bomb whenever it's pointed at the target and the target is within a bomb's reach, checked every simulation step (16 a second) on every leg:
-- Pointed means the nose, pitch included, against the level line from the plane to the target: the level part of the nose's direction along that line is at least 0.9. A dive or climb steeper than about 26° is never pointed, however well lined up the plane is.
-- Reach is a bomb's `range` (15), across the ground, edge to edge, as for any attack ([combat](combat.toml#range-and-recharge)).
-- Each step it picks one of its bomb attacks that's ready, as for any attack ([combat](combat.toml#choosing-an-ability)), and drops it on the next step: one bomb a step. Each attack is ready again only after its `recharge_time` (5) since it last went off. A plane's attacks go off as it flies, with no use to wait out ([combat](combat.toml#use-lasts-animation)), so nothing else spaces them.
+It fires (a bomber drops a bomb) whenever it's pointed at the target and the target is within its weapon's reach, checked every simulation step (16 a second) on every leg:
+- Pointed, for a plane that makes no passes ([bomber-runs](#bomber-runs)), means the nose, pitch included, against the level line from the plane to its aim point ahead of the target: the level part of the nose's direction along that line is at least 0.9. A climb or dive steeper than about 26° is never pointed, however well lined up the plane is.
+- For a plane that makes passes, it's the nose against the line in three dimensions from the plane to the target itself: at least 0.9, so it fires diving on the run in.
+- Reach is the weapon's `range` (a bomb's 15), across the ground, edge to edge, as for any attack ([combat](combat.toml#range-and-recharge)).
+- Each step it picks one of its attacks that's ready, as for any attack ([combat](combat.toml#choosing-an-ability)), and fires it on the next step: one a step. Each attack is ready again only after its `recharge_time` (a bomb's 5) since it last went off. A plane's attacks go off as it flies, with no use to wait out ([combat](combat.toml#use-lasts-animation)), so nothing else spaces them.
 '''
 
 [[topic.rule]]
-id = "bomber-passes"
+id = "bomber-sticks"
 tags = ["code", "data"]
 text = '''
-A stock bomber, with four bomb attacks ([bomb-drop](#bomb-drop)), drops them as a stick of four on four steps in a row (a quarter of a second) the first moment it's both pointed and in reach, and then none for five seconds. On the run in it's nosed down too steeply to drop, so the first stick falls as it levels off at the start of the climb out, with the target still ahead and within reach. The turn away doesn't keep it from dropping again. Worked through the rules above with stock numbers, on level ground:
-- The climb out ends about 15 past the target, heading straight on. The turn-away point is 26 from the target, 45° off the line back to the plane: about 4 ahead of the plane and 19 to one side, inside a bomber's turning circle (radius 18), so it's too near to turn onto ([leg-behind](#leg-behind)).
-- So it turns a quarter away from it, then a half turn back round, and comes back over the target lined up with it, about 17 seconds after the first stick. It drops a second stick there.
-- The turn-away point is then ahead, but its asked way is almost against the bomber's heading, so it flies out to a set-up point about 72 beyond it and round again. The whole turn away takes about 46 seconds.
-- The next run in starts from the turn-away point, and the third stick falls at its climb out. That's the load of twelve ([bomb-load](#bomb-load)) spent in three sticks over two passes, about a minute after the first.
+A stock bomber, with four bomb attacks ([bomb-drop](#bomb-drop)), drops them as a stick of four on four steps in a row (a quarter of a second) the first moment it's both pointed and in reach, and then none for five seconds. Worked through the rules above with stock numbers (speed 7, turning radius 18), on level ground, against a target that stays put:
+- Flying level at it, it's pointed all the way in, so the first stick falls as the target comes within reach, about 15 short of it and two seconds before it passes over.
+- Over the target it turns round on its turning circle and comes back lined up with it, dropping the next stick about 15 short again: a stick about every 15½ seconds, wherever it started from.
+- The load of twelve ([bomb-load](#bomb-load)) is spent in three sticks over three runs, about 31 seconds after the first.
 
 A US bomber with napalm ([bomb-load](#bomb-load)) drops a fifth bomb, of napalm, with each stick.
 '''
@@ -271,13 +290,13 @@ tags = ["code"]
 text = '''
 On a thing:
 - On a regiment, it picks the nearest of the regiment's things that it can attack. Whenever that one dies or can no longer be attacked, it picks the next nearest at once, whatever leg it's on, and turns the leg it's flying towards the new one.
-- It keeps making passes until the thing (for a regiment, every one of its things it can attack) is dead or no longer something it can attack (it changed side, or can no longer be targeted), or its load is spent ([bomb-load](#bomb-load)). Where it then heads home from is in [Then home](#attack-then-home).
+- It keeps attacking until the thing (for a regiment, every one of its things it can attack) is dead or no longer something it can attack (it changed side, or can no longer be targeted), or its load is spent ([bomb-load](#bomb-load)). Where it then heads home from is in [Then home](#attack-then-home).
 '''
 
 [[topic.rule]]
 id = "place-target"
 tags = ["code"]
-text = '''On a place: it makes passes over the point (kept within the map) until its load is spent ([bomb-load](#bomb-load)).'''
+text = '''On a place, a plane that makes no passes circles over the point until its load is spent ([bomb-load](#bomb-load), [bomber-runs](#bomber-runs)); one that would make passes heads home at once ([attack-passes](#attack-passes)).'''
 
 [[topic.rule]]
 id = "attack-then-home"
@@ -286,11 +305,11 @@ text = '''
 Then it flies home ([Coming home](#coming-home)). Where from depends on why the attack ended and on the leg it's on:
 - A regiment still on the map with nothing left that it can attack, or a target that left the map without dying ([combat](combat.toml#leaving-without-dying)): home at once, from whatever leg it's on, mid-pass too. A regiment whose last unit is killed counts as that unit dying (next).
 - A target still on the map that's dead or can no longer be attacked: on the approach or the turn away, home at once. Mid-pass it gives the target up and flies the rest of the pass as for a spent load (below), firing and dropping nothing more, and heads home as the turn away begins.
-- A plane that makes no passes ([air-target-chase](#air-target-chase)) is never mid-pass, so heads home at once.
+- A plane that makes no passes ([bomber-runs](#bomber-runs), [air-target-chase](#air-target-chase)) is never mid-pass, so heads home at once.
 
 A spent load sends it home only from where a pass starts or turns away:
 - Spent mid-pass, it gives the target up and flies the rest of the pass: a run in breaks off at once into the rising part of the climb out, and a climb out goes on to its end. It drops nothing more.
-- At the turn away, or on the approach, it heads home the first step its load is still judged spent. If by then the target is out of reach, or napalm is ready again, it isn't: the attack goes on, now against the place where the target was, and is judged again. With stock planes the turn away comes less than 5 seconds after the last drop and within reach of it, so it heads home there.
+- At the turn away, or on the approach, it heads home the first step its load is still judged spent. If by then the target is out of reach, or napalm is ready again, it isn't: the attack goes on, now against the place where the target was, and is judged again. A plane that makes no passes is judged so the step after its last bomb, still within reach, so a stock bomber heads home there; with stock fighters the turn away comes less than 5 seconds after the last shot and within reach of it, so they head home there.
 
 Defending fighters and escorts don't head home from here; they go on as [defender-targets](#defender-targets) and [escort-retaliation](#escort-retaliation) say.
 '''
@@ -553,8 +572,3 @@ text = '''Packed: the truck has no stock, so the stock is lost. The truck now ho
 id = "airfield-upgraded"
 tags = ["code"]
 text = '''Upgraded into a building that also has a stock: its places pass over as Kohan II's denizens do ([settlements](settlements.toml#denizens-upgraded)), planes in the air counting as out. No shipped data does this to a stock of planes: AA's buildings have no upgrades, and Kohan II has no planes.'''
-
-[[open]]
-q = '''Which planes chase even a target on the ground, rather than making passes? It depends on their weapons, which hasn't been traced.'''
-by = "analysis"
-asked = 2026-11-26
