@@ -397,11 +397,11 @@ text = '''A member without room takes its whole organization with it: the organi
 id = "saves-hold-refused-spots"
 tags = ["code", "game"]
 text = '''
-The game's own saves can hold units its load refuses. A saved game stores things in the order of their ids' slots (the low 16 bits), lowest first, an organization's members inside it. A regiment recruited in play usually has a higher slot than the building that made it, so it is stored after it. If the game is saved while one of its units is still walking out ([recruiting](recruiting.toml#walk-out)) and stands inside the footprint, loading drops that unit and with it the whole regiment ([member-drops-organization](#member-drops-organization)). A unit standing partly inside a building or scenery for any other reason (one placed rather than driven, [movement](movement.toml#driving-keeps-clear)) is dropped the same way.
+A saved game stores things in the order of their ids' slots (the low 16 bits), lowest first, an organization's members inside it. A regiment recruited in play usually has a higher slot than the building that made it, so it is stored after it.
+
+A recruit saved while it's still walking out of its building ([recruiting](recruiting.toml#walk-out)), standing inside the building's footprint, loads where it stands with its regiment: nothing is dropped and nothing is moved. Nothing extra is saved for this: the unit's record is an ordinary one at its position. So a save should store a walking-out recruit as it stands, not move it to its deployment point or a clear spot. Why the room check lets it pass isn't known; whether a unit placed inside a building in some other way ([movement](movement.toml#driving-keeps-clear)) would be dropped hasn't been tried.
 
 Driving alone never leaves a unit over a tile closed to it, so in a save of the game's own, a unit over such a tile was put there, not driven.
-
-In practice this is rare: a walk-out lasts a few seconds. 53 of the game's own saves of (2v2)Berlin skirmishes with computer players recruiting, 40 of them taken 1.5 s apart, all loaded with nothing refused, though none was checked to hold a unit mid walk-out.
 '''
 
 [[topic.rule]]
