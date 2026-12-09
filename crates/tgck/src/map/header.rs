@@ -139,7 +139,7 @@ impl MapHeader {
     pub fn parse(data: &[u8]) -> Result<Self> {
         Cursor::whole(data, "MAP_HEADER", |cur| {
             let (version, rules) = Self::read_start(cur)?;
-            cur.saved = rules.saved_game();
+            cur.ctx.saved = rules.saved_game();
             let parameters = WorldParameters::parse(cur)?;
             let header_version = cur.u32()?;
             let checksum = cur.u32()?;
