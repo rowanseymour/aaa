@@ -90,6 +90,7 @@ pub use airfields::{AirAim, Airbase, Attitude, Berth, Job, Sortie, Stage};
 pub use attach::Hq;
 pub use badges::Badge;
 pub use bombard::{Bombardment, Shelled};
+pub use bumping::Blocker;
 pub use combat::{ShotAt, Struck, UseKind};
 pub use computer::{Batch, ComputerPlayer, Gap, Idle, Pacing, Planner, Turns};
 pub use dealt::{Dealing, Dealt};

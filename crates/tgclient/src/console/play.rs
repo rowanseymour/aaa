@@ -224,6 +224,33 @@ pub(crate) fn objects(sim: &tgsim::World, args: &[&str]) -> String {
     }
 }
 
+/// The units standing where they'd have no room were the match saved and
+/// loaded, each with what's in its way.
+pub(crate) fn stranded(sim: &tgsim::World) -> String {
+    let lines: Vec<String> = (sim.stranded().into_iter())
+        .map(|(u, blocker)| {
+            let unit = &sim.units[u];
+            let o = &sim.organizations[unit.organization];
+            let [x, y] = unit.position;
+            let what = match blocker {
+                tgsim::Blocker::Ground(t) => format!("ground at tile {} {}", t.x, t.y),
+                tgsim::Blocker::Building(b) => format!("building {}", sim.buildings[b].id),
+                tgsim::Blocker::Scenery(_) => "scenery".into(),
+                tgsim::Blocker::Unit(_) => unreachable!("units are no obstacle to room"),
+            };
+            let (template, id) = (unit.template.as_str(), unit.id);
+            format!(
+                "unit {template} {id} of organization {} at {x:.1} {y:.1}: {what}",
+                o.id
+            )
+        })
+        .collect();
+    match lines.is_empty() {
+        true => "no unit stranded".into(),
+        false => lines.join("\n"),
+    }
+}
+
 /// Has a kingdom win or lose the match, as a map's triggers can.
 pub(crate) fn decide(world: &mut World, args: &[&str], won: bool) -> Reply {
     let [word] = args else {
@@ -995,6 +1022,20 @@ mod tests {
         );
         assert_eq!(objects(&sim, &["SQUAD"]), all);
         assert_eq!(objects(&sim, &["3"]), "nothing on the map");
+    }
+
+    #[test]
+    fn stranded_lists_units_on_ground_they_cant_stand_on() {
+        let mut sim = crate::orders::testing::fresh();
+        assert_eq!(stranded(&sim), "no unit stranded");
+        sim.units[0].shape = Some(tgdata::Shape::Circle { radius: 0.35 });
+        let at = sim.units[0].position;
+        sim.pathing.close(tgmap::Tile::at(at));
+        let line = stranded(&sim);
+        assert!(
+            line.starts_with("unit ") && line.contains(": ground at tile 5 5"),
+            "{line}"
+        );
     }
 
     #[test]

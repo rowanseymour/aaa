@@ -21,7 +21,7 @@ const RING: u32 = 8;
 
 /// The rings a regiment's members look through, each spaced by its own
 /// size.
-const REGIMENT_RINGS: u32 = 10;
+pub(crate) const REGIMENT_RINGS: u32 = 10;
 
 /// What a special operation put on the map, for one held to one at a
 /// time to wait on.
@@ -218,7 +218,7 @@ impl World {
         let leader = organization.primary.unwrap_or(0);
         let shape = organization.members.get(leader)?.shape;
         self.first_clear(
-            rings(at, facing, step(shape), REGIMENT_RINGS),
+            rings(at, facing, ring_step(shape), REGIMENT_RINGS),
             facing,
             shape,
             blocking,
@@ -316,7 +316,7 @@ impl World {
             }
             let (place, shape) = (self.units[u].position, self.units[u].shape);
             let found = self.first_clear(
-                rings(place, facing, step(shape), REGIMENT_RINGS),
+                rings(place, facing, ring_step(shape), REGIMENT_RINGS),
                 facing,
                 shape,
                 &blocking,
@@ -346,7 +346,7 @@ enum Lie {
 
 /// How far apart the rings round a member of `shape` are tried: its
 /// blocking radius, and at least a quarter tile.
-fn step(shape: Option<Shape>) -> f32 {
+pub(crate) fn ring_step(shape: Option<Shape>) -> f32 {
     shape.map_or(0.0, bounding_radius).max(CELL_SIZE / 4.0)
 }
 

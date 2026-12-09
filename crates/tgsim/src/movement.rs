@@ -355,6 +355,7 @@ impl Unit {
     pub(crate) fn stand_at(&mut self, at: [f32; 2], facing: [f32; 2]) {
         self.position = at;
         self.previous = at;
+        self.stepped_from = None;
         self.facing = facing;
         self.end_facing = facing;
         self.halt();
@@ -2158,8 +2159,6 @@ impl World {
                 let straight = unit.going_straight() && !snapped;
                 self.units[u].look = self.look_seconds(u, straight);
             }
-            // What it's going onto is no obstacle to it.
-            let onto = self.building_going_onto(u);
             let (now, pathing) = (self.time, &self.pathing);
             let (before, rest) = self.units.split_at_mut(u);
             let (unit, after) = rest.split_first_mut().expect("u is a unit");
@@ -2175,7 +2174,7 @@ impl World {
                 let shape = unit.shape?;
                 let here = Obstacle::new(unit.position, began, shape);
                 let probe = (to, unit.facing);
-                around.blocker(pathing, others, unit, probe, Some(&here), onto, Others::All)
+                around.blocker(pathing, others, unit, probe, Some(&here), Others::All)
             };
             let looked = match unit.drive((top.min(limit), own), reach, step, blocker) {
                 Ok(looked) => looked,
@@ -3906,28 +3905,17 @@ mod tests {
     }
 
     #[test]
-    fn the_building_a_unit_is_going_onto_is_no_obstacle_to_its_steps() {
+    fn the_building_a_unit_is_going_onto_still_stops_it_at_its_edge() {
         let mut w = lone_vehicle();
         w.units[0].shape = Some(Shape::Circle { radius: 1.0 });
         // Its south edge at 11.
         w.add_buildings(&[building(5, 7, [10.0, 14.0])]);
         let b = w.buildings.len() - 1;
-        let around = crate::bumping::Surroundings::new(&w);
-        let into = ([10.0, 10.5], w.units[0].facing);
-        let unit = &w.units[0];
-        let test = |onto| {
-            around.blocker(
-                &w.pathing,
-                |_| None,
-                unit,
-                into,
-                None,
-                onto,
-                crate::bumping::Others::All,
-            )
-        };
-        assert_eq!(test(None), Some(crate::bumping::Blocker::Building(b)));
-        assert_eq!(test(Some(b)), None);
+        w.units[0].take(vec![[10.0, 14.0]], true);
+        w.units[0].course.onto = Some(crate::Target::Building(b));
+        run(&mut w, 5.0);
+        assert!(w.stranded().is_empty(), "{:?}", w.units[0].position);
+        assert!(w.units[0].position[1] > 9.5, "{:?}", w.units[0].position);
     }
 
     #[test]

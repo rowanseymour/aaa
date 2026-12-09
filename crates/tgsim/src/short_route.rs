@@ -129,19 +129,9 @@ impl World {
         let goal = into_grid(at, goal, origin, span);
         let shape = unit.shape?;
         let here = Obstacle::new(at, unit.facing, shape);
-        let onto = self.building_going_onto(u);
         let units = |v: usize| (v != u).then(|| &self.units[v]);
         let room = |p: [f32; 2], facing: [f32; 2], others: Others| {
-            (around.blocker(
-                &self.pathing,
-                units,
-                unit,
-                (p, facing),
-                Some(&here),
-                onto,
-                others,
-            ))
-            .is_none()
+            (around.blocker(&self.pathing, units, unit, (p, facing), Some(&here), others)).is_none()
         };
         // Back towards it till it would have room there.
         let mut goal = goal;
