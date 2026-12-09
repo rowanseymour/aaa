@@ -494,8 +494,12 @@ text = '''`move_unknown5` (version 10 on, 24 bytes): the last thing that blocked
 
 [[topic.rule]]
 id = "unit-regiment-reattach"
-tags = ["code"]
-text = '''`move_unknown6` (version 7 on): when the unit was last keeping up with its regiment while moving. A unit moving outside its regiment for `MoverDetachedSecondsUntilReattach` (stock 2) seconds goes back to it. Set to the time the move starts.'''
+tags = ["code", "game"]
+text = '''
+`move_unknown6` (version 7 on): when the unit was last keeping up with its regiment while moving. A unit moving outside its regiment for `MoverDetachedSecondsUntilReattach` (stock 2) seconds goes back to it. Set to the time the move starts, and again at every look while the unit is with its regiment, so a moving unit in AA's own saves holds a time within a second or two of the save's.
+
+So a save should write the save's own game time here for every unit whose `move` block is running. An older time, 0 above all, sends any member the regiment doesn't count as with it at its first look after loading straight back to the regiment, dropping what it was doing: a save that wrote 0 had about 20 members of moving and fighting regiments do so on the first tick, where AA's own save of the same map has none.
+'''
 
 [[topic.rule]]
 id = "unit-engage-unknown1"
@@ -609,6 +613,11 @@ text = '''
 
 A fight carries on after loading from the regiment alone: its list of states with `cai_engage` on top (over what it was doing before, such as `cai_move`), its `engage` block running and this list. About once a second the regiment hands its first target to every member not already fighting, which then picks its own enemy unit to shoot at. A member saved mid-fight lists `uai_engage`, with its `engage` block running and `engage_target` the regiment it was handed; its `kill` block running with `kill_target` the enemy unit it is firing on (0 while it is still choosing); and its `move` block running while it closes in on that unit (`target` that unit, `move_precision` 2), otherwise not in use. Setting `engage_retarget` makes the unit choose its enemy afresh at its next look, so a save unsure of a member's own target can write that and leave `kill` and `move` not in use; a member listed as idle is handed the fight within a second anyway.
 '''
+
+[[topic.rule]]
+id = "engage-targets-in-reach"
+tags = ["code", "game"]
+text = '''The list should hold only regiments the fight is really with: enemies inside the regiment's control zone ([combat](combat.toml#engagement)). At its first look after loading, a regiment drops every listed target outside that zone, and once none is left the fight ends and it goes back to the state underneath. Saved targets 48 to 240 away were all dropped on the first tick, while an enemy regiment standing beside one of them went unlisted.'''
 
 [[topic.rule]]
 id = "routs-reforms-on-load"
