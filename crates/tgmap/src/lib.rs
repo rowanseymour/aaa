@@ -292,6 +292,7 @@ impl Map {
             objectives,
             given: HashMap::new(),
             warnings,
+            saved,
         };
         let kingdoms = map.kingdoms().map_err(err)?;
         let numbers = numbers(&kingdoms);
@@ -350,6 +351,7 @@ impl Map {
             objectives,
             given,
             mut warnings,
+            saved,
         } = parts;
         let mut terrain = terrain;
         let variations = game.terrain_variations();
@@ -407,7 +409,7 @@ impl Map {
             off_map,
             crowded,
             warnings: unplaced,
-        } = placed(&things, bodies, &pathing);
+        } = placed(&things, bodies, &pathing, saved);
         retain(&mut things, |t| !off_map.contains(&t.head.id));
         warnings.extend(unplaced);
         let mut town_members = HashMap::new();
@@ -576,6 +578,8 @@ struct Parts {
     /// The properties things are given, by thing id.
     given: HashMap<u32, Vec<Id>>,
     warnings: Vec<String>,
+    /// Whether it's a saved game rather than a map.
+    saved: bool,
 }
 
 /// What both a map and its brief read first: its file, open, and the
@@ -1112,7 +1116,13 @@ struct Placed {
 /// placed before them. Things that don't block, and ethereal ones, need
 /// only be on the map. An organization's members are placed with it, and
 /// one without room takes the organization and all its members with it.
-fn placed(things: &[Thing], bodies: &Bodies, pathing: &Pathing) -> Placed {
+///
+/// In a `saved` game a unit standing in a building's way is kept: that's
+/// a recruit saved still walking out of the building that made it
+/// ([objects#saves-hold-refused-spots]).
+///
+/// [objects#saves-hold-refused-spots]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/objects.toml
+fn placed(things: &[Thing], bodies: &Bodies, pathing: &Pathing, saved: bool) -> Placed {
     enum Fit {
         Room,
         OffMap,
@@ -1149,7 +1159,8 @@ fn placed(things: &[Thing], bodies: &Bodies, pathing: &Pathing) -> Placed {
             .collect();
         others.sort_unstable();
         others.dedup();
-        if !pathing.ground_for(&o, domain) || others.iter().any(|&i| fixed[i].overlaps(&o)) {
+        let in_the_way = !(saved && !body.fixed) && others.iter().any(|&i| fixed[i].overlaps(&o));
+        if !pathing.ground_for(&o, domain) || in_the_way {
             return Fit::Crowded;
         }
         if body.fixed {
@@ -1812,7 +1823,7 @@ mod tests {
         ];
         let mut pathing = Pathing::uniform(8, Domain::Land);
         pathing.tiles[6 + 8] = 2;
-        let placed = super::placed(&things, &bodies, &pathing);
+        let placed = super::placed(&things, &bodies, &pathing, false);
         assert_eq!(placed.off_map, HashSet::from([7, 11, 12, 13]));
         assert_eq!(placed.crowded, HashSet::from([3, 4, 5, 8, 9, 10]));
         assert_eq!(
@@ -1873,9 +1884,42 @@ mod tests {
             at(7, "hut", [12.0, 12.0]),
         ];
         let pathing = Pathing::uniform(8, Domain::Land);
-        let placed = super::placed(&things, &bodies, &pathing);
+        let placed = super::placed(&things, &bodies, &pathing, false);
         assert!(placed.off_map.is_empty());
         assert_eq!(placed.crowded, HashSet::from([3, 11, 4, 5, 6]));
+    }
+
+    #[test]
+    fn a_saved_recruit_inside_its_building_stands_where_a_maps_unit_wouldnt() {
+        let circle = |radius| Shape::Circle { radius };
+        let body = |fixed: bool| tgdata::Body {
+            blocking: Some(circle(1.0)),
+            shape: circle(1.0),
+            soft: circle(1.0),
+            fixed,
+            ..tgdata::Body::default()
+        };
+        let bodies = HashMap::from([
+            (Id::from("hut"), body(true)),
+            (Id::from("tank"), body(false)),
+        ]);
+        let at = |id, template, [x, y]: [f32; 2]| {
+            let mut t = placed(id, template, 0, None, None);
+            t.head.position = [x, y, 0.0];
+            t
+        };
+        let squad = stored_organization("line", vec![at(3, "tank", [5.5, 5.0])]);
+        let things = [
+            at(1, "hut", [5.0, 5.0]),
+            placed(2, "squad", 0, None, Some(squad)),
+            at(4, "hut", [5.5, 5.5]),
+        ];
+        let pathing = Pathing::uniform(8, Domain::Land);
+        let map = super::placed(&things, &bodies, &pathing, false);
+        assert_eq!(map.crowded, HashSet::from([2, 3, 4]));
+        // A building is still refused in a building's way.
+        let saved = super::placed(&things, &bodies, &pathing, true);
+        assert_eq!(saved.crowded, HashSet::from([4]));
     }
 
     #[test]
@@ -1907,7 +1951,7 @@ mod tests {
         for (x, y) in [(3, 3), (6, 3), (3, 6), (6, 6), (15, 3)] {
             pathing.tiles[y * 20 + x] = 2;
         }
-        let placed = super::placed(&things, &bodies, &pathing);
+        let placed = super::placed(&things, &bodies, &pathing, false);
         assert!(placed.off_map.is_empty());
         assert_eq!(placed.crowded, HashSet::from([2]));
     }

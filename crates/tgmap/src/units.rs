@@ -582,10 +582,20 @@ pub(crate) fn organizations(
             let facing = unit_facing(t);
             let layout = layouts.get(&Id::from(stored.layout.as_str()));
             let among = centre(&standing).unwrap_or([t.head.position[0], t.head.position[1]]);
-            // With the members it's lost, where the record says what they
-            // were, so that they can be replaced.
-            let mut lost = |p: &tgck::map::Position| {
-                let template = p.template.as_ref().filter(|t| !t.is_empty())?;
+            // With the members it's lost, so that they can be replaced: each
+            // its slot's unit, where the positions are the layout's places,
+            // unless its position names a unit of its own
+            // ([saved-games#save-named-positions]).
+            let slots: Vec<Option<&String>> = (layout.into_iter())
+                .flat_map(|l| per_place(l, |i| stored.slots.get(i).filter(|s| !s.is_empty())))
+                .collect();
+            let slots = match slots.len() == stored.positions.len() {
+                true => slots,
+                false => Vec::new(),
+            };
+            let mut lost = |i: usize, p: &tgck::map::Position| {
+                let named = p.template.as_ref().filter(|t| !t.is_empty());
+                let template = named.or(slots.get(i).copied().flatten())?;
                 // Among those standing, so the organization is where they are.
                 let mut member =
                     raw_member(spare.next()?, template, among, facing, bodies, fighters)?;
@@ -729,7 +739,7 @@ fn per_place<T: Clone>(layout: &Layout, of_slot: impl Fn(usize) -> T) -> impl It
 fn with_lost(
     o: &tgck::map::Organization,
     standing: Vec<Member>,
-    lost: &mut dyn FnMut(&tgck::map::Position) -> Option<Member>,
+    lost: &mut dyn FnMut(usize, &tgck::map::Position) -> Option<Member>,
 ) -> (Vec<Member>, Vec<bool>) {
     let filled = o.positions.iter().filter(|p| p.index >= 0).count();
     if filled != standing.len() {
@@ -738,10 +748,10 @@ fn with_lost(
     let mut standing = standing.into_iter();
     let mut held = Vec::new();
     let mut members = Vec::new();
-    for p in &o.positions {
+    for (i, p) in o.positions.iter().enumerate() {
         let member = match p.index >= 0 {
             true => standing.next(),
-            false => lost(p),
+            false => lost(i, p),
         };
         held.push(member.is_some());
         members.extend(member);
@@ -1405,7 +1415,8 @@ mod tests {
 
     #[test]
     fn the_leader_a_map_records_is_kept_where_its_position_has_a_member() {
-        assert_eq!(led(1, &[0, -1, -1, 3], 3)[0].leader, Some(1));
+        // After the rifle kept to be replaced in position 1.
+        assert_eq!(led(1, &[0, -1, -1, 3], 3)[0].leader, Some(2));
         assert_eq!(led(1, &[0, -1, -1, 3], 0)[0].leader, Some(0));
         // An empty position, or none, leads nothing.
         assert_eq!(led(1, &[0, -1, -1, 3], 1)[0].leader, None);
@@ -1463,14 +1474,24 @@ mod tests {
 
     #[test]
     fn organizations_that_lost_members_keep_their_places() {
-        // The front's second rifle is gone.
+        // The front's second rifle is gone, its place kept for another.
         let [r] = &squad(1, &[0, -1, -1, 3])[..] else {
             panic!();
         };
         assert_eq!(r.formations.len(), 2);
-        assert_eq!(r.formations[1].offsets, [[-1.0, 1.0], [0.0, 0.0]]);
-        assert_eq!(r.formations[0].offsets, [[-1.0, 2.0], [0.0, 0.0]]);
-        assert_eq!((r.primary, r.combat), (Some(1), Some(0)));
+        assert_eq!(
+            r.formations[1].offsets,
+            [[-1.0, 1.0], [1.0, 1.0], [0.0, 0.0]]
+        );
+        assert_eq!(
+            r.formations[0].offsets,
+            [[-1.0, 2.0], [1.0, 2.0], [0.0, 0.0]]
+        );
+        assert_eq!((r.primary, r.combat), (Some(2), Some(0)));
+        // Kept to be replaced, as its slot's unit.
+        let lost: Vec<_> = r.members.iter().map(|m| m.lost).collect();
+        assert_eq!(lost, [None, Some(0.0), None]);
+        assert_eq!(r.members[1].template.as_str(), "rifle");
     }
 
     #[test]
@@ -1483,11 +1504,12 @@ mod tests {
         let mut o = stored_organization("line", members);
         o.slots = vec!["rifle".into(), String::new(), "captain".into()];
         let place = o.positions[0].clone();
-        // The front's second rifle is gone, a fifth of the way back; what
-        // stood in the empty slot isn't recorded.
+        // The front's second rifle is gone, a fifth of the way back, its
+        // template its slot's; what stood in the empty slot isn't
+        // recorded.
         let lost = tgck::map::Position {
             index: -1,
-            template: Some("rifle".into()),
+            template: Some(String::new()),
             replenished: Some(20.0),
             ..place.clone()
         };

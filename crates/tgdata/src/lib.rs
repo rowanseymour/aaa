@@ -1276,6 +1276,14 @@ impl GameData {
         self.by_template(|t| t.mover_component.as_ref()?.speed_max.filter(|&s| s > 0.0))
     }
 
+    /// The components each template gives its things, a bit each of
+    /// [`tgck::map::COMPONENTS`], by template; read once.
+    pub fn template_components(&self) -> Arc<HashMap<Id, u32>> {
+        self.kept("template components", || {
+            self.by_template(|t| Some(component_bits(t)))
+        })
+    }
+
     /// The templates `has` holds of, including the ids the game has since
     /// renamed.
     pub(crate) fn templates_where(&self, has: impl Fn(&defs::Thing) -> bool) -> HashSet<Id> {
@@ -1717,6 +1725,43 @@ pub(crate) fn frames(pattern: &str, exists: impl Fn(&str) -> bool) -> Vec<String
 pub(crate) fn ui_path(path: &str) -> Option<String> {
     let path = named(path.split_whitespace().next()?)?;
     Some(path.replace("%s/", "").trim_start_matches('/').to_string())
+}
+
+/// The components `t` has, a bit each of [`tgck::map::COMPONENTS`].
+fn component_bits(t: &defs::Thing) -> u32 {
+    let has = [
+        ("Body", t.body_component.is_some()),
+        ("Projectile", t.projectile_component.is_some()),
+        ("Character", t.character_component.is_some()),
+        ("Mover", t.mover_component.is_some()),
+        ("Performer", t.performer_component.is_some()),
+        ("Properties", t.properties_component.is_some()),
+        ("Organization", t.organization_component.is_some()),
+        ("Element", t.element_component.is_some()),
+        ("Economy", t.economy_component.is_some()),
+        ("Denizen", t.denizen_component.is_some()),
+        ("Supply", t.supply_component.is_some()),
+        ("Structure", t.structure_component.is_some()),
+        ("Settlement", t.settlement_component.is_some()),
+        ("Construction", t.construction_component.is_some()),
+        ("Recruit", t.recruit_component.is_some()),
+        ("Experience", t.experience_component.is_some()),
+        ("Builder", t.builder_component.is_some()),
+        ("MobileDeployment", t.mobile_deployment_component.is_some()),
+        ("Defender", t.defender_component.is_some()),
+        ("Research", t.research_component.is_some()),
+        ("Detection", t.detection_component.is_some()),
+        ("Aircraft", t.aircraft_component.is_some()),
+        ("Transport", t.transport_component.is_some()),
+        ("Flare", t.flare_component.is_some()),
+        ("MetaGame", t.meta_game_component.is_some()),
+        ("City", t.city_component.is_some()),
+        ("HQ", t.hq_component.is_some()),
+    ];
+    let names = &tgck::map::COMPONENTS;
+    (has.iter().filter(|(_, has)| *has))
+        .filter_map(|(name, _)| names.iter().position(|n| n == name))
+        .fold(0, |bits, bit| bits | 1 << bit)
 }
 
 #[cfg(test)]
@@ -3138,6 +3183,23 @@ mod tests {
         assert_eq!(vars.get::<u8>("borderheight"), Some(2), "the user's file");
         assert_eq!(vars.get::<u8>("depth"), Some(1), "the data's");
         assert!(!game.shows_object_names(), "given, read as its type");
+    }
+
+    #[test]
+    fn a_templates_components_are_a_bit_each() {
+        let text = "[Thing]\n{\n\tIDS = man\n\t[BodyComponent]\n\t[MoverComponent]\n\
+             \t[ElementComponent]\n\t[HqComponent]\n}\n";
+        let things: Vec<defs::Thing> = read_all(text, "Thing");
+        let bit = |name| {
+            1 << tgck::map::COMPONENTS
+                .iter()
+                .position(|&c| c == name)
+                .unwrap()
+        };
+        assert_eq!(
+            component_bits(&things[0]),
+            bit("Body") | bit("Mover") | bit("Element") | bit("HQ")
+        );
     }
 
     #[test]
