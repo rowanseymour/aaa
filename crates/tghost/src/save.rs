@@ -10,10 +10,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::SystemTime;
 
 use tgck::map::{
-    Ability, Actor, Body, COMPONENTS, Component, Damage, DamageTail, Detail, ElementState,
-    Experience, Faction, Fighting, Head, IdManager, MapFile, Mind, Organization as Record,
-    Placement, Position, Property, State, Thing, Trailer, TrailerLists, Updatable, Updatables,
-    Update,
+    Ability, Actor, Body, COMPONENTS, Component, Damage, DamageTail, Detail, ElementMind,
+    ElementState, Experience, Faction, Fighting, Head, IdManager, MapFile, Mind,
+    Organization as Record, OrganizationMind, Placement, Position, Property, State, Thing, Trailer,
+    TrailerLists, Updatable, Updatables, Update,
 };
 use tgdata::{GameData, Id};
 use tgmap::{Domain, Map, Recruits};
@@ -333,12 +333,10 @@ impl Saving<'_> {
             let u = o.units[0];
             let record = record.or_else(|| self.member_record(o.id));
             let mut thing = self.unit(u, record)?;
-            if let Some(actor) = thing.actor_mut() {
-                give_mind(actor);
-                // A plane has no mind to keep orders in.
-                if let Some(mind) = actor.mind_mut() {
-                    world.orders(r).put(mind);
-                }
+            give_mind(&mut thing, &self.game.template_components());
+            // A plane has no mind to keep orders in.
+            if let Some(mind) = thing.actor_mut().and_then(Actor::mind_mut) {
+                world.orders(r).put(mind);
             }
             return Some(thing);
         }
@@ -405,8 +403,8 @@ impl Saving<'_> {
             };
             add_component(held, Component::Experience(experience));
         }
-        minds_together(held);
-        if let Some(mind) = held.mind_mut() {
+        minds_together(&mut thing, &self.game.template_components());
+        if let Some(mind) = thing.actor_mut().and_then(Actor::mind_mut) {
             world.orders(r).put(mind);
         }
         Some(thing)
@@ -618,16 +616,7 @@ impl Saving<'_> {
         facing: [f32; 2],
         components: Vec<Component>,
     ) -> Thing {
-        let templates = self.game.template_components();
-        let template_components = templates.get(template).copied().unwrap_or(0);
-        new_thing(
-            id,
-            template.as_str(),
-            owner,
-            (at, facing),
-            template_components,
-            components,
-        )
+        new_thing(id, template.as_str(), owner, (at, facing), components)
     }
 
     /// Where something in `domain` stands at `at`, with its height.
@@ -641,15 +630,17 @@ impl Saving<'_> {
     }
 }
 
-/// A record of an actor of `template`, whose components are
-/// `template_components`: its head at `at` and facing its way, a body and
-/// `components`.
+/// A record of an actor of `template`: its head at `at` and facing its
+/// way, a body and `components`. It lists only the components it holds as
+/// its template's, so that loading makes the others afresh
+/// ([saved-games#load-minds-not-made]).
+///
+/// [saved-games#load-minds-not-made]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
 fn new_thing(
     id: u32,
     template: &str,
     owner: u32,
     at: ([f32; 3], [f32; 2]),
-    template_components: u32,
     mut components: Vec<Component>,
 ) -> Thing {
     components.push(Component::Body(Body {
@@ -664,7 +655,7 @@ fn new_thing(
         version: ACTOR_VERSION,
         kingdom: owner,
         states: 0,
-        template_components,
+        template_components: 0,
         components: 0,
         state: State::Decoded {
             components: Vec::new(),
@@ -918,25 +909,47 @@ fn add_component(actor: &mut Actor, component: Component) {
     components.sort_by_key(|c| record_place(c.bit()));
 }
 
-/// Gives `actor` a mind with no orders if it has none and its class has
-/// one, and a unit's mind the element it needs
+/// The components each template gives its things, a bit each of
+/// [`COMPONENTS`], by template.
+type TemplateComponents = HashMap<Id, u32>;
+
+/// Gives `thing` a mind with no orders if it has none and its template has
+/// one, and a unit's mind the element and mover it needs
 /// ([saved-games#load-minds-not-made]); whether it has a mind now.
 ///
 /// [saved-games#load-minds-not-made]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
-fn give_mind(actor: &mut Actor) -> bool {
-    if actor.components & bit_of("Mind") == 0
-        && let Some(mind) = actor.new_mind()
-    {
-        add_component(actor, Component::Mind(Box::new(mind)));
-    }
-    if matches!(actor.mind(), Some(Mind::Element(_))) && actor.components & bit_of("Element") == 0 {
-        let element = ElementState {
-            version: ELEMENT_VERSION,
-            updatable: Some(idle()),
-            old: None,
-            damages: Some(Vec::new()),
+fn give_mind(thing: &mut Thing, templates: &TemplateComponents) -> bool {
+    let template = templates.get(&Id::from(thing.head.template.as_str()));
+    let Some(actor) = thing.actor_mut() else {
+        return false;
+    };
+    let has = |bit| (actor.template_components | template.copied().unwrap_or(0)) & bit_of(bit) != 0;
+    let unit = !has("Organization") && !has("Aircraft") && has("Element");
+    if actor.components & bit_of("Mind") == 0 {
+        let mind = match () {
+            _ if has("Organization") => Some(Mind::Organization(OrganizationMind::default())),
+            _ if unit => Some(Mind::Element(ElementMind::default())),
+            _ => None,
         };
-        add_component(actor, Component::Element(element));
+        if let Some(mind) = mind {
+            add_component(actor, Component::Mind(Box::new(mind)));
+        }
+    }
+    if matches!(actor.mind(), Some(Mind::Element(_))) {
+        if actor.components & bit_of("Element") == 0 {
+            let element = ElementState {
+                version: ELEMENT_VERSION,
+                updatable: Some(idle()),
+                old: None,
+                damages: Some(Vec::new()),
+            };
+            add_component(actor, Component::Element(element));
+        }
+        // Loading makes a mover only when the record leaves it out of its
+        // template's components too.
+        if actor.components & bit_of("Mover") == 0 {
+            actor.template_components &= !bit_of("Mover");
+        }
     }
     actor.components & bit_of("Mind") != 0
 }
@@ -952,27 +965,21 @@ fn bit_of(name: &str) -> u32 {
 /// member has none crashes the game ([saved-games#load-minds-not-made]).
 ///
 /// [saved-games#load-minds-not-made]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
-fn minds_together(regiment: &mut Actor) {
-    let members = (regiment.organization_mut())
-        .map(|o| {
-            o.members
-                .iter_mut()
-                .filter_map(Thing::actor_mut)
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+fn minds_together(regiment: &mut Thing, templates: &TemplateComponents) {
     let mut all = true;
-    for member in members {
-        all &= give_mind(member);
+    for member in regiment.members_mut().into_iter().flatten() {
+        all &= give_mind(member, templates);
     }
-    if all && give_mind(regiment) {
+    if all && give_mind(regiment, templates) {
         return;
     }
-    remove_mind(regiment);
-    for member in (regiment.organization_mut().into_iter())
-        .flat_map(|o| o.members.iter_mut().filter_map(Thing::actor_mut))
-    {
-        remove_mind(member);
+    if let Some(actor) = regiment.actor_mut() {
+        remove_mind(actor);
+    }
+    for member in regiment.members_mut().into_iter().flatten() {
+        if let Some(actor) = member.actor_mut() {
+            remove_mind(actor);
+        }
     }
 }
 
@@ -1055,10 +1062,22 @@ mod tests {
             .fold(0, |a, b| a | b)
     }
 
-    /// A regiment whose members' templates have `members`' components.
-    fn regiment(members: &[u32]) -> Thing {
+    /// The components of the templates the tests use.
+    fn templates() -> TemplateComponents {
+        HashMap::from([
+            (Id::from("regiment"), bits(&["Body", "Organization"])),
+            (Id::from("man"), bits(&["Body", "Mover", "Element"])),
+            (
+                Id::from("plane"),
+                bits(&["Body", "Mover", "Element", "Aircraft"]),
+            ),
+        ])
+    }
+
+    /// A fresh regiment of fresh members of the templates named.
+    fn regiment(members: &[&str]) -> Thing {
         let members = (members.iter().enumerate())
-            .map(|(i, &c)| new_thing(2 + i as u32, "man", 0, Default::default(), c, Vec::new()))
+            .map(|(i, &t)| new_thing(2 + i as u32, t, 0, Default::default(), Vec::new()))
             .collect();
         let organization = Record {
             updatable: idle(),
@@ -1079,9 +1098,8 @@ mod tests {
             hq: None,
             transport: None,
         };
-        let template = bits(&["Body", "Organization"]);
         let components = vec![Component::Organization(organization)];
-        new_thing(1, "regiment", 0, Default::default(), template, components)
+        new_thing(1, "regiment", 0, Default::default(), components)
     }
 
     /// Whether the regiment and each member have minds.
@@ -1093,21 +1111,36 @@ mod tests {
 
     #[test]
     fn a_regiment_and_its_members_have_minds_together() {
-        let man = bits(&["Body", "Mover", "Element"]);
-        let mut whole = regiment(&[man, man]);
-        minds_together(whole.actor_mut().unwrap());
+        let mut whole = regiment(&["man", "man"]);
+        minds_together(&mut whole, &templates());
         assert_eq!(minds(&whole), [true, true, true]);
-        // Each member's mind with the element it needs.
+        // Each member's mind with the element it needs, and a mover
+        // made afresh since its record holds none.
         for member in whole.members() {
-            assert_ne!(member.actor().unwrap().components & bit_of("Element"), 0);
+            let actor = member.actor().unwrap();
+            assert_ne!(actor.components & bit_of("Element"), 0);
+            assert_eq!(actor.template_components & bit_of("Mover"), 0);
         }
+        // So is a map's record that lists a mover it doesn't hold.
+        let mut listed = regiment(&["man"]);
+        let member = &mut listed.members_mut().unwrap()[0];
+        member.actor_mut().unwrap().template_components = bits(&["Body", "Mover", "Element"]);
+        minds_together(&mut listed, &templates());
+        let actor = listed.members()[0].actor().unwrap();
+        assert_eq!(actor.template_components & bit_of("Mover"), 0);
 
-        let plane = bits(&["Body", "Mover", "Element", "Aircraft"]);
-        let mut mixed = regiment(&[man, plane]);
-        let actor = mixed.actor_mut().unwrap();
-        give_mind(actor);
-        minds_together(actor);
+        let mut mixed = regiment(&["man", "plane"]);
+        give_mind(&mut mixed, &templates());
+        minds_together(&mut mixed, &templates());
         assert_eq!(minds(&mixed), [false, false, false]);
+    }
+
+    #[test]
+    fn a_fresh_record_lists_only_the_components_it_holds_as_its_templates() {
+        let thing = new_thing(1, "man", 0, Default::default(), Vec::new());
+        let actor = thing.actor().unwrap();
+        assert_eq!(actor.template_components, bits(&["Body"]));
+        assert_eq!(actor.components, bits(&["Body"]));
     }
 
     #[test]
@@ -1121,9 +1154,8 @@ mod tests {
             delayed: [queue(5), queue(80)],
             periodic: None,
         };
-        let man = bits(&["Body", "Mover", "Element"]);
-        let mut things = vec![regiment(&[man, man])];
-        minds_together(things[0].actor_mut().unwrap());
+        let mut things = vec![regiment(&["man", "man"])];
+        minds_together(&mut things[0], &templates());
         schedule_minds(&mut updatables, &mut things);
         assert_eq!(updatables.count, 13);
         let mut due: Vec<i32> = (updatables.delayed[1].slots[0].iter())
