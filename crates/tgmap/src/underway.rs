@@ -143,6 +143,10 @@ impl Underway {
                 .map(|&(id, tier)| [u32::from(tier), id])
                 .collect();
             push_top(states, "cai_engage", "cai_sleep");
+        } else {
+            // What it fought when the map was made, or last saved, is over.
+            rest.engage_activity = 0;
+            rest.engage_targets.clear();
         }
         let spirit = match self.spirit {
             Some(Spirit::Routing { since }) => {
@@ -412,6 +416,19 @@ mod tests {
             unreachable!()
         };
         assert_eq!(m.rest.as_ref().unwrap().engage_targets, [[5, 77], [3, 78]]);
+    }
+
+    #[test]
+    fn a_fight_thats_over_leaves_no_enemies_behind() {
+        let mut mind = organization_mind(&moving(), &Underway::default());
+        let Mind::Organization(m) = &mut mind else {
+            unreachable!()
+        };
+        let rest = m.rest.as_mut().unwrap();
+        (rest.engage_activity, rest.engage_targets) = (ACTIVE, vec![[1, 12]]);
+        let states = m.base.as_mut().unwrap().states.as_mut().unwrap();
+        Underway::default().put_organization(rest, states, [20.0, -5.0]);
+        assert_eq!((rest.engage_activity, rest.engage_targets.len()), (0, 0));
     }
 
     #[test]

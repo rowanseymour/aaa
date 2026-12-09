@@ -307,20 +307,31 @@ impl World {
     }
 
     /// The enemies of the organization at `r`'s fight that a saved game
-    /// keeps: only those in the control zone round where it's saved, its
-    /// leader, since AA drops the rest as it loads
-    /// ([saved-state#engage-targets-in-reach]).
+    /// keeps: only those AA would keep as it loads
+    /// ([saved-state#engage-targets-in-reach]). Each must be an enemy
+    /// still there, within its operational range, with something its
+    /// members can fire on. It must also be inside the control zone round
+    /// where the organization is saved, its leader, unless it's what the
+    /// organization was ordered to attack. A tier 1 thing, such as a city
+    /// block, is kept only as that.
     ///
     /// [saved-state#engage-targets-in-reach]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
     fn saved_fight(&self, r: usize) -> impl Iterator<Item = Piece> + '_ {
         let o = &self.organizations[r];
         let reach = o.control(&self.rules.guard_rules);
         let zone = self.pathing.zone(self.leader_position(r), reach);
-        (o.engaged.iter().copied()).filter(move |&p| match p {
+        let inside = move |p: Piece| match p {
             Piece::Organization(e) => {
                 (self.survivors(e)).any(|u| zone.holds(self.saved_position(u)))
             }
             Piece::Building(b) => self.in_zone(&zone, crate::Target::Building(b)),
+        };
+        (o.engaged.iter().copied()).filter(move |&p| {
+            let attacked = o.order == Order::Pursue(p);
+            self.can_engage(r, p)
+                && self.within_range(r, p)
+                && (attacked || self.piece_tier(r, p) != 1)
+                && (attacked || inside(p))
         })
     }
 

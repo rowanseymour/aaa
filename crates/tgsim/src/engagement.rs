@@ -672,7 +672,7 @@ impl World {
 
     /// Whether the organization at `r` can engage `enemy`: something of it
     /// is still there that one of its members has a weapon for.
-    fn can_engage(&self, r: usize, enemy: Piece) -> bool {
+    pub(crate) fn can_engage(&self, r: usize, enemy: Piece) -> bool {
         match enemy {
             Piece::Organization(e) => self.survivors(e).any(|u| self.fires_on(r, Target::Unit(u))),
             Piece::Building(b) => self.fires_on(r, Target::Building(b)),
@@ -788,7 +788,7 @@ impl World {
 
     /// Whether `enemy` is still one to `r` and in its operational range, or
     /// close enough to be run into where it has none.
-    fn within_range(&self, r: usize, enemy: Piece) -> bool {
+    pub(crate) fn within_range(&self, r: usize, enemy: Piece) -> bool {
         let reach = self.organizations[r].operational_range.max(CONTACT);
         let here = self.organizations[r].banner.at;
         let near = match enemy {
