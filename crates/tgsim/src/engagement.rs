@@ -476,8 +476,10 @@ impl World {
             };
             let s = Target::Unit(u);
             // Within reach by its soft shape, less a hair, or by as far as
-            // it came this step if that's more.
-            let step = distance(unit.previous, unit.position);
+            // its next step takes it if that's more: the step that would
+            // bring it within isn't taken.
+            let next = unit.speed * unit.course.pace * self.step();
+            let step = distance(unit.previous, unit.position).max(next);
             let reach = (range - STOP_SHORT).max(step);
             let gap = match self.soft_gap(s, t) {
                 Some(gap) if gap > reach => gap,

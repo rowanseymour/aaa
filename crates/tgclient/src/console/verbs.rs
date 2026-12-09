@@ -14,8 +14,8 @@ use super::parse::commands;
 use super::play::{
     advance, air_attack, air_recon, attach, attach_hero, build, building_order, commission, create,
     decide, destroy_selected, detach_hero, disband, escort, heroes, objects, order, outcome,
-    placement_kingdom, player_kingdom, record, repair, research, select, settlements, sun,
-    tell_ability, unpack, use_faction_ability,
+    placement_kingdom, player_kingdom, record, repair, research, select, settlements, stranded,
+    sun, tell_ability, unpack, use_faction_ability,
 };
 use super::world_war::world_war;
 use super::{Console, MAX_DEPTH, Step};
@@ -343,6 +343,14 @@ pub(crate) const VERBS: &[Verb] = &[
         "[kingdom | template ...]",
         "lists the buildings, organizations and flares on the map, each with its template, id, kingdom and place; given kingdoms, by name or id, or templates, only those, a word that names a kingdom taken as one",
         |world, args, _| Ok(objects(&world.resource::<Sim>().0, args)),
+    )
+    .dev()
+    .in_match(),
+    verb(
+        "stranded",
+        "",
+        "lists the units standing where they'd have no room if the match were saved and loaded: on ground they can't cross, or in a building or scenery",
+        |world, args, _| no_args(args).map(|_| stranded(&world.resource::<Sim>().0)),
     )
     .dev()
     .in_match(),

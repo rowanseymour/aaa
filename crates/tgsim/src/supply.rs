@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use tgdata::{Id, Supply, SupplyEffect, Weapon};
 use tgmap::{Tile, Zone};
 
+use crate::summons::{REGIMENT_RINGS, ring_step, rings};
 use crate::targets::Thing;
 use crate::{
     Building, Held, Piece, Relation, State, Target, World, deploy_point, distance, within_strictly,
@@ -547,9 +548,9 @@ impl World {
             let (rate, health) = rate(organization.units[p]);
             let built = self.organizations[r].replacing[p] + rate * health;
             self.organizations[r].replacing[p] = built;
-            if built >= health {
+            // One with nowhere to stand stays built up and tries again.
+            if built >= health && self.arrive(r, p) {
                 self.organizations[r].replacing[p] = 0.0;
-                self.arrive(r, p);
             }
         }
     }
@@ -557,8 +558,12 @@ impl World {
     /// Puts the member in place `p` of the organization at `r` on the map, in
     /// full health: out of a building near the organization that recruits its
     /// kind, by the way its recruits leave it, if there is one, else in
-    /// its place, and on its way to where the organization's going.
-    pub(crate) fn arrive(&mut self, r: usize, p: usize) {
+    /// its place or the nearest spot with room round it, and on its way to
+    /// where the organization's going. Returns whether it found anywhere
+    /// to appear ([supply#replacement-appears]).
+    ///
+    /// [supply#replacement-appears]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/supply.toml
+    pub(crate) fn arrive(&mut self, r: usize, p: usize) -> bool {
         let organization = &self.organizations[r];
         let (at, facing) = (self.regiment_position(r), organization.facing);
         let offset = |p: usize| organization.offset_of(p);
@@ -570,10 +575,31 @@ impl World {
             Some((point(b.deploy?.creation), point(b.deploy?.deployment)))
         });
         let out = points.map(|(creation, _)| creation);
-        // Its own place in the formation round the regiment's position.
-        let stand = out.unwrap_or(tgmap::from_local(at, facing, offset(p)));
-        let place = organization.place_of(p);
         let mut u = organization.units[p];
+        // Its own place in the formation round the regiment's position, or
+        // the nearest spot round it with room to stand.
+        let stand = match out {
+            Some(out) => out,
+            None => {
+                let own = tgmap::from_local(at, facing, offset(p));
+                let unit = &self.units[u];
+                let (shape, domain) = (unit.shape.filter(|_| !unit.ethereal), unit.domain);
+                let spots = rings(own, facing, ring_step(shape), REGIMENT_RINGS);
+                // What's in the air is no obstacle to it.
+                let units = self.unit_spots(|v| !self.units[v].in_air());
+                let statics = (self.buildings.iter())
+                    .filter(|b| !b.gone())
+                    .filter_map(|b| b.obstacle.clone());
+                let blocking: Vec<_> =
+                    (statics.chain(self.scenery.iter().cloned()).chain(units)).collect();
+                match self.first_clear_on(spots, facing, shape, domain, &blocking) {
+                    Some(stand) => stand,
+                    None => return false,
+                }
+            }
+        };
+        let organization = &self.organizations[r];
+        let place = organization.place_of(p);
         let full = self.max_health(u);
         // One dead is a new thing in its place, with an id of its own,
         // leaving the body where it fell for as long as it lies there.
@@ -614,6 +640,7 @@ impl World {
             }
             None => self.take_place(u, place, facing, true),
         }
+        true
     }
 
     /// The nearest building near the organization at `r`'s position that
@@ -1200,6 +1227,53 @@ mod tests {
             "{:?}",
             w.units[u].position
         );
+    }
+
+    #[test]
+    fn a_replacement_whose_place_is_on_closed_ground_appears_at_the_nearest_open_spot() {
+        let mut w = division();
+        let lost = w.organizations[1].units[2];
+        w.units[lost].shape = Some(tgdata::Shape::Circle { radius: 0.35 });
+        w.units[lost].die(0.0);
+        let at = [31.0, 11.0];
+        put_organization(&mut w, 1, at);
+        let organization = &w.organizations[1];
+        let place = tgmap::from_local(at, organization.facing, organization.offset_of(2));
+        let under = tgmap::Tile::at(place);
+        w.pathing.close(under);
+        assert!(w.arrive(1, 2));
+        let u = w.organizations[1].units[2];
+        assert!(w.units[u].alive());
+        assert!(!near(w.units[u].position, place));
+        assert!(w.stranded().is_empty(), "{:?}", w.units[u].position);
+        // Clear of the tile at the third ring, straight out ahead.
+        let ahead = [place[0], place[1] + 1.5];
+        assert!(
+            near(w.units[u].position, ahead),
+            "{:?}",
+            w.units[u].position
+        );
+    }
+
+    #[test]
+    fn a_replacement_with_no_room_round_its_place_waits_built_up() {
+        let mut w = division();
+        let lost = w.organizations[1].units[2];
+        w.units[lost].shape = Some(tgdata::Shape::Circle { radius: 0.35 });
+        let template = w.units[lost].template.clone();
+        w.rules.resupply_rates.insert(template, 1.0);
+        w.units[lost].die(0.0);
+        put_organization(&mut w, 1, [21.0, 21.0]);
+        let open = w.pathing.clone();
+        w.pathing = tgmap::Pathing::uniform(w.pathing.side, tgmap::Domain::Naval);
+        let full = w.max_health(lost);
+        w.replenish(1, 1.0);
+        assert!(!w.units[w.organizations[1].units[2]].alive());
+        assert!(w.organizations[1].replacing[2] >= full);
+        w.pathing = open;
+        w.replenish(1, 1.0);
+        assert!(w.units[w.organizations[1].units[2]].alive());
+        assert_eq!(w.organizations[1].replacing[2], 0.0);
     }
 
     #[test]

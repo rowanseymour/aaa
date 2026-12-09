@@ -40,7 +40,7 @@ const SWEEP_SPACING: f32 = 0.25;
 
 /// What's in a unit's way.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Blocker {
+pub enum Blocker {
     /// A tile closed to it.
     Ground(Tile),
     Building(usize),
@@ -124,8 +124,9 @@ impl Surroundings {
     /// What, if anything, keeps the unit `unit` from standing at `to`
     /// facing `facing` ([movement#step-tested]): its shape there over a
     /// tile closed to it, or in a building, scenery or (as `others` has
-    /// it) a unit, but for what it overlaps standing `here`, the building
-    /// at `onto` it's going to and the unit it's `ignoring`. `units` are
+    /// it) a unit, but for what it overlaps standing `here` and the unit
+    /// it's `ignoring`. Even the thing it's going to stands in its way
+    /// ([movement#destination-made-standable]). `units` are
     /// the world's, the unit's own left out.
     ///
     /// [movement#step-tested]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/movement.toml
@@ -137,7 +138,6 @@ impl Surroundings {
         unit: &Unit,
         (to, facing): ([f32; 2], [f32; 2]),
         here: Option<&Obstacle>,
-        onto: Option<usize>,
         others: Others,
     ) -> Option<Blocker> {
         let shape = unit.shape.filter(|_| !unit.ethereal)?;
@@ -161,8 +161,7 @@ impl Surroundings {
         };
         let building = near(&self.by_tile, 0.0).into_iter().find_map(|i| {
             let (b, o) = &self.statics[i];
-            let going_onto = matches!(b, Blocker::Building(i) if Some(*i) == onto);
-            (!going_onto && caught(o)).then_some(*b)
+            caught(o).then_some(*b)
         });
         if building.is_some() || others == Others::None {
             return building;
@@ -213,6 +212,29 @@ fn width(shape: Option<Shape>) -> f32 {
 }
 
 impl World {
+    /// The units standing where they'd have no room on a map's load
+    /// ([objects#room-conditions]), each with what's in its way: off the
+    /// map, over a tile closed to it, or in a building or scenery. Since
+    /// driving keeps clear of all that ([movement#driving-keeps-clear]),
+    /// only units put there show up: in a building unpacked over them, say,
+    /// or a recruit whose walk out ended at its building's edge. Those
+    /// still walking out are left out.
+    ///
+    /// [objects#room-conditions]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/objects.toml
+    /// [movement#driving-keeps-clear]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/movement.toml
+    pub fn stranded(&self) -> Vec<(usize, Blocker)> {
+        let around = Surroundings::new(self);
+        let units = |v: usize| Some(&self.units[v]);
+        (self.units.iter().enumerate())
+            .filter(|(_, unit)| in_the_way(unit) && !unit.walking_out)
+            .filter_map(|(u, unit)| {
+                let at = (unit.position, unit.facing);
+                let b = around.blocker(&self.pathing, units, unit, at, None, Others::None)?;
+                Some((u, b))
+            })
+            .collect()
+    }
+
     /// The unit at `u`'s soft shape, or its blocking shape if it has no
     /// other.
     pub(crate) fn soft_shape(&self, u: usize) -> Option<Shape> {
@@ -236,7 +258,6 @@ impl World {
         };
         let facing = normalised([to[0] - from[0], to[1] - from[1]]).unwrap_or(unit.facing);
         let here = Obstacle::new(from, facing, shape);
-        let onto = self.building_going_onto(u);
         let units = |v: usize| (v != u).then(|| &self.units[v]);
         let apart = distance(from, to);
         let spacing = (bounding_radius(shape) / 2.0).clamp(0.05, SWEEP_SPACING);
@@ -249,20 +270,10 @@ impl World {
                 unit,
                 (at, facing),
                 Some(&here),
-                onto,
                 others,
             ))
             .is_none()
         })
-    }
-
-    /// The building the unit at `u` is going onto, which is no obstacle
-    /// to it.
-    pub(crate) fn building_going_onto(&self, u: usize) -> Option<usize> {
-        match self.going_onto(u) {
-            Some(Target::Building(b)) => Some(b),
-            _ => None,
-        }
     }
 
     /// Has the unit at `u`, whose step `b` was in the way of, do what it
@@ -641,7 +652,7 @@ mod tests {
             let around = Surroundings::new(w);
             let units = |v: usize| (v != 0).then(|| &w.units[v]);
             let to = ([10.0, 10.5], [0.0, 1.0]);
-            around.blocker(&w.pathing, units, &w.units[0], to, None, None, Others::All)
+            around.blocker(&w.pathing, units, &w.units[0], to, None, Others::All)
         };
         assert_eq!(probe(&w), Some(Blocker::Unit(2)));
         w.organizations[0].travelling = true;

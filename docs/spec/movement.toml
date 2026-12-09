@@ -572,13 +572,15 @@ under = "Driving a leg"
 
 [[topic.rule]]
 id = "step-tested"
-tags = ["code"]
+tags = ["code", "data"]
 text = '''
 Before each step's move (the third part of [step-order](#step-order)), the unit's blocking shape is tested where the move would put it, by the [room to stand](objects.toml#room-to-stand) test:
 - every tile the shape would overlap must be open to it (land, or water for a `water_based` unit), overlap meaning any shared area, however small;
 - no other `blocking` thing's blocking shape may overlap it: buildings and scenery by their real shapes (not the tiles they block), and other units too.
 
 A thing flagged `ethereal` makes no test and passes through everything. A truck's own trailer is never in its way.
+
+Turning is never tested, on the move or in place (a member taking its regiment's facing as its move ends, a unit turning to use an ability): only the step's move is. Every AA unit's blocking shape is a circle, so turning never changes what it covers.
 '''
 
 [[topic.rule]]
@@ -731,6 +733,8 @@ text = '''
 A man going to a thing to use an ability on it (the approach of his attack, the walk to a building he builds or repairs) stops as soon as he's within that ability's reach, wherever he is on his route:
 - His route is planned to the thing's own position, as for any move to a thing: the destination is made standable and a close one gets a straight leg, as above, and the arrival tests above still apply when his route runs out. The thing itself is no obstacle to that route ([destination-made-standable](#destination-made-standable)), so for a building his route runs onto its footprint and ends at its centre.
 - At every step of his drive, his soft shape's gap to the thing's soft shape ([objects](objects.toml#gap-between-two-shapes)) is tested against the ability's `range` less 0.0001 (or the distance he covers in that step, if that's more). Once it's within, the move ends there, mid-route or not, and he decides again what to do ([combat](combat.toml#rating-outcomes)), which is now to use the ability.
+- The test comes before the step's move, so the step that would take him within reach isn't taken: he stops short of it.
+- The thing is left out only of his planning. His steps test it like anything else ([step-tested](#step-tested)), so he never drives into its blocking shape: a route running onto its footprint has him blocked at its edge, as by any building.
 - As each leg of his route ends, his centre's distance to the thing's centre is tested against the same reach as well.
 - It's the soft shapes that stop him, even for a thing whose template gives it a `target_shape` of its own (AA's battleships and carriers), though range itself is measured between target shapes ([combat](combat.toml#range-edge-to-edge)). For everything else in AA the two are the same.
 
@@ -825,7 +829,7 @@ under = "Moves that can't be made"
 [[topic.rule]]
 id = "destination-made-standable"
 tags = ["code"]
-text = '''Before planning, the destination is made a spot the unit could stand on: on the map, on a tile open to it (for a land unit, not water and not ground closed to everything), and not on a tile a thing blocks ([objects](objects.toml#blocked-tiles)). A destination that isn't one is pulled back along the straight line towards the unit, a tile (2) at a time, until it is. At each spot on the way that falls on a thing, the spot one tile out from that thing along its facing axis, on the unit's side, is tried as well. On a move to a thing, that thing is left out, here and in planning the route: the tiles it blocks count as open unless something else blocks them too, and the unit may overlap its shape.'''
+text = '''Before planning, the destination is made a spot the unit could stand on: on the map, on a tile open to it (for a land unit, not water and not ground closed to everything), and not on a tile a thing blocks ([objects](objects.toml#blocked-tiles)). A destination that isn't one is pulled back along the straight line towards the unit, a tile (2) at a time, until it is. At each spot on the way that falls on a thing, the spot one tile out from that thing along its facing axis, on the unit's side, is tried as well. On a move to a thing, that thing is left out, here and in planning the route: the tiles it blocks count as open unless something else blocks them too, and the route may run over its shape. Driving still keeps out of it ([driving-keeps-clear](#driving-keeps-clear)).'''
 
 [[topic.rule]]
 id = "destination-pulled-back"
