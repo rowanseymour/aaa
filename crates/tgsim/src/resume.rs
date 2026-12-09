@@ -384,7 +384,10 @@ impl World {
             self.pathing.on_map(&there) && self.pathing.ground_for(&there, unit.domain)
         };
         let spots = crate::summons::rings(unit.position, unit.facing, STRAY_STEP, STRAY_RINGS);
-        spots.into_iter().find(|&at| fits(at)).unwrap_or(unit.position)
+        spots
+            .into_iter()
+            .find(|&at| fits(at))
+            .unwrap_or(unit.position)
     }
 
     /// The thing id of `piece`.

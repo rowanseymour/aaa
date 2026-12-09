@@ -342,7 +342,12 @@ impl Saving<'_> {
             // A plane has no mind to keep orders in.
             if let Some(mind) = thing.actor_mut().and_then(Actor::mind_mut) {
                 world.orders(r).put(mind);
-                put_midway(mind, &world.unit_midway(u), world.saved_position(u), world.time);
+                put_midway(
+                    mind,
+                    &world.unit_midway(u),
+                    world.saved_position(u),
+                    world.time,
+                );
             }
             return Some(thing);
         }
@@ -421,7 +426,12 @@ impl Saving<'_> {
                 continue;
             };
             if let Some(mind) = member.actor_mut().and_then(Actor::mind_mut) {
-                put_midway(mind, &world.unit_midway(u), world.saved_position(u), world.time);
+                put_midway(
+                    mind,
+                    &world.unit_midway(u),
+                    world.saved_position(u),
+                    world.time,
+                );
             }
         }
         Some(thing)
