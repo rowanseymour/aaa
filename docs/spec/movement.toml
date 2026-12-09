@@ -562,7 +562,14 @@ It never slides along the obstacle within the step, and never pushes through.
 [[topic.rule]]
 id = "moving-allies-pass"
 tags = ["code"]
-text = '''Two units on the same side or allied sides don't block each other at all while both are in regiments that are moving: neither tests against the other, so they pass through each other. So a moving regiment's own members never block each other as they keep formation, and nor do members of two friendly regiments crossing on the move. A unit in a regiment that is standing still, or one with no regiment, blocks and is blocked as usual, friend or not.'''
+text = '''
+Two units on the same side or allied sides don't block each other at all while both are in regiments that are moving: neither tests against the other, so they pass through each other. So a moving regiment's own members never block each other as they keep formation, and nor do members of two friendly regiments crossing on the move. A unit in a regiment that is standing still, or one with no regiment, blocks and is blocked as usual, friend or not.
+
+A regiment counts as moving only while it is carrying out a move: from a move order (the player's, a group's, the computer player's) until that move is over. Nothing else counts:
+- A newly recruited regiment whose members walk out of the building ([recruiting](recruiting.toml#walk-out)) isn't moving, so its recruits block each other at the door. The exception is a recruiter with a rally point: the new regiment is ordered there at once, and that move counts.
+- A regiment re-forming where it stands, its members walking to new places, isn't moving.
+- A unit with no regiment (a lone truck, say) never passes a friend. A regiment of one is a regiment like any other, and passes while it moves.
+'''
 
 [[topic.rule]]
 id = "unit-in-the-way"
