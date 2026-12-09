@@ -6,7 +6,7 @@
 //!
 //! [`rmp.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/rmp.ksy
 
-use super::mind::{ElementMind, Mind, MindBase, OrganizationMind};
+use super::mind::{Mind, MindBase};
 use super::organization::{ElementState, Organization};
 use super::players::Ability;
 use crate::{Cursor, Error, Result, Writer};
@@ -485,15 +485,6 @@ impl Actor {
             _ if has(ELEMENT) => Some(false),
             _ => None,
         }
-    }
-
-    /// A mind with no orders of the kind its template's components give
-    /// it; none for a plane or a thing with no mind.
-    pub fn new_mind(&self) -> Option<Mind> {
-        Some(match self.mind_class()? {
-            true => Mind::Organization(OrganizationMind::default()),
-            false => Mind::Element(ElementMind::default()),
-        })
     }
 
     fn parse_component(&self, cur: &mut Cursor, bit: u32, depth: u32) -> Result<Component> {
