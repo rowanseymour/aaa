@@ -595,9 +595,9 @@ impl Footprints {
         Footprints { obstacles, by_tile }
     }
 
-    /// Those sharing a tile with `o`'s shape.
+    /// Those sharing a tile with `o`'s soft shape.
     fn near(&self, o: &Obstacle) -> impl Iterator<Item = (Option<usize>, &Obstacle)> {
-        let mut near: Vec<usize> = (Obstacle::new(o.position, o.facing, o.shape).footprint())
+        let mut near: Vec<usize> = (o.footprint())
             .filter_map(|tile| self.by_tile.get(&tile))
             .flatten()
             .copied()
@@ -1532,9 +1532,9 @@ impl World {
     /// [movement#blocked-step]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/movement.toml
     fn bumped(&mut self, u: usize) {
         match self.units[u].course.bumps >= BUMPS {
-            true => {
-                self.give_up_next(u);
-            }
+            // On to the next, which it looks at as it turns to it.
+            true if self.give_up_next(u) => self.check_point(u),
+            true => {}
             false => self.check_point(u),
         }
     }
