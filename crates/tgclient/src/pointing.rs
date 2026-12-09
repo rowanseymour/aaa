@@ -243,11 +243,12 @@ pub(crate) fn focus(
     focus.set_if_neq(found);
 }
 
-/// Where a ray from the camera first meets the ground, in world units.
+/// Where a ray from the camera first meets the ground or the water over
+/// it, in world units: what floats is drawn on the water, not the seabed.
 fn pick_ground(ground: &Ground, ray: Ray3d) -> Option<[f32; 2]> {
     let above = |p: Vec3| {
         let [x, y] = map_point(p);
-        p.y - ground.height_at([x, y])
+        p.y - ground.float_at([x, y])
     };
     let step = 0.5;
     let mut t = 0.0;
@@ -275,6 +276,19 @@ fn pick_ground(ground: &Ground, ray: Ray3d) -> Option<[f32; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ray_over_the_sea_meets_its_surface() {
+        let sea = Ground::sea(vec![1.0; 81], 5.0);
+        let middle = sea.size() / 2.0;
+        // Slanting down from above the middle, toward +x.
+        let from = tgrender::space::world(middle, middle, 6.0);
+        let toward = tgrender::space::world(1.0, 0.0, -1.0).normalize();
+        let ray = Ray3d::new(from, Dir3::new(toward).unwrap());
+        let [x, _] = pick_ground(&sea, ray).unwrap();
+        let drop = 6.0 - sea.float_at([middle, middle]);
+        assert!((x - (middle + drop)).abs() < 0.1, "{x}");
+    }
 
     #[test]
     fn the_nearest_unit_within_reach_is_pointed_at() {
