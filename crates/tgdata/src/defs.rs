@@ -1742,6 +1742,13 @@ pub struct SVars {
     /// The experience a side with a faction gains each second.
     pub experience_faction_gain_periodic: Option<f32>,
     pub building_padding_meters: Option<f32>,
+    /// What a short-range route round what's near a unit keeps to: the
+    /// fewest seconds between a unit's, the most cells looked at, and how
+    /// many steps out moving units count and steps are swept.
+    pub low_pathing_wait_minimum: Option<f32>,
+    pub low_pathing_examined_max: Option<u32>,
+    pub low_pathing_ignore_moving_depth: Option<u32>,
+    pub low_pathing_accuracy_depth: Option<u32>,
     /// The steepest ground is eased to round what levels it, in metres up
     /// per metre across.
     pub elevation_slope_max: Option<f32>,

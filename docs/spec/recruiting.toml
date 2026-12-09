@@ -226,7 +226,21 @@ tags = ["code"]
 text = '''
 The unit is made at `creation_offset` without the room test, so it usually stands inside the recruiter's footprint. It still drives out, because a unit ignores whatever it is already overlapping ([movement](movement.toml#already-overlapping-ignored)), and it goes straight for `deployment_offset`. Another order before it gets there (its regiment's move, say) replaces the walk: it heads for its new aim from where it stands, in whatever direction that lies, the building still ignored until it's clear of it.
 
-When it reaches the deployment point, or its move there fails, it checks it has room to stand where it is ([objects](objects.toml#room-to-stand)). If it has, the walk is over. If not, it moves to an open spot within 8 of where it stands and checks again on arriving. After the fifth failed check, or when no open spot can be found, the unit is destroyed. An order that replaced the walk skips these checks.
+When it reaches the deployment point, or its move there fails, it checks it has room to stand where it is. If it has, the walk is over. If not, it moves to an open spot near where it stands and checks again on arriving. An order that replaced the walk skips these checks.
+'''
+
+[[topic.rule]]
+id = "walk-out-room"
+tags = ["code"]
+text = '''
+The room check, at the deployment point and after each move to an open spot:
+- The test is [room to stand](objects.toml#room-to-stand) for the unit's own blocking shape where it stands, at its facing, never padded.
+- Only tiles closed to it and blocking buildings and scenery count. Other units don't, so a unit standing on another passes.
+- Anything it already overlapped at the start of its last step of driving doesn't count either ([movement](movement.toml#already-overlapping-ignored)).
+
+The open spot: the first point that passes the same test (tiles, buildings and scenery, not units) for the template's blocking shape, at the unit's facing, among rings round where it stands at 1, 2 and on to 8, 8 points to a ring. Each ring's first point is straight out along the unit's facing, and each next is turned a further 45°, the same way round as a summon's ([special operations](special-ops.toml#nearest-clear-spot)). It gets there by an ordinary move, route and all.
+
+The failed checks are counted from the first one, at the deployment point. The first five each send it to an open spot. The sixth destroys it, and so does a failed check that finds no open spot.
 '''
 
 [[topic.rule]]

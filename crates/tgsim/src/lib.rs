@@ -12,6 +12,7 @@ mod astray;
 mod attach;
 mod badges;
 mod bombard;
+mod bumping;
 mod capture;
 mod combat;
 mod commands;
@@ -57,6 +58,7 @@ mod rules;
 mod schedule;
 mod scripted;
 mod setup;
+mod short_route;
 mod stances;
 mod strikes;
 mod summons;
@@ -69,6 +71,7 @@ mod told;
 mod triggers;
 mod value;
 mod views;
+mod walk_out;
 mod workers;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -115,6 +118,7 @@ pub use schedule::{
     Action, CHAT_LONGEST, Channel, Diverged, Given, Pausing, Record, SPEEDS, Schedule, Votes,
 };
 use serde::{Deserialize, Serialize};
+pub use short_route::ShortRoutes;
 pub use strikes::{Incoming, Watch};
 pub use summons::Summoned;
 pub use supply::{Bombarder, Supplying};
@@ -1025,6 +1029,13 @@ pub struct Unit {
     /// Whether it's walking out of the building that made it to its
     /// place, until it gets there or is sent elsewhere.
     pub walking_out: bool,
+    /// Where it stood and how it faced as its last step of driving began,
+    /// what it overlapped then being no obstacle to its walk out.
+    pub(crate) stepped_from: Option<([f32; 2], [f32; 2])>,
+    /// How many times it's found no room to stand on its walk out.
+    pub(crate) walk_out_checks: u8,
+    /// The game time it last worked out a short-range route.
+    pub(crate) short_route_at: Option<f32>,
     /// Its fall, for one coming down by parachute.
     pub descent: Option<Descent>,
     /// Whether it's in the air under its own power, as an aircraft
@@ -1080,6 +1091,14 @@ struct Course {
     /// How many steps towards its next waypoint something has been in
     /// its way.
     bumps: u8,
+    /// How many of its waypoints, the next first, are its own on its way
+    /// round something, ahead of its route's.
+    detours: u8,
+    /// How much longer it stands before it drives on.
+    wait: f32,
+    /// A unit standing in its way that it drives through, till a game
+    /// time.
+    ignoring: Option<(usize, f32)>,
 }
 
 impl Default for Course {
@@ -1096,6 +1115,9 @@ impl Default for Course {
             onto: None,
             stage_area: None,
             bumps: 0,
+            detours: 0,
+            wait: 0.0,
+            ignoring: None,
         }
     }
 }
@@ -2119,7 +2141,7 @@ digest!(Unit {
     turrets, health,
     health_factor,
     fired_ago, target, handed, shelling, shot, shot_at, applied, mended_ago, mended, died, death, dying, stance, stance_due,
-    stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, walking_out, descent,
+    stance_heard, playing, idle_until, fired_in_fight, fidget, besieged, struck, left, awaited, walking_out, stepped_from, walk_out_checks, short_route_at, descent,
     aloft, landed, summoning_till, properties, airbase, defender,
 } skip {
     // Its template's.
@@ -2141,6 +2163,9 @@ digest!(Course {
     onto,
     stage_area,
     bumps,
+    detours,
+    wait,
+    ignoring,
 });
 
 digest!(Defender {
