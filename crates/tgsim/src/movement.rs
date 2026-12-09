@@ -2194,7 +2194,8 @@ impl World {
         }
         // Planned again at once, as when it's run out of route.
         unit.course.path.clear();
-        unit.course.leg = None;
+        unit.course.sources.clear();
+        (unit.course.leg, unit.course.detours) = (None, 0);
         (unit.course.stage_area, unit.stage_done) = (None, true);
     }
 

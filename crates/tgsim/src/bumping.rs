@@ -491,7 +491,7 @@ impl World {
     /// own.
     pub(crate) fn drop_detours(&mut self, u: usize) {
         let unit = &mut self.units[u];
-        let keep = unit.course.path.len() - usize::from(unit.course.detours);
+        let keep = (unit.course.path.len()).saturating_sub(usize::from(unit.course.detours));
         unit.course.path.truncate(keep);
         unit.course.sources.truncate(keep);
         unit.course.detours = 0;
@@ -692,6 +692,7 @@ mod tests {
         let mut w = tanks(7, &[[10.0, 10.0], [10.0, 14.0]]);
         w.pathing = corridor();
         move_to(&mut w, 7, 0, [10.0, 22.0]);
+        run_until(&mut w, 10.0, |w| w.units[0].course.ignoring.is_some());
         run(&mut w, 15.0);
         assert!(
             within(w.units[0].position, [10.0, 22.0], 0.5),

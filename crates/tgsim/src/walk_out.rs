@@ -66,7 +66,7 @@ impl World {
             .filter(|_| driven)
             .map(|(position, facing)| Obstacle::new(position, facing, shape));
         let buildings = (self.buildings.iter())
-            .filter(|b| b.standing())
+            .filter(|b| !b.gone())
             .filter_map(|b| b.obstacle.as_ref());
         (buildings.chain(&self.scenery))
             .all(|o| !o.blocks(&there) || before.as_ref().is_some_and(|b| o.blocks(b)))
