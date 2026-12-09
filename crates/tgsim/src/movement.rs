@@ -9,6 +9,7 @@ use tgdata::{Id, Shape};
 use tgmap::pathing::CELL_SIZE;
 use tgmap::{Obstacle, Pathing, Tile};
 
+use crate::bumping::{Blocker, Others, Surroundings};
 use crate::value::MULTIPLY_FLOOR;
 
 use crate::{
@@ -70,10 +71,6 @@ const DETOUR_CATCHING_UP: f32 = 4.0;
 /// How far at a time a member pulls a point of its route it can't stand
 /// on back towards its leader's.
 const PULL_BACK: f32 = 0.5;
-
-/// How many steps towards a waypoint a unit can find its way blocked
-/// before it gives the waypoint up.
-const BUMPS: u8 = 3;
 
 /// Something a tick moves, drawn between where it was and where it is.
 pub trait Moved {
@@ -328,7 +325,11 @@ impl Unit {
             self.from = next;
         }
         self.course.sources.truncate(self.course.path.len());
-        self.course.bumps = 0;
+        // Bumps count against the route's own point, however it goes round.
+        match self.course.detours {
+            0 => self.course.bumps = 0,
+            n => self.course.detours = n - 1,
+        }
     }
 
     /// Drops the use it has under way: a shot not yet gone off never
@@ -458,27 +459,37 @@ impl Unit {
     /// `top` and goes the way it faces, until it's level with the leg's
     /// end, however far to the side that leaves it. It never slows to turn.
     /// It turns at a fixed rate whatever its speed, `own` top speed over its
-    /// radius, so at that speed it keeps to its turning circle. A step
-    /// `fits` doesn't allow isn't taken, and it looks again at once.
-    /// Whether it's time it looked at how its move is going.
+    /// radius, so at that speed it keeps to its turning circle. Whether
+    /// it's time it looked at how its move is going, or what `blocker`
+    /// finds in the way of its step, which it doesn't take, looking again
+    /// at once.
     fn drive(
         &mut self,
         (top, own): (f32, f32),
         reach: f32,
         step: f32,
-        fits: impl Fn(&Unit, [f32; 2]) -> bool,
-    ) -> bool {
+        blocker: impl Fn(&Unit, [f32; 2], [f32; 2]) -> Option<Blocker>,
+    ) -> Result<bool, Blocker> {
         self.take_leg(reach);
         let Some(leg) = self.course.leg.filter(|_| !self.course.path.is_empty()) else {
             self.speed = 0.0;
-            return false;
+            return Ok(false);
         };
+        // Stopped for a while, it looks again when the while is up.
+        if self.course.wait > 0.0 {
+            self.speed = 0.0;
+            self.course.wait = (self.course.wait - step).max(0.0);
+            return Ok(self.course.wait == 0.0);
+        }
         // Waiting for its place, it still looks again when its time comes.
         if self.course.pace <= 0.0 {
             self.speed = 0.0;
             self.look = (self.look - step).max(0.0);
-            return false;
+            return Ok(false);
         }
+        // What it overlaps as the step begins, before it turns, is no
+        // obstacle to it.
+        let began = self.facing;
         match leg.snapped || self.turn_radius <= 0.0 {
             true => self.facing = leg.heading,
             false => {
@@ -498,11 +509,13 @@ impl Unit {
             false => travel,
         };
         let to = ahead(self.position, self.facing, go);
-        if go > 0.0 && !fits(self, to) {
-            self.course.bumps = self.course.bumps.saturating_add(1);
-            (self.speed, self.look) = (0.0, 0.0);
-            return true;
+        if go > 0.0
+            && let Some(b) = blocker(self, to, began)
+        {
+            self.look = 0.0;
+            return Err(b);
         }
+        self.stepped_from = Some((self.position, self.facing));
         self.position = to;
         if ends || within(self.position, leg.aim, AT_AIM) {
             self.pass();
@@ -511,16 +524,28 @@ impl Unit {
             if self.course.path.is_empty() {
                 self.speed = 0.0;
             }
-            return false;
+            return Ok(false);
         }
         self.look = (self.look - step).max(0.0);
-        self.look == 0.0
+        Ok(self.look == 0.0)
     }
 }
 
-/// `point`, or failing that the first spot back towards `towards`, a
-/// step at a time, that a unit on `domain` can drive to straight from
-/// `from` over `pathing`; `None` if not even `towards` is.
+/// `point`, then spots back towards `towards` a step at a time, ending
+/// at `towards`: where a point a unit can't drive to straight is pulled
+/// back to.
+pub(crate) fn pulled_back(point: [f32; 2], towards: [f32; 2]) -> impl Iterator<Item = [f32; 2]> {
+    let apart = crate::distance(point, towards);
+    let steps = (apart / PULL_BACK).ceil() as u32;
+    (0..=steps).map(move |s| match s < steps {
+        true => crate::lerp(point, towards, s as f32 * PULL_BACK / apart),
+        false => towards,
+    })
+}
+
+/// `point`, or failing that the first spot back towards `towards` that
+/// a unit on `domain` can drive to straight from `from` over `pathing`;
+/// `None` if not even `towards` is.
 fn reachable(
     pathing: &Pathing,
     domain: tgmap::Domain,
@@ -528,87 +553,7 @@ fn reachable(
     point: [f32; 2],
     towards: [f32; 2],
 ) -> Option<[f32; 2]> {
-    let apart = crate::distance(point, towards);
-    let steps = (apart / PULL_BACK).ceil() as u32;
-    let back = |s: u32| match s < steps {
-        true => {
-            let t = s as f32 * PULL_BACK / apart;
-            crate::lerp(point, towards, t)
-        }
-        false => towards,
-    };
-    (0..=steps)
-        .map(back)
-        .find(|&p| path::clear(pathing, domain, from, p))
-}
-
-impl Unit {
-    /// Whether a step to `to` leaves it room to stand
-    /// ([movement#step-tested]): its shape there over no ground closed to
-    /// it, and in none of `footprints` it isn't in already, but for the
-    /// building at `onto` it's going to.
-    ///
-    /// [movement#step-tested]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/movement.toml
-    fn room_at(
-        &self,
-        to: [f32; 2],
-        pathing: &Pathing,
-        footprints: &Footprints,
-        onto: Option<usize>,
-    ) -> bool {
-        let Some(shape) = self.shape.filter(|_| !self.ethereal) else {
-            return true;
-        };
-        let there = Obstacle::new(to, self.facing, shape);
-        if !pathing.on_map(&there) || !pathing.ground_for(&there, self.domain) {
-            return false;
-        }
-        let here = Obstacle::new(self.position, self.facing, shape);
-        (footprints.near(&there))
-            .filter(|&(building, _)| onto.is_none() || building != onto)
-            .all(|(_, o)| !o.blocks(&there) || o.blocks(&here))
-    }
-}
-
-/// The things standing on the map that block, listed by the tiles their
-/// soft shapes' boxes span, so a shape is only tested against those
-/// sharing a tile with it.
-pub(crate) struct Footprints {
-    /// Each with the index of the building it is, if it's one.
-    obstacles: Vec<(Option<usize>, Obstacle)>,
-    by_tile: BTreeMap<Tile, Vec<usize>>,
-}
-
-impl Footprints {
-    pub(crate) fn new(world: &World) -> Footprints {
-        let buildings = (world.buildings.iter().enumerate())
-            .filter(|(_, b)| !b.gone())
-            .filter_map(|(i, b)| Some((Some(i), b.obstacle.clone()?)));
-        let scenery = world.scenery.iter().map(|o| (None, o.clone()));
-        let obstacles: Vec<_> = buildings.chain(scenery).collect();
-        let mut by_tile: BTreeMap<Tile, Vec<usize>> = BTreeMap::new();
-        for (i, (_, o)) in obstacles.iter().enumerate() {
-            for tile in o.footprint() {
-                by_tile.entry(tile).or_default().push(i);
-            }
-        }
-        Footprints { obstacles, by_tile }
-    }
-
-    /// Those sharing a tile with `o`'s soft shape.
-    fn near(&self, o: &Obstacle) -> impl Iterator<Item = (Option<usize>, &Obstacle)> {
-        let mut near: Vec<usize> = (o.footprint())
-            .filter_map(|tile| self.by_tile.get(&tile))
-            .flatten()
-            .copied()
-            .collect();
-        near.sort_unstable();
-        near.dedup();
-        near.into_iter().map(|i| {
-            let (building, o) = &self.obstacles[i];
-            (*building, o)
-        })
-    }
+    pulled_back(point, towards).find(|&p| path::clear(pathing, domain, from, p))
 }
 
 impl Moved for Unit {
@@ -1468,12 +1413,17 @@ impl World {
     /// back towards the leader's point it was made from, and goes to the
     /// first spot back that it can. With none, the point counts as passed
     /// at once, or for its last, unless it's there, its move fails.
-    fn check_point(&mut self, u: usize) {
+    pub(crate) fn check_point(&mut self, u: usize) {
         let unit = &self.units[u];
         let (Some(&next), Some(&source)) = (unit.course.path.last(), unit.course.sources.last())
         else {
             return;
         };
+        // A point of its own on its way round something isn't the
+        // leader's.
+        if unit.course.detours > 0 {
+            return;
+        }
         let at = unit.position;
         // What it stands in is no obstacle to it.
         let pathing = self.pathing_for(u);
@@ -1508,7 +1458,7 @@ impl World {
     /// Has the unit at `u` give up its next waypoint: it counts as passed,
     /// unless it's the last and the unit isn't there, when its move fails
     /// and it stops, keeping its facing. Whether it passed it.
-    fn give_up_next(&mut self, u: usize) -> bool {
+    pub(crate) fn give_up_next(&mut self, u: usize) -> bool {
         let unit = &mut self.units[u];
         let Some(&next) = unit.course.path.last() else {
             return false;
@@ -1521,22 +1471,6 @@ impl World {
         unit.pass();
         (unit.from, unit.course.leg) = (at, None);
         true
-    }
-
-    /// Has the unit at `u`, whose step something was just in the way of,
-    /// look for a spot it can drive to straight in place of its next
-    /// waypoint, as a member on a copy of its leader's route does, and
-    /// give the waypoint up once it's been blocked short of it often
-    /// enough ([movement#blocked-step]).
-    ///
-    /// [movement#blocked-step]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/movement.toml
-    fn bumped(&mut self, u: usize) {
-        match self.units[u].course.bumps >= BUMPS {
-            // On to the next, which it looks at as it turns to it.
-            true if self.give_up_next(u) => self.check_point(u),
-            true => {}
-            false => self.check_point(u),
-        }
     }
 
     /// Whether the organization at `r` is without an organized formation,
@@ -1657,7 +1591,7 @@ impl World {
 
     /// The thing the unit at `u` is going onto: its own errand's thing,
     /// else the building its regiment, which it leads, was moved onto.
-    fn going_onto(&self, u: usize) -> Option<crate::Target> {
+    pub(crate) fn going_onto(&self, u: usize) -> Option<crate::Target> {
         let unit = &self.units[u];
         let r = unit.organization;
         let moved_onto = match self.organizations[r].task.follow {
@@ -2105,7 +2039,7 @@ impl World {
         let (now, step) = (self.time, self.step());
         // Members judged with their regiments this step share its zone.
         let mut zones = BTreeMap::new();
-        let footprints = Footprints::new(self);
+        let around = Surroundings::new(self);
         for u in 0..self.units.len() {
             let limit = self.speed_limit(u).unwrap_or(f32::INFINITY);
             let r = self.units[u].organization;
@@ -2141,19 +2075,31 @@ impl World {
                 self.units[u].look = self.look_seconds(u, straight);
             }
             // What it's going onto is no obstacle to it.
-            let onto = match self.going_onto(u) {
-                Some(crate::Target::Building(b)) => Some(b),
-                _ => None,
-            };
-            let pathing = &self.pathing;
-            let unit = &mut self.units[u];
-            let moving = !unit.course.path.is_empty();
-            let bumps = unit.course.bumps;
-            let fits = |unit: &Unit, to| unit.room_at(to, pathing, &footprints, onto);
-            let looked = unit.drive((top.min(limit), own), reach, step, fits);
-            if self.units[u].course.bumps > bumps {
-                self.bumped(u);
+            let onto = self.building_going_onto(u);
+            let (now, pathing) = (self.time, &self.pathing);
+            let (before, rest) = self.units.split_at_mut(u);
+            let (unit, after) = rest.split_first_mut().expect("u is a unit");
+            if unit.course.ignoring.is_some_and(|(_, till)| now >= till) {
+                unit.course.ignoring = None;
             }
+            let moving = !unit.course.path.is_empty();
+            let others = |v: usize| match v < u {
+                true => before.get(v),
+                false => after.get(v.wrapping_sub(u + 1)),
+            };
+            let blocker = |unit: &Unit, to, began| {
+                let shape = unit.shape?;
+                let here = Obstacle::new(unit.position, began, shape);
+                let probe = (to, unit.facing);
+                around.blocker(pathing, others, unit, probe, Some(&here), onto, Others::All)
+            };
+            let looked = match unit.drive((top.min(limit), own), reach, step, blocker) {
+                Ok(looked) => looked,
+                Err(b) => {
+                    self.blocked(&around, u, b);
+                    true
+                }
+            };
             if looked {
                 self.think(u);
                 // A straggler counts as back from its first look inside,
@@ -2170,6 +2116,9 @@ impl World {
             self.arrive_or_try_again(u, (!alone).then_some(facing));
             if moving && self.units[u].course.path.is_empty() {
                 self.judge_with(u, &mut zones);
+                if self.units[u].walking_out {
+                    self.walked_out(u);
+                }
             }
             let unit = &mut self.units[u];
             if let Some(t) = &mut unit.trailer {
@@ -2289,6 +2238,10 @@ impl World {
         let (Some(&next), Some(leg)) = (unit.course.path.last(), unit.course.leg) else {
             return;
         };
+        // On its way round something, it keeps to that way.
+        if unit.course.detours > 0 {
+            return;
+        }
         if unit.course.path.len() == 1 && !leg.snapped && unit.too_tight(next) {
             let unit = &mut self.units[u];
             unit.facing = leg.heading;
@@ -3702,7 +3655,7 @@ mod tests {
         unit.position = [14.0, 12.0];
         unit.look = 1.0;
         for _ in 0..=crate::testing::steps_in(unit.look) {
-            if w.units[1].drive((2.0, 2.0), 0.1, TICK, |_, _| true) {
+            if w.units[1].drive((2.0, 2.0), 0.1, TICK, |_, _, _| None) == Ok(true) {
                 w.think(1);
             }
         }
@@ -3829,7 +3782,7 @@ mod tests {
     }
 
     /// Water from y = 16 up.
-    fn lake(side: usize, from: i32) -> Pathing {
+    pub(super) fn lake(side: usize, from: i32) -> Pathing {
         let mut pathing = Pathing::uniform(side, Domain::Land);
         for x in 0..side as i32 {
             for y in from..side as i32 {
@@ -3860,9 +3813,12 @@ mod tests {
                 w.units[0].position
             );
         }
-        // Held up at its last waypoint, its move failed short of the rock.
-        assert!(!w.units[0].moving());
-        assert!(w.units[0].position[1] < 13.6);
+        // It went round.
+        assert!(
+            within(w.units[0].position, [10.0, 22.0], ARRIVAL_REACH),
+            "at {:?}",
+            w.units[0].position
+        );
     }
 
     #[test]
@@ -3872,10 +3828,22 @@ mod tests {
         // Its south edge at 11.
         w.add_buildings(&[building(5, 7, [10.0, 14.0])]);
         let b = w.buildings.len() - 1;
-        let footprints = super::Footprints::new(&w);
-        let into = [10.0, 10.5];
-        assert!(!w.units[0].room_at(into, &w.pathing, &footprints, None));
-        assert!(w.units[0].room_at(into, &w.pathing, &footprints, Some(b)));
+        let around = crate::bumping::Surroundings::new(&w);
+        let into = ([10.0, 10.5], w.units[0].facing);
+        let unit = &w.units[0];
+        let test = |onto| {
+            around.blocker(
+                &w.pathing,
+                |_| None,
+                unit,
+                into,
+                None,
+                onto,
+                crate::bumping::Others::All,
+            )
+        };
+        assert_eq!(test(None), Some(crate::bumping::Blocker::Building(b)));
+        assert_eq!(test(Some(b)), None);
     }
 
     #[test]
@@ -3907,7 +3875,7 @@ mod tests {
                 w.units[0].position
             );
         }
-        assert!(!w.units[0].moving());
+        assert!(!w.units[0].moving(), "at {:?}", w.units[0].position);
     }
 
     #[test]

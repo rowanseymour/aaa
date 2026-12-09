@@ -1386,6 +1386,17 @@ impl GameData {
         self.svar(|v| v.building_padding_meters)
     }
 
+    /// What a short-range route keeps to, as [`defs::SVars`] has it:
+    /// the wait, examined, moving and accuracy limits.
+    pub fn low_pathing(&self) -> (Option<f32>, Option<u32>, Option<u32>, Option<u32>) {
+        (
+            self.svar(|v| v.low_pathing_wait_minimum),
+            self.svar(|v| v.low_pathing_examined_max),
+            self.svar(|v| v.low_pathing_ignore_moving_depth),
+            self.svar(|v| v.low_pathing_accuracy_depth),
+        )
+    }
+
     /// The steepest the ground round a levelled building is left, in
     /// metres up per metre across.
     pub fn elevation_slope_max(&self) -> f32 {
@@ -2481,6 +2492,18 @@ mod tests {
             "SVars",
         );
         assert_eq!(svars.building_padding_meters, Some(3.0));
+    }
+
+    #[test]
+    fn settings_read_the_short_range_route_limits() {
+        let svars: defs::SVars = crate::tests::read(
+            "[SVars]\n{\n\tfixed LowPathingWaitMinimum = 2\n\tint LowPathingExaminedMax = 512\n\tint LowPathingIgnoreMovingDepth = 3\n\tint LowPathingAccuracyDepth = 5\n}\n",
+            "SVars",
+        );
+        assert_eq!(svars.low_pathing_wait_minimum, Some(2.0));
+        assert_eq!(svars.low_pathing_examined_max, Some(512));
+        assert_eq!(svars.low_pathing_ignore_moving_depth, Some(3));
+        assert_eq!(svars.low_pathing_accuracy_depth, Some(5));
     }
 
     #[test]

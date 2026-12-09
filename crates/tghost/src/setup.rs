@@ -359,6 +359,16 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
         axis_locked: game.axis_locked(),
         tile_locked: game.tile_locked(),
         building_padding: raising.padding(),
+        short_routes: {
+            let (wait, examined, moving, swept) = game.low_pathing();
+            let d = tgsim::ShortRoutes::default();
+            tgsim::ShortRoutes {
+                wait: wait.unwrap_or(d.wait),
+                examined: examined.unwrap_or(d.examined),
+                moving_depth: moving.unwrap_or(d.moving_depth),
+                swept_depth: swept.unwrap_or(d.swept_depth),
+            }
+        },
         decays: game.decays(),
         logistics: game.logistics(),
         nations: banners.of_template,

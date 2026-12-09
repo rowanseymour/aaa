@@ -693,6 +693,43 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn engineers_get_in_reach_of_a_site_past_a_tree_where_they_were_headed() {
+        let mut w = engineers();
+        let body = tgdata::Shape::Circle { radius: 0.35 };
+        let engineer = &mut w.units[0];
+        (engineer.shape, engineer.position) = (Some(body), [10.0, 40.0]);
+        put_organization(&mut w, 0, [10.0, 40.0]);
+        // Standing a little inside its reach of the site, square in its way.
+        let reach = w.reach_of(0);
+        let tree = tgmap::Obstacle::new(
+            [10.0, 20.0 + reach - 0.2],
+            [0.0, 1.0],
+            tgdata::Shape::Circle { radius: 1.0 },
+        );
+        w.scenery.push(tree);
+        w.apply(1, build([10.0, 20.0])).unwrap();
+        run_until(&mut w, 20.0, |w| !w.buildings.is_empty());
+        run_until(&mut w, 30.0, |w| w.units[0].mended.is_some());
+    }
+
+    #[test]
+    fn engineers_get_in_reach_of_a_site_past_a_tree_just_outside_it() {
+        let mut w = engineers();
+        let body = tgdata::Shape::Circle { radius: 0.35 };
+        let engineer = &mut w.units[0];
+        (engineer.shape, engineer.position) = (Some(body), [10.0, 40.0]);
+        put_organization(&mut w, 0, [10.0, 40.0]);
+        // Over where it heads for, its centre just outside its reach.
+        let reach = w.reach_of(0);
+        let at = [10.0, 20.0 + reach + 0.5];
+        let tree = tgmap::Obstacle::new(at, [0.0, 1.0], tgdata::Shape::Circle { radius: 1.0 });
+        w.scenery.push(tree);
+        w.apply(1, build([10.0, 20.0])).unwrap();
+        run_until(&mut w, 20.0, |w| !w.buildings.is_empty());
+        run_until(&mut w, 30.0, |w| w.units[0].mended.is_some());
+    }
+
+    #[test]
     fn engineers_stop_in_reach_of_a_site_their_way_ends_beside() {
         let mut w = engineers();
         let site = w.rules.buildable.get_mut(&Id::from("bunker")).unwrap();

@@ -207,6 +207,8 @@ pub struct Rules {
     /// How far beyond its footprint a building being built needs clear
     /// ground.
     pub building_padding: f32,
+    /// What a short-range route round what's near a unit keeps to.
+    pub short_routes: crate::short_route::ShortRoutes,
     /// The health each template's buildings lose a second from when
     /// they're put on the map, by template.
     pub decays: HashMap<Id, f32>,
@@ -385,6 +387,7 @@ impl Default for Rules {
             axis_locked: HashSet::new(),
             tile_locked: HashSet::new(),
             building_padding: tgmap::BUILDING_PADDING,
+            short_routes: crate::short_route::ShortRoutes::default(),
             decays: HashMap::new(),
             logistics: HashMap::new(),
             nations: HashMap::new(),

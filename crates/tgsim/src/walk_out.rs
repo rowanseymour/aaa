@@ -1,0 +1,164 @@
+//! A recruit walking out of the building that made it: once it stops, it
+//! makes sure it has room to stand, or moves to where it has
+//! ([recruiting#walk-out-room]).
+//!
+//! [recruiting#walk-out-room]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/recruiting.toml
+
+use tgmap::Obstacle;
+
+use crate::World;
+use crate::summons::rings_round;
+
+/// How many rings of open spots round it a recruit with no room looks
+/// through, a world unit apart.
+const OPEN_SPOT_RINGS: u32 = 8;
+
+/// The failed room check a recruit doesn't survive.
+const LAST_CHECK: u8 = 6;
+
+impl World {
+    /// Has the unit at `u`, stopped on its walk out, check it has room
+    /// where it stands, and if not, go to an open spot near by, or be
+    /// destroyed once it's failed too often or there's none.
+    pub(crate) fn walked_out(&mut self, u: usize) {
+        let unit = &self.units[u];
+        let (at, facing) = (unit.position, unit.facing);
+        if self.walk_out_room(u, at, true) {
+            self.units[u].walking_out = false;
+            return;
+        }
+        let checks = unit.walk_out_checks.saturating_add(1);
+        self.units[u].walk_out_checks = checks;
+        let spot = (checks < LAST_CHECK)
+            .then(|| {
+                rings_round(at, facing, 1.0, OPEN_SPOT_RINGS)
+                    .find(|&p| self.walk_out_room(u, p, false))
+            })
+            .flatten();
+        let Some(spot) = spot else {
+            self.kill(u);
+            return;
+        };
+        let route = self.plan(u, spot, true, true);
+        let unit = &mut self.units[u];
+        match route {
+            Some(route) => unit.take_route(route, spot, true),
+            None => unit.take(vec![spot], true),
+        }
+        unit.walking_out = true;
+    }
+
+    /// Whether the unit at `u` would have room to stand at `at` as it
+    /// faces: its blocking shape on the map, over no tile closed to it,
+    /// and clear of buildings and scenery, other units being no obstacle.
+    /// `driven`, what it overlapped as its last step of driving began
+    /// doesn't count.
+    fn walk_out_room(&self, u: usize, at: [f32; 2], driven: bool) -> bool {
+        let unit = &self.units[u];
+        let Some(shape) = unit.shape.filter(|_| !unit.ethereal) else {
+            return true;
+        };
+        let there = Obstacle::new(at, unit.facing, shape);
+        if !self.pathing.on_map(&there) || !self.pathing.ground_for(&there, unit.domain) {
+            return false;
+        }
+        let before = (unit.stepped_from)
+            .filter(|_| driven)
+            .map(|(position, facing)| Obstacle::new(position, facing, shape));
+        let buildings = (self.buildings.iter())
+            .filter(|b| b.standing())
+            .filter_map(|b| b.obstacle.as_ref());
+        (buildings.chain(&self.scenery))
+            .all(|o| !o.blocks(&there) || before.as_ref().is_some_and(|b| o.blocks(b)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tgdata::Shape;
+    use tgmap::{Domain, Obstacle, Pathing};
+
+    use crate::testing::*;
+
+    const BODY: Shape = Shape::Circle { radius: 1.0 };
+
+    /// A lone vehicle made inside a house, walking out to `to`.
+    fn walking_out(to: [f32; 2]) -> crate::World {
+        let mut w = vehicle(0.0, 1.0, None);
+        w.units[0].template = "tank".into();
+        w.units[0].shape = Some(BODY);
+        let house = building(5, 7, [10.0, 11.0]);
+        w.pathing.block(house.obstacle.as_ref().unwrap());
+        w.add_buildings(&[house]);
+        w.units[0].take(vec![to], true);
+        w.units[0].walking_out = true;
+        w
+    }
+
+    /// Walked out to `to`, then caught under a wall put up where it stopped.
+    fn walled_in(to: [f32; 2]) -> crate::World {
+        let mut w = walking_out(to);
+        run(&mut w, 10.0);
+        let unit = &mut w.units[0];
+        (unit.walking_out, unit.stepped_from) = (true, None);
+        let wall = building(3, 3, unit.position);
+        w.add_buildings(&[wall]);
+        w
+    }
+
+    #[test]
+    fn a_recruit_with_room_where_it_stops_has_walked_out() {
+        let mut w = walking_out([10.0, 20.0]);
+        run(&mut w, 10.0);
+        assert!(w.units[0].alive() && !w.units[0].walking_out);
+        assert_eq!(w.units[0].walk_out_checks, 0);
+    }
+
+    #[test]
+    fn a_recruit_still_inside_its_building_has_room_there() {
+        let mut w = walking_out([10.0, 12.0]);
+        run(&mut w, 5.0);
+        assert!(w.units[0].alive() && !w.units[0].walking_out);
+    }
+
+    #[test]
+    fn a_recruit_without_room_moves_to_an_open_spot() {
+        let mut w = walled_in([10.0, 20.0]);
+        w.walked_out(0);
+        assert_eq!(w.units[0].walk_out_checks, 1);
+        assert!(w.units[0].moving() && w.units[0].walking_out);
+        run(&mut w, 10.0);
+        assert!(w.units[0].alive() && !w.units[0].walking_out);
+        let wall = w.buildings.last().unwrap().obstacle.clone().unwrap();
+        let body = Obstacle::new(w.units[0].position, w.units[0].facing, BODY);
+        assert!(!wall.overlaps(&body));
+    }
+
+    #[test]
+    fn a_recruit_with_no_open_spot_near_is_destroyed() {
+        let mut w = walking_out([10.0, 20.0]);
+        run(&mut w, 10.0);
+        w.units[0].walking_out = true;
+        w.pathing = Pathing::uniform(20, Domain::Naval);
+        w.walked_out(0);
+        assert!(!w.units[0].alive());
+    }
+
+    #[test]
+    fn a_recruit_failing_its_sixth_check_is_destroyed() {
+        let mut w = walled_in([10.0, 20.0]);
+        w.units[0].walk_out_checks = 4;
+        w.walked_out(0);
+        assert!(w.units[0].alive());
+        w.units[0].halt();
+        w.walked_out(0);
+        assert!(!w.units[0].alive());
+    }
+
+    #[test]
+    fn a_recruit_sent_elsewhere_skips_the_check() {
+        let mut w = walking_out([10.0, 20.0]);
+        w.units[0].take(vec![[10.0, 11.5]], true);
+        assert!(!w.units[0].walking_out);
+    }
+}

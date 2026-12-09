@@ -341,14 +341,21 @@ impl Pathing {
     /// circle's box that the shape doesn't reach are no matter; within its
     /// box a rectangle takes in the tiles it only touches, a circle doesn't.
     pub fn ground_for(&self, o: &Obstacle, domain: Domain) -> bool {
+        self.closed_under(o, domain).is_none()
+    }
+
+    /// A tile `o`'s shape overlaps that isn't `domain`'s, as
+    /// [`ground_for`](Self::ground_for) looks for one.
+    pub fn closed_under(&self, o: &Obstacle, domain: Domain) -> Option<Tile> {
         if reach(o.shape) < EDGE {
-            return self.crossable(Tile::at(o.position), domain);
+            let tile = Tile::at(o.position);
+            return (!self.crossable(tile, domain)).then_some(tile);
         }
         // A rectangle square to the map meets every tile in its box.
         let square_to_map = matches!(o.shape, Shape::Rect { .. }) && o.facing.contains(&0.0);
         spanned(o.bounds(o.shape))
             .filter(|&tile| square_to_map || o.meets(&tile_square(tile)))
-            .all(|tile| self.crossable(tile, domain))
+            .find(|&tile| !self.crossable(tile, domain))
     }
 
     /// Whether something blocking that takes up `o`'s shape could stand
@@ -464,7 +471,7 @@ pub(crate) fn reach(shape: Shape) -> f32 {
 }
 
 /// A tile's square, to test what overlaps it.
-fn tile_square(tile: Tile) -> Obstacle {
+pub fn tile_square(tile: Tile) -> Obstacle {
     let side = Shape::Rect {
         width: CELL_SIZE,
         height: CELL_SIZE,
