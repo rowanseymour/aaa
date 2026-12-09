@@ -124,7 +124,7 @@ under = "Air attack"
 [[topic.rule]]
 id = "leg-path"
 tags = ["code"]
-text = '''A plane flies each leg of its flight (take-off, the legs of a pass, recon, coming home, landing) along a smooth path that runs exactly through the leg's point, arriving pointed the way the leg asks where it asks one. It has got there when it reaches the end of that path: there's no allowance for being near. Each piece is a curve of its own ([The curve of a piece](#the-curve-of-a-piece)); along it the plane's speed changes evenly with the curve's parameter from its speed at the piece's start to the leg's speed, and its height is the curve's.'''
+text = '''A plane flies each leg of its flight (take-off, the legs of a pass, recon, coming home, landing) along a smooth path that runs exactly through the leg's point, arriving pointed the way the leg asks where it asks one. It has got there when it reaches the end of that path: there's no allowance for being near. The step in which it gets there isn't cut short: for whatever is left of that step's time it flies on straight, the way the path arrives, at the leg's speed, so it ends the step just past the point (up to one step's flight, 7 ÷ 16 for a stock bomber), and the next leg starts from there. Each piece is a curve of its own ([The curve of a piece](#the-curve-of-a-piece)); along it the plane's speed changes evenly with the curve's parameter from its speed at the piece's start to the leg's speed, and its height is the curve's.'''
 
 [[topic.rule]]
 id = "flight-heights"
@@ -240,7 +240,7 @@ tags = ["code"]
 text = '''
 A plane that makes no passes ([strafers-and-bombers](#strafers-and-bombers)) attacks a thing by flying at it, one leg at a time ([Flying a leg](#flying-a-leg)), at its operational height, asking no way to arrive pointed:
 - Each leg ends over the target, aimed ahead of a moving one by how far it will move while the plane covers the distance between them (less both their sizes, as reach is measured). The leg is aimed afresh whenever that point has moved by 1 or more.
-- On reaching the end of a leg it starts another to the target from where it is, so it turns round on its turning circle ([leg-behind](#leg-behind)) and comes back over it, again and again.
+- On reaching the end of a leg it starts another to the target, in the same step, from just past it ([leg-path](#leg-path)). The target is then just behind it, no nearer either circle's centre than r, so not too near but not ahead: a quarter turn towards its side ([leg-behind](#leg-behind); straight behind counts as left), then more pieces round until it's ahead again. So it turns round on its turning circle and comes back over it, again and again. In the rare step that ends exactly on the point, the point is exactly r from both centres, and whether that counts as too near (a quarter turn the other way) comes down to rounding.
 - On a place, it flies to the point (kept within the map) and, having reached it, starts no other leg: it circles over it ([Circling](#circling)).
 
 So it never comes down: it crosses the target at its cruising height, along a single curve from wherever it is when the attack starts.
