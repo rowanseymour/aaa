@@ -1,6 +1,8 @@
 //! A regiment's units given orders of their own, out of formation, and
 //! how they give them up and go back to their regiments:
-//! [triggers](../../../docs/spec/triggers.toml#who-takes-order).
+//! [triggers](../../../docs/spec/triggers.toml#who-takes-order), and members
+//! that stray from their regiments:
+//! [movement](../../../docs/spec/movement.toml#with-regiment).
 
 use tgmap::Zone;
 
@@ -13,12 +15,9 @@ pub(crate) struct Astray {
     pub(crate) to: [f32; 2],
     /// The share of its top speed it goes at.
     pub(crate) pace: f32,
-    /// The game time it went out of its regiment's control zone, while it's
-    /// out of it with no call to be.
-    pub(crate) outside: Option<f32>,
 }
 
-crate::hash::digest!(Astray { to, pace, outside });
+crate::hash::digest!(Astray { to, pace });
 
 /// An order other than a move that a regiment's member carries out on its
 /// own.
@@ -31,8 +30,8 @@ pub(crate) enum Errand {
     /// Shelling as this order has it, its [`Unit::shelling`](crate::Unit)
     /// what it shells now.
     Bombard(Bombardment),
-    /// Heading back to its regiment, out of formation, once its own order
-    /// is over, to stand once it's inside the regiment's control zone.
+    /// Going back to its regiment, out of formation and fighting nothing,
+    /// to stand once it's with it again.
     Rejoin,
 }
 
@@ -69,59 +68,98 @@ impl World {
             true => pace,
             false => 1.0,
         };
-        unit.astray = Some(Astray {
-            to,
-            pace,
-            outside: None,
-        });
+        unit.astray = Some(Astray { to, pace });
         true
     }
 
-    /// Has each regiment's member on a move of its own look at where it is.
-    /// Inside its regiment's control zone nothing pulls it back; outside,
-    /// it keeps going only to a place inside the zone of a regiment that
-    /// isn't running or routing. Otherwise, once it's been out for
-    /// [`Rules::reattach_seconds`](crate::Rules), it gives up the move and
-    /// goes back. A leader is where its regiment is, so it never strays.
+    /// Drops the moves of their own of those no longer in a regiment.
     pub(crate) fn keep_astray(&mut self) {
         for u in 0..self.units.len() {
-            let Some(astray) = self.units[u].astray else {
+            if self.units[u].astray.is_some()
+                && (!self.units[u].alive() || self.lone(self.units[u].organization))
+            {
+                self.units[u].astray = None;
+            }
+        }
+    }
+
+    /// Has each regiment's member, about once a second, look at whether
+    /// it's strayed from its regiment. One on a move gives it up and goes
+    /// back once it's been away from its regiment for
+    /// [`Rules::reattach_seconds`](crate::Rules) of it, unless the move
+    /// ends inside the zone of a regiment that isn't running or routing;
+    /// one resting away from it goes back at its next look, every 2
+    /// seconds. Nothing calls back one busy with something other than a
+    /// move, nor the leader, where its regiment is.
+    pub(crate) fn keep_with_regiments(&mut self) {
+        self.take_up_returned();
+        let (now, step, reattach) = (self.time, self.step(), self.rules.reattach_seconds);
+        for u in 0..self.units.len() {
+            if !self.on_beat(u) || !self.may_stray(u) || self.busy_elsewhere(u) {
+                continue;
+            }
+            let r = self.units[u].organization;
+            let zone = self.regiment_zone(r);
+            let unit = &self.units[u];
+            let with = zone.holds(unit.position);
+            let Some(goal) = unit.course.goal else {
+                if !with && crate::staggered(now, step, u, 2.0 * crate::BEAT) {
+                    self.go_back(u);
+                }
                 continue;
             };
-            let r = self.units[u].organization;
-            if !self.units[u].alive() || self.lone(r) {
-                self.units[u].astray = None;
-                continue;
-            }
-            if self.pacer_unit(r) == Some(u) {
-                continue;
-            }
             let organization = &self.organizations[r];
-            let zone = self.regiment_zone(r);
             let held = !organization.routing() && organization.order != Order::Run;
-            let stays = zone.holds(self.units[u].position) || held && zone.holds(astray.to);
-            let unit = &mut self.units[u];
-            if stays {
-                unit.astray = Some(Astray {
-                    outside: None,
-                    ..astray
-                });
-                continue;
-            }
-            let since = astray.outside.unwrap_or(self.time);
-            unit.astray = Some(Astray {
-                outside: Some(since),
-                ..astray
-            });
-            if self.time - since >= self.rules.reattach_seconds {
+            if with || held && zone.holds(goal) {
+                self.units[u].kept_up = Some(now);
+            } else if unit.kept_up.is_some_and(|t| now - t >= reattach) {
                 self.go_back(u);
             }
         }
     }
 
+    /// Whether the unit at `u` is a regiment's member that can stray from
+    /// it: alive, on the ground, able to move, not its leader, and not on
+    /// its way back already or still to join it. A regiment with no zone
+    /// cuts none off.
+    fn may_stray(&self, u: usize) -> bool {
+        let unit = &self.units[u];
+        let r = unit.organization;
+        self.organizations[r].control(&self.rules.guard_rules) > 0.0
+            && unit.alive()
+            && !unit.in_air()
+            && unit.descent.is_none()
+            && unit.speed_max > 0.0
+            && !unit.awaited
+            && !unit.walking_out
+            && unit.errand != Some(Errand::Rejoin)
+            && !self.lone(r)
+            && self.pacer_unit(r) != Some(u)
+    }
+
+    /// Whether what the unit at `u` is doing is something other than a
+    /// move, though it may walk it somewhere: fighting, bombarding,
+    /// repairing, building or unpacking, for its regiment or on its own.
+    fn busy_elsewhere(&self, u: usize) -> bool {
+        let unit = &self.units[u];
+        let r = unit.organization;
+        let regiment = matches!(
+            self.carrying_out(r),
+            "mind_engaged" | "mind_bombard" | "mind_building" | "mind_repairing" | "mind_unpacking"
+        );
+        regiment || unit.errand.is_some() || unit.shelling.is_some() || unit.closing.is_some()
+    }
+
+    /// Whether the organization at `r` is on the move: it's somewhere to
+    /// get to, or its leader is driving.
+    pub(crate) fn regiment_moving(&self, r: usize) -> bool {
+        self.organizations[r].route_end.is_some()
+            || self.pacer_unit(r).is_some_and(|l| self.units[l].moving())
+    }
+
     /// The control zone of the organization at `r`, round its own
     /// position.
-    fn regiment_zone(&self, r: usize) -> Zone {
+    pub(crate) fn regiment_zone(&self, r: usize) -> Zone {
         let organization = &self.organizations[r];
         let reach = organization.control(&self.rules.guard_rules);
         self.pathing.zone(organization.banner.at, reach)
@@ -187,19 +225,62 @@ impl World {
         (unit.errand, unit.closing, unit.shelling) = (None, None, None);
         unit.halt();
         if !with {
-            self.units[u].errand = Some(Errand::Rejoin);
-            self.head_back(u);
+            self.go_back(u);
         }
     }
 
-    /// Sends the unit at `u` towards its regiment's own position, which it
-    /// has to get right to.
+    /// Has the unit at `u` go back to its regiment: it drops whatever it
+    /// was doing and heads alone for the regiment's position, fighting
+    /// nothing on the way, until it's with it again.
+    pub(crate) fn go_back(&mut self, u: usize) {
+        let unit = &mut self.units[u];
+        unit.astray = None;
+        (unit.errand, unit.closing, unit.shelling) = (Some(Errand::Rejoin), None, None);
+        (unit.target, unit.handed) = (None, None);
+        // Back with a moving regiment, it's handed a copy of its route.
+        unit.with = Some(false);
+        unit.halt();
+        self.head_back(u);
+    }
+
+    /// Sends the unit at `u` towards its regiment's own position. One
+    /// that finds no way stands, to try again at its next look.
     fn head_back(&mut self, u: usize) {
         let r = self.units[u].organization;
         let to = self.organizations[r].banner.at;
         match self.plan(u, to, true, true) {
             Some(route) => self.units[u].take_route(route, to, true),
-            None => self.units[u].errand = None,
+            None => self.units[u].halt(),
+        }
+    }
+
+    /// Has the unit at `u`, back with its regiment, stand where it is for
+    /// its regiment to take up: a resting one sends it to its place, while
+    /// a moving one hands it its route and an engaged one its target.
+    pub(crate) fn back_with_regiment(&mut self, u: usize) {
+        let unit = &mut self.units[u];
+        (unit.errand, unit.came_back) = (None, true);
+        unit.halt();
+    }
+
+    /// Has each resting regiment, at its look every 2 seconds, send the
+    /// members that have come back to it since its last to their places.
+    /// One that never left stays where it is.
+    fn take_up_returned(&mut self) {
+        let (now, step) = (self.time, self.step());
+        for r in 0..self.organizations.len() {
+            let resting = self.carrying_out(r) == "mind_resting" && !self.regiment_moving(r);
+            if !resting || self.lone(r) || !crate::staggered(now, step, r, 2.0 * crate::BEAT) {
+                continue;
+            }
+            for u in self.organizations[r].units.clone() {
+                let unit = &self.units[u];
+                if unit.came_back && unit.alive() && unit.errand.is_none() && unit.astray.is_none()
+                {
+                    self.units[u].came_back = false;
+                    self.send_to_place(u);
+                }
+            }
         }
     }
 
@@ -240,11 +321,15 @@ impl World {
                     }
                 }
                 Errand::Rejoin => {
-                    if engaged || self.with_regiment(u) {
-                        let unit = &mut self.units[u];
-                        unit.errand = None;
-                        unit.halt();
-                    } else if !self.units[u].moving() && self.units[u].course.goal.is_none() {
+                    let unit = &self.units[u];
+                    if unit.course.goal.is_none() {
+                        // Stopped short, it looks again where it is.
+                        match self.with_regiment(u) {
+                            true => self.back_with_regiment(u),
+                            false if self.on_beat(u) => self.head_back(u),
+                            false => {}
+                        }
+                    } else if self.on_beat(u) && self.regiment_left(u) {
                         self.head_back(u);
                     }
                 }
@@ -253,24 +338,114 @@ impl World {
         }
     }
 
-    /// Has the unit at `u` give up its move of its own and make its way
-    /// back to its place in its regiment, as one cut off from it does.
-    fn go_back(&mut self, u: usize) {
-        let r = self.units[u].organization;
-        self.units[u].astray = None;
-        // One on its way is handed a copy of its route at its next look.
-        if self.organizations[r].route_end.is_some() {
-            let unit = &mut self.units[u];
-            unit.halt();
-            unit.with = None;
-            return;
-        }
-        let Some(place) = self.formation_place(r, u) else {
-            self.units[u].halt();
-            return;
+    /// Whether the regiment of the unit at `u`, going back to it, has moved
+    /// off from where the unit is headed by more than about 0.38 of the way
+    /// there, as a unit moving to another thing plans again.
+    fn regiment_left(&self, u: usize) -> bool {
+        let unit = &self.units[u];
+        let at = self.organizations[unit.organization].banner.at;
+        let Some(goal) = unit.course.goal else {
+            return false;
         };
-        let facing = self.organizations[r].facing;
-        self.take_place(u, place, facing, true);
-        self.units[u].returning = self.units[u].course.goal.is_some();
+        let drift = crate::displacement(goal, at);
+        let way = crate::displacement(unit.position, at);
+        let squared = |[x, y]: [f32; 2]| x * x + y * y;
+        squared(drift) > crate::PURSUIT_DRIFT * squared(way)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tgmap::{Domain, Pathing};
+
+    use super::Errand;
+    use crate::testing::*;
+    use crate::{Piece, World, distance};
+
+    /// [`world`]'s squad with a control zone 4 across, its member 1
+    /// standing well outside it.
+    fn strayed() -> World {
+        let mut w = world(Pathing::uniform(40, Domain::Land));
+        w.organizations[0].control_range = 4.0;
+        w.units[1].position = [11.0, 30.0];
+        w
+    }
+
+    #[test]
+    fn a_member_resting_away_from_its_regiment_goes_back_to_it() {
+        let mut w = strayed();
+        run(&mut w, 2.0 + 2.0 * crate::TICK);
+        assert_eq!(w.units[1].errand, Some(Errand::Rejoin));
+        assert_eq!(w.unit_activity(1), "mind_reattaching");
+        // It heads for the regiment's position, at its own top speed while
+        // the regiment rests.
+        assert_eq!(w.units[1].course.goal, Some(w.organizations[0].banner.at));
+        run(&mut w, 0.5);
+        let speed = w.units[1].speed;
+        assert!((speed - 2.0).abs() < 1e-4, "{speed}");
+        // Back the moment it's inside the zone.
+        run_until(&mut w, 20.0, |w| w.units[1].errand.is_none());
+        assert!(w.with_regiment(1));
+        assert!(distance(w.units[1].position, w.organizations[0].banner.at) > 1.0);
+        // Its resting regiment sends it to its place at its next look.
+        run(&mut w, 2.0 + 2.0 * crate::TICK);
+        assert_eq!(w.units[1].course.goal, Some([11.0, 10.0]));
+    }
+
+    #[test]
+    fn a_member_off_its_place_but_never_away_is_left_be() {
+        let mut w = strayed();
+        w.units[1].position = [11.0, 12.0];
+        run(&mut w, 5.0);
+        assert!(w.units[1].errand.is_none());
+        assert!(w.units[1].course.goal.is_none());
+    }
+
+    #[test]
+    fn the_leader_never_strays() {
+        let mut w = strayed();
+        w.units[1].position = [11.0, 10.0];
+        w.units[0].position = [9.0, 30.0];
+        run(&mut w, 5.0);
+        assert!(w.units[0].errand.is_none());
+    }
+
+    #[test]
+    fn a_member_going_back_follows_its_regiment_as_it_moves() {
+        let mut w = strayed();
+        w.units[1].position = [36.0, 10.0];
+        run(&mut w, 2.5);
+        assert_eq!(w.units[1].errand, Some(Errand::Rejoin));
+        move_to(&mut w, 7, 0, [10.0, 35.0]);
+        run(&mut w, 4.0);
+        // It's turned after where the regiment has got to.
+        let goal = w.units[1].course.goal.expect("going back");
+        assert!(goal[1] > 12.0, "{goal:?}");
+        run_until(&mut w, 30.0, |w| w.units[1].errand.is_none());
+        assert!(w.with_regiment(1));
+    }
+
+    #[test]
+    fn a_member_of_an_engaged_regiment_isnt_called_back() {
+        let mut w = strayed();
+        w.organizations[0].engaged = vec![Piece::Organization(0)];
+        // An engagement with nothing to fight ends, so hold it.
+        for _ in 0..crate::testing::steps_in(5.0) {
+            w.organizations[0].engaged = vec![Piece::Organization(0)];
+            w.tick();
+        }
+        assert_ne!(w.units[1].errand, Some(Errand::Rejoin));
+    }
+
+    #[test]
+    fn a_member_going_back_is_handed_no_target() {
+        let mut w = strayed();
+        w.go_back(1);
+        w.organizations[0].engaged = vec![Piece::Organization(0)];
+        w.hand_out_target(0, true);
+        assert!(w.units[1].handed.is_none());
+        assert!(w.units[0].handed.is_some());
+        let mut rng = 0;
+        assert!(w.decide_attack(1, &mut rng).is_none());
     }
 }

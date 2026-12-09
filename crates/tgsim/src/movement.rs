@@ -9,6 +9,7 @@ use tgdata::{Id, Shape};
 use tgmap::pathing::CELL_SIZE;
 use tgmap::{Obstacle, Pathing, Tile};
 
+use crate::astray::Errand;
 use crate::bumping::{Blocker, Others, Surroundings};
 use crate::value::MULTIPLY_FLOOR;
 
@@ -302,7 +303,7 @@ impl Unit {
         self.exact = exact;
         self.ways = 1;
         self.look = 0.0;
-        self.returning = false;
+        self.kept_up = None;
         self.stage_done = false;
         self.approaching = None;
     }
@@ -311,9 +312,10 @@ impl Unit {
     /// judged to have got to, wherever the route ends.
     pub(crate) fn take_route(&mut self, route: Route, goal: [f32; 2], exact: bool) {
         // Another way to the same place is the same move.
-        let walking_out = self.walking_out && self.course.goal == Some(goal);
+        let same = self.course.goal == Some(goal);
+        let (walking_out, kept_up) = (self.walking_out && same, self.kept_up.filter(|_| same));
         self.take(route.points, exact);
-        self.walking_out = walking_out;
+        (self.walking_out, self.kept_up) = (walking_out, kept_up);
         self.course.goal = Some(goal);
         (self.course.stage, self.course.straight) = (route.stage, route.straight);
         self.course.stage_area = route.area;
@@ -1058,8 +1060,7 @@ impl World {
     /// leader stopped short it sends the leader again, giving up the move
     /// once it's tried enough for long enough. Until then, a member that's
     /// joined it, or come back inside its control zone, is handed a copy
-    /// of what's left of the route, and one cut off from it makes its way
-    /// back. A leader stopped short to fight leaves it no longer on its
+    /// of what's left of the route. A leader stopped short to fight leaves it no longer on its
     /// way.
     pub(crate) fn keep_routes(&mut self) {
         self.follow_leaders();
@@ -1109,11 +1110,9 @@ impl World {
                 self.leader_stopped(r, l);
                 continue;
             }
-            let organization = &self.organizations[r];
-            let reach = organization.control(&self.rules.guard_rules);
-            let zone = self.pathing.zone(self.units[l].position, reach);
+            let zone = self.regiment_zone(r);
             let exact = self.exact_move(r);
-            let route = organization.route.clone();
+            let route = self.organizations[r].route.clone();
             for (u, place) in self.destination_places(r) {
                 let unit = &self.units[u];
                 if u == l || !unit.alive() || unit.astray.is_some() {
@@ -1143,13 +1142,7 @@ impl World {
                 if due && !route.is_empty() {
                     self.take_copy(r, l, u, &route, (place, exact), true);
                 }
-                let unit = &mut self.units[u];
-                unit.with = Some(inside);
-                // One with no zone cuts none off.
-                if !inside && reach > 0.0 {
-                    // Heading back to it, it has to get right there.
-                    (unit.returning, unit.exact) = (true, true);
-                }
+                self.units[u].with = Some(inside);
             }
         }
     }
@@ -1331,6 +1324,8 @@ impl World {
         (place, exact): ([f32; 2], bool),
         joining: bool,
     ) {
+        // Handed its route, it's taken up.
+        self.units[u].came_back = false;
         let organization = &self.organizations[r];
         let leader = &self.units[l];
         let points: Vec<[f32; 2]> = route.iter().rev().copied().collect();
@@ -2006,27 +2001,12 @@ impl World {
         }
     }
 
-    /// Has each organization whose speed has changed hand its members
-    /// the new one: one making its way back drops its catch-up speed for
-    /// it.
-    fn hand_speeds(&mut self, tops: &[f32]) {
-        for (r, &top) in tops.iter().enumerate() {
-            if self.organizations[r].handed == top {
-                continue;
-            }
-            self.organizations[r].handed = top;
-            for &u in &self.organizations[r].units {
-                self.units[u].returning = false;
-            }
-        }
-    }
-
     /// Moves every unit on along its path. One that's run out of path
     /// short of where it was to stop finds another way from where it is,
     /// until it's tried enough. One that's arrived faces its regiment's
     /// way, or as it came for a unit on its own; one that's given up keeps
     /// its facing. Regiments' members keep their places on the way, and
-    /// one making its way back to its regiment goes at its catch-up speed.
+    /// one going back to its moving regiment goes at its catch-up speed.
     pub(crate) fn travel(&mut self) {
         let waiting: Vec<bool> = (0..self.organizations.len())
             .map(|r| self.waiting_for_group(r))
@@ -2034,8 +2014,10 @@ impl World {
         let tops: Vec<f32> = (0..self.organizations.len())
             .map(|r| self.handed_speed(r))
             .collect();
-        self.hand_speeds(&tops);
         self.keep_places(&tops);
+        let underway: Vec<bool> = (0..self.organizations.len())
+            .map(|r| self.regiment_moving(r))
+            .collect();
         let (now, step) = (self.time, self.step());
         // Members judged with their regiments this step share its zone.
         let mut zones = BTreeMap::new();
@@ -2048,6 +2030,11 @@ impl World {
             let alone = self.lone(r);
             let unit = &mut self.units[u];
             unit.previous = unit.position;
+            // A move's count of time away from its regiment starts as it's
+            // first driven.
+            if unit.kept_up.is_none() && unit.course.goal.is_some() {
+                unit.kept_up = Some(now);
+            }
             if unit.in_air() {
                 continue;
             }
@@ -2058,11 +2045,11 @@ impl World {
                 unit.speed = 0.0;
                 continue;
             }
-            let top = match (unit.returning, unit.astray, unit.errand) {
-                (true, _, _) => self.rules.catchup_speed * own,
-                (false, Some(astray), _) => astray.pace * own,
-                (false, None, Some(_)) => own,
-                (false, None, None) => tops[r],
+            let top = match (unit.astray, unit.errand) {
+                (_, Some(Errand::Rejoin)) if underway[r] => self.rules.catchup_speed * own,
+                (Some(astray), _) => astray.pace * own,
+                (None, Some(_)) => own,
+                (None, None) => tops[r],
             };
             // One on an order of its own arrives as it came.
             let alone = alone || unit.astray.is_some() || unit.errand.is_some();
@@ -2102,10 +2089,13 @@ impl World {
             };
             if looked {
                 self.think(u);
-                // A straggler counts as back from its first look inside,
-                // not only once it stops.
-                if self.units[u].returning {
+                // One going back is back from its first look inside, not
+                // only once it stops.
+                if self.units[u].errand == Some(Errand::Rejoin) {
                     self.judge_with(u, &mut zones);
+                    if self.with_regiment(u) {
+                        self.back_with_regiment(u);
+                    }
                 }
             }
             // It judges its stage done only when it looks, or checks where
@@ -3492,25 +3482,21 @@ mod tests {
     fn a_member_cut_off_from_its_moving_regiment_makes_its_way_back_at_its_catchup_speed() {
         let mut w = world(Pathing::uniform(40, Domain::Land));
         w.organizations[0].control_range = 4.0;
-        w.units[1].position = [11.0, 2.0];
+        w.units[1].position = [36.0, 2.0];
         move_to(&mut w, 7, 0, [10.0, 60.0]);
-        run(&mut w, 2.0);
+        // Away from it for 2 seconds of its route, it goes back.
+        run(&mut w, 3.0);
+        assert_eq!(w.units[1].errand, Some(crate::astray::Errand::Rejoin));
+        // It heads for the regiment at its catch-up speed.
+        run(&mut w, 0.5);
         let unit = &w.units[1];
-        assert!(unit.returning);
         assert!((unit.speed - 1.75 * 2.0).abs() < 1e-4, "{}", unit.speed);
         // Back with it, it's handed the regiment's speed with a fresh copy.
-        let mut back = w.clone();
-        run(&mut w, 10.0);
+        run_until(&mut w, 30.0, |w| w.units[1].errand.is_none());
+        run(&mut w, 1.0);
         let unit = &w.units[1];
-        assert!(!unit.returning && unit.with == Some(true));
+        assert!(unit.errand.is_none() && unit.with == Some(true));
         assert!((unit.speed - 2.0).abs() < 1e-4, "{}", unit.speed);
-        // Handed a new speed on the way, it drops its catch-up speed for it.
-        back.rules
-            .formation_effects
-            .insert("line".into(), speeding(-0.25));
-        back.tick();
-        assert!(!back.units[1].returning);
-        assert_eq!(back.organizations[0].handed, 1.5);
     }
 
     /// The regiment routing, each member keeping where it stood from the

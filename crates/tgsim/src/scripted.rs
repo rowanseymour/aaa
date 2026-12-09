@@ -600,17 +600,24 @@ mod tests {
     fn a_member_out_of_its_regiments_zone_goes_back_after_a_while() {
         let mut w = squad();
         assert!(w.move_by_trigger(Thing::Unit(1), [11.0, 35.0], 0.0));
-        let mut out = None;
+        let mut inside = w.time;
         while w.units[1].astray.is_some() {
             assert!(w.time < 30.0, "never went back");
-            w.tick();
-            if out.is_none() && w.units[1].astray.is_some_and(|a| a.outside.is_some()) {
-                out = Some(w.time);
+            if w.with_regiment(1) {
+                inside = w.time;
             }
+            w.tick();
         }
-        let out = out.expect("never left the zone");
-        let seconds = w.time - out;
-        assert!((seconds - w.rules.reattach_seconds).abs() <= 2.0 * TICK);
+        assert_eq!(w.units[1].errand, Some(Errand::Rejoin));
+        // Judged once a second, it's been away from the last look that
+        // found it with its regiment for the time, so a second less of it
+        // outside at most.
+        let seconds = w.time - inside;
+        let reattach = w.rules.reattach_seconds;
+        assert!(
+            seconds > reattach - 1.0 && seconds <= reattach + 2.0 * TICK,
+            "{seconds}"
+        );
         assert!(w.units[1].position[1] < 35.0);
         run(&mut w, 20.0);
         assert!(got_to(&w, 1, [11.0, 10.0]));
@@ -781,15 +788,18 @@ mod tests {
         assert!(w.units[2].alive());
         assert!(near(w.units[0].position, [9.0, 10.0]));
         assert!(distance(w.units[1].position, [9.0, 10.0]) > 10.0);
-        // Done with it, far from its regiment, it heads back, and stands
-        // once inside the zone rather than at its place.
+        // Done with it, far from its regiment, it goes back, stands once
+        // inside the zone, and its resting regiment then sends it to its
+        // place at its next look.
         run(&mut w, 1.0);
         assert_eq!(w.units[1].errand, Some(Errand::Rejoin));
         run_until(&mut w, 30.0, |w| w.units[1].errand.is_none());
-        run(&mut w, 1.0);
-        assert!(!w.units[1].moving());
         assert!(w.with_regiment(1));
         assert!(!near(w.units[1].position, [11.0, 10.0]));
+        run(&mut w, 2.0 + 2.0 * TICK);
+        assert_eq!(w.units[1].course.goal, Some([11.0, 10.0]));
+        run(&mut w, 10.0);
+        assert!(near(w.units[1].position, [11.0, 10.0]));
     }
 
     #[test]
@@ -951,7 +961,9 @@ mod tests {
             ScriptCommand::Bombard,
             Aim::On(Thing::Unit(3))
         ));
-        run_until(&mut w, 30.0, |w| !w.units[3].alive());
+        run(&mut w, 3.0);
+        assert!(matches!(w.units[1].errand, Some(Errand::Bombard(_))));
+        w.kill(3);
         run(&mut w, 2.0);
         assert!(!matches!(w.units[1].errand, Some(Errand::Bombard(_))));
         assert!(w.units[1].shelling.is_none());
@@ -961,6 +973,9 @@ mod tests {
     fn a_marching_regiment_takes_a_member_back_only_once_it_returns() {
         let mut w = sortie(vec![rifle(3.0, 25.0)]);
         w.organizations[0].operational_range = 5.0;
+        // Wide enough to hold it as the regiment's position trails its
+        // leader.
+        w.organizations[0].control_range = 6.0;
         order(
             &mut w,
             1,
