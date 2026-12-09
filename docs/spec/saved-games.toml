@@ -48,6 +48,11 @@ On a thing, the bits decide its remembered pictures as it loads ([fog](fog.toml#
 '''
 
 [[topic.rule]]
+id = "saved-world-rules"
+tags = ["code"]
+text = '''A save holds the world rules the match was being played with, as chosen when it was launched (Fog of War set to Full in the lobby, say, over the map's Explored), in both copies: MAP_HEADER's, which also carries the save's kind, and the RULES section's. Loading goes by MAP_HEADER's: the Load dialog and the `GameLoad` command take the rules from the file's header and launch with them, and they replace the RULES section's values as the save loads, as any match's chosen rules replace the map's ([match start](match-start.toml#rules-replace-map)). So the RULES section's values make no difference to a loaded save, and MAP_HEADER's must be the match's.'''
+
+[[topic.rule]]
 id = "running-state-records"
 tags = ["code", "data"]
 text = '''Besides those, a save holds records that only a game under way has, and so appear in no shipped map: what buildings are making or researching, units a kingdom may recruit again, regiments' groups, shells and grenades in flight, planes and their sorties, flares, and the World War II armies. Their layouts are below.'''
