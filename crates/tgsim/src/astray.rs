@@ -261,13 +261,16 @@ impl World {
         unit.halt();
     }
 
-    /// Has each resting regiment, at its look every 2 seconds, send the
-    /// members that have come back to it since its last to their places.
-    /// One that never left stays where it is.
+    /// Has each regiment resting or at its guard post, at its look every 2
+    /// seconds, send the members that have come back to it since its last
+    /// to their places. One that never left stays where it is, and one
+    /// that came back to a regiment standing at its work waits for it to
+    /// rest or move.
     fn take_up_returned(&mut self) {
         let (now, step) = (self.time, self.step());
         for r in 0..self.organizations.len() {
-            let resting = self.carrying_out(r) == "mind_resting" && !self.regiment_moving(r);
+            let still = matches!(self.carrying_out(r), "mind_resting" | "mind_guarding");
+            let resting = still && !self.regiment_moving(r);
             if !resting || self.lone(r) || !crate::staggered(now, step, r, 2.0 * crate::BEAT) {
                 continue;
             }
@@ -388,6 +391,26 @@ mod tests {
         // Its resting regiment sends it to its place at its next look.
         run(&mut w, 2.0 + 2.0 * crate::TICK);
         assert_eq!(w.units[1].course.goal, Some([11.0, 10.0]));
+    }
+
+    #[test]
+    fn a_regiment_at_its_guard_post_sends_a_returned_member_to_its_place() {
+        let mut w = strayed();
+        w.units[1].position = [11.0, 10.0];
+        let guard = crate::Command::Guard {
+            organization: 0,
+            to: [10.0, 10.0],
+            facing: None,
+        };
+        w.apply(7, guard).unwrap();
+        run_until(&mut w, 10.0, |w| w.organizations[0].guarding());
+        w.units[1].position = [11.0, 30.0];
+        run_until(&mut w, 20.0, |w| w.units[1].errand == Some(Errand::Rejoin));
+        run_until(&mut w, 20.0, |w| w.units[1].errand.is_none());
+        assert_eq!(w.carrying_out(0), "mind_guarding");
+        run(&mut w, 2.0 + 2.0 * crate::TICK);
+        let place = w.formation_place(0, 1);
+        assert!(place.is_some() && w.units[1].course.goal == place);
     }
 
     #[test]
