@@ -279,7 +279,8 @@ impl Saving<'_> {
         let mut written = HashSet::new();
         for thing in &self.map.things {
             let id = thing.head.id;
-            if cleared.contains(&id) {
+            // What loading left out for want of room was never in the match.
+            if cleared.contains(&id) || self.map.crowded.contains(&id) {
                 continue;
             }
             let kept = match (ids.organizations.get(&id), ids.buildings.get(&id)) {

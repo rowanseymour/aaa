@@ -307,13 +307,21 @@ impl World {
     }
 
     /// The enemies of the organization at `r`'s fight that a saved game
-    /// keeps: only those in its control zone, since AA drops the rest as
-    /// it loads ([saved-state#engage-targets-in-reach]).
+    /// keeps: only those in the control zone round where it's saved, its
+    /// leader, since AA drops the rest as it loads
+    /// ([saved-state#engage-targets-in-reach]).
     ///
     /// [saved-state#engage-targets-in-reach]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
     fn saved_fight(&self, r: usize) -> impl Iterator<Item = Piece> + '_ {
-        let engaged = self.organizations[r].engaged.iter().copied();
-        engaged.filter(move |&p| self.pursued_in_control(r, p))
+        let o = &self.organizations[r];
+        let reach = o.control(&self.rules.guard_rules);
+        let zone = self.pathing.zone(self.leader_position(r), reach);
+        (o.engaged.iter().copied()).filter(move |&p| match p {
+            Piece::Organization(e) => {
+                (self.survivors(e)).any(|u| zone.holds(self.saved_position(u)))
+            }
+            Piece::Building(b) => self.in_zone(&zone, crate::Target::Building(b)),
+        })
     }
 
     /// What the unit at `u` is in the middle of, as a saved game keeps it:
