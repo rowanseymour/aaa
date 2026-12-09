@@ -5,7 +5,7 @@ use std::io::{Read, Seek};
 use std::path::Path;
 
 use super::{
-    CUTSCENE_WORLD_VERSION, HeightMap, IdManager, Kingdoms, Map, MapHeader, MiscData, Objectives,
+    HeightMap, IdManager, Kingdoms, Map, MapHeader, MiscData, MountainHeightMap, Objectives,
     RestrictionGroups, SectionName, Sun, Team, Terrain, Thing, Triggers, Updatables, World,
     WorldRules, players, write_things,
 };
@@ -24,8 +24,7 @@ pub struct MapFile {
     pub rules: WorldRules,
     pub terrain: Terrain,
     pub height_map: HeightMap,
-    pub mountain_height_map: HeightMap,
-    pub cutscene_mode: Option<bool>,
+    pub mountain_height_map: MountainHeightMap,
     pub ids: IdManager,
     pub restriction_groups: RestrictionGroups,
     pub teams: Vec<Option<Team>>,
@@ -95,14 +94,7 @@ impl MapFile {
             SectionName::Rules => self.rules.to_bytes()?,
             SectionName::Terrain => self.terrain.to_bytes()?,
             SectionName::HeightMap => self.height_map.to_bytes()?,
-            SectionName::MountainHeightMap => {
-                if self.cutscene_mode.is_some() != (world_version >= CUTSCENE_WORLD_VERSION) {
-                    return Err(Error::Unwritable(format!(
-                        "cutscene mode must be set exactly from world version {CUTSCENE_WORLD_VERSION}"
-                    )));
-                }
-                super::write_mountain_height_map(&self.mountain_height_map, self.cutscene_mode)?
-            }
+            SectionName::MountainHeightMap => self.mountain_height_map.to_bytes(world_version)?,
             SectionName::Ids => self.ids.to_bytes()?,
             SectionName::RestrictionGroups => self.restriction_groups.to_bytes()?,
             SectionName::Teams => players::write_teams(&self.teams)?,
@@ -178,8 +170,6 @@ impl<R: Read + Seek> Map<R> {
                 s.name
             )));
         }
-        let (mountain_height_map, cutscene_mode) =
-            in_section(SectionName::MountainHeightMap, self.mountain_section())?;
         Ok(MapFile {
             header: in_section(SectionName::MapHeader, self.header())?,
             data_version: in_section(SectionName::Map, self.data_version())?,
@@ -187,8 +177,10 @@ impl<R: Read + Seek> Map<R> {
             rules: in_section(SectionName::Rules, self.rules())?,
             terrain: in_section(SectionName::Terrain, self.terrain())?,
             height_map: in_section(SectionName::HeightMap, self.height_map())?,
-            mountain_height_map,
-            cutscene_mode,
+            mountain_height_map: in_section(
+                SectionName::MountainHeightMap,
+                self.mountain_height_map(),
+            )?,
             ids: in_section(SectionName::Ids, self.ids())?,
             restriction_groups: in_section(
                 SectionName::RestrictionGroups,
@@ -334,7 +326,7 @@ mod tests {
         let bytes = file(&sections);
         let map = Map::new(io::Cursor::new(&bytes)).unwrap().load().unwrap();
         assert_eq!(map.things[0].head.template, "rock");
-        assert_eq!(map.cutscene_mode, Some(false));
+        assert_eq!(map.mountain_height_map.cutscene_mode, Some(false));
         assert_eq!(map.to_bytes().unwrap(), bytes, "laid out as read");
     }
 
@@ -381,7 +373,7 @@ mod tests {
         sections.pop();
         let bytes = file(&sections);
         let mut map = Map::new(io::Cursor::new(&bytes)).unwrap().load().unwrap();
-        map.cutscene_mode = None;
+        map.mountain_height_map.cutscene_mode = None;
         assert!(map.to_bytes().is_err(), "the world version has the flag");
     }
 }
