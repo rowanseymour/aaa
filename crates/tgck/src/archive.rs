@@ -120,33 +120,32 @@ impl<R: Read + Seek> Archive<R> {
 }
 
 fn parse_directory(dir: &[u8], files: &Section) -> Result<Vec<Entry>> {
-    let mut cur = Cursor::new(dir);
     let mut i = 0;
-    let entries = cur.list(|cur| {
-        let name = cur.string()?;
-        let rel = cur.u64()?;
-        let size = cur.u64()?;
-        let unknown = cur.u32()?;
-        let index = cur.u32()?;
-        if rel
-            .checked_add(size)
-            .is_none_or(|end| end > files.stored_size)
-        {
-            return Err(Error::Corrupt(format!(
-                "entry {i} ({name}) outside Files section"
-            )));
-        }
-        i += 1;
-        Ok(Entry {
-            name,
-            offset: files.offset + rel,
-            size,
-            unknown,
-            index,
+    Cursor::whole(dir, "directory", |cur| {
+        cur.list(|cur| {
+            let name = cur.string()?;
+            let rel = cur.u64()?;
+            let size = cur.u64()?;
+            let unknown = cur.u32()?;
+            let index = cur.u32()?;
+            if rel
+                .checked_add(size)
+                .is_none_or(|end| end > files.stored_size)
+            {
+                return Err(Error::Corrupt(format!(
+                    "entry {i} ({name}) outside Files section"
+                )));
+            }
+            i += 1;
+            Ok(Entry {
+                name,
+                offset: files.offset + rel,
+                size,
+                unknown,
+                index,
+            })
         })
-    })?;
-    cur.finish("directory")?;
-    Ok(entries)
+    })
 }
 
 #[cfg(test)]

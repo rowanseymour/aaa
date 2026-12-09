@@ -140,8 +140,8 @@ impl<'a> Cursor<'a> {
     pub(crate) fn string(&mut self) -> Result<String> {
         let at = self.pos();
         let len = self.u16()? as usize;
-        let units: Vec<u16> = utf16_units(self.bytes(len * 2)?).collect();
-        String::from_utf16(&units)
+        char::decode_utf16(utf16_units(self.bytes(len * 2)?))
+            .collect::<std::result::Result<String, _>>()
             .map_err(|_| Error::Corrupt(format!("string at byte {at} isn't valid UTF-16")))
     }
     /// A `u32` count, then that many items; what's reserved up front is
@@ -288,11 +288,12 @@ impl Writer {
         vs.iter().for_each(|&v| self.f32(v));
     }
     pub(crate) fn string(&mut self, s: &str) -> Result<()> {
-        let units: Vec<u16> = s.encode_utf16().collect();
-        let len = u16::try_from(units.len())
-            .map_err(|_| Error::Unwritable(format!("{} UTF-16 units in a string", units.len())))?;
+        let n = s.encode_utf16().count();
+        let len = u16::try_from(n)
+            .map_err(|_| Error::Unwritable(format!("{n} UTF-16 units in a string")))?;
+        self.0.reserve(2 + 2 * n);
         self.u16(len);
-        units.iter().for_each(|&u| self.u16(u));
+        s.encode_utf16().for_each(|u| self.u16(u));
         Ok(())
     }
     /// A list's `u32` count; `what` names the list if it's too long.

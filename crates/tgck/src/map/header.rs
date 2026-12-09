@@ -131,10 +131,14 @@ impl WorldRules {
 }
 
 impl MapHeader {
+    /// Its version and rules, which open the section.
+    pub(crate) fn read_start(cur: &mut Cursor) -> Result<(u32, WorldRules)> {
+        Ok((cur.version("map header", 4..=7)?, WorldRules::read(cur)?))
+    }
+
     pub fn parse(data: &[u8]) -> Result<Self> {
         Cursor::whole(data, "MAP_HEADER", |cur| {
-            let version = cur.version("map header", 4..=7)?;
-            let rules = WorldRules::read(cur)?;
+            let (version, rules) = Self::read_start(cur)?;
             cur.saved = rules.saved_game();
             let parameters = WorldParameters::parse(cur)?;
             let header_version = cur.u32()?;

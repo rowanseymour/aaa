@@ -71,12 +71,16 @@ impl Updatables {
     /// The first world version with the periodic queues.
     const PERIODIC_WORLD_VERSION: u32 = 22;
 
-    pub fn parse(data: &[u8], world_version: u32) -> Result<Self> {
+    fn check_world(world_version: u32) -> Result<u32> {
         check_version(
             "UPDATABLES world",
             world_version,
             Self::MIN_WORLD_VERSION..=u32::MAX,
-        )?;
+        )
+    }
+
+    pub fn parse(data: &[u8], world_version: u32) -> Result<Self> {
+        Self::check_world(world_version)?;
         Cursor::whole(data, "UPDATABLES", |cur| {
             Ok(Updatables {
                 count: cur.u32()?,
@@ -93,11 +97,7 @@ impl Updatables {
     }
 
     pub fn to_bytes(&self, world_version: u32) -> Result<Vec<u8>> {
-        check_version(
-            "UPDATABLES world",
-            world_version,
-            Self::MIN_WORLD_VERSION..=u32::MAX,
-        )?;
+        Self::check_world(world_version)?;
         let mut w = Writer::default();
         w.u32(self.count);
         self.delayed.iter().try_for_each(|q| q.write(&mut w))?;

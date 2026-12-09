@@ -824,7 +824,7 @@ impl Faction {
 }
 
 impl Ability {
-    fn parse(cur: &mut Cursor) -> Result<Self> {
+    pub(super) fn parse(cur: &mut Cursor) -> Result<Self> {
         let version = cur.version("ability", 0..=1)?;
         Ok(Ability {
             version,

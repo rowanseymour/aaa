@@ -247,12 +247,8 @@ impl Organization {
             w.u8(f.aggressive);
             f.damage.write(w)
         })?;
-        let words = [
-            (5, "level", self.level.map(f32::to_bits)),
-            (6, "time", self.time.map(f32::to_bits)),
-        ];
-        for (from, what, value) in words {
-            w.optional(v >= from, what, value, Writer::u32)?;
+        for (from, what, value) in [(5, "level", self.level), (6, "time", self.time)] {
+            w.optional(v >= from, what, value, Writer::f32)?;
         }
         w.optional(v >= 8, "position", self.position, |w, p| w.f32s(&p))?;
         for (from, what, value) in [(9, "hq", self.hq), (10, "transport", self.transport)] {
