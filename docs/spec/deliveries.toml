@@ -194,6 +194,11 @@ tags = ["game", "data"]
 text = '''It shows on the minimap like any unit (a small dot in its side's colour in `jpn-airborne-drop-1-plane.jpg`). It plays its template's usual effects: the nation's bomber "deployed" sound when it appears, the contrail and wing lights when it starts moving.'''
 
 [[topic.rule]]
+id = "plane-shadow"
+tags = ["code", "data"]
+text = '''All the way in and out it casts an aircraft's stencil shadow on the ground, as in [lighting](lighting.toml#stencil-shadow): the full outline of the plane, the size of the plane itself, wherever the sun's rays through it meet the ground. Flying at 17 above flat ground under the stock sun, the shadow is 8.5 towards higher x and 8.5 towards higher y from the point straight below the plane; over higher or lower ground it's nearer or further. With the shadow detail setting below stencil it gets the small round unit shadow under it instead ([lighting](lighting.toml#shadow-detail-setting)).'''
+
+[[topic.rule]]
 id = "release-point"
 tags = ["code"]
 text = '''
@@ -271,7 +276,7 @@ text = '''The regiment itself appears with the first release: its banner is at T
 [[topic.rule]]
 id = "falling-thing-made"
 tags = ["code"]
-text = '''Each thing is made at the plane's position, its own `height` below the plane, facing the plane's line, in the `falling` state. It's there and drawn from that moment, under its open parachute: nothing of it is hidden or held back. The gap seen between the plane and the newest parachute is the plane's own travel since that release (up to 2.1) and the man starting his `height` below it.'''
+text = '''Each thing is made at the plane's position, its own `height` below the plane, facing the plane's line, in the `falling` state. It's there and drawn from that moment, under its open parachute: there's no free fall, and nothing of it is hidden or held back. The gap seen between the plane and the newest parachute is the plane's own travel since that release (up to 2.1) and the man starting his `height` below it.'''
 
 [[topic.rule]]
 id = "landing-point-lead"
@@ -281,7 +286,7 @@ text = '''Its landing point is ahead of where it left the plane, along the plane
 [[topic.rule]]
 id = "landing-line"
 tags = ["code", "game", "data"]
-text = '''So a regiment's men come down in a line along the plane's path, but not an even one, and not centred on T (the centring allows 1.4 a man). For the nine paratroopers the landing points, measured along the line from T, are −3.0, −3.0, −0.9, +1.2, +3.3, +5.4, +7.5, +9.6, +11.7: the first two on the same spot, the rest 2.1 apart, the third about on T. In the air the parachutes hang closer than they land, 1.2 to 1.8 apart along the line against a canopy about 2.9 across, since each man is carried forward as he falls and the earlier ones have been carried further. A line along the plane's path with the canopies overlapping is what the screenshots show (`jpn-airborne-drop-3-landing.jpg`, `jpn-airborne-drop-4-landed.jpg`, and the Russian drop).'''
+text = '''So a regiment's men come down in a line along the plane's path through T, the regiment's banner standing on that line at T ([regiment-appears](#regiment-appears)): the column comes down over the banner. It isn't an even line, nor centred on T (the centring allows 1.4 a man). For the nine paratroopers the landing points, measured along the line from T, are −3.0, −3.0, −0.9, +1.2, +3.3, +5.4, +7.5, +9.6, +11.7: the first two on the same spot, the rest 2.1 apart, the third about on T. In the air the parachutes hang closer than they land, 1.2 to 1.8 apart along the line against a canopy about 2.9 across, since each man is carried forward as he falls and the earlier ones have been carried further. A line along the plane's path with the canopies overlapping is what the screenshots show (`jpn-airborne-drop-3-landing.jpg`, `jpn-airborne-drop-4-landed.jpg`, and the Russian drop).'''
 
 [[topic.rule]]
 id = "landing-point-room"
@@ -364,6 +369,11 @@ text = '''
 What it looks and sounds like, from the data:
 - Falling things use their `falling` stance and aspect: the model `<resource_prefix>Falling.nif` (the figure under an open parachute), with animations switched off.
 '''
+
+[[topic.rule]]
+id = "falling-shadow"
+tags = ["code", "data"]
+text = '''A paratrooper casts a unit's `TEXTURE` shadow ([lighting](lighting.toml#texture-shadow)) all the way down: a small blob on the ground straight below him, sized from his falling model, that he comes down onto. Neither he nor his canopy casts a shadow of its outline, and the closing canopy casts none. A crate is `STENCIL` but its model has no shadow shape ([lighting](lighting.toml#stencil-shadow-no-shape)).'''
 
 [[topic.rule]]
 id = "parachute-close-effect"
