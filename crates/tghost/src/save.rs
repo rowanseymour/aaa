@@ -10,9 +10,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::SystemTime;
 
 use tgck::map::{
-    Ability, Actor, Body, COMPONENTS, Component, Damage, DamageTail, Detail, Experience, Faction,
-    Fighting, Head, IdManager, MapFile, Organization as Record, Placement, Position, Property,
-    State, Thing, Trailer, TrailerLists, Updatable,
+    Ability, Actor, Body, COMPONENTS, Component, Damage, DamageTail, Detail, ElementState,
+    Experience, Faction, Fighting, Head, IdManager, MapFile, Mind, Organization as Record,
+    Placement, Position, Property, State, Thing, Trailer, TrailerLists, Updatable, Updatables,
+    Update,
 };
 use tgdata::{GameData, Id};
 use tgmap::{Domain, Map, Recruits};
@@ -30,6 +31,7 @@ const GRANTED: u32 = 2;
 const ACTOR_VERSION: u32 = 14;
 const BODY_VERSION: u32 = 4;
 const ORGANIZATION_VERSION: u32 = 10;
+const ELEMENT_VERSION: u32 = 3;
 const PROPERTY_VERSION: u32 = 3;
 /// An ability's `last_used` when it never has been.
 const NEVER_USED: f32 = -1000.0;
@@ -68,6 +70,7 @@ impl Saving<'_> {
         for thing in &mut file.things {
             shown_name(thing, &text);
         }
+        schedule_minds(&mut file.updatables, &mut file.things);
         let things = (file.things.iter()).flat_map(|t| std::iter::once(t).chain(t.members()));
         let ids: Vec<u32> = things.map(|t| t.head.id).collect();
         cover_ids(&mut file.ids, ids)?;
@@ -707,6 +710,62 @@ fn new_thing(
     }
 }
 
+/// Gives every mind an updatable id of its own and an entry in the
+/// second delayed queue, due at its next slot, so that each thinks again
+/// at once after loading, resting ones included
+/// ([saved-games#load-updatable-ids]).
+///
+/// [saved-games#load-updatable-ids]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+fn schedule_minds(updatables: &mut Updatables, things: &mut [Thing]) {
+    let scheduled: HashSet<i32> = (updatables.delayed.iter())
+        .chain(updatables.periodic.iter().flatten())
+        .flat_map(|q| q.slots.iter().flatten())
+        .map(|u| u.updatable_id)
+        .collect();
+    let count = &mut updatables.count;
+    let queue = &mut updatables.delayed[1];
+    if queue.slots.is_empty() {
+        return;
+    }
+    let next = (queue.current_slot as usize + 1) % queue.slots.len();
+    let mut minds: Vec<&mut Mind> = Vec::new();
+    let mut things: Vec<&mut Thing> = things.iter_mut().collect();
+    while let Some(thing) = things.pop() {
+        let Some(actor) = thing.actor_mut() else {
+            continue;
+        };
+        // An actor's mind and its organization's members are apart in
+        // its record, so take both.
+        let State::Decoded { components, .. } = &mut actor.state else {
+            continue;
+        };
+        for component in components {
+            match component {
+                Component::Mind(mind) => minds.push(mind),
+                Component::Organization(o) => things.extend(o.members.iter_mut()),
+                _ => {}
+            }
+        }
+    }
+    for mind in minds {
+        let Some(base) = mind.base_mut() else {
+            continue;
+        };
+        let id = &mut base.updatable.id;
+        if *id >= 0 && scheduled.contains(id) {
+            continue;
+        }
+        if *id < 0 {
+            *id = *count as i32;
+            *count += 1;
+        }
+        queue.slots[next].push(Update {
+            updatable_id: *id,
+            argument: 0,
+        });
+    }
+}
+
 /// Gives IDMGR a generation for every slot that `ids` use, counting one
 /// past the highest ([saved-games#load-thing-ids]); new things' ids are
 /// counted up from the map's highest, with generation 0.
@@ -860,19 +919,31 @@ fn add_component(actor: &mut Actor, component: Component) {
 }
 
 /// Gives `actor` a mind with no orders if it has none and its class has
-/// one; whether it has one now.
+/// one, and a unit's mind the element it needs
+/// ([saved-games#load-minds-not-made]); whether it has a mind now.
+///
+/// [saved-games#load-minds-not-made]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
 fn give_mind(actor: &mut Actor) -> bool {
-    if actor.components & mind_bit() == 0
+    if actor.components & bit_of("Mind") == 0
         && let Some(mind) = actor.new_mind()
     {
         add_component(actor, Component::Mind(Box::new(mind)));
     }
-    actor.components & mind_bit() != 0
+    if matches!(actor.mind(), Some(Mind::Element(_))) && actor.components & bit_of("Element") == 0 {
+        let element = ElementState {
+            version: ELEMENT_VERSION,
+            updatable: Some(idle()),
+            old: None,
+            damages: Some(Vec::new()),
+        };
+        add_component(actor, Component::Element(element));
+    }
+    actor.components & bit_of("Mind") != 0
 }
 
-/// A mind's bit in an actor's components.
-fn mind_bit() -> u32 {
-    let bit = COMPONENTS.iter().position(|&c| c == "Mind");
+/// The component named `name`'s bit in an actor's components.
+fn bit_of(name: &str) -> u32 {
+    let bit = COMPONENTS.iter().position(|&c| c == name);
     bit.map_or(0, |b| 1 << b)
 }
 
@@ -911,7 +982,7 @@ fn remove_mind(actor: &mut Actor) {
         return;
     };
     components.retain(|c| !matches!(c, Component::Mind(_)));
-    actor.components &= !mind_bit();
+    actor.components &= !bit_of("Mind");
 }
 
 /// Where a component's state comes in an actor's record: Construction
@@ -975,6 +1046,7 @@ fn filetime(at: SystemTime) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tgck::map::UpdateQueue;
 
     /// The bits of the components named.
     fn bits(names: &[&str]) -> u32 {
@@ -1025,6 +1097,10 @@ mod tests {
         let mut whole = regiment(&[man, man]);
         minds_together(whole.actor_mut().unwrap());
         assert_eq!(minds(&whole), [true, true, true]);
+        // Each member's mind with the element it needs.
+        for member in whole.members() {
+            assert_ne!(member.actor().unwrap().components & bit_of("Element"), 0);
+        }
 
         let plane = bits(&["Body", "Mover", "Element", "Aircraft"]);
         let mut mixed = regiment(&[man, plane]);
@@ -1032,6 +1108,32 @@ mod tests {
         give_mind(actor);
         minds_together(actor);
         assert_eq!(minds(&mixed), [false, false, false]);
+    }
+
+    #[test]
+    fn every_mind_is_given_an_id_and_thinks_at_the_next_slot() {
+        let queue = |slots| UpdateQueue {
+            current_slot: 79,
+            slots: vec![Vec::new(); slots],
+        };
+        let mut updatables = Updatables {
+            count: 10,
+            delayed: [queue(5), queue(80)],
+            periodic: None,
+        };
+        let man = bits(&["Body", "Mover", "Element"]);
+        let mut things = vec![regiment(&[man, man])];
+        minds_together(things[0].actor_mut().unwrap());
+        schedule_minds(&mut updatables, &mut things);
+        assert_eq!(updatables.count, 13);
+        let mut due: Vec<i32> = (updatables.delayed[1].slots[0].iter())
+            .map(|u| u.updatable_id)
+            .collect();
+        due.sort();
+        assert_eq!(due, [10, 11, 12]);
+        // Once scheduled, a mind isn't scheduled again.
+        schedule_minds(&mut updatables, &mut things);
+        assert_eq!(updatables.delayed[1].slots[0].len(), 3);
     }
 
     #[test]
