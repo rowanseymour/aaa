@@ -363,6 +363,46 @@ id = "attack-target"
 tags = ["code"]
 text = '''`mind_base` `attack_target` (version 1 on) is the actor an organization was ordered to attack, 0 for none.'''
 
+[[topic.rule]]
+id = "state-names"
+tags = ["code"]
+text = '''
+A mind's list of states names each state by its own name, top (the one running) first. The names a mind accepts:
+- a regiment's (`cai_`): `sleep`, `rampage`, `move`, `kill`, `bombard`, `siege`, `chasing`, `construct`, `repair`, `guard`, `regroup`, `reform`, `engage`, `retreat`, `rout`, `explore`, `join`, `exhausted`, `unpack`, `pack`;
+- a unit's (`uai_`): `sleep`, `move`, `kill`, `bombard`, `engage`, `repair`, `join`, `reattach`, `unpack`, `unload`, `deploy`.
+
+A name the mind doesn't have stops the load ("Cannot find mind state"). That includes `uai_guard`: the game has the name, but no unit has a guard state, since guarding is a regiment's. `cai_regroup` is accepted but is never started ([group-regroup](#group-regroup)).
+'''
+
+[[topic.rule]]
+id = "state-fields"
+tags = ["code"]
+text = '''Every state has its own block of saved values in the mind, named as the state is (the `move` values for `uai_move`, and so on), each starting with its activity: 0 not in use, 1 just started, 2 running. Every block is saved whether or not its state is in use, so the blocks of states not listed just hold what they last had.'''
+
+[[topic.rule]]
+id = "states-inside-states"
+tags = ["code"]
+text = '''
+Some states do their walking or fighting through another state that runs inside them. That inner state isn't listed: only the outer one is. Its own block is in use, though, with an activity of 1 or 2, and holds the inner work:
+- a unit's `kill`, `bombard`, `engage`, `repair`, `join`, `reattach` and `unpack` drive by its `move` block;
+- a regiment's `kill`, `bombard`, `chasing`, `construct`, `repair`, `engage`, `rout`, `explore`, `join` and `unpack` move by its `move` block;
+- a regiment's `siege` and `guard` attack by its `kill` block;
+- `exhausted` rests by its `sleep` block.
+
+A state that takes over from another for a while, as a fight does from a move, is listed above it: an engagement broken out on a regiment's move is `cai_engage` then `cai_move`.
+'''
+
+[[topic.rule]]
+id = "lone-truck-states"
+tags = ["code"]
+text = '''
+A lone truck, by what it's doing:
+- Unpacking: its list is `uai_unpack`. The `unpack` block holds the activity, the place to unpack at (x, y) and the building's facing (x, y). Until it's within 0.1 of the place, it drives there by its `move` block (activity 1 or 2, `destination` the place, exact arrival). Once there it unpacks, facing as the block says.
+- Moving onto a thing: its list is `uai_move`. The `move` block's `target` is the thing's id, and `destination` is where it last aimed for it.
+- Repairing: its list is `uai_repair`. The `repair` block holds the activity, whether it's still walking there (`repair_unknown1`, [unit-repair-approach](#unit-repair-approach)), the structure's id and the raze flag ([unit-raze](#unit-raze)). While it walks, its `move` block (activity 1 or 2) holds the walk to the structure.
+- Doing nothing: `uai_sleep`.
+'''
+
 [[topic]]
 title = "A unit's mind"
 under = "Orders and minds"
