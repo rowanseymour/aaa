@@ -46,6 +46,9 @@ pub enum Component {
     Organization(Organization),
     Element(ElementState),
     City(City),
+    Supply(Supply),
+    Experience(Experience),
+    Hq(Hq),
     /// Not decoded, but read to its exact end.
     Framed {
         /// Its bit in [`COMPONENTS`].
@@ -114,16 +117,130 @@ components! {
     HQ = "HQ",
 }
 
-/// The components whose state is decoded, not kept as its bytes.
-const DECODED: [u32; 7] = [
-    CONSTRUCTION,
-    BODY,
-    MOVER,
-    PROPERTIES,
-    ORGANIZATION,
-    ELEMENT,
-    CITY,
-];
+/// Declares the components whose state decodes, by bit and [`Component`]
+/// variant, so that reading, writing and [`DECODED`] can't disagree.
+macro_rules! decoded {
+    ($($bit:ident => $variant:ident,)*) => {
+        /// The components whose state is decoded, not kept as its bytes.
+        const DECODED: [u32; [$($bit,)*].len()] = [$($bit,)*];
+
+        impl Component {
+            /// Reads the state of the component with bit `bit`; None if it
+            /// isn't decoded.
+            fn decode(
+                cur: &mut Cursor,
+                bit: u32,
+                world_version: u32,
+                depth: u32,
+            ) -> Option<Result<Component>> {
+                Some(match bit {
+                    $($bit => Decode::decode(cur, world_version, depth).map(Component::$variant),)*
+                    _ => return None,
+                })
+            }
+
+            /// Its bit in [`COMPONENTS`].
+            pub fn bit(&self) -> u32 {
+                match self {
+                    $(Component::$variant(_) => $bit,)*
+                    Component::Framed { bit, .. } => *bit,
+                }
+            }
+
+            fn write(&self, w: &mut Writer) -> Result<()> {
+                match self {
+                    $(Component::$variant(c) => c.encode(w),)*
+                    Component::Framed { data, .. } => {
+                        w.bytes(data);
+                        Ok(())
+                    }
+                }
+            }
+
+            /// Its place among the world's updatable objects, if it has one.
+            fn updatable(&self) -> Option<Updatable> {
+                match self {
+                    $(Component::$variant(c) => Decode::updatable(c),)*
+                    Component::Framed { bit, data } => framed_updatable(*bit, data),
+                }
+            }
+        }
+    };
+}
+
+decoded! {
+    CONSTRUCTION => Construction,
+    BODY => Body,
+    MOVER => Mover,
+    PROPERTIES => Properties,
+    ORGANIZATION => Organization,
+    ELEMENT => Element,
+    CITY => City,
+    SUPPLY => Supply,
+    EXPERIENCE => Experience,
+    HQ => Hq,
+}
+
+/// A component's state that decodes into a type of its own.
+trait Decode: Sized {
+    fn decode(cur: &mut Cursor, world_version: u32, depth: u32) -> Result<Self>;
+    fn encode(&self, w: &mut Writer) -> Result<()>;
+    fn updatable(&self) -> Option<Updatable>;
+}
+
+/// Implements [`Decode`] for states read without the world version or
+/// depth, given how to find each one's updatable.
+macro_rules! decode_plain {
+    ($($ty:ty: |$s:ident| $updatable:expr;)*) => {$(
+        impl Decode for $ty {
+            fn decode(cur: &mut Cursor, _: u32, _: u32) -> Result<Self> {
+                <$ty>::parse(cur)
+            }
+            fn encode(&self, w: &mut Writer) -> Result<()> {
+                self.write(w)
+            }
+            fn updatable(&self) -> Option<Updatable> {
+                let $s = self;
+                $updatable
+            }
+        }
+    )*};
+}
+
+decode_plain! {
+    Construction: |c| Some(c.updatable);
+    Body: |b| b.updatable;
+    Mover: |m| Some(m.updatable);
+    Properties: |p| Some(p.updatable);
+    City: |c| Some(c.updatable);
+    Supply: |s| s.updatable;
+    Experience: |_e| None;
+    Hq: |h| Some(h.updatable);
+}
+
+impl Decode for Organization {
+    fn decode(cur: &mut Cursor, world_version: u32, depth: u32) -> Result<Self> {
+        Organization::parse_nested(cur, world_version, depth)
+    }
+    fn encode(&self, w: &mut Writer) -> Result<()> {
+        self.write(w)
+    }
+    fn updatable(&self) -> Option<Updatable> {
+        Some(self.updatable)
+    }
+}
+
+impl Decode for ElementState {
+    fn decode(cur: &mut Cursor, world_version: u32, _: u32) -> Result<Self> {
+        ElementState::parse(cur, world_version)
+    }
+    fn encode(&self, w: &mut Writer) -> Result<()> {
+        self.write(w)
+    }
+    fn updatable(&self) -> Option<Updatable> {
+        self.updatable
+    }
+}
 
 /// An `updatable` of `rmp.ksy`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -197,6 +314,43 @@ pub struct City {
     pub updatable: Updatable,
     pub version: u32,
     pub buildings: Option<Vec<u32>>,
+}
+
+/// The Supply component, the `supply` of `rmp.ksy`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Supply {
+    pub version: u32,
+    pub updatable: Option<Updatable>,
+    pub stockpile: Option<f32>,
+    pub organization: Option<u32>,
+}
+
+/// The Experience component, the `experience` of `rmp.ksy`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Experience {
+    pub experience: f32,
+}
+
+/// The HQ component, the `hq` of `rmp.ksy`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Hq {
+    pub updatable: Updatable,
+    pub version: u32,
+    pub badge: i32,
+    pub old: Option<Vec<u32>>,
+    pub attachments: Option<Vec<Option<HqAttachment>>>,
+}
+
+/// An `hq_attachment` of `rmp.ksy` that's present.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum HqAttachment {
+    /// A version 2 record's, which says nothing of what's attached.
+    Old([u8; 5]),
+    Attached {
+        kind: u32,
+        organization: u32,
+        queue_entry: i32,
+    },
 }
 
 /// The Properties component, the `properties` of `rmp.ksy`.
@@ -322,24 +476,14 @@ impl Actor {
         world_version: u32,
         depth: u32,
     ) -> Result<Component> {
-        Ok(match bit {
-            CONSTRUCTION => Component::Construction(Construction::parse(cur)?),
-            BODY => Component::Body(Body::parse(cur)?),
-            MOVER => Component::Mover(Mover::parse(cur)?),
-            PROPERTIES => Component::Properties(Properties::parse(cur)?),
-            ORGANIZATION => {
-                Component::Organization(Organization::parse_nested(cur, world_version, depth)?)
-            }
-            ELEMENT => Component::Element(ElementState::parse(cur, world_version)?),
-            CITY => Component::City(City::parse(cur)?),
-            _ => {
-                let start = cur.pos();
-                skip_component(cur, bit, self.template_components)?;
-                Component::Framed {
-                    bit,
-                    data: cur.since(start).to_vec(),
-                }
-            }
+        if let Some(component) = Component::decode(cur, bit, world_version, depth) {
+            return component;
+        }
+        let start = cur.pos();
+        skip_component(cur, bit, self.template_components)?;
+        Ok(Component::Framed {
+            bit,
+            data: cur.since(start).to_vec(),
         })
     }
 
@@ -423,51 +567,115 @@ fn skip_items(cur: &mut Cursor, size: usize) -> Result<()> {
     cur.bytes(len).map(drop)
 }
 
-/// An experience component's state holding `experience` points.
-fn experience_state(experience: f32) -> Vec<u8> {
-    let mut w = Writer::default();
-    w.u32(0);
-    w.f32(experience);
-    w.0
-}
-
-impl Component {
-    /// An experience component holding `experience` points.
-    pub fn experience(experience: f32) -> Component {
-        Component::Framed {
-            bit: EXPERIENCE,
-            data: experience_state(experience),
-        }
-    }
-
-    /// Its bit in [`COMPONENTS`].
-    pub fn bit(&self) -> u32 {
-        match self {
-            Component::Construction(_) => CONSTRUCTION,
-            Component::Body(_) => BODY,
-            Component::Mover(_) => MOVER,
-            Component::Properties(_) => PROPERTIES,
-            Component::Organization(_) => ORGANIZATION,
-            Component::Element(_) => ELEMENT,
-            Component::City(_) => CITY,
-            Component::Framed { bit, .. } => *bit,
-        }
+impl Supply {
+    fn parse(cur: &mut Cursor) -> Result<Self> {
+        let version = cur.version("supply", 0..=2)?;
+        Ok(Supply {
+            version,
+            updatable: cur.optional(version >= 1, Updatable::parse)?,
+            stockpile: cur.optional(version >= 2, Cursor::f32)?,
+            organization: cur.optional(version >= 2, Cursor::u32)?,
+        })
     }
 
     fn write(&self, w: &mut Writer) -> Result<()> {
-        match self {
-            Component::Construction(c) => c.write(w),
-            Component::Body(b) => b.write(w),
-            Component::Mover(m) => m.write(w),
-            Component::Properties(p) => p.write(w),
-            Component::Organization(o) => o.write(w),
-            Component::Element(e) => e.write(w),
-            Component::City(c) => c.write(w),
-            Component::Framed { data, .. } => {
-                w.bytes(data);
-                Ok(())
+        let v = self.version;
+        w.u32(v);
+        w.optional(v >= 1, "supply's updatable", self.updatable, |w, u| {
+            u.write(w)
+        })?;
+        w.optional(v >= 2, "supply's stockpile", self.stockpile, Writer::f32)?;
+        w.optional(
+            v >= 2,
+            "supply's organization",
+            self.organization,
+            Writer::u32,
+        )
+    }
+}
+
+impl Experience {
+    fn parse(cur: &mut Cursor) -> Result<Self> {
+        cur.expect("experience version", 0)?;
+        Ok(Experience {
+            experience: cur.f32()?,
+        })
+    }
+
+    fn write(&self, w: &mut Writer) -> Result<()> {
+        w.u32(0);
+        w.f32(self.experience);
+        Ok(())
+    }
+}
+
+impl Hq {
+    fn parse(cur: &mut Cursor) -> Result<Self> {
+        let updatable = Updatable::parse(cur)?;
+        let version = cur.version("hq", 0..=3)?;
+        Ok(Hq {
+            updatable,
+            version,
+            badge: cur.i32()?,
+            old: cur.optional(version == 1, Cursor::u32s)?,
+            // Version 0 records end here in every map, though the game's
+            // loader reads on as for version 2.
+            attachments: cur.optional(version >= 2, |cur| {
+                cur.slots("hq attachment", |cur, _| HqAttachment::parse(cur, version))
+            })?,
+        })
+    }
+
+    fn write(&self, w: &mut Writer) -> Result<()> {
+        let v = self.version;
+        self.updatable.write(w);
+        w.u32(v);
+        w.i32(self.badge);
+        w.optional(v == 1, "hq's old list", self.old.as_deref(), |w, old| {
+            w.u32s("hq's old list", old)
+        })?;
+        let attachments = self.attachments.as_deref();
+        w.optional(v >= 2, "hq's attachments", attachments, |w, slots| {
+            w.slots("hq attachments", slots, |w, a, _| a.write(w, v))
+        })
+    }
+}
+
+impl HqAttachment {
+    fn parse(cur: &mut Cursor, version: u32) -> Result<Self> {
+        Ok(if version < 3 {
+            HqAttachment::Old(cur.bytes(5)?.try_into().unwrap())
+        } else {
+            HqAttachment::Attached {
+                kind: cur.u32()?,
+                organization: cur.u32()?,
+                queue_entry: cur.i32()?,
+            }
+        })
+    }
+
+    fn write(&self, w: &mut Writer, version: u32) -> Result<()> {
+        match (self, version < 3) {
+            (HqAttachment::Old(old), true) => w.bytes(old),
+            (
+                &HqAttachment::Attached {
+                    kind,
+                    organization,
+                    queue_entry,
+                },
+                false,
+            ) => {
+                w.u32(kind);
+                w.u32(organization);
+                w.i32(queue_entry);
+            }
+            _ => {
+                return Err(Error::Unwritable(format!(
+                    "hq attachment {self:?} in a version {version} record"
+                )));
             }
         }
+        Ok(())
     }
 }
 
@@ -829,13 +1037,8 @@ fn skip_component(cur: &mut Cursor, bit: u32, template_components: u32) -> Resul
             cur.expect("component version", 0).map(drop)
         }
         DENIZEN => skip_denizen(cur),
-        SUPPLY => skip_supply(cur),
         STRUCTURE => skip_structure(cur),
         RECRUIT => skip_recruit(cur),
-        EXPERIENCE => {
-            cur.expect("experience version", 0)?;
-            cur.f32().map(drop)
-        }
         MOBILE_DEPLOYMENT => skip_mobile_deployment(cur),
         DEFENDER => skip_defender(cur),
         RESEARCH => {
@@ -852,7 +1055,6 @@ fn skip_component(cur: &mut Cursor, bit: u32, template_components: u32) -> Resul
             cur.u32s()?;
             cur.bytes(8).map(drop)
         }
-        HQ => skip_hq(cur),
         _ => Err(Error::Corrupt(format!(
             "{} component isn't decoded",
             COMPONENTS[bit as usize]
@@ -882,9 +1084,8 @@ fn framed_updatable(bit: u32, data: &[u8]) -> Option<Updatable> {
         (v >= from).then(|| Updatable::parse(cur).ok()).flatten()
     };
     match bit {
-        SUPPLY => versioned(&mut cur, 1),
         STRUCTURE => versioned(&mut cur, 6),
-        EXPERIENCE | TRANSPORT => None,
+        TRANSPORT => None,
         _ => Updatable::parse(&mut cur).ok(),
     }
 }
@@ -968,17 +1169,6 @@ fn skip_denizen(cur: &mut Cursor) -> Result<()> {
         }
         cur.u32s()?;
         cur.u32s()?;
-    }
-    Ok(())
-}
-
-fn skip_supply(cur: &mut Cursor) -> Result<()> {
-    let v = cur.version("supply", 0..=2)?;
-    if v >= 1 {
-        Updatable::parse(cur)?;
-    }
-    if v >= 2 {
-        cur.bytes(8)?;
     }
     Ok(())
 }
@@ -1236,27 +1426,6 @@ fn skip_transport(cur: &mut Cursor) -> Result<()> {
     Ok(())
 }
 
-fn skip_hq(cur: &mut Cursor) -> Result<()> {
-    Updatable::parse(cur)?;
-    let v = cur.version("hq", 0..=3)?;
-    // The badge.
-    cur.i32()?;
-    match v {
-        1 => drop(cur.u32s()?),
-        // Version 0 records end here in every map, though the game's
-        // loader reads on as for version 2.
-        0 => {}
-        _ => {
-            for _ in 0..cur.u32()? {
-                if cur.u8()? != 0 {
-                    cur.bytes(if v < 3 { 5 } else { 12 })?;
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
 /// What every mind's state starts with.
 fn skip_mind_base(cur: &mut Cursor) -> Result<()> {
     Updatable::parse(cur)?;
@@ -1508,77 +1677,68 @@ impl Actor {
         })
     }
 
-    /// An HQ's state up to its places: its version and badge.
-    fn hq(&self) -> Option<(Cursor<'_>, u32, i32)> {
-        let mut cur = self.framed(HQ)?;
-        Updatable::parse(&mut cur).ok()?;
-        let version = cur.u32().ok()?;
-        let badge = cur.i32().ok()?;
-        Some((cur, version, badge))
+    /// Its HQ component, if its record holds one.
+    pub fn hq(&self) -> Option<&Hq> {
+        self.component(|c| match c {
+            Component::Hq(h) => Some(h),
+            _ => None,
+        })
     }
 
     /// Which of its nation's division badges this HQ's regiments wear, if
     /// it's an HQ; -1 for none.
     pub fn hq_badge(&self) -> Option<i32> {
-        self.hq().map(|(_, _, badge)| badge)
+        self.hq().map(|h| h.badge)
+    }
+
+    /// Its supply component, if its record holds one.
+    pub fn supply(&self) -> Option<&Supply> {
+        self.component(|c| match c {
+            Component::Supply(s) => Some(s),
+            _ => None,
+        })
     }
 
     /// A relay's stockpile as a share of its template's most, if its record
     /// holds one.
     pub fn supply_stockpile(&self) -> Option<f32> {
-        let mut cur = self.framed(SUPPLY)?;
-        let version = cur.u32().ok()?;
-        if version < 2 {
-            return None;
-        }
-        Updatable::parse(&mut cur).ok()?;
-        cur.f32().ok()
+        self.supply()?.stockpile
     }
 
     /// The ids of the organizations in this HQ's places, if it's an HQ, in
     /// place order. Places a transport or the recruit queue holds, and
-    /// empty ones, aren't among them.
+    /// empty ones, aren't among them; earlier versions say nothing of what
+    /// a place holds.
     pub fn hq_organizations(&self) -> Option<Vec<u32>> {
-        let (mut cur, version, _) = self.hq()?;
-        let mut out = Vec::new();
-        // Earlier versions say nothing of what a place holds.
-        if version < 3 {
-            return Some(out);
-        }
-        for _ in 0..cur.u32().ok()? {
-            if cur.u8().ok()? == 0 {
-                continue;
-            }
-            let kind = cur.u32().ok()?;
-            let organization = cur.u32().ok()?;
-            cur.i32().ok()?;
-            if kind == 0 {
-                out.push(organization);
-            }
-        }
-        Some(out)
+        let attachments = self.hq()?.attachments.iter().flatten().flatten();
+        let organizations = attachments.filter_map(|a| match *a {
+            HqAttachment::Attached {
+                kind: 0,
+                organization,
+                ..
+            } => Some(organization),
+            _ => None,
+        });
+        Some(organizations.collect())
     }
 
     /// The experience it's earned, if its record holds an experience
     /// component.
     pub fn experience(&self) -> Option<f32> {
-        let mut cur = self.framed(EXPERIENCE)?;
-        let _version = cur.u32().ok()?;
-        cur.f32().ok()
+        self.component(|c| match c {
+            Component::Experience(e) => Some(e.experience),
+            _ => None,
+        })
     }
 
     /// Sets the experience it's earned, if its record holds an experience
     /// component; whether it does.
     pub fn set_experience(&mut self, experience: f32) -> bool {
         let held = self.component_mut(|c| match c {
-            Component::Framed { bit, data } if *bit == EXPERIENCE => Some(data),
+            Component::Experience(e) => Some(e),
             _ => None,
         });
-        let Some(data) = held else {
-            return false;
-        };
-        *data = experience_state(experience);
-        true
+        held.map(|e| e.experience = experience).is_some()
     }
 
     /// [`Actor::body`], mutably.
@@ -1611,17 +1771,10 @@ impl Actor {
         let Some(components) = self.decoded() else {
             return Vec::new();
         };
-        let held = components.iter().map(|c| match c {
-            Component::Construction(c) => (CONSTRUCTION, Some(c.updatable)),
-            Component::Body(b) => (BODY, b.updatable),
-            Component::Mover(m) => (MOVER, Some(m.updatable)),
-            Component::Properties(p) => (PROPERTIES, Some(p.updatable)),
-            Component::Organization(o) => (ORGANIZATION, Some(o.updatable)),
-            Component::Element(e) => (ELEMENT, e.updatable),
-            Component::City(c) => (CITY, Some(c.updatable)),
-            Component::Framed { bit, data } => (*bit, framed_updatable(*bit, data)),
-        });
-        held.filter_map(|(bit, u)| Some((bit, u?.id))).collect()
+        let held = components
+            .iter()
+            .filter_map(|c| Some((c.bit(), c.updatable()?.id)));
+        held.collect()
     }
 
     /// Its defender's place among the world's updatable objects, if its
@@ -1717,6 +1870,64 @@ mod tests {
                 landing_offset: [3.0; 3],
             }),
         })
+    }
+
+    /// `component` written and read back.
+    fn reread<T: Decode>(component: &T) -> Result<T> {
+        let mut w = Writer::default();
+        component.encode(&mut w)?;
+        Cursor::whole(&w.0, "component", |cur| T::decode(cur, WORLD, 0))
+    }
+
+    #[test]
+    fn supply_hq_and_experience_round_trip_in_every_version() {
+        let updatable = Updatable { version: 1, id: 7 };
+        for version in 0..=2 {
+            let supply = Supply {
+                version,
+                updatable: (version >= 1).then_some(updatable),
+                stockpile: (version >= 2).then_some(0.5),
+                organization: (version >= 2).then_some(9),
+            };
+            assert_eq!(reread(&supply).unwrap(), supply);
+        }
+        let attached = HqAttachment::Attached {
+            kind: 0,
+            organization: 10,
+            queue_entry: -1,
+        };
+        for version in 0..=3 {
+            let attachment = match version {
+                2 => HqAttachment::Old([1, 2, 3, 4, 5]),
+                _ => attached,
+            };
+            let hq = Hq {
+                updatable,
+                version,
+                badge: 2,
+                old: (version == 1).then(|| vec![3, 4]),
+                attachments: (version >= 2).then(|| vec![Some(attachment), None]),
+            };
+            assert_eq!(reread(&hq).unwrap(), hq);
+        }
+        let experience = Experience { experience: 12.5 };
+        assert_eq!(reread(&experience).unwrap(), experience);
+    }
+
+    #[test]
+    fn an_hq_attachment_of_another_version_is_unwritable() {
+        let hq = Hq {
+            updatable: Updatable { version: 1, id: 7 },
+            version: 2,
+            badge: -1,
+            old: None,
+            attachments: Some(vec![Some(HqAttachment::Attached {
+                kind: 0,
+                organization: 10,
+                queue_entry: -1,
+            })]),
+        };
+        assert!(matches!(reread(&hq), Err(Error::Unwritable(_))));
     }
 
     fn round_trip(actor: &Actor) -> Actor {

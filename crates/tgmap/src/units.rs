@@ -1415,19 +1415,22 @@ mod tests {
     #[test]
     fn organizations_are_attached_only_where_their_hq_lists_them() {
         use crate::fixtures::{placed, stored_organization};
-        use tgck::map::{Component, Detail, State};
+        use tgck::map::{Component, Detail, Hq, HqAttachment, State, Updatable};
         // An HQ listing organization 10 in its places, then an empty place.
-        let mut places = Vec::new();
-        for word in [1u32, 30, 3, 0] {
-            places.extend(word.to_le_bytes());
-        }
-        places.extend(2u32.to_le_bytes());
-        for (kind, id) in [(0u32, 10u32), (3, 0)] {
-            places.push(1);
-            places.extend(kind.to_le_bytes());
-            places.extend(id.to_le_bytes());
-            places.extend((-1i32).to_le_bytes());
-        }
+        let place = |kind, organization| {
+            Some(HqAttachment::Attached {
+                kind,
+                organization,
+                queue_entry: -1,
+            })
+        };
+        let places = Hq {
+            updatable: Updatable { version: 1, id: 30 },
+            version: 3,
+            badge: 0,
+            old: None,
+            attachments: Some(vec![place(0, 10), place(3, 0)]),
+        };
         let regiment = |id: u32, hq: Option<u32>| {
             let mut o = stored_organization("line", vec![placed(id + 1, "rifle", 0, None, None)]);
             // What an organization records of its own HQ doesn't decide it.
@@ -1441,10 +1444,7 @@ mod tests {
         let State::Decoded { components, .. } = &mut actor.state else {
             panic!();
         };
-        components.push(Component::Framed {
-            bit: 30,
-            data: places,
-        });
+        components.push(Component::Hq(places));
         let moves = Body {
             speed: Some(3.0),
             ..Body::default()
