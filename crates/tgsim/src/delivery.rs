@@ -857,7 +857,7 @@ impl World {
                 Path::to_point(at, facing, [height, pace], entry, back, turning, now)
             }
         };
-        let flown = home.fly(step);
+        let flown = home.fly(step, step / seconds.max(f32::MIN_POSITIVE));
         let [x, y, z] = flown.at;
         delivery.position = self.pathing.inside([x, y]);
         delivery.height = z;
@@ -1730,7 +1730,7 @@ mod tests {
         // Then home the way it came.
         run(&mut w, 30.0);
         assert!(w.deliveries[0].left.is_some());
-        assert!(near(w.deliveries[0].position, entry));
+        assert!(distance(w.deliveries[0].position, entry) < 0.5);
     }
 
     #[test]
@@ -1755,7 +1755,7 @@ mod tests {
         assert!(passed < 1.0, "{passed}");
         assert!((lowest - (y - 2.0 * r)).abs() < 1.0, "{lowest} {r}");
         assert!(highest < y + 0.1, "{highest}");
-        assert!(near(w.deliveries[0].position, entry));
+        assert!(distance(w.deliveries[0].position, entry) < 0.5);
     }
 
     #[test]

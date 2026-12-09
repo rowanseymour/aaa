@@ -151,7 +151,7 @@ impl World {
     }
 
     /// The sortie the plane `s` is flying, whose mana pays its weapons.
-    fn sortie_of(&self, s: Target) -> Option<usize> {
+    pub(crate) fn sortie_of(&self, s: Target) -> Option<usize> {
         let Target::Unit(u) = s else {
             return None;
         };

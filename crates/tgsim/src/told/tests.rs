@@ -501,6 +501,8 @@ fn a_plane_pays_for_what_its_told_to_use_from_its_sortie() {
     let u = w.sorties[0].plane.expect("off");
     let bomb = &mut w.units[u].fighter_mut().weapons[0];
     (bomb.definition, bomb.performed) = (Some(Id::from("Bomb")), true);
+    // Hitting at once, not falling.
+    bomb.flight = None;
     w.units[u].fighter_mut().performer = true;
     let (plane, house) = (w.units[u].id, w.buildings[2].id);
     let whole = w.buildings[2].health;
@@ -531,6 +533,8 @@ fn a_plane_told_to_use_an_ability_hangs_where_it_is_facing_the_target() {
     let u = w.sorties[0].plane.expect("off");
     let bomb = &mut w.units[u].fighter_mut().weapons[0];
     (bomb.definition, bomb.performed, bomb.range) = (Some(Id::from("Bomb")), true, 200.0);
+    // Hitting at once, not falling.
+    bomb.flight = None;
     w.units[u].fighter_mut().performer = true;
     w.sorties[0].mana = 100.0;
     let (plane, house) = (w.units[u].id, w.buildings[2].id);
@@ -567,6 +571,8 @@ fn a_held_plane_fires_only_what_its_told_to_not_its_sorties_attacks() {
     let u = w.sorties[0].plane.expect("off");
     let bomb = &mut w.units[u].fighter_mut().weapons[0];
     (bomb.definition, bomb.performed, bomb.range) = (Some(Id::from("Bomb")), true, 200.0);
+    // Hitting at once, not falling.
+    bomb.flight = None;
     w.units[u].fighter_mut().performer = true;
     (w.sorties[0].mana, w.buildings[2].health) = (100.0, 1000.0);
     let (plane, house) = (w.units[u].id, w.buildings[2].id);
