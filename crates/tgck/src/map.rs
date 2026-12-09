@@ -159,25 +159,9 @@ impl<R: Read + Seek> Map<R> {
         HeightMap::parse(&self.read(SectionName::HeightMap)?)
     }
 
-    pub fn mountain_height_map(&mut self) -> Result<HeightMap> {
-        Ok(self.mountain_section()?.0)
-    }
-
-    /// Whether the world was saved mid-cutscene; None before world version 10.
-    pub fn cutscene_mode(&mut self) -> Result<Option<bool>> {
-        Ok(self.mountain_section()?.1)
-    }
-
-    fn mountain_section(&mut self) -> Result<(HeightMap, Option<bool>)> {
+    pub fn mountain_height_map(&mut self) -> Result<MountainHeightMap> {
         let world_version = self.world_version()?;
-        let data = self.read(SectionName::MountainHeightMap)?;
-        let (data, cutscene_mode) = match data.split_last() {
-            Some((&flag, rest)) if world_version >= CUTSCENE_WORLD_VERSION => {
-                (rest, Some(Cursor::new(&[flag]).bool("cutscene mode")?))
-            }
-            _ => (&data[..], None),
-        };
-        Ok((HeightMap::parse(data)?, cutscene_mode))
+        MountainHeightMap::parse(&self.read(SectionName::MountainHeightMap)?, world_version)
     }
 
     pub fn terrain(&mut self) -> Result<Terrain> {
@@ -357,7 +341,7 @@ impl<R: Read + Seek> Map<R> {
     }
 }
 
-/// A `height_map` of `rmp.ksy`, less MOUNTAIN_HEIGHT_MAP's cutscene flag.
+/// A `height_map` of `rmp.ksy`.
 #[derive(Debug, Clone)]
 pub struct HeightMap {
     pub version: u32,
@@ -373,37 +357,39 @@ pub struct HeightMap {
 
 impl HeightMap {
     pub fn parse(data: &[u8]) -> Result<Self> {
-        Cursor::whole(data, "height map", |cur| {
-            let version = cur.u32()?;
-            let min = cur.f32()?;
-            let max = cur.f32()?;
-            let default = cur.f32()?;
-            let resolution_bits = cur.u32()?;
-            let count = cur.u32()? as usize;
-            let side = count.isqrt();
-            if side * side != count {
-                return Err(Error::Corrupt(format!(
-                    "height map has {count} vertices, not a square"
-                )));
-            }
-            let heights = cur
-                .bytes(count * 4)?
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|&c| f32::from_le_bytes(c))
-                .collect();
-            let layer = cur.bytes(count)?.to_vec();
-            Ok(HeightMap {
-                version,
-                min,
-                max,
-                default,
-                resolution_bits,
-                side,
-                heights,
-                layer,
-            })
+        Cursor::whole(data, "height map", HeightMap::read)
+    }
+
+    fn read(cur: &mut Cursor) -> Result<Self> {
+        let version = cur.u32()?;
+        let min = cur.f32()?;
+        let max = cur.f32()?;
+        let default = cur.f32()?;
+        let resolution_bits = cur.u32()?;
+        let count = cur.u32()? as usize;
+        let side = count.isqrt();
+        if side * side != count {
+            return Err(Error::Corrupt(format!(
+                "height map has {count} vertices, not a square"
+            )));
+        }
+        let heights = cur
+            .bytes(count * 4)?
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&c| f32::from_le_bytes(c))
+            .collect();
+        let layer = cur.bytes(count)?.to_vec();
+        Ok(HeightMap {
+            version,
+            min,
+            max,
+            default,
+            resolution_bits,
+            side,
+            heights,
+            layer,
         })
     }
 
@@ -421,6 +407,11 @@ impl HeightMap {
             )));
         }
         let mut w = Writer::default();
+        self.write(&mut w)?;
+        Ok(w.0)
+    }
+
+    fn write(&self, w: &mut Writer) -> Result<()> {
         w.u32(self.version);
         w.f32(self.min);
         w.f32(self.max);
@@ -428,6 +419,39 @@ impl HeightMap {
         w.u32(self.resolution_bits);
         w.f32_list("heights", &self.heights)?;
         w.bytes(&self.layer);
+        Ok(())
+    }
+}
+
+/// The MOUNTAIN_HEIGHT_MAP section.
+#[derive(Debug, Clone)]
+pub struct MountainHeightMap {
+    pub map: HeightMap,
+    /// Whether the world was saved mid-cutscene; None before world version
+    /// 10.
+    pub cutscene_mode: Option<bool>,
+}
+
+impl MountainHeightMap {
+    /// The world version from which the section ends with the
+    /// cutscene-mode flag.
+    const CUTSCENE_WORLD_VERSION: u32 = 10;
+
+    pub fn parse(data: &[u8], world_version: u32) -> Result<Self> {
+        let has_flag = world_version >= Self::CUTSCENE_WORLD_VERSION;
+        Cursor::whole(data, "MOUNTAIN_HEIGHT_MAP", |cur| {
+            Ok(MountainHeightMap {
+                map: HeightMap::read(cur)?,
+                cutscene_mode: cur.optional(has_flag, |cur| cur.bool("cutscene mode"))?,
+            })
+        })
+    }
+
+    pub fn to_bytes(&self, world_version: u32) -> Result<Vec<u8>> {
+        let has_flag = world_version >= Self::CUTSCENE_WORLD_VERSION;
+        let mut w = Writer::default();
+        self.map.write(&mut w)?;
+        w.optional(has_flag, "cutscene mode", self.cutscene_mode, Writer::bool)?;
         Ok(w.0)
     }
 }
@@ -438,21 +462,6 @@ pub fn write_strings(text: &str) -> Result<Vec<u8>> {
     text.chars()
         .map(|c| u8::try_from(c).map_err(|_| Error::Unwritable(format!("{c:?} in MAPSTRINGS"))))
         .collect()
-}
-
-/// The world version from which MOUNTAIN_HEIGHT_MAP ends with the
-/// cutscene-mode flag.
-pub(super) const CUTSCENE_WORLD_VERSION: u32 = 10;
-
-/// The MOUNTAIN_HEIGHT_MAP section holding `mountain` and the flag
-/// [`Map::cutscene_mode`] reads.
-pub fn write_mountain_height_map(
-    mountain: &HeightMap,
-    cutscene_mode: Option<bool>,
-) -> Result<Vec<u8>> {
-    let mut data = mountain.to_bytes()?;
-    data.extend(cutscene_mode.map(u8::from));
-    Ok(data)
 }
 
 /// The TERRAIN section, the `terrain` of `rmp.ksy`.
@@ -1740,18 +1749,18 @@ mod tests {
     #[test]
     fn reads_cutscene_mode_after_the_mountain_height_map() {
         let hm = height_section(3, 4);
-        for (world_version, flag, want) in [(28, &[1][..], Some(true)), (9, &[], None)] {
+        for (world_version, flag, want) in [(28u32, &[1][..], Some(true)), (9, &[], None)] {
             let mountain = [&hm[..], flag].concat();
             let bytes = build_container(&[
                 ("MAP_HEADER", &map_header(), true),
-                ("GWORLD", &(world_version as u32).to_le_bytes(), true),
+                ("GWORLD", &world_version.to_le_bytes(), true),
                 ("MOUNTAIN_HEIGHT_MAP", &mountain, true),
             ]);
             let mut map = Map::new(io::Cursor::new(bytes)).unwrap();
-            assert_eq!(map.cutscene_mode().unwrap(), want);
             let parsed = map.mountain_height_map().unwrap();
-            assert_eq!(parsed.side, 3);
-            assert_eq!(write_mountain_height_map(&parsed, want).unwrap(), mountain);
+            assert_eq!(parsed.cutscene_mode, want);
+            assert_eq!(parsed.map.side, 3);
+            assert_eq!(parsed.to_bytes(world_version).unwrap(), mountain);
         }
     }
 

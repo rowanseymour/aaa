@@ -272,7 +272,7 @@ impl Map {
         let parts = Parts {
             title: title(&mut map, &header, name),
             heights: map.height_map().map_err(err)?,
-            mountain: map.mountain_height_map().map_err(err)?,
+            mountain: map.mountain_height_map().map_err(err)?.map,
             terrain: map.terrain().map_err(err)?,
             things: map.things().map_err(err)?,
             defenders: map.updatables().ok().map(|u| u.count),
