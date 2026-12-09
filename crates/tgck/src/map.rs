@@ -52,7 +52,7 @@ pub use scenery::{ReactiveScenery, Topple, ToppleState};
 pub use triggers::{Element, LOCALIZED_STRING, Parameter, Trigger, Triggers, Value};
 
 use crate::container::{Container, Section};
-use crate::{Cursor, Error, Result, Writer};
+use crate::{Context, Cursor, Error, Result, Writer};
 
 /// World units between adjacent height-map vertices.
 pub const CELL_SIZE: f32 = (1 << RESOLUTION_BITS) as f32;
@@ -212,11 +212,15 @@ impl<R: Read + Seek> Map<R> {
 
     /// The things in the `data` section, sized by the `index` section.
     fn thing_list(&mut self, data: SectionName, index: SectionName) -> Result<Vec<Thing>> {
-        let world_version = self.world_version()?;
+        let ctx = self.world_context()?;
         let index = self.read(index)?;
         let bytes = self.read(data)?;
-        let saved = self.saved_game()?;
-        parse_things(data.name(), &index, &bytes, world_version, saved)
+        parse_things(data.name(), &index, &bytes, ctx)
+    }
+
+    /// What sections whose layout follows the world version are read in.
+    fn world_context(&mut self) -> Result<Context> {
+        Ok(Context::world(self.world_version()?, self.saved_game()?))
     }
 
     /// The world version, which decides the layout of some sections;
@@ -291,9 +295,8 @@ impl<R: Read + Seek> Map<R> {
     }
 
     pub fn kingdoms(&mut self) -> Result<Kingdoms> {
-        let world_version = self.world_version()?;
-        let saved = self.saved_game()?;
-        Kingdoms::parse(&self.read(SectionName::Kingdoms)?, world_version, saved)
+        let ctx = self.world_context()?;
+        Kingdoms::parse(&self.read(SectionName::Kingdoms)?, ctx)
     }
 
     pub fn header(&mut self) -> Result<MapHeader> {
@@ -867,13 +870,7 @@ const AREA_OUTLINE_LEN: usize = 24;
 const AREA_OCCUPANT_LEN: usize = 5;
 
 /// Reads a thing list from its `{name}_INDEX` and `{name}` sections.
-fn parse_things(
-    name: &str,
-    index: &[u8],
-    data: &[u8],
-    world_version: u32,
-    saved: bool,
-) -> Result<Vec<Thing>> {
+fn parse_things(name: &str, index: &[u8], data: &[u8], ctx: Context) -> Result<Vec<Thing>> {
     let index_name = format!("{name}_INDEX");
     // Each thing has its size in the index.
     let sizes = Cursor::whole(index, &index_name, |idx| {
@@ -887,7 +884,7 @@ fn parse_things(
             .iter()
             .enumerate()
             .map(|(i, &size)| {
-                Thing::parse(cur.bytes(size as usize)?, world_version, saved).map_err(|e| match e {
+                Thing::parse(cur.bytes(size as usize)?, ctx).map_err(|e| match e {
                     Error::Corrupt(m) => Error::Corrupt(format!("thing {i}: {m}")),
                     e => e,
                 })
@@ -996,16 +993,16 @@ impl Head {
 }
 
 impl Thing {
-    fn parse(record: &[u8], world_version: u32, saved: bool) -> Result<Self> {
-        let mut rec = Cursor::new_in(record, saved);
+    fn parse(record: &[u8], ctx: Context) -> Result<Self> {
+        let mut rec = Cursor::new_in(record, ctx);
         let mut thing = Thing::parse_shared(&mut rec)?;
-        thing.detail = Detail::parse(thing.head.class, rec.rest(), world_version, saved)?;
+        thing.detail = Detail::parse(thing.head.class, rec.rest(), ctx)?;
         Ok(thing)
     }
 
     /// An organization's member, whose record has no length: only actors'
     /// can be told where they end.
-    fn parse_member(rec: &mut Cursor, world_version: u32, depth: u32) -> Result<Self> {
+    fn parse_member(rec: &mut Cursor, depth: u32) -> Result<Self> {
         let mut thing = Thing::parse_shared(rec)?;
         if thing.head.class != ACTOR {
             return Err(Error::Corrupt(format!(
@@ -1013,7 +1010,7 @@ impl Thing {
                 thing.head.class
             )));
         }
-        thing.detail = Detail::Actor(Actor::parse_nested(rec, world_version, depth)?);
+        thing.detail = Detail::Actor(Actor::parse_nested(rec, depth)?);
         Ok(thing)
     }
 
@@ -1105,11 +1102,11 @@ macro_rules! details {
         const DECODED_CLASSES: [u32; [$empty, $($class,)*].len()] = [$empty, $($class,)*];
 
         impl Detail {
-            fn parse(class: u32, data: &[u8], world_version: u32, saved: bool) -> Result<Self> {
-                Cursor::whole_in(data, "thing record", saved, |cur| {
+            fn parse(class: u32, data: &[u8], ctx: Context) -> Result<Self> {
+                Cursor::whole_in(data, "thing record", ctx, |cur| {
                     Ok(match class {
                         $empty => Detail::$none,
-                        $($class => Detail::$variant(DecodeDetail::decode(cur, world_version)?),)*
+                        $($class => Detail::$variant(DecodeDetail::decode(cur)?),)*
                         _ => Detail::Raw(cur.rest().to_vec()),
                     })
                 })
@@ -1148,13 +1145,13 @@ details! {
 
 /// A thing's detail that decodes into a type of its own.
 trait DecodeDetail: Sized {
-    fn decode(cur: &mut Cursor, world_version: u32) -> Result<Self>;
+    fn decode(cur: &mut Cursor) -> Result<Self>;
     fn encode(&self, w: &mut Writer) -> Result<()>;
 }
 
 impl DecodeDetail for Actor {
-    fn decode(cur: &mut Cursor, world_version: u32) -> Result<Self> {
-        Actor::parse_whole(cur, world_version)
+    fn decode(cur: &mut Cursor) -> Result<Self> {
+        Actor::parse_whole(cur)
     }
     fn encode(&self, w: &mut Writer) -> Result<()> {
         self.write(w)
@@ -1165,7 +1162,7 @@ impl DecodeDetail for Actor {
 macro_rules! decode_detail_plain {
     ($($ty:ty),*) => {$(
         impl DecodeDetail for $ty {
-            fn decode(cur: &mut Cursor, _: u32) -> Result<Self> {
+            fn decode(cur: &mut Cursor) -> Result<Self> {
                 <$ty>::parse(cur)
             }
             fn encode(&self, w: &mut Writer) -> Result<()> {
@@ -1574,7 +1571,10 @@ mod tests {
     #[test]
     fn decoded_classes_are_those_parse_decodes() {
         for class in 0..32 {
-            let raw = matches!(Detail::parse(class, &[], 28, false), Ok(Detail::Raw(_)));
+            let raw = matches!(
+                Detail::parse(class, &[], Context::world(28, false)),
+                Ok(Detail::Raw(_))
+            );
             assert_eq!(DECODED_CLASSES.contains(&class), !raw, "class {class}");
         }
         assert!(Detail::None.fits(SCENERY) && !Detail::Raw(Vec::new()).fits(SCENERY));
@@ -1620,7 +1620,8 @@ mod tests {
         for (depth, decoded) in [(2, true), (100_000, false)] {
             let record = thing_record(ACTOR, "x", 1, [0.0; 3], &nested_organizations(depth));
             let (index, data) = things_sections(&[record]);
-            let things = parse_things("DYNAMIC_THINGS", &index, &data, 28, false).unwrap();
+            let things =
+                parse_things("DYNAMIC_THINGS", &index, &data, Context::world(28, false)).unwrap();
             let Detail::Actor(actor) = &things[0].detail else {
                 panic!("{:?}", things[0].detail)
             };
@@ -1674,7 +1675,8 @@ mod tests {
             thing_record(AREA, "circle_area", 5, [0.0; 3], &occupied_circle),
             thing_record(AREA, "circle_area", 6, [0.0; 3], &occupied_no_id),
         ]);
-        let things = parse_things("DYNAMIC_THINGS", &index, &data, 28, false).unwrap();
+        let things =
+            parse_things("DYNAMIC_THINGS", &index, &data, Context::world(28, false)).unwrap();
         let Detail::Area(area) = &things[0].detail else {
             panic!("{:?}", things[0].detail)
         };
@@ -1723,7 +1725,7 @@ mod tests {
         camera.extend(1.3f32.to_le_bytes());
         let (index, data) =
             things_sections(&[thing_record(CAMERA, "camera", 1, [0.0; 3], &camera)]);
-        assert!(parse_things("DYNAMIC_THINGS", &index, &data, 28, false).is_err());
+        assert!(parse_things("DYNAMIC_THINGS", &index, &data, Context::world(28, false)).is_err());
 
         // An actor with no components but bit 31 set keeps its state raw.
         let mut actor = [14u32, 0].map(u32::to_le_bytes).concat();
@@ -1732,7 +1734,8 @@ mod tests {
         let trailer = empty_trailer();
         actor.extend(trailer);
         let (index, data) = things_sections(&[thing_record(ACTOR, "x", 1, [0.0; 3], &actor)]);
-        let things = parse_things("DYNAMIC_THINGS", &index, &data, 28, false).unwrap();
+        let things =
+            parse_things("DYNAMIC_THINGS", &index, &data, Context::world(28, false)).unwrap();
         let Detail::Actor(actor) = &things[0].detail else {
             panic!("{:?}", things[0].detail)
         };
@@ -1800,13 +1803,13 @@ mod tests {
         let at = string("tree").len() + 8;
         record[at] = 3;
         let (index, data) = things_sections(&[record]);
-        assert!(parse_things("DYNAMIC_THINGS", &index, &data, 28, false).is_err());
+        assert!(parse_things("DYNAMIC_THINGS", &index, &data, Context::world(28, false)).is_err());
 
         let mut actor = actor_detail(0, &[]);
         actor[0] = 15;
         let (index, data) = things_sections(&[thing_record(ACTOR, "tank", 1, [0.0; 3], &actor)]);
         assert!(
-            parse_things("DYNAMIC_THINGS", &index, &data, 28, false).is_err(),
+            parse_things("DYNAMIC_THINGS", &index, &data, Context::world(28, false)).is_err(),
             "newer than the game"
         );
     }

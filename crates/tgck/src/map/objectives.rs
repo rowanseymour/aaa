@@ -2,7 +2,7 @@
 //!
 //! [`rmp.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/rmp.ksy
 
-use crate::{Cursor, Result, Writer};
+use crate::{Context, Cursor, Result, Writer};
 
 /// The OBJECTIVES section, the `objectives` of `rmp.ksy`.
 #[derive(Debug, Clone, PartialEq)]
@@ -23,7 +23,7 @@ pub struct Objective {
 
 impl Objectives {
     pub fn parse(data: &[u8], saved: bool) -> Result<Self> {
-        Cursor::whole_in(data, "OBJECTIVES", saved, |cur| {
+        Cursor::whole_in(data, "OBJECTIVES", Context::saved(saved), |cur| {
             let objectives = cur.list(|cur| {
                 cur.expect("objective version", 0)?;
                 let name = cur.string()?;

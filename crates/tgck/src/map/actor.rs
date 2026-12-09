@@ -133,11 +133,10 @@ macro_rules! decoded {
             fn decode(
                 cur: &mut Cursor,
                 bit: u32,
-                world_version: u32,
                 depth: u32,
             ) -> Option<Result<Component>> {
                 Some(match bit {
-                    $($bit => Decode::decode(cur, world_version, depth).map(Component::$variant),)*
+                    $($bit => Decode::decode(cur, depth).map(Component::$variant),)*
                     _ => return None,
                 })
             }
@@ -189,7 +188,7 @@ decoded! {
 
 /// A component's state that decodes into a type of its own.
 trait Decode: Sized {
-    fn decode(cur: &mut Cursor, world_version: u32, depth: u32) -> Result<Self>;
+    fn decode(cur: &mut Cursor, depth: u32) -> Result<Self>;
     fn encode(&self, w: &mut Writer) -> Result<()>;
     fn updatable(&self) -> Option<Updatable>;
 }
@@ -199,7 +198,7 @@ trait Decode: Sized {
 macro_rules! decode_plain {
     ($($ty:ty: |$s:ident| $updatable:expr;)*) => {$(
         impl Decode for $ty {
-            fn decode(cur: &mut Cursor, _: u32, _: u32) -> Result<Self> {
+            fn decode(cur: &mut Cursor, _: u32) -> Result<Self> {
                 <$ty>::parse(cur)
             }
             fn encode(&self, w: &mut Writer) -> Result<()> {
@@ -225,8 +224,8 @@ decode_plain! {
 }
 
 impl Decode for Organization {
-    fn decode(cur: &mut Cursor, world_version: u32, depth: u32) -> Result<Self> {
-        Organization::parse_nested(cur, world_version, depth)
+    fn decode(cur: &mut Cursor, depth: u32) -> Result<Self> {
+        Organization::parse_nested(cur, depth)
     }
     fn encode(&self, w: &mut Writer) -> Result<()> {
         self.write(w)
@@ -237,8 +236,8 @@ impl Decode for Organization {
 }
 
 impl Decode for ElementState {
-    fn decode(cur: &mut Cursor, world_version: u32, _: u32) -> Result<Self> {
-        ElementState::parse(cur, world_version)
+    fn decode(cur: &mut Cursor, _: u32) -> Result<Self> {
+        ElementState::parse(cur)
     }
     fn encode(&self, w: &mut Writer) -> Result<()> {
         self.write(w)
@@ -419,10 +418,10 @@ impl Actor {
 
     /// Reads an actor whose end is known: its state is kept raw when it
     /// doesn't decode to exactly that end.
-    pub(super) fn parse_whole(cur: &mut Cursor, world_version: u32) -> Result<Self> {
+    pub(super) fn parse_whole(cur: &mut Cursor) -> Result<Self> {
         let mut actor = Actor::parse_header(cur)?;
         let start = cur.pos();
-        let decoded = actor.parse_state(cur, world_version, 0);
+        let decoded = actor.parse_state(cur, 0);
         actor.state = match decoded {
             Ok(state) if cur.at_end() => state,
             _ => {
@@ -434,14 +433,14 @@ impl Actor {
     }
 
     /// Reads an actor in a stream, which only a fully decoded state allows.
-    pub(super) fn parse(cur: &mut Cursor, world_version: u32) -> Result<Self> {
-        Actor::parse_nested(cur, world_version, 0)
+    pub(super) fn parse(cur: &mut Cursor) -> Result<Self> {
+        Actor::parse_nested(cur, 0)
     }
 
     /// As [`Actor::parse`], for an actor `depth` organizations down.
-    pub(super) fn parse_nested(cur: &mut Cursor, world_version: u32, depth: u32) -> Result<Self> {
+    pub(super) fn parse_nested(cur: &mut Cursor, depth: u32) -> Result<Self> {
         let mut actor = Actor::parse_header(cur)?;
-        actor.state = actor.parse_state(cur, world_version, depth)?;
+        actor.state = actor.parse_state(cur, depth)?;
         Ok(actor)
     }
 
@@ -458,7 +457,7 @@ impl Actor {
         })
     }
 
-    fn parse_state(&self, cur: &mut Cursor, world_version: u32, depth: u32) -> Result<State> {
+    fn parse_state(&self, cur: &mut Cursor, depth: u32) -> Result<State> {
         // A component bit no class has would leave its record unread.
         if (self.components | self.template_components) >> COMPONENTS.len() != 0 {
             return Err(Error::Corrupt(format!(
@@ -467,7 +466,7 @@ impl Actor {
             )));
         }
         let components = record_order(self.components)
-            .map(|bit| self.parse_component(cur, bit, world_version, depth))
+            .map(|bit| self.parse_component(cur, bit, depth))
             .collect::<Result<_>>()?;
         Ok(State::Decoded {
             components,
@@ -488,14 +487,8 @@ impl Actor {
         }
     }
 
-    fn parse_component(
-        &self,
-        cur: &mut Cursor,
-        bit: u32,
-        world_version: u32,
-        depth: u32,
-    ) -> Result<Component> {
-        if let Some(component) = Component::decode(cur, bit, world_version, depth) {
+    fn parse_component(&self, cur: &mut Cursor, bit: u32, depth: u32) -> Result<Component> {
+        if let Some(component) = Component::decode(cur, bit, depth) {
             return component;
         }
         if let (MIND, Some(organization)) = (bit, self.mind_class()) {
@@ -1624,6 +1617,7 @@ impl Actor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Context;
     use crate::map::{DamageTail, Detail, Thing};
 
     const WORLD: u32 = 28;
@@ -1713,7 +1707,8 @@ mod tests {
     fn reread<T: Decode>(component: &T) -> Result<T> {
         let mut w = Writer::default();
         component.encode(&mut w)?;
-        Cursor::whole(&w.0, "component", |cur| T::decode(cur, WORLD, 0))
+        let ctx = Context::world(WORLD, false);
+        Cursor::whole_in(&w.0, "component", ctx, |cur| T::decode(cur, 0))
     }
 
     #[test]
@@ -1770,8 +1765,8 @@ mod tests {
     fn round_trip(actor: &Actor) -> Actor {
         let mut w = Writer::default();
         actor.write(&mut w).unwrap();
-        let mut cur = Cursor::new(&w.0);
-        let parsed = Actor::parse(&mut cur, WORLD).unwrap();
+        let mut cur = Cursor::in_world(&w.0, WORLD);
+        let parsed = Actor::parse(&mut cur).unwrap();
         assert!(cur.at_end());
         parsed
     }
@@ -1957,9 +1952,9 @@ mod tests {
         // A wall's layout isn't decoded.
         let mut w = hollow(1 << WALL);
         w.bytes(&[0xAA; 5]);
-        let parsed = Actor::parse_whole(&mut Cursor::new(&w.0), WORLD).unwrap();
+        let parsed = Actor::parse_whole(&mut Cursor::in_world(&w.0, WORLD)).unwrap();
         assert!(matches!(&parsed.state, State::Raw(raw) if raw.len() == w.0.len() - 24));
-        assert!(Actor::parse(&mut Cursor::new(&w.0), WORLD).is_err());
+        assert!(Actor::parse(&mut Cursor::in_world(&w.0, WORLD)).is_err());
     }
 
     /// Writes an updatable.
@@ -2099,7 +2094,7 @@ mod tests {
         t.map_text = Some("Tobruk".into());
         let mut w = Writer::default();
         t.write(&mut w, 14).unwrap();
-        let mut cur = Cursor::new_in(&w.0, true);
+        let mut cur = Cursor::new_in(&w.0, Context::saved(true));
         assert_eq!(Trailer::parse(&mut cur, 14).unwrap(), t);
         assert!(cur.at_end());
         assert_ne!(
@@ -2147,7 +2142,7 @@ mod tests {
         let w = hollow(1 << HQ);
         let trailer_at = 24;
         let bytes = [&w.0[..trailer_at], &hq.0, &w.0[trailer_at..]].concat();
-        let parsed = Actor::parse(&mut Cursor::new(&bytes), WORLD).unwrap();
+        let parsed = Actor::parse(&mut Cursor::in_world(&bytes, WORLD)).unwrap();
         assert_eq!(parsed.hq_badge(), Some(7));
         assert_eq!(actor(0, vec![]).hq_badge(), None);
     }
@@ -2161,7 +2156,7 @@ mod tests {
         supply.u32(0);
         let w = hollow(1 << SUPPLY);
         let bytes = [&w.0[..24], &supply.0, &w.0[24..]].concat();
-        let parsed = Actor::parse(&mut Cursor::new(&bytes), WORLD).unwrap();
+        let parsed = Actor::parse(&mut Cursor::in_world(&bytes, WORLD)).unwrap();
         assert_eq!(parsed.supply_stockpile(), Some(0.5));
         assert_eq!(actor(0, vec![]).supply_stockpile(), None);
     }
@@ -2182,7 +2177,7 @@ mod tests {
         }
         let w = hollow(1 << HQ);
         let bytes = [&w.0[..24], &hq.0, &w.0[24..]].concat();
-        let parsed = Actor::parse(&mut Cursor::new(&bytes), WORLD).unwrap();
+        let parsed = Actor::parse(&mut Cursor::in_world(&bytes, WORLD)).unwrap();
         assert_eq!(parsed.hq_organizations(), Some(vec![31, 32]));
         assert_eq!(actor(0, vec![]).hq_organizations(), None);
     }
@@ -2195,7 +2190,7 @@ mod tests {
         let w = hollow(1 << DEFENDER);
         let trailer_at = 24;
         let bytes = [&w.0[..trailer_at], &defender.0, &w.0[trailer_at..]].concat();
-        let parsed = Actor::parse(&mut Cursor::new(&bytes), WORLD).unwrap();
+        let parsed = Actor::parse(&mut Cursor::in_world(&bytes, WORLD)).unwrap();
         assert_eq!(parsed.defender(), Some(Updatable { version: 1, id: 20 }));
         assert_eq!(actor(0, vec![]).defender(), None);
     }
@@ -2231,7 +2226,7 @@ mod tests {
         // The organization goes between the header and the trailer.
         let trailer_at = 24;
         let bytes = [&w.0[..trailer_at], &org.0, &w.0[trailer_at..]].concat();
-        let parsed = Actor::parse(&mut Cursor::new(&bytes), WORLD).unwrap();
+        let parsed = Actor::parse(&mut Cursor::in_world(&bytes, WORLD)).unwrap();
         let mut again = Writer::default();
         parsed.write(&mut again).unwrap();
         assert_eq!(again.0, bytes, "writes back what it read");

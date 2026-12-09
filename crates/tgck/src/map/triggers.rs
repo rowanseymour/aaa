@@ -2,7 +2,7 @@
 //!
 //! [`rmp.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/rmp.ksy
 
-use crate::{Cursor, Error, Result, Writer};
+use crate::{Context, Cursor, Error, Result, Writer};
 
 /// The TRIGGERS section, the `triggers` of `rmp.ksy`.
 #[derive(Debug, Clone, PartialEq)]
@@ -152,7 +152,7 @@ const PARAMETER_VERSION: u32 = 4;
 
 impl Triggers {
     pub fn parse(data: &[u8], saved: bool) -> Result<Self> {
-        Cursor::whole_in(data, "TRIGGERS", saved, |cur| {
+        Cursor::whole_in(data, "TRIGGERS", Context::saved(saved), |cur| {
             let version = cur.version("triggers", 4..=5)?;
             let next_id = cur.u32()?;
             let triggers = cur.list(Trigger::parse)?;
