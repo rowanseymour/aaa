@@ -319,7 +319,7 @@ impl World {
     fn saved_fight(&self, r: usize) -> impl Iterator<Item = Piece> + '_ {
         let o = &self.organizations[r];
         let reach = o.control(&self.rules.guard_rules);
-        let zone = self.pathing.zone(self.leader_position(r), reach);
+        let zone = self.pathing.zone(self.saved_leader_position(r), reach);
         let inside = move |p: Piece| match p {
             Piece::Organization(e) => {
                 (self.survivors(e)).any(|u| zone.holds(self.saved_position(u)))
@@ -327,7 +327,8 @@ impl World {
             Piece::Building(b) => self.in_zone(&zone, crate::Target::Building(b)),
         };
         (o.engaged.iter().copied()).filter(move |&p| {
-            let attacked = o.order == Order::Pursue(p);
+            // An order naming one unit makes that unit the target, not its regiment.
+            let attacked = o.order == Order::Pursue(p) && o.task.quarry.is_none();
             self.can_engage(r, p)
                 && self.within_range(r, p)
                 && (attacked || self.piece_tier(r, p) != 1)
@@ -388,6 +389,19 @@ impl World {
             .into_iter()
             .find(|&at| fits(at))
             .unwrap_or(unit.position)
+    }
+
+    /// Where a saved game should put the organization at `r`: at its
+    /// leader as saved, so its members are within its control zone
+    /// ([saved-state#members-with-regiment-on-load]).
+    ///
+    /// [saved-state#members-with-regiment-on-load]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+    pub fn saved_leader_position(&self, r: usize) -> [f32; 2] {
+        let leader = self.organizations[r].leader_unit();
+        match leader.filter(|&u| self.units[u].alive()) {
+            Some(u) => self.saved_position(u),
+            None => self.centre(r),
+        }
     }
 
     /// The thing id of `piece`.
@@ -637,15 +651,18 @@ mod tests {
     }
 
     #[test]
-    fn a_fight_with_an_enemy_out_of_the_control_zone_isnt_saved() {
+    fn a_fight_with_an_enemy_out_of_the_control_zone_is_saved_only_if_ordered() {
         let mut w = skirmish();
         move_to(&mut w, 1, 0, [10.0, 50.0]);
         run(&mut w, 4.5);
         let enemy = Piece::Organization(1);
         assert_eq!(w.midway(0).engaged.len(), 1);
 
-        // Still engaged, but out of reach: AA would drop it on loading.
-        let away = |p: [f32; 2]| [p[0] + 200.0, p[1]];
+        // Still engaged and within operational range (34), but beyond the
+        // control zone (18): AA drops it on loading.
+        let o = &w.organizations[0];
+        assert!(o.control(&w.rules.guard_rules) < 26.0 && o.operational_range > 26.0);
+        let away = |p: [f32; 2]| [p[0], p[1] + 12.0];
         w.organizations[1].banner.at = away(w.organizations[1].banner.at);
         for u in w.organizations[1].units.clone() {
             w.units[u].position = away(w.units[u].position);
@@ -655,6 +672,13 @@ mod tests {
         for &u in &w.organizations[0].units {
             assert_eq!(w.unit_midway(u).handed, None);
         }
+
+        // As what it was ordered to attack, it's kept wherever it is.
+        w.organizations[0].order = Order::Pursue(enemy);
+        assert_eq!(w.midway(0).engaged.len(), 1);
+        // But not when the order named one of its units.
+        w.organizations[0].task.quarry = w.organizations[1].units.first().copied();
+        assert!(w.midway(0).engaged.is_empty());
     }
 
     #[test]

@@ -323,11 +323,7 @@ impl Saving<'_> {
         let world = self.world;
         let o = &world.organizations[r];
         let domain = (o.units.first()).map_or(Domain::Land, |&u| world.units[u].domain);
-        // At its leader, so its members are within its control zone
-        // ([saved-state#members-with-regiment-on-load]).
-        //
-        // [saved-state#members-with-regiment-on-load]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
-        let at = self.standing_at(world.leader_position(r), domain);
+        let at = self.standing_at(world.saved_leader_position(r), domain);
         // A lone unit is its own organization.
         let lone = matches!(&o.units[..], [u] if world.units[*u].id == o.id);
         // A lone truck unpacked is the building it unpacked into.
@@ -417,7 +413,12 @@ impl Saving<'_> {
         minds_together(&mut thing, &self.game.template_components());
         if let Some(mind) = thing.actor_mut().and_then(Actor::mind_mut) {
             world.orders(r).put(mind);
-            put_midway(mind, &world.midway(r), world.leader_position(r), world.time);
+            put_midway(
+                mind,
+                &world.midway(r),
+                world.saved_leader_position(r),
+                world.time,
+            );
         }
         let units: HashMap<u32, usize> =
             (o.units.iter()).map(|&u| (world.units[u].id, u)).collect();
