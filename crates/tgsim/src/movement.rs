@@ -1408,6 +1408,100 @@ impl World {
         unit.end_facing = facing;
     }
 
+    /// Puts the organization at `r`, given back a move it's yet to plan,
+    /// on the route it saved instead ([saved-games#load-route-kept]): its
+    /// leader drives on along it from where it stands, as does each member
+    /// that saved a copy of its own, by thing id in `saved`; the rest are
+    /// handed copies. Its tries are kept, but its time before it may give
+    /// up runs from now.
+    ///
+    /// [saved-games#load-route-kept]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    pub(crate) fn resume_route(
+        &mut self,
+        r: usize,
+        route: &tgmap::SavedRoute,
+        saved: &dyn Fn(u32) -> Option<tgmap::SavedRoute>,
+    ) {
+        let organization = &self.organizations[r];
+        let (to, facing, ordered) = match organization.task.pending {
+            Some(p) => (p.to, p.facing, p.ordered),
+            // One on its own plans at once.
+            None if organization.route_end.is_some() => (
+                organization.position,
+                organization.facing,
+                organization.turn_to.is_some(),
+            ),
+            None => return,
+        };
+        let (Some(l), Some(&end), Some(&next)) = (
+            self.pacer_unit(r),
+            route.points.first(),
+            route.points.last(),
+        ) else {
+            return;
+        };
+        let lone = self.lone(r);
+        let leader_at = self.units[l].position;
+        let organization = &mut self.organizations[r];
+        organization.task.pending = None;
+        organization.settled = None;
+        organization.travelling = true;
+        organization.entrenched = None;
+        organization.position = to;
+        organization.facing = facing;
+        organization.turn_to = ordered.then_some(facing);
+        organization.tries = u8::try_from(route.plans).unwrap_or(u8::MAX);
+        organization.sent = self.time;
+        organization.given_speed = f32::INFINITY;
+        (organization.hand_out, organization.leader_there) = (false, false);
+        organization.resend_places = false;
+        // Saved setting off in another formation than it stands in, it
+        // sets off afresh at its next look.
+        organization.moving_in = (route.formation)
+            .and_then(|f| usize::try_from(f).ok())
+            .unwrap_or(organization.current_formation());
+        organization.route.clone_from(&route.points);
+        organization.route_end = Some(end);
+        organization.heading = heading(leader_at, next).or(Some(facing));
+        (organization.stage, organization.stage_area) = (false, None);
+        let exact = self.exact_move(r);
+        for &u in &self.organizations[r].units {
+            self.units[u].astray = None;
+        }
+        let own = |w: &World, u: usize| saved(w.units[u].id).filter(|s| !s.points.is_empty());
+        let leader_route = own(self, l).unwrap_or_else(|| route.clone());
+        let unit = &mut self.units[l];
+        let goal = if lone { to } else { end };
+        let points = leader_route.points;
+        unit.take_route(
+            Route {
+                points,
+                ..Route::default()
+            },
+            goal,
+            exact,
+        );
+        unit.closing = None;
+        unit.end_facing = facing;
+        for (u, place) in self.destination_places(r) {
+            let unit = &self.units[u];
+            if u == l || !unit.alive() || unit.errand.is_some() {
+                continue;
+            }
+            match own(self, u) {
+                Some(copy) => {
+                    let unit = &mut self.units[u];
+                    unit.take(copy.points, exact);
+                    unit.course.sources = copy.sources;
+                    unit.with = Some(true);
+                    unit.closing = None;
+                    unit.end_facing = facing;
+                }
+                None => self.take_copy(r, l, u, &route.points, (place, exact), false),
+            }
+        }
+    }
+
     /// Has the member at `u`, on a copy of its leader's route, look at the
     /// way to its next point: one it can't drive to straight it pulls
     /// back towards the leader's point it was made from, and goes to the

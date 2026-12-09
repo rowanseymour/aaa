@@ -5,9 +5,15 @@
 
 use std::collections::HashMap;
 
-use tgmap::{Carried, Orders};
+use tgmap::{Carried, Obstacle, Orders, Spirit, Underway};
 
+use crate::morale::Mind;
 use crate::{Command, Order, Piece, Shelled, World};
+
+/// How far apart, and how many, the rings looked round a stray unit for
+/// somewhere it fits.
+const STRAY_STEP: f32 = 0.25;
+const STRAY_RINGS: u32 = 32;
 
 /// What a thing id names: an organization or building, or a unit of an
 /// organization's.
@@ -56,6 +62,85 @@ impl World {
         }
         // Orders given back aren't news to anyone.
         self.notices.truncate(told);
+    }
+
+    /// Gives each organization and unit, by thing id, back what
+    /// `underway` says it was in the middle of once its orders are back
+    /// ([saved-games#load-activities]): its route, a rout, re-form or
+    /// exhaustion, and the fight it was in.
+    ///
+    /// [saved-games#load-activities]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    pub(crate) fn resume_underway(&mut self, underway: &HashMap<u32, Underway>) {
+        let named = self.named_ids();
+        let saved_route = |id: u32| underway.get(&id).and_then(|u| u.route.clone());
+        for r in 0..self.organizations.len() {
+            let Some(saved) = underway.get(&self.organizations[r].id) else {
+                continue;
+            };
+            let engaged: Vec<(Piece, u8)> = (saved.engaged.iter())
+                .filter_map(|&(id, tier)| Some((self.piece_by_id(&named, id)?, tier)))
+                .filter(|&(p, _)| p != Piece::Organization(r))
+                .collect();
+            if let Some(spirit) = saved.spirit {
+                self.resume_spirit(r, spirit, saved.route.as_ref());
+            }
+            if !engaged.is_empty() {
+                let organization = &mut self.organizations[r];
+                // A move under the fight is taken up again once it's over.
+                if let Some(p) = organization.task.pending.take()
+                    && !matches!(organization.order, Order::Pursue(_))
+                {
+                    organization.task.resume = Some((p.to, p.facing));
+                }
+                for (enemy, tier) in engaged {
+                    organization.engaged.push(enemy);
+                    organization.joined_tiers.push((enemy, tier));
+                }
+                for &u in &self.organizations[r].units.clone() {
+                    let handed = underway.get(&self.units[u].id).and_then(|s| s.handed);
+                    if let Some(enemy) = handed.and_then(|id| self.piece_by_id(&named, id)) {
+                        self.units[u].handed = Some(enemy);
+                    }
+                }
+                continue;
+            }
+            if let Some(route) = &saved.route {
+                self.resume_route(r, route, &saved_route);
+            }
+        }
+    }
+
+    /// Puts the organization at `r` back in the `spirit` its morale had
+    /// it in, a routing one running on to where its `route` ends.
+    fn resume_spirit(&mut self, r: usize, spirit: Spirit, route: Option<&tgmap::SavedRoute>) {
+        let rules = self.rules.morale_rules;
+        let now = self.time;
+        match spirit {
+            Spirit::Routing { since } => {
+                let organization = &mut self.organizations[r];
+                organization.take_order(Order::Move);
+                organization.queue.clear();
+                organization.mind = Mind::Routing {
+                    to: route.map(|route| route.to),
+                    until: since + rules.routing_time,
+                    retry: now,
+                };
+                self.break_formation(r);
+                if let Some(route) = route {
+                    self.send_along(r, route.to);
+                }
+            }
+            Spirit::Reforming { since } => {
+                // It stays where it stands.
+                self.organizations[r].mind = Mind::Reforming {
+                    until: since + rules.reform_time,
+                };
+            }
+            Spirit::Exhausted => {
+                self.organizations[r].mind = Mind::Exhausted;
+                self.break_formation(r);
+            }
+        }
     }
 
     /// What each thing id names in the match.
@@ -183,6 +268,142 @@ impl World {
         }
     }
 
+    /// What the organization at `r` is in the middle of beyond its
+    /// orders, as a saved game keeps it.
+    pub fn midway(&self, r: usize) -> Underway {
+        let o = &self.organizations[r];
+        let rules = self.rules.morale_rules;
+        let spirit = match o.mind {
+            Mind::Steady => None,
+            Mind::Routing { until, .. } => Some(Spirit::Routing {
+                since: until - rules.routing_time,
+            }),
+            Mind::Reforming { until } => Some(Spirit::Reforming {
+                since: until - rules.reform_time,
+            }),
+            Mind::Exhausted => Some(Spirit::Exhausted),
+        };
+        let tier = |p: &Piece| {
+            let mut tiers = o.joined_tiers.iter();
+            tiers.find(|(q, _)| q == p).map_or(0, |&(_, t)| t)
+        };
+        let route = (o.route_end.is_some() && !o.route.is_empty()).then(|| tgmap::SavedRoute {
+            to: o.position,
+            points: o.route.clone(),
+            sources: o.route.clone(),
+            plans: u32::from(o.tries),
+            formation: i32::try_from(o.moving_in).ok(),
+            speed: 0.0,
+            precision: 0,
+        });
+        Underway {
+            route,
+            spirit,
+            engaged: (self.saved_fight(r))
+                .map(|p| (self.piece_id(p), tier(&p)))
+                .collect(),
+            handed: None,
+        }
+    }
+
+    /// The enemies of the organization at `r`'s fight that a saved game
+    /// keeps: only those AA would keep as it loads
+    /// ([saved-state#engage-targets-in-reach]). Each must be an enemy
+    /// still there, within its operational range, with something its
+    /// members can fire on. It must also be inside the control zone round
+    /// where the organization is saved, its leader, unless it's what the
+    /// organization was ordered to attack. A tier 1 thing, such as a city
+    /// block, is kept only as that.
+    ///
+    /// [saved-state#engage-targets-in-reach]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+    fn saved_fight(&self, r: usize) -> impl Iterator<Item = Piece> + '_ {
+        let o = &self.organizations[r];
+        let reach = o.control(&self.rules.guard_rules);
+        let zone = self.pathing.zone(self.saved_leader_position(r), reach);
+        let inside = move |p: Piece| match p {
+            Piece::Organization(e) => {
+                (self.survivors(e)).any(|u| zone.holds(self.saved_position(u)))
+            }
+            Piece::Building(b) => self.in_zone(&zone, crate::Target::Building(b)),
+        };
+        (o.engaged.iter().copied()).filter(move |&p| {
+            // An order naming one unit makes that unit the target, not its regiment.
+            let attacked = o.order == Order::Pursue(p) && o.task.quarry.is_none();
+            self.can_engage(r, p)
+                && self.within_range(r, p)
+                && (attacked || self.piece_tier(r, p) != 1)
+                && (attacked || inside(p))
+        })
+    }
+
+    /// What the unit at `u` is in the middle of, as a saved game keeps it:
+    /// the route it's driving, and the enemy its regiment handed it.
+    pub fn unit_midway(&self, u: usize) -> Underway {
+        let unit = &self.units[u];
+        let c = &unit.course;
+        let route = (c.goal.is_some() && !c.path.is_empty()).then(|| {
+            let sources = match c.sources.len() == c.path.len() {
+                true => c.sources.clone(),
+                false => c.path.clone(),
+            };
+            let r = unit.organization;
+            let leads = self.pacer_unit(r) == Some(u) || self.lone(r);
+            tgmap::SavedRoute {
+                to: c.goal.unwrap_or(unit.position),
+                points: c.path.clone(),
+                sources,
+                plans: u32::from(unit.ways),
+                formation: None,
+                speed: self.organizations[r].handed,
+                precision: match leads {
+                    true => 0,
+                    false => tgmap::SavedRoute::KEEPING_PLACE,
+                },
+            }
+        });
+        let engaged = self.saved_fight(unit.organization).next().is_some();
+        Underway {
+            route,
+            handed: (unit.handed.filter(|_| engaged)).map(|p| self.piece_id(p)),
+            ..Underway::default()
+        }
+    }
+
+    /// Where a saved game should put the unit at `u`: where it stands, or
+    /// if it has strayed onto ground it can't cross, the nearest spot it
+    /// fits, since AA drops it with its regiment otherwise
+    /// ([saved-state#saved-unit-room]).
+    ///
+    /// [saved-state#saved-unit-room]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+    pub fn saved_position(&self, u: usize) -> [f32; 2] {
+        let unit = &self.units[u];
+        let Some(shape) = unit.shape.filter(|_| !unit.ethereal) else {
+            return unit.position;
+        };
+        let fits = |at: [f32; 2]| {
+            let there = Obstacle::new(at, unit.facing, shape);
+            self.pathing.on_map(&there) && self.pathing.ground_for(&there, unit.domain)
+        };
+        let spots = crate::summons::rings(unit.position, unit.facing, STRAY_STEP, STRAY_RINGS);
+        spots
+            .into_iter()
+            .find(|&at| fits(at))
+            .unwrap_or(unit.position)
+    }
+
+    /// Where a saved game should put the organization at `r`: at its
+    /// leader as saved, so its members are within its control zone
+    /// ([saved-state#members-with-regiment-on-load]).
+    ///
+    /// [saved-state#members-with-regiment-on-load]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+    pub fn saved_leader_position(&self, r: usize) -> [f32; 2] {
+        let leader = self.organizations[r].leader_unit();
+        match leader.filter(|&u| self.units[u].alive()) {
+            Some(u) => self.saved_position(u),
+            None => self.centre(r),
+        }
+    }
+
     /// The thing id of `piece`.
     fn piece_id(&self, piece: Piece) -> u32 {
         match piece {
@@ -303,8 +524,179 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{order, pursue, run, run_until, skirmish, world};
+    use crate::testing::{move_to, near, order, pursue, run, run_until, skirmish, world};
     use tgmap::{Domain, Pathing};
+
+    /// `w` as a saved game keeps it, loaded into `fresh`, the match as it
+    /// was made: its clock, where each unit stands and each organization's
+    /// morale as saved, then each one's orders and what it was in the
+    /// middle of.
+    fn saved_and_loaded(w: &World, mut fresh: World) -> World {
+        (fresh.steps, fresh.time, fresh.rng) = (w.steps, w.time, w.rng);
+        for (u, unit) in w.units.iter().enumerate() {
+            fresh.units[u].position = unit.position;
+            fresh.units[u].facing = unit.facing;
+        }
+        let mut orders = HashMap::new();
+        let mut underway = HashMap::new();
+        for (r, o) in w.organizations.iter().enumerate() {
+            let loaded = &mut fresh.organizations[r];
+            (loaded.morale, loaded.morale_max) = (o.morale, o.morale_max);
+            orders.insert(o.id, w.orders(r));
+            underway.insert(o.id, w.midway(r));
+            for &u in &o.units {
+                underway.insert(w.units[u].id, w.unit_midway(u));
+            }
+        }
+        fresh.resume_orders(&orders);
+        fresh.resume_underway(&underway);
+        fresh
+    }
+
+    /// The route each of the organization at `r`'s units is driving.
+    fn paths(w: &World, r: usize) -> Vec<Vec<[f32; 2]>> {
+        let units = w.organizations[r].units.iter();
+        units.map(|&u| w.units[u].course.path.clone()).collect()
+    }
+
+    #[test]
+    fn a_regiment_loaded_on_the_move_drives_on_along_its_saved_route() {
+        let pathing = || Pathing::uniform(40, Domain::Land);
+        let mut w = world(pathing());
+        move_to(&mut w, 7, 0, [30.0, 30.0]);
+        run(&mut w, 2.0);
+        assert!(w.organizations[0].route_end.is_some());
+        let tries = w.organizations[0].tries;
+
+        let mut loaded = saved_and_loaded(&w, world(pathing()));
+        let (saved, o) = (&w.organizations[0], &loaded.organizations[0]);
+        assert_eq!(
+            (o.route.clone(), o.route_end),
+            (saved.route.clone(), saved.route_end)
+        );
+        assert_eq!(
+            (o.position, o.tries, o.travelling),
+            (saved.position, tries, true)
+        );
+        assert!(o.task.pending.is_none());
+        // Its time before it may give up runs from the load.
+        assert_eq!(o.sent, loaded.time);
+        assert_eq!(paths(&loaded, 0), paths(&w, 0));
+
+        run(&mut w, 1.0);
+        run(&mut loaded, 1.0);
+        // Starting from a standstill, as a unit's speed isn't kept, it
+        // drops a little behind.
+        for (a, b) in w.units.iter().zip(&loaded.units) {
+            let behind = crate::geometry::distance(a.position, b.position);
+            assert!(behind < 1.0, "{:?} {:?}", a.position, b.position);
+        }
+        run_until(&mut loaded, 30.0, |w| {
+            w.organizations[0].route_end.is_none()
+        });
+        assert!(near(loaded.organizations[0].banner.at, [30.0, 30.0]));
+    }
+
+    #[test]
+    fn a_routing_regiment_loads_running_to_the_same_place_till_the_same_time() {
+        let mut w = skirmish();
+        w.organizations[0].morale_max = 50.0;
+        w.rout(0);
+        run(&mut w, 1.0);
+        let Mind::Routing {
+            to: Some(to),
+            until,
+            ..
+        } = w.organizations[0].mind
+        else {
+            panic!("{:?}", w.organizations[0].mind);
+        };
+        let loaded = saved_and_loaded(&w, skirmish());
+        let o = &loaded.organizations[0];
+        assert!(
+            matches!(o.mind, Mind::Routing { to: Some(t), until: u, .. } if t == to && u == until)
+        );
+        assert_eq!(o.route, w.organizations[0].route);
+        assert_eq!(paths(&loaded, 0), paths(&w, 0));
+    }
+
+    #[test]
+    fn reforming_and_exhausted_regiments_load_as_they_were() {
+        for mind in [Mind::Reforming { until: 7.5 }, Mind::Exhausted] {
+            let mut w = skirmish();
+            w.organizations[0].mind = mind;
+            let loaded = saved_and_loaded(&w, skirmish());
+            assert_eq!(loaded.organizations[0].mind, mind);
+        }
+    }
+
+    #[test]
+    fn a_fight_loads_with_its_enemies_and_the_move_it_broke_out_on() {
+        let mut w = skirmish();
+        move_to(&mut w, 1, 0, [10.0, 50.0]);
+        run(&mut w, 4.5);
+        let enemy = Piece::Organization(1);
+        assert_eq!(w.organizations[0].engaged, [enemy]);
+
+        let mut loaded = saved_and_loaded(&w, skirmish());
+        let (saved, o) = (&w.organizations[0], &loaded.organizations[0]);
+        assert_eq!(o.engaged, saved.engaged);
+        assert_eq!(o.joined_tiers, saved.joined_tiers);
+        assert_eq!(o.task.resume.map(|(to, _)| to), Some([10.0, 50.0]));
+        assert!(o.task.pending.is_none() && o.route_end.is_none());
+        // It wins the fight and carries on where it was going.
+        run_until(&mut loaded, 40.0, |w| {
+            near(w.units[0].position, [10.0, 50.0])
+        });
+    }
+
+    #[test]
+    fn a_fight_with_an_enemy_out_of_the_control_zone_is_saved_only_if_ordered() {
+        let mut w = skirmish();
+        move_to(&mut w, 1, 0, [10.0, 50.0]);
+        run(&mut w, 4.5);
+        let enemy = Piece::Organization(1);
+        assert_eq!(w.midway(0).engaged.len(), 1);
+
+        // Still engaged and within operational range (34), but beyond the
+        // control zone (18): AA drops it on loading.
+        let o = &w.organizations[0];
+        assert!(o.control(&w.rules.guard_rules) < 26.0 && o.operational_range > 26.0);
+        let away = |p: [f32; 2]| [p[0], p[1] + 12.0];
+        w.organizations[1].banner.at = away(w.organizations[1].banner.at);
+        for u in w.organizations[1].units.clone() {
+            w.units[u].position = away(w.units[u].position);
+        }
+        assert_eq!(w.organizations[0].engaged, [enemy]);
+        assert!(w.midway(0).engaged.is_empty());
+        for &u in &w.organizations[0].units {
+            assert_eq!(w.unit_midway(u).handed, None);
+        }
+
+        // As what it was ordered to attack, it's kept wherever it is.
+        w.organizations[0].order = Order::Pursue(enemy);
+        assert_eq!(w.midway(0).engaged.len(), 1);
+        // But not when the order named one of its units.
+        w.organizations[0].task.quarry = w.organizations[1].units.first().copied();
+        assert!(w.midway(0).engaged.is_empty());
+    }
+
+    #[test]
+    fn a_unit_strayed_onto_closed_ground_is_saved_at_the_nearest_spot_it_fits() {
+        let mut w = world(Pathing::uniform(40, Domain::Land));
+        w.units[0].shape = Some(tgdata::Shape::Circle { radius: 0.35 });
+        let at = w.units[0].position;
+        assert_eq!(w.saved_position(0), at);
+
+        let tile = tgmap::Tile::at(at);
+        w.pathing.close(tile);
+        let to = w.saved_position(0);
+        assert_ne!(tgmap::Tile::at(to), tile);
+        let shape = tgdata::Shape::Circle { radius: 0.35 };
+        let there = Obstacle::new(to, w.units[0].facing, shape);
+        assert!(w.pathing.ground_for(&there, Domain::Land));
+        assert!(crate::distance(at, to) < 2.5, "{at:?} to {to:?}");
+    }
 
     /// The orders of `w`'s organization at `r`, given back to `fresh`'s.
     fn reload(w: &World, r: usize, mut fresh: World) -> World {

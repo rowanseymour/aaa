@@ -289,8 +289,8 @@ impl<const N: usize> Field for [u8; N] {
 /// A `path` of `rmp.ksy`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MovePath {
-    /// Each point's record, undecoded.
-    pub points: Vec<[u8; 36]>,
+    /// Its points, its end first and the next last.
+    pub points: Vec<PathPoint>,
     /// The index of the point it's heading for; -1 for none.
     pub current: i32,
 }
@@ -308,7 +308,7 @@ impl Field for MovePath {
     fn read(cur: &mut Cursor) -> Result<Self> {
         cur.expect("path version", 0)?;
         Ok(MovePath {
-            points: cur.list(<[u8; 36]>::read)?,
+            points: cur.list(PathPoint::read)?,
             current: cur.i32()?,
         })
     }
@@ -316,6 +316,62 @@ impl Field for MovePath {
         w.u32(0);
         w.list("path points", &self.points, |w, p| p.put(w))?;
         w.i32(self.current);
+        Ok(())
+    }
+}
+
+/// A `path_point` of `rmp.ksy`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PathPoint {
+    pub at: [f32; 2],
+    /// The way along the leg that ends here, a unit vector.
+    pub heading: [f32; 2],
+    /// [`PathPoint::PLANNED`], or another kind.
+    pub kind: u32,
+    /// How many times the unit has failed to reach it.
+    pub failures: u32,
+    pub unused: u32,
+    /// On a copy of a leader's route, the leader's point this one was
+    /// made from; on a route of its own, the point itself.
+    pub source: [f32; 2],
+}
+
+impl PathPoint {
+    /// The kind of a point of a planned route.
+    pub const PLANNED: u32 = 1;
+
+    /// A point of a planned route at `at`, made from `source`, ending a
+    /// leg along `heading`.
+    pub fn new(at: [f32; 2], heading: [f32; 2], source: [f32; 2]) -> PathPoint {
+        PathPoint {
+            at,
+            heading,
+            kind: PathPoint::PLANNED,
+            failures: 0,
+            unused: 0,
+            source,
+        }
+    }
+}
+
+impl Field for PathPoint {
+    fn read(cur: &mut Cursor) -> Result<Self> {
+        Ok(PathPoint {
+            at: cur.f32s()?,
+            heading: cur.f32s()?,
+            kind: cur.u32()?,
+            failures: cur.u32()?,
+            unused: cur.u32()?,
+            source: cur.f32s()?,
+        })
+    }
+    fn put(&self, w: &mut Writer) -> Result<()> {
+        w.f32s(&self.at);
+        w.f32s(&self.heading);
+        w.u32(self.kind);
+        w.u32(self.failures);
+        w.u32(self.unused);
+        w.f32s(&self.source);
         Ok(())
     }
 }
@@ -612,16 +668,18 @@ impl Default for OrganizationMind {
         let v = Self::MAX_VERSION;
         let mut rest = OrganizationMindRest::empty(v);
         rest.move_facing = NO_FACING;
-        rest.move_formation = Some(-1);
         rest.construct_value = Some(-1);
+        rest.construct_facing = Some(NO_FACING);
+        rest.guard_facing = NO_FACING;
         rest.explore_around = NO_FACING;
         rest.explore_heading = NO_FACING;
         rest.explore_heading_score = Some(-10000.0);
         rest.explore_kind = Some(1);
+        rest.unpack_facing = Some(NO_FACING);
         OrganizationMind {
             version: v,
             base: Some(MindBase::default()),
-            facing: Some(NO_FACING),
+            facing: Some([0.0, 0.0]),
             rest: Some(rest),
         }
     }
