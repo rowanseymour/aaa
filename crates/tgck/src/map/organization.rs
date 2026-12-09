@@ -92,12 +92,12 @@ impl Organization {
     const MAX_DEPTH: u32 = 8;
 
     #[cfg(test)]
-    pub(super) fn parse(cur: &mut Cursor, world_version: u32) -> Result<Self> {
-        Organization::parse_nested(cur, world_version, 0)
+    pub(super) fn parse(cur: &mut Cursor) -> Result<Self> {
+        Organization::parse_nested(cur, 0)
     }
 
     /// Reads an organization `depth` organizations down.
-    pub(super) fn parse_nested(cur: &mut Cursor, world_version: u32, depth: u32) -> Result<Self> {
+    pub(super) fn parse_nested(cur: &mut Cursor, depth: u32) -> Result<Self> {
         if depth >= Self::MAX_DEPTH {
             return Err(Error::Corrupt(format!(
                 "organizations nested more than {} deep",
@@ -115,7 +115,7 @@ impl Organization {
         for _ in 0..n {
             let index = cur.i32()?;
             if index >= 0 {
-                members.push(Thing::parse_member(cur, world_version, depth + 1)?);
+                members.push(Thing::parse_member(cur, depth + 1)?);
             }
             positions.push(Position {
                 index,
@@ -153,7 +153,7 @@ impl Organization {
                 efficiency: cur.f32()?,
                 formation_aggressive: cur.u8()?,
                 aggressive: cur.u8()?,
-                damage: Damage::parse(cur, world_version)?,
+                damage: Damage::parse(cur)?,
             })
         })?;
         let level = cur.optional(v >= 5, Cursor::f32)?;
@@ -259,7 +259,8 @@ impl Organization {
 }
 
 impl Damage {
-    fn parse(cur: &mut Cursor, world_version: u32) -> Result<Self> {
+    fn parse(cur: &mut Cursor) -> Result<Self> {
+        let world_version = cur.world_version();
         Ok(Damage {
             attacker: cur.u32()?,
             credited: cur.u32()?,
@@ -292,15 +293,13 @@ impl Damage {
 }
 
 impl ElementState {
-    pub(super) fn parse(cur: &mut Cursor, world_version: u32) -> Result<Self> {
+    pub(super) fn parse(cur: &mut Cursor) -> Result<Self> {
         let v = cur.version("element", 0..=3)?;
         Ok(ElementState {
             version: v,
             updatable: cur.optional(v >= 1, Updatable::parse)?,
             old: cur.optional(v <= 1, Cursor::u8)?,
-            damages: cur.optional(v >= 3, |cur| {
-                cur.list(|cur| Damage::parse(cur, world_version))
-            })?,
+            damages: cur.optional(v >= 3, |cur| cur.list(Damage::parse))?,
         })
     }
 
@@ -376,8 +375,8 @@ mod tests {
             let org = empty(version);
             let mut w = Writer::default();
             org.write(&mut w).unwrap();
-            let mut cur = Cursor::new(&w.0);
-            assert_eq!(Organization::parse(&mut cur, 16).unwrap(), org);
+            let mut cur = Cursor::in_world(&w.0, 16);
+            assert_eq!(Organization::parse(&mut cur).unwrap(), org);
             assert!(cur.at_end(), "version {version}");
         }
         let mut wrong = empty(8);
@@ -400,11 +399,8 @@ mod tests {
             };
             let mut w = Writer::default();
             element.write(&mut w).unwrap();
-            let mut cur = Cursor::new(&w.0);
-            assert_eq!(
-                ElementState::parse(&mut cur, world_version).unwrap(),
-                element
-            );
+            let mut cur = Cursor::in_world(&w.0, world_version);
+            assert_eq!(ElementState::parse(&mut cur).unwrap(), element);
             assert!(cur.at_end());
         }
         let old = ElementState {

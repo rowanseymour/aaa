@@ -56,42 +56,77 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub(crate) struct Cursor<'a> {
     buf: &'a [u8],
     pos: usize,
+    pub(crate) ctx: Context,
+}
+
+/// What data's layout depends on beyond its own bytes, for the readers
+/// under the one that sets it.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Context {
     /// Whether this is a saved game's, which keeps the text of what it
     /// shows the player beside each string id (see [`Cursor::shown`]).
     pub(crate) saved: bool,
+    /// The world version, for data whose layout follows it; see
+    /// [`Cursor::world_version`].
+    pub(crate) world_version: Option<u32>,
+}
+
+impl Context {
+    /// A saved game's if `saved`, with no world version.
+    pub(crate) fn saved(saved: bool) -> Self {
+        Context {
+            saved,
+            world_version: None,
+        }
+    }
+    /// A saved game's if `saved`, in a world of `world_version`.
+    pub(crate) fn world(world_version: u32, saved: bool) -> Self {
+        Context {
+            saved,
+            world_version: Some(world_version),
+        }
+    }
 }
 
 impl<'a> Cursor<'a> {
     pub(crate) fn new(buf: &'a [u8]) -> Self {
-        Cursor {
-            buf,
-            pos: 0,
-            saved: false,
-        }
+        Cursor::new_in(buf, Context::default())
     }
-    /// A cursor over `buf` that reads it as a saved game's if `saved`.
-    pub(crate) fn new_in(buf: &'a [u8], saved: bool) -> Self {
-        Cursor {
-            saved,
-            ..Cursor::new(buf)
-        }
+    /// A cursor over a map's `buf` in a world of `world_version`.
+    #[cfg(test)]
+    pub(crate) fn in_world(buf: &'a [u8], world_version: u32) -> Self {
+        Cursor::new_in(buf, Context::world(world_version, false))
     }
-    /// [`Cursor::whole`] for a saved game's data if `saved`.
+    /// A cursor over `buf` that reads it in `ctx`.
+    pub(crate) fn new_in(buf: &'a [u8], ctx: Context) -> Self {
+        Cursor { buf, pos: 0, ctx }
+    }
+    /// [`Cursor::whole`] in `ctx`.
     pub(crate) fn whole_in<T>(
         data: &'a [u8],
         what: &str,
-        saved: bool,
+        ctx: Context,
         read: impl FnOnce(&mut Cursor<'a>) -> Result<T>,
     ) -> Result<T> {
-        let mut cur = Cursor::new_in(data, saved);
+        let mut cur = Cursor::new_in(data, ctx);
         let value = read(&mut cur)?;
         cur.finish(what)?;
         Ok(value)
     }
+    /// The world version the data was read in.
+    ///
+    /// # Panics
+    /// If the cursor wasn't given one, which is a bug in the reader that
+    /// made it, not bad data.
+    pub(crate) fn world_version(&self) -> u32 {
+        self.ctx
+            .world_version
+            .expect("a cursor reading world-versioned data has a world version")
+    }
     /// The text a saved game keeps after a string id the player is shown,
     /// `id`; None in a map, or for an empty id.
     pub(crate) fn shown(&mut self, id: &str) -> Result<Option<String>> {
-        self.optional(self.saved && !id.is_empty(), Cursor::string)
+        self.optional(self.ctx.saved && !id.is_empty(), Cursor::string)
     }
     /// Reads the whole of `data` with `read`, refusing bytes it leaves;
     /// `what` names the data if it does.
@@ -100,7 +135,7 @@ impl<'a> Cursor<'a> {
         what: &str,
         read: impl FnOnce(&mut Cursor<'a>) -> Result<T>,
     ) -> Result<T> {
-        Cursor::whole_in(data, what, false, read)
+        Cursor::whole_in(data, what, Context::default(), read)
     }
     pub(crate) fn bytes(&mut self, n: usize) -> Result<&'a [u8]> {
         let end = self.pos.checked_add(n).filter(|&e| e <= self.buf.len());

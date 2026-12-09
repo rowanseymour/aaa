@@ -4,7 +4,7 @@
 //! [`rmp.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/rmp.ksy
 
 use super::{Actor, Head, KINGDOM, Placement, Property, TEAM};
-use crate::{Cursor, Error, Result, Writer};
+use crate::{Context, Cursor, Error, Result, Writer};
 
 /// The GWORLD section, the `gworld` of `rmp.ksy`.
 #[derive(Debug, Clone, PartialEq)]
@@ -46,7 +46,7 @@ pub struct RestrictionGroup {
 
 impl RestrictionGroups {
     pub fn parse(data: &[u8], saved: bool) -> Result<Self> {
-        Cursor::whole_in(data, "RESTRICTION_GROUPS", saved, |cur| {
+        Cursor::whole_in(data, "RESTRICTION_GROUPS", Context::saved(saved), |cur| {
             cur.expect("restriction groups version", 0)?;
             let next_number = cur.u32()?;
             let groups = cur.list(|cur| {
@@ -164,7 +164,7 @@ pub struct Team {
 }
 
 pub(super) fn parse_teams(data: &[u8], saved: bool) -> Result<Vec<Option<Team>>> {
-    Cursor::whole_in(data, "TEAMS", saved, |cur| {
+    Cursor::whole_in(data, "TEAMS", Context::saved(saved), |cur| {
         cur.slots("team presence", Team::parse)
     })
 }
@@ -395,12 +395,10 @@ pub struct Ability {
 const UPDATABLE_WORLD_VERSION: u32 = 22;
 
 impl Kingdoms {
-    pub(super) fn parse(data: &[u8], world_version: u32, saved: bool) -> Result<Self> {
-        Cursor::whole_in(data, "KINGDOMS", saved, |cur| {
+    pub(super) fn parse(data: &[u8], ctx: Context) -> Result<Self> {
+        Cursor::whole_in(data, "KINGDOMS", ctx, |cur| {
             let majors = cur.u32()?;
-            let kingdoms = cur.slots("kingdom presence", |cur, index| {
-                Kingdom::parse(cur, world_version, index)
-            })?;
+            let kingdoms = cur.slots("kingdom presence", Kingdom::parse)?;
             Ok(Kingdoms { majors, kingdoms })
         })
     }
@@ -419,10 +417,11 @@ impl Kingdom {
     const MIN_VERSION: u32 = 13;
     const MAX_VERSION: u32 = 20;
 
-    fn parse(cur: &mut Cursor, world_version: u32, index: u32) -> Result<Self> {
+    fn parse(cur: &mut Cursor, index: u32) -> Result<Self> {
+        let world_version = cur.world_version();
         let head = parse_head(cur, KINGDOM)?;
         let placement = Placement::parse(cur)?;
-        let actor = Actor::parse(cur, world_version)?;
+        let actor = Actor::parse(cur)?;
 
         let updatable = cur.optional(world_version >= UPDATABLE_WORLD_VERSION, |cur| {
             cur.expect("kingdom updatable version", 1)?;
@@ -1187,7 +1186,7 @@ pub(super) mod tests {
         w.u8(1);
         kingdom(&mut w, 3, None);
 
-        let kingdoms = Kingdoms::parse(&w.0, 28, false).unwrap();
+        let kingdoms = Kingdoms::parse(&w.0, Context::world(28, false)).unwrap();
         assert_eq!(kingdoms.majors, 1);
         let present: Vec<_> = kingdoms.kingdoms.iter().map(Option::is_some).collect();
         assert_eq!(present, [true, false, false, true]);
@@ -1230,7 +1229,10 @@ pub(super) mod tests {
         assert!(last.stats.is_none(), "independents have no stats");
         assert_eq!(last.instance_numbers.as_ref().unwrap()[0].1, 3);
         assert_eq!(kingdoms.to_bytes(28).unwrap(), w.0);
-        assert_eq!(Kingdoms::parse(&w.0, 28, false).unwrap(), kingdoms);
+        assert_eq!(
+            Kingdoms::parse(&w.0, Context::world(28, false)).unwrap(),
+            kingdoms
+        );
         assert!(
             kingdoms.to_bytes(21).is_err(),
             "updatable ids need world 22"
