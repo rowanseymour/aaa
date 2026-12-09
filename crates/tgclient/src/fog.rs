@@ -187,6 +187,12 @@ pub fn look(mut fog: ResMut<Fog>, sim: Res<Sim>, local: Res<Local>) {
                 fog.owners[b] = Some(sim.buildings[b].owner);
                 return Look::Shown;
             }
+            // The side's own picture, such as a saved game gives back.
+            if let Some(picture) = sim.buildings[b].pictured.get(&p) {
+                fog.known[b] = true;
+                fog.healths[b] = Some((picture.health, picture.max_health));
+                fog.owners[b] = Some(picture.owner);
+            }
             // A picture outlasts its building's remains, until it's seen gone.
             match fog.known[b] && sim.building_seen(p, b) != Seen::Unexplored {
                 true => Look::Remembered,

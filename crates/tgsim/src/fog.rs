@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use tgdata::{FogSetting, Id};
 use tgmap::{Relation, Tile};
 
-use crate::{Piece, State, World, within};
+use crate::{Picture, Piece, State, World, within};
 
 /// How a tile stands for a side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -145,6 +145,25 @@ impl World {
     /// things see now.
     pub fn set_fog(&mut self, setting: FogSetting) {
         self.fog = Fog::new(self.pathing.side, setting);
+        self.look();
+    }
+
+    /// Gives each side back the ground it had explored when the game was
+    /// saved, by player id, row-major from the south-west corner
+    /// ([saved-games#seen-masks]); what it sees now follows from its
+    /// things.
+    ///
+    /// [saved-games#seen-masks]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    pub fn explore_as_saved(&mut self, explored: &BTreeMap<u32, Vec<bool>>) {
+        if self.fog.setting == FogSetting::None {
+            return;
+        }
+        for (&player, tiles) in explored {
+            let side = self.fog.side_mut(player);
+            for (ever, &saved) in side.ever.iter_mut().zip(tiles) {
+                *ever |= saved;
+            }
+        }
         self.look();
     }
 
@@ -375,10 +394,16 @@ impl World {
                 .filter(|(_, allies)| self.sees_building_with(allies, b))
                 .map(|&(p, _)| p)
                 .collect();
+            let picture = Picture {
+                time: self.time,
+                owner: building.owner,
+                health: building.health,
+                max_health: self.building_max_health(b),
+            };
             let pictured = &mut self.buildings[b].pictured;
             for p in seeing {
                 match standing {
-                    true => pictured.insert(p),
+                    true => pictured.insert(p, picture),
                     false => pictured.remove(&p),
                 };
             }
@@ -532,6 +557,51 @@ mod tests {
         assert!(w.explored(9).iter().all(|&e| !e));
         let w = pair(tgdata::FogSetting::Explored);
         assert!(w.explored(9).iter().all(|&e| e));
+    }
+
+    #[test]
+    fn a_saved_game_gives_each_side_back_what_it_had_explored() {
+        let mut w = pair(tgdata::FogSetting::Full);
+        let far = [70.0, 70.0];
+        let mut saved = w.explored(1);
+        saved[tgmap::Tile::at(far).index(w.fog.side).unwrap()] = true;
+        assert_eq!(w.seen(1, far), Seen::Unexplored);
+        w.explore_as_saved(&BTreeMap::from([(1, saved.clone())]));
+        assert_eq!(w.explored(1), saved);
+        assert_eq!(w.seen(1, far), Seen::Explored);
+        // What it sees now is as its things see.
+        assert_eq!(w.seen(1, [10.0, 10.0]), Seen::Visible);
+        assert_eq!(w.seen(2, far), Seen::Unexplored);
+    }
+
+    #[test]
+    fn a_picture_keeps_the_owner_and_health_last_seen() {
+        let house = building(9, 2, [40.0, 10.0]);
+        let mut w = with_buildings(pair(tgdata::FogSetting::Full), &[house]);
+        w.rules.sights.insert(
+            Id::from("squad"),
+            tgdata::Sight {
+                range: 40.0,
+                remote: 0.0,
+            },
+        );
+        w.buildings[0].health /= 2.0;
+        w.tick();
+        let picture = w.buildings[0].pictured[&1];
+        assert_eq!(picture.owner, 2);
+        assert_eq!(picture.health, w.buildings[0].health);
+        // Out of sight, it's kept as it was.
+        w.rules.sights.insert(
+            Id::from("squad"),
+            tgdata::Sight {
+                range: 5.0,
+                remote: 0.0,
+            },
+        );
+        w.tick();
+        w.buildings[0].health = 1.0;
+        w.tick();
+        assert_eq!(w.buildings[0].pictured[&1], picture);
     }
 
     #[test]

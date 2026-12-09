@@ -290,7 +290,10 @@ mod tests {
         assert!(w.name_taken("barn"));
         // Its owner saw it go; the side that didn't, and its ally sharing
         // its sight, remember it.
-        assert_eq!(w.buildings[0].pictured, [1, 3].into());
+        assert_eq!(
+            w.buildings[0].pictured.keys().copied().collect::<Vec<_>>(),
+            [1, 3]
+        );
         sight(&mut w, 40.0);
         w.tick();
         assert_eq!(w.by_id(9), None);

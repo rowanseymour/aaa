@@ -1573,6 +1573,10 @@ fn it_knows_only_enemy_buildings_its_side_has_seen() {
     w.tick();
     assert!(!w.sees_building(1, 0));
     assert!(known(&w, &mut memory));
+    // As its side's picture, such as a saved game gives back, has it.
+    assert!(known(&w, &mut Vec::new()));
+    w.buildings[0].pictured.clear();
+    assert!(!known(&w, &mut Vec::new()));
 }
 
 /// Player 1's rifleman and player 2's, both in the left half, as player
