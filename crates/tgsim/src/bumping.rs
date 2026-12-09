@@ -68,7 +68,8 @@ pub(crate) struct Surroundings {
     /// The units that take up ground, by the tile each stood on as the
     /// step began: none moves a tile in a step.
     units: BTreeMap<Tile, Vec<usize>>,
-    /// For each organization that's a regiment on the move, its owner.
+    /// For each organization that's a regiment on the move, its owner. A
+    /// recruit bound for a rally point is on the move as it walks out.
     passing: Vec<Option<u32>>,
     /// Pairs of owners on the same side or allied, the first the lower.
     friends: BTreeSet<(u32, u32)>,
@@ -97,7 +98,8 @@ impl Surroundings {
         let passing: Vec<Option<u32>> = (0..world.organizations.len())
             .map(|r| {
                 let o = &world.organizations[r];
-                (o.travelling && !world.lone(r)).then_some(o.owner)
+                let moving = o.travelling || o.task.rally.is_some();
+                (moving && !world.lone(r)).then_some(o.owner)
             })
             .collect();
         let owners: BTreeSet<u32> = passing.iter().flatten().copied().collect();
@@ -645,6 +647,12 @@ mod tests {
         w.organizations[0].travelling = true;
         assert_eq!(probe(&w), Some(Blocker::Unit(2)), "one still");
         w.organizations[1].travelling = true;
+        assert_eq!(probe(&w), None);
+        // Nor does one walking out of where it was recruited, unless it's
+        // bound for a rally point.
+        w.organizations[1].travelling = false;
+        assert_eq!(probe(&w), Some(Blocker::Unit(2)));
+        w.organizations[1].task.rally = Some([30.0, 30.0]);
         assert_eq!(probe(&w), None);
     }
 
