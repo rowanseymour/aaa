@@ -54,6 +54,7 @@ mod props;
 mod queue;
 mod remains;
 mod research;
+mod resume;
 mod rules;
 mod schedule;
 mod scripted;

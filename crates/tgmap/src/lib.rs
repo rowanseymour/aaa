@@ -12,6 +12,7 @@ mod ground;
 mod levelling;
 mod nearest;
 mod obstacle;
+mod orders;
 mod outline;
 mod path_areas;
 pub mod pathing;
@@ -28,6 +29,7 @@ pub use buildings::Building;
 pub use cameras::Camera;
 pub use ground::{Ground, Tilt};
 pub use obstacle::Obstacle;
+pub use orders::{Carried, Orders};
 pub use outline::Outline;
 pub use path_areas::{Chain, MOST_AREAS, PathArea, PathAreas};
 pub use pathing::{Domain, Pathing, Zone};
@@ -125,6 +127,9 @@ pub struct Map {
     ///
     /// [special-ops#saved-experience]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/special-ops.toml
     pub experience: HashMap<u32, f32>,
+    /// For a saved game, what each organization and lone unit was ordered
+    /// to do, by thing id.
+    pub orders: HashMap<u32, Orders>,
     /// Past every id the map has given out, including those of things it
     /// left out, since triggers name things by id.
     first_free: u32,
@@ -311,6 +316,11 @@ impl Map {
         made.numbers = numbers;
         made.clock = clock;
         made.experience = experience;
+        if saved {
+            made.orders = (made.things.iter())
+                .filter_map(|t| Some((t.head.id, Orders::of(t)?)))
+                .collect();
+        }
         Ok(made)
     }
 
@@ -526,6 +536,7 @@ impl Map {
             numbers: Default::default(),
             clock: None,
             experience: HashMap::new(),
+            orders: HashMap::new(),
         })
     }
 
