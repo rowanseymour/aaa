@@ -7,6 +7,7 @@
 //! [`rmp.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/rmp.ksy
 
 use super::organization::{ElementState, Organization};
+use super::players::Ability;
 use crate::{Cursor, Error, Result, Writer};
 
 /// The `actor` of `rmp.ksy`.
@@ -900,15 +901,6 @@ fn skip_layout(cur: &mut Cursor) -> Result<()> {
     skip_strings(cur)
 }
 
-fn skip_ability(cur: &mut Cursor) -> Result<()> {
-    let v = cur.version("ability", 0..=1)?;
-    cur.bytes(13)?;
-    if v >= 1 {
-        cur.u32s()?;
-    }
-    Ok(())
-}
-
 fn skip_character(cur: &mut Cursor) -> Result<()> {
     Updatable::parse(cur)?;
     let v = cur.version("character", 0..=2)?;
@@ -952,7 +944,7 @@ fn skip_performer(cur: &mut Cursor) -> Result<()> {
         cur.u32()?;
     }
     if v >= 5 {
-        cur.list(skip_ability)?;
+        cur.list(Ability::parse)?;
     }
     if v >= 7 {
         cur.u8()?;
@@ -1174,12 +1166,7 @@ fn skip_recruit(cur: &mut Cursor) -> Result<()> {
         cur.bytes(8)?;
     }
     if v <= 2 {
-        for _ in 0..cur.u32()? {
-            cur.string()?;
-            if cur.u8()? != 0 {
-                skip_layout(cur)?;
-            }
-        }
+        cur.list(skip_recruit_entry)?;
         cur.u32()?;
         if v >= 2 {
             cur.u8()?;
@@ -1215,7 +1202,7 @@ fn skip_defender(cur: &mut Cursor) -> Result<()> {
     Updatable::parse(cur)?;
     let v = cur.version("defender", 0..=2)?;
     if v >= 1 {
-        cur.list(skip_ability)?;
+        cur.list(Ability::parse)?;
     }
     if v >= 2 {
         skip_items(cur, 8)?;
@@ -1225,10 +1212,7 @@ fn skip_defender(cur: &mut Cursor) -> Result<()> {
 
 fn skip_transport(cur: &mut Cursor) -> Result<()> {
     let v = cur.version("transport", 0..=6)?;
-    cur.string()?;
-    if cur.u8()? != 0 {
-        skip_layout(cur)?;
-    }
+    skip_recruit_entry(cur)?;
     cur.bytes(18)?;
     if v == 0 {
         cur.u32s()?;
@@ -1481,15 +1465,23 @@ impl Actor {
     /// The [`Head::id`](super::Head::id) of the trailer it tows, if it
     /// tows one.
     pub fn towed(&self) -> Option<u32> {
-        match &self.state {
-            State::Decoded { trailer, .. } => trailer.towing.map(|[t, _]| t).filter(|&t| t != 0),
-            State::Raw(_) => None,
-        }
+        self.trailer()?.towing.map(|[t, _]| t).filter(|&t| t != 0)
     }
 
     /// The first decoded component `pick` matches.
     fn component<'a, T>(&'a self, pick: impl FnMut(&'a Component) -> Option<T>) -> Option<T> {
         self.decoded()?.iter().find_map(pick)
+    }
+
+    /// [`Actor::component`], mutably.
+    fn component_mut<'a, T>(
+        &'a mut self,
+        pick: impl FnMut(&'a mut Component) -> Option<T>,
+    ) -> Option<T> {
+        let State::Decoded { components, .. } = &mut self.state else {
+            return None;
+        };
+        components.iter_mut().find_map(pick)
     }
 
     /// A component kept as bytes, by its bit in [`COMPONENTS`], to read.
@@ -1510,10 +1502,7 @@ impl Actor {
 
     /// [`Actor::organization`], mutably.
     pub fn organization_mut(&mut self) -> Option<&mut Organization> {
-        let State::Decoded { components, .. } = &mut self.state else {
-            return None;
-        };
-        components.iter_mut().find_map(|c| match c {
+        self.component_mut(|c| match c {
             Component::Organization(o) => Some(o),
             _ => None,
         })
@@ -1581,10 +1570,7 @@ impl Actor {
     /// Sets the experience it's earned, if its record holds an experience
     /// component; whether it does.
     pub fn set_experience(&mut self, experience: f32) -> bool {
-        let State::Decoded { components, .. } = &mut self.state else {
-            return false;
-        };
-        let held = components.iter_mut().find_map(|c| match c {
+        let held = self.component_mut(|c| match c {
             Component::Framed { bit, data } if *bit == EXPERIENCE => Some(data),
             _ => None,
         });
@@ -1597,10 +1583,7 @@ impl Actor {
 
     /// [`Actor::body`], mutably.
     pub fn body_mut(&mut self) -> Option<&mut Body> {
-        let State::Decoded { components, .. } = &mut self.state else {
-            return None;
-        };
-        components.iter_mut().find_map(|c| match c {
+        self.component_mut(|c| match c {
             Component::Body(b) => Some(b),
             _ => None,
         })

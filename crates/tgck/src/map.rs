@@ -185,17 +185,7 @@ impl<R: Read + Seek> Map<R> {
     }
 
     pub fn things(&mut self) -> Result<Vec<Thing>> {
-        let world_version = self.world_version()?;
-        let index = self.read(SectionName::ThingsIndex)?;
-        let data = self.read(SectionName::Things)?;
-        let saved = self.saved_game()?;
-        parse_things(
-            SectionName::Things.name(),
-            &index,
-            &data,
-            world_version,
-            saved,
-        )
+        self.thing_list(SectionName::Things, SectionName::ThingsIndex)
     }
 
     /// None if the map is older than the sections.
@@ -211,18 +201,17 @@ impl<R: Read + Seek> Map<R> {
         {
             return Ok(None);
         }
+        let [data, index] = pair;
+        self.thing_list(data, index).map(Some)
+    }
+
+    /// The things in the `data` section, sized by the `index` section.
+    fn thing_list(&mut self, data: SectionName, index: SectionName) -> Result<Vec<Thing>> {
         let world_version = self.world_version()?;
-        let index = self.read(SectionName::UsedRequiredObjectsIndex)?;
-        let data = self.read(SectionName::UsedRequiredObjects)?;
+        let index = self.read(index)?;
+        let bytes = self.read(data)?;
         let saved = self.saved_game()?;
-        parse_things(
-            SectionName::UsedRequiredObjects.name(),
-            &index,
-            &data,
-            world_version,
-            saved,
-        )
-        .map(Some)
+        parse_things(data.name(), &index, &bytes, world_version, saved)
     }
 
     /// The world version, which decides the layout of some sections;
@@ -231,8 +220,8 @@ impl<R: Read + Seek> Map<R> {
         if let Some(version) = self.world_version {
             return Ok(version);
         }
-        let version = Cursor::new(&self.read(SectionName::World)?).u32()?;
-        let version = crate::check_version("world", version, 0..=World::MAX_VERSION)?;
+        let version = Cursor::new(&self.read(SectionName::World)?)
+            .version("world", 0..=World::MAX_VERSION)?;
         self.world_version = Some(version);
         Ok(version)
     }
@@ -244,9 +233,9 @@ impl<R: Read + Seek> Map<R> {
             return Ok(saved);
         }
         let header = self.read(SectionName::MapHeader)?;
-        let mut cur = Cursor::new(&header);
-        cur.version("map header", 4..=7)?;
-        let saved = WorldRules::read(&mut cur)?.saved_game();
+        let saved = MapHeader::read_start(&mut Cursor::new(&header))?
+            .1
+            .saved_game();
         self.saved = Some(saved);
         Ok(saved)
     }
@@ -881,45 +870,47 @@ fn parse_things(
     saved: bool,
 ) -> Result<Vec<Thing>> {
     let index_name = format!("{name}_INDEX");
-    let mut idx = Cursor::new(index);
-    idx.expect(&format!("{index_name} data version"), 0)?;
-    let count = idx.u32()?;
+    // Each thing has its size in the index.
+    let sizes = Cursor::whole(index, &index_name, |idx| {
+        idx.expect(&format!("{index_name} data version"), 0)?;
+        idx.u32s()
+    })?;
     Cursor::whole(data, name, |cur| {
         cur.expect(&format!("{name} data version"), 0)?;
         cur.expect(&format!("{name} version"), THINGS_VERSION)?;
-        // Each thing has its size in the index.
-        let mut things = Vec::with_capacity((count as usize).min(idx.remaining() / 4));
-        for i in 0..count {
-            let size = idx.u32()? as usize;
-            let thing =
-                Thing::parse(cur.bytes(size)?, world_version, saved).map_err(|e| match e {
+        sizes
+            .iter()
+            .enumerate()
+            .map(|(i, &size)| {
+                Thing::parse(cur.bytes(size as usize)?, world_version, saved).map_err(|e| match e {
                     Error::Corrupt(m) => Error::Corrupt(format!("thing {i}: {m}")),
                     e => e,
-                })?;
-            things.push(thing);
-        }
-        idx.finish(&index_name)?;
-        Ok(things)
+                })
+            })
+            .collect()
     })
 }
 
 /// The DYNAMIC_THINGS_INDEX and DYNAMIC_THINGS sections holding `things`, or
 /// the like pair of USED_REQUIRED_OBJECTS sections.
 pub fn write_things(things: &[Thing]) -> Result<(Vec<u8>, Vec<u8>)> {
-    let mut index = Writer::default();
-    index.u32(0);
-    index.count("things", things.len())?;
     let mut data = Writer::default();
     data.u32(0);
     data.u32(THINGS_VERSION);
+    let mut sizes = Vec::with_capacity(things.len());
     for thing in things {
         let start = data.0.len();
         thing.write(&mut data, ReadAs::Listed)?;
         let size = data.0.len() - start;
-        let size = u32::try_from(size)
-            .map_err(|_| Error::Unwritable(format!("thing {} of {size} bytes", thing.head.id)))?;
-        index.u32(size);
+        sizes.push(
+            u32::try_from(size).map_err(|_| {
+                Error::Unwritable(format!("thing {} of {size} bytes", thing.head.id))
+            })?,
+        );
     }
+    let mut index = Writer::default();
+    index.u32(0);
+    index.u32s("things", &sizes)?;
     Ok((index.0, data.0))
 }
 
@@ -1092,11 +1083,6 @@ impl Thing {
     /// Which of its nation's division badges this thing wears as an HQ.
     pub fn hq_badge(&self) -> Option<i32> {
         self.actor()?.hq_badge()
-    }
-
-    /// A relay's stockpile as a share of its template's most.
-    pub fn supply_stockpile(&self) -> Option<f32> {
-        self.actor()?.supply_stockpile()
     }
 
     /// The ids of the organizations in this thing's places as an HQ.

@@ -54,12 +54,16 @@ impl MiscData {
     const UI_SCRIPT_LISTENS_WORLD_VERSION: u32 = 24;
     const GAME_COUNTER_WORLD_VERSION: u32 = 28;
 
-    pub fn parse(data: &[u8], world_version: u32) -> Result<Self> {
+    fn check_world(world_version: u32) -> Result<u32> {
         check_version(
             "MISC_DATA world",
             world_version,
             Self::MIN_WORLD_VERSION..=u32::MAX,
-        )?;
+        )
+    }
+
+    pub fn parse(data: &[u8], world_version: u32) -> Result<Self> {
+        Self::check_world(world_version)?;
         Cursor::whole(data, "MISC_DATA", |cur| {
             Ok(MiscData {
                 used_names: cur.list(|cur| {
@@ -83,11 +87,7 @@ impl MiscData {
     }
 
     pub fn to_bytes(&self, world_version: u32) -> Result<Vec<u8>> {
-        check_version(
-            "MISC_DATA world",
-            world_version,
-            Self::MIN_WORLD_VERSION..=u32::MAX,
-        )?;
+        Self::check_world(world_version)?;
         let mut w = Writer::default();
         w.list("used names", &self.used_names, |w, used| {
             w.string(&used.name_list)?;

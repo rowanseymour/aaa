@@ -341,7 +341,7 @@ fn print_kingdoms<R: Read + Seek>(m: &mut Map<R>) -> Res {
 /// Loads a map whole, saves it again and compares every section's payload
 /// with the original's.
 fn check(path: &str) -> Res {
-    let (diffs, identical) = round_trip(path)?;
+    let (diffs, identical, things) = round_trip(path)?;
     if !diffs.is_empty() {
         return Err(diffs.join(", ").into());
     }
@@ -350,7 +350,7 @@ fn check(path: &str) -> Res {
     } else {
         "recompressed"
     };
-    let raw = undecoded(&tgck::map::MapFile::open(path)?.things);
+    let raw = undecoded(&things);
     let raw = if raw.is_empty() {
         String::new()
     } else {
@@ -377,12 +377,15 @@ fn undecoded(things: &[Thing]) -> String {
     }
 }
 
-/// The sections that differ once `path` is saved again, and whether the
-/// whole file came out the same.
-fn round_trip(path: &str) -> Result<(Vec<String>, bool), Box<dyn std::error::Error>> {
+type RoundTrip = (Vec<String>, bool, Vec<Thing>);
+
+/// The sections that differ once `path` is saved again, whether the
+/// whole file came out the same, and its things.
+fn round_trip(path: &str) -> Result<RoundTrip, Box<dyn std::error::Error>> {
     let bytes = fs::read(path)?;
     let mut original = Map::new(std::io::Cursor::new(&bytes))?;
-    let file = original.load()?.to_bytes()?;
+    let loaded = original.load()?;
+    let file = loaded.to_bytes()?;
     let mut written = Map::new(std::io::Cursor::new(&file))?;
     let mut diffs = Vec::new();
     let sections = original.sections().to_vec();
@@ -395,7 +398,7 @@ fn round_trip(path: &str) -> Result<(Vec<String>, bool), Box<dyn std::error::Err
     if let Err(e) = written.load() {
         diffs.push(format!("doesn't load back: {e}"));
     }
-    Ok((diffs, file == bytes))
+    Ok((diffs, file == bytes, loaded.things))
 }
 
 fn first_difference(a: &[u8], b: &[u8]) -> Option<usize> {

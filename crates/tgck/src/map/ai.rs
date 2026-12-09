@@ -152,7 +152,7 @@ impl ShoreMesh {
         cur.expect("shore mesh version", 0)?;
         Ok(ShoreMesh {
             points: cur.list(|cur| cur.f32s())?,
-            corners: cur.list(|cur| cur.u32())?,
+            corners: cur.u32s()?,
             tiles: cur.list(|cur| {
                 Ok(ShoreTile {
                     x: cur.u32()?,
