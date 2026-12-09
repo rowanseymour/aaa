@@ -1250,7 +1250,7 @@ At a place it never ends by itself. No distance from its regiment ends it (no `M
 [[topic.rule]]
 id = "member-order-ends"
 tags = ["code"]
-text = '''When its own attack or bombard order ends (the target dead, no longer an enemy or no longer to be bombarded, gone, or no way to it, below), a unit still with its regiment (its leader, or inside the regiment's control zone, as [supply](supply.toml#member-with-regiment) has it) stands where it is. One outside heads back to the regiment, out of formation, and stands as soon as it's inside the control zone. It doesn't go back to its place in the formation by itself; the regiment's next order puts it there.'''
+text = '''When its own attack or bombard order ends (the target dead, no longer an enemy or no longer to be bombarded, gone, or no way to it, below), a unit still with its regiment (its leader, or inside the regiment's control zone, as [supply](supply.toml#member-with-regiment) has it) stands where it is. It doesn't go back to its place in the formation by itself; the regiment's next order puts it there. One outside goes back to the regiment ([movement](movement.toml#going-back)), which, coming back into the zone, does take it to its place if the regiment is resting.'''
 
 [[topic.rule]]
 id = "member-order-replaced"

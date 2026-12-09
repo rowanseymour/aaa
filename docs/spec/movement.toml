@@ -368,8 +368,9 @@ text = '''
 **Going back** drops whatever the member was doing. Its state reads Reattaching ([object-display](object-display.toml)).
 - It heads alone, out of formation, for the regiment's position, following it as it moves: at its own top speed, or at `MoverCatchupSpeed` × that while the regiment is moving ([returning-member-speed](#returning-member-speed)).
 - It picks no targets on the way and fires at nothing; an engaged regiment doesn't hand it a target while it's going back.
-- It's back the moment it's with its regiment again, judged at each of its looks: on entering the zone, not at its place. It then rests where it is, and the regiment takes it up as it does any member: a moving regiment hands it a copy of the route at its next look ([joining-member-route](#joining-member-route)), a resting one sends it to its place, and an engaged one hands it its target within about a second ([combat](combat.toml#regiment-handed-target)).
+- It's back the moment it's with its regiment again, judged at each of its looks: on entering the zone, not at its place. It then rests where it is, and the regiment takes it up as it does any member: a moving regiment hands it a copy of the route at its next look ([joining-member-route](#joining-member-route)), a resting one sends it to its place at its next look (every 2 seconds), and an engaged one hands it its target within about a second ([combat](combat.toml#regiment-handed-target)).
 - Going back has no count of its own, so it keeps going however long the way is.
+- The regiment takes it up because it came back into the zone, not because it went back: any member that comes to be with its regiment after being away is listed for this, whatever brought it back, and the list is dealt with the next time the regiment is resting or moving. A member that never left the zone isn't listed, so one standing inside the zone with nothing to do stays where it is until the regiment's next order.
 '''
 
 [[topic]]
