@@ -553,10 +553,69 @@ text = '''
 A step that fails the test isn't taken: the unit stays where it is that step (having turned as usual), and looks again straight away rather than at its next scheduled look. What it does then depends on what was in the way:
 - a thing that has since gone: it carries on;
 - an enemy: as [combat](combat.toml#running-into) has it;
-- another unit: it either stops and looks again 0.3 s later or steers round it as round a building, depending on how the two are heading and moving;
-- a building, scenery or a tile closed to it: it moves its next route point to a spot it can drive to in a straight line, as [organized-formation-routes](#organized-formation-routes) has it for a member's point, or failing that steers round the obstacle's shape. A point it has failed on three times counts as passed, and when that is its last and it isn't within 0.5 of it, its move fails.
+- another unit: as [unit-in-the-way](#unit-in-the-way) has it;
+- a building, scenery or a tile closed to it: it moves its next route point to a spot it can drive to in a straight line, as [organized-formation-routes](#organized-formation-routes) has it for a member's point, or failing that goes round the obstacle ([going-round](#going-round)). A point it has failed on three times counts as passed, and when that is its last and it isn't within 0.5 of it, its move fails.
 
 It never slides along the obstacle within the step, and never pushes through.
+'''
+
+[[topic.rule]]
+id = "moving-allies-pass"
+tags = ["code"]
+text = '''Two units on the same side or allied sides don't block each other at all while both are in regiments that are moving: neither tests against the other, so they pass through each other. So a moving regiment's own members never block each other as they keep formation, and nor do members of two friendly regiments crossing on the move. A unit in a regiment that is standing still, or one with no regiment, blocks and is blocked as usual, friend or not.'''
+
+[[topic.rule]]
+id = "unit-in-the-way"
+tags = ["code"]
+text = '''
+What a unit does about another unit in its way depends on whether that unit is moving: driving, or a member of a moving regiment that isn't yet in its place.
+- Not moving: the unit goes round it as round a building ([going-round](#going-round)), by its blocking shape.
+- Moving, with a facing less than 90° from the blocked unit's (both heading the same general way):
+  - if the strip the blocked unit would cover reaching it (as wide as its blocking shape, as long as the distance between them) doesn't overlap the strip the other covers ahead of itself over the same distance, the blocked unit carries on;
+  - else, if the other's speed times the cosine of the angle between their facings is at least the blocked unit's own speed, it carries on, following;
+  - else, if the other is slower by no more than 0.25, it stops and looks again 0.3 s later when it is within one step's travel of the other, and otherwise carries on;
+  - else (slower by more than 0.25) as for a unit heading across, below.
+- Moving, with a facing 90° or more from the blocked unit's (crossing or heading towards it): if their soft shapes are within 1.0 of each other ([gap](objects.toml#gap-between-two-shapes)), the blocked unit works out a [short-range route](#short-range-route); otherwise it carries on.
+
+Carrying on means driving on towards its route point as before. While still blocked, it stays where it is and tries again each step, so it waits a step at a time behind the other.
+
+None of this counts as a failure on its route point. A unit waits behind another for as long as that one keeps moving slowly ahead of it; once that one stops, it counts as not moving, and the blocked unit goes round it.
+'''
+
+[[topic.rule]]
+id = "going-round"
+tags = ["code"]
+text = '''
+To go round an obstacle (a building or scenery by its blocking shape, a tile as a square the size of the tile, or a unit that isn't moving), the unit first works out where to sidestep to. That is measured against the way it was going when blocked. A member keeping its place in a moving regiment uses its leader's heading instead: the direction from the leader to its next route point, or from the member to the leader when the leader isn't moving.
+- A `POINT` or `CIRCLE` obstacle gives one option: square to the line from the unit to the obstacle's centre, on the side the unit was going. It reaches as far as the obstacle's bounding radius plus the unit's soft bounding radius.
+- A `SQUARE` or `RECT` obstacle gives two options, one along each of its own two axes, each pointed the way the unit was going. Each reaches as far as it takes to bring the unit's soft bounding circle clear of that side of the obstacle.
+- An option more than 45° off the way the unit was going that would put its next route point behind it is turned to point the other way. If that way would too, it keeps whichever of the two is shorter.
+- An option the unit is already clear along is dropped.
+- No option is shorter than one step's travel.
+
+It tries the shorter option first, then the other. An option works if the unit can drive straight from where it stands to the sidestep point without being blocked. That point is the option's end, pushed out from the obstacle by the unit's soft bounding radius. A sideways option (square to the way it was going) also gets a second point past the obstacle, if the straight line there is clear: from the sidestep point, on in the way it was going, far enough to come level with the obstacle's centre (at least a step). Both are temporary route points ahead of the route's own, looked at as [look-interval](#look-interval) has it for a spot of its own. Once past them it drives for its next route point again, which is where it rejoins its route.
+
+If neither option works:
+- When the way straight towards its next route point is clear for two steps' travel, it carries on.
+- Otherwise, when the obstacle is a unit that is standing still and not fighting, that the blocked unit can't attack, and the blocked unit isn't fighting either, the blocked unit ignores it for 2 s and drives through it. Two water-based units never do this.
+- Otherwise it works out a [short-range route](#short-range-route).
+'''
+
+[[topic.rule]]
+id = "short-range-route"
+tags = ["code", "data"]
+text = '''
+A short-range route takes the unit round what's near it, towards its next route point, or its destination when it has none.
+- The area: a grid of half-unit cells (4 to a tile side), 16 tiles (32 units) square, centred on the unit and moved in to stay on the map.
+- The goal: a goal beyond the grid is first brought in to its edge. Where the unit wouldn't have room at the goal, the goal is moved back towards the unit half a cell at a time until it would. A goal that gets back to the unit means no route.
+- A clear line: if the unit could drive straight to the goal without being blocked, the route is just that one point.
+- The search: otherwise it searches cell to cell, each cell linked to its 8 neighbours, over cells whose tiles are open to the unit, favouring cells nearer the goal (nearness as in [blocked-tiles-not-areas](#blocked-tiles-not-areas)).
+  - Each step into a cell tests the unit's blocking shape there. For the first `LowPathingAccuracyDepth` (5) steps from the start, the shape is swept along the step; further out, it's tested only where it ends.
+  - Moving units count as obstacles only for the first `LowPathingIgnoreMovingDepth` (3) steps; beyond that they're ignored.
+  - After `LowPathingExaminedMax` (512) cells, or when the goal can't be reached, the route goes to the cell it reached nearest the goal instead.
+- The result: the route becomes temporary route points at each cell where its direction changes, ahead of the route's own.
+- Timing: a unit works one out at most once every `LowPathingWaitMinimum` (2) seconds. One that needs another sooner stops and looks again 1 s later.
+- No route: when the route would get it no nearer than where it stands, it drops any temporary points and stops. If its next route point is within 3, that point counts as passed, with the usual failure if it was the last and the unit isn't within 0.5 of it. Otherwise its move fails.
 '''
 
 [[topic.rule]]
