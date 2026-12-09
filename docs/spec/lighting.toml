@@ -174,6 +174,65 @@ tags = ["code", "guess"]
 text = '''A dynamic shadow's shade is set when it's made, from the dimmer at that moment × `DynamicShadowSunModulate` (`AVars.tgi`, 0.5).'''
 
 [[topic]]
+title = "Shadows"
+under = "How the sun lights the scene"
+intro = '''The shadows things cast on the ground. Scenery's baked shadows and the terrain's cloud shadows are other matters.'''
+
+[[topic.rule]]
+id = "shadow-kinds"
+tags = ["code", "data"]
+text = '''
+A thing's `[View]` `shadow_type` says what shadow it casts: `NONE`, `TEXTURE`, `PROJECTED` or `STENCIL` (case doesn't matter; `NONE` by default). In AA's templates:
+- units (`template_unit.tgi`), infantry and paratroopers among them, cast a `TEXTURE` shadow from `/effects/shadows/UnitShadow.dds`;
+- vehicles, aircraft (`AAUnitAirplane`, so every bomber, fighter and transport plane), ships and trailers cast a `STENCIL` shadow, as do the operations' crates;
+- much scenery casts a `TEXTURE` shadow from its own image (`TreePineShadow.dds` and the like).
+'''
+
+[[topic.rule]]
+id = "shadow-texture-required"
+tags = ["code", "data"]
+text = '''A thing with a shadow must also name a `shadow_texture`: one that names none casts no shadow (an error is logged), whatever its type says. So AA's buildings, whose template asks for `projected` with `shadow_texture = null`, cast none unless a building names a texture. A thing that names a texture but has `NONE` is given `TEXTURE`.'''
+
+[[topic.rule]]
+id = "shadow-detail-setting"
+tags = ["code", "data"]
+text = '''The player's settings cap it. With shadows switched off nothing casts one. Otherwise the shadow drawn is the lower of the thing's type and the shadow detail setting (`RenderLODShadows` in `UVars.tgi`: 0 none, 1 texture, 2 projected, 3 stencil; 3 by default), except that a `STENCIL` thing gets a `TEXTURE` shadow when the setting is 2, or when the graphics card can't draw stencil shadows.'''
+
+[[topic.rule]]
+id = "stencil-shadow"
+tags = ["code", "data"]
+text = '''A `STENCIL` shadow is cast by the model's shadow shape, the part named `Sg`: a plain, untextured copy of the model's outline (600 triangles in `RUSTransportAir.nif`; every nation's transport plane has one). The shape is swept along the sun's direction ([light-direction](#light-direction)), from where it is down to one unit below the lowest ground anywhere on the map, and the ground and solid models inside that sweep are shaded. So the shadow is the shape as the sun sees it, wherever the sun's rays through it meet the ground: it lies on the terrain and follows its slopes and hills, it moves, turns and tilts with the model (a banking plane's shadow banks too), and it doesn't grow or shrink with height. Water's surface is drawn after shadows ([models](models.toml#draw-passes)), so it isn't shaded, though the bed beneath it is.'''
+
+[[topic.rule]]
+id = "stencil-shadow-offset"
+tags = ["code"]
+text = '''A point of the shape at height h above the ground below it casts its shadow h × (dx, dy) ÷ −dz away across the map, (dx, dy, dz) being the sun's direction. With the stock direction (1, 1, −2) that's h ÷ 2 towards higher x and h ÷ 2 towards higher y: a plane flying 17 above flat ground has its shadow 8.5 along each, about 12 from the point straight below it.'''
+
+[[topic.rule.example]]
+given = { height = 17, sun_direction = [1, 1, -2] }
+then = { shadow_offset = [8.5, 8.5] }
+
+[[topic.rule]]
+id = "stencil-shadow-no-shape"
+tags = ["guess"]
+text = '''A `STENCIL` thing whose model has no `Sg` shape casts no shadow (the crates' `Pallet.NIF` has none).'''
+
+[[topic.rule]]
+id = "texture-shadow"
+tags = ["code", "data"]
+text = '''A `TEXTURE` shadow is a ground decal of the `shadow` kind ([effects](effects.toml#ground-decals)) showing the `shadow_texture`, lying on the terrain at the point under the thing, whatever its height, and stretched along the sun's direction across the map. It's 2r × s wide and (2r + m) × s long, where r is the length of the aspect's `ground_size` (taken as a vector: 0.3, 0.3 for AA's infantry gives 0.42) or, with `ground_size` left at 0, 0, a radius taken from the model; m is the model's height, at least 0.1; and s is the thing's scale. It's sized again whenever the thing's model changes, so a paratrooper's follows his falling model.'''
+
+[[topic.rule]]
+id = "texture-shadow-centred"
+tags = ["guess"]
+text = '''The decal is centred on the point under the thing; any offset towards the sun's side is in the image itself.'''
+
+[[topic.rule]]
+id = "shadow-hidden-with-thing"
+tags = ["guess"]
+text = '''A shadow is hidden while its thing is.'''
+
+[[topic]]
 title = "Glowing shapes"
 under = "How the sun lights the scene"
 
@@ -432,3 +491,13 @@ asked = 2026-11-20
 q = '''Do the water's frames keep playing while the game is paused? They're driven by the renderer's clock, which wasn't followed to see whether it stops with the game. Check in the game: pause over open water.'''
 by = "analysis"
 asked = 2026-12-05
+
+[[open]]
+q = '''How a `PROJECTED` shadow is drawn. AA's buildings ask for one but name no texture, so cast none; the one other way to get one is the `ViewQualityExtreme` setting, which turns some things' `TEXTURE` shadows into `PROJECTED` ones.'''
+by = "analysis"
+asked = 2026-12-08
+
+[[open]]
+q = '''How dark a shadow is, and how it's laid over what it falls on: [dynamic-shadow-shade](#dynamic-shadow-shade) gives a shade for one kind, but whether it darkens by that much or paints that grey wasn't followed. Compare a screenshot of a plane's shadow over plain ground.'''
+by = "analysis"
+asked = 2026-12-08
