@@ -39,7 +39,7 @@ pub use header::{
 };
 pub use mind::{
     ACTIVE, Blocked, Command, ElementMind, ElementMindRest, Mind, MindBase, MovePath, NO_FACING,
-    OrganizationMind, OrganizationMindRest,
+    OrganizationMind, OrganizationMindRest, PathPoint,
 };
 pub use misc::{GameCounter, MiscData, UsedName};
 pub use objectives::{Objective, Objectives};

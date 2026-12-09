@@ -22,6 +22,7 @@ mod regions;
 mod tile;
 mod tile_terrains;
 mod towns;
+mod underway;
 mod units;
 
 pub use areas::{Area, AreaShape};
@@ -37,6 +38,7 @@ pub use props::{Prop, PropTemplate};
 pub use random::{Chosen, RandomMap, Sliders, group_scale, slider_step};
 pub use regions::{Region, RegionKind, Regions};
 pub use tgck::map::Relation;
+pub use underway::{Route as SavedRoute, Spirit, Underway};
 
 /// A map's triggers, as its file holds them.
 pub mod triggers {
@@ -130,6 +132,9 @@ pub struct Map {
     /// For a saved game, what each organization and lone unit was ordered
     /// to do, by thing id.
     pub orders: HashMap<u32, Orders>,
+    /// For a saved game, what each organization and unit was in the
+    /// middle of beyond its orders, by thing id.
+    pub underway: HashMap<u32, Underway>,
     /// Past every id the map has given out, including those of things it
     /// left out, since triggers name things by id.
     first_free: u32,
@@ -320,6 +325,10 @@ impl Map {
         if saved {
             made.orders = (made.things.iter())
                 .filter_map(|t| Some((t.head.id, Orders::of(t)?)))
+                .collect();
+            made.underway = (made.things.iter())
+                .flat_map(|t| std::iter::once(t).chain(t.members()))
+                .filter_map(|t| Some((t.head.id, Underway::of(t)?)))
                 .collect();
         }
         Ok(made)
@@ -539,6 +548,7 @@ impl Map {
             clock: None,
             experience: HashMap::new(),
             orders: HashMap::new(),
+            underway: HashMap::new(),
         })
     }
 

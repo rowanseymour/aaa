@@ -279,7 +279,8 @@ impl Saving<'_> {
         let mut written = HashSet::new();
         for thing in &self.map.things {
             let id = thing.head.id;
-            if cleared.contains(&id) {
+            // What loading left out for want of room was never in the match.
+            if cleared.contains(&id) || self.map.crowded.contains(&id) {
                 continue;
             }
             let kept = match (ids.organizations.get(&id), ids.buildings.get(&id)) {
@@ -322,7 +323,7 @@ impl Saving<'_> {
         let world = self.world;
         let o = &world.organizations[r];
         let domain = (o.units.first()).map_or(Domain::Land, |&u| world.units[u].domain);
-        let at = self.standing_at(o.position, domain);
+        let at = self.standing_at(world.saved_leader_position(r), domain);
         // A lone unit is its own organization.
         let lone = matches!(&o.units[..], [u] if world.units[*u].id == o.id);
         // A lone truck unpacked is the building it unpacked into.
@@ -337,6 +338,12 @@ impl Saving<'_> {
             // A plane has no mind to keep orders in.
             if let Some(mind) = thing.actor_mut().and_then(Actor::mind_mut) {
                 world.orders(r).put(mind);
+                put_midway(
+                    mind,
+                    &world.unit_midway(u),
+                    world.saved_position(u),
+                    world.time,
+                );
             }
             return Some(thing);
         }
@@ -406,6 +413,27 @@ impl Saving<'_> {
         minds_together(&mut thing, &self.game.template_components());
         if let Some(mind) = thing.actor_mut().and_then(Actor::mind_mut) {
             world.orders(r).put(mind);
+            put_midway(
+                mind,
+                &world.midway(r),
+                world.saved_leader_position(r),
+                world.time,
+            );
+        }
+        let units: HashMap<u32, usize> =
+            (o.units.iter()).map(|&u| (world.units[u].id, u)).collect();
+        for member in thing.members_mut().into_iter().flatten() {
+            let Some(&u) = units.get(&member.head.id) else {
+                continue;
+            };
+            if let Some(mind) = member.actor_mut().and_then(Actor::mind_mut) {
+                put_midway(
+                    mind,
+                    &world.unit_midway(u),
+                    world.saved_position(u),
+                    world.time,
+                );
+            }
         }
         Some(thing)
     }
@@ -561,7 +589,7 @@ impl Saving<'_> {
             return None;
         }
         let owner = world.organizations[unit.organization].owner;
-        let at = self.standing_at(unit.position, unit.domain);
+        let at = self.standing_at(world.saved_position(u), unit.domain);
         let mut thing = match own(record, &unit.template) {
             Some(record) => record.clone(),
             None => self.fresh(unit.id, &unit.template, owner, at, unit.facing, Vec::new()),
@@ -912,6 +940,30 @@ fn add_component(actor: &mut Actor, component: Component) {
 /// The components each template gives its things, a bit each of
 /// [`COMPONENTS`], by template.
 type TemplateComponents = HashMap<Id, u32>;
+
+/// Writes what an organization or unit is in the middle of into its
+/// `mind`, standing `at`, over the orders already written there.
+fn put_midway(mind: &mut Mind, midway: &tgmap::Underway, at: [f32; 2], now: f32) {
+    match mind {
+        Mind::Organization(OrganizationMind {
+            base: Some(base),
+            rest: Some(rest),
+            ..
+        }) => {
+            let states = base.states.get_or_insert_with(Vec::new);
+            midway.put_organization(rest, states, at);
+        }
+        Mind::Element(ElementMind {
+            base: Some(base),
+            rest: Some(rest),
+            ..
+        }) => {
+            let states = base.states.get_or_insert_with(Vec::new);
+            midway.put_unit(rest, states, &base.commands, at, now);
+        }
+        _ => {}
+    }
+}
 
 /// Gives `thing` a mind with no orders if it has none and its template has
 /// one, and a unit's mind the element and mover it needs
