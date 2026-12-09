@@ -131,7 +131,7 @@ mod tests {
 
     #[test]
     fn the_draw_follows_the_matchs_chances() {
-        let draw = |seed: u64| {
+        let draw = |seed: u32| {
             let mut w = badged(20);
             w.rng = seed;
             w.tick();

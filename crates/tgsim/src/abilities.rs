@@ -280,7 +280,7 @@ impl World {
         u: usize,
         ranges: &[f32],
         t: Target,
-        rng: &mut u64,
+        rng: &mut u32,
     ) -> Option<Pick> {
         let rate = |w: usize, range: f32| self.rate(u, w, range, t);
         self.choose_by(
@@ -300,7 +300,7 @@ impl World {
         ranges: &[f32],
         rate: impl Fn(usize, f32) -> Option<Rating>,
         score: impl Fn(usize, Rating) -> f32,
-        rng: &mut u64,
+        rng: &mut u32,
     ) -> Option<Pick> {
         use std::cmp::Ordering::{Equal, Greater, Less};
         let fighter = self.units[u].fighter.as_ref()?;
@@ -513,7 +513,7 @@ impl World {
     /// [`decide_lone`](World::decide_lone) has it; one
     /// ordered alone after a thing takes on only that, and one bombarding
     /// or heading back to its regiment alone takes on nothing.
-    pub(crate) fn decide_attack(&self, u: usize, rng: &mut u64) -> Option<(Target, Pick)> {
+    pub(crate) fn decide_attack(&self, u: usize, rng: &mut u32) -> Option<(Target, Pick)> {
         let unit = &self.units[u];
         let r = unit.organization;
         let fighting = match unit.errand {
@@ -608,7 +608,7 @@ impl World {
     /// go after it or it's walking under any order. An enemy that hits
     /// it while it fights draws it off if it rates better. Walking, it
     /// fights nothing.
-    fn decide_lone(&self, u: usize, rng: &mut u64) -> Option<(Target, Pick)> {
+    fn decide_lone(&self, u: usize, rng: &mut u32) -> Option<(Target, Pick)> {
         let unit = &self.units[u];
         let r = unit.organization;
         if unit.moving() && unit.closing.is_none() {
@@ -682,7 +682,7 @@ impl World {
     /// position with the weapon picked, unless an enemy that's hit it
     /// rates better and draws it off; or, with no weapon for the
     /// regiment any more, gives it up.
-    pub(crate) fn decide_regiment(&self, u: usize, e: usize, rng: &mut u64) -> AtRegiment {
+    pub(crate) fn decide_regiment(&self, u: usize, e: usize, rng: &mut u32) -> AtRegiment {
         let unit = &self.units[u];
         let r = unit.organization;
         let ranges = self.ranges(u);
@@ -759,7 +759,7 @@ impl World {
     /// unless an enemy that's hit it from within its regiment's
     /// operational range, or that it's run into nearer than `t`, rates
     /// better.
-    fn decide_alone(&self, u: usize, t: Target, rng: &mut u64) -> Option<(Target, Pick)> {
+    fn decide_alone(&self, u: usize, t: Target, rng: &mut u32) -> Option<(Target, Pick)> {
         let unit = &self.units[u];
         let r = unit.organization;
         let ranges = self.ranges(u);
