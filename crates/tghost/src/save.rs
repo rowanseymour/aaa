@@ -337,7 +337,7 @@ impl Saving<'_> {
             // A plane has no mind to keep orders in.
             if let Some(mind) = thing.actor_mut().and_then(Actor::mind_mut) {
                 world.orders(r).put(mind);
-                put_midway(mind, &world.unit_midway(u), world.units[u].position);
+                put_midway(mind, &world.unit_midway(u), world.units[u].position, world.time);
             }
             return Some(thing);
         }
@@ -407,7 +407,7 @@ impl Saving<'_> {
         minds_together(&mut thing, &self.game.template_components());
         if let Some(mind) = thing.actor_mut().and_then(Actor::mind_mut) {
             world.orders(r).put(mind);
-            put_midway(mind, &world.midway(r), world.leader_position(r));
+            put_midway(mind, &world.midway(r), world.leader_position(r), world.time);
         }
         let units: HashMap<u32, usize> =
             (o.units.iter()).map(|&u| (world.units[u].id, u)).collect();
@@ -416,7 +416,7 @@ impl Saving<'_> {
                 continue;
             };
             if let Some(mind) = member.actor_mut().and_then(Actor::mind_mut) {
-                put_midway(mind, &world.unit_midway(u), world.units[u].position);
+                put_midway(mind, &world.unit_midway(u), world.units[u].position, world.time);
             }
         }
         Some(thing)
@@ -927,7 +927,7 @@ type TemplateComponents = HashMap<Id, u32>;
 
 /// Writes what an organization or unit is in the middle of into its
 /// `mind`, standing `at`, over the orders already written there.
-fn put_midway(mind: &mut Mind, midway: &tgmap::Underway, at: [f32; 2]) {
+fn put_midway(mind: &mut Mind, midway: &tgmap::Underway, at: [f32; 2], now: f32) {
     match mind {
         Mind::Organization(OrganizationMind {
             base: Some(base),
@@ -943,7 +943,7 @@ fn put_midway(mind: &mut Mind, midway: &tgmap::Underway, at: [f32; 2]) {
             ..
         }) => {
             let states = base.states.get_or_insert_with(Vec::new);
-            midway.put_unit(rest, states, &base.commands, at);
+            midway.put_unit(rest, states, &base.commands, at, now);
         }
         _ => {}
     }

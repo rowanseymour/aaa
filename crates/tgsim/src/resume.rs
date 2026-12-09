@@ -294,13 +294,21 @@ impl World {
         Underway {
             route,
             spirit,
-            engaged: o
-                .engaged
-                .iter()
-                .map(|p| (self.piece_id(*p), tier(p)))
+            engaged: (self.saved_fight(r))
+                .map(|p| (self.piece_id(p), tier(&p)))
                 .collect(),
             handed: None,
         }
+    }
+
+    /// The enemies of the organization at `r`'s fight that a saved game
+    /// keeps: only those in its control zone, since AA drops the rest as
+    /// it loads ([saved-state#engage-targets-in-reach]).
+    ///
+    /// [saved-state#engage-targets-in-reach]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+    fn saved_fight(&self, r: usize) -> impl Iterator<Item = Piece> + '_ {
+        let engaged = self.organizations[r].engaged.iter().copied();
+        engaged.filter(move |&p| self.pursued_in_control(r, p))
     }
 
     /// What the unit at `u` is in the middle of, as a saved game keeps it:
@@ -328,7 +336,7 @@ impl World {
                 },
             }
         });
-        let engaged = !self.organizations[unit.organization].engaged.is_empty();
+        let engaged = self.saved_fight(unit.organization).next().is_some();
         Underway {
             route,
             handed: (unit.handed.filter(|_| engaged)).map(|p| self.piece_id(p)),
@@ -580,6 +588,27 @@ mod tests {
         run_until(&mut loaded, 40.0, |w| {
             near(w.units[0].position, [10.0, 50.0])
         });
+    }
+
+    #[test]
+    fn a_fight_with_an_enemy_out_of_the_control_zone_isnt_saved() {
+        let mut w = skirmish();
+        move_to(&mut w, 1, 0, [10.0, 50.0]);
+        run(&mut w, 4.5);
+        let enemy = Piece::Organization(1);
+        assert_eq!(w.midway(0).engaged.len(), 1);
+
+        // Still engaged, but out of reach: AA would drop it on loading.
+        let away = |p: [f32; 2]| [p[0] + 200.0, p[1]];
+        w.organizations[1].banner.at = away(w.organizations[1].banner.at);
+        for u in w.organizations[1].units.clone() {
+            w.units[u].position = away(w.units[u].position);
+        }
+        assert_eq!(w.organizations[0].engaged, [enemy]);
+        assert!(w.midway(0).engaged.is_empty());
+        for &u in &w.organizations[0].units {
+            assert_eq!(w.unit_midway(u).handed, None);
+        }
     }
 
     /// The orders of `w`'s organization at `r`, given back to `fresh`'s.

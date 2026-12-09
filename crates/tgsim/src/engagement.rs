@@ -359,7 +359,7 @@ impl World {
 
     /// Whether what the organization at `r` goes after in `enemy` is in
     /// its control zone.
-    fn pursued_in_control(&self, r: usize, enemy: Piece) -> bool {
+    pub(crate) fn pursued_in_control(&self, r: usize, enemy: Piece) -> bool {
         let zone = self.control_zone(r);
         match enemy {
             Piece::Organization(e) => {

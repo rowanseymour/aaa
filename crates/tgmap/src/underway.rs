@@ -203,13 +203,18 @@ impl Underway {
     ///
     /// [saved-state#route-regiment-and-members]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
     /// [saved-state#engage-targets]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
-    /// One resting with `queued` orders takes those instead.
+    /// One resting with `queued` orders takes those instead. A unit whose
+    /// move block runs was last keeping up with its regiment `now`, the
+    /// save's time ([saved-state#unit-regiment-reattach]).
+    ///
+    /// [saved-state#unit-regiment-reattach]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
     pub fn put_unit(
         &self,
         rest: &mut ElementMindRest,
         states: &mut Vec<String>,
         queued: &[tgck::map::Command],
         at: [f32; 2],
+        now: f32,
     ) {
         let resting = states.iter().all(|s| s == "uai_sleep");
         if let Some(enemy) = self.handed.filter(|_| resting) {
@@ -236,6 +241,9 @@ impl Underway {
         ]);
         if moves {
             rest.move_activity = ACTIVE;
+        }
+        if rest.move_activity == ACTIVE {
+            rest.move_kept_up = Some(now);
         }
         if let Some(route) = self.route.as_ref().filter(|_| moves) {
             rest.move_destination = route.to;
@@ -454,7 +462,7 @@ mod tests {
     fn unit_mind(underway: &Underway) -> Mind {
         let mut mind = ElementMind::default();
         let states = mind.base.as_mut().unwrap().states.as_mut().unwrap();
-        underway.put_unit(mind.rest.as_mut().unwrap(), states, &[], [20.0, -5.0]);
+        underway.put_unit(mind.rest.as_mut().unwrap(), states, &[], [20.0, -5.0], 50.0);
         Mind::Element(mind)
     }
 
@@ -476,6 +484,8 @@ mod tests {
             (rest.move_activity, rest.move_state, rest.sleep_activity),
             (ACTIVE, 1, 0)
         );
+        // Kept up with its regiment as it was saved, so it doesn't head back.
+        assert_eq!(rest.move_kept_up, Some(50.0));
         assert_eq!(
             m.base.as_ref().unwrap().states,
             Some(vec!["uai_move".into()])
