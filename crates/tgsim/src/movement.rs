@@ -1060,8 +1060,8 @@ impl World {
     /// leader stopped short it sends the leader again, giving up the move
     /// once it's tried enough for long enough. Until then, a member that's
     /// joined it, or come back inside its control zone, is handed a copy
-    /// of what's left of the route. A leader stopped short to fight leaves it no longer on its
-    /// way.
+    /// of what's left of the route. A leader stopped short to fight leaves
+    /// it no longer on its way.
     pub(crate) fn keep_routes(&mut self) {
         self.follow_leaders();
         for r in 0..self.organizations.len() {
@@ -1324,7 +1324,7 @@ impl World {
         (place, exact): ([f32; 2], bool),
         joining: bool,
     ) {
-        // Handed its route, it's taken up.
+        // Handed its route, it needn't be sent to its place as well.
         self.units[u].came_back = false;
         let organization = &self.organizations[r];
         let leader = &self.units[l];

@@ -119,9 +119,8 @@ impl World {
     }
 
     /// Whether the unit at `u` is a regiment's member that can stray from
-    /// it: alive, on the ground, able to move, not its leader, and not on
-    /// its way back already or still to join it. A regiment with no zone
-    /// cuts none off.
+    /// it: alive, on the ground, able to move, not its leader, and not
+    /// still to join it. A regiment with no zone cuts none off.
     fn may_stray(&self, u: usize) -> bool {
         let unit = &self.units[u];
         let r = unit.organization;
@@ -132,7 +131,6 @@ impl World {
             && unit.speed_max > 0.0
             && !unit.awaited
             && !unit.walking_out
-            && unit.errand != Some(Errand::Rejoin)
             && !self.lone(r)
             && self.pacer_unit(r) != Some(u)
     }
@@ -399,6 +397,19 @@ mod tests {
         run(&mut w, 5.0);
         assert!(w.units[1].errand.is_none());
         assert!(w.units[1].course.goal.is_none());
+    }
+
+    #[test]
+    fn a_member_walking_to_a_place_inside_the_zone_is_never_called_back() {
+        let mut w = strayed();
+        w.units[1].position = [11.0, 40.0];
+        let facing = w.organizations[0].facing;
+        w.take_place(1, [11.0, 10.0], facing, true);
+        // Away far longer than the count, it keeps on for its place.
+        run(&mut w, 6.0);
+        assert!(!w.with_regiment(1));
+        assert!(w.units[1].errand.is_none());
+        assert_eq!(w.units[1].course.goal, Some([11.0, 10.0]));
     }
 
     #[test]

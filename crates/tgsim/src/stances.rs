@@ -98,9 +98,9 @@ impl World {
     /// What the unit at `u` is doing on its own account, as the data's
     /// actor state id for it: going back to its regiment; its part in what
     /// its organization bombards, unpacks, repairs or raises, which reads
-    /// moving while it's still on its way there; else moving or resting. Its organization's other
-    /// activities, and the states [`World::unit_states`] gives, aren't
-    /// its own.
+    /// moving while it's still on its way there; else moving or resting.
+    /// Its organization's other activities, and the states
+    /// [`World::unit_states`] gives, aren't its own.
     pub fn unit_activity(&self, u: usize) -> &'static str {
         let unit = &self.units[u];
         if unit.errand == Some(crate::astray::Errand::Rejoin) {
