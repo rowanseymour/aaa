@@ -380,6 +380,17 @@ tags = ["code"]
 text = '''Every state has its own block of saved values in the mind, named as the state is (the `move` values for `uai_move`, and so on), each starting with its activity: 0 not in use, 1 just started, 2 running. Every block is saved whether or not its state is in use, so the blocks of states not listed just hold what they last had.'''
 
 [[topic.rule]]
+id = "new-mind-values"
+tags = ["code"]
+text = '''
+What a new mind holds before it does anything: every activity 0, every thing id, count, time and flag 0, every point (0, 0), except:
+- a unit's: `aggressiveness` 1; `engage_unused` 3; the `move` block's `facing` (0, -1) and its blocker's direction (0, -1); `unpack_facing` (0, -1);
+- a regiment's: `move_facing` (0, -1); `move_formation` 0; the construct block's facing (0, -1) and its number -1 ([group-construct](#group-construct)); `guard_facing` (0, -1); `explore_unknown3` -10000 and `explore_old` 1 ([explore-place-kind](#explore-place-kind)); `unpack_facing` (0, -1).
+
+Zeros in place of these do no harm in a block that isn't in use: each state sets its own values as it starts, and loading starts nothing. The one that changes what a unit does is `aggressiveness`, which a unit outside a regiment acts on at once: 0 is not aggressive.
+'''
+
+[[topic.rule]]
 id = "states-inside-states"
 tags = ["code"]
 text = '''
@@ -401,6 +412,35 @@ A lone truck, by what it's doing:
 - Moving onto a thing: its list is `uai_move`. The `move` block's `target` is the thing's id, and `destination` is where it last aimed for it.
 - Repairing: its list is `uai_repair`. The `repair` block holds the activity, whether it's still walking there (`repair_unknown1`, [unit-repair-approach](#unit-repair-approach)), the structure's id and the raze flag ([unit-raze](#unit-raze)). While it walks, its `move` block (activity 1 or 2) holds the walk to the structure.
 - Doing nothing: `uai_sleep`.
+'''
+
+[[topic]]
+title = "Saved routes"
+under = "Orders and minds"
+intro = '''A mind's `move_path`, a regiment's or a unit's, holds the route it's driving. How the route is driven is in [movement](movement.toml).'''
+
+[[topic.rule]]
+id = "route-point-fields"
+tags = ["code"]
+text = '''
+Each 36-byte point is, in order:
+- the point (x, y);
+- its heading (x, y), the unit direction of travel along the leg that ends there;
+- its kind (u4): 1 a point of the planned route, 2 a finer point of a short stretch planned close up, 0 a point the unit put in itself to get back onto its route or round something in the way (it turns on the spot for these);
+- how many times the unit has failed to reach it (u4): 0 until it is first blocked short of it, then counted up, and on the third the point is given up as for a move that can't be made ([movement](movement.toml));
+- a u4 the game writes as 0 and never reads;
+- the point it was made from (x, y): the same point for a route the regiment or the unit planned, and for a member's copy the regiment's matching point before it was moved to the member's place ([organized-formation-routes](movement.toml#organized-formation-routes)). AA never reads it.
+
+The points run from the route's end to the next point to head for: the first listed is the destination, the last the one the unit is heading for now. `current` is the stretch of map the route was planned to reach when it was planned in stages; -1, which AA's own saves always hold, means the route goes all the way. Write a route the regiment or unit planned itself as kind 1 points with 0 failures, the 0, and the point again, ending with `current` -1.
+'''
+
+[[topic.rule]]
+id = "route-regiment-and-members"
+tags = ["code"]
+text = '''
+A moving regiment's `move_path` is its own copy of the route, which it shortens as its leader passes each point ([regiment-sets-off](movement.toml#regiment-sets-off)). Its leader and each member drive copies of their own, in their own minds: the leader's is the regiment's route, each other member's the route fitted to its place ([organized-formation-routes](movement.toml#organized-formation-routes)), and neither keeps any kind 2 point. Each such unit lists `uai_move`, with its `move` block running (activity 2), `move_state` 1, its path, `destination` the last point of its path, `facing` (0, 0), `speed` the regiment's; `move_precision` is 3 for a member keeping its place and 0 for the leader.
+
+After loading, every unit drives on along its own saved path, and the regiment hands nothing out again for as long as its leader is still on the move and the regiment's `move_formation` is the formation it stands in now (the one its activity gives, [organization-formations](#organization-formations)). If the formation differs, or its leader has stopped short of the destination, the regiment sets off afresh from where it is at its next look, about a second later: each member gets a new copy of the regiment's saved route and its own saved path is dropped. So a save should hold the regiment's route and each unit's copy, with `move_formation` the regiment's present formation; a member whose own path is missing or wrong is put right only when the regiment sets off afresh.
 '''
 
 [[topic]]
@@ -560,6 +600,25 @@ text = '''`reform_unknown`: when reforming began; it ends after `ReformTime` sec
 id = "retreat-start"
 tags = ["code"]
 text = '''`retreat_unknown`: when a retreat began; nothing reads it, and `RetreatingTime` limits nothing.'''
+
+[[topic.rule]]
+id = "engage-targets"
+tags = ["code"]
+text = '''
+`engage_targets` is the regiments it is fighting, each a pair: the target's tier as the regiment rated it when the target was added (the tiers of [combat](combat.toml#target-tiers): 6 its attack target, 5 an armed one that is aggressive, 3 an armed one that isn't, and so on), then the target regiment's thing id. Loading keeps the list sorted by that tier, whatever order it's written in. Each pair names a regiment, never a single unit: a unit it is fought by is listed as the unit's regiment.
+
+A fight carries on after loading from the regiment alone: its list of states with `cai_engage` on top (over what it was doing before, such as `cai_move`), its `engage` block running and this list. About once a second the regiment hands its first target to every member not already fighting, which then picks its own enemy unit to shoot at. A member saved mid-fight lists `uai_engage`, with its `engage` block running and `engage_target` the regiment it was handed; its `kill` block running with `kill_target` the enemy unit it is firing on (0 while it is still choosing); and its `move` block running while it closes in on that unit (`target` that unit, `move_precision` 2), otherwise not in use. Setting `engage_retarget` makes the unit choose its enemy afresh at its next look, so a save unsure of a member's own target can write that and leave `kill` and `move` not in use; a member listed as idle is handed the fight within a second anyway.
+'''
+
+[[topic.rule]]
+id = "routs-reforms-on-load"
+tags = ["code"]
+text = '''
+- A routing regiment (`cai_rout` on top) runs by its `move` block. If that block is running, it carries on along its saved route to the saved `destination`; if not, it picks a new place to run to at once, as when a rout starts ([morale](morale.toml#rout-destination)). Either way the rout ends `RoutingTime` after `rout_unknown`. Nothing else of the destination is saved.
+- A reforming regiment (`cai_reform` on top) stays where it is and ends `ReformTime` after `reform_unknown`; if the mind's own `facing` isn't (0, 0) it first turns the regiment to it.
+- An exhausted regiment (`cai_exhausted` on top) rests by its `sleep` block (running) until its morale rises above its breakpoint, as in [morale](morale.toml#exhausted-end); nothing else is saved for it.
+- Morale itself is the organization component's value; the mind holds none.
+'''
 
 [[topic.rule]]
 id = "group-engage-siege-city"
