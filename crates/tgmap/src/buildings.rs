@@ -158,7 +158,7 @@ fn in_organizations(
 
 #[cfg(test)]
 mod tests {
-    use tgck::map::{COMPONENTS, Component, Detail, State, Thing};
+    use tgck::map::{COMPONENTS, Component, Detail, Hq, State, Thing, Updatable};
 
     use super::check_defenders;
     use crate::fixtures::placed;
@@ -168,15 +168,34 @@ mod tests {
         holding(thing, "Defender", id)
     }
 
-    /// A building whose `component` has updatable `id`.
+    /// A building whose `component`, kept as bytes, has updatable `id`.
     fn holding(thing: u32, component: &str, id: i32) -> Thing {
-        let mut t = placed(thing, "bunker", 1, None, None);
         let bit = COMPONENTS.iter().position(|&c| c == component).unwrap() as u32;
         let data = [1u32.to_le_bytes(), id.to_le_bytes()].concat();
+        with(thing, Component::Framed { bit, data })
+    }
+
+    /// An HQ with updatable `id`.
+    fn hq(thing: u32, id: i32) -> Thing {
+        with(
+            thing,
+            Component::Hq(Hq {
+                updatable: Updatable { version: 1, id },
+                version: 0,
+                badge: -1,
+                old: None,
+                attachments: None,
+            }),
+        )
+    }
+
+    /// A building holding `component`.
+    fn with(thing: u32, component: Component) -> Thing {
+        let mut t = placed(thing, "bunker", 1, None, None);
         if let Detail::Actor(a) = &mut t.detail
             && let State::Decoded { components, .. } = &mut a.state
         {
-            components.push(Component::Framed { bit, data });
+            components.push(component);
         }
         t
     }
@@ -189,10 +208,7 @@ mod tests {
         assert!(check_defenders(&[defender(1, 4)], 4).is_err());
         assert!(check_defenders(&[defender(1, 2), defender(2, 2)], 4).is_err());
         // Nor another kind of component's.
-        assert!(check_defenders(&[defender(1, 2), holding(2, "HQ", 2)], 4).is_err());
-        assert_eq!(
-            check_defenders(&[defender(1, 2), holding(2, "HQ", 3)], 4),
-            Ok(())
-        );
+        assert!(check_defenders(&[defender(1, 2), hq(2, 2)], 4).is_err());
+        assert_eq!(check_defenders(&[defender(1, 2), hq(2, 3)], 4), Ok(()));
     }
 }

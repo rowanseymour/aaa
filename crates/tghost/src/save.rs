@@ -10,9 +10,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::SystemTime;
 
 use tgck::map::{
-    Ability, Actor, Body, COMPONENTS, Component, Damage, DamageTail, Detail, Faction, Fighting,
-    Head, IdManager, MapFile, Organization as Record, Placement, Position, Property, State, Thing,
-    Trailer, TrailerLists, Updatable,
+    Ability, Actor, Body, COMPONENTS, Component, Damage, DamageTail, Detail, Experience, Faction,
+    Fighting, Head, IdManager, MapFile, Organization as Record, Placement, Position, Property,
+    State, Thing, Trailer, TrailerLists, Updatable,
 };
 use tgdata::{GameData, Id};
 use tgmap::{Domain, Map, Recruits};
@@ -389,7 +389,10 @@ impl Saving<'_> {
             None => add_component(held, Component::Organization(organization)),
         }
         if held.experience().is_none() {
-            add_component(held, Component::experience(o.experience));
+            let experience = Experience {
+                experience: o.experience,
+            };
+            add_component(held, Component::Experience(experience));
         }
         Some(thing)
     }

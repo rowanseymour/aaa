@@ -26,8 +26,8 @@ mod scenery;
 mod triggers;
 
 pub use actor::{
-    Actor, Body, COMPONENTS, City, Component, Construction, Mover, MoverFall, Properties, Property,
-    State, Trailer, TrailerLists, Updatable, Upgrade,
+    Actor, Body, COMPONENTS, City, Component, Construction, Experience, Hq, HqAttachment, Mover,
+    MoverFall, Properties, Property, State, Supply, Trailer, TrailerLists, Updatable, Upgrade,
 };
 pub use ai::{AiBlock, AiBlockLink, AiBlockSide, AiData, AiMap, AiRegion, ShoreMesh, ShoreTile};
 pub use bookkeeping::{IdManager, Updatables, Update, UpdateQueue};
@@ -1091,44 +1091,88 @@ impl Thing {
     }
 }
 
+/// Declares the classes whose detail decodes, by class and [`Detail`]
+/// variant, so that reading, writing and [`DECODED_CLASSES`] can't
+/// disagree. The first adds nothing to a thing's record.
+macro_rules! details {
+    ($empty:ident => $none:ident, $($class:ident => $variant:ident,)*) => {
+        /// The classes [`Detail::parse`] decodes a detail for.
+        const DECODED_CLASSES: [u32; [$empty, $($class,)*].len()] = [$empty, $($class,)*];
+
+        impl Detail {
+            fn parse(class: u32, data: &[u8], world_version: u32, saved: bool) -> Result<Self> {
+                Cursor::whole_in(data, "thing record", saved, |cur| {
+                    Ok(match class {
+                        $empty => Detail::$none,
+                        $($class => Detail::$variant(DecodeDetail::decode(cur, world_version)?),)*
+                        _ => Detail::Raw(cur.rest().to_vec()),
+                    })
+                })
+            }
+
+            fn write(&self, w: &mut Writer) -> Result<()> {
+                match self {
+                    Detail::$none => Ok(()),
+                    $(Detail::$variant(d) => d.encode(w),)*
+                    Detail::Raw(raw) => {
+                        w.bytes(raw);
+                        Ok(())
+                    }
+                }
+            }
+
+            /// The class a decoded detail is read for; `None` for [`Detail::Raw`].
+            fn class(&self) -> Option<u32> {
+                match self {
+                    Detail::$none => Some($empty),
+                    $(Detail::$variant(_) => Some($class),)*
+                    Detail::Raw(_) => None,
+                }
+            }
+        }
+    };
+}
+
+details! {
+    SCENERY => None,
+    ACTOR => Actor,
+    AREA => Area,
+    CAMERA => Camera,
+    REACTIVE_SCENERY => ReactiveScenery,
+}
+
+/// A thing's detail that decodes into a type of its own.
+trait DecodeDetail: Sized {
+    fn decode(cur: &mut Cursor, world_version: u32) -> Result<Self>;
+    fn encode(&self, w: &mut Writer) -> Result<()>;
+}
+
+impl DecodeDetail for Actor {
+    fn decode(cur: &mut Cursor, world_version: u32) -> Result<Self> {
+        Actor::parse_whole(cur, world_version)
+    }
+    fn encode(&self, w: &mut Writer) -> Result<()> {
+        self.write(w)
+    }
+}
+
+/// Implements [`DecodeDetail`] for details read without the world version.
+macro_rules! decode_detail_plain {
+    ($($ty:ty),*) => {$(
+        impl DecodeDetail for $ty {
+            fn decode(cur: &mut Cursor, _: u32) -> Result<Self> {
+                <$ty>::parse(cur)
+            }
+            fn encode(&self, w: &mut Writer) -> Result<()> {
+                self.write(w)
+            }
+        }
+    )*};
+}
+
+decode_detail_plain!(Area, Camera, ReactiveScenery);
+
 impl Detail {
-    fn parse(class: u32, data: &[u8], world_version: u32, saved: bool) -> Result<Self> {
-        Cursor::whole_in(data, "thing record", saved, |cur| {
-            Ok(match class {
-                ACTOR => Detail::Actor(Actor::parse_whole(cur, world_version)?),
-                AREA => Detail::Area(Area::parse(cur)?),
-                CAMERA => Detail::Camera(Camera::parse(cur)?),
-                SCENERY => Detail::None,
-                REACTIVE_SCENERY => Detail::ReactiveScenery(ReactiveScenery::parse(cur)?),
-                _ => Detail::Raw(cur.rest().to_vec()),
-            })
-        })
-    }
-
-    fn write(&self, w: &mut Writer) -> Result<()> {
-        match self {
-            Detail::Actor(a) => a.write(w)?,
-            Detail::Area(a) => a.write(w)?,
-            Detail::Camera(c) => c.write(w)?,
-            Detail::ReactiveScenery(s) => s.write(w)?,
-            Detail::None => {}
-            Detail::Raw(raw) => w.bytes(raw),
-        }
-        Ok(())
-    }
-
-    /// The class a decoded detail is read for; `None` for [`Detail::Raw`].
-    fn class(&self) -> Option<u32> {
-        match self {
-            Detail::Actor(_) => Some(ACTOR),
-            Detail::Area(_) => Some(AREA),
-            Detail::Camera(_) => Some(CAMERA),
-            Detail::ReactiveScenery(_) => Some(REACTIVE_SCENERY),
-            Detail::None => Some(SCENERY),
-            Detail::Raw(_) => None,
-        }
-    }
-
     /// Whether it's the detail a listed thing of `class` is read with, so
     /// what's written reads back the same.
     fn fits(&self, class: u32) -> bool {
@@ -1136,9 +1180,6 @@ impl Detail {
             .map_or(!DECODED_CLASSES.contains(&class), |c| c == class)
     }
 }
-
-/// The classes [`Detail::parse`] decodes a detail for.
-const DECODED_CLASSES: [u32; 5] = [ACTOR, AREA, CAMERA, SCENERY, REACTIVE_SCENERY];
 
 impl Area {
     fn parse(cur: &mut Cursor) -> Result<Self> {
