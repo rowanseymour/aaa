@@ -11,8 +11,8 @@ use std::time::SystemTime;
 
 use tgck::map::{
     Ability, Actor, Body, COMPONENTS, Component, Damage, DamageTail, Detail, Experience, Faction,
-    Fighting, Head, IdManager, MapFile, Organization as Record, Placement, Position, Property,
-    State, Thing, Trailer, TrailerLists, Updatable,
+    Fighting, Head, IdManager, MapFile, Mind, Organization as Record, OrganizationMind, Placement,
+    Position, Property, State, Thing, Trailer, TrailerLists, Updatable,
 };
 use tgdata::{GameData, Id};
 use tgmap::{Domain, Map, Recruits};
@@ -329,7 +329,12 @@ impl Saving<'_> {
         if lone {
             let u = o.units[0];
             let record = record.or_else(|| self.member_record(o.id));
-            return self.unit(u, record);
+            let mut thing = self.unit(u, record)?;
+            // A lone unit with no mind of its own keeps no orders.
+            if let Some(mind) = thing.actor_mut().and_then(Actor::mind_mut) {
+                world.orders(r).put(mind);
+            }
+            return Some(thing);
         }
         let record = own(record, &o.template);
         let mut thing = match record {
@@ -393,6 +398,13 @@ impl Saving<'_> {
                 experience: o.experience,
             };
             add_component(held, Component::Experience(experience));
+        }
+        if held.mind().is_none() {
+            let mind = Mind::Organization(OrganizationMind::default());
+            add_component(held, Component::Mind(Box::new(mind)));
+        }
+        if let Some(mind) = held.mind_mut() {
+            world.orders(r).put(mind);
         }
         Some(thing)
     }

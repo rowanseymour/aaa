@@ -18,6 +18,7 @@ mod ai;
 mod bookkeeping;
 mod file;
 mod header;
+mod mind;
 mod misc;
 mod objectives;
 mod organization;
@@ -35,6 +36,10 @@ pub use file::MapFile;
 pub use header::{
     KingdomSetup, MapHeader, Player, Rule, RuleValue, TeamSetup, WorldCreator, WorldParameters,
     WorldRules,
+};
+pub use mind::{
+    ACTIVE, Blocked, Command, ElementMind, ElementMindRest, Mind, MindBase, MovePath, NO_FACING,
+    OrganizationMind, OrganizationMindRest,
 };
 pub use misc::{GameCounter, MiscData, UsedName};
 pub use objectives::{Objective, Objectives};

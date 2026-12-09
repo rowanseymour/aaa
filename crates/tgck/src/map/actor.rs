@@ -6,6 +6,7 @@
 //!
 //! [`rmp.ksy`]: https://github.com/rowanseymour/aaa/blob/main/docs/formats/rmp.ksy
 
+use super::mind::{Mind, MindBase};
 use super::organization::{ElementState, Organization};
 use super::players::Ability;
 use crate::{Cursor, Error, Result, Writer};
@@ -49,6 +50,8 @@ pub enum Component {
     Supply(Supply),
     Experience(Experience),
     Hq(Hq),
+    /// An organization's or a unit's; a plane's is [`Component::Framed`].
+    Mind(Box<Mind>),
     /// Not decoded, but read to its exact end.
     Framed {
         /// Its bit in [`COMPONENTS`].
@@ -142,6 +145,7 @@ macro_rules! decoded {
             pub fn bit(&self) -> u32 {
                 match self {
                     $(Component::$variant(_) => $bit,)*
+                    Component::Mind(_) => MIND,
                     Component::Framed { bit, .. } => *bit,
                 }
             }
@@ -149,6 +153,7 @@ macro_rules! decoded {
             fn write(&self, w: &mut Writer) -> Result<()> {
                 match self {
                     $(Component::$variant(c) => c.encode(w),)*
+                    Component::Mind(m) => m.write(w),
                     Component::Framed { data, .. } => {
                         w.bytes(data);
                         Ok(())
@@ -160,6 +165,7 @@ macro_rules! decoded {
             fn updatable(&self) -> Option<Updatable> {
                 match self {
                     $(Component::$variant(c) => Decode::updatable(c),)*
+                    Component::Mind(m) => m.updatable(),
                     Component::Framed { bit, data } => framed_updatable(*bit, data),
                 }
             }
@@ -468,9 +474,25 @@ impl Actor {
         })
     }
 
+    /// Whether a Mind in its record is an organization's (true) or a
+    /// unit's (false), as its template's components decide; none for a
+    /// plane's or one of no known class.
+    fn mind_class(&self) -> Option<bool> {
+        let has = |bit: u32| self.template_components >> bit & 1 != 0;
+        match () {
+            _ if has(ORGANIZATION) => Some(true),
+            _ if has(AIRCRAFT) => None,
+            _ if has(ELEMENT) => Some(false),
+            _ => None,
+        }
+    }
+
     fn parse_component(&self, cur: &mut Cursor, bit: u32, depth: u32) -> Result<Component> {
         if let Some(component) = Component::decode(cur, bit, depth) {
             return component;
+        }
+        if let (MIND, Some(organization)) = (bit, self.mind_class()) {
+            return Mind::parse(cur, organization).map(|m| Component::Mind(Box::new(m)));
         }
         let start = cur.pos();
         skip_component(cur, bit, self.template_components)?;
@@ -1055,17 +1077,11 @@ fn skip_component(cur: &mut Cursor, bit: u32, template_components: u32) -> Resul
     }
 }
 
-/// A mind's state, whose class follows the template's components.
+/// A mind [`Mind`] doesn't decode: a plane's.
 fn skip_mind(cur: &mut Cursor, template_components: u32) -> Result<()> {
-    let has = |bit: u32| template_components >> bit & 1 != 0;
-    if has(ORGANIZATION) {
-        skip_organization_mind(cur)
-    } else if has(AIRCRAFT) {
-        skip_aircraft_mind(cur)
-    } else if has(ELEMENT) {
-        skip_element_mind(cur)
-    } else {
-        Err(Error::Corrupt("mind of no known class".into()))
+    match template_components >> AIRCRAFT & 1 != 0 {
+        true => skip_aircraft_mind(cur),
+        false => Err(Error::Corrupt("mind of no known class".into())),
     }
 }
 
@@ -1286,7 +1302,7 @@ fn skip_flight_path(cur: &mut Cursor) -> Result<()> {
 /// A plane's mind: its sortie and each of its flight activities.
 fn skip_aircraft_mind(cur: &mut Cursor) -> Result<()> {
     let v = cur.version("aircraft mind", 0..=3)?;
-    skip_mind_base(cur)?;
+    MindBase::parse(cur)?;
     if v == 0 {
         return Ok(());
     }
@@ -1419,202 +1435,6 @@ fn skip_transport(cur: &mut Cursor) -> Result<()> {
     Ok(())
 }
 
-/// What every mind's state starts with.
-fn skip_mind_base(cur: &mut Cursor) -> Result<()> {
-    Updatable::parse(cur)?;
-    let v = cur.version("mind", 0..=3)?;
-    cur.bytes(8)?;
-    cur.list(skip_command)?;
-    if v >= 1 {
-        cur.u32()?;
-        // The names of its mind states.
-        skip_strings(cur)?;
-    }
-    if v >= 3 && cur.u8()? != 0 {
-        skip_command(cur)?;
-    }
-    Ok(())
-}
-
-/// An order queued for an actor.
-fn skip_command(cur: &mut Cursor) -> Result<()> {
-    let v = cur.version("command", 0..=3)?;
-    cur.string()?;
-    let flags = cur.u32()?;
-    cur.u32()?;
-    cur.string()?;
-    cur.bytes(21)?;
-    if v >= 3 {
-        cur.u8()?;
-    }
-    if v >= 1 {
-        cur.string()?;
-    }
-    if flags & 1 << 5 != 0 {
-        skip_layout(cur)?;
-    }
-    if v >= 2 {
-        cur.string()?;
-    }
-    Ok(())
-}
-
-fn skip_path(cur: &mut Cursor) -> Result<()> {
-    cur.expect("path version", 0)?;
-    skip_items(cur, 36)?;
-    cur.u32().map(drop)
-}
-
-fn skip_element_mind(cur: &mut Cursor) -> Result<()> {
-    let v = cur.version("element mind", 0..=14)?;
-    if v == 0 {
-        return Ok(());
-    }
-    skip_mind_base(cur)?;
-    if v < 2 {
-        return Ok(());
-    }
-    cur.bytes(8)?;
-    if v >= 9 {
-        cur.u32()?;
-    }
-    cur.bytes(52)?;
-    if v >= 12 {
-        cur.u32()?;
-    }
-    skip_path(cur)?;
-    if v >= 10 {
-        cur.bytes(24)?;
-    }
-    if (5..7).contains(&v) {
-        cur.u8()?;
-    }
-    if v >= 7 {
-        cur.u32()?;
-    }
-    cur.bytes(8)?;
-    if v < 4 {
-        cur.bytes(29)?;
-    }
-    cur.bytes(26)?;
-    if v >= 8 {
-        cur.u8()?;
-    }
-    cur.bytes(12)?;
-    if v >= 3 {
-        cur.u32()?;
-    }
-    if v >= 4 {
-        cur.u32()?;
-        if v < 6 {
-            cur.u8()?;
-        }
-        cur.bytes(12)?;
-        cur.string()?;
-    }
-    if v >= 9 {
-        cur.bytes(12)?;
-        if v >= 13 {
-            cur.bytes(8)?;
-        }
-    }
-    if v >= 11 {
-        cur.bytes(20)?;
-    }
-    if v >= 14 {
-        cur.bytes(8)?;
-    }
-    Ok(())
-}
-
-fn skip_organization_mind(cur: &mut Cursor) -> Result<()> {
-    let v = cur.version("organization mind", 0..=21)?;
-    if v == 0 {
-        return Ok(());
-    }
-    skip_mind_base(cur)?;
-    cur.bytes(8)?;
-    if v < 2 {
-        return Ok(());
-    }
-    cur.u32s()?;
-    cur.u32()?;
-    if v >= 9 {
-        cur.bytes(5)?;
-    }
-    if v >= 12 {
-        cur.u8()?;
-    }
-    cur.bytes(37)?;
-    if v >= 15 {
-        cur.bytes(8)?;
-    }
-    skip_path(cur)?;
-    if v >= 3 {
-        cur.u32()?;
-    }
-    cur.bytes(12)?;
-    if v < 8 {
-        cur.u8()?;
-    }
-    cur.u32()?;
-    if v >= 6 {
-        cur.string()?;
-        cur.bytes(8)?;
-    }
-    if v >= 4 {
-        cur.bytes(8)?;
-        if v == 4 || v >= 13 {
-            cur.u32()?;
-        }
-    }
-    cur.bytes(13)?;
-    cur.string()?;
-    cur.bytes(8)?;
-    if v >= 11 {
-        cur.u32()?;
-    }
-    if v >= 20 {
-        cur.bytes(8)?;
-    }
-    cur.bytes(9)?;
-    if v >= 10 {
-        cur.u8()?;
-    }
-    cur.bytes(45)?;
-    skip_items(cur, 8)?;
-    if v >= 18 {
-        cur.u32()?;
-    }
-    if v >= 19 {
-        cur.u8()?;
-    }
-    if v >= 5 {
-        cur.u8()?;
-    }
-    cur.bytes(52)?;
-    if v >= 17 {
-        cur.bytes(12)?;
-    }
-    cur.bytes(9)?;
-    if v >= 7 {
-        cur.u8()?;
-        cur.u32s()?;
-    }
-    cur.u32()?;
-    if v >= 14 {
-        cur.bytes(12)?;
-        if v >= 21 {
-            cur.bytes(8)?;
-        }
-        if v >= 16 {
-            cur.u32()?;
-        }
-        cur.u32()?;
-    }
-    Ok(())
-}
-
 impl Actor {
     /// Its trailer, where its state could be decoded.
     pub fn trailer(&self) -> Option<&Trailer> {
@@ -1666,6 +1486,23 @@ impl Actor {
     pub fn organization_mut(&mut self) -> Option<&mut Organization> {
         self.component_mut(|c| match c {
             Component::Organization(o) => Some(o),
+            _ => None,
+        })
+    }
+
+    /// Its mind, if its record holds one that decodes: an organization's
+    /// or a unit's.
+    pub fn mind(&self) -> Option<&Mind> {
+        self.component(|c| match c {
+            Component::Mind(m) => Some(&**m),
+            _ => None,
+        })
+    }
+
+    /// [`Actor::mind`], mutably.
+    pub fn mind_mut(&mut self) -> Option<&mut Mind> {
+        self.component_mut(|c| match c {
+            Component::Mind(m) => Some(&mut **m),
             _ => None,
         })
     }

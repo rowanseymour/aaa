@@ -90,6 +90,7 @@ impl World {
             );
         }
         world.grant_from_buildings();
+        world.resume_orders(&map.orders);
         world
     }
 

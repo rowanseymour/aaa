@@ -161,6 +161,83 @@ The technologies a side has, whether researched, captured or given, are saved in
 '''
 
 [[topic]]
+title = "Orders and minds after loading"
+under = "What loading keeps and what it makes again"
+intro = '''What a regiment or a lone unit does once a save has loaded. Here "mind" means the record the save holds for each (`mind_base` and the rest of its mind, [saved state](saved-state.toml#orders-and-minds)). Planes and groups keep their own records ([layout-aircraft-mind](#layout-aircraft-mind), [layout-group](#layout-group)) and aren't covered here.'''
+
+[[topic.rule]]
+id = "load-minds-carry-on"
+tags = ["code"]
+text = '''
+Every mind carries on exactly where it was. A regiment and a lone unit (a truck, say) work the same way.
+- What it's doing is its list of states, which the save holds top first. Loading puts that list back as it was, with each state's own saved values, and starts nothing afresh: no state is entered again, and no order is given again.
+- When it next thinks is kept as well ([load-updatable-ids](#load-updatable-ids)), so it thinks when it would have.
+
+So whatever it was doing, it goes on doing: a move still heads where it was going, an attack still goes after its target, a guard keeps its post or the thing it was guarding, and the same holds for a retreat, exploring, building, repairing, packing and unpacking. A state left underneath another, such as the move under a fight that broke out on the way, comes back underneath and takes up again when the one above ends.
+
+Its queued orders come back in order, and it takes the first when it has nothing left to do, as in play ([commands](commands.toml#queued-orders)).
+'''
+
+[[topic.rule]]
+id = "load-route-kept"
+tags = ["code"]
+text = '''A regiment or unit on the move keeps the route it had and drives on along it from where it stands; it doesn't plan afresh. The count of plans and tries towards giving up is kept ([movement](movement.toml#plan-limit)), but a regiment's minimum time before it may give up (`CAIMoveMinSecondsBeforeFail`, 5 s) counts from the load, as if its move had just begun. A unit's own times (its last short-range route, when it last kept up with its regiment) are kept.'''
+
+[[topic.rule]]
+id = "load-activities"
+tags = ["code"]
+text = '''
+Each activity comes back as it was:
+- A fight, a rout, a re-form, exhaustion, a retreat, packing or unpacking, and building or repairing all carry on.
+- A rout or a re-form ends `RoutingTime` or `ReformTime` after it began, by the saved start time, and the game clock is kept ([load-clock-carries-on](#load-clock-carries-on)), so it has only its remaining time left to run.
+- Packing and unpacking finish on the building's own saved clock.
+
+A few things are done again at the regiment's first think after loading:
+- A regiment at rest sends its members to their formation places once, as it does whenever its make-up changes. Members already in place stay put.
+- A regiment shelling something sends its members their shelling orders again.
+- A besieging regiment re-checks its route and target.
+
+What buildings had noticed in their zones isn't kept ([load-made-again](#load-made-again)).
+'''
+
+[[topic.rule]]
+id = "load-order-vs-states"
+tags = ["code"]
+text = '''
+A mind also holds the order it's carrying out. Where that and its states disagree, the states decide what it does.
+
+The order matters in only two ways:
+- It decides how a regiment's moving or attacking is shown: the state line for a move aimed at an enemy reads as attacking.
+- It is dropped as soon as the mind runs out of states, or takes its next queued order.
+
+So a save whose order says `move` while its states are attacking leaves a regiment that attacks. It shows as its order type would, and it drops the order once the attack ends.
+'''
+
+[[topic.rule]]
+id = "load-order-without-states"
+tags = ["code"]
+text = '''
+A regiment saved with an order but only an idle state (at rest) doesn't carry the order out:
+- At its next think it takes its first queued order, if it has one, and drops the saved order.
+- With no queue it stays at rest, and the order stays as a record until it's given another.
+
+So for a save to set a regiment going, the order must be given its states (a move state with its destination and route, say), or be put first in its queue under an idle state.
+
+A state on the list whose saved activity isn't "running" still runs, and the game logs an error once. Until it first thinks, though, it doesn't count as running: a move in that condition doesn't make its regiment count as moving ([movement](movement.toml#moving-allies-pass)).
+'''
+
+[[topic.rule]]
+id = "load-computer-players-fresh"
+tags = ["code"]
+text = '''
+Nothing of a computer player's own is saved: not its mood, its goals and the units serving them, nor its schedule. Each is made new as the save loads ([load-who-plays](#load-who-plays)).
+- It plans and reacts straight away, as at the start of a match ([computer players](computer-players.toml#think-staggering)).
+- Its out-of-turn early plans happen again only within the same limits as ever ([early-immediate-thinks](computer-players.toml#early-immediate-thinks)): the game clock is kept, so after 600 s of game time there are none.
+- It keeps the pictures of enemy things its side remembers under the fog ([remembered-views](#remembered-views)), but not its exploring times or what it had learnt ([computer players](computer-players.toml#learning-not-saved)).
+- All its units start out free. Its planning gives orders only to the units its goals take ([computer players](computer-players.toml#goal-filling)), so a unit it doesn't take keeps the order it had in the save. The first plan takes whatever its goals want, though, so most units get new orders from it at once.
+'''
+
+[[topic]]
 title = "What a save must keep consistent"
 
 [[topic.rule]]
@@ -236,6 +313,11 @@ text = '''TERRAIN's per-tile `seen_by` must be what each side has explored as pl
 id = "save-commander-abilities"
 tags = ["code", "game"]
 text = '''A side's commander record in KINGDOMS holds its experience and then one entry per special operation, in the order the commander's data lists them. If the number of entries isn't the commander's number of operations, loading keeps the experience but throws every entry away, so each operation comes back as at the start of a match (no recharge under way), and the game logs a warning. A (2v2)Berlin skirmish saved by another program did this for all four sides.'''
+
+[[topic.rule]]
+id = "save-mind-states"
+tags = ["code"]
+text = '''Every mind must list at least one state. The game never leaves a mind without one: one with nothing to do is at rest. A mind saved with none breaks the game at its next think. To put a regiment or unit at rest, list only its idle state (`cai_sleep` for a regiment, `uai_sleep` for a unit).'''
 
 [[topic.rule]]
 id = "save-named-positions"
