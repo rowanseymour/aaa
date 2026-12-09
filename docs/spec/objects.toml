@@ -394,6 +394,17 @@ tags = ["code"]
 text = '''A member without room takes its whole organization with it: the organization is dropped with a warning, along with every member already placed, and its remaining members aren't loaded. Loading carries on with the next stored thing. The editor's leniency above applies to each member in the same way, so there a member that fails only on terrain or another thing is kept with its organization.'''
 
 [[topic.rule]]
+id = "saves-hold-refused-spots"
+tags = ["code", "game"]
+text = '''
+The game's own saves can hold units its load refuses. A saved game stores things in the order of their ids' slots (the low 16 bits), lowest first, an organization's members inside it. A regiment recruited in play usually has a higher slot than the building that made it, so it is stored after it. If the game is saved while one of its units is still walking out ([recruiting](recruiting.toml#walk-out)) and stands inside the footprint, loading drops that unit and with it the whole regiment ([member-drops-organization](#member-drops-organization)). A unit standing partly inside a building or scenery for any other reason (one placed rather than driven, [movement](movement.toml#driving-keeps-clear)) is dropped the same way.
+
+Driving alone never leaves a unit over a tile closed to it, so in a save of the game's own, a unit over such a tile was put there, not driven.
+
+In practice this is rare: a walk-out lasts a few seconds. 53 of the game's own saves of (2v2)Berlin skirmishes with computer players recruiting, 40 of them taken 1.5 s apart, all loaded with nothing refused, though none was checked to hold a unit mid walk-out.
+'''
+
+[[topic.rule]]
 id = "load-height"
 tags = ["code"]
 text = '''Its height is set afresh by the placement rule in [terrain](terrain.toml).'''

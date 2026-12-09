@@ -1077,6 +1077,9 @@ struct Course {
     /// On a stage of a move over areas, the area it's heading for: the
     /// stage is done once it's in it or one beside it.
     stage_area: Option<u32>,
+    /// How many steps towards its next waypoint something has been in
+    /// its way.
+    bumps: u8,
 }
 
 impl Default for Course {
@@ -1092,6 +1095,7 @@ impl Default for Course {
             sources: Vec::new(),
             onto: None,
             stage_area: None,
+            bumps: 0,
         }
     }
 }
@@ -2136,6 +2140,7 @@ digest!(Course {
     sources,
     onto,
     stage_area,
+    bumps,
 });
 
 digest!(Defender {

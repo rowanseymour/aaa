@@ -221,6 +221,15 @@ tags = ["code", "data"]
 text = '''A recruiter with a `DeploymentInfo` block creates a single unit at `creation_offset` and sends it to `deployment_offset`, as the block's fields describe. No Kohan II definition has one.'''
 
 [[topic.rule]]
+id = "walk-out"
+tags = ["code"]
+text = '''
+The unit is made at `creation_offset` without the room test, so it usually stands inside the recruiter's footprint. It still drives out, because a unit ignores whatever it is already overlapping ([movement](movement.toml#already-overlapping-ignored)), and it goes straight for `deployment_offset`. Another order before it gets there (its regiment's move, say) replaces the walk: it heads for its new aim from where it stands, in whatever direction that lies, the building still ignored until it's clear of it.
+
+When it reaches the deployment point, or its move there fails, it checks it has room to stand where it is ([objects](objects.toml#room-to-stand)). If it has, the walk is over. If not, it moves to an open spot within 8 of where it stands and checks again on arriving. After the fifth failed check, or when no open spot can be found, the unit is destroyed. An order that replaced the walk skips these checks.
+'''
+
+[[topic.rule]]
 id = "start-point"
 tags = ["code"]
 text = '''Otherwise the game starts from a start point: the recruiter's position plus `deployment_offset` turned by the recruiter's facing, which with no block is the recruiter's own position. A Kohan II settlement's position is its centre's.'''

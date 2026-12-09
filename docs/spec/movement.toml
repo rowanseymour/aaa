@@ -527,6 +527,44 @@ tags = ["code"]
 text = '''No detour is made if something is in its way.'''
 
 [[topic]]
+title = "Bumping into things"
+under = "Driving a leg"
+
+[[topic.rule]]
+id = "step-tested"
+tags = ["code"]
+text = '''
+Before each step's move (the third part of [step-order](#step-order)), the unit's blocking shape is tested where the move would put it, by the [room to stand](objects.toml#room-to-stand) test:
+- every tile the shape would overlap must be open to it (land, or water for a `water_based` unit), overlap meaning any shared area, however small;
+- no other `blocking` thing's blocking shape may overlap it: buildings and scenery by their real shapes (not the tiles they block), and other units too.
+
+A thing flagged `ethereal` makes no test and passes through everything. A truck's own trailer is never in its way.
+'''
+
+[[topic.rule]]
+id = "already-overlapping-ignored"
+tags = ["code"]
+text = '''A thing the unit already overlaps as the step begins doesn't count against it. This is worked out afresh every step, so a unit standing inside a building's footprint or another unit can drive out of it in any direction, and the thing counts again from the first step the unit is clear of it. Tiles get no such allowance: a step that would leave any part of the shape over a tile closed to the unit is refused even if it stands over one already.'''
+
+[[topic.rule]]
+id = "blocked-step"
+tags = ["code"]
+text = '''
+A step that fails the test isn't taken: the unit stays where it is that step (having turned as usual), and looks again straight away rather than at its next scheduled look. What it does then depends on what was in the way:
+- a thing that has since gone: it carries on;
+- an enemy: as [combat](combat.toml#running-into) has it;
+- another unit: it either stops and looks again 0.3 s later or steers round it as round a building, depending on how the two are heading and moving;
+- a building, scenery or a tile closed to it: it moves its next route point to a spot it can drive to in a straight line, as [organized-formation-routes](#organized-formation-routes) has it for a member's point, or failing that steers round the obstacle's shape. A point it has failed on three times counts as passed, and when that is its last and it isn't within 0.5 of it, its move fails.
+
+It never slides along the obstacle within the step, and never pushes through.
+'''
+
+[[topic.rule]]
+id = "driving-keeps-clear"
+tags = ["code"]
+text = '''So driving never puts any part of a unit over a tile closed to it, nor into a building, scenery or unit it wasn't already overlapping. A unit stands over such ground or inside such a thing only by being put there: made inside a building as a recruit is ([recruiting](recruiting.toml#walk-out)), or placed by something other than its own driving. Its planning tests the same way: a short-range route worked out around obstacles starts by ignoring what the unit stands in.'''
+
+[[topic]]
 title = "A destination close by"
 intro = '''These apply when a unit is given a destination of its own, not when it's handed a regiment's route (a regiment's leader gets the route, see [Arriving](#arriving)).'''
 
