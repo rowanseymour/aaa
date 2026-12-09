@@ -256,17 +256,17 @@ text = '''
 A mind is the one component loading never makes again. An actor whose record leaves it out loads with no mind, and stays that way: it takes no orders and does nothing of its own accord.
 
 So a regiment and its members must have minds together. If a regiment has a mind but any member has none, the game crashes the first time the regiment's formation or pace changes. Computer players set their regiments' formations as soon as play starts, so a match with computer players crashes within its first second. A save with no minds at all loads and runs, but none of its saved actors ever act.
-
-A unit's or building's mind needs its element (bit 8), the component that makes it a member of a regiment. A record whose `components` has the mind must also have the element, or leave it to be made: out of `components` and out of `template_components`. A mind without its element fails the component check, so the unit is dropped and its whole regiment with it ("Failed to load element for organization").
 '''
 
 [[topic.rule]]
 id = "load-updatable-ids"
-tags = ["code"]
+tags = ["code", "game", "guess"]
 text = '''
 UPDATABLES `count` sizes the table of updatable ids before any thing loads. Each component's `updatable` is -1 (not scheduled) or an id below `count` that no other component holds; anything else fails the load (the game's own check lets an id equal to `count` through and then writes past its table, so never write one). A `count` larger than needed is harmless.
 
-Queue entries are checked against that table as the queues load. An id below -1 or above `count` fails the load. An entry naming -1, or an id that no loaded component holds, is quietly dropped, so entries for things left out of DYNAMIC_THINGS do no harm. The reverse isn't repaired: a component that holds an id but has no entry in any queue isn't updated after loading until something in play schedules it again. A thing that must carry on (a regiment moving, a building producing) needs its entries; a thing at rest can have its id set to -1 and no entries.
+Queue entries are checked against that table as the queues load. An id below -1 or above `count` fails the load. An entry naming -1, or an id that no loaded component holds, is quietly dropped, so entries for things left out of DYNAMIC_THINGS do no harm. The reverse isn't repaired: a component that holds an id but has no entry in any queue isn't updated after loading until something in play schedules it again. A thing that must carry on (a regiment moving, a building producing) needs its entries.
+
+Minds are the case that matters most. The game's own saves give every mind its own id and one entry in the second delayed queue (`delayed[1]`, 80 slots), whatever the mind is doing, at rest included: a (2v2)Berlin save with 120 minds has 120 entries there, spread over the ring. A mind with -1 or no entry never thinks after loading until something wakes it, so a regiment at rest doesn't take its queued orders or answer what happens around it. So write each mind an id and an entry in `delayed[1]`, in the slot after `current_slot`, so that it thinks again at once (the slot is a guess: the game's own entries fall all round the ring, as each mind last asked to be woken).
 '''
 
 [[topic.rule]]
@@ -414,3 +414,8 @@ asked = 2026-12-07
 q = '''Whether the Save and Load lists are sorted by name, and what the "different campaign" refusal looks like on screen.'''
 by = "analysis"
 asked = 2026-12-07
+
+[[open]]
+q = '''Why the computer players give no orders at all after AA loads a save written by aaa (aaa#807's (2v2)Berlin, minds unscheduled), when after AA's own saves they give orders within seconds. Ruled out: their sides' outcome (0), the side records' heads, and the players being made and bound (both logged as usual). Seen in that load only: the start-up step every side goes through on loading didn't run for the first two sides, the player's and one computer player's.'''
+by = "analysis"
+asked = 2026-12-09
