@@ -322,7 +322,11 @@ impl Saving<'_> {
         let world = self.world;
         let o = &world.organizations[r];
         let domain = (o.units.first()).map_or(Domain::Land, |&u| world.units[u].domain);
-        let at = self.standing_at(o.position, domain);
+        // At its leader, so its members are within its control zone
+        // ([saved-state#members-with-regiment-on-load]).
+        //
+        // [saved-state#members-with-regiment-on-load]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+        let at = self.standing_at(world.leader_position(r), domain);
         // A lone unit is its own organization.
         let lone = matches!(&o.units[..], [u] if world.units[*u].id == o.id);
         // A lone truck unpacked is the building it unpacked into.
@@ -337,7 +341,7 @@ impl Saving<'_> {
             // A plane has no mind to keep orders in.
             if let Some(mind) = thing.actor_mut().and_then(Actor::mind_mut) {
                 world.orders(r).put(mind);
-                put_midway(mind, &world.unit_midway(u), world.units[u].position, world.time);
+                put_midway(mind, &world.unit_midway(u), world.saved_position(u), world.time);
             }
             return Some(thing);
         }
@@ -416,7 +420,7 @@ impl Saving<'_> {
                 continue;
             };
             if let Some(mind) = member.actor_mut().and_then(Actor::mind_mut) {
-                put_midway(mind, &world.unit_midway(u), world.units[u].position, world.time);
+                put_midway(mind, &world.unit_midway(u), world.saved_position(u), world.time);
             }
         }
         Some(thing)
@@ -573,7 +577,7 @@ impl Saving<'_> {
             return None;
         }
         let owner = world.organizations[unit.organization].owner;
-        let at = self.standing_at(unit.position, unit.domain);
+        let at = self.standing_at(world.saved_position(u), unit.domain);
         let mut thing = match own(record, &unit.template) {
             Some(record) => record.clone(),
             None => self.fresh(unit.id, &unit.template, owner, at, unit.facing, Vec::new()),

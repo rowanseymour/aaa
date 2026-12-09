@@ -5,10 +5,15 @@
 
 use std::collections::HashMap;
 
-use tgmap::{Carried, Orders, Spirit, Underway};
+use tgmap::{Carried, Obstacle, Orders, Spirit, Underway};
 
 use crate::morale::Mind;
 use crate::{Command, Order, Piece, Shelled, World};
+
+/// How far apart, and how many, the rings looked round a stray unit for
+/// somewhere it fits.
+const STRAY_STEP: f32 = 0.25;
+const STRAY_RINGS: u32 = 32;
 
 /// What a thing id names: an organization or building, or a unit of an
 /// organization's.
@@ -344,6 +349,25 @@ impl World {
         }
     }
 
+    /// Where a saved game should put the unit at `u`: where it stands, or
+    /// if it has strayed onto ground it can't cross, the nearest spot it
+    /// fits, since AA drops it with its regiment otherwise
+    /// ([saved-state#saved-unit-room]).
+    ///
+    /// [saved-state#saved-unit-room]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-state.toml
+    pub fn saved_position(&self, u: usize) -> [f32; 2] {
+        let unit = &self.units[u];
+        let Some(shape) = unit.shape.filter(|_| !unit.ethereal) else {
+            return unit.position;
+        };
+        let fits = |at: [f32; 2]| {
+            let there = Obstacle::new(at, unit.facing, shape);
+            self.pathing.on_map(&there) && self.pathing.ground_for(&there, unit.domain)
+        };
+        let spots = crate::summons::rings(unit.position, unit.facing, STRAY_STEP, STRAY_RINGS);
+        spots.into_iter().find(|&at| fits(at)).unwrap_or(unit.position)
+    }
+
     /// The thing id of `piece`.
     fn piece_id(&self, piece: Piece) -> u32 {
         match piece {
@@ -609,6 +633,23 @@ mod tests {
         for &u in &w.organizations[0].units {
             assert_eq!(w.unit_midway(u).handed, None);
         }
+    }
+
+    #[test]
+    fn a_unit_strayed_onto_closed_ground_is_saved_at_the_nearest_spot_it_fits() {
+        let mut w = world(Pathing::uniform(40, Domain::Land));
+        w.units[0].shape = Some(tgdata::Shape::Circle { radius: 0.35 });
+        let at = w.units[0].position;
+        assert_eq!(w.saved_position(0), at);
+
+        let tile = tgmap::Tile::at(at);
+        w.pathing.close(tile);
+        let to = w.saved_position(0);
+        assert_ne!(tgmap::Tile::at(to), tile);
+        let shape = tgdata::Shape::Circle { radius: 0.35 };
+        let there = Obstacle::new(to, w.units[0].facing, shape);
+        assert!(w.pathing.ground_for(&there, Domain::Land));
+        assert!(crate::distance(at, to) < 2.5, "{at:?} to {to:?}");
     }
 
     /// The orders of `w`'s organization at `r`, given back to `fresh`'s.
