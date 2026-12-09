@@ -337,6 +337,7 @@ impl Saving<'_> {
             // A plane has no mind to keep orders in.
             if let Some(mind) = thing.actor_mut().and_then(Actor::mind_mut) {
                 world.orders(r).put(mind);
+                put_midway(mind, &world.unit_midway(u), world.units[u].position);
             }
             return Some(thing);
         }
@@ -406,6 +407,17 @@ impl Saving<'_> {
         minds_together(&mut thing, &self.game.template_components());
         if let Some(mind) = thing.actor_mut().and_then(Actor::mind_mut) {
             world.orders(r).put(mind);
+            put_midway(mind, &world.midway(r), world.leader_position(r));
+        }
+        let units: HashMap<u32, usize> =
+            (o.units.iter()).map(|&u| (world.units[u].id, u)).collect();
+        for member in thing.members_mut().into_iter().flatten() {
+            let Some(&u) = units.get(&member.head.id) else {
+                continue;
+            };
+            if let Some(mind) = member.actor_mut().and_then(Actor::mind_mut) {
+                put_midway(mind, &world.unit_midway(u), world.units[u].position);
+            }
         }
         Some(thing)
     }
@@ -912,6 +924,30 @@ fn add_component(actor: &mut Actor, component: Component) {
 /// The components each template gives its things, a bit each of
 /// [`COMPONENTS`], by template.
 type TemplateComponents = HashMap<Id, u32>;
+
+/// Writes what an organization or unit is in the middle of into its
+/// `mind`, standing `at`, over the orders already written there.
+fn put_midway(mind: &mut Mind, midway: &tgmap::Underway, at: [f32; 2]) {
+    match mind {
+        Mind::Organization(OrganizationMind {
+            base: Some(base),
+            rest: Some(rest),
+            ..
+        }) => {
+            let states = base.states.get_or_insert_with(Vec::new);
+            midway.put_organization(rest, states, at);
+        }
+        Mind::Element(ElementMind {
+            base: Some(base),
+            rest: Some(rest),
+            ..
+        }) => {
+            let states = base.states.get_or_insert_with(Vec::new);
+            midway.put_unit(rest, states, &base.commands, at);
+        }
+        _ => {}
+    }
+}
 
 /// Gives `thing` a mind with no orders if it has none and its template has
 /// one, and a unit's mind the element and mover it needs

@@ -3686,10 +3686,39 @@ types:
       - id: num_points
         type: u4
       - id: points
-        size: num_points * 36
+        type: path_point
+        repeat: expr
+        repeat-expr: num_points
+        doc: The route's end first, the point it's heading for last.
       - id: current
         type: s4
-        doc: The index of the point it's heading for; -1 for none.
+        doc: |
+          The stretch of map a route planned in stages was planned to reach;
+          -1 for a route that goes all the way.
+  path_point:
+    seq:
+      - id: at
+        type: vec2
+      - id: heading
+        type: vec2
+        doc: The unit direction of travel along the leg that ends here.
+      - id: kind
+        type: u4
+        doc: |
+          1 a point of the planned route, 2 a finer point of a short stretch
+          planned close up, 0 one the unit put in itself to get back onto its
+          route or round something in the way.
+      - id: failures
+        type: u4
+        doc: How many times the unit has failed to reach it.
+      - id: unused
+        type: u4
+      - id: source
+        type: vec2
+        doc: |
+          The point it was made from: itself on a route planned for its own
+          mover, the regiment's matching point on a member's copy. AA never
+          reads it.
   element_mind:
     seq:
       - id: version
