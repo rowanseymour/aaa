@@ -200,7 +200,8 @@ text = '''A player who is only slow (Low CPU, Low Bandwidth) or Out of Sync is d
 [[topic.rule]]
 id = "lobby-drop"
 tags = ["code"]
-text = '''In the lobby there's no allowance and no vote: the host's own Kick toggle drops whoever is lost at once.'''
+text = '''In the lobby there's no allowance and no vote: the Kick toggle of the machine in charge (the host, or after losing the host the backup host) drops everyone holding the lobby at once. Nobody else can drop anyone. The other machines' toggles work and are counted in "%d/%d Votes" as in play, and once that count reaches what's needed the dialog even shows "Disconnecting in %d seconds", running down the allowance, but nothing happens when it ends.'''
+quirk = '''The dialog's count and countdown are the match's and weren't adapted to the lobby, where only the machine in charge's toggle decides.'''
 
 [[topic]]
 title = "The connection dialog"
@@ -1448,14 +1449,30 @@ tags = ["code"]
 text = '''The host leaving doesn't end the lobby. As in a match, the best-ranked survivor takes over at once ("%s has taken over as host.", then "Player %s quit the game" for the old host; see When the host leaves). The old host's computer players go with it and their slots empty; nothing replaces them in the lobby.'''
 
 [[topic.rule]]
-id = "lobby-no-longer-public"
+id = "host-lost-in-lobby"
 tags = ["code"]
-text = '''Then every machine posts the warning "Since the original host has left, the game is no longer public.  Please host a new game to enable players to join." (`staging_not_original_host`). From then on the new host's Launch only repeats that warning, joiners are refused ("Cannot join a game where the current host is different from the original host"), and no files are sent. The others stay on the lobby screen until they leave.'''
+text = '''A host that's lost rather than leaving isn't replaced by itself. As in a match, each other machine counts it lost after 3 seconds without it, the survivors settle on the best-ranked of them to take charge (see When the host leaves), and the lobby is held. Two seconds into the hold the connection dialog opens over the lobby on every survivor: "Backup Host" on the machine in charge, "Connected to %s" naming it on the rest, with the old host's slot Disconnected. The lobby stays held, for as long as it takes, until the person at the machine in charge drops the old host with the dialog's Kick toggle ([lobby-drop](#lobby-drop)) or the old host is heard from again, which ends the hold with nothing changed. A drop is the handover of [host-leaves-lobby](#host-leaves-lobby), with the same lines.'''
 
 [[topic.rule]]
-id = "host-lost-in-lobby"
-tags = ["code", "guess"]
-text = '''A host that's lost rather than leaving holds the lobby as in play, but with no allowance: the Kick toggle of the machine in charge drops it at once (see The allowance, the vote and the drop), and the same handover follows.'''
+id = "lobby-held"
+tags = ["code"]
+text = '''While the lobby is held, chat in the connection dialog goes through at once ([chat-during-hold](#chat-during-hold)), but everything done on the lobby screen, its own chat panel included, is an order ([lobby-orders](#lobby-orders)) and waits for the hold to end, as orders in a held match do ([orders-during-hold](#orders-during-hold)). Changes of side, nation, team or ready, the host's choices and Launch therefore take effect just after it, under whoever is host by then.'''
+
+[[topic.rule]]
+id = "lobby-host-lost-counting"
+tags = ["code"]
+text = '''A launch countdown under way when the host is lost never ends. Only the host counts, so it stops where it was, and it isn't aborted when the old host is dropped, since the new host never started it. Every survivor goes on treating the lobby as counting down for as long as it stays together: the new host's action panel shows Abort (which does nothing) instead of Launch, and everything refused during a countdown stays refused (moves, changes, computer players, kicks, joiners).'''
+quirk = '''Stopping the countdown is left to the host that started it, and nothing else clears it on the other machines; the lobby was evidently meant to post "Launch Countdown Aborted" and carry on, as it does when someone leaves during a countdown.'''
+
+[[topic.rule]]
+id = "lobby-lost-guest-after-handover"
+tags = ["code"]
+text = '''A guest whose machine hasn't reached the machine in charge by the time of the drop shows Disconnected in its dialog, as the old host does, and the drop takes it too: everyone holding the lobby goes at once, each with "Player %s quit the game". It isn't kept as a lost player afterwards. Its own machine, cut off, is left as in [cut-off-machine](#cut-off-machine): in charge of a hold of its own, everyone else Disconnected, until its person drops them and becomes the host of a lobby of one, or leaves. Once dropped it can't follow the new host.'''
+
+[[topic.rule]]
+id = "lobby-no-longer-public"
+tags = ["code"]
+text = '''After either handover every machine posts the warning "Since the original host has left, the game is no longer public.  Please host a new game to enable players to join." (`staging_not_original_host`). A lobby whose original host has gone can never launch: from then on the new host's Launch only repeats that warning (whoever is host later, too), joiners are refused ("Cannot join a game where the current host is different from the original host"), and no files are sent. The others stay on the lobby screen until they leave; to play, someone hosts a new game.'''
 
 [[topic]]
 title = "Starting the match"
