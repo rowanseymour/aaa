@@ -539,6 +539,12 @@ tags = ["code"]
 text = '''When all are out the boat sails back to where it appeared and is taken off the map there. A boat sunk on the way is lost as any transport is ([transport-lost-before-drop](#transport-lost-before-drop), [transport-lost-part-way](#transport-lost-part-way)): the cargo still aboard never comes, and nothing is posted but the ordinary "lost" line.'''
 
 [[topic.rule]]
+id = "trigger-boat-stranded"
+tags = ["code"]
+text = '''A boat that put nothing ashore (its regiment found no open spot: "Could not create <regiment name>", [boat-regiment-appears](#boat-regiment-appears)) also sails back to where it appeared, but isn't taken off the map there. Having arrived it goes into unloading again, finds nothing left to put out, is sent back to the same spot, arrives at once and starts over, a few simulation ticks a round, for as long as the match lasts. It never comes to rest or leaves, posts nothing more, and keeps carrying the cargo's upkeep. Unlike a ship's boat ([boat-returns](#boat-returns)) it posts no "Could not unload" line.'''
+quirk = '''A ship's empty boat goes home to its ship and is removed there; a trigger's has no ship, and getting back to where it appeared removes only a boat that put something ashore. Evidently meant: removed either way.'''
+
+[[topic.rule]]
 id = "trigger-boat-counts"
 tags = ["code"]
 text = '''Until it has unloaded the boat carries the cargo's upkeep for its side ([economy](economy.toml)); it's a loose unit, so it doesn't by itself keep the side alive ([outcome](outcome.toml#what-keeps-side-alive)). Whether it can be selected and ordered is open, as for any transport (below).'''
@@ -606,8 +612,3 @@ asked = 2026-11-13
 q = '''Does the computer player order a battleship's amphibious Corps truck without a place, which would take the plain recruit path in [recruiting](recruiting.toml#a-single-unit)?'''
 by = "analysis"
 asked = 2026-11-13
-
-[[open]]
-q = '''A trigger's boat whose regiment finds no open spot ashore ("Could not create", [boat-regiment-appears](#boat-regiment-appears)) has delivered nothing and sails back to where it appeared; there it seems to start unloading again rather than being removed, so it would stay. Not followed through: does it stay, and is anything seen or posted?'''
-by = "analysis"
-asked = 2026-12-09
