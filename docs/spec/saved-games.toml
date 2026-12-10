@@ -154,7 +154,9 @@ A side's own `ai_profile` in KINGDOMS doesn't decide this. Players that the matc
 id = "load-who-plays-by-name"
 tags = ["code"]
 text = '''
-In multiplayer, `local` isn't looked at: every player, host included, people and computer players alike, takes the side of the entry whose `name` is exactly theirs (case counts). Their side is set as the host chooses the save in the lobby, and they can still move afterwards.
+In multiplayer, `local` isn't looked at: every player, host included, people and computer players alike, takes the side of the entry whose `name` is exactly theirs (case counts), whether or not that entry was a computer player's. Their side is set as the host chooses the save in the lobby, and they can still move afterwards. So a lobby computer player picked with the profile a save's computer player had (named "Zhukov AI", see [multiplayer](multiplayer.toml#computer-player-names)) takes that side back, while one on "Random" matches no entry and is placed as below.
+
+A side whose saved entry nobody matches, and that nobody is placed on, is unheld at launch: a computer player is made for it if the setup marks it `required` ([multiplayer](multiplayer.toml#saved-game-in-lobby)), with the setup's `ai` profile for it, else it stays in the match unplayed ([multiplayer](multiplayer.toml#saved-game-unheld-sides)).
 
 In single player or multiplayer, an entry found whose `kingdom` is empty, or a `local` entry whose `kingdom` the setup doesn't have, leaves that player with no side, observing. A player with no entry, or whose named entry's `kingdom` the setup doesn't have, is placed as on any change of map ([multiplayer](multiplayer.toml#players-placed-again)): the same place in the same team they held before, else that team's first free side, else the first free side.
 '''
@@ -338,8 +340,13 @@ tags = ["code", "game"]
 text = '''
 MAP_HEADER's setup (`parameters`) must be the match as launched, not the map's. Launching a match marks every side taking part `required` (the map has them all 0) and fills in each side's nation, commander, team and display name, and, for a side a computer plays, its `ai` profile. Loading gives computer players only to required sides ([load-who-plays](#load-who-plays)), so a save that keeps the map's `required` 0 loads with no computer players: their sides keep their things but nothing plays them. A (2v2)Berlin skirmish saved by another program with every side's `required` 0 loaded with only the person's side played, where the game's own save of the same match gave three computer players.
 
-The `players` list needn't name the computer players: they're made again from the setup. The game's own saves list them anyway.
+A save from elsewhere needn't list the computer players: in single player they're made again from the setup.
 '''
+
+[[topic.rule]]
+id = "save-players-list"
+tags = ["code", "game"]
+text = '''The game's own `players` list has an entry for every player in the match as it is saved, in single player and on a LAN alike: people, computer players (`ai` set) and observers (with an empty `kingdom`). Each is listed under the name it has at that moment, which for a computer player is normally its profile's name, since it was renamed after its profile at launch ([multiplayer](multiplayer.toml#computer-player-names)): "Zhukov AI" in a save, whether the lobby had it as "Zhukov AI" or "Random". One that took over a side during the match is listed under its takeover name ([multiplayer](multiplayer.toml#takeover-name)). `local` is set on the saving machine's own person, the host's in multiplayer.'''
 
 [[topic.rule]]
 id = "save-explored-ground"
