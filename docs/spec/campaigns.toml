@@ -228,8 +228,14 @@ title = "Loading screen"
 
 [[topic.rule]]
 id = "loading-screen-contents"
-tags = ["code", "data"]
-text = '''A campaign mission's loading screen (`UI/Loading/loading_screen.tgi`) shows the map's name and description (MAP_HEADER), the player's side's objectives from the map, and the mission's two pictures, `loading_texture_left` and `loading_texture_right`. Single-player, so play waits for Continue ([multiplayer](multiplayer.toml#loading)).'''
+tags = ["code", "game", "data"]
+text = '''A campaign mission's loading screen (`UI/Loading/loading_screen.tgi`) shows the map's name and description (MAP_HEADER) and the mission's two pictures, `loading_texture_left` and `loading_texture_right`. It lists no objectives ([loading-screen-no-objectives](#loading-screen-no-objectives)). Single-player, so play waits for Continue ([multiplayer](multiplayer.toml#loading)).'''
+
+[[topic.rule]]
+id = "loading-screen-no-objectives"
+tags = ["code", "game", "data"]
+text = '''No loading screen shows objectives, for a campaign mission, skirmish or loaded save alike: no heading, no list, no icons. A side has none until the map's triggers give them ([objectives](objectives.toml#defined-not-given)), so they're first seen in play. This holds even where the map header names objectives for the player's side, as Fall of Berlin's does ([objectives](objectives.toml#header-list-unused)).'''
+quirk = '''The layout has an `ObjectivesList` (objective icons, a scrolling list of name lines in the lower left, 5–45% across and 45–75% down), and in a campaign mission the game fills it with the objective names in the player's side's header list, but nothing of it shows: Fall of Berlin's one header objective doesn't appear. Evidently meant as a preview of the mission's goals, it was never seen in the shipped game, and the shipped campaign maps (all but Fall of Berlin and Tutorial 2) leave the header lists empty anyway.'''
 
 [[topic.rule]]
 id = "loading-picture-paths"
