@@ -1,19 +1,20 @@
 //! The host of a match: the one copy that decides what the match is
 //! given and when, and tells every client.
 
-use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, Instant};
 
 use log::debug;
 use tgdata::Install;
 use tgsim::{Action, ComputerPlayer, Outcome, Pacing, Record, Schedule, World};
 
+use crate::client::KEPT;
 use crate::door::{Door, Refusal, other_data, other_version, refuse};
 use crate::pausing::{Pauses, Person};
 use crate::protocol::{
-    Bundle, Gone, Hearers, KickVote, LONGEST_HEARD, Said, Seated, Standing, Status, ToClient,
-    ToHost, Welcome, decode, encode,
+    Bundle, Follow, Gone, Hearers, KickVote, LONGEST_HEARD, Machine, Said, Seated, Standing,
+    Status, ToClient, ToHost, Welcome, decode, encode,
 };
 use crate::{Clock, Link, Naming, Setup, majority, ping, typeable};
 
@@ -39,6 +40,10 @@ const HELD_LONGEST: usize = 64 * 1024;
 /// message a link takes: more go over several, all but the last playing
 /// no tick, which comes to the same.
 const STEP_LONGEST: usize = 256 * 1024;
+
+/// The longest message taken from a follower handing on the bundles the
+/// host lacks, each of which may be as long as a step.
+const HANDED_LONGEST: usize = STEP_LONGEST + 1024;
 
 /// The most characters in what a client names its machine's computer
 /// player, well over any profile's name, numbered.
@@ -126,12 +131,62 @@ pub struct Host<L> {
     computers: BTreeMap<u32, Box<dyn ComputerPlayer>>,
     /// Their thinks' turns and the orders waiting to go.
     pacing: Pacing,
+    /// The bundles it's given every copy, the last [`KEPT`] of them, and
+    /// how many it's given, those of a host it took over from included.
+    kept: VecDeque<Bundle>,
+    bundles: u64,
+    /// Whether every client is to be told where every other is.
+    machines_changed: bool,
+    /// Whether it took over from the host that made the game, which lets
+    /// nobody new in.
+    successor: bool,
+    /// Whether it's yet to say it's taken over as host, and the old host's
+    /// client while that's yet to go.
+    succeeding: bool,
+    old_host: Option<u32>,
+}
+
+/// How a match stood when its host went, as a machine it left behind has
+/// it: what that machine needs to take charge of the match.
+pub struct Charge {
+    pub setup: Setup,
+    /// What the old host knew the machine's client as.
+    pub me: u32,
+    /// The machine's copy of the match and its schedule, having played
+    /// `played` bundles.
+    pub world: World,
+    pub schedule: Schedule,
+    pub played: u64,
+    /// The bundles the machine kept, by which they were, and how many it
+    /// had in all.
+    pub kept: Vec<(u64, Bundle)>,
+    pub received: u64,
+    /// How many actions its client had asked for.
+    pub asked: u64,
+    /// How everyone stood, as the old host last said.
+    pub status: Option<Status>,
+    /// Where every other machine is.
+    pub machines: Vec<Machine>,
+    /// The old host's own client, if it had one, and whether it left on
+    /// purpose rather than being lost.
+    pub host: Option<u32>,
+    pub host_left: bool,
 }
 
 /// A client as the host has it.
 struct Seat<L> {
     id: u32,
-    link: L,
+    /// None for one yet to follow a host that's taken over, or the old
+    /// host itself.
+    link: Option<L>,
+    /// How many bundles it holds.
+    received: u64,
+    /// Whether it's following a host that's taken over, and has yet to
+    /// hand on the bundles that host lacks.
+    handing: bool,
+    /// Whether it's the old host, which left on purpose: it holds nothing
+    /// up, and goes once the match is let go.
+    departing: bool,
     players: Vec<u32>,
     /// The sides whose computer players its machine runs, giving their
     /// orders as it does its person's.
@@ -199,6 +254,8 @@ struct Heard {
     /// The clients whose copies stopped standing as the host's does, with
     /// the step each was found at.
     diverged: Vec<(u32, u64)>,
+    /// Bundles of the old host's that followers handed on, in order.
+    handed: Vec<Bundle>,
 }
 
 /// Something a turn brought that those running the host may want to know.
@@ -314,6 +371,128 @@ impl<L: Link> Host<L> {
             profile_names: BTreeMap::new(),
             computers: BTreeMap::new(),
             pacing: Pacing::default(),
+            kept: VecDeque::new(),
+            bundles: 0,
+            machines_changed: false,
+            successor: false,
+            succeeding: false,
+            old_host: None,
+        }
+    }
+
+    /// A host of the match `charge` has, taking charge of it in place of
+    /// one that's gone, for a machine whose client is at the other end of
+    /// `own`. Everyone else it knew of is lost to it until they follow,
+    /// holding the match: the old host too, unless it left on purpose. It
+    /// issues nothing until they've followed or been dropped, and the old
+    /// host has gone, when it says it's taken over.
+    pub fn take_charge(charge: Charge, own: L) -> Host<L> {
+        let Charge {
+            setup,
+            me,
+            world,
+            schedule,
+            played,
+            kept,
+            received,
+            asked,
+            status,
+            machines,
+            host,
+            host_left,
+        } = charge;
+        let mut taken = Host::new(setup, world);
+        taken.schedule = schedule;
+        // Ticks, as its client tells them.
+        let ticks = taken.schedule.record().steps;
+        taken.issued = ticks;
+        let first = kept.first().map_or(received, |&(at, _)| at);
+        taken.bundles = first;
+        for (at, bundle) in kept {
+            match at < played {
+                true => taken.keep(bundle),
+                false => taken.catch_up(bundle),
+            }
+        }
+        let now = taken.now;
+        for seated in status.into_iter().flat_map(|s| s.seats) {
+            let computers = (machines.iter())
+                .find(|m| m.client == seated.client)
+                .map_or_else(Vec::new, |m| m.computers.clone());
+            let ours = seated.client == me;
+            let old = Some(seated.client) == host;
+            taken.clients.push(Seat {
+                id: seated.client,
+                link: None,
+                received: 0,
+                handing: false,
+                departing: old && host_left,
+                players: seated.players,
+                computers,
+                name: seated.name,
+                trusted: ours,
+                diverged: false,
+                lost: false,
+                ready: true,
+                asked: 0,
+                answered: 0,
+                heard: None,
+                sent: now,
+                played: 0,
+                allowance: ALLOWANCE,
+                vote: false,
+                put_off_from: None,
+                put_off_bytes: 0,
+                kicking: Vec::new(),
+                kicked: false,
+            });
+        }
+        let found = taken.clients.iter_mut().find(|c| c.id == me);
+        let Some(seat) = found else {
+            // Unknown to the old host: it has only itself to take charge of.
+            return taken;
+        };
+        seat.link = Some(own);
+        seat.received = received;
+        seat.heard = Some(now);
+        seat.played = ticks;
+        (seat.asked, seat.answered) = (asked, asked);
+        let paused = taken.schedule.paused();
+        let pauser = taken
+            .schedule
+            .record()
+            .given
+            .iter()
+            .rev()
+            .find_map(|g| match g.action {
+                Action::Pausing(tgsim::Pausing::Paused { by }) => Some(by),
+                _ => None,
+            });
+        let pauser = pauser.filter(|_| paused);
+        let pauser =
+            pauser.and_then(|side| taken.clients.iter().find(|c| c.players.contains(&side)));
+        taken.pauses = Some(Pauses::paused_by(pauser.map(|c| c.id)));
+        taken.next = taken.clients.iter().map(|c| c.id + 1).max().unwrap_or(1);
+        taken.wanted = Some(taken.clients.len());
+        (taken.begun, taken.built, taken.held) = (true, true, true);
+        (taken.successor, taken.succeeding) = (true, true);
+        taken.old_host = host.filter(|h| taken.clients.iter().any(|c| c.id == *h));
+        taken.machines_changed = true;
+        taken
+    }
+
+    /// Whether it's in charge of the match in place of a host that's gone
+    /// and has yet to take over as host.
+    pub fn backup(&self) -> bool {
+        self.succeeding
+    }
+
+    /// Says it's taken over as host.
+    fn succeed(&mut self) {
+        self.succeeding = false;
+        let own = self.clients.iter().find(|c| c.trusted).map(|c| c.id);
+        if let Some(own) = own {
+            self.tell(&ToClient::Succeeded(own));
         }
     }
 
@@ -525,7 +704,10 @@ impl<L: Link> Host<L> {
         let name = name.expect("a client is let in with a name");
         self.clients.push(Seat {
             id,
-            link,
+            link: Some(link),
+            received: self.bundles,
+            handing: false,
+            departing: false,
             players,
             computers,
             name,
@@ -546,6 +728,7 @@ impl<L: Link> Host<L> {
             kicked: false,
         });
         self.gathering &= self.wanted.is_some_and(|w| self.clients.len() < w);
+        self.machines_changed = true;
         Ok(id)
     }
 
@@ -577,13 +760,19 @@ impl<L: Link> Host<L> {
     /// Lets in the clients greeted that have since asked to join, each as
     /// [`Host::admit`] would, returning what became of each that asked.
     pub fn seat(&mut self) -> Vec<Result<u32, Refusal>> {
-        let asked = self.door.asked(self.clock.now(), self.begun);
+        // One that took over waits to hear from those it might be followed by.
+        let late = self.begun && !self.successor;
+        let asked = self.door.asked(self.clock.now(), late);
         (asked.into_iter())
             .map(|asked| {
                 let (mut link, join) = asked?;
+                if let Some(follow) = join.follow {
+                    return self.follow(link, follow);
+                }
                 let own = &self.install;
                 // Too late is said before what's wrong with its install.
                 let refused = match self.begun {
+                    _ if self.successor => Some(Refusal::NotOriginal),
                     true => Some(Refusal::Begun),
                     false => other_version(own, &join.install).or(other_data(own, &join.install)),
                 };
@@ -596,6 +785,46 @@ impl<L: Link> Host<L> {
                 }
             })
             .collect()
+    }
+
+    /// Takes on a machine the old host left behind, at the other end of
+    /// `link`, that offers to `follow` this one: one it knows of, ranked
+    /// below its own, telling it how many bundles there are to have.
+    fn follow(&mut self, mut link: L, follow: Follow) -> Result<u32, Refusal> {
+        let own = self.clients.iter().find(|c| c.trusted).map(|c| c.id);
+        let seat = (self.clients.iter_mut())
+            .filter(|c| own.is_some_and(|own| c.id > own) && !c.lost && !c.departing)
+            .find(|c| c.id == follow.client);
+        let Some(seat) = seat else {
+            refuse(&mut link, Refusal::Lost);
+            return Err(Refusal::Lost);
+        };
+        let leading = ToClient::Leading {
+            received: self.bundles,
+        };
+        if link.send(encode(&leading)).is_err() {
+            return Err(Refusal::Lost);
+        }
+        seat.link = Some(link);
+        seat.heard = Some(self.now);
+        seat.sent = self.now;
+        seat.received = follow.received;
+        seat.handing = true;
+        (seat.asked, seat.answered) = (follow.asked, follow.asked);
+        self.machines_changed = true;
+        // One that heard the old host leave on purpose says so for any
+        // that didn't.
+        if follow.left {
+            let old = (self.clients.iter_mut()).find(|c| Some(c.id) == self.old_host && !c.lost);
+            if let Some(old) = old {
+                old.departing = true;
+            }
+        }
+        debug!(
+            "client {} follows, having had {} bundles",
+            follow.client, follow.received
+        );
+        Ok(follow.client)
     }
 
     /// Hears from the clients let in before the match has begun, without
@@ -648,14 +877,18 @@ impl<L: Link> Host<L> {
                         self.departed.push((player, seat.name.clone()));
                     }
                 }
+                if self.succeeding && self.old_host == Some(client) {
+                    self.old_host = None;
+                    self.succeed();
+                }
                 let left = ToClient::Left(Gone {
                     client,
                     players: seat.players,
                     name: seat.name,
                     kicked,
                 });
-                if kicked {
-                    let _ = seat.link.send(encode(&left));
+                if kicked && let Some(link) = &mut seat.link {
+                    let _ = link.send(encode(&left));
                 }
                 events.push(Event::Left(client));
                 self.parted = true;
@@ -789,7 +1022,9 @@ impl<L: Link> Host<L> {
                 seat.answered = dealt_with;
                 seat.sent = self.now;
                 let answered = encode(&ToClient::Answered(dealt_with));
-                seat.lost |= seat.link.send(answered).is_err();
+                if let Some(link) = &mut seat.link {
+                    seat.lost |= link.send(answered).is_err();
+                }
             }
         }
     }
@@ -828,6 +1063,10 @@ impl<L: Link> Host<L> {
         };
         self.begun |= play;
         let mut heard = self.hear();
+        for bundle in std::mem::take(&mut heard.handed) {
+            self.catch_up(bundle);
+        }
+        self.fill();
         for asked in std::mem::take(&mut heard.actions) {
             let asked = self.name_computer(asked, &actions);
             actions.extend(asked);
@@ -892,8 +1131,76 @@ impl<L: Link> Host<L> {
         }
         events.extend(parted);
         events.extend(self.part());
+        if std::mem::take(&mut self.machines_changed) {
+            let machines = self.machines();
+            self.tell(&ToClient::Machines(machines));
+        }
         self.keep_up();
         events
+    }
+
+    /// Where each client is that can be reached, but for the one of
+    /// whoever runs the host.
+    fn machines(&self) -> Vec<Machine> {
+        (self.clients.iter().filter(|c| !c.lost))
+            .filter_map(|c| {
+                Some(Machine {
+                    client: c.id,
+                    at: c.link.as_ref()?.address()?,
+                    computers: c.computers.clone(),
+                })
+            })
+            .collect()
+    }
+
+    /// Has its copy of the match play `bundle`, the next of those the old
+    /// host gave, keeping it to hand on.
+    fn catch_up(&mut self, bundle: Bundle) {
+        for action in &bundle.actions {
+            self.schedule.act(action.clone());
+        }
+        match bundle.tick {
+            true => _ = self.schedule.step(&mut self.world),
+            false => _ = self.schedule.carry_out(&mut self.world),
+        }
+        self.issued = self.schedule.record().steps;
+        self.world.take_notices();
+        for seat in &mut self.clients {
+            seat.players.retain(|&p| !self.world.resigned(p));
+        }
+        self.keep(bundle);
+    }
+
+    /// Keeps `bundle`, the next given, to hand on.
+    fn keep(&mut self, bundle: Bundle) {
+        if self.kept.len() == KEPT {
+            self.kept.pop_front();
+        }
+        self.kept.push_back(bundle);
+        self.bundles += 1;
+    }
+
+    /// Sends each client the bundles it lacks; one too far behind for
+    /// what's kept is let go.
+    fn fill(&mut self) {
+        let first = self.bundles - self.kept.len() as u64;
+        for seat in &mut self.clients {
+            let Some(link) = seat.link.as_mut().filter(|_| !seat.handing) else {
+                continue;
+            };
+            if seat.received < first {
+                seat.lost = true;
+                continue;
+            }
+            let lacking = (seat.received - first) as usize;
+            for bundle in self.kept.range(lacking.min(self.kept.len())..) {
+                seat.lost |= link.send(encode(&ToClient::Step(bundle.clone()))).is_err();
+            }
+            if lacking < self.kept.len() {
+                seat.sent = self.now;
+            }
+            seat.received = seat.received.max(self.bundles);
+        }
     }
 
     /// What the match is first asked as it begins: every side a person
@@ -982,7 +1289,13 @@ impl<L: Link> Host<L> {
     fn hear(&mut self) -> Heard {
         let mut heard = Heard::default();
         let checks = &self.schedule.record().checks;
+        let steps = self.schedule.record().steps;
+        let mut next = self.bundles;
         for seat in &mut self.clients {
+            // Taken while it's heard from, and put back after.
+            let Some(mut link) = seat.link.take() else {
+                continue;
+            };
             // One it trusts is heard out, having nobody to hold up but
             // those it's trusted by.
             let most = if seat.trusted {
@@ -991,11 +1304,15 @@ impl<L: Link> Host<L> {
                 HEARD_A_TURN
             };
             for _ in 0..most {
-                let message = match seat.link.receive() {
+                let message = match link.receive() {
                     Ok(None) => break,
                     Ok(Some(m)) => {
                         seat.heard = Some(self.now);
-                        (m.len() <= LONGEST_HEARD).then(|| decode(&m)).flatten()
+                        let longest = match seat.handing {
+                            true => HANDED_LONGEST,
+                            false => LONGEST_HEARD,
+                        };
+                        (m.len() <= longest).then(|| decode(&m)).flatten()
                     }
                     Err(_) => None,
                 };
@@ -1031,20 +1348,33 @@ impl<L: Link> Host<L> {
                     // Too late to change how the match is set up, or to talk
                     // as in one.
                     Some(ToHost::Choose(_) | ToHost::Tell { .. } | ToHost::Got { .. }) => {}
+                    // One that took over may not have played what its
+                    // followers did, until they've handed it on.
+                    Some(ToHost::Check { step, .. }) if step > steps => {}
                     Some(ToHost::Check { step, hash }) => {
-                        // The host has played every tick a client has.
                         let stands = checks.binary_search(&(step, hash)).is_ok();
                         if !stands && !seat.diverged {
                             seat.diverged = true;
                             heard.diverged.push((seat.id, step));
                         }
                     }
+                    Some(ToHost::Bundle { at, bundle }) if seat.handing => {
+                        if at == next {
+                            heard.handed.push(bundle);
+                            next += 1;
+                        }
+                        seat.received = seat.received.max(at + 1);
+                    }
+                    Some(ToHost::Handed) => seat.handing = false,
+                    // It had nothing to hand on.
+                    Some(ToHost::Bundle { .. }) => {}
                     Some(ToHost::Leave) | None => {
                         seat.lost = true;
                         break;
                     }
                 }
             }
+            seat.link = Some(link);
         }
         heard
     }
@@ -1150,7 +1480,12 @@ impl<L: Link> Host<L> {
         // One yet to say anything since it was let in is still starting
         // up, and is found gone only if its link is.
         let unheard = seat.heard.is_some_and(|heard| self.now >= heard + UNHEARD);
-        if !seat.trusted && unheard {
+        // One left behind by the old host is lost to one that's taken over
+        // until it follows, and has handed on what it had.
+        let unfollowed = seat.link.is_none() || seat.handing;
+        if seat.departing {
+            None
+        } else if !seat.trusted && (unheard || unfollowed) {
             Some(Standing::Disconnected)
         } else if seat.diverged {
             Some(Standing::OutOfSync)
@@ -1215,8 +1550,20 @@ impl<L: Link> Host<L> {
             }
         } else if self.held {
             let issued = self.issued;
-            let caught_up = self.clients.iter().all(|c| c.lost || c.played >= issued);
+            let caught_up =
+                (self.clients.iter()).all(|c| c.lost || c.departing || c.played >= issued);
             self.held = !caught_up;
+        }
+        // An old host that left on purpose goes once nothing holds the
+        // match, so its quitting comes after everything its followers had.
+        if !self.held {
+            for seat in &mut self.clients {
+                seat.lost |= seat.departing;
+            }
+            // With no old host to see go, it's taken over as the match goes on.
+            if self.succeeding && self.old_host.is_none() {
+                self.succeed();
+            }
         }
     }
 
@@ -1231,7 +1578,7 @@ impl<L: Link> Host<L> {
                 standing: self.standing(c),
                 vote: c.vote,
                 kicking: c.kicking.clone(),
-                ping: ping(&c.link),
+                ping: c.link.as_ref().and_then(ping),
             })
             .collect();
         let (votes, needed) = self.votes();
@@ -1253,9 +1600,11 @@ impl<L: Link> Host<L> {
     fn keep_up(&mut self) {
         let alive = encode(&ToClient::Alive);
         for seat in &mut self.clients {
-            if self.now >= seat.sent + QUIET {
+            if let Some(link) = &mut seat.link
+                && self.now >= seat.sent + QUIET
+            {
                 seat.sent = self.now;
-                seat.lost |= seat.link.send(alive.clone()).is_err();
+                seat.lost |= link.send(alive.clone()).is_err();
             }
         }
     }
@@ -1269,33 +1618,36 @@ impl<L: Link> Host<L> {
             let length = encode(&action).len();
             if !step.is_empty() && bytes + length > STEP_LONGEST {
                 let actions = std::mem::take(&mut step);
-                self.tell(&ToClient::Step(Bundle {
+                self.keep(Bundle {
                     actions,
                     tick: false,
-                }));
+                });
                 bytes = 0;
             }
             bytes += length;
             step.push(action);
         }
-        self.tell(&ToClient::Step(Bundle {
+        self.keep(Bundle {
             actions: step,
             tick,
-        }));
+        });
+        self.fill();
     }
 
-    /// Sends `message` to every client.
+    /// Sends `message` to every client it can reach.
     fn tell(&mut self, message: &ToClient) {
         let bytes = encode(message);
         for seat in &mut self.clients {
-            seat.sent = self.now;
-            seat.lost |= seat.link.send(bytes.clone()).is_err();
+            if let Some(link) = &mut seat.link {
+                seat.sent = self.now;
+                seat.lost |= link.send(bytes.clone()).is_err();
+            }
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::BTreeMap;
 
     use tgmap::{Domain, Formation, Member, Organization, Pathing};
@@ -1309,7 +1661,7 @@ mod tests {
 
     /// A match of players 1 to 4, the first two each with a soldier, the
     /// first's at 10,10 and the second's 10 further along y.
-    fn fresh() -> World {
+    pub(crate) fn fresh() -> World {
         let organization = |i: u32| Organization {
             hq: None,
             id: i * 2 + 1,
@@ -1391,7 +1743,7 @@ mod tests {
         }
     }
 
-    fn setup() -> Setup {
+    pub(crate) fn setup() -> Setup {
         Setup {
             map: "field".into(),
             seed: 3,
@@ -1451,7 +1803,7 @@ mod tests {
         }
     }
 
-    fn go(player: u32, organization: usize, to: [f32; 2]) -> Action {
+    pub(crate) fn go(player: u32, organization: usize, to: [f32; 2]) -> Action {
         let command = Command::Move {
             organization,
             to,
@@ -2313,7 +2665,7 @@ mod tests {
     }
 
     #[test]
-    fn a_host_leaving_a_match_still_played_is_heard_to_quit() {
+    fn a_host_leaving_a_match_still_played_is_heard_to_leave_on_purpose() {
         // The first is whoever runs the host.
         let (mut host, mut clients) = hosted(&[&[1], &[2]]);
         host.trust(1);
@@ -2322,7 +2674,9 @@ mod tests {
         let theirs = &mut clients[1];
         assert_eq!(theirs.advance(usize::MAX), Err(crate::Lost));
         assert!(!theirs.ended());
-        assert_eq!(theirs.take_left(), [gone(1, &[1])]);
+        // Whoever takes over says the old host quit, once it has.
+        assert!(theirs.client.host_left() && theirs.client.host_lost());
+        assert_eq!(theirs.take_left(), []);
     }
 
     #[test]
@@ -2334,7 +2688,7 @@ mod tests {
         host.finish();
         let theirs = &mut clients[1];
         assert_eq!(theirs.advance(usize::MAX), Err(crate::Lost));
-        assert!(theirs.ended());
+        assert!(theirs.ended() && !theirs.client.host_lost());
         assert_eq!(theirs.take_left(), [gone(1, &[1])]);
     }
 
@@ -2411,6 +2765,7 @@ mod tests {
             name: "Bob".into(),
             password: String::new(),
             install: Install::default(),
+            follow: None,
         };
         ends[2].send(encode(&older)).unwrap();
         let taken = Refusal::Taken(1);

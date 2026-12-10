@@ -7,10 +7,13 @@ use std::time::{Duration, Instant};
 use tgdata::Install;
 use tgsim::{Action, Refused, Schedule, World};
 
+use crate::host::Charge;
+
 use crate::protocol::{
-    Bundle, Gone, Join, KickVote, PROTOCOL, Said, Status, ToClient, ToHost, Welcome, decode, encode,
+    Bundle, Gone, Join, KickVote, Machine, PROTOCOL, Said, Status, ToClient, ToHost, Welcome,
+    decode, encode,
 };
-use crate::{Clock, Link, Lost, Refusal};
+use crate::{Clock, Link, Lost, Refusal, Setup};
 
 /// Why a client hasn't joined a match.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,6 +55,7 @@ pub(crate) fn ask_in(
         name,
         password,
         install,
+        follow: None,
     }))
 }
 
@@ -85,6 +89,11 @@ const TAKEN_IN: usize = 256;
 
 /// The most of what's been said for everyone kept until it's asked for.
 const SAID_KEPT: usize = 64;
+
+/// The most bundles a machine keeps once it has had them, to hand on to
+/// one that takes over as host lacking them; a host keeps as many to
+/// hand on to its clients.
+pub(crate) const KEPT: usize = 1000;
 
 /// How long the host goes unheard from before it's taken as lost: longer
 /// than it takes the host to find a client lost, so that it's the host
@@ -132,6 +141,7 @@ enum Queued {
     Kicking(KickVote),
     Ended,
     Status(Status),
+    Succeeded(u32),
 }
 
 /// What plays a copy of a match as its host says.
@@ -141,8 +151,27 @@ pub struct Client<L> {
     heard: VecDeque<Queued>,
     /// How many of those play a tick.
     behind: usize,
-    /// Whether nothing more will come from the host.
+    /// Whether nothing more will come from the host, and whether that's
+    /// because this one left.
     lost: bool,
+    quit: bool,
+    /// The bundles it's had, the last [`KEPT`] of them, and how many it's
+    /// had and played.
+    kept: VecDeque<Bundle>,
+    received: u64,
+    done: u64,
+    /// Where every other machine is, as the host last said.
+    machines: Vec<Machine>,
+    /// What the host's own client is known as, as far as it's heard, and
+    /// whether it's heard the host leave.
+    host: Option<u32>,
+    host_left: bool,
+    /// Whether the host has said it ended the match, before its copy has
+    /// got that far: nobody takes over a match that's over.
+    ending: bool,
+    /// The clients its copy has heard take over as host since this was
+    /// last asked.
+    succeeded: Vec<u32>,
     schedule: Schedule,
     /// How many of its record's hashes the host has been sent.
     checked: usize,
@@ -192,6 +221,15 @@ impl<L: Link> Client<L> {
             heard: VecDeque::new(),
             behind: 0,
             lost: false,
+            quit: false,
+            kept: VecDeque::new(),
+            received: 0,
+            done: 0,
+            machines: Vec::new(),
+            host: None,
+            host_left: false,
+            ending: false,
+            succeeded: Vec::new(),
             schedule: Schedule::default(),
             checked: 0,
             diverged: Vec::new(),
@@ -275,8 +313,90 @@ impl<L: Link> Client<L> {
 
     /// Tells the host it's leaving the match, which it should then do.
     pub fn leave(&mut self) -> Result<(), Lost> {
-        self.lost = true;
+        (self.lost, self.quit) = (true, true);
         self.send(ToHost::Leave)
+    }
+
+    /// Whether the host has been found gone, rather than this one having
+    /// left: once all it said is done, someone else has to take over.
+    pub fn host_lost(&mut self) -> bool {
+        self.hear();
+        self.lost && !self.quit && !self.ending
+    }
+
+    /// Whether the host left on purpose, saying so, rather than being lost.
+    pub fn host_left(&self) -> bool {
+        self.host_left
+    }
+
+    /// What the host's own client is known as, if the host has one.
+    pub fn host(&self) -> Option<u32> {
+        self.host
+    }
+
+    /// Where every other machine in the match is, as the host last said.
+    pub fn machines(&self) -> &[Machine] {
+        &self.machines
+    }
+
+    /// How many bundles it's had.
+    pub fn received(&self) -> u64 {
+        self.received
+    }
+
+    /// The bundles it's had from the `from`th on, as far as it keeps them.
+    pub fn kept_from(&self, from: u64) -> impl Iterator<Item = (u64, &Bundle)> {
+        let first = self.received - self.kept.len() as u64;
+        let skip = from.saturating_sub(first) as usize;
+        (first..).zip(&self.kept).skip(skip)
+    }
+
+    /// How the match stood as the host went, for this machine, known to
+    /// the host as `me`, to take charge of it with `world`, its copy,
+    /// which the host set up as `setup`.
+    pub fn charge(&self, setup: Setup, me: u32, world: World) -> Charge {
+        Charge {
+            setup,
+            me,
+            world,
+            schedule: self.schedule.clone(),
+            played: self.done,
+            kept: self.kept_from(0).map(|(at, b)| (at, b.clone())).collect(),
+            received: self.received,
+            asked: self.asked,
+            status: self.status.clone(),
+            machines: self.machines.clone(),
+            host: self.host,
+            host_left: self.host_left,
+        }
+    }
+
+    /// The clients its copy of the match has heard take over as host
+    /// since this was last asked.
+    pub fn take_succeeded(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.succeeded)
+    }
+
+    /// Has it follow the one at the other end of `link` in place of the
+    /// host that's gone, which has had `received` bundles: it's handed
+    /// those it lacks, and whatever was asked of the old host that hasn't
+    /// come is no longer waited on.
+    pub fn follow(&mut self, link: L, received: u64) {
+        self.link = link;
+        let lacking: Vec<_> = (self.kept_from(received))
+            .map(|(at, bundle)| ToHost::Bundle {
+                at,
+                bundle: bundle.clone(),
+            })
+            .collect();
+        for message in lacking {
+            let _ = self.send(message);
+        }
+        let _ = self.send(ToHost::Handed);
+        let now = self.clock.now();
+        (self.lost, self.host_left, self.host) = (false, false, None);
+        (self.heard_at, self.sent) = (now, now);
+        self.answered = self.asked;
     }
 
     /// Asks the host for `action`, which is carried out, if the host lets
@@ -378,14 +498,38 @@ impl<L: Link> Client<L> {
                 }
                 Some(ToClient::Step(bundle)) => {
                     self.behind += usize::from(bundle.tick);
+                    if self.kept.len() == KEPT {
+                        self.kept.pop_front();
+                    }
+                    self.kept.push_back(bundle.clone());
+                    self.received += 1;
                     Queued::Step(bundle)
+                }
+                Some(ToClient::Machines(machines)) => {
+                    self.machines = machines;
+                    continue;
+                }
+                // Only one offering to follow is told it's taken on.
+                Some(ToClient::Leading { .. }) => continue,
+                Some(ToClient::Succeeded(client)) => Queued::Succeeded(client),
+                // The one who takes over says so for it, once it has.
+                Some(ToClient::Left(gone)) if Some(gone.client) == self.host && !self.ending => {
+                    self.host_left = true;
+                    continue;
                 }
                 Some(ToClient::Diverged { client, step }) => Queued::Diverged { client, step },
                 Some(ToClient::Answered(asked)) => Queued::Answered(asked),
                 Some(ToClient::Left(gone)) => Queued::Left(gone),
                 Some(ToClient::Kicking(vote)) => Queued::Kicking(vote),
-                Some(ToClient::Ended) => Queued::Ended,
-                Some(ToClient::Status(status)) => Queued::Status(status),
+                Some(ToClient::Ended) => {
+                    self.ending = true;
+                    Queued::Ended
+                }
+                Some(ToClient::Status(status)) => {
+                    let host = status.seats.iter().find(|s| s.host);
+                    self.host = host.map(|s| s.client);
+                    Queued::Status(status)
+                }
                 // It's already been let in.
                 Some(ToClient::Start(_) | ToClient::Refused(_)) | None => {
                     self.lost = true;
@@ -426,6 +570,7 @@ impl<L: Link> Client<L> {
                 Queued::Step(bundle) => {
                     let world = (world.as_deref_mut()).expect("a step waits for a copy to play it");
                     steps -= 1;
+                    self.done += 1;
                     for action in bundle.actions {
                         self.schedule.act(action);
                     }
@@ -450,6 +595,7 @@ impl<L: Link> Client<L> {
                 Queued::Left(gone) => self.left.push(gone),
                 Queued::Kicking(vote) => self.kicking.push(vote),
                 Queued::Ended => self.ended = true,
+                Queued::Succeeded(client) => self.succeeded.push(client),
                 // As things stood once what came before it was done.
                 Queued::Status(status) => self.status = Some(status),
                 // Never more than it's asked, whatever the host says.
