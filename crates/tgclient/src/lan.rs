@@ -1696,6 +1696,8 @@ fn create(
     let install = data.0.install();
     let version = install.version.clone();
     lobby.installed(install);
+    let game = data.0.clone();
+    lobby.files_from(move |name| game.read(name));
     let (ours, theirs) = tghost::pair();
     if lobby
         .admit(Box::new(ours) as Line, &nickname.0, "")
@@ -1703,10 +1705,14 @@ fn create(
     {
         return;
     }
-    let entry = match Entry::entered(Box::new(theirs) as Line) {
+    let mut entry = match Entry::entered(Box::new(theirs) as Line) {
         Ok(Ok(entry)) => entry,
         _ => return,
     };
+    // Heard before the lobby is laid out, so it shows the host's buttons.
+    if entry.listen().is_err() {
+        return;
+    }
     let staging = lobby.staging();
     let map = (staging.map.clone(), staging.random.clone());
     let facts = MapFacts::of(&data.0, &map);

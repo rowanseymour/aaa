@@ -1347,7 +1347,7 @@ impl<L: Link> Host<L> {
                     }
                     // Too late to change how the match is set up, or to talk
                     // as in one.
-                    Some(ToHost::Choose(_) | ToHost::Tell { .. }) => {}
+                    Some(ToHost::Choose(_) | ToHost::Tell { .. } | ToHost::Got { .. }) => {}
                     // One that took over may not have played what its
                     // followers did, until they've handed it on.
                     Some(ToHost::Check { step, .. }) if step > steps => {}

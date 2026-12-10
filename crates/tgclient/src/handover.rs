@@ -91,6 +91,8 @@ pub(crate) fn take_charge(
     let mut lobby = Lobby::take_charge(staging, String::new(), me, Box::new(ours) as Line);
     lobby.name_by(tghost::Naming::of(&data.0.strings(), &Default::default()));
     lobby.installed(data.0.install());
+    let game = data.0.clone();
+    lobby.files_from(move |name| game.read(name));
     staged.entry.follow(Box::new(theirs));
     staged.at = None;
     info!("the game's host has gone, and this machine has taken charge");

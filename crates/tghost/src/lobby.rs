@@ -5,6 +5,7 @@
 //! the match.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -17,6 +18,7 @@ use crate::presets::Preset;
 use crate::protocol::{
     Follow, Gone, Hearers, LONGEST_HEARD, Machine, Said, ToClient, ToHost, Welcome, decode, encode,
 };
+use crate::sending::{Holding, Incoming, Outgoing, sendable};
 use crate::slots::{Slots, chosen};
 use crate::{Clock, Host, Link, Lost, Naming, NotJoined, Refusal, Setup, ping, refuse, typeable};
 
@@ -43,6 +45,9 @@ pub struct Staging {
     pub map: String,
     /// The random map played in place of `map`, made as the match starts.
     pub random: Option<tgmap::RandomMap>,
+    /// The [sum](crate::sum) of the host's copy of `map`, which each
+    /// machine checks its own against; none where it has none to send.
+    pub sum: Option<u64>,
     /// The sides of the map a person may take, by player id.
     pub sides: Vec<u32>,
     /// How the map's sides are put in teams.
@@ -75,6 +80,9 @@ pub struct Guest {
     /// Whether their machine has the map chosen, which they need to be
     /// ready.
     pub holds: bool,
+    /// The share of the map they've been sent, as a whole percentage,
+    /// while it's being sent them.
+    pub receiving: Option<u8>,
     /// How long, in whole milliseconds, a message takes the host to get
     /// to them and back, where it measures that.
     pub ping: Option<u32>,
@@ -257,6 +265,7 @@ impl Staging {
                 *slots = Slots::left_open(&sides);
                 for guest in &mut self.guests {
                     guest.holds = guest.host;
+                    guest.receiving = None;
                 }
                 self.arrange(preset, sides);
                 // Those still on a side hold it on the new map.
@@ -277,11 +286,14 @@ impl Staging {
             Choice::Most(most) => self.most = most,
             Choice::Observers(observers) => self.observers = observers,
             Choice::Preset { preset, sides } => self.arrange(preset, sides),
-            Choice::Holds(map, holds) => {
+            Choice::Holds(map, holding) => {
                 if map == self.map
                     && let Some(guest) = self.guest_mut(client)
                 {
-                    guest.holds = holds;
+                    guest.holds = holding == Holding::Same;
+                    if guest.holds {
+                        guest.receiving = None;
+                    }
                 }
             }
             Choice::Nation(player, id) => {
@@ -364,8 +376,9 @@ pub enum Choice {
         preset: Preset,
         sides: Vec<u32>,
     },
-    /// Whether the person's machine has the map, by its name.
-    Holds(String, bool),
+    /// What the person's machine has of the map, by its name: one
+    /// [missing](Holding::Missing) is sent the host's.
+    Holds(String, Holding),
     /// The nation, faction or handicap of a side, by player id; none to
     /// leave it to chance or the map.
     Nation(u32, Option<Id>),
@@ -432,6 +445,9 @@ pub enum Told {
     NotPublic,
 }
 
+/// What reads a file of the game's data by name.
+type Files = dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync;
+
 /// The host of a game being set up.
 pub struct Lobby<L> {
     staging: Staging,
@@ -457,6 +473,13 @@ pub struct Lobby<L> {
     /// each that follows it of that, which is all it tells: it neither lets
     /// anyone new in nor launches. None for the one that made the game.
     succession: Option<Vec<ToClient>>,
+    /// Reads a file of the game's data by name, for sending the map chosen.
+    files: Option<Box<Files>>,
+    /// The map chosen, as [`Lobby::files`] read it, if it's one to send.
+    file: Option<Arc<Vec<u8>>>,
+    /// Its sending to each machine it's been sent to since it was chosen,
+    /// by what the host knows it as.
+    outgoing: BTreeMap<u32, Outgoing>,
 }
 
 impl<L: Link> Lobby<L> {
@@ -482,6 +505,9 @@ impl<L: Link> Lobby<L> {
             told: None,
             machines_changed: false,
             succession: None,
+            files: None,
+            file: None,
+            outgoing: BTreeMap::new(),
         }
     }
 
@@ -608,6 +634,24 @@ impl<L: Link> Lobby<L> {
         self.install = install;
     }
 
+    /// Has it send the map chosen to machines without it, reading it with
+    /// `read`, by its name in the game's data.
+    pub fn files_from(&mut self, read: impl Fn(&str) -> Option<Vec<u8>> + Send + Sync + 'static) {
+        self.files = Some(Box::new(read));
+        self.read_map();
+    }
+
+    /// Reads the map chosen afresh, to send to those without it: not a
+    /// random map, whose data isn't sent.
+    fn read_map(&mut self) {
+        let staging = &self.staging;
+        let read =
+            (self.files.as_ref()).filter(|_| staging.random.is_none() && sendable(&staging.map));
+        self.file = read.and_then(|read| read(&staging.map)).map(Arc::new);
+        self.staging.sum = self.file.as_deref().map(|f| crate::sum(f));
+        self.outgoing.clear();
+    }
+
     /// Has the launch count down from `seconds` rather than
     /// [`COUNTDOWN`].
     pub fn count_down_from(&mut self, seconds: u32) {
@@ -670,6 +714,7 @@ impl<L: Link> Lobby<L> {
             ready: false,
             host,
             holds: host,
+            receiving: None,
             ping: None,
         });
         self.links.insert(client, link);
@@ -725,6 +770,7 @@ impl<L: Link> Lobby<L> {
                     Some(ToHost::Tell { to, words }) if worth_saying(&words) => {
                         self.pass_on(client, to, words);
                     }
+                    Some(ToHost::Got { sum, upto }) => changed |= self.got(client, sum, upto),
                     Some(ToHost::Leave) | None => {
                         gone.push((client, false));
                         break;
@@ -742,6 +788,7 @@ impl<L: Link> Lobby<L> {
         for (client, kicked) in gone {
             changed |= self.part(client, kicked);
         }
+        self.send_parts();
         // Anyone going or no longer ready stops it, even as it starts.
         if self.staging.countdown.is_some() && (left || !self.staging.ready()) {
             self.abort();
@@ -806,9 +853,68 @@ impl<L: Link> Lobby<L> {
                 self.password = password;
                 true
             }
-            choice => {
-                self.staging.make(client, choice);
+            Choice::Holds(map, holding) => {
+                let now = map == self.staging.map;
+                self.staging.make(client, Choice::Holds(map, holding));
+                if now && holding == Holding::Missing {
+                    self.send_map(client);
+                }
                 true
+            }
+            choice => {
+                let map = matches!(choice, Choice::Map { .. });
+                self.staging.make(client, choice);
+                if map {
+                    self.read_map();
+                }
+                true
+            }
+        }
+    }
+
+    /// Starts sending the map chosen to the person at `client`, whose
+    /// machine is without it, unless it has been sent it already since it
+    /// was chosen: it's sent once.
+    fn send_map(&mut self, client: u32) {
+        let map = self.staging.map.clone();
+        let Some(guest) = self.staging.guest_mut(client) else {
+            return;
+        };
+        match (&self.file, self.outgoing.get(&client)) {
+            (Some(file), None) if !guest.host => {
+                let outgoing = Outgoing::new(map, file.clone());
+                guest.receiving = Some(outgoing.percent());
+                self.outgoing.insert(client, outgoing);
+            }
+            (_, Some(outgoing)) if !outgoing.done() => {}
+            // Sent, but it still hasn't the map.
+            _ => guest.receiving = None,
+        }
+    }
+
+    /// Takes the word of the person at `client` that their machine has
+    /// the first `upto` bytes of the file being sent whose sum is `sum`.
+    /// Whether the share it has to show changed.
+    fn got(&mut self, client: u32, sum: u64, upto: u64) -> bool {
+        let (Some(outgoing), Some(guest)) = (
+            self.outgoing.get_mut(&client),
+            self.staging.guests.iter_mut().find(|g| g.client == client),
+        ) else {
+            return false;
+        };
+        outgoing.had(sum, upto);
+        let receiving = (!guest.holds).then(|| outgoing.percent());
+        std::mem::replace(&mut guest.receiving, receiving) != receiving
+    }
+
+    /// Sends each machine being sent the map what's next of it.
+    fn send_parts(&mut self) {
+        for (client, outgoing) in &mut self.outgoing {
+            let Some(link) = self.links.get_mut(client) else {
+                continue;
+            };
+            for part in outgoing.parts() {
+                let _ = link.send(encode(&ToClient::Part(part)));
             }
         }
     }
@@ -889,6 +995,7 @@ impl<L: Link> Lobby<L> {
             return false;
         };
         let guest = guests.remove(at);
+        self.outgoing.remove(&client);
         self.staging.withdraw(client);
         if let Some(side) = guest.side {
             self.staging.slots.empty(side);
@@ -1006,6 +1113,10 @@ pub struct Entry<L> {
     machines: Vec<Machine>,
     /// Those heard to take over as host since this was last asked.
     succeeded: Vec<u32>,
+    /// The file being sent this machine, as much as has come, and the
+    /// last that came whole, by name.
+    incoming: Incoming,
+    received: Option<(String, Vec<u8>)>,
 }
 
 impl<L: Link> Entry<L> {
@@ -1026,6 +1137,8 @@ impl<L: Link> Entry<L> {
                 told: Vec::new(),
                 machines: Vec::new(),
                 succeeded: Vec::new(),
+                incoming: Incoming::default(),
+                received: None,
             })),
             Some(_) => Err(NotJoined::Lost),
         }
@@ -1089,6 +1202,13 @@ impl<L: Link> Entry<L> {
         std::mem::take(&mut self.told)
     }
 
+    /// The map the host has sent this machine, by its name in the game's
+    /// data, once all of it has come, if it's still the map chosen.
+    pub fn take_received(&mut self) -> Option<(String, Vec<u8>)> {
+        let received = self.received.take();
+        received.filter(|(name, _)| *name == self.staging.map)
+    }
+
     /// Those heard to take over as host since this was last asked.
     pub fn take_succeeded(&mut self) -> Vec<u32> {
         std::mem::take(&mut self.succeeded)
@@ -1118,8 +1238,18 @@ impl<L: Link> Entry<L> {
                     if let Some(me) = staging.guest(self.me) {
                         self.name = me.name.clone();
                     }
+                    self.incoming.only(&staging.map);
                     self.staging = staging;
                     self.staged += 1;
+                }
+                Some(ToClient::Part(part)) => {
+                    let sum = part.sum;
+                    let (had, whole) = self.incoming.take(part);
+                    if let Some(upto) = had {
+                        self.send(ToHost::Got { sum, upto })
+                            .map_err(|_| NotJoined::Lost)?;
+                    }
+                    self.received = whole.or(self.received.take());
                 }
                 Some(ToClient::Said(said)) => self.said.push(said),
                 Some(ToClient::Told(told)) => self.told.push(told),
@@ -1676,7 +1806,8 @@ mod tests {
         bob.choose(Choice::Ready(true)).unwrap();
         turn(&mut lobby, &mut [&mut host, &mut bob]);
         assert!(!bob.staging().guest(2).unwrap().ready);
-        bob.choose(Choice::Holds("field".into(), true)).unwrap();
+        bob.choose(Choice::Holds("field".into(), Holding::Same))
+            .unwrap();
         host.take_told();
         host.choose(Choice::Launch(true)).unwrap();
         turn(&mut lobby, &mut [&mut host, &mut bob]);
@@ -1708,12 +1839,113 @@ mod tests {
     }
 
     #[test]
+    fn a_machine_without_the_map_is_sent_it_once_showing_everyone_its_share() {
+        let (mut lobby, mut host, _) = hosted();
+        let map: Vec<u8> = (0..600_000u32).map(|i| (i % 253) as u8).collect();
+        let kept = map.clone();
+        lobby.files_from(move |name| (name == "field").then(|| kept.clone()));
+        let mut bob = ask(&mut lobby, "Bob", "sesame").unwrap();
+        bob.choose(Choice::Side(Some(1))).unwrap();
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        assert_eq!(bob.staging().sum, Some(crate::sum(&map)));
+        bob.choose(Choice::Holds("field".into(), Holding::Missing))
+            .unwrap();
+        lobby.turn();
+        // The host's word of how much has come shows on Bob's slot for
+        // everyone, then gives way to his having it once it has all come.
+        let mut shares = Vec::new();
+        let received = loop {
+            bob.listen().unwrap();
+            host.listen().unwrap();
+            shares.extend(host.staging().guest(2).unwrap().receiving);
+            if let Some(received) = bob.take_received() {
+                break received;
+            }
+            lobby.turn();
+        };
+        assert_eq!(received, ("field".to_string(), map));
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        shares.extend(host.staging().guest(2).unwrap().receiving);
+        assert!(shares.windows(2).all(|w| w[0] <= w[1]) && shares.len() > 2);
+        assert_eq!((shares[0], shares.last()), (0, Some(&100)));
+        assert!(!host.staging().guest(2).unwrap().holds);
+        bob.choose(Choice::Holds("field".into(), Holding::Same))
+            .unwrap();
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        let bobs = host.staging().guest(2).unwrap();
+        assert!(bobs.holds && bobs.receiving.is_none());
+        // Still without it, he isn't sent it again.
+        bob.choose(Choice::Holds("field".into(), Holding::Missing))
+            .unwrap();
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        let bobs = host.staging().guest(2).unwrap();
+        assert!(!bobs.holds && bobs.receiving.is_none());
+        assert_eq!(bob.take_received(), None);
+    }
+
+    #[test]
+    fn nothing_is_sent_of_a_map_the_host_has_not_or_whose_name_climbs_out() {
+        for (map, random) in [("hills", None), ("../field", None), ("field", Some(()))] {
+            let (mut lobby, mut host, _) = hosted();
+            lobby.files_from(|name| (name != "hills").then(|| vec![1, 2, 3]));
+            let random = random.map(|_| tgmap::RandomMap {
+                setup: Id::from("rmc_france"),
+                size: [384.0, 384.0],
+                terrain: Vec::new(),
+                groups: Default::default(),
+            });
+            host.choose(Choice::Map {
+                map: map.into(),
+                random,
+                preset: Preset::default(),
+                sides: vec![1, 2],
+                rules: RuleValues::default(),
+            })
+            .unwrap();
+            let mut bob = ask(&mut lobby, "Bob", "sesame").unwrap();
+            turn(&mut lobby, &mut [&mut host, &mut bob]);
+            assert_eq!(bob.staging().sum, None, "{map}");
+            bob.choose(Choice::Holds(map.into(), Holding::Missing))
+                .unwrap();
+            for _ in 0..3 {
+                turn(&mut lobby, &mut [&mut host, &mut bob]);
+            }
+            assert_eq!(host.staging().guest(2).unwrap().receiving, None, "{map}");
+        }
+    }
+
+    #[test]
+    fn a_new_map_stops_what_was_being_sent_of_the_old() {
+        let (mut lobby, mut host, _) = hosted();
+        lobby.files_from(|_| Some(vec![7; 1_000_000]));
+        let mut bob = ask(&mut lobby, "Bob", "sesame").unwrap();
+        bob.choose(Choice::Holds("field".into(), Holding::Missing))
+            .unwrap();
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        assert_eq!(host.staging().guest(2).unwrap().receiving, Some(0));
+        host.choose(Choice::Map {
+            map: "hills".into(),
+            random: None,
+            preset: Preset::default(),
+            sides: vec![1, 2],
+            rules: RuleValues::default(),
+        })
+        .unwrap();
+        for _ in 0..3 {
+            turn(&mut lobby, &mut [&mut host, &mut bob]);
+        }
+        assert_eq!(host.staging().guest(2).unwrap().receiving, None);
+        assert_eq!(bob.take_received(), None);
+    }
+
+    #[test]
     fn the_countdown_stops_when_the_host_aborts_someone_unreadies_or_anyone_goes() {
         let (mut lobby, mut host, _) = hosted();
         let mut bob = ask(&mut lobby, "Bob", "sesame").unwrap();
         let carol = ask(&mut lobby, "Carol", "sesame").unwrap();
         bob.choose(Choice::Side(Some(1))).unwrap();
-        bob.choose(Choice::Holds("field".into(), true)).unwrap();
+        bob.choose(Choice::Holds("field".into(), Holding::Same))
+            .unwrap();
         bob.choose(Choice::Ready(true)).unwrap();
         turn(&mut lobby, &mut [&mut host, &mut bob]);
         let count = |host: &mut Entry<Local>, lobby: &mut Lobby<Local>, bob: &mut Entry<Local>| {
@@ -1757,7 +1989,8 @@ mod tests {
         bob.choose(Choice::Side(Some(2))).unwrap();
         bob.choose(Choice::Nation(2, Some(Id::from("usa"))))
             .unwrap();
-        bob.choose(Choice::Holds("field".into(), true)).unwrap();
+        bob.choose(Choice::Holds("field".into(), Holding::Same))
+            .unwrap();
         turn(&mut lobby, &mut [&mut host, &mut bob]);
         let narrower = Choice::Preset {
             preset: Preset::free_for_all(2),

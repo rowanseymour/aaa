@@ -12,11 +12,12 @@ use tgdata::Install;
 use tgsim::Action;
 
 use crate::lobby::{Choice, Staging, Told};
+use crate::sending::Part;
 use crate::{Refusal, Setup};
 
 /// The version of all this that this build speaks: a host lets in only
 /// clients that speak its own.
-pub const PROTOCOL: u32 = 42;
+pub const PROTOCOL: u32 = 43;
 
 /// The longest message taken from a client, in bytes, which is well over
 /// what anything it has to say comes to. A longer one is taken as
@@ -100,6 +101,9 @@ pub enum ToHost {
     /// All the bundles a follower had that the one it follows lacked have
     /// been sent.
     Handed,
+    /// The client has the first `upto` bytes of the file being sent it
+    /// whose sum is `sum`.
+    Got { sum: u64, upto: u64 },
 }
 
 /// From the host to a client.
@@ -147,6 +151,9 @@ pub enum ToClient {
     /// The client in charge has taken over as host from the one that's
     /// gone.
     Succeeded(u32),
+    /// A part of the file chosen in a game being set up, which the client
+    /// is without.
+    Part(Part),
 }
 
 /// Words a client said, for everyone or those `to` names.
@@ -328,6 +335,7 @@ mod tests {
                 },
             },
             ToHost::Handed,
+            ToHost::Got { sum: 3, upto: 4 },
         ];
         for message in to_host {
             assert_eq!(decode(&encode(&message)), Some(message));
@@ -376,6 +384,13 @@ mod tests {
             }]),
             ToClient::Leading { received: 9 },
             ToClient::Succeeded(2),
+            ToClient::Part(Part {
+                name: "Maps/A.rmp".into(),
+                sum: 1,
+                size: 3,
+                at: 1,
+                bytes: vec![2, 3],
+            }),
             ToClient::Said(Said {
                 to: Hearers::People(vec![2]),
                 from: Some(1),
