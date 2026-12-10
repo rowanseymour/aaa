@@ -326,7 +326,7 @@ text = '''`PLAYER_JOINLEAVE` carries "%s has joined the game" and the online lob
 [[topic.rule]]
 id = "host-ended-game"
 tags = ["code"]
-text = '''When the host leaves a match that is over (End Mission), every other machine is told and posts "The host has ended the game." (`ui_mission_message_host_has_ended_game`, `GENERIC_EVENT`); the host itself doesn't. A host who leaves before the match is over sends no such notice: the others see only the quit line.'''
+text = '''When the host ends a match that is over (End Mission), every other machine is told and posts "The host has ended the game." (`ui_mission_message_host_has_ended_game`, `GENERIC_EVENT`); the host itself doesn't. Ending it early with Abort Mission sends no such notice, and a host who leaves the game mid-match is seen only by the quit line ([multiplayer](multiplayer.toml#host-ends-match)).'''
 
 [[topic.rule]]
 id = "economy-revealed"

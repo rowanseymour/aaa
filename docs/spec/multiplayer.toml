@@ -307,19 +307,14 @@ tags = ["code"]
 text = '''A machine that leaves on purpose, host or not, says so to the others as it goes, and is then dropped at once: there's no hold, countdown or vote for it, as there is for a machine that is merely lost.'''
 
 [[topic.rule]]
-id = "host-ended-game-notice"
+id = "host-ends-match"
 tags = ["code"]
-text = '''When the host leaves a match that is over, the other machines are told first ("The host has ended the game."). That notice is all it does: it doesn't move anyone to the debriefing or stop their match.'''
-
-[[topic.rule]]
-id = "host-departure-after-notice"
-tags = ["code"]
-text = '''The host's own departure then follows straight away, the same as any host leaving on purpose (below): the others see "Player %s quit the game" for the host, a survivor takes over as host ("%s has taken over as host."), and a computer player takes the old host's side. Everyone else stays in the match, which carries on as before. Each goes to their own debriefing only when they leave themselves; the new host's leave entry now reads End Mission, and when it leaves the rest are told again in the same way.'''
+text = '''Only the host ends the match, and it ends it for everyone. When the host leaves with End Mission (the match over) or Abort Mission (only computer opponents left; see [outcome](outcome.toml#end-mission)), every machine still in the game leaves the match at the same step for the scoring screen, and the game is back in its lobby (see [Back to the lobby](#back-to-the-lobby)). After End Mission the others are first told "The host has ended the game."; after Abort Mission nothing is said. Nobody quits: the host stays host, and no one's side is taken over.'''
 
 [[topic.rule]]
 id = "host-leaves-mid-match"
 tags = ["code"]
-text = '''A host who leaves before the match is over sends no notice; the others just see them quit, with the same handover.'''
+text = '''A host who leaves the game itself (with Leave Game while observing, or from the connection dialog) sends no notice and ends nothing: the others see them quit, a survivor takes over as host (see When the host leaves), and the match goes on until the new host ends it.'''
 
 [[topic.rule]]
 id = "handover-lines"
@@ -441,11 +436,6 @@ text = '''Settling on the new one in charge, when the host is lost: every surviv
 id = "new-host-reachability"
 tags = ["code", "guess"]
 text = '''So every survivor has to be able to reach the new host directly at that address, and the new host them: on a LAN each machine's own address. A machine that can't reach the best-ranked survivor follows the best one it can, and the match can split (see The machine that's cut off). for the split.'''
-
-[[topic.rule]]
-id = "original-host-gone-closed"
-tags = ["data"]
-text = '''A game whose original host has gone is no longer open to join: "Since the original host has left, the game is no longer public." (`staging_not_original_host`).'''
 
 [[topic]]
 title = "Disagreement between machines"
@@ -1284,7 +1274,7 @@ text = '''Ready as launching tests it is the mark and, when what's chosen needs 
 [[topic.rule]]
 id = "ready-cleared"
 tags = ["code"]
-text = '''Nothing in the lobby clears the mark: not the host changing what's played, the team setup or any slot, nor a player moving. It's cleared, for every person, only when everyone comes back to the lobby after a match. A change of map still leaves people not ready in effect until they hold the new file.'''
+text = '''Nothing in the lobby clears the mark: not the host changing what's played, the team setup or any slot, nor a player moving. It's cleared, for every person, only when the game goes back to its lobby after a match or a failed load ([back-to-lobby](#back-to-lobby)). A change of map still leaves people not ready in effect until they hold the new file.'''
 
 [[topic.rule]]
 id = "auto-ready"
@@ -1533,7 +1523,56 @@ text = '''A player who leaves, is dropped or is kicked while loading goes as in 
 [[topic.rule]]
 id = "load-failure"
 tags = ["code"]
-text = '''If any machine fails to load, play doesn't begin anywhere: once every machine has reported, finished or failed, each learns that one failed. Nothing tells anyone why or which machine it was: no box and no message log line. The host's reason ("Failed to create map", `failed_to_create_map`, or the loading error itself) is passed to every machine but never shown. The host then sends everyone back to the lobby, as at the end of a match: every machine leaves the loading screen for the same game's lobby, with the same people, set to what was just launched (see lobby-starts-with-last-launch) and everyone's ready mark cleared (see ready-cleared). A single-player custom game likewise returns to its lobby.'''
+text = '''If any machine fails to load, play doesn't begin anywhere. Every machine stays on the loading screen until all have reported, finished or failed; then, at the same step, every machine leaves it straight for the same game's lobby screen, with no scoring screen on the way. The lobby is as after a match ([lobby-on-return](#lobby-on-return)): set to what was just launched, ready marks cleared. It's the same whichever machine failed, host or guest, and that machine shows nothing different and goes nowhere different. Nothing tells anyone why or which machine it was: no box and no message log line. The host's reason ("Failed to create map", `failed_to_create_map`, or the loading error itself) is passed to every machine but never shown. A single-player custom game likewise returns to its lobby.'''
+
+[[topic.rule]]
+id = "load-failure-waiting"
+tags = ["code", "guess"]
+text = '''While they wait, machines that finished show "Waiting on Other Players" as usual ([waiting-on-other-players](#waiting-on-other-players)); the one that failed keeps the status line it had when loading stopped.'''
+
+[[topic.rule]]
+id = "load-failure-leaver"
+tags = ["code"]
+text = '''A machine that leaves or is dropped during the wait goes as in [leaving-while-loading](#leaving-while-loading), and its report goes with it. So if the machine that failed is the one to go, and everyone left has finished, play begins after all, without it. A machine that is lost holds the loading screen ([hold-while-loading](#hold-while-loading)) until it's heard from again or dropped.'''
+
+[[topic.rule]]
+id = "load-failure-host-lost"
+tags = ["guess"]
+text = '''If the host itself is lost or leaves during the wait, the new host is the one that sends everyone back, so they return to the new host's lobby, which is no longer public ([lobby-no-longer-public](#lobby-no-longer-public)).'''
+
+[[topic]]
+title = "Back to the lobby"
+
+[[topic.rule]]
+id = "after-match-scoring"
+tags = ["code"]
+text = '''In multiplayer the screen after a match is the scoring screen, on every machine and whoever won, whether the host ended the match or the player left it.'''
+
+[[topic.rule]]
+id = "back-to-lobby"
+tags = ["code"]
+text = '''When the host ends the match ([host-ends-match](#host-ends-match)) the game is at once back in its lobby on every machine still in it, though each person is still looking at their scoring screen. Its Exit shows them the same game's lobby screen; each goes when they choose, on their own. Meanwhile the lobby works for those already in it as it always does (chat, changes, people joining; the LAN list shows the game open again), but it can't launch until everyone is back and has marked ready again.'''
+
+[[topic.rule]]
+id = "left-before-end"
+tags = ["code"]
+text = '''Anyone who left the game before the host ended the match is out of it for good: a guest who used the game menu's leave entry (once the match was over, or while observing), or anyone dropped or kicked. Their scoring screen's Exit goes to the LAN screen, and to play again they join like anyone else.'''
+
+[[topic.rule]]
+id = "lobby-on-return"
+tags = ["code"]
+text = '''
+The lobby they come back to:
+- The people still in the game, the host the one who ended the match, each on the side, nation, team and colour they launched with; observers are still observers.
+- Computer players added in the lobby are back on their sides; one whose profile was left on "Random" reads "Random" again and is drawn afresh at the next launch. Computer players that only came into the match (taking over a side someone left, or made at launch for a `required` side nobody held) are gone, so a side whose person left is Open again.
+- Set to what was launched ([lobby-starts-with-last-launch](#lobby-starts-with-last-launch)), with every ready mark cleared ([ready-cleared](#ready-cleared)).
+- Nothing is posted for the return itself.
+'''
+
+[[topic.rule]]
+id = "lobby-return-after-handover"
+tags = ["code"]
+text = '''If the host changed during the match, everyone comes back to the new host's lobby, which is no longer public: as the match ends every machine posts the warning of [lobby-no-longer-public](#lobby-no-longer-public) again, and the lobby can never launch.'''
 
 [[topic]]
 title = "Player names"
@@ -1763,6 +1802,16 @@ asked = 2026-11-17
 q = '''In the real game, can a joined player add computer players in the lobby, as the code allows?'''
 by = "analysis"
 asked = 2026-11-17
+
+[[open]]
+q = '''The multiplayer scoring screen has a Debriefing button: is it shown there, and where does the debriefing lead on from in a multiplayer game?'''
+by = "analysis"
+asked = 2026-12-10
+
+[[open]]
+q = '''Back in the lobby after a match, does its message log still show the match's lines (such as "The host has ended the game.")?'''
+by = "analysis"
+asked = 2026-12-10
 
 [[open]]
 q = '''Do the screens after the match (debriefing, scores) name a taken-over side by its new name or by the one it had at the start?'''
