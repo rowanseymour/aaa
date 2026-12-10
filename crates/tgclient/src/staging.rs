@@ -5,7 +5,9 @@
 
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
-use tghost::{Choice, NotJoined, Refusal, Told};
+use std::sync::Arc;
+
+use tghost::{Choice, Holding, NotJoined, Refusal, Told};
 
 use crate::fields::{Entered, Field, Focused, field};
 use crate::lan::{Hosting, Notice, Staged};
@@ -70,6 +72,14 @@ pub struct Words {
     players: String,
     exit: String,
     lost: String,
+    asked_waiting: String,
+    asked_cannot: String,
+    not_sent: String,
+    overwrite: String,
+    overwrite_ok: String,
+    overwrite_leave: String,
+    receiving: String,
+    receiving_hint: String,
 }
 
 impl Words {
@@ -115,6 +125,29 @@ impl Words {
             players: said("staging_players_label|dd", "%d/%d Players"),
             exit: said("ui_staging_confirm_exit", "Exit Staging?"),
             lost: said("ui_lobby_connect_failed", "Connection to game failed"),
+            asked_waiting: said(
+                "host_requested_players_ready_client_does_not_have_map",
+                "Host has requested that all players become ready. You must wait until the file transfer is complete.",
+            ),
+            asked_cannot: said(
+                "host_requested_players_ready_client_cannot_download_map",
+                "Host has requested that all players become ready. You do not have the file and cannot select ready.",
+            ),
+            not_sent: said(
+                "map_will_not_transfer_host|ss",
+                "%s does not have %s. File cannot be transferred.",
+            ),
+            overwrite: said(
+                "overwrite_map_confirm",
+                "A different version of this map exists - overwrite it?",
+            ),
+            overwrite_ok: said("overwrite_map_ok", "Overwrite"),
+            overwrite_leave: said("overwrite_map_cancel", "Leave Game"),
+            receiving: said("staging_percent_downloaded|d", "%d%%"),
+            receiving_hint: said(
+                "staging_WorldParamsPanel_Slots_ItemPanel_PlayerSlot_Progress_ToolTip",
+                "File Transfer Progress",
+            ),
         }
     }
 }
@@ -176,9 +209,10 @@ struct Pick(u32);
 #[derive(Resource)]
 struct Launched(Box<tghost::Host<crate::orders::Line>>);
 
-/// The map this machine last told the lobby about, and whether it had it.
+/// The map this machine last told the lobby about, the host's sum it
+/// checked its own copy against, and what it had.
 #[derive(Resource, Default)]
-struct Reported(Option<(String, bool)>);
+struct Reported(Option<(String, Option<u64>, Holding)>);
 
 fn clear_log(mut log: ResMut<Log>, mut reported: ResMut<Reported>, mut chatting: ResMut<Chatting>) {
     log.0.clear();
@@ -444,7 +478,7 @@ fn follow(
     mut lobby: ResMut<Lobby>,
     mut log: ResMut<Log>,
     launched: Option<Res<Launched>>,
-    data: Res<Data>,
+    mut data: ResMut<Data>,
     words: Res<Words>,
     lan: Res<crate::lan::Words>,
     mut next: ResMut<NextState<Screen>>,
@@ -452,8 +486,19 @@ fn follow(
 ) {
     let before = staged.entry.staged();
     let heard = staged.entry.listen();
-    if staged.entry.staged() != before {
-        restaged(&mut staged, &mut lobby, &data, &mut reported);
+    let received = staged.entry.take_received();
+    if let Some((name, bytes)) = &received {
+        take_map(&mut data, name, bytes);
+        lobby.reread();
+        reported.0 = None;
+    }
+    // Also the first staging, which may have been heard before the lobby.
+    let unreported = reported.0.is_none() && staged.entry.staged() > 0;
+    if (staged.entry.staged() != before || received.is_some() || unreported)
+        && restaged(&mut staged, &mut lobby, &data, &mut reported)
+    {
+        let staging = staged.entry.staging();
+        ask_overwrite(&mut commands, &words, staging.map.clone(), staging.sum);
     }
     log_heard(&mut staged, &lobby, &mut log, &words);
     match heard {
@@ -470,35 +515,108 @@ fn follow(
     }
 }
 
-/// Has the lobby show what the game has come to, and tells the host
-/// whether this machine has its map once the map is new to it, or once the
-/// host has it otherwise: a map changed away from and back again between
-/// two looks here.
-fn restaged(staged: &mut Staged, lobby: &mut Lobby, data: &Data, reported: &mut Reported) {
+/// Has the lobby show what the game has come to, and tells the host what
+/// this machine has of its map once the map or the host's copy is new to
+/// it, or once the host has it otherwise: a map changed away from and
+/// back again between two looks here. Whether it was just found to have
+/// a different copy from the host's, which it may give up for the host's.
+fn restaged(staged: &mut Staged, lobby: &mut Lobby, data: &Data, reported: &mut Reported) -> bool {
     let staging = staged.entry.staging();
     let me = staged.entry.me();
     lobby.follow(data, staging, me);
-    let map = staging.map.clone();
+    let (map, sum) = (staging.map.clone(), staging.sum);
     let host_has = staging.guest(me).map(|g| g.holds);
-    let stale = reported
+    let stale = reported.0.as_ref().is_none_or(|(was, was_sum, holding)| {
+        let holds = *holding == Holding::Same;
+        *was != map || *was_sum != sum || host_has.is_some_and(|h| h != holds)
+    });
+    if !stale {
+        return false;
+    }
+    let holding = holding(data, &map, staging.random.as_ref(), sum);
+    staged.choose(Choice::Holds(map.clone(), holding));
+    let asked = reported
         .0
         .as_ref()
-        .is_none_or(|(was, holds)| *was != map || host_has.is_some_and(|h| h != *holds));
-    if stale {
-        let holds = crate::lobby::has_map(data, &map, staging.random.as_ref());
-        staged.choose(Choice::Holds(map.clone(), holds));
-        reported.0 = Some((map, holds));
+        .is_some_and(|(was, was_sum, _)| *was == map && *was_sum == sum);
+    reported.0 = Some((map.clone(), sum, holding));
+    holding == Holding::Different && tghost::sendable(&map) && !asked
+}
+
+/// What this machine has of `map`, or the random map played in its place,
+/// against the host's copy, whose sum is `sum` where it has one to send.
+fn holding(data: &Data, map: &str, random: Option<&tgmap::RandomMap>, sum: Option<u64>) -> Holding {
+    match (sum, random) {
+        (Some(sum), None) => match data.0.read(map) {
+            None => Holding::Missing,
+            Some(bytes) if tghost::sum(&bytes) == sum => Holding::Same,
+            Some(_) => Holding::Different,
+        },
+        _ if crate::lobby::has_map(data, map, random) => Holding::Same,
+        _ => Holding::Missing,
     }
+}
+
+/// Puts the map the host sent, `name` in the game's data, where this
+/// machine keeps what it's given, and reads the game's data afresh to take
+/// it in.
+fn take_map(data: &mut Data, name: &str, bytes: &[u8]) {
+    let Some(path) = data.0.work_path(name) else {
+        return warn!("{name}: nowhere to put it");
+    };
+    let written = (path.parent().map_or(Ok(()), std::fs::create_dir_all))
+        .and_then(|()| std::fs::write(&path, bytes));
+    if let Err(e) = written {
+        return warn!("{}: {e}", path.display());
+    }
+    match data.0.reopen() {
+        Ok(game) => data.0 = Arc::new(game),
+        Err(e) => warn!("reading the game's data again: {e}"),
+    }
+}
+
+/// Asks whether to give up this machine's copy of `map` for the host's,
+/// whose sum is `sum`, or leave the game.
+fn ask_overwrite(commands: &mut Commands, words: &Words, map: String, sum: Option<u64>) {
+    let asked = confirm::ask(commands, Screen::Lobby, words.overwrite.clone());
+    let ok = words.overwrite_ok.clone();
+    let overwrite = move |_: On<Activate>,
+                          staged: Option<ResMut<Staged>>,
+                          data: Res<Data>,
+                          mut reported: ResMut<Reported>| {
+        let Some(mut staged) = staged else {
+            return;
+        };
+        // Answered too late, for a map since changed.
+        let staging = staged.entry.staging();
+        if staging.map != map || staging.sum != sum {
+            return;
+        }
+        // One in an archive stays, under the host's once that comes.
+        if let Some(path) = data.0.work_path(&map).filter(|p| p.is_file())
+            && let Err(e) = std::fs::remove_file(&path)
+        {
+            warn!("{}: {e}", path.display());
+        }
+        staged.choose(Choice::Holds(map.clone(), Holding::Missing));
+        reported.0 = Some((map.clone(), sum, Holding::Missing));
+    };
+    confirm::offer(commands, asked, ok, "lobby.overwrite", overwrite);
+    let leave_game = words.overwrite_leave.clone();
+    confirm::offer(commands, asked, leave_game, "lobby.overwrite.leave", leave);
 }
 
 /// Logs what the host has told, what's been said for this person to hear
 /// and who has gone, keeping the newest [`KEPT`] lines.
 fn log_heard(staged: &mut Staged, lobby: &Lobby, log: &mut Log, words: &Words) {
     let host = staged.hosting();
-    for told in staged.entry.take_told() {
-        log.0.push(told_line(told, host, words));
-    }
     let me = staged.entry.me();
+    for told in staged.entry.take_told() {
+        match told {
+            Told::AskedReady => log.0.extend(asked_lines(staged.entry.staging(), me, words)),
+            told => log.0.push(told_line(told, host, words)),
+        }
+    }
     let side = staged.entry.staging().guest(me).and_then(|g| g.side);
     for said in staged.entry.take_said() {
         if hears(lobby, &said, me, side) {
@@ -537,6 +655,30 @@ fn told_line(told: Told, host: bool, words: &Words) -> String {
             _ => words.refused.clone(),
         },
     }
+}
+
+/// The lines shown as the host asks everyone to become ready, to the
+/// person at `me`: whoever runs the host is told who lacks the map, and
+/// the rest whether they're waiting for it or can't have it.
+fn asked_lines(staging: &tghost::Staging, me: u32, words: &Words) -> Vec<String> {
+    let Some(mine) = staging.guest(me) else {
+        return Vec::new();
+    };
+    if mine.host {
+        let title = tgdata::map_title(&staging.map);
+        let lacking = (staging.guests.iter()).filter(|g| !g.holds);
+        let lacking = lacking.map(|g| filled(&words.not_sent, &[&g.name, title]));
+        return std::iter::once(words.asked_host.clone())
+            .chain(lacking)
+            .collect();
+    }
+    let line = match mine.side {
+        _ if mine.holds => &words.asked,
+        None => &words.asked,
+        Some(_) if mine.receiving.is_some() => &words.asked_waiting,
+        Some(_) => &words.asked_cannot,
+    };
+    vec![line.clone()]
 }
 
 /// The line shown for what someone said, as who it was for has it shown.
@@ -813,19 +955,32 @@ pub(crate) fn marks(
     guest: &tghost::Guest,
     hosting: bool,
     look: &crate::connection::Look,
+    words: &Words,
 ) {
-    let mark = match (guest.host, guest.side, guest.ready) {
-        (true, _, _) => "Game Host",
-        (false, None, _) => "",
-        (false, Some(_), true) => "Ready",
-        (false, Some(_), false) => "Not Ready",
-    };
     let middle = Node {
         align_self: AlignSelf::Center,
         ..default()
     };
-    let mark = label(mark, Font::Body, Ink::Muted);
-    commands.spawn((ChildOf(row), mark, middle.clone()));
+    // The share of the map sent so far stands in for the ready mark.
+    if let Some(percent) = guest.receiving.filter(|_| !guest.host) {
+        let shown = filled(&words.receiving, &[&percent.to_string()]);
+        let hint = ui::Hint(words.receiving_hint.clone());
+        commands.spawn((
+            ChildOf(row),
+            label(shown, Font::Body, Ink::Muted),
+            middle.clone(),
+            hint,
+        ));
+    } else {
+        let mark = match (guest.host, guest.side, guest.ready) {
+            (true, _, _) => "Game Host",
+            (false, None, _) => "",
+            (false, Some(_), true) => "Ready",
+            (false, Some(_), false) => "Not Ready",
+        };
+        let mark = label(mark, Font::Body, Ink::Muted);
+        commands.spawn((ChildOf(row), mark, middle.clone()));
+    }
     // The host's own measure, so its own slot is always quick.
     let ping = guest.ping.unwrap_or(0);
     if let Some(glyph) = look.ping_glyph(ping) {
@@ -862,6 +1017,7 @@ mod tests {
             ready: false,
             host: false,
             holds: false,
+            receiving: None,
             ping: None,
         }
     }
@@ -920,6 +1076,84 @@ mod tests {
             told_line(refused(false), false, &words),
             "Set Player Ready Failed"
         );
+    }
+
+    #[test]
+    fn asked_to_become_ready_the_host_hears_who_lacks_the_map_and_the_rest_their_own_lot() {
+        let words = Words::default();
+        let mut staging = tghost::Staging {
+            map: "Maps/(2v2)Berlin.rmp".into(),
+            ..Default::default()
+        };
+        let host = tghost::Guest {
+            host: true,
+            holds: true,
+            ..guest(1, "Ann")
+        };
+        let has = tghost::Guest {
+            side: Some(1),
+            holds: true,
+            ..guest(2, "Bob")
+        };
+        let waits = tghost::Guest {
+            side: Some(2),
+            receiving: Some(40),
+            ..guest(3, "Cy")
+        };
+        let cannot = tghost::Guest {
+            side: Some(3),
+            ..guest(4, "Di")
+        };
+        let watches = guest(5, "Ed");
+        staging.guests = vec![host, has, waits, cannot, watches];
+        assert_eq!(
+            asked_lines(&staging, 1, &words),
+            [
+                "Requesting that all players become ready.",
+                "Cy does not have (2v2)Berlin. File cannot be transferred.",
+                "Di does not have (2v2)Berlin. File cannot be transferred.",
+                "Ed does not have (2v2)Berlin. File cannot be transferred.",
+            ]
+        );
+        let asked = |me| asked_lines(&staging, me, &words).concat();
+        assert_eq!(asked(2), words.asked);
+        assert!(asked(3).ends_with("You must wait until the file transfer is complete."));
+        assert!(asked(4).ends_with("You do not have the file and cannot select ready."));
+        assert_eq!(asked(5), words.asked);
+        assert_eq!(asked(9), "");
+    }
+
+    #[test]
+    fn a_map_is_checked_against_the_hosts_and_one_sent_is_taken_in_over_the_data_s() {
+        let dir = std::env::temp_dir().join(format!("staging-maps-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (path, text) in [
+            ("Data.rwd", ""),
+            (
+                "startup/autoexec.txt",
+                "adddepot data/\nadddepot Userdata/ 1\n",
+            ),
+            ("data/Maps/A.rmp", "a"),
+        ] {
+            std::fs::create_dir_all(dir.join(path).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(path), text).unwrap();
+        }
+        let mut data = Data(Arc::new(tgdata::GameData::open(&dir).unwrap()));
+        let has =
+            |data: &Data, map, bytes: &[u8]| holding(data, map, None, Some(tghost::sum(bytes)));
+        assert_eq!(has(&data, "Maps/A.rmp", b"a"), Holding::Same);
+        assert_eq!(has(&data, "maps/a.RMP", b"b"), Holding::Different);
+        assert_eq!(has(&data, "Maps/B.rmp", b"b"), Holding::Missing);
+        take_map(&mut data, "Maps/B.rmp", b"b");
+        take_map(&mut data, "Maps/A.rmp", b"x");
+        assert_eq!(has(&data, "Maps/B.rmp", b"b"), Holding::Same);
+        assert_eq!(has(&data, "Maps/A.rmp", b"x"), Holding::Same);
+        assert_eq!(
+            std::fs::read(dir.join("Userdata/Maps/B.rmp")).unwrap(),
+            b"b"
+        );
+        assert_eq!(std::fs::read(dir.join("data/Maps/A.rmp")).unwrap(), b"a");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

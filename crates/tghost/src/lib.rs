@@ -14,6 +14,7 @@ mod pausing;
 pub mod presets;
 pub mod protocol;
 pub mod save;
+mod sending;
 mod setup;
 mod slots;
 #[cfg(test)]
@@ -31,6 +32,7 @@ pub use lobby::{COUNTDOWN, Choice, Entry, Guest, Lobby, Staging, Told, enter_lob
 pub use names::{NAME_LONGEST, Naming, default_name, name};
 pub(crate) use names::{typeable, unique};
 pub use protocol::Hearers;
+pub use sending::{Holding, Part, sendable, sum};
 pub use setup::{Setup, Started, factions, fresh_seed, nations, side_handicaps, start};
 pub use slots::Slots;
 

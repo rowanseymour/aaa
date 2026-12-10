@@ -1030,7 +1030,7 @@ impl<L: Link> Host<L> {
                     }
                     // Too late to change how the match is set up, or to talk
                     // as in one.
-                    Some(ToHost::Choose(_) | ToHost::Tell { .. }) => {}
+                    Some(ToHost::Choose(_) | ToHost::Tell { .. } | ToHost::Got { .. }) => {}
                     Some(ToHost::Check { step, hash }) => {
                         // The host has played every tick a client has.
                         let stands = checks.binary_search(&(step, hash)).is_ok();
