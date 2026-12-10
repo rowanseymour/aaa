@@ -18,6 +18,7 @@ impl World {
             .is_some_and(|r| r.owner == player)
             && !self.destroyed(organization)
             && !self.flown(organization)
+            && !self.ferrying(organization)
             && !self.unpacking(organization)
     }
 
