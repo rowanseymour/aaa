@@ -27,6 +27,7 @@ impl World {
         let sides = Sides {
             names: BTreeMap::new(),
             computers: BTreeMap::new(),
+            people: BTreeMap::new(),
             players: map.players.clone(),
             teams: map.teams.clone(),
         };

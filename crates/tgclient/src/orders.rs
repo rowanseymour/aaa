@@ -67,6 +67,9 @@ pub(crate) struct Orders {
     /// said of it after.
     seen: HashMap<u32, (Vec<u32>, String)>,
     computers: Computers,
+    /// What the person here last asked to go by in the match, once the
+    /// game has looked.
+    named: Option<String>,
 }
 
 /// The computer players the game runs for a match shared between
@@ -237,6 +240,7 @@ impl Orders {
                 sides: computers,
                 ..Default::default()
             },
+            named: None,
         }
     }
 
@@ -519,6 +523,26 @@ impl Orders {
         // A host that's gone is found so as the match is next played.
         if self.client.ask(action).is_ok() {
             self.asked.extend(clock.map(|c| (self.client.asked(), c)));
+        }
+    }
+
+    /// Asks for the person here to go by `nickname` in the match, where
+    /// it isn't what they last asked for. The first time, it only takes
+    /// note of it, as what they came in going by.
+    pub(crate) fn go_by(&mut self, nickname: &str) {
+        let rename = Action::Rename {
+            players: Vec::new(),
+            was: String::new(),
+            name: nickname.to_string(),
+        };
+        match &self.named {
+            Some(named) if named == nickname => {}
+            Some(_) if !self.may(&rename) => {}
+            Some(_) => {
+                self.named = Some(nickname.to_string());
+                self.act(rename);
+            }
+            None => self.named = Some(nickname.to_string()),
         }
     }
 
@@ -848,6 +872,7 @@ pub(crate) mod testing {
         let sides = Sides {
             names: Default::default(),
             computers: Default::default(),
+            people: Default::default(),
             players: [1, 2, 3].map(crate::tests::player).into(),
             teams: Vec::new(),
         };
@@ -1310,6 +1335,28 @@ mod tests {
         assert_eq!(orders.take_left(), []);
         let votes: Vec<_> = orders.take_kicking().iter().map(|v| v.votes).collect();
         assert_eq!(votes, [1, 2]);
+    }
+
+    #[test]
+    fn a_joined_game_asks_to_go_by_a_new_nickname_once() {
+        let (mut host, mut orders, mut world) = joined(&[1]);
+        host.turn();
+        orders.step(&mut world);
+        // What it came in going by is only noted.
+        orders.go_by("Player 1");
+        orders.go_by("Ann");
+        orders.go_by("Ann");
+        host.turn();
+        orders.step(&mut world);
+        let renames: Vec<_> = (host.schedule().record().given.iter())
+            .filter_map(|g| match &g.action {
+                Action::Rename { players, was, name } => Some((players, was, name)),
+                _ => None,
+            })
+            .collect();
+        let ann = (&vec![1], &"Player 1".to_string(), &"Ann".to_string());
+        assert_eq!(renames, [ann]);
+        assert_eq!(world.sides.people.get(&1).map(String::as_str), Some("Ann"));
     }
 
     #[test]

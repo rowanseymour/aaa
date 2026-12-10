@@ -16,6 +16,13 @@ pub enum Notice {
     },
     /// What came of someone asking to pause or unpause: everyone's to tell.
     Pausing(crate::Pausing),
+    /// Someone who went by `was`, playing `players`, goes by `name`:
+    /// everyone's to tell.
+    Renamed {
+        players: Vec<u32>,
+        was: String,
+        name: String,
+    },
     /// The match is now played this many times as fast: everyone's to tell.
     Speed(f32),
     /// Its stockpile has run out, its income `percent` short of its costs.

@@ -135,6 +135,7 @@ mod tests {
         let sides = tgsim::Sides {
             names: Default::default(),
             computers: Default::default(),
+            people: Default::default(),
             players,
             teams: Vec::new(),
         };
@@ -290,6 +291,43 @@ mod tests {
         // The side now goes by the computer player's name.
         let side = &sim.sides.players[0];
         assert_eq!(leaders.owner(side, &sim.sides, &look.map), "Bob AI");
+    }
+
+    #[test]
+    fn a_rename_is_told_to_everyone_and_chat_follows_the_person_not_the_side() {
+        let mut sim = allied_sides();
+        sim.sides.names.insert(1, "Bob".into());
+        sim.sides.people.insert(1, "Ann".into());
+        let (look, leaders) = (look(&[]), Leaders::default());
+        for local in [Some(3), None] {
+            let renamed = Notice::Renamed {
+                players: vec![1],
+                was: "Bob".into(),
+                name: "Ann".into(),
+            };
+            let Some(Told::Words(kind, words)) = told(&sim, local, &leaders, &look, renamed) else {
+                panic!("a rename is a line of its own");
+            };
+            assert_eq!(kind, "GENERIC_EVENT");
+            assert!(
+                words.text.ends_with("Bob changed name to Ann"),
+                "{}",
+                words.text
+            );
+        }
+        let said = chat(
+            &sim,
+            Some(2),
+            &leaders,
+            &look,
+            Some(1),
+            Channel::All,
+            "hi".into(),
+        );
+        assert_eq!(said.unwrap().1.text, "Ann: hi");
+        // The side keeps the name it took.
+        let side = &sim.sides.players[0];
+        assert_eq!(leaders.owner(side, &sim.sides, &look.map), "Bob");
     }
 
     #[test]

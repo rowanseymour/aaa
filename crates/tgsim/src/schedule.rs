@@ -50,6 +50,14 @@ pub enum Action {
     },
     /// Has side `player` go by the name of the person playing it.
     Name { player: u32, name: String },
+    /// Has the person who went by `was`, playing `players`, go by `name`
+    /// instead, leaving their sides' names as they were. A client asks
+    /// with only the name, and the host fills in the rest.
+    Rename {
+        players: Vec<u32>,
+        was: String,
+        name: String,
+    },
     /// Has side `player`'s computer player go by `name`, its profile's.
     NameComputer { player: u32, name: String },
     /// Tells everyone what came of someone asking to pause or unpause.
@@ -159,6 +167,12 @@ impl Action {
                 world.sides.names.insert(player, name);
             }
             Action::Name { .. } => {}
+            Action::Rename { players, was, name } => {
+                for &player in &players {
+                    world.sides.people.insert(player, name.clone());
+                }
+                (world.notices).push(crate::Notice::Renamed { players, was, name });
+            }
             Action::NameComputer { player, name } if world.sides.player(player).is_some() => {
                 world.sides.computers.insert(player, name);
             }

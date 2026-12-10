@@ -2030,6 +2030,9 @@ pub struct Sides {
     pub names: BTreeMap<u32, String>,
     /// What each side a computer player took over from a person goes by.
     pub computers: BTreeMap<u32, String>,
+    /// What the person playing each side goes by, by player id, where
+    /// they've renamed themselves since the side took its name.
+    pub people: BTreeMap<u32, String>,
 }
 
 impl Sides {
@@ -2078,7 +2081,7 @@ digest!(World {
     dealt, dealt_before,
 });
 
-digest!(Sides { names, computers } skip {
+digest!(Sides { names, computers, people } skip {
     // Fixed by the map.
     players, teams,
 });
@@ -2427,6 +2430,7 @@ mod tests {
         let sides = Sides {
             names: Default::default(),
             computers: Default::default(),
+            people: Default::default(),
             players: vec![
                 player(1, Some(0), &[0, 3, 3, 3], &[3, 3]),
                 player(2, Some(0), &[3, 0, 3, 3], &[3, 3]),
@@ -2452,6 +2456,7 @@ mod tests {
         let sides = Sides {
             names: Default::default(),
             computers: Default::default(),
+            people: Default::default(),
             players: vec![
                 player(1, None, &[0, 1, 3], &[]),
                 player(2, None, &[1, 0, 3], &[]),

@@ -232,6 +232,8 @@ pub fn allows(players: &[u32], action: &Action) -> bool {
         Action::Order { player, .. } => players.contains(player),
         Action::Pause(_) => !players.is_empty(),
         Action::Resign(player) => players.contains(player),
+        // Anyone may rename themselves, the host filling in who they are.
+        Action::Rename { .. } => true,
         // Chat is from the client's own side, or from none if it only
         // watches.
         Action::Chat { from, words, .. } => {
@@ -693,12 +695,20 @@ impl<L: Link> Host<L> {
     /// player that took a side over or is to, one named after its profile
     /// or to be, or one playing a side nobody else does.
     fn named(&self, name: &str) -> bool {
+        self.named_but(name, None)
+    }
+
+    /// As [`Host::named`], leaving out the person at client `but`.
+    fn named_but(&self, name: &str, but: Option<u32>) -> bool {
         let sides = &self.world.sides;
         let to_take_over = |a: &Action| matches!(a, Action::TakeOver { name: n, .. } if n == name);
         let played = |p: &u32| {
             sides.names.contains_key(p) || sides.computers.contains_key(p) || self.seated(*p)
         };
-        self.client_named(name)
+        let client_named = |c: &Seat<L>| Some(c.id) != but && c.name == name;
+        let to_rename = |(c, a): &(Option<u32>, Action)| matches!(a, Action::Rename { name: n, .. } if n == name && *c != but);
+        self.clients.iter().any(client_named)
+            || self.put_off.iter().any(to_rename)
             || sides.computers.values().any(|c| c == name)
             || self.taking_over.iter().any(to_take_over)
             || self.profile_names.values().any(|c| c == name)
@@ -728,6 +738,41 @@ impl<L: Link> Host<L> {
         self.profile_names.remove(&player);
         let name = self.unnamed(&name);
         Some((client, Action::NameComputer { player, name }))
+    }
+
+    /// What a client `asked`: as asked, but for renaming the person at it,
+    /// which the host fills in with who they were and the sides they play,
+    /// making the name unlike anyone else's in the match. Dropped where
+    /// it isn't a name or changes nothing.
+    fn rename(&mut self, asked: (Option<u32>, Action)) -> Option<(Option<u32>, Action)> {
+        let (Some(client), Action::Rename { name, .. }) = &asked else {
+            return Some(asked);
+        };
+        let name = crate::name(name)?;
+        let numbered = &self.naming.numbered;
+        let name = crate::unique(&name, numbered, |n| self.named_but(n, Some(*client)));
+        let seat = self.clients.iter().find(|c| c.id == *client)?;
+        // What they go by once any rename held up by a hold is carried out.
+        let was = (self.put_off.iter().rev())
+            .find_map(|(c, a)| match a {
+                Action::Rename { name, .. } if *c == Some(*client) => Some(name.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| seat.name.clone());
+        if was == name {
+            return None;
+        }
+        let players = seat.players.clone();
+        Some((asked.0, Action::Rename { players, was, name }))
+    }
+
+    /// Has the person a rename carried out is about go by the new name.
+    fn renamed(&mut self, action: &Action) {
+        if let Action::Rename { was, name, .. } = action
+            && let Some(seat) = self.clients.iter_mut().find(|c| c.name == *was)
+        {
+            seat.name.clone_from(name);
+        }
     }
 
     /// `name`, numbered if it must be to be unlike anyone's in the match.
@@ -830,7 +875,7 @@ impl<L: Link> Host<L> {
         let mut heard = self.hear();
         for asked in std::mem::take(&mut heard.actions) {
             let asked = self.name_computer(asked, &actions);
-            actions.extend(asked);
+            actions.extend(asked.and_then(|asked| self.rename(asked)));
         }
         let mut events = Vec::new();
         for (client, step) in heard.diverged {
@@ -852,6 +897,7 @@ impl<L: Link> Host<L> {
                 false => given.extend(self.let_go(actions)),
             }
             for action in &given {
+                self.renamed(action);
                 self.schedule.act(action.clone());
             }
         }
@@ -1354,6 +1400,7 @@ mod tests {
         let sides = Sides {
             names: Default::default(),
             computers: Default::default(),
+            people: Default::default(),
             players: (1..=4).map(|id| player(id, false, true)).collect(),
             teams: Vec::new(),
         };
@@ -1895,6 +1942,66 @@ mod tests {
         assert_eq!(given, [first, then]);
         clients[0].advance(usize::MAX).unwrap();
         assert_eq!(clients[0].answered(), 2);
+    }
+
+    #[test]
+    fn a_person_renames_themselves_unlike_anyone_else_once_the_match_goes_on() {
+        let clock = Clock::stopped();
+        let (mut host, mut clients) = hosted_by(&clock, &[&[1], &[2], &[]]);
+        play(&mut host, &mut clients, 5);
+        let rename = |name: &str| Action::Rename {
+            players: Vec::new(),
+            was: String::new(),
+            name: name.into(),
+        };
+        // Who they are is the host's to fill in, and a name taken is
+        // numbered.
+        clients[0].ask(rename(" Player 2 ")).unwrap();
+        play(&mut host, &mut clients, 1);
+        let renamed = |players: Vec<u32>, was: &str, name: &str| Action::Rename {
+            players,
+            was: was.into(),
+            name: name.into(),
+        };
+        let given = |host: &Host<Local>| -> Vec<Action> {
+            (asked(host.schedule().record()).into_iter())
+                .map(|g| g.action)
+                .filter(|a| matches!(a, Action::Rename { .. }))
+                .collect()
+        };
+        let first = renamed(vec![1], "Player 1", "Player 2 (1)");
+        assert_eq!(given(&host), std::slice::from_ref(&first));
+        // The side keeps the name it took; the person goes by the new one.
+        let world = clients[0].world();
+        assert_eq!(
+            world.sides.names.get(&1).map(String::as_str),
+            Some("Player 1")
+        );
+        assert_eq!(
+            world.sides.people.get(&1).map(String::as_str),
+            Some("Player 2 (1)")
+        );
+        assert_eq!(host.status().seats[0].name, "Player 2 (1)");
+        // What isn't a name, or changes nothing, is dropped; someone
+        // watching renames too, with no side to it.
+        clients[0].ask(rename("  ")).unwrap();
+        clients[0].ask(rename("Player 2 (1)")).unwrap();
+        clients[2].ask(rename("Eve")).unwrap();
+        play(&mut host, &mut clients, 1);
+        let eve = renamed(vec![], "Player 3", "Eve");
+        assert_eq!(given(&host), [first.clone(), eve.clone()]);
+        // While the match is held it waits, and the name stays till then.
+        wait_out(&clock, &mut host, &mut clients, 1, 3);
+        assert!(host.held());
+        clients[0].ask(rename("Ann")).unwrap();
+        wait_out(&clock, &mut host, &mut clients, 1, 1);
+        assert_eq!(given(&host).len(), 2);
+        assert_eq!(host.status().seats[0].name, "Player 2 (1)");
+        clients[1].advance(usize::MAX).unwrap();
+        host.turn();
+        let ann = renamed(vec![1], "Player 2 (1)", "Ann");
+        assert_eq!(given(&host), [first, eve, ann]);
+        assert_eq!(host.status().seats[0].name, "Ann");
     }
 
     #[test]
