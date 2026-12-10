@@ -296,6 +296,7 @@ pub fn show_hq_banners(
     loaded: Res<Loaded>,
     local: Res<Local>,
     focus: Res<Focus>,
+    fixed: Res<Time<Fixed>>,
     time: Res<Time<Real>>,
     ui: Res<UiScale>,
     cameras: Query<(&Camera, &Transform), With<RtsCamera>>,
@@ -320,7 +321,10 @@ pub fn show_hq_banners(
         }
         let [x, y] = building.position;
         let over = world(x, y, loaded.map.ground.height_at([x, y]) + HQ_HEIGHT);
-        let seen = fog.building(b) == crate::fog::Look::Shown;
+        // The letterbox hides them with the interface, as it does
+        // regiments' banners.
+        let seen = fog.building(b) == crate::fog::Look::Shown
+            && !crate::curtains::hides_interface(&sim, &fixed);
         let Some((p, rect)) = seen
             .then_some(over)
             .and_then(|over| on_view(camera, &global, side, over))
@@ -459,9 +463,15 @@ pub fn show_banners(
     let side = camera.logical_viewport_size().map_or(0.0, |s| s.y * SIZE);
     let t = fixed.overstep_fraction();
     let ground = &loaded.map.ground;
+    // The letterbox hides them with the interface.
+    let letterboxed = crate::curtains::hides_interface(&sim, &fixed);
     // Whether each owner met so far can't pay its upkeep.
     let mut short: HashMap<u32, bool> = HashMap::new();
     for (banner, mut node, mut z, mut visibility) in &mut banners {
+        if letterboxed {
+            *visibility = Visibility::Hidden;
+            continue;
+        }
         let organization = &sim.0.organizations[banner.organization];
         let live = || {
             organization

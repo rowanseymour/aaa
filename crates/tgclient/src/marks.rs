@@ -245,11 +245,8 @@ pub(crate) fn show_focus(
     let now = real.elapsed_secs();
     let mut wanted = Vec::new();
     let mut squares = Vec::new();
-    // A scripted scene shows no marks.
-    let focus = match sim.0.triggers.cutscene {
-        true => Focus::Nothing,
-        false => *focus,
-    };
+    // Nothing's focused in a scripted scene (`pointing::unfocus`).
+    let focus = *focus;
     // A flare is ringed while it's selected, and while it's pointed at.
     let flares = [chosen_flare.0.filter(|_| !sim.0.triggers.cutscene)]
         .into_iter()

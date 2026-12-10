@@ -962,6 +962,18 @@ pub fn run(program: Program) -> ExitCode {
         )
         .add_systems(
             Update,
+            // After the step, which may start the scene, and before
+            // anything draws what's focused.
+            pointing::unfocus
+                .run_if(in_state(Screen::Match))
+                .run_if(not(curtains::input_free))
+                .after(carry_out)
+                .before(show_focus)
+                .before(banners::show_banners)
+                .before(banners::show_hq_banners),
+        )
+        .add_systems(
+            Update,
             (carry_out, stop_awaiting, keep_time)
                 .chain()
                 .after(console::run)

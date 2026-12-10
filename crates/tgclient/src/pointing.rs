@@ -243,6 +243,13 @@ pub(crate) fn focus(
     focus.set_if_neq(found);
 }
 
+/// Lets go of what the cursor was over while a scripted scene or the
+/// letterbox takes the player's input: [`focus`] doesn't run then, and the
+/// player can't point at anything, so nothing stays bracketed or ringed.
+pub(crate) fn unfocus(mut focus: ResMut<Focus>) {
+    focus.set_if_neq(Focus::Nothing);
+}
+
 /// Where a ray from the camera first meets the ground or the water over
 /// it, in world units: what floats is drawn on the water, not the seabed.
 fn pick_ground(ground: &Ground, ray: Ray3d) -> Option<[f32; 2]> {
