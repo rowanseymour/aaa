@@ -123,7 +123,6 @@ pub(crate) struct Options {
 
 /// Takes the options out of `args`; `None` if any is malformed.
 pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
-    let settings = take_settings(args);
     let side = match take_option(args, "--side")? {
         Some(n) => Some(n.parse().ok()?),
         None => None,
@@ -178,6 +177,9 @@ pub(crate) fn parse(args: &mut Vec<String>) -> Option<Options> {
         None => None,
     };
     let load = take_option(args, "--load")?.map(std::path::PathBuf::from);
+    // Last, so an option's value with `=` in it, such as a log filter, stays
+    // the option's.
+    let settings = take_settings(args);
     // Its host set the match up.
     let hosted = side.is_some() || fog.is_some() || seed.is_some() || random.is_some();
     if join.is_some() && (hosted || load.is_some()) {
@@ -220,6 +222,18 @@ mod tests {
         let given = [("ViewShowSubtitles".to_string(), "false".to_string())];
         assert_eq!(options.settings, given);
         assert_eq!(args, ["game", "(2v2)Berlin"]);
+    }
+
+    #[test]
+    fn an_options_value_with_an_equals_sign_is_not_a_user_setting() {
+        let mut args: Vec<String> = ["game", "--log", "tgclient=info", "ViewShowSubtitles=false"]
+            .map(String::from)
+            .to_vec();
+        let options = parse(&mut args).unwrap();
+        assert_eq!(options.log.as_deref(), Some("tgclient=info"));
+        let given = [("ViewShowSubtitles".to_string(), "false".to_string())];
+        assert_eq!(options.settings, given);
+        assert_eq!(args, ["game"]);
     }
 
     #[test]
