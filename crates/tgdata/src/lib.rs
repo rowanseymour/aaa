@@ -111,7 +111,7 @@ pub use random_maps::{
 };
 pub use reads::BY_HAND as READ_BY_HAND;
 pub use recruiting::{
-    Airlift, Amount, DeployPoints, Deployment, Fall, Listing, Requires, Technology,
+    Airlift, Amount, DeployPoints, Deployment, Fall, Listing, Requires, Sealift, Technology,
 };
 pub use remains::{ANY_DAMAGE, AnimationSet, BLEEDING, Death};
 pub use research::{Grant, Research};

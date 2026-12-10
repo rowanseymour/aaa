@@ -378,6 +378,9 @@ impl World {
         for d in 0..self.deliveries.len() {
             *out.entry(self.deliveries[d].owner).or_default() += self.delivery_ledger(d);
         }
+        for b in 0..self.boats.len() {
+            *out.entry(self.boats[b].owner).or_default() += self.boat_ledger(b);
+        }
         out
     }
 

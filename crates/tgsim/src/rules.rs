@@ -243,6 +243,9 @@ pub struct Rules {
     /// The aircraft that flies in each organization template that's
     /// delivered, by template.
     pub airlifts: HashMap<Id, tgdata::Airlift>,
+    /// The boat that carries each template ashore, for those carried by
+    /// one, by template.
+    pub sealifts: HashMap<Id, tgdata::Sealift>,
     /// The transport each template that's carried to where it's recruited
     /// names, flown or not, by template.
     pub transports: HashMap<Id, Id>,
@@ -400,6 +403,7 @@ impl Default for Rules {
             faction_groups: HashMap::new(),
             raisable: HashMap::new(),
             airlifts: HashMap::new(),
+            sealifts: HashMap::new(),
             transports: HashMap::new(),
             airfields: HashMap::new(),
             flying: HashSet::new(),

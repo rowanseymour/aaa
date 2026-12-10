@@ -1810,14 +1810,14 @@ mod tests {
     }
 
     #[test]
-    fn a_trigger_flies_a_crate_in_and_names_it() {
+    fn a_trigger_flies_a_crate_in_without_its_name() {
         let (mut w, _) = dropping();
         let built = w.buildings.len();
         let provisions = Id::from("provisions");
         assert!(w.fly_in_named(1, &provisions, [5.0, 5.0], [64.0, 80.0], "Rations"));
         run_until(&mut w, 60.0, |w| w.buildings.len() > built);
-        let named = ("Rations".to_string(), w.buildings[built].id);
-        assert!(w.triggers.names.contains(&named));
+        // Only a regiment takes the name it's brought under.
+        assert!(w.triggers.names.is_empty());
         assert_eq!(w.buildings[built].owner, 1);
     }
 

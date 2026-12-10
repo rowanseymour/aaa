@@ -108,7 +108,7 @@ pub(crate) enum Cargo {
 }
 
 impl Cargo {
-    fn template(&self) -> &Id {
+    pub(crate) fn template(&self) -> &Id {
         match self {
             Cargo::Organization(o) => &o.template,
             Cargo::Building(b) => &b.template,
@@ -900,8 +900,9 @@ impl World {
                 self.units[u].awaited = true;
             }
             self.deliveries[d].load = Load::Organization(r);
+            // Only a regiment takes the name, not a single thing.
             let name = std::mem::take(&mut self.deliveries[d].name);
-            if !name.is_empty() {
+            if !name.is_empty() && !self.lone(r) {
                 let id = self.organizations[r].id;
                 self.triggers.names.push((name, id));
             }
@@ -959,10 +960,8 @@ impl World {
         // Its zone waits for its own beat.
         self.buildings[b].supply.judged = true;
         self.buildings[b].descent = Some(Descent::new(from, at, lands));
-        let name = std::mem::take(&mut self.deliveries[d].name);
-        if !name.is_empty() {
-            self.triggers.names.push((name, self.buildings[b].id));
-        }
+        // A single thing doesn't take the name it was brought under.
+        self.deliveries[d].name.clear();
         let delivery = &mut self.deliveries[d];
         delivery.load = Load::Building(b, footprint);
         log::debug!(

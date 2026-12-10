@@ -58,6 +58,7 @@ mod resume;
 mod rules;
 mod schedule;
 mod scripted;
+mod sealift;
 mod setup;
 mod short_route;
 mod stances;
@@ -246,6 +247,8 @@ pub struct World {
     pub buildings: Vec<Building>,
     /// The aircraft bringing organizations in, and those that have gone.
     pub deliveries: Vec<Delivery>,
+    /// The boats bringing organizations ashore, and those that have gone.
+    pub boats: Vec<sealift::Boat>,
     /// The aircraft airfields have sent out, and those that are back or
     /// gone.
     pub sorties: Vec<Sortie>,
@@ -1989,6 +1992,7 @@ impl World {
         self.produce();
         self.set_off_played_deaths();
         self.deliver();
+        self.sail();
         self.fly_sorties();
         self.rebuild_planes();
         self.rally();
@@ -2057,7 +2061,7 @@ impl Sides {
 }
 
 digest!(World {
-    organizations, units, buildings, props, deliveries, sorties, next_wave, cleared, technologies, lost, objectives, fates, over,
+    organizations, units, buildings, props, deliveries, boats, sorties, next_wave, cleared, technologies, lost, objectives, fates, over,
     groups, next_group, last_groups, holdings, settlements, treasuries, commanders, pools, triggers, operated, reveals, incoming, watches, summoned, flares, fog, steps, time, speed, loaded, flying, told, landings, numbers, next_id,
     next_commission, rng, sides, badges,
 } skip {

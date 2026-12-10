@@ -52,6 +52,17 @@ pub struct Airlift {
     pub delay: f32,
 }
 
+/// The boat that carries a template ashore.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sealift {
+    /// The boat's template.
+    pub transport: Id,
+    /// Seconds between the things it puts out.
+    pub delay: f32,
+    /// Where, from the boat, what it carries is made and walks to.
+    pub deploy: DeployPoints,
+}
+
 /// How a template falls when it's dropped from the air.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Fall {
@@ -304,6 +315,28 @@ impl GameData {
         };
         (self.transports().into_iter())
             .filter_map(|(cargo, transport)| Some((cargo, plane(&transport)?)))
+            .collect()
+    }
+
+    /// How each template that's carried by a transport that doesn't fly
+    /// gets ashore, by template id.
+    pub fn sealifts(&self) -> HashMap<Id, Sealift> {
+        let definitions = self.definitions();
+        let things = definitions.by_id(&self.translations());
+        let points = self.deploy_points();
+        let airlifts = self.airlifts();
+        let boat = |id: &Id| {
+            let t = things.get(id)?;
+            let delay = (t.transport_component.as_ref()).and_then(|c| c.deployment_delay);
+            Some(Sealift {
+                transport: id.clone(),
+                delay: delay.unwrap_or(0.0),
+                deploy: *points.get(id)?,
+            })
+        };
+        (self.transports().into_iter())
+            .filter(|(cargo, _)| !airlifts.contains_key(cargo))
+            .filter_map(|(cargo, transport)| Some((cargo, boat(&transport)?)))
             .collect()
     }
 

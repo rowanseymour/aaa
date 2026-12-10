@@ -116,7 +116,7 @@ impl World {
 
     /// The shape a thing of `template` needs room for where it's made,
     /// whether or not it blocks, and the ground it stands on.
-    fn made_body(&self, template: &Id) -> (Option<Shape>, Domain) {
+    pub(crate) fn made_body(&self, template: &Id) -> (Option<Shape>, Domain) {
         let body = self.rules.bodies.get(template);
         let domain = match body.is_some_and(|b| b.water) {
             true => Domain::Naval,

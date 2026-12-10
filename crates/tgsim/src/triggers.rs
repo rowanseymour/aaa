@@ -1228,12 +1228,14 @@ impl World {
                 if !name.is_empty() && self.name_taken(name) {
                     return None;
                 }
-                // Only aircraft are flown in: boats aren't sailed yet.
-                let flown = self.fly_in_named(owner, &template, from, to, name);
-                if !flown {
-                    log::debug!("triggers can't fly {template} in from {from:?}");
+                let brought = match self.rules.airlifts.contains_key(&template) {
+                    true => self.fly_in_named(owner, &template, from, to, name),
+                    false => self.sail_in_named(owner, &template, from, to, name),
+                };
+                if !brought {
+                    log::debug!("triggers can't bring {template} in from {from:?}");
                 }
-                flown
+                brought
             }
             Effect::TeamCommandFlareOnPosition | Effect::TeamCommandFlareOnActor => {
                 let template = Id::from(name(p.first())?);
