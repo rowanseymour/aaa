@@ -204,6 +204,7 @@ impl Brief {
             teams,
             rules: stored_rules(setup),
             local: None,
+            named: Vec::new(),
         })
     }
 }

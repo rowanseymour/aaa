@@ -243,7 +243,10 @@ pub(crate) fn prepare(
                 if let Some(random) = &setup.random {
                     setup.open = few_sides(&game, random, &mut brief.players);
                 }
-                person = lobby::default_person(&brief.players, side);
+                person = match (&setup.saved, side.0) {
+                    (Some(_), None) => lobby::saved_person(&brief, &name),
+                    _ => lobby::default_person(&brief.players, side),
+                };
                 setup.computers = lobby::computer_sides(&brief.players, person);
             }
             Err(e) => warn!("{e}: no computer players"),

@@ -48,11 +48,15 @@ pub struct Saving<'a> {
     pub world: &'a World,
     /// The profile each computer player plays by, by player id.
     pub computers: &'a BTreeMap<u32, Id>,
+    /// The side the person saving plays, by player id, and their name.
+    pub person: Option<(u32, &'a str)>,
     /// For a scripted campaign's mission, the campaign's id and the
     /// mission's place in its list.
     pub campaign: Option<(String, i32)>,
     /// When it's saved.
     pub at: SystemTime,
+    /// The name it's saved under, which becomes its title.
+    pub title: &'a str,
 }
 
 impl Saving<'_> {
@@ -109,8 +113,10 @@ impl Saving<'_> {
             header.campaign_mission = Some(mission);
         }
         header.checksum = 0;
-        header.name_text = text.of(&header.name);
+        header.name_text = Some(self.title.to_string());
         header.description_text = text.of(&header.description);
+        let sides = tgmap::sides(&self.map.players).map(|p| (p.id, p.name.as_str()));
+        header.players = listed(sides, self.person, self.computers, header.version);
         let players = &self.map.players;
         for parameters in [&mut header.parameters, &mut header.creator.parameters] {
             for team in &mut parameters.teams {
@@ -1102,6 +1108,37 @@ fn filetime(at: SystemTime) -> u64 {
     (since.as_secs() + FROM_1601) * 10_000_000 + u64::from(since.subsec_nanos() / 100)
 }
 
+/// The players MAP_HEADER lists, of the `sides` (by player id, with the
+/// kingdom each is): the person, marked as played here so that loading
+/// puts them back on their side, and the computer players
+/// ([saved-games#load-who-plays]). A header from before version 5 marks
+/// none.
+///
+/// [saved-games#load-who-plays]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+fn listed<'a>(
+    sides: impl Iterator<Item = (u32, &'a str)>,
+    person: Option<(u32, &str)>,
+    computers: &BTreeMap<u32, Id>,
+    version: u32,
+) -> Vec<tgck::map::Player> {
+    let theirs = |id: u32| match person {
+        Some((p, name)) if p == id => Some((name.to_string(), true)),
+        _ => computers
+            .get(&id)
+            .map(|profile| (profile.to_string(), false)),
+    };
+    (sides.filter_map(|(id, kingdom)| {
+        let (name, local) = theirs(id)?;
+        Some(tgck::map::Player {
+            ai: !local,
+            kingdom: kingdom.to_string(),
+            name,
+            local: (version >= 5).then_some(local),
+        })
+    }))
+    .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1159,6 +1196,25 @@ mod tests {
         (std::iter::once(regiment).chain(regiment.members()))
             .map(|t| t.actor().unwrap().mind().is_some())
             .collect()
+    }
+
+    #[test]
+    fn the_header_lists_the_person_as_played_here_and_the_computer_players() {
+        let sides = [(1, "kingdom_0"), (2, "kingdom_1"), (3, "kingdom_2")];
+        let computers = BTreeMap::from([(1, Id::from("zhukov_sai"))]);
+        let players = listed(sides.into_iter(), Some((2, "Ann")), &computers, 7);
+        let read: Vec<_> = (players.iter())
+            .map(|p| (p.kingdom.as_str(), p.name.as_str(), p.ai, p.local))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                ("kingdom_0", "zhukov_sai", true, Some(false)),
+                ("kingdom_1", "Ann", false, Some(true)),
+            ]
+        );
+        let old = listed(sides.into_iter(), Some((2, "Ann")), &computers, 4);
+        assert!(old.iter().all(|p| p.local.is_none()));
     }
 
     #[test]

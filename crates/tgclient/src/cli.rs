@@ -43,9 +43,11 @@ options:
   --shot-after <seconds>    with --screenshot, play that long into the match first
   --headless                run without a window or sound, for the console to
                             drive and take screenshots of
-  --options <file.toml>     keep the options chosen in this file rather than
-                            the usual one, which runs for testing, e.g. with
-                            --console, leave alone
+  --options <file.toml>     keep the options chosen in this file, with campaign
+                            progress and saves beside it, rather than in the
+                            usual folder; runs for testing, e.g. with --console,
+                            otherwise keep them in a folder of their own that
+                            goes when they end
   --fog <setting>           none, explored or full: how much of the map the fog
                             of war hides, rather than the game's default
   --seed <number>           what the match's chances are drawn from, to play one

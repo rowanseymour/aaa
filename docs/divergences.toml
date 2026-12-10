@@ -140,6 +140,16 @@ text = '''A save's preview gives the time it was saved as year, month, day and 2
 see = ["crates/tgclient/src/saves.rs#shown_time"]
 
 [[group.divergence]]
+id = "save-of-no-campaign"
+title = "Saves of the wrong kind of game"
+kind = "omission"
+plays-out = "same"
+rules = ["saved-games#load-refusals"]
+text = '''A campaign's save loaded outside a campaign, or a skirmish's save loaded from a campaign, is refused in the Load dialog with the original's message, and the dialog stays open. The original closes the dialog and leaves the match first, then says so over the Custom game screen with that save chosen to launch.'''
+why = '''The Custom game screen has no saved game to launch.'''
+see = ["crates/tgclient/src/saves.rs#other_campaign"]
+
+[[group.divergence]]
 id = "teams-dropdown"
 title = "Teams dropdown"
 kind = "fix"
@@ -329,8 +339,8 @@ id = "campaign-progress"
 title = "Progress"
 kind = "platform"
 plays-out = "same"
-rules = ["campaigns#progress-file", "campaigns#campaign-buttons"]
-text = '''Kept in the original's progress files, but in a `CampaignSave` folder beside the options file rather than the game's user folder. The campaign last chosen and the dismissed suggestion to play the campaign before are kept with the options, where the original keeps them in its preferences and user settings files.'''
+rules = ["campaigns#progress-file", "campaigns#campaign-buttons", "saved-games#load-dialog"]
+text = '''Kept in the original's progress files, but in a `CampaignSave` folder beside the options file rather than the game's user folder. The campaign last chosen, the dismissed suggestion to play the campaign before and the saves the Load dialog selects as it opens are kept with the options, where the original keeps them in its preferences and user settings files.'''
 why = '''As for the options: the original, installed alongside, keeps its own.'''
 see = ["crates/tgclient/src/campaigns.rs"]
 
