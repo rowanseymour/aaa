@@ -408,6 +408,12 @@ impl Lobby {
         }
     }
 
+    /// Has it read the map afresh as it next follows the host, for one
+    /// the game's data has taken in since.
+    pub(crate) fn reread(&mut self) {
+        self.map.clear();
+    }
+
     /// Takes what the host of a game between machines says it has come
     /// to, `me` being what the host knows the person here as.
     pub(crate) fn follow(&mut self, data: &Data, staging: &tghost::Staging, me: u32) {
@@ -1282,14 +1288,21 @@ fn show_slots(
     gem: Res<crate::ui::Gem>,
     slots: Single<Entity, With<Slots>>,
     staged: Option<Res<Staged>>,
-    look: Res<crate::connection::Look>,
+    (look, words): (Res<crate::connection::Look>, Res<crate::staging::Words>),
 ) {
     let slots = *slots;
     commands.entity(slots).despawn_children();
+    let hosting = staged.as_ref().is_some_and(|s| s.hosting());
     let brief = match &lobby.brief {
         Ok(b) => b,
         Err(e) => {
             commands.spawn((ChildOf(slots), text(e.clone(), Font::Body)));
+            // Without the map its sides can't be listed, but who's in the
+            // game can, and how much of the map is on its way.
+            for guest in staged.iter().flat_map(|s| &s.entry.staging().guests) {
+                let row = guest_row(&mut commands, slots, guest.name.clone());
+                crate::staging::marks(&mut commands, row, guest, hosting, &look, &words);
+            }
             return;
         }
     };
@@ -1302,9 +1315,10 @@ fn show_slots(
         sais: &sais,
         gem: &gem,
         look: &look,
+        words: &words,
         sides: brief.sides().collect(),
         staging: staged.as_ref().map(|s| (s.entry.staging(), s.entry.me())),
-        hosting: staged.as_ref().is_some_and(|s| s.hosting()),
+        hosting,
     };
     for (heading, members) in lobby.teams() {
         team_header(&mut commands, &view, &heading, &members);
@@ -1327,6 +1341,7 @@ struct SlotsView<'a> {
     sais: &'a Sais,
     gem: &'a crate::ui::Gem,
     look: &'a crate::connection::Look,
+    words: &'a crate::staging::Words,
     sides: Vec<&'a Player>,
     /// The game being staged over the network, and the viewer's client in it.
     staging: Option<(&'a tghost::Staging, u32)>,
@@ -1472,7 +1487,7 @@ fn side_row(commands: &mut Commands, view: &SlotsView, i: usize) {
         nation_and_faction(commands, view, row, (player, &side), profile);
     }
     if let Some(guest) = holder {
-        crate::staging::marks(commands, row, guest, view.hosting, view.look);
+        crate::staging::marks(commands, row, guest, view.hosting, view.look, view.words);
         if staging.is_some_and(|(_, me)| guest.client == me) {
             rename(commands, row, &format!("{side}.name"));
         }
@@ -1615,23 +1630,12 @@ fn observers(commands: &mut Commands, view: &SlotsView) {
         }
         None => _ = commands.spawn((ChildOf(header), disabled("Join Team", Font::Body))),
     }
-    let row = |commands: &mut Commands, name: String| {
-        commands
-            .spawn((
-                ChildOf(view.slots),
-                slot_line(),
-                children![(
-                    inert(slot_cell(WHO_WIDTH)),
-                    children![text(name, Font::Body)]
-                )],
-            ))
-            .id()
-    };
+    let row = |commands: &mut Commands, name| guest_row(commands, view.slots, name);
     match view.staging {
         Some((s, me)) => {
             for guest in s.guests.iter().filter(|g| g.side.is_none()) {
                 let row = row(commands, guest.name.clone());
-                crate::staging::marks(commands, row, guest, view.hosting, view.look);
+                crate::staging::marks(commands, row, guest, view.hosting, view.look, view.words);
                 if guest.client == me {
                     rename(commands, row, "lobby.observers.name");
                 } else {
@@ -1644,6 +1648,20 @@ fn observers(commands: &mut Commands, view: &SlotsView) {
         None if lobby.person.is_none() => _ = row(commands, "Player".into()),
         None => {}
     }
+}
+
+/// A row in `slots` for a person going by `name`, to mark.
+fn guest_row(commands: &mut Commands, slots: Entity, name: String) -> Entity {
+    commands
+        .spawn((
+            ChildOf(slots),
+            slot_line(),
+            children![(
+                inert(slot_cell(WHO_WIDTH)),
+                children![text(name, Font::Body)]
+            )],
+        ))
+        .id()
 }
 
 /// The button in the viewer's own `row` that asks what they'll go by.

@@ -28,6 +28,7 @@ const ICON: f32 = 16.0;
 #[derive(Resource, Clone)]
 pub struct Words {
     hosting: String,
+    backup_host: String,
     connected_to: String,
     name: String,
     ping: String,
@@ -64,6 +65,7 @@ impl Words {
         ];
         Words {
             hosting: said("csd_title_hosting", "Hosting"),
+            backup_host: said("csd_title_backup_host", "Backup Host"),
             connected_to: said("csd_title_connected_to|s", "Connected to %s"),
             name: said(
                 "connection_status_dialog_ClientSlotWidget_NameLabel_Label_text",
@@ -371,6 +373,7 @@ fn draw(
         return;
     };
     let title = match orders.host_at() {
+        None if orders.backup() => words.backup_host.clone(),
         None => words.hosting.clone(),
         Some(at) => messages::filled(&words.connected_to, &[at]),
     };

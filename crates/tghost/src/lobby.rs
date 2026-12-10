@@ -5,6 +5,7 @@
 //! the match.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -15,8 +16,9 @@ use crate::door::{Door, other_data, other_version};
 use crate::host::worth_saying;
 use crate::presets::Preset;
 use crate::protocol::{
-    Gone, Hearers, LONGEST_HEARD, Said, ToClient, ToHost, Welcome, decode, encode,
+    Follow, Gone, Hearers, LONGEST_HEARD, Machine, Said, ToClient, ToHost, Welcome, decode, encode,
 };
+use crate::sending::{Holding, Incoming, Outgoing, sendable};
 use crate::slots::{Slots, chosen};
 use crate::{Clock, Host, Link, Lost, Naming, NotJoined, Refusal, Setup, ping, refuse, typeable};
 
@@ -43,6 +45,9 @@ pub struct Staging {
     pub map: String,
     /// The random map played in place of `map`, made as the match starts.
     pub random: Option<tgmap::RandomMap>,
+    /// The [sum](crate::sum) of the host's copy of `map`, which each
+    /// machine checks its own against; none where it has none to send.
+    pub sum: Option<u64>,
     /// The sides of the map a person may take, by player id.
     pub sides: Vec<u32>,
     /// How the map's sides are put in teams.
@@ -75,6 +80,9 @@ pub struct Guest {
     /// Whether their machine has the map chosen, which they need to be
     /// ready.
     pub holds: bool,
+    /// The share of the map they've been sent, as a whole percentage,
+    /// while it's being sent them.
+    pub receiving: Option<u8>,
     /// How long, in whole milliseconds, a message takes the host to get
     /// to them and back, where it measures that.
     pub ping: Option<u32>,
@@ -257,6 +265,7 @@ impl Staging {
                 *slots = Slots::left_open(&sides);
                 for guest in &mut self.guests {
                     guest.holds = guest.host;
+                    guest.receiving = None;
                 }
                 self.arrange(preset, sides);
                 // Those still on a side hold it on the new map.
@@ -277,11 +286,14 @@ impl Staging {
             Choice::Most(most) => self.most = most,
             Choice::Observers(observers) => self.observers = observers,
             Choice::Preset { preset, sides } => self.arrange(preset, sides),
-            Choice::Holds(map, holds) => {
+            Choice::Holds(map, holding) => {
                 if map == self.map
                     && let Some(guest) = self.guest_mut(client)
                 {
-                    guest.holds = holds;
+                    guest.holds = holding == Holding::Same;
+                    if guest.holds {
+                        guest.receiving = None;
+                    }
                 }
             }
             Choice::Nation(player, id) => {
@@ -364,8 +376,9 @@ pub enum Choice {
         preset: Preset,
         sides: Vec<u32>,
     },
-    /// Whether the person's machine has the map, by its name.
-    Holds(String, bool),
+    /// What the person's machine has of the map, by its name: one
+    /// [missing](Holding::Missing) is sent the host's.
+    Holds(String, Holding),
     /// The nation, faction or handicap of a side, by player id; none to
     /// leave it to chance or the map.
     Nation(u32, Option<Id>),
@@ -428,7 +441,12 @@ pub enum Told {
     /// What this person asked for was refused, while the launch counts
     /// down if `counting`.
     Refused { choice: Choice, counting: bool },
+    /// The host that made the game has gone, and nobody new can come in.
+    NotPublic,
 }
+
+/// What reads a file of the game's data by name.
+type Files = dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync;
 
 /// The host of a game being set up.
 pub struct Lobby<L> {
@@ -449,6 +467,19 @@ pub struct Lobby<L> {
     /// what the game has come to.
     counted: Option<Instant>,
     told: Option<Instant>,
+    /// Whether everyone is to be told where everyone else is.
+    machines_changed: bool,
+    /// What a host that took over from the one that made the game tells
+    /// each that follows it of that, which is all it tells: it neither lets
+    /// anyone new in nor launches. None for the one that made the game.
+    succession: Option<Vec<ToClient>>,
+    /// Reads a file of the game's data by name, for sending the map chosen.
+    files: Option<Box<Files>>,
+    /// The map chosen, as [`Lobby::files`] read it, if it's one to send.
+    file: Option<Arc<Vec<u8>>>,
+    /// Its sending to each machine it's been sent to since it was chosen,
+    /// by what the host knows it as.
+    outgoing: BTreeMap<u32, Outgoing>,
 }
 
 impl<L: Link> Lobby<L> {
@@ -472,7 +503,111 @@ impl<L: Link> Lobby<L> {
             clock: Clock::default(),
             counted: None,
             told: None,
+            machines_changed: false,
+            succession: None,
+            files: None,
+            file: None,
+            outgoing: BTreeMap::new(),
         }
+    }
+
+    /// A host of the game `staging` has, taking charge of it in place of
+    /// one that's gone, for the person known as `me`, at the other end of
+    /// `own`. The old host's computer players go with it. Everyone else
+    /// stays in the game, without a link until they follow; and each that
+    /// does, whoever runs this one included, is told this one has taken
+    /// over as host, that the old one quit and that the game is no longer
+    /// public.
+    pub fn take_charge(staging: Staging, password: String, me: u32, own: L) -> Lobby<L> {
+        let mut lobby = Lobby::new(staging.clone(), password);
+        lobby.staging = Staging {
+            countdown: None,
+            ..staging
+        };
+        let old = lobby.staging.guests.iter().find(|g| g.host).cloned();
+        if let Some(old) = &old {
+            let theirs: Vec<u32> = (lobby.staging.sides.iter().copied())
+                .filter(|&p| lobby.staging.owns(old.client, p))
+                .collect();
+            for player in theirs {
+                lobby.staging.slots.empty(player);
+            }
+        }
+        lobby.next = lobby
+            .staging
+            .guests
+            .iter()
+            .map(|g| g.client + 1)
+            .max()
+            .unwrap_or(1);
+        let mut lines = vec![ToClient::Succeeded(me)];
+        if let Some(old) = old {
+            lobby.part(old.client, false);
+            lines.push(ToClient::Left(Gone {
+                client: old.client,
+                players: old.side.into_iter().collect(),
+                name: old.name,
+                kicked: false,
+            }));
+        }
+        lines.push(ToClient::Told(Told::NotPublic));
+        for guest in &mut lobby.staging.guests {
+            guest.host = guest.client == me;
+            guest.holds |= guest.host;
+        }
+        lobby.succession = Some(lines);
+        lobby.attach(me, own);
+        lobby
+    }
+
+    /// Whether it took over from the host that made the game.
+    pub fn successor(&self) -> bool {
+        self.succession.is_some()
+    }
+
+    /// Has the person at `client` reached over `link`, telling them of
+    /// the host taking over.
+    fn attach(&mut self, client: u32, mut link: L) {
+        for line in self.succession.iter().flatten() {
+            let _ = link.send(encode(line));
+        }
+        self.links.insert(client, link);
+        self.machines_changed = true;
+        self.tell_staging();
+    }
+
+    /// Takes on someone the old host left behind, at the other end of
+    /// `link`, that offers to `follow` this one: one it knows of, ranked
+    /// below whoever runs it.
+    fn follow(&mut self, mut link: L, follow: Follow) -> Result<u32, Refusal> {
+        let own = self
+            .staging
+            .guests
+            .iter()
+            .find(|g| g.host)
+            .map(|g| g.client);
+        let known = self.staging.guest(follow.client).is_some();
+        let below = own.is_some_and(|own| follow.client > own);
+        let leading = encode(&ToClient::Leading { received: 0 });
+        if self.succession.is_none() || !known || !below || link.send(leading).is_err() {
+            refuse(&mut link, Refusal::Lost);
+            return Err(Refusal::Lost);
+        }
+        self.attach(follow.client, link);
+        Ok(follow.client)
+    }
+
+    /// Where each person is that can be reached, but whoever runs it.
+    fn machines(&self) -> Vec<Machine> {
+        (self.links.iter())
+            .filter_map(|(&client, link)| {
+                Some(Machine {
+                    client,
+                    at: link.address()?,
+                    computers: Vec::new(),
+                })
+            })
+            .collect()
     }
 
     pub fn staging(&self) -> &Staging {
@@ -497,6 +632,24 @@ impl<L: Link> Lobby<L> {
     /// Lets in only those whose install matches `install`, this machine's.
     pub fn installed(&mut self, install: Install) {
         self.install = install;
+    }
+
+    /// Has it send the map chosen to machines without it, reading it with
+    /// `read`, by its name in the game's data.
+    pub fn files_from(&mut self, read: impl Fn(&str) -> Option<Vec<u8>> + Send + Sync + 'static) {
+        self.files = Some(Box::new(read));
+        self.read_map();
+    }
+
+    /// Reads the map chosen afresh, to send to those without it: not a
+    /// random map, whose data isn't sent.
+    fn read_map(&mut self) {
+        let staging = &self.staging;
+        let read =
+            (self.files.as_ref()).filter(|_| staging.random.is_none() && sendable(&staging.map));
+        self.file = read.and_then(|read| read(&staging.map)).map(Arc::new);
+        self.staging.sum = self.file.as_deref().map(|f| crate::sum(f));
+        self.outgoing.clear();
     }
 
     /// Has the launch count down from `seconds` rather than
@@ -527,7 +680,8 @@ impl<L: Link> Lobby<L> {
         let name = crate::name(name).map(|n| crate::unique(&n, &self.naming.numbered, taken));
         let host = self.links.is_empty();
         // One with no name a person can go by is taken as lost.
-        let refused = (name.is_none().then_some(Refusal::Lost))
+        let refused = (self.succession.as_ref().map(|_| Refusal::NotOriginal))
+            .or_else(|| name.is_none().then_some(Refusal::Lost))
             .or_else(|| self.staging.countdown.map(|_| Refusal::Begun))
             .or_else(|| other_version(own, install))
             .or_else(|| (!host && password != self.password).then_some(Refusal::Password))
@@ -560,9 +714,11 @@ impl<L: Link> Lobby<L> {
             ready: false,
             host,
             holds: host,
+            receiving: None,
             ping: None,
         });
         self.links.insert(client, link);
+        self.machines_changed = true;
         self.tell_staging();
         self.tell(&ToClient::Told(Told::Joined(name)));
         Ok(client)
@@ -581,7 +737,10 @@ impl<L: Link> Lobby<L> {
         (asked.into_iter())
             .map(|asked| {
                 let (link, join) = asked?;
-                self.take_in(link, &join.name, &join.password, &join.install)
+                match join.follow {
+                    Some(follow) => self.follow(link, follow),
+                    None => self.take_in(link, &join.name, &join.password, &join.install),
+                }
             })
             .collect()
     }
@@ -611,6 +770,7 @@ impl<L: Link> Lobby<L> {
                     Some(ToHost::Tell { to, words }) if worth_saying(&words) => {
                         self.pass_on(client, to, words);
                     }
+                    Some(ToHost::Got { sum, upto }) => changed |= self.got(client, sum, upto),
                     Some(ToHost::Leave) | None => {
                         gone.push((client, false));
                         break;
@@ -628,6 +788,7 @@ impl<L: Link> Lobby<L> {
         for (client, kicked) in gone {
             changed |= self.part(client, kicked);
         }
+        self.send_parts();
         // Anyone going or no longer ready stops it, even as it starts.
         if self.staging.countdown.is_some() && (left || !self.staging.ready()) {
             self.abort();
@@ -638,6 +799,10 @@ impl<L: Link> Lobby<L> {
         if changed || due {
             self.told = Some(now);
             self.tell_staging();
+        }
+        if std::mem::take(&mut self.machines_changed) {
+            let machines = self.machines();
+            self.tell(&ToClient::Machines(machines));
         }
         self.staging.countdown == Some(0)
     }
@@ -655,6 +820,10 @@ impl<L: Link> Lobby<L> {
         match choice {
             // Pressed again while it counts down, nothing.
             Choice::Launch(true) if counting => false,
+            Choice::Launch(true) if self.succession.is_some() => {
+                self.tell_one(client, &ToClient::Told(Told::NotPublic));
+                false
+            }
             Choice::Launch(true) if !self.staging.ready() => {
                 self.tell(&ToClient::Told(Told::AskedReady));
                 false
@@ -684,9 +853,68 @@ impl<L: Link> Lobby<L> {
                 self.password = password;
                 true
             }
-            choice => {
-                self.staging.make(client, choice);
+            Choice::Holds(map, holding) => {
+                let now = map == self.staging.map;
+                self.staging.make(client, Choice::Holds(map, holding));
+                if now && holding == Holding::Missing {
+                    self.send_map(client);
+                }
                 true
+            }
+            choice => {
+                let map = matches!(choice, Choice::Map { .. });
+                self.staging.make(client, choice);
+                if map {
+                    self.read_map();
+                }
+                true
+            }
+        }
+    }
+
+    /// Starts sending the map chosen to the person at `client`, whose
+    /// machine is without it, unless it has been sent it already since it
+    /// was chosen: it's sent once.
+    fn send_map(&mut self, client: u32) {
+        let map = self.staging.map.clone();
+        let Some(guest) = self.staging.guest_mut(client) else {
+            return;
+        };
+        match (&self.file, self.outgoing.get(&client)) {
+            (Some(file), None) if !guest.host => {
+                let outgoing = Outgoing::new(map, file.clone());
+                guest.receiving = Some(outgoing.percent());
+                self.outgoing.insert(client, outgoing);
+            }
+            (_, Some(outgoing)) if !outgoing.done() => {}
+            // Sent, but it still hasn't the map.
+            _ => guest.receiving = None,
+        }
+    }
+
+    /// Takes the word of the person at `client` that their machine has
+    /// the first `upto` bytes of the file being sent whose sum is `sum`.
+    /// Whether the share it has to show changed.
+    fn got(&mut self, client: u32, sum: u64, upto: u64) -> bool {
+        let (Some(outgoing), Some(guest)) = (
+            self.outgoing.get_mut(&client),
+            self.staging.guests.iter_mut().find(|g| g.client == client),
+        ) else {
+            return false;
+        };
+        outgoing.had(sum, upto);
+        let receiving = (!guest.holds).then(|| outgoing.percent());
+        std::mem::replace(&mut guest.receiving, receiving) != receiving
+    }
+
+    /// Sends each machine being sent the map what's next of it.
+    fn send_parts(&mut self) {
+        for (client, outgoing) in &mut self.outgoing {
+            let Some(link) = self.links.get_mut(client) else {
+                continue;
+            };
+            for part in outgoing.parts() {
+                let _ = link.send(encode(&ToClient::Part(part)));
             }
         }
     }
@@ -761,13 +989,13 @@ impl<L: Link> Lobby<L> {
     /// too if it was. Whether there was one.
     fn part(&mut self, client: u32, kicked: bool) -> bool {
         let guests = &mut self.staging.guests;
-        let (Some(mut link), Some(at)) = (
-            self.links.remove(&client),
-            guests.iter().position(|g| g.client == client),
-        ) else {
+        // One the old host left behind may have yet to follow.
+        let link = self.links.remove(&client);
+        let Some(at) = guests.iter().position(|g| g.client == client) else {
             return false;
         };
         let guest = guests.remove(at);
+        self.outgoing.remove(&client);
         self.staging.withdraw(client);
         if let Some(side) = guest.side {
             self.staging.slots.empty(side);
@@ -787,9 +1015,10 @@ impl<L: Link> Lobby<L> {
             name: guest.name,
             kicked,
         });
-        if kicked {
+        if kicked && let Some(mut link) = link {
             let _ = link.send(encode(&left));
         }
+        self.machines_changed = true;
         self.tell(&left);
         true
     }
@@ -880,6 +1109,14 @@ pub struct Entry<L> {
     said: Vec<Said>,
     left: Vec<Gone>,
     told: Vec<Told>,
+    /// Where every other machine is, as the host last said.
+    machines: Vec<Machine>,
+    /// Those heard to take over as host since this was last asked.
+    succeeded: Vec<u32>,
+    /// The file being sent this machine, as much as has come, and the
+    /// last that came whole, by name.
+    incoming: Incoming,
+    received: Option<(String, Vec<u8>)>,
 }
 
 impl<L: Link> Entry<L> {
@@ -898,6 +1135,10 @@ impl<L: Link> Entry<L> {
                 said: Vec::new(),
                 left: Vec::new(),
                 told: Vec::new(),
+                machines: Vec::new(),
+                succeeded: Vec::new(),
+                incoming: Incoming::default(),
+                received: None,
             })),
             Some(_) => Err(NotJoined::Lost),
         }
@@ -961,6 +1202,29 @@ impl<L: Link> Entry<L> {
         std::mem::take(&mut self.told)
     }
 
+    /// The map the host has sent this machine, by its name in the game's
+    /// data, once all of it has come, if it's still the map chosen.
+    pub fn take_received(&mut self) -> Option<(String, Vec<u8>)> {
+        let received = self.received.take();
+        received.filter(|(name, _)| *name == self.staging.map)
+    }
+
+    /// Those heard to take over as host since this was last asked.
+    pub fn take_succeeded(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.succeeded)
+    }
+
+    /// Where every other machine is, as the host last said.
+    pub fn machines(&self) -> &[Machine] {
+        &self.machines
+    }
+
+    /// Has it follow the one at the other end of `link` in place of a host
+    /// that's gone.
+    pub fn follow(&mut self, link: L) {
+        self.link = link;
+    }
+
     /// Hears what the host has said: the match to set up, and the link to
     /// play it over, once the game has launched; until then, `None`.
     pub fn listen(&mut self) -> Result<Option<Welcome>, NotJoined> {
@@ -974,8 +1238,18 @@ impl<L: Link> Entry<L> {
                     if let Some(me) = staging.guest(self.me) {
                         self.name = me.name.clone();
                     }
+                    self.incoming.only(&staging.map);
                     self.staging = staging;
                     self.staged += 1;
+                }
+                Some(ToClient::Part(part)) => {
+                    let sum = part.sum;
+                    let (had, whole) = self.incoming.take(part);
+                    if let Some(upto) = had {
+                        self.send(ToHost::Got { sum, upto })
+                            .map_err(|_| NotJoined::Lost)?;
+                    }
+                    self.received = whole.or(self.received.take());
                 }
                 Some(ToClient::Said(said)) => self.said.push(said),
                 Some(ToClient::Told(told)) => self.told.push(told),
@@ -983,6 +1257,8 @@ impl<L: Link> Entry<L> {
                     return Err(NotJoined::Refused(Refusal::Kicked));
                 }
                 Some(ToClient::Left(gone)) => self.left.push(gone),
+                Some(ToClient::Machines(machines)) => self.machines = machines,
+                Some(ToClient::Succeeded(client)) => self.succeeded.push(client),
                 Some(ToClient::Start(welcome)) => return Ok(Some(welcome)),
                 Some(ToClient::Refused(refusal)) => return Err(NotJoined::Refused(refusal)),
                 Some(_) => {}
@@ -1073,6 +1349,92 @@ mod tests {
             assert_eq!(entry.listen(), Ok(None));
         }
         launch
+    }
+
+    /// Someone coming in at `at`, as the host hears them from there.
+    fn ask_at(lobby: &mut Lobby<Local>, name: &str, at: std::net::SocketAddr) -> Entry<Local> {
+        let (ours, mut theirs) = pair();
+        lobby.greet(ours.at(at));
+        enter_lobby(
+            &mut theirs,
+            name.into(),
+            "sesame".into(),
+            Install::default(),
+        )
+        .unwrap();
+        lobby.seat();
+        entered(theirs)
+    }
+
+    #[test]
+    fn the_best_ranked_person_left_takes_over_from_a_host_that_goes() {
+        use crate::succession::{Follower, Reach, Succession};
+        let (mut lobby, entry, clock) = hosted();
+        let (two, three) = (([10, 0, 0, 2], 1).into(), ([10, 0, 0, 3], 1).into());
+        let mut bob = ask_at(&mut lobby, "Bob", two);
+        let mut cy = ask_at(&mut lobby, "Cy", three);
+        lobby.choose(1, Choice::Computer(2, None), &mut Vec::new());
+        turn(&mut lobby, &mut [&mut bob, &mut cy]);
+        // Everyone knows where everyone else is.
+        let at: Vec<_> = cy.machines().iter().map(|m| (m.client, m.at)).collect();
+        assert_eq!(at, [(2, two), (3, three)]);
+        drop((lobby, entry));
+        assert_eq!(bob.listen(), Err(NotJoined::Lost));
+        assert_eq!(cy.listen(), Err(NotJoined::Lost));
+        // Bob ranks first of those left, and takes over.
+        let succession: Succession<Local> = Succession::begin(2, &bob, clock.now());
+        assert!(succession.settled());
+        let staging = bob.staging().clone();
+        let (ours, theirs) = pair();
+        let mut taken = Lobby::take_charge(staging, "sesame".into(), 2, ours);
+        bob.follow(theirs);
+        assert!(taken.successor());
+        // Cy offers to follow Bob, and does.
+        struct Dial(Option<Local>, Vec<(std::net::SocketAddr, Local)>);
+        impl Reach<Local> for Dial {
+            fn dial(&mut self, at: std::net::SocketAddr) {
+                let (ours, theirs) = pair();
+                self.0 = Some(theirs);
+                self.1.push((at, ours));
+            }
+            fn dialled(&mut self) -> Vec<(std::net::SocketAddr, Local)> {
+                std::mem::take(&mut self.1)
+            }
+        }
+        let mut dial = Dial(None, Vec::new());
+        let mut succession = Succession::begin(3, &cy, clock.now());
+        // It dials, then offers once it's through.
+        assert!(!succession.turn(clock.now(), &mut cy, &mut dial));
+        assert!(!succession.turn(clock.now(), &mut cy, &mut dial));
+        taken.greet(dial.0.take().unwrap().at(three));
+        assert_eq!(taken.seat(), [Ok(3)]);
+        assert!(succession.turn(clock.now(), &mut cy, &mut dial));
+        assert_eq!(succession.leader(), Some(2));
+        turn(&mut taken, &mut [&mut bob, &mut cy]);
+        for entry in [&mut bob, &mut cy] {
+            assert_eq!(entry.take_succeeded(), [2]);
+            let left = entry.take_left();
+            assert_eq!(
+                left.iter().map(|g| &g.name[..]).collect::<Vec<_>>(),
+                ["Host"]
+            );
+            assert!(entry.take_told().contains(&Told::NotPublic));
+            let guests = &entry.staging().guests;
+            let hosts: Vec<_> = guests.iter().map(|g| (g.client, g.host)).collect();
+            assert_eq!(hosts, [(2, true), (3, false)]);
+            // The old host's computer player went with it.
+            assert!(entry.staging().slots.is_open(2));
+            assert!(!Follower::<Local>::present(&*entry, 1));
+        }
+        // It neither launches nor lets anyone new in.
+        bob.choose(Choice::Launch(true)).unwrap();
+        turn(&mut taken, &mut [&mut bob, &mut cy]);
+        assert_eq!(bob.take_told(), [Told::NotPublic]);
+        assert_eq!(taken.staging().countdown, None);
+        assert_eq!(
+            ask(&mut taken, "Dee", "sesame").err(),
+            Some(NotJoined::Refused(Refusal::NotOriginal))
+        );
     }
 
     #[test]
@@ -1444,7 +1806,8 @@ mod tests {
         bob.choose(Choice::Ready(true)).unwrap();
         turn(&mut lobby, &mut [&mut host, &mut bob]);
         assert!(!bob.staging().guest(2).unwrap().ready);
-        bob.choose(Choice::Holds("field".into(), true)).unwrap();
+        bob.choose(Choice::Holds("field".into(), Holding::Same))
+            .unwrap();
         host.take_told();
         host.choose(Choice::Launch(true)).unwrap();
         turn(&mut lobby, &mut [&mut host, &mut bob]);
@@ -1476,12 +1839,113 @@ mod tests {
     }
 
     #[test]
+    fn a_machine_without_the_map_is_sent_it_once_showing_everyone_its_share() {
+        let (mut lobby, mut host, _) = hosted();
+        let map: Vec<u8> = (0..600_000u32).map(|i| (i % 253) as u8).collect();
+        let kept = map.clone();
+        lobby.files_from(move |name| (name == "field").then(|| kept.clone()));
+        let mut bob = ask(&mut lobby, "Bob", "sesame").unwrap();
+        bob.choose(Choice::Side(Some(1))).unwrap();
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        assert_eq!(bob.staging().sum, Some(crate::sum(&map)));
+        bob.choose(Choice::Holds("field".into(), Holding::Missing))
+            .unwrap();
+        lobby.turn();
+        // The host's word of how much has come shows on Bob's slot for
+        // everyone, then gives way to his having it once it has all come.
+        let mut shares = Vec::new();
+        let received = loop {
+            bob.listen().unwrap();
+            host.listen().unwrap();
+            shares.extend(host.staging().guest(2).unwrap().receiving);
+            if let Some(received) = bob.take_received() {
+                break received;
+            }
+            lobby.turn();
+        };
+        assert_eq!(received, ("field".to_string(), map));
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        shares.extend(host.staging().guest(2).unwrap().receiving);
+        assert!(shares.windows(2).all(|w| w[0] <= w[1]) && shares.len() > 2);
+        assert_eq!((shares[0], shares.last()), (0, Some(&100)));
+        assert!(!host.staging().guest(2).unwrap().holds);
+        bob.choose(Choice::Holds("field".into(), Holding::Same))
+            .unwrap();
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        let bobs = host.staging().guest(2).unwrap();
+        assert!(bobs.holds && bobs.receiving.is_none());
+        // Still without it, he isn't sent it again.
+        bob.choose(Choice::Holds("field".into(), Holding::Missing))
+            .unwrap();
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        let bobs = host.staging().guest(2).unwrap();
+        assert!(!bobs.holds && bobs.receiving.is_none());
+        assert_eq!(bob.take_received(), None);
+    }
+
+    #[test]
+    fn nothing_is_sent_of_a_map_the_host_has_not_or_whose_name_climbs_out() {
+        for (map, random) in [("hills", None), ("../field", None), ("field", Some(()))] {
+            let (mut lobby, mut host, _) = hosted();
+            lobby.files_from(|name| (name != "hills").then(|| vec![1, 2, 3]));
+            let random = random.map(|_| tgmap::RandomMap {
+                setup: Id::from("rmc_france"),
+                size: [384.0, 384.0],
+                terrain: Vec::new(),
+                groups: Default::default(),
+            });
+            host.choose(Choice::Map {
+                map: map.into(),
+                random,
+                preset: Preset::default(),
+                sides: vec![1, 2],
+                rules: RuleValues::default(),
+            })
+            .unwrap();
+            let mut bob = ask(&mut lobby, "Bob", "sesame").unwrap();
+            turn(&mut lobby, &mut [&mut host, &mut bob]);
+            assert_eq!(bob.staging().sum, None, "{map}");
+            bob.choose(Choice::Holds(map.into(), Holding::Missing))
+                .unwrap();
+            for _ in 0..3 {
+                turn(&mut lobby, &mut [&mut host, &mut bob]);
+            }
+            assert_eq!(host.staging().guest(2).unwrap().receiving, None, "{map}");
+        }
+    }
+
+    #[test]
+    fn a_new_map_stops_what_was_being_sent_of_the_old() {
+        let (mut lobby, mut host, _) = hosted();
+        lobby.files_from(|_| Some(vec![7; 1_000_000]));
+        let mut bob = ask(&mut lobby, "Bob", "sesame").unwrap();
+        bob.choose(Choice::Holds("field".into(), Holding::Missing))
+            .unwrap();
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        assert_eq!(host.staging().guest(2).unwrap().receiving, Some(0));
+        host.choose(Choice::Map {
+            map: "hills".into(),
+            random: None,
+            preset: Preset::default(),
+            sides: vec![1, 2],
+            rules: RuleValues::default(),
+        })
+        .unwrap();
+        for _ in 0..3 {
+            turn(&mut lobby, &mut [&mut host, &mut bob]);
+        }
+        assert_eq!(host.staging().guest(2).unwrap().receiving, None);
+        assert_eq!(bob.take_received(), None);
+    }
+
+    #[test]
     fn the_countdown_stops_when_the_host_aborts_someone_unreadies_or_anyone_goes() {
         let (mut lobby, mut host, _) = hosted();
         let mut bob = ask(&mut lobby, "Bob", "sesame").unwrap();
         let carol = ask(&mut lobby, "Carol", "sesame").unwrap();
         bob.choose(Choice::Side(Some(1))).unwrap();
-        bob.choose(Choice::Holds("field".into(), true)).unwrap();
+        bob.choose(Choice::Holds("field".into(), Holding::Same))
+            .unwrap();
         bob.choose(Choice::Ready(true)).unwrap();
         turn(&mut lobby, &mut [&mut host, &mut bob]);
         let count = |host: &mut Entry<Local>, lobby: &mut Lobby<Local>, bob: &mut Entry<Local>| {
@@ -1525,7 +1989,8 @@ mod tests {
         bob.choose(Choice::Side(Some(2))).unwrap();
         bob.choose(Choice::Nation(2, Some(Id::from("usa"))))
             .unwrap();
-        bob.choose(Choice::Holds("field".into(), true)).unwrap();
+        bob.choose(Choice::Holds("field".into(), Holding::Same))
+            .unwrap();
         turn(&mut lobby, &mut [&mut host, &mut bob]);
         let narrower = Choice::Preset {
             preset: Preset::free_for_all(2),

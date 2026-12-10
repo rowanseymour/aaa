@@ -105,7 +105,8 @@ pub fn refuse(
 /// Posts a line once the host is leaving a match that's over, then one
 /// for each machine that has left the match since last time, whether by
 /// choice, by being lost or by being kicked out, the host's among them,
-/// and one for each kick vote cast or taken back. While the match is
+/// and one for each kick vote cast or taken back, and one for whoever
+/// takes over as host. While the match is
 /// still being set up, nobody's side is marked.
 pub fn tell_leaving(
     mut orders: ResMut<Orders>,
@@ -146,6 +147,14 @@ pub fn tell_leaving(
         };
         let counts = [kick.votes, kick.needed].map(|n| Fill::from(n.to_string()));
         lines.push(fill_all(&said, &[[voter, target], counts].concat()));
+    }
+    // The new host's word comes before the old one's quitting.
+    for client in orders.take_succeeded() {
+        let Some((players, name)) = orders.seen(client) else {
+            continue;
+        };
+        let said = (log.look).said("networking_new_host|s", "%s has taken over as host.");
+        lines.push(fill_all(&said, &[person(name, players)]));
     }
     for gone in orders.take_left() {
         let (client, players) = (gone.client, &gone.players);

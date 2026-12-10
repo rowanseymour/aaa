@@ -215,7 +215,7 @@ pub struct Diverged {
 
 /// The actions waiting to be carried out in a match, the [`Record`] of
 /// those that have been, and the pause and speed they've left it at.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Schedule {
     waiting: Vec<Action>,
     record: Record,

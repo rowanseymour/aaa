@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use bevy::prelude::*;
 use tghost::protocol::{Gone, KickVote, Said, Status, Welcome};
-use tghost::{Client, Event, Host, Link, Local, Setup};
+use tghost::{Client, Event, Host, Link, Local, Naming, Setup, Succession};
 use tgsim::{Action, Command, ComputerPlayer, Pacing, Record, Refused, SPEEDS, World};
 
 /// The most ticks a joined match plays as one falls due: more than one
@@ -70,6 +70,18 @@ pub(crate) struct Orders {
     /// What the person here last asked to go by in the match, once the
     /// game has looked.
     named: Option<String>,
+    /// How a game that joined a match carries on should its host go.
+    handover: Option<Handover>,
+}
+
+/// What a game that joined a match from elsewhere needs to carry on
+/// should the match's host go.
+struct Handover {
+    reach: crate::handover::Reachable,
+    /// What those in the match are named by, should it host it.
+    naming: Naming,
+    /// Settling who takes over, once the host has gone.
+    succession: Option<Succession<Line>>,
 }
 
 /// The computer players the game runs for a match shared between
@@ -241,7 +253,31 @@ impl Orders {
                 ..Default::default()
             },
             named: None,
+            handover: None,
         }
+    }
+
+    /// Has a game that joined a match from elsewhere listen for the
+    /// others by `reach`, so that the match carries on should its host
+    /// go, naming those in it by `naming` should the game take over.
+    pub(crate) fn reach(&mut self, reach: crate::handover::Reachable, naming: Naming) {
+        self.handover = Some(Handover {
+            reach,
+            naming,
+            succession: None,
+        });
+    }
+
+    /// Whether the game is in charge of the match in place of a host
+    /// that's gone, and has yet to take over as host.
+    pub(crate) fn backup(&self) -> bool {
+        matches!(&self.host, Hosted::Shared { host: Some(host), .. } if host.backup())
+    }
+
+    /// The clients heard to have taken over as host since this was last
+    /// asked.
+    pub(crate) fn take_succeeded(&mut self) -> Vec<u32> {
+        self.client.take_succeeded()
     }
 
     /// Whether the match is hosted here, for the game alone or for others
@@ -627,6 +663,7 @@ impl Orders {
                 self.client.play(world, ticks)
             }
         };
+        self.hand_over(world);
         self.played(played.is_err())
     }
 
@@ -652,6 +689,7 @@ impl Orders {
                 self.client.play(world, ticks)
             }
         };
+        self.hand_over(world);
         let refused = self.played(played.is_err());
         self.think(world);
         refused
@@ -745,6 +783,8 @@ impl Orders {
                 false => self.left.push(gone),
             }
         }
+        // Not while someone's to take over from a host that's gone.
+        let lost = lost && (self.handover.is_none() || !self.client.host_lost());
         if lost && !self.gone {
             match self.client.ended() {
                 true => info!("the match's host has ended it"),
@@ -759,6 +799,61 @@ impl Orders {
 }
 
 impl Orders {
+    /// Carries the match on once its host has gone, `world` being the
+    /// game's copy: takes charge of it, letting in the others as they
+    /// follow, until it's settled who takes over, then follows that one
+    /// if it's another. Nothing more of it's played meanwhile but what the
+    /// host had said, so the copy stands as the host's last left it.
+    fn hand_over(&mut self, world: &World) {
+        let Some(handover) = &mut self.handover else {
+            return;
+        };
+        let Hosted::Shared { at, host, .. } = &mut self.host else {
+            return;
+        };
+        while let Some(mut link) = handover.reach.accept() {
+            match host.as_deref_mut() {
+                Some(host) => host.greet(link),
+                None => tghost::refuse(&mut link, tghost::Refusal::NotOriginal),
+            }
+        }
+        if let Some(host) = host.as_deref_mut() {
+            for seated in host.seat() {
+                if let Err(refusal) = seated {
+                    debug!("not let in: {refusal:?}");
+                }
+            }
+        }
+        // Only once all the host said is played.
+        if handover.succession.is_none() && self.client.behind() == 0 && self.client.host_lost() {
+            let succession = Succession::begin(self.me, &self.client, std::time::Instant::now());
+            let charge = (self.client).charge(self.setup.clone(), self.me, world.clone());
+            let received = charge.received;
+            let (ours, theirs) = tghost::pair();
+            let mut taken = Host::take_charge(charge, Box::new(ours) as Line);
+            taken.name_by(handover.naming.clone());
+            taken.computers_from(self.computers.profiles.clone());
+            self.client.follow(Box::new(theirs), received);
+            warn!("the match's host has gone, and the game has taken charge of it");
+            *host = Some(Box::new(taken));
+            *at = None;
+            handover.succession = Some(succession);
+        }
+        let Some(succession) = &mut handover.succession else {
+            return;
+        };
+        let now = std::time::Instant::now();
+        if succession.turn(now, &mut self.client, &mut handover.reach) {
+            *host = None;
+            *at = succession.leader_at().map(|at| at.to_string());
+            info!("the game follows the match's new host at {at:?}");
+        }
+        if succession.settled() && host.is_none() {
+            // Should the new host go too, it's settled again.
+            handover.succession = None;
+        }
+    }
+
     /// Has the game leave the match, once: ending it, if it's the host.
     pub(crate) fn leave(&mut self) {
         if std::mem::replace(&mut self.quit, true) {

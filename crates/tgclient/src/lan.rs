@@ -3,13 +3,14 @@
 //! one, which leads to its lobby.
 
 use std::net::{SocketAddr, ToSocketAddrs};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 use tghost::{Entry, Lobby, NotJoined, Refusal, Staging};
 use tgnet::lan::{Advert, Advertiser, Found, Search};
+
+use crate::handover::Reachable;
 
 use crate::fields::{Entered, Field, field};
 use crate::messages::filled;
@@ -121,6 +122,7 @@ struct InfoWords {
 }
 
 struct Refusals {
+    not_original: String,
     full: String,
     version: String,
     in_progress: String,
@@ -199,6 +201,10 @@ impl Words {
                 close: said("server_info_dialog_CloseButton_Client_View_text", "Close"),
             },
             refusals: Refusals {
+                not_original: said(
+                    "networking_disconnect_prompt_not_original_host",
+                    "Cannot join a game where the current host is different from the original host",
+                ),
                 full: said("networking_disconnect_game_full", "Game is full"),
                 version: said("networking_disconnect_wrong_version", "Incorrect Version"),
                 in_progress: said(
@@ -233,6 +239,7 @@ impl Words {
             Refusal::Begun => r.in_progress.clone(),
             Refusal::Kicked => self.kicked.clone(),
             Refusal::Password => self.password.clone(),
+            Refusal::NotOriginal => r.not_original.clone(),
             Refusal::Lost | Refusal::NoPlayer(_) | Refusal::Taken(_) => self.connect_failed.clone(),
         }
     }
@@ -335,10 +342,13 @@ struct Joining {
     step: Step,
     /// The box saying so.
     shown: Entity,
+    /// Where the machine listens for others in the game, should the host
+    /// go.
+    reachable: Option<Reachable>,
 }
 
 enum Step {
-    Connecting(JoinHandle<Result<tgnet::quic::Remote, String>>),
+    Connecting(tgnet::quic::Dialling),
     Asking(Line),
     /// Taken, to move it on.
     Between,
@@ -448,11 +458,13 @@ fn forget(mut commands: Commands) {
     commands.remove_resource::<Joining>();
     commands.remove_resource::<Staged>();
     commands.remove_resource::<Hosting>();
+    crate::handover::forget(&mut commands);
 }
 
 fn stop_hosting(mut commands: Commands) {
     commands.remove_resource::<Hosting>();
     commands.remove_resource::<Staged>();
+    crate::handover::forget(&mut commands);
 }
 
 fn spawn(mut commands: Commands) {
@@ -1154,14 +1166,20 @@ fn start_join(
         "lan.joining.cancel",
         cancel_join,
     );
-    let thread = std::thread::spawn(move || tgnet::quic::connect(at));
+    let reachable = Reachable::listen().inspect_err(|e| warn!("can't listen for others: {e}"));
+    let (step, reachable) = match reachable {
+        Ok(reachable) => (Step::Connecting(reachable.dial_host(at)), Some(reachable)),
+        // Failing to join at once.
+        Err(_) => (Step::Between, None),
+    };
     commands.insert_resource(Joining {
         name,
         at,
         password,
         started: Instant::now(),
-        step: Step::Connecting(thread),
+        step,
         shown: asked.root(),
+        reachable,
     });
 }
 
@@ -1195,16 +1213,14 @@ fn join(
         commands.remove_resource::<Joining>();
         notice(commands, &confirm, words);
     };
-    if left == 0 {
+    if left == 0 || joining.reachable.is_none() {
         fail(&mut commands, &joining, words.connect_failed.clone());
         return;
     }
     match std::mem::replace(&mut joining.step, Step::Between) {
-        Step::Connecting(thread) if !thread.is_finished() => {
-            joining.step = Step::Connecting(thread);
-        }
-        Step::Connecting(thread) => match thread.join() {
-            Ok(Ok(mut link)) => {
+        Step::Connecting(mut dialling) => match dialling.dialled() {
+            None => joining.step = Step::Connecting(dialling),
+            Some(Ok(mut link)) => {
                 let password = joining.password.clone();
                 let (name, install) = (nickname.0.clone(), data.0.install());
                 match tghost::enter_lobby(&mut link, name, password, install) {
@@ -1222,6 +1238,9 @@ fn join(
                     entry,
                     at: Some(joining.at.to_string()),
                 });
+                if let Some(reachable) = joining.reachable.take() {
+                    commands.insert_resource(reachable);
+                }
                 commands.remove_resource::<Joining>();
                 next.set(Screen::Lobby);
             }
@@ -1677,6 +1696,8 @@ fn create(
     let install = data.0.install();
     let version = install.version.clone();
     lobby.installed(install);
+    let game = data.0.clone();
+    lobby.files_from(move |name| game.read(name));
     let (ours, theirs) = tghost::pair();
     if lobby
         .admit(Box::new(ours) as Line, &nickname.0, "")
@@ -1684,10 +1705,14 @@ fn create(
     {
         return;
     }
-    let entry = match Entry::entered(Box::new(theirs) as Line) {
+    let mut entry = match Entry::entered(Box::new(theirs) as Line) {
         Ok(Ok(entry)) => entry,
         _ => return,
     };
+    // Heard before the lobby is laid out, so it shows the host's buttons.
+    if entry.listen().is_err() {
+        return;
+    }
     let staging = lobby.staging();
     let map = (staging.map.clone(), staging.random.clone());
     let facts = MapFacts::of(&data.0, &map);

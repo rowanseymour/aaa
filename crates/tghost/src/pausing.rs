@@ -33,6 +33,15 @@ pub(crate) struct Pauses {
 }
 
 impl Pauses {
+    /// Pausing as it stands in a match `pauser` has paused, to a host
+    /// that's taken over from another, which alone knew more.
+    pub fn paused_by(pauser: Option<u32>) -> Pauses {
+        Pauses {
+            pauser,
+            ..Default::default()
+        }
+    }
+
     /// What every copy of the match is given for `client` asking at `now`
     /// to pause the match, or to unpause it, among `people`, everyone in
     /// the match. Nothing for asking what can't be done, or for what the

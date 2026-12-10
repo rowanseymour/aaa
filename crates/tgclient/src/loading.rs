@@ -193,11 +193,14 @@ pub(crate) fn join(
     players: Vec<u32>,
     name: String,
     install: tgdata::Install,
-) -> Result<(orders::Line, Welcome, HostedAt), String> {
-    let mut link = tgnet::quic::connect(at)?;
+) -> Result<(orders::Line, Welcome, HostedAt, crate::handover::Reachable), String> {
+    // From where it listens for the others, should the host go.
+    let reachable = crate::handover::Reachable::listen()?;
+    let mut link = reachable.dial_host(at).wait(ANSWERED)?;
     let welcome = tghost::enter(&mut link, players, name, install, ANSWERED)
         .map_err(|e| format!("{at}: not let in: {e:?}"))?;
-    Ok((Box::new(link), welcome, HostedAt::Elsewhere(at.to_string())))
+    let at = HostedAt::Elsewhere(at.to_string());
+    Ok((Box::new(link), welcome, at, reachable))
 }
 
 /// Whether `game` is the data of the game tagged `tag`.
@@ -505,10 +508,19 @@ pub(crate) fn load(world: &mut bevy::ecs::world::World) {
         // from the game.
         let joined = pending.joined.take().map(|(link, welcome, at)| {
             let own = (welcome.players.clone(), welcome.name.clone());
-            world.insert_resource(match at {
+            let reach = world.remove_resource::<crate::handover::Reachable>();
+            let mut orders = match at {
                 HostedAt::Elsewhere(at) => Orders::joined(link, welcome, at),
                 HostedAt::Here(host) => Orders::sharing(*host, link, welcome),
-            });
+            };
+            // So the match carries on should its host go.
+            if let Some(reach) = reach.filter(|_| !orders.hosts()) {
+                orders.reach(
+                    reach,
+                    tghost::Naming::of(&game.strings(), &Default::default()),
+                );
+            }
+            world.insert_resource(orders);
             own
         });
         let stage = Arc::new(Mutex::new(Stage::Data));
