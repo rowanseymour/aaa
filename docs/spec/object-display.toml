@@ -16,6 +16,16 @@ tags = ["code"]
 text = '''While cutscene mode is on ([triggers](triggers.toml#cutscene-mode)) no bar shows, nor the selection marks shown with them. One other interface-wide state, not yet identified, hides them too. The letterbox alone hides none of them.'''
 
 [[topic.rule]]
+id = "banners-in-scenes"
+tags = ["code", "data"]
+text = '''
+A regiment's banner over the map stays in a scripted scene. Neither cutscene mode nor the letterbox hides it, for any side: it shows wherever it would outside a scene (fog as usual), and its decals (rank, badge, engaged, out of supply, entrenched) keep following the regiment.
+- What cutscene mode takes from a banner is what it takes from any thing ([above](#bars-hidden-states)): its selection mark, and the bars shown with it. They come back as soon as the mode is off, if the regiment is still selected.
+- The focus mark, the brackets `banner_focus_vfx` draws, isn't hidden by the mode (it, like every effect left at the default `show_in_cutscene = true`, shows in scenes). A trigger's `flash_actor` on a regiment during a scene blinks its brackets as usual ([selection](selection.toml#target-flash)).
+- The player can't point at or click a banner in a scene anyway: cutscene mode takes the player's input ([triggers](triggers.toml#cutscene-mode)), and the letterbox alone takes clicks on the map ([triggers](triggers.toml#letterbox-interface)).
+'''
+
+[[topic.rule]]
 id = "health-bar-vfx"
 tags = ["code", "data"]
 text = '''Which bar: the thing's `[BodyComponent]` `health_bar_vfx_IDS` names a VFX; without one (the default is `NULL`) it's the `VFXHealthBar` VFX in `AVars.tgi`, `health_bar_vfx`. Every building from `AABuilding` in `template_building_aa.tgi` sets `health_bar_medium_vfx`; no shipped template sets `health_bar_large_vfx`. So units use the small bar and buildings the medium one; the large one is unused. A thing without a body has no bar.'''
@@ -1623,6 +1633,11 @@ asked = 2026-11-20
 q = '''Does a regiment with `use_faction_banner` always carry its faction's banner when the faction names one, as the data's comment says, and its template's otherwise? Only Kohan II's data depends on it.'''
 by = "analysis"
 asked = 2026-11-15
+
+[[open]]
+q = '''Confirm in the game that regiments' banners show over the map in a campaign's letterboxed intro ([banners-in-scenes](#banners-in-scenes)). The one letterboxed screenshot (`desert-film-camera.jpg`) shows none, though its units may belong to no regiment.'''
+by = "analysis"
+asked = 2026-12-09
 
 [[open]]
 q = '''What, besides being selected, makes a regiment member's or a city building's bar show? Does hovering ever show a bar?'''
