@@ -79,7 +79,7 @@ pub(crate) fn take_charge(
     commands: &mut Commands,
     staged: &mut Staged,
     reachable: Option<&Reachable>,
-    data: &Data,
+    (data, user): (&Data, Option<&std::path::Path>),
 ) -> bool {
     if staged.at.is_none() || reachable.is_none() {
         return false;
@@ -91,8 +91,7 @@ pub(crate) fn take_charge(
     let mut lobby = Lobby::take_charge(staging, String::new(), me, Box::new(ours) as Line);
     lobby.name_by(tghost::Naming::of(&data.0.strings(), &Default::default()));
     lobby.installed(data.0.install());
-    let game = data.0.clone();
-    lobby.files_from(move |name| game.read(name));
+    lobby.files_from(crate::staging::files(data, user.map(Into::into)));
     staged.entry.follow(Box::new(theirs));
     staged.at = None;
     info!("the game's host has gone, and this machine has taken charge");

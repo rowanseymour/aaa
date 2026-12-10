@@ -5,6 +5,7 @@
 
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
+use std::path::Path;
 use std::sync::Arc;
 
 use tghost::{Choice, Holding, NotJoined, Refusal, Told};
@@ -14,6 +15,7 @@ use crate::lan::{Hosting, Notice, Staged};
 use crate::loading::{HostedAt, Pending};
 use crate::lobby::Lobby;
 use crate::messages::filled;
+use crate::saves::game_menu::UserFolder;
 use crate::ui::{
     self, Chosen, Font, Ink, SpawnButton, Surface, called, label, panel, text, toggle,
 };
@@ -498,20 +500,24 @@ fn follow(
     lan: Res<crate::lan::Words>,
     mut next: ResMut<NextState<Screen>>,
     mut reported: ResMut<Reported>,
-    reachable: Option<Res<crate::handover::Reachable>>,
+    (reachable, user): (Option<Res<crate::handover::Reachable>>, Res<UserFolder>),
 ) {
+    let user = user.0.as_deref();
     let before = staged.entry.staged();
     let heard = staged.entry.listen();
     let received = staged.entry.take_received();
     if let Some((name, bytes)) = &received {
-        take_map(&mut data, name, bytes);
+        match staged.entry.staging().saved {
+            true => take_saved(user, name, bytes),
+            false => take_map(&mut data, name, bytes),
+        }
         lobby.reread();
         reported.0 = None;
     }
     // Also the first staging, which may have been heard before the lobby.
     let unreported = reported.0.is_none() && staged.entry.staged() > 0;
     if (staged.entry.staged() != before || received.is_some() || unreported)
-        && restaged(&mut staged, &mut lobby, &data, &mut reported)
+        && restaged(&mut staged, &mut lobby, (&data, user), &mut reported)
     {
         let staging = staged.entry.staging();
         ask_overwrite(&mut commands, &words, staging.map.clone(), staging.sum);
@@ -533,7 +539,7 @@ fn follow(
                 &mut commands,
                 &mut staged,
                 reachable.as_deref(),
-                &data,
+                (&data, user),
             ) => {}
         Err(_) => back_to_lan(&mut commands, &mut next, words.lost.clone()),
     }
@@ -544,10 +550,15 @@ fn follow(
 /// it, or once the host has it otherwise: a map changed away from and
 /// back again between two looks here. Whether it was just found to have
 /// a different copy from the host's, which it may give up for the host's.
-fn restaged(staged: &mut Staged, lobby: &mut Lobby, data: &Data, reported: &mut Reported) -> bool {
+fn restaged(
+    staged: &mut Staged,
+    lobby: &mut Lobby,
+    (data, user): (&Data, Option<&Path>),
+    reported: &mut Reported,
+) -> bool {
     let staging = staged.entry.staging();
     let me = staged.entry.me();
-    lobby.follow(data, staging, me);
+    lobby.follow(data, staging, me, user);
     let (map, sum) = (staging.map.clone(), staging.sum);
     let host_has = staging.guest(me).map(|g| g.holds);
     let stale = reported.0.as_ref().is_none_or(|(was, was_sum, holding)| {
@@ -557,7 +568,10 @@ fn restaged(staged: &mut Staged, lobby: &mut Lobby, data: &Data, reported: &mut 
     if !stale {
         return false;
     }
-    let holding = holding(data, &map, staging.random.as_ref(), sum);
+    let holding = match staging.saved {
+        true => saved_holding(user, &map, sum),
+        false => holding(data, &map, staging.random.as_ref(), sum),
+    };
     staged.choose(Choice::Holds(map.clone(), holding));
     let asked = reported
         .0
@@ -578,6 +592,47 @@ fn holding(data: &Data, map: &str, random: Option<&tgmap::RandomMap>, sum: Optio
         },
         _ if crate::lobby::has_map(data, map, random) => Holding::Same,
         _ => Holding::Missing,
+    }
+}
+
+/// How the host here reads what's chosen to send it: a map from the
+/// game's data, a saved game from the `user` folder.
+pub(crate) fn files(
+    data: &Data,
+    user: Option<std::path::PathBuf>,
+) -> impl Fn(&str, bool) -> Option<Vec<u8>> + Send + Sync + 'static {
+    let game = data.0.clone();
+    move |name, saved| match saved {
+        true => std::fs::read(user.as_ref()?.join(name)).ok(),
+        false => game.read(name),
+    }
+}
+
+/// What this machine has of the saved game at `name` in the `user`
+/// folder, against the host's copy, whose sum is `sum`.
+fn saved_holding(user: Option<&Path>, name: &str, sum: Option<u64>) -> Holding {
+    let bytes = user
+        .filter(|_| tghost::sendable(name))
+        .and_then(|u| std::fs::read(u.join(name)).ok());
+    match (bytes, sum) {
+        (None, _) => Holding::Missing,
+        (Some(bytes), Some(sum)) if tghost::sum(&bytes) != sum => Holding::Different,
+        (Some(_), _) => Holding::Same,
+    }
+}
+
+/// Puts the saved game the host sent at `name` in the `user` folder.
+fn take_saved(user: Option<&Path>, name: &str, bytes: &[u8]) {
+    let Some(path) = user
+        .filter(|_| tghost::sendable(name))
+        .map(|u| u.join(name))
+    else {
+        return warn!("{name}: nowhere to put it");
+    };
+    let written = (path.parent().map_or(Ok(()), std::fs::create_dir_all))
+        .and_then(|()| std::fs::write(&path, bytes));
+    if let Err(e) = written {
+        warn!("{}: {e}", path.display());
     }
 }
 
@@ -607,6 +662,7 @@ fn ask_overwrite(commands: &mut Commands, words: &Words, map: String, sum: Optio
     let overwrite = move |_: On<Activate>,
                           staged: Option<ResMut<Staged>>,
                           data: Res<Data>,
+                          user: Res<UserFolder>,
                           mut reported: ResMut<Reported>| {
         let Some(mut staged) = staged else {
             return;
@@ -617,7 +673,13 @@ fn ask_overwrite(commands: &mut Commands, words: &Words, map: String, sum: Optio
             return;
         }
         // One in an archive stays, under the host's once that comes.
-        if let Some(path) = data.0.work_path(&map).filter(|p| p.is_file())
+        let path = match staging.saved {
+            true => (user.0.as_ref())
+                .filter(|_| tghost::sendable(&map))
+                .map(|u| u.join(&map)),
+            false => data.0.work_path(&map),
+        };
+        if let Some(path) = path.filter(|p| p.is_file())
             && let Err(e) = std::fs::remove_file(&path)
         {
             warn!("{}: {e}", path.display());
@@ -748,6 +810,12 @@ fn enter_match(commands: &mut Commands, lobby: &Lobby, welcome: tghost::protocol
         },
         |(_, title, description)| (title, description),
     );
+    let mut setup = welcome.setup.clone();
+    // The saved game is this machine's copy of the host's, where it has
+    // somewhere to keep one.
+    if let Some(saved) = lobby.saved().filter(|_| setup.saved.is_some()) {
+        setup.saved = Some(saved.into());
+    }
     commands.queue(move |world: &mut World| {
         let Some(Staged { entry, at }) = world.remove_resource::<Staged>() else {
             return;
@@ -769,7 +837,7 @@ fn enter_match(commands: &mut Commands, lobby: &Lobby, welcome: tghost::protocol
             from_menu: false,
             mission: false,
             back: Some(Screen::Lan),
-            setup: welcome.setup.clone(),
+            setup,
             joined: Some((entry.into_link(), welcome, at)),
         });
         world

@@ -51,6 +51,10 @@ impl Launches {
 
     /// Keeps what `lobby` launches with.
     pub(crate) fn launched(&mut self, lobby: &Lobby, multiplayer: bool) {
+        // Only maps are started on again.
+        if lobby.saved().is_some() {
+            return;
+        }
         let teams = lobby.written_teams();
         let launch = Launch {
             map: lobby.map().to_string(),

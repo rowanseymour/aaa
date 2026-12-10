@@ -365,7 +365,7 @@ fn load(
     mut commands: Commands,
     picking: Single<(Entity, &Picking, &RuleChoices)>,
     (data, asked): (Res<Data>, Res<Side>),
-    lobby: Option<ResMut<Lobby>>,
+    (lobby, nickname): (Option<ResMut<Lobby>>, Res<crate::Nickname>),
     staged: Option<ResMut<Staged>>,
     (world_rules, typed): (Res<WorldRules>, Query<(&RuleField, &Field)>),
 ) {
@@ -376,8 +376,8 @@ fn load(
         &data,
         (*asked, lobby),
         staged,
-        (picking.map.clone(), None),
-        rules,
+        (picking.map.clone(), None, None),
+        (rules, &nickname.0),
     );
     commands.entity(root).despawn();
 }

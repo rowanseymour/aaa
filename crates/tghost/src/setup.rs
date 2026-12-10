@@ -126,15 +126,19 @@ pub fn start(
             player.faction = Some(faction.id.to_string());
         }
     }
-    if let Some(teams) = &setup.teams {
+    let new_match = setup.saved.is_none();
+    // Of a lobby's choices, only who holds which side reaches a saved game,
+    // and a side nobody holds stays in it.
+    if let Some(teams) = setup.teams.as_ref().filter(|_| new_match) {
         map.arrange(teams);
     }
     let (leaving, computer_sides) = staying(&map.players, &setup.open, &setup.computers);
-    map.leave(&leaving);
+    if new_match {
+        map.leave(&leaving);
+    }
     let world_rules = played_with(&map.rules.values, setup);
     let rule = |id: &str| world_rules.get(&Id::from(id)).map(String::as_str);
     // A saved game keeps its sun and its sides' money.
-    let new_match = setup.saved.is_none();
     if let Some(sun) = game.sun_for(rule(tgdata::SUN)).filter(|_| new_match) {
         map.light(&sun);
     }

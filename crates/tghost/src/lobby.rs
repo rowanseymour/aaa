@@ -16,7 +16,7 @@ use crate::door::{Door, other_data, other_version};
 use crate::host::worth_saying;
 use crate::presets::Preset;
 use crate::protocol::{
-    Follow, Gone, Hearers, LONGEST_HEARD, Machine, Said, ToClient, ToHost, Welcome, decode, encode,
+    Follow, Gone, Hearers, LONGEST_CHOSEN, Machine, Said, ToClient, ToHost, Welcome, decode, encode,
 };
 use crate::sending::{Holding, Incoming, Outgoing, sendable};
 use crate::slots::{Slots, chosen};
@@ -41,8 +41,11 @@ pub struct Staging {
     pub most: usize,
     /// Whether people may come in to watch.
     pub observers: bool,
-    /// The map to play, by its name in the game's data.
+    /// The map to play, by its name in the game's data, or the saved game
+    /// to carry on, by its path in the user folder.
     pub map: String,
+    /// Whether `map` is a saved game.
+    pub saved: bool,
     /// The random map played in place of `map`, made as the match starts.
     pub random: Option<tgmap::RandomMap>,
     /// The [sum](crate::sum) of the host's copy of `map`, which each
@@ -252,23 +255,27 @@ impl Staging {
             Choice::Map {
                 map,
                 random,
+                saved,
                 preset,
                 sides,
                 rules,
+                seats,
+                slots: chosen,
             } => {
                 self.map = map;
                 self.random = random;
+                self.saved = saved;
                 self.rules = rules;
-                // What was chosen for the old map's sides means nothing on
-                // the new one's, and each machine has yet to say whether it
-                // has the new one.
-                *slots = Slots::left_open(&sides);
+                self.preset = preset;
+                self.sides = sides;
+                *slots = *chosen;
+                // Each machine has yet to say whether it has the new one.
                 for guest in &mut self.guests {
                     guest.holds = guest.host;
                     guest.receiving = None;
+                    guest.side = seats.get(&guest.client).copied();
                 }
-                self.arrange(preset, sides);
-                // Those still on a side hold it on the new map.
+                // Where anyone lands, the side's theirs.
                 for guest in &self.guests {
                     if let Some(side) = guest.side {
                         self.slots.open.remove(&side);
@@ -359,9 +366,16 @@ pub enum Choice {
         map: String,
         /// The random map played in place of `map`.
         random: Option<tgmap::RandomMap>,
+        /// Whether `map` is a saved game, as [`Staging::saved`] has it.
+        saved: bool,
         preset: Preset,
         sides: Vec<u32>,
         rules: RuleValues,
+        /// Where those in the game land: the side each takes, by what the
+        /// host knows them as, those not listed watching, and what's
+        /// chosen for the sides, computer players among it.
+        seats: BTreeMap<u32, u32>,
+        slots: Box<Slots>,
     },
     /// Play the map under these world rules changed from their defaults,
     /// keeping all else that's chosen.
@@ -446,7 +460,7 @@ pub enum Told {
 }
 
 /// What reads a file of the game's data by name.
-type Files = dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync;
+type Files = dyn Fn(&str, bool) -> Option<Vec<u8>> + Send + Sync;
 
 /// The host of a game being set up.
 pub struct Lobby<L> {
@@ -634,9 +648,13 @@ impl<L: Link> Lobby<L> {
         self.install = install;
     }
 
-    /// Has it send the map chosen to machines without it, reading it with
-    /// `read`, by its name in the game's data.
-    pub fn files_from(&mut self, read: impl Fn(&str) -> Option<Vec<u8>> + Send + Sync + 'static) {
+    /// Has it send the map or saved game chosen to machines without it,
+    /// reading it with `read`, by its name as [`Staging`] has it and
+    /// whether it's a saved game.
+    pub fn files_from(
+        &mut self,
+        read: impl Fn(&str, bool) -> Option<Vec<u8>> + Send + Sync + 'static,
+    ) {
         self.files = Some(Box::new(read));
         self.read_map();
     }
@@ -647,7 +665,7 @@ impl<L: Link> Lobby<L> {
         let staging = &self.staging;
         let read =
             (self.files.as_ref()).filter(|_| staging.random.is_none() && sendable(&staging.map));
-        self.file = read.and_then(|read| read(&staging.map)).map(Arc::new);
+        self.file = (read.and_then(|read| read(&staging.map, staging.saved))).map(Arc::new);
         self.staging.sum = self.file.as_deref().map(|f| crate::sum(f));
         self.outgoing.clear();
     }
@@ -757,7 +775,7 @@ impl<L: Link> Lobby<L> {
             while let Some(link) = self.links.get_mut(&client) {
                 let heard = match link.receive() {
                     Ok(None) => break,
-                    Ok(Some(m)) if m.len() <= LONGEST_HEARD => decode::<ToHost>(&m),
+                    Ok(Some(m)) if m.len() <= LONGEST_CHOSEN => decode::<ToHost>(&m),
                     Ok(Some(_)) | Err(_) => None,
                 };
                 match heard {
@@ -1725,9 +1743,12 @@ mod tests {
         let map = Choice::Map {
             map: "hills".into(),
             random: None,
+            saved: false,
             preset: Preset::Custom,
             sides: vec![1, 2],
             rules: night(),
+            seats: [(2, 1)].into(),
+            slots: Box::new(Slots::left_open(&[2])),
         };
         host.choose(map).unwrap();
         turn(&mut lobby, &mut [&mut host, &mut bob]);
@@ -1762,9 +1783,12 @@ mod tests {
         host.choose(Choice::Map {
             map: "France".into(),
             random: Some(random.clone()),
+            saved: false,
             preset: Preset::Custom,
             sides: vec![1, 2],
             rules: RuleValues::new(),
+            seats: BTreeMap::new(),
+            slots: Box::new(Slots::left_open(&[1, 2])),
         })
         .unwrap();
         turn(&mut lobby, &mut [&mut host, &mut bob]);
@@ -1843,7 +1867,7 @@ mod tests {
         let (mut lobby, mut host, _) = hosted();
         let map: Vec<u8> = (0..600_000u32).map(|i| (i % 253) as u8).collect();
         let kept = map.clone();
-        lobby.files_from(move |name| (name == "field").then(|| kept.clone()));
+        lobby.files_from(move |name, _| (name == "field").then(|| kept.clone()));
         let mut bob = ask(&mut lobby, "Bob", "sesame").unwrap();
         bob.choose(Choice::Side(Some(1))).unwrap();
         turn(&mut lobby, &mut [&mut host, &mut bob]);
@@ -1887,7 +1911,7 @@ mod tests {
     fn nothing_is_sent_of_a_map_the_host_has_not_or_whose_name_climbs_out() {
         for (map, random) in [("hills", None), ("../field", None), ("field", Some(()))] {
             let (mut lobby, mut host, _) = hosted();
-            lobby.files_from(|name| (name != "hills").then(|| vec![1, 2, 3]));
+            lobby.files_from(|name, _| (name != "hills").then(|| vec![1, 2, 3]));
             let random = random.map(|_| tgmap::RandomMap {
                 setup: Id::from("rmc_france"),
                 size: [384.0, 384.0],
@@ -1897,9 +1921,12 @@ mod tests {
             host.choose(Choice::Map {
                 map: map.into(),
                 random,
+                saved: false,
                 preset: Preset::default(),
                 sides: vec![1, 2],
                 rules: RuleValues::default(),
+                seats: BTreeMap::new(),
+                slots: Box::new(Slots::left_open(&[1, 2])),
             })
             .unwrap();
             let mut bob = ask(&mut lobby, "Bob", "sesame").unwrap();
@@ -1917,7 +1944,7 @@ mod tests {
     #[test]
     fn a_new_map_stops_what_was_being_sent_of_the_old() {
         let (mut lobby, mut host, _) = hosted();
-        lobby.files_from(|_| Some(vec![7; 1_000_000]));
+        lobby.files_from(|_, _| Some(vec![7; 1_000_000]));
         let mut bob = ask(&mut lobby, "Bob", "sesame").unwrap();
         bob.choose(Choice::Holds("field".into(), Holding::Missing))
             .unwrap();
@@ -1926,9 +1953,12 @@ mod tests {
         host.choose(Choice::Map {
             map: "hills".into(),
             random: None,
+            saved: false,
             preset: Preset::default(),
             sides: vec![1, 2],
             rules: RuleValues::default(),
+            seats: BTreeMap::new(),
+            slots: Box::new(Slots::left_open(&[1, 2])),
         })
         .unwrap();
         for _ in 0..3 {
@@ -2005,9 +2035,12 @@ mod tests {
         let map = Choice::Map {
             map: "hills".into(),
             random: None,
+            saved: false,
             preset: Preset::Custom,
             sides: vec![1, 2],
             rules: RuleValues::new(),
+            seats: BTreeMap::new(),
+            slots: Box::new(Slots::left_open(&[1, 2])),
         };
         host.choose(map).unwrap();
         turn(&mut lobby, &mut [&mut host, &mut bob]);
