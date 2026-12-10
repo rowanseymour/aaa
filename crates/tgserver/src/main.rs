@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use tgdata::GameData;
-use tghost::{Client, Event, Film, Host, Naming, Setup};
+use tghost::{Client, Event, Film, Host, Link, Naming, Reach, Refusal, Setup, Succession};
 use tgnet::quic;
 use tgsim::{Record, Schedule, TICK, World};
 
@@ -19,13 +19,15 @@ usage:
                                          plays out as it did
   tgserver <game dir> --join <address>   play a copy of the match hosted at
                                          an address, e.g. 127.0.0.1:4000,
-                                         until its host goes
+                                         taking part in settling on a new
+                                         host should its host be lost
 
 options:
   --seed <number>     what the match's chances are drawn from, rather than
                       a new one
   --seconds <number>  how long to play it for, 0 to 36000, which is also the
-                      longest film it plays again; 60 unless given
+                      longest film it plays again; 60 unless given. With
+                      --join, a host lost after that ends the run
   --fog <setting>     none, explored or full: how much of the map the fog of
                       war hides, rather than the game's default
   --film <file>       where to keep the match as a film
@@ -50,8 +52,9 @@ enum Asked {
     /// file if one's named, and hosting it if it's to be.
     Play(Box<Setup>, f32, Option<String>, Option<Hosting>),
     /// Play a copy of the match hosted at this address, asking for these
-    /// players, going by this name if one's given.
-    Join(SocketAddr, Vec<u32>, Option<String>),
+    /// players, going by this name if one's given, for this many seconds
+    /// should it come to host it.
+    Join(SocketAddr, Vec<u32>, Option<String>, f32),
     /// Play the film in this file again.
     Replay(String),
 }
@@ -64,6 +67,19 @@ struct Hosting {
     /// How many times as fast it's played, if not as fast as the game's
     /// own time.
     speed: Option<f32>,
+}
+
+/// How many seconds `args` ask for a match to be played for, 60 unless
+/// they say.
+fn played_for(args: &mut Vec<String>) -> Result<f32, ()> {
+    match take_option(args, "--seconds")? {
+        Some(s) => s
+            .parse()
+            .ok()
+            .filter(|s| (0.0..=LONGEST).contains(s))
+            .ok_or(()),
+        None => Ok(60.0),
+    }
 }
 
 /// Removes `flag` and the value after it from `args`; an error if the
@@ -95,9 +111,10 @@ fn asked(mut args: Vec<String>) -> Result<(String, Asked), ()> {
         let name = (take_option(&mut args, "--name")?)
             .map(|typed| tghost::name(&typed).ok_or(()))
             .transpose()?;
+        let seconds = played_for(&mut args)?;
         let [dir] = <[String; 1]>::try_from(args).map_err(|_| ())?;
         let at = at.parse().map_err(|_| ())?;
-        return Ok((dir, Asked::Join(at, players, name)));
+        return Ok((dir, Asked::Join(at, players, name, seconds)));
     }
     let clients = (take_option(&mut args, "--clients")?)
         .map(|n| n.parse().ok().filter(|&n| n > 0).ok_or(()))
@@ -123,10 +140,7 @@ fn asked(mut args: Vec<String>) -> Result<(String, Asked), ()> {
         .map(|n| n.parse().map_err(|_| ()))
         .transpose()?
         .unwrap_or_else(tghost::fresh_seed);
-    let seconds = match take_option(&mut args, "--seconds")? {
-        Some(s) => s.parse().ok().filter(|s| (0.0..=LONGEST).contains(s)),
-        None => Some(60.0),
-    };
+    let seconds = played_for(&mut args)?;
     let fog = (take_option(&mut args, "--fog")?)
         .map(|f| tgdata::FogSetting::named(&f).ok_or(()))
         .transpose()?;
@@ -139,10 +153,7 @@ fn asked(mut args: Vec<String>) -> Result<(String, Asked), ()> {
         rules: rules.into_iter().collect(),
         ..Default::default()
     };
-    Ok((
-        dir,
-        Asked::Play(Box::new(setup), seconds.ok_or(())?, film, hosting),
-    ))
+    Ok((dir, Asked::Play(Box::new(setup), seconds, film, hosting)))
 }
 
 /// How long the host of a match to join is waited on to say whether
@@ -267,45 +278,7 @@ fn run(dir: &str, asked: Asked) -> Result<(World, u64), String> {
             }
             Ok((world, seed))
         }
-        Asked::Join(at, players, name) => {
-            let gone = |_| format!("{at}: the host has gone");
-            let mut link = quic::connect(at)?;
-            let name = name.unwrap_or_else(|| tghost::default_name(&game.strings()));
-            let welcome = tghost::enter(&mut link, players, name, game.install(), ANSWERED)
-                .map_err(|e| format!("{at}: not let in: {e:?}"))?;
-            eprintln!("joined as client {}", welcome.client);
-            let mut client = Client::new(link);
-            // Kept in touch with the host while it's set up, which would
-            // otherwise take the client for lost.
-            let setup = welcome.setup.clone();
-            let starting = std::thread::spawn(move || tghost::start(&game, &setup, |_| {}, || {}));
-            while !starting.is_finished() {
-                client.wait().map_err(gone)?;
-                std::thread::sleep(IDLE);
-            }
-            let started =
-                (starting.join()).unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-            let mut world = started?.world;
-            client.ready().map_err(gone)?;
-            let mut played = Ok(());
-            while played.is_ok() {
-                played = client.advance(&mut world, usize::MAX);
-                for gone in client.take_left() {
-                    let (id, players) = (gone.client, gone.players);
-                    let how = if gone.kicked { "was kicked" } else { "left" };
-                    eprintln!("client {id} {how}, giving the orders of {players:?}");
-                }
-                std::thread::sleep(IDLE);
-            }
-            match client.ended() {
-                true => eprintln!("the host ended the match"),
-                false => eprintln!("the host has gone"),
-            }
-            for (client, step) in client.diverged() {
-                eprintln!("client {client}'s copy stopped matching the host's by step {step}");
-            }
-            Ok((world, welcome.setup.seed))
-        }
+        Asked::Join(at, players, name, seconds) => join(game, (at, players, name), seconds),
         Asked::Replay(path) => {
             let film = Film::read(Path::new(&path))?;
             let steps = film.record.steps;
@@ -318,6 +291,177 @@ fn run(dir: &str, asked: Asked) -> Result<(World, u64), String> {
             Ok((world, film.setup.seed))
         }
     }
+}
+
+/// A link to another machine, whichever kind.
+type Line = Box<dyn Link + Send + Sync>;
+
+/// Where a copy that joined a match listens, which is where its host hears
+/// it from, and the connections it's making to the others, so that it can
+/// take over as host or follow another that does.
+struct Reachable {
+    listener: quic::Listener,
+    dialling: Vec<quic::Dialling>,
+}
+
+impl Reach<Line> for Reachable {
+    fn dial(&mut self, at: SocketAddr) {
+        self.dialling.push(self.listener.dial(at));
+    }
+
+    fn dialled(&mut self) -> Vec<(SocketAddr, Line)> {
+        let mut dialled = Vec::new();
+        self.dialling.retain_mut(|d| match d.dialled() {
+            None => true,
+            Some(Ok(link)) => {
+                dialled.push((d.to(), Box::new(link) as Line));
+                false
+            }
+            Some(Err(e)) => {
+                eprintln!("couldn't reach {}: {e}", d.to());
+                false
+            }
+        });
+        dialled
+    }
+}
+
+/// Plays a copy of the match hosted at `at`, giving the orders of
+/// `players` as `name`. Should its host be lost before `seconds` of the
+/// match have been played, it takes charge, and settles with the others
+/// who takes over ([multiplayer#host-lost-timeout]): following another,
+/// or hosting the rest of the match itself until then or until nobody
+/// else is in it. A host gone after that, as one that's played its time
+/// is, ends the run.
+///
+/// [multiplayer#host-lost-timeout]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
+fn join(
+    game: GameData,
+    (at, players, name): (SocketAddr, Vec<u32>, Option<String>),
+    seconds: f32,
+) -> Result<(World, u64), String> {
+    let gone = |_| format!("{at}: the host has gone");
+    let listener = quic::listen(([0, 0, 0, 0], 0).into())?;
+    let mut link: Line = Box::new(listener.dial(at).wait(ANSWERED)?);
+    let mut reach = Reachable {
+        listener,
+        dialling: Vec::new(),
+    };
+    let name = name.unwrap_or_else(|| tghost::default_name(&game.strings()));
+    let welcome = tghost::enter(&mut link, players, name, game.install(), ANSWERED)
+        .map_err(|e| format!("{at}: not let in: {e:?}"))?;
+    let me = welcome.client;
+    eprintln!("joined as client {me}");
+    let mut client = Client::new(link);
+    // Kept in touch with the host while it's set up, which would
+    // otherwise take the client for lost.
+    let setup = welcome.setup.clone();
+    let starting = std::thread::spawn(move || {
+        let started = tghost::start(&game, &setup, |_| {}, || {});
+        (game, started)
+    });
+    while !starting.is_finished() {
+        client.wait().map_err(gone)?;
+        std::thread::sleep(IDLE);
+    }
+    let (game, started) =
+        (starting.join()).unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+    let started = started?;
+    let naming = Naming::of(&game.strings(), &started.factions);
+    let (mut world, profiles) = (started.world, started.profiles);
+    client.ready().map_err(gone)?;
+    let mut host: Option<Host<Line>> = None;
+    let mut succession: Option<Succession<Line>> = None;
+    let (mut began, mut due) = (Instant::now(), Duration::ZERO);
+    loop {
+        let played = client.advance(&mut world, usize::MAX);
+        for gone in client.take_left() {
+            let (id, players) = (gone.client, gone.players);
+            let how = if gone.kicked { "was kicked" } else { "left" };
+            eprintln!("client {id} {how}, giving the orders of {players:?}");
+        }
+        while let Some(link) = reach.listener.accept() {
+            let mut link: Line = Box::new(link);
+            match host.as_mut() {
+                Some(host) => host.greet(link),
+                None => tghost::refuse(&mut link, Refusal::NotOriginal),
+            }
+        }
+        // Only once all the host said is played, and within the run.
+        let within = world.time < seconds;
+        let lost = client.behind() == 0 && client.host_lost() && within;
+        if played.is_err() && !lost {
+            break;
+        }
+        if lost && succession.is_none() {
+            eprintln!("the host has gone, and this copy has taken charge");
+            let charge = client.charge(welcome.setup.clone(), me, world.clone());
+            let received = charge.received;
+            let (ours, theirs) = tghost::pair();
+            let mut taken = Host::take_charge(charge, Box::new(ours) as Line);
+            taken.name_by(naming.clone());
+            taken.computers_from(profiles.clone());
+            client.follow(Box::new(theirs), received);
+            host = Some(taken);
+            succession = Some(Succession::begin(me, &client, Instant::now()));
+            (began, due) = (Instant::now(), Duration::ZERO);
+        }
+        if let Some(settling) = succession.as_mut() {
+            if settling.turn(Instant::now(), &mut client, &mut reach) {
+                host = None;
+                eprintln!("following the new host at {:?}", settling.leader_at());
+            }
+            if settling.settled() && host.is_none() {
+                // Should the new host go too, it's settled again.
+                succession = None;
+            }
+        }
+        let Some(hosting) = host.as_mut() else {
+            std::thread::sleep(IDLE);
+            continue;
+        };
+        for client in hosting.seat().into_iter().flatten() {
+            eprintln!("client {client} followed");
+        }
+        // Played at the game's own speed, as a host plays it.
+        let events = match began.elapsed() >= due {
+            true => {
+                due += Duration::from_secs_f32(TICK);
+                hosting.turn()
+            }
+            false => hosting.relay(),
+        };
+        for event in events {
+            match event {
+                Event::Left(client) => eprintln!("client {client} left"),
+                Event::Diverged { client, step } => {
+                    eprintln!("client {client}'s copy stopped matching by step {step}")
+                }
+                Event::Held(_) => {}
+            }
+        }
+        if hosting.held() {
+            (began, due) = (Instant::now(), Duration::ZERO);
+        }
+        // Once nobody else is in it, or its time is up, it's done.
+        let done = hosting.clients() <= 1 || hosting.world().time >= seconds;
+        if !hosting.backup() && done {
+            let host = host.take().expect("hosting");
+            let _ = host.finish();
+            while client.advance(&mut world, usize::MAX).is_ok() {}
+            eprintln!("done hosting the match");
+            return Ok((world, welcome.setup.seed));
+        }
+        std::thread::sleep(IDLE);
+    }
+    match client.ended() {
+        true => eprintln!("the host ended the match"),
+        false => eprintln!("the host has gone"),
+    }
+    for (client, step) in client.diverged() {
+        eprintln!("client {client}'s copy stopped matching the host's by step {step}");
+    }
+    Ok((world, welcome.setup.seed))
 }
 
 /// Says on stderr what the game's data and the match warn of.
@@ -430,15 +574,17 @@ mod tests {
         let words = ["game", "berlin", "--host", "127.0.0.1:4000", "--speed", "2"];
         assert_eq!(hosted(&words), hosted_at(1, Some(2.0)));
         let joined = |words: &[&str]| match asked(args(words)) {
-            Ok((_, Asked::Join(at, players, name))) => (at, players, name),
+            Ok((_, Asked::Join(at, players, name, seconds))) => (at, players, name, seconds),
             _ => panic!("not a match to join"),
         };
         let words = ["game", "--join", "127.0.0.1:4000"];
-        assert_eq!(joined(&words), (at, vec![], None));
+        assert_eq!(joined(&words), (at, vec![], None, 60.0));
         let words = ["--players", "1,12", "game", "--join", "127.0.0.1:4000"];
-        assert_eq!(joined(&words), (at, vec![1, 12], None));
+        assert_eq!(joined(&words), (at, vec![1, 12], None, 60.0));
         let words = ["game", "--join", "127.0.0.1:4000", "--name", " Bob "];
-        assert_eq!(joined(&words), (at, vec![], Some("Bob".into())));
+        assert_eq!(joined(&words), (at, vec![], Some("Bob".into()), 60.0));
+        let words = ["game", "--join", "127.0.0.1:4000", "--seconds", "90"];
+        assert_eq!(joined(&words), (at, vec![], None, 90.0));
     }
 
     #[test]

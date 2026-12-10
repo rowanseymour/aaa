@@ -2512,20 +2512,22 @@ pub(crate) mod tests {
         play(&mut host, &mut clients, 2);
         // The host says nothing while it plays a slow tick, and its own
         // copy then plays that tick as slowly before the host turns again,
-        // while the clients keep looking for what it says.
+        // while the clients keep looking for what it says: all told, a
+        // little less than a client waits.
+        let slice = (crate::client::UNHEARD - Duration::from_millis(500)) / 10;
         for _ in 0..3 {
             host.turn();
             for _ in 0..10 {
                 for client in &mut clients {
                     assert_eq!(client.advance(usize::MAX), Ok(()));
                 }
-                clock.pass(Duration::from_secs(1));
+                clock.pass(slice);
             }
         }
         assert_eq!(clients[0].world().steps, host.world().steps);
         // A host that never turns again is gone, once it's gone unheard
-        // for that long since it last turned, ten seconds ago.
-        let since = Duration::from_secs(10);
+        // for that long since it last turned.
+        let since = slice * 10;
         clock.pass(crate::client::UNHEARD - since - Duration::from_millis(100));
         assert_eq!(clients[0].advance(usize::MAX), Ok(()));
         clock.pass(Duration::from_millis(100));

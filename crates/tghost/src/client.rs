@@ -95,14 +95,15 @@ const SAID_KEPT: usize = 64;
 /// hand on to its clients.
 pub(crate) const KEPT: usize = 1000;
 
-/// How long the host goes unheard from before it's taken as lost: longer
-/// than it takes the host to find a client lost, so that it's the host
-/// that holds the match for one cut off rather than the client giving up,
-/// and longer than a slow tick of the host's, through which it says
-/// nothing.
-/// A host whose link is cut is found lost by the link itself, so this is
-/// for one still connected that has stopped playing.
-pub(crate) const UNHEARD: Duration = Duration::from_secs(30);
+/// How long the host goes unheard from before it's taken as lost
+/// ([multiplayer#disconnect-timeout]): longer than it takes the host to
+/// find a client lost, so that it's the host that holds the match for one
+/// cut off rather than the client giving up. A running host says
+/// something every tenth of a second, so only one that has stopped goes
+/// this long unheard; the time this copy spends playing doesn't count.
+///
+/// [multiplayer#disconnect-timeout]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
+pub(crate) const UNHEARD: Duration = Duration::from_secs(3);
 
 /// The longest the host goes without hearing from a client, so that it
 /// knows the client is there.
