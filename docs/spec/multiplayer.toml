@@ -1546,7 +1546,7 @@ title = "Back to the lobby"
 [[topic.rule]]
 id = "after-match-scoring"
 tags = ["code"]
-text = '''In multiplayer the screen after a match is the scoring screen, on every machine and whoever won, whether the host ended the match or the player left it.'''
+text = '''In multiplayer the screen after a match is the scoring screen, on every machine and whoever won, whether the host ended the match or the player left it. Its way on is Exit; it has Save Film when there's a film to keep ([films](#films)), but no Debriefing or Replay button, which only campaign missions have.'''
 
 [[topic.rule]]
 id = "back-to-lobby"
@@ -1566,7 +1566,7 @@ The lobby they come back to:
 - The people still in the game, the host the one who ended the match, each on the side, nation, team and colour they launched with; observers are still observers.
 - Computer players added in the lobby are back on their sides; one whose profile was left on "Random" reads "Random" again and is drawn afresh at the next launch. Computer players that only came into the match (taking over a side someone left, or made at launch for a `required` side nobody held) are gone, so a side whose person left is Open again.
 - Set to what was launched ([lobby-starts-with-last-launch](#lobby-starts-with-last-launch)), with every ready mark cleared ([ready-cleared](#ready-cleared)).
-- Nothing is posted for the return itself.
+- Nothing is posted for the return itself, but the lobby's log carries on from the match: it holds the match's last lines, as the history kept them ([messages](messages.toml#history-cleared)), until the next launch empties it.
 '''
 
 [[topic.rule]]
@@ -1802,16 +1802,6 @@ asked = 2026-11-17
 q = '''In the real game, can a joined player add computer players in the lobby, as the code allows?'''
 by = "analysis"
 asked = 2026-11-17
-
-[[open]]
-q = '''The multiplayer scoring screen has a Debriefing button: is it shown there, and where does the debriefing lead on from in a multiplayer game?'''
-by = "analysis"
-asked = 2026-12-10
-
-[[open]]
-q = '''Back in the lobby after a match, does its message log still show the match's lines (such as "The host has ended the game.")?'''
-by = "analysis"
-asked = 2026-12-10
 
 [[open]]
 q = '''Do the screens after the match (debriefing, scores) name a taken-over side by its new name or by the one it had at the start?'''
