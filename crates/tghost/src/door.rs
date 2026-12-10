@@ -93,6 +93,9 @@ pub enum Refusal {
     Mods,
     /// Its install defines what's played otherwise than the host's.
     Data,
+    /// The host that made the game is gone, and the one in its place lets
+    /// nobody new in.
+    NotOriginal,
 }
 
 /// Why a machine with the install `theirs` can't join one with `own`, on

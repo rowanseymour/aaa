@@ -39,6 +39,14 @@ impl Plugin for StagingPlugin {
                     .chain()
                     .distributive_run_if(in_state(Screen::Lobby))
                     .distributive_run_if(resource_exists::<Staged>),
+            )
+            .add_systems(
+                Update,
+                crate::handover::hand_lobby_over
+                    .before(follow)
+                    .run_if(in_state(Screen::Lobby))
+                    .run_if(resource_exists::<crate::handover::LobbyHandover>)
+                    .run_if(resource_exists::<crate::handover::Reachable>),
             );
     }
 }
@@ -70,6 +78,8 @@ pub struct Words {
     players: String,
     exit: String,
     lost: String,
+    new_host: String,
+    not_public: String,
 }
 
 impl Words {
@@ -115,6 +125,11 @@ impl Words {
             players: said("staging_players_label|dd", "%d/%d Players"),
             exit: said("ui_staging_confirm_exit", "Exit Staging?"),
             lost: said("ui_lobby_connect_failed", "Connection to game failed"),
+            new_host: said("networking_new_host|s", "%s has taken over as host."),
+            not_public: said(
+                "staging_not_original_host",
+                "Since the original host has left, the game is no longer public.  Please host a new game to enable players to join.",
+            ),
         }
     }
 }
@@ -174,7 +189,7 @@ struct Pick(u32);
 /// The host of a match launched here, waiting for the game's own end to
 /// hear that it has been.
 #[derive(Resource)]
-struct Launched(Box<tghost::Host<crate::orders::Line>>);
+pub(crate) struct Launched(pub(crate) Box<tghost::Host<crate::orders::Line>>);
 
 /// The map this machine last told the lobby about, and whether it had it.
 #[derive(Resource, Default)]
@@ -449,6 +464,7 @@ fn follow(
     lan: Res<crate::lan::Words>,
     mut next: ResMut<NextState<Screen>>,
     mut reported: ResMut<Reported>,
+    reachable: Option<Res<crate::handover::Reachable>>,
 ) {
     let before = staged.entry.staged();
     let heard = staged.entry.listen();
@@ -466,6 +482,14 @@ fn follow(
         Err(NotJoined::Refused(Refusal::Kicked)) => {
             back_to_lan(&mut commands, &mut next, lan.kicked.clone());
         }
+        // Someone left takes over from a host that's gone.
+        Err(NotJoined::Lost)
+            if crate::handover::take_charge(
+                &mut commands,
+                &mut staged,
+                reachable.as_deref(),
+                &data,
+            ) => {}
         Err(_) => back_to_lan(&mut commands, &mut next, words.lost.clone()),
     }
 }
@@ -495,7 +519,15 @@ fn restaged(staged: &mut Staged, lobby: &mut Lobby, data: &Data, reported: &mut 
 /// and who has gone, keeping the newest [`KEPT`] lines.
 fn log_heard(staged: &mut Staged, lobby: &Lobby, log: &mut Log, words: &Words) {
     let host = staged.hosting();
-    for told in staged.entry.take_told() {
+    for client in staged.entry.take_succeeded() {
+        let guest = staged.entry.staging().guest(client);
+        let name = guest.map(|g| g.name.clone()).unwrap_or_default();
+        log.0.push(filled(&words.new_host, &[&name]));
+    }
+    // That the game's no longer public follows the old host quitting.
+    let (warned, told): (Vec<_>, Vec<_>) =
+        (staged.entry.take_told().into_iter()).partition(|t| *t == Told::NotPublic);
+    for told in told {
         log.0.push(told_line(told, host, words));
     }
     let me = staged.entry.me();
@@ -512,6 +544,9 @@ fn log_heard(staged: &mut Staged, lobby: &Lobby, log: &mut Log, words: &Words) {
         };
         log.0.push(filled(format, &[&gone.name]));
     }
+    for told in warned {
+        log.0.push(told_line(told, host, words));
+    }
     let kept = log.0.len().saturating_sub(KEPT);
     log.0.drain(..kept);
 }
@@ -526,6 +561,7 @@ fn told_line(told: Told, host: bool, words: &Words) -> String {
         Told::Counting => words.counting.clone(),
         Told::Count(n) => n.to_string(),
         Told::Aborted => words.aborted.clone(),
+        Told::NotPublic => words.not_public.clone(),
         Told::Refused { counting: true, .. } => words.counting_refused.clone(),
         Told::Refused { choice, .. } => match choice {
             Choice::Side(_) | Choice::Shift(..) => words.side_refused.clone(),
@@ -554,6 +590,7 @@ fn back_to_lan(commands: &mut Commands, next: &mut NextState<Screen>, words: Str
     commands.remove_resource::<Staged>();
     commands.remove_resource::<Hosting>();
     commands.remove_resource::<Launched>();
+    crate::handover::forget(commands);
     commands.insert_resource(Notice(words));
     next.set(Screen::Lan);
 }
@@ -787,6 +824,8 @@ fn leave(_: On<Activate>, mut commands: Commands, mut next: ResMut<NextState<Scr
             entry.leave();
         }
         world.remove_resource::<Hosting>();
+        world.remove_resource::<crate::handover::LobbyHandover>();
+        world.remove_resource::<crate::handover::Reachable>();
     });
     next.set(Screen::Lan);
 }

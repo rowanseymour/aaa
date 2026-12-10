@@ -5,6 +5,8 @@
 //! what it wants done; the host alone decides what's done and when, and
 //! tells every client the same, so they all play the same match.
 
+use std::net::SocketAddr;
+
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tgdata::Install;
 use tgsim::Action;
@@ -14,7 +16,7 @@ use crate::{Refusal, Setup};
 
 /// The version of all this that this build speaks: a host lets in only
 /// clients that speak its own.
-pub const PROTOCOL: u32 = 41;
+pub const PROTOCOL: u32 = 42;
 
 /// The longest message taken from a client, in bytes, which is well over
 /// what anything it has to say comes to. A longer one is taken as
@@ -34,6 +36,36 @@ pub struct Join {
     pub password: String,
     /// The machine's install, which must match the host's.
     pub install: Install,
+    /// Set by a machine already in the game whose host is gone, offering
+    /// to follow this one in its place.
+    pub follow: Option<Follow>,
+}
+
+/// What a machine whose host is gone offers the one it would follow in
+/// its place.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Follow {
+    /// What the old host knew it as.
+    pub client: u32,
+    /// How many actions it had asked for.
+    pub asked: u64,
+    /// How many bundles it has had.
+    pub received: u64,
+    /// Whether it heard the old host leave on purpose.
+    pub left: bool,
+}
+
+/// A machine in the game, as the host tells everyone of it, so that they
+/// can reach each other should the host go.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Machine {
+    /// What the host knows it as, which ranks it: the lower, the earlier
+    /// it came in.
+    pub client: u32,
+    /// Where the host hears it from.
+    pub at: SocketAddr,
+    /// The sides whose computer players it runs.
+    pub computers: Vec<u32>,
 }
 
 /// From a client to the host.
@@ -62,6 +94,12 @@ pub enum ToHost {
     Tell { to: Hearers, words: String },
     /// Asks for a change to what a game being set up has chosen.
     Choose(Choice),
+    /// A bundle the old host gave, the `at`th, to one now in charge that
+    /// lacks it.
+    Bundle { at: u64, bundle: Bundle },
+    /// All the bundles a follower had that the one it follows lacked have
+    /// been sent.
+    Handed,
 }
 
 /// From the host to a client.
@@ -101,6 +139,14 @@ pub enum ToClient {
     Staging(Staging),
     /// Something to tell of a game being set up.
     Told(Told),
+    /// Where every other machine is.
+    Machines(Vec<Machine>),
+    /// The machine offering to follow is taken on, by one that has had
+    /// `received` bundles.
+    Leading { received: u64 },
+    /// The client in charge has taken over as host from the one that's
+    /// gone.
+    Succeeded(u32),
 }
 
 /// Words a client said, for everyone or those `to` names.
@@ -274,6 +320,14 @@ mod tests {
                 step: 10,
                 hash: u64::MAX,
             },
+            ToHost::Bundle {
+                at: 3,
+                bundle: Bundle {
+                    actions: vec![order.clone()],
+                    tick: true,
+                },
+            },
+            ToHost::Handed,
         ];
         for message in to_host {
             assert_eq!(decode(&encode(&message)), Some(message));
@@ -315,6 +369,13 @@ mod tests {
             }),
             ToClient::Ended,
             ToClient::Alive,
+            ToClient::Machines(vec![Machine {
+                client: 2,
+                at: ([10, 0, 0, 2], 8851).into(),
+                computers: vec![4],
+            }]),
+            ToClient::Leading { received: 9 },
+            ToClient::Succeeded(2),
             ToClient::Said(Said {
                 to: Hearers::People(vec![2]),
                 from: Some(1),
@@ -345,6 +406,12 @@ mod tests {
             name: "Bob".into(),
             password: String::new(),
             install: tgdata::Install::default(),
+            follow: Some(Follow {
+                client: 2,
+                asked: 5,
+                received: 40,
+                left: true,
+            }),
         };
         assert_eq!(decode(&encode(&join)), Some(join));
         for message in to_client {

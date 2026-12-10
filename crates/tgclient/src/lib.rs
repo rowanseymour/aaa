@@ -60,6 +60,7 @@ mod flares;
 mod fog;
 mod formations;
 mod ghost;
+mod handover;
 mod heard;
 mod hud;
 mod idle;
@@ -580,7 +581,7 @@ pub fn run(program: Program) -> ExitCode {
         .unwrap_or_else(|| tghost::default_name(&game.strings()));
     let joining = joining.map(|(at, players)| join(at, players, name.clone(), game.install()));
     let joined = match joining.transpose() {
-        Ok(j) => j,
+        Ok(j) => j.map(|(link, welcome, at, reachable)| ((link, welcome, at), reachable)),
         Err(e) => {
             eprintln!("{}: {e}", program.name);
             return ExitCode::FAILURE;
@@ -1057,6 +1058,10 @@ pub fn run(program: Program) -> ExitCode {
         .insert_resource(saves::game_menu::UserFolder(
             (options.as_deref().and_then(std::path::Path::parent)).map(Into::into),
         ));
+    let (joined, reachable) = joined.unzip();
+    if let Some(reachable) = reachable {
+        app.insert_resource(reachable);
+    }
     let setup = match &joined {
         Some((_, welcome, _)) => Some(welcome.setup.clone()),
         None => map.map(|name| tghost::Setup {

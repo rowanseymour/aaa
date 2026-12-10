@@ -116,6 +116,10 @@ impl Link for Remote {
     fn round_trip(&self) -> Option<Duration> {
         Some(self.carried.connection.rtt())
     }
+
+    fn address(&self) -> Option<SocketAddr> {
+        Some(self.carried.connection.remote_address())
+    }
 }
 
 impl Drop for Remote {
@@ -254,10 +258,13 @@ pub fn listen(at: SocketAddr) -> Result<Listener, String> {
 
     let keeper = keeper()?;
     let runtime = &keeper.runtime;
-    let endpoint = {
+    let mut endpoint = {
         let _entered = runtime.enter();
         Endpoint::server(config, at).map_err(|e| format!("{at}: {e}"))?
     };
+    // It dials from where it listens, so the address others see it at is
+    // one they can reach it at too.
+    endpoint.set_default_client_config(dialling()?);
     let (joining, joined) = std::sync::mpsc::channel();
     let accepting = runtime.spawn(accepting(endpoint.clone(), joining));
     Ok(Listener {
@@ -266,6 +273,47 @@ pub fn listen(at: SocketAddr) -> Result<Listener, String> {
         joined: Mutex::new(joined),
         accepting,
     })
+}
+
+/// A connection being made to another machine from a [`Listener`].
+pub struct Dialling {
+    /// Behind a lock only so that it can be shared between threads.
+    made: Mutex<Receiver<Result<Carried, String>>>,
+    keeper: Arc<Keeper>,
+    to: SocketAddr,
+}
+
+impl Dialling {
+    /// Where it's connecting to.
+    pub fn to(&self) -> SocketAddr {
+        self.to
+    }
+
+    /// The link, once it's connected, or why it couldn't be.
+    pub fn dialled(&mut self) -> Option<Result<Remote, String>> {
+        let made = self.made.get_mut().unwrap_or_else(|e| e.into_inner());
+        let carried = match made.try_recv() {
+            Ok(carried) => carried,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Err("gave up".to_string()),
+        };
+        let keeper = self.keeper.clone();
+        Some(carried.map(|carried| Remote { carried, keeper }))
+    }
+
+    /// Waits no longer than `wait` for the link.
+    pub fn wait(mut self, wait: Duration) -> Result<Remote, String> {
+        let began = std::time::Instant::now();
+        loop {
+            if let Some(dialled) = self.dialled() {
+                return dialled;
+            }
+            if began.elapsed() >= wait {
+                return Err(format!("{}: no answer", self.to));
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
 }
 
 /// Hands on a link for each connection that comes, once its client has
@@ -300,6 +348,21 @@ impl Listener {
     /// if it asked for any.
     pub fn at(&self) -> Result<SocketAddr, String> {
         self.endpoint.local_addr().map_err(|e| e.to_string())
+    }
+
+    /// Starts connecting to the machine taking connections at `to`, from
+    /// where this one takes them.
+    pub fn dial(&self, to: SocketAddr) -> Dialling {
+        let (made, taken) = std::sync::mpsc::channel();
+        let endpoint = self.endpoint.clone();
+        self.keeper.runtime.spawn(async move {
+            let _ = made.send(open(&endpoint, to, CONNECTING).await);
+        });
+        Dialling {
+            made: Mutex::new(taken),
+            keeper: self.keeper.clone(),
+            to,
+        }
     }
 
     /// A link to the next client to have connected, if one has.
@@ -369,6 +432,23 @@ pub fn connect(host: SocketAddr) -> Result<Remote, String> {
 
 /// As [`connect`], waiting no longer than `wait` to be connected.
 fn connect_within(host: SocketAddr, wait: Duration) -> Result<Remote, String> {
+    let from: SocketAddr = match host {
+        SocketAddr::V4(_) => ([0, 0, 0, 0], 0).into(),
+        SocketAddr::V6(_) => ([0u16; 8], 0).into(),
+    };
+    let config = dialling()?;
+    let keeper = keeper()?;
+    let connected = keeper.runtime.block_on(async {
+        let mut endpoint = Endpoint::client(from).map_err(|e| e.to_string())?;
+        endpoint.set_default_client_config(config);
+        open(&endpoint, host, wait).await
+    });
+    let carried = connected.map_err(|e| format!("{host}: {e}"))?;
+    Ok(Remote { carried, keeper })
+}
+
+/// How an end connects to another, taking whatever certificate it shows.
+fn dialling() -> Result<quinn::ClientConfig, String> {
     let provider = provider();
     let tls = rustls::ClientConfig::builder_with_provider(provider.clone())
         .with_protocol_versions(&[&rustls::version::TLS13])
@@ -381,25 +461,19 @@ fn connect_within(host: SocketAddr, wait: Duration) -> Result<Remote, String> {
     let tls = QuicClientConfig::try_from(tls).map_err(|e| e.to_string())?;
     let mut config = quinn::ClientConfig::new(Arc::new(tls));
     config.transport_config(transport());
+    Ok(config)
+}
 
-    let from: SocketAddr = match host {
-        SocketAddr::V4(_) => ([0, 0, 0, 0], 0).into(),
-        SocketAddr::V6(_) => ([0u16; 8], 0).into(),
-    };
-    let keeper = keeper()?;
-    let connected = keeper.runtime.block_on(async {
-        let mut endpoint = Endpoint::client(from).map_err(|e| e.to_string())?;
-        endpoint.set_default_client_config(config);
-        let connecting = endpoint.connect(host, "host").map_err(|e| e.to_string())?;
-        let connected = tokio::time::timeout(wait, async {
-            let connection = connecting.await.map_err(|e| e.to_string())?;
-            let (send, recv) = connection.open_bi().await.map_err(|e| e.to_string())?;
-            Ok::<_, String>(carry(connection, send, recv))
-        });
-        connected.await.map_err(|_| "no answer".to_string())?
+/// Connects from `endpoint` to the end taking connections at `to`,
+/// waiting no longer than `wait`.
+async fn open(endpoint: &Endpoint, to: SocketAddr, wait: Duration) -> Result<Carried, String> {
+    let connecting = endpoint.connect(to, "host").map_err(|e| e.to_string())?;
+    let connected = tokio::time::timeout(wait, async {
+        let connection = connecting.await.map_err(|e| e.to_string())?;
+        let (send, recv) = connection.open_bi().await.map_err(|e| e.to_string())?;
+        Ok::<_, String>(carry(connection, send, recv))
     });
-    let carried = connected.map_err(|e| format!("{host}: {e}"))?;
-    Ok(Remote { carried, keeper })
+    connected.await.map_err(|_| "no answer".to_string())?
 }
 
 #[cfg(test)]
@@ -460,6 +534,40 @@ mod tests {
         assert_eq!(next(&mut client), Ok(b"goodbye".to_vec()));
         assert_eq!(next(&mut client), Err(Lost));
         assert_eq!(client.send(b"too late".to_vec()), Err(Lost));
+    }
+
+    #[test]
+    fn a_listener_dials_from_where_it_listens() {
+        let mut host = listen(([127, 0, 0, 1], 0).into()).unwrap();
+        let mut other = listen(([127, 0, 0, 1], 0).into()).unwrap();
+        let mut dialled = other
+            .dial(host.at().unwrap())
+            .wait(Duration::from_secs(20))
+            .unwrap();
+        dialled.send(b"hello".to_vec()).unwrap();
+        let began = Instant::now();
+        let mut heard = loop {
+            if let Some(link) = host.accept() {
+                break link;
+            }
+            assert!(began.elapsed() < Duration::from_secs(20), "nobody came");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(next(&mut heard), Ok(b"hello".to_vec()));
+        // Where the host hears it from is where it can be reached.
+        let back = heard.address().unwrap();
+        assert_eq!(back, other.at().unwrap());
+        let mut reached = host.dial(back).wait(Duration::from_secs(20)).unwrap();
+        reached.send(b"back".to_vec()).unwrap();
+        let began = Instant::now();
+        let mut found = loop {
+            if let Some(link) = other.accept() {
+                break link;
+            }
+            assert!(began.elapsed() < Duration::from_secs(20), "nobody came");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(next(&mut found), Ok(b"back".to_vec()));
     }
 
     #[test]

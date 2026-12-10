@@ -1,6 +1,7 @@
 //! What a host and a client reach each other over: whole messages, each
 //! arriving once and in the order sent, or the link is lost.
 
+use std::net::SocketAddr;
 use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::time::Duration;
@@ -23,6 +24,12 @@ pub trait Link {
     fn round_trip(&self) -> Option<Duration> {
         None
     }
+
+    /// Where the other end's messages come from, where that's an address
+    /// other machines can reach it at too.
+    fn address(&self) -> Option<SocketAddr> {
+        None
+    }
 }
 
 impl<L: Link + ?Sized> Link for Box<L> {
@@ -37,6 +44,10 @@ impl<L: Link + ?Sized> Link for Box<L> {
     fn round_trip(&self) -> Option<Duration> {
         (**self).round_trip()
     }
+
+    fn address(&self) -> Option<SocketAddr> {
+        (**self).address()
+    }
 }
 
 /// How long, in whole milliseconds, a message takes over `link` to the
@@ -49,6 +60,8 @@ pub(crate) fn ping(link: &impl Link) -> Option<u32> {
 /// An end of a link to another part of the same program.
 #[derive(Debug)]
 pub struct Local {
+    /// Where it says the other end is, if anywhere.
+    at: Option<SocketAddr>,
     to: Sender<Vec<u8>>,
     /// Behind a lock only so that an end can be shared between threads,
     /// which a receiver alone can't be; it's never waited for.
@@ -60,17 +73,34 @@ pub fn pair() -> (Local, Local) {
     let (to_b, from_a) = mpsc::channel();
     let (to_a, from_b) = mpsc::channel();
     let a = Local {
+        at: None,
         to: to_b,
         from: Mutex::new(from_b),
     };
     let b = Local {
+        at: None,
         to: to_a,
         from: Mutex::new(from_a),
     };
     (a, b)
 }
 
+impl Local {
+    /// The same end, saying the other end is at `at`, as though it were
+    /// another machine: for tests of what machines do with addresses.
+    pub fn at(self, at: SocketAddr) -> Local {
+        Local {
+            at: Some(at),
+            ..self
+        }
+    }
+}
+
 impl Link for Local {
+    fn address(&self) -> Option<SocketAddr> {
+        self.at
+    }
+
     fn send(&mut self, message: Vec<u8>) -> Result<(), Lost> {
         self.to.send(message).map_err(|_| Lost)
     }
