@@ -718,7 +718,9 @@ impl Orders {
             let computer = match players.entry(player) {
                 Entry::Occupied(made) => made.into_mut(),
                 Entry::Vacant(made) => {
-                    if let Some(name) = profiles.names().get(&player).cloned() {
+                    // One taking a side over has its own name.
+                    let launched = self.setup.computers.contains_key(&player);
+                    if let Some(name) = profiles.name(&self.setup, player).filter(|_| launched) {
                         orders.push(Action::NameComputer { player, name });
                     }
                     made.insert(profiles.player(&self.setup, player))

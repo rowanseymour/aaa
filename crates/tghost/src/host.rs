@@ -22,6 +22,10 @@ use crate::{Clock, Link, Naming, Setup, majority, ping, typeable};
 /// the side's player id.
 type MakeComputer = dyn Fn(&Setup, u32) -> Box<dyn ComputerPlayer> + Send + Sync;
 
+/// What names the profile a side's computer player draws at launch, as it
+/// is given how the match was set up and the side's player id.
+type NameDrawn = dyn Fn(&Setup, u32) -> Option<String> + Send + Sync;
+
 /// What makes the computer player taking a side over mid-match, with the
 /// name of the profile it plays by, where it has one.
 type MakeTaker = dyn Fn(&Setup, u32) -> (Box<dyn ComputerPlayer>, Option<String>) + Send + Sync;
@@ -122,6 +126,7 @@ pub struct Host<L> {
     pauses: Option<Pauses>,
     computer: Box<MakeComputer>,
     taker: Box<MakeTaker>,
+    drawn_name: Box<NameDrawn>,
     /// What the profile each computer player the host makes at launch
     /// plays by goes by, by player id, where it's known, until it's named
     /// so.
@@ -370,6 +375,7 @@ impl<L: Link> Host<L> {
             pauses: None,
             computer: Box::new(|_, _| Box::new(tgsim::Idle)),
             taker: Box::new(|_, _| (Box::new(tgsim::Idle), None)),
+            drawn_name: Box::new(|_, _| None),
             profile_names: BTreeMap::new(),
             computers: BTreeMap::new(),
             pacing: Pacing::default(),
@@ -552,6 +558,8 @@ impl<L: Link> Host<L> {
     /// else does.
     pub fn computers_from(&mut self, profiles: crate::Profiles) {
         self.profile_names.clone_from(profiles.names());
+        let named = profiles.clone();
+        self.drawn_name = Box::new(move |setup, player| named.name(setup, player));
         let takers = profiles.clone();
         self.takers_by(move |setup, player| takers.taker(setup, player));
         self.computers_by(move |setup, player| profiles.player(setup, player));
@@ -1027,7 +1035,8 @@ impl<L: Link> Host<L> {
     /// The orders of the computer player of each side that no client
     /// plays, lost or not, making one for a side as it comes to need it.
     /// A side whose person leaves is the computer's from the turn after.
-    /// One made by a profile chosen at launch is first named after it.
+    /// One launched as a computer player is first named after its
+    /// profile, the one drawn for it if none was chosen.
     fn think(&mut self) -> Vec<Action> {
         // Computer players give no orders while a scripted scene plays.
         if self.world.triggers.cutscene {
@@ -1039,13 +1048,33 @@ impl<L: Link> Host<L> {
             .collect();
         let (setup, world, make) = (&self.setup, &self.world, &self.computer);
         self.computers.retain(|p, _| theirs.contains(p));
-        let mut named = Vec::new();
+        let mut launched = Vec::new();
         for player in theirs {
             if let Entry::Vacant(made) = self.computers.entry(player) {
                 made.insert(make(setup, player));
-                let name = self.profile_names.remove(&player);
-                named.extend(name.map(|name| Action::NameComputer { player, name }));
+                let name = match self.profile_names.remove(&player) {
+                    Some(name) => Some(name),
+                    // Only one launched on "Random": one taking a side over
+                    // has its own name.
+                    None if setup.computers.get(&player) == Some(&None) => {
+                        (self.drawn_name)(setup, player)
+                    }
+                    None => None,
+                };
+                launched.extend(name.map(|name| (player, name)));
             }
+        }
+        // Each unlike anyone else's, those named before it here included,
+        // so two on one profile can be told apart.
+        let mut named = Vec::new();
+        for (player, name) in launched {
+            let given = |n: &str| {
+                let given =
+                    |a: &Action| matches!(a, Action::NameComputer { name, .. } if name == n);
+                named.iter().any(given)
+            };
+            let name = crate::unique(&name, &self.naming.numbered, |n| self.named(n) || given(n));
+            named.push(Action::NameComputer { player, name });
         }
         for (&player, computer) in &mut self.computers {
             self.pacing
@@ -3245,6 +3274,26 @@ pub(crate) mod tests {
         play(&mut host, &mut clients, 1);
         let named = host.world().sides.computers.get(&2);
         assert_eq!(named.map(String::as_str), Some("Kesselring AI (1)"));
+    }
+
+    #[test]
+    fn computer_players_launched_on_one_profile_or_random_are_named_apart() {
+        let mut launched = setup();
+        launched.computers = [(1, None), (3, Some(tgdata::Id::from("kesselring_sai")))].into();
+        let mut host = Host::new(launched, fresh());
+        marching(&mut host);
+        host.profile_names = [(3, "Kesselring AI".into()), (4, "Kesselring AI".into())].into();
+        host.drawn_name = Box::new(|_, _| Some("Kesselring AI".into()));
+        let mut clients = vec![running(&mut host, &[], &[])];
+        play(&mut host, &mut clients, 1);
+        let named = |p| host.world().sides.computers.get(&p).cloned();
+        // In side order, the one on "Random" named after the profile drawn.
+        assert_eq!(named(1).as_deref(), Some("Kesselring AI"));
+        assert_eq!(named(3).as_deref(), Some("Kesselring AI (1)"));
+        assert_eq!(named(4).as_deref(), Some("Kesselring AI (2)"));
+        // Side 2 was never launched as a computer player's, so it draws no
+        // name.
+        assert_eq!(named(2), None);
     }
 
     #[test]

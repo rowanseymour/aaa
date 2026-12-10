@@ -401,32 +401,58 @@ impl Lobby {
             .collect()
     }
 
+    /// What each computer player on a side a person may take goes by, by
+    /// player id: its profile's name, or "Random" on none, numbered in
+    /// side order where one of `people` or another computer player has it
+    /// already ([multiplayer#computer-player-names]).
+    ///
+    /// [multiplayer#computer-player-names]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
+    fn computer_names(&self, sais: &Sais, people: &[&str]) -> BTreeMap<u32, String> {
+        let mut names = BTreeMap::new();
+        for p in self.their_teams().concat() {
+            if !self.computer(p) {
+                continue;
+            }
+            let profile = self.slots.computers.get(&p).and_then(|id| sais.find(id));
+            let name = profile.map_or("Random", |s| s.name.as_str());
+            let taken = |n: &str| people.contains(&n) || names.values().any(|m: &String| m == n);
+            let name = std::iter::once(name.to_string())
+                .chain((1..).map(|n| format!("{name} ({n})")))
+                .find(|n| !taken(n))
+                .expect("some number is free");
+            names.insert(p, name);
+        }
+        names
+    }
+
     /// Places those on `was`'s sides a person may take on this lobby's
-    /// afresh: `people` first, then `was`'s computer players, which keep
-    /// their profiles and machines, and each its nation and faction where
-    /// its new side leaves them open. Where the people land, in order, and
-    /// what's chosen for the sides then, every side a person may take that
-    /// nobody lands on left open; the computer keeps the rest.
+    /// afresh: `people`, and `was`'s computer players, which keep their
+    /// profiles and machines, and each its nation and faction where its
+    /// new side leaves them open. Everyone `listed` by the name they go by
+    /// first, then the rest. Where the people land, in order, and what's
+    /// chosen for the sides then, every side a person may take that nobody
+    /// lands on left open; the computer keeps the rest.
     fn placed_from(
         &self,
         was: &Lobby,
         people: &[again::Holder],
+        listed: &BTreeMap<u32, Option<u32>>,
     ) -> (Vec<Option<u32>>, tghost::Slots) {
         let (was_teams, now_teams) = (was.their_teams(), self.their_teams());
-        let mut taken = BTreeSet::new();
-        let seats = again::placed(&was_teams, &now_teams, people, &mut taken);
         let computers: Vec<u32> = was_teams
             .concat()
             .into_iter()
             .filter(|&p| was.computer(p))
             .collect();
-        let holders: Vec<again::Holder> = (computers.iter())
-            .map(|&p| again::Holder {
+        let holders: Vec<again::Holder> = (people.iter().copied())
+            .chain(computers.iter().map(|&p| again::Holder {
                 held: Some(p),
-                listed: None,
-            })
+                listed: listed.get(&p).copied(),
+            }))
             .collect();
-        let landed = again::placed(&was_teams, &now_teams, &holders, &mut taken);
+        let mut placed = again::placed(&was_teams, &now_teams, &holders, &mut BTreeSet::new());
+        let landed = placed.split_off(people.len());
+        let seats = placed;
         let mut slots = tghost::Slots::left_open(&now_teams.concat());
         for seat in seats.iter().flatten() {
             slots.open.remove(seat);
@@ -1143,7 +1169,19 @@ pub(crate) fn play(
                     listed: listed(&g.name),
                 })
                 .collect();
-            let (seats, slots) = now.placed_from(was, &people);
+            // Computer players are matched to a save by name too.
+            let computers = match now.saved {
+                Some(_) => {
+                    let people: Vec<&str> =
+                        staging.guests.iter().map(|g| g.name.as_str()).collect();
+                    let names = was.computer_names(&Sais(data.0.sais()), &people);
+                    (names.iter())
+                        .filter_map(|(&p, name)| Some((p, listed(name)?)))
+                        .collect()
+                }
+                None => BTreeMap::new(),
+            };
+            let (seats, slots) = now.placed_from(was, &people, &computers);
             let seats = (staging.guests.iter().zip(seats))
                 .filter_map(|(g, side)| Some((g.client, side?)))
                 .collect();
@@ -1174,7 +1212,7 @@ pub(crate) fn play(
                 held: was.person,
                 listed: local.map(Some).or_else(|| listed(name)),
             };
-            let (seats, slots) = now.placed_from(was, &[person]);
+            let (seats, slots) = now.placed_from(was, &[person], &BTreeMap::new());
             now.person = seats[0];
             now.slots = slots;
             // The computer plays every other side.
@@ -2625,7 +2663,7 @@ mod tests {
             held: was.person,
             listed: None,
         };
-        let (seats, slots) = now.placed_from(&was, &[person]);
+        let (seats, slots) = now.placed_from(&was, &[person], &BTreeMap::new());
         // The person was first of the sides a person may take, and the
         // computer player second; the computer plays the side no person
         // may take, before and after.
@@ -2635,6 +2673,43 @@ mod tests {
         assert_eq!(slots.nations, [(21, Id::from("germany"))].into());
         // Nobody lands on the last side a person may take.
         assert_eq!(slots.open, [22].into());
+    }
+
+    #[test]
+    fn computer_players_go_by_their_profiles_numbered_where_another_has_it() {
+        let sais = Sais(vec![sai("zhukov_sai", "nation_rus", "Zhukov", true)]);
+        let mut lobby = field_lobby();
+        lobby.person = None;
+        lobby.slots.computer(12, Some(Id::from("zhukov_sai")));
+        lobby.slots.computer(13, Some(Id::from("zhukov_sai")));
+        let names = BTreeMap::from([(12, "Zhukov AI".into()), (13, "Zhukov AI (1)".into())]);
+        assert_eq!(lobby.computer_names(&sais, &[]), names);
+        // Nor does one go by a person's name.
+        let names = BTreeMap::from([(12, "Zhukov AI (1)".into()), (13, "Zhukov AI (2)".into())]);
+        assert_eq!(lobby.computer_names(&sais, &["Zhukov AI"]), names);
+        lobby.slots.computer(13, None);
+        let names = BTreeMap::from([(12, "Zhukov AI".into()), (13, "Random".into())]);
+        assert_eq!(lobby.computer_names(&sais, &[]), names);
+    }
+
+    #[test]
+    fn a_computer_player_a_save_lists_by_name_takes_its_side_before_anyone_else_is_placed() {
+        let mut was = field_lobby();
+        was.slots.computer(13, Some(Id::from("zhukov_sai")));
+        let mut now = field_lobby();
+        if let Ok(brief) = &mut now.brief {
+            brief.players = vec![player(20, false, true), player(21, false, true)];
+        }
+        let person = again::Holder {
+            held: was.person,
+            listed: None,
+        };
+        let listed = BTreeMap::from([(13, Some(20))]);
+        let (seats, slots) = now.placed_from(&was, &[person], &listed);
+        // The person stood first, but the computer player's saved side is
+        // its own.
+        assert_eq!(seats, [Some(21)]);
+        assert_eq!(slots.computers, [(20, Id::from("zhukov_sai"))].into());
     }
 
     #[test]

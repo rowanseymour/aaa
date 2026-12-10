@@ -127,7 +127,8 @@ impl Saving<'_> {
         header.name_text = Some(self.title.to_string());
         header.description_text = text.of(&header.description);
         let sides = tgmap::sides(&self.map.players).map(|p| (p.id, p.name.as_str()));
-        header.players = listed(sides, self.person, self.computers, header.version);
+        let computers = &self.world.sides.computers;
+        header.players = listed(sides, self.person, computers, header.version);
         let players = &self.map.players;
         for parameters in [&mut header.parameters, &mut header.creator.parameters] {
             for team in &mut parameters.teams {
@@ -1217,22 +1218,21 @@ fn filetime(at: SystemTime) -> u64 {
 
 /// The players MAP_HEADER lists, of the `sides` (by player id, with the
 /// kingdom each is): the person, marked as played here so that loading
-/// puts them back on their side, and the computer players
-/// ([saved-games#load-who-plays]). A header from before version 5 marks
-/// none.
+/// puts them back on their side, and the computer players under the
+/// names the match gave them, by player id, which a lobby matches them by
+/// ([saved-games#save-players-list]). A header from before version 5
+/// marks none.
 ///
-/// [saved-games#load-who-plays]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+/// [saved-games#save-players-list]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
 fn listed<'a>(
     sides: impl Iterator<Item = (u32, &'a str)>,
     person: Option<(u32, &str)>,
-    computers: &BTreeMap<u32, Id>,
+    computers: &BTreeMap<u32, String>,
     version: u32,
 ) -> Vec<tgck::map::Player> {
     let theirs = |id: u32| match person {
         Some((p, name)) if p == id => Some((name.to_string(), true)),
-        _ => computers
-            .get(&id)
-            .map(|profile| (profile.to_string(), false)),
+        _ => computers.get(&id).map(|name| (name.clone(), false)),
     };
     (sides.filter_map(|(id, kingdom)| {
         let (name, local) = theirs(id)?;
@@ -1306,9 +1306,9 @@ mod tests {
     }
 
     #[test]
-    fn the_header_lists_the_person_as_played_here_and_the_computer_players() {
+    fn the_header_lists_the_person_as_played_here_and_the_computer_players_by_name() {
         let sides = [(1, "kingdom_0"), (2, "kingdom_1"), (3, "kingdom_2")];
-        let computers = BTreeMap::from([(1, Id::from("zhukov_sai"))]);
+        let computers = BTreeMap::from([(1, "Zhukov AI".to_string())]);
         let players = listed(sides.into_iter(), Some((2, "Ann")), &computers, 7);
         let read: Vec<_> = (players.iter())
             .map(|p| (p.kingdom.as_str(), p.name.as_str(), p.ai, p.local))
@@ -1316,7 +1316,7 @@ mod tests {
         assert_eq!(
             read,
             [
-                ("kingdom_0", "zhukov_sai", true, Some(false)),
+                ("kingdom_0", "Zhukov AI", true, Some(false)),
                 ("kingdom_1", "Ann", false, Some(true)),
             ]
         );

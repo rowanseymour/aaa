@@ -757,7 +757,8 @@ fn told_line(told: Told, host: bool, words: &Words) -> String {
 
 /// The lines shown as the host asks everyone to become ready, to the
 /// person at `me`: whoever runs the host is told who lacks the map, and
-/// the rest whether they're waiting for it or can't have it.
+/// the rest, watching or not, whether they're waiting for it or can't
+/// have it.
 fn asked_lines(staging: &tghost::Staging, me: u32, words: &Words) -> Vec<String> {
     let Some(mine) = staging.guest(me) else {
         return Vec::new();
@@ -770,11 +771,12 @@ fn asked_lines(staging: &tghost::Staging, me: u32, words: &Words) -> Vec<String>
             .chain(lacking)
             .collect();
     }
-    let line = match mine.side {
-        _ if mine.holds => &words.asked,
-        None => &words.asked,
-        Some(_) if mine.receiving.is_some() => &words.asked_waiting,
-        Some(_) => &words.asked_cannot,
+    let line = if mine.holds {
+        &words.asked
+    } else if mine.receiving.is_some() {
+        &words.asked_waiting
+    } else {
+        &words.asked_cannot
     };
     vec![line.clone()]
 }
@@ -1226,7 +1228,8 @@ mod tests {
         assert_eq!(asked(2), words.asked);
         assert!(asked(3).ends_with("You must wait until the file transfer is complete."));
         assert!(asked(4).ends_with("You do not have the file and cannot select ready."));
-        assert_eq!(asked(5), words.asked);
+        // Watching without the file is no different.
+        assert!(asked(5).ends_with("You do not have the file and cannot select ready."));
         assert_eq!(asked(9), "");
     }
 
