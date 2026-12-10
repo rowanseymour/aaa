@@ -365,7 +365,8 @@ impl<L: Link> Client<L> {
                     ToClient::Alive
                     | ToClient::Entered { .. }
                     | ToClient::Staging(_)
-                    | ToClient::Told(_),
+                    | ToClient::Told(_)
+                    | ToClient::Part(_),
                 ) => continue,
                 Some(ToClient::Said(said)) => {
                     // Only the latest are kept for one that never asks.

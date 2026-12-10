@@ -170,6 +170,11 @@ pub struct GameData {
     tables: Mutex<HashMap<&'static str, Arc<dyn Any + Send + Sync>>>,
     /// The user settings given on the command line, by name.
     given: Vec<(String, String)>,
+    /// The folders and archives [`GameData::add_depot`] added, in order.
+    added: Vec<PathBuf>,
+    /// Where files this machine is given go, as [`GameData::work_folder`]
+    /// finds it.
+    work: Option<PathBuf>,
 }
 
 /// A lock that a thread panicking while holding it leaves usable: the maps
@@ -699,6 +704,27 @@ fn sources(dir: &Path, autoexec: &str) -> Vec<(PathBuf, Added, String, i32)> {
     out
 }
 
+/// The folder under `dir` that `autoexec` adds last at the highest
+/// priority, there or not; none if it adds only archives.
+fn work_folder(dir: &Path, autoexec: &str) -> Option<PathBuf> {
+    let mut found: Option<(i32, &str)> = None;
+    for line in autoexec.lines() {
+        let mut words = line.split_whitespace();
+        let (Some(command), Some(path)) = (words.next(), words.next()) else {
+            continue;
+        };
+        if !command.eq_ignore_ascii_case("adddepot") || path.contains('%') || is_archive(path) {
+            continue;
+        }
+        let priority = words.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+        if found.is_none_or(|(p, _)| priority >= p) {
+            found = Some((priority, path));
+        }
+    }
+    let (_, path) = found?;
+    Some(find_path(dir, path).unwrap_or_else(|| dir.join(path)))
+}
+
 impl GameData {
     /// Opens the sources in the game's install directory that its
     /// `startup/autoexec.txt` adds, `Data.rwd` among them, which must be
@@ -710,6 +736,7 @@ impl GameData {
             .and_then(|p| std::fs::read(p).ok())
             .map(|b| tgi::decode(&b));
         let mut game = GameData::without_depots(dir);
+        game.work = work_folder(dir, autoexec.as_deref().unwrap_or(DEFAULT_SOURCES));
         for (path, added, written, priority) in
             sources(dir, autoexec.as_deref().unwrap_or(DEFAULT_SOURCES))
         {
@@ -776,7 +803,52 @@ impl GameData {
             parsed: Mutex::default(),
             tables: Mutex::default(),
             given: Vec::new(),
+            added: Vec::new(),
+            work: None,
         }
+    }
+
+    /// The same data opened afresh from the install, the user settings
+    /// and depots it was given given again, to take in files written to
+    /// its folders since.
+    pub fn reopen(&self) -> Result<GameData, String> {
+        let mut game = GameData::open(&self.dir)?;
+        game.give_user_settings(&self.given);
+        for depot in &self.added {
+            game.add_depot(depot)?;
+        }
+        Ok(game)
+    }
+
+    /// The folder files this machine is given are written to, such as a
+    /// map sent it in a game being set up, laid out as an archive's paths
+    /// are: the folder `startup/autoexec.txt` adds last at the highest
+    /// priority, which a [reopened](GameData::reopen) copy reads even if
+    /// it doesn't yet exist.
+    pub fn work_folder(&self) -> Option<&Path> {
+        self.work.as_deref()
+    }
+
+    /// Where the file at `name`, an archive path, goes in the
+    /// [work folder](GameData::work_folder): the one there already, its
+    /// path matched without regard to case, else `name`'s own path under
+    /// it. None for a name that climbs out of it.
+    pub fn work_path(&self, name: &str) -> Option<PathBuf> {
+        let work = self.work.as_deref()?;
+        if name.split(['/', '\\']).any(|part| part == "..") {
+            return None;
+        }
+        if let Some(found) = find_path(work, name) {
+            return Some(found);
+        }
+        // Into a folder that's there already however it's spelled, rather
+        // than a second one beside it.
+        let (folder, file) = name.rsplit_once(['/', '\\']).unwrap_or(("", name));
+        Some(
+            find_path(work, folder)
+                .unwrap_or_else(|| work.join(folder))
+                .join(file),
+        )
     }
 
     /// Adds the folder or archive at `path` after the depots there are, so
@@ -788,6 +860,7 @@ impl GameData {
             return Err(format!("no {}", path.display()));
         }
         self.push(Depot::open(path)?, None);
+        self.added.push(path.to_path_buf());
         self.list_tgis();
         // What was read before may have been read without it.
         self.parsed
@@ -2000,6 +2073,48 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn files_given_go_in_the_last_folder_of_the_highest_priority_and_reopening_reads_them() {
+        let autoexec = "adddepot Data.rwd\nadddepot data/\nadddepot %USERDATA%/data/ 1\n\
+                        adddepot Userdata/ 1\nadddepot Late.rwd 1\n";
+        let dir = folder(
+            "work-folder",
+            &[
+                ("Data.rwd", ""),
+                ("startup/autoexec.txt", autoexec),
+                ("data/Maps/A.rmp", "a"),
+            ],
+        );
+        let extra = folder("work-folder-extra", &[("Maps/B.rmp", "b")]);
+        let mut game = GameData::open(&dir).unwrap();
+        game.add_depot(&extra).unwrap();
+        // Not yet there.
+        assert_eq!(game.work_folder(), Some(dir.join("Userdata").as_path()));
+        assert_eq!(game.map_names(), ["Maps/A.rmp", "Maps/B.rmp"]);
+        let written = dir.join("Userdata/Maps/C.rmp");
+        std::fs::create_dir_all(written.parent().unwrap()).unwrap();
+        std::fs::write(&written, "c").unwrap();
+        std::fs::write(dir.join("Userdata/Maps/A.rmp"), "mine").unwrap();
+        let game = game.reopen().unwrap();
+        assert_eq!(game.map_names(), ["Maps/A.rmp", "Maps/B.rmp", "Maps/C.rmp"]);
+        assert_eq!(game.read("maps/a.rmp").as_deref(), Some(&b"mine"[..]));
+        assert_eq!(game.work_path("MAPS/c.RMP"), Some(written.clone()));
+        assert_eq!(
+            game.work_path("Maps/D.rmp"),
+            Some(dir.join("Userdata/Maps/D.rmp"))
+        );
+        assert_eq!(game.work_path("Maps/../../D.rmp"), None);
+        assert_eq!(
+            game.work_path("MAPS/E.rmp"),
+            Some(dir.join("Userdata/Maps/E.rmp"))
+        );
+        let only_archives = folder("work-folder-none", &[("Data.rwd", "")]);
+        assert_eq!(GameData::open(&only_archives).unwrap().work_folder(), None);
+        for dir in [dir, extra, only_archives] {
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 
     #[test]

@@ -10,11 +10,12 @@ use tgdata::Install;
 use tgsim::Action;
 
 use crate::lobby::{Choice, Staging, Told};
+use crate::sending::Part;
 use crate::{Refusal, Setup};
 
 /// The version of all this that this build speaks: a host lets in only
 /// clients that speak its own.
-pub const PROTOCOL: u32 = 41;
+pub const PROTOCOL: u32 = 42;
 
 /// The longest message taken from a client, in bytes, which is well over
 /// what anything it has to say comes to. A longer one is taken as
@@ -62,6 +63,9 @@ pub enum ToHost {
     Tell { to: Hearers, words: String },
     /// Asks for a change to what a game being set up has chosen.
     Choose(Choice),
+    /// The client has the first `upto` bytes of the file being sent it
+    /// whose sum is `sum`.
+    Got { sum: u64, upto: u64 },
 }
 
 /// From the host to a client.
@@ -101,6 +105,9 @@ pub enum ToClient {
     Staging(Staging),
     /// Something to tell of a game being set up.
     Told(Told),
+    /// A part of the file chosen in a game being set up, which the client
+    /// is without.
+    Part(Part),
 }
 
 /// Words a client said, for everyone or those `to` names.
@@ -274,6 +281,7 @@ mod tests {
                 step: 10,
                 hash: u64::MAX,
             },
+            ToHost::Got { sum: 3, upto: 4 },
         ];
         for message in to_host {
             assert_eq!(decode(&encode(&message)), Some(message));
@@ -315,6 +323,13 @@ mod tests {
             }),
             ToClient::Ended,
             ToClient::Alive,
+            ToClient::Part(Part {
+                name: "Maps/A.rmp".into(),
+                sum: 1,
+                size: 3,
+                at: 1,
+                bytes: vec![2, 3],
+            }),
             ToClient::Said(Said {
                 to: Hearers::People(vec![2]),
                 from: Some(1),
