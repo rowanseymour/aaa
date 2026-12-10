@@ -84,6 +84,18 @@ pub fn default_person(players: &[Player], asked: Side) -> Option<u32> {
     side.map(|p| p.id)
 }
 
+/// The player a person named `name` plays in a saved game: the side its
+/// player list marks as played here, else the one it lists under their
+/// name, else the first a person may play ([saved-games#load-who-plays]).
+///
+/// [saved-games#load-who-plays]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+pub fn saved_person(brief: &Brief, name: &str) -> Option<u32> {
+    let named = brief.named.iter().find(|(n, _)| n == name);
+    (brief.local)
+        .or(named.map(|&(_, id)| id))
+        .or_else(|| default_person(&brief.players, Side(None)))
+}
+
 /// The sides a match with no lobby gives computer players: every side but
 /// the `person`'s.
 pub fn computer_sides(players: &[Player], person: Option<u32>) -> BTreeMap<u32, Option<Id>> {
@@ -2280,6 +2292,7 @@ mod tests {
                 teams: Vec::new(),
                 rules: Default::default(),
                 local: None,
+                named: Vec::new(),
             }),
             preset: Preset::Custom,
             person: Some(12),
@@ -2349,6 +2362,19 @@ mod tests {
         assert_eq!(default_person(&players(), Side(Some(4))), None);
         let unplayable = vec![player(10, false, false)];
         assert_eq!(default_person(&unplayable, Side(None)), None);
+    }
+
+    #[test]
+    fn a_save_is_played_as_the_side_it_marks_else_the_one_named_for_the_person() {
+        let Ok(mut brief) = field_lobby().brief else {
+            unreachable!()
+        };
+        assert_eq!(saved_person(&brief, "Ann"), Some(12));
+        brief.named = vec![("Bob".into(), 10), ("Ann".into(), 13)];
+        assert_eq!(saved_person(&brief, "Ann"), Some(13));
+        assert_eq!(saved_person(&brief, "Cy"), Some(12));
+        brief.local = Some(10);
+        assert_eq!(saved_person(&brief, "Ann"), Some(10));
     }
 
     #[test]

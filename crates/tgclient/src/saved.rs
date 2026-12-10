@@ -42,6 +42,32 @@ pub fn default_path(program: &str) -> Option<PathBuf> {
     Some(dirs.config_dir().join(FILE))
 }
 
+/// A user folder for one run only, so a run for testing has somewhere to
+/// keep options, campaign progress and saves without touching the
+/// player's. It's removed as the run ends.
+pub(crate) struct Scratch(PathBuf);
+
+impl Scratch {
+    pub(crate) fn new(program: &str) -> Scratch {
+        let folder = std::env::temp_dir().join(format!("{program}-run-{}", std::process::id()));
+        // Left by an earlier run that had this process's number.
+        let _ = std::fs::remove_dir_all(&folder);
+        Scratch(folder)
+    }
+
+    /// Where its options file goes, which the rest of the user folder is
+    /// kept beside.
+    pub(crate) fn options(&self) -> PathBuf {
+        self.0.join(FILE)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// The options the file holds, each unset where it says nothing.
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
 #[serde(default)]
@@ -86,6 +112,8 @@ pub struct Chosen {
     pub lobby: LobbiesKept,
     #[serde(skip_serializing_if = "unset")]
     pub campaigns: CampaignsKept,
+    #[serde(skip_serializing_if = "unset")]
+    pub last_saves: SavesKept,
 }
 
 impl Chosen {
@@ -122,6 +150,18 @@ pub struct CampaignsKept {
     /// The campaign last chosen, by id.
     pub last: Option<String>,
     pub dependencies_waived: Option<bool>,
+}
+
+/// The save last saved or loaded of each kind, by its whole path, which
+/// the Load dialog selects as it opens ([saved-games#load-dialog]).
+///
+/// [saved-games#load-dialog]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+#[derive(Serialize, Deserialize, Default, Clone, PartialEq, Eq, Debug)]
+#[serde(default)]
+pub struct SavesKept {
+    pub single_map: Option<PathBuf>,
+    /// One for every campaign's folder.
+    pub campaign: Option<PathBuf>,
 }
 
 /// What was last launched from a lobby the player hosted, single-player
@@ -351,6 +391,7 @@ impl Saved {
         (world.resource_mut::<crate::random_map::Remembered>()).take(&chosen.random_map);
         (world.resource_mut::<crate::last_launch::Launches>()).take(&chosen.lobby);
         (world.resource_mut::<crate::campaigns::Remembered>()).take(&chosen.campaigns);
+        world.insert_resource(crate::saves::LastUsed(chosen.last_saves.clone()));
     }
 
     /// Keeps what's in `now` that differs from `before`. What's unset in
@@ -563,6 +604,7 @@ struct Now<'w, 's> {
     random_maps: Res<'w, crate::random_map::Remembered>,
     launches: Res<'w, crate::last_launch::Launches>,
     campaigns: Res<'w, crate::campaigns::Remembered>,
+    last_saves: Res<'w, crate::saves::LastUsed>,
     window: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
     /// What [`Now::shown`] last was.
     shown: Local<'s, Option<Shown>>,
@@ -602,6 +644,7 @@ impl Now<'_, '_> {
             || self.random_maps.is_changed()
             || self.launches.is_changed()
             || self.campaigns.is_changed()
+            || self.last_saves.is_changed()
     }
 
     fn shown(&self) -> Shown {
@@ -661,6 +704,7 @@ impl Now<'_, '_> {
             random_map: self.random_maps.kept(),
             lobby: self.launches.kept(),
             campaigns: self.campaigns.kept(),
+            last_saves: self.last_saves.0.clone(),
         }
     }
 }
@@ -701,6 +745,17 @@ fn keep(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scratch_folder_keeps_what_is_written_there_until_the_run_ends() {
+        let scratch = Scratch::new("tgclient-test");
+        let options = scratch.options();
+        let save = options.with_file_name("Save").join("mine.RSG");
+        write_whole(&save, b"saved").unwrap();
+        assert!(save.exists());
+        drop(scratch);
+        assert!(!options.parent().unwrap().exists());
+    }
 
     fn temp(name: &str) -> PathBuf {
         let dir =

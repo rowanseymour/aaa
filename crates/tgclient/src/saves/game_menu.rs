@@ -108,8 +108,13 @@ fn open(world: &mut World, purpose: Purpose) {
     let title = (world.get_resource::<Loaded>())
         .map(|l| l.map.title.clone())
         .unwrap_or_default();
+    let kind = match world.contains_resource::<Playing>() {
+        true => super::Kind::Campaign,
+        false => super::Kind::SingleMap,
+    };
     let opening = Opening {
         folder,
+        kind,
         shown,
         extension,
         purpose,
@@ -123,7 +128,8 @@ fn open(world: &mut World, purpose: Purpose) {
 /// `shown`.
 fn save(world: &mut World, file: PathBuf, shown: String) {
     let words = Words::of(&world.resource::<Data>().0.strings());
-    let written = saved(world).and_then(|bytes| crate::saved::write_whole(&file, bytes));
+    let title = file.file_stem().unwrap_or_default().to_string_lossy();
+    let written = saved(world, &title).and_then(|bytes| crate::saved::write_whole(&file, bytes));
     let (kind, said) = match written {
         Ok(()) => ("GENERIC_EVENT", words.saved_game.replacen("%s", &shown, 1)),
         Err(e) => {
@@ -138,8 +144,8 @@ fn save(world: &mut World, file: PathBuf, shown: String) {
     }
 }
 
-/// The match as a saved game.
-fn saved(world: &World) -> Result<Vec<u8>, String> {
+/// The match as a saved game titled `title`.
+fn saved(world: &World, title: &str) -> Result<Vec<u8>, String> {
     let missing = || "the match isn't loaded".to_string();
     let loaded = world.get_resource::<Loaded>().ok_or_else(missing)?;
     let sim = world.get_resource::<Sim>().ok_or_else(missing)?;
@@ -157,8 +163,12 @@ fn saved(world: &World) -> Result<Vec<u8>, String> {
         raising: &raising.0,
         world: &sim.0,
         computers: &computers.map(|c| c.0.clone()).unwrap_or_default(),
+        person: (world.get_resource::<crate::Leaders>())
+            .and_then(|l| l.1.as_ref())
+            .and_then(|(players, name)| Some((*players.first()?, name.as_str()))),
         campaign,
         at: SystemTime::now(),
+        title,
     };
     saving.to_bytes()
 }
@@ -168,25 +178,21 @@ fn load(world: &mut World) {
     let Some(dialog) = world.get_resource::<super::Dialog>() else {
         return;
     };
-    let typed = (world.get::<crate::fields::Field>(dialog.field))
-        .map_or("", |f| f.text.as_str())
-        .trim()
-        .to_string();
-    let (file, shown) = dialog.chosen(&typed);
-    let folder = dialog.folder.clone();
     let game = world.resource::<Data>().0.clone();
     let words = Words::of(&game.strings());
-    let header = match dialog.selection() {
-        Some(save) => Some(save.header.clone()),
-        None => tgmap::SaveHeader::read(&file).ok(),
+    let (save, shown) = match dialog.to_load(world, &words) {
+        Ok(chosen) => chosen,
+        Err(said) => return super::tell(world, said),
     };
-    match header {
-        None => return super::tell(world, words.missing.replacen("%s", &shown, 1)),
-        Some(h) if h.world_war() => {
-            return super::tell(world, words.wrong_kind.replacen("%s", &shown, 1));
-        }
-        Some(_) => {}
+    let kind = dialog.kind;
+    if save.header.world_war() {
+        return super::tell(world, words.wrong_kind.replacen("%s", &shown, 1));
     }
+    // One of a campaign's, which only a campaign loads.
+    if save.header.campaign.is_some() {
+        return super::tell(world, words.other_campaign(&shown));
+    }
+    let file = save.file;
     let brief = match tgmap::Brief::load_saved(&game, &file) {
         Ok(brief) => brief,
         Err(e) => {
@@ -195,10 +201,11 @@ fn load(world: &mut World) {
             return super::tell(world, said.replacen("%s", &e, 1));
         }
     };
-    (world.resource_mut::<super::LastUsed>().0).insert(folder, file.clone());
+    (world.resource_mut::<super::LastUsed>()).used(kind, file.clone());
     super::close(world);
-    // Who plays which side is as a new match's launch gives them out.
-    let person = lobby::default_person(&brief.players, crate::Side(None));
+    // The person goes back to the side they played, the computer
+    // players to the rest.
+    let person = lobby::saved_person(&brief, &world.resource::<crate::Nickname>().0);
     let setup = tghost::Setup {
         map: file.display().to_string(),
         saved: Some(file),

@@ -7,36 +7,34 @@ use tgdata::{Campaign, Id, MissionKind};
 use tgmap::SaveHeader;
 
 use super::{COMPLETE, Campaigns, OPEN, Picked, Progress, Remembered};
-use crate::fields::Field;
 use crate::saves::{self, Dialog, LastUsed, Opening, Purpose, tell};
 use crate::{Data, Screen};
 
 /// Why a save can't be loaded.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Refusal {
-    /// None's chosen, or its header can't be read.
-    Missing,
     /// A World War II save.
     WrongKind,
     /// It names no campaign there is, or a mission not open in it.
     NotCampaign,
-    /// It's of a campaign other than the one it's loaded from.
+    /// It's of no campaign at all.
     OtherCampaign,
 }
 
 /// The campaign and mission the save with `header` carries on, by place,
-/// or why it can't be loaded from the screen of campaign `from`.
+/// or why it can't be loaded. A save of another campaign than the one
+/// picked makes its own the one played ([saved-games#load-campaign-save]).
+///
+/// [saved-games#load-campaign-save]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
 fn check(
-    header: Option<&SaveHeader>,
+    header: &SaveHeader,
     campaigns: &[Campaign],
     progress: &Progress,
-    from: usize,
 ) -> Result<(usize, usize), Refusal> {
-    let header = header.ok_or(Refusal::Missing)?;
     if header.world_war() {
         return Err(Refusal::WrongKind);
     }
-    let named = Id::from(header.campaign.as_deref().ok_or(Refusal::NotCampaign)?);
+    let named = Id::from(header.campaign.as_deref().ok_or(Refusal::OtherCampaign)?);
     let campaign = (campaigns.iter())
         .position(|c| c.id == named)
         .ok_or(Refusal::NotCampaign)?;
@@ -49,42 +47,20 @@ fn check(
     if !matches!(progress.state(&c.id, mission), OPEN | COMPLETE) {
         return Err(Refusal::NotCampaign);
     }
-    if campaign != from {
-        return Err(Refusal::OtherCampaign);
-    }
     Ok((campaign, mission))
 }
 
 /// What the campaign screen's Load says of saves it refuses, from the
 /// string tables.
-struct Words {
-    not_campaign: String,
-    other_campaign: String,
-}
-
-impl Words {
-    fn of(strings: &tgdata::Strings) -> Words {
-        let said = crate::ui::said(strings);
-        Words {
-            not_campaign: said(
-                "staging_saved_game_not_campaign_map",
-                "Saved Game is not a valid campaign map.",
-            ),
-            other_campaign: said(
-                "failed_to_load_campaign_map",
-                "Attempted to load a saved game that was for a different campaign",
-            ),
-        }
-    }
-
-    /// What's said of `refusal` of the file shown as `path`.
-    fn refused(&self, refusal: Refusal, path: &str, shared: &saves::Words) -> String {
-        match refusal {
-            Refusal::Missing => shared.missing.replacen("%s", path, 1),
-            Refusal::WrongKind => shared.wrong_kind.replacen("%s", path, 1),
-            Refusal::NotCampaign => self.not_campaign.clone(),
-            Refusal::OtherCampaign => self.other_campaign.clone(),
-        }
+fn refused(refusal: Refusal, shown: &str, strings: &tgdata::Strings) -> String {
+    let words = saves::Words::of(strings);
+    match refusal {
+        Refusal::WrongKind => words.wrong_kind.replacen("%s", shown, 1),
+        Refusal::NotCampaign => crate::ui::said(strings)(
+            "staging_saved_game_not_campaign_map",
+            "Saved Game is not a valid campaign map.",
+        ),
+        Refusal::OtherCampaign => words.other_campaign(shown),
     }
 }
 
@@ -100,6 +76,7 @@ pub(super) fn open(world: &mut World) {
     };
     let opening = Opening {
         folder,
+        kind: saves::Kind::Campaign,
         shown: format!("{}/{}", kept.folder, c.id),
         extension: kept.extension.clone(),
         purpose: Purpose::Load(load),
@@ -109,46 +86,38 @@ pub(super) fn open(world: &mut World) {
     saves::open(world, opening);
 }
 
-/// Loads the save the box names, or says why not.
+/// Loads the save selected, or says why not.
 pub(crate) fn load(world: &mut World) {
     let Some(dialog) = world.get_resource::<Dialog>() else {
         return;
     };
-    let typed = world
-        .get::<Field>(dialog.field)
-        .map_or("", |f| f.text.as_str());
-    let (file, shown) = dialog.chosen(typed.trim());
-    let header = match dialog.selection() {
-        Some(save) => Some(save.header.clone()),
-        None => SaveHeader::read(&file).ok(),
-    };
-    let folder = dialog.folder.clone();
     let game = world.resource::<Data>().0.clone();
-    let words = Words::of(&game.strings());
-    let shared = saves::Words::of(&game.strings());
-    let from = world.resource::<Picked>().campaign;
+    let strings = game.strings();
+    let words = saves::Words::of(&strings);
+    let (save, shown) = match dialog.to_load(world, &words) {
+        Ok(chosen) => chosen,
+        Err(said) => return tell(world, said),
+    };
+    let kind = dialog.kind;
     let checked = check(
-        header.as_ref(),
+        &save.header,
         &world.resource::<Campaigns>().list,
         world.resource::<Progress>(),
-        from,
     );
     let (campaign, mission) = match checked {
         Ok(at) => at,
-        Err(refusal) => return tell(world, words.refused(refusal, &shown, &shared)),
+        Err(refusal) => return tell(world, refused(refusal, &shown, &strings)),
     };
+    let file = save.file;
     let brief = match tgmap::Brief::load_saved(&game, &file) {
         Ok(brief) => brief,
         Err(e) => {
             error!("{e}");
-            let said = shared.not_loaded.replacen("%s", &shown, 1);
+            let said = words.not_loaded.replacen("%s", &shown, 1);
             return tell(world, said.replacen("%s", &e, 1));
         }
     };
-    world
-        .resource_mut::<LastUsed>()
-        .0
-        .insert(folder, file.clone());
+    world.resource_mut::<LastUsed>().used(kind, file.clone());
     saves::close(world);
     let c = world.resource::<Campaigns>().list[campaign].clone();
     world.resource_mut::<Remembered>().last = Some(c.id.to_string());
@@ -156,8 +125,9 @@ pub(crate) fn load(world: &mut World) {
         campaign,
         mission: Some(mission),
     };
-    // Who plays which side is as a new match's launch gives them out.
-    let person = crate::lobby::default_person(&brief.players, crate::Side(None));
+    // The person goes back to the side they played, the computer
+    // players to the rest.
+    let person = crate::lobby::saved_person(&brief, &world.resource::<crate::Nickname>().0);
     let setup = tghost::Setup {
         map: file.display().to_string(),
         saved: Some(file),
@@ -218,28 +188,49 @@ mod tests {
             progress.need(&c.id, c.missions.len());
         }
         progress.completed(&campaigns[0].id, 0);
-        let check = |h: Option<&SaveHeader>| check(h, &campaigns, &progress, 0);
-        assert_eq!(check(None), Err(Refusal::Missing));
-        assert_eq!(check(Some(&header(Some("ALLIES"), Some(1), 6))), Ok((0, 1)));
+        let check = |h: &SaveHeader| check(h, &campaigns, &progress);
+        assert_eq!(check(&header(Some("ALLIES"), Some(1), 6)), Ok((0, 1)));
         // Not yet open.
         let locked = header(Some("allies"), Some(2), 6);
-        assert_eq!(check(Some(&locked)), Err(Refusal::NotCampaign));
-        // A video, a mission there isn't, no campaign or one there isn't.
+        assert_eq!(check(&locked), Err(Refusal::NotCampaign));
+        // A video, a mission there isn't, or a campaign there isn't.
         for refused in [
             header(Some("allies"), Some(0), 6),
             header(Some("allies"), Some(9), 6),
             header(Some("allies"), None, 6),
-            header(None, None, 2),
             header(Some("pacific"), Some(1), 6),
         ] {
-            assert_eq!(check(Some(&refused)), Err(Refusal::NotCampaign));
+            assert_eq!(check(&refused), Err(Refusal::NotCampaign));
         }
-        assert_eq!(check(Some(&header(None, None, 5))), Err(Refusal::WrongKind));
+        assert_eq!(check(&header(None, None, 5)), Err(Refusal::WrongKind));
+        // A skirmish's save.
+        assert_eq!(check(&header(None, None, 2)), Err(Refusal::OtherCampaign));
+    }
+
+    #[test]
+    fn a_save_of_another_open_campaign_carries_on_in_that_campaign() {
+        let campaigns = campaigns();
+        let levels = vec![Id::from("medium")];
+        let mut progress = Progress::beside(None, None, levels, &Id::from("medium"));
+        for c in &campaigns {
+            progress.need(&c.id, c.missions.len());
+        }
         progress.completed(&campaigns[1].id, 0);
         let other = header(Some("axis"), Some(1), 6);
+        assert_eq!(check(&other, &campaigns, &progress), Ok((1, 1)));
+    }
+
+    #[test]
+    fn a_save_of_no_campaign_is_refused_with_its_path() {
+        let said = refused(
+            Refusal::OtherCampaign,
+            "CampaignSave/allies/skirm.RCG",
+            &tgdata::Strings::default(),
+        );
         assert_eq!(
-            super::check(Some(&other), &campaigns, &progress, 0),
-            Err(Refusal::OtherCampaign)
+            said,
+            "Error loading 'CampaignSave/allies/skirm.RCG': \
+             Attempted to load a saved game that was for a different campaign"
         );
     }
 }

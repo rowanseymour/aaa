@@ -128,6 +128,7 @@ pub(crate) struct Words {
     pub(crate) missing: String,
     pub(crate) wrong_kind: String,
     pub(crate) not_loaded: String,
+    other_campaign: String,
     not_deleted: String,
     folders: String,
     overwrite: String,
@@ -159,6 +160,10 @@ impl Words {
             missing: said("load_error_missing_map|s", "File missing: '%s'"),
             wrong_kind: said("load_error_incorrect_map|s", "Incorrect map type: '%s'"),
             not_loaded: said("load_error|ss", "Error loading '%s': %s"),
+            other_campaign: said(
+                "failed_to_load_campaign_map",
+                "Attempted to load a saved game that was for a different campaign",
+            ),
             not_deleted: said(
                 "ui_file_dialog_file_delete_failed|s",
                 "Failed to delete file '%s'",
@@ -178,6 +183,15 @@ impl Words {
             world_war: said("staging_map_preview_source_metagame", "World War II"),
         }
     }
+
+    /// What's said of the save shown as `shown` being for another campaign
+    /// than the one it's loaded into, or for none ([saved-games#load-refusals]).
+    ///
+    /// [saved-games#load-refusals]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    pub(crate) fn other_campaign(&self, shown: &str) -> String {
+        let said = self.not_loaded.replacen("%s", shown, 1);
+        said.replacen("%s", &self.other_campaign, 1)
+    }
 }
 
 /// What the dialog's for.
@@ -194,6 +208,7 @@ pub(crate) enum Purpose {
 #[derive(Resource)]
 pub(crate) struct Dialog {
     pub(crate) folder: PathBuf,
+    pub(crate) kind: Kind,
     /// The folder as messages show it, from the user folder.
     pub(crate) shown: String,
     pub(crate) extension: String,
@@ -210,21 +225,21 @@ pub(crate) struct Dialog {
 }
 
 impl Dialog {
-    /// The file the box names for loading, and how messages show it: the
-    /// save selected, or else what's typed.
-    pub(crate) fn chosen(&self, typed: &str) -> (PathBuf, String) {
-        // A name that leaves the folder, or none, names no save in it.
-        let outside = typed.is_empty() || typed == ".." || typed.contains(['/', '\\']);
-        let name = match self.selected.and_then(|i| self.saves.get(i)) {
-            Some(save) => save.file.file_name().unwrap_or_default().to_owned(),
-            None if outside => typed.into(),
-            None => format!("{typed}.{}", self.extension).into(),
+    /// The save to load, with how messages show it; or, where none is
+    /// selected, the refusal saying so, with the name typed as it stands
+    /// ([saved-games#load-refusals]).
+    ///
+    /// [saved-games#load-refusals]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    pub(crate) fn to_load(&self, world: &World, words: &Words) -> Result<(Listed, String), String> {
+        let Some(save) = self.selection() else {
+            let typed = world
+                .get::<Field>(self.field)
+                .map_or("", |f| f.text.as_str());
+            return Err(words.missing.replacen("%s", typed, 1));
         };
-        if outside && self.selected.is_none() {
-            return (self.folder.clone(), format!("{}/{typed}", self.shown));
-        }
-        let shown = format!("{}/{}", self.shown, name.to_string_lossy());
-        (self.folder.join(name), shown)
+        let name = save.file.file_name().unwrap_or_default().to_string_lossy();
+        let shown = format!("{}/{name}", self.shown);
+        Ok((save.clone(), shown))
     }
 
     /// The save selected, if one is.
@@ -233,9 +248,38 @@ impl Dialog {
     }
 }
 
-/// The save of each folder last saved or loaded in it this run.
+/// Which saves a dialog lists, as the save last used is remembered for
+/// each ([saved-games#load-dialog]).
+///
+/// [saved-games#load-dialog]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Kind {
+    SingleMap,
+    /// Any campaign's, whose folders share one.
+    Campaign,
+}
+
+/// The save of each kind last saved or loaded, kept from run to run.
 #[derive(Resource, Default)]
-pub(crate) struct LastUsed(pub(crate) HashMap<PathBuf, PathBuf>);
+pub(crate) struct LastUsed(pub(crate) crate::saved::SavesKept);
+
+impl LastUsed {
+    fn get(&self, kind: Kind) -> Option<&Path> {
+        match kind {
+            Kind::SingleMap => self.0.single_map.as_deref(),
+            Kind::Campaign => self.0.campaign.as_deref(),
+        }
+    }
+
+    /// Remembers `file` as the save of `kind` last used.
+    pub(crate) fn used(&mut self, kind: Kind, file: PathBuf) {
+        let last = match kind {
+            Kind::SingleMap => &mut self.0.single_map,
+            Kind::Campaign => &mut self.0.campaign,
+        };
+        *last = Some(file);
+    }
+}
 
 /// A save in the list, by its place.
 #[derive(Component)]
@@ -248,6 +292,7 @@ struct Preview;
 /// A dialog to put up.
 pub(crate) struct Opening {
     pub(crate) folder: PathBuf,
+    pub(crate) kind: Kind,
     /// The folder as messages show it.
     pub(crate) shown: String,
     pub(crate) extension: String,
@@ -262,6 +307,7 @@ pub(crate) struct Opening {
 pub(crate) fn open(world: &mut World, opening: Opening) {
     let Opening {
         folder,
+        kind,
         shown,
         extension,
         purpose,
@@ -272,7 +318,10 @@ pub(crate) fn open(world: &mut World, opening: Opening) {
     // The Save dialog starts with nothing selected and the map's title.
     let (selected, name) = match purpose {
         Purpose::Load(_) => {
-            let last = world.resource::<LastUsed>().0.get(&folder).cloned();
+            let last = world
+                .resource::<LastUsed>()
+                .get(kind)
+                .map(Path::to_path_buf);
             let selected = first_selected(&saves, last.as_deref());
             (
                 selected,
@@ -406,6 +455,7 @@ pub(crate) fn open(world: &mut World, opening: Opening) {
     );
     commands.insert_resource(Dialog {
         folder,
+        kind,
         shown,
         extension,
         saves,
@@ -420,8 +470,8 @@ pub(crate) fn open(world: &mut World, opening: Opening) {
 }
 
 /// Selects the save clicked and puts it in the name box: its name to
-/// load, or its map's title to save over it. A second click on it soon
-/// after saves over it.
+/// load, or its title to save over it. A second click on it soon after
+/// loads it or saves over it.
 fn click_entry(
     activate: On<Activate>,
     mut commands: Commands,
@@ -447,12 +497,12 @@ fn click_entry(
     if let Ok(mut field) = fields.get_mut(dialog.field) {
         field.text.clone_from(&text);
     }
+    dialog.selected = Some(*i);
     if let Purpose::Save(_) = dialog.purpose {
-        dialog.selected = Some(*i);
         dialog.filled = Some(text);
-        if again {
-            commands.queue(commit);
-        }
+    }
+    if again {
+        commands.queue(commit);
     }
 }
 
@@ -648,6 +698,7 @@ fn reopen(world: &mut World) {
     let typed = (world.get::<Field>(dialog.field)).map_or(String::new(), |f| f.text.clone());
     let opening = Opening {
         folder: dialog.folder.clone(),
+        kind: dialog.kind,
         shown: dialog.shown.clone(),
         extension: dialog.extension.clone(),
         purpose: dialog.purpose,
@@ -751,13 +802,10 @@ fn finish_save(
     file: PathBuf,
     shown: String,
 ) {
-    let folder = world.get_resource::<Dialog>().map(|d| d.folder.clone());
+    let kind = world.get_resource::<Dialog>().map(|d| d.kind);
     close(world);
-    if let Some(folder) = folder {
-        world
-            .resource_mut::<LastUsed>()
-            .0
-            .insert(folder, file.clone());
+    if let Some(kind) = kind {
+        world.resource_mut::<LastUsed>().used(kind, file.clone());
     }
     save(world, file, shown);
 }
@@ -808,6 +856,50 @@ mod tests {
         ]);
         assert_eq!(first_selected(&undated, None), Some(0));
         assert_eq!(first_selected(&[], None), None);
+    }
+
+    #[test]
+    fn a_name_typed_that_matches_no_save_is_missing_as_typed() {
+        let mut world = World::new();
+        let field = world.spawn(Field::new("nosuchsave", LONGEST)).id();
+        let saves = named(vec![(PathBuf::from("saves/mine.RSG"), saved_at(0))]);
+        let mut dialog = Dialog {
+            folder: PathBuf::from("saves"),
+            kind: Kind::SingleMap,
+            shown: "Save".into(),
+            extension: "RSG".into(),
+            saves,
+            selected: None,
+            purpose: Purpose::Load(|_| {}),
+            screen: Screen::Match,
+            filled: None,
+            root: Entity::PLACEHOLDER,
+            field,
+        };
+        let words = Words::of(&tgdata::Strings::default());
+        let said = dialog
+            .to_load(&world, &words)
+            .map(|(s, shown)| (s.name, shown));
+        assert_eq!(said, Err("File missing: 'nosuchsave'".into()));
+        dialog.selected = Some(0);
+        let chosen = dialog
+            .to_load(&world, &words)
+            .map(|(s, shown)| (s.name, shown));
+        assert_eq!(chosen, Ok(("mine".into(), "Save/mine.RSG".into())));
+    }
+
+    #[test]
+    fn the_save_last_used_is_remembered_for_each_kind() {
+        let mut last = LastUsed::default();
+        last.used(Kind::Campaign, PathBuf::from("CampaignSave/allies/a.RCG"));
+        last.used(Kind::SingleMap, PathBuf::from("Save/b.RSG"));
+        // Every campaign's folder shares one.
+        last.used(Kind::Campaign, PathBuf::from("CampaignSave/axis/c.RCG"));
+        assert_eq!(last.get(Kind::SingleMap), Some(Path::new("Save/b.RSG")));
+        assert_eq!(
+            last.get(Kind::Campaign),
+            Some(Path::new("CampaignSave/axis/c.RCG"))
+        );
     }
 
     #[test]

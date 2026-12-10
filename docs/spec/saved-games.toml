@@ -23,7 +23,7 @@ text = '''Saves go under the user folder (`Documents/A&A/data/`): skirmish and o
 [[topic.rule]]
 id = "save-header"
 tags = ["code", "game"]
-text = '''A save's MAP_HEADER is the played map's, with these changed: `map_type` as above; `saved`, the time it was saved; `campaign`, the campaign's id, and `campaign_mission`, the mission's position in that campaign's list counting videos (El Alamein, after the Allies' opening video, is 1), both empty and -1 outside a scripted campaign; `checksum` 0. `name` and `description` stay the map's, so a save's title is the map's ("Battle of El Alamein"), not the name it was saved under, and `path` stays the map's own path (`Maps/Campaign/allies01_el_alamein.RMP`), which the Load dialog shows as where the save came from.'''
+text = '''A save's MAP_HEADER is the played map's, with these changed: `map_type` as above; `saved`, the time it was saved; `campaign`, the campaign's id, and `campaign_mission`, the mission's position in that campaign's list counting videos (El Alamein, after the Allies' opening video, is 1), both empty and -1 outside a scripted campaign; `checksum` 0. `name` and `description` keep the map's string ids, but the title text written with `name` (`name_text`) is the name the game was saved under, without folder or extension ("skirm-01" for `Save/skirm-01.RSG`; "Battle of El Alamein" only when saved under that name), and stays so if the file is renamed later; the description text stays the map's. `path` stays the map's own path (`Maps/Campaign/allies01_el_alamein.RMP`), which the Load dialog shows as where the save came from.'''
 
 [[topic]]
 title = "What a save holds that a map doesn't"
@@ -141,11 +141,11 @@ text = '''Some things aren't saved and start afresh on loading: the camera, whic
 
 [[topic.rule]]
 id = "load-who-plays"
-tags = ["code", "game"]
+tags = ["code", "game", "data"]
 text = '''
-In single player, loading a save gives the sides out as a new match's launch does. The person goes to the first side the match setup lets a person play. Every other side the setup requires is taken by a computer player, created as the save loads. Each computer player gets the profile the setup names for its side, or a random profile for its nation if none is named.
+In single player, loading a save puts the person back on the side they played. MAP_HEADER's `players` list records it: the entry with `local` set is the person's, and its `kingdom` is their side. A Fall of Berlin save whose local entry was changed to kingdom_3 loaded with the person playing kingdom_3. With no entry marked `local`, the entry whose `name` is the person's player name is used instead. This holds for every way of loading: the game menu's Load, the campaign screen's Load, the Custom game screen's Saved Game and the `GameLoad` command.
 
-The match setup saved with the game keeps each side's computer player profile, so the computer players come back with the profiles they had. Loading Fall of Berlin saved with the person on kingdom_0 and three computer players gave the person kingdom_0 again, and gave kingdoms 1, 3 and 4 to Zhukov, Rundstedt and Konev, as when saved. That held both from a match with the same computer players and from one with none.
+Every other side the setup requires is taken by a computer player, created as the save loads. Each gets the profile the setup names for its side (its `ai`), or a random profile for its nation if none is named. So the side the person left goes to a computer player with that side's own profile. Loading Fall of Berlin saved with the person on kingdom_0 and three computer players gave the person kingdom_0 again, and kingdoms 1, 3 and 4 to Zhukov, Rundstedt and Konev, as when saved. That held both from a match with the same computer players and from one with none.
 
 A side's own `ai_profile` in KINGDOMS doesn't decide this. Players that the match being left had are kept and handed sides the same way. Players the setup needs that aren't there are made new.
 '''
@@ -367,7 +367,7 @@ text = '''The only way to save is the game menu's Save button (Esc opens the men
 [[topic.rule]]
 id = "save-dialog"
 tags = ["code", "data"]
-text = '''The Save dialog has a blank title, a list of the saves already in the folder, a name box, a preview of the selected save, and the buttons Save, Delete and Cancel (Enter saves, Esc cancels). The name box starts with the map's title (e.g. "Fall of Berlin"), never the last name used, and nothing selected. Clicking a save in the list selects it and puts that save's map title in the box; double-clicking saves over it; typing in the box clears the selection. The list and preview are as in the Load dialog (below).'''
+text = '''The Save dialog has a blank title, a list of the saves already in the folder, a name box, a preview of the selected save, and the buttons Save, Delete and Cancel (Enter saves, Esc cancels). The name box starts with the map's title (e.g. "Fall of Berlin"), never the last name used, and nothing selected. Clicking a save in the list selects it and puts that save's title (the name it was saved under, [save-header](#save-header)) in the box; double-clicking saves over it; typing in the box clears the selection. The list and preview are as in the Load dialog (below).'''
 
 [[topic.rule]]
 id = "save-commit"
@@ -384,18 +384,26 @@ text = '''There's no Load on the main menu. Saves are loaded from: the game menu
 
 [[topic.rule]]
 id = "load-dialog"
-tags = ["code", "guess"]
-text = '''The Load dialog is the Save dialog's layout with a Load button in place of Save. The list holds every file with the folder's extension whose header can be read, shown by file name without the extension; two with the same name get " [<file name>]" added. The order is guessed to be alphabetical. On opening, the file last saved or loaded in that folder is selected, else the newest save, else the first. Clicking an entry puts its name in the box; typing a name that matches an entry exactly selects it. Delete, with an entry selected, asks "Delete <name>?" (Ok, Cancel) and deletes the file; the save of the game being played can't be deleted.'''
+tags = ["code", "game"]
+text = '''
+The Load dialog is the Save dialog's layout with a Load button in place of Save. The list holds every file with the folder's extension whose header can be read, shown by file name without the extension, in alphabetical order ignoring case (`aa-campaign-copy`, `berlin-t100`, `Fall of Berlin`, `skirm-01`); two with the same name get " [<file name>]" added. The Save dialog's list is the same. Clicking an entry puts its name in the box; typing a name that matches an entry exactly selects it; double-clicking an entry loads it at once, as pressing Load would. Delete, with an entry selected, asks "Delete <name>?" (Ok, Cancel) and deletes the file; the save of the game being played can't be deleted.
+
+On opening, the file last saved or loaded through these dialogs is selected, else the newest save, else the first. One such file is remembered for each kind of save: one for `Save/`, one for World War II saves, and one shared by all campaigns' folders (so in a campaign whose folder doesn't hold it, the newest is selected). It's kept in the user's preferences, so it lasts from one run of the game to the next.
+'''
 
 [[topic.rule]]
 id = "save-preview"
 tags = ["code"]
-text = '''The preview of a selected save shows, a line each, a label then its value: "<map title> (Save)" (for a campaign save without " (Save)"); Source, the map it came from (that map's title, or "World War II", "World War II (<battle>)", or "Unknown"); File, its file name; Time, when it was saved, in the system's date and time format; then any world rules that differ from their defaults, and the players. A campaign save shows only the first four lines.'''
+text = '''The preview of a selected save shows, a line each, a label then its value: "<title> (Save)", the title being the name it was saved under ([save-header](#save-header)), a campaign save's without " (Save)"; Source, the map it came from (that map's title, or "World War II", "World War II (<battle>)", or "Unknown"); File, its file name; Time, when it was saved, in the system's date and time format; then any world rules that differ from their defaults, and the players. A campaign save shows only the first four lines.'''
 
 [[topic.rule]]
 id = "load-refusals"
-tags = ["code"]
-text = '''Load is refused with a message box, and the dialog stays open, when: no file is selected or its header can't be read ("File missing: '<path>'"); a campaign save names a campaign that doesn't exist, has no progress, or is for a mission not yet opened ("Saved Game is not a valid campaign map."); or a World War II save is chosen outside World War II or another save inside it ("Incorrect map type: '<path>'"). A save for another campaign than the one being played is refused later, as it loads ("Attempted to load a saved game that was for a different campaign"); the dialogs' lists never offer one, so only a file moved by hand meets it. There's no "abandon this game?" question when loading from inside a match.'''
+tags = ["code", "game"]
+text = '''
+Load is refused with a message box, and the dialog stays open, when: no file is selected or its header can't be read, "File missing: '<path>'", where a name typed into the box that matches no save shows as typed, with no folder or extension ("File missing: 'nosuchsave'"); a campaign save names a campaign that doesn't exist, has no progress, or is for a mission not yet opened ("Saved Game is not a valid campaign map."); or a World War II save is chosen outside World War II or another save inside it ("Incorrect map type: '<path>'"). There's no "abandon this game?" question when loading from inside a match.
+
+A save for another campaign than the one being played is refused only as it loads, after the dialog has closed and the match being played has been left: a message box reads "Error loading '<path>': Attempted to load a saved game that was for a different campaign" (path from the user folder, e.g. `Save/aa-campaign-copy.RSG`), with Ok, over the Custom game screen, where the person is left with that save chosen as the game to launch. The dialogs' lists never offer such a save (loading a campaign save from the campaign screen makes its campaign the current one), so only a file moved or renamed by hand meets it: a campaign save put in `Save/` and loaded from a skirmish, or a skirmish save in a campaign's folder.
+'''
 
 [[topic.rule]]
 id = "load-campaign-save"
@@ -405,12 +413,12 @@ text = '''Loading a campaign save makes its campaign the selected one and its mi
 [[topic.rule]]
 id = "load-to-play"
 tags = ["code", "game"]
-text = '''After Load the loading screen shows, the same as for a new mission: in a campaign the mission's pictures (no objectives: [campaigns](campaigns.toml#loading-screen-no-objectives)), otherwise the nation's pictures; the map's name and description. In single player it waits at "Finished Loading" for Continue (Enter). Events raised as the save loads aren't shown ([game events](game-events.toml)). Play resumes unpaused, whatever the menu had paused, once Continue is pressed; the camera, music and other things made again are as above.'''
+text = '''After Load the loading screen shows, the same as for a new mission: in a campaign the mission's pictures (no objectives: [campaigns](campaigns.toml#loading-screen-no-objectives)), otherwise the nation's pictures; the save's title ([save-header](#save-header)) and the map's description. In single player it waits at "Finished Loading" for Continue (Enter). Events raised as the save loads aren't shown ([game events](game-events.toml)). Play resumes unpaused, whatever the menu had paused, once Continue is pressed; the camera, music and other things made again are as above.'''
 
 [[open]]
-q = '''In a save where the person played a side other than the first one a person may play (say kingdom_1 of Fall of Berlin), does loading give the person that side again, or the first side?'''
+q = '''Which side the person gets when the save's `players` list has no entry for them (none marked `local` and none with their name), or when their entry names a side the setup doesn't have.'''
 by = "analysis"
-asked = 2026-12-08
+asked = 2026-12-09
 
 [[open]]
 q = '''What the remembered picture's u1 (a copy of one running-state bit) means.'''
@@ -424,11 +432,6 @@ asked = 2026-12-07
 
 [[open]]
 q = '''The METAGAME section's layout in World War II saves.'''
-by = "analysis"
-asked = 2026-12-07
-
-[[open]]
-q = '''Whether the Save and Load lists are sorted by name, and what the "different campaign" refusal looks like on screen.'''
 by = "analysis"
 asked = 2026-12-07
 

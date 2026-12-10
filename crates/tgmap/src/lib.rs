@@ -1535,8 +1535,12 @@ pub struct Brief {
     /// The world rules it stores, which a lobby starts from.
     pub rules: StoredRules,
     /// The player the header names as the one played here, by id: the
-    /// side a campaign mission is played as.
+    /// side a campaign mission is played as, or that a saved game was
+    /// played as here.
     pub local: Option<u32>,
+    /// The player names the header lists, each with the side it plays,
+    /// by player id.
+    pub named: Vec<(String, u32)>,
 }
 
 impl Brief {
@@ -1555,12 +1559,16 @@ impl Brief {
             teams,
         } = opened;
         let err = in_map(name);
+        let side = |kingdom: &str| players.iter().find(|p| p.name == kingdom).map(|p| p.id);
         let local = (header.players.iter())
             .find(|p| p.local == Some(true))
-            .and_then(|l| players.iter().find(|p| p.name == l.kingdom))
-            .map(|p| p.id);
+            .and_then(|l| side(&l.kingdom));
+        let named = (header.players.iter())
+            .filter_map(|l| Some((l.name.clone(), side(&l.kingdom)?)))
+            .collect();
         Ok(Brief {
             local,
+            named,
             // A saved game keeps the text with the id rather than in a table.
             name: match header.name_text.clone() {
                 Some(text) => text,
@@ -1600,8 +1608,7 @@ impl Brief {
 /// [saved-games#save-header]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
 #[derive(Debug, Clone, PartialEq)]
 pub struct SaveHeader {
-    /// The played map's title, which a save keeps rather than the name it
-    /// was saved under.
+    /// The name it was saved under.
     pub title: String,
     /// The path of the map it was saved from.
     pub map: String,

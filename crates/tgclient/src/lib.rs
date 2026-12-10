@@ -553,13 +553,15 @@ pub fn run(program: Program) -> ExitCode {
         }
     };
     // What's kept is the player's own, which a run for testing, without a
-    // window or driven by the console, neither takes nor changes unless
-    // given somewhere else to keep it.
+    // window or driven by the console, neither takes nor changes: unless
+    // given somewhere else to keep it, it keeps things in a folder of its
+    // own for the run, so saving and loading still work.
     let testing = windowless || console.is_some() || !scripts.is_empty();
-    let options: Option<std::path::PathBuf> = match (saved, testing) {
+    let scratch = (saved.is_none() && testing).then(|| saved::Scratch::new(program.name));
+    let options: Option<std::path::PathBuf> = match (saved, &scratch) {
         (Some(path), _) => Some(path.into()),
-        (None, true) => None,
-        (None, false) => saved::default_path(program.name),
+        (None, Some(scratch)) => Some(scratch.options()),
+        (None, None) => saved::default_path(program.name),
     };
     let saved = options
         .clone()
