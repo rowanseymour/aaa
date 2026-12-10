@@ -1545,7 +1545,13 @@ text = '''So the first holder of a name keeps it and the newcomer is numbered. T
 [[topic.rule]]
 id = "renaming"
 tags = ["code", "data"]
-text = '''A player can rename themselves in a LAN game, in the lobby or during the match. Everyone sees "%s changed name to %s" (`networking_player_changed_name`), the old name shown as below and the new one plain, and the new name is made unique as above. Only the player themselves or the host can rename a player. An internet game refuses renames.'''
+text = '''
+A person renames themselves by changing their nickname (see setting-nickname). In the lobby that's its Change Name button; during a match it's the Nickname box on the Network page of the Options dialog, opened from the game menu, applied with the dialog's other changes. This works in a LAN game or a single-player one, for observers too, and also while watching a film. The new name goes as an order through the host like any other, so during a hold it waits and takes effect just after (see orders-during-hold).
+
+Every machine then posts "%s changed name to %s" (`networking_player_changed_name`, `GENERIC_EVENT`) in its message log, the old name shown as below and the new one plain, and the new name is made unique as above. Only the player themselves or the host can rename a player. An internet game refuses renames.
+
+Only the player is renamed, not their side. What shows the player's name follows it: their chat lines, their join and quit lines, and their slot in the connection dialog. What shows the side's name keeps the one it took at launch ([players](players.toml#side-names)): the politics panel, the selection panel's owner line, and lines that name the side. So it is in every kind of match, campaign missions included, where the sides keep the map's names anyway.
+'''
 
 [[topic.rule]]
 id = "name-display"
