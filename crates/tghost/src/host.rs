@@ -2680,7 +2680,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_host_leaving_a_match_that_is_over_ends_it_then_leaves_on_purpose() {
+    fn a_host_leaving_a_match_that_is_over_ends_it_then_is_heard_to_quit() {
         let (mut host, mut clients) = hosted(&[&[1], &[2]]);
         host.trust(1);
         clients[0].ask(Action::Win(1)).unwrap();
@@ -2688,7 +2688,8 @@ pub(crate) mod tests {
         host.finish();
         let theirs = &mut clients[1];
         assert_eq!(theirs.advance(usize::MAX), Err(crate::Lost));
-        assert!(theirs.ended() && theirs.client.host_left());
+        assert!(theirs.ended() && !theirs.client.host_lost());
+        assert_eq!(theirs.take_left(), [gone(1, &[1])]);
     }
 
     #[test]

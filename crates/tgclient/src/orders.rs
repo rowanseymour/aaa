@@ -759,8 +759,8 @@ impl Orders {
                 false => self.left.push(gone),
             }
         }
-        // A host that's gone is only lost once nobody's taken over.
-        let lost = lost && (self.handover.is_none() || self.client.host_lost());
+        // Not while someone's to take over from a host that's gone.
+        let lost = lost && (self.handover.is_none() || !self.client.host_lost());
         if lost && !self.gone {
             match self.client.ended() {
                 true => info!("the match's host has ended it"),

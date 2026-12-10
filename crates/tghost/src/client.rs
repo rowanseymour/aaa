@@ -166,6 +166,9 @@ pub struct Client<L> {
     /// whether it's heard the host leave.
     host: Option<u32>,
     host_left: bool,
+    /// Whether the host has said it ended the match, before its copy has
+    /// got that far: nobody takes over a match that's over.
+    ending: bool,
     /// The clients its copy has heard take over as host since this was
     /// last asked.
     succeeded: Vec<u32>,
@@ -225,6 +228,7 @@ impl<L: Link> Client<L> {
             machines: Vec::new(),
             host: None,
             host_left: false,
+            ending: false,
             succeeded: Vec::new(),
             schedule: Schedule::default(),
             checked: 0,
@@ -317,7 +321,7 @@ impl<L: Link> Client<L> {
     /// left: once all it said is done, someone else has to take over.
     pub fn host_lost(&mut self) -> bool {
         self.hear();
-        self.lost && !self.quit
+        self.lost && !self.quit && !self.ending
     }
 
     /// Whether the host left on purpose, saying so, rather than being lost.
@@ -508,7 +512,7 @@ impl<L: Link> Client<L> {
                 Some(ToClient::Leading { .. }) => continue,
                 Some(ToClient::Succeeded(client)) => Queued::Succeeded(client),
                 // The one who takes over says so for it, once it has.
-                Some(ToClient::Left(gone)) if Some(gone.client) == self.host => {
+                Some(ToClient::Left(gone)) if Some(gone.client) == self.host && !self.ending => {
                     self.host_left = true;
                     continue;
                 }
@@ -516,7 +520,10 @@ impl<L: Link> Client<L> {
                 Some(ToClient::Answered(asked)) => Queued::Answered(asked),
                 Some(ToClient::Left(gone)) => Queued::Left(gone),
                 Some(ToClient::Kicking(vote)) => Queued::Kicking(vote),
-                Some(ToClient::Ended) => Queued::Ended,
+                Some(ToClient::Ended) => {
+                    self.ending = true;
+                    Queued::Ended
+                }
                 Some(ToClient::Status(status)) => {
                     let host = status.seats.iter().find(|s| s.host);
                     self.host = host.map(|s| s.client);
