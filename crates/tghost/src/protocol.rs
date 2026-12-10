@@ -17,12 +17,17 @@ use crate::{Refusal, Setup};
 
 /// The version of all this that this build speaks: a host lets in only
 /// clients that speak its own.
-pub const PROTOCOL: u32 = 44;
+pub const PROTOCOL: u32 = 45;
 
 /// The longest message taken from a client, in bytes, which is well over
 /// what anything it has to say comes to. A longer one is taken as
 /// nonsense, so that what every copy of the match keeps of it is small.
 pub(crate) const LONGEST_HEARD: usize = 1024;
+
+/// The longest message taken from a client in a game being set up, in
+/// bytes: a new choice of what's played carries what's chosen for every
+/// side.
+pub(crate) const LONGEST_CHOSEN: usize = 8 * 1024;
 
 /// What a client first says to a host: that it wants in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -305,6 +310,38 @@ mod tests {
     use tgsim::Command;
 
     use super::*;
+
+    #[test]
+    fn a_new_choice_for_a_full_game_is_short_enough_to_be_taken() {
+        let id = |s: &str| tgdata::Id::from(format!("{s}_with_a_long_enough_name").as_str());
+        let mut slots = crate::Slots::default();
+        for side in 1..=8 {
+            slots.computer(side, Some(id("profile")));
+            slots.nations.insert(side, id("nation"));
+            slots.factions.insert(side, id("faction"));
+            slots.handicaps.insert(side, id("handicap"));
+            slots.owners.insert(side, side + 100);
+        }
+        let rules = (0..16).map(|r| {
+            (
+                tgdata::Id::from(format!("rule_{r}").as_str()),
+                format!("value_{r}"),
+            )
+        });
+        let choice = Choice::Map {
+            map: "Save/a saved game with a long enough name.RSG".into(),
+            random: None,
+            saved: true,
+            preset: crate::presets::Preset::Custom,
+            sides: (1..=8).collect(),
+            rules: rules.collect(),
+            seats: (1..=8).map(|c| (c, c)).collect(),
+            slots: Box::new(slots),
+        };
+        let bytes = encode(&ToHost::Choose(choice.clone()));
+        assert!(bytes.len() > LONGEST_HEARD && bytes.len() <= LONGEST_CHOSEN);
+        assert_eq!(decode(&bytes), Some(ToHost::Choose(choice)));
+    }
 
     #[test]
     fn messages_read_back_as_they_were_written() {

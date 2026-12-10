@@ -1539,8 +1539,9 @@ pub struct Brief {
     /// played as here.
     pub local: Option<u32>,
     /// The player names the header lists, each with the side it plays,
-    /// by player id.
-    pub named: Vec<(String, u32)>,
+    /// by player id: none for one listed with no side, watching. One
+    /// listed with a side the map hasn't is left out.
+    pub named: Vec<(String, Option<u32>)>,
 }
 
 impl Brief {
@@ -1564,7 +1565,10 @@ impl Brief {
             .find(|p| p.local == Some(true))
             .and_then(|l| side(&l.kingdom));
         let named = (header.players.iter())
-            .filter_map(|l| Some((l.name.clone(), side(&l.kingdom)?)))
+            .filter_map(|l| match l.kingdom.is_empty() {
+                true => Some((l.name.clone(), None)),
+                false => Some((l.name.clone(), Some(side(&l.kingdom)?))),
+            })
             .collect();
         Ok(Brief {
             local,

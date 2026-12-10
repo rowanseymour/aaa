@@ -1649,7 +1649,7 @@ fn create(
     words: Res<Words>,
     confirm: Res<confirm::Words>,
     nickname: Res<Nickname>,
-    data: Res<Data>,
+    (data, user): (Res<Data>, Res<crate::saves::game_menu::UserFolder>),
     launches: Res<crate::last_launch::Launches>,
     mut next: ResMut<NextState<Screen>>,
 ) {
@@ -1696,8 +1696,7 @@ fn create(
     let install = data.0.install();
     let version = install.version.clone();
     lobby.installed(install);
-    let game = data.0.clone();
-    lobby.files_from(move |name| game.read(name));
+    lobby.files_from(crate::staging::files(&data, user.0.clone()));
     let (ours, theirs) = tghost::pair();
     if lobby
         .admit(Box::new(ours) as Line, &nickname.0, "")

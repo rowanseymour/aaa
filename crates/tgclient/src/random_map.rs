@@ -532,7 +532,7 @@ fn confirm(
     rolling: Single<(Entity, &Rolling, &RuleChoices)>,
     (data, asked, setups): (Res<Data>, Res<Side>, Res<Setups>),
     mut remembered: ResMut<Remembered>,
-    lobby: Option<ResMut<Lobby>>,
+    (lobby, nickname): (Option<ResMut<Lobby>>, Res<crate::Nickname>),
     staged: Option<ResMut<Staged>>,
     (world_rules, typed): (Res<WorldRules>, Query<(&RuleField, &Field)>),
 ) {
@@ -545,8 +545,9 @@ fn confirm(
     let random = RandomMap::settle(setup, &rolling.sliders, || numbers.next());
     (remembered.setups).insert(setup.id.clone(), random.sliders());
     let rules = choices.settled(&world_rules, &typed);
-    let map = (setup.name.clone(), Some(random));
-    lobby::play(&mut commands, &data, (*asked, lobby), staged, map, rules);
+    let map = (setup.name.clone(), Some(random), None);
+    let chosen = (rules, nickname.0.as_str());
+    lobby::play(&mut commands, &data, (*asked, lobby), staged, map, chosen);
     commands.entity(root).despawn();
 }
 

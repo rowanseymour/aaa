@@ -2,7 +2,10 @@
 //! the side you play on it, or watch, and the computer plays every other
 //! side.
 
-use std::collections::{BTreeMap, HashMap};
+mod again;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
 
 use bevy::image::CompressedImageFormatSupport;
 use bevy::picking::events::PointerDragDrop;
@@ -16,6 +19,7 @@ use crate::last_launch::{Launches, Start, hand_out, in_side_order};
 use crate::loading::Pending;
 use crate::menu::{MenuPage, open};
 use crate::presets::Preset;
+use crate::saves::game_menu::UserFolder;
 use crate::ui::GLYPH_DIR;
 use crate::ui::{
     Chosen, Dropdown, Font, Hint, Ink, Shown, SpawnButton, Surface, arrow, called, disabled,
@@ -86,14 +90,27 @@ pub fn default_person(players: &[Player], asked: Side) -> Option<u32> {
 
 /// The player a person named `name` plays in a saved game: the side its
 /// player list marks as played here, else the one it lists under their
-/// name, else the first a person may play ([saved-games#load-who-plays]).
+/// name, none for one listed with no side, else the first a person may
+/// play ([saved-games#load-who-plays]).
 ///
 /// [saved-games#load-who-plays]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
 pub fn saved_person(brief: &Brief, name: &str) -> Option<u32> {
-    let named = brief.named.iter().find(|(n, _)| n == name);
-    (brief.local)
-        .or(named.map(|&(_, id)| id))
-        .or_else(|| default_person(&brief.players, Side(None)))
+    match (brief.local, saved_side(brief, name)) {
+        (Some(local), _) => Some(local),
+        (None, Some(side)) => side,
+        (None, None) => default_person(&brief.players, Side(None)),
+    }
+}
+
+/// The side a saved game lists for the player named `name`, exactly as
+/// it's spelled: none for one it lists with no side; nothing for one it
+/// doesn't list.
+fn saved_side(brief: &Brief, name: &str) -> Option<Option<u32>> {
+    brief
+        .named
+        .iter()
+        .find(|(n, _)| n == name)
+        .map(|&(_, side)| side)
 }
 
 /// The sides a match with no lobby gives computer players: every side but
@@ -243,10 +260,14 @@ enum Open {
 /// What the lobby has chosen.
 #[derive(Resource)]
 pub struct Lobby {
-    /// The map's archive path, or a random map's name.
+    /// The map's archive path, a random map's name, or a saved game's path
+    /// in the user folder.
     map: String,
     /// The random map played in place of a map from its archive.
     random: Option<RandomMap>,
+    /// The file of the saved game carried on in place of a map, on this
+    /// machine.
+    saved: Option<PathBuf>,
     brief: Result<Brief, String>,
     preset: Preset,
     /// The player the person plays; none to watch.
@@ -266,8 +287,22 @@ pub struct Lobby {
 
 impl Lobby {
     fn new(data: &Data, map: String, random: Option<RandomMap>, asked: Side) -> Lobby {
-        let brief = brief(&data.0, &map, random.as_ref());
+        Lobby::of(data, map, random, None, asked)
+    }
+
+    /// A lobby on `map`, `random` in its place or the saved game in the
+    /// file `saved`, with the person on `asked`'s side.
+    fn of(
+        data: &Data,
+        map: String,
+        random: Option<RandomMap>,
+        saved: Option<PathBuf>,
+        asked: Side,
+    ) -> Lobby {
+        let brief = chosen_brief(&data.0, &map, random.as_ref(), saved.as_deref());
         let (preset, person) = match &brief {
+            // A saved game's sides stay in the teams it saved.
+            Ok(b) if saved.is_some() => (Preset::Custom, default_person(&b.players, asked)),
             Ok(b) => (
                 Preset::made_for(&b.players),
                 default_person(&b.players, asked),
@@ -277,6 +312,7 @@ impl Lobby {
         let mut lobby = Lobby {
             map,
             random,
+            saved,
             preset,
             person,
             others: Vec::new(),
@@ -349,6 +385,85 @@ impl Lobby {
         self.random.as_ref()
     }
 
+    /// The file of the saved game carried on, if it's one.
+    pub(crate) fn saved(&self) -> Option<&Path> {
+        self.saved.as_deref()
+    }
+
+    /// The sides a person may take on each team with any, in order.
+    fn their_teams(&self) -> Vec<Vec<u32>> {
+        let playable = |p: &u32| {
+            let brief = self.brief.as_ref().ok();
+            brief.is_some_and(|b| b.players.iter().any(|q| q.id == *p && q.playable))
+        };
+        (self.teams().into_iter())
+            .map(|(_, t)| t.into_iter().filter(playable).collect())
+            .collect()
+    }
+
+    /// Places those on `was`'s sides a person may take on this lobby's
+    /// afresh: `people` first, then `was`'s computer players, which keep
+    /// their profiles and machines, and each its nation and faction where
+    /// its new side leaves them open. Where the people land, in order, and
+    /// what's chosen for the sides then, every side a person may take that
+    /// nobody lands on left open; the computer keeps the rest.
+    fn placed_from(
+        &self,
+        was: &Lobby,
+        people: &[again::Holder],
+    ) -> (Vec<Option<u32>>, tghost::Slots) {
+        let (was_teams, now_teams) = (was.their_teams(), self.their_teams());
+        let mut taken = BTreeSet::new();
+        let seats = again::placed(&was_teams, &now_teams, people, &mut taken);
+        let computers: Vec<u32> = was_teams
+            .concat()
+            .into_iter()
+            .filter(|&p| was.computer(p))
+            .collect();
+        let holders: Vec<again::Holder> = (computers.iter())
+            .map(|&p| again::Holder {
+                held: Some(p),
+                listed: None,
+            })
+            .collect();
+        let landed = again::placed(&was_teams, &now_teams, &holders, &mut taken);
+        let mut slots = tghost::Slots::left_open(&now_teams.concat());
+        for seat in seats.iter().flatten() {
+            slots.open.remove(seat);
+        }
+        let player = |p| self.brief.as_ref().ok()?.players.iter().find(|q| q.id == p);
+        for (&from, to) in computers.iter().zip(landed) {
+            let Some(to) = to else {
+                continue;
+            };
+            slots.computer(to, was.slots.computers.get(&from).cloned());
+            if let Some(&owner) = was.slots.owners.get(&from) {
+                slots.owners.insert(to, owner);
+            }
+            let open = player(to).filter(|q| q.nation.is_none());
+            if let Some(nation) = was.slots.nations.get(&from).filter(|_| open.is_some()) {
+                slots.nations.insert(to, nation.clone());
+                let faction = was.slots.factions.get(&from);
+                if let Some(faction) = faction.filter(|_| open.is_some_and(|q| q.faction.is_none()))
+                {
+                    slots.factions.insert(to, faction.clone());
+                }
+            }
+        }
+        (seats, slots)
+    }
+
+    /// The team setup `was` had, where it fits this lobby's map, else the
+    /// one it opens with.
+    fn keep_preset(&mut self, was: &Preset) {
+        let Ok(brief) = &self.brief else {
+            return;
+        };
+        if matches!(was, Preset::Custom) || was.arrange(&brief.players).is_some() {
+            self.preset = was.clone();
+        }
+    }
+
     /// What each world rule is set to, by id.
     pub(crate) fn rules(&self) -> &RuleValues {
         &self.rules
@@ -416,11 +531,30 @@ impl Lobby {
 
     /// Takes what the host of a game between machines says it has come
     /// to, `me` being what the host knows the person here as.
-    pub(crate) fn follow(&mut self, data: &Data, staging: &tghost::Staging, me: u32) {
-        if self.map != staging.map || self.random != staging.random {
+    /// A saved game is found in `user`, the user folder.
+    pub(crate) fn follow(
+        &mut self,
+        data: &Data,
+        staging: &tghost::Staging,
+        me: u32,
+        user: Option<&Path>,
+    ) {
+        let saved = (staging.saved)
+            .then(|| user.map(|u| u.join(&staging.map)))
+            .flatten();
+        if self.map != staging.map || self.random != staging.random || self.saved != saved {
             self.map.clone_from(&staging.map);
             self.random.clone_from(&staging.random);
-            self.brief = brief(&data.0, &staging.map, staging.random.as_ref());
+            self.brief = match (staging.saved, &saved) {
+                (true, None) => Err("no user folder to find saved games in".into()),
+                _ => chosen_brief(
+                    &data.0,
+                    &staging.map,
+                    staging.random.as_ref(),
+                    saved.as_deref(),
+                ),
+            };
+            self.saved = saved;
         }
         self.preset.clone_from(&staging.preset);
         self.rules.clone_from(&staging.rules);
@@ -526,7 +660,7 @@ impl Lobby {
             open,
             rules: self.rules.clone(),
             random: self.random.clone(),
-            saved: None,
+            saved: self.saved.clone(),
         };
         Some((setup, brief.name.clone(), brief.description.clone()))
     }
@@ -696,13 +830,13 @@ fn enter(
     asked: Res<Side>,
     lobby: Option<ResMut<Lobby>>,
     staged: Option<Res<Staged>>,
-    launches: Res<Launches>,
+    (launches, user): (Res<Launches>, Res<UserFolder>),
 ) {
     if let Some(staged) = staged {
         let staging = staged.entry.staging();
         let random = staging.random.clone();
         let mut lobby = Lobby::new(&data, staging.map.clone(), random, Side(None));
-        lobby.follow(&data, staging, staged.entry.me());
+        lobby.follow(&data, staging, staged.entry.me(), user.0.as_deref());
         commands.insert_resource(lobby);
         return;
     }
@@ -736,6 +870,19 @@ pub(crate) fn brief(
     map: &str,
     random: Option<&RandomMap>,
 ) -> Result<Brief, String> {
+    chosen_brief(game, map, random, None)
+}
+
+/// As [`brief`], or what it shows of the saved game in the file `saved`.
+fn chosen_brief(
+    game: &tgdata::GameData,
+    map: &str,
+    random: Option<&RandomMap>,
+    saved: Option<&Path>,
+) -> Result<Brief, String> {
+    if let Some(saved) = saved {
+        return Brief::load_saved(game, saved);
+    }
     let Some(random) = random else {
         return Brief::load(game, map);
     };
@@ -894,6 +1041,7 @@ fn spawn(
             "lobby.scenario",
             crate::scenario::open,
         );
+        commands.spawn_button(right, "Saved Game", Font::Large, "lobby.saved", open_saved);
     }
     if staged.is_some() {
         commands.spawn((
@@ -928,19 +1076,28 @@ fn ask_exit(
     );
 }
 
-/// Plays `map`, or `random` in its place, under the world rules' choices
-/// in `rules`, as the scenario and random map dialogs load them: what was
-/// chosen for another map's sides goes.
+/// What's chosen to play: a map by its archive path, a random map in its
+/// place, or a saved game, by its path in the user folder and its file on
+/// this machine.
+pub(crate) type Played = (String, Option<RandomMap>, Option<PathBuf>);
+
+/// Plays `map`, `random` in its place or a saved game, under the world
+/// rules' choices in `rules`, as the scenario, random map and Load dialogs
+/// load them, everyone placed afresh on its sides
+/// ([multiplayer#players-placed-again]), the person here going by `name`.
+///
+/// [multiplayer#players-placed-again]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
 pub(crate) fn play(
     commands: &mut Commands,
     data: &Data,
-    (asked, lobby): (Side, Option<ResMut<Lobby>>),
+    (asked, mut lobby): (Side, Option<ResMut<Lobby>>),
     staged: Option<ResMut<Staged>>,
-    (map, random): (String, Option<RandomMap>),
-    rules: RuleValues,
+    (map, random, saved): Played,
+    (rules, name): (RuleValues, &str),
 ) {
-    let had = (lobby.as_ref()).map_or_else(Vec::new, |l| l.computer_players());
-    if let Some(mut lobby) = lobby {
+    if let Some(lobby) = lobby.as_deref_mut().filter(|_| saved.is_none())
+        && lobby.saved.is_none()
+    {
         let setup = |r: Option<&RandomMap>| r.map(|r| r.setup.clone());
         if lobby.map == map && lobby.random == random {
             // Only the rules change, so what's chosen for the sides stays.
@@ -961,20 +1118,144 @@ pub(crate) fn play(
             return;
         }
     }
-    let (preset, sides) = opening(data, &map, random.as_ref());
-    let choice = tghost::Choice::Map {
-        map: map.clone(),
-        random: random.clone(),
-        preset,
-        sides,
-        rules: rules.clone(),
-    };
-    if !share(staged, choice) {
-        let mut lobby = Lobby::new(data, map, random, asked);
-        lobby.rules = rules;
-        lobby.hand_out(had);
-        commands.insert_resource(lobby);
+    let mut now = Lobby::of(data, map, random, saved, asked);
+    // A saved game is played under the rules it was saved with.
+    if now.saved.is_none() {
+        now.rules = rules;
     }
+    let Some(was) = lobby.as_deref() else {
+        now.hand_out(Vec::new());
+        return commands.insert_resource(now);
+    };
+    if now.saved.is_none() {
+        now.keep_preset(&was.preset);
+    }
+    let listed = |name: &str| match &now.brief {
+        Ok(brief) if now.saved.is_some() => saved_side(brief, name),
+        _ => None,
+    };
+    match staged {
+        Some(mut staged) => {
+            let staging = staged.entry.staging();
+            let people: Vec<again::Holder> = (staging.guests.iter())
+                .map(|g| again::Holder {
+                    held: g.side,
+                    listed: listed(&g.name),
+                })
+                .collect();
+            let (seats, slots) = now.placed_from(was, &people);
+            let seats = (staging.guests.iter().zip(seats))
+                .filter_map(|(g, side)| Some((g.client, side?)))
+                .collect();
+            let sides =
+                (now.brief.as_ref()).map_or_else(|_| Vec::new(), |b| shared_sides(b, &now.preset));
+            // A saved game brings its own rules.
+            let rules = match now.saved {
+                Some(_) => RuleValues::new(),
+                None => now.rules,
+            };
+            staged.choose(tghost::Choice::Map {
+                saved: now.saved.is_some(),
+                map: now.map,
+                random: now.random,
+                preset: now.preset,
+                sides,
+                rules,
+                seats,
+                slots: Box::new(slots),
+            });
+        }
+        None => {
+            // Played here, the person is the save's own player first.
+            let local = (now.brief.as_ref().ok())
+                .filter(|_| now.saved.is_some())
+                .and_then(|b| b.local);
+            let person = again::Holder {
+                held: was.person,
+                listed: local.map(Some).or_else(|| listed(name)),
+            };
+            let (seats, slots) = now.placed_from(was, &[person]);
+            now.person = seats[0];
+            now.slots = slots;
+            // The computer plays every other side.
+            let open: Vec<u32> = now.slots.open.iter().copied().collect();
+            for side in open.into_iter().filter(|&s| Some(s) != now.person) {
+                now.slots.computer(side, None);
+            }
+            commands.insert_resource(now);
+        }
+    }
+}
+
+/// Opens the Load dialog on the saved games of single maps
+/// ([saved-games#load-where]), for one to play.
+///
+/// [saved-games#load-where]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+fn open_saved(_: On<Activate>, mut commands: Commands) {
+    commands.queue(|world: &mut World| {
+        let user = world.get_resource::<UserFolder>().and_then(|u| u.0.clone());
+        let shown = world
+            .get_resource::<Data>()
+            .and_then(|d| d.0.saved_games_folder());
+        let (Some(user), Some(shown)) = (user, shown) else {
+            return;
+        };
+        let opening = crate::saves::Opening {
+            folder: user.join(&shown),
+            kind: crate::saves::Kind::SingleMap,
+            shown,
+            extension: crate::saves::SINGLE_MAP_EXTENSION.to_string(),
+            purpose: crate::saves::Purpose::Load(choose_saved),
+            screen: Screen::Lobby,
+            title: String::new(),
+        };
+        crate::saves::open(world, opening);
+    });
+}
+
+/// Puts the lobby on the save the Load dialog names, refusing those of
+/// campaigns and World War II as loading them elsewhere does.
+fn choose_saved(world: &mut World) {
+    let Some(dialog) = world.get_resource::<crate::saves::Dialog>() else {
+        return;
+    };
+    let words = crate::saves::Words::of(&world.resource::<Data>().0.strings());
+    let (save, shown) = match dialog.to_load(world, &words) {
+        Ok(chosen) => chosen,
+        Err(said) => return crate::saves::tell(world, said),
+    };
+    if save.header.world_war() {
+        return crate::saves::tell(world, words.wrong_kind.replacen("%s", &shown, 1));
+    }
+    if save.header.campaign.is_some() {
+        return crate::saves::tell(world, words.other_campaign(&shown));
+    }
+    let kind = dialog.kind;
+    (world.resource_mut::<crate::saves::LastUsed>()).used(kind, save.file.clone());
+    crate::saves::close(world);
+    let chosen = (shown, None, Some(save.file));
+    if let Err(e) = world.run_system_cached_with(play_saved, chosen) {
+        warn!("choosing a saved game: {e}");
+    }
+}
+
+fn play_saved(
+    In(chosen): In<Played>,
+    mut commands: Commands,
+    (data, asked, nickname): (Res<Data>, Res<Side>, Res<crate::Nickname>),
+    lobby: Option<ResMut<Lobby>>,
+    staged: Option<ResMut<Staged>>,
+) {
+    let name = nickname.0.as_str();
+    let lobby = (*asked, lobby);
+    play(
+        &mut commands,
+        &data,
+        lobby,
+        staged,
+        chosen,
+        (RuleValues::new(), name),
+    );
 }
 
 /// Asks the host of a game between machines for `choice`, where the
@@ -1497,7 +1778,8 @@ fn side_row(commands: &mut Commands, view: &SlotsView, i: usize) {
             whisper(commands, row, guest, &format!("{side}.whisper"));
             offers(commands, row, staging, me, guest, &side);
         }
-    } else if computer {
+    } else if computer && lobby.saved.is_none() {
+        // A saved game's sides keep what they had.
         let mine = (player, side.as_str(), lobby.mine(id));
         handicap_list(commands, row, lobby, mine, view.handicaps);
     }
@@ -2302,6 +2584,7 @@ mod tests {
         Lobby {
             map: "field".into(),
             random: None,
+            saved: None,
             brief: Ok(Brief {
                 name: "Field".into(),
                 description: String::new(),
@@ -2320,6 +2603,38 @@ mod tests {
             rules: Default::default(),
             open: Open::Nothing,
         }
+    }
+
+    #[test]
+    fn a_new_choice_places_everyone_by_where_they_stood_and_computers_keep_theirs() {
+        let mut was = field_lobby();
+        was.slots.computer(13, Some(Id::from("rommel_sai")));
+        was.slots.owners.insert(13, 3);
+        was.slots.nations = [(10, Id::from("usa")), (13, Id::from("germany"))].into();
+        let mut fixed = player(22, false, true);
+        fixed.nation = Some("japan".into());
+        let mut now = field_lobby();
+        if let Ok(brief) = &mut now.brief {
+            let players = [player(20, false, true), player(21, false, true), fixed];
+            brief.players = players
+                .into_iter()
+                .chain([player(23, false, false)])
+                .collect();
+        }
+        let person = again::Holder {
+            held: was.person,
+            listed: None,
+        };
+        let (seats, slots) = now.placed_from(&was, &[person]);
+        // The person was first of the sides a person may take, and the
+        // computer player second; the computer plays the side no person
+        // may take, before and after.
+        assert_eq!(seats, [Some(20)]);
+        assert_eq!(slots.computers, [(21, Id::from("rommel_sai"))].into());
+        assert_eq!(slots.owners, [(21, 3)].into());
+        assert_eq!(slots.nations, [(21, Id::from("germany"))].into());
+        // Nobody lands on the last side a person may take.
+        assert_eq!(slots.open, [22].into());
     }
 
     #[test]
@@ -2388,9 +2703,12 @@ mod tests {
             unreachable!()
         };
         assert_eq!(saved_person(&brief, "Ann"), Some(12));
-        brief.named = vec![("Bob".into(), 10), ("Ann".into(), 13)];
+        brief.named = vec![("Bob".into(), Some(10)), ("Ann".into(), Some(13))];
         assert_eq!(saved_person(&brief, "Ann"), Some(13));
         assert_eq!(saved_person(&brief, "Cy"), Some(12));
+        // Listed with no side, they watch.
+        brief.named.push(("Di".into(), None));
+        assert_eq!(saved_person(&brief, "Di"), None);
         brief.local = Some(10);
         assert_eq!(saved_person(&brief, "Ann"), Some(10));
     }
