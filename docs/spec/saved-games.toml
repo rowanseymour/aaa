@@ -405,7 +405,7 @@ text = '''Loading a campaign save makes its campaign the selected one and its mi
 [[topic.rule]]
 id = "load-to-play"
 tags = ["code", "game"]
-text = '''After Load the loading screen shows, the same as for a new mission: in a campaign the mission's pictures and the player's objectives, otherwise the nation's pictures; the map's name and description. In single player it waits at "Finished Loading" for Continue (Enter). Events raised as the save loads aren't shown ([game events](game-events.toml)). Play resumes unpaused, whatever the menu had paused, once Continue is pressed; the camera, music and other things made again are as above.'''
+text = '''After Load the loading screen shows, the same as for a new mission: in a campaign the mission's pictures (no objectives: [campaigns](campaigns.toml#loading-screen-no-objectives)), otherwise the nation's pictures; the map's name and description. In single player it waits at "Finished Loading" for Continue (Enter). Events raised as the save loads aren't shown ([game events](game-events.toml)). Play resumes unpaused, whatever the menu had paused, once Continue is pressed; the camera, music and other things made again are as above.'''
 
 [[open]]
 q = '''In a save where the person played a side other than the first one a person may play (say kingdom_1 of Fall of Berlin), does loading give the person that side again, or the first side?'''

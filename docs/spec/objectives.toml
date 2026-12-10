@@ -28,7 +28,7 @@ text = '''Defining an objective gives it to nobody. A side has objectives only a
 [[topic.rule]]
 id = "header-list-unused"
 tags = ["code", "data"]
-text = '''The objective list the map header keeps for each kingdom (filled in some developer and trailer maps) gives nothing at the start of a match: only the triggers below do.'''
+text = '''The objective list the map header keeps for each kingdom (filled in some developer and trailer maps, and in Fall of Berlin and Tutorial 2) gives nothing at the start of a match, and isn't shown on the loading screen ([campaigns](campaigns.toml#loading-screen-no-objectives)): only the triggers below give objectives.'''
 
 [[topic]]
 title = "Giving, settling and taking away"
