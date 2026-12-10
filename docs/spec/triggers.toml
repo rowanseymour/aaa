@@ -682,7 +682,7 @@ The letterbox hides the interface from the moment it's switched on, as the bars 
 [[topic.rule]]
 id = "letterbox-map"
 tags = ["code", "game"]
-text = '''Between the bars the map is drawn as usual: the scene, its things moving and its effects playing. The letterbox itself hides nothing in the scene. Health bars and selection marks are hidden by cutscene mode, not by the letterbox ([object-display](object-display.toml#bars-hidden-states)), which is why the intros show none.'''
+text = '''Between the bars the map is drawn as usual: the scene, its things moving and its effects playing. Of what's drawn over the map, the letterbox hides the regiments' banners ([object-display](object-display.toml#banners-in-scenes)); health bars and selection marks are hidden by cutscene mode, not by the letterbox ([object-display](object-display.toml#bars-hidden-states)). So the intros show none of them.'''
 
 [[topic.rule]]
 id = "screenfade"
@@ -1387,11 +1387,6 @@ asked = 2026-11-22
 q = '''Does banner text taller than the banner's label (about two lines) draw in full over the grown backdrop, or is it cut off at the label's edge?'''
 by = "implementer"
 asked = 2026-11-27
-
-[[open]]
-q = '''Are the regiments' banners on the map hidden during scripted scenes (cutscene mode or letterbox), as health bars are in cutscene mode?'''
-by = "implementer"
-asked = 2026-11-26
 
 [[open]]
 q = '''Confirm in the game that Esc during a `play_cutscene` video over a match opens the game menu and leaves the video playing ([play-cutscene-input](#play-cutscene-input)); a campaign video's Esc skip is confirmed.'''

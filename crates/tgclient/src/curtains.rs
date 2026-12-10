@@ -286,4 +286,34 @@ mod tests {
         assert_eq!(seen(&app, shown), Visibility::Inherited);
         assert_eq!(seen(&app, unshown), Visibility::Inherited);
     }
+
+    #[test]
+    fn a_scene_or_the_letterbox_lets_go_of_what_was_pointed_at() {
+        use crate::Focus;
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Focus::Organization(0))
+            .insert_resource(Sim(crate::orders::testing::fresh()))
+            .add_systems(Update, crate::pointing::unfocus.run_if(not(input_free)));
+        let focus = |app: &App| *app.world().resource::<Focus>();
+
+        app.update();
+        assert_eq!(focus(&app), Focus::Organization(0), "kept outside a scene");
+
+        app.world_mut().resource_mut::<Sim>().0.triggers.cutscene = true;
+        app.update();
+        assert_eq!(focus(&app), Focus::Nothing, "dropped in cutscene mode");
+
+        app.insert_resource(Focus::Building(0));
+        let mut sim = app.world_mut().resource_mut::<Sim>();
+        sim.0.triggers.cutscene = false;
+        let at = sim.0.time;
+        sim.0.triggers.letterbox = Some(Slide {
+            on: true,
+            at,
+            seconds: 0.0,
+        });
+        app.update();
+        assert_eq!(focus(&app), Focus::Nothing, "dropped under the letterbox");
+    }
 }
