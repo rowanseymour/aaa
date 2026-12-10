@@ -1,13 +1,13 @@
 //! Setting a match up from its map, and adding to it as it's played.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use tgdata::Id;
 use tgmap::{Domain, Map, Pathing, Role, TerrainIndex, Tile};
 
 use crate::{
-    Building, Fate, Fog, Mind, Order, Organization, Outcome, Rules, Sides, State, Supplying,
-    Trailer, Treasury, TurretAim, Unit, World, normalised, wrap,
+    Building, Fate, Fog, Mind, Order, Organization, Outcome, Picture, Rules, Sides, State,
+    Supplying, Trailer, Treasury, TurretAim, Unit, World, normalised, wrap,
 };
 
 /// [`World::holdings`] from each placed object's role, owner and template.
@@ -90,9 +90,62 @@ impl World {
             );
         }
         world.grant_from_buildings();
+        if map.clock.is_some() {
+            world.picture_as_saved(&map.remembered, &map.explored_things);
+        }
         world.resume_orders(&map.orders);
         world.resume_underway(&map.underway);
         world
+    }
+
+    /// Gives sides back the pictures they kept of buildings under the fog
+    /// when the game was saved ([saved-games#remembered-views]): a side
+    /// that, with its allies, hadn't explored a building loses its
+    /// picture, and one that had but kept none takes one as the building
+    /// stands ([saved-games#seen-masks]). A picture's health is held to its
+    /// most.
+    ///
+    /// [saved-games#remembered-views]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#seen-masks]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    pub(crate) fn picture_as_saved(
+        &mut self,
+        remembered: &HashMap<u32, Vec<(u32, tgmap::Remembered)>>,
+        explored_things: &HashMap<u32, Vec<u32>>,
+    ) {
+        let players: Vec<(u32, Vec<u32>)> = (self.sides.players.iter())
+            .map(|p| (p.id, self.sharing_sight(p.id)))
+            .collect();
+        for b in 0..self.buildings.len() {
+            let max_health = self.building_max_health(b);
+            let building = &mut self.buildings[b];
+            if let Some(saved) = remembered.get(&building.id) {
+                for (player, r) in saved {
+                    let picture = Picture {
+                        time: r.time,
+                        owner: r.owner,
+                        health: r.health.min(r.max_health),
+                        max_health: r.max_health,
+                    };
+                    building.pictured.insert(*player, picture);
+                }
+            }
+            let explored = explored_things.get(&building.id);
+            let explored = |p: &u32| explored.is_some_and(|e| e.contains(p));
+            let standing = matches!(building.state, State::Standing | State::Disabled);
+            for (player, allies) in &players {
+                if !allies.iter().any(explored) {
+                    building.pictured.remove(player);
+                } else if standing && !building.pictured.contains_key(player) {
+                    let picture = Picture {
+                        time: self.time,
+                        owner: building.owner,
+                        health: building.health,
+                        max_health,
+                    };
+                    building.pictured.insert(*player, picture);
+                }
+            }
+        }
     }
 
     /// What the match is played by, fixed once it's begun.
@@ -609,7 +662,7 @@ impl World {
                 },
                 descent: None,
                 landed: None,
-                pictured: BTreeSet::new(),
+                pictured: BTreeMap::new(),
             });
             self.next_id = self.next_id.max(b.id + 1);
             if numbered {
@@ -659,6 +712,43 @@ mod tests {
         };
         assert_eq!(drawn(7), drawn(7));
         assert_ne!(drawn(7), drawn(8));
+    }
+
+    #[test]
+    fn a_saved_game_gives_back_pictures_only_where_their_side_explored() {
+        use crate::testing::*;
+        let w = battle(&[1, 2], vec![soldier(vec![])], at_war());
+        let mut w = with_buildings(w, &[building(9, 2, [40.0, 10.0])]);
+        let saved = |owner| tgmap::Remembered {
+            time: 3.0,
+            name: String::new(),
+            position: [40.0, 10.0],
+            template: "house".into(),
+            owner,
+            look: 0,
+            health: 900.0,
+            max_health: 50.0,
+            running: 0,
+            progress: 50.0,
+            flags: 0,
+        };
+        // Player 1's picture, and 2's with no mark of its having explored it.
+        let remembered = HashMap::from([(9, vec![(1, saved(3)), (2, saved(2))])]);
+        // 3, sharing 1's sight, explored it but kept no picture.
+        let explored = HashMap::from([(9, vec![1, 3])]);
+        w.picture_as_saved(&remembered, &explored);
+        let pictured = &w.buildings[0].pictured;
+        let picture = Picture {
+            time: 3.0,
+            owner: 3,
+            health: 50.0,
+            max_health: 50.0,
+        };
+        assert_eq!(pictured.get(&1), Some(&picture));
+        assert!(!pictured.contains_key(&2));
+        // One's taken as it stands now.
+        let now = pictured[&3];
+        assert_eq!((now.owner, now.health), (2, w.buildings[0].health));
     }
 
     #[test]
