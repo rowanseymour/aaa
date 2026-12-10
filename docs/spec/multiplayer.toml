@@ -1145,7 +1145,7 @@ text = '''
 A person's slot shows their name, the side's colour mark, nation and general, and:
 - In multiplayer a ping mark: a green, yellow or red icon only, by the same cutoffs as the connection dialog (200 and 500 ms); its tooltip "Ping: %d" gives the milliseconds. It's the host's measure, so the host's slot is always green. Observers' rows have one too.
 - A ready mark on every person's slot but the host's, which shows the host icon ("Game Host") instead. Observers have no ready mark.
-- While a file is being sent to that person, "%d%%" in place of the ready mark (see Changing what's played and sending files).
+- While a file is being sent to that person, "%d%%" in place of the ready mark, on an observer's row too (see Changing what's played and sending files).
 - The swap mark ("Slot Swap Offer Pending") while that person and the viewer have a swap offer between them.
 '''
 
@@ -1167,6 +1167,15 @@ text = '''An empty open slot's name is a dropdown: "Open", "Random", then the co
 id = "profile-sets-nation-general"
 tags = ["code", "guess"]
 text = '''Picking a profile also sets the slot's nation and general to the profile's: the first `[Nation]` and the first `[Faction]` it lists. Picking "Random" sets both back to "Random", whatever they were before; nothing remembers the slot's earlier choice. Where the map fixes the side's nation or general, the map's stays (see Which sides have a general in [special operations](special-ops.toml)).'''
+
+[[topic.rule]]
+id = "computer-player-names"
+tags = ["code", "game", "data"]
+text = '''
+A computer player's name is its profile's `name` text (the stock profiles' end in " AI": `zhukov_sai` is "Zhukov AI"), and one on "Random" is named "Random" (`staging_and_session_random_sai_name`), in multiplayer as in the single-player custom game. Like every name it's made unique ([unique-names](#unique-names)), so two computer players on Zhukov are "Zhukov AI" and "Zhukov AI (1)", and two on "Random" are "Random" and "Random (1)". Changing its profile makes a new computer player, named after the new profile.
+
+At launch every computer player is renamed after its profile, the one drawn for it if it was on "Random" ([profile-draw-machine](#profile-draw-machine)), and made unique again: a Random computer player drawn Zhukov beside a lobby "Zhukov AI" becomes "Zhukov AI (1)". That's the name the match and its saves know it by.
+'''
 
 [[topic.rule]]
 id = "computer-player-nation-general"
@@ -1264,12 +1273,12 @@ text = '''The host has no Ready toggle: Launch is in its place, and Abort while 
 [[topic.rule]]
 id = "always-ready"
 tags = ["code"]
-text = '''The host and every computer player are always ready. An observer counts as ready, and their toggle is greyed out.'''
+text = '''The host and every computer player are always ready. An observer needs no mark (their toggle is greyed out), but must hold the chosen file like anyone else ([ready-for-launch](#ready-for-launch)).'''
 
 [[topic.rule]]
 id = "ready-for-launch"
 tags = ["code"]
-text = '''Ready as launching tests it is the mark and, when what's chosen needs a file (a map, saved game or film), holding the host's copy of it, by checksum. So someone marked ready whose copy is missing, still arriving or can't be sent counts as not ready, and their slot's ready mark shows so. For a random map their random-map data has to match the host's.'''
+text = '''Ready as launching tests it is the mark and, when what's chosen needs a file (a map, saved game or film), holding the host's copy of it, by checksum. So someone marked ready, or observing, whose copy is missing, still arriving or can't be sent counts as not ready: the countdown can't start until they hold it, and stops if they lose it. A player's slot's ready mark shows so; an observer's row has none, only the transfer share while the file arrives. For a random map their random-map data has to match the host's.'''
 
 [[topic.rule]]
 id = "ready-cleared"
@@ -1292,7 +1301,7 @@ text = '''
 Launch is the host's. Pressing it:
 - For a random map with more players in slots than the map recommends, first a box "Number of players exceeds map recommendation.  Map may fail to generate.  Continue anyway?" (`ui_staging_recommended_num_players_message_box`, button "Continue").
 - While a countdown runs, it does nothing.
-- If anyone isn't ready, there's no countdown: that press is the "ask everyone to become ready", and there's no other control for it. Every machine posts a line. The host: "Requesting that all players become ready." (`host_requested_players_ready`, `GENERIC_EVENT`), then for each person whose machine lacks the file, "%s does not have %s. File cannot be transferred." (person, file; for a film "%s does not have the source file for %s. File cannot be transferred.") as warnings, whether or not the file is on its way. Everyone else, by their own state: "Host has requested that all players become ready." if ready or holding the file (`GENERIC_EVENT`); "Host has requested that all players become ready. You must wait until the file transfer is complete." while their file is still coming; "Host has requested that all players become ready. You do not have the file and cannot select ready." if it can't be sent (both warnings). Observers count as ready and get the plain line.
+- If anyone isn't ready, there's no countdown: that press is the "ask everyone to become ready", and there's no other control for it. Every machine posts a line. The host: "Requesting that all players become ready." (`host_requested_players_ready`, `GENERIC_EVENT`), then for each person whose machine lacks the file, "%s does not have %s. File cannot be transferred." (person, file; for a film "%s does not have the source file for %s. File cannot be transferred.") as warnings, whether or not the file is on its way. Everyone else, by their own state: "Host has requested that all players become ready." if ready or holding the file (`GENERIC_EVENT`); "Host has requested that all players become ready. You must wait until the file transfer is complete." while their file is still coming; "Host has requested that all players become ready. You do not have the file and cannot select ready." if it can't be sent (both warnings). Observers are treated alike: one holding the file gets the plain line, one without it the line for their file's state, and the host's warning names them.
 - If everyone is ready, every machine posts "Beginning Launch Countdown" (`launch_countdown_begin`, `GENERIC_EVENT`) and the countdown starts.
 '''
 

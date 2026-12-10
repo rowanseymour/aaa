@@ -19,6 +19,8 @@ pub struct Profiles {
     names: BTreeMap<u32, String>,
     /// Those a side with none chosen may be given, one at random.
     others: Vec<Arc<Profile>>,
+    /// What those go by, in the same order.
+    other_names: Vec<String>,
     /// What a computer player taking each side over mid-match plays by, by
     /// player id, with the name the profile goes by.
     taking_over: BTreeMap<u32, (Arc<Profile>, String)>,
@@ -46,7 +48,9 @@ impl Profiles {
         let chosen = (chosen_ids.iter())
             .filter_map(|(&p, id)| Some((p, find(id)?)))
             .collect();
-        let others = drawable.iter().filter_map(|s| find(&s.id)).collect();
+        let (others, other_names) = (drawable.iter())
+            .filter_map(|s| Some((find(&s.id)?, s.name.clone())))
+            .unzip();
         let named = |id: &Id| sais.iter().find(|s| s.id == *id).map(|s| s.name.clone());
         let names = (chosen_ids.iter())
             .filter_map(|(&p, id)| Some((p, named(id)?)))
@@ -58,6 +62,7 @@ impl Profiles {
             chosen,
             names,
             others,
+            other_names,
             taking_over,
         }
     }
@@ -68,6 +73,7 @@ impl Profiles {
         Profiles {
             chosen,
             names: BTreeMap::new(),
+            other_names: others.iter().map(|p| p.id.to_string()).collect(),
             others,
             taking_over: BTreeMap::new(),
         }
@@ -85,6 +91,20 @@ impl Profiles {
     /// by player id.
     pub fn names(&self) -> &BTreeMap<u32, String> {
         &self.names
+    }
+
+    /// What the profile side `player` of the match `setup` set up plays by
+    /// goes by: the one chosen at launch, else the one drawn for it, which
+    /// a computer player on "Random" is named after
+    /// ([multiplayer#computer-player-names]).
+    ///
+    /// [multiplayer#computer-player-names]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
+    pub fn name(&self, setup: &Setup, player: u32) -> Option<String> {
+        if self.chosen.contains_key(&player) {
+            return self.names.get(&player).cloned();
+        }
+        let drawn = self.drawn(seed(setup, player))?;
+        self.other_names.get(drawn).cloned()
     }
 
     /// The computer player that takes side `player` of the match `setup`
@@ -123,10 +143,13 @@ impl Profiles {
     /// The profile side `player` plays by, drawn by `seed` where none was
     /// chosen for it.
     fn profile(&self, seed: u64, player: u32) -> Option<Arc<Profile>> {
-        self.chosen.get(&player).cloned().or_else(|| {
-            let n = self.others.len();
-            (n > 0).then(|| self.others[(seed % n as u64) as usize].clone())
-        })
+        (self.chosen.get(&player).cloned()).or_else(|| Some(self.others[self.drawn(seed)?].clone()))
+    }
+
+    /// Which of the others `seed` draws; none where there are none.
+    fn drawn(&self, seed: u64) -> Option<usize> {
+        let n = self.others.len();
+        (n > 0).then(|| (seed % n as u64) as usize)
     }
 }
 
@@ -167,6 +190,20 @@ mod tests {
         assert_eq!(id(profiles.profile(7, 3)), Some("rommel_sai".into()));
         assert_eq!(id(profiles.profile(8, 3)), Some("patton_sai".into()));
         assert_eq!(id(Profiles::default().profile(7, 3)), None);
+    }
+
+    #[test]
+    fn a_side_on_random_is_named_after_the_profile_drawn_for_it() {
+        let profiles = Profiles::of(
+            [(2, profile("konev_sai"))].into(),
+            vec![profile("patton_sai"), profile("rommel_sai")],
+        );
+        let setup = Setup::default();
+        let drawn = profiles.profile(seed(&setup, 3), 3).unwrap();
+        assert_eq!(profiles.name(&setup, 3), Some(drawn.id.to_string()));
+        // One chosen goes by its own name, which these profiles haven't.
+        assert_eq!(profiles.name(&setup, 2), None);
+        assert_eq!(Profiles::default().name(&setup, 3), None);
     }
 
     #[test]

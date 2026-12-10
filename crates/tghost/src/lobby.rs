@@ -93,10 +93,12 @@ pub struct Guest {
 
 impl Guest {
     /// Whether they count as ready, as launching takes: whoever runs the
-    /// host and anyone watching always do, and anyone else once they've
-    /// said so and have the map.
+    /// host always does, and anyone else once they have the map and, on a
+    /// side, have said so ([multiplayer#ready-for-launch]).
+    ///
+    /// [multiplayer#ready-for-launch]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
     fn counts_ready(&self) -> bool {
-        self.host || self.side.is_none() || (self.ready && self.holds)
+        self.host || (self.holds && (self.side.is_none() || self.ready))
     }
 }
 
@@ -1863,6 +1865,27 @@ mod tests {
     }
 
     #[test]
+    fn someone_watching_holds_up_launching_until_they_have_the_map() {
+        let (mut lobby, mut host, _) = hosted();
+        lobby.count_down_from(2);
+        let mut bob = ask(&mut lobby, "Bob", "sesame").unwrap();
+        bob.choose(Choice::Side(None)).unwrap();
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        host.take_told();
+        host.choose(Choice::Launch(true)).unwrap();
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        assert_eq!(bob.staging().countdown, None);
+        assert_eq!(host.take_told(), [Told::AskedReady]);
+        // Once it's there they needn't say they're ready.
+        bob.choose(Choice::Holds("field".into(), Holding::Same))
+            .unwrap();
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        host.choose(Choice::Launch(true)).unwrap();
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        assert_eq!(bob.staging().countdown, Some(2));
+    }
+
+    #[test]
     fn a_machine_without_the_map_is_sent_it_once_showing_everyone_its_share() {
         let (mut lobby, mut host, _) = hosted();
         let map: Vec<u8> = (0..600_000u32).map(|i| (i % 253) as u8).collect();
@@ -1972,7 +1995,10 @@ mod tests {
     fn the_countdown_stops_when_the_host_aborts_someone_unreadies_or_anyone_goes() {
         let (mut lobby, mut host, _) = hosted();
         let mut bob = ask(&mut lobby, "Bob", "sesame").unwrap();
-        let carol = ask(&mut lobby, "Carol", "sesame").unwrap();
+        let mut carol = ask(&mut lobby, "Carol", "sesame").unwrap();
+        carol
+            .choose(Choice::Holds("field".into(), Holding::Same))
+            .unwrap();
         bob.choose(Choice::Side(Some(1))).unwrap();
         bob.choose(Choice::Holds("field".into(), Holding::Same))
             .unwrap();
