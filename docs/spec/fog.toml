@@ -198,7 +198,9 @@ id = "remembered-things"
 tags = ["code", "guess"]
 text = '''
 Remembered things: when a thing that a side has explored drops out of its sight, the side keeps a picture of it as last seen, owner included, and shows that under the explored fog. When the side sees the spot again the picture is dropped and the real state shows: a building captured meanwhile shows its new owner, and one destroyed meanwhile shows as it now is, its ruin still sinking if it hasn't finished, else nothing.
-- Pictures are never kept for `invisible` things or dead ones. They're kept for buildings and cities; whether moving units leave one is open.
+- Pictures are kept only for things that never move: buildings, cities and scenery that can be destroyed (AA's trees, hedges and fences). Units never get one, nor do `invisible` things or dead ones.
+- A side shows a thing's picture only while it doesn't see the thing, it or an ally has explored the thing (the thing's own explored mark, set the first time a tile under it comes into that side's sight, and never cleared by losing sight), and it has a picture of it.
+- Each time a tile under a thing gains or loses a side's sight, and as the thing is placed when a map loads, every side is checked: one that has explored the thing (or whose ally has) but doesn't see it, and has no picture, gets one of the thing as it is at that moment; one that has a picture but sees the thing, or has no explored mark for it, loses the picture.
 - A picture outlasts the thing it shows: a building destroyed out of a side's sight keeps its picture after its remains have sunk away, until that side sees the spot again, and until every side that remembers it has, it can still be named by id or name ([combat](combat.toml#remembered-building)).
 - Indestructible scenery (trees, rocks: `invulnerable`, not `ownable`) shows on any explored ground as it really is.
 '''
@@ -302,11 +304,6 @@ asked = 2026-11-10
 
 [[open]]
 q = '''Remote detection marks tiles visible without exploring them; does the revealed patch show as visible ground in the middle of black fog, and black again once it's gone?'''
-by = "analysis"
-asked = 2026-11-10
-
-[[open]]
-q = '''Do units that move out of sight leave a remembered picture, or only buildings and other things that stay put?'''
 by = "analysis"
 asked = 2026-11-10
 

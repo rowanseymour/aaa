@@ -165,6 +165,7 @@ pub fn start(
     let mut world = World::new(&map, rules);
     let fog = rule(tgdata::FOG_OF_WAR).and_then(FogSetting::named);
     world.set_fog(fog.unwrap_or_else(|| game.fog_setting()));
+    world.explore_as_saved(&map.explored);
     let recharges = game.operation_recharges();
     for (&player, faction) in &factions {
         let ops = (faction.operations.iter())
@@ -433,7 +434,7 @@ fn rules(game: &GameData, raising: &Recruits, seed: u64, world_rules: &RuleValue
 
 /// The world rules a match is played with: those `stored` with its map, as
 /// `setup` changes them.
-fn played_with(stored: &RuleValues, setup: &Setup) -> RuleValues {
+pub(crate) fn played_with(stored: &RuleValues, setup: &Setup) -> RuleValues {
     let mut rules = stored.clone();
     rules.extend(setup.rules.clone());
     rules

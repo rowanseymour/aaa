@@ -38,6 +38,7 @@ pub use props::{Prop, PropTemplate};
 pub use random::{Chosen, RandomMap, Sliders, group_scale, slider_step};
 pub use regions::{Region, RegionKind, Regions};
 pub use tgck::map::Relation;
+pub use tgck::map::Remembered;
 pub use underway::{Route as SavedRoute, Spirit, Underway};
 
 /// A map's triggers, as its file holds them.
@@ -135,6 +136,22 @@ pub struct Map {
     /// For a saved game, what each organization and unit was in the
     /// middle of beyond its orders, by thing id.
     pub underway: HashMap<u32, Underway>,
+    /// For a saved game, the tiles each side had explored, by player id,
+    /// row-major from the south-west corner ([saved-games#seen-masks]).
+    ///
+    /// [saved-games#seen-masks]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    pub explored: std::collections::BTreeMap<u32, Vec<bool>>,
+    /// For a saved game, the pictures sides kept of things under the fog,
+    /// by thing id, each with the player id keeping it
+    /// ([saved-games#remembered-views]).
+    ///
+    /// [saved-games#remembered-views]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    pub remembered: HashMap<u32, Vec<(u32, tgck::map::Remembered)>>,
+    /// For a saved game, the player ids that had explored each thing, by
+    /// thing id ([saved-games#seen-masks]).
+    ///
+    /// [saved-games#seen-masks]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    pub explored_things: HashMap<u32, Vec<u32>>,
     /// Past every id the map has given out, including those of things it
     /// left out, since triggers name things by id.
     first_free: u32,
@@ -156,6 +173,38 @@ pub struct Objective {
 pub struct StoredRules {
     pub values: RuleValues,
     pub fixed: Vec<Id>,
+}
+
+/// Sets each of `stored` that a lobby offers to its value in `values`,
+/// written as the data has it: a choice by its place in the rule's list,
+/// a number as the rule stores it. Those with no value, or one the rule
+/// can't take, are left as they are.
+pub fn store_rules(rules: &[tgdata::LobbyRule], values: &RuleValues, stored: &mut [Rule]) {
+    for rule in rules {
+        let Some(value) = values.get(&rule.id) else {
+            continue;
+        };
+        let Some(found) = stored
+            .iter_mut()
+            .find(|r| Id::from(r.name.as_str()) == rule.id)
+        else {
+            continue;
+        };
+        let written = match (&rule.kind, found.value) {
+            (RuleKind::Choice(choices), _) => (choices.iter())
+                .position(|c| c.id.as_str().eq_ignore_ascii_case(value))
+                .map(|i| RuleValue::Choice(i as u32)),
+            (_, RuleValue::Int(_)) => value
+                .parse::<f32>()
+                .ok()
+                .map(|n| RuleValue::Int(n.round() as i32)),
+            (_, RuleValue::Float(_)) => value.parse().ok().map(RuleValue::Float),
+            _ => None,
+        };
+        if let Some(written) = written {
+            found.value = written;
+        }
+    }
 }
 
 impl StoredRules {
@@ -318,11 +367,19 @@ impl Map {
             }
             false => None,
         };
+        let slots = fog_slots(&kingdoms);
+        let explored = match saved {
+            true => saved_explored(&parts.terrain, &slots),
+            false => Default::default(),
+        };
         let mut made = Map::assemble(game, recruits, parts, starting).map_err(in_map(name))?;
         made.numbers = numbers;
         made.clock = clock;
         made.experience = experience;
         if saved {
+            made.explored = explored;
+            made.remembered = saved_remembered(&made.things, &slots);
+            made.explored_things = saved_explored_things(&made.things, &slots);
             made.orders = (made.things.iter())
                 .filter_map(|t| Some((t.head.id, Orders::of(t)?)))
                 .collect();
@@ -546,6 +603,9 @@ impl Map {
             given,
             numbers: Default::default(),
             clock: None,
+            explored: Default::default(),
+            remembered: HashMap::new(),
+            explored_things: HashMap::new(),
             experience: HashMap::new(),
             orders: HashMap::new(),
             underway: HashMap::new(),
@@ -628,7 +688,14 @@ impl Opened {
         let err = in_map(name);
         let saved = map.saved_game().map_err(err)?;
         let header = map.header().map_err(err)?;
-        let stored_rules = map.rules().map_err(err)?.rules;
+        // A save plays by the rules its match was launched with, which its
+        // header keeps ([saved-games#saved-world-rules]).
+        //
+        // [saved-games#saved-world-rules]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+        let stored_rules = match saved {
+            true => header.rules.rules.clone(),
+            false => map.rules().map_err(err)?.rules,
+        };
         let rules = game.economy_rules();
         let default = (stored_rules.iter())
             .find(|r| r.name == "ResourceStockpileDefault")
@@ -670,6 +737,62 @@ impl Opened {
             teams,
         })
     }
+}
+
+/// The slot each major kingdom has in a save's explored bits and
+/// pictures, with its player id ([saved-games#seen-masks]); independents
+/// have none.
+///
+/// [saved-games#seen-masks]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+pub fn fog_slots(kingdoms: &tgck::map::Kingdoms) -> Vec<(usize, u32)> {
+    (kingdoms.kingdoms.iter().flatten())
+        .filter_map(|k| Some((usize::try_from(k.major_index).ok()?, k.head.id)))
+        .filter(|&(slot, _)| slot < 16)
+        .collect()
+}
+
+/// What each kingdom in `slots` had explored, from TERRAIN's per-tile
+/// bits.
+fn saved_explored(
+    terrain: &Terrain,
+    slots: &[(usize, u32)],
+) -> std::collections::BTreeMap<u32, Vec<bool>> {
+    (slots.iter())
+        .map(|&(slot, player)| {
+            let tiles = terrain.tiles.iter().map(|t| t.seen_by & (1 << slot) != 0);
+            (player, tiles.collect())
+        })
+        .collect()
+}
+
+/// The kingdoms in `slots` that had explored each of `things`, by thing
+/// id.
+fn saved_explored_things(things: &[Thing], slots: &[(usize, u32)]) -> HashMap<u32, Vec<u32>> {
+    (things.iter())
+        .map(|t| {
+            let bits = t.placement.seen_by;
+            let players = slots.iter().filter(|&&(slot, _)| bits & (1 << slot) != 0);
+            (t.head.id, players.map(|&(_, p)| p).collect())
+        })
+        .collect()
+}
+
+/// The pictures each kingdom in `slots` kept of `things`, by thing id.
+fn saved_remembered(
+    things: &[Thing],
+    slots: &[(usize, u32)],
+) -> HashMap<u32, Vec<(u32, tgck::map::Remembered)>> {
+    (things.iter())
+        .filter_map(|t| {
+            let pictures: Vec<_> = (slots.iter())
+                .filter_map(|&(slot, player)| {
+                    let picture = t.placement.remembered.get(slot)?.as_ref()?;
+                    Some((player, picture.clone()))
+                })
+                .collect();
+            (!pictures.is_empty()).then_some((t.head.id, pictures))
+        })
+        .collect()
 }
 
 /// The number each kingdom last gave a regiment of each template, by
@@ -1577,6 +1700,93 @@ mod tests {
     use super::*;
     use crate::fixtures::{placed, stored_organization};
     use tgdata::Fighter;
+
+    #[test]
+    fn a_save_gives_each_major_kingdom_its_explored_tiles_things_and_pictures() {
+        // Kingdoms 20 and 30 are the second and first majors.
+        let slots = [(1, 20), (0, 30)];
+        let mut terrain = Terrain {
+            version: 0,
+            resolution_bits: 0,
+            biome: String::new(),
+            names: Vec::new(),
+            side: 2,
+            tiles: vec![crate::fixtures::tile(0, 0); 4],
+            ai_map: None,
+            shore_mesh: None,
+        };
+        terrain.tiles[1].seen_by = 0b10;
+        terrain.tiles[2].seen_by = 0b11;
+        let explored = saved_explored(&terrain, &slots);
+        assert_eq!(explored[&20], [false, true, true, false]);
+        assert_eq!(explored[&30], [false, false, true, false]);
+
+        let picture = |owner| tgck::map::Remembered {
+            time: 5.0,
+            name: String::new(),
+            position: [1.0, 2.0],
+            template: "hut".into(),
+            owner,
+            look: 0,
+            health: 10.0,
+            max_health: 20.0,
+            running: 0,
+            progress: 20.0,
+            flags: 0,
+        };
+        let mut hut = placed(7, "hut", 30, None, None);
+        hut.placement.seen_by = 0b10;
+        hut.placement.remembered = vec![None, Some(picture(30))];
+        let things = [hut, placed(8, "tank", 30, None, None)];
+        assert_eq!(saved_explored_things(&things, &slots)[&7], [20]);
+        assert!(saved_explored_things(&things, &slots)[&8].is_empty());
+        let remembered = saved_remembered(&things, &slots);
+        assert_eq!(remembered[&7], [(20, picture(30))]);
+        assert!(!remembered.contains_key(&8));
+    }
+
+    #[test]
+    fn rules_are_stored_as_the_data_writes_them() {
+        let choice = |id: &str| tgdata::RuleChoice {
+            id: Id::from(id),
+            name: String::new(),
+        };
+        let rule = |id: &str, kind| tgdata::LobbyRule {
+            id: Id::from(id),
+            name: String::new(),
+            default: String::new(),
+            kind,
+        };
+        let rules = [
+            rule(
+                "FogOfWar",
+                RuleKind::Choice(vec![choice("NONE"), choice("EXPLORED"), choice("FULL")]),
+            ),
+            rule("Money", RuleKind::Typed { max: 9999 }),
+            rule("Sun", RuleKind::Choice(vec![choice("noon")])),
+        ];
+        let stored = |name: &str, value| Rule {
+            name: name.into(),
+            locked: false,
+            value,
+        };
+        let mut file = [
+            stored("FogOfWar", RuleValue::Choice(1)),
+            stored("Money", RuleValue::Float(500.0)),
+            stored("Sun", RuleValue::Choice(0)),
+        ];
+        let values: RuleValues = [
+            (Id::from("FogOfWar"), "full".to_string()),
+            (Id::from("Money"), "750".to_string()),
+            (Id::from("Sun"), "dusk".to_string()),
+        ]
+        .into();
+        store_rules(&rules, &values, &mut file);
+        assert_eq!(file[0].value, RuleValue::Choice(2));
+        assert_eq!(file[1].value, RuleValue::Float(750.0));
+        // Not one of its choices.
+        assert_eq!(file[2].value, RuleValue::Choice(0));
+    }
 
     #[test]
     fn a_saves_time_is_counted_from_1601() {

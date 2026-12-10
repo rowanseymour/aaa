@@ -69,8 +69,10 @@ impl Saving<'_> {
         self.kingdoms(&mut file, &text);
         shown(&mut file, &text);
         self.triggers(&mut file);
-        self.explored(&mut file);
+        let explored = self.explored_by_bit(&file);
+        explored_tiles(&mut file, &explored);
         file.things = self.things()?;
+        self.fog_marks(&mut file, &explored);
         for thing in &mut file.things {
             shown_name(thing, &text);
         }
@@ -113,6 +115,15 @@ impl Saving<'_> {
             header.campaign_mission = Some(mission);
         }
         header.checksum = 0;
+        // The rules the match was launched with, which loading goes by
+        // ([saved-games#saved-world-rules]).
+        //
+        // [saved-games#saved-world-rules]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+        let played = crate::setup::played_with(&self.map.rules.values, self.setup);
+        let lobby = self.game.lobby_rules();
+        tgmap::store_rules(&lobby, &played, &mut header.rules.rules);
+        tgmap::store_rules(&lobby, &played, &mut file.rules.rules);
+        let header = &mut file.header;
         header.name_text = Some(self.title.to_string());
         header.description_text = text.of(&header.description);
         let sides = tgmap::sides(&self.map.players).map(|p| (p.id, p.name.as_str()));
@@ -244,21 +255,74 @@ impl Saving<'_> {
             .collect();
     }
 
-    /// What each side has explored, a bit per kingdom slot on each tile
-    /// ([saved-games#save-explored-ground]).
+    /// The tiles each major kingdom has explored, under its bit
+    /// ([saved-games#seen-masks]).
     ///
-    /// [saved-games#save-explored-ground]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
-    fn explored(&self, file: &mut MapFile) {
-        let slots = (file.kingdoms.kingdoms.iter().enumerate())
-            .filter_map(|(slot, k)| Some((slot, k.as_ref()?.head.id)))
-            .filter(|&(slot, _)| slot < 16);
-        let explored: Vec<(u16, Vec<bool>)> = slots
+    /// [saved-games#seen-masks]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    fn explored_by_bit(&self, file: &MapFile) -> Vec<(u16, Vec<bool>)> {
+        (tgmap::fog_slots(&file.kingdoms).into_iter())
             .map(|(slot, id)| (1 << slot, self.world.explored(id)))
+            .collect()
+    }
+
+    /// Each thing's explored bits, and each building's pictures under the
+    /// fog, one slot per major kingdom ([saved-games#seen-masks],
+    /// [saved-games#remembered-views]). Other things are left with no
+    /// pictures, which loading takes afresh where they keep them.
+    ///
+    /// [saved-games#seen-masks]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#remembered-views]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    fn fog_marks(&self, file: &mut MapFile, explored: &[(u16, Vec<bool>)]) {
+        let slots = tgmap::fog_slots(&file.kingdoms);
+        let majors = file.kingdoms.majors as usize;
+        let side = file.terrain.side;
+        let bits_over = |tiles: &mut dyn Iterator<Item = tgmap::Tile>| {
+            let tiles: Vec<usize> = tiles.filter_map(|t| t.index(side)).collect();
+            (explored.iter())
+                .filter(|(_, e)| tiles.iter().any(|&i| e.get(i).copied().unwrap_or(false)))
+                .fold(0u16, |bits, (bit, _)| bits | bit)
+        };
+        let buildings: HashMap<u32, usize> = (self.world.buildings.iter().enumerate())
+            .map(|(b, building)| (building.id, b))
             .collect();
-        for (i, tile) in file.terrain.tiles.iter_mut().enumerate() {
-            tile.seen_by = (explored.iter())
-                .filter(|(_, tiles)| tiles.get(i).copied().unwrap_or(false))
-                .fold(0, |bits, (bit, _)| bits | bit);
+        for thing in &mut file.things {
+            let at = [thing.head.position[0], thing.head.position[1]];
+            let b = buildings.get(&thing.head.id).copied();
+            let building = b.map(|b| &self.world.buildings[b]);
+            let mut bits = match building.and_then(|b| b.obstacle.as_ref()) {
+                Some(o) => bits_over(&mut o.footprint()),
+                None => bits_over(&mut std::iter::once(tgmap::Tile::at(at))),
+            };
+            thing.placement.remembered = Vec::new();
+            for member in thing.members_mut().into_iter().flatten() {
+                let at = [member.head.position[0], member.head.position[1]];
+                member.placement.seen_by = bits_over(&mut std::iter::once(tgmap::Tile::at(at)));
+                member.placement.remembered = Vec::new();
+            }
+            let (Some(b), Some(building)) = (b, building.filter(|b| !b.pictured.is_empty())) else {
+                thing.placement.seen_by = bits;
+                continue;
+            };
+            let mut remembered = vec![None; majors];
+            for &(slot, player) in &slots {
+                let (Some(picture), Some(kept)) =
+                    (building.pictured.get(&player), remembered.get_mut(slot))
+                else {
+                    continue;
+                };
+                // A side seeing it now keeps no picture of it.
+                if self.world.sees_building(player, b) {
+                    continue;
+                }
+                // A picture is shown only where its side has explored the
+                // thing.
+                bits |= 1 << slot;
+                *kept = Some(remembered_view(thing, building.constructing, picture));
+            }
+            if remembered.iter().any(Option::is_some) {
+                thing.placement.remembered = remembered;
+            }
+            thing.placement.seen_by = bits;
         }
     }
 
@@ -890,6 +954,49 @@ fn shown_name(thing: &mut Thing, text: &Text) {
     }
 }
 
+/// What each side has explored, a bit per major kingdom on each tile
+/// ([saved-games#save-explored-ground]).
+///
+/// [saved-games#save-explored-ground]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+fn explored_tiles(file: &mut MapFile, explored: &[(u16, Vec<bool>)]) {
+    for (i, tile) in file.terrain.tiles.iter_mut().enumerate() {
+        tile.seen_by = (explored.iter())
+            .filter(|(_, tiles)| tiles.get(i).copied().unwrap_or(false))
+            .fold(0, |bits, (bit, _)| bits | bit);
+    }
+}
+
+/// The picture of the building `thing` records, as a side took it as
+/// `picture` ([saved-games#layout-remembered-view]). Its look, name and
+/// time are never read back.
+///
+/// [saved-games#layout-remembered-view]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+fn remembered_view(
+    thing: &Thing,
+    constructing: bool,
+    picture: &tgsim::Picture,
+) -> tgck::map::Remembered {
+    let flags = thing.head.flags;
+    let [x, y, _] = thing.head.position;
+    tgck::map::Remembered {
+        time: picture.time,
+        name: String::new(),
+        position: [x, y],
+        template: thing.head.template.clone(),
+        owner: picture.owner,
+        look: 0,
+        health: picture.health,
+        max_health: picture.max_health,
+        running: ((flags >> 30) & 1) as u8,
+        // A site's health rises as it's built.
+        progress: match constructing {
+            true => picture.health,
+            false => picture.max_health,
+        },
+        flags,
+    }
+}
+
 /// `record`, if it's a record of a `template`: a truck packed from a
 /// building, or unpacked into one, keeps the other's id but not its record.
 fn own<'a>(record: Option<&'a Thing>, template: &Id) -> Option<&'a Thing> {
@@ -1241,6 +1348,27 @@ mod tests {
         give_mind(&mut mixed, &templates());
         minds_together(&mut mixed, &templates());
         assert_eq!(minds(&mixed), [false, false, false]);
+    }
+
+    #[test]
+    fn a_picture_is_of_the_building_as_its_side_last_saw_it() {
+        let mut thing = new_thing(5, "hut", 2, ([4.0, 6.0, 1.0], [0.0, 1.0]), Vec::new());
+        thing.head.flags = 1 << 30 | 4;
+        let picture = tgsim::Picture {
+            time: 12.0,
+            owner: 3,
+            health: 30.0,
+            max_health: 40.0,
+        };
+        let view = remembered_view(&thing, false, &picture);
+        assert_eq!(view.position, [4.0, 6.0]);
+        assert_eq!(view.template, "hut");
+        assert_eq!((view.owner, view.health, view.max_health), (3, 30.0, 40.0));
+        assert_eq!(
+            (view.running, view.flags, view.progress),
+            (1, 1 << 30 | 4, 40.0)
+        );
+        assert_eq!(remembered_view(&thing, true, &picture).progress, 30.0);
     }
 
     #[test]

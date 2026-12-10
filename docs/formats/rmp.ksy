@@ -556,8 +556,8 @@ types:
         type: u2
         if: version >= 4
         doc: |
-          The kingdoms that have explored it, a bit per kingdom slot, as
-          for a placement's `seen_by`; only some map types keep it.
+          The kingdoms that have explored it, as for a placement's
+          `seen_by`; only some map types keep it.
       - id: water_body
         type: u1
         if: version >= 5
@@ -1841,13 +1841,13 @@ types:
       - id: seen_by
         type: u2
         doc: |
-          The kingdoms that have seen it, a bit per kingdom slot; only some
-          map types keep it.
+          The kingdoms that have explored it, bit i for the kingdom whose
+          `major_index` is i; only some map types keep it.
       - id: num_remembered
         type: u4
         doc: |
-          The kingdom slots, each with what that kingdom remembers of it
-          under the fog; none in a shipped map.
+          One slot per major kingdom, by `major_index`, each with what that
+          kingdom remembers of it under the fog; none in a shipped map.
       - id: remembered
         type: remembered_slot
         repeat: expr

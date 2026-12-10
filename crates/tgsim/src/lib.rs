@@ -75,7 +75,7 @@ mod views;
 mod walk_out;
 mod workers;
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::f32::consts::TAU;
 
 use tgdata::{DeployPoints, Fighter, Id, Shape, Turret, Weapon};
@@ -1306,9 +1306,21 @@ pub struct Building {
     pub descent: Option<Descent>,
     /// The game time it came down on, for one destroyed on its way down.
     pub landed: Option<f32>,
-    /// The sides with a picture of it as they last saw it standing, which
-    /// each keeps until it sees the spot again.
-    pub pictured: BTreeSet<u32>,
+    /// The pictures sides keep of it as they last saw it standing, by
+    /// player id, each kept until that side sees the spot again.
+    pub pictured: BTreeMap<u32, Picture>,
+}
+
+/// A building as a side last saw it standing ([fog#remembered-things]).
+///
+/// [fog#remembered-things]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/fog.toml
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Picture {
+    /// The game time it was taken.
+    pub time: f32,
+    pub owner: u32,
+    pub health: f32,
+    pub max_health: f32,
 }
 
 /// How a building stands.
@@ -2201,6 +2213,13 @@ digest!(Building {
 } skip {
     // Its template's, or as the map has it.
     fighter, deploy, organization, obstacle,
+});
+
+digest!(Picture {
+    time,
+    owner,
+    health,
+    max_health
 });
 
 digest!(Commission {

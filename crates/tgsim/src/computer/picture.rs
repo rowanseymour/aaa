@@ -271,6 +271,20 @@ impl<'w> Picture<'w> {
                 ..old.clone()
             });
         }
+        // Its side's pictures of buildings, such as a saved game gives
+        // back, count as seen before too.
+        for (b, building) in world.buildings.iter().enumerate() {
+            let piece = Piece::Building(b);
+            let pictured = building.pictured.contains_key(&self.player);
+            if !pictured || !self.still_enemy(piece) || now.iter().any(|k| k.piece == piece) {
+                continue;
+            }
+            now.push(Known {
+                piece,
+                at: building.position,
+                seen: false,
+            });
+        }
         *memory = now.clone();
         self.known = now;
     }
