@@ -760,6 +760,12 @@ impl Plugin for OptionsPlugin {
             .add_observer(set_zoom)
             .add_observer(enter_nickname)
             .add_systems(PreUpdate, follow_window)
+            .add_systems(
+                Update,
+                rename_in_match
+                    .run_if(in_state(Screen::Match))
+                    .run_if(resource_exists::<crate::orders::Orders>),
+            )
             .add_systems(PostUpdate, anti_alias)
             .add_systems(
                 Update,
@@ -1834,6 +1840,18 @@ fn type_nickname(
             set.set_if_neq(NicknameSet(true));
         }
         nickname.set_if_neq(Nickname(typed.unwrap_or_else(|| before.clone())));
+    }
+}
+
+/// Has the person go by their nickname in the match once the options
+/// over it are left, as what else is changed in them applies.
+fn rename_in_match(
+    pages: Query<(), With<Page>>,
+    nickname: Res<Nickname>,
+    mut orders: ResMut<crate::orders::Orders>,
+) {
+    if pages.is_empty() {
+        orders.go_by(&nickname.0);
     }
 }
 

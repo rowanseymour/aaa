@@ -349,7 +349,10 @@ pub(crate) fn chat(
     };
     let ink = |(var, stock): (&str, [f32; 3])| look.vars.rgb(var).unwrap_or(stock);
     let name = match from.and_then(|f| sim.sides.player(f)) {
-        Some(player) => leaders.owner(player, &sim.sides, &look.map),
+        // The person, who may have renamed themselves since their side
+        // took its name.
+        Some(player) => (sim.sides.people.get(&player.id).cloned())
+            .unwrap_or_else(|| leaders.owner(player, &sim.sides, &look.map)),
         None => observer(look),
     };
     let with = [
@@ -391,6 +394,11 @@ pub(crate) fn told(
     };
     Some(match notice {
         Notice::Pausing(pausing) => Told::Words("GENERIC_EVENT", paused_line(look, pausing, side)),
+        Notice::Renamed { players, was, name } => {
+            let said = look.said("networking_player_changed_name|ss", "%s changed name to %s");
+            let with = [person(Some(sim), &was, &players), Fill::from(name)];
+            Told::Words("GENERIC_EVENT", fill_all(&said, &with))
+        }
         Notice::Speed(speed) => {
             let said = look.said(
                 "networking_change_game_speed|f",

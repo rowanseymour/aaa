@@ -1318,7 +1318,7 @@ under = "The multiplayer lobby"
 [[topic.rule]]
 id = "choosing-what-to-play"
 tags = ["code"]
-text = '''The host chooses a map, saved game, film or random map. Every machine checks its own copy against the host's checksum and reports what it found.'''
+text = '''The host chooses what's played with the four buttons beside the slots: Scenario Map opens the list of maps, Saved Game the Load dialog on the saved games in `Save/` ([saved games](saved-games.toml)), Film the list of films in `Films/`, and Random Map the Random Map dialog ([random maps](random-maps.toml#the-random-map-dialog)). The choice goes to every machine with the file's name and checksum and the map's setup, read by the host from the file, so every lobby shows the new sides at once, before any file has arrived. Every machine checks its own copy against the host's checksum and reports what it found.'''
 
 [[topic.rule]]
 id = "file-transfer"
@@ -1339,6 +1339,42 @@ Some things are never sent:
 - Random-map data: "You do not have %s. File cannot be transferred.", or "Your version of %s is different from the host's version. File cannot be transferred."
 - Those lines are warnings on that machine; the host gets "%s does not have %s. File cannot be transferred." (for a film "%s does not have the source file for %s. File cannot be transferred."). That person can't count as ready while the choice stands.
 '''
+
+[[topic.rule]]
+id = "players-placed-again"
+tags = ["code"]
+text = '''
+Each new choice (even the same one again) takes every player, people and computer players alike, off their side and places them on the new choice's sides. The team setup stays if it fits the new choice, else it's picked as on opening the lobby (see lobby-team-setup-default). Then, for a map, saved game or random map:
+- For a saved game, each player is first matched by name to the save's own players ([saved games](saved-games.toml#load-who-plays-by-name)).
+- Everyone else gets the side at the same place in the same team they last held: the same team counting only teams with sides, the same place counting only that team's open sides.
+- Failing that, the first open side of that team nobody holds.
+- Failing that, the first playable side nobody holds that the team setup leaves open.
+- Anyone with no side left, and anyone who was observing, is left without a side, as an observer.
+
+Wherever they land, they keep the nation and general they had chosen, where the new side leaves that choice open.
+
+For a film, everyone becomes an observer (see film-in-lobby).
+'''
+
+[[topic.rule]]
+id = "saved-game-in-lobby"
+tags = ["code"]
+text = '''With a saved game chosen, the slots are the save's sides and the lobby works as for a map, but only who holds which side reaches the match. The saved sides keep their own nations, generals and everything else as saved, whatever the slots show. Handicap isn't offered (see handicap-computer-only). At launch a computer player is made for each side the setup marks `required` that nobody holds, as for a map.'''
+
+[[topic.rule]]
+id = "saved-game-unheld-sides"
+tags = ["guess"]
+text = '''In a loaded save, a side nobody holds that isn't `required`, whether the team setup closed it or it was left open, stays in the match with no one playing it: what removes unheld sides from a new match isn't applied to a save.'''
+
+[[topic.rule]]
+id = "film-in-lobby"
+tags = ["code"]
+text = '''With a film chosen, every person in the game is an observer: the slot list shows only the observers, observers are allowed whatever Game Settings says, and people can join up to the most players. Nothing on a slot can be changed (see film-slots-fixed). Launch works as for a map: everyone must be ready, holding the film and its source (see files-never-sent), and after the countdown and loading every machine plays the film back together (see Films). No one plays: the sides are the film's recorded players, with their recorded orders.'''
+
+[[topic.rule]]
+id = "random-map-in-lobby"
+tags = ["code"]
+text = '''A random map is chosen and its settings set only by the host, in the Random Map dialog ([random maps](random-maps.toml#the-random-map-dialog)); the other machines can't open it. Ok sends the setup, size, slider values, hero count and world rules ([random maps](random-maps.toml#settings-content)), and the setup's sides become the slots. No file is sent: each machine checks its own copy of the random-map data against the host's (see files-never-sent).'''
 
 [[topic]]
 title = "Kicking and banning"
@@ -1471,7 +1507,7 @@ text = '''A player who leaves, is dropped or is kicked while loading goes as in 
 [[topic.rule]]
 id = "load-failure"
 tags = ["code"]
-text = '''If any machine fails to load, play doesn't begin anywhere: once every machine has reported, finished or failed, each learns that one failed and stays on the loading screen. The host is told "Failed to create map" (`failed_to_create_map`), or the loading error itself when there is one, and sends that text on to every machine. Where it's shown and where each machine goes next isn't settled (see Open questions).'''
+text = '''If any machine fails to load, play doesn't begin anywhere: once every machine has reported, finished or failed, each learns that one failed. Nothing tells anyone why or which machine it was: no box and no message log line. The host's reason ("Failed to create map", `failed_to_create_map`, or the loading error itself) is passed to every machine but never shown. The host then sends everyone back to the lobby, as at the end of a match: every machine leaves the loading screen for the same game's lobby, with the same people, set to what was just launched (see lobby-starts-with-last-launch) and everyone's ready mark cleared (see ready-cleared). A single-player custom game likewise returns to its lobby.'''
 
 [[topic]]
 title = "Player names"
@@ -1509,7 +1545,13 @@ text = '''So the first holder of a name keeps it and the newcomer is numbered. T
 [[topic.rule]]
 id = "renaming"
 tags = ["code", "data"]
-text = '''A player can rename themselves in a LAN game, in the lobby or during the match. Everyone sees "%s changed name to %s" (`networking_player_changed_name`), the old name shown as below and the new one plain, and the new name is made unique as above. Only the player themselves or the host can rename a player. An internet game refuses renames.'''
+text = '''
+A person renames themselves by changing their nickname (see setting-nickname). In the lobby that's its Change Name button; during a match it's the Nickname box on the Network page of the Options dialog, opened from the game menu, applied with the dialog's other changes. This works in a LAN game or a single-player one, for observers too, and also while watching a film. The new name goes as an order through the host like any other, so during a hold it waits and takes effect just after (see orders-during-hold).
+
+Every machine then posts "%s changed name to %s" (`networking_player_changed_name`, `GENERIC_EVENT`) in its message log, the old name shown as below and the new one plain, and the new name is made unique as above. Only the player themselves or the host can rename a player. An internet game refuses renames.
+
+Only the player is renamed, not their side. What shows the player's name follows it: their chat lines, their join and quit lines, and their slot in the connection dialog. What shows the side's name keeps the one it took at launch ([players](players.toml#side-names)): the politics panel, the selection panel's owner line, and lines that name the side. So it is in every kind of match, campaign missions included, where the sides keep the map's names anyway.
+'''
 
 [[topic.rule]]
 id = "name-display"
@@ -1639,7 +1681,7 @@ text = '''Playing a film is launching the same map with the same settings and se
 [[topic.rule]]
 id = "film-refused"
 tags = ["data"]
-text = '''A film from a different version or build is refused ("Film is from a different version (%s)."), as is one whose source map is missing. In the multiplayer lobby a film can be chosen and watched together, each machine needing the source map.'''
+text = '''A film from a different version or build is refused ("Film is from a different version (%s)."), as is one whose source map is missing. In multiplayer a film is watched together (see film-in-lobby).'''
 
 [[topic.rule]]
 id = "film-out-of-sync"
@@ -1670,16 +1712,6 @@ asked = 2026-11-30
 q = '''Besides the editor's test play, which kind of match isn't recorded as a film?'''
 by = "analysis"
 asked = 2026-11-15
-
-[[open]]
-q = '''Is a loaded saved game in multiplayer sent to the other machines like a map, and how are its players matched to the people present?'''
-by = "analysis"
-asked = 2026-11-14
-
-[[open]]
-q = '''When a machine fails to load, where do the host and the other machines show the failure, and which screen does each end up on?'''
-by = "implementer"
-asked = 2026-11-17
 
 [[open]]
 q = '''Does the pause key work on the multiplayer loading screen, and if so does a pause given there carry into play?'''

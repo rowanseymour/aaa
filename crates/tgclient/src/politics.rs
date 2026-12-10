@@ -264,6 +264,7 @@ mod tests {
         let sides = tgsim::Sides {
             names: Default::default(),
             computers: Default::default(),
+            people: Default::default(),
             players,
             teams: Vec::new(),
         };

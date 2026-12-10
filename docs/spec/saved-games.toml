@@ -151,6 +151,15 @@ A side's own `ai_profile` in KINGDOMS doesn't decide this. Players that the matc
 '''
 
 [[topic.rule]]
+id = "load-who-plays-by-name"
+tags = ["code"]
+text = '''
+In multiplayer, `local` isn't looked at: every player, host included, people and computer players alike, takes the side of the entry whose `name` is exactly theirs (case counts). Their side is set as the host chooses the save in the lobby, and they can still move afterwards.
+
+In single player or multiplayer, an entry found whose `kingdom` is empty, or a `local` entry whose `kingdom` the setup doesn't have, leaves that player with no side, observing. A player with no entry, or whose named entry's `kingdom` the setup doesn't have, is placed as on any change of map ([multiplayer](multiplayer.toml#players-placed-again)): the same place in the same team they held before, else that team's first free side, else the first free side.
+'''
+
+[[topic.rule]]
 id = "load-clock-carries-on"
 tags = ["code"]
 text = '''The match's step count, its clock and its random numbers carry on from the save. Loading restores the step count, the match time and the time the next step ends at as they were saved, so the first step after loading has the next number and starts at the saved time. The random number generator's state is restored too, so it continues the sequence it was in rather than being seeded afresh.'''
@@ -414,11 +423,6 @@ text = '''Loading a campaign save makes its campaign the selected one and its mi
 id = "load-to-play"
 tags = ["code", "game"]
 text = '''After Load the loading screen shows, the same as for a new mission: in a campaign the mission's pictures (no objectives: [campaigns](campaigns.toml#loading-screen-no-objectives)), otherwise the nation's pictures; the save's title ([save-header](#save-header)) and the map's description. In single player it waits at "Finished Loading" for Continue (Enter). Events raised as the save loads aren't shown ([game events](game-events.toml)). Play resumes unpaused, whatever the menu had paused, once Continue is pressed; the camera, music and other things made again are as above.'''
-
-[[open]]
-q = '''Which side the person gets when the save's `players` list has no entry for them (none marked `local` and none with their name), or when their entry names a side the setup doesn't have.'''
-by = "analysis"
-asked = 2026-12-09
 
 [[open]]
 q = '''What the remembered picture's u1 (a copy of one running-state bit) means.'''
