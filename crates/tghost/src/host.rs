@@ -67,7 +67,7 @@ const TOLD: Duration = Duration::from_secs(1);
 /// How long each client may hold the match before it can be dropped. It
 /// drains while the client holds it and refills by a tenth as fast while
 /// it doesn't, so one that keeps holding it gets less grace each time.
-const ALLOWANCE: Duration = Duration::from_secs(15);
+pub(crate) const ALLOWANCE: Duration = Duration::from_secs(15);
 const REFILLED: u32 = 10;
 
 /// What's left of an allowance when it counts as run out.

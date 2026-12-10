@@ -70,16 +70,21 @@ impl Reach<Line> for Reachable {
 pub(crate) struct LobbyHandover {
     succession: Succession<Line>,
     lobby: Option<Lobby<Line>>,
+    /// Where the host that was lost is, to go back to should it be heard
+    /// from again during the hold.
+    was: Option<String>,
 }
 
 /// Has this machine take charge of the game being set up that it joined,
-/// once its host has gone, and begin settling who takes over. Whether it
-/// can: only a machine that joined from elsewhere listens for the others.
+/// once its host has gone, and begin settling who takes over: holding the
+/// game if the host was lost rather than leaving. Whether it can: only a
+/// machine that joined from elsewhere listens for the others.
 pub(crate) fn take_charge(
     commands: &mut Commands,
     staged: &mut Staged,
     reachable: Option<&Reachable>,
-    (data, user): (&Data, Option<&std::path::Path>),
+    data: &Data,
+    earlier: Option<&LobbyHandover>,
 ) -> bool {
     if staged.at.is_none() || reachable.is_none() {
         return false;
@@ -88,16 +93,25 @@ pub(crate) fn take_charge(
     let succession = Succession::begin(me, &staged.entry, Instant::now());
     let staging = staged.entry.staging().clone();
     let (ours, theirs) = tghost::pair();
-    let mut lobby = Lobby::take_charge(staging, String::new(), me, Box::new(ours) as Line);
+    let lost = staged.entry.host_lost();
+    let own = Box::new(ours) as Line;
+    // It sends no files ([multiplayer#lobby-no-longer-public]).
+    let mut lobby = Lobby::take_charge(staging, String::new(), me, own, lost);
     lobby.name_by(tghost::Naming::of(&data.0.strings(), &Default::default()));
     lobby.installed(data.0.install());
-    lobby.files_from(crate::staging::files(data, user.map(Into::into)));
-    staged.entry.follow(Box::new(theirs));
+    // Still held for a host lost before this one, it's that one to go
+    // back to.
+    let was = match staged.entry.holding() {
+        true => earlier.and_then(|h| h.was.clone()),
+        false => staged.at.clone(),
+    };
     staged.at = None;
-    info!("the game's host has gone, and this machine has taken charge");
+    staged.entry.follow(Box::new(theirs));
+    info!("the game's host has gone (lost: {lost}), and this machine has taken charge");
     commands.insert_resource(LobbyHandover {
         succession,
         lobby: Some(lobby),
+        was,
     });
     true
 }
@@ -117,6 +131,14 @@ pub(crate) fn hand_lobby_over(
     let Some(mut staged) = staged else {
         return;
     };
+    // A host that was lost is heard from again: the hold is over, and
+    // nothing in it happened.
+    if staged.entry.take_back() {
+        staged.at = handover.was.take();
+        info!("the game's host is back, at {:?}", staged.at);
+        commands.remove_resource::<LobbyHandover>();
+        return;
+    }
     let handover = &mut *handover;
     while let Some(mut link) = reachable.accept() {
         match handover.lobby.as_mut() {
