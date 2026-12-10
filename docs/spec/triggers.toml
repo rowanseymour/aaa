@@ -1009,7 +1009,7 @@ Sight-givers, objective markers and `objective_compass`:
 [[topic.rule]]
 id = "actor-create-transported"
 tags = ["code", "data"]
-text = '''`actor_create_transported_named` (`ma_actor_data`, `ma_kingdom`, `ma_location` from, `ma_location` to, `ma_string` name): the template's transport (`transport_actor`; a template with none fails) appears at the first place, at its flying height if it flies, or else on the nearest clear ground, failing if there's none, and delivers to the second place as in [deliveries](deliveries.toml#special-operations-and-triggers); a boat lands at the shore point nearest the second place, and fails if there's none. The delivered thing bears the name.'''
+text = '''`actor_create_transported_named` (`ma_actor_data`, `ma_kingdom`, `ma_location` from, `ma_location` to, `ma_string` name): the template is brought for the side by its transport (`transport_actor`; a template with none fails) from the first place to the second, and a regiment delivered bears the name: [deliveries](deliveries.toml#trigger-deliveries), which also says when a boat's delivery fails.'''
 
 [[topic.rule]]
 id = "object-destroyed"

@@ -492,10 +492,70 @@ id = "single-thing-release"
 tags = ["code"]
 text = '''A single thing (a crate) is one release: the plane's release point is its lead short of T, the thing is made below the plane and comes down as in [Coming down](#coming-down), blocked landing spots included.'''
 
+[[topic]]
+title = "A trigger's delivery"
+under = "Special operations and triggers"
+intro = '''The trigger effect `actor_create_transported_named` ([triggers](triggers.toml#actor-create-transported)) names a template, a side, a first place, a second place (T) and a name.'''
+
 [[topic.rule]]
 id = "trigger-deliveries"
 tags = ["code"]
-text = '''The trigger effect `actor_create_transported_named` starts the same delivery and names what it delivers ([saved-state](saved-state.toml#deliveries)). Its transport appears at the effect's first place (at its flying height if it flies, else on the nearest clear ground) and delivers to the second; a boat lands at the shore point nearest the second place, and the effect fails if there's none ([triggers](triggers.toml#making-and-removing-things)).'''
+text = '''
+It starts the same delivery as above for the effect's side, with what a special operation's has (no cost, only the cargo's upkeep; no HQ, so a regiment arrives unattached; no "recruited" line), but its own way in:
+- a transport that flies appears straight over the first place at its `operational_height`, facing T, flies to T as above and, when done, back to the first place, where it's taken off the map;
+- one that doesn't fly (a boat) appears on the water at or near the first place and lands its cargo on the shore facing T ([trigger-boat-appears](#trigger-boat-appears) and below).
+'''
+
+[[topic.rule]]
+id = "trigger-boat-appears"
+tags = ["code"]
+text = '''The boat appears at the first place if it has room there ([room-to-stand](objects.toml#room-to-stand), for a boat: on the map, every tile under it water, no blocking thing in the way). If not, the game tries rings round the place, radius 1, 2, … 8: eight points a ring, the first along the line from the first place towards T and the rest in 45° steps clockwise (seen from above), as for [a falling thing's landing spot](#landing-point-room); the first clear point wins. Wherever it appears it faces T. With no clear point (a first place more than 8 inland, say) the effect fails: nothing is made and nothing is posted.'''
+
+[[topic.rule]]
+id = "trigger-boat-landing-point"
+tags = ["code"]
+text = '''Its landing point is found and checked as a ship's boat's is ([boat-landing-point](#boat-landing-point), [boat-landing-point-check](#boat-landing-point-check)), from where the boat appears to T: the last tile of the boat's own body of water on the straight line to T before the line enters T's land. Both are settled before anything is made, so a failed check (a first place on another body of water, or another island in between) just fails the effect: no boat, no message, nothing to refund.'''
+
+[[topic.rule]]
+id = "trigger-boat-sails"
+tags = ["code"]
+text = '''The boat is an ordinary unit of the effect's side, ordered to the landing point by a plain move: it routes round islands as any ship does and goes at its own top speed ([movement](movement.toml#a-units-top-speed); 3 for the stock landing craft). On arriving it unloads as a ship's boat does ([boat-sails](#boat-sails), [deployment-delay](#deployment-delay), [boat-regiment-appears](#boat-regiment-appears)); a single thing (a Corps truck) is put out the same way as one member is.'''
+
+[[topic.rule]]
+id = "trigger-boat-regiment"
+tags = ["code"]
+text = '''The regiment bears the effect's name from the moment it appears, and is attached to no HQ. As soon as its leader is ashore it's ordered to move to the landing point, not to T: that point is the water under the boat, so the move is pulled back to the nearest spot short of it ([movement](movement.toml#where-the-move-is-aimed)), and the regiment, having walked 8 out of the boat, turns back to the water's edge by the boat and stops there, idle.'''
+quirk = '''A ship's boat sends its regiment on to the aimed place ([ashore-move-to-target](#ashore-move-to-target)); here the landing point takes T's place as the delivery's target, so the regiment is sent back to the boat. Evidently meant: on to T.'''
+
+[[topic.rule]]
+id = "trigger-single-thing-unnamed"
+tags = ["code", "data"]
+text = '''Only a regiment is given the name. A single thing (a Corps truck by boat, a crate by plane) arrives with none, so nothing can find it by that name: El Alamein names its `gbr_truck_corps_amphibious` `AUSReinforcementHQ` and later waits for the player to select the thing of that name, which never comes true.'''
+quirk = '''The name is evidently meant for whatever is delivered.'''
+
+[[topic.rule]]
+id = "trigger-boat-returns"
+tags = ["code"]
+text = '''When all are out the boat sails back to where it appeared and is taken off the map there. A boat sunk on the way is lost as any transport is ([transport-lost-before-drop](#transport-lost-before-drop), [transport-lost-part-way](#transport-lost-part-way)): the cargo still aboard never comes, and nothing is posted but the ordinary "lost" line.'''
+
+[[topic.rule]]
+id = "trigger-boat-counts"
+tags = ["code"]
+text = '''Until it has unloaded the boat carries the cargo's upkeep for its side ([economy](economy.toml)); it's a loose unit, so it doesn't by itself keep the side alive ([outcome](outcome.toml#what-keeps-side-alive)). Whether it can be selected and ordered is open, as for any transport (below).'''
+
+[[topic.rule]]
+id = "trigger-boat-maps"
+tags = ["data"]
+text = '''
+Shipped AA campaign maps that bring cargo by boat with this effect:
+- El Alamein (`allies01_el_alamein`): three `regiment_gbr_infantry_amphib` and a `gbr_truck_corps_amphibious`;
+- Normandy (`allies06_normandy`): three `regiment_usa_infantry_marine`;
+- Iwo Jima (`allies11_iwo_jima`): three `regiment_usa_infantry_marine`;
+- Crete (`axis01_crete`): two `ger_truck_corps_amphibious`;
+- Sea Lion (`axis08_sealion`): a `ger_truck_corps_amphibious` and three `regiment_ger_infantry_amphib`.
+
+Guadalcanal's one (`regiment_usa_infantry_amphibious`) and six more of Normandy's (`regiment_gbr_infantry_amphibious`) name ids that no template has, so those effects fail and nothing comes ([triggers](triggers.toml#named-parameters)). Market Garden, Crete and Sea Lion also use the effect for paratroopers by plane. Maps under `TrailerMaps` and `DeveloperMaps` use it too, but they aren't campaign missions.
+'''
 
 [[open]]
 q = '''Does the 15 second build really come before the plane? The code queues a Deploy to Location order like any recruit, but the screenshots can't show the wait. To check in the game: time from the click to "recruited".'''
@@ -546,3 +606,8 @@ asked = 2026-11-13
 q = '''Does the computer player order a battleship's amphibious Corps truck without a place, which would take the plain recruit path in [recruiting](recruiting.toml#a-single-unit)?'''
 by = "analysis"
 asked = 2026-11-13
+
+[[open]]
+q = '''A trigger's boat whose regiment finds no open spot ashore ("Could not create", [boat-regiment-appears](#boat-regiment-appears)) has delivered nothing and sails back to where it appeared; there it seems to start unloading again rather than being removed, so it would stay. Not followed through: does it stay, and is anything seen or posted?'''
+by = "analysis"
+asked = 2026-12-09
