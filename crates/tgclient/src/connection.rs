@@ -1,9 +1,9 @@
 //! The connection dialog: how everyone in a match stands as its host sees
 //! them. It's open while a match hosted elsewhere loads, opens by itself
-//! once the match has been held for a moment and closes when it goes on,
-//! and it's where players vote to drop those holding it or to kick a
-//! player out. Its chat gets through to everyone at once, held match or
-//! not.
+//! once the match, or a game being set up, has been held for a moment and
+//! closes when it goes on, and it's where players vote to drop those
+//! holding it or to kick a player out. Its chat gets through to everyone
+//! at once, held or not.
 
 use std::collections::HashMap;
 
@@ -13,9 +13,142 @@ use bevy::ui_widgets::Activate;
 use tgdata::PingLook;
 use tghost::protocol::{Seated, Standing, Status};
 
+use crate::lan::Staged;
 use crate::loading::LoadingScreen;
 use crate::ui::{self, Font, Ink, SpawnButton};
 use crate::{Orders, Screen, Sim, confirm, menu, messages};
+
+/// What the dialog shows how everyone stands in: a match, or a game being
+/// set up that's held for a host that was lost.
+pub(crate) trait Connected: Resource<Mutability = bevy::ecs::component::Mutable> {
+    /// The screen it's shown over, which takes it down on leaving.
+    const SCREEN: Screen;
+    /// How everyone stands, as the one in charge last said.
+    fn status(&self) -> Option<&Status>;
+    /// Whether the one in charge has gone, so that what it last said no
+    /// longer stands.
+    fn gone(&self) -> bool;
+    fn multiplayer(&self) -> bool;
+    fn me(&self) -> u32;
+    /// Where the one in charge is, if elsewhere.
+    fn host_at(&self) -> Option<&str>;
+    /// Whether this machine is in charge in place of a host that's gone.
+    fn backup(&self) -> bool;
+    fn voted(&self) -> bool;
+    fn vote(&mut self, drop: bool);
+    fn kicking(&self, client: u32) -> bool;
+    fn kick(&mut self, client: u32, vote: bool);
+    fn say(&mut self, words: String);
+    /// Lays out the message log in the dialog's chat, under `panel`.
+    fn log(commands: &mut Commands, panel: Entity);
+    /// Asks whether to leave, and does if so.
+    fn ask_leave(commands: &mut Commands, words: &Words, confirm: &confirm::Words);
+}
+
+impl Connected for Orders {
+    const SCREEN: Screen = Screen::Match;
+    fn status(&self) -> Option<&Status> {
+        Orders::status(self)
+    }
+    fn gone(&self) -> bool {
+        Orders::gone(self)
+    }
+    fn multiplayer(&self) -> bool {
+        Orders::multiplayer(self)
+    }
+    fn me(&self) -> u32 {
+        Orders::me(self)
+    }
+    fn host_at(&self) -> Option<&str> {
+        Orders::host_at(self)
+    }
+    fn backup(&self) -> bool {
+        Orders::backup(self)
+    }
+    fn voted(&self) -> bool {
+        Orders::voted(self)
+    }
+    fn vote(&mut self, drop: bool) {
+        Orders::vote(self, drop)
+    }
+    fn kicking(&self, client: u32) -> bool {
+        Orders::kicking(self, client)
+    }
+    fn kick(&mut self, client: u32, vote: bool) {
+        Orders::kick(self, client, vote)
+    }
+    fn say(&mut self, words: String) {
+        Orders::say(self, words)
+    }
+    fn log(commands: &mut Commands, panel: Entity) {
+        commands.spawn((
+            ChildOf(panel),
+            messages::WholeLog::default(),
+            ScrollPosition::default(),
+            log_node(),
+        ));
+    }
+    fn ask_leave(commands: &mut Commands, words: &Words, confirm: &confirm::Words) {
+        let question = words.leave_confirm.clone();
+        // Asked on the loading screen, it stays up as the match is set up.
+        confirm::confirm(commands, confirm, Screen::Match, question, menu::quit);
+    }
+}
+
+impl Connected for Staged {
+    const SCREEN: Screen = Screen::Lobby;
+    fn status(&self) -> Option<&Status> {
+        self.entry.status()
+    }
+    fn gone(&self) -> bool {
+        false
+    }
+    fn multiplayer(&self) -> bool {
+        true
+    }
+    fn me(&self) -> u32 {
+        self.entry.me()
+    }
+    fn host_at(&self) -> Option<&str> {
+        self.at.as_deref().filter(|_| !self.backup())
+    }
+    fn backup(&self) -> bool {
+        let me = self.entry.me();
+        (self.entry.status()).is_some_and(|s| s.seats.iter().any(|s| s.client == me && s.host))
+    }
+    fn voted(&self) -> bool {
+        let me = self.entry.me();
+        (self.entry.status()).is_some_and(|s| s.seats.iter().any(|s| s.client == me && s.vote))
+    }
+    fn vote(&mut self, drop: bool) {
+        // A host that's gone is found so as the lobby next hears from it.
+        let _ = self.entry.vote(drop);
+    }
+    // Nobody's kicked out from the dialog while a game being set up is held.
+    fn kicking(&self, _: u32) -> bool {
+        false
+    }
+    fn kick(&mut self, _: u32, _: bool) {}
+    fn say(&mut self, words: String) {
+        let _ = self.entry.say(words);
+    }
+    fn log(commands: &mut Commands, panel: Entity) {
+        commands.spawn((ChildOf(panel), crate::staging::LogLines, log_node()));
+    }
+    fn ask_leave(commands: &mut Commands, _: &Words, _: &confirm::Words) {
+        commands.run_system_cached(crate::lobby::ask_leave);
+    }
+}
+
+/// Where the dialog's chat lists the log.
+fn log_node() -> Node {
+    Node {
+        flex_direction: FlexDirection::Column,
+        height: px(150),
+        overflow: Overflow::scroll_y(),
+        ..default()
+    }
+}
 
 /// How long the match is held before the dialog opens by itself, so that
 /// a moment's hold doesn't flash it.
@@ -242,14 +375,37 @@ impl Plugin for ConnectionPlugin {
             .add_systems(OnEnter(Screen::Match), |mut dialog: ResMut<Dialog>| {
                 dialog.drawn = None
             })
+            .add_systems(OnEnter(Screen::Lobby), |mut dialog: ResMut<Dialog>| {
+                *dialog = Dialog::default()
+            })
             .add_systems(
                 Update,
                 // Each checks for itself, since a match that fails to load
                 // drops its orders while they run.
-                (watch, draw, fill_in, keys, show_typing)
+                (
+                    watch::<Orders>,
+                    draw::<Orders>,
+                    fill_in::<Orders>,
+                    keys::<Orders>,
+                    show_typing,
+                )
                     .chain()
                     .run_if(in_state(Screen::Loading).or_else(in_state(Screen::Match)))
                     .distributive_run_if(resource_exists::<Orders>),
+            )
+            .add_systems(
+                Update,
+                (
+                    watch::<Staged>,
+                    unfocus,
+                    draw::<Staged>,
+                    fill_in::<Staged>,
+                    keys::<Staged>,
+                    show_typing,
+                )
+                    .chain()
+                    .run_if(in_state(Screen::Lobby))
+                    .distributive_run_if(resource_exists::<Staged>),
             );
     }
 }
@@ -314,8 +470,8 @@ pub fn openable(orders: &Orders) -> bool {
 /// Keeps the dialog open while a multiplayer match loads, opens it
 /// once the match has been held for a moment, and closes it as play
 /// begins or the match goes on if that's what opened it.
-fn watch(
-    orders: Res<Orders>,
+fn watch<C: Connected>(
+    orders: Res<C>,
     time: Res<Time<Real>>,
     mut dialog: ResMut<Dialog>,
     loading: Query<(), With<LoadingScreen>>,
@@ -339,6 +495,14 @@ fn watch(
     };
 }
 
+/// Takes the keyboard from the lobby's fields while the dialog is over
+/// them, for its own chat.
+fn unfocus(dialog: Res<Dialog>, mut focused: ResMut<crate::fields::Focused>) {
+    if dialog.is_open() && focused.0.is_some() {
+        focused.0 = None;
+    }
+}
+
 /// What the dialog needs to mark each client's side.
 #[derive(bevy::ecs::system::SystemParam)]
 struct Naming<'w> {
@@ -348,9 +512,9 @@ struct Naming<'w> {
 }
 
 /// Lays the dialog out as it stands, or takes it down once it's closed.
-fn draw(
+fn draw<C: Connected>(
     mut commands: Commands,
-    orders: Res<Orders>,
+    orders: Res<C>,
     mut dialog: ResMut<Dialog>,
     words: Res<Words>,
     look: Res<Look>,
@@ -378,11 +542,7 @@ fn draw(
         Some(at) => messages::filled(&words.connected_to, &[at]),
     };
     let root = commands
-        .spawn((
-            Root,
-            DespawnOnExit(Screen::Match),
-            ui::scrim(ui::layer::PAGE),
-        ))
+        .spawn((Root, DespawnOnExit(C::SCREEN), ui::scrim(ui::layer::PAGE)))
         .id();
     let panel = commands
         .spawn((
@@ -426,13 +586,13 @@ fn draw(
         if kicks && !seat.players.is_empty() {
             // Whoever runs the host is there for good.
             let toggle = seat.client != me && !seat.host;
-            kick_vote(&mut commands, line, seat, &words, toggle, voter);
+            kick_vote::<C>(&mut commands, line, seat, &words, toggle, voter);
         }
     }
     if status.held {
-        lower_panel(&mut commands, panel, &words);
+        lower_panel::<C>(&mut commands, panel, &words);
     }
-    chat_panel(&mut commands, panel, &words);
+    chat_panel::<C>(&mut commands, panel, &words);
     let buttons = commands
         .spawn((
             ChildOf(panel),
@@ -460,7 +620,7 @@ fn draw(
             words.leave.clone(),
             Font::Body,
             "connection.leave",
-            ask_leave,
+            ask_leave::<C>,
         );
     }
 }
@@ -468,8 +628,8 @@ fn draw(
 /// Keeps what's in the dialog's slots and lower panel as the host last
 /// said.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
-fn fill_in(
-    orders: Res<Orders>,
+fn fill_in<C: Connected>(
+    orders: Res<C>,
     dialog: Res<Dialog>,
     words: Res<Words>,
     look: Res<Look>,
@@ -614,7 +774,7 @@ fn slot(
 /// The vote to kick `seat`'s client out, on its line: the toggle, but on
 /// the player's own line, and how the vote stands, filled in by
 /// [`fill_in`]. The toggle only works for a `voter`.
-fn kick_vote(
+fn kick_vote<C: Connected>(
     commands: &mut Commands,
     line: Entity,
     seat: &Seated,
@@ -631,7 +791,7 @@ fn kick_vote(
                 ui::called(format!("connection.kick.{client}")),
                 KickOf(client),
             ))
-            .observe(move |_: On<Activate>, mut orders: ResMut<Orders>| {
+            .observe(move |_: On<Activate>, mut orders: ResMut<C>| {
                 let voted = orders.kicking(client);
                 orders.kick(client, !voted);
             });
@@ -649,7 +809,7 @@ fn kick_vote(
 /// What shows while the match is held: the vote to drop those holding it,
 /// how it stands, and the countdown once enough have voted, all filled in
 /// by [`fill_in`].
-fn lower_panel(commands: &mut Commands, panel: Entity, words: &Words) {
+fn lower_panel<C: Connected>(commands: &mut Commands, panel: Entity, words: &Words) {
     let line = commands.spawn((ChildOf(panel), row())).id();
     commands.spawn((
         ChildOf(line),
@@ -666,7 +826,7 @@ fn lower_panel(commands: &mut Commands, panel: Entity, words: &Words) {
             ui::called("connection.kick"),
             Kick,
         ))
-        .observe(vote);
+        .observe(vote::<C>);
     commands.spawn((ChildOf(line), ui::text("", Font::Body), Votes));
     commands.spawn((
         ChildOf(panel),
@@ -676,18 +836,8 @@ fn lower_panel(commands: &mut Commands, panel: Entity, words: &Words) {
 }
 
 /// The dialog's chat: the message log, all of it, then where to type.
-fn chat_panel(commands: &mut Commands, panel: Entity, words: &Words) {
-    commands.spawn((
-        ChildOf(panel),
-        messages::WholeLog::default(),
-        ScrollPosition::default(),
-        Node {
-            flex_direction: FlexDirection::Column,
-            height: px(150),
-            overflow: Overflow::scroll_y(),
-            ..default()
-        },
-    ));
+fn chat_panel<C: Connected>(commands: &mut Commands, panel: Entity, words: &Words) {
+    C::log(commands, panel);
     let line = commands.spawn((ChildOf(panel), row())).id();
     commands.spawn((
         ChildOf(line),
@@ -704,17 +854,17 @@ fn chat_panel(commands: &mut Commands, panel: Entity, words: &Words) {
         words.send.clone(),
         Font::Body,
         "connection.send",
-        send_pressed,
+        send_pressed::<C>,
     );
 }
 
 /// Takes the keyboard while the dialog is open, for its chat: what's
 /// typed, and Enter to send it.
-fn keys(
+fn keys<C: Connected>(
     mut presses: MessageReader<KeyboardInput>,
     keys: Res<ButtonInput<KeyCode>>,
     mut dialog: ResMut<Dialog>,
-    mut orders: ResMut<Orders>,
+    mut orders: ResMut<C>,
     console: Res<crate::console::Console>,
     asked: Query<(), With<confirm::Question>>,
     options: Query<(), With<crate::options::Page>>,
@@ -728,7 +878,7 @@ fn keys(
     }
     if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]) {
         presses.clear();
-        send(&mut dialog, &mut orders);
+        send(&mut dialog, &mut *orders);
         return;
     }
     let mut typing = std::mem::take(&mut dialog.typing);
@@ -739,15 +889,15 @@ fn keys(
 }
 
 /// Has what's typed said to everyone, if there's anything.
-fn send(dialog: &mut Dialog, orders: &mut Orders) {
+fn send<C: Connected>(dialog: &mut Dialog, orders: &mut C) {
     let words = std::mem::take(&mut dialog.typing);
     if !words.trim().is_empty() {
         orders.say(words);
     }
 }
 
-fn send_pressed(_: On<Activate>, mut dialog: ResMut<Dialog>, mut orders: ResMut<Orders>) {
-    send(&mut dialog, &mut orders);
+fn send_pressed<C: Connected>(_: On<Activate>, mut dialog: ResMut<Dialog>, mut orders: ResMut<C>) {
+    send(&mut dialog, &mut *orders);
 }
 
 /// Keeps what's typed on show, with where the next goes.
@@ -761,7 +911,7 @@ fn show_typing(dialog: Res<Dialog>, mut texts: Query<&mut Text, With<Typing>>) {
 }
 
 /// Sets or takes back the game's vote to drop those holding the match.
-fn vote(_: On<Activate>, mut orders: ResMut<Orders>) {
+fn vote<C: Connected>(_: On<Activate>, mut orders: ResMut<C>) {
     let voted = orders.voted();
     orders.vote(!voted);
 }
@@ -770,16 +920,15 @@ fn close(_: On<Activate>, mut dialog: ResMut<Dialog>) {
     dialog.opened = None;
 }
 
-/// Asks whether to leave the game, and does if so, as the game menu does.
-fn ask_leave(
+/// Asks whether to leave the game, and does if so, as the game menu or the
+/// lobby's Exit does.
+fn ask_leave<C: Connected>(
     _: On<Activate>,
     mut commands: Commands,
     words: Res<Words>,
     confirm: Res<confirm::Words>,
 ) {
-    let question = words.leave_confirm.clone();
-    // Asked on the loading screen, it stays up as the match is set up.
-    confirm::confirm(&mut commands, &confirm, Screen::Match, question, menu::quit);
+    C::ask_leave(&mut commands, &words, &confirm);
 }
 
 #[cfg(test)]

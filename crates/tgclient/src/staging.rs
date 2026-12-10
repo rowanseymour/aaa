@@ -180,8 +180,10 @@ struct Log(Vec<String>);
 pub(crate) struct Controls;
 #[derive(Component)]
 pub(crate) struct LogPanel;
+/// Where the log's latest lines are listed, in the lobby and in the
+/// connection dialog over it.
 #[derive(Component)]
-struct LogLines;
+pub(crate) struct LogLines;
 /// The box lines are typed in to say.
 #[derive(Component)]
 pub(crate) struct ChatBox;
@@ -500,7 +502,11 @@ fn follow(
     lan: Res<crate::lan::Words>,
     mut next: ResMut<NextState<Screen>>,
     mut reported: ResMut<Reported>,
-    (reachable, user): (Option<Res<crate::handover::Reachable>>, Res<UserFolder>),
+    (reachable, user, handover): (
+        Option<Res<crate::handover::Reachable>>,
+        Res<UserFolder>,
+        Option<Res<crate::handover::LobbyHandover>>,
+    ),
 ) {
     let user = user.0.as_deref();
     let before = staged.entry.staged();
@@ -524,6 +530,18 @@ fn follow(
     }
     log_heard(&mut staged, &lobby, &mut log, &words);
     match heard {
+        // Someone left holds the game for a host that was lost.
+        Ok(None) if staged.entry.host_lost() => {
+            if !crate::handover::take_charge(
+                &mut commands,
+                &mut staged,
+                reachable.as_deref(),
+                &data,
+                handover.as_deref(),
+            ) {
+                back_to_lan(&mut commands, &mut next, words.lost.clone());
+            }
+        }
         Ok(None) => {}
         // Launched by a host here that was never made.
         Ok(Some(_)) if staged.at.is_none() && launched.is_none() => {
@@ -539,7 +557,8 @@ fn follow(
                 &mut commands,
                 &mut staged,
                 reachable.as_deref(),
-                (&data, user),
+                &data,
+                handover.as_deref(),
             ) => {}
         Err(_) => back_to_lan(&mut commands, &mut next, words.lost.clone()),
     }
@@ -1043,15 +1062,16 @@ fn leave(_: On<Activate>, mut commands: Commands, mut next: ResMut<NextState<Scr
 }
 
 /// Shows the log's lines.
-fn show_log(mut commands: Commands, log: Res<Log>, lines: Single<Entity, With<LogLines>>) {
-    if !log.is_changed() {
-        return;
-    }
-    let lines = *lines;
-    commands.entity(lines).despawn_children();
-    let shown = log.0.len().saturating_sub(10);
-    for line in &log.0[shown..] {
-        commands.spawn((ChildOf(lines), label(line.clone(), Font::Body, Ink::Body)));
+fn show_log(mut commands: Commands, log: Res<Log>, lists: Query<(Entity, Ref<LogLines>)>) {
+    for (lines, list) in &lists {
+        if !log.is_changed() && !list.is_added() {
+            continue;
+        }
+        commands.entity(lines).despawn_children();
+        let shown = log.0.len().saturating_sub(10);
+        for line in &log.0[shown..] {
+            commands.spawn((ChildOf(lines), label(line.clone(), Font::Body, Ink::Body)));
+        }
     }
 }
 

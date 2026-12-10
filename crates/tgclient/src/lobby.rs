@@ -1086,12 +1086,12 @@ fn spawn(
 }
 
 /// Asks whether to leave the lobby, and goes back to the new game menu if so.
-fn ask_exit(
-    _: On<Activate>,
-    mut commands: Commands,
-    words: Res<confirm::Words>,
-    leaving: Res<Leaving>,
-) {
+fn ask_exit(_: On<Activate>, mut commands: Commands) {
+    commands.run_system_cached(ask_leave);
+}
+
+/// Asks whether to leave the game, and does if so.
+pub(crate) fn ask_leave(mut commands: Commands, words: Res<confirm::Words>, leaving: Res<Leaving>) {
     let question = leaving.0.clone();
     confirm::confirm(
         &mut commands,

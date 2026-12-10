@@ -11,12 +11,13 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tgdata::{Id, Install, RuleValues};
 
-use crate::client::{ask_in, first_answer};
+use crate::client::{UNHEARD, ask_in, first_answer};
 use crate::door::{Door, other_data, other_version};
 use crate::host::worth_saying;
 use crate::presets::Preset;
 use crate::protocol::{
-    Follow, Gone, Hearers, LONGEST_CHOSEN, Machine, Said, ToClient, ToHost, Welcome, decode, encode,
+    Follow, Gone, Hearers, LONGEST_CHOSEN, Machine, Said, Seated, Standing, Status, ToClient,
+    ToHost, Welcome, decode, encode,
 };
 use crate::sending::{Holding, Incoming, Outgoing, sendable};
 use crate::slots::{Slots, chosen};
@@ -464,6 +465,32 @@ pub enum Told {
 /// What reads a file of the game's data by name.
 type Files = dyn Fn(&str, bool) -> Option<Vec<u8>> + Send + Sync;
 
+/// A game held for a host that was lost.
+struct Held {
+    /// When it was taken charge of, from when everyone's allowance runs.
+    since: Instant,
+    /// Those for dropping everyone holding it, by what it knows them as.
+    votes: BTreeSet<u32>,
+    /// What's been asked for on the lobby screen meanwhile, and by whom.
+    waiting: Vec<(u32, Waiting)>,
+}
+
+impl Held {
+    fn new(since: Instant) -> Held {
+        Held {
+            since,
+            votes: BTreeSet::new(),
+            waiting: Vec::new(),
+        }
+    }
+}
+
+/// Something asked for during a hold, made once it ends.
+enum Waiting {
+    Choose(Choice),
+    Tell(Hearers, String),
+}
+
 /// The host of a game being set up.
 pub struct Lobby<L> {
     staging: Staging,
@@ -489,6 +516,10 @@ pub struct Lobby<L> {
     /// each that follows it of that, which is all it tells: it neither lets
     /// anyone new in nor launches. None for the one that made the game.
     succession: Option<Vec<ToClient>>,
+    /// Who runs a host that took over, as it knows them.
+    me: Option<u32>,
+    /// The hold on a game whose host was lost, while it lasts.
+    held: Option<Held>,
     /// Reads a file of the game's data by name, for sending the map chosen.
     files: Option<Box<Files>>,
     /// The map chosen, as [`Lobby::files`] read it, if it's one to send.
@@ -521,6 +552,8 @@ impl<L: Link> Lobby<L> {
             told: None,
             machines_changed: false,
             succession: None,
+            me: None,
+            held: None,
             files: None,
             file: None,
             outgoing: BTreeMap::new(),
@@ -534,46 +567,144 @@ impl<L: Link> Lobby<L> {
     /// does, whoever runs this one included, is told this one has taken
     /// over as host, that the old one quit and that the game is no longer
     /// public.
-    pub fn take_charge(staging: Staging, password: String, me: u32, own: L) -> Lobby<L> {
+    ///
+    /// One taking charge of a host that was `lost` rather than leaving
+    /// holds the game instead ([multiplayer#host-lost-in-lobby]): nothing
+    /// changes until the person running it drops everyone holding it, or
+    /// until it's let go for a host heard from again.
+    ///
+    /// [multiplayer#host-lost-in-lobby]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
+    pub fn take_charge(
+        staging: Staging,
+        password: String,
+        me: u32,
+        own: L,
+        lost: bool,
+    ) -> Lobby<L> {
         let mut lobby = Lobby::new(staging.clone(), password);
-        lobby.staging = Staging {
-            countdown: None,
-            ..staging
-        };
-        let old = lobby.staging.guests.iter().find(|g| g.host).cloned();
-        if let Some(old) = &old {
-            let theirs: Vec<u32> = (lobby.staging.sides.iter().copied())
-                .filter(|&p| lobby.staging.owns(old.client, p))
-                .collect();
-            for player in theirs {
-                lobby.staging.slots.empty(player);
-            }
-        }
-        lobby.next = lobby
-            .staging
-            .guests
-            .iter()
+        lobby.staging = staging;
+        lobby.me = Some(me);
+        lobby.next = (lobby.staging.guests.iter())
             .map(|g| g.client + 1)
             .max()
             .unwrap_or(1);
+        // A countdown the old host was running stands where it stopped, as
+        // only the host counts ([multiplayer#lobby-host-lost-counting]).
+        match lost {
+            true => {
+                lobby.succession = Some(Vec::new());
+                lobby.held = Some(Held::new(lobby.clock.now()));
+            }
+            false => {
+                lobby.staging.countdown = None;
+                lobby.hand_over();
+            }
+        }
+        lobby.attach(me, own);
+        lobby
+    }
+
+    /// Takes over as host from the old one, which goes with its computer
+    /// players and everyone else not following this one yet, telling
+    /// everyone and each that follows later.
+    fn hand_over(&mut self) {
+        let me = self.me.expect("only one that took charge hands over");
+        let old = self.staging.guests.iter().find(|g| g.host).cloned();
+        if let Some(old) = &old {
+            let theirs: Vec<u32> = (self.staging.sides.iter().copied())
+                .filter(|&p| self.staging.owns(old.client, p))
+                .collect();
+            for player in theirs {
+                self.staging.slots.empty(player);
+            }
+        }
+        // Everyone else has yet to follow while it's taking over as the
+        // old host goes; once a hold ends, only those holding it go.
+        let held = self.held.is_some();
+        self.tell(&ToClient::Succeeded(me));
         let mut lines = vec![ToClient::Succeeded(me)];
-        if let Some(old) = old {
-            lobby.part(old.client, false);
+        let going: Vec<Guest> = (self.staging.guests.iter())
+            .filter(|g| g.client != me && (g.host || held && !self.links.contains_key(&g.client)))
+            .cloned()
+            .collect();
+        for gone in going {
+            self.part(gone.client, false);
             lines.push(ToClient::Left(Gone {
-                client: old.client,
-                players: old.side.into_iter().collect(),
-                name: old.name,
+                client: gone.client,
+                players: gone.side.into_iter().collect(),
+                name: gone.name,
                 kicked: false,
             }));
         }
         lines.push(ToClient::Told(Told::NotPublic));
-        for guest in &mut lobby.staging.guests {
+        self.tell(&ToClient::Told(Told::NotPublic));
+        for guest in &mut self.staging.guests {
             guest.host = guest.client == me;
             guest.holds |= guest.host;
         }
-        lobby.succession = Some(lines);
-        lobby.attach(me, own);
-        lobby
+        // Those still to follow hear it all as they do.
+        self.succession = Some(if held { Vec::new() } else { lines });
+        self.machines_changed = true;
+    }
+
+    /// Ends the hold, dropping everyone holding it and taking over as host,
+    /// then makes what was asked for meanwhile, in order.
+    fn drop_holding(&mut self, gone: &mut Vec<(u32, bool)>) -> bool {
+        self.hand_over();
+        let Some(held) = self.held.take() else {
+            return true;
+        };
+        for (client, asked) in held.waiting {
+            match asked {
+                Waiting::Choose(choice) => {
+                    self.choose(client, choice, gone);
+                }
+                Waiting::Tell(to, words) => self.pass_on(client, to, words),
+            }
+        }
+        true
+    }
+
+    /// Whether the game is held for a host that was lost.
+    pub fn held(&self) -> bool {
+        self.held.is_some()
+    }
+
+    /// How everyone stands while the game is held: whoever runs it in
+    /// charge, and everyone not following it disconnected.
+    fn status(&self) -> Status {
+        let me = self.me;
+        let held = self.held.as_ref();
+        let connected = |client: u32| self.links.contains_key(&client);
+        let seats = (self.staging.guests.iter())
+            .map(|g| Seated {
+                client: g.client,
+                players: g.side.into_iter().collect(),
+                name: g.name.clone(),
+                host: Some(g.client) == me,
+                standing: match connected(g.client) {
+                    true => Standing::Ok,
+                    false => Standing::Disconnected,
+                },
+                vote: held.is_some_and(|h| h.votes.contains(&g.client)),
+                kicking: Vec::new(),
+                ping: g.ping,
+            })
+            .collect();
+        let voters: Vec<u32> = self.links.keys().copied().collect();
+        let votes = held.map_or(0, |h| voters.iter().filter(|c| h.votes.contains(c)).count());
+        let left = held.map(|h| {
+            let passed = self.clock.now().saturating_duration_since(h.since);
+            crate::host::ALLOWANCE.saturating_sub(passed)
+        });
+        Status {
+            seats,
+            held: held.is_some(),
+            votes: votes as u32,
+            needed: crate::majority(voters.len()),
+            countdown: left.map(|left| left.as_secs_f32().ceil() as u32),
+            kicks_needed: 0,
+        }
     }
 
     /// Whether it took over from the host that made the game.
@@ -596,12 +727,7 @@ impl<L: Link> Lobby<L> {
     /// `link`, that offers to `follow` this one: one it knows of, ranked
     /// below whoever runs it.
     fn follow(&mut self, mut link: L, follow: Follow) -> Result<u32, Refusal> {
-        let own = self
-            .staging
-            .guests
-            .iter()
-            .find(|g| g.host)
-            .map(|g| g.client);
+        let own = self.me;
         let known = self.staging.guest(follow.client).is_some();
         let below = own.is_some_and(|own| follow.client > own);
         let leading = encode(&ToClient::Leading { received: 0 });
@@ -638,6 +764,9 @@ impl<L: Link> Lobby<L> {
     /// Has it tell the time by `clock`.
     pub fn clock(&mut self, clock: Clock) {
         self.clock = clock;
+        if let Some(held) = &mut self.held {
+            held.since = self.clock.now();
+        }
     }
 
     /// Has it name those in the game by `naming`.
@@ -778,9 +907,37 @@ impl<L: Link> Lobby<L> {
                 let heard = match link.receive() {
                     Ok(None) => break,
                     Ok(Some(m)) if m.len() <= LONGEST_CHOSEN => decode::<ToHost>(&m),
+                    // One cut off during a hold holds it too, rather than
+                    // leaving: it goes only when everyone holding it does.
+                    Err(_) if self.held.is_some() => {
+                        self.links.remove(&client);
+                        changed = true;
+                        break;
+                    }
                     Ok(Some(_)) | Err(_) => None,
                 };
+                let held = self.held.as_mut();
                 match heard {
+                    // What's done on the lobby screen waits out a hold
+                    // ([multiplayer#lobby-held]); the dialog's chat doesn't.
+                    Some(ToHost::Choose(choice)) if let Some(held) = held => {
+                        held.waiting.push((client, Waiting::Choose(choice)));
+                    }
+                    Some(ToHost::Tell { to, words }) if let Some(held) = held => {
+                        held.waiting.push((client, Waiting::Tell(to, words)));
+                    }
+                    // Only the vote of whoever runs it drops anyone
+                    // ([multiplayer#lobby-drop]); the rest are only counted.
+                    Some(ToHost::Vote(true)) if held.is_some() && self.me == Some(client) => {
+                        changed |= self.drop_holding(&mut gone);
+                    }
+                    Some(ToHost::Vote(vote)) if let Some(held) = held => {
+                        match vote {
+                            true => held.votes.insert(client),
+                            false => held.votes.remove(&client),
+                        };
+                        changed = true;
+                    }
                     Some(ToHost::Choose(choice)) => {
                         changed |= self.choose(client, choice, &mut gone);
                     }
@@ -809,8 +966,10 @@ impl<L: Link> Lobby<L> {
             changed |= self.part(client, kicked);
         }
         self.send_parts();
-        // Anyone going or no longer ready stops it, even as it starts.
-        if self.staging.countdown.is_some() && (left || !self.staging.ready()) {
+        // Anyone going or no longer ready stops it, even as it starts; but
+        // one the old host was running stands for good.
+        let frozen = self.succession.is_some();
+        if self.staging.countdown.is_some() && !frozen && (left || !self.staging.ready()) {
             self.abort();
             changed = true;
         }
@@ -819,6 +978,10 @@ impl<L: Link> Lobby<L> {
         if changed || due {
             self.told = Some(now);
             self.tell_staging();
+            if self.held.is_some() {
+                let status = ToClient::Status(self.status());
+                self.tell(&status);
+            }
         }
         if std::mem::take(&mut self.machines_changed) {
             let machines = self.machines();
@@ -855,6 +1018,8 @@ impl<L: Link> Lobby<L> {
                 self.tell(&ToClient::Told(Told::Count(self.countdown)));
                 true
             }
+            // A countdown the old host was running isn't this one's to stop.
+            Choice::Launch(false) if self.succession.is_some() => false,
             Choice::Launch(false) => {
                 let stopped = counting;
                 if stopped {
@@ -1137,6 +1302,21 @@ pub struct Entry<L> {
     /// last that came whole, by name.
     incoming: Incoming,
     received: Option<(String, Vec<u8>)>,
+    /// How everyone stands while the game is held for a lost host, as the
+    /// one in charge last said.
+    status: Option<Status>,
+    clock: Clock,
+    /// When the host was last heard from, and when it was last listened
+    /// for.
+    heard_at: Instant,
+    listened: Instant,
+    /// Whether the host has gone unheard for long enough to be lost.
+    lost: bool,
+    /// The link to a host that was lost, kept while the game is held for
+    /// it in case it's heard from again.
+    old: Option<L>,
+    /// Whether it went back to that host, since this was last asked.
+    back: bool,
 }
 
 impl<L: Link> Entry<L> {
@@ -1159,6 +1339,13 @@ impl<L: Link> Entry<L> {
                 succeeded: Vec::new(),
                 incoming: Incoming::default(),
                 received: None,
+                status: None,
+                clock: Clock::default(),
+                heard_at: Instant::now(),
+                listened: Instant::now(),
+                lost: false,
+                old: None,
+                back: false,
             })),
             Some(_) => Err(NotJoined::Lost),
         }
@@ -1240,19 +1427,98 @@ impl<L: Link> Entry<L> {
     }
 
     /// Has it follow the one at the other end of `link` in place of a host
-    /// that's gone.
+    /// that's gone. One that was lost is kept to, should it be heard from
+    /// again before the one followed takes over from it.
     pub fn follow(&mut self, link: L) {
-        self.link = link;
+        let was = std::mem::replace(&mut self.link, link);
+        if self.lost && self.old.is_none() {
+            self.old = Some(was);
+        }
+        self.lost = false;
+        self.heard_at = self.clock.now();
+    }
+
+    /// Has it tell the time by `clock`.
+    pub fn clock(&mut self, clock: Clock) {
+        self.clock = clock;
+        (self.heard_at, self.listened) = (self.clock.now(), self.clock.now());
+    }
+
+    /// Whether the host has gone unheard from for long enough to be taken
+    /// as lost ([multiplayer#host-lost-in-lobby]), rather than leaving,
+    /// which [`Entry::listen`] finds.
+    ///
+    /// [multiplayer#host-lost-in-lobby]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
+    pub fn host_lost(&self) -> bool {
+        self.lost
+    }
+
+    /// How everyone stands while the game is held for a host that was
+    /// lost, as the one in charge says; none once it's let go.
+    pub fn status(&self) -> Option<&Status> {
+        self.status.as_ref()
+    }
+
+    /// Whether it still keeps to a host that was lost, the game being held
+    /// for it.
+    pub fn holding(&self) -> bool {
+        self.old.is_some()
+    }
+
+    /// Whether, since this was last asked, a host that was lost was heard
+    /// from again, and the game went back to it as it stood.
+    pub fn take_back(&mut self) -> bool {
+        std::mem::take(&mut self.back)
+    }
+
+    /// Says whether the person is for dropping those holding the game.
+    pub fn vote(&mut self, vote: bool) -> Result<(), Lost> {
+        self.send(ToHost::Vote(vote))
+    }
+
+    /// Goes back to the host that was lost, now that it's heard from again
+    /// or the one followed in its place has gone.
+    fn go_back(&mut self, now: Instant) {
+        if let Some(old) = self.old.take() {
+            self.link = old;
+            (self.status, self.back, self.lost) = (None, true, false);
+            self.heard_at = now;
+        }
     }
 
     /// Hears what the host has said: the match to set up, and the link to
     /// play it over, once the game has launched; until then, `None`.
     pub fn listen(&mut self) -> Result<Option<Welcome>, NotJoined> {
+        let now = self.clock.now();
+        // Time this machine spent on other things doesn't count against
+        // the host.
+        let away = now.saturating_duration_since(self.listened);
+        if away > UNHEARD / 2 {
+            self.heard_at += away;
+        }
+        self.listened = now;
+        if let Some(old) = &mut self.old {
+            match old.receive() {
+                Ok(None) => {}
+                Ok(Some(_)) => self.go_back(now),
+                Err(_) => self.old = None,
+            }
+        }
         loop {
-            let heard = self.link.receive().map_err(|_| NotJoined::Lost)?;
+            let heard = match self.link.receive() {
+                Ok(heard) => heard,
+                // With the one in charge gone, the hold is the old host's.
+                Err(_) if self.old.is_some() => {
+                    self.go_back(now);
+                    continue;
+                }
+                Err(_) => return Err(NotJoined::Lost),
+            };
             let Some(message) = heard else {
+                self.lost |= now >= self.heard_at + UNHEARD;
                 return Ok(None);
             };
+            self.heard_at = now;
             match decode(&message) {
                 Some(ToClient::Staging(staging)) => {
                     if let Some(me) = staging.guest(self.me) {
@@ -1278,7 +1544,12 @@ impl<L: Link> Entry<L> {
                 }
                 Some(ToClient::Left(gone)) => self.left.push(gone),
                 Some(ToClient::Machines(machines)) => self.machines = machines,
-                Some(ToClient::Succeeded(client)) => self.succeeded.push(client),
+                Some(ToClient::Succeeded(client)) => {
+                    // Whoever it followed in a hold has taken over for good.
+                    (self.old, self.status) = (None, None);
+                    self.succeeded.push(client);
+                }
+                Some(ToClient::Status(status)) => self.status = Some(status),
                 Some(ToClient::Start(welcome)) => return Ok(Some(welcome)),
                 Some(ToClient::Refused(refusal)) => return Err(NotJoined::Refused(refusal)),
                 Some(_) => {}
@@ -1386,9 +1657,197 @@ mod tests {
         entered(theirs)
     }
 
+    /// Dials another machine over a pair, keeping the far end.
+    struct Dial(Option<Local>, Vec<(std::net::SocketAddr, Local)>);
+
+    impl crate::succession::Reach<Local> for Dial {
+        fn dial(&mut self, at: std::net::SocketAddr) {
+            let (ours, theirs) = pair();
+            self.0 = Some(theirs);
+            self.1.push((at, ours));
+        }
+        fn dialled(&mut self) -> Vec<(std::net::SocketAddr, Local)> {
+            std::mem::take(&mut self.1)
+        }
+    }
+
+    /// A game hosted with Bob and Cy in it, a computer player on side 2,
+    /// whose host has stopped: Bob, ranked first, has taken charge of a
+    /// hold, and Cy follows him.
+    #[allow(clippy::type_complexity)]
+    fn held() -> (
+        Lobby<Local>,
+        Entry<Local>,
+        Lobby<Local>,
+        Entry<Local>,
+        Entry<Local>,
+    ) {
+        use crate::succession::Succession;
+        let (mut lobby, host, clock) = hosted();
+        let (two, three) = (([10, 0, 0, 2], 1).into(), ([10, 0, 0, 3], 1).into());
+        let mut bob = ask_at(&mut lobby, "Bob", two);
+        let mut cy = ask_at(&mut lobby, "Cy", three);
+        lobby.choose(1, Choice::Computer(2, None), &mut Vec::new());
+        clock.pass(TOLD);
+        turn(&mut lobby, &mut [&mut bob, &mut cy]);
+        for entry in [&mut bob, &mut cy] {
+            entry.clock(clock.clone());
+            entry.take_told();
+        }
+        // The host goes unheard, though time spent away doesn't count.
+        clock.pass(Duration::from_secs(10));
+        for _ in 0..3 {
+            for entry in [&mut bob, &mut cy] {
+                assert_eq!(entry.listen(), Ok(None));
+                assert!(!entry.host_lost());
+            }
+            clock.pass(Duration::from_secs(1));
+        }
+        for entry in [&mut bob, &mut cy] {
+            assert_eq!(entry.listen(), Ok(None));
+            assert!(entry.host_lost());
+        }
+        let staging = bob.staging().clone();
+        let (ours, theirs) = pair();
+        let mut taken = Lobby::take_charge(staging, "sesame".into(), 2, ours, true);
+        taken.clock(clock.clone());
+        bob.follow(theirs);
+        let mut dial = Dial(None, Vec::new());
+        let mut succession = Succession::begin(3, &cy, clock.now());
+        succession.turn(clock.now(), &mut cy, &mut dial);
+        succession.turn(clock.now(), &mut cy, &mut dial);
+        taken.greet(dial.0.take().unwrap().at(three));
+        assert_eq!(taken.seat(), [Ok(3)]);
+        assert!(succession.turn(clock.now(), &mut cy, &mut dial));
+        turn(&mut taken, &mut [&mut bob, &mut cy]);
+        (lobby, host, taken, bob, cy)
+    }
+
+    #[test]
+    fn a_lost_host_holds_the_game_until_whoever_is_in_charge_drops_it() {
+        let (_lobby, _host, mut taken, mut bob, mut cy) = held();
+        for entry in [&mut bob, &mut cy] {
+            // Nothing has changed yet.
+            assert_eq!(entry.take_succeeded(), []);
+            assert!(entry.take_left().is_empty());
+            assert!(!entry.staging().slots.is_open(2));
+            let status = entry.status().expect("held");
+            let stood: Vec<_> = (status.seats.iter())
+                .map(|s| (s.client, s.host, s.standing))
+                .collect();
+            assert_eq!(
+                stood,
+                [
+                    (1, false, Standing::Disconnected),
+                    (2, true, Standing::Ok),
+                    (3, false, Standing::Ok)
+                ]
+            );
+            assert!(status.held);
+        }
+        // What's done on the lobby screen waits; the dialog's chat doesn't.
+        cy.choose(Choice::Side(Some(1))).unwrap();
+        cy.say_to(Hearers::All, "later".into()).unwrap();
+        cy.say("now".into()).unwrap();
+        turn(&mut taken, &mut [&mut bob, &mut cy]);
+        let said: Vec<_> = bob.take_said().into_iter().map(|s| s.words).collect();
+        assert_eq!(said, ["now"]);
+        assert_eq!(bob.staging().guest(3).unwrap().side, None);
+        // Cy's vote is only counted.
+        cy.vote(true).unwrap();
+        turn(&mut taken, &mut [&mut bob, &mut cy]);
+        let status = bob.status().unwrap();
+        assert_eq!((status.votes, status.needed), (1, 2));
+        assert!(bob.take_succeeded().is_empty());
+        // Bob's drops the old host, taking over as Bob leaving did.
+        bob.vote(true).unwrap();
+        turn(&mut taken, &mut [&mut bob, &mut cy]);
+        for entry in [&mut bob, &mut cy] {
+            assert_eq!(entry.take_succeeded(), [2]);
+            let left: Vec<_> = entry.take_left().into_iter().map(|g| g.name).collect();
+            assert_eq!(left, ["Host"]);
+            assert!(entry.take_told().contains(&Told::NotPublic));
+            assert!(entry.staging().slots.is_open(2));
+            assert_eq!(entry.status(), None);
+            // Then what waited.
+            assert_eq!(entry.staging().guest(3).unwrap().side, Some(1));
+            let said: Vec<_> = entry.take_said().into_iter().map(|s| s.words).collect();
+            assert!(said.ends_with(&["later".to_string()]));
+        }
+        assert!(!taken.held());
+    }
+
+    #[test]
+    fn one_not_yet_following_when_the_hold_ends_goes_with_the_old_host() {
+        let (_lobby, _host, mut taken, mut bob, cy) = held();
+        drop(cy.into_link());
+        turn(&mut taken, &mut [&mut bob]);
+        let status = bob.status().unwrap();
+        assert_eq!(status.seats[2].standing, Standing::Disconnected);
+        bob.vote(true).unwrap();
+        turn(&mut taken, &mut [&mut bob]);
+        let left: Vec<_> = bob.take_left().into_iter().map(|g| g.name).collect();
+        assert_eq!(left, ["Host", "Cy"]);
+        assert_eq!(taken.staging().guests.len(), 1);
+    }
+
+    #[test]
+    fn a_lost_host_heard_from_again_takes_the_game_back_as_it_stood() {
+        let (mut lobby, mut host, mut taken, mut bob, mut cy) = held();
+        cy.choose(Choice::Side(Some(1))).unwrap();
+        turn(&mut taken, &mut [&mut bob, &mut cy]);
+        lobby.turn();
+        for entry in [&mut bob, &mut cy] {
+            assert_eq!(entry.listen(), Ok(None));
+            assert!(entry.take_back());
+            assert_eq!(entry.status(), None);
+            assert!(!entry.host_lost());
+        }
+        drop(taken);
+        // Nothing they asked for in the hold happened, and the old host
+        // hears from them again.
+        turn(&mut lobby, &mut [&mut host, &mut bob, &mut cy]);
+        assert_eq!(bob.staging().guest(3).unwrap().side, None);
+        cy.choose(Choice::Side(Some(1))).unwrap();
+        turn(&mut lobby, &mut [&mut host, &mut bob, &mut cy]);
+        assert_eq!(bob.staging().guest(3).unwrap().side, Some(1));
+        assert!(bob.take_succeeded().is_empty() && bob.take_left().is_empty());
+    }
+
+    #[test]
+    fn a_countdown_under_way_when_the_host_is_lost_stands_for_good() {
+        let (mut lobby, mut host, clock) = hosted();
+        let mut bob = ask(&mut lobby, "Bob", "sesame").unwrap();
+        bob.choose(Choice::Side(Some(1))).unwrap();
+        bob.choose(Choice::Holds("field".into(), Holding::Same))
+            .unwrap();
+        bob.choose(Choice::Ready(true)).unwrap();
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        host.choose(Choice::Launch(true)).unwrap();
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        clock.pass(Duration::from_secs(1));
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        let left = bob.staging().countdown;
+        assert!(left.is_some_and(|left| left < COUNTDOWN));
+        let (ours, theirs) = pair();
+        let mut taken = Lobby::take_charge(bob.staging().clone(), "".into(), 2, ours, true);
+        taken.clock(clock.clone());
+        bob.follow(theirs);
+        bob.vote(true).unwrap();
+        turn(&mut taken, &mut [&mut bob]);
+        assert!(bob.take_succeeded() == [2] && !taken.held());
+        // It neither counts on, nor stops for anyone, nor for Abort.
+        bob.choose(Choice::Launch(false)).unwrap();
+        for _ in 0..10 {
+            clock.pass(Duration::from_secs(1));
+            assert!(!turn(&mut taken, &mut [&mut bob]));
+        }
+        assert_eq!(bob.staging().countdown, left);
+    }
+
     #[test]
     fn the_best_ranked_person_left_takes_over_from_a_host_that_goes() {
-        use crate::succession::{Follower, Reach, Succession};
+        use crate::succession::{Follower, Succession};
         let (mut lobby, entry, clock) = hosted();
         let (two, three) = (([10, 0, 0, 2], 1).into(), ([10, 0, 0, 3], 1).into());
         let mut bob = ask_at(&mut lobby, "Bob", two);
@@ -1406,21 +1865,10 @@ mod tests {
         assert!(succession.settled());
         let staging = bob.staging().clone();
         let (ours, theirs) = pair();
-        let mut taken = Lobby::take_charge(staging, "sesame".into(), 2, ours);
+        let mut taken = Lobby::take_charge(staging, "sesame".into(), 2, ours, false);
         bob.follow(theirs);
         assert!(taken.successor());
         // Cy offers to follow Bob, and does.
-        struct Dial(Option<Local>, Vec<(std::net::SocketAddr, Local)>);
-        impl Reach<Local> for Dial {
-            fn dial(&mut self, at: std::net::SocketAddr) {
-                let (ours, theirs) = pair();
-                self.0 = Some(theirs);
-                self.1.push((at, ours));
-            }
-            fn dialled(&mut self) -> Vec<(std::net::SocketAddr, Local)> {
-                std::mem::take(&mut self.1)
-            }
-        }
         let mut dial = Dial(None, Vec::new());
         let mut succession = Succession::begin(3, &cy, clock.now());
         // It dials, then offers once it's through.
