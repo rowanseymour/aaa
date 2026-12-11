@@ -2175,23 +2175,70 @@ impl World {
         if let Some(t) = hit {
             let piece = self.piece(t);
             if self.sorties[s].job != (Job::Escort { after: Some(piece) }) {
-                self.sorties[s].job = Job::Escort { after: Some(piece) };
-                self.sorties[s].target = Some(t);
+                let sortie = &mut self.sorties[s];
+                (sortie.job, sortie.target) = (Job::Escort { after: Some(piece) }, Some(t));
+                (sortie.quit, sortie.lost, sortie.cease) = (None, false, false);
             }
         }
-        if self.pick_target(s, u).is_some() && self.attack_tick(s, u).is_some() {
+        if self.escort_attacking(s, u) && self.attack_tick(s, u).is_some() {
             return;
         }
         // With no enemy it's given no leg: it flies out what's left of
-        // its path, then circles where that ends.
+        // its path, then circles where that ends, its next attack starting
+        // in the part of the pass this one was in.
         let sortie = &mut self.sorties[s];
-        (sortie.job, sortie.target, sortie.leg) = (Job::Escort { after: None }, None, Leg::Start);
-        match self.sorties[s].path.take() {
-            Some(path) => {
-                self.fly_path(s, u, path);
+        (sortie.job, sortie.target, sortie.quit) = (Job::Escort { after: None }, None, None);
+        (sortie.lost, sortie.cease, sortie.primed) = (false, false, None);
+        // A leg just begun has its path laid as it's flown.
+        let begun = match sortie.leg {
+            Leg::Approach(p) | Leg::Run(p) | Leg::ClimbOut(p) | Leg::ClimbOn(p) | Leg::Turn(p) => {
+                Some(p)
             }
-            None => self.fly_circle(s, u),
+            _ => None,
+        };
+        let path = match (self.sorties[s].path.take(), begun) {
+            (Some(path), _) => path,
+            (None, Some(plan)) => {
+                let at = self.units[u].position;
+                let sortie = &self.sorties[s];
+                let from = [at[0], at[1], sortie.height + self.pathing.float_height(at)];
+                self.lay_path(s, u, (from, sortie.attitude.nose(), sortie.speed), plan)
+            }
+            (None, None) => return self.fly_circle(s, u),
+        };
+        if self.fly_path(s, u, path) {
+            self.sorties[s].path = Some(self.circle_path(s, u));
         }
+    }
+
+    /// Whether sortie `s`'s escort at `u` keeps up its attack on its
+    /// enemy: while it can attack it, or once it's killed mid-pass, while
+    /// its body is on the map, finishing the pass as for a spent load
+    /// ([airfields#escort-enemy-gone]).
+    ///
+    /// [airfields#escort-enemy-gone]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/airfields.toml
+    fn escort_attacking(&mut self, s: usize, u: usize) -> bool {
+        let on_map = |w: &World, t: Target| match t {
+            Target::Unit(v) => w.unit_on_map(v),
+            Target::Building(b) => w.building_on_map(b),
+        };
+        let between = self.sorties[s].leg.between();
+        let body = self.sorties[s].target;
+        if self.sorties[s].quit.is_some() {
+            let lost = self.sorties[s].lost && between;
+            return !lost && body.is_some_and(|t| on_map(self, t));
+        }
+        if self.pick_target(s, u).is_some() {
+            return true;
+        }
+        let Some(t) = body.filter(|&t| !between && on_map(self, t)) else {
+            return false;
+        };
+        let at = self.position(t);
+        let sortie = &mut self.sorties[s];
+        (sortie.quit, sortie.target, sortie.lost) = (Some(at), Some(t), true);
+        (sortie.cease, sortie.primed) = (true, None);
+        true
     }
 
     /// A tick of air recon: to the point at its height, then straight
@@ -3602,6 +3649,87 @@ pub(crate) mod tests {
         .unwrap();
         w.apply(1, attack(None, [70.0, 80.0])).unwrap();
         assert_eq!(w.sorties.len(), 4);
+    }
+
+    /// The field with escorts on, an attack out with one, and an enemy
+    /// truck that hit the bomber: the world, once the escort is on its run
+    /// in at the truck, and the truck.
+    fn escort_running_in() -> (World, usize) {
+        let mut w = field();
+        w.apply(1, escort(true)).unwrap();
+        w.apply(1, attack(None, [70.0, 80.0])).unwrap();
+        run_until(&mut w, 20.0, |w| w.sorties[1].stage == Stage::Out);
+        let truck = w
+            .raise(&Id::from("truck"), 2, [60.0, 60.0], [0.0, 1.0])
+            .unwrap();
+        let truck = w.organizations[truck].units[0];
+        w.units[truck].health = 1e6;
+        w.rules.remains.insert(Id::from("truck"), [5.0, 3.0]);
+        let bomber = w.sorties[0].plane.unwrap();
+        w.units[bomber].struck = Some(struck(2, Some(Target::Unit(truck)), w.time));
+        run_until(&mut w, 60.0, |w| matches!(w.sorties[1].leg, Leg::Run(_)));
+        (w, truck)
+    }
+
+    #[test]
+    fn an_escorts_enemy_killed_mid_run_in_is_attacked_until_its_body_goes() {
+        // `airfields#escort-enemy-gone`
+        let (mut w, truck) = escort_running_in();
+        w.kill(truck);
+        w.tick();
+        // The run in breaks off into the rising part, firing no more.
+        assert!(
+            matches!(w.sorties[1].leg, Leg::ClimbOn(_)),
+            "{:?}",
+            w.sorties[1].leg
+        );
+        assert!(w.sorties[1].cease);
+        assert_ne!(w.sorties[1].job, Job::Escort { after: None });
+        // Dropped once the body goes, flying on where it was.
+        run_until(&mut w, 30.0, |w| !w.unit_on_map(truck));
+        w.tick();
+        assert_eq!(w.sorties[1].job, Job::Escort { after: None });
+        assert!(!w.sorties[1].cease);
+    }
+
+    #[test]
+    fn an_escorts_enemy_leaving_mid_run_in_leaves_it_flying_the_run_in_out_below_ground() {
+        // `airfields#escort-enemy-gone`
+        let (mut w, truck) = escort_running_in();
+        w.units[truck].left = Some(Left::Disbanded(w.time));
+        let Leg::Run(run) = w.sorties[1].leg else {
+            unreachable!()
+        };
+        w.tick();
+        // Dropped at once, nothing broken off.
+        assert_eq!(w.sorties[1].job, Job::Escort { after: None });
+        assert_eq!(w.sorties[1].leg, Leg::Run(run));
+        assert_eq!(w.sorties[1].path.as_ref().map(|p| p.plan), Some(run));
+        // Down to half its height below the ground, then circling there,
+        // still drawn small.
+        run_until(&mut w, 30.0, |w| {
+            w.sorties[1]
+                .path
+                .as_ref()
+                .is_some_and(|p| p.circling.is_some())
+        });
+        assert!(w.sorties[1].height < -7.0, "{}", w.sorties[1].height);
+        assert!(w.drawn_small(1));
+        // Its next enemy it goes straight in at; already that low, the run
+        // in breaks off at once into the climb out.
+        let other = w
+            .raise(&Id::from("truck"), 2, [40.0, 70.0], [0.0, 1.0])
+            .unwrap();
+        let other = w.organizations[other].units[0];
+        let bomber = w.sorties[0].plane.unwrap();
+        w.units[bomber].struck = Some(struck(2, Some(Target::Unit(other)), w.time));
+        w.tick();
+        assert!(
+            matches!(w.sorties[1].leg, Leg::ClimbOut(_)),
+            "{:?}",
+            w.sorties[1].leg
+        );
+        assert_eq!(w.sorties[1].target, Some(Target::Unit(other)));
     }
 
     fn escort(on: bool) -> Command {

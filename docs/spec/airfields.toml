@@ -359,6 +359,22 @@ text = '''The escort doesn't fly with the attack's planes. Whenever an enemy hit
 quirk = '''Escorts were evidently meant to fly in formation with the attack they escort, but nothing in AA gives a plane a group to fly with ([saved games](saved-games.toml#layout-aircraft)), so an escort waits circling, usually near its own airfield, until the attack is hit.'''
 
 [[topic.rule]]
+id = "escort-enemy-gone"
+tags = ["code"]
+text = '''
+An escort goes by whether its enemy is still on the map, and drops its attack on it the moment it isn't, whatever part of a pass it's in:
+- An enemy that's killed stays on the map while it dies ([combat](combat.toml#dead-unit-on-map)). Meanwhile the attack goes on as any attack does when its target dies mid-pass ([attack-then-home](#attack-then-home)): a run in breaks off at once into the climb out's rising part, whatever its height or heading, and it fires no more. When the body goes, the escort drops the attack wherever it is then.
+- An enemy that leaves the map without dying ([combat](combat.toml#leaving-without-dying)) has the attack dropped at once, with nothing broken off.
+
+A dropped attack leaves the escort with no leg ([escort-retaliation](#escort-retaliation)): it flies out what's left of its path as it was laid, then circles. Dropped on a run in, that's down to the run in's end, half its `operational_height` below the ground at the point it was aiming at. Nothing holds it above the ground: it flies on below it, still flying low and drawn small ([drawn-size](#drawn-size)), and circles at that height (over level ground) until it's given a leg, by another enemy to go after or by heading home.
+
+Its next attack starts in the part of the pass the dropped one was in: after a run in, straight into a run in at the new enemy.
+
+Attackers and defending fighters aren't like this: their own attack deals with the target's loss and breaks a run in off ([attack-then-home](#attack-then-home), [defender-targets](#defender-targets), [defender-circles](#defender-circles)).
+'''
+quirk = '''An escort whose enemy leaves the map in the middle of a run in ends up flying below the ground. Dropping the attack was evidently meant to leave it flying on; nothing lifts it back to its operational height.'''
+
+[[topic.rule]]
 id = "escort-off-recall"
 tags = ["code"]
 text = '''Switching Escort off drops the escort from the attack; it comes home.'''
