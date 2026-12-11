@@ -14,6 +14,8 @@ use tgdata::{Footing, Shape};
 use tgmap::{Division, Ground, from_local};
 
 use crate::loader::embedded_image;
+use crate::portrait;
+use crate::rig::Nodes;
 use crate::space::{heading, in_world, world};
 use crate::{meshes, textures};
 
@@ -136,12 +138,8 @@ pub struct BannerImages {
     /// Which banner each organization template flies, each banner's
     /// frame, and each nation's division badges.
     banners: tgdata::Banners,
-    /// The archive path of each banner's plate image, by banner id, once
-    /// its model's been read.
-    plates: HashMap<Id, Option<String>>,
-    /// Where each banner's plate shows in its model's portrait, by banner
-    /// id, once its model's been read.
-    framings: HashMap<Id, Option<Rect>>,
+    /// Each banner's plate, by banner id, once its model's been read.
+    plates: HashMap<Id, Plate>,
     /// Images loaded so far, by path.
     loaded: HashMap<String, Option<Handle<Image>>>,
     formats: CompressedImageFormats,
@@ -160,7 +158,6 @@ impl BannerImages {
             icon_paths: game.banner_icons(),
             banners: game.banners(),
             plates: HashMap::new(),
-            framings: HashMap::new(),
             loaded: HashMap::new(),
             formats,
         }
@@ -196,13 +193,7 @@ impl BannerImages {
     ) -> BannerLayers {
         let banner = self.banners.banner(&Id::from(template), faction).cloned();
         let plate = banner.as_ref().and_then(|b| {
-            let banners = &self.banners;
-            let path = (self.plates.entry(b.clone()))
-                .or_insert_with(|| {
-                    let (model, shape) = banners.plate(b)?;
-                    plate_image(game, model, shape)
-                })
-                .clone()?;
+            let path = self.plate(game, b).image.clone()?;
             self.image(game, images, path)
         });
         let mut decal = |when| {
@@ -230,12 +221,19 @@ impl BannerImages {
         template: &str,
         faction: Option<&Id>,
     ) -> Option<Rect> {
-        let banner = self.banners.banner(&Id::from(template), faction)?;
+        let banner = self.banners.banner(&Id::from(template), faction)?.clone();
+        self.plate(game, &banner).framing
+    }
+
+    /// The plate of the banner `banner`, its model read the first time
+    /// it's asked for.
+    fn plate(&mut self, game: &GameData, banner: &Id) -> &Plate {
         let banners = &self.banners;
-        *(self.framings.entry(banner.clone())).or_insert_with(|| {
-            let (model, shape) = banners.plate(banner)?;
-            let nif = Nif::parse(&game.read(model)?).ok()?;
-            plate_framing(&nif, shape)
+        (self.plates.entry(banner.clone())).or_insert_with(|| {
+            let Some((model, shape)) = banners.plate(banner) else {
+                return Plate::default();
+            };
+            Plate::read(game, model, shape)
         })
     }
 
@@ -293,12 +291,32 @@ impl BannerImages {
     }
 }
 
-/// The archive path of the image the shape named `shape` in the model at
-/// `model` shows, beside the model; logged where there's none or it
-/// isn't there.
-fn plate_image(game: &GameData, model: &str, shape: &str) -> Option<String> {
+/// What's read of a banner's plate from its model.
+#[derive(Default)]
+struct Plate {
+    /// The archive path of its image.
+    image: Option<String>,
+    /// Where it shows, as [`BannerImages::framing`] gives it.
+    framing: Option<Rect>,
+}
+
+impl Plate {
+    /// The plate that's the shape named `shape` in the model at `model`.
+    fn read(game: &GameData, model: &str, shape: &str) -> Plate {
+        let nif = game.read(model).and_then(|b| Nif::parse(&b).ok());
+        Plate {
+            image: plate_image(game, nif.as_ref(), model, shape),
+            framing: nif.and_then(|nif| plate_framing(&nif, shape)),
+        }
+    }
+}
+
+/// The archive path of the image the shape named `shape` in `nif`, the
+/// model at `model`, shows, beside the model; logged where there's none or
+/// it isn't there.
+fn plate_image(game: &GameData, nif: Option<&Nif>, model: &str, shape: &str) -> Option<String> {
     let found = || {
-        let nif = Nif::parse(&game.read(model)?).ok()?;
+        let nif = nif?;
         let file = nif.objects.iter().find_map(|o| match o {
             Object::Shape(s) if s.av.name.eq_ignore_ascii_case(shape) => {
                 let texturing = nif.property::<nif::Texturing>(&s.av.properties)?;
@@ -325,10 +343,7 @@ fn plate_image(game: &GameData, model: &str, shape: &str) -> Option<String> {
 /// faces the camera, as a banner faces whoever looks at it, so its own
 /// width and height are what's seen of it, at the distance of its centre.
 fn plate_framing(nif: &Nif, shape: &str) -> Option<Rect> {
-    let camera = nif.objects.iter().find_map(|o| match o {
-        Object::Camera(c) if c.av.name.eq_ignore_ascii_case("PortraitCamera") => Some(c),
-        _ => None,
-    })?;
+    let (camera, eye) = portrait::camera(nif, &Nodes::new(nif).frames)?;
     let placed =
         (nif.shapes().into_iter()).find(|p| p.shape.av.name.eq_ignore_ascii_case(shape))?;
     let geometry = nif.get_as::<nif::Geometry>(placed.shape.data)?;
@@ -343,7 +358,6 @@ fn plate_framing(nif: &Nif, shape: &str) -> Option<Rect> {
     if low[0] > high[0] {
         return None;
     }
-    let eye = &camera.av.transform;
     let axis = |c: usize| eye.rotation.map(|row| row[c]);
     let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     // The camera looks along its own x, with its y up and its z right.
@@ -682,60 +696,90 @@ mod tests {
         assert!((afloat.rotation * Vec3::Y).abs_diff_eq(Vec3::Y, 1e-5));
     }
 
-    #[test]
-    fn a_plate_is_framed_where_the_portrait_camera_sees_it() {
-        let av = |name: &str, translation: [f32; 3], rotation| nif::SceneObject {
+    /// A banner model with a plate 2 across and 1 high at its origin, and
+    /// a portrait camera placed, through `holder` if it hangs under a node
+    /// there, 10 back from it and 1 up, looking along +y with +z up and +x
+    /// right.
+    fn banner_model(holder: Option<nif::Transform>) -> Nif {
+        let av = |name: &str, transform| nif::SceneObject {
             name: name.into(),
             extra_data: Vec::new(),
             controller: None,
             flags: 0,
-            transform: nif::Transform {
-                translation,
-                rotation,
-                scale: 1.0,
-            },
+            transform,
             properties: Vec::new(),
         };
-        let level = nif::Transform::IDENTITY.rotation;
-        // Looking along +y, with +z up and +x right, from 10 back and 1 up.
-        let ahead_y = [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
-        let nif = Nif {
-            objects: vec![
-                Object::Node(nif::Node {
-                    av: av("root", [0.0; 3], level),
-                    children: vec![Some(1)],
-                    billboard: None,
-                }),
-                Object::Shape(nif::Shape {
-                    av: av("Plate", [0.0; 3], level),
-                    data: Some(2),
-                    skin: None,
-                }),
-                Object::Geometry(nif::Geometry {
-                    positions: vec![[-1.0, -0.5, 0.0], [1.0, 0.5, 0.0]],
-                    ..default()
-                }),
-                Object::Camera(nif::Camera {
-                    av: av("PortraitCamera", [0.0, -10.0, 1.0], ahead_y),
-                    left: -0.2,
-                    right: 0.2,
-                    top: 0.2,
-                    bottom: -0.2,
-                    near: 1.0,
-                    far: 100.0,
-                    orthographic: false,
-                }),
-            ],
-            roots: vec![Some(0), Some(3)],
-            incomplete: None,
+        let at = |translation, rotation| nif::Transform {
+            translation,
+            rotation,
+            scale: 1.0,
         };
-        // The window is 4 across at the plate; the plate 2 across and 1 high,
-        // its middle 1 below the camera's.
-        let framing = plate_framing(&nif, "plate").unwrap();
-        let expect = Rect::new(0.25, 0.625, 0.75, 0.875);
-        assert!((framing.min - expect.min).length() < 1e-5, "{framing:?}");
-        assert!((framing.max - expect.max).length() < 1e-5, "{framing:?}");
-        assert_eq!(plate_framing(&nif, "Other"), None);
+        let ahead_y = [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+        // Where the camera is under its holder, to end up where it's wanted.
+        let placed = at([0.0, -10.0, 1.0], ahead_y);
+        let camera = holder.map_or(placed, |h| h.inverse().then(&placed));
+        let mut objects = vec![
+            Object::Node(nif::Node {
+                av: av("root", nif::Transform::IDENTITY),
+                children: vec![Some(1)],
+                billboard: None,
+            }),
+            Object::Shape(nif::Shape {
+                av: av("Plate", nif::Transform::IDENTITY),
+                data: Some(2),
+                skin: None,
+            }),
+            Object::Geometry(nif::Geometry {
+                positions: vec![[-1.0, -0.5, 0.0], [1.0, 0.5, 0.0]],
+                ..default()
+            }),
+            Object::Camera(nif::Camera {
+                av: av("PortraitCamera", camera),
+                left: -0.2,
+                right: 0.2,
+                top: 0.2,
+                bottom: -0.2,
+                near: 1.0,
+                far: 100.0,
+                orthographic: false,
+            }),
+        ];
+        let mut roots = vec![Some(0)];
+        match holder {
+            None => roots.push(Some(3)),
+            Some(h) => {
+                objects.push(Object::Node(nif::Node {
+                    av: av("holder", h),
+                    children: vec![Some(3)],
+                    billboard: None,
+                }));
+                roots.push(Some(4));
+            }
+        }
+        Nif {
+            objects,
+            roots,
+            incomplete: None,
+        }
+    }
+
+    #[test]
+    fn a_plate_is_framed_where_the_portrait_camera_sees_it() {
+        // Turned a quarter about +z and moved.
+        let holder = nif::Transform {
+            translation: [3.0, -4.0, 2.0],
+            rotation: [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+            scale: 1.0,
+        };
+        for nif in [banner_model(None), banner_model(Some(holder))] {
+            // The window is 4 across at the plate; the plate 2 across and 1
+            // high, its middle 1 below the camera's.
+            let framing = plate_framing(&nif, "plate").unwrap();
+            let expect = Rect::new(0.25, 0.625, 0.75, 0.875);
+            assert!((framing.min - expect.min).length() < 1e-5, "{framing:?}");
+            assert!((framing.max - expect.max).length() < 1e-5, "{framing:?}");
+            assert_eq!(plate_framing(&nif, "Other"), None);
+        }
     }
 
     #[test]
