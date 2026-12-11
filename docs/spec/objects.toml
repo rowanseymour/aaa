@@ -94,6 +94,11 @@ A thing has room when all of these hold:
 '''
 
 [[topic.rule]]
+id = "units-load-past-things"
+tags = ["game"]
+text = '''While a map or saved game loads, a thing that can move (a unit, as opposed to a **static** thing) is never kept out by another thing, static or not: only the map's edge and its terrain can keep it out. So a unit standing inside a building's footprint loads where it stands, whether it's stored before or after the building, in a regiment or on its own, and whatever it was doing. The building is kept too, since a unit is no obstacle to it. Plain maps and saved games are alike in this.'''
+
+[[topic.rule]]
 id = "non-blocking-room"
 tags = ["code"]
 text = '''Things not flagged `blocking`, and `ethereal` ones, are checked only for being on the map: any terrain will do and nothing else gets in their way. So a `water_based` thing that isn't blocking (an effect, say) needn't be on water.'''
@@ -364,6 +369,11 @@ tags = ["code"]
 text = '''Every thing a map holds is placed again as the map loads, in the order stored: units, buildings and doodads alike.'''
 
 [[topic.rule]]
+id = "nothing-stored-inside"
+tags = ["code"]
+text = '''No unit is stored inside another thing. A transport's cargo is a template and a count, from which it makes the units as it unloads ([deliveries](deliveries.toml)); a building's denizens or garrison are a count until they come out, when they're made as things on the map. So every unit a map or saved game holds stands on the map and is placed like any other, and the cargo and garrisons are never checked for room at load.'''
+
+[[topic.rule]]
 id = "undefined-template-dropped"
 tags = ["code"]
 text = '''A stored thing whose template has no definition (after renames, see [data](data.toml)) is left out with a warning, in the game and the editor alike.'''
@@ -375,8 +385,8 @@ text = '''Things flagged `tile_locked` move to the nearest multiple of half a ti
 
 [[topic.rule]]
 id = "no-room-dropped"
-tags = ["code", "guess"]
-text = '''A thing without room (above, unpadded) is dropped from the map, so where two static blocking things overlap the one stored first stays. A unit standing in a building is dropped if stored after it, and kept (with the building) if stored before it, since a unit is no obstacle. The editor keeps a thing that fails only on terrain or on another thing, with a warning; off the map it's dropped there too.'''
+tags = ["code", "game"]
+text = '''A thing without room (above, unpadded) is dropped from the map, so where two static blocking things overlap the one stored first stays. A unit is never dropped for overlapping a building or another unit ([units-load-past-things](#units-load-past-things)), only for being off the map or on terrain closed to it. The editor keeps a thing that fails only on terrain or on another thing, with a warning; off the map it's dropped there too.'''
 
 [[topic.rule]]
 id = "dropped-not-moved"
@@ -386,7 +396,7 @@ text = '''A dropped thing is never moved somewhere clear: no free formation slot
 [[topic.rule]]
 id = "organization-load-order"
 tags = ["code"]
-text = '''An organization's members are stored as part of the organization's own entry, so they're placed as the organization is, one after another in the order its entry lists them, each at the position stored for it (the formation isn't consulted). "Stored before or after" a building is therefore the organization's place in the order, whatever the members' own ids: members of a regiment stored before a building are placed first and escape it, and the building, since units are no obstacle, is kept too.'''
+text = '''An organization's members are stored as part of the organization's own entry, so they're placed as the organization is, one after another in the order its entry lists them, each at the position stored for it (the formation isn't consulted). So a member's place in the load order is its organization's, whatever the member's own id.'''
 
 [[topic.rule]]
 id = "member-drops-organization"
@@ -397,9 +407,9 @@ text = '''A member without room takes its whole organization with it: the organi
 id = "saves-hold-refused-spots"
 tags = ["code", "game"]
 text = '''
-A saved game stores things in the order of their ids' slots (the low 16 bits), lowest first, an organization's members inside it. A regiment recruited in play usually has a higher slot than the building that made it, so it is stored after it.
+A saved game stores things in the order of their ids' slots (the low 16 bits), lowest first, an organization's members inside it.
 
-A recruit saved while it's still walking out of its building ([recruiting](recruiting.toml#walk-out)), standing inside the building's footprint, loads where it stands with its regiment: nothing is dropped and nothing is moved. Nothing extra is saved for this: the unit's record is an ordinary one at its position. So a save should store a walking-out recruit as it stands, not move it to its deployment point or a clear spot. Why the room check lets it pass isn't known; whether a unit placed inside a building in some other way ([movement](movement.toml#driving-keeps-clear)) would be dropped hasn't been tried.
+A recruit saved while it's still walking out of its building ([recruiting](recruiting.toml#walk-out)), standing inside the building's footprint, loads where it stands with its regiment: nothing is dropped and nothing is moved. That's [units-load-past-things](#units-load-past-things), nothing special to the recruit: its walking out, its regiment and the building that made it play no part. Nothing extra is saved for this: the unit's record is an ordinary one at its position. So a save should store a walking-out recruit as it stands, not move it to its deployment point or a clear spot.
 
 Driving alone never leaves a unit over a tile closed to it, so in a save of the game's own, a unit over such a tile was put there, not driven.
 '''
@@ -408,11 +418,6 @@ Driving alone never leaves a unit over a tile closed to it, so in a save of the 
 id = "load-height"
 tags = ["code"]
 text = '''Its height is set afresh by the placement rule in [terrain](terrain.toml).'''
-
-[[open]]
-q = '''Do maps store units inside a building or transport as things of their own, and if so are they placed (and so checked for room) at load like any other thing?'''
-by = "implementer"
-asked = 2026-11-08
 
 [[open]]
 q = '''Is the ground eased round a levelled building gentler close to the building than further out, and the same from one placement to the next? Watching buildings placed on slopes in the editor would settle it.'''
