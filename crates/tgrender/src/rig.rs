@@ -895,16 +895,12 @@ impl Playing {
 pub fn play(
     time: Res<Time>,
     real: Res<Time<Real>>,
-    mut rigs: Query<(&mut Playing, Has<crate::portrait::Sitting>)>,
+    mut rigs: Query<&mut Playing>,
     mut transforms: Query<&mut Transform>,
 ) {
-    for (mut p, sitting) in &mut rigs {
+    for mut p in &mut rigs {
         let p = &mut *p;
-        // A portrait's sitter carries on while the game is paused.
-        let dt = match sitting {
-            true => real.delta_secs(),
-            false => p.pace.dt(&time, &real),
-        };
+        let dt = p.pace.dt(&time, &real);
         let set = set_of(&p.rig, p.look);
         if let Some(once) = p.once.as_mut().filter(|_| !p.held) {
             once.time += dt;
