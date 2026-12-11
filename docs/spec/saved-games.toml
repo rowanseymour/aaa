@@ -333,14 +333,17 @@ A plane carries on exactly where it was, whatever its job; nothing is started ag
 - Its flight path comes back as saved: the pieces, how far along the current one it is, the height, target speed, length and speed, and whether it's circling. It flies on along that path from the first step, at the saved speed and height (the shares times its template's top speed and `operational_height`). A new leg is planned only when the path runs out or its job asks for one, as in play ([airfields](airfields.toml#leg-path)).
 
 So, by job:
-- Waiting for the runway (`aai_queued`): it stays where it is and takes off when its airfield's runway launches it in turn ([airfields](airfields.toml#runway-takeoff)), which needs it in that airfield's `waiting` list. Its job is its first queued order, taken once it has taken off.
-- Taking off (`aai_takeoff`, its job queued as above): it flies on along its saved take-off legs and takes up its job at their end.
+- Waiting for the runway (`aai_queued`): it stays where it is and takes off when its airfield's runway launches it in turn ([airfields](airfields.toml#runway-takeoff)), which needs it in that airfield's `waiting` list. Its job is its queued order ([save-plane-job](#save-plane-job)), taken once it has taken off.
+- Taking off (`aai_takeoff`, its job queued as above): its take-off legs are its flight path, so it flies on along what's left of the saved path. When the path's last piece ends, the take-off block's flag is set and at its next think it takes up its job. If it loads with that flag clear and no path left (or only a circling one), it plans the whole take-off again from where it is ([airfields](airfields.toml#takeoff-run)), first to the hangar exit point, from its take-off block's home as that stands then; so a save should write the legs still to fly.
 - Air attack (`aai_attack`), recon (`aai_recon`, the leg in its `move` block), escort (`aai_escort`, with `attack` in use while it fights), airfield defence (`aai_guard`, likewise): it goes on in the same part of the same pass or leg, against the same target, intruder or spot, and heads home when that job would have sent it.
 - Coming home (`aai_join`) and landing (`aai_landing`): it flies on to the saved approach point, re-aiming as the home moves ([airfields](airfields.toml#approach-follows-home)), and lands along its saved legs.
 - A delivery, by runway or from the map's edge (`aai_transport`, its `move` block flying the run): it drops the next unit at the saved release point and goes on as in [deliveries](deliveries.toml), then heads home or back to the edge.
-
-Where the save's target, intruder, escorted sortie or home is missing, it behaves as when that thing has gone in play: a target or intruder as dead ([airfields](airfields.toml#attack-then-home), [defender-targets](airfields.toml#defender-targets)); an escort with no escorted sortie heads home; a plane whose home is missing as when its airfield is destroyed ([airfields](airfields.toml#airfield-destroyed)): heading home, it looks for another home or dies; waiting for the runway or taking off, it dies.
 '''
+
+[[topic.rule]]
+id = "load-plane-things-missing"
+tags = ["code"]
+text = '''Where the save's target, intruder, escorted sortie or home is missing, it behaves as when that thing has gone in play: a target or intruder as dead ([airfields](airfields.toml#attack-then-home), [defender-targets](airfields.toml#defender-targets)); an escort with no escorted sortie heads home; a plane whose home is missing as when its airfield is destroyed ([airfields](airfields.toml#airfield-destroyed)): heading home, it looks for another home or dies; waiting for the runway, it dies. Taking off, only a plane with legs still to plan looks at its take-off block's home, and dies if that's missing; one with saved legs left flies them and takes up its job.'''
 
 [[topic.rule]]
 id = "load-plane-worked-out"
@@ -386,10 +389,34 @@ What a save writes for a plane in flight, as AA's own saves do:
 - **Thing**: the plane's actor, its head `position` where it is on its path and `facing` its heading, with thing flag bit 2 (value 4) set, as every plane an airfield sends out and every delivery plane has, so selection cycling passes over it.
 - **Mover** (bit 3): the main component, and its `updatable` an id of its own with one entry in the every-tick queue (`periodic[0]`, argument 0). That entry is what moves the plane: without it the plane hangs where it is for the rest of the match. An entry made in play isn't made again on loading.
 - **Plane** (bit 23): version 3; the vec3 and the three sortie ids 0; `updatable` -1.
-- **Mind**: version 3, its `updatable` an id of its own with an entry in `delayed[1]`, like any mind ([load-updatable-ids](#load-updatable-ids)). `mind_base` `target` its home; `denizen_jobs` 0 will do (it's read only for denizens that aren't planes); the sortie id 0. The list holds the state it's in, the running state first as for any mind ([saved state](saved-state.toml#state-names)), and the job it's to take up next is its first queued order. The blocks in use (the listed state and any it's working through, such as `move` under recon or delivery, `attack` under escort or defence) have activity 2, and every other block activity 0. An unused block left at 2 isn't harmless: an attack under it doesn't head home when it ends, but waits on a guard or escort that isn't running.
+- **Mind**: version 3, its `updatable` an id of its own with an entry in `delayed[1]`, like any mind ([load-updatable-ids](#load-updatable-ids)). `mind_base` `target` its home; `denizen_jobs` 0 will do (it's read only for denizens that aren't planes); the sortie id 0. The list holds the state it's in, the running state first as for any mind ([saved state](saved-state.toml#state-names)); a plane not yet off the runway holds its job as a queued order ([save-plane-job](#save-plane-job)). The blocks in use (the listed state and any it's working through, such as `move` under recon or delivery, `attack` under escort or defence) have activity 2, and every other block activity 0. An unused block left at 2 isn't harmless: an attack under it doesn't head home when it ends, but waits on a guard or escort that isn't running.
 - **Building**: its stock entry for the plane holds the plane's id; a plane waiting for the runway is in its `waiting` list, in turn order; `last_takeoff` the game time of the last take-off.
 
 A delivery plane from the map's edge has no home, no sortie and no stock entry: its `target` is 0.
+'''
+
+[[topic.rule]]
+id = "save-plane-job"
+tags = ["code", "data"]
+text = '''
+A plane an airfield or carrier has sent out holds its job as one queued order (`mind_base` `commands`) until it has taken off, the order the building gave it. Each is a `command` at version 3 with `queued` 0, `option` 0, no template, formation or property, and `flags` 0x40 (extra order data) as well as those below; whatever isn't listed is 0:
+
+| Job | `name` | `flags` | Values |
+|---|---|---|---|
+| Air attack on a thing | `kill` | 0x41 | `target`: the thing ordered (a regiment, a unit or a building) |
+| Air attack on a place | `kill` | 0x44 | `position`: the place |
+| Recon | `move` | 0x5c | `position`: the spot; `facing` (0, 0) and `speed` 0 (full), which a plane ignores |
+| Escort | `guard` | 0x49 | `target`: the first plane the escorted attack's sortie lists; `facing` (0, 0) |
+| Defence | `guard` | 0x49 | `target`: the plane's home; `facing` (0, 0) |
+
+Its mind lists one state: `aai_queued` while waiting, and `aai_takeoff` alone once it's taking off (the waiting block's activity back to 0). The take-off block's home is the plane's home.
+
+Once off the runway it takes the order, and what it needs from it is:
+- `kill`: with flag 0x1 a target that's still there, which it attacks; without it, flag 0x4 and the place.
+- `move`: flag 0x4 and the spot.
+- `guard`: flag 0x1, and a target that's still there. Its home makes it defend that home ([defensive-group](airfields.toml#defensive-group)): the guard block's `airfield` is set to it then, and nothing changes it while the guard runs, so it's always the plane's home in AA's saves. Any other thing is taken as a plane to escort: its sortie is the one in the escorting plane's own home's `sorties` list that lists it, which goes in the escort block. So an escort knows its attack only through that plane until it's off the runway.
+
+An order it can't take is dropped and the next tried; with none left it heads home ([airfields](airfields.toml#job-after-takeoff)). A save written in the middle of a job (`aai_attack`, `aai_recon`, `aai_escort`, `aai_guard`) needs no order queued.
 '''
 
 [[topic.rule]]

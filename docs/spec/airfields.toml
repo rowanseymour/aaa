@@ -113,6 +113,12 @@ Then it starts its job. Stock airfield runways are 4.8 long, so a plane climbs t
 '''
 
 [[topic.rule]]
+id = "job-after-takeoff"
+tags = ["code"]
+text = '''A plane takes up its job only once it has taken off, aimed at what it was sent at then. If by then that's gone (a thing to attack that has died, or for an escort the one plane of the attack it was sent with, [escort-group](#escort-group)), it heads straight home instead ([Coming home](#coming-home)).'''
+quirk = '''An escort is tied to the first plane its attack's group lists, not to the attack as a whole, so if that plane is shot down before the escort is off the runway, the escort comes straight home though the rest of the attack flies on. It was meant to escort the attack.'''
+
+[[topic.rule]]
 id = "drawn-size"
 tags = ["code", "data"]
 text = '''While it's taking off, landing, or on a run in and the climb out after it ([The attack](#the-attack)), a plane is drawn smaller near the ground: at `taxi_scale` (stock 0.4) of its size at `taxi_height` above the ground or lower, growing evenly with height to full size at `operational_height`. At other times it's drawn full size. Only the drawing changes.'''
