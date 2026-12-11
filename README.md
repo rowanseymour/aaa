@@ -40,16 +40,20 @@ It's written in [Rust](https://rust-lang.org) with [Bevy](https://bevy.org). Nam
 
 | Feature | Status |
 |---------------------|---------|
-| Data files          | ✅ Maps and models read in full |
-| Rendering           | ✅ Ground, units, animations, effects |
-| UI                  | 🟡 Menus, lobby, campaign screen, in-match interface and debriefing, and basic options |
-| Movement and combat | ✅ Regiments move, fight, rout and take buildings and cities |
-| Economy and supply  | 🟡 Income, upkeep, supply, building, recruiting and research |
-| Campaign mode       | 🟡 Missions played in order from the campaign screen, with their scripts in part |
-| Multiplayer         | 🟡 LAN games created, found and joined from the menus, and a standalone server |
+| Data files          | ✅ Maps, models and saved games read in full |
+| Rendering           | ✅ Ground, water, units, animations, effects and lighting |
+| Sound and video     | ✅ Sounds placed in 3D, music, speech with subtitles, and videos |
+| UI                  | 🟡 Menus, lobby, campaign screens, in-match interface, debriefing and options; the original interface's windows still drawn in ours |
+| Movement and combat | ✅ Regiments, planes and ships move, fight, rout and take buildings and cities, with special operations |
+| Economy and supply  | ✅ Income, upkeep, supply, building, recruiting and research |
+| Scripted campaigns  | ✅ Missions played in order from the campaign screen, with their triggers, videos and objectives |
+| World War II        | 🟡 The world map's turns, moves and buying, without its battles or computer player |
+| Random maps         | ✅ Generated from AA's setups and chosen in the lobby |
+| Multiplayer         | 🟡 LAN games and a standalone server, with computer players, map sending, saved games and host handover |
 | Map editor          | 🟡 Basic viewing of maps and placed objects |
-| Loading and saving  | 🟡 AA's saved games carried on from the command line |
-| AI                  | 🟡 Computer players that recruit, research, build, attack and defend |
+| Saved games         | 🟡 AA's saves played on from the menus, campaign screen and lobby, and ours loaded by AA |
+| AI                  | 🟡 Computer players that recruit, research, build, attack, defend and use special operations |
+| K2                  | 🟡 The engine run on K2's data, short of company designs and structures |
 
 ## Running
 
