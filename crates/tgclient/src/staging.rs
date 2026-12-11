@@ -887,8 +887,9 @@ fn launch_hosted(
         return;
     };
     launches.launched(&lobby, true);
-    let lobby_host = hosting.lobby.take().expect("a lobby to launch");
+    let mut lobby_host = hosting.lobby.take().expect("a lobby to launch");
     let host = lobby_host.launch(setup, lobby.sides());
+    hosting.launched = Some(lobby_host);
     commands.insert_resource(Launched(Box::new(host)));
 }
 

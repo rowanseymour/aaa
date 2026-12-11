@@ -89,6 +89,7 @@ mod pointing;
 mod politics;
 mod random;
 mod random_map;
+mod returning;
 mod ticking;
 mod ui_scale;
 mod views;
@@ -747,6 +748,7 @@ pub fn run(program: Program) -> ExitCode {
             lan::LanPlugin,
             staging::StagingPlugin,
             leaving::LeavingPlugin,
+            returning::ReturningPlugin,
             times::TimesPlugin,
             politics::PoliticsPlugin,
             campaigns::CampaignsPlugin,

@@ -326,7 +326,7 @@ text = '''`PLAYER_JOINLEAVE` carries "%s has joined the game" and the online lob
 [[topic.rule]]
 id = "host-ended-game"
 tags = ["code"]
-text = '''When the host leaves a match that is over (End Mission), every other machine is told and posts "The host has ended the game." (`ui_mission_message_host_has_ended_game`, `GENERIC_EVENT`); the host itself doesn't. A host who leaves before the match is over sends no such notice: the others see only the quit line.'''
+text = '''When the host ends a match that is over (End Mission), every other machine is told and posts "The host has ended the game." (`ui_mission_message_host_has_ended_game`, `GENERIC_EVENT`); the host itself doesn't. Ending it early with Abort Mission sends no such notice, and a host who leaves the game mid-match is seen only by the quit line ([multiplayer](multiplayer.toml#host-ends-match)).'''
 
 [[topic.rule]]
 id = "economy-revealed"
@@ -511,7 +511,7 @@ tags = ["code", "data"]
 text = '''
 Space (`CycleMessageLog` in `hotkeys_ui.txt`) steps the camera back through the messages, one message per press, starting from the newest:
 - A press on a message with a location moves the camera there. A press on one without a location does nothing, and the next press goes on to the one before it: lines without a location aren't skipped, they cost a press each.
-- The steps go by message number, counting every message posted since the log was last cleared, which happens when a player hosts or joins a game and when a match ends (filtered-out kinds aren't numbered). Once the history has dropped older messages, presses past the oldest kept one do nothing until the count reaches the first message, and only then does it wrap round to the newest. So after a long match, stepping past the 50 kept messages means many dead presses.
+- The steps go by message number, counting every message posted since the history was last emptied ([history-cleared](#history-cleared); filtered-out kinds aren't numbered). Once the history has dropped older messages, presses past the oldest kept one do nothing until the count reaches the first message, and only then does it wrap round to the newest. So after a long match, stepping past the 50 kept messages means many dead presses.
 - The next press starts again from the newest only after a pause longer than `UIMessageLogCycleTimeout` seconds (stock 1.0) since the last press, or after a line's icon was clicked. A new line arriving doesn't restart it: within the timeout the next press carries on downward, and the new line is reached only after wrapping round.
 '''
 
@@ -522,6 +522,11 @@ title = "History"
 id = "history-length"
 tags = ["code", "data"]
 text = '''The game keeps the last `MessageLogMaximumLines` messages (`UVars.tgi`, stock 50), dropping the oldest past that, whether or not they've faded from the screen.'''
+
+[[topic.rule]]
+id = "history-cleared"
+tags = ["code"]
+text = '''The history is emptied only when the player hosts a game, joins one, or launches a match from a lobby. A match ending doesn't empty it, so the lobby a multiplayer game returns to shows the match's lines ([multiplayer](multiplayer.toml#lobby-on-return)).'''
 
 [[topic.rule]]
 id = "message-log-page"

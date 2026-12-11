@@ -348,7 +348,7 @@ text = '''Alone or as host, if a map's cutscene mode is on at that moment ([trig
 [[topic.rule]]
 id = "keep-playing"
 tags = ["code", "data"]
-text = '''Keep Playing closes the dialog and play carries on ("To exit select 'End Mission' from the menu."). End Mission leaves for the debriefing.'''
+text = '''Keep Playing closes the dialog and play carries on ("To exit select 'End Mission' from the menu."). End Mission leaves for the debriefing (in multiplayer the scoring screen, for everyone; see [multiplayer](multiplayer.toml#host-ends-match)).'''
 
 [[topic.rule]]
 id = "wwii-campaign-battle-end"

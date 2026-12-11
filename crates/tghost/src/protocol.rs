@@ -131,9 +131,9 @@ pub enum ToClient {
     Left(Gone),
     /// A client is for kicking another out, or no longer is.
     Kicking(KickVote),
-    /// The host is leaving a match that's over; who leaves with it
-    /// follows, then nothing more.
-    Ended,
+    /// The host has ended the match for everyone, saying so if it was
+    /// over; then nothing more of the match.
+    Ended { said: bool },
     /// How everyone stands.
     Status(Status),
     /// Nothing but that the host is still there.
@@ -412,7 +412,7 @@ mod tests {
                 votes: 1,
                 needed: 2,
             }),
-            ToClient::Ended,
+            ToClient::Ended { said: true },
             ToClient::Alive,
             ToClient::Machines(vec![Machine {
                 client: 2,

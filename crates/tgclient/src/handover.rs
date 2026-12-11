@@ -152,7 +152,7 @@ pub(crate) fn hand_lobby_over(
             match chosen.setup(tghost::fresh_seed()) {
                 Some((setup, _, _)) => {
                     launches.launched(&chosen, true);
-                    let lobby = handover.lobby.take().expect("a lobby to launch");
+                    let mut lobby = handover.lobby.take().expect("a lobby to launch");
                     let host = lobby.launch(setup, chosen.sides());
                     commands.insert_resource(crate::staging::Launched(Box::new(host)));
                     // Nobody's to take over from it now.

@@ -402,12 +402,48 @@ impl Orders {
         self.gone
     }
 
-    /// Whether the host has said it's leaving the match now that it's
-    /// over, the first time this is asked after it has.
+    /// Whether the host has said it ended the match, as it does one
+    /// that's over, the first time this is asked after it has.
     pub(crate) fn take_ended(&mut self) -> bool {
-        let ended = self.client.ended() && !self.ended_taken;
+        let ended = self.client.ended_saying() && !self.ended_taken;
         self.ended_taken |= ended;
         ended
+    }
+
+    /// Whether the host elsewhere has ended the match for everyone, said
+    /// so or not.
+    pub(crate) fn ended(&self) -> bool {
+        self.client.ended() && !self.quit
+    }
+
+    /// Lets go of the match the host elsewhere has [ended](Orders::ended),
+    /// handing back the link to it, on which the game's lobby comes next,
+    /// where it is, and what lets the lobby carry on should it go.
+    pub(crate) fn hand_back(
+        &mut self,
+    ) -> (Line, Option<String>, Option<crate::handover::Reachable>) {
+        self.quit = true;
+        let link = self.client.swap_link(Box::new(tghost::pair().0));
+        let reach = self.handover.take().map(|h| h.reach);
+        (link, self.host_at().map(str::to_string), reach)
+    }
+
+    /// Ends the match hosted here for everyone in it
+    /// ([multiplayer#host-ends-match]), handing back the link to each
+    /// still in it, by what the match's host knows them as, and the game's
+    /// own end of its link; none if it isn't hosted here for others.
+    ///
+    /// [multiplayer#host-ends-match]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
+    pub(crate) fn close(&mut self) -> Option<(Vec<(u32, Line)>, Line)> {
+        let Hosted::Shared {
+            host: Some(host), ..
+        } = &mut self.host
+        else {
+            return None;
+        };
+        let back = host.close();
+        self.quit = true;
+        Some((back, self.client.swap_link(Box::new(tghost::pair().0))))
     }
 
     /// The other clients of the match found gone since this was last
@@ -787,11 +823,9 @@ impl Orders {
         }
         // Not while someone's to take over from a host that's gone.
         let lost = lost && (self.handover.is_none() || !self.client.host_lost());
-        if lost && !self.gone {
-            match self.client.ended() {
-                true => info!("the match's host has ended it"),
-                false => warn!("the match's host has gone"),
-            }
+        // One the host ended goes back to its lobby instead.
+        if lost && !self.gone && !self.client.ended() {
+            warn!("the match's host has gone");
             self.gone = true;
             // Nothing asked comes back now.
             self.asked.clear();
@@ -1399,7 +1433,8 @@ mod tests {
         assert_eq!(left, [2]);
         assert_eq!(orders.take_left(), []);
         assert!(!orders.gone() && !orders.take_ended());
-        // The host leaves the match once it's over.
+        // The host ends the match once it's over, for the game to go back
+        // to its lobby rather than find the host gone.
         judge_client.ask(Action::Win(1)).unwrap();
         host.turn();
         assert!(host.world().over);
@@ -1409,6 +1444,10 @@ mod tests {
         }
         assert!(orders.take_ended());
         assert!(!orders.take_ended());
+        assert!(orders.ended() && !orders.gone());
+        let (_, at, _) = orders.hand_back();
+        assert_eq!(at.as_deref(), Some("host"));
+        assert!(!orders.ended());
     }
 
     #[test]
@@ -1457,7 +1496,7 @@ mod tests {
     }
 
     #[test]
-    fn a_game_leaving_a_match_it_hosts_ends_it() {
+    fn a_game_leaving_a_match_it_hosts_leaves_it_to_the_rest_even_once_over() {
         let mut orders = Orders::hosting(Setup::default(), super::testing::fresh(), None, "Player");
         let Hosted::Here(host) = &mut orders.host else {
             unreachable!()
@@ -1471,7 +1510,7 @@ mod tests {
         drop(orders);
         let mut world = super::testing::fresh();
         assert_eq!(other.advance(&mut world, usize::MAX), Err(tghost::Lost));
-        assert!(other.ended());
+        assert!(!other.ended());
     }
 
     #[test]

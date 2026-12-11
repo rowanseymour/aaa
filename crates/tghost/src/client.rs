@@ -142,7 +142,7 @@ enum Queued {
     Answered(u64),
     Left(Gone),
     Kicking(KickVote),
-    Ended,
+    Ended(bool),
     Status(Status),
     Succeeded(u32),
 }
@@ -187,8 +187,9 @@ pub struct Client<L> {
     kicking: Vec<KickVote>,
     /// What's been said for everyone since it was last asked.
     said: VecDeque<Said>,
-    /// Whether its copy has heard the host end the match.
-    ended: bool,
+    /// Whether its copy has heard the host end the match, and if so
+    /// whether the host said so.
+    ended: Option<bool>,
     refused: Vec<(u32, Refused)>,
     /// How many actions it's asked the host for, and how many of those
     /// its copy has done all that will come of.
@@ -239,7 +240,7 @@ impl<L: Link> Client<L> {
             left: Vec::new(),
             kicking: Vec::new(),
             said: VecDeque::new(),
-            ended: false,
+            ended: None,
             refused: Vec::new(),
             asked: 0,
             answered: 0,
@@ -308,10 +309,32 @@ impl<L: Link> Client<L> {
         self.send(ToHost::Kick { client, vote })
     }
 
-    /// Whether its copy of the match has heard the host leave it once it
-    /// was over, rather than only finding the host gone.
+    /// Whether its copy of the match has heard the host end it, rather
+    /// than only finding the host gone.
     pub fn ended(&self) -> bool {
-        self.ended
+        self.ended.is_some()
+    }
+
+    /// Whether the host said it ended the match, as it does one that's
+    /// over.
+    pub fn ended_saying(&self) -> bool {
+        self.ended == Some(true)
+    }
+
+    /// Puts `link` in place of the one to the host, handing that back
+    /// once the host has ended the match: whatever of the match comes
+    /// before the end is passed over, so what comes next is the game's
+    /// lobby.
+    pub fn swap_link(&mut self, link: L) -> L {
+        while !self.ending {
+            let Ok(Some(message)) = self.link.receive() else {
+                break;
+            };
+            if let Some(ToClient::Ended { said }) = decode(&message) {
+                (self.ending, self.ended) = (true, Some(said));
+            }
+        }
+        std::mem::replace(&mut self.link, link)
     }
 
     /// Tells the host it's leaving the match, which it should then do.
@@ -470,7 +493,9 @@ impl<L: Link> Client<L> {
     /// Takes in what the host has sent.
     fn hear(&mut self) {
         let now = self.clock.now();
-        while !self.lost && self.heard.len() < TAKEN_IN {
+        // What follows the end is the game's lobby, left for whoever takes
+        // the link back.
+        while !self.lost && !self.ending && self.heard.len() < TAKEN_IN {
             let message = match self.link.receive() {
                 Ok(None) => {
                     let heard = self.heard_at.max(self.played_at);
@@ -525,9 +550,9 @@ impl<L: Link> Client<L> {
                 Some(ToClient::Answered(asked)) => Queued::Answered(asked),
                 Some(ToClient::Left(gone)) => Queued::Left(gone),
                 Some(ToClient::Kicking(vote)) => Queued::Kicking(vote),
-                Some(ToClient::Ended) => {
+                Some(ToClient::Ended { said }) => {
                     self.ending = true;
-                    Queued::Ended
+                    Queued::Ended(said)
                 }
                 Some(ToClient::Status(status)) => {
                     let host = status.seats.iter().find(|s| s.host);
@@ -567,7 +592,8 @@ impl<L: Link> Client<L> {
                     break;
                 }
                 Some(next) => next,
-                None if self.lost => return Err(Lost),
+                // Nothing more comes of a match that's ended.
+                None if self.lost || self.ended.is_some() => return Err(Lost),
                 None => break,
             };
             match next {
@@ -598,7 +624,7 @@ impl<L: Link> Client<L> {
                 Queued::Diverged { client, step } => self.diverged.push((client, step)),
                 Queued::Left(gone) => self.left.push(gone),
                 Queued::Kicking(vote) => self.kicking.push(vote),
-                Queued::Ended => self.ended = true,
+                Queued::Ended(said) => self.ended = Some(said),
                 Queued::Succeeded(client) => self.succeeded.push(client),
                 // As things stood once what came before it was done.
                 Queued::Status(status) => self.status = Some(status),
