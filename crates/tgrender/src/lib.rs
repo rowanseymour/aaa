@@ -126,12 +126,18 @@ impl Plugin for MapRenderPlugin {
                         .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility),
                     rig::face_camera.before(bevy::transform::TransformSystems::Propagate),
                     rig::turn_to_camera.before(bevy::transform::TransformSystems::Propagate),
-                    rig::carry_skins.after(bevy::transform::TransformSystems::Propagate),
+                    rig::carry_skins
+                        .after(bevy::transform::TransformSystems::Propagate)
+                        .after(rig::catch_up),
                     screen::judge_on_screen
                         .after(bevy::camera::visibility::VisibilitySystems::UpdateFrusta),
+                    rig::catch_up
+                        .after(screen::judge_on_screen)
+                        .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility),
                     particles::play
                         .after(bevy::transform::TransformSystems::Propagate)
-                        .after(screen::judge_on_screen),
+                        .after(screen::judge_on_screen)
+                        .after(rig::catch_up),
                     particles::place_copies
                         .after(particles::play)
                         .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
