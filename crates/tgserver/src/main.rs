@@ -400,7 +400,7 @@ fn join(
         }
         if lost && succession.is_none() {
             eprintln!("the host has gone, and this copy has taken charge");
-            let charge = client.charge(welcome.setup.clone(), me, world.clone());
+            let charge = client.charge(welcome.setup.clone(), me, Some(world.clone()));
             let received = charge.received;
             let (ours, theirs) = tghost::pair();
             let mut taken = Host::take_charge(charge, Box::new(ours) as Line);
