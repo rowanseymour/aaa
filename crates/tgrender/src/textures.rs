@@ -91,15 +91,6 @@ pub fn repeating() -> ImageSampler {
     })
 }
 
-/// A sampler that stops at the texture's edges.
-pub fn clamped() -> ImageSampler {
-    ImageSampler::Descriptor(ImageSamplerDescriptor {
-        address_mode_u: ImageAddressMode::ClampToEdge,
-        address_mode_v: ImageAddressMode::ClampToEdge,
-        ..ImageSamplerDescriptor::linear()
-    })
-}
-
 /// RGBA8 for an image the interface draws if `srgb`, else for the world's
 /// stored colour values (see [`crate::stored`]).
 pub fn rgba8_format(srgb: bool) -> TextureFormat {

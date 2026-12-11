@@ -12,7 +12,7 @@ use bevy::mesh::{Mesh, VertexAttributeValues};
 use bevy::prelude::*;
 use nif::{Billboard, Controller, ControllerKind, Keyframes, Keys, Nif, Object};
 
-use crate::models::{Animated, ModelAssets, Part, PartMaterial, controllers};
+use crate::models::{Animated, ModelAssets, Pace, Part, PartMaterial, controllers};
 use crate::particles::{Anchor, Frames};
 use crate::space::{affine, bevy_transform, column, world};
 
@@ -443,10 +443,7 @@ impl Nodes {
                 })
             })
             .collect();
-        let length = channels
-            .iter()
-            .map(|c| c.controller.stop - c.controller.start)
-            .fold(0.0, f32::max);
+        let length = span(&channels);
         // A node that faces the camera moves with it, even in a model
         // that's otherwise still.
         (!channels.is_empty() || self.face_camera()).then_some(Clip {
@@ -503,9 +500,7 @@ impl Nodes {
         };
         let span = match (time("start"), time("end")) {
             (Some(start), Some(end)) if end > start => end - start,
-            _ => (channels.iter())
-                .map(|c| c.controller.stop - c.controller.start)
-                .fold(0.0, f32::max),
+            _ => span(&channels),
         };
         Some(Clip {
             channels,
@@ -607,9 +602,8 @@ impl Rig {
             time: offset,
             moving: None,
             once: None,
-            rate: 1.0,
+            pace: Pace::default(),
             phase: None,
-            real: false,
             held: false,
             look: None,
             turned: Vec::new(),
@@ -706,12 +700,9 @@ pub struct Playing {
     moving: Option<f32>,
     /// An animation it's playing once instead.
     once: Option<Once>,
-    /// Seconds of animation per second played.
-    rate: f32,
+    pace: Pace,
     /// Replaces its controllers' own phases, as [`nif::Controller::key_time`] takes it.
     phase: Option<f32>,
-    /// It plays on the wall clock rather than the game's.
-    real: bool,
     /// It's dead with no death of its own to play, so holds whatever it
     /// was showing.
     held: bool,
@@ -779,6 +770,13 @@ impl ClipSet {
     }
 }
 
+/// Seconds the longest of `channels`' controllers runs.
+fn span(channels: &[Channel]) -> f32 {
+    (channels.iter())
+        .map(|c| c.controller.stop - c.controller.start)
+        .fold(0.0, f32::max)
+}
+
 /// Where the clip with these ids is in `list`.
 fn named(list: &[(String, Clip)], ids: &str) -> Option<usize> {
     list.iter().position(|(a, _)| a.eq_ignore_ascii_case(ids))
@@ -790,12 +788,11 @@ fn set_of(rig: &Rig, look: Option<usize>) -> &ClipSet {
 }
 
 impl Playing {
-    /// Plays its own file's animation at `rate` from `start` on, reading
-    /// keys with `phase` as [`nif::Controller::key_time`] takes it, on the wall clock if
-    /// `real`; clips keep their own pace.
-    pub(crate) fn set_clock(&mut self, rate: f32, start: f32, phase: Option<f32>, real: bool) {
-        self.rate = rate;
-        self.real = real;
+    /// Plays its own file's animation at `pace` from `start` on, reading
+    /// keys with `phase` as [`nif::Controller::key_time`] takes it; clips
+    /// keep their own pace.
+    pub(crate) fn set_clock(&mut self, pace: Pace, start: f32, phase: Option<f32>) {
+        self.pace = pace;
         if self.rig.own_file {
             (self.time, self.phase) = (start, phase);
         }
@@ -906,8 +903,7 @@ pub fn play(
         // A portrait's sitter carries on while the game is paused.
         let dt = match sitting {
             true => real.delta_secs(),
-            false if p.real => real.delta_secs() * p.rate,
-            false => time.delta_secs() * p.rate,
+            false => p.pace.dt(&time, &real),
         };
         let set = set_of(&p.rig, p.look);
         if let Some(once) = p.once.as_mut().filter(|_| !p.held) {
@@ -1330,9 +1326,8 @@ mod tests {
             time: 2.0,
             moving: None,
             once: None,
-            rate: 1.0,
+            pace: Pace::default(),
             phase: None,
-            real: false,
             held: false,
             look: None,
             turned: Vec::new(),
@@ -1388,9 +1383,8 @@ mod tests {
             time: 0.0,
             moving: None,
             once: None,
-            rate: 1.0,
+            pace: Pace::default(),
             phase: None,
-            real: false,
             held: false,
             look: None,
             turned: Vec::new(),

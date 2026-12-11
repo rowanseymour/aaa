@@ -4,7 +4,7 @@
 //! whole, then each higher one through an alpha mask chosen by which edges
 //! and corners hold exactly that terrain.
 
-use bevy::image::CompressedImageFormats;
+use bevy::image::{CompressedImageFormats, ImageSampler};
 use bevy::pbr::{ExtendedMaterial, MaterialExtension};
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, ShaderType, TextureFormat};
@@ -106,7 +106,9 @@ pub fn mask_array(files: &[(String, Vec<u8>)]) -> Option<Image> {
 
     let size = UVec2::splat(MASK_SIZE as u32);
     let mut image = textures::image_2d(size, EMPTY_MASK + 1, data, TextureFormat::R8Unorm);
-    image.sampler = textures::clamped();
+    // Clamped at the edges, as Bevy's default address mode is, so a mask
+    // doesn't wrap into its opposite edge.
+    image.sampler = ImageSampler::linear();
     Some(image)
 }
 
@@ -145,7 +147,9 @@ pub fn empty_masks() -> Image {
 pub fn fog_image(side: usize, light: Vec<u8>) -> Image {
     let size = UVec2::splat(side.max(1) as u32);
     let mut image = textures::image_2d(size, 1, light, TextureFormat::R8Unorm);
-    image.sampler = textures::clamped();
+    // Clamped at the edges, as Bevy's default address mode is, so the
+    // map's borders don't take the far side's fog.
+    image.sampler = ImageSampler::linear();
     image
 }
 

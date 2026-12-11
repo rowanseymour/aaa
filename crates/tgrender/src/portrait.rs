@@ -358,10 +358,10 @@ impl Models {
         let greetings = of_kind(AnimationKind::Selected);
         if greeting && !greetings.is_empty() {
             let pick = fidgets.roll() as usize % greetings.len();
-            commands.entity(root).insert(Greeting {
+            commands.entity(root).insert(Greeting(Greeted {
                 portrait: id.clone(),
                 ids: greetings[pick].clone(),
-            });
+            }));
         }
         if !fidgets.ids.is_empty() {
             commands.entity(root).insert(fidgets);
@@ -472,12 +472,9 @@ pub fn layer(
     }
 }
 
-/// What a face plays once as it's put up, by its animation's ids.
+/// What a face plays once as it's put up.
 #[derive(Component)]
-pub struct Greeting {
-    portrait: Id,
-    ids: String,
-}
+pub struct Greeting(Greeted);
 
 /// A face's greeting starting, for whatever plays with it, such as the
 /// line its animation says.
@@ -500,12 +497,9 @@ pub fn fidget(
 ) {
     // Tried once only: a greeting that can't play as the face is put up
     // isn't heard either, and isn't tried again.
-    for (face, greeting, mut playing) in &mut greeted {
+    for (face, Greeting(greeting), mut playing) in &mut greeted {
         if playing.use_ability(&greeting.ids) {
-            greetings.write(Greeted {
-                portrait: greeting.portrait.clone(),
-                ids: greeting.ids.clone(),
-            });
+            greetings.write(greeting.clone());
         }
         commands.entity(face).remove::<Greeting>();
     }

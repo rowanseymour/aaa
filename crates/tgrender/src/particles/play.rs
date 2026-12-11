@@ -1,6 +1,6 @@
 //! Particle systems playing: their particles born, moved and dying.
 
-use crate::models::{Animated, MaterialStores};
+use crate::models::{Animated, MaterialStores, Pace};
 use crate::screen::OnScreen;
 use crate::space::{bevy_transform, in_world};
 use bevy::math::Affine3A;
@@ -44,8 +44,7 @@ pub(crate) fn spawn(
             anchors,
             state: State::new(seed.wrapping_mul(31).wrapping_add(i as u32), offset),
             copies: Vec::new(),
-            rate: 1.0,
-            real: false,
+            pace: Pace::default(),
         });
     }
 }
@@ -60,18 +59,14 @@ pub struct Particles {
     pub(super) state: State,
     /// The entity showing each mesh particle's copy, by particle.
     copies: Vec<(u32, Entity)>,
-    /// Seconds of its animation per second played.
-    rate: f32,
-    /// It plays on the wall clock rather than the game's.
-    real: bool,
+    pace: Pace,
 }
 
 impl Particles {
-    /// Plays at `rate` from `start` seconds of its model's animation on,
-    /// reading keys with `phase` as [`nif::Controller::key_time`] takes it,
-    /// on the wall clock if `real`.
-    pub(crate) fn set_clock(&mut self, rate: f32, start: f32, phase: Option<f32>, real: bool) {
-        (self.rate, self.real) = (rate, real);
+    /// Plays at `pace` from `start` seconds of its model's animation on,
+    /// reading keys with `phase` as [`nif::Controller::key_time`] takes it.
+    pub(crate) fn set_clock(&mut self, pace: Pace, start: f32, phase: Option<f32>) {
+        self.pace = pace;
         // Its own clock runs at its speed from the model's.
         self.state.time = start * self.system.clock;
         self.state.phase = phase;
@@ -135,7 +130,10 @@ pub fn place_copies(
             let meshes = &particles.system.copies;
             let meshes = &meshes[(p.generation as usize).min(meshes.len() - 1)];
             // Their own controllers play on the system's clock.
-            let rate = particles.rate * particles.system.clock;
+            let pace = Pace {
+                rate: particles.pace.rate * particles.system.clock,
+                ..particles.pace
+            };
             let copy = commands
                 .spawn((
                     transform,
@@ -151,12 +149,11 @@ pub fn place_copies(
                     false => part.material.clone(),
                 };
                 let animated = part.animation.as_ref().map(|animation| {
-                    Animated::at_rate(
+                    Animated::paced(
                         animation.clone(),
                         state.time,
-                        rate,
+                        pace,
                         state.phase,
-                        particles.real,
                         material.clone(),
                     )
                 });
@@ -876,15 +873,12 @@ pub fn play(
 ) {
     for (mut particles, own) in &mut systems {
         let particles = &mut *particles;
-        let dt = match particles.real {
-            true => real.delta_secs(),
-            false => time.delta_secs(),
-        };
-        if dt <= 0.0 {
+        if particles.pace.seconds(&time, &real) <= 0.0 {
             continue;
         }
+        let dt = particles.pace.dt(&time, &real) * particles.system.clock;
         if roots.get(particles.root).is_ok_and(|on| !on.0) {
-            particles.state.missed += dt * particles.rate * particles.system.clock;
+            particles.state.missed += dt;
             continue;
         }
         let own = own.affine();
@@ -899,7 +893,6 @@ pub fn play(
                 .map(|&a| to_space * anchors.get(a).map_or(own, |g| g.affine()))
                 .collect(),
         };
-        let dt = dt * particles.rate * particles.system.clock;
         particles.system.step(&mut particles.state, &space, dt);
     }
 }
@@ -1101,8 +1094,10 @@ mod tests {
             anchors: vec![anchor],
             state: State::new(1, 0.0),
             copies: Vec::new(),
-            rate: 2.0,
-            real: false,
+            pace: Pace {
+                rate: 2.0,
+                real: false,
+            },
         });
         let state = |world: &World| {
             let s = &world.get::<Particles>(anchor).unwrap().state;

@@ -153,13 +153,10 @@ pub fn prepare(game: &GameData, ground: &Ground, terrain: &Terrain, fade: f32) -
         let name = &terrain.names[tile.terrain as usize];
         let variation = variations.get(&Id::from(name.as_str()));
         let image = match variation {
-            Some(v) => game
-                .read(&v.texture)
-                .and_then(|b| load_texture(&b, &v.texture, TEXTURE_SIZE))
-                .unwrap_or_else(|| {
-                    warn!("{name}: texture {} missing", v.texture);
-                    solid(v.color, TEXTURE_SIZE)
-                }),
+            Some(v) => load_texture(game, &v.texture, TEXTURE_SIZE).unwrap_or_else(|| {
+                warn!("{name}: texture {} missing", v.texture);
+                solid(v.color, TEXTURE_SIZE)
+            }),
             None => {
                 warn!("{name}: no terrain definition");
                 solid([1.0, 0.0, 1.0], TEXTURE_SIZE)
@@ -443,10 +440,7 @@ fn load_frames(game: &GameData, animation: &TextureAnimation) -> Vec<Image> {
         if !frames.is_empty() && name == animation.frame(0) {
             break;
         }
-        let Some(frame) = game
-            .read(&name)
-            .and_then(|b| load_texture(&b, &name, FRAME_SIZE))
-        else {
+        let Some(frame) = load_texture(game, &name, FRAME_SIZE) else {
             break;
         };
         frames.push(frame);
@@ -458,8 +452,8 @@ fn load_frames(game: &GameData, animation: &TextureAnimation) -> Vec<Image> {
 }
 
 /// Decodes a texture into a square, mipmapped array layer of side `n`.
-fn load_texture(bytes: &[u8], name: &str, n: usize) -> Option<Image> {
-    let image = textures::decode(bytes, name, CompressedImageFormats::BC, false)?;
+fn load_texture(game: &GameData, name: &str, n: usize) -> Option<Image> {
+    let image = textures::read(game, name, CompressedImageFormats::BC, false)?;
     let image = textures::rgba8(image)?;
     let (w, h) = (image.width() as usize, image.height() as usize);
     let src = image.data?;
