@@ -301,7 +301,7 @@ Things (`ma_actor`): `mi_actor_event`, the trigger's current event thing (Events
 id = "things-after-death"
 tags = ["code"]
 text = '''
-- A destroyed building that some side remembers is found by its id and name until the last such side has seen the spot again. Every element sees it as dead and off the map: `actor_is_dead` is true for it and it's in no area. Its name stays taken meanwhile, so `actor_create_named` can't give it.
+- A building destroyed or sold that some side remembers ([fog](fog.toml#remembered-things)) is found by its id and name until the last such side has seen the spot again, but not after a save is loaded ([saved games](saved-games.toml#gone-things-not-saved)). Every element sees it as dead and off the map, sold or not: `actor_is_dead` is true for it and it's in no area. Its name stays taken meanwhile, so `actor_create_named` can't give it. A packed building's id and name find its truck instead ([combat](combat.toml#packing-keeps-identity)).
 - A lone unit (one in no regiment, such as a truck) bears its own id and name and is found by them while it's dying, like any unit. A regiment whose last unit died before the pass has already left the map when the pass begins; one whose last unit an effect kills during the pass is still found by later triggers in that pass ([morale effects](#morale-effects-anywhere)).
 '''
 

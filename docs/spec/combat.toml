@@ -1196,7 +1196,7 @@ text = '''A destroyed building: its remains go after `rot_time` + `sink_time` li
 [[topic.rule]]
 id = "remembered-building"
 tags = ["code"]
-text = '''A building that some side still remembers under the fog (a picture of it as last seen, [fog](fog.toml#what-shows-under-each-state)) is off the map once taken off but still counts as existing, so it can still be named by id or name, triggers included ([triggers](triggers.toml#things-after-death)), until no side remembers it any more: until each side that remembered it has seen the spot again. Units are never remembered.'''
+text = '''A building that some side still remembers under the fog (a picture of it as last seen, [fog](fog.toml#what-shows-under-each-state)) is off the map once taken off but still counts as existing, so it can still be named by id or name, triggers included ([triggers](triggers.toml#things-after-death)), until no side remembers it any more: until each side that remembered it has seen the spot again, or the match is saved and loaded, which forgets it ([saved games](saved-games.toml#gone-things-not-saved)). This holds whether it was destroyed, sold or packed up ([fog](fog.toml#remembered-things)). Units are never remembered.'''
 
 [[topic.rule]]
 id = "leaving-without-dying"
