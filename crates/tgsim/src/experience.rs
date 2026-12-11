@@ -53,6 +53,11 @@ impl SpecialOp {
         }
     }
 
+    /// Sets it as it stands at game time `now`, last used at `used`.
+    pub fn used_at(&mut self, used: f32, now: f32) {
+        self.left = (self.recharge - (now - used)).clamp(0.0, self.recharge);
+    }
+
     /// How far it's recharged, from 0 straight after use to 1 once ready.
     pub fn charged(&self) -> f32 {
         match self.recharge > 0.0 {
@@ -601,6 +606,18 @@ mod tests {
     fn world() -> World {
         let pathing = tgmap::Pathing::uniform(8, tgmap::Domain::Land);
         World::from_organizations(crate::Sides::default(), pathing, &[])
+    }
+
+    #[test]
+    fn an_operation_used_earlier_has_what_remains_of_its_recharge_left() {
+        let left = |used, now| {
+            let mut op = SpecialOp::new(Id::from("courage"), 300.0, 300.0);
+            op.used_at(used, now);
+            op.left
+        };
+        assert_eq!(left(100.0, 250.0), 150.0);
+        assert_eq!(left(100.0, 400.0), 0.0);
+        assert_eq!(left(100.0, 900.0), 0.0);
     }
 
     #[test]

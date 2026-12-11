@@ -172,14 +172,33 @@ pub fn start(
     world.explore_as_saved(&map.explored);
     let recharges = game.operation_recharges();
     for (&player, faction) in &factions {
-        let ops = (faction.operations.iter())
+        let mut ops: Vec<_> = (faction.operations.iter())
             .map(|o| {
                 let recharge = recharges.get(&o.id).copied().unwrap_or(0.0);
                 tgsim::SpecialOp::new(o.id.clone(), o.cost, recharge)
             })
             .collect();
-        // A saved game's generals keep what they'd earned.
-        let experience = map.experience.get(&player).copied().unwrap_or(starting);
+        // A saved game's generals keep what they'd earned, and their
+        // operations what's left of their recharges.
+        let general = map.generals.get(&player);
+        if let Some(general) = general {
+            match general.last_used.len() == ops.len() {
+                true => {
+                    let now = world.time;
+                    for (op, used) in ops.iter_mut().zip(&general.last_used) {
+                        if let Some(used) = *used {
+                            op.used_at(used, now);
+                        }
+                    }
+                }
+                false => warn!(
+                    "player {player}'s saved special operations don't match {}'s {}; all start ready",
+                    faction.id,
+                    ops.len(),
+                ),
+            }
+        }
+        let experience = general.map_or(starting, |g| g.experience);
         world.lead(player, experience, faction.experience_max, ops);
     }
     // A saved game's sides were given theirs as it began.
