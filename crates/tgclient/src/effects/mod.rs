@@ -22,16 +22,17 @@ pub(crate) use play::Lowers;
 use play::play;
 pub(crate) use projectiles::ProjectileView;
 pub(crate) use text::ObjectNames;
-use tint::tint_units;
+use tint::tint_things;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use bevy::prelude::*;
 use tgck::map::CELL_SIZE;
-use tgdata::{GameData, Id, ObjectEffects, OperationCues, Vfx, VfxCue, VfxTint, Weapon};
+use tgdata::{GameData, Id, ObjectEffects, OperationCues, Vfx, VfxCue, Weapon};
 use tgmap::Map;
 use tgrender::decals::DecalCache;
+use tgsim::states::CONSTRUCTION;
 use tgsim::{Landing, Operated, ShotAt as Aim, Target};
 
 use crate::Screen;
@@ -219,11 +220,6 @@ impl OnThing {
 }
 
 impl Effects {
-    /// How the tint with this id changes its object's colours.
-    pub fn tint(&self, ids: &str) -> Option<VfxTint> {
-        self.vfx.get(&Id::from(ids))?.tint
-    }
-
     pub fn new(game: &GameData, map: &Map) -> Effects {
         let vfx = game.vfx();
         let objects = game.object_effects();
@@ -408,7 +404,8 @@ impl Effects {
         let all = Arc::clone(&self.objects);
         let objects = all.get(&Id::from(template));
         let mut now = now;
-        if now.site {
+        let site = now.states.contains(&Id::from(CONSTRUCTION));
+        if site {
             if now.health != seen.health {
                 seen.worked = Some(at.time);
             }
@@ -420,15 +417,15 @@ impl Effects {
                 seen.at_work = self.at_work.is_some_and(within);
             }
             if seen.at_work {
-                now.states.push(AT_WORK);
+                now.states.push(Id::from(AT_WORK));
             }
         }
         if let Some(o) = objects {
             let (entered, left) = changes(&seen.states, &now.states);
             for state in entered {
-                let cues = by_state(&o.entered, state);
+                let cues = by_state(&o.entered, state.as_str());
                 self.queue(at, &cues, Source::Thing(me), None);
-                if state == DEAD {
+                if *state == Id::from(DEAD) {
                     self.queue(at, &o.destroyed, Source::Thing(me), None);
                 }
             }
@@ -442,7 +439,7 @@ impl Effects {
                         && on_it(c)
                         && self.vfx.get(&c.vfx).is_some_and(|v| v.permanent)
                 };
-                let ended: Vec<VfxCue> = (by_state(&o.entered, state).into_iter())
+                let ended: Vec<VfxCue> = (by_state(&o.entered, state.as_str()).into_iter())
                     .filter(|c| !c.stop && lasting(c))
                     .map(|c| VfxCue {
                         stop: true,
@@ -451,13 +448,13 @@ impl Effects {
                     })
                     .collect();
                 self.queue(at, &ended, Source::Thing(me), None);
-                let cues = by_state(&o.left, state);
+                let cues = by_state(&o.left, state.as_str());
                 self.queue(at, &cues, Source::Thing(me), None);
             }
             // A site's health going up and down sets nothing off, finishing
             // included.
-            let was_site = seen.states.contains(&"construction");
-            if now.health != seen.health && !now.site && !was_site {
+            let was_site = seen.states.contains(&Id::from(CONSTRUCTION));
+            if now.health != seen.health && !site && !was_site {
                 let cues = crossed(&o.health, seen.health, now.health);
                 self.queue(at, &cues, Source::Thing(me), None);
             }
@@ -583,7 +580,7 @@ impl Plugin for EffectsPlugin {
                 follow,
                 show_by_time,
                 fade,
-                tint_units,
+                tint_things,
             )
                 .chain()
                 // So a model's clock is set before it first plays.
@@ -753,7 +750,7 @@ mod tests {
         for (tick, health, site) in looks {
             let now = Now {
                 states: if site {
-                    vec!["construction"]
+                    vec![Id::from("construction")]
                 } else {
                     Vec::new()
                 },
@@ -763,7 +760,6 @@ mod tests {
                 target: None,
                 applied: &[],
                 finished: !site,
-                site,
                 held: Vec::new(),
                 defended: Shot::default(),
             };
@@ -783,9 +779,11 @@ mod tests {
 
     #[test]
     fn states_entered_and_left() {
-        let (entered, left) = changes(&["structure_unpacking"], &["dead"]);
-        assert_eq!((entered, left), (vec!["dead"], vec!["structure_unpacking"]));
-        let (entered, left) = changes(&["dead"], &["dead"]);
+        let (unpacking, dead) = (Id::from("structure_unpacking"), Id::from("dead"));
+        let (before, after) = ([unpacking.clone()], [dead.clone()]);
+        let (entered, left) = changes(&before, &after);
+        assert_eq!((entered, left), (vec![&dead], vec![&unpacking]));
+        let (entered, left) = changes(&after, &after);
         assert!(entered.is_empty() && left.is_empty());
     }
 
@@ -1243,7 +1241,6 @@ mod tests {
                 target: None,
                 applied: &[],
                 finished: false,
-                site: false,
                 held: Vec::new(),
                 defended: Shot {
                     shot: Some((tick, 1)),
@@ -1289,7 +1286,6 @@ mod tests {
                 target: Some(Aim::Thing(Target::Unit(1))),
                 applied: &[Target::Unit(1)],
                 finished: false,
-                site: false,
                 held: Vec::new(),
                 defended: Shot::default(),
             };
@@ -1371,6 +1367,7 @@ mod tests {
             vec![DEAD],
         ];
         for states in states {
+            let states: Vec<Id> = states.into_iter().map(Id::from).collect();
             let now = Now {
                 finished: states.is_empty(),
                 states,
@@ -1379,7 +1376,6 @@ mod tests {
                 weapon: None,
                 target: None,
                 applied: &[],
-                site: false,
                 held: Vec::new(),
                 defended: Shot::default(),
             };
@@ -1410,7 +1406,6 @@ mod tests {
                 target: None,
                 applied: &[],
                 finished: false,
-                site: false,
                 held,
                 defended: Shot::default(),
             };
@@ -1466,6 +1461,70 @@ mod tests {
         assert!(t.since.is_empty());
         // Of equal ones, the first.
         assert_eq!(t.colour(&[other, weak], [3.0, 90.0]), Some([0.25; 3]));
+    }
+
+    #[test]
+    fn a_building_shows_the_tints_its_states_start_the_weightiest_over() {
+        let tinted = |rgb, priority| Vfx {
+            category: "VFXTINTMODIFIER".into(),
+            real_time: true,
+            tint: Some(VfxTint {
+                colour: [rgb; 3],
+                max: 1.0,
+                rise: 0.0,
+                fall: 0.0,
+                repeating: true,
+                priority,
+            }),
+            ..vfx(true, None)
+        };
+        let building = ObjectEffects {
+            entered: vec![
+                (Id::from("out_of_supply"), cue("grey")),
+                (Id::from("under_siege"), cue("red")),
+                (Id::from("construction"), cue("scaffold")),
+            ],
+            left: vec![(
+                Id::from("out_of_supply"),
+                VfxCue {
+                    stop: true,
+                    ..cue("grey")
+                },
+            )],
+            ..ObjectEffects::default()
+        };
+        let mut effects = effects(HashMap::from([(Id::from("depot"), building)]));
+        effects.vfx = Arc::new(HashMap::from([
+            (Id::from("grey"), tinted(0.5, 0)),
+            (Id::from("red"), tinted(0.25, 1)),
+            (Id::from("scaffold"), vfx(true, None)),
+        ]));
+        let sim = crate::orders::testing::fresh();
+        let me = Target::Building(0);
+        let shown = |states: &[&str]| {
+            let seen = Seen {
+                states: states.iter().map(|&s| Id::from(s)).collect(),
+                ..Seen::default()
+            };
+            let tints = effects.tints(&sim, me, &Id::from("depot"), &seen);
+            let ids: Vec<String> = tints.iter().map(|(id, ..)| id.to_string()).collect();
+            (ids, Tinting::default().colour(&tints, [0.0, 0.0]))
+        };
+        assert_eq!(shown(&["structure_normal", "construction"]), (vec![], None));
+        let grey = shown(&["structure_normal", "out_of_supply"]);
+        assert_eq!(grey, (vec!["grey".into()], Some([0.5; 3])));
+        let both = shown(&["out_of_supply", "UNDER_SIEGE"]);
+        assert_eq!(both, (vec!["grey".into(), "red".into()], Some([0.25; 3])));
+        // Another template's states start nothing.
+        let seen = Seen {
+            states: vec![Id::from("under_siege")],
+            ..Seen::default()
+        };
+        assert!(
+            effects
+                .tints(&sim, me, &Id::from("bunker"), &seen)
+                .is_empty()
+        );
     }
 
     #[test]
@@ -1560,7 +1619,6 @@ mod tests {
                 target: Some(aim),
                 applied: &[],
                 finished: false,
-                site: false,
                 held: Vec::new(),
                 defended: Shot::default(),
             };

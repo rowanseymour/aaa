@@ -1,7 +1,7 @@
 //! What the data says of each state things can be in, beyond what other
 //! subjects read of them.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::{GameData, Id, defs};
@@ -31,7 +31,23 @@ fn formationless(states: &[defs::ActorState]) -> HashSet<Id> {
     first_where(states, |s| crate::is(&s.formation_required, "broken"))
 }
 
+fn priorities(states: &[defs::ActorState]) -> HashMap<Id, i32> {
+    let mut out = HashMap::new();
+    for state in states {
+        if let Some(id) = &state.ids {
+            out.entry(id.clone()).or_insert(state.priority.unwrap_or(0));
+        }
+    }
+    out
+}
+
 impl GameData {
+    /// Each state's priority, which of a thing's states shows as what it's
+    /// doing, as the first to define each has it; 0 where it sets none.
+    pub fn state_priorities(&self) -> HashMap<Id, i32> {
+        priorities(&self.actor_states())
+    }
+
     /// The states whose type is `busy`, which changes what a building in
     /// one offers.
     pub fn busy_states(&self) -> HashSet<Id> {
@@ -73,6 +89,19 @@ mod tests {
             got,
             [Id::from("structure_packing"), Id::from("structure_razing")]
         );
+    }
+
+    #[test]
+    fn priorities_default_to_nothing_and_the_first_definition_wins() {
+        let states: Vec<defs::ActorState> = crate::tests::read_all(
+            "[ActorState]\n{\n\tIDS = structure_normal\n}\n\
+             [ActorState]\n{\n\tIDS = under_siege\n\tpriority = 12\n}\n\
+             [ActorState]\n{\n\tIDS = under_siege\n\tpriority = 2\n}\n",
+            "ActorState",
+        );
+        let got = priorities(&states);
+        assert_eq!(got[&Id::from("structure_normal")], 0);
+        assert_eq!(got[&Id::from("UNDER_SIEGE")], 12);
     }
 
     #[test]

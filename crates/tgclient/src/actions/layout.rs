@@ -409,24 +409,13 @@ pub(crate) fn layout(
     out
 }
 
-/// The structure state a building's in, by the data's id: researching or
-/// recruiting while its queue has something under way.
-pub(crate) fn structure_state(b: &tgsim::Building) -> &'static str {
-    match b.queue.front().map(|c| &c.work) {
-        _ if b.packing.is_some() => "structure_packing",
-        _ if b.unpacking.is_some() => "structure_unpacking",
-        Some(tgsim::Work::Research(_)) => "structure_researching",
-        Some(tgsim::Work::Raise(_)) => "structure_recruiting",
-        None => "structure_normal",
-    }
-}
-
 /// Whether the building at `b` offers what it deploys and researches, and
 /// where those go: not while it packs or unpacks, which take every command
 /// away, nor in a structure state the data types `busy`.
 fn deploys(sim: &tgsim::World, b: usize) -> bool {
-    let state = structure_state(&sim.buildings[b]);
-    !matches!(state, "structure_packing" | "structure_unpacking")
+    use tgsim::states::{STRUCTURE_PACKING, STRUCTURE_UNPACKING};
+    let state = sim.structure_state(b);
+    !matches!(state, STRUCTURE_PACKING | STRUCTURE_UNPACKING)
         && !sim.rules().busy_states.contains(&Id::from(state))
 }
 
@@ -787,14 +776,14 @@ mod tests {
     #[test]
     fn packing_takes_deploying_away_and_busy_structure_states_do_too() {
         let mut w = hq(&[], false);
-        assert_eq!(structure_state(&w.buildings[0]), "structure_normal");
+        assert_eq!(w.structure_state(0), "structure_normal");
         assert!(deploys(&w, 0));
         // Whatever the data types them.
         w.buildings[0].unpacking = Some((0.0, 10.0));
         assert!(!deploys(&w, 0));
         // A state's type decides the rest.
         let w = hq(&[], true);
-        assert_eq!(structure_state(&w.buildings[0]), "structure_researching");
+        assert_eq!(w.structure_state(0), "structure_researching");
         assert!(deploys(&w, 0));
         assert!(!deploys(&hq(&["STRUCTURE_RESEARCHING"], true), 0));
     }

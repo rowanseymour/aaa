@@ -886,7 +886,6 @@ impl World {
                 self.units[u].alive() && self.unit_activity(u) == state.name()
             }
             (Thing::Organization(r), S::OutOfSupply) => !self.organizations[r].in_supply,
-            (Thing::Building(b), S::OutOfSupply) => self.out_of_supply(b),
             (Thing::Unit(u), S::Unloading) => {
                 let unit = &self.units[u];
                 unit.alive() && unit.walking_out && unit.moving()
@@ -904,27 +903,8 @@ impl World {
             }
             (Thing::Unit(u), S::UnderSiege) => self.units[u].besieged.is_some(),
             (Thing::Unit(u), S::Falling) => self.units[u].descent.is_some(),
-            (Thing::Building(b), S::UnderSiege) => self.buildings[b].besieged.is_some(),
-            (Thing::Building(b), S::Disabled) => self.buildings[b].state == State::Disabled,
-            (Thing::Building(b), S::StructurePacking) => self.buildings[b].packing.is_some(),
-            (Thing::Building(b), S::StructureUnpacking) => self.buildings[b].unpacking.is_some(),
-            (Thing::Building(b), S::StructureResearching | S::StructureRecruiting) => {
-                let working = self.buildings[b].queue.front().map(|c| &c.work);
-                match working {
-                    Some(crate::Work::Research(_)) => state == S::StructureResearching,
-                    Some(crate::Work::Raise(_)) => state == S::StructureRecruiting,
-                    None => false,
-                }
-            }
-            (Thing::Building(b), S::Construction) => self.buildings[b].constructing,
-            (Thing::Building(b), S::StructureNormal) => {
-                let building = &self.buildings[b];
-                // The structure states are one at a time, this the rest.
-                building.standing()
-                    && !building.constructing
-                    && building.packing.is_none()
-                    && building.unpacking.is_none()
-                    && building.queue.is_empty()
+            (Thing::Building(b), _) => {
+                (self.building_states(b).iter()).any(|s| s.as_str() == state.name())
             }
             _ => {
                 log::debug!("trigger state {} isn't told of {t:?}", state.name());
@@ -1798,6 +1778,11 @@ states! {
     Disabled = "disabled",
     Targeted = "targeted",
     HqAttached = "hq_attached",
+}
+
+/// The game's number for the state `id`, as triggers name it.
+pub(crate) fn state_number(id: &str) -> Option<usize> {
+    (TriggerState::ALL.iter()).position(|s| s.name().eq_ignore_ascii_case(id))
 }
 
 /// The template a parameter names, or none for any.

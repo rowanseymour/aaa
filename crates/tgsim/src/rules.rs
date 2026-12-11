@@ -232,6 +232,9 @@ pub struct Rules {
     /// The states whose type is `busy`, which changes what a building in
     /// one offers.
     pub busy_states: HashSet<Id>,
+    /// Each state's priority, which of a thing's states shows as what
+    /// it's doing; 0 for one not listed.
+    pub state_priorities: HashMap<Id, i32>,
     /// The organization templates each building template recruits, which are
     /// those that can attach to it as an HQ.
     pub recruit_lists: HashMap<Id, Vec<Id>>,
@@ -402,6 +405,7 @@ impl Default for Rules {
             resupply_rates: HashMap::new(),
             resupplying: HashMap::new(),
             busy_states: HashSet::new(),
+            state_priorities: HashMap::new(),
             recruit_lists: HashMap::new(),
             heroes: Vec::new(),
             faction_groups: HashMap::new(),

@@ -779,6 +779,9 @@ pub struct ActorState {
     /// The formation a regiment doing this is in, such as `BROKEN` for
     /// none.
     pub formation_required: Option<String>,
+    /// How much it weighs against the others a thing is in, for which
+    /// one shows as what the thing is doing.
+    pub priority: Option<i32>,
     /// The shared [`Property`]s it gives what's in it.
     #[serde(default)]
     pub property: Vec<PropertyRef>,
