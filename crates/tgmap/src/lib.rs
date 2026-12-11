@@ -150,9 +150,41 @@ pub struct Map {
     ///
     /// [saved-games#seen-masks]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
     pub explored_things: HashMap<u32, Vec<u32>>,
+    /// For a saved game, the shells, bombs and grenades it had in flight,
+    /// which aren't among its things.
+    pub flying: Vec<Flying>,
     /// Past every id the map has given out, including those of things it
     /// left out, since triggers name things by id.
     first_free: u32,
+}
+
+/// A shell, bomb or grenade a saved game had in flight
+/// ([saved-games#layout-projectile]).
+///
+/// [saved-games#layout-projectile]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+#[derive(Debug, Clone, PartialEq)]
+pub struct Flying {
+    pub id: u32,
+    pub template: Id,
+    /// The player id of the kingdom it's stored under.
+    pub kingdom: u32,
+    /// Where it was.
+    pub at: [f32; 3],
+    pub projectile: tgck::map::Projectile,
+}
+
+impl Flying {
+    /// What `thing` is in flight, if it's a shell, bomb or grenade.
+    fn of(thing: &Thing) -> Option<Flying> {
+        let actor = thing.actor()?;
+        Some(Flying {
+            id: thing.head.id,
+            template: Id::from(thing.head.template.as_str()),
+            kingdom: actor.kingdom,
+            at: thing.head.position,
+            projectile: actor.projectile()?.clone(),
+        })
+    }
 }
 
 /// An objective a map's triggers can give a side.
@@ -354,12 +386,17 @@ impl Map {
             .map(|m| m.active_weather)
             .filter(|w| !w.is_empty())
             .map(Id::from);
+        // What's in flight carries on in the match rather than standing on
+        // the map.
+        let mut things = map.things().map_err(err)?;
+        let flying: Vec<Flying> = things.iter().filter_map(Flying::of).collect();
+        things.retain(|t| !flying.iter().any(|f| f.id == t.head.id));
         let parts = Parts {
             title: title(&mut map, &header, name),
             heights: map.height_map().map_err(err)?,
             mountain: map.mountain_height_map().map_err(err)?.map,
             terrain: map.terrain().map_err(err)?,
-            things: map.things().map_err(err)?,
+            things,
             defenders: map.updatables().ok().map(|u| u.count),
             world_version: map.world_version().map_err(err)?,
             sun: map.sun().map_err(err)?,
@@ -402,6 +439,7 @@ impl Map {
         made.clock = clock;
         made.generals = generals;
         if saved {
+            made.flying = flying;
             made.explored = explored;
             made.remembered = saved_remembered(&made.things, &slots);
             made.explored_things = saved_explored_things(&made.things, &slots);
@@ -630,6 +668,7 @@ impl Map {
             explored: Default::default(),
             remembered: HashMap::new(),
             explored_things: HashMap::new(),
+            flying: Vec::new(),
             generals: HashMap::new(),
             orders: HashMap::new(),
             underway: HashMap::new(),

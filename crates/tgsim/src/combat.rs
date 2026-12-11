@@ -129,6 +129,15 @@ pub(crate) struct Hit {
     was: Option<u32>,
 }
 
+/// Who a strike is made for: what made it, if it's still there, and the
+/// player it's for, and its main damage if that was fixed before.
+#[derive(Debug, Clone, Copy)]
+struct Striker {
+    from: Option<Target>,
+    by: u32,
+    base: Option<f32>,
+}
+
 /// Whether a weapon fired `ago` seconds since, at `rate`, has recharged
 /// over its `recharge`, allowing for rounding in the seconds.
 pub(crate) fn recharged(ago: f32, rate: f32, recharge: f32) -> bool {
@@ -229,6 +238,9 @@ pub(crate) struct Blow {
     pub defense: f32,
     /// It ignores defense.
     pub vorpal: bool,
+    /// Its main damage with `reach` and `attack` added already, fixed
+    /// before it lands, as a projectile's is as it's fired.
+    pub base: Option<f32>,
 }
 
 impl Default for Blow {
@@ -239,6 +251,7 @@ impl Default for Blow {
             attack: 0.0,
             defense: 0.0,
             vorpal: false,
+            base: None,
         }
     }
 }
@@ -284,7 +297,7 @@ pub(crate) fn damage(
         defended(target.defense, add)
     };
     let resist = resistance(target, ground, &d.kind);
-    let amount = raised(d.amount, [blow.reach, blow.attack]);
+    let amount = (blow.base).unwrap_or_else(|| raised(d.amount, [blow.reach, blow.attack]));
     ((blow.efficiency * amount * scale - defense) * resist).max(1.0)
 }
 
@@ -449,6 +462,7 @@ impl World {
             attack,
             defense: self.effect(to).defense,
             vorpal: weapon.is_some_and(|w| w.vorpal),
+            base: None,
         }
     }
 
@@ -467,12 +481,17 @@ impl World {
     /// `t`'s properties add to each hit, and the weapon's own.
     pub fn attack(&self, t: Target, i: usize) -> Option<(f32, f32)> {
         let weapon = self.weapons(t).get(i)?;
+        let plain = weapon.main_damage().map(|d| d.amount).sum();
+        Some((self.main_damage(t, weapon), plain))
+    }
+
+    /// The main damage of `weapon` fired by `t` now, with what `t`'s
+    /// properties add to it, before attack efficiency.
+    fn main_damage(&self, t: Target, weapon: &Weapon) -> f32 {
         let bonus = attack_bonus(&self.effect(t), weapon);
-        let hits = weapon.main_damage().map(|d| d.amount);
-        let (now, plain) = hits.fold((0.0, 0.0), |(now, plain), amount| {
-            (now + raised(amount, bonus), plain + amount)
-        });
-        Some((now, plain))
+        (weapon.main_damage())
+            .map(|d| raised(d.amount, bonus))
+            .sum()
     }
 
     /// What `t`'s properties multiply its weapons' rate of fire by.
@@ -1113,8 +1132,11 @@ impl World {
         }
     }
 
-    /// Has each projectile due to land strike where it lands, and keeps a
-    /// note of its landing.
+    /// Has each projectile due to land strike where it lands, whether or
+    /// not its shooter is still there ([combat#projectile-shooter-gone]),
+    /// and keeps a note of its landing.
+    ///
+    /// [combat#projectile-shooter-gone]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/combat.toml
     fn land_projectiles(&mut self, hits: &mut Vec<Hit>) {
         let now = self.time;
         let (landed, flying): (Vec<_>, Vec<_>) = std::mem::take(&mut self.flying)
@@ -1123,9 +1145,14 @@ impl World {
         self.flying = flying;
         self.landings.retain(|l| l.time + LANDINGS_KEPT > now);
         for p in landed {
+            // A shooter that's still there lends the hit its side and
+            // efficiency as they are now; once it's gone the projectile's
+            // own side has it, at full strength.
+            let from = p.from.filter(|&s| self.fighter(s).is_some());
+            let by = from.map_or(p.by, |s| self.owner(s));
             let user = User {
-                player: p.by,
-                thing: Some(p.from),
+                player: by,
+                thing: from,
             };
             // What's still there but no longer fit to be fired on, or that
             // would refuse it now, takes nothing, nor does anything round
@@ -1139,11 +1166,15 @@ impl World {
             });
             let applied = match unfit {
                 true => Vec::new(),
-                false => self.strike(
+                false => self.strike_as(
                     &p.shot,
                     p.at,
                     p.target,
-                    (p.from, p.by),
+                    Striker {
+                        from,
+                        by,
+                        base: Some(p.damage),
+                    },
                     UseKind::shot(p.bombard),
                     hits,
                 ),
@@ -1159,7 +1190,9 @@ impl World {
                 time: now,
                 lands: p.lands,
                 from: p.from,
+                by: p.by,
                 weapon: p.weapon,
+                shot: p.shot,
                 target,
                 at: p.at,
                 applied,
@@ -1455,15 +1488,17 @@ impl World {
             false => aim,
         };
         Projectile {
-            from: s,
+            from: Some(s),
             by,
-            weapon: w,
+            weapon: Some(w),
             shot: weapon.clone(),
+            damage: self.main_damage(s, weapon),
             target: aimed.thing(),
             regiment: None,
             set_off,
             at: self.impact(s, weapon, led),
             lands: self.time + seconds,
+            fired: self.time,
             bombard: self.bombards(s, weapon),
         }
     }
@@ -2080,9 +2115,27 @@ impl World {
         used: UseKind,
         hits: &mut Vec<Hit>,
     ) -> Vec<Target> {
+        let striker = Striker {
+            from: Some(from),
+            by,
+            base: None,
+        };
+        self.strike_as(weapon, at, t, striker, used, hits)
+    }
+
+    /// Has `weapon` strike as [`World::strike`] does, for `striker`.
+    fn strike_as(
+        &self,
+        weapon: &Weapon,
+        at: [f32; 2],
+        t: Option<Target>,
+        Striker { from, by, base }: Striker,
+        used: UseKind,
+        hits: &mut Vec<Hit>,
+    ) -> Vec<Target> {
         let user = User {
             player: by,
-            thing: Some(from),
+            thing: from,
         };
         let mut reached = Vec::new();
         if weapon.area <= 0.0 {
@@ -2101,15 +2154,18 @@ impl World {
             reached.extend(caught.into_iter().map(|(t, d)| (t, falloff(weapon, d))));
         }
         // What its user's properties have each of its attacks do besides.
-        let extra = match weapon.main_damage().next() {
-            Some(_) => self.effect(from).extra,
-            None => Vec::new(),
+        let extra = match (from, weapon.main_damage().next()) {
+            (Some(from), Some(_)) => self.effect(from).extra,
+            _ => Vec::new(),
         };
         for &(target, scale) in &reached {
             let f = self.fighter(target).expect("targets can fight");
             let shelter = self.shelter(target);
             let ground = self.protection(target, &shelter);
-            let blow = self.blow(Some(from), Some(weapon), target);
+            let blow = Blow {
+                base,
+                ..self.blow(from, Some(weapon), target)
+            };
             let mut struck = false;
             for h in weapon.hits.iter().filter(|h| !h.on_user) {
                 if !self.reaches(user, &h.targets, target) {
@@ -2118,7 +2174,7 @@ impl World {
                 struck = true;
                 let (amount, morale, kind) = effect_does(h, f, &ground, scale, blow);
                 hits.push(Hit {
-                    from: Some(from),
+                    from,
                     used,
                     recharge: weapon.recharge,
                     morale,
@@ -2131,7 +2187,7 @@ impl World {
             // Only on what the attack itself hits.
             for d in extra.iter().filter(|_| struck) {
                 hits.push(Hit {
-                    from: Some(from),
+                    from,
                     used,
                     recharge: weapon.recharge,
                     additive: true,
@@ -2372,6 +2428,60 @@ mod tests {
         assert_eq!(w.units[1].health, 66.0);
     }
 
+    /// `gun` firing a projectile that flies for a second.
+    fn lobbed(gun: Weapon) -> Weapon {
+        Weapon {
+            flight: Some(tgdata::Flight {
+                kind: tgdata::FlightKind::Lob,
+                speed: 0.0,
+                life: 1.0,
+            }),
+            ..gun
+        }
+    }
+
+    #[test]
+    fn a_projectile_keeps_the_damage_fixed_as_it_was_fired() {
+        let sharp = CombatEffect {
+            attack: 4.0,
+            ..Default::default()
+        };
+        let mut w = sharpshooter(sharp);
+        let gun = &mut w.units[0].fighter.as_mut().unwrap().weapons[0];
+        *gun = lobbed(gun.clone());
+        run_until(&mut w, 2.0, |w| !w.flying.is_empty());
+        assert_eq!(w.flying[0].damage, 14.0);
+        // What raised it is gone by the time it lands, and its regiment
+        // hits harder: the damage stays, the efficiency is the new one.
+        w.rules.combat_effects.clear();
+        (w.organizations[0].efficiency, w.rules.efficiency_rates) = (0.75, [0.0; 2]);
+        run_until(&mut w, 2.0, |w| !w.landings.is_empty());
+        assert_eq!(w.units[1].health, 100.0 - 14.0 * 0.75);
+    }
+
+    #[test]
+    fn a_projectile_whose_shooter_dies_in_flight_lands_for_its_side() {
+        let mut w = battle(
+            &[1, 2],
+            vec![
+                soldier(vec![lobbed(rifle(12.0, 30.0))]),
+                soldier(Vec::new()),
+            ],
+            at_war(),
+        );
+        w.organizations[0].efficiency = 0.5;
+        run_until(&mut w, 2.0, |w| !w.flying.is_empty());
+        w.land(Hit::strike(Target::Unit(0), 1000.0, 2, None));
+        assert!(!w.units[0].alive());
+        run_until(&mut w, 2.0, |w| !w.landings.is_empty());
+        // At full strength, its side's hit with no shooter behind it.
+        assert_eq!(w.units[1].health, 70.0);
+        let struck = w.units[1].struck.unwrap();
+        assert_eq!((struck.from, struck.by), (None, 1));
+        assert_eq!(w.killer(Some(struck), 2), None);
+        assert_eq!(w.landings[0].from, Some(Target::Unit(0)));
+    }
+
     #[test]
     fn projectiles_hit_when_their_flight_ends() {
         // 10 apart at 25 a second takes 0.4s; a life overrides the speed.
@@ -2408,7 +2518,7 @@ mod tests {
             (landed.time, landed.from, landed.target),
             (
                 w.time - crate::TICK,
-                Target::Unit(0),
+                Some(Target::Unit(0)),
                 ShotAt::Thing(Target::Unit(1))
             )
         );

@@ -165,6 +165,7 @@ pub(crate) fn main_damage(weapon: &Weapon) -> tgdata::Damage {
 pub(crate) fn rifle(range: f32, amount: f32) -> Weapon {
     Weapon {
         definition: None,
+        id: None,
         performed: false,
         defends: false,
         range,

@@ -145,12 +145,18 @@ pub const LANDINGS_KEPT: f32 = 5.0;
 /// A shot's projectile, flying to where it lands.
 #[derive(Debug, Clone)]
 pub struct Projectile {
-    /// What fired it, of which player, and the index of its weapon.
-    pub from: Target,
+    /// What fired it, if that's known: a saved one's shooter may not be in
+    /// the save.
+    pub from: Option<Target>,
+    /// The player it belongs to, its shooter's as it fired.
     pub by: u32,
-    pub weapon: usize,
+    /// The index of its weapon among its shooter's, if it's known.
+    pub weapon: Option<usize>,
     /// The weapon, which outlives its firer once fired.
     shot: Weapon,
+    /// Its main damage, fixed as it was fired: before attack efficiency,
+    /// which is its shooter's as it lands.
+    pub damage: f32,
     /// What it was fired at; none for a spot on the ground.
     pub target: Option<Target>,
     /// The regiment it was fired at as a whole, if it was.
@@ -161,8 +167,22 @@ pub struct Projectile {
     pub at: [f32; 2],
     /// The game time it lands on.
     pub lands: f32,
+    /// The game time it was fired on.
+    pub fired: f32,
     /// Whether it was fired as bombardment.
     bombard: bool,
+}
+
+impl Projectile {
+    /// The weapon that fired it.
+    pub fn shot(&self) -> &Weapon {
+        &self.shot
+    }
+
+    /// Whether it was fired as bombardment.
+    pub fn bombard(&self) -> bool {
+        self.bombard
+    }
 }
 
 /// A projectile that has landed.
@@ -173,8 +193,12 @@ pub struct Landing {
     /// The game time it was due to land, which tells it from the others
     /// that were in flight ([`Projectile::lands`]).
     pub lands: f32,
-    pub from: Target,
-    pub weapon: usize,
+    pub from: Option<Target>,
+    /// The player it belonged to.
+    pub by: u32,
+    pub weapon: Option<usize>,
+    /// The weapon that fired it.
+    pub shot: Weapon,
     /// What it landed on: the thing it was fired at; a regiment it was
     /// fired at as a whole while some of it's left; else the spot it
     /// landed on.
@@ -2251,19 +2275,14 @@ digest!(told::Told {
     at
 });
 
-digest!(Projectile { from, by, weapon, target, regiment, set_off, at, lands, bombard } skip {
+digest!(Projectile { from, by, weapon, damage, target, regiment, set_off, at, lands, fired, bombard } skip {
     // Its firer's template's.
     shot,
 });
 
-digest!(Landing {
-    time,
-    lands,
-    from,
-    weapon,
-    target,
-    at,
-    applied
+digest!(Landing { time, lands, from, by, weapon, target, at, applied } skip {
+    // Its projectile's, digested with that.
+    shot,
 });
 
 digest!(tgmap::Settlement {

@@ -201,6 +201,17 @@ tags = ["code"]
 text = '''An attack with a projectile does nothing to its target when it fires. Its damage, and everything else that happens on landing, comes when the projectile's flight time runs out, and the projectile goes in that same game tick. The target is checked again then. If it has died or gone, an attack with an `area` still goes off at the aim point, one with `target_location` lands there as one aimed at the ground ([Target filters](#target-filters)), and any other does nothing. If it's alive but no longer matches the ability's `targets`, is no longer targetable, or would now be refused as a direct target (as when the ability is enchanting and the target already holds its enchantment, or is at full health for a heal), nothing happens at all. Only an enchanting ability ([ability-rating](#ability-rating)) is refused for the enchantment: one with an `EnchantmentEffect` that isn't enchanting, such as AA's stunning AT rockets, lands on a target already stunned as on any other.'''
 
 [[topic.rule]]
+id = "projectile-shooter-gone"
+tags = ["code"]
+text = '''
+A projectile lands whether or not the thing that fired it is still there. What its hit takes from the shooter, it takes as the shooter is when it lands:
+- Main damage starts from the damage fixed when it was fired, but the attack efficiency multiplying it ([Damage](#damage)) is the shooter's at landing.
+- Friend and enemy are judged from the shooter's side at landing.
+
+If the shooter has died or gone by then, the hit still lands. It's judged from the side the projectile belongs to, which is the shooter's side when it fired, with an efficiency of 1. It counts as that side's hit, as a strike's does: the side is credited with a kill it makes, but no unit is the killer, so no regiment gains experience or kill morale from it ([special operations](special-ops.toml#kill-gains)). Nothing that needs an attacker happens: nothing turns on it or fires back at it ([what-the-kind-changes](#what-the-kind-changes)).
+'''
+
+[[topic.rule]]
 id = "projectile-flight-time"
 tags = ["code", "data"]
 text = '''

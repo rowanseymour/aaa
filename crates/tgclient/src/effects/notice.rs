@@ -202,28 +202,32 @@ pub(super) fn notice(
     let fresh = |l: &&Landing| effects.landed.is_none_or(|t| l.time > t);
     let landings: Vec<Landing> = sim.landings.iter().filter(fresh).cloned().collect();
     for l in &landings {
-        if let Some(w) = fighter(sim, l.from).and_then(|f| f.weapons.get(l.weapon)) {
-            effects.land(l, w, at.at);
-            if let Some(p) = &w.projectile {
-                let to = Spot::aimed(sim, ground, l.target);
-                let at = effects.drawn_landing(l);
-                sounds.landed(&time, p, at, to, sim.owner(l.from));
-            }
-            let (from, owner) = (Spot::of(sim, ground, l.from), sim.owner(l.from));
-            let aimed = Some(l.target);
-            let applied = &l.applied;
-            super::per_target_sounds(
-                &mut sounds,
-                &time,
-                sim,
-                ground,
-                w,
-                applied,
-                aimed,
-                from,
-                owner,
-            );
+        let w = &l.shot;
+        effects.land(l, w, at.at);
+        // One whose shooter's gone sounds for its own side from where it
+        // lands.
+        let owner = l.from.map_or(l.by, |f| sim.owner(f));
+        if let Some(p) = &w.projectile {
+            let to = Spot::aimed(sim, ground, l.target);
+            let at = effects.drawn_landing(l);
+            sounds.landed(&time, p, at, to, owner);
         }
+        let from = l
+            .from
+            .map_or(Spot::Ground(l.at), |f| Spot::of(sim, ground, f));
+        let aimed = Some(l.target);
+        let applied = &l.applied;
+        super::per_target_sounds(
+            &mut sounds,
+            &time,
+            sim,
+            ground,
+            w,
+            applied,
+            aimed,
+            from,
+            owner,
+        );
     }
     if let Some(l) = landings.last() {
         effects.landed = Some(l.time);

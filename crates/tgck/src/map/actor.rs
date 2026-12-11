@@ -42,6 +42,7 @@ pub enum State {
 pub enum Component {
     Construction(Construction),
     Body(Body),
+    Projectile(Projectile),
     Mover(Mover),
     Properties(Properties),
     Organization(Organization),
@@ -176,6 +177,7 @@ macro_rules! decoded {
 decoded! {
     CONSTRUCTION => Construction,
     BODY => Body,
+    PROJECTILE => Projectile,
     MOVER => Mover,
     PROPERTIES => Properties,
     ORGANIZATION => Organization,
@@ -221,6 +223,7 @@ decode_plain! {
     Supply: |s| s.updatable;
     Experience: |_e| None;
     Hq: |h| Some(h.updatable);
+    Projectile: |p| Some(p.updatable);
 }
 
 impl Decode for Organization {
@@ -334,6 +337,70 @@ pub struct Supply {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Experience {
     pub experience: f32,
+}
+
+/// The Projectile component, the `projectile` of `rmp.ksy`: a shell, bomb
+/// or grenade in flight.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Projectile {
+    pub updatable: Updatable,
+    pub version: u32,
+    /// The thing ids of what fired it and what it's aimed at, 0 for a
+    /// spot on the ground.
+    pub shooter: u32,
+    pub target: u32,
+    /// Where it left the weapon and where it will come down.
+    pub start: [f32; 3],
+    pub end: [f32; 3],
+    /// The id of the ability that fired it.
+    pub ability: String,
+    pub damage: Option<f32>,
+    /// Seconds of its flight left, and its whole flight's.
+    pub time_left: f32,
+    pub flight_time: f32,
+    /// The game time it was fired.
+    pub fired_at: f32,
+    pub old: Option<u8>,
+    pub reason: Option<u32>,
+}
+
+impl Projectile {
+    fn parse(cur: &mut Cursor) -> Result<Self> {
+        let updatable = Updatable::parse(cur)?;
+        let version = cur.version("projectile", 1..=4)?;
+        Ok(Projectile {
+            updatable,
+            version,
+            shooter: cur.u32()?,
+            target: cur.u32()?,
+            start: cur.f32s()?,
+            end: cur.f32s()?,
+            ability: cur.string()?,
+            damage: cur.optional(version >= 2, Cursor::f32)?,
+            time_left: cur.f32()?,
+            flight_time: cur.f32()?,
+            fired_at: cur.f32()?,
+            old: cur.optional(version == 3, Cursor::u8)?,
+            reason: cur.optional(version >= 4, Cursor::u32)?,
+        })
+    }
+
+    fn write(&self, w: &mut Writer) -> Result<()> {
+        let v = self.version;
+        self.updatable.write(w);
+        w.u32(v);
+        w.u32(self.shooter);
+        w.u32(self.target);
+        w.f32s(&self.start);
+        w.f32s(&self.end);
+        w.string(&self.ability)?;
+        w.optional(v >= 2, "projectile's damage", self.damage, Writer::f32)?;
+        w.f32(self.time_left);
+        w.f32(self.flight_time);
+        w.f32(self.fired_at);
+        w.optional(v == 3, "projectile's old byte", self.old, Writer::u8)?;
+        w.optional(v >= 4, "projectile's reason", self.reason, Writer::u32)
+    }
 }
 
 /// The HQ component, the `hq` of `rmp.ksy`.
@@ -1062,7 +1129,6 @@ fn skip_component(cur: &mut Cursor, bit: u32, template_components: u32) -> Resul
             skip_strings(cur)
         }
         TRANSPORT => skip_transport(cur),
-        PROJECTILE => skip_projectile(cur),
         AIRCRAFT => skip_aircraft(cur),
         LAIR => {
             Updatable::parse(cur)?;
@@ -1238,25 +1304,6 @@ fn skip_recruit_entry(cur: &mut Cursor) -> Result<()> {
     cur.string()?;
     if cur.u8()? != 0 {
         skip_layout(cur)?;
-    }
-    Ok(())
-}
-
-fn skip_projectile(cur: &mut Cursor) -> Result<()> {
-    Updatable::parse(cur)?;
-    let v = cur.version("projectile", 1..=4)?;
-    // Shooter and target, then where it left and will land.
-    cur.bytes(8 + 24)?;
-    cur.string()?;
-    if v >= 2 {
-        cur.f32()?;
-    }
-    cur.bytes(12)?;
-    if v == 3 {
-        cur.u8()?;
-    }
-    if v >= 4 {
-        cur.u32()?;
     }
     Ok(())
 }
@@ -1519,6 +1566,14 @@ impl Actor {
     pub fn mover_mut(&mut self) -> Option<&mut Mover> {
         self.component_mut(|c| match c {
             Component::Mover(m) => Some(m),
+            _ => None,
+        })
+    }
+
+    /// What it is as a shell, bomb or grenade in flight, if it's one.
+    pub fn projectile(&self) -> Option<&Projectile> {
+        self.component(|c| match c {
+            Component::Projectile(p) => Some(p),
             _ => None,
         })
     }
@@ -1986,24 +2041,28 @@ mod tests {
     }
 
     #[test]
-    fn skips_projectiles() {
+    fn projectiles_of_every_version_read_back_as_written() {
         for v in 1..=4 {
+            let p = Projectile {
+                updatable: Updatable { version: 1, id: 7 },
+                version: v,
+                shooter: 10886,
+                target: 10925,
+                start: [297.7, 315.9, 4.5],
+                end: [290.1, 320.2, 4.0],
+                ability: "gbr_paratrooper_co_ranged".into(),
+                damage: (v >= 2).then_some(25.0),
+                time_left: 0.44,
+                flight_time: 0.88,
+                fired_at: 139.6,
+                old: (v == 3).then_some(0),
+                reason: (v >= 4).then_some(1),
+            };
             let mut w = Writer::default();
-            updatable(&mut w);
-            w.u32(v);
-            w.bytes(&[0; 32]);
-            w.string("ability_mortar").unwrap();
-            if v >= 2 {
-                w.f32(10.0);
-            }
-            w.bytes(&[0; 12]);
-            if v == 3 {
-                w.u8(0);
-            }
-            if v >= 4 {
-                w.u32(1);
-            }
-            assert!(skips_whole(&w, skip_projectile), "version {v}");
+            p.write(&mut w).unwrap();
+            let mut cur = Cursor::new(&w.0);
+            assert_eq!(Projectile::parse(&mut cur).unwrap(), p, "version {v}");
+            assert!(cur.at_end());
         }
     }
 
