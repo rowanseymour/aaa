@@ -191,6 +191,9 @@ pub(super) fn notice(
     mut buildings: Query<(Entity, &BuildingView, Option<&mut Seen>), Without<UnitView>>,
     scenery: Query<(Entity, &MapObject), NewScenery>,
 ) {
+    // Only what the sim does sets anything off, so on a frame it hasn't
+    // changed only views new to it need a look.
+    let moved = sim.is_changed();
     let sim = &sim.0;
     let ground = &loaded.map.ground;
     let at = When {
@@ -199,74 +202,13 @@ pub(super) fn notice(
         weapon: None,
         landed: None,
     };
-    let fresh = |l: &&Landing| effects.landed.is_none_or(|t| l.time > t);
-    let landings: Vec<Landing> = sim.landings.iter().filter(fresh).cloned().collect();
-    for l in &landings {
-        let w = &l.shot;
-        effects.land(l, w, at.at);
-        // One whose shooter's gone sounds for its own side from where it
-        // lands.
-        let owner = l.from.map_or(l.by, |f| sim.owner(f));
-        if let Some(p) = &w.projectile {
-            let to = Spot::aimed(sim, ground, l.target);
-            let at = effects.drawn_landing(l);
-            sounds.landed(&time, p, at, to, owner);
-        }
-        let from = l
-            .from
-            .map_or(Spot::Ground(l.at), |f| Spot::of(sim, ground, f));
-        let aimed = Some(l.target);
-        let applied = &l.applied;
-        super::per_target_sounds(
-            &mut sounds,
-            &time,
-            sim,
-            ground,
-            w,
-            applied,
-            aimed,
-            from,
-            owner,
-        );
+    if moved {
+        happened(sim, ground, &time, &mut effects, &mut sounds, numbers.0, at);
     }
-    if let Some(l) = landings.last() {
-        effects.landed = Some(l.time);
-    }
-    let fresh = |o: &&Operated| effects.operated.is_none_or(|t| o.time > t);
-    let operated: Vec<Operated> = sim.operated.iter().filter(fresh).cloned().collect();
-    for o in &operated {
-        effects.operate(o, at.at);
-        if let Some(cues) = effects.operations.get(&o.operation) {
-            match o.at {
-                Some(at) => sounds.shot(&time, &cues.sounds, at, at, o.player),
-                None => sounds.unplaced(&time, &cues.sounds, o.player),
-            }
-        }
-    }
-    if let Some(o) = operated.last() {
-        effects.operated = Some(o.time);
-    }
-    let seen = effects.dealt;
-    for d in sim.dealt().iter().filter(|d| d.number > seen) {
-        effects.deal(d, numbers.0, at.at);
-        effects.dealt = d.number;
-    }
-    let shown = &sim.triggers.shown;
-    for s in shown.get(effects.shown..).unwrap_or_default() {
-        match &s.scripted {
-            Scripted::Vfx {
-                vfx,
-                at: on,
-                degrees,
-            } => {
-                effects.scripted(vfx, *on, *degrees, s.at, at.at);
-            }
-            Scripted::Sound { audio, at: on } => sounds.scripted(&time, audio, *on),
-            _ => {}
-        }
-    }
-    effects.shown = shown.len();
     for (e, view, seen) in &mut units {
+        if !moved && seen.is_some() {
+            continue;
+        }
         let unit = &sim.units[view.unit];
         let fighter = unit.fighter.as_ref();
         let now = Now {
@@ -299,6 +241,9 @@ pub(super) fn notice(
         );
     }
     for (e, view, seen) in &mut buildings {
+        if !moved && seen.is_some() {
+            continue;
+        }
         let b = &sim.buildings[view.building];
         let now = Now {
             states: building_states(b),
@@ -328,6 +273,76 @@ pub(super) fn notice(
         effects.create(Source::Scenery(e), &object.0.head.template, at);
         commands.entity(e).insert(Scenery);
     }
+}
+
+/// Queues the effects and sounds of the landings, special operations, hits
+/// and scripted effects the sim has had since last seen.
+fn happened(
+    sim: &World,
+    ground: &tgmap::Ground,
+    time: &Time,
+    effects: &mut Effects,
+    sounds: &mut crate::sound::Sounds,
+    numbers: bool,
+    at: When,
+) {
+    let fresh = |l: &&Landing| effects.landed.is_none_or(|t| l.time > t);
+    let landings: Vec<Landing> = sim.landings.iter().filter(fresh).cloned().collect();
+    for l in &landings {
+        let w = &l.shot;
+        effects.land(l, w, at.at);
+        // One whose shooter's gone sounds for its own side from where it
+        // lands.
+        let owner = l.from.map_or(l.by, |f| sim.owner(f));
+        if let Some(p) = &w.projectile {
+            let to = Spot::aimed(sim, ground, l.target);
+            let at = effects.drawn_landing(l);
+            sounds.landed(time, p, at, to, owner);
+        }
+        let from = l
+            .from
+            .map_or(Spot::Ground(l.at), |f| Spot::of(sim, ground, f));
+        let aimed = Some(l.target);
+        let applied = &l.applied;
+        super::per_target_sounds(sounds, time, sim, ground, w, applied, aimed, from, owner);
+    }
+    if let Some(l) = landings.last() {
+        effects.landed = Some(l.time);
+    }
+    let fresh = |o: &&Operated| effects.operated.is_none_or(|t| o.time > t);
+    let operated: Vec<Operated> = sim.operated.iter().filter(fresh).cloned().collect();
+    for o in &operated {
+        effects.operate(o, at.at);
+        if let Some(cues) = effects.operations.get(&o.operation) {
+            match o.at {
+                Some(at) => sounds.shot(time, &cues.sounds, at, at, o.player),
+                None => sounds.unplaced(time, &cues.sounds, o.player),
+            }
+        }
+    }
+    if let Some(o) = operated.last() {
+        effects.operated = Some(o.time);
+    }
+    let seen = effects.dealt;
+    for d in sim.dealt().iter().filter(|d| d.number > seen) {
+        effects.deal(d, numbers, at.at);
+        effects.dealt = d.number;
+    }
+    let shown = &sim.triggers.shown;
+    for s in shown.get(effects.shown..).unwrap_or_default() {
+        match &s.scripted {
+            Scripted::Vfx {
+                vfx,
+                at: on,
+                degrees,
+            } => {
+                effects.scripted(vfx, *on, *degrees, s.at, at.at);
+            }
+            Scripted::Sound { audio, at: on } => sounds.scripted(time, audio, *on),
+            _ => {}
+        }
+    }
+    effects.shown = shown.len();
 }
 
 /// The map's own scenery not yet seen.

@@ -40,7 +40,8 @@ use crate::random::Random;
 #[derive(Resource)]
 pub struct Effects {
     vfx: Arc<HashMap<Id, Vfx>>,
-    objects: HashMap<Id, ObjectEffects>,
+    /// Shared, so a thing's can be read while the queue changes.
+    objects: Arc<HashMap<Id, ObjectEffects>>,
     /// What plays as each special operation is used, by id.
     operations: HashMap<Id, OperationCues>,
     /// What each property shows on what gains it, by id.
@@ -249,7 +250,7 @@ impl Effects {
         );
         Effects {
             vfx,
-            objects,
+            objects: Arc::new(objects),
             operations,
             properties,
             bones,
@@ -395,16 +396,17 @@ impl Effects {
 
     /// Queues the commands a thing of `template` has for being created.
     fn create(&mut self, source: Source, template: &str, at: When) {
-        if let Some(o) = self.objects.get(&Id::from(template)) {
-            let created = o.created.clone();
-            self.queue(at, &created, source, None);
+        let all = Arc::clone(&self.objects);
+        if let Some(o) = all.get(&Id::from(template)) {
+            self.queue(at, &o.created, source, None);
         }
     }
 
     /// Queues the commands of what `me`, of `template`, did since it was
     /// `seen`, and notes what it's doing `now`.
     fn witness(&mut self, me: Target, template: &str, seen: &mut Seen, now: Now, at: When) {
-        let objects = self.objects.get(&Id::from(template)).cloned();
+        let all = Arc::clone(&self.objects);
+        let objects = all.get(&Id::from(template));
         let mut now = now;
         if now.site {
             if now.health != seen.health {
@@ -421,7 +423,7 @@ impl Effects {
                 now.states.push(AT_WORK);
             }
         }
-        if let Some(o) = &objects {
+        if let Some(o) = objects {
             let (entered, left) = changes(&seen.states, &now.states);
             for state in entered {
                 let cues = by_state(&o.entered, state);
@@ -1056,7 +1058,7 @@ mod tests {
     fn effects(objects: HashMap<Id, ObjectEffects>) -> Effects {
         Effects {
             vfx: Arc::default(),
-            objects,
+            objects: Arc::new(objects),
             operations: HashMap::new(),
             properties: HashMap::new(),
             bones: HashMap::new(),
@@ -1580,7 +1582,7 @@ mod tests {
             at: [5.0, 6.0],
             applied: Vec::new(),
         };
-        (effects.objects).insert(
+        Arc::make_mut(&mut effects.objects).insert(
             Id::from("shell"),
             ObjectEffects {
                 destroyed: vec![cue("boom")],
