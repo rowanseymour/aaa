@@ -214,7 +214,7 @@ text = '''`ids` are the aircraft waiting their turn to take off, when the runway
 [[topic.rule]]
 id = "sorties-under-way"
 tags = ["code"]
-text = '''The trailing count is of the sorties under way (air attacks, recon flights, sallies), each saved as a record of its own; no shipped map has one, so their layout is undecoded.'''
+text = '''The trailing count is of the sorties under way (air attacks, recon flights, sallies), each saved as a record of its own ([saved games](saved-games.toml#layout-sorties)).'''
 
 [[topic]]
 title = "Recruiting"
