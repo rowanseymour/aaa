@@ -10,7 +10,7 @@ use bevy::ui_widgets::Activate;
 use tgsim::{Objective, Outcome, Standing};
 
 use crate::campaigns::{Campaigns, Playing, Progress};
-use crate::lan::{Hosting, Staged};
+use crate::lan::Staged;
 use crate::orders::Orders;
 use crate::ui::{Font, Ink, SpawnButton, Surface, label, panel};
 use crate::{Loaded, Local, Screen, Sim, confirm};
@@ -103,9 +103,6 @@ pub(crate) fn end_mission(_: On<Activate>, mut commands: Commands) {
     commands.run_system_cached(leave_match);
 }
 
-/// The match hosted here for others, if one, and its game.
-type HostedHere<'w> = (Option<ResMut<'w, Orders>>, Option<ResMut<'w, Hosting>>);
-
 /// Leaves the match for its debriefing, or for the menus with none if
 /// it hasn't begun. A campaign mission won is complete from here, and
 /// a match hosted here for others that's over ends for everyone.
@@ -117,7 +114,7 @@ pub(crate) fn leave_match(
     loaded: Option<Res<Loaded>>,
     mission: Option<Res<Mission>>,
     campaign: InCampaign<'_>,
-    (mut orders, mut hosting): HostedHere<'_>,
+    mut orders: Option<ResMut<Orders>>,
     mut next: ResMut<NextState<Screen>>,
 ) {
     let (Some(sim), Some(loaded)) = (sim, loaded) else {
@@ -129,7 +126,7 @@ pub(crate) fn leave_match(
     if sim.0.over
         && let Some(orders) = orders.as_deref_mut()
     {
-        crate::returning::close(&mut commands, orders, hosting.as_deref_mut());
+        crate::returning::close(&mut commands, orders, false);
     }
     let side = local.0;
     let won = side.is_some_and(|s| sim.0.outcome(s) == Outcome::Won);

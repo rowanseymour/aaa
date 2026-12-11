@@ -529,9 +529,6 @@ pub struct Lobby<L> {
     /// Its sending to each machine it's been sent to since it was chosen,
     /// by what the host knows it as.
     outgoing: BTreeMap<u32, Outgoing>,
-    /// Each guest by what the match it launched knows them as, while
-    /// that's played.
-    launched: BTreeMap<u32, u32>,
 }
 
 impl<L: Link> Lobby<L> {
@@ -562,7 +559,6 @@ impl<L: Link> Lobby<L> {
             files: None,
             file: None,
             outgoing: BTreeMap::new(),
-            launched: BTreeMap::new(),
         }
     }
 
@@ -1247,7 +1243,6 @@ impl<L: Link> Lobby<L> {
         host.name_by(self.naming.clone());
         host.installed(self.install.clone());
         host.multiplayer();
-        self.launched.clear();
         let (staging, mut links) = (&self.staging, std::mem::take(&mut self.links));
         for guest in &staging.guests {
             let Some(link) = links.remove(&guest.client) else {
@@ -1266,11 +1261,12 @@ impl<L: Link> Lobby<L> {
                     .map(|(&p, _)| p)
                     .collect(),
             };
-            let Ok(id) = host.admit_named(link, players, computers, Some(guest.name.clone()))
-            else {
+            // Known in the match as in the game, so whoever ends up
+            // hosting the match knows each by what the game does.
+            let name = Some(guest.name.clone());
+            let Ok(id) = host.admit_as(guest.client, link, players, computers, name) else {
                 continue;
             };
-            self.launched.insert(id, guest.client);
             if guest.host {
                 host.trust(id);
             }
@@ -1289,10 +1285,7 @@ impl<L: Link> Lobby<L> {
     ///
     /// [multiplayer#back-to-lobby]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
     pub fn reopen(&mut self, back: Vec<(u32, L)>) {
-        let launched = std::mem::take(&mut self.launched);
-        let mut back: BTreeMap<u32, L> = (back.into_iter())
-            .filter_map(|(id, link)| Some((*launched.get(&id)?, link)))
-            .collect();
+        let mut back: BTreeMap<u32, L> = back.into_iter().collect();
         let gone = |back: &BTreeMap<u32, L>, guests: &[Guest]| -> Vec<u32> {
             (guests.iter().map(|g| g.client))
                 .filter(|c| !back.contains_key(c))
@@ -1322,6 +1315,29 @@ impl<L: Link> Lobby<L> {
         }
         self.machines_changed = true;
         self.tell_staging();
+    }
+
+    /// The game launched as `staging` had it, taken back to by `me`, who
+    /// took over hosting its match from the host that launched it, with
+    /// those still in the match at the other end of `back`
+    /// ([multiplayer#lobby-return-after-handover]). As [`Lobby::reopen`],
+    /// but the game is no longer public, as everyone is told again.
+    ///
+    /// [multiplayer#lobby-return-after-handover]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
+    pub fn reopen_after_handover(staging: Staging, me: u32, back: Vec<(u32, L)>) -> Lobby<L> {
+        let mut lobby = Lobby::new(staging.clone(), String::new());
+        lobby.staging = staging;
+        lobby.me = Some(me);
+        lobby.next = (lobby.staging.guests.iter())
+            .map(|g| g.client + 1)
+            .max()
+            .unwrap_or(1);
+        lobby.hand_over();
+        // Everyone's back already, so nobody's to follow it.
+        lobby.succession = Some(Vec::new());
+        lobby.reopen(back);
+        lobby.tell(&ToClient::Told(Told::NotPublic));
+        lobby
     }
 }
 
@@ -2858,6 +2874,60 @@ mod tests {
         // Nothing is said of who's back or gone.
         assert_eq!(entries[1].take_told(), []);
         assert_eq!(entries[1].take_left(), []);
+    }
+
+    #[test]
+    fn one_that_took_over_the_match_takes_everyone_back_to_a_lobby_no_longer_public() {
+        let (mut lobby, mut host, _) = hosted();
+        let mut bob = ask(&mut lobby, "Bob", "sesame").unwrap();
+        // One gone before the launch leaves a gap in the numbering.
+        ask(&mut lobby, "Dan", "sesame").unwrap().leave();
+        turn(&mut lobby, &mut [&mut host, &mut bob]);
+        let mut carol = ask(&mut lobby, "Carol", "sesame").unwrap();
+        bob.choose(Choice::Side(Some(2))).unwrap();
+        turn(&mut lobby, &mut [&mut host, &mut bob, &mut carol]);
+        let staging = bob.staging().clone();
+        let sides = tgsim::Sides {
+            players: (1..=2)
+                .map(|id| crate::testing::player(id, false, true))
+                .collect(),
+            ..Default::default()
+        };
+        let pathing = tgmap::Pathing::uniform(4, tgmap::Domain::Land);
+        let world = tgsim::World::from_organizations(sides, pathing, &[]);
+        let mut match_host = lobby.launch(Setup::default(), world.sides.clone());
+        // Each is known in the match as in the game.
+        let mut clients = [host, bob, carol].map(|mut entry| {
+            let me = entry.me();
+            let welcome = entry.listen().unwrap().expect("launched");
+            assert_eq!(welcome.client, me);
+            let mut client = Client::new(entry.into_link());
+            client.ready().unwrap();
+            client
+        });
+        match_host.wait();
+        match_host.build(world.clone());
+        // Bob ends the match in place of the host, which has gone.
+        let back = (match_host.close().into_iter())
+            .filter(|&(id, _)| id != 1)
+            .collect();
+        let mut taken = Lobby::reopen_after_handover(staging, 2, back);
+        let [_, bob, carol] = &mut clients;
+        let mut entries = [bob, carol].map(|client| {
+            assert_eq!(client.advance(&mut world.clone(), usize::MAX), Err(Lost));
+            entered(client.swap_link(pair().0))
+        });
+        turn(&mut taken, &mut entries.each_mut());
+        let staging = entries[1].staging();
+        let guests: Vec<_> = (staging.guests.iter())
+            .map(|g| (g.name.as_str(), g.host, g.side))
+            .collect();
+        assert_eq!(guests, [("Bob", true, Some(2)), ("Carol", false, None)]);
+        assert!(taken.successor());
+        for entry in &mut entries {
+            assert_eq!(entry.take_told(), [Told::NotPublic]);
+            assert_eq!(entry.take_left(), []);
+        }
     }
 
     #[test]

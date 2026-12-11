@@ -44,11 +44,12 @@ impl Plugin for StagingPlugin {
                     .distributive_run_if(in_state(Screen::Lobby))
                     .distributive_run_if(resource_exists::<Staged>),
             )
+            // On any screen, as one taken back to from a match runs while
+            // its host is still looking at the scoring screen.
             .add_systems(
                 Update,
                 crate::handover::hand_lobby_over
                     .before(follow)
-                    .run_if(in_state(Screen::Lobby))
                     .run_if(resource_exists::<crate::handover::LobbyHandover>)
                     .run_if(resource_exists::<crate::handover::Reachable>),
             );
@@ -843,6 +844,10 @@ fn enter_match(commands: &mut Commands, lobby: &Lobby, welcome: tghost::protocol
         };
         // Its choices were the game's, not the custom game's.
         world.remove_resource::<Lobby>();
+        world.insert_resource(crate::returning::LaunchedFrom {
+            staging: entry.staging().clone(),
+            me: entry.me(),
+        });
         let at = match at {
             Some(at) => HostedAt::Elsewhere(at),
             None => match world.remove_resource::<Launched>() {

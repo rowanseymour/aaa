@@ -116,6 +116,24 @@ pub(crate) fn take_charge(
     true
 }
 
+/// Runs the game this machine hosts, `lobby`, which took over from the
+/// host that made it, for the person at `entry`, who others reach by
+/// `reach`.
+pub(crate) fn run_taken(
+    world: &mut World,
+    lobby: Lobby<Line>,
+    entry: &tghost::Entry<Line>,
+    reach: Reachable,
+) {
+    let succession = Succession::begin(entry.me(), entry, Instant::now());
+    world.insert_resource(reach);
+    world.insert_resource(LobbyHandover {
+        succession,
+        lobby: Some(lobby),
+        was: None,
+    });
+}
+
 /// Runs the game this machine took charge of while it does, letting in
 /// those that follow it and launching it once it's counted down, and
 /// settles who takes over: once a better one takes it on, it follows that
@@ -125,7 +143,8 @@ pub(crate) fn hand_lobby_over(
     mut handover: ResMut<LobbyHandover>,
     mut reachable: ResMut<Reachable>,
     staged: Option<ResMut<Staged>>,
-    chosen: Res<crate::lobby::Lobby>,
+    // Gone off the lobby screen, where nothing launches.
+    chosen: Option<Res<crate::lobby::Lobby>>,
     mut launches: ResMut<crate::last_launch::Launches>,
 ) {
     let Some(mut staged) = staged else {
@@ -149,9 +168,12 @@ pub(crate) fn hand_lobby_over(
     if let Some(lobby) = handover.lobby.as_mut() {
         lobby.seat();
         if lobby.turn() {
-            match chosen.setup(tghost::fresh_seed()) {
-                Some((setup, _, _)) => {
-                    launches.launched(&chosen, true);
+            match chosen
+                .as_ref()
+                .and_then(|c| Some((c, c.setup(tghost::fresh_seed())?)))
+            {
+                Some((chosen, (setup, _, _))) => {
+                    launches.launched(chosen, true);
                     let mut lobby = handover.lobby.take().expect("a lobby to launch");
                     let host = lobby.launch(setup, chosen.sides());
                     commands.insert_resource(crate::staging::Launched(Box::new(host)));

@@ -9,10 +9,10 @@
 //! [multiplayer#load-failure]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
 
 use bevy::prelude::*;
-use tghost::Entry;
+use tghost::{Entry, Lobby};
 
 use crate::lan::{Hosting, Staged};
-use crate::orders::{Line, Orders};
+use crate::orders::{Closed, Line, Orders};
 use crate::{Screen, ticking::Telling};
 
 pub struct ReturningPlugin;
@@ -53,18 +53,12 @@ pub(crate) struct Returning {
 
 /// Takes the match hosted here back to its lobby once it can't begin, as
 /// a copy of it couldn't be set up.
-fn fail_back(
-    mut commands: Commands,
-    mut orders: ResMut<Orders>,
-    hosting: Option<ResMut<Hosting>>,
-    mut next: ResMut<NextState<Screen>>,
-) {
+fn fail_back(mut commands: Commands, mut orders: ResMut<Orders>) {
     if !orders.failed() {
         return;
     }
     info!("a copy of the match couldn't be set up, so it goes back to its lobby");
-    let back = close(&mut commands, &mut orders, hosting.map(ResMut::into_inner));
-    next.set(if back { Screen::Lobby } else { Screen::Lan });
+    close(&mut commands, &mut orders, true);
 }
 
 /// Leaves a match whose host elsewhere has ended it, for the debriefing
@@ -140,34 +134,64 @@ fn come_back(
     }
 }
 
+/// The game as it was launched, from the lobby this machine was in, for
+/// it to take everyone back to should it end up hosting the match
+/// ([multiplayer#lobby-return-after-handover]).
+///
+/// [multiplayer#lobby-return-after-handover]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/multiplayer.toml
+#[derive(Resource)]
+pub(crate) struct LaunchedFrom {
+    pub(crate) staging: tghost::Staging,
+    /// The person at this machine.
+    pub(crate) me: u32,
+}
+
 /// Ends the match hosted here for everyone in it, taking the game back to
-/// the lobby it was launched from, if it was launched here, with those
-/// still in it. Whether it's back in a lobby.
-pub(crate) fn close(
-    commands: &mut Commands,
-    orders: &mut Orders,
-    hosting: Option<&mut Hosting>,
-) -> bool {
-    let Some((back, own)) = orders.close() else {
+/// the lobby it was launched from with those still in it, if it was
+/// launched from one, and if `straight` there or else to the LAN screen.
+pub(crate) fn close(commands: &mut Commands, orders: &mut Orders, straight: bool) {
+    let closed = orders.close();
+    commands.queue(move |world: &mut World| {
+        let back = closed.is_some_and(|closed| reopen(world, closed));
+        if straight {
+            let screen = if back { Screen::Lobby } else { Screen::Lan };
+            world.resource_mut::<NextState<Screen>>().set(screen);
+        }
+    });
+}
+
+/// Takes the game back to the lobby it launched the match from, as the
+/// match's host, with those still in it. Whether it's back in a lobby.
+fn reopen(world: &mut World, closed: Closed) -> bool {
+    let Closed { back, own, reach } = closed;
+    let launched = (world.get_resource_mut::<Hosting>()).and_then(|mut h| h.launched.take());
+    let taken = match launched {
+        Some(mut lobby) => {
+            lobby.reopen(back);
+            let mut hosting = world.resource_mut::<Hosting>();
+            hosting.lobby = Some(lobby);
+            hosting.launch = false;
+            None
+        }
+        // One that took over from the host that launched it.
+        None => {
+            let Some(from) = world.get_resource::<LaunchedFrom>() else {
+                return false;
+            };
+            let Some(reach) = reach else {
+                return false;
+            };
+            let lobby = Lobby::reopen_after_handover(from.staging.clone(), from.me, back);
+            Some((lobby, reach))
+        }
+    };
+    let Ok(Ok(entry)) = Entry::entered(own) else {
+        warn!("the game wasn't let back into the lobby it hosts");
         return false;
     };
-    // One that took over from the host that launched it has no lobby to
-    // go back to, and lets everyone go.
-    let Some(hosting) = hosting.filter(|h| h.launched.is_some()) else {
-        return false;
-    };
-    let mut lobby = hosting.launched.take().expect("a lobby to go back to");
-    lobby.reopen(back);
-    hosting.lobby = Some(lobby);
-    hosting.launch = false;
-    match Entry::entered(own) {
-        Ok(Ok(entry)) => {
-            commands.insert_resource(Staged { entry, at: None });
-            true
-        }
-        _ => {
-            warn!("the game wasn't let back into the lobby it hosts");
-            false
-        }
+    if let Some((lobby, reach)) = taken {
+        crate::handover::run_taken(world, lobby, &entry, reach);
     }
+    world.insert_resource(Staged { entry, at: None });
+    true
 }
