@@ -4,7 +4,7 @@
 use std::net::SocketAddr;
 use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The other end has gone, and nothing more will come from or reach it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +30,14 @@ pub trait Link {
     fn address(&self) -> Option<SocketAddr> {
         None
     }
+
+    /// How long since the other end was last heard from, for a link kept
+    /// alive by a thread of its own: that goes on hearing it while the
+    /// other end's game is too busy to say anything, as one loading or
+    /// playing a long frame is.
+    fn silent(&self) -> Option<Duration> {
+        None
+    }
 }
 
 impl<L: Link + ?Sized> Link for Box<L> {
@@ -48,6 +56,17 @@ impl<L: Link + ?Sized> Link for Box<L> {
     fn address(&self) -> Option<SocketAddr> {
         (**self).address()
     }
+
+    fn silent(&self) -> Option<Duration> {
+        (**self).silent()
+    }
+}
+
+/// Whether the other end of `link`, which its user last heard from at
+/// `heard`, has by `now` gone `long` unheard, its link not having heard
+/// it either.
+pub(crate) fn unheard(link: &impl Link, heard: Instant, now: Instant, long: Duration) -> bool {
+    now >= heard + long && link.silent().is_none_or(|silent| silent >= long)
 }
 
 /// How long, in whole milliseconds, a message takes over `link` to the
