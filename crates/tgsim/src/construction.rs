@@ -1082,7 +1082,7 @@ pub(crate) mod tests {
         run(&mut w, 0.5);
         assert_eq!(w.unit_activity(0), "mind_moving");
         run_until(&mut w, 40.0, |w| w.unit_activity(0) == "mind_repairing");
-        assert!(!w.unit_states(0).contains(&"mind_engaged"));
+        assert!(!w.stance_states(0).contains(&"mind_engaged"));
     }
 
     #[test]

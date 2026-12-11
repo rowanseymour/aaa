@@ -1478,7 +1478,7 @@ mod tests {
             assert!(w.time - started < 25.0, "still falling");
             // Its remains wait for it to come down, falling as it goes.
             assert!(w.unit_remains(u).is_none());
-            assert_eq!(w.unit_states(u), ["dead", "falling"]);
+            assert_eq!(w.stance_states(u), ["dead", "falling"]);
             dives.push(w.deliveries[0].dive());
             w.units[near].position = w.deliveries[0].position;
             w.tick();
@@ -1501,7 +1501,7 @@ mod tests {
             (w.deliveries[0].airlift.taxi_height, w.deliveries[0].dive())
         );
         assert!(dive > 0.0);
-        assert!(!w.units[u].in_air() && w.unit_states(u) == ["dead"]);
+        assert!(!w.units[u].in_air() && w.stance_states(u) == ["dead"]);
         // A spell, its full 150 kills the one there outright.
         assert!(!w.units[near].alive() && w.units[far].health == 100.0);
     }
@@ -1631,10 +1631,10 @@ mod tests {
         // lies where he lands.
         while w.units[man].descent.is_some() {
             assert!(w.unit_remains(man).is_none());
-            assert_eq!(w.unit_states(man), ["dead", "falling"]);
+            assert_eq!(w.stance_states(man), ["dead", "falling"]);
             w.tick();
         }
-        assert_eq!(w.unit_states(man), ["dead"]);
+        assert_eq!(w.stance_states(man), ["dead"]);
         let landed = w.units[man].landed.expect("landed");
         assert!(landed > died);
         let rot = 5.0;

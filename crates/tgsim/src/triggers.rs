@@ -867,50 +867,20 @@ impl World {
 
     /// Whether `t` is itself in the state the game numbers `state`.
     pub(crate) fn in_trigger_state(&self, t: Thing, state: u32) -> bool {
-        use TriggerState as S;
         let Some(state) = TriggerState::numbered(state) else {
             return false;
         };
-        match (t, state) {
-            (_, S::Dead) => self.dying(t),
-            (Thing::Organization(r), _) if state.name().starts_with("mind_") => {
-                // Exhausted holds alongside the one thing it's doing.
-                let exhausted = matches!(self.organizations[r].mind, crate::Mind::Exhausted);
-                let holds = match state {
-                    S::MindExhausted => exhausted,
-                    _ => self.carrying_out(r) == state.name(),
-                };
-                !self.destroyed(r) && holds
-            }
-            (Thing::Unit(u), _) if state.name().starts_with("mind_") => {
-                self.units[u].alive() && self.unit_activity(u) == state.name()
-            }
-            (Thing::Organization(r), S::OutOfSupply) => !self.organizations[r].in_supply,
-            (Thing::Unit(u), S::Unloading) => {
-                let unit = &self.units[u];
-                unit.alive() && unit.walking_out && unit.moving()
-            }
-            (Thing::Organization(r), S::HqAttached) => self.organizations[r].hq.is_some(),
-            (Thing::Organization(r), S::OrganizationEntrenched) => {
-                self.organizations[r].entrenched.is_some()
-            }
-            (Thing::Organization(r), S::Unpacked) => self.organizations[r].unpacked_into.is_some(),
-            (Thing::Organization(r), S::Targeted) => self.organizations[r].targeted,
-            (Thing::Organization(r), S::MissingPrimary) => {
-                let organization = &self.organizations[r];
-                let primary = organization.primary.and_then(|p| organization.units.get(p));
-                primary.is_some_and(|&u| !self.units[u].alive())
-            }
-            (Thing::Unit(u), S::UnderSiege) => self.units[u].besieged.is_some(),
-            (Thing::Unit(u), S::Falling) => self.units[u].descent.is_some(),
-            (Thing::Building(b), _) => {
-                (self.building_states(b).iter()).any(|s| s.as_str() == state.name())
-            }
-            _ => {
+        let states = match t {
+            _ if state == TriggerState::Dead => return self.dying(t),
+            Thing::Unit(u) => self.unit_states(u),
+            Thing::Organization(r) => self.organization_states(r),
+            Thing::Building(b) => self.building_states(b),
+            Thing::Prop(_) => {
                 log::debug!("trigger state {} isn't told of {t:?}", state.name());
-                false
+                return false;
             }
-        }
+        };
+        states.iter().any(|s| s.as_str() == state.name())
     }
 
     /// Whether `player` sees `t`: a regiment, or one of its units, when it

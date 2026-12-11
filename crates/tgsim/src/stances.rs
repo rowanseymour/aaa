@@ -29,20 +29,20 @@ impl crate::Unit {
 }
 
 impl World {
-    /// The states the unit at `u` is in: dead, falling under its
-    /// parachute, attacking a target of its own other than by bombardment,
-    /// and under siege.
-    pub fn unit_states(&self, u: usize) -> Vec<&'static str> {
+    /// The states the unit at `u` is in that its stance can turn on: dead,
+    /// falling under its parachute, attacking a target of its own other
+    /// than by bombardment, and under siege.
+    pub fn stance_states(&self, u: usize) -> Vec<&'static str> {
         STATES.into_iter().filter(|s| self.in_state(u, s)).collect()
     }
 
     /// Whether the unit at `u` is attacking a target of its own, as
-    /// [`World::unit_states`] has it.
+    /// [`World::stance_states`] has it.
     pub fn unit_engaged(&self, u: usize) -> bool {
         self.in_state(u, ENGAGED)
     }
 
-    /// Whether the unit at `u` is in `state`, as [`World::unit_states`]
+    /// Whether the unit at `u` is in `state`, as [`World::stance_states`]
     /// has them. A dead one is in no other but falling, which it is until
     /// it's down: under its parachute, or shot out of the sky.
     fn in_state(&self, u: usize, state: &str) -> bool {
@@ -99,8 +99,8 @@ impl World {
     /// actor state id for it: going back to its regiment; its part in what
     /// its organization bombards, unpacks, repairs or raises, which reads
     /// moving while it's still on its way there; else moving or resting.
-    /// Its organization's other activities, and the states
-    /// [`World::unit_states`] gives, aren't its own.
+    /// Its organization's other activities aren't its own, and being
+    /// engaged takes this one's place ([`World::unit_states`]).
     pub fn unit_activity(&self, u: usize) -> &'static str {
         let unit = &self.units[u];
         if unit.errand == Some(crate::astray::Errand::Rejoin) {

@@ -976,8 +976,7 @@ fn holding(sim: &World, looks: &Looks, holder: Holder) -> Vec<(Id, Tint)> {
             let handed = holding(sim, looks, Holder::Piece(Piece::Organization(r)))
                 .into_iter()
                 .filter(|(p, _)| !kept.contains(p) && sim.unit_may_hold(u, p));
-            let engaged =
-                (sim.unit_states(u).contains(&UNIT_ENGAGED)).then(|| Id::from(tgdata::ENGAGED));
+            let engaged = sim.unit_engaged(u).then(|| Id::from(tgdata::ENGAGED));
             let stance = sim.stance_property(u).cloned();
             // An ability's by how its holder's side stands towards the
             // side that used it.
@@ -1007,10 +1006,6 @@ fn holding(sim: &World, looks: &Looks, holder: Holder) -> Vec<(Id, Tint)> {
     }
     now
 }
-
-/// The state a unit is in while it attacks a target of its own, as the
-/// sim names it.
-const UNIT_ENGAGED: &str = "mind_engaged";
 
 /// The properties held `now` as their icons show: those already `shown`
 /// as they stand there, then the rest, each matched by its `key`. What a
@@ -1945,18 +1940,16 @@ pub fn state(
     }
     for (status, mut text) in &mut statuses {
         let ids = match *status {
-            Status::Organization(r) => organization_state(sim, r).map(Id::from),
+            Status::Organization(r) => organization_state(sim, r),
             // Blank for a building only remembered under the fog.
             Status::Building(b) | Status::Structure(b)
                 if !seen_now(sim, fog.as_deref(), Target::Building(b)) =>
             {
                 None
             }
-            Status::Building(b) => hq_state(sim, b)
-                .map(Id::from)
-                .or_else(|| building_state(sim, b)),
+            Status::Building(b) => hq_state(sim, b).or_else(|| building_state(sim, b)),
             Status::Structure(b) => building_state(sim, b),
-            Status::Unit(u) => unit_state(sim, u).map(Id::from),
+            Status::Unit(u) => unit_state(sim, u),
         };
         let words = ids.map(|i| looks.state(i.as_str())).unwrap_or_default();
         text.set_if_neq(Text(words));
@@ -2000,48 +1993,34 @@ fn figure(value: f32) -> String {
 }
 
 /// What a unit of an organization is doing on its own account, as the
-/// game's actor state id: the weightiest of its states, engaged winning
-/// over under siege on their tie.
-fn unit_state(sim: &World, u: usize) -> Option<&'static str> {
-    let unit = &sim.units[u];
-    if !unit.alive() {
-        return None;
-    }
-    let states = sim.unit_states(u);
-    Some(match () {
-        _ if states.contains(&UNIT_ENGAGED) => UNIT_ENGAGED,
-        _ if states.contains(&"under_siege") => "under_siege",
-        _ if states.contains(&"falling") => "falling",
-        _ => sim.unit_activity(u),
-    })
+/// game's actor state id: the weightiest of its states, and nothing once
+/// it's off the map.
+fn unit_state(sim: &World, u: usize) -> Option<Id> {
+    let alive = sim.units[u].alive();
+    alive.then(|| sim.weightiest(&sim.unit_states(u)).cloned())?
 }
 
-/// What an organization's doing, as the game's actor state ids.
-fn organization_state(sim: &World, r: usize) -> Option<&'static str> {
-    (!sim.destroyed(r)).then(|| doing(sim, r))
+/// What an organization's doing, as the game's actor state id: the
+/// weightiest of its states.
+fn organization_state(sim: &World, r: usize) -> Option<Id> {
+    (!sim.destroyed(r)).then(|| doing(sim, r))?
 }
 
-/// What an organization's doing, as the game's actor state id, whether or
-/// not it has members standing, as an HQ unpacked into its building has
-/// none.
-fn doing(sim: &World, r: usize) -> &'static str {
-    match sim.activity(r) {
-        // Weightier than resting, lighter than anything it's doing.
-        "mind_resting" if sim.lacks_supply(r) => "out_of_supply",
-        "mind_resting" if sim.entrenched(r) => tgdata::ENTRENCHED,
-        activity => activity,
-    }
+/// As [`organization_state`], whether or not it has members standing, as
+/// an HQ unpacked into its building has none.
+fn doing(sim: &World, r: usize) -> Option<Id> {
+    sim.weightiest(&sim.organization_states(r)).cloned()
 }
 
 /// What an HQ's building is doing, where that's its organization's state:
 /// all but packing and unpacking, which are the building's own, and not
 /// once another side has taken the building from it.
-fn hq_state(sim: &World, b: usize) -> Option<&'static str> {
+fn hq_state(sim: &World, b: usize) -> Option<Id> {
     let building = &sim.buildings[b];
     let r = building.unpacked_from?;
     let moving = building.packing.is_some() || building.unpacking.is_some();
     let held = sim.organizations[r].owner == building.owner;
-    (held && !moving).then(|| doing(sim, r))
+    (held && !moving).then(|| doing(sim, r))?
 }
 
 /// What a building's doing, as the game's actor state id: the weightiest
@@ -3291,9 +3270,28 @@ mod tests {
     }
 
     #[test]
+    fn a_regiment_and_its_unit_read_their_weightiest_states() {
+        let priorities = [("mind_resting", 4), ("organization_entrenched", 6)];
+        let mut sim = crate::orders::testing::fresh_by(tgsim::Rules {
+            state_priorities: (priorities.into_iter())
+                .map(|(s, p)| (Id::from(s), p))
+                .collect(),
+            ..Default::default()
+        });
+        let read = |sim: &World| organization_state(sim, 0).unwrap().to_string();
+        assert_eq!(read(&sim), "mind_resting");
+        sim.organizations[0].entrenched = Some(Vec::new());
+        assert_eq!(read(&sim), "organization_entrenched");
+        assert_eq!(unit_state(&sim, 0), Some(Id::from("mind_resting")));
+        sim.units[0].died = Some(0.0);
+        assert_eq!(unit_state(&sim, 0), None);
+        assert_eq!(organization_state(&sim, 0), None);
+    }
+
+    #[test]
     fn an_hq_says_what_its_organization_is_doing_but_while_it_moves_in_or_out() {
         let mut sim = unpacked_hq();
-        assert_eq!(hq_state(&sim, 0), Some("mind_resting"));
+        assert_eq!(hq_state(&sim, 0), Some(Id::from("mind_resting")));
         sim.buildings[0].unpacking = Some((0.0, 10.0));
         assert_eq!(hq_state(&sim, 0), None);
         sim.buildings[0].unpacking = None;
