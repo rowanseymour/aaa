@@ -404,14 +404,24 @@ fn staged(colour: Option<[f32; 3]>) -> Paint {
     Paint { colour }
 }
 
-/// How the camera a face's model holds sees it; `None` if it holds none.
-pub(crate) fn seen_by(nif: &Nif, frames: &Frames) -> Option<Seen> {
-    let found = nif.objects.iter().enumerate().find_map(|(i, o)| match o {
+/// The camera a face's model holds, which also frames banner plates, and
+/// where it's placed in the model, `frames` being the model's; `None` if it
+/// holds none.
+pub(crate) fn camera<'a>(
+    nif: &'a Nif,
+    frames: &Frames,
+) -> Option<(&'a nif::Camera, nif::Transform)> {
+    let (at, camera) = nif.objects.iter().enumerate().find_map(|(i, o)| match o {
         nif::Object::Camera(c) if c.av.name.eq_ignore_ascii_case(CAMERA) => Some((i, c)),
         _ => None,
-    });
-    let (at, camera) = found?;
+    })?;
     let placed = frames.0.get(&at).map_or(camera.av.transform, |a| a.model);
+    Some((camera, placed))
+}
+
+/// How the camera a face's model holds sees it; `None` if it holds none.
+pub(crate) fn seen_by(nif: &Nif, frames: &Frames) -> Option<Seen> {
+    let (camera, placed) = camera(nif, frames)?;
     Some(Seen {
         transform: eye(&placed),
         fov: camera.top.atan() - camera.bottom.atan(),
