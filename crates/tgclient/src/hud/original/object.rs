@@ -820,10 +820,10 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
         }
     }
 
-    /// A card for each of the organization at `r`'s units but an officer
-    /// `captain`, who has the portrait: its picture over its health, in a
-    /// block for each kind of slot.
-    fn units(&mut self, r: usize, captain: usize) {
+    /// A card for each of the organization at `r`'s units but the one the
+    /// portrait stands for: its picture over its health, in a block for
+    /// each kind of slot.
+    fn units(&mut self, r: usize) {
         let Some(panel) = self.display.child("CompanyUnits") else {
             return;
         };
@@ -839,7 +839,7 @@ impl<'a> shown::Parts<'a> for Draw<'a, '_> {
         let at = panel.bounds(self.area);
         let size = card.bounds(at);
         let size = Vec2::new(size.width(), size.height());
-        let groups = shown::card_groups(self.shows.sim, self.shows.looks, r, captain);
+        let groups = shown::card_groups(self.shows.sim, self.shows.looks, r);
         let places = shown::card_places(
             &groups,
             size,

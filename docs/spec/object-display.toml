@@ -1215,6 +1215,11 @@ title = "Unit cards"
 under = "Object display tooltips and clicks"
 
 [[topic.rule]]
+id = "unit-card-positions"
+tags = ["code", "game", "data"]
+text = '''The one-regiment display has a card for exactly the positions that get a small bar on the group display's card ([The card's small health bars](#the-cards-small-health-bars)): the first nine positions of the layout, less the primary position and any position the regiment names no unit for. The primary position never has a card, whatever its unit, since its unit is the portrait; nothing else in the data decides it. So the heavy tank regiment (`regiment_rus_tank_heavy`: `regiment_vehicle_light`, three `rus_tank_heavy` in front, no support, `rus_tank_co` as captain) is four tanks, three on cards and the fourth the portrait (`temperate-tank-regiment-selected.jpg`). Which positions have a card is settled by the layout and the regiment template alone, not by who is alive: a dead captain adds no card and a dead unit's card stays (below). A layout with no primary position gives every position with a unit a card, nine at most.'''
+
+[[topic.rule]]
 id = "unit-card-bar"
 tags = ["code"]
 text = '''Each card's bar is that unit's own health over its maximum; a dead unit's card shows its template's icon and the health its replacement has grown back so far.'''
