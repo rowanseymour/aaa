@@ -711,14 +711,21 @@ impl Path {
 
     /// The piece it's on and how far through that it is, from 0 to 1.
     fn on(&self) -> (&Bend, f32) {
+        let (i, t) = self.current();
+        (&self.bends[i], t)
+    }
+
+    /// Which piece it's on, and how far through that it is, from 0 to 1.
+    fn current(&self) -> (usize, f32) {
         let mut along = self.along;
-        for bend in &self.bends {
+        for (i, bend) in self.bends.iter().enumerate() {
             if along < bend.length {
-                return (bend, along / bend.length);
+                return (i, along / bend.length);
             }
             along -= bend.length;
         }
-        (self.bends.last().expect("a path has a piece"), 1.0)
+        assert!(!self.bends.is_empty(), "a path has a piece");
+        (self.bends.len() - 1, 1.0)
     }
 
     /// Whether it's a circle flown long enough to decide again.
@@ -1555,29 +1562,34 @@ impl World {
     /// `plan`, laying one from where it is if it's on none for it, or has
     /// circled long enough to decide again; whether it's at the end of it.
     fn fly_plan(&mut self, s: usize, u: usize, plan: Plan) -> bool {
-        let turns = Turns {
-            radius: self.turn_radius(u),
-            speed_max: self.units[u].speed_max,
-        };
-        let low = self.drawn_small(s);
         let now = self.time;
-        let at = self.units[u].position;
         let kept = (self.sorties[s].path.as_ref()).is_some_and(|p| p.plan == plan && !p.stale(now));
         let path = match self.sorties[s].path.take().filter(|_| kept) {
             Some(path) => path,
             None => {
+                let at = self.units[u].position;
                 let sortie = &self.sorties[s];
-                let ground = |p: [f32; 2]| self.pathing.float_height(p);
-                let lay = Lay {
-                    turns,
-                    ground: &ground,
-                    low,
-                };
-                let from = [at[0], at[1], sortie.height + ground(at)];
-                Path::new(from, sortie.attitude.nose(), sortie.speed, plan, &lay, now)
+                let from = [at[0], at[1], sortie.height + self.pathing.float_height(at)];
+                self.lay_path(s, u, (from, sortie.attitude.nose(), sortie.speed), plan)
             }
         };
         self.fly_path(s, u, path)
+    }
+
+    /// The path sortie `s`'s plane at `u` lays for `plan` from `from`: a
+    /// position, the way its nose points there and its speed.
+    fn lay_path(&self, s: usize, u: usize, from: ([f32; 3], [f32; 3], f32), plan: Plan) -> Path {
+        let ground = |p: [f32; 2]| self.pathing.float_height(p);
+        let lay = Lay {
+            turns: Turns {
+                radius: self.turn_radius(u),
+                speed_max: self.units[u].speed_max,
+            },
+            ground: &ground,
+            low: self.drawn_small(s),
+        };
+        let (at, nose, speed) = from;
+        Path::new(at, nose, speed, plan, &lay, self.time)
     }
 
     /// Flies the plane of sortie `s`, at `u`, round and round a circle
@@ -1585,24 +1597,27 @@ impl World {
     fn fly_circle(&mut self, s: usize, u: usize) {
         let path = match self.sorties[s].path.take() {
             Some(path) if path.circling.is_some() => path,
-            _ => {
-                let sortie = &self.sorties[s];
-                let lay = Lay {
-                    turns: Turns {
-                        radius: self.turn_radius(u),
-                        speed_max: self.units[u].speed_max,
-                    },
-                    ground: &|_| 0.0,
-                    low: false,
-                };
-                let at = self.units[u].position;
-                let from = [at[0], at[1], sortie.height + self.pathing.float_height(at)];
-                let plan = Plan::level(at, None, sortie.height, sortie.speed);
-                let nose = sortie.attitude.nose();
-                Path::circle(from, nose, sortie.speed, plan, &lay, self.time)
-            }
+            _ => self.circle_path(s, u),
         };
         self.fly_path(s, u, path);
+    }
+
+    /// The circle sortie `s`'s plane at `u` starts from where it is.
+    fn circle_path(&self, s: usize, u: usize) -> Path {
+        let sortie = &self.sorties[s];
+        let lay = Lay {
+            turns: Turns {
+                radius: self.turn_radius(u),
+                speed_max: self.units[u].speed_max,
+            },
+            ground: &|_| 0.0,
+            low: false,
+        };
+        let at = self.units[u].position;
+        let from = [at[0], at[1], sortie.height + self.pathing.float_height(at)];
+        let plan = Plan::level(at, None, sortie.height, sortie.speed);
+        let nose = sortie.attitude.nose();
+        Path::circle(from, nose, sortie.speed, plan, &lay, self.time)
     }
 
     /// Flies the plane of sortie `s`, at `u`, a tick along `path`, whether
@@ -1632,13 +1647,43 @@ impl World {
     /// Flies sortie `s`'s plane at `u` a tick along the legs it has left,
     /// whether it has none left.
     fn fly_legs(&mut self, s: usize, u: usize) -> bool {
-        let Some(&plan) = self.sorties[s].legs.first() else {
+        let legs = &self.sorties[s].legs;
+        let (Some(&first), Some(&last)) = (legs.first(), legs.last()) else {
             return true;
         };
-        if self.fly_plan(s, u, plan) {
-            self.sorties[s].legs.remove(0);
+        if !self.drawn_small(s) {
+            if self.fly_plan(s, u, first) {
+                self.sorties[s].legs.remove(0);
+            }
+            return self.sorties[s].legs.is_empty();
+        }
+        // Low, its legs are laid as one path ([airfields#leg-path]).
+        let kept = self.sorties[s].path.take().filter(|p| p.plan == last);
+        let path = kept.unwrap_or_else(|| self.lay_legs(s, u));
+        if self.fly_path(s, u, path) {
+            self.sorties[s].legs.clear();
         }
         self.sorties[s].legs.is_empty()
+    }
+
+    /// The path sortie `s`'s plane at `u` lays from where it is for all
+    /// its legs, each laid on from where the one before ends, the last
+    /// being the leg it's for.
+    fn lay_legs(&self, s: usize, u: usize) -> Path {
+        let sortie = &self.sorties[s];
+        let at = self.units[u].position;
+        let here = [at[0], at[1], sortie.height + self.pathing.float_height(at)];
+        let mut from = (here, sortie.attitude.nose(), sortie.speed);
+        let mut bends = Vec::new();
+        for &plan in &sortie.legs {
+            let path = self.lay_path(s, u, from, plan);
+            if let Some(b) = path.bends.last() {
+                from = (b.curve[3], b.way, b.speed[1]);
+            }
+            bends.extend(path.bends);
+        }
+        let last = *sortie.legs.last().expect("a leg to lay");
+        Path::of(last, bends, None)
     }
 
     /// The radius of the circle the plane at `u` turns in.
@@ -2111,16 +2156,15 @@ impl World {
     /// A tick of air recon: to the point at its height, then straight
     /// home.
     fn fly_recon(&mut self, s: usize, u: usize, to: [f32; 2]) {
-        let plan = Plan {
-            to,
-            heading: None,
-            dive: 0.0,
-            height: self.operational_height(&self.sorties[s].template),
-            speed: self.sorties[s].speed,
-        };
-        if self.fly_plan(s, u, plan) {
+        if self.fly_plan(s, u, self.recon_plan(s, u, to)) {
             self.head_home(s);
         }
+    }
+
+    /// The leg sortie `s`'s plane at `u` flies out to `to` on recon.
+    fn recon_plan(&self, s: usize, u: usize, to: [f32; 2]) -> Plan {
+        let height = self.operational_height(&self.sorties[s].template);
+        Plan::level(to, None, height, self.flying_speed(u))
     }
 
     /// A tick of a defender: attacking the intruder it's fighting while
@@ -3118,7 +3162,7 @@ pub(crate) mod tests {
 
     /// The field with its attack made by a fighter, whose guns fire
     /// straight, so that it makes passes.
-    fn strafing() -> World {
+    pub(crate) fn strafing() -> World {
         let mut w = field();
         let airfield = w.rules.airfields.get_mut(&Id::from("airfield")).unwrap();
         airfield.groups[0].templates = vec![Id::from("fighter")];
@@ -4647,9 +4691,9 @@ pub(crate) mod tests {
             assert!(near(to, want) && height == h, "{to:?} {height}");
         }
         // Down on the runway it's drawn small again.
-        run_until(&mut w, 60.0, |w| w.sorties[0].legs.len() < 4);
-        assert_eq!(w.flight_scale(0), 0.4);
         let u = w.sorties[0].plane.unwrap();
+        run_until(&mut w, 60.0, |w| w.units[u].position[0] < 24.8);
+        assert_eq!(w.flight_scale(0), 0.4);
         run_until(&mut w, 60.0, |w| w.sorties[0].stage.over());
         assert!(distance(w.units[u].position, [17.5, 49.0]) < 0.5);
         assert!(matches!(w.sorties[0].stage, Stage::Landed(_)));

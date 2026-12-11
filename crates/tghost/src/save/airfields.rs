@@ -137,22 +137,24 @@ fn put_plane(world: &World, saved: &SavedSortie, thing: &mut Thing) {
         false => 1.0,
     };
     let facing = world.units[u].facing;
-    let path = match (saved.phase, saved.legs.as_slice()) {
-        (SavedPhase::Waiting, _) => FlightPath::empty(),
-        (_, []) => {
+    // A plane steering after something rather than flying a laid leg
+    // flies on straight ahead, rather than circling as on an empty path.
+    let path = match saved.phase {
+        SavedPhase::Waiting => FlightPath::empty(),
+        _ if saved.path.pieces.is_empty() => {
             let ahead = saved.speed.max(0.0) * AHEAD;
             let to = [x + facing[0] * ahead, y + facing[1] * ahead, saved.altitude];
             straight_path(at, to, saved.speed)
         }
-        (_, legs) => through(at, legs, saved.speed),
+        _ => saved.path.clone(),
     };
     let flight = Flight {
-        low: matches!(saved.phase, SavedPhase::TakingOff | SavedPhase::Landing),
+        low: saved.low,
         speed: share(saved.speed),
         height: 1.0,
         unused: [0.0; 3],
         path,
-        circling: false,
+        circling: saved.circling,
         old: None,
         sorties: [0; 3],
         old2: None,
@@ -173,24 +175,6 @@ fn put_plane(world: &World, saved: &SavedSortie, thing: &mut Thing) {
     // Its mover is what flies it.
     if let State::Decoded { trailer, .. } = &mut actor.state {
         trailer.main_component = COMPONENTS.iter().position(|&c| c == "Mover").unwrap_or(3) as i32;
-    }
-}
-
-/// A flight path of straight pieces from `from` through each of `legs`.
-fn through(from: [f32; 3], legs: &[[f32; 3]], speed: f32) -> FlightPath {
-    let mut path = FlightPath::empty();
-    let mut at = from;
-    for &to in legs {
-        let piece = straight_path(at, to, speed);
-        path.length += piece.length;
-        path.pieces.extend(piece.pieces);
-        at = to;
-    }
-    FlightPath {
-        height: from[2],
-        target_speed: speed,
-        speed,
-        ..path
     }
 }
 
@@ -370,7 +354,9 @@ mod tests {
             altitude: 1.0,
             speed: 0.0,
             top: 7.0,
-            legs: Vec::new(),
+            path: FlightPath::empty(),
+            circling: false,
+            low: false,
             pass: 0,
             turn: 0,
             approach: None,
