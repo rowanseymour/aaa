@@ -171,6 +171,9 @@ pub struct Rules {
     /// Every ability definition in the data, by id, which the `Ability`
     /// script command names.
     pub ability_definitions: HashSet<Id>,
+    /// Every weapon the data's things have, by its ability's id, which a
+    /// saved shell names whether or not its shooter is in the save.
+    pub weapons: HashMap<Id, tgdata::Weapon>,
     /// What each template stands on and takes up the ground with, for
     /// what triggers make, by template.
     pub bodies: HashMap<Id, Body>,
@@ -375,6 +378,7 @@ impl Default for Rules {
             properties: HashMap::new(),
             suns: HashMap::new(),
             ability_definitions: HashSet::new(),
+            weapons: HashMap::new(),
             bodies: HashMap::new(),
             sounds: HashSet::new(),
             vfx: HashSet::new(),

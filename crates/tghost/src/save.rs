@@ -779,12 +779,13 @@ impl Saving<'_> {
             let projectile = Projectile {
                 updatable,
                 version: PROJECTILE_VERSION,
-                shooter: id_of(p.from),
+                // One with no known shooter names none.
+                shooter: p.from.map_or(0, id_of),
                 target,
                 start: self.standing_at(p.set_off, Domain::Land),
                 end: self.standing_at(p.at, Domain::Land),
                 ability: ability.to_string(),
-                damage: Some(shot.main_damage().map(|d| d.amount).sum()),
+                damage: Some(p.damage),
                 time_left: (p.lands - now).max(0.0),
                 flight_time: flight,
                 fired_at: p.fired,

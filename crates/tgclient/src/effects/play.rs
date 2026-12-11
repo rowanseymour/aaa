@@ -187,7 +187,7 @@ pub(super) fn play(
         let cue = &p.cue;
         let (by, fired_by) = match p.source {
             Source::Thing(t) => (Some(Subject::Thing(t)), Some(t)),
-            Source::Projectile(t) => (None, Some(t)),
+            Source::Projectile(t) => (None, t),
             Source::Scenery(e) => (Some(Subject::Scenery(e)), None),
             Source::Operation => (None, None),
         };

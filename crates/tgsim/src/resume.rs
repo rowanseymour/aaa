@@ -9,6 +9,7 @@ use tgmap::{Carried, Obstacle, Orders, Spirit, Underway};
 
 use crate::morale::Mind;
 use crate::{Command, Order, Piece, Projectile, Shelled, Target, World};
+use tgdata::Id;
 
 /// How far apart, and how many, the rings looked round a stray unit for
 /// somewhere it fits.
@@ -170,11 +171,13 @@ impl World {
 
     /// Sets the shells, bombs and grenades a saved game had in flight on
     /// their way again ([saved-games#load-shell-carries-on]), each landing
-    /// when its saved seconds left run out. One whose ability its shooter
-    /// has no weapon for is dropped and never lands; so, for now, is one
-    /// whose shooter isn't in the save.
+    /// when its saved seconds left run out with the damage it saved. One
+    /// whose shooter isn't in the save lands as though its shooter had died
+    /// in flight. One whose ability the data has no weapon for is dropped
+    /// and never lands.
     ///
     /// [saved-games#load-shell-carries-on]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
+    /// [saved-games#load-shell-fields]: https://github.com/rowanseymour/aaa/blob/main/docs/spec/saved-games.toml
     pub(crate) fn resume_flying(&mut self, flying: &[tgmap::Flying]) {
         let named = self.named_ids();
         // A lone unit's id names its organization, which is only the unit.
@@ -188,20 +191,16 @@ impl World {
         };
         for f in flying {
             let p = &f.projectile;
-            let from = match thing(p.shooter) {
-                Some(Ok(from)) => from,
-                _ => {
-                    log::warn!("shell {}: its shooter {} isn't here", f.id, p.shooter);
-                    continue;
-                }
-            };
-            let weapons = self.weapons(from);
-            let named_by =
-                |w: &crate::Weapon| w.id.as_ref().is_some_and(|id| id.as_str() == p.ability);
-            let Some(weapon) = weapons.iter().position(named_by) else {
+            let Some(shot) = self.rules.weapons.get(&Id::from(p.ability.as_str())) else {
                 log::warn!("shell {}: no weapon {:?} to have fired it", f.id, p.ability);
                 continue;
             };
+            let from = match thing(p.shooter) {
+                Some(Ok(from)) => Some(from),
+                _ => None,
+            };
+            let named_by = |w: &crate::Weapon| w.id.as_ref() == shot.id.as_ref();
+            let weapon = from.and_then(|s| self.weapons(s).iter().position(named_by));
             // Aimed at a thing, or at a regiment as a whole.
             let (target, regiment) = match thing(p.target) {
                 Some(Ok(t)) => (Some(t), None),
@@ -212,7 +211,10 @@ impl World {
                 from,
                 by: f.kingdom,
                 weapon,
-                shot: weapons[weapon].clone(),
+                shot: shot.clone(),
+                // A record from before damage was saved lands with none
+                // ([saved-games#load-shell-fields]).
+                damage: p.damage.unwrap_or(0.0),
                 target,
                 regiment,
                 set_off: [p.start[0], p.start[1]],
@@ -651,28 +653,71 @@ mod tests {
             at_war(),
         );
         w.time = 100.0;
+        let weapon = w.units[0].fighter.as_ref().unwrap().weapons[0].clone();
+        w.rules.weapons.insert("gbr_mortar_bombard".into(), weapon);
         // A lone unit, named by its organization's id.
         w.units[0].id = w.organizations[0].id;
         w.resume_flying(&[
             shell(1, "gbr_mortar_bombard", 4, 0.5),
-            // What its shooter has no weapon for never lands.
+            // What the data has no weapon for never lands.
             shell(1, "gbr_rifle_ranged", 4, 0.5),
-            // Nor, for now, does what nothing here fired.
-            shell(8, "gbr_mortar_bombard", 4, 0.5),
         ]);
         assert_eq!(w.flying.len(), 1);
         let p = &w.flying[0];
         assert_eq!(
-            (p.from, p.target, p.by),
-            (Target::Unit(0), Some(Target::Unit(1)), 1)
+            (p.from, p.weapon, p.target, p.by),
+            (Some(Target::Unit(0)), Some(0), Some(Target::Unit(1)), 1)
         );
-        assert_eq!((p.lands, p.fired), (100.5, 99.5));
+        assert_eq!((p.lands, p.fired, p.damage), (100.5, 99.5, 30.0));
         assert!(p.bombard());
         run(&mut w, 0.5 - crate::TICK / 2.0);
         assert_eq!(w.units[1].health, 100.0);
         run(&mut w, crate::TICK);
         assert_eq!(w.units[1].health, 70.0);
         assert!(w.flying.is_empty());
+    }
+
+    #[test]
+    fn a_saved_shell_whose_shooter_isnt_in_the_save_lands_for_its_side() {
+        let mut w = battle(&[1, 2], vec![soldier(vec![]), soldier(vec![])], at_war());
+        w.time = 100.0;
+        let mortar = crate::Weapon {
+            id: Some("gbr_mortar_bombard".into()),
+            ..rifle(1.0, 30.0)
+        };
+        w.rules.weapons.insert("gbr_mortar_bombard".into(), mortar);
+        // Its saved damage, not its weapon's own.
+        let mut saved = shell(8, "gbr_mortar_bombard", 4, 0.5);
+        saved.projectile.damage = Some(45.0);
+        w.resume_flying(&[saved]);
+        let p = &w.flying[0];
+        assert_eq!((p.from, p.weapon, p.by, p.damage), (None, None, 1, 45.0));
+        run(&mut w, 0.5 + crate::TICK / 2.0);
+        assert_eq!(w.units[1].health, 55.0);
+        assert_eq!(w.units[1].struck.map(|s| (s.from, s.by)), Some((None, 1)));
+        assert_eq!(w.landings[0].from, None);
+    }
+
+    #[test]
+    fn a_shell_saved_before_its_damage_was_lands_with_the_least() {
+        let mortar = crate::Weapon {
+            id: Some("gbr_mortar_bombard".into()),
+            ..rifle(1.0, 30.0)
+        };
+        let mut w = battle(
+            &[1, 2],
+            vec![soldier(vec![mortar.clone()]), soldier(vec![])],
+            at_war(),
+        );
+        w.time = 100.0;
+        w.rules.weapons.insert("gbr_mortar_bombard".into(), mortar);
+        w.units[0].id = w.organizations[0].id;
+        let mut saved = shell(1, "gbr_mortar_bombard", 4, 0.5);
+        (saved.projectile.version, saved.projectile.damage) = (1, None);
+        w.resume_flying(&[saved]);
+        assert_eq!(w.flying[0].damage, 0.0);
+        run(&mut w, 0.5 + crate::TICK / 2.0);
+        assert_eq!(w.units[1].health, 99.0);
     }
 
     /// `w` as a saved game keeps it, loaded into `fresh`, the match as it

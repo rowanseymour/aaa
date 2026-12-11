@@ -116,9 +116,9 @@ struct Play {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Source {
     Thing(Target),
-    /// The projectile of a shot fired by this, which has reached its
-    /// target.
-    Projectile(Target),
+    /// The projectile of a shot fired by this, if it's known, which has
+    /// reached its target.
+    Projectile(Option<Target>),
     /// A piece of the map's scenery, by its view.
     Scenery(Entity),
     /// A special operation, on the ground at its centre.
@@ -339,7 +339,7 @@ impl Effects {
         let when = When {
             at,
             time: landing.time,
-            weapon: Some(landing.weapon),
+            weapon: landing.weapon,
             landed: Some(self.drawn_landing(landing)),
         };
         let target = Some(landing.target);
@@ -354,7 +354,9 @@ impl Effects {
             ..when
         };
         for on in per_target_on(weapon, &landing.applied, target) {
-            self.queue(when, &per_target, Source::Thing(landing.from), on);
+            // With no shooter they play where it landed, as its own do.
+            let source = landing.from.map_or(Source::Projectile(None), Source::Thing);
+            self.queue(when, &per_target, source, on);
         }
     }
 
@@ -1186,8 +1188,10 @@ mod tests {
             let landing = Landing {
                 time: 9.0,
                 lands: 9.0,
-                from: me,
-                weapon: 0,
+                from: Some(me),
+                by: 1,
+                weapon: Some(0),
+                shot: Default::default(),
                 target,
                 at: [5.0, 6.0],
                 applied,
@@ -1322,8 +1326,10 @@ mod tests {
         let landing = Landing {
             time: 9.0,
             lands: 9.0,
-            from: me,
-            weapon: 0,
+            from: Some(me),
+            by: 1,
+            weapon: Some(0),
+            shot: Default::default(),
             target: Aim::Thing(Target::Unit(1)),
             at: [5.0, 6.0],
             applied: vec![Target::Unit(1)],
@@ -1335,7 +1341,7 @@ mod tests {
         assert_eq!(
             landed,
             [
-                ("boom", Source::Projectile(me), 9.0, Some([5.0, 6.0])),
+                ("boom", Source::Projectile(Some(me)), 9.0, Some([5.0, 6.0])),
                 ("spark", thing, 9.0, None),
             ]
         );
@@ -1566,8 +1572,10 @@ mod tests {
         let landing = Landing {
             time: 9.0,
             lands: 9.0,
-            from: me,
-            weapon: 0,
+            from: Some(me),
+            by: 1,
+            weapon: Some(0),
+            shot: Default::default(),
             target: Aim::Ground([5.0, 6.0]),
             at: [5.0, 6.0],
             applied: Vec::new(),

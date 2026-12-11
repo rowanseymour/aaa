@@ -29,8 +29,8 @@ const NO_OBJECT: u32 = u32::MAX;
 /// which weapon, when it lands and where.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) struct Key {
-    from: Target,
-    weapon: usize,
+    from: Option<Target>,
+    weapon: Option<usize>,
     lands: u32,
     at: [u32; 2],
 }
@@ -175,12 +175,9 @@ pub(super) fn fly(
             Some((*transform, object.map(|o| &o.0)))
         };
         let Some(f) = effects.flying.get(&key) else {
-            let fighter = super::notice::fighter(sim, p.from);
-            let Some(weapon) = fighter.and_then(|f| f.weapons.get(p.weapon)) else {
-                continue;
-            };
+            let weapon = p.shot();
             let kind = weapon.flight.map_or(FlightKind::Straight, |f| f.kind);
-            let from = match root(p.from) {
+            let from = match p.from.and_then(root) {
                 Some((transform, object)) => {
                     let point = (weapon.spawn_point.as_ref())
                         .zip(object)
@@ -213,7 +210,7 @@ pub(super) fn fly(
                     at,
                     [0.0, -1.0],
                 );
-                let owner = sim.owner(p.from);
+                let owner = p.from.map_or(p.by, |f| sim.owner(f));
                 crate::deliveries::spawn_model(
                     &mut commands,
                     &mut drawn.0,
