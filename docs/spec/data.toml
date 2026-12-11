@@ -365,9 +365,20 @@ text = '''
 Inside a thing, each `[Stance]`, `[Ability]` (and `[OnDeathAbility]`) and inline `[AbilityDefinition]` is read in this order, where its section comes in the [thing's order](#thing-field-order):
 - stance: `ids` (a second stance of the same `ids` in one thing is a load error), `aspect_ids`, `property_ids`, `health`, `actor_state`.
 - ability: `reload_time`, `priority`, `move_weight`, `use_weight`, `wait_weight`, `move_bonus`, `use_bonus`, `wait_bonus`, `spawn_position`, `spawn_bone_ids`, `idle_animation`, `animation1`, `animation2` and so on; then its definition: the `[AbilityDefinition]` section when it has one, read whole (below), or else `ability_IDS`; then `turret_ids`, `required_properties`, `required_experience_min`, `required_experience_max`, `fuzzy_range`, `[Cost]`, `cost_faction_experience`.
-- ability definition: `ids` (when it's empty, one is made from the thing's id and whether the definition's `BOMBARD` flag is set), then `name`, `description`, `min_range`, `recharge_time`, `range`, `targets`, `icon`, `ability_type`, `area`, `mana_cost`, `impact_impulse`, `recoil_impulse`, `volley_area`, `max_targets`, `attenuation_range_min`, `attenuation_factor_max`, `impulse_area`, the `[Flags]` flags `VORPAL`, `SPELL`, `ENCHANTMENT`, `BOMBARD`, `CENTER_ON_SOURCE`, `TARGET_LOCATION`, `HEAL`, `IGNORE_FOR_CV`, `SUMMON_MULTIPLE`, `SUMMON_UNIQUE`, `PRIMARY_ISLAND_ONLY`, `projectile_ids`, each `[Effect]` ([below](#turret-and-effect-field-order)), the event lists `WhenStart`, `WhenDo`, `WhenEnd`, `WhenDoPerTarget`, `WhenDoPerSummoned`, `target_location_vfx`.
+- ability definition: `ids` (when it's empty, one may be made: [inline-ability-ids](#inline-ability-ids)), then `name`, `description`, `min_range`, `recharge_time`, `range`, `targets`, `icon`, `ability_type`, `area`, `mana_cost`, `impact_impulse`, `recoil_impulse`, `volley_area`, `max_targets`, `attenuation_range_min`, `attenuation_factor_max`, `impulse_area`, the `[Flags]` flags `VORPAL`, `SPELL`, `ENCHANTMENT`, `BOMBARD`, `CENTER_ON_SOURCE`, `TARGET_LOCATION`, `HEAL`, `IGNORE_FOR_CV`, `SUMMON_MULTIPLE`, `SUMMON_UNIQUE`, `PRIMARY_ISLAND_ONLY`, `projectile_ids`, each `[Effect]` ([below](#turret-and-effect-field-order)), the event lists `WhenStart`, `WhenDo`, `WhenEnd`, `WhenDoPerTarget`, `WhenDoPerSummoned`, `target_location_vfx`.
 
 The inline definition is registered under its id before its fields are read, so like any [refused block](#refused-block-keeps-id) it keeps its id and what it had read when an error in it refuses the thing.
+'''
+
+[[topic.rule]]
+id = "inline-ability-ids"
+tags = ["code", "game", "data"]
+text = '''
+An `[AbilityDefinition]` written inside a thing's `[Ability]` with no `ids` of its own gets one only if it fires a projectile: if its `projectile_ids`, its own or from the templates it inherits, isn't empty. The id is the thing's `IDS` followed by `_bombard` when the definition's `[Flags]` set `bombard`, or by `_ranged` when they don't. So `gbr_paratrooper_mortar`'s mortar shot (`AAMortarShot`, which fires `mortar01` and is set to bombard) is `gbr_paratrooper_mortar_bombard`, and the grenade of `gbr_paratrooper_co` is `gbr_paratrooper_co_ranged`.
+
+The id is registered like any written one, so it can be looked up by id anywhere, a save included. An inline definition without a projectile and without `ids` gets no id. Nothing can name it.
+
+When the made id is already taken, by a second such definition in the same thing with the same flag or by any other data, the game logs an error. The definition then gets no id and still works on the thing, but nothing can name it. A projectile it fires can't be saved so that it loads again ([saved games](saved-games.toml#load-shell-fields)).
 '''
 
 [[topic.rule]]
